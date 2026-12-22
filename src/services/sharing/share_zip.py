@@ -33,6 +33,7 @@ from src.db.repos import (
     jobs as jobs_repo,
     library_albums,
     library_zip as zip_repo,
+    settings as settings_repo,
     share_links as repo,
     share_reads,
 )
@@ -42,6 +43,7 @@ from src.domain import export_words as words, job_states
 from src.domain.share_words import (
     LINK_ZIP_KEPT_WORDS,
     LINK_ZIP_LIMIT_WORDS,
+    LINK_ZIP_LOCATION_WORDS,
     LINK_ZIP_STALE_WORDS,
     LINK_ZIP_STATES,
     LINK_ZIP_TOO_BIG_WORDS,
@@ -245,7 +247,12 @@ async def _zip_of_link(
 
 
 async def _refuse_if_stale(session: AsyncSession, scope: ShareScope, row: jobs_repo.JobRow) -> None:
-    """410 ``share_zip_stale`` unless every photo packed still passes the share rule, asked in one statement."""
+    """410 ``share_zip_stale`` when the library's location policy no longer allows what the zip was built
+    with (one made or still being written before the policy was tightened may hold exact positions), or unless
+    every photo packed still passes the share rule, asked in one statement."""
+    policy = await settings_repo.location_policy_in(session, scope.project_id)
+    if (row.params or {}).get('location') not in words.allowed_values(policy):
+        raise rejection(410, 'share_zip_stale', LINK_ZIP_LOCATION_WORDS)
     packed = [int(k) for k in (row.result or {}).get('photo_keys', [])]
     if not packed:
         return
@@ -384,19 +391,6 @@ async def run_share_zip(ctx: JobContext) -> JobResult:
 # --- files ------------------------------------------------------------------------------------------
 
 
-def _derived_paths(job_ids: list[uuid.UUID]) -> list[str]:
-    """The zip file of each job and the part file it writes first, relative to the project's derived folder (the
-    form ``forget_derived`` takes)."""
-    return [
-        path
-        for job_id in job_ids
-        for path in (
-            f'exports/{zip_export.ZIP_DIR}/{job_id}.zip',
-            f'exports/{zip_export.ZIP_DIR}/{job_id}.zip.part',
-        )
-    ]
-
-
 async def delete_files(
     project: uuid.UUID, project_key: int, *, before: dt.datetime | None = None
 ) -> int:
@@ -407,4 +401,6 @@ async def delete_files(
         found = await repo.share_zip_files(session, project, before=before)
     if not found:
         return 0
-    return await get_photo_path_client().forget_derived(project_key, paths=_derived_paths(found))
+    return await get_photo_path_client().forget_derived(
+        project_key, paths=zip_export.derived_paths(found)
+    )

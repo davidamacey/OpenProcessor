@@ -38,8 +38,9 @@ from src.db.repos.photos import located_captures, photo_page
 from src.db.repos.state import store_states
 from src.domain.location_policy import capture_row_within, serves_places, serves_towns
 from src.services.curation.location_policy_store import POLICY_CACHE_TTL_S
-from src.services.library import places
+from src.services.library import places, zip_export
 from src.services.library.metadata.tracks import purge_tracks
+from src.services.sharing import share_zip
 
 
 if TYPE_CHECKING:
@@ -120,6 +121,13 @@ async def _limit_places(session: AsyncSession, keys: list[int], policy: str) -> 
         await places_repo.strip_towns(session, keys)
 
 
+async def delete_zips(project_id: uuid.UUID, project_key: int) -> None:
+    """Remove every zip the library holds, a visitor's and the owner's: one made before the change may hold
+    exact positions. A front that cannot remove them raises, so the walk is not recorded as done."""
+    await share_zip.delete_files(project_id, project_key)
+    await zip_export.delete_files(project_id, project_key)
+
+
 async def record_purged(
     session: AsyncSession, project_id: uuid.UUID, policy: str, revision: int
 ) -> bool:
@@ -143,6 +151,7 @@ __all__ = [
     'PURGE_BATCH',
     'SETTLE_S',
     'PageCounts',
+    'delete_zips',
     'purge_page',
     'record_purged',
     'settle',

@@ -631,3 +631,21 @@ def test_the_purge_places_a_waiting_photo_before_it_rounds_its_position(
     assert done == (['place [5, 8] under store_coarse'] if placed else [])
     if placed:
         assert order.index(done[0]) < order.index('refold')
+
+
+def test_a_change_of_the_policy_waits_longer_than_a_request_waits_for_a_lock() -> None:
+    """The role's 2 s ``lock_timeout`` would answer 503 behind any write under way; the wait stays under the
+    role's 30 s ``statement_timeout``."""
+    sent: list[str] = []
+
+    async def execute(statement: Any, _params: Any = None) -> None:
+        sent.append(str(statement))
+
+    run(
+        settings_repo.lock_location_policy_change(
+            fake_session(SimpleNamespace(execute=execute)), PROJECT
+        )
+    )
+
+    assert sent[0] == "SET LOCAL lock_timeout = '20s'"
+    assert 'pg_advisory_xact_lock(' in sent[1]

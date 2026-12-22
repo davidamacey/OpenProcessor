@@ -20,12 +20,13 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+from src.clients.photo_path import get_photo_path_client
 from src.clients.storage.roots import RootedStore, RootNotConfiguredError, build_rooted_store
 from src.config.project_context import current_project
 from src.config.storage import storage_root_paths
 from src.core.store_response import content_disposition
-from src.db.repos import jobs as jobs_repo, library_zip as repo
-from src.db.session import project_tx
+from src.db.repos import jobs as jobs_repo, library_zip as repo, settings as settings_repo
+from src.db.session import async_session_factory, project_tx
 from src.domain import export_words as words, job_states
 from src.domain.storage_keys import store_kind_key
 from src.domain.stored_file import StoredFile
@@ -236,6 +237,17 @@ async def _job(session: AsyncSession, project: uuid.UUID, export_id: str) -> job
     return row
 
 
+async def _refuse_disallowed(
+    session: AsyncSession, project: uuid.UUID, row: jobs_repo.JobRow
+) -> None:
+    """410 ``zip_expired`` when the library's location policy no longer allows what the zip was built with:
+    one made or still being written before the policy was tightened may hold exact positions."""
+    async with project_tx(session, project):
+        policy = await settings_repo.location_policy_in(session, project)
+    if (row.params or {}).get('location') not in words.allowed_values(policy):
+        raise rejection(410, 'zip_expired', words.NOT_ALLOWED_BY_POLICY)
+
+
 async def _ready_key(row: jobs_repo.JobRow, now: dt.datetime) -> str | None:
     """The key of the zip of a finished job that is still there and not past its time, else ``None``."""
     if row.status not in {job_states.COMPLETED, job_states.COMPLETED_WITH_ERRORS}:
@@ -254,6 +266,7 @@ async def read_export(
     """``GET {L}/exports/{export_id}``: the state, the photos written so far, the size and expiry."""
     at = dt.datetime.now(dt.UTC) if now is None else now
     row = await _job(session, project, export_id)
+    await _refuse_disallowed(session, project, row)
     params, result = row.params or {}, row.result or {}
     finished = row.status in {job_states.COMPLETED, job_states.COMPLETED_WITH_ERRORS}
     ready = await _ready_key(row, at)
@@ -301,6 +314,7 @@ async def export_file(
     no file yet, 410 ``zip_expired`` once it is past its time or removed."""
     at = dt.datetime.now(dt.UTC) if now is None else now
     row = await _job(session, project, export_id)
+    await _refuse_disallowed(session, project, row)
     ready = await _ready_key(row, at)
     if ready is not None:
         name = f'photos-{(row.finished_at or at).date().isoformat()}.zip'
@@ -333,6 +347,25 @@ def expire_files(project_key: int, now_s: float, *, store: RootedStore | None = 
             except FileNotFoundError:
                 continue
     return removed
+
+
+def derived_paths(job_ids: Sequence[uuid.UUID]) -> list[str]:
+    """The zip file of each job (a library's export or a share's) and the part file it writes first, relative
+    to the project's derived folder (the form ``forget_derived`` takes)."""
+    return [
+        path
+        for job_id in job_ids
+        for path in (f'exports/{ZIP_DIR}/{job_id}.zip', f'exports/{ZIP_DIR}/{job_id}.zip.part')
+    ]
+
+
+async def delete_files(project: uuid.UUID, project_key: int) -> int:
+    """Remove the files of every export zip of the library through the Rust front; how many it removed."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = await repo.library_zip_jobs(session, project)
+    if not found:
+        return 0
+    return await get_photo_path_client().forget_derived(project_key, paths=derived_paths(found))
 
 
 def result_of(
