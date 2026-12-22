@@ -552,7 +552,8 @@ if [[ ! -e $OUT/head.txt ]]; then
 fi
 VERDICT_RC=0
 
-sample_load "$OUT/load.tsv" 172800 &
+# not on the round's own output: its sleep outlives the round, and whoever reads the round would wait for it
+sample_load "$OUT/load.tsv" 172800 > /dev/null 2>&1 &
 SAMPLER=$!
 # shellcheck disable=SC2317  # called by the trap
 stop_sampler() { kill "$SAMPLER" 2> /dev/null; }

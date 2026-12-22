@@ -550,6 +550,23 @@ def test_each_node_starts_when_its_waits_have_ended_and_no_later_phase_holds_it(
     assert times['archive-cpu']['start'] < times['images']['end']
 
 
+def test_the_output_of_a_finished_round_closes_with_it(rnd: Round) -> None:
+    """The load sampler sleeps between samples; its sleep must not hold the pipe of whoever reads the round."""
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-image'),
+        env=rnd.env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert proc.wait(timeout=110) == 0
+        assert (rnd.out / 'load.tsv').is_file(), 'the sampler ran'
+        proc.communicate(timeout=15)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
 def test_a_failed_need_leaves_the_tiers_behind_it_not_run_with_the_reason(rnd: Round) -> None:
     fake_nodes(rnd, 'build_test_images test-images 0', extra='build_images() { TIER_RC=1; }\n')
     done = rnd.run('--only', 'py-live,fe-unit', FAKE_NODE_LOG=str(rnd.root.parent / 'nodes.log'))
