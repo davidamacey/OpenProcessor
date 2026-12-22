@@ -128,7 +128,8 @@ async fn a_verdict_of_lost_or_different_bytes_queues_the_upload_again_and_kept_i
         let mut guard = store.lock().unwrap();
         for i in 0..3 {
             let k = key(&format!("L{i:04}"));
-            record_uploaded(&mut guard, &k, &format!("{:0>32}", k.local_ref)).unwrap();
+            let id = format!("{:0>32}", k.local_ref);
+            record_uploaded(&mut guard, &k, &"ab".repeat(32), &id).unwrap();
         }
     }
     async fn verdicts(State(calls): State<Calls>, body: Bytes) -> impl IntoResponse {
@@ -210,7 +211,8 @@ async fn a_processing_verdict_is_counted_keeps_the_upload_and_says_when_to_ask_a
         let mut guard = store.lock().unwrap();
         for i in 0..3 {
             let k = key(&format!("L{i:04}"));
-            record_uploaded(&mut guard, &k, &format!("{:0>32}", k.local_ref)).unwrap();
+            let id = format!("{:0>32}", k.local_ref);
+            record_uploaded(&mut guard, &k, &"ab".repeat(32), &id).unwrap();
         }
     }
     async fn verdicts(State(calls): State<Calls>, body: Bytes) -> impl IntoResponse {
@@ -293,6 +295,7 @@ async fn a_verify_with_nothing_processing_has_no_recheck_time() {
     record_uploaded(
         &mut store.lock().unwrap(),
         &key("L0000"),
+        &"ab".repeat(32),
         &format!("{:0>32}", "L0000"),
     )
     .unwrap();

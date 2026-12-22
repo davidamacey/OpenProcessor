@@ -77,6 +77,8 @@ pub struct UploadRequest {
     pub method: &'static str,
     /// The headers: the upload's fields (the names of the tus metadata) and the bearer.
     pub headers: Vec<(String, String)>,
+    /// The SHA-256 of the file the request is for: the answer is handed back with it.
+    pub sha256: String,
 }
 
 /// What the core made of a finished upload's answer, and when it may be tried again.
@@ -104,6 +106,9 @@ pub enum UploadAnswer {
         /// Seconds since the epoch at which it may be tried again.
         retry_at: i64,
     },
+    /// The resource no longer holds the file that was sent (the photo was edited or deleted meanwhile):
+    /// nothing was recorded, and what it is now is read and sent as usual.
+    Outdated,
 }
 
 /// The code and sentence an upload failure is recorded under.
@@ -291,7 +296,7 @@ impl Backup {
             }
             seen.extend(batch.iter().map(|item| item.item_ref.clone()));
             let results = self.client.check(&batch, limit, cancel).await?;
-            apply_check(&mut self.store(), &results)?;
+            apply_check(&mut self.store(), &batch, &results)?;
             for result in &results {
                 summary.asked += 1;
                 match result.state {
@@ -342,13 +347,24 @@ impl Backup {
         Ok(drop_outside_scope(&mut self.store(), in_scope_refs)?)
     }
 
-    /// The server accepted the file; `server_image_id` is `OP-Image-Id` of its answer.
+    /// The server accepted the file whose SHA-256 is `sha256`; `server_image_id` is `OP-Image-Id` of its
+    /// answer. Returns whether it was recorded (see [`record_uploaded`]).
     ///
     /// # Errors
     ///
     /// [`BackupError::Store`].
-    pub fn uploaded(&self, key: &AssetKey, server_image_id: &str) -> Result<(), BackupError> {
-        Ok(record_uploaded(&mut self.store(), key, server_image_id)?)
+    pub fn uploaded(
+        &self,
+        key: &AssetKey,
+        sha256: &str,
+        server_image_id: &str,
+    ) -> Result<bool, BackupError> {
+        Ok(record_uploaded(
+            &mut self.store(),
+            key,
+            sha256,
+            server_image_id,
+        )?)
     }
 
     /// An attempt failed without an answer of the server (the connection broke); returns the time
@@ -410,10 +426,12 @@ impl Backup {
             url: config.upload_base_url.clone(),
             method: "POST",
             headers,
+            sha256: due.sha256,
         })
     }
 
-    /// The shell's session finished: read the answer and record what it means. A `2xx` is
+    /// The shell's session finished sending the file whose SHA-256 is `sha256`: read the answer and record
+    /// what it means, unless the resource holds another file by now (`Outdated`). A `2xx` is
     /// `uploaded` (under `OP-Image-Id`, else the id the core computed); a `4xx` is recorded with its
     /// code and sentence (the answer's, else the served `refusals`) and the back-off, except
     /// `digest_mismatch`, which sends the resource back to `new` (the file changed under it: export
@@ -426,9 +444,13 @@ impl Backup {
         &self,
         refusals: &std::collections::BTreeMap<String, String>,
         key: &AssetKey,
+        sha256: &str,
         answer: &RawAnswer<'_>,
         now: i64,
     ) -> Result<UploadAnswer, BackupError> {
+        if !assets::holds(self.store().conn(), key, sha256)? {
+            return Ok(UploadAnswer::Outdated);
+        }
         match parse(answer, refusals) {
             Verdict::Accepted { image_id, result } => {
                 let image_id = match image_id {
@@ -437,7 +459,9 @@ impl Backup {
                         .and_then(|row| row.image_id)
                         .ok_or(BackupError::NotDue)?,
                 };
-                self.uploaded(key, &image_id)?;
+                if !self.uploaded(key, sha256, &image_id)? {
+                    return Ok(UploadAnswer::Outdated);
+                }
                 Ok(UploadAnswer::Accepted { image_id, result })
             }
             Verdict::Refused { code, sentence } if code == "digest_mismatch" => {
@@ -494,7 +518,7 @@ impl Backup {
         let job = UploadJob {
             file: file.to_owned(),
             role: due.role,
-            sha256: due.sha256,
+            sha256: due.sha256.clone(),
             image_id: due.image_id,
             of_image_id: due.of_image_id,
             local_ref: key.local_ref.clone(),
@@ -506,7 +530,7 @@ impl Backup {
             .await
         {
             Ok(outcome) => {
-                self.uploaded(key, &outcome.image_id)?;
+                self.uploaded(key, &due.sha256, &outcome.image_id)?;
                 Ok(outcome)
             }
             Err(UploadFailure::Answered(answer)) => {
@@ -515,7 +539,7 @@ impl Backup {
                     headers: &answer.headers,
                     body: &answer.body,
                 };
-                self.upload_answered(&config.refusals, key, &raw, now)?;
+                self.upload_answered(&config.refusals, key, &due.sha256, &raw, now)?;
                 Err(ClientError::from(UploadFailure::Answered(answer)).into())
             }
             Err(UploadFailure::Client(ClientError::Cancelled)) => {
@@ -613,7 +637,7 @@ impl Backup {
             }
             seen.extend(batch.iter().map(|item| item.item_ref.clone()));
             let answer = self.client.verify(&batch, limit, cancel).await?;
-            apply_verify(&mut self.store(), &answer.items)?;
+            apply_verify(&mut self.store(), &batch, &answer.items)?;
             summary.recheck_after_s = summary.recheck_after_s.max(answer.recheck_after_s);
             for result in &answer.items {
                 summary.asked += 1;
@@ -743,6 +767,20 @@ impl Backup {
         limit: u32,
     ) -> Result<Page<DeletedAsset>, BackupError> {
         Ok(assets::deleted_on_phone(self.store().conn(), after, limit)?)
+    }
+
+    /// The assets the shell is about to remove from the phone itself, to free space: `local_refs` replaces
+    /// the list of the call before, and an empty one says that it is done. An asset on the list that is
+    /// found gone is forgotten, not marked as deleted by the person, so an app that is killed before it
+    /// calls [`Self::forget`] never has the library's copy offered for the trash.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn set_freeing(&self, local_refs: &[String]) -> Result<(), BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::set_freeing(tx, local_refs))?)
     }
 
     /// Forget assets the shell has acted on; returns how many resources.

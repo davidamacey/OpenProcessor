@@ -16,6 +16,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.davidamacey.cropwright.CropwrightApp
@@ -86,7 +88,7 @@ private fun FreeUp(
   val state by model.state.collectAsStateWithLifecycle()
   var picking by rememberSaveable { mutableStateOf(false) }
   var choices by remember { mutableStateOf<List<FolderChoice>?>(null) }
-  // A recreated screen finds the model where it was: only a first visit, a check that was cut off, or a setting
+  // A recreated screen finds the model where it was, but for an offer (below): only a first visit, a check that was cut off, or a setting
   // that was Never (it may not be any more) starts one.
   LaunchedEffect(Unit) {
     model.load()
@@ -94,6 +96,7 @@ private fun FreeUp(
       model.check()
     }
   }
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.resumed() }
   LaunchedEffect(picking) { if (picking) choices = folders() }
   FreeUpSpaceContent(
     state = state,

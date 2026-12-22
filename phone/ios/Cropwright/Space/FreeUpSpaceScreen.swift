@@ -5,11 +5,15 @@ import SwiftUI
 /// and in the system's own question. Its states: off, checking, nothing to free, ready, deleting, done, failed.
 struct FreeUpSpaceScreen: View {
   let controller: SpaceController
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     content
       .navigationTitle("Free up space")
       .task { await controller.check() }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await controller.becameActive() } }
+      }
       .onDisappear { controller.stop() }
   }
 
@@ -43,9 +47,7 @@ struct FreeUpSpaceScreen: View {
       } description: {
         VStack(spacing: 8) {
           Text("Photos older than \(controller.days) days that your server holds are offered here.")
-          if notProven > 0 {
-            Text("The server could not prove \(notProven) photos, so they stay on this iPhone.")
-          }
+          NotProvenText(count: notProven)
         }
         .accessibilityIdentifier("space.empty")
       } actions: {
@@ -61,7 +63,7 @@ struct FreeUpSpaceScreen: View {
       }
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("space.deleting")
-    case .done(let deleted, let bytes, let declined):
+    case .done(let deleted, let bytes, let declined, let notProven):
       ContentUnavailableView {
         Label(
           declined ? LocalizedStringKey("Stopped") : "Space freed",
@@ -71,6 +73,7 @@ struct FreeUpSpaceScreen: View {
           Text("Photos deleted: \(deleted), \(SpaceWords.size(bytes)).")
           Text("They stay on your server. iOS keeps them in Recently Deleted for 30 days.")
           if declined { Text("You said no to the iOS question, so the rest stays on this iPhone.") }
+          NotProvenText(count: notProven)
         }
         .accessibilityIdentifier("space.done")
       } actions: {
@@ -87,6 +90,15 @@ struct FreeUpSpaceScreen: View {
           .accessibilityIdentifier("space.again")
       }
     }
+  }
+}
+
+/// The photos that stay because the server does not prove them, when there are any.
+private struct NotProvenText: View {
+  let count: Int
+
+  var body: some View {
+    if count > 0 { Text("The server could not prove \(count) photos, so they stay on this iPhone.") }
   }
 }
 

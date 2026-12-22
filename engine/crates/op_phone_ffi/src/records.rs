@@ -470,6 +470,8 @@ pub struct UploadRequest {
     pub method: String,
     /// The headers to send: the upload's fields and the bearer.
     pub headers: Vec<HttpHeader>,
+    /// The SHA-256 of the file the request is for, to hand back with the answer.
+    pub sha256: String,
 }
 
 impl From<CoreUploadRequest> for UploadRequest {
@@ -482,8 +484,20 @@ impl From<CoreUploadRequest> for UploadRequest {
                 .into_iter()
                 .map(|(name, value)| HttpHeader { name, value })
                 .collect(),
+            sha256: request.sha256,
         }
     }
+}
+
+/// The server's reply to a finished upload, as the shell's session received it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ServerReply {
+    /// The HTTP status.
+    pub status: u16,
+    /// The headers, names in any case.
+    pub headers: Vec<HttpHeader>,
+    /// The body (the core reads at most 64 KiB).
+    pub body: Vec<u8>,
 }
 
 /// What the core made of a finished upload's answer.
@@ -510,6 +524,9 @@ pub enum UploadAnswer {
         /// Seconds since the epoch at which it may be tried again.
         retry_at: i64,
     },
+    /// The resource no longer holds the file that was sent (edited or deleted meanwhile): nothing was
+    /// recorded, and what it is now is read and sent as usual.
+    Outdated,
 }
 
 impl From<CoreUploadAnswer> for UploadAnswer {
@@ -526,6 +543,7 @@ impl From<CoreUploadAnswer> for UploadAnswer {
                 retry_at,
             },
             CoreUploadAnswer::Retry { retry_at } => Self::Retry { retry_at },
+            CoreUploadAnswer::Outdated => Self::Outdated,
         }
     }
 }

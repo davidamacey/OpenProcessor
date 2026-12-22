@@ -107,6 +107,21 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
     }
   }
 
+  /// The person edited an asset: it is modified later and logged in the history.
+  func edit(_ identifier: String) {
+    state.withLock { state in
+      guard let index = state.assets.firstIndex(where: { $0.identifier == identifier }) else { return }
+      let old = state.assets[index]
+      state.assets[index] = LibraryAsset(
+        identifier: identifier, created: old.created, modified: old.modified?.addingTimeInterval(60), kinds: old.kinds)
+      state.version += 1
+      state.log.append(Change(version: state.version, changed: [identifier]))
+    }
+  }
+
+  /// Adds an asset the history says nothing of, as one that was always there and that an older version did not list.
+  func addUnlogged(_ asset: LibraryAsset) { state.withLock { $0.assets.append(asset) } }
+
   /// Deletes an asset; `logged: false` leaves the history without it (as when the token expired).
   func remove(_ identifier: String, logged: Bool = true) {
     state.withLock {
@@ -273,6 +288,9 @@ final class FakeUploader: Uploader {
 
   /// Every upload ever handed over, ended ones too.
   var everyKey: [ResourceKey] { handed.withLock { $0 } }
+
+  /// The SHA-256 the request of this upload was made for.
+  func sha256(of key: ResourceKey) -> String? { sent.withLock { $0.last { $0.key == key }?.request.sha256 } }
 
   /// The session is done with this upload.
   func finish(_ key: ResourceKey) { sent.withLock { $0.removeAll { $0.key == key } } }

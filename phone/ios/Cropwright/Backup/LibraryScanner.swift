@@ -225,6 +225,11 @@ struct PhotoKitLibrary: LibraryReader {
     }
   }
 
+  /// The version of what a listing of the library holds (`backupFetchOptions` and the resource kinds). Raise it when
+  /// either changes: the change history says nothing of assets that were always there, so a phone that saved its token
+  /// under other rules reads the whole library once. 1 was 0.7.0, without hidden photos and unpicked burst frames.
+  static let listingRules = 2
+
   /// What a backup reads. PhotoKit's default fetch leaves out hidden assets and every burst frame but the
   /// picked one, so an album would list fewer files than it holds; a backup keeps them all.
   /// https://developer.apple.com/documentation/photos/phfetchoptions/includehiddenassets

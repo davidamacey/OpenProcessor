@@ -10,7 +10,14 @@ final class FakeDeleter: LibraryDeleter {
   struct State {
     var calls: [[String]] = []
     var declineFrom: Int?
+    var failFrom: Int?
+    var deletesBeforeFailing = false
+    /// Runs before the call with this index is answered: what happens on the phone meanwhile.
+    var meanwhile: [Int: @Sendable () -> Void] = [:]
   }
+
+  /// PhotoKit's own failure, or (when the assets went all the same) an app killed before it heard of the deletion.
+  struct Failure: Error {}
 
   let state = Mutex(State())
   let library: FakeLibrary
@@ -24,14 +31,28 @@ final class FakeDeleter: LibraryDeleter {
   /// The call with this index (from 0) and every one after it is declined.
   func decline(from call: Int) { state.withLock { $0.declineFrom = call } }
 
-  func delete(_ identifiers: [String]) async throws -> Set<String> {
-    let declined = state.withLock { state -> Bool in
-      let index = state.calls.count
-      state.calls.append(identifiers)
-      return state.declineFrom.map { index >= $0 } ?? false
+  /// The call with this index and every one after it fails; `deleting`: the assets are gone all the same.
+  func fail(from call: Int, deleting: Bool = false) {
+    state.withLock {
+      $0.failFrom = call
+      $0.deletesBeforeFailing = deleting
     }
-    if declined { throw DeletionDeclined() }
-    for identifier in identifiers { library.remove(identifier) }
+  }
+
+  func during(call: Int, _ act: @escaping @Sendable () -> Void) { state.withLock { $0.meanwhile[call] = act } }
+
+  func delete(_ identifiers: [String]) async throws -> Set<String> {
+    let (index, now) = state.withLock { state in
+      state.calls.append(identifiers)
+      return (state.calls.count - 1, state)
+    }
+    now.meanwhile[index]?()
+    if let first = now.declineFrom, index >= first { throw DeletionDeclined() }
+    let fails = now.failFrom.map { index >= $0 } ?? false
+    if !fails || now.deletesBeforeFailing {
+      for identifier in identifiers { library.remove(identifier) }
+    }
+    if fails { throw Failure() }
     return Set(identifiers)
   }
 }
@@ -70,8 +91,7 @@ final class SpaceRig {
       for plan in plans {
         let key = ResourceKey(localRef: plan.localRef, kind: plan.kind)
         try ledger.started(key)
-        _ = try ledger.answered(
-          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: 0)
+        _ = try ledger.answered(SentFile(key: key, sha256: plan.sha256), reply: .accepted(), now: 0)
       }
     }
     _ = try await rig.backup.verify(cancel: CancelToken())

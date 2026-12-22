@@ -88,7 +88,7 @@ import Testing
     await rig.space.deleteOffered()
 
     #expect(rig.deleter.calls.map(\.count) == [500, 1], "one system call per batch")
-    guard case .done(let deleted, let bytes, let declined) = rig.space.state else {
+    guard case .done(let deleted, let bytes, let declined, _) = rig.space.state else {
       Issue.record("expected done, got \(rig.space.state)")
       return
     }
@@ -106,7 +106,7 @@ import Testing
     rig.deleter.decline(from: 0)
     await rig.space.check()
     await rig.space.deleteOffered()
-    guard case .done(let deleted, _, let declined) = rig.space.state else {
+    guard case .done(let deleted, _, let declined, _) = rig.space.state else {
       Issue.record("expected done, got \(rig.space.state)")
       return
     }
@@ -122,5 +122,114 @@ import Testing
     rig.rig.library.remove("gone", logged: false)
     await rig.space.deleteOffered()
     #expect(rig.deleter.calls == [["here"]])
+  }
+
+  // MARK: What changed since the offer
+
+  @Test func aPhotoEditedAfterTheOfferStaysAndTheOthersGo() async throws {
+    let rig = try await SpaceRig([.still("same", daysAgo: 35), .still("edited", daysAgo: 36)])
+    await rig.space.check()
+    #expect(ready(rig.space)?.refs.count == 2)
+    rig.rig.library.edit("edited")
+
+    await rig.space.deleteOffered()
+
+    #expect(rig.deleter.calls == [["same"]], "the system is not asked for the edited one")
+    #expect(rig.rig.library.allIdentifiers() == ["edited"])
+    guard case .done(1, _, false, let notProven) = rig.space.state else {
+      Issue.record("expected done, got \(rig.space.state)")
+      return
+    }
+    #expect(notProven == 1)
+  }
+
+  @Test func whenEveryOfferedPhotoWasEditedTheSystemIsNotAskedAtAll() async throws {
+    let rig = try await SpaceRig([.still("edited", daysAgo: 35)])
+    await rig.space.check()
+    rig.rig.library.edit("edited")
+    await rig.space.deleteOffered()
+    #expect(rig.deleter.calls.isEmpty)
+    #expect(rig.space.state == .nothing(notProven: 1))
+  }
+
+  @Test func eachBatchIsProvedRightBeforeItIsDeleted() async throws {
+    let rig = try await SpaceRig((0..<501).map { .still("p\($0)", daysAgo: 35) })
+    await rig.space.check()
+    let last = try #require(ready(rig.space)?.refs.last)
+    let edited = try #require((0..<501).map { "p\($0)" }.first { LibraryScanner.localRef(of: $0) == last })
+    // The person edits a photo of the second batch while the system asks about the first.
+    let library = rig.rig.library
+    rig.deleter.during(call: 0) { library.edit(edited) }
+
+    await rig.space.deleteOffered()
+
+    #expect(rig.deleter.calls.map(\.count) == [500])
+    #expect(library.allIdentifiers() == [edited])
+  }
+
+  @Test func aPhotoEditedBeforeTheCheckIsNotOffered() async throws {
+    let rig = try await SpaceRig([.still("same", daysAgo: 35), .still("edited", daysAgo: 36)])
+    rig.rig.library.edit("edited")
+    await rig.space.check()
+    #expect(ready(rig.space)?.refs == refs(["same"]))
+  }
+
+  @Test func comingBackToTheAppDropsTheOfferAndMakesItAgain() async throws {
+    let rig = try await SpaceRig([.still("a", daysAgo: 35), .still("b", daysAgo: 36)])
+    await rig.space.check()
+    #expect(ready(rig.space)?.refs.count == 2)
+    rig.rig.library.edit("b")
+    await rig.space.becameActive()
+    #expect(ready(rig.space)?.refs == refs(["a"]))
+  }
+
+  @Test func comingBackFromTheSystemsQuestionDoesNotDisturbTheDeletion() async throws {
+    let rig = try await SpaceRig([.still("a", daysAgo: 35)])
+    await rig.space.check()
+    let space = rig.space
+    rig.deleter.during(call: 0) { Task { @MainActor in await space.becameActive() } }
+    await rig.space.deleteOffered()
+    guard case .done(1, _, false, 0) = rig.space.state else {
+      Issue.record("expected done, got \(rig.space.state)")
+      return
+    }
+    await rig.space.becameActive()
+    guard case .done = rig.space.state else {
+      Issue.record("the result stays, got \(rig.space.state)")
+      return
+    }
+  }
+
+  // MARK: A deletion that does not come to its end
+
+  @Test func aBatchThatFailsLeavesTheEarlierOnesRecorded() async throws {
+    let rig = try await SpaceRig((0..<501).map { .still("p\($0)", daysAgo: 35) })
+    await rig.space.check()
+    rig.deleter.fail(from: 1)
+
+    await rig.space.deleteOffered()
+
+    guard case .failed = rig.space.state else {
+      Issue.record("expected failed, got \(rig.space.state)")
+      return
+    }
+    #expect(rig.space.log.count == 500)
+    await rig.pass()
+    #expect(
+      try rig.rig.backup.deletedOnPhone(after: nil, limit: 10).items.isEmpty,
+      "what the app removed is not offered for the library's trash")
+  }
+
+  @Test func anAppKilledAfterTheSystemDeletedDoesNotOfferTheLibrarysCopyForTheTrash() async throws {
+    let rig = try await SpaceRig([.still("freed", daysAgo: 35), .still("mine", daysAgo: 3)])
+    await rig.space.check()
+    rig.deleter.fail(from: 0, deleting: true)
+    await rig.space.deleteOffered()
+    rig.rig.library.remove("mine")
+
+    await rig.pass()
+
+    let asked = try rig.rig.backup.deletedOnPhone(after: nil, limit: 10).items
+    #expect(asked.map(\.localRef) == refs(["mine"]), "only what the person deleted")
   }
 }

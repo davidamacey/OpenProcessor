@@ -124,6 +124,11 @@ server. Otherwise the Free up space screen shows what would be freed and asks be
 acts. Photos stay in the library. On iPhone the system asks once more and keeps them in Recently Deleted for 30
 days.
 
+The server proves every photo again right before it is deleted, up to 500 at a time. A photo you edited since the
+backup stays on the phone until the edit is backed up, and the screen says how many stayed. When you leave the app
+and come back, the offer is made again from the photos as they are then. Photos the app removed this way never show
+under "Deleted on this phone", also when the app is closed halfway.
+
 ### Delete sync
 
 Two switches in Settings, both off by default: "Deleting here deletes in the library" (a photo you delete on

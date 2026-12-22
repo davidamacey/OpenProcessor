@@ -6,13 +6,15 @@
     reason = "clippy.toml allows unwrap only inside #[test] functions; the helpers panic on a broken fixture"
 )]
 
+mod answers;
+
+use answers::{apply_check, apply_verify, record_uploaded};
 use op_phone_core::content_key::FileHashes;
 use std::rc::Rc;
 
 use op_phone_core::planner;
 use op_phone_core::planner::{
-    apply_check, apply_verify, drop_outside_scope, list_assets, plan_uploads, record_hashes,
-    record_started, record_uploaded,
+    drop_outside_scope, list_assets, plan_uploads, record_hashes, record_started,
 };
 use op_phone_core::store::assets::{
     self, AssetKey, AssetState, DELETED_ON_PHONE_AFTER_SQL, DELETED_ON_PHONE_FIRST_SQL,
@@ -398,6 +400,16 @@ fn every_statement_of_the_deletions_names_its_index() {
             "{name}:\n{found}"
         );
     }
+    let freed = plan(c, assets::FREED_DELETED_SQL, &[&list]);
+    assert!(
+        freed.contains("PRIMARY KEY (local_ref=?)"),
+        "the listed refs being freed:\n{freed}"
+    );
+    let freed = plan(c, assets::FREED_MISSING_SQL, &[&list]);
+    assert!(
+        freed.contains("LIST SUBQUERY") && !freed.contains("CORRELATED"),
+        "the missing refs being freed:\n{freed}"
+    );
     let found = plan(c, assets::FORGET_OTHER_MARKS_SQL, &[&list]);
     assert!(
         (found.contains("local_assets_deleted") || found.contains("local_assets_by_image"))
@@ -814,4 +826,59 @@ fn the_union_of_failures_names_both_partial_indexes() {
             );
         }
     }
+}
+
+fn freeing(store: &mut Store, of: &[&str]) {
+    store
+        .write::<_, StoreError>(|tx| assets::set_freeing(tx, &refs(of)))
+        .unwrap();
+}
+
+/// The photos the person is asked about: deleted on the phone, still in the library.
+fn asked_about(store: &Store) -> Vec<String> {
+    assets::deleted_on_phone(store.conn(), None, 50)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|a| a.local_ref)
+        .collect()
+}
+
+#[test]
+fn a_photo_the_app_removed_to_free_space_is_never_taken_for_one_the_person_deleted() {
+    // The app was killed after the system deleted the batch and before it could say so.
+    let four = ["a", "b", "c", "d"].map(|r| (r, AssetState::Verified));
+    let mut store = Store::open_in_memory().unwrap();
+    seed(&mut store, &four);
+    freeing(&mut store, &["a", "b"]);
+    deleted(&mut store, &["a", "c"], 7);
+    assert_eq!(asked_about(&store), ["c"], "the change history told");
+    assert!(row(&store, "a").is_none(), "forgotten");
+
+    store
+        .write::<_, StoreError>(|tx| assets::reconcile_present(tx, &refs(&["c"]), 8))
+        .unwrap();
+    assert_eq!(
+        asked_about(&store),
+        ["c", "d"],
+        "a listing of the library told"
+    );
+    assert!(row(&store, "b").is_none(), "forgotten");
+}
+
+#[test]
+fn a_photo_the_app_did_not_remove_after_all_is_the_persons_to_delete() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(
+        &mut store,
+        &[("a", AssetState::Verified), ("b", AssetState::Verified)],
+    );
+    // The person said no to the system's question: the app's removal is over.
+    freeing(&mut store, &["a"]);
+    freeing(&mut store, &["b"]);
+    deleted(&mut store, &["a"], 7);
+    assert_eq!(asked_about(&store), ["a"], "a new list replaces the old");
+    freeing(&mut store, &[]);
+    deleted(&mut store, &["b"], 8);
+    assert_eq!(asked_about(&store), ["a", "b"]);
 }

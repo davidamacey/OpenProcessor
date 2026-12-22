@@ -21,6 +21,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.davidamacey.cropwright.backup.AssetRef
 import io.github.davidamacey.cropwright.backup.MediaItem
 import io.github.davidamacey.cropwright.backup.MediaKind
+import io.github.davidamacey.cropwright.core.BackupInterface
+import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.Core
+import io.github.davidamacey.cropwright.core.StubScenario
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -49,6 +54,7 @@ private class AnsweringRegistry : ActivityResultRegistry() {
 
 /** What a ViewModel of the Backup tab holds: the bridge and a deletion that waits on it. */
 private class DeletionHost(
+  core: BackupInterface,
   request: IntentSender,
   item: MediaItem,
 ) : ViewModel() {
@@ -68,8 +74,9 @@ private class DeletionHost(
 
         override suspend fun refsIn(folders: Set<String>) = emptySet<String>()
       }
-    val phone = PhoneDeleter(assets, MediaStoreDeleter(requests, bridge, Dispatchers.Default))
-    viewModelScope.launch { outcome.value = phone.delete(listOf(AssetRef.of(item))) }
+    val deleter = MediaStoreDeleter(requests, bridge, Dispatchers.Default)
+    val phone = PhoneDeleter(core, assets, deleter, ::CancelToken, Dispatchers.IO)
+    viewModelScope.launch { outcome.value = phone.delete(listOf(AssetRef.of(item)), proving = false) {} }
   }
 }
 
@@ -86,6 +93,11 @@ class TrashConfirmRecreateTest {
   private fun show(activity: ComponentActivity) {
     val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     val request = PendingIntent.getActivity(context, 0, Intent(), PendingIntent.FLAG_IMMUTABLE).intentSender
+    val folder = File(context.cacheDir, "trash-confirm")
+    val core =
+      Core
+        .openStub(File(folder, "data").path, File(folder, "cache").path, "test-device", StubScenario.FULL)
+        .backup()
     val item = MediaItem("external_primary", MediaKind.Image, 7, 1, 1, 1, 1, "DCIM/Camera/", false)
     val owner =
       object : ActivityResultRegistryOwner {
@@ -93,7 +105,7 @@ class TrashConfirmRecreateTest {
       }
     activity.setContent {
       CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
-        val model = viewModel<DeletionHost> { DeletionHost(request, item) }
+        val model = viewModel<DeletionHost> { DeletionHost(core, request, item) }
         host = model
         ConfirmAttach(model.bridge)
       }

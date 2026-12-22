@@ -8,6 +8,13 @@ struct ResourceKey: Hashable, Sendable {
   let kind: ResourceKind
 }
 
+/// A file handed to the session: its resource, and the SHA-256 of what it held when the core planned it. The photo may
+/// be edited while its file is on the way, so the server's answer is about these bytes and not about the resource.
+struct SentFile: Hashable, Sendable {
+  let key: ResourceKey
+  let sha256: String
+}
+
 extension ResourceKind {
   static let all: [ResourceKind] = [
     .photo, .video, .pairedVideo, .fullSizePhoto, .fullSizeVideo, .adjustmentData, .alternatePhoto,
@@ -113,9 +120,31 @@ struct ResourceExporter: Sendable {
     return target
   }
 
-  /// Where the upload session keeps the resume data of a cut-off upload of this file.
-  func resumeFile(for key: ResourceKey) -> URL {
+  /// The resume data of a cut-off upload, and the bytes it goes on sending.
+  private struct Resume: Codable {
+    let sha256: String
+    let data: Data
+  }
+
+  private func resumeFile(for key: ResourceKey) -> URL {
     file(for: key).appendingPathExtension("resume")
+  }
+
+  /// Keeps the resume data of a cut-off upload beside its file.
+  func keepResume(_ data: Data, of sent: SentFile) {
+    let resume = try? PropertyListEncoder().encode(Resume(sha256: sent.sha256, data: data))
+    try? resume?.write(to: resumeFile(for: sent.key), options: [.atomic])
+  }
+
+  /// Hands out the resume data once, when it is of these bytes: resuming the upload of the file before an edit would
+  /// send the old photo in the name of the new one.
+  func takeResume(of sent: SentFile) -> Data? {
+    let file = resumeFile(for: sent.key)
+    defer { try? FileManager.default.removeItem(at: file) }
+    guard let kept = try? Data(contentsOf: file),
+      let resume = try? PropertyListDecoder().decode(Resume.self, from: kept), resume.sha256 == sent.sha256
+    else { return nil }
+    return resume.data
   }
 
   /// Removes the file and any resume data kept beside it.

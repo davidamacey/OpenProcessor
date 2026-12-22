@@ -182,6 +182,8 @@ final class BackupController {
       await pass(current, cancel: cancel)
       next = mayBeFollowed && anotherPassHelps(cancel) ? current.continuation : nil
     }
+    // Another run may have started while this one sent its last report: what follows is then that run's to do.
+    guard running == nil else { return }
     advance(to: 100)
     self.progress = nil
     if rescopedDuringPass, !isShutDown {
@@ -192,7 +194,7 @@ final class BackupController {
 
   private func pass(_ trigger: BackupTrigger, cancel: CancelToken) async {
     await begin(trigger, cancel: cancel)
-    defer { running = nil }
+    defer { if running === cancel { running = nil } }
     do {
       try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read(), cancel)
       advance(to: 10)
@@ -211,7 +213,7 @@ final class BackupController {
       concluded()
     } catch {
       noteRefusedKey(error)
-      phase = cancel.isCancelled() ? .stopped : .failed(AppModel.sentence(for: error))
+      phase = cancel.isCancelled() || isShutDown ? .stopped : .failed(AppModel.sentence(for: error))
       if case .failed(let sentence) = phase { tracker.failed(sentence) }
     }
     stage = .idle
@@ -244,9 +246,10 @@ final class BackupController {
     changedThisPass = []
   }
 
-  /// The steps stop between calls too, not only inside the core's.
+  /// The steps stop between calls too, not only inside the core's, and whichever token it holds a pass stops once
+  /// its library is left.
   private func stopIfCancelled(_ cancel: CancelToken) throws {
-    if cancel.isCancelled() { throw PhoneError.Cancelled }
+    if cancel.isCancelled() || isShutDown { throw PhoneError.Cancelled }
   }
 
   func advance(to share: Int64) {

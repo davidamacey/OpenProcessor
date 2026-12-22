@@ -119,16 +119,30 @@ final class BackupRig {
   }
 
   /// The server accepted this upload (a 201), as the session's answer would be recorded.
-  func accept(_ key: ResourceKey) throws {
-    _ = try CoreLedger(backup: backup).answered(
-      key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: 1)
-  }
+  func accept(_ key: ResourceKey) throws { try answer(key, .accepted()) }
 
   /// The server accepted this upload and named the photo (the answer's `OP-Image-Id`), as it does for every kept file.
   func acceptNamed(_ key: ResourceKey, imageId: String) throws {
-    _ = try CoreLedger(backup: backup).answered(
-      key, status: 201,
-      headers: [HttpHeader(name: "OP-Result", value: "accepted"), HttpHeader(name: "OP-Image-Id", value: imageId)],
-      body: Data(), now: 1)
+    try answer(key, .accepted(as: imageId))
+  }
+
+  /// The server answered the upload of the file the core planned for this resource.
+  func answer(_ key: ResourceKey, _ reply: ServerReply, now: Int64 = 1) throws {
+    _ = try CoreLedger(backup: backup).answered(sent(key), reply: reply, now: now)
+  }
+
+  /// The file handed over for this resource, or the queued one when nothing was handed over.
+  func sent(_ key: ResourceKey) throws -> SentFile {
+    let queued = try queued().first { $0.localRef == key.localRef && $0.kind == key.kind }?.sha256
+    return SentFile(key: key, sha256: uploader.sha256(of: key) ?? queued ?? "")
+  }
+}
+
+extension ServerReply {
+  /// A 201 for a kept file, with the photo's name when the server gave one.
+  static func accepted(as imageId: String? = nil) -> ServerReply {
+    let named = imageId.map { [HttpHeader(name: "OP-Image-Id", value: $0)] } ?? []
+    return ServerReply(
+      status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")] + named, body: Data())
   }
 }

@@ -102,4 +102,22 @@ import Testing
     #expect(try rig.rig.backup.deletedOnServer(after: nil, limit: 10).items.isEmpty)
     #expect(try rig.rig.queued().count == 1, "it is queued for upload again")
   }
+
+  @Test func aBatchThatFailsLeavesTheEarlierOnesRecordedAndOffTheList() async throws {
+    let names = (0..<501).map { "p\($0)" }
+    let rig = try await SpaceRig(names.map { .still($0, daysAgo: 35) })
+    try rig.markServerDeleted(names)
+    rig.settings.defaults.set(true, forKey: DeviceSettings.Key.deleteSyncDown)
+    await rig.sync.refresh()
+    rig.deleter.fail(from: 1)
+
+    await rig.sync.deleteHere()
+
+    guard case .failed = rig.sync.load else {
+      Issue.record("expected failed, got \(rig.sync.load)")
+      return
+    }
+    #expect(rig.sync.deletedThere.count == 1)
+    #expect(try rig.rig.backup.deletedOnServer(after: nil, limit: 500).items.count == 1)
+  }
 }

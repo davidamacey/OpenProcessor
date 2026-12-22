@@ -36,7 +36,7 @@ final class DeleteSyncController {
 
   init(parts: SpaceParts) {
     backup = parts.backup
-    phone = PhoneDeleter(scanner: parts.scanner, deleter: parts.deleter)
+    phone = PhoneDeleter(backup: parts.backup, scanner: parts.scanner, deleter: parts.deleter)
     settings = parts.settings
     pause = parts.pause
     clock = parts.clock
@@ -98,15 +98,17 @@ final class DeleteSyncController {
     }
   }
 
-  /// Deletes what the library deleted from this iPhone (the system asks once more per batch).
+  /// Deletes what the library deleted from this iPhone (the system asks once more per batch); each batch is recorded
+  /// and leaves the list as soon as it is gone.
   func deleteHere() async {
     await act {
-      let refs = deletedThere.map(\.localRef)
-      let result = try await phone.delete(refs)
-      let gone = result.deleted + result.missing
-      if !gone.isEmpty { _ = try backup.phoneDeleted(localRefs: gone, nowMs: LibraryScanner.milliseconds(clock())) }
-      let left = Set(refs).subtracting(gone)
-      deletedThere = deletedThere.filter { left.contains($0.localRef) }
+      // Not proved first: the library erased its copy, which is why the person is asked.
+      let result = try await phone.delete(deletedThere.map(\.localRef), proving: false) { batch in
+        guard !batch.gone.isEmpty else { return }
+        _ = try backup.phoneDeleted(localRefs: batch.gone, nowMs: LibraryScanner.milliseconds(clock()))
+        let gone = Set(batch.gone)
+        deletedThere.removeAll { gone.contains($0.localRef) }
+      }
       let words =
         result.declined
         ? String(localized: "Deleted \(result.deleted.count) photos. You said no to the iOS question for the rest.")
