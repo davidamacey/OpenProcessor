@@ -57,9 +57,10 @@ def test_the_shipped_config_runs_one_instance(model: str) -> None:
 
 @pytest.mark.parametrize('model', PROFILE_SIZED)
 def test_the_detector_and_the_image_encoder_keep_their_own_count(model: str) -> None:
-    """The detector runs two instances and the MobileCLIP image encoder one; the review changed neither."""
+    """The previous default detector and the MobileCLIP image encoder run one instance each: the engine holds
+    every instance of the start list on the card, and a detector outside it loads on first use."""
     text = (REPO_ROOT / 'models' / model / 'config.pbtxt').read_text()
-    assert _counts(text) == [{'yolov11_small_trt_end2end': 2}.get(model, 1)]
+    assert _counts(text) == [1]
 
 
 def _model_dir(tmp_path: Path, model: str, count: int) -> Path:

@@ -154,7 +154,7 @@ tier_py_gpu() {
 # stack; its photo list (OP_R1E_LIST) is an input of the host, the Python client's answers (OP_R1E_EXPECTED) are
 # written by the round from that same engine (scripts/bench/frame_engine_client_answers.py, one photo in flight)
 # into the out folder, just before the test reads them. The detector is the fused one the stack preloads.
-R1E_DETECTOR=yolov11_small_trt_end2end
+R1E_DETECTOR=yolo26_small_trt
 tier_rust_stack() {
     local extract
     extract=$(nextest_extract_dir "$CUR_TIER")

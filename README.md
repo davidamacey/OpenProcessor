@@ -259,7 +259,7 @@ tool. Then, in a source checkout:
 #    curation-detection-worker, curation-auto-label-worker,
 #    curation-assist-loop-worker.
 cat >> .env <<'EOF'
-OP_INGEST_PRIMARY_DETECTOR_MODEL=yolov11_small_trt_end2end
+OP_INGEST_PRIMARY_DETECTOR_MODEL=yolo26_small_trt
 OP_SOURCE_ROOT_HOST=./data/samples
 EOF
 make up && make curation-up

@@ -171,9 +171,9 @@ footprint_preload() {
     local free="$2"
     [[ "$free" =~ ^[0-9]+$ ]] || return 1
     case "$1" in
-        tiny) echo 'yolov11_small_trt_end2end,pe_image_encoder' ;;
+        tiny) echo 'yolo26_small_trt,pe_image_encoder' ;;
         small)
-            local list='yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,pe_image_encoder,pe_text_encoder'
+            local list='yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,pe_image_encoder,pe_text_encoder'
             ((free >= 12)) && list+=',paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8'
             echo "$list"
             ;;

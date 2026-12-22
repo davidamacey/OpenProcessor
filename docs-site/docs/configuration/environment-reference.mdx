@@ -440,7 +440,7 @@ Rust server only: the second pool, for the `tracks` call (the streams and the em
 | `PE_CROP_SIZE` | `224` | tuning | api | Square the crop encoder was built at: 224 or 336. |
 | `PE_IMAGE_MODEL` | `pe_image_encoder` | tuning | api | Repository name of the PE image encoder. |
 | `PE_TEXT_MODEL` | `pe_text_encoder` | tuning | api | Repository name of the PE text encoder. |
-| `YOLO_MODEL` | `yolov11_small_trt_end2end` | tuning | api | Repository name of the default object detector. |
+| `YOLO_MODEL` | `yolo26_small_trt` | tuning | api | Repository name of the default object detector. |
 
 **`OP_POSE_MODEL`**
 
@@ -885,7 +885,7 @@ The curation detection and VLM workers use the same grace.
 | `OP_LOOPBACK_PORTS` | `4603,5184` | managed | api | Ports the product publishes on localhost (comma separated); the installer writes it. |
 | `OP_MODEL_IDLE_UNLOAD_S` | `300` | managed | api | Seconds a base model may go uncalled before it is unloaded; 0 keeps it loaded. |
 | `OP_MODEL_ON_DEMAND` | `false` | managed | api | Load base models on first use instead of at start (the footprint decides). |
-| `OP_MODEL_PRELOAD` | `yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder` | managed | api | Models the engine loads at start; the installer writes it from the tiers. |
+| `OP_MODEL_PRELOAD` | `yolo26_small_trt,pe_image_encoder,pe_crop_encoder,pe_text_encoder` | managed | api | Models the engine loads at start; the installer writes it from the tiers. |
 | `OP_PG_EFFECTIVE_CACHE_SIZE` | `3GB` | managed | compose | PostgreSQL effective_cache_size, sized from the host's memory. |
 | `OP_PG_MAINTENANCE_WORK_MEM` | `256MB` | managed | compose | PostgreSQL maintenance_work_mem, sized from the host's memory. |
 | `OP_PG_MAX_CONNECTIONS` | `400` | managed | compose | PostgreSQL max_connections, sized from the host. |

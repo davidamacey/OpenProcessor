@@ -117,7 +117,7 @@ class ModelListResponse(BaseModel):
         default_factory=lambda: [
             'Model names ending with _trt_end2end or _trt serve the same fused output0 [300, 6]',
             'Use model_name parameter to specify which model to use',
-            'Default model is yolov11_small_trt_end2end if not specified',
+            'Default model is yolo26_small_trt if not specified',
             'Uploaded models appear here after successful export',
         ],
         description='Important notes about model usage',

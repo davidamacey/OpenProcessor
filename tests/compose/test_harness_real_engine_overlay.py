@@ -68,7 +68,7 @@ def test_the_real_engine_preloads_the_models_the_ingest_and_analysis_rows_call()
     assert value.endswith('}')
     preload = value.removeprefix('${OP_MODEL_PRELOAD:-').removesuffix('}').split(',')
     assert {
-        'yolov11_small_trt_end2end',
+        'yolo26_small_trt',
         'scrfd_10g_bnkps',
         'arcface_w600k_r50',
         'pe_image_encoder',

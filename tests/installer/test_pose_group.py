@@ -53,7 +53,7 @@ def test_the_model_never_gates_readiness(bash) -> None:
     for tiers in ('core', 'core curation'):
         required = bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
         assert MODEL not in required, tiers
-        assert 'yolov11_small_trt_end2end' in required
+        assert 'yolo26_small_trt' in required
 
 
 def test_the_model_is_never_preloaded() -> None:

@@ -16,7 +16,8 @@ def _entry(name: str, state: str, reason: str = '', version: str = '1') -> dict[
 def test_default_required_models_cover_core_and_pe_image(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     required = mr.required_model_names()
-    assert 'yolov11_small_trt_end2end' in required
+    assert 'yolo26_small_trt' in required
+    assert 'yolov11_small_trt_end2end' not in required
     # The frame engine runs the uint8 face builds; the FP32 pair is not preloaded, so it is not required.
     assert 'scrfd_10g_bnkps_uint8' in required
     assert 'arcface_w600k_r50_uint8' in required
@@ -277,7 +278,7 @@ def test_faces_off_drops_the_face_models_from_the_default(monkeypatch: pytest.Mo
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     required = mr.required_model_names()
     assert not FACE_MODELS & set(required)
-    assert 'yolov11_small_trt_end2end' in required
+    assert 'yolo26_small_trt' in required
 
 
 def test_faces_off_drops_the_face_models_from_an_explicit_list(

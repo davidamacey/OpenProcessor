@@ -5006,11 +5006,23 @@ EOF
             refuse_retired_env "$ENV_FILE"
         fi
 
+        local from_070=0
+        if ((existing)) && [[ ! -e "${OP_DIR}/.install/env-rewritten-0.8.0" ]]; then from_070=1; fi
         _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
         [[ -z "$_env_msg" ]] || log_info "$_env_msg"
         env_set COMPOSE_PROJECT_NAME "$OP_PROJECT"
-        # Without a primary ingest detector /ingest answers 503 on a fresh install.
-        env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL yolov11_small_trt_end2end
+        # Without a primary ingest detector /ingest answers 503 on a fresh install. 0.7.0 wrote its default
+        # (yolov11_small_trt_end2end) into .env, so an upgrade from it follows the new default; any other value
+        # is the person's choice and stays.
+        # shellcheck disable=SC2034  # read by print_summary (scripts/lib/install_summary.sh)
+        DETECTOR_SWITCHED=0
+        if ((from_070)) && [[ "$(read_env_var "$ENV_FILE" OP_INGEST_PRIMARY_DETECTOR_MODEL || true)" == yolov11_small_trt_end2end ]]; then
+            env_set OP_INGEST_PRIMARY_DETECTOR_MODEL yolo26_small_trt
+            DETECTOR_SWITCHED=1
+            log_info "the default detector is now yolo26_small_trt (was yolov11_small_trt_end2end)"
+        else
+            env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL yolo26_small_trt
+        fi
 
         # A re-run keeps the installed catalog VLM unless --vlm-model-id says
         # otherwise: re-planning must never silently swap the model.

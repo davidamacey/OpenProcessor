@@ -151,7 +151,7 @@ def test_tiny_on_a_4gb_card_installs_the_home_values(shimmed: Shimmed) -> None:
     assert env['OP_PG_SHARED_BUFFERS'] == fp.value('tiny', 'OP_PG_SHARED_BUFFERS')
     assert env['OP_MODEL_ON_DEMAND'] == 'true'
     assert env['OP_STAGED_INGEST'] == 'true'
-    assert env['OP_MODEL_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
+    assert env['OP_MODEL_PRELOAD'] == 'yolo26_small_trt,pe_image_encoder'
     assert env['OP_TIERS'] == 'core,cropwright'
     assert _state(shimmed)['footprint'] == 'tiny'
     assert '  FOOT tiny' in done.stdout

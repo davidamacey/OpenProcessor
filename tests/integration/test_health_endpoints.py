@@ -307,7 +307,7 @@ def _triton_index_without_face_models(
     from src.services.models import model_control
 
     names = [
-        'yolov11_small_trt_end2end',
+        'yolo26_small_trt',
         *core_models,
         'pe_image_encoder',
         'pe_crop_encoder',
@@ -398,7 +398,7 @@ def test_ready_fails_when_the_switched_to_encoders_engines_are_not_in_a_written_
     switch to mobileclip whose engines are not built, /ready must still say not ready."""
     from src.config.settings import TritonModelConfig
 
-    monkeypatch.setenv('OP_REQUIRED_MODELS', 'yolov11_small_trt_end2end,pe_image_encoder')
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'yolo26_small_trt,pe_image_encoder')
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
     _patch_infra_only(monkeypatch)

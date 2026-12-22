@@ -137,18 +137,12 @@ model_setup_all_models() {
     for g in $groups; do model_setup_group_models "$g"; done
 }
 
-# model_setup_service_loaded_models -> models a frame-engine service loads itself when it starts, so
-# they are installed but neither preloaded nor required: the video service's object detector
-# (engine/crates/frame_engine/src/video/wiring.rs, load_models).
-model_setup_service_loaded_models() {
-    echo "yolo26_small_trt"
-}
-
 # model_setup_opt_in_models -> models an install puts in the repository but never preloads: the engine loads them on
 # first use whatever OP_MODEL_ON_DEMAND says (src/clients/model_residency.py opt_in_models), so they are neither in
-# OP_MODEL_PRELOAD nor required: the pose model of the photo engine's `pose` branch (OP_POSE_MODEL).
+# OP_MODEL_PRELOAD nor required: the pose model of the photo engine's `pose` branch (OP_POSE_MODEL), and the
+# detector that was the default before yolo26_small_trt, loaded when an ingest profile or a call names it.
 model_setup_opt_in_models() {
-    echo "yolo26_small_pose"
+    echo "yolo26_small_pose yolov11_small_trt_end2end"
 }
 
 # model_setup_soft_models -> models an install preloads that never gate readiness: the face landmarker's two (a
@@ -160,18 +154,17 @@ model_setup_soft_models() {
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
 # models the API's /health waits on. OCR, the plate detector and the plate reader are installed on every profile
 # but do not gate readiness (a feature that degrades or reports itself unavailable never turns /ready red; without
-# the reader PP-OCR reads alone), the PE text tower stays optional, and the service-loaded models are the
-# service's own readiness, and the opt-in models (never preloaded, loaded on first use) are not required.
+# the reader PP-OCR reads alone), the PE text tower stays optional, and the opt-in models (never preloaded, loaded
+# on first use) are not required.
 model_setup_required_models() {
-    local g m out=() groups self_loaded opt_in soft
+    local g m out=() groups opt_in soft
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
-    self_loaded=" $(model_setup_service_loaded_models) "
     opt_in=" $(model_setup_opt_in_models) "
     soft=" $(model_setup_soft_models) "
     for g in $groups; do
         [[ "$g" == ocr || "$g" == plate_detector || "$g" == plate_reader ]] && continue
         for m in $(model_setup_group_models "$g"); do
-            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* || "$opt_in" == *" $m "* || "$soft" == *" $m "* ]] || out+=("$m")
+            [[ "$m" == pe_text_encoder || "$opt_in" == *" $m "* || "$soft" == *" $m "* ]] || out+=("$m")
         done
     done
     (

@@ -425,7 +425,7 @@ cmd_download() {
     local target="${1:-all}" models
     case "$target" in
         all) models="--all" ;;
-        essential) models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50" ;;
+        essential) models="yolo26_small_trt scrfd_10g_bnkps arcface_w600k_r50" ;;
         ocr | paddleocr) models="paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         *) models="$target" ;;
     esac

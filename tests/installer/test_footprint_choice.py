@@ -120,7 +120,7 @@ def test_a_home_footprint_writes_its_whole_table_into_the_env(name: str) -> None
 
 
 def test_the_env_lines_carry_the_preload_list_of_the_card() -> None:
-    assert _env_lines('tiny', 4)['OP_MODEL_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
+    assert _env_lines('tiny', 4)['OP_MODEL_PRELOAD'] == 'yolo26_small_trt,pe_image_encoder'
     assert 'paddleocr_det_trt_uint8' in _env_lines('small', 12)['OP_MODEL_PRELOAD']
     assert 'paddleocr_det_trt_uint8' not in _env_lines('small', 8)['OP_MODEL_PRELOAD']
 

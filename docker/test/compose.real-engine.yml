@@ -26,7 +26,7 @@ services:
       # stub, which a plain key merge would carry here (RR13 ran every model of the GPU stack on rust).
       OP_FRAME_ENGINE_EXECUTOR: auto
       OP_FRAME_ENGINE_MODEL_DIR: /models
-      OP_FRAME_ENGINE_PRELOAD: ${OP_MODEL_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,plate_detector}
+      OP_FRAME_ENGINE_PRELOAD: ${OP_MODEL_PRELOAD:-yolo26_small_trt,scrfd_10g_bnkps,arcface_w600k_r50,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,plate_detector}
       OP_FRAME_ENGINE_POOL_MIB: "727"
       OP_FRAME_ENGINE_BUDGET_MIB: "630"
       OP_FRAME_ENGINE_LANES: "1"

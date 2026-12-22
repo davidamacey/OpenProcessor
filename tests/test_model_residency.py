@@ -247,7 +247,7 @@ def test_a_model_of_the_inactive_family_loads_on_demand_without_the_switch() -> 
 def test_a_model_of_the_active_family_is_never_asked_for_without_the_switch() -> None:
     client = _SyncClient()
     residency.ensure_loaded_sync(client, 'pe_image_encoder')
-    residency.ensure_loaded_sync(client, 'yolov11_small_trt_end2end')
+    residency.ensure_loaded_sync(client, 'yolo26_small_trt')
     assert client.loads == []
 
 
@@ -265,7 +265,7 @@ async def test_load_unloaded_loads_only_the_inactive_family_without_the_switch(
 ) -> None:
     client = _Engine(monkeypatch, ready={'pe_image_encoder'})
     loaded = await residency.load_unloaded(
-        ['pe_image_encoder', 'mobileclip2_s2_image_encoder', 'yolov11_small_trt_end2end'],
+        ['pe_image_encoder', 'mobileclip2_s2_image_encoder', 'yolo26_small_trt'],
     )
     assert loaded == ['mobileclip2_s2_image_encoder']
     assert client.loads == ['mobileclip2_s2_image_encoder']
@@ -281,10 +281,14 @@ async def test_load_unloaded_does_not_ask_the_engine_when_nothing_loads_on_deman
     assert client.loads == []
 
 
-def test_the_pose_model_is_the_one_opt_in_model() -> None:
-    """A model outside the preload that a choice may name: ``OP_POSE_MODEL`` (default ``yolo26_small_pose``)."""
+def test_the_opt_in_models_are_the_pose_model_and_the_previous_default_detector() -> None:
+    """Models outside the preload that a choice may name: ``OP_POSE_MODEL`` (default ``yolo26_small_pose``) and
+    the detector that was the default before."""
     assert residency.TritonModelConfig.POSE_MODEL == 'yolo26_small_pose'
-    assert residency.opt_in_models() == {residency.TritonModelConfig.POSE_MODEL}
+    assert residency.opt_in_models() == {
+        residency.TritonModelConfig.POSE_MODEL,
+        'yolov11_small_trt_end2end',
+    }
 
 
 def test_the_pose_model_loads_on_demand_with_the_switch_off() -> None:

@@ -95,7 +95,7 @@ def test_preload_lists_grow_with_the_footprint_and_standard_keeps_the_compose_li
     tiny = _shell('footprint_preload tiny 4').stdout.strip().split(',')
     small8 = _shell('footprint_preload small 8').stdout.strip().split(',')
     small12 = _shell('footprint_preload small 12').stdout.strip().split(',')
-    assert tiny == ['yolov11_small_trt_end2end', 'pe_image_encoder']
+    assert tiny == ['yolo26_small_trt', 'pe_image_encoder']
     assert set(tiny) < set(small8) < set(small12)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(small12) - set(small8)
     assert _shell('footprint_preload standard 24').stdout.strip() == ''

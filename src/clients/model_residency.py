@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.env import env_int, env_str
 from src.config.footprint import triton_on_demand
-from src.config.settings import TritonModelConfig
+from src.config.settings import PREVIOUS_DETECTOR_MODEL, TritonModelConfig
 
 
 if TYPE_CHECKING:
@@ -101,13 +101,14 @@ def inactive_encoder_models() -> frozenset[str]:
 
 
 def opt_in_models() -> frozenset[str]:
-    """The models a choice may name that no install preloads: the pose model (``OP_POSE_MODEL``).
+    """The models a choice may name that no install preloads: the pose model (``OP_POSE_MODEL``) and the
+    detector that was the default before :data:`~src.config.settings.DEFAULT_DETECTOR_MODEL`.
 
     Like the inactive embedding family they sit unloaded until a call needs them, so they load on demand
     whatever ``OP_MODEL_ON_DEMAND`` says; a model that was never installed fails to load and the call
     fails with the engine's answer, never silently.
     """
-    return frozenset({TritonModelConfig.POSE_MODEL})
+    return frozenset({TritonModelConfig.POSE_MODEL, PREVIOUS_DETECTOR_MODEL})
 
 
 def loads_on_demand(model_name: str) -> bool:

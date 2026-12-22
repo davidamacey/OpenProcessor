@@ -86,7 +86,7 @@ def test_the_summary_names_the_file_to_supply() -> None:
     assert 'plate_detector.pt' in text
 
 
-def test_the_yolo_group_installs_both_detectors_and_only_the_first_gates_readiness(bash) -> None:
+def test_the_yolo_group_installs_both_detectors_and_only_the_default_gates_readiness(bash) -> None:
     def run(script: str) -> list[str]:
         return bash(f'source {LIB}; {script}').stdout.split()
 
@@ -95,8 +95,8 @@ def test_the_yolo_group_installs_both_detectors_and_only_the_first_gates_readine
         'yolo26_small_trt',
     ]
     required = bash(f'source {LIB}; model_setup_required_models "core"').stdout.strip().split(',')
-    assert 'yolov11_small_trt_end2end' in required
-    assert 'yolo26_small_trt' not in required
+    assert 'yolo26_small_trt' in required
+    assert 'yolov11_small_trt_end2end' not in required
 
 
 def test_the_video_group_fetches_its_sources_before_it_exports(bash) -> None:

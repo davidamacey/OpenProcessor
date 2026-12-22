@@ -431,7 +431,7 @@ def test_faces_off_skips_the_faces_group(bash) -> None:
 
 def test_faces_off_leaves_the_face_models_out_of_the_required_list(bash) -> None:
     required = bash(_faces_off('model_setup_required_models "core"')).stdout.strip().split(',')
-    assert 'yolov11_small_trt_end2end' in required
+    assert 'yolo26_small_trt' in required
     assert not FACE_MODELS & set(required)
 
 
@@ -444,7 +444,7 @@ def test_faces_off_drops_exactly_the_face_models_from_the_setup_wait(bash) -> No
     )
     waited = bash(script).stdout.split()
     assert not FACE_MODELS & set(waited)
-    assert all(m.startswith(('yolov11', 'pe_', 'paddleocr')) for m in waited)
+    assert all(m.startswith(('yolo26', 'pe_', 'paddleocr')) for m in waited)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(waited)
     on = bash(script.replace('=false', '=true')).stdout.split()
     assert set(on) >= UINT8_FACE_MODELS
@@ -524,26 +524,19 @@ def test_the_fp32_face_pair_is_never_installed_loaded_or_required(bash) -> None:
 
 def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(bash) -> None:
     """A model the installer installs but the engine does not preload is not loaded after the
-    next restart; one it requires then keeps /health red. A model a frame-engine service loads
-    itself (the video service's object detector) and an opt-in model (the pose model, loaded on first use) are the
-    exceptions, and are never required."""
+    next restart; one it requires then keeps /health red. An opt-in model (the pose model and the previous default
+    detector, loaded on first use) is the exception, and is never required."""
     preload = set(default_model_preload())
     tiers = 'core curation'
-    self_loaded = set(bash(_source('model_setup_service_loaded_models')).stdout.split())
-    assert self_loaded == {'yolo26_small_trt'}
     opt_in = set(bash(_source('model_setup_opt_in_models')).stdout.split())
-    assert opt_in == {'yolo26_small_pose'}
-    loaded = (
-        set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
-        - self_loaded
-        - opt_in
-    )
+    assert opt_in == {'yolo26_small_pose', 'yolov11_small_trt_end2end'}
+    loaded = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split()) - opt_in
     required = set(
         bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
     )
     assert loaded <= preload, sorted(loaded - preload)
     assert required <= preload, sorted(required - preload)
-    assert not (self_loaded | opt_in) & required
+    assert not opt_in & required
 
 
 def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(bash) -> None:
