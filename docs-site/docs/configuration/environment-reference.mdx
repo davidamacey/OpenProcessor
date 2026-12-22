@@ -468,7 +468,7 @@ Free-disk thresholds, as a percentage of each watched volume (the data volume). 
 
 **`OP_READY_STALL_S`**
 
-Read by the installer's and `./openprocessor start`'s wait for the API to be ready, from the shell that runs them. When the frame engine answers, no model it holds back is loading and nothing has changed for this long, the wait stops and names each model with its state, the engine's reason and the command that repairs it. A model that is still loading, or an engine that does not answer yet, never ends the wait this way.
+Read by the installer's and `./openprocessor start`'s wait for the API to be ready, from the environment of the shell that runs them only: a line in `.env` has no effect. When the frame engine answers, no model it holds back is loading and nothing has changed for this long, the wait stops and names each model with its state, the engine's reason and the command that repairs it. A model that is still loading, or an engine that does not answer yet, never ends the wait this way.
 
 **`OP_METRICS_REFRESH_INTERVAL_S`**
 
