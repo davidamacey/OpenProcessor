@@ -246,10 +246,17 @@ in them (model
 names, metrics, runs) comes from the public-sample-data
 stack.
 
-## The landing-page walkthrough GIF
+## The landing-page hero
 
-`docs-site/static/img/openprocessor-workflow.gif` is built by
-`scripts/docs/create-workflow-gif.sh` (ImageMagick) from frames captured
+The hero of the landing page and of the README, `docs-site/static/img/hero/hero.gif`, shows public
+COCO pictures with the boxes `POST /detect` returned. `scripts/docs/render_detect_hero.py` draws it
+from the answers of a running API, and `--check` compares the boxes with the COCO annotations.
+`heroDemo` in `docs-site/site.config.ts` names the files; set it to `null` to hide the hero.
+
+## The walkthrough GIF and video
+
+`docs-site/static/img/openprocessor-workflow.gif` and `.webm` are built by
+`scripts/docs/create-workflow-gif.sh` (ImageMagick and ffmpeg) from frames captured
 by `scripts/docs/capture_hero_frames.py` and
 `scripts/docs/capture_backend_screens.py` against a running stack holding
 public sample data:
@@ -273,8 +280,7 @@ read-only. Per-frame display times are the `DELAY` table at the top of
 the script (dense UI frames 4-5 s, terminal frames under 2 s).
 `KEEP_FRAMES=<dir>` keeps the captioned frames for review, and
 `GIF_COLORS` (default 96) trades palette size against file size; keep the
-GIF under about 1.5 MB. Set `heroDemo` to `null` in
-`docs-site/site.config.ts` to hide it.
+GIF under about 1.5 MB.
 
 ## Image credits
 

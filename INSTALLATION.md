@@ -59,7 +59,7 @@ State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
   The installer never installs packages or changes the Docker daemon config;
   it tells you what is missing and stops.
 - Disk for the tiers you pick, on both the install dir and Docker's data root
-  (tier sizes: [README](README.md#tiers)), plus 20 GB headroom.
+  (tier sizes: [installer tiers](docs-site/docs/getting-started/installer.mdx#tiers)), plus 20 GB headroom.
 - Solid-state storage for the PostgreSQL and Valkey data. Docker's data root is often a
   spinning array, where every database commit waits on the disk and ingest is several times slower.
   Pass `--data-dir /path/on/ssd` to the installer (or set `OP_DATA_DIR=/path/on/ssd` in `.env`); the installer and `./openprocessor status` warn about a

@@ -71,10 +71,15 @@ both `database` and `triton` (the model server, now the frame engine) report `"o
 }
 ```
 
-Then detect objects in any image:
+Every route but the probes asks who is calling, so make an API key first. Open the owner's
+one-time setup link the installer printed (`./openprocessor user setup-link` makes a new one),
+choose a password, and in Cropwright create a key under Account, API keys. Then detect objects in
+any image:
 
 ```bash
-curl -X POST http://127.0.0.1:4603/detect -F "image=@your-image.jpg"
+export OP_API_KEY=...   # your key
+curl -X POST http://127.0.0.1:4603/detect \
+  -H "Authorization: Bearer $OP_API_KEY" -F "image=@your-image.jpg"
 ```
 
 Expected: JSON with a `detections` list. Coordinates are normalized to
