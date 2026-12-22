@@ -1,5 +1,7 @@
 import Foundation
 @preconcurrency import OPPhoneCore
+import Observation
+import Synchronization
 import Testing
 
 @testable import Cropwright
@@ -88,11 +90,13 @@ import Testing
     let key = try #require(rig.uploader.keys.first)
     let session = UploadSession(ledger: CoreLedger(backup: rig.backup), exporter: rig.exporter)
     session.finished(
-      task: 3, description: UploadSession.description(of: key), response: nil, error: URLError(.cancelled))
+      task: 3, description: UploadSession.description(of: try rig.sent(key)), response: nil,
+      error: URLError(.cancelled))
     #expect(try rig.backup.failures(after: nil, limit: 10).items.isEmpty)
     #expect(rig.exporter.holds(key), "the file stays for the next try")
     session.finished(
-      task: 4, description: UploadSession.description(of: key), response: nil, error: URLError(.networkConnectionLost))
+      task: 4, description: UploadSession.description(of: try rig.sent(key)), response: nil,
+      error: URLError(.networkConnectionLost))
     #expect(try rig.backup.failures(after: nil, limit: 10).items.count == 1, "a lost connection still is one")
   }
 
@@ -126,5 +130,52 @@ import Testing
     rig.library.putInAlbum("Trips", Set((0..<10).map { "C/L0/\($0)" }))
     rig.controller.choose(.albums(["Trips"]))
     #expect(await rig.controller.pendingEstimate() == 10)
+  }
+
+  // MARK: Two runs
+
+  /// A second run may start while the first sends its last report; the end of the first must leave it stoppable.
+  /// Answers the second run, held in the read of a file, and the ticks of the first are over.
+  private func secondRunHeldAfterTheFirstEnded(_ rig: BackupRig) async throws -> Task<Void, Never> {
+    let controller = rig.controller
+    let second = Mutex<Task<Void, Never>?>(nil)
+    // The tick of the first pass comes right before its report.
+    withObservationTracking {
+      _ = controller.libraryTick
+    } onChange: {
+      let run = Task { @MainActor in
+        #expect(controller.phase == .finished)
+        rig.library.add(.still("B/L0/001"))
+        rig.writer.hold()
+        await controller.run(.now)
+      }
+      second.withLock { $0 = run }
+    }
+    await controller.run(.now)
+    #expect(await eventually { rig.writer.isWaiting }, "the second run reads its file")
+    #expect(controller.phase == .running)
+    return try #require(second.withLock { $0 })
+  }
+
+  @Test func pausingStopsARunThatStartedWhileTheOneBeforeItSentItsReport() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    let second = try await secondRunHeldAfterTheFirstEnded(rig)
+    await rig.controller.pause()
+    rig.writer.release()
+    await second.value
+    #expect(rig.controller.phase == .stopped)
+    #expect(rig.uploader.keys.isEmpty, "nothing is handed over after the pause")
+  }
+
+  @Test func aPassStopsOnceItsLibraryIsLeftWhicheverTokenItHolds() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    rig.library.holdListing()
+    let pass = Task { await rig.controller.run(.now) }
+    #expect(await eventually { rig.library.isListing })
+    rig.controller.isShutDown = true
+    rig.library.releaseListing()
+    await pass.value
+    #expect(rig.controller.phase == .stopped)
+    #expect(try rig.listed().isEmpty)
   }
 }
