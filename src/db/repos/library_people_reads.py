@@ -31,6 +31,7 @@ from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms,
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos.person_faces import OWNING
 from src.db.repos.video_face_tracks import UNHELD_FACES
+from src.db.search_config import SEARCH_CONFIG
 from src.domain.derived_keys import cache_key
 from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
@@ -340,7 +341,9 @@ class PeopleView:
 NO_VIEW = PeopleView()
 
 
-def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW) -> str:
+def _people_where(
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW, titled: bool = False
+) -> str:
     parts = [
         "e.project_id = :p AND e.kind = 'person' AND e.merged_into IS NULL AND e.member_count > 0"
     ]
@@ -348,6 +351,13 @@ def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView 
         parts.append('NOT e.hidden')
     if named is not None:
         parts.append('e.name IS NOT NULL' if named else 'e.name IS NULL')
+    if titled:
+        # the name against ``:title_q`` (src.domain.title_words.title_prefix_query), a filter on the
+        # rows of the listing index: ix_entity_state_words holds the collections, not the persons
+        parts.append(
+            f"to_tsvector('{SEARCH_CONFIG}', coalesce(e.name, '')) "
+            f"@@ to_tsquery('{SEARCH_CONFIG}', :title_q)"
+        )
     if view.exclude_keys:
         parts.append('e.entity_key <> ALL(CAST(:exclude AS bigint[]))')
     if view.where:
@@ -363,10 +373,10 @@ def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView 
 
 
 def people_total_statement(
-    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW, titled: bool = False
 ) -> Any:
     """The capped count of the listed persons ``view`` leaves in (``ix_entity_state_list``)."""
-    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    where = _people_where(include_hidden=include_hidden, named=named, view=view, titled=titled)
     return text(
         f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
     )
@@ -379,13 +389,22 @@ async def people_total(
     include_hidden: bool,
     named: bool | None,
     view: PeopleView = NO_VIEW,
+    title_q: str | None = None,
 ) -> Total:
     """The listed persons ``view`` leaves in, counted to the cap inside the budget."""
-    statement = people_total_statement(include_hidden=include_hidden, named=named, view=view)
+    statement = people_total_statement(
+        include_hidden=include_hidden, named=named, view=view, titled=title_q is not None
+    )
     counted = await scalar_in_budget(
         session,
         statement,
-        {**view.binds(), 'p': project, 'cap': TOTAL_CAP + 1, 'states': list(OWNING)},
+        {
+            **view.binds(),
+            'p': project,
+            'cap': TOTAL_CAP + 1,
+            'states': list(OWNING),
+            'title_q': title_q,
+        },
         COUNT_BUDGET_MS,
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
@@ -398,10 +417,11 @@ def people_page_statement(
     named: bool | None,
     keyset_sql: str,
     view: PeopleView = NO_VIEW,
+    titled: bool = False,
 ) -> Any:
     """The statement of one people page; ``keyset_sql`` is the cursor's WHERE (empty: first page);
-    ``view`` takes out what an exclusion rule hides."""
-    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    ``view`` takes out what an exclusion rule hides, ``titled`` keeps the names ``:title_q`` matches."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view, titled=titled)
     return text(
         f'SELECT {_CARD}, FALSE AS pinned, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
         f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
@@ -422,13 +442,13 @@ async def lock_pins(session: AsyncSession, project: uuid.UUID) -> None:
 
 
 def pinned_people_statement(
-    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW
+    *, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW, titled: bool = False
 ) -> Any:
     """PP1: the pinned people the list shows, in the order they were pinned (``pinned_at``, then the
     key), at most :data:`PINNED_MAX`. The where-clause is the page's own, so a person the filter or a
     hide rule leaves out is not shown because it is pinned. ``ix_person_details_pinned`` (the project's
     pinned people in order), then each person by ``pk_entity_state``."""
-    where = _people_where(include_hidden=include_hidden, named=named, view=view)
+    where = _people_where(include_hidden=include_hidden, named=named, view=view, titled=titled)
     return text(
         f'SELECT {_CARD}, TRUE AS pinned FROM person_details pd '  # nosec B608  constant fragments; values are bound
         'JOIN entity_state e ON e.entity_key = pd.entity_key '
@@ -445,12 +465,21 @@ async def pinned_people(
     include_hidden: bool,
     named: bool | None,
     view: PeopleView = NO_VIEW,
+    title_q: str | None = None,
 ) -> list[dict[str, Any]]:
     """The pinned people (see :func:`pinned_people_statement`) as person cards."""
-    statement = pinned_people_statement(include_hidden=include_hidden, named=named, view=view)
+    statement = pinned_people_statement(
+        include_hidden=include_hidden, named=named, view=view, titled=title_q is not None
+    )
     rows = await session.execute(
         statement,
-        {**view.binds(), 'p': project, 'states': list(OWNING), 'pinned_max': PINNED_MAX},
+        {
+            **view.binds(),
+            'p': project,
+            'states': list(OWNING),
+            'pinned_max': PINNED_MAX,
+            'title_q': title_q,
+        },
     )
     return [dict(r._mapping) for r in rows]
 
@@ -465,16 +494,29 @@ async def people_page(
     after: Sequence[Any] | None,
     limit: int,
     view: PeopleView = NO_VIEW,
+    title_q: str | None = None,
 ) -> list[dict[str, Any]]:
     """Up to ``limit`` person cards after the cursor, with the keys a cursor is made of; what
     ``view`` hides is left out."""
     clause = keyset_clause(sort, after)
     statement = people_page_statement(
-        sort, include_hidden=include_hidden, named=named, keyset_sql=clause.sql, view=view
+        sort,
+        include_hidden=include_hidden,
+        named=named,
+        keyset_sql=clause.sql,
+        view=view,
+        titled=title_q is not None,
     )
     rows = await session.execute(
         statement,
-        {**view.binds(), 'p': project, 'limit': limit, 'states': list(OWNING), **clause.params},
+        {
+            **view.binds(),
+            'p': project,
+            'limit': limit,
+            'states': list(OWNING),
+            'title_q': title_q,
+            **clause.params,
+        },
     )
     return [dict(r._mapping) for r in rows]
 

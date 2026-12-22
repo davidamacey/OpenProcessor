@@ -5210,6 +5210,32 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CaldavConnection": {
+        "additionalProperties": false,
+        "description": "``GET {L}/calendar/accounts/{account_id}/caldav``: where a CalDAV account connects and as whom,\nfor the reconnect form. It never carries the password.",
+        "examples": [
+          {
+            "server_url": "https://dav.example.org/",
+            "username": "anna"
+          }
+        ],
+        "properties": {
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "username"
+        ],
+        "title": "CaldavConnection",
+        "type": "object"
+      },
       "CaldavRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/calendar/accounts/caldav``. The password is written once and never served.",
@@ -28885,6 +28911,20 @@
             "default": null,
             "description": "True: named people only; false: unnamed.",
             "title": "Named"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "title": "Q"
           },
           "sort": {
             "default": "photos",

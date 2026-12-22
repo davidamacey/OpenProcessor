@@ -15,7 +15,7 @@ timeline", "Music and slideshow renders", "Events and trips".
 | Area | Routes |
 |---|---|
 | Events | `GET {L}/events`, `GET {L}/events/{event_id}`, `POST {L}/events/rebuild` |
-| Calendar accounts | `GET {L}/calendar/accounts`; `POST .../accounts/google/start`, `.../google/complete`, `.../caldav`, `.../ics`; `DELETE .../accounts/{account_id}`; `POST .../accounts/{account_id}/sync`; `GET`/`PATCH .../accounts/{account_id}/sources` |
+| Calendar accounts | `GET {L}/calendar/accounts`; `POST .../accounts/google/start`, `.../google/complete`, `.../caldav`, `.../ics`; `GET .../accounts/{account_id}/caldav` (server and user name of a CalDAV account, never the password); `DELETE .../accounts/{account_id}`; `POST .../accounts/{account_id}/sync`; `GET`/`PATCH .../accounts/{account_id}/sources` |
 | Calendar matches | `GET {L}/calendar/events`, `GET {L}/calendar/matches`, `POST .../matches/{match_id}/accept`, `.../reject`, `PUT {L}/calendar/events/{calendar_event_id}/person` |
 | Holidays | `GET {L}/holidays` |
 | Memories | `GET {L}/memories`; `POST {L}/memories/build`; `POST {L}/memories/from_prompt`; `GET`/`PATCH {L}/memories/{memory_id}`; `POST {L}/memories/{memory_id}/photos/remove`; `POST {L}/memories/{memory_id}/ready`; `POST {L}/memories/{memory_id}/refresh`; `GET {L}/featured` |

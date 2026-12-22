@@ -133,7 +133,8 @@ tests that each run the real installer script for seconds. The default `load` mo
 contiguous block of the collection and cannot take a block back, so the installer folder ended up on two
 workers while the other fourteen were idle; one run took 86 minutes at `-n 16` and was still going, replaying
 the schedulers on its per-test times gives 4,562 s for `load` against 2,260 s for `worksteal` (2,117 s is the
-floor, total test seconds over workers). Measured on a 16-core slice of the tier, `-n 16` was as fast as `-n 24` and
+floor, total test seconds over workers). So a run that gives `-n` and names no `--dist` gets `worksteal`
+(`tests/fixtures/db_xdist_grouping.py`); name `--dist load` to get xdist's own default. Measured on a 16-core slice of the tier, `-n 16` was as fast as `-n 24` and
 `-n 8` took about 1.7 times longer, so give a worker to every core and no more: each extra worker collects the
 whole tree again (about two minutes of CPU) before it runs a test. Do not use `worksteal` with `-m db`: it splits
 a module over workers, and each rebuilds the module's seed (the db tier keeps `loadfile` on its own, see below).

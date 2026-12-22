@@ -11,6 +11,13 @@ raises the quality flags; the client only shows what it is served. Frozen test-h
 excluded items are never counted. Examples assume `API=http://localhost:4603` and project
 `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Sort
 
 `sort` takes an id from the response's `sort_options` (default `size_desc`). A card without
@@ -51,7 +58,7 @@ means the read hit `max_clusters`. While a run's counts are still being written 
 `filling: true` with no cards and a served message.
 
 ```bash
-curl -s "$API/curation/projects/cars/clusters?sort=label_agreement_asc&flag=label_disagreement&min_size=20&limit=24"
+curl -s -H "$AUTH" "$API/curation/projects/cars/clusters?sort=label_agreement_asc&flag=label_disagreement&min_size=20&limit=24"
 ```
 
 ## Card fields

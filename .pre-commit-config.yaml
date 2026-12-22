@@ -619,7 +619,7 @@ repos:
         language: system
         pass_filenames: true
         require_serial: true
-        files: ^engine/
+        files: ^(engine/|models/[^/]+/config\.pbtxt$)
         exclude: ^engine/video_engine/
       # The device tests sit behind features no other gate turns on (`gpu-tests`, `kernels`), so they were never
       # compiled between waves: a change to `NativeConfig` broke the video rig unseen. This compiles them

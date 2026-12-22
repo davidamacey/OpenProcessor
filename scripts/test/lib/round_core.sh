@@ -479,7 +479,9 @@ tier_run() {
     start=$(date -u +%FT%TZ)
     export_tier_inputs "$tier"
     # the acceptance run makes its work folder with mktemp: in the round's folder it is part of the evidence
-    if tier_get "$tier" paths | grep -qx scripts/release/acceptance_run.sh; then
+    local tier_paths
+    tier_paths=$(tier_get "$tier" paths)
+    if grep -qx scripts/release/acceptance_run.sh <<< "$tier_paths"; then
         mkdir -p "$OUT/tmp/$tier"
         TMPDIR="$OUT/tmp/$tier" "$fn"
     else

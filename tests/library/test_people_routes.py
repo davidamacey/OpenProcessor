@@ -110,6 +110,20 @@ def test_hidden_named_and_the_other_sorts(world: PeopleWorld) -> None:
 
 
 @pytest.mark.db
+def test_typed_words_keep_the_people_whose_name_has_them(world: PeopleWorld) -> None:
+    w = world
+    ada, bea, cy = _three(w)
+    _named(w, ada, 'Ada Lovelace')
+    _named(w, bea, 'Béatrice Ada')
+    _named(w, cy, 'Cyrus')
+    found = _people(w, q='ada', named=True)
+    assert [c.name for c in found.people] == ['Ada Lovelace', 'Béatrice Ada']
+    assert (found.total, found.total_capped) == (2, False)
+    assert [c.name for c in _people(w, q='beat ad').people] == ['Béatrice Ada']
+    assert _people(w, q='lace').people == []  # the beginnings of words, not their middles
+
+
+@pytest.mark.db
 def test_a_person_by_id_follows_merges_and_a_deleted_person_is_not_found(
     world: PeopleWorld,
 ) -> None:

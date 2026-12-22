@@ -13,16 +13,15 @@ type Release = {
 
 const STAGE_LABEL: Record<string, string> = {
   shipped: 'Shipped',
-  now: 'In progress',
   next: 'Planned',
   later: 'Later',
+  research: 'Research',
+  parked: 'Parked',
 };
 
 /**
- * Data-driven roadmap. Cropwright has no issue-tracker generator (unlike
- * a sister project's roadmap.json, which a similar generator regenerates),
- * so `src/data/roadmap.json` is hand-maintained — edit the JSON, never this
- * component, when scope changes.
+ * Lists and counts of the roadmap. `src/data/roadmap.json` is generated from the
+ * feature index in `docs/design/README.md` by `scripts/docs/build_roadmap.py`.
  */
 export default function RoadmapView(): React.JSX.Element {
   const releases = roadmapData.releases as Release[];
@@ -35,7 +34,9 @@ export default function RoadmapView(): React.JSX.Element {
             <span className={clsx(styles.stage, styles[`stage-${r.stage}`])}>
               {STAGE_LABEL[r.stage] ?? r.stage}
             </span>
-            <h2>{r.version}</h2>
+            <h2>
+              {r.version} ({r.items.length})
+            </h2>
           </div>
           <h3>{r.headline}</h3>
           <p>{r.summary}</p>

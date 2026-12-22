@@ -1,4 +1,4 @@
-"""A run that selects ``db`` tests under xdist distributes them by file.
+"""Which xdist distribution mode a run gets: ``loadfile`` for ``db`` tests, else ``worksteal`` for a bare ``-n``.
 
 A ``db`` module's fixtures build its data once per worker that runs one of its tests, and the plan
 tests seed up to 5,000,000 rows per module. With xdist's default ``--dist load`` a module's tests
@@ -30,9 +30,15 @@ file, so every worker computes the same one.
 pytest-xdist 3.8 writes the group into ``item._nodeid`` and pytest 9.2 reads ``nodeid`` from ``_id``:
 the mark is silently ignored.
 
-The mode changes only when xdist chose its default (``load``) and the ``-m`` expression selects a
-test that carries nothing but the ``db`` marker; a run without ``db`` tests, ``--dist each``,
-``loadscope`` and the rest stay the caller's decision.
+The mode changes to ``loadfile`` only when xdist chose its default (``load``) and the ``-m`` expression
+selects a test that carries nothing but the ``db`` marker; ``--dist each``, ``loadscope`` and the rest stay
+the caller's decision.
+
+Every other run that gives ``-n`` and names no mode gets ``worksteal``. ``load`` hands each worker a
+contiguous block of the collection and cannot take a block back; the installer tests run the real installer
+for seconds each and sit in one block, so they landed on a few workers while the others were idle and the run
+ended in a long serial tail. ``worksteal`` lets an idle worker take queued tests from the others (the same
+page). ``make test`` and ``scripts/test/round.sh`` name the mode themselves; this covers every other run.
 """
 
 from __future__ import annotations
@@ -119,6 +125,18 @@ def _build_seconds(config: pytest.Config) -> dict[str, float]:
 def _file_build_seconds(file: str, by_module: dict[str, float]) -> float:
     dotted = file.removesuffix('.py').replace('/', '.')
     return by_module.get(dotted, by_module.get(dotted.rsplit('.', 1)[-1], 0.0))
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_cmdline_main(config: pytest.Config) -> None:
+    # Runs before xdist's own `pytest_cmdline_main` turns a bare `-n` into `load`: the one moment "no mode
+    # named" can still be told from `--dist load`. `numprocesses` is absent with `-p no:xdist`.
+    if (
+        getattr(config.option, 'numprocesses', None)
+        and config.option.dist == 'no'
+        and not selects_db(config.option.markexpr)
+    ):
+        config.option.dist = 'worksteal'
 
 
 @pytest.hookimpl(tryfirst=True)

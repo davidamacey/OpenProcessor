@@ -22,6 +22,7 @@ import type {
   CalendarSourceToggle,
   BirthdayLink,
   BirthdayLinkRequest,
+  CaldavConnection,
   CaldavRequest,
   Event,
   Events,
@@ -112,6 +113,19 @@ export function connectCaldav(body: CaldavRequest): Promise<CalendarAccount> {
     method: 'POST',
     ...json(body),
   });
+}
+
+/** `GET {L}/calendar/accounts/{account_id}/caldav`: the server address and user name a CalDAV
+ *  account was connected with, never the password. */
+export function getCaldavConnection(
+  accountId: string,
+  signal?: AbortSignal,
+): Promise<CaldavConnection> {
+  return apiFetch<CaldavConnection>(
+    `${scoped()}/library/calendar/accounts/${encodeURIComponent(accountId)}/caldav`,
+    {},
+    signal,
+  );
 }
 
 /** `DELETE {L}/calendar/accounts/{account_id}`: disconnects; with `purge` the stored events and

@@ -5,6 +5,13 @@ title: Capture metadata, location and privacy
 
 # Capture metadata, location and privacy
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## What ingest reads
 
 ExifTool (a few long-lived processes per worker) reads the capture time (local and
@@ -32,7 +39,7 @@ keeps:
 Default `store`; a project upgraded from 0.6.0 starts at `drop`.
 
 ```bash
-curl -X PUT $API/curation/projects/demo/location_policy \
+curl -H "$AUTH" -X PUT $API/curation/projects/demo/location_policy \
   -H 'content-type: application/json' -d '{"location_policy": "drop"}'
 ```
 

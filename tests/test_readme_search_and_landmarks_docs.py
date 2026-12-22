@@ -1,21 +1,20 @@
-"""README/CLAUDE.md doc
-examples must match the real API.
+"""Doc examples of the search and face routes must match the real API.
 
-Two mismatches:
+The README links to the core API reference (``docs-site/docs/api-reference/core.mdx``), which holds
+the examples.
 
-1. README's Python and cURL ``POST /search/text`` examples posted a JSON
-   body (``{"query": ..., "top_k": ...}``). The route
-   (``src.routers.search.image_text.search_by_text``) only ever read ``text`` and
-   ``top_k`` as *query* parameters -- following the README verbatim 422s
-   with ``loc: ['query', 'text'], msg: 'Field required'``.
-2. README's and CLAUDE.md's Face Recognition Response example showed
-   ``landmarks`` as 5 ``[x, y]`` pairs. The wire model
-   (``src.routers.faces.FaceBox.landmarks``) is
-   ``list[float]``: a flat 10-element list.
+Two mismatches are pinned:
 
-This introspects the real route signature and the real Pydantic field
-type (source of truth) and asserts the shipped docs describe that shape,
-not a hardcoded expectation that could drift the same way the docs did.
+1. ``POST /search/text`` examples once posted a JSON body (``{"query": ..., "top_k": ...}``). The
+   route (``src.routers.search.image_text.search_by_text``) only reads ``text`` and ``top_k`` as
+   *query* parameters, so following such an example answers 422 with
+   ``loc: ['query', 'text'], msg: 'Field required'``.
+2. The Face Recognition response example showed ``landmarks`` as 5 ``[x, y]`` pairs. The wire model
+   (``src.routers.faces.FaceBox.landmarks``) is ``list[float]``: a flat 10-element list.
+
+This introspects the real route signature and the real Pydantic field type (source of truth) and
+asserts the shipped docs describe that shape, not a hardcoded expectation that could drift the same
+way the docs did.
 """
 
 from __future__ import annotations
@@ -27,7 +26,6 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-README = (REPO_ROOT / 'README.md').read_text()
 CLAUDE_MD = (REPO_ROOT / 'CLAUDE.md').read_text()
 CORE_API_DOC = (REPO_ROOT / 'docs-site' / 'docs' / 'api-reference' / 'core.mdx').read_text()
 
@@ -65,13 +63,17 @@ def test_readme_python_example_uses_query_params_for_search_text() -> None:
 
 
 def test_readme_curl_example_uses_query_params_for_search_text() -> None:
-    section = README[README.index('# Text Search') :][:300]
-    assert 'search/text?text=' in section, (
-        f"README's cURL /search/text example must use ?text=... :\n{section}"
-    )
-    assert '"query"' not in section, (
-        'README cURL example still posts a JSON {"query": ...} body for /search/text, which 422s.'
-    )
+    examples = [
+        line
+        for line in CORE_API_DOC.splitlines()
+        if line.startswith('curl') and '/search/text' in line
+    ]
+    assert examples, 'core.mdx has no cURL example of /search/text'
+    for line in examples:
+        assert 'search/text?text=' in line, (
+            f'the cURL /search/text example must use ?text=... : {line}'
+        )
+        assert '"query"' not in line
 
 
 def _face_landmarks_field_type() -> object:
@@ -104,7 +106,7 @@ def _assert_landmarks_example_is_flat(doc_text: str, doc_name: str) -> None:
 
 
 def test_readme_face_recognition_example_landmarks_are_flat() -> None:
-    _assert_landmarks_example_is_flat(README, 'README.md')
+    _assert_landmarks_example_is_flat(CORE_API_DOC, 'core.mdx')
 
 
 def test_claude_md_face_recognition_example_landmarks_are_flat() -> None:

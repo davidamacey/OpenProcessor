@@ -65,8 +65,8 @@ cancels the uploads under way, keeps everything waiting in the queue and stops "
 passes and the scheduled work until you resume; Resume carries on from where it stopped. The switch survives
 closing the app and a restart. The status says "Paused".
 
-**Choosing what to back up.** Ticking albums (or "All photos") changes nothing by itself. "Review and start" asks first:
-"43 items · about 1.2 GB" with Start backup and Cancel. The size is what PhotoKit gives for each resource (iOS 27 and later);
+**Choosing what to back up.** Ticking albums (iPhone) or folders (Android), or choosing all of them, changes nothing by itself. "Review and start" asks first:
+"43 items · about 1.2 GB" with Start backup and Cancel. The size is what PhotoKit gives for each resource (iOS 27 and later), on Android what the media store gives;
 an original that is only in iCloud is not guessed, the question says "at least ... size unknown for some", or "size
 unknown". Nothing is sent until you tap Start backup, and Cancel keeps the choice that was in force. After that, new
 photos in the confirmed choice back up with no question. The newest capture goes first, as in Google Photos and

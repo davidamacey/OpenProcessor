@@ -49,8 +49,8 @@ browser / phone / curl
   beat (and, with the curation tier, the two stream workers), and answers to the name `api-py` too; the table
   below lists the services of the scale layout. See [Deployment, tiers and the CLI](./deployment.mdx).
 - **`api-py`**. The FastAPI app: `src/main.py` builds the app, `src/app/factory.py::create_app` mounts
-  the core routers, their `/v1` twins and the `/curation` routers. The contract is
-  `contracts/openapi/core.json` (106 operations) and `contracts/openapi/curation.json` (844). See
+  the core routers and the `/curation` routers. The contract is
+  `contracts/openapi/core.json` (54 operations) and `contracts/openapi/curation.json` (877). See
   [Contracts](./contracts.mdx).
 - **`phone-upload`**. tusd (resumable uploads for the phone app) on its own port; its blocking hooks
   call `api-py` (`/internal/phone/v1/upload_hooks`) with the client's `Authorization` forwarded.

@@ -28,6 +28,7 @@ from src.schemas.curation.library_organise import (
     LibraryWire,
     ObjectCount,
     PageQuery,
+    TitledPageQuery,
     collect_wire_models,
     example,
     page_example,
@@ -49,7 +50,7 @@ OTHER_PERSON_ID = '1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22'
 # --- people -----------------------------------------------------------------
 
 
-class PeopleQuery(PageQuery):
+class PeopleQuery(TitledPageQuery):
     model_config = example(include_hidden=False, named=True, sort='photos', limit=100)
 
     include_hidden: bool = False

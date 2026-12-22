@@ -12,6 +12,13 @@ container in the stack, a server on the host or LAN, or a hosted API.
 
 Examples assume `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions; creating, changing, probing and deleting endpoints and selecting a local model also need **Administer**.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Endpoint:** a named, versioned record (`base_url`, `model`, request limits). The API
@@ -63,7 +70,7 @@ Per project: `GET /curation/projects/{project}/vlm/endpoints/active`,
 `validate` never writes and always answers 200; `probe=true` also contacts the endpoint.
 
 ```bash
-curl -s -X POST "$API/curation/vlm/endpoints/validate?probe=true" \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints/validate?probe=true" \
   -H 'Content-Type: application/json' \
   -d '{"body": {"base_url": "http://host.docker.internal:8012/v1",
         "model": "my-vision-model", "api_key_ref": "secret:my_server"}}'
@@ -91,17 +98,17 @@ Names match `^[a-z0-9][a-z0-9_.-]{1,63}$`; `env`, `off`, `none`, `default`, `loc
 `active`, `schema`, `validate`, `deactivate` and names starting with `_` are reserved.
 
 ```bash
-curl -s -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
   -d '{"name": "host-vlm", "description": "vLLM on the host",
        "body": {"base_url": "http://host.docker.internal:8012/v1", "model": "my-vision-model"}}'
 # new revision (changes nothing a project runs until re-activated)
-curl -s -X PUT "$API/curation/vlm/endpoints/host-vlm" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X PUT "$API/curation/vlm/endpoints/host-vlm" -H 'Content-Type: application/json' \
   -d '{"expected_revision": 1, "body": {"base_url": "http://host.docker.internal:8012/v1",
        "model": "my-vision-model", "max_images_per_call": 4}}'
-curl -s -X POST "$API/curation/vlm/endpoints/env/clone" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints/env/clone" -H 'Content-Type: application/json' \
   -d '{"new_name": "env-copy"}'
-curl -s -X DELETE "$API/curation/vlm/endpoints/host-vlm?expected_revision=2"
-curl -s -X POST "$API/curation/vlm/endpoints/host-vlm/probe"
+curl -s -H "$AUTH" -X DELETE "$API/curation/vlm/endpoints/host-vlm?expected_revision=2"
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints/host-vlm/probe"
 ```
 
 Register answers 201 with `body`, `revision`, `etag`, `locality`, `last_probe`,
@@ -113,7 +120,7 @@ extra concurrent probes get 429 `probe_busy`.
 ## Activate for a project
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/vlm/endpoints/host-vlm/activate" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/vlm/endpoints/host-vlm/activate" \
   -H 'Content-Type: application/json' \
   -d '{"revision": null, "acknowledge_external": false, "force": false, "expected_active": null}'
 ```
@@ -127,10 +134,10 @@ against the active prompt pack and region profile. The response has `active`, `s
 a quiet point, so `applied` can lag briefly.
 
 ```bash
-curl -s "$API/curation/projects/cars/vlm/endpoints/active"
-curl -s -X POST "$API/curation/projects/cars/vlm/endpoints/deactivate" \
+curl -s -H "$AUTH" "$API/curation/projects/cars/vlm/endpoints/active"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/vlm/endpoints/deactivate" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
-curl -s -X POST "$API/curation/projects/cars/vlm/endpoints/active/rollback" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/vlm/endpoints/active/rollback" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
 ```
 
@@ -148,8 +155,8 @@ default for that run only.
 When the stack runs its own vLLM container, the catalog lists what it can serve.
 
 ```bash
-curl -s "$API/curation/vlm/catalog"
-curl -s "$API/curation/vlm/local"
+curl -s -H "$AUTH" "$API/curation/vlm/catalog"
+curl -s -H "$AUTH" "$API/curation/vlm/local"
 ```
 
 An entry has `id`, `hf_repo`, `license`, `gated`, `vram_gb`, `context_max`, `max_images`,
@@ -161,7 +168,7 @@ pairing warnings.
 The API cannot restart containers. Selecting records the request and the host applies it:
 
 ```bash
-curl -s -X POST "$API/curation/vlm/local/select" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/local/select" -H 'Content-Type: application/json' \
   -d '{"catalog_id": "<id from the catalog>", "force": false}'
 ```
 
@@ -233,7 +240,7 @@ parameter shows up as `vlm_http_error` with the provider's message.
 **vLLM** (the `vlm` service or your own server). Sources: vLLM "OpenAI-Compatible Server" docs.
 
 ```bash
-curl -s -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
   -d '{"name": "host-vllm", "body": {"provider": "vllm",
        "base_url": "http://host.docker.internal:8012/v1", "model": "my-vision-model"}}'
 ```
@@ -243,7 +250,7 @@ curl -s -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json
 register without `api_key_ref`. Pull the model first (`ollama pull <model>`).
 
 ```bash
-curl -s -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
   -d '{"name": "ollama-vision", "body": {"provider": "ollama",
        "base_url": "http://host.docker.internal:11434/v1", "model": "<a vision model you pulled>"}}'
 ```
@@ -254,7 +261,7 @@ rejected with 400, `temperature` below 1 is rejected on current models, and `/mo
 Write the key with `openprocessor vlm key set anthropic`, never inline.
 
 ```bash
-curl -s -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/vlm/endpoints" -H 'Content-Type: application/json' \
   -d '{"name": "claude", "body": {"provider": "anthropic",
        "base_url": "https://api.anthropic.com/v1", "model": "claude-haiku-5-5",
        "api_key_ref": "secret:anthropic", "allow_external": true}}'
@@ -286,8 +293,8 @@ unvalidated suggestions (`class_source: "vlm"`), excluded from export and the te
 until a human validates them.
 
 ```bash
-curl -s "$API/curation/projects/cars/vlm/policy"
-curl -s -X PUT "$API/curation/projects/cars/vlm/policy" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" "$API/curation/projects/cars/vlm/policy"
+curl -s -H "$AUTH" -X PUT "$API/curation/projects/cars/vlm/policy" -H 'Content-Type: application/json' \
   -d '{"expected_revision": 0, "scope": "representatives", "per_cluster": 5,
        "max_crops_per_day": 2000}'
 ```

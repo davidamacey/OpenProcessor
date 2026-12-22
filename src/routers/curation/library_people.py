@@ -88,7 +88,8 @@ _THUMBNAIL_HEADERS = {'Cache-Control': KEYED_PRIVATE}
 
 @router.get('/library/people', response_model=People, tags=[TAG], dependencies=FACES_ON)
 async def list_people(session: DbSessionDep, q: Annotated[PeopleQuery, Query()]) -> People:
-    """The people with at least one photo, most photos first (or by name, or most recently changed).
+    """The people with at least one photo, most photos first (or by name, or most recently changed);
+    `q` keeps those whose name has a word beginning with each typed word, ignoring case and accents.
     A person whose faces were all moved away is not listed; its id still answers."""
     try:
         return await listing.list_people(session, current_project_id(), q)

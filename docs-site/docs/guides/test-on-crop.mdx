@@ -11,6 +11,13 @@ item. They return what the production code path would have produced.
 
 Examples assume `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Draft or saved.** The subject is a saved pack or profile (name and optional revision), a
@@ -33,7 +40,7 @@ Examples assume `API=http://localhost:4603` and project `cars`.
 ## Test a prompt pack
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/prompt_packs/test" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/prompt_packs/test" \
   -H 'Content-Type: application/json' \
   -d '{"pack_name": "vehicle_wheel", "pack_revision": null, "draft": null,
        "call": "combined", "crop_ids": ["CROP_A", "CROP_B"],
@@ -73,7 +80,7 @@ the whole result) and for a skipped item (`skipped` gives the reason, such as `c
 ## Test a region profile
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/region_profiles/test" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/test" \
   -H 'Content-Type: application/json' \
   -d '{"crop_id": "CROP_A", "profile_name": "vehicle_wheel", "profile_revision": null,
        "draft": null, "segmenter_text_prompt": "wheel, tire", "verify": true,

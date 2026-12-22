@@ -21,6 +21,13 @@ of them. It needs no running stack. On an installed directory, use
 (groups: `preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`).
 Weights you download land in the model cache, `cache/pytorch_models/` (or `OP_MODEL_CACHE_DIR`), which both the export and the API containers mount.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Administer** permission (loading a model) and **Use the models** (detect).
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## What the frame engine loads by default
 
 A missing model leaves that one model
@@ -53,10 +60,11 @@ model below loads on the first call that needs it; see [Ingest load profile](../
 | `mobileclip` | `./openprocessor models install --only mobileclip` | MobileCLIP's image and text encoders (Apple's research license, see `ATTRIBUTION.md`). A core install installs them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE. Until their weights pair is published the group reports `unavailable` (exit code 3) |
 | `ocr` | `./openprocessor models install --only ocr` | The verified PP-OCRv6 detector and recognizer pairs |
 
-Nothing is built at install: each model's verified weights are copied into `models/<name>/1/` and the frame
-engine loads its preload list at start. `make models-list` shows what exists and what the engine has loaded.
+Each model's verified weights are copied into `models/<name>/1/`, then the [TensorRT engines](#tensorrt-engines)
+are built for the install's card (none with `--executor rust`); the frame engine loads its start list when it starts. `make models-list` shows what exists and what the engine has loaded.
 
-A model install is a download and a hash check, so the whole set takes minutes; time it on your link.
+A model install is a download and a hash check, followed by the engine build, which takes the longer part; how long depends
+on your link and card.
 
 ## TensorRT engines
 
@@ -141,8 +149,8 @@ converter's export recipe differs (`src/domain/model_families.py`). Upload a YOL
 ```bash
 docker compose -p openprocessor run --rm --no-deps -T model-export bash -c \
   'cd /app/export && python -m weights.yolo convert /app/pytorch_models/yolo26s.pt --out /app/models/yolo26_small/1 --name yolo26_small'
-curl -X POST http://localhost:4603/models/yolo26_small/load
-curl -X POST "http://localhost:4603/detect?model_name=yolo26_small" -F "image=@photo.jpg"
+curl -H "$AUTH" -X POST http://localhost:4603/models/yolo26_small/load
+curl -H "$AUTH" -X POST "http://localhost:4603/detect?model_name=yolo26_small" -F "image=@photo.jpg"
 ```
 
 Models load and unload at runtime through `POST /models/{name}/load` and

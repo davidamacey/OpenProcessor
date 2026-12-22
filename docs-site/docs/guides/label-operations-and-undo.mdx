@@ -10,6 +10,13 @@ them from the server, item by item, long after the browser tab that made it is g
 never reverts a later human edit. Examples assume `API=http://localhost:4603` and project
 `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions; the library operations need **Read libraries** and **Change libraries** instead.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## What is recorded
 
 `PUT .../crops/batch_label` and `POST .../crops/move` (with `crop_ids` or a `selection`) each
@@ -31,8 +38,8 @@ same `op_id`.
 ## List operations
 
 ```bash
-curl -s "$API/curation/projects/cars/label_ops?limit=20&undoable=true"
-curl -s "$API/curation/projects/cars/label_ops?limit=50&cursor=$NEXT"   # older page
+curl -s -H "$AUTH" "$API/curation/projects/cars/label_ops?limit=20&undoable=true"
+curl -s -H "$AUTH" "$API/curation/projects/cars/label_ops?limit=50&cursor=$NEXT"   # older page
 ```
 
 Newest first (`limit` 1 to 50, default 20; `undoable=true` keeps only undoable ones). Per
@@ -45,9 +52,9 @@ operation is undoable while `current` is above zero and it is not being written 
 ## Undo (dry run first)
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/label_ops/$OP/undo" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/label_ops/$OP/undo" \
   -H 'Content-Type: application/json' -d '{}'                  # dry run, writes nothing
-curl -s -X POST "$API/curation/projects/cars/label_ops/$OP/undo" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/label_ops/$OP/undo" \
   -H 'Content-Type: application/json' -d '{"dry_run": false}'
 ```
 
@@ -96,10 +103,10 @@ change, a clean-up merge. The **History** button in the library's top bar opens 
 - **Mine** keeps the operations you made; **Everyone** lists all of them. An operation that wrote no change of its own is nobody's, so **Mine** never shows it.
 
 ```bash
-curl -s "$API/curation/projects/holiday/library/operations?limit=20&kinds=trash&kinds=annotate"
-curl -s "$API/curation/projects/holiday/library/operations?mine=true"
-curl -s "$API/curation/projects/holiday/library/operations/$OP?limit=50"      # one operation and its photos
-curl -s -X POST "$API/curation/projects/holiday/library/operations/$OP/undo"
+curl -s -H "$AUTH" "$API/curation/projects/holiday/library/operations?limit=20&kinds=trash&kinds=annotate"
+curl -s -H "$AUTH" "$API/curation/projects/holiday/library/operations?mine=true"
+curl -s -H "$AUTH" "$API/curation/projects/holiday/library/operations/$OP?limit=50"      # one operation and its photos
+curl -s -H "$AUTH" -X POST "$API/curation/projects/holiday/library/operations/$OP/undo"
 ```
 
 `kinds` is repeated and takes the kinds the list serves; an unknown kind is `422`. `mine` needs a signed-in

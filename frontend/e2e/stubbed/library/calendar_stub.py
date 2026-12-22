@@ -438,6 +438,11 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
     stub.on('POST', rf'{base}/google/start$', lambda *_: _oauth_start(data))
     stub.on('POST', rf'{base}/google/complete$', complete)
     stub.on('POST', rf'{base}/ics$', ics)
+    stub.on(
+        'GET',
+        rf'{base}/(?P<id>[^/]+)/caldav$',
+        lambda *_: library_model('CaldavConnection'),
+    )
     stub.on('DELETE', rf'{base}/(?P<id>[^/]+)$', disconnect)
     stub.on('GET', rf'{base}/(?P<id>[^/]+)/sources$', sources)
     stub.on('PATCH', rf'{base}/(?P<id>[^/]+)/sources$', toggle)

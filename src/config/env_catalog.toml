@@ -757,8 +757,8 @@ kind = "tuning"
 default = "600"
 summary = "Seconds an outlier computation is cached."
 detail = """
-A project turns automatic clustering off with the ingest policy field clustering.automatic=false (no ingest
-placement, no refresh, no idle retrain).
+A project turns automatic clustering off with the `clustering` stage of its processing choice (no ingest
+placement, no refresh).
 """
 service = "api"
 
