@@ -557,27 +557,44 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
         body = request.post_data_json
         data.writes.append(('RENDER', m.group(1), body))
         render_id = f'render-{next(renders)}'
-        data.renders[render_id] = {'preset': body['preset']}
+        data.renders[render_id] = {'memory_id': m.group(1), 'preset': body['preset']}
         return 202, model('RenderStarted', render_id=render_id, job_id=f'job-{render_id}')
 
     stub.on('POST', r'/library/memories/([^/]+)/renders$', start)
 
-    def read_render(_r: Any, m: Any) -> Any:
-        render_id = m.group(1)
-        n = data.render_reads[render_id] = data.render_reads.get(render_id, 0) + 1
+    def render_now(schema: str, render_id: str, **over: Any) -> dict[str, Any]:
+        """A render as it stands after the reads so far; only a read of the render itself moves it on."""
+        n = max(1, data.render_reads.get(render_id, 0))
         status = data.render_script[min(n, len(data.render_script)) - 1]
         done = status == 'done'
         return model(
-            'Render',
+            schema,
             render_id=render_id,
             status=status,
             duration_s=19.2 if done else None,
             size_bytes=4_800_000 if done else None,
             file_url=f'{L}/renders/{render_id}/file' if done else None,
             encoder='cpu' if status != 'queued' else None,
+            **over,
+        )
+
+    def read_render(_r: Any, m: Any) -> Any:
+        render_id = m.group(1)
+        data.render_reads[render_id] = data.render_reads.get(render_id, 0) + 1
+        return render_now('Render', render_id)
+
+    def memory_renders(_r: Any, m: Any) -> Any:
+        made = [(i, r) for i, r in data.renders.items() if r['memory_id'] == m.group(1)]
+        return model(
+            'MemoryRenders',
+            renders=[
+                render_now('MemoryRender', i, preset=r['preset'], job_id=f'job-{i}')
+                for i, r in reversed(made)
+            ],
         )
 
     stub.on('GET', r'/library/renders/([^/]+)$', read_render)
+    stub.on('GET', r'/library/memories/([^/]+)/renders$', memory_renders)
     stub.on(
         'GET',
         r'/jobs/(job-render-\d+)$',
