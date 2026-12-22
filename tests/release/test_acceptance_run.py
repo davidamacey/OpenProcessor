@@ -187,16 +187,21 @@ class Fake:
                 fake.auth.append(self.headers.get('Authorization'))
                 fake.query = parse_qs(urlsplit(self.path).query)
                 code, body = fake.routes.get((self.command, path), (404, {'detail': 'nf'}))
-                if callable(body):  # (payload) or (payload, query)
+                headers: dict[str, str] = {}
+                if callable(body):  # (payload) or (payload, query); may add the answer's headers
                     wants_query = cast('Any', body).__code__.co_argcount == 2
-                    code, body = body(payload, fake.query) if wants_query else body(payload)
+                    answer = body(payload, fake.query) if wants_query else body(payload)
+                    code, body, *more = answer
+                    headers = more[0] if more else {}
                 raw = body if isinstance(body, str) else json.dumps(body)
                 self.send_response(code)
+                for name, value in headers.items():
+                    self.send_header(name, value)
                 self.send_header('Content-Length', str(len(raw.encode())))
                 self.end_headers()
                 self.wfile.write(raw.encode())
 
-            do_GET = do_POST = do_PUT = do_DELETE = _do  # noqa: N815  # http.server dispatches on these exact method names
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _do  # noqa: N815  # http.server dispatches on these exact method names
 
             def log_message(self, *a: object) -> None:
                 pass
