@@ -7,8 +7,8 @@ gradle, and `junit_from_xcresult.py` for iOS), the written skip list (`scripts/d
 by `gate_skips.py`) and the run's `head.txt`, prints one table and exits:
 
   0  every tier ran tests, no failure, every skip is covered, the tree was clean at the expected head
-  1  a test failed or errored, a skip-list entry is stale (`--stale`), the tree was dirty, or the head
-     is not the expected one
+  1  a test failed or errored, a tier was not run as a known red, a skip-list entry is stale (`--stale`), the
+     tree was dirty, or the head is not the expected one
   4  NOT MEASURED: a tier has no junit (NOT RUN), a junit file is unreadable, a tier ran zero tests, a
      test skipped without a covering line, a covering tier did not pass the same test, or a collected
      test never ran
@@ -34,7 +34,9 @@ with `--round DIR` the tiers are the rows of the tier list (`tiers.toml` in `scr
 ids the tier selected (`gate_collect_ids.sh` for pytest; for the other kinds the ids as the junit names
 them, `<classname>::<name>`); a pytest or nextest tier without that file is NOT MEASURED.
 `--status FILE` is the round's `status.tsv` (`<tier> <TAB> <exit code> ...`, the last line of a tier wins): a runner that
-exited non-zero while its report shows no failure is red (the report and the exit code disagree). A round proves its
+exited non-zero while its report shows no failure is red (the report and the exit code disagree). A tier whose row
+says `NOT RUN: known red: <reason>` (status 5, `scripts/test/known_red.tsv`) is printed as `KNOWN RED` and fails the
+round. A round proves its
 partition too: no test id is in two tiers (red), and with `--partition` (a full round) every id of `ids_universe-pytest.txt`
 (all of `tests/`, collected with every tier marker asked for) is in a pytest tier and every id of
 `ids_universe-nextest.txt` (all tests of the CPU archive, ignored ones included) is in a Rust tier (NOT MEASURED when not).
@@ -73,6 +75,8 @@ UNIVERSE_KINDS: Final = {'pytest': frozenset({'pytest'}), 'nextest': frozenset({
 MAX_NAMED: Final = 3
 #: nextest's skip reasons for a test the run did not select (https://nexte.st/docs/machine-readable/junit/): the tier's
 #: `--run-ignored` choice or its profile's default-filter left it to another tier.
+KNOWN_RED_STATUS: Final = '5'
+KNOWN_RED_MARK: Final = 'NOT RUN: known red: '
 NOT_SELECTED: Final = (
     'test does not match the run-ignored option',
     "test is filtered out by the profile's default-filter",
@@ -108,6 +112,7 @@ class Tier:
     passed_ids: set[str] = field(default_factory=set)
     problem: str = ''
     excluded: str = ''
+    known_red: str = ''
 
 
 def read_junit(path: Path) -> Tier:
@@ -315,6 +320,9 @@ def judge(
     for tier in tiers:
         if tier.excluded:
             continue
+        if tier.known_red:
+            red.append(f'KNOWN RED {tier.name}: {tier.known_red}')
+            continue
         if tier.problem:
             unmeasured.append(f'{tier.name}: {tier.problem}')
             continue
@@ -394,6 +402,22 @@ def read_status(path: Path) -> dict[str, int]:
         fields = line.split('\t')
         if len(fields) >= 2 and fields[1].lstrip('-').isdigit():
             found[fields[0]] = int(fields[1])
+    return found
+
+
+def read_known_red(path: Path) -> dict[str, str]:
+    """The tiers `status.tsv` records as not run for a known red, each with its reason; the last row of a tier wins."""
+    found: dict[str, str] = {}
+    for line in path.read_text().splitlines():
+        fields = line.split('\t')
+        if (
+            len(fields) >= 3
+            and fields[1] == KNOWN_RED_STATUS
+            and fields[2].startswith(KNOWN_RED_MARK)
+        ):
+            found[fields[0]] = fields[2].removeprefix(KNOWN_RED_MARK)
+        else:
+            found.pop(fields[0], None)
     return found
 
 
@@ -482,6 +506,9 @@ def main(argv: list[str] | None = None) -> int:
         partition: tuple[list[str], list[str]] = ([], [])
         if args.round is not None:
             tiers, ids, kinds = round_tiers(args.round, args.tiers, args.only, args.root)
+            known_red = read_known_red(args.status) if args.status else {}
+            for tier in tiers:
+                tier.known_red = known_red.get(tier.name, '')
             partition = partition_findings(args.round, ids, kinds, universe=args.partition)
         else:
             files = collect_files(args.junit)

@@ -89,6 +89,44 @@ tier_selected() {
     return 1
 }
 
+# -- known reds (scripts/test/known_red.tsv: tier, reason, lane) -------------------------------------------------
+
+KNOWN_RED="$ROOT/scripts/test/known_red.tsv"
+
+known_red_rows() { grep -v -e '^#' -e '^$' "$KNOWN_RED"; }
+
+# known_red_reason TIER: why the tier is not run, or nothing.
+known_red_reason() { awk -F'\t' -v tier="$1" '$1 == tier {print $2; exit}' "$KNOWN_RED"; }
+
+# Every row has its three fields and names a tier the round runs; a list that cannot be read is not taken as empty.
+check_known_red() {
+    [[ -r $KNOWN_RED ]] || die "$KNOWN_RED cannot be read" 3
+    local bad known name
+    bad=$(awk -F'\t' '!/^(#|$)/ && (NF != 3 || $1 == "" || $2 == "" || $3 == "")' "$KNOWN_RED")
+    [[ -z $bad ]] || die "$KNOWN_RED: a row is not tier<TAB>reason<TAB>lane: $bad" 3
+    known=$(python3 "$ROOT/scripts/test/tiers.py" list --round) || die "reading the tier list failed" 3
+    while IFS=$'\t' read -r name _; do
+        [[ -z $name ]] || grep -qx -- "$name" <<< "$known" || die "$KNOWN_RED names an unknown tier: $name" 3
+    done < <(known_red_rows)
+}
+
+# A known red tier is recorded and not run (status 5). A pytest tier still records the ids it selects, so the partition
+# proof of the verdict holds.
+known_red_skip() {
+    local tier=$1 reason=$2 kind
+    kind=$(tier_get "$tier" kind)
+    if [[ $DRY == 1 ]]; then
+        printf '== tier %s NOT RUN: known red: %s\n' "$tier" "$reason"
+        [[ $kind != pytest ]] || excluded_collect_ids "$tier"
+        return 0
+    fi
+    tier_clean "$tier"
+    : > "$OUT/$tier.log"
+    [[ $kind != pytest ]] || excluded_collect_ids "$tier"
+    printf 'NOT RUN: known red: %s\nrc=5\n' "$reason" >> "$OUT/$tier.log"
+    printf '%s\t5\tNOT RUN: known red: %s\n' "$tier" "$reason" >> "$OUT/status.tsv"
+}
+
 # -- steps ----------------------------------------------------------------------------------------------
 
 # step LABEL TIMEOUT_S CMD...: one command of the current tier, pinned to the track's cores.
@@ -318,6 +356,11 @@ tier_run() {
     CUR_DIR=$ROOT
     STEP_RESULTS=()
     TIER_RC=0
+    reason=$(known_red_reason "$tier")
+    if [[ -n $reason ]]; then
+        known_red_skip "$tier" "$reason"
+        return 0
+    fi
     if [[ $DRY == 1 ]]; then
         local needs
         reason=$(tier_excluded_reason "$tier")

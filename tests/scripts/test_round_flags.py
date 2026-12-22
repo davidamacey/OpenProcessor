@@ -7,7 +7,16 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING
 
-from tests.scripts.test_round_sh import run_round, sandbox, tier_headers
+import pytest
+
+from tests.scripts.test_round_sh import (
+    ROUND_TIERS,
+    SCRIPTS,
+    command_lines,
+    run_round,
+    sandbox,
+    tier_headers,
+)
 
 
 if TYPE_CHECKING:
@@ -60,3 +69,49 @@ def test_a_bare_phase_4_of_a_full_round_still_proves_the_partition(sandbox: Path
     line = verdict_line(run_round(sandbox, *args, check_returncode=True).stdout)
     assert line.endswith('--only py-offline py-db ')
     assert '--partition' not in line
+
+
+# -- known reds -----------------------------------------------------------------------------------------------
+
+
+def plant_known_red(sandbox: Path, row: str) -> None:
+    table = sandbox / 'scripts' / 'test' / 'known_red.tsv'
+    table.write_text(table.read_text() + row + '\n')
+
+
+def test_the_dry_run_names_a_known_red_tier_and_runs_nothing_of_it(sandbox: Path) -> None:
+    plant_known_red(sandbox, 'py-offline\tthe walk test is timing dependent\tfix-load-tests')
+    done = run_round(sandbox, '--dry-run', '--only', 'py-offline', check_returncode=True)
+    assert '== tier py-offline NOT RUN: known red: the walk test is timing dependent' in done.stdout
+    assert not [ln for ln in command_lines(done.stdout) if ln.startswith('[py-offline] pytest')]
+
+
+def test_a_final_round_refuses_to_start_while_a_tier_is_known_red(sandbox: Path) -> None:
+    args = ('--dry-run', '--scan', 'always', '--only', 'py-offline')
+    env = next(ln for ln in run_round(sandbox, *args).stdout.splitlines() if ln.startswith('env: '))
+    assert env.endswith(' ROUND_SCAN=always')
+    plant_known_red(sandbox, 'py-db\treason\tfix-load-tests')
+    done = run_round(sandbox, *args)
+    assert done.returncode == 3
+    assert 'known_red.tsv' in done.stderr
+    assert run_round(sandbox, '--dry-run', '--scan', 'never').returncode == 2
+
+
+@pytest.mark.parametrize(
+    'row', ['py-offline only-a-reason', 'no-such-tier\treason\tlane', 'py-db\t\tlane']
+)
+def test_a_malformed_known_red_row_stops_the_round(sandbox: Path, row: str) -> None:
+    plant_known_red(sandbox, row)
+    done = run_round(sandbox, '--dry-run', '--only', 'py-offline')
+    assert done.returncode == 3
+    assert 'known_red.tsv' in done.stderr
+
+
+def test_every_committed_known_red_row_names_a_round_tier_a_reason_and_a_lane() -> None:
+    rows = [
+        ln.split('\t')
+        for ln in (SCRIPTS / 'known_red.tsv').read_text(encoding='utf-8').splitlines()
+        if ln and not ln.startswith('#')
+    ]
+    names = {t['name'] for t in ROUND_TIERS}
+    assert all(len(r) == 3 and r[0] in names and all(r) for r in rows)

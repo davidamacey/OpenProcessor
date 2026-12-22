@@ -3,7 +3,7 @@
 # The test round: every tier of scripts/test/tiers.toml run once on the merged tree, then one verdict.
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
-#                         [--set NAME]
+#                         [--set NAME] [--scan always]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -20,6 +20,8 @@
 #                     acceptance run: OP_R3_VIDEO_DIR, OP_R3_VLM_ID, OP_R3_METRICS_URL (each turns one phase on).
 #   --only TIERS      only these tiers (comma list), plus the builds and stacks they need
 #   --set NAME        only the tiers of a named set (the `[sets]` table of scripts/test/tiers.toml); not with --only
+#   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by
+#                     scripts/test/lib/round_build.sh); refused while scripts/test/known_red.tsv has a row
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
 #                     (default: all, in that order)
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
@@ -43,7 +45,8 @@
 # for its second stage; after it, `--only fe-ui-acceptance --ui-stage apply` and then `--phase 4` judge the whole round.
 # Environment set for every tier: OP_GATE_STRICT=1 (an unlisted skip fails), CARGO_TARGET_DIR (the round's own
 # folder: <cargo cache folder>/round3, the folder is ROUND_CARGO_ROOT or git config op.cargoScratch), OP_SECRETS_DIR (the main checkout's secrets). Every step has a timeout.
-# A red is never retried into green: it goes to the fix lane and the next round runs what it touched.
+# A red is never retried into green: it goes to the fix lane and the next round runs what it touched. A tier with a
+# known open red (scripts/test/known_red.tsv) is not run at all, and the verdict stays failed naming it.
 # Exit: the verdict's (0 passed, 1 failed, 4 not measured); 2 misuse; 3 a precondition (dirty tree, wrong head,
 # a missing tool or file).
 #
@@ -87,6 +90,12 @@ while [[ $# -gt 0 ]]; do
             ;;
         --set)
             SET_NAME=${2:?--set needs a set name}; shift 2
+            ;;
+        --scan)
+            [[ ${2:-} == always ]] || {
+                echo "round.sh: --scan takes always" >&2; exit 2
+            }
+            export ROUND_SCAN=always; shift 2
             ;;
         --phase)
             PHASE=${2:?--phase needs 0 to 4}; shift 2
@@ -168,6 +177,9 @@ source "$LIB/round_install.sh"
 source "$LIB/round_preflight.sh"
 
 load_tiers
+check_known_red
+[[ ${ROUND_SCAN:-} != always || -z $(known_red_rows) ]] \
+    || die "a final round (--scan always) cannot start while scripts/test/known_red.tsv has a row" 3
 
 declare -A PHASE_TRACKS=(
     [0]="build"
@@ -360,7 +372,8 @@ verdict_run() {
 
 if [[ $DRY == 1 ]]; then
     printf 'round plan: head %s, out %s, image tag %s\n' "$HEAD_SHA" "$OUT" "$ROUND_IMAGE_TAG"
-    printf 'env: OP_GATE_STRICT=1 CARGO_TARGET_DIR=%s OP_SECRETS_DIR=%s\n' "$CARGO_TARGET_DIR" "$OP_SECRETS_DIR"
+    printf 'env: OP_GATE_STRICT=1 CARGO_TARGET_DIR=%s OP_SECRETS_DIR=%s%s\n' "$CARGO_TARGET_DIR" "$OP_SECRETS_DIR" \
+        "${ROUND_SCAN:+ ROUND_SCAN=$ROUND_SCAN}"
     load_inputs # the plan shows the mounts and variables of the inputs file a real round would use
     run_phases
     plan_check

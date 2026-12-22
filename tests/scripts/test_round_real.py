@@ -515,3 +515,28 @@ def test_a_later_call_adds_its_tiers_to_the_list_and_never_shrinks_it(rnd: Round
     assert rnd.run('--only', 'py-image').returncode == 0
     assert rnd.run('--only', 'native-parity-real').returncode == 0
     assert (rnd.out / 'tiers.txt').read_text().split() == ['py-image', 'native-parity-real']
+
+
+# -- known reds ---------------------------------------------------------------------------------------------------
+
+
+def commit_known_red(rnd: Round, row: str) -> None:
+    table = 'scripts/test/known_red.tsv'
+    commit_in_sandbox(rnd, table, (rnd.root / table).read_text() + row + '\n')
+
+
+def test_a_known_red_tier_is_not_run_and_the_verdict_names_it_red(rnd: Round) -> None:
+    script_tier_built(rnd)
+    commit_known_red(rnd, 'py-image\tthe image test is broken\tfix-images')
+    done = rnd.run('--only', 'py-image,native-parity-real')
+    assert done.returncode == 1, done.stdout + done.stderr
+    verdict = (rnd.out / 'verdict.txt').read_text()
+    assert 'KNOWN RED py-image: the image test is broken' in verdict
+    assert 'FAIL' in verdict
+    assert 'py-image: NOT RUN' not in verdict
+    assert status_codes(rnd.out)['py-image'] == '5'
+    assert 'NOT RUN: known red: the image test is broken' in (rnd.out / 'py-image.log').read_text()
+    # its ids are still recorded, for the partition proof; its tests are not run
+    assert (rnd.out / 'ids_py-image.txt').is_file()
+    assert not (rnd.out / 'py-image.xml').exists()
+    assert status_codes(rnd.out)['native-parity-real'] == '0'
