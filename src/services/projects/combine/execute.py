@@ -19,7 +19,7 @@ import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from src.config.env import env_int
 from src.config.project_context import bind_project
@@ -33,7 +33,7 @@ from src.services.curation.plate_text_gate import texts_admitted
 from src.services.projects.combine import holdout, record_copy, region_seed
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.projects.combine.models import CombineRequest
-from src.services.projects.combine.source import read_page
+from src.services.projects.combine.source import LEFT_OUT_BY_RULES, read_page
 from src.services.projects.combine.spaces import plan_space_copy
 from src.services.record.human import open_operation
 from src.utils.timeutil import now_iso
@@ -48,9 +48,6 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
-
-LEFT_OUT_BY_RULES: Final = 'images_left_out_by_rules'
-"""The report count of a send's photos the exclusion rules took when their page was copied."""
 
 
 class LeaseLostError(Exception):
@@ -228,6 +225,7 @@ async def _run(
         holdout=plan.request.holdout,
         texts_admitted=await _target_admits_texts(target),
         region_parents=await region_seed.region_parents(),
+        keep=None if plan.selection is None else plan.selection.keep,
     )
     plans = [await plan_space_copy(s, target) for s in sources]
     cancelled, counts = await _copy_all(ctx, plan, page_ctx, plans)

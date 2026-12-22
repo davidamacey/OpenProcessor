@@ -13,7 +13,7 @@ rule of which photos and items a source's include setting keeps.
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import combine_reads
 from src.db.repos.claims import load_photo_claims, load_subject_claims_of_photos
@@ -45,6 +45,11 @@ READ_ONLY_SNAPSHOT: Mapping[str, Any] = {
     'postgresql_readonly': True,
 }
 """The page's transaction mode: one snapshot, no write."""
+
+
+LEFT_OUT_BY_RULES: Final = 'images_left_out_by_rules'
+"""The report count of a send's photos left out when their page was copied: by the library's rules, or
+erased meanwhile."""
 
 
 class CombineSourceError(ValueError):

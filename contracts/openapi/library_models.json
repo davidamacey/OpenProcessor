@@ -41886,7 +41886,7 @@
             "type": "integer"
           },
           "n_left_out_by_rules": {
-            "description": "Photos and videos left out of the send: by the library rules, or hidden or moved to the trash after the send was asked for.",
+            "description": "Photos and videos left out of the send: by the library rules, or hidden, moved to the trash or erased after the send was asked for.",
             "title": "N Left Out By Rules",
             "type": "integer"
           },

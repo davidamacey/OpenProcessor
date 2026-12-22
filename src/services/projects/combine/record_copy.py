@@ -52,6 +52,7 @@ from src.services.projects.combine import (
     source_hold,
     vector_copy,
 )
+from src.services.projects.combine.source import LEFT_OUT_BY_RULES
 from src.services.projects.combine.storage import place_files, target_key
 from src.services.record.apply import apply
 from src.services.record.attach import FoundObject, attach
@@ -71,6 +72,7 @@ if TYPE_CHECKING:
     from src.services.projects.combine.dedup import MergeDecision
     from src.services.projects.combine.mapping import CombineMapping
     from src.services.projects.combine.models import HoldoutMode
+    from src.services.projects.combine.selection import KeepPhotos
     from src.services.projects.combine.source import SourceItem, SourcePage, SourcePhoto
     from src.services.record.apply import FoldContext
     from src.services.record.human import Seen
@@ -120,6 +122,8 @@ class PageContext:
     region_parents: tuple[str, ...] | None
     """:func:`~.region_seed.region_parents` of the target, read once per job."""
     containment: float = region_copy.DEFAULT_CONTAINMENT
+    keep: KeepPhotos | None = None
+    """``SendSelection.keep``: asked again when a page is written."""
 
 
 @dataclass(frozen=True)
@@ -192,11 +196,21 @@ async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResul
     keys = [target_key(p.storage_key, source=source, target=ctx.target) for p in seen.plan.new]
     placed, files = await place_files(ctx.target, keys)
     tid, _ = _ids(ctx.target)
-    async with async_session_factory()() as session, project_tx(session, tid):
-        plan, gone = await source_hold.hold_sources(session, source, seen.plan)
-        writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
-        result = await writer.run()
-    await source_hold.unplace(ctx.target, gone, keys, placed)
+    plan, left_out = seen.plan, 0
+    while True:
+        async with async_session_factory()() as session, project_tx(session, tid):
+            plan, gone, dropped = await source_hold.hold_sources(
+                session, source, plan, keep=ctx.keep
+            )
+            left_out += dropped
+            if gone:  # removed and committed before the write, holding only the hash locks
+                await source_hold.unplace(session, ctx.target, gone, keys, placed)
+                continue
+            writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
+            result = await writer.run()
+        break
+    if left_out:
+        result.counts[LEFT_OUT_BY_RULES] += left_out
     result.counts.update(files)
     return result
 

@@ -44,8 +44,8 @@
   {/if}
   {#if result.n_left_out_by_rules > 0}
     <p class="mt-1 text-meta text-warn-text" data-testid="send-done-left-out">
-      {plural(result.n_left_out_by_rules, 'photo')} left out by your rules, or hidden or moved
-      to the trash.
+      {plural(result.n_left_out_by_rules, 'photo')} left out by your rules, or hidden, trashed
+      or erased.
     </p>
   {/if}
   <a
