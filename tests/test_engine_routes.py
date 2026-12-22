@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from src.clients import frame_engine
+from src.clients import engine_control, frame_engine
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
@@ -192,6 +192,43 @@ def test_a_busy_engine_is_a_503_with_retry_after(
         resp = client.post(path, files=_image(jpeg))
         assert resp.status_code == 503, path
         assert resp.headers['Retry-After'] == '5', path
+
+
+class _FullCard:
+    """The engine's repository calls on a card that holds no further model."""
+
+    def __init__(self, *_a: object, **_k: object) -> None:
+        pass
+
+    async def is_ready(self, name: str) -> bool:
+        return False
+
+    async def index(self) -> list[dict[str, str]]:
+        return []
+
+    async def load(self, name: str) -> None:
+        status = 'StatusCode.RESOURCE_EXHAUSTED'
+        refusal = (
+            f'{name} workspace: 1513349200 bytes requested but the device reports 2345074688 free'
+        )
+        raise engine_control.EngineControlError(
+            f'engine load {name}: {status}: {refusal}', status=status
+        )
+
+
+def test_analyze_on_a_full_card_is_a_typed_503(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setattr(engine_control, 'EngineControl', _FullCard)
+
+    resp = client.post('/analyze', files=_image(jpeg))
+
+    assert resp.status_code == 503, resp.text
+    assert resp.headers['Retry-After'] == '30'
+    detail = resp.json()['detail']
+    assert detail['error'] == 'model_memory_full'
+    assert (detail['needed_mib'], detail['free_mib'], detail['resident']) == (1444, 2236, [])
 
 
 def test_an_inline_engine_call_gets_the_request_budget_and_a_spent_one_names_the_stage(

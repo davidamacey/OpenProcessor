@@ -16877,6 +16877,7 @@
               "test_busy",
               "image_engine_busy",
               "image_engine_unavailable",
+              "model_memory_full",
               "test_timeout",
               "vlm_transport_error",
               "vlm_unreachable",
@@ -17061,6 +17062,17 @@
             ],
             "title": "Floor"
           },
+          "free_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Mib"
+          },
           "import_id": {
             "anyOf": [
               {
@@ -17170,6 +17182,17 @@
               }
             ],
             "title": "Model"
+          },
+          "needed_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Needed Mib"
           },
           "owner_project": {
             "anyOf": [
@@ -17299,6 +17322,20 @@
               }
             ],
             "title": "Requested"
+          },
+          "resident": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resident"
           },
           "run_id": {
             "anyOf": [

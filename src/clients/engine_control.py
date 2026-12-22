@@ -18,6 +18,7 @@ its own).
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
@@ -56,6 +57,13 @@ REFUSAL_STATUSES: Final = frozenset(
 )
 
 
+#: The figures of the governor's two refusals of a load (``gpu_runtime::VramError``): the bytes asked for,
+#: and what the device has free or the budget has left. A test reads the formats from the Rust source.
+_DEVICE_FULL = re.compile(r'(\d+) bytes requested but the device reports (\d+) free')
+_OVER_BUDGET = re.compile(r'(\d+) bytes requested, (\d+) leased of a (\d+)-byte budget')
+_MIB = 1024 * 1024
+
+
 class EngineControlError(RetryExhaustedError):
     """The engine refused or could not answer a control call; the text is the reason. A
     ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
@@ -73,6 +81,30 @@ class EngineControlError(RetryExhaustedError):
     @property
     def refused(self) -> bool:
         return any(code in self.status for code in REFUSAL_STATUSES)
+
+    @property
+    def card_full(self) -> bool:
+        """Whether the engine refused because the card cannot hold what was asked."""
+        return 'RESOURCE_EXHAUSTED' in self.status
+
+    @property
+    def needed_mib(self) -> int | None:
+        """MiB the refused load asked for; ``None`` when the engine's reason does not say."""
+        figures = self._figures()
+        return None if figures is None else -(-figures[0] // _MIB)
+
+    @property
+    def free_mib(self) -> int | None:
+        """MiB the card (or the engine's budget) had left for it; ``None`` as :attr:`needed_mib`."""
+        figures = self._figures()
+        return None if figures is None else figures[1] // _MIB
+
+    def _figures(self) -> tuple[int, int] | None:
+        if match := _DEVICE_FULL.search(str(self)):
+            return int(match[1]), int(match[2])
+        if match := _OVER_BUDGET.search(str(self)):
+            return int(match[1]), max(int(match[3]) - int(match[2]), 0)
+        return None
 
 
 def _failures() -> tuple[type[Exception], ...]:
