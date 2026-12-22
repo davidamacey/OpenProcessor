@@ -57,9 +57,10 @@
 # codes, the partition of tests into tiers) and the cleanup (stacks and installs down, cargo clean). An interrupt or a
 # failure runs the same teardown. The fresh install stays up while fe-ui-acceptance waits for its second stage; after it,
 # `--only fe-ui-acceptance --ui-stage apply` and then `--phase 4` judge the whole round.
-# OP_ROUND_DEVICE_CARD=N (environment, default 0) is the card of the device tests: their TensorRT engines, the
-# tiers rust-gpu-device and native-parity-real and their `gpu:0` need. Where N is a card another node uses (1: the
-# stacks and the small install, 2: the fresh install), that node waits for the device tests.
+# OP_ROUND_DEVICE_CARD=N (environment, default 2; card 0 is other projects' on this host) is the card of the device
+# tests: their TensorRT engines, the tiers rust-gpu-device and native-parity-real and their `gpu:0` need. Where N is
+# a card another node uses (1: the stacks and the small install, 2: the fresh install), that node waits for the
+# device tests.
 # OP_ROUND_UPGRADE_CARD=N (environment, 2 or 0, default 2) is the card of the 0.7.0 install and of the upgrade tiers.
 # On 2 it takes turns with the fresh install: the upgrade waits for the fresh install's tiers, stops it, and starts it
 # again where something still needs it (a pending UI stage, --keep). The 48 GB cell needs a 48 GB card.
@@ -86,7 +87,7 @@ ONLY=()
 SET_NAME=""
 PHASE=""
 MAC_HOST=macstudio
-DEVICE_CARD=${OP_ROUND_DEVICE_CARD:-0}
+DEVICE_CARD=${OP_ROUND_DEVICE_CARD:-2}
 [[ $DEVICE_CARD =~ ^[0-9]+$ ]] || {
     echo "round.sh: OP_ROUND_DEVICE_CARD is a card number, not '$DEVICE_CARD'" >&2
     exit 2
@@ -245,7 +246,8 @@ case $DEVICE_CARD in
         ;;
     2) NODE_AFTER['fresh-setup']+=" gpu0" ;;
 esac
-# round_core.sh has the 0.7.0 install on the fresh install's card; on card 0 it follows the device tests instead
+# round_core.sh has the 0.7.0 install on the fresh install's card; on card 0 it waits for the device tests, which may
+# be told onto that card, instead of for the fresh install's tiers
 ((UPGRADE_CARD != 0)) || NODE_AFTER['inst-v070']="images scan bundle gpu0 fresh-setup"
 
 declare -A PHASE_TRACKS=(

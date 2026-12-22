@@ -491,7 +491,7 @@ def test_the_preflight_stops_on_a_scale_database_the_round_did_not_start(rnd: Ro
 
 def test_the_preflight_finds_a_card_with_the_query_form(rnd: Round) -> None:
     done = rnd.run('--preflight', '--only', 'native-parity-real')
-    assert 'GPU 0 is not there' not in done.stderr, done.stderr
+    assert 'is not there' not in done.stderr, done.stderr
 
 
 def test_a_gpu_need_is_met_by_a_card_the_query_form_finds(rnd: Round) -> None:
