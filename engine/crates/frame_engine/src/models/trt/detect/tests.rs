@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use gpu_nn::net::cuda::{ContextKey, Trunk, TrunkLayout, bind_contexts};
 use gpu_nn::shape::Suppress;
 use gpu_runtime::fake::FakeProbe;
-use gpu_runtime::{EvictingGovernor, GpuError, ModelId, VramBudget};
+use gpu_runtime::{EvictingGovernor, GpuError, LoadError, ModelId, VramBudget};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeTensor, FakeTrt};
 use gpu_trt::{
     Allocator, DataType, DeviceBlock, DeviceMemory, Engine, IoMode, ProfileShape, Runtime,
@@ -21,7 +21,7 @@ use super::*;
 use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, ShapeRange, TrtRecord,
 };
-use crate::models::trt::trunk::TrtTrunk;
+use crate::models::trt::trunk::{TrtTrunk, load_error};
 
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
@@ -270,6 +270,21 @@ fn an_engine_that_is_not_its_record_is_refused_before_anything_is_bound() {
     let (_, engine) = fake_engine(&record, SCRATCH);
     let why = TrtTrunk::new(engine, &renamed, &tails.hw, &tails.roles).expect_err("names");
     assert!(why.to_string().contains("engine.json says"), "{why}");
+}
+
+#[test]
+fn a_context_the_governor_refuses_fails_the_binding_as_its_refusal() {
+    let tails = DetectorTails::of(&model("tiny_detect"), &shapes()).expect("tails");
+    let record = record_for(&tails, ["box", "cls"]);
+    let (fake, engine) = fake_engine(&record, SCRATCH);
+    // more than the card of `fake_engine` holds: the allocator refuses every context's memory
+    fake.context_memory(1 << 40);
+    let mut trunk = TrtTrunk::new(engine, &record, &tails.hw, &tails.roles).expect("a trunk");
+    let layout = TrunkLayout::plan(&tails.specs(), &trunk, MAX_BATCH).expect("a layout");
+    let why =
+        bind_contexts(&layout, &mut trunk, (0x4000_0000, 0x8000_0000), 0x77).expect_err("no room");
+    let failed = load_error(why.into());
+    assert!(matches!(failed, LoadError::Vram(_)), "{failed:?}");
 }
 
 /// The outputs are bound at the offsets of the maps their roles name, whatever their order in the

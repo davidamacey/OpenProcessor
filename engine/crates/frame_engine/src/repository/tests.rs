@@ -6,10 +6,12 @@ use std::time::Duration;
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
-    EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget,
-    WeightStore,
+    EvictingGovernor, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry, NoSink,
+    PinnedPool, RuntimeSettings, VramBudget, WeightStore,
 };
 use gpu_sched::{ResidencyState, SystemClock};
+use gpu_trt::Engine;
+use gpu_trt::fake::FakeRows;
 use tonic::{Code, Request};
 
 use super::{
@@ -18,9 +20,11 @@ use super::{
 use crate::engine::native::{StartError, stub_repository};
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
-use crate::models::ModelEvents;
 use crate::models::job::{InferJob, ShapeKey};
-use crate::models::stub::StubFamilies;
+use crate::models::stub::{StubFamilies, StubModel};
+use crate::models::trt::range::tests::{self as range_tests, STREAM};
+use crate::models::trt::range::{RangePlan, RangeProbe};
+use crate::models::{ModelEvents, ModelMetrics};
 use crate::pipeline::Pipeline;
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::model_infer_request::InferInputTensor;
@@ -66,6 +70,19 @@ struct Card {
 
 /// A repository with `models` (each a `config.pbtxt` and a version `1`) on a card of `budget` bytes.
 fn card(budget: u64, models: &[&str]) -> Card {
+    card_with(budget, models, |gov, metrics| {
+        Arc::new(OnlyStubs(
+            StubFamilies::new(Arc::clone(gov), metrics.clone()).leasing(4000),
+        ))
+    })
+}
+
+/// [`card`] serving the models through the families `of` makes from the card's ledger.
+fn card_with(
+    budget: u64,
+    models: &[&str],
+    of: impl FnOnce(&Arc<EvictingGovernor>, &ModelMetrics) -> Arc<dyn Families<FakeDevice>>,
+) -> Card {
     let dir = tempfile::tempdir().expect("a repository directory");
     for name in models {
         let model = dir.path().join(name);
@@ -107,9 +124,7 @@ fn card(budget: u64, models: &[&str]) -> Card {
     let repo = NativeRepository::new(
         dir.path().to_path_buf(),
         registry.clone(),
-        Arc::new(OnlyStubs(
-            StubFamilies::new(Arc::clone(&gov), metrics.models.clone()).leasing(4000),
-        )),
+        of(&gov, &metrics.models),
         metrics.models.clone(),
         Duration::from_secs(30),
     );
@@ -331,6 +346,50 @@ async fn a_load_beyond_the_budget_is_refused_with_the_arithmetic_and_the_index_s
     let (_, state, reason) = row(&c.repo.index(false).await.unwrap(), "stub_a");
     assert_eq!(state, "UNAVAILABLE");
     assert!(reason.contains("4000"), "{reason}");
+    assert_eq!(tonic::Status::from(refused).code(), Code::ResourceExhausted);
+}
+
+/// A family whose load makes the context a range engine's load makes first ([`RangeProbe`]), on
+/// the fake `TensorRT`.
+struct Probing(Engine, Arc<RangePlan>);
+
+impl ModelBuilder<FakeDevice> for Probing {
+    type Model = StubModel<FakeDevice>;
+
+    fn build(&self, _ctx: &LoadContext<'_, FakeDevice>) -> Result<Self::Model, LoadError> {
+        RangeProbe::new(&self.0, &self.1, STREAM)?;
+        Err(LoadError::Failed("the context was made".to_owned()))
+    }
+}
+
+impl Families<FakeDevice> for Probing {
+    fn load(
+        &self,
+        registry: &ModelRegistry<FakeDevice>,
+        request: LoadRequest<'_>,
+    ) -> Result<(), FamilyError> {
+        let builder = Self(self.0.clone(), Arc::clone(&self.1));
+        registry
+            .load(&ModelId::new(request.name), builder, request.batcher)
+            .map_err(FamilyError::Registry)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_whose_engine_context_the_governor_refuses_is_resource_exhausted() {
+    let record = range_tests::record(false, 16);
+    let (fake, engine) = range_tests::fake_engine(&record, FakeRows::WidthOver(8));
+    fake.context_memory(1 << 40);
+    let families = Probing(engine, range_tests::rec_plan());
+    let c = card_with(8 * MIB, &["stub_a"], |_, _| Arc::new(families));
+    let refused = c.repo.load("stub_a").await.expect_err("no room");
+    let RepositoryError::OverBudget(ref why) = refused else {
+        panic!("expected an over-budget refusal, got {refused:?}");
+    };
+    assert!(why.contains("1099511627776"), "{why}");
+    let (_, state, reason) = row(&c.repo.index(false).await.unwrap(), "stub_a");
+    assert_eq!(state, "UNAVAILABLE");
+    assert!(reason.contains("1099511627776"), "{reason}");
     assert_eq!(tonic::Status::from(refused).code(), Code::ResourceExhausted);
 }
 

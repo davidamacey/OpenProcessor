@@ -27,8 +27,10 @@ use std::collections::HashMap;
 
 use gpu_nn::net::cuda::{
     Bindings, ContextKey, ShapeProfile, ShapeSpec, Trunk, TrunkError, TrunkOutput,
+    TrunkSessionError,
 };
 use gpu_nn::net::{BufferId, Program};
+use gpu_runtime::LoadError;
 use gpu_trt::{Context, DataType, Engine, IoMode, IoTensor, TensorFormat, TrtError};
 
 use super::engine_json::{EngineRecord, ProfileRecord};
@@ -349,6 +351,28 @@ fn check_profiles(engine: &Engine, record: &EngineRecord) -> Result<(), Mismatch
     Ok(())
 }
 
+/// A context that could not be bound: the VRAM governor's refusal of memory `TensorRT` asked for
+/// stays the typed refusal, anything else is its text.
+pub(super) fn bind_error(key: ContextKey, error: LoadError) -> TrunkError {
+    match error {
+        LoadError::Vram(source) => TrunkError::Refused { key, source },
+        other => TrunkError::Bind {
+            key,
+            reason: other.to_string(),
+        },
+    }
+}
+
+/// What a session that could not be loaded is to the load: a binding the governor refused is
+/// [`LoadError::Vram`], anything else fails the load with its text.
+#[must_use]
+pub fn load_error(error: TrunkSessionError) -> LoadError {
+    match error {
+        TrunkSessionError::Trunk(TrunkError::Refused { source, .. }) => LoadError::Vram(source),
+        other => LoadError::Failed(other.to_string()),
+    }
+}
+
 /// A deserialized TensorRT engine as the trunk of a session (module docs).
 pub struct TrtTrunk {
     // Field order is drop order: the contexts go before the engine they were made from.
@@ -429,10 +453,7 @@ impl Trunk for TrtTrunk {
         }
         let context = self
             .context(key, stream, at)
-            .map_err(|e| TrunkError::Bind {
-                key,
-                reason: e.to_string(),
-            })?;
+            .map_err(|e| bind_error(key, e.into()))?;
         self.contexts.insert(key, context);
         Ok(())
     }
