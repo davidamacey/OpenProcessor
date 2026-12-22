@@ -159,7 +159,7 @@ Decided by the owner for this release:
 ## What 0.8.0 delivers
 
 v0.8.0 moves the media path to native Rust: each network runs on a TensorRT engine built on the
-install's card or, where none is current, on our own GPU kernels, with no Triton and no PyTorch in a
+install's card or, where none is current, on our own GPU kernels, with no separate model server and no PyTorch in a
 serving image. The `video` tier still runs the DeepStream engine. The release notes are
 [`releases/v0.8.0.md`](releases/v0.8.0.md); the upgrade from 0.7.0 is
 [`releases/upgrade_0.7.0_to_0.8.0.md`](releases/upgrade_0.7.0_to_0.8.0.md). The plan it followed is

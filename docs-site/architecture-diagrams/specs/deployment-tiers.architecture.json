@@ -106,7 +106,7 @@
       ]
     },
     {
-      "id": "triton",
+      "id": "modelhost",
       "type": "backend",
       "label": "frame-engine models",
       "sublabel": "safetensors",
@@ -424,7 +424,7 @@
       "wraps": [
         "api",
         "apipy",
-        "triton",
+        "modelhost",
         "postgres",
         "valkey",
         "engine",

@@ -150,7 +150,7 @@ A photo tagged with a wide-gamut color profile (Display P3, Adobe RGB) is conver
 the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
 pool and outside the frame budget). The idle engine holds none.
-**Measured on an RTX A6000 with the Triton model server of 0.7.0 (0.8.0 serves every model inside the frame engine, so these figures are history, not the 0.8.0 plan), 36.5 GB were held with that release's default load list, not 17.4 GB.**
+**Measured on an RTX A6000 with the model server of 0.7.0 (0.8.0 serves every model inside the frame engine, so these figures are history, not the 0.8.0 plan), 36.5 GB were held with that release's default load list, not 17.4 GB.**
 0.8.0 starts with the library ingest set and loads every other model on first use
 ([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). You can still set `GPU_PROFILE=full` by hand; `./openprocessor gpu plan`
 warns when the card cannot hold it.
@@ -167,7 +167,7 @@ because their engine runs at the smallest sizes (`tests/test_frame_engine_profil
 the files equal to the arithmetic).
 
 The frame engine's text branch adds two small models, `paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`:
-1.2 GB in Triton at their one instance each, which is what they ship (2.4 GB at two; measured on an RTX A6000; their
+1.2 GB in that server at their one instance each, which is what they ship (2.4 GB at two; measured on an RTX A6000; their
 profiles are one detector image of up to 1920 pixels and 16 text lines of up to 2048 pixels per call). The plate
 detector and reader and the MobileCLIP text tower also ship one instance. The installer keeps these five at one
 whatever the GPU profile says; the whole `small` stack has not been measured.
@@ -175,7 +175,7 @@ whatever the GPU profile says; the whole `small` stack has not been measured.
 ### Each model alone
 
 Measured on an RTX A6000 (2026-11-27, `standard` profile, one instance each): every model was unloaded,
-then each one loaded alone and the Triton process read through NVML. Triton with no model holds 390 MiB.
+then each one loaded alone and the model server's process read through NVML. The server with no model holds 390 MiB.
 
 | Model | Engine file | Batch up to | GPU MiB alone |
 |---|---|---|---|
@@ -234,7 +234,7 @@ In a checkout, a `.env` without `COMPOSE_PROJECT_NAME` runs the default project 
 says so; set `COMPOSE_PROJECT_NAME` (or `OP_PROJECT`) to use another. An install directory refuses to run
 without it.
 
-## Core model loadout (measured on the earlier Triton server)
+## Core model loadout (measured on 0.7.0's model server)
 
 Measured on a 48 GB card by unloading each model in turn. The previous
 default instance counts came to about **25.2 GB**; the shipped
@@ -246,7 +246,7 @@ models, bringing the core loadout to roughly **16-17 GB**.
 | `scrfd_10g_bnkps` | 4, now 1 | 6.8 GB, now ~1.7 GB | Face detection |
 | `mobileclip2_s2_image_encoder` | 2, now 1 | 3.4 GB, now ~1.7 GB | FP32 build |
 | `arcface_w600k_r50` | 4, now 1 | 2.75 GB, now ~0.7 GB | Face embeddings |
-| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | 1 | plans 9.1 MiB and 84.1 MiB | The frame engine's uint8 builds of the two face models, the only face models Triton loads at start and the installer loads and requires; the FP32 pair loads on demand, and faces off drops the uint8 pair too |
+| `scrfd_10g_bnkps_uint8`, `arcface_w600k_r50_uint8` | 1 | plans 9.1 MiB and 84.1 MiB | The frame engine's uint8 builds of the two face models, the only face models that server loads at start and the installer loads and requires; the FP32 pair loads on demand, and faces off drops the uint8 pair too |
 | `mobileclip2_s2_text_encoder` | 1 | 0.7 GB | |
 | YOLO11 / PE / OCR (remaining core models) | as shipped | ~11.65 GB combined | No per-model breakdown measured yet |
 | `pe_crop_encoder` | 1 per listed card | about 0.75 GB (750 MiB measured on the model server, planned at 768 MiB; with `PE_CROP_SIZE=336` it is planned at 1,024 MiB, an upper estimate; see plan 13b sections 7 and 9) | The crop vectors; part of the "PE" share above on the primary card, and planned beside the frame encoder on every other `FRAME_ENGINE_GPU_ID` card |

@@ -21,7 +21,7 @@ people you trust:
 
 - `DELETE /query/image/{id}` — deletes indexed data with no confirmation.
 - `DELETE /curation/projects/{project}/models/{model_name}` — unloads and
-  removes a promoted model from Triton.
+  removes a promoted model from the frame engine.
 - `DELETE /curation/projects/{project}` — deletes a project's rows and
   directories. A real delete needs only `?confirm=<slug>`.
 - `POST /ingest/directory` — performs an arbitrary server-side
@@ -66,7 +66,7 @@ everything on 127.0.0.1.**
 (homelab, small office). With the `cropwright` tier, the Cropwright web UI
 is published on all interfaces (`OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0`) so other
 computers on the LAN can open it; its nginx proxies to the API over the
-Docker network. Every backend port (API, Triton, ...) stays
+Docker network. Every backend port (API, frame engine metrics, ...) stays
 bound to `127.0.0.1` unless you pass `--bind` and confirm it. A specific
 `--bind` address (say `10.0.0.5`) also narrows Cropwright to that one
 interface; `--local-only` always keeps it on `127.0.0.1`.
@@ -241,7 +241,7 @@ person ids and names on the person items.
 - **Switch the face models off.** `OP_FACES_ENABLED=false` in `.env` (or `--no-faces` at
   install) stops all face detection and embedding: the `/faces`, `/persons` and `/search/face`
   routes answer `400` with `error: faces_disabled`, ingest and
-  analyze skip faces and report `faces_enabled: false`, Triton does not preload SCRFD and
+  analyze skip faces and report `faces_enabled: false`, the frame engine does not preload SCRFD and
   ArcFace (the CLI and the Makefile leave them out of `OP_MODEL_PRELOAD`), and `/ready` stops requiring them.
   A malformed value refuses startup.
 - **See what is still stored.** Switching off does not delete anything. While face data is

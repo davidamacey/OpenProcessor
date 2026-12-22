@@ -34,7 +34,15 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   `docker-compose.home-backup-nas.yml` are gone (the base data-dir and backup-NAS overlays now serve both layouts);
   `OP_HOME_CURATION_QUEUES`, `OP_STOP_GRACE_HOME` and the per-service `OP_HOME_*_MEM_LIMIT` keys are replaced by
   `OP_HOME_APP_MEM_LIMIT`, one limit for the combined container. The PgBouncer overlay is refused on home.
-- The frame engine is the only model server. `/health` and `/ready` keep their `triton` entry, which now reports the frame engine.
+- **Names that carried the old model server's name are renamed, with no alias.** Request fields `triton_name` and
+  `triton_model` are `served_name` and `served_model` (an old one is refused with 422 naming the new one), and so
+  are the response fields (`frame_engine_status`, `frame_engine_loaded`, `frame_engine_unloaded`). The health key
+  and the backend value `triton` are `frame_engine`. The error codes `triton_name_invalid`,
+  `triton_name_reserved_separator`, `triton_unreachable`, `triton_deadline_exceeded` and `triton_unavailable` are
+  `served_name_invalid`, `served_name_reserved_separator`, `frame_engine_unreachable`,
+  `frame_engine_deadline_exceeded` and `engine_unavailable`. The bake-off flag `--triton-model` is
+  `--served-model`. The upgrade renames the stored values (database revision `0108_served_names`).
+- The frame engine is the only model server. `/health` and `/ready` report it under `frame_engine` (was `triton`).
 - `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`), and the
   `engines` group then builds the TensorRT engines the frame engine's settings need on its card (none with `--executor rust`);
   `models status` reads `models/` and works while the engine is down. The `model-export` and `model-export-worker`
@@ -51,6 +59,12 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Added
 
+- **A Models screen, with a switch for every model.** Settings, Administration, Models lists the built-in models,
+  the plate add-on and your detectors with their purpose, state and card memory; load, unload, delete, add a
+  detector and use it in processing from the same screen. `GET /models/catalog` serves the list. A model turned
+  off (server settings, section `models`) takes its stages with it, and a call that names it is refused 409
+  `model_disabled`. The plate models are off on a fresh install; an upgrade keeps them on when the install holds a
+  supplied plate detector. A `model_memory_full` refusal lists each loaded model and whether it could be unloaded.
 - **Your promoted and uploaded detectors run on TensorRT.** A model promoted from a training run, uploaded (`POST /models/upload`, Admin, Add a detector) or converted by the upgrade from 0.7.0 now gets its TensorRT engines from the same build as the shipped models (`export/trt/build_engines.py`), on the frame engine's card: the conversion keeps the checkpoint beside the weights (`models/<name>/<version>/source.pt` or `source.onnx`), the export worker builds the engines the frame engine asks for before it loads the model, and the installer's engines step, `--repair`, the upgrade and `./openprocessor models engines` rebuild them for a new card or TensorRT version. Under `yolo=tensorrt` an engine that cannot be built refuses the promote or upload (`engine_build_failed`, nothing is added); under `auto` the model runs on `rust` and the export status or the promote result (`engine_message`) says why. The `model-export-worker` now reserves `FRAME_ENGINE_GPU_ID` instead of `API_GPU_ID`.
 - Server settings screen for administrators (Settings, Administration): sign-in, email, phones, videos and exports are changed in the app instead of `.env`; every option and sentence comes from the server.
 - **A labeling project can filter its objects by the faces inside them (server side; the filter controls come next).** A new stage `face_traits` (off in every preset, so off until a person stores it, and only while `OP_FACES_ENABLED` allows faces) makes a workspace find the faces of its new photos and judge their eyes and smiles. It runs the engine branches `faces` and `expressions` and never `face_embed`, so no person, no face vector and no face cluster is made. New optional filters `face_eyes` (`open` or `closed`), `face_smiling` and `min_face_sharpness` on every item list, search and export (400 on a library or while faces are off); a face counts for an object when the middle of its box lies inside the object's box. `openprocessor faces purge` removes workspace faces with the library's. Migration `0106_face_traits_stage` adds the stored key, off, to every stored processing choice

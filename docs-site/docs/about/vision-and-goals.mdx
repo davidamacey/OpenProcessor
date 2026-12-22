@@ -24,7 +24,7 @@ training, bake-off, and promotion back into serving.
 ## What v0.8.0 delivers
 
 - A native Rust engine for images and video: every model except the optional segmenter and VLM runs inside it, FP16 by default, on TensorRT
-  engines built on your card or on the engine's own GPU kernels, with no Triton and no PyTorch in a
+  engines built on your card or on the engine's own GPU kernels, with no separate model server and no PyTorch in a
   serving image.
 - Choose the stages a project runs, add your own detector from a page, and set sign-in, email and video
   options in the app instead of `.env`.
