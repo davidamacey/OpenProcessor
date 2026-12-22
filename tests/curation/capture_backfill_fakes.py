@@ -69,6 +69,15 @@ class CaptureRecord:
         self.pages.append(limit)
         return [k for k in sorted(self.photos) if k > after_photo_key][:limit]
 
+    async def lock_photos(self, _s: Any, keys: Iterable[int]) -> list[int]:
+        return sorted(keys)
+
+    async def is_library(self, _s: Any, _p: Any) -> bool:
+        return False
+
+    async def no_rows(self, _s: Any, _keys: Any, *_args: Any) -> int:
+        return 0
+
     async def located_captures(self, _s: Any, keys: Iterable[int]) -> list[dict[str, Any]]:
         return [
             dict(self.captures[k])
@@ -81,8 +90,11 @@ class CaptureRecord:
             monkeypatch.setattr(capture, name, getattr(self, name))
         for module in (capture, location_purge):
             monkeypatch.setattr(module, 'store_states', self.store_states)
-        for name in ('photo_page', 'located_captures'):
+        for name in ('photo_page', 'located_captures', 'lock_photos', 'is_library'):
             monkeypatch.setattr(location_purge, name, getattr(self, name))
+        monkeypatch.setattr(location_purge.places_repo, 'clear_places', self.no_rows)
+        monkeypatch.setattr(location_purge.places_repo, 'strip_towns', self.no_rows)
+        monkeypatch.setattr(location_purge.track_places_repo, 'limit_positions', self.no_rows)
 
 
 class BackfillCtx:
@@ -135,10 +147,14 @@ def bind_backfill(monkeypatch: pytest.MonkeyPatch, policy: str) -> CaptureRecord
     async def no_wait() -> None:
         return None
 
+    async def recorded(*_args: Any) -> bool:
+        return True
+
     monkeypatch.setattr(job, 'bound_job_project', bound_job_project)
     monkeypatch.setattr(job, 'get_location_policy', location_policy)
     monkeypatch.setattr(job, 'read_location_policy', stored_policy)
     monkeypatch.setattr(job, 'settle', no_wait)
+    monkeypatch.setattr(job, 'record_purged', recorded)
     record = CaptureRecord()
     record.install(monkeypatch)
     return record

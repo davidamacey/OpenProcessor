@@ -10,7 +10,9 @@ separate claims. The newest live
 ``stack_pick_set`` claim names the stack the photo is the chosen top of (``stack_pick_group``). A camera clock (:mod:`src.domain.camera_clock`) moves the time the file said, and a
 ``capture_corrected`` claim holds an absolute time, so a person's own time for the photo wins over the clock. ``revision`` is
 the number of the photo's ``photo`` and ``media`` claims plus the withdraws naming them, so it only
-grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
+grows and a rebuild reproduces it. The position is kept only as the project's ``location_policy``
+allows (:func:`src.domain.location_policy.position_within`), whoever gave it: the file, a person, an import or
+a track. The claim log keeps what was claimed. A photo with no capture row (the parser failed, the policy
 blocked it) folds from ``None``: no time, so the undated bucket. ``utility_by_metadata`` is the rule of the
 file (:mod:`src.domain.utility_metadata`) over the facts the writer loads: it changes only when the file name, the
 size, the camera or the software does. ``trim`` is the newest live ``video_trim`` claim's span with the trim's
@@ -37,6 +39,7 @@ from src.domain.claim_payloads import (
     VideoTrimSet,
 )
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts, PhotoStateRow
+from src.domain.location_policy import position_within
 from src.domain.utility_metadata import utility_by_metadata
 
 
@@ -113,11 +116,14 @@ def fold_photo(
     claims: Sequence[Claim],
     file: PhotoFileFacts | None = None,
     clock: timedelta | None = None,
+    *,
+    location_policy: str,
 ) -> PhotoStateRow:
     """The ``photo_state`` values of one photo from its capture row, its claims (withdraws
     included, as :func:`src.db.repos.claims.load_photo_claims` loads them) and the facts of its file
     (``None``: no rule of the file applies). ``clock`` is the offset of the photo's camera for the raw time the file said
-    (``None``: none applies); it moves the read time, and a person's own time for the photo then replaces it."""
+    (``None``: none applies); it moves the read time, and a person's own time for the photo then replaces it.
+    ``location_policy`` is the project's, as stored now: the position is rounded or left out as it says."""
     base = capture or PhotoCaptureView()
     live = split_claims(claims).live
     taken_local, taken_utc, time_source = base.taken_local, base.taken_utc, base.time_source
@@ -138,6 +144,7 @@ def fold_photo(
     )
     if place is not None:
         lat, lon, location_source = place.lat, place.lon, place.location_source
+    lat, lon = position_within(lat, lon, location_policy) or (None, None)
     title = _newest(live, ClaimKind.TEXT_SET, TextSet, lambda p: p.title is not None)
     caption = _newest(live, ClaimKind.TEXT_SET, TextSet, lambda p: p.caption is not None)
     pick = _newest(live, ClaimKind.PICK_SET, PickSet, lambda _p: True)
@@ -150,7 +157,7 @@ def fold_photo(
         time_source=time_source,
         lat=lat,
         lon=lon,
-        location_source=location_source,
+        location_source=None if lat is None else location_source,
         favourite=_flag(live, ClaimKind.FAVOURITE_SET),
         pick='none' if pick is None else pick.value,
         hidden=locked is not None or _flag(live, ClaimKind.HIDDEN_SET),

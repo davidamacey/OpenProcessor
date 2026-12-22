@@ -4,8 +4,9 @@ The pass reads the video's GPS segments the way the video's own track route does
 video's embedded track, else the GPX track that covers it the most; the library's location policy decides whether
 positions are kept at all), turns each track's start, end and best moment into a time and a position with the
 pure rules of :mod:`src.domain.track_place`, and writes them with the ledger row ``video_track_places`` ``done`` in
-one transaction. Positions are exactly as the location policy stored the points: a library that keeps
-nothing (``drop``) has no points and so no position, a coarse one is never interpolated.
+one transaction. What is written is within the location policy the caller read in this transaction: the points can
+still be finer than it (the purge takes the tracks last), so every position is rounded or left out again, and a
+coarse one is never interpolated.
 
 The video's row is locked ``FOR SHARE`` first: a re-analysis rewinds that row in its first window's transaction, so
 either it waits for this one (and then deletes the tracks and the ledger row this step wrote) or this step sees the
@@ -14,11 +15,13 @@ video as not analysed and writes nothing. A ledger row can never outlive the tra
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 from src.db.repos import video_track_places as repo
 from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
-from src.domain.track_place import PLACES_VERSION, place_track
+from src.domain.location_policy import position_within, serves_places
+from src.domain.track_place import PLACES_VERSION, TrackPlace, place_track
 from src.services.library.video import track as video_track
 
 
@@ -59,6 +62,21 @@ async def _segments(
     return segments, all(row['policy_applied'] == 'store' for row in choice.rows)
 
 
+def _kept(at: tuple[float, float] | None, policy: str) -> tuple[float, float] | None:
+    return None if at is None else position_within(at[0], at[1], policy)
+
+
+def _within(place: TrackPlace, policy: str) -> TrackPlace:
+    """The track's place as ``policy`` lets it be stored: the path length goes with the positions."""
+    return replace(
+        place,
+        start=_kept(place.start, policy),
+        end=_kept(place.end, policy),
+        best=_kept(place.best, policy),
+        path_m=place.path_m if serves_places(policy) else None,
+    )
+
+
 async def place_video(
     session: AsyncSession, project: uuid.UUID, photo_key: int, *, analyser: int, policy: str
 ) -> int | None:
@@ -74,7 +92,10 @@ async def place_video(
     if spans:
         segments, interpolate = await _segments(session, project, clock, policy)
     places = [
-        place_track(span, segments, video_start_utc=clock.start_utc, interpolate=interpolate)
+        _within(
+            place_track(span, segments, video_start_utc=clock.start_utc, interpolate=interpolate),
+            policy,
+        )
         for span in spans
     ]
     await repo.store_places(session, photo_key, places)
