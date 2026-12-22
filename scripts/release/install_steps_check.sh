@@ -31,7 +31,8 @@
 #   --image-repo REPO     image repository (default $OP_IMAGE_REPO or davidamacey)
 #   --export-image REF    the export image (default REPO/openprocessor-export:TAG)
 #   --engine-image REF    the frame-engine image (default REPO/openprocessor-frame-engine:TAG)
-#   --cache-dir DIR       model cache: pytorch_models, huggingface, tensorrt_timing (default DIR/../cache)
+#   --cache-dir DIR       model cache: pytorch_models, huggingface, tensorrt_timing, prepared, engines
+#                         (default DIR/../cache)
 #   --report FILE         the JSON report (default <models-dir>/../install_steps_report.json)
 #   --executor MODE       auto, rust or tensorrt: OP_FRAME_ENGINE_EXECUTOR of the frame-engine containers (default
 #                         $OP_FRAME_ENGINE_EXECUTOR, else auto, the installer's default). Under auto and tensorrt an
@@ -178,7 +179,7 @@ parse_args() {
     mkdir -p "$MODELS_DIR"
     MODELS_DIR="$(cd "$MODELS_DIR" && pwd)"
     [[ -n $CACHE_DIR ]] || CACHE_DIR="$MODELS_DIR/../cache"
-    mkdir -p "$CACHE_DIR/pytorch_models" "$CACHE_DIR/huggingface" "$CACHE_DIR/tensorrt_timing"
+    mkdir -p "$CACHE_DIR"/{pytorch_models,huggingface,tensorrt_timing,prepared,engines}
     CACHE_DIR="$(cd "$CACHE_DIR" && pwd)"
     [[ -n $REPORT ]] || REPORT="$MODELS_DIR/../install_steps_report.json"
 }
@@ -245,7 +246,8 @@ dc() {
         engine-build)
             image="$EXPORT_IMAGE"
             opts+=(-v "$MODELS_DIR:/app/models" -v "$CACHE_DIR/pytorch_models:/app/pytorch_models"
-                -v "$CACHE_DIR/tensorrt_timing:/app/cache/tensorrt_timing")
+                -v "$CACHE_DIR/tensorrt_timing:/app/cache/tensorrt_timing"
+                -v "$CACHE_DIR/prepared:/app/cache/prepared" -v "$CACHE_DIR/engines:/app/cache/engines")
             ;;
         frame-engine)
             image="$ENGINE_IMAGE"

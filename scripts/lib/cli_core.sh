@@ -147,6 +147,8 @@ cmd_models_install() {
     _models_load_env
     [[ -f "$PROJECT_DIR/.install/state.json" ]] \
         || log_info "no .install/state.json (a checkout, not an installed directory): every model group is installed"
+    # Before Docker would make a missing mount folder, owned by root (an update brings new mounts).
+    model_cache_make_dirs "$PROJECT_DIR" || return 1
     if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
         if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
             log_warn "no model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; the plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only <group>"
