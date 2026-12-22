@@ -5,10 +5,12 @@
 
 Through the engine's model control (``src/clients/engine_control.py``): every model is unloaded and the engine
 process read (``unnamed``); each model is loaded alone, read and unloaded again; then the library ingest set
-(``--set``) is loaded together, and each task model (``--task-models``) is added on top until one is refused.
+(``--set``) is loaded together, and each task model (``--task-models``) is added on top until the card is full
+(one that fails for another reason is a row of its own).
 A reading is the engine process's MiB (``nvidia-smi``), the ledger bytes by kind and the device bytes by model
-(``/metrics``). The engine sets those gauges on its health tick (``OP_FRAME_ENGINE_HEALTH_SECONDS``), not at
-the load, so a figure is taken only when two readings one tick apart agree. ``vram_table.json`` and ``vram_table.md`` are written into ``--out``.
+(``/metrics``). The engine sets those gauges on its health tick (``OP_FRAME_ENGINE_HEALTH_SECONDS``), not at the
+load, so a figure is taken only when two readings one tick apart agree. ``vram_table.json`` and
+``vram_table.md`` are written into ``--out``.
 
 The rule of the plan: the set fits when ``S + R <= F - 1536`` (``S`` the process with the set loaded, ``R`` the
 reserve, ``F`` what the card has free before the engine starts).
@@ -123,28 +125,33 @@ async def _unload_all(control: Control) -> None:
     raise EngineControlError(f'still loaded after the unload: {", ".join(busy)}', status='FAILED')
 
 
-async def _try_load(control: Control, name: str) -> str | None:
-    """The engine's refusal text, or ``None`` when the model serves; an unreachable engine raises."""
+async def _try_load(control: Control, name: str) -> EngineControlError | None:
+    """The engine's refusal or failed load, or ``None`` when the model serves; an unreachable engine raises."""
     try:
         await control.load(name)
     except EngineControlError as e:
         if not e.refused:
-            raise
-        return str(e)
+            await (
+                control.index()
+            )  # a load that failed inside an engine that still answers is a row of the table
+        return e
     return None
 
 
-async def _alone(control: Control, meter: Meter, name: str) -> dict[str, Any]:
-    before = await meter.settled()
+async def _alone(
+    control: Control, meter: Meter, name: str, before: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The model's row, and the reading after it, which is the next model's ``before``."""
     refusal = await _try_load(control, name)
     if refusal is not None:
-        return {'model': name, 'error': refusal, 'mib_before': before['mib']}
+        row = {'model': name, 'error': str(refusal), 'mib_before': before['mib']}
+        return row, await meter.settled()
     loaded = await meter.settled()
     await control.unload(name)
     after = await meter.settled()
     kept = after['mib'] - before['mib']
     kept_ledger = sum(after[k] - before[k] for k in ('weights_mib', 'working_mib'))
-    return {
+    row = {
         'model': name,
         'weights_mib': loaded['weights_mib'] - before['weights_mib'],
         'working_mib': loaded['working_mib'] - before['working_mib'],
@@ -156,6 +163,7 @@ async def _alone(control: Control, meter: Meter, name: str) -> dict[str, Any]:
         'kept_ledger_mib': kept_ledger,
         'flagged': kept > KEPT_MIB or kept_ledger > 0,
     }
+    return row, after
 
 
 async def measure(
@@ -173,26 +181,34 @@ async def measure(
     total, used = card_mib
     free = total - used + empty['mib']
 
-    models = [await _alone(control, meter, name) for name in dict.fromkeys([*library, *tasks])]
+    models = []
+    reading = empty
+    for name in dict.fromkeys([*library, *tasks]):
+        row, reading = await _alone(control, meter, name, reading)
+        models.append(row)
 
-    before_set = await meter.settled()
     refused = []
     for name in library:
         error = await _try_load(control, name)
         if error is not None:
-            refused.append(
-                {'model': name, 'error': error, 'mib_before': (await meter.settled())['mib']}
-            )
+            held = (await meter.settled())['mib']
+            refused.append({'model': name, 'error': str(error), 'mib_before': held})
     together = await meter.settled()
     added: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
     first_refusal = None
+    held = together['mib']
     for name in tasks:
-        before = await meter.settled()
         error = await _try_load(control, name)
-        if error is not None:
-            first_refusal = {'model': name, 'error': error, 'mib_before': before['mib']}
+        if error is None:
+            added.append({'model': name, **(await meter.settled())})
+            held = added[-1]['mib']
+            continue
+        answer = {'model': name, 'error': str(error), 'mib_before': held}
+        if error.card_full:
+            first_refusal = answer
             break
-        added.append({'model': name, **(await meter.settled())})
+        failed.append(answer)
     await _unload_all(control)
 
     return {
@@ -202,12 +218,13 @@ async def measure(
         'models': models,
         'set': {
             'models': library,
-            'before_mib': before_set['mib'],
+            'before_mib': reading['mib'],
             **together,
             'refused': refused,
             'fits_rule': not refused and together['mib'] + reserve_mib <= free - MARGIN_MIB,
         },
         'task_models': added,
+        'task_models_failed': failed,
         'first_refusal': first_refusal,
     }
 
@@ -246,6 +263,7 @@ def markdown(table: dict[str, Any]) -> str:
     lines += [f'Refused in the set: {r["model"]}: {r["error"]}' for r in group['refused']]
     lines += ['', '| Task model added | Process |', '|---|---|']
     lines += [f'| {t["model"]} | {t["mib"]} |' for t in table['task_models']]
+    lines += [f'| {f["model"]} | failed: {f["error"]} |' for f in table['task_models_failed']]
     refusal = table['first_refusal']
     if refusal:
         lines += [

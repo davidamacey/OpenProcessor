@@ -174,6 +174,24 @@ def test_a_refused_task_model_is_recorded_not_raised(tmp_path: Path) -> None:
     assert [t['model'] for t in table['task_models']] == ['crop']
 
 
+def test_a_model_that_fails_to_load_is_a_row_and_the_rest_are_measured(tmp_path: Path) -> None:
+    class Broken(FakeEngine):
+        async def load(self, name: str) -> None:
+            if name == 'crop':
+                raise EngineControlError('engine load crop: step 89', status='StatusCode.INTERNAL')
+            await super().load(name)
+
+    code, table = measure(Broken(), tmp_path)
+    assert code == 0
+    assert [m['model'] for m in table['models'] if 'error' in m] == ['crop']
+    assert [f['model'] for f in table['task_models_failed']] == ['crop']
+    assert [t['model'] for t in table['task_models']] == ['big']
+    assert table['first_refusal'] is None
+    assert (
+        '| crop | failed: engine load crop: step 89 |' in (tmp_path / 'vram_table.md').read_text()
+    )
+
+
 def test_a_refused_model_of_the_library_set_exits_1(tmp_path: Path) -> None:
     code, table = measure(FakeEngine(capacity=900), tmp_path, tasks='')
     assert code == 1
