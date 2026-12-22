@@ -316,7 +316,7 @@ generate_env_file() {
     # workers above already follow it through OP_FOOTPRINT.
     local foot_lines=""
     if [[ -n "${FOOTPRINT_CHOICE:-}" ]]; then
-        foot_lines="$(footprint_env_lines "$FOOTPRINT_CHOICE" "$(((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0}) / 1024))")" || {
+        foot_lines="$(footprint_env_lines "$FOOTPRINT_CHOICE" "$((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0}))")" || {
             log_error "unknown footprint '${FOOTPRINT_CHOICE}' (tiny, small or standard)"; return 1
         }
     fi

@@ -3,16 +3,29 @@
    * One on-or-off setting: a checkbox with its label and one line of help under it. A change
    * applies at once; the page says what happened and offers Undo.
    */
+  import SettingRefusal from '../settings/SettingRefusal.svelte';
+  import type { SettingField } from '../settings/settingRefusal';
+
   interface Props {
     label: string;
     help: string;
     checked: boolean;
     disabled?: boolean;
     testid: string;
+    /** The setting it writes: a refused write of it shows under the box. */
+    field?: SettingField;
     /** Applies the change; false when it was refused, and the box goes back to what is saved. */
     onchange: (checked: boolean) => Promise<boolean>;
   }
-  let { label, help, checked, disabled = false, testid, onchange }: Props = $props();
+  let {
+    label,
+    help,
+    checked,
+    disabled = false,
+    testid,
+    field,
+    onchange,
+  }: Props = $props();
   const helpId = $props.id();
 </script>
 
@@ -34,3 +47,6 @@
     <span id={helpId} class="block text-meta text-fg-2">{help}</span>
   </span>
 </label>
+{#if field}
+  <SettingRefusal fields={[field]} />
+{/if}
