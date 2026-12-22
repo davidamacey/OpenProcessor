@@ -479,7 +479,7 @@ Seconds between the API's database samples of the queue depth gauges (0 disables
 | `OP_PHONE_PROCESSING_MAX_PENDING` | `2000` | tuning | api | Most accepted uploads of one library waiting to be processed, 50 to 100000. |
 | `OP_PHONE_SYNC_PAGE` | `1000` | tuning | api | Marks of one kind per page of the phone change feed, 1 to 10000. |
 | `OP_PHONE_TOMBSTONE_DAYS` | `60` | tuning | api | Days a phone may stay away before deleted-photo marks are pruned, 1 to 3650. |
-| `OP_PHONE_UPLOAD_EXPIRE_H` | `72` | tuning | api | Hours an unfinished phone upload may sit before the daily sweep removes it. |
+| `OP_PHONE_UPLOAD_EXPIRE_H` | `72` | tuning | api | Hours an unfinished phone upload may sit before the hourly sweep removes it. |
 | `OP_PHONE_UPLOAD_MAX_BYTES` | `4294967296` | tuning | api | Largest file a phone may upload, in bytes (4 GiB). |
 | `OP_PHONE_UPLOAD_PUBLIC_URL` | unset | tuning | api | Address a phone is given for uploads; unset uses OP_PUBLIC_URL's host. |
 
@@ -501,7 +501,7 @@ Days a phone may stay away before the prune may take the deleted-photo marks it 
 
 **`OP_PHONE_UPLOAD_EXPIRE_H`**
 
-Hours an unfinished upload may sit untouched before the daily sweep removes it (1 to 8760).
+Hours an unfinished upload may sit untouched before the hourly sweep removes it (1 to 8760).
 
 **`OP_PHONE_UPLOAD_MAX_BYTES`**
 

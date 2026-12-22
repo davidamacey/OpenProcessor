@@ -65,8 +65,6 @@ from src.tasks.app import app
 
 
 _TICK = {'shared': False, 'soft_time_limit': 120, 'time_limit': 150, 'ignore_result': True}
-# The nightly recount of the summaries takes about 140 s per project at 10 million items.
-_DRIFT_TICK = {**_TICK, 'soft_time_limit': 3300, 'time_limit': 3600}
 
 
 @app.task(name='op.periodic.ingest_dispatch', **_TICK)
@@ -177,9 +175,9 @@ def sum_compact_tick() -> None:
     run_periodic('sum_compact', sum_compact.compact_tick())
 
 
-@app.task(name='op.periodic.sum_drift_check', **_DRIFT_TICK)
+@app.task(name='op.periodic.sum_drift_check', **_TICK)
 def sum_drift_check_tick() -> None:
-    """Start the nightly recount that corrects any drift of the summaries, for every project."""
+    """Start the day's recount that corrects any drift of the summaries, for every project."""
     run_periodic('sum_drift_check', sum_compact.drift_tick())
 
 

@@ -18,6 +18,19 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='sum_compact',
         maintenance=True,
     ),
+    # One transaction at REPEATABLE READ: a killed run left nothing and runs again from the start.
+    JobKind(
+        name='sum_drift_check',
+        task_name='op.record_derived.sum_drift_check',
+        queue=TaskQueues.JOBS,
+        project_scope='project',
+        soft_limit_s=55 * 60,
+        hard_limit_s=60 * 60,
+        max_queue_wait_s=24 * 3600,
+        exclusive_group='sum_drift_check',
+        auto_resume=True,
+        maintenance=True,
+    ),
     JobKind(
         name='fold_rebuild',
         task_name='op.record_derived.fold_rebuild',

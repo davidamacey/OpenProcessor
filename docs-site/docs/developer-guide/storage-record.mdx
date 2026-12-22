@@ -79,8 +79,8 @@ The state and the summaries are derived, so they can be recomputed without touch
   rows that differ, checkpoints the last key and resumes after a pause, cancel or retry. No HTTP
   route or CLI command starts it today; it is queued as a job.
 - `rebuild_tallies` (`src/db/repos/sum_compact.py`) recounts every summary key from the state
-  tables at one `REPEATABLE READ` snapshot and inserts the difference as correcting deltas. The
-  periodic worker runs it as a drift check (`src/services/periodic/sum_compact.py`).
+  tables at one `REPEATABLE READ` snapshot and inserts the difference as correcting deltas. Job
+  `sum_drift_check` runs it once a day per project as a drift check (`src/services/periodic/sum_compact.py`).
 
 Back up the database with `./openprocessor backup now`; see
 [Upgrade, repair and back up](../operations/upgrade-and-backup.mdx#back-up-your-data) and
