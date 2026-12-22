@@ -690,7 +690,7 @@ def test_a_policy_saved_without_a_purge_is_purged_by_a_later_tick_once(
         _sql(pg, "UPDATE projects SET status = 'active' WHERE id = %s", project)
         async with async_session_factory()() as session, project_tx(session, project):
             await settings_repo.put_settings(
-                session, project, expected_revision=0, changes={'location_policy': 'drop'}
+                session, project, expected_revision=1, changes={'location_policy': 'drop'}
             )
         await places_tick.tick(now=7200.0)
         first = len(producer.sent())

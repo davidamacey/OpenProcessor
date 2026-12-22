@@ -360,9 +360,10 @@ def _city(gid: int, name: str, lat: str, lon: str, cc: str = 'ES') -> str:
 def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     w: PeopleWorld, tmp_path: Path
 ) -> None:
-    key = _located(w, 1, 38.7, -9.1)
-    _run_batch(w, [key], 'store')
-    assert _ledger(w, key) == 'done'
+    # off the 0.01 degree grid: a position on it was rounded by the policy, and its place is kept
+    key, rounded = _located(w, 1, 38.7123, -9.1234), _located(w, 2, 38.71, -9.12)
+    _run_batch(w, [key, rounded], 'store')
+    assert (_ledger(w, key), _ledger(w, rounded)) == ('done', 'done')
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')])
     done = _load(tmp_path)
     assert (done['version'], done['loaded'], done['removed']) == (
@@ -388,7 +389,7 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     assert w.sql('SELECT geonames_id, admin1_name, admin2_name FROM geo_places') == [
         (10, 'Madrid', 'Madrid')
     ]
-    assert _ledger(w, key) == 'pending'
+    assert (_ledger(w, key), _ledger(w, rounded)) == ('pending', 'done')
 
 
 def test_a_malformed_shape_file_is_refused_before_anything_is_written(
