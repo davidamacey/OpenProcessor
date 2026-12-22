@@ -182,7 +182,7 @@
       "id": "clients",
       "type": "backend",
       "label": "src/clients",
-      "sublabel": "Triton, engine, photo path, restic",
+      "sublabel": "engine, photo path, restic",
       "pos": [
         660,
         130
@@ -230,7 +230,7 @@
     {
       "id": "ext",
       "type": "cloud",
-      "label": "Triton, frame-engine",
+      "label": "frame-engine",
       "sublabel": "gRPC model servers",
       "pos": [
         870,

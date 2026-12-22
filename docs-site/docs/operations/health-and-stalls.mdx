@@ -18,7 +18,7 @@ AUTH="Authorization: Bearer $OP_API_KEY"
 |---|---|---|
 | `GET /live` | Liveness (the `api-py` container healthcheck on the scale layout, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded frame engine or database doesn't restart the API |
 | `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when the frame engine responds, every required model is `READY` in its repository, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
-| `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
+| `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `frame_engine` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
 | `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside the frame engine's `:8002` metrics |
 | `GET /` | Service info | Versions, loaded model names, frame engine URL, GPU availability |
 
@@ -31,7 +31,7 @@ or fail to load leaves the engine live while that model is `UNAVAILABLE`.
 failing models are named in `services.models.not_ready`
 (`{name, state, reason}`; `state` is `MISSING` for a model the engine does not
 list) and in `services.models.detail`. When the frame engine itself is unreachable the
-`models` entry is absent: `services.triton` already fails. `services.models.required`
+`models` entry is absent: `services.frame_engine` already fails. `services.models.required`
 is the number of required models, so a client can show `READY n of required`.
 `/live` and `GET /` stay `200` either way.
 
@@ -76,7 +76,7 @@ names the two MobileCLIP models in `services.models.not_ready`.
 Two routes report on curation:
 
 - `GET /curation/health` is global: deployment facts only (`status`,
-  `triton` and database reachability, `vlm`, versions, `mlflow_public_url`).
+  `frame_engine` and database reachability, `vlm`, versions, `mlflow_public_url`).
   Use it for a screen with no project selected.
 - `GET /curation/projects/{project}/health` adds the project's own facts:
   `project`, `registry` and the active `region_profile`.

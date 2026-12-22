@@ -44,7 +44,7 @@ pages fetched on 2026-10-04, not proof of absence. OpenProcessor cells cite repo
 
 | Product | Import formats | Export formats | Training built in | Model promote / serving | Self-host / offline | License / cost | Install effort |
 |---|---|---|---|---|---|---|---|
-| **OpenProcessor + Cropwright** | YOLO, COCO, own export (others via conversion) | YOLO (multi-class, single-class) | Y (YOLO26 via trainer; bake-off; holdout) | Y (promote to Triton, gated) | Y (fully; local VLM) | AGPL-3.0-or-later; free; hardware cost | One-line installer; 60-135 GB disk; GPU; 30-60 min |
+| **OpenProcessor + Cropwright** | YOLO, COCO, own export (others via conversion) | YOLO (multi-class, single-class) | Y (YOLO26 via trainer; bake-off; holdout) | Y (promote to serving, gated) | Y (fully; local VLM) | AGPL-3.0-or-later; free; hardware cost | One-line installer; 60-135 GB disk; GPU; 30-60 min |
 | CVAT | 20+ | 20+ (COCO, YOLO, VOC, KITTI...) | N | N | Y | MIT; Enterprise from $12,000/yr | `docker compose up` |
 | Label Studio | many | many | N | N | Y | Apache-2.0; Cloud/Enterprise paid | Docker or pip |
 | Labelme | own JSON | VOC, COCO, JSON | N | N | Y (desktop) | GPL-3.0 | pip |

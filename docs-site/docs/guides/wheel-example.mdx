@@ -20,7 +20,7 @@ are above zero.
 |---|---|
 | `examples/region_profiles/vehicle_wheel.json` | Region profile: the segmenter is prompted with `wheel` inside items whose class name is `car` (`parent_classes`). No detector leg until you train and promote one. `max_regions_per_item` 4, `text_reader` `none`, `region_class_name` `wheel`, display names `Wheels` / `Wheel` |
 | `examples/prompt_packs/vehicle_wheel.json` | Prompt pack: classify a car crop and verify each numbered candidate box as a wheel (tire plus rim); names the per-box reply keys a multi-box profile needs; reads no text |
-| `examples/bakeoff/vehicle_wheel/profile.json` | Bake-off profile for wheel detectors you train later (`class_names` `["wheel"]`, COCO car class as context; set `triton_model` to your promoted detector) |
+| `examples/bakeoff/vehicle_wheel/profile.json` | Bake-off profile for wheel detectors you train later (`class_names` `["wheel"]`, COCO car class as context; set `served_model` to your promoted detector) |
 | `scripts/examples/wheel_example_live.py` | Runs the eight steps below against a live stack |
 | `scripts/datasets/manifests/coco_car_train_200.json`, `coco_car_heldout_50.json` | The two pinned photo sets (ids and SHA-256), 200 train and 50 held-out COCO car photos |
 | `tests/scripts/test_wheel_example_dry_run.py` | The eight steps against a fake API: a skipped or reordered step, a class name that changes, or a manifest hash that does not match fails it |

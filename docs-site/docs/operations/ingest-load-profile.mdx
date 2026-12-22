@@ -119,7 +119,7 @@ again (a second failure fails the call). `/ready` stays green across an unload, 
 loadable.
 
 The load marker (when a pass first saw each model loaded, and its count at the last pass) is the one document
-`deployment_settings('triton_model_residency')`, written by the tick only when an entry is new, removed or its count
+`deployment_settings('model_residency')`, written by the tick only when an entry is new, removed or its count
 changed. A frame engine restart or a model unloaded by hand drops the model from the READY list, and its entry with it.
 
 An unload that the frame engine refuses is not hidden: the tick fails, with the model named in the task's error.

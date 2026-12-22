@@ -30,7 +30,7 @@
       "label": "frame-engine (Rust)"
     },
     {
-      "id": "triton",
+      "id": "modelhost",
       "label": "Models"
     },
     {
@@ -164,7 +164,7 @@
     },
     {
       "id": "models",
-      "lane": "triton",
+      "lane": "modelhost",
       "col": 4,
       "type": "backend",
       "label": "TensorRT models",

@@ -13,7 +13,7 @@
           "apipy",
           "postgres",
           "engine",
-          "triton"
+          "modelhost"
         ],
         "note": "A request crosses the Rust front, the Python API, the engine and its models; state is PostgreSQL."
       },
@@ -35,7 +35,7 @@
           "curation",
           "hosts",
           "gpujobs",
-          "triton",
+          "modelhost",
           "postgres"
         ],
         "note": "Opt-in profiles: cascade workers, model hosts and the GPU job workers."
@@ -276,7 +276,7 @@
       "tag": "+ jobs-beat"
     },
     {
-      "id": "triton",
+      "id": "modelhost",
       "type": "backend",
       "label": "frame-engine models",
       "sublabel": "safetensors models",
@@ -449,9 +449,9 @@
       "variant": "emphasis"
     },
     {
-      "id": "engine-triton",
+      "id": "engine-modelhost",
       "from": "engine",
-      "to": "triton",
+      "to": "modelhost",
       "label": "model calls"
     },
     {
@@ -487,9 +487,9 @@
       "label": "run rows"
     },
     {
-      "id": "gpu-triton",
+      "id": "gpu-modelhost",
       "from": "gpujobs",
-      "to": "triton",
+      "to": "modelhost",
       "label": "promote: load plan",
       "variant": "dashed"
     }
@@ -515,7 +515,7 @@
       "dot": "violet",
       "title": "Not drawn",
       "items": [
-        "Workers also call the engine and Triton",
+        "Workers also call the engine and its models",
         "monitoring, video-engine, library-render and s3-local: see Deployment tiers"
       ]
     }
