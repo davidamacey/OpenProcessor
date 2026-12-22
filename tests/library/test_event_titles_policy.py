@@ -300,7 +300,7 @@ def job(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(events, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(events, 'project_tx', _tx)
     monkeypatch.setattr(events, 'current_analyser', analyser)
-    monkeypatch.setattr(events, 'home_model', nothing)
+    monkeypatch.setattr(events.home_cut, 'home_model', nothing)
     monkeypatch.setattr(events, 'build_window', build)
     monkeypatch.setattr(events, '_every_photo_closed', nothing)
     monkeypatch.setattr(events.home_cut, 'stored_fingerprint', fingerprint)

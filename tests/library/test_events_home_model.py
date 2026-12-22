@@ -1,4 +1,4 @@
-"""The home the events job cuts with (``events.home_model``) and the graph build the job starts after a run that
+"""The home the events job cuts with (``graph.home_cut.home_model``) and the graph build the job starts after a run that
 changed events (``knowledge_graph_plan.md`` sections 7.2 and 7.4). The database reads are replaced; the rules are
 the code's own."""
 
@@ -16,6 +16,7 @@ from src.domain.graph_model import Residence
 from src.domain.graph_places import FREQUENT, HOME, INFERRED, SETTING, PlaceFact, StoredPlace
 from src.domain.library_events import Interpolation
 from src.services.library import events, settings
+from src.services.library.graph import home_cut
 from tests._fake_args import fake_session
 
 
@@ -62,14 +63,14 @@ def world(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         seen.town_reads += 1
         return seen.towns.get(geonames_id)
 
-    monkeypatch.setattr(events.library_settings, 'read_values', read_values)
-    monkeypatch.setattr(events.graph_entities, 'frequent_places', frequent)
-    monkeypatch.setattr(events.repo, 'town_country', town_country)
+    monkeypatch.setattr(home_cut.library_settings, 'read_values', read_values)
+    monkeypatch.setattr(home_cut.graph_entities, 'frequent_places', frequent)
+    monkeypatch.setattr(home_cut.events_repo, 'town_country', town_country)
     return seen
 
 
 async def _model(policy: str = 'store'):
-    return await events.home_model(fake_session(_Session()), PROJECT, policy)
+    return await home_cut.home_model(fake_session(_Session()), PROJECT, policy)
 
 
 @pytest.mark.asyncio
@@ -199,7 +200,7 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(events, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(events, 'project_tx', lambda session, _p: session)
     monkeypatch.setattr(events, 'current_analyser', analyser)
-    monkeypatch.setattr(events, 'home_model', home)
+    monkeypatch.setattr(events.home_cut, 'home_model', home)
     monkeypatch.setattr(events, 'build_window', build)
     monkeypatch.setattr(events, '_every_photo_closed', closed)
     monkeypatch.setattr(events, 'photos_waiting', waiting)
