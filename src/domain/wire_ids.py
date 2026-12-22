@@ -20,7 +20,9 @@ from typing import cast
 
 
 _WIRE = re.compile(r'^[0-9a-f]{32}$')
-_DASHED = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+_DASHED_FORM = r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+_DASHED = re.compile(f'^{_DASHED_FORM}$')
+_DASHED_WITHIN = re.compile(_DASHED_FORM)
 
 
 class WireIdError(ValueError):
@@ -55,6 +57,11 @@ def parse_dashed_set(raws: Iterable[object]) -> set[uuid.UUID] | None:
     is not a canonical dashed id."""
     found = {parse_dashed(str(raw)) for raw in raws}
     return None if None in found else cast('set[uuid.UUID]', found)
+
+
+def dashed_ids_in(text: str) -> set[uuid.UUID]:
+    """Every dashed id written anywhere in ``text``: what a stored document names by id."""
+    return {uuid.UUID(found) for found in _DASHED_WITHIN.findall(text)}
 
 
 def to_dashed(value: uuid.UUID) -> str:

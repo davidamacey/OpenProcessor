@@ -9,9 +9,13 @@ database are marked ``db`` (pending the wave run).
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import uuid
 from collections import defaultdict
+from collections.abc import Iterable
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
@@ -19,7 +23,7 @@ from db._library_people_seed import PeopleWorld, look, new_people_world, put_fac
 from fixtures.job_rows import insert_row
 from psycopg.types.json import Jsonb
 
-from src.db.repos import person_faces as repo
+from src.db.repos import library_people_reads, person_faces as repo
 from src.db.repos.analysers import FACE_GROUPING_CONFIG
 from src.domain import person_identity as rules
 from src.services.face_identity import graph, grouping
@@ -396,7 +400,6 @@ def test_a_person_an_exclusion_rule_names_anchors_its_faces_at_its_chain_end(
 ) -> None:
     """A rule names a person by its key: a regroup that gave that person's faces to a new key would
     leave the rule covering nothing, so the person is one a person acted on (as a named one)."""
-    import asyncio
 
     async def persons(_s: object, _p: object) -> list[repo.PersonRow]:
         return [repo.PersonRow(1, False, 2), repo.PersonRow(2, False, None)]
@@ -408,6 +411,7 @@ def test_a_person_an_exclusion_rule_names_anchors_its_faces_at_its_chain_end(
         return {1}
 
     monkeypatch.setattr(repo, 'persons', persons)
+    monkeypatch.setattr(library_people_reads, 'persons_named_by_documents', none)
     monkeypatch.setattr(repo, 'persons_under_forget', none)
     monkeypatch.setattr(repo, 'persons_named_by_rules', ruled)
     decisions = asyncio.run(read_decisions(fake_session(), uuid.UUID(int=1)))
@@ -422,8 +426,6 @@ def test_an_unnamed_person_a_person_acted_on_anchors_its_faces_at_its_chain_end(
 ) -> None:
     """Hiding, pinning, a chosen cover or a birth date is a decision about the person: a regroup that
     moved its faces to another key would show a hidden stranger again and lose the pin."""
-    import asyncio
-    from types import SimpleNamespace
 
     class Session:
         async def execute(self, *_: object) -> list[SimpleNamespace]:
@@ -435,6 +437,7 @@ def test_an_unnamed_person_a_person_acted_on_anchors_its_faces_at_its_chain_end(
     async def none(_s: object, _p: object) -> set[int]:
         return set()
 
+    monkeypatch.setattr(library_people_reads, 'persons_named_by_documents', none)
     monkeypatch.setattr(repo, 'persons_under_forget', none)
     monkeypatch.setattr(repo, 'persons_named_by_rules', none)
     decisions = asyncio.run(read_decisions(fake_session(Session()), uuid.UUID(int=1)))
@@ -560,8 +563,124 @@ def test_a_proposed_link_nobody_decided_is_no_act_of_a_person() -> None:
     assert _curated_after(_LINK.format(state='proposed', decided='NULL')) == set()
 
 
+# A saved document names a person by wire id; these build one inside the statement that selects the
+# person's row. ``::jsonb`` and ``::text`` are PostgreSQL's, taken out for SQLite.
+_ID_SQL = "' || entity_id::text || '"
+_RULE = (
+    '{"match": "all", "rules": [{"field": "person", "op": "contains_all", "value": ["'
+    + _ID_SQL
+    + '"]}]}'
+)
+_PRINT_SOURCE = '{"selection": {"filter": {"person_any": ["' + _ID_SQL + '"]}}}'
+
+
+def _smart_album(state: str) -> str:
+    return (
+        'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, revision, state) '
+        f"SELECT project_id, 'a', 'smart_album', ('{_RULE}')::jsonb, 1, 1, '{state}' "
+        'FROM entities WHERE entity_key = %s'
+    )
+
+
+_DOCUMENT_ACTS: dict[str, tuple[str, ...]] = {
+    'named-by-saved-album': (_smart_album('saved'),),
+    'named-by-print-source': (
+        (
+            'INSERT INTO print_documents (project_id, kind, title, source_kind, source_body, '
+            'profile_id, page_size_id, options, layout, state, n_photos) '
+            f"SELECT project_id, 'book', 't', 'selection', ('{_PRINT_SOURCE}')::jsonb, 'p', 's', "
+            "'{}'::jsonb, '{}'::jsonb, 'draft', 1 FROM entities WHERE entity_key = %s"
+        ),
+    ),
+    'named-by-automation': (
+        (
+            'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
+            "SELECT project_id, 'library_automation', 'r' || entity_key::text, 1, 't' "
+            'FROM entities WHERE entity_key = %s'
+        ),
+        (
+            'INSERT INTO config_revisions (config_id, revision, body, body_sha256, created_by) '
+            f'SELECT d.id, 1, (\'{{"filter": {_RULE.replace("entity_id", "e.entity_id")}}}\')::jsonb, '
+            "'x', 't' FROM entities e JOIN config_documents d ON d.project_id = e.project_id "
+            "AND d.name = 'r' || e.entity_key::text WHERE e.entity_key = %s"
+        ),
+    ),
+}
+
+_DOCUMENT_TABLES = (
+    'CREATE TABLE entities (entity_key INTEGER PRIMARY KEY, project_id TEXT, entity_id TEXT)',
+    (
+        'CREATE TABLE smart_albums (project_id TEXT, title TEXT, kind TEXT, rule TEXT, '
+        'rule_version INTEGER, revision INTEGER, state TEXT)'
+    ),
+    (
+        'CREATE TABLE print_documents (project_id TEXT, kind TEXT, title TEXT, source_kind TEXT, '
+        'source_body TEXT, profile_id TEXT, page_size_id TEXT, options TEXT, layout TEXT, state TEXT, '
+        'n_photos INTEGER)'
+    ),
+    (
+        'CREATE TABLE config_documents (id INTEGER PRIMARY KEY, project_id TEXT, kind TEXT, name TEXT, '
+        'current_revision INTEGER, updated_by TEXT)'
+    ),
+    (
+        'CREATE TABLE config_revisions (config_id INTEGER, revision INTEGER, body TEXT, '
+        'body_sha256 TEXT, created_by TEXT)'
+    ),
+)
+
+
+def _anchored_after(monkeypatch: pytest.MonkeyPatch, *statements: str) -> set[int]:
+    """Write the document for person 1 of two unnamed persons, then read the decisions, the
+    repository's own document statement answered by SQLite: the persons a regroup keeps."""
+    db = sqlite3.connect(':memory:')
+    for table in _DOCUMENT_TABLES:
+        db.execute(table)
+    ids = {uuid.UUID(int=key): key for key in (1, 2)}
+    db.executemany(
+        "INSERT INTO entities VALUES (?, 'p', ?)", [(key, str(i)) for i, key in ids.items()]
+    )
+    for statement in statements:
+        plain = statement.replace('::jsonb', '').replace('::text', '').replace('%s', '?')
+        db.execute(plain, (1,))
+
+    class Session:
+        async def execute(self, statement: Any, _params: object) -> list[SimpleNamespace]:
+            rows = db.execute(statement.text, {'p': 'p'}).fetchall()
+            return [SimpleNamespace(body=body) for (body,) in rows]
+
+    async def persons(_s: object, _p: object) -> list[repo.PersonRow]:
+        return [repo.PersonRow(key, False, None) for key in ids.values()]
+
+    async def none(_s: object, _p: object) -> set[int]:
+        return set()
+
+    async def end_keys(_s: object, _p: object, given: Iterable[uuid.UUID]) -> dict[Any, int | None]:
+        return {i: ids.get(i) for i in given}
+
+    monkeypatch.setattr(repo, 'persons', persons)
+    monkeypatch.setattr(repo, 'persons_under_forget', none)
+    monkeypatch.setattr(repo, 'persons_named_by_rules', none)
+    monkeypatch.setattr(library_people_reads, 'person_end_keys', end_keys)
+    decisions = asyncio.run(read_decisions(fake_session(Session()), uuid.UUID(int=1)))
+    db.close()
+    return decisions.anchored_persons
+
+
+@pytest.mark.parametrize('act', sorted(_DOCUMENT_ACTS))
+def test_a_person_a_saved_document_names_anchors_its_faces(
+    monkeypatch: pytest.MonkeyPatch, act: str
+) -> None:
+    """The document names the person by id: a regroup that moved its faces would leave the album,
+    the rule or the print finding nothing."""
+    assert _anchored_after(monkeypatch, *_DOCUMENT_ACTS[act]) == {1}
+
+
+def test_an_album_only_suggested_is_no_act_of_a_person(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _anchored_after(monkeypatch, _smart_album('suggested')) == set()
+
+
 @pytest.mark.db
-@pytest.mark.parametrize('act', sorted(_ACTS))
+@pytest.mark.parametrize('act', sorted(_ACTS | _DOCUMENT_ACTS))
 def test_a_regroup_keeps_an_unnamed_person_a_person_acted_on(
     people_world: PeopleWorld, act: str
 ) -> None:
@@ -574,7 +693,7 @@ def test_a_regroup_keeps_an_unnamed_person_a_person_acted_on(
         w.assign(face, small)
     for face in put_faces(w, [(look(0), n) for n in range(4, 12)]):
         w.assign(face, large)
-    for statement in _ACTS[act]:
+    for statement in (_ACTS | _DOCUMENT_ACTS)[act]:
         w.sql(statement, small)
     plan, analysers = w.run(lambda s: _plan(w, s))
     _write(w, plan, analysers)

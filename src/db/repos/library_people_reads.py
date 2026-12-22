@@ -34,6 +34,7 @@ from src.db.repos.video_face_tracks import UNHELD_FACES
 from src.domain.derived_keys import cache_key
 from src.domain.fold_face import SUGGESTED as IN_REVIEW
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+from src.domain.wire_ids import dashed_ids_in
 
 
 if TYPE_CHECKING:
@@ -237,6 +238,30 @@ async def person_end_keys(
         )
     }
     return {i: ends[keys[i]] if i in keys else None for i in wanted}
+
+
+# The documents a person saved that may name people by wire id: a saved smart album or search
+# (ix_smart_albums_state; a suggested or dismissed one is not the person's), a print document's source
+# (ix_print_documents_recent) and an automation rule at its current revision
+# (uq_config_documents_project_id_kind_name, the revision by primary key).
+_SAVED_DOCUMENTS = text(
+    "SELECT CAST(rule AS text) AS body FROM smart_albums WHERE project_id = :p AND state = 'saved' "
+    'UNION ALL SELECT CAST(source_body AS text) FROM print_documents WHERE project_id = :p '
+    'UNION ALL SELECT CAST(r.body AS text) FROM config_documents d '
+    'JOIN config_revisions r ON r.config_id = d.id AND r.revision = d.current_revision '
+    "WHERE d.project_id = :p AND d.kind = 'library_automation'"
+)
+
+
+async def persons_named_by_documents(session: AsyncSession, project: uuid.UUID) -> set[int]:
+    """The persons (their live chain ends) a saved smart album or search, a print document or an
+    automation rule names. A document holds the wire id in a rule condition, a filter term or a rule
+    kept as text, so every id written in it is read and those that are no person are dropped."""
+    named: set[uuid.UUID] = set()
+    for row in await session.execute(_SAVED_DOCUMENTS, {'p': project}):
+        named |= dashed_ids_in(row.body)
+    ends = await person_end_keys(session, project, list(named))
+    return {key for key in ends.values() if key is not None}
 
 
 async def live_persons(
