@@ -434,6 +434,14 @@ class AppModel(
   private suspend fun registerNow() {
     val slug = mutableState.value.librarySlug ?: return
     mutableState.update { it.copy(registration = RegistrationState.Working) }
+    // Admitted like any report: a sign-out waits for it or ends it, and none starts while the phone signs out. The
+    // list stays on screen while the server answers a sign-out, so a library can still be picked there.
+    if (env.backups.report { registerIn(slug) } == null) {
+      mutableState.update { if (it.phase == Phase.Registering) it.copy(phase = Phase.ChooseLibrary) else it }
+    }
+  }
+
+  private suspend fun registerIn(slug: String) {
     try {
       env.pause()
       val opened = openCore(slug, env.secrets.read(SecretAccount.DEVICE_KEY))

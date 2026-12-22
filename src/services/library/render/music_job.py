@@ -51,6 +51,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     track_id = uuid.UUID(str(ctx.params['track_id']))
     async with ctx.session() as session:
         track = await music_tracks.file_of(session, ctx.project_id, track_id)
+        await music_tracks.mark_analysis_attempted(session, ctx.project_id, track_id)
     if track is None:
         return {'skipped': 'the track was deleted'}
     store = build_rooted_store(storage_root_paths())

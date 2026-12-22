@@ -309,6 +309,17 @@ def test_a_round_reads_every_tier_the_round_runs_and_passes(tmp_path):
     assert 'mutation' not in out  # round = "none: ..."
 
 
+def test_a_full_round_does_not_expect_a_tier_that_runs_on_request(tmp_path):
+    out = round_dir(tmp_path)
+    (tmp_path / 'tiers.toml').write_text(
+        TIERS + '\n[[tier]]\nname = "speed"\nkind = "script"\nselect = "all"\nround = "speed"\n'
+        'on_request = true\nci = "none: times a shared host"\njunit = "speed.xml"\n'
+    )
+    code, text = run_round(tmp_path, out)
+    assert code == 0, text
+    assert 'speed' not in text
+
+
 def test_a_tier_without_a_junit_is_not_run_and_exit_4(tmp_path):
     out = round_dir(tmp_path)
     (out / 'py-offline.xml').unlink()
@@ -640,3 +651,15 @@ def test_the_partition_counts_a_writer_and_a_child_as_their_tiers_tests(tmp_path
     code, text = run_round(tmp_path, out, '--partition')
     assert code == 4, text
     assert '1 nextest test(s) are in no tier' in text
+
+
+def test_a_failed_build_item_is_red_until_a_later_row_of_it_passes(tmp_path):
+    out = round_dir(tmp_path)
+    status = out / 'status.tsv'
+    status.write_text('build-scan\t1\n')
+    code, text = run_round(tmp_path, out, '--status', str(status))
+    assert code == 1, text
+    assert 'build-scan: the build exited 1' in text
+    status.write_text('build-scan\t1\nbuild-scan\t0\n')
+    code, text = run_round(tmp_path, out, '--status', str(status))
+    assert code == 0, text

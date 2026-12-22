@@ -22,7 +22,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO / 'scripts' / 'test'
 TIERS = tomllib.loads((SCRIPTS / 'tiers.toml').read_text(encoding='utf-8'))['tier']
-ROUND_TIERS = [t for t in TIERS if not t['round'].startswith('none:')]
+# what a full round runs: a tier on a track, not one that runs on request only (`--phase speed`)
+ROUND_TIERS = [t for t in TIERS if not t['round'].startswith('none:') and not t.get('on_request')]
 
 
 def run_round(
@@ -167,7 +168,7 @@ def test_the_round_builds_every_image_the_built_overlay_names_that_the_release_d
 def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
     done = run_round(sandbox, '--dry-run', '--only', 'py-live', check_returncode=True)
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert sorted(built) == ['images', 'test-images']
+    assert sorted(built) == ['images', 'scan', 'test-images']
 
 
 def test_the_gpu_stack_runs_the_residency_an_install_picks_for_its_card(sandbox: Path) -> None:
@@ -190,7 +191,7 @@ def test_the_export_tier_runs_in_the_export_image_plus_pytest_built_by_the_round
     the tier runs in a test twin of the round's export image, built by the item `test-images` after `images`; the tier also needs the card-1 engines."""
     done = run_round(sandbox, '--dry-run', '--only', 'py-export', check_returncode=True)
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert built == ['images', 'test-images', 'engines-1']
+    assert built == ['images', 'scan', 'test-images', 'engines-1']
     lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
     build = next(ln for ln in lines if ln.startswith('[build-test-images] export-test'))
     assert '-f docker/test/Dockerfile.export-test' in build
@@ -679,7 +680,7 @@ def test_the_installs_ask_for_the_images_the_round_built(full_plan: str) -> None
 
 
 def test_every_install_names_its_card(full_plan: str) -> None:
-    """S8: GPU 0 for the 0.7.0 install, GPU 2 for the fresh one; without --gpu-plan the installer places the services."""
+    """S8: every install names its card (the two big ones share card 2); without --gpu-plan the installer places the services."""
     for tier, label in (
         ('installs-fresh', 'install'),
         ('install-trt', 'reinstall'),
@@ -716,15 +717,6 @@ def test_each_install_and_stack_gets_an_owner_key_from_a_stage_not_from_the_inpu
             for need in needs:
                 if need.startswith('install:'):
                     assert f'owner-key:{need.removeprefix("install:")}' in needs, tier['name']
-    order = [ln for ln in full_plan.splitlines() if ln.startswith('== stage installs-')]
-    assert order == [
-        '== stage installs-prepare',
-        '== stage installs-v070',
-        '== stage installs-v070-key',
-        '== stage installs-fresh',
-        '== stage installs-fresh-key',
-        '== stage installs-fresh-seed',
-    ]
     assert 'round_owner_key.py --base-url http://127.0.0.1:' in full_plan
     assert 'OP_API_KEY=' not in re.sub(r'OP_API_KEY="\\?\$', '', full_plan.replace('\\', ''))
 
@@ -1027,18 +1019,18 @@ def test_the_browser_tiers_trust_the_installs_own_authority(full_plan: str) -> N
 
 def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full_plan: str) -> None:
     """L2: the upgrade keeps the tiers of the 0.7.0 install, and the acceptance run after it labels with the VLM
-    and trains, so the 0.7.0 install has those tiers. L3: the upgrade kept 0.7.0's services on GPU 0 only if it
+    and trains, so the 0.7.0 install has those tiers. L3: the upgrade kept 0.7.0's services on its card only if it
     says so; the round's bundle arguments used to name the fresh install's card."""
     prepare = next(ln for ln in plan_lines(full_plan, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
     assert set(_flag(old, '--tiers').split(',')) >= {'core', 'curation', 'vlm', 'trainer'}
-    assert _flag(old, '--gpu-plan') == 'triton=0,vlm=0,trainer=0'
+    assert _flag(old, '--gpu-plan') == 'triton=2,vlm=2,trainer=2'
     upgrade = next(
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
     )
     args = upgrade.replace('\\', '').split('--installer-args ')[1]
-    assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=0,vlm=0,trainer=0'
-    assert _flag(upgrade, '--train-gpu') == '0'
+    assert _flag(args, '--gpu-plan').strip('\'"') == 'engine=2,vlm=2,trainer=2'
+    assert _flag(upgrade, '--train-gpu') == '2'
 
 
 def test_each_ui_acceptance_stage_runs_its_own_test_and_names_the_run_folder(

@@ -939,7 +939,7 @@ for _unit in ('erasure', 'erasure_kept', 'erased_originals'):
 _put(
     _repo('erasure_redrive'),
     'both',
-    'what a stopped erasure would remove and the project holds again: photos and videos alike',
+    "an erasure keeps what the project holds again: a video's row holds its id, key and hash as a photo's does",
     '_HELD_AGAIN',
 )
 _put(

@@ -34,8 +34,15 @@ deployment comparisons quickly. No shortcuts: every check still runs, once, on t
   `engine/crates/gpu_nn/src/kernels/embedded.rs`.
 
 ### 2.2 Hooks prove what the commit changed; the wave proves the whole
-- The Rust test hook runs `cargo test` for the crates the commit changes and the crates that depend on them
+- The Rust test hook runs the tests of the crates the commit changes and the crates that depend on them
   (reverse dependencies from `cargo metadata`), not the whole workspace. Clippy and doc hooks get the same scope.
+  A dev-dependency is not passed on to a crate's dependents
+  (https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html#development-dependencies), so a
+  dev-dependency edge selects the crate that declares it and the walk stops there. A file one crate reads from
+  another with no dependency between them (the model server's protos, golden files) is listed in
+  `scripts/codegen/cargo_affected.py`, and a test scans the sources for an unlisted read.
+  The test hook uses `cargo nextest run` (https://nexte.st/docs/running/) and then `cargo test --doc`, which
+  nextest does not run (https://nexte.st/).
   The full workspace run stays: once per wave, on the merged tree (and in CI).
 - Python lanes run their targeted tests; the wave runs the offline suite once. Evaluate `pytest-testmon`
   (selects the tests whose covered code changed) for lane runs only; the wave keeps the full run.

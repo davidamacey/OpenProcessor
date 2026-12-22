@@ -6,10 +6,12 @@
     name, kind, select, paths, round, ci, needs, junit, covers_hooks
 
 `round` names the `round.sh` track that runs the tier, `ci` the `workflow#job` that does, and either may be
-`"none: <reason>"`, but not both. `select = "pyproject"` means the `-m` expression of the pytest `addopts`
+`"none: <reason>"`, but not both. `on_request = true` is a tier of a track that no full round and no set runs:
+its `round.sh` phase does (`--phase speed`), so a full round neither runs nor expects it. `select = "pyproject"` means the `-m` expression of the pytest `addopts`
 in `pyproject.toml`, so no runner copies that expression.
 
-    tiers.py list [--round] [--kind KIND]      tier names, one per line
+    tiers.py list [--round] [--kind KIND]      tier names, one per line (--round: those a full round runs)
+    tiers.py set NAME                          the tiers of a named set of the `[sets]` table, one per line
     tiers.py get NAME FIELD                    one field (lists are one item per line)
     tiers.py marker NAME                       the pytest `-m` expression of a pytest tier
     tiers.py excluded NAME [--root DIR]        why the tier is excluded from this release ('' when it is not)
@@ -18,7 +20,9 @@ A `feature:<name>` entry of `needs` ties a tier to a product flag (FEATURES belo
 itself so no second constant exists: while the flag is False the tier is an accepted, named exclusion
 (NOT RUN in the round with the reason, listed as EXCLUDED in the verdict), never a pass or a silent skip.
 
-Library use: `load(path)` returns `Tier` objects, `marker_expression(tier)` resolves `select`.
+A `[sets]` table names lists of tiers that are run together (`round.sh --set NAME`).
+
+Library use: `load(path)` returns `Tier` objects, `load_sets(path)` the named sets, `marker_expression(tier)` resolves `select`.
 """
 
 from __future__ import annotations
@@ -62,11 +66,16 @@ class Tier:
     paths: tuple[str, ...] = ()
     needs: tuple[str, ...] = ()
     covers_hooks: tuple[str, ...] = ()
+    on_request: bool = False
     extra: dict[str, Any] = field(default_factory=dict, compare=False)
 
     @property
     def in_round(self) -> bool:
         return not self.round.startswith('none')
+
+    @property
+    def in_full_round(self) -> bool:
+        return self.in_round and not self.on_request
 
 
 def _none_has_reason(tier: str, key: str, value: str) -> None:
@@ -93,7 +102,12 @@ def _tier(raw: dict[str, Any], position: int) -> Tier:
         if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
             raise TiersError(f'tier {name}: `{key}` must be a list of strings')
         lists[key] = tuple(value)
-    known = {*REQUIRED, *lists}
+    on_request = raw.get('on_request', False)
+    if not isinstance(on_request, bool):
+        raise TiersError(f'tier {name}: `on_request` must be true or false')
+    if on_request and raw['round'].startswith('none'):
+        raise TiersError(f'tier {name}: `on_request` needs a round track that runs it')
+    known = {*REQUIRED, *lists, 'on_request'}
     return Tier(
         name=raw['name'],
         kind=raw['kind'],
@@ -104,6 +118,7 @@ def _tier(raw: dict[str, Any], position: int) -> Tier:
         paths=lists['paths'],
         needs=lists['needs'],
         covers_hooks=lists['covers_hooks'],
+        on_request=on_request,
         extra={k: v for k, v in raw.items() if k not in known},
     )
 
@@ -120,6 +135,21 @@ def load(path: Path = DEFAULT_TIERS) -> list[Tier]:
     if duplicates:
         raise TiersError(f'{path}: tier names used twice: {duplicates}')
     return tiers
+
+
+def load_sets(path: Path = DEFAULT_TIERS) -> dict[str, tuple[str, ...]]:
+    """The named tier sets of the file (``[sets]``): each name with its tiers."""
+    with path.open('rb') as handle:
+        raw = tomllib.load(handle).get('sets', {})
+    if not isinstance(raw, dict):
+        raise TiersError(f'{path}: `sets` must be a table')
+    sets: dict[str, tuple[str, ...]] = {}
+    for name, members in raw.items():
+        listed = isinstance(members, list) and all(isinstance(m, str) for m in members)
+        if not listed or not members or len(set(members)) != len(members):
+            raise TiersError(f'set {name}: must be a list of tier names, each once')
+        sets[name] = tuple(members)
+    return sets
 
 
 def pyproject_marker_expression(pyproject: Path = ROOT / 'pyproject.toml') -> str:
@@ -184,11 +214,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--pyproject', type=Path, default=ROOT / 'pyproject.toml')
     sub = parser.add_subparsers(dest='command', required=True)
     listing = sub.add_parser('list')
-    listing.add_argument('--round', action='store_true', help='only tiers a round track runs')
+    listing.add_argument('--round', action='store_true', help='only tiers a full round runs')
     listing.add_argument('--kind')
     getting = sub.add_parser('get')
     getting.add_argument('name')
     getting.add_argument('field')
+    chosen_set = sub.add_parser('set')
+    chosen_set.add_argument('name')
     marker = sub.add_parser('marker')
     marker.add_argument('name')
     excluded = sub.add_parser('excluded')
@@ -199,7 +231,9 @@ def main(argv: list[str] | None = None) -> int:
         tiers = load(args.tiers)
         if args.command == 'list':
             chosen = [
-                t for t in tiers if (t.in_round or not args.round) and (args.kind in (None, t.kind))
+                t
+                for t in tiers
+                if (t.in_full_round or not args.round) and (args.kind in (None, t.kind))
             ]
             sys.stdout.write(''.join(f'{t.name}\n' for t in chosen))
         elif args.command == 'get':
@@ -208,6 +242,11 @@ def main(argv: list[str] | None = None) -> int:
                 raise TiersError(f'no field {args.field}')
             for item in value if isinstance(value, tuple) else [value]:
                 sys.stdout.write(f'{item}\n')
+        elif args.command == 'set':
+            sets = load_sets(args.tiers)
+            if args.name not in sets:
+                raise TiersError(f'no set named {args.name}; the sets: {", ".join(sorted(sets))}')
+            sys.stdout.write(''.join(f'{name}\n' for name in sets[args.name]))
         elif args.command == 'excluded':
             sys.stdout.write(excluded_reason(_find(tiers, args.name), args.root) + '\n')
         else:

@@ -11,6 +11,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -633,6 +635,23 @@ class AppModelTest {
     }
 
   @Test
+  fun changingTheLibraryRemovesTheUploadCopiesKeptForIt() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val copy = File(folder, "app/cache/family/exports/ref-image")
+      copy.parentFile?.mkdirs()
+      copy.writeText("bytes")
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertFalse(copy.exists())
+    }
+
+  @Test
   fun aChangeOfLibraryThatDidNotHappenKeepsTheQueuedBackup() =
     runTest {
       val model = model()
@@ -725,5 +744,45 @@ class AppModelTest {
       model.signOut(force = true)
       advanceUntilIdle()
       assertEquals(true, rig.settings.current().wifiOnly)
+    }
+
+  @Test
+  fun aLibraryPickedWhileSigningOutIsNotRegistered() =
+    runTest {
+      val model = model { signedInBefore() }
+      val ending = CompletableDeferred<Unit>()
+      rig.directory.onRevoke = { ending.await() }
+      model.signOut()
+      advanceUntilIdle()
+
+      // The list is still on screen while the server answers the sign-out.
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val reportedWhileLeaving = rig.reports.size
+      ending.complete(Unit)
+      advanceUntilIdle()
+
+      assertEquals(0, reportedWhileLeaving)
+      assertEquals(Phase.Connect, model.state.value.phase)
+      assertNull(rig.plain.held["library_slug"])
+    }
+
+  @Test
+  fun aSignOutThatFailsAfterALibraryWasPickedShowsTheListAndSaysWhy() =
+    runTest {
+      val model = model { signedInBefore() }
+      val ending = CompletableDeferred<Unit>()
+      rig.directory.onRevoke = { ending.await() }
+      rig.directory.revoke = Result.failure(PhoneException.Offline("unreachable"))
+      model.signOut()
+      advanceUntilIdle()
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+
+      ending.complete(Unit)
+      advanceUntilIdle()
+
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertNotNull(model.state.value.signOutIssue)
     }
 }
