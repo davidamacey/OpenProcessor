@@ -6,7 +6,7 @@ tool does the three parts of the seed that are not another tool's: the folder of
 the documents a person makes by hand, and the check of what the tests will find. Everything goes through the
 product's own routes (`contracts/openapi/curation.json`); nothing reads the database.
 
-    round_seed.py folder --out DIR --photos DIR [--count N] [--clip FILE ...] [--faces DIR]
+    round_seed.py folder --out DIR --photos DIR [--count N] [--clip FILE ...] [--faces DIR] [--require-faces]
     round_seed.py documents --api URL --library SLUG --workspace SLUG [--people FILE] [--timeout SECONDS]
     round_seed.py check --api URL --library SLUG --workspace SLUG [--wait SECONDS]
 
@@ -77,6 +77,7 @@ from ch4_live_api import ApiError, LiveApi  # same
 from ch4_load_library import first_photo_ids  # same
 
 from scripts.lib import api_auth
+from src.domain.person_identity import MIN_PERSON_FACES
 
 
 API_PREFIX: Final = '/curation'
@@ -112,6 +113,10 @@ PLATE_TEXT: Final = '77-6921'
 PRINT_TITLE: Final = 'gate contact sheet'
 FACE_PHOTOS: Final = 8
 FACE_LICENCES: Final = frozenset({'Public domain', 'CC0'})
+NO_FACES: Final = (
+    'OP_R3_SEED_FACES is unset, or its labels.jsonl lists no public-domain photo of a person with three '
+    'or more photos'
+)
 TRACK_FILE: Final = 'seed-walk.gpx'
 TRACK_POINTS: Final = 20
 TRACK_START: Final = dt.datetime(2024, 6, 1, 18, 0, tzinfo=dt.UTC)
@@ -181,7 +186,13 @@ def _copy(files: list[Path], folder: Path) -> None:
 
 
 def build_folder(
-    out: Path, photos: Path, count: int, clips: list[Path], faces: Path | None = None
+    out: Path,
+    photos: Path,
+    count: int,
+    clips: list[Path],
+    faces: Path | None = None,
+    *,
+    require_faces: bool = False,
 ) -> dict[str, int]:
     """Write the seed folder (see the module text); the count of each kind of file."""
     every = sorted(p for p in photos.iterdir() if p.suffix.lower() in PHOTO_SUFFIXES)
@@ -193,6 +204,8 @@ def build_folder(
     if missing:
         raise SeedError(f'no such clip: {", ".join(missing)}')
     people = face_photos(faces) if faces else []
+    if require_faces and len(people) < MIN_PERSON_FACES:
+        raise SeedError(NO_FACES)
     _copy(found, out / 'library')
     _copy(clips, out / 'clips')
     _copy(people, out / 'library' / 'people')
@@ -551,6 +564,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     folder.add_argument('--count', type=int, default=DEFAULT_COUNT)
     folder.add_argument('--clip', type=Path, action='append', default=[])
     folder.add_argument('--faces', type=Path, help='the Commons face set (its labels.jsonl)')
+    folder.add_argument(
+        '--require-faces',
+        action='store_true',
+        help='fail when the face set gives no person grouping can make (the browser tiers need one)',
+    )
     documents = sub.add_parser('documents', help='make the documents of the library and workspace')
     documents.add_argument('--people', type=Path, help='the state file of the accounts kit')
     documents.add_argument('--timeout', type=float, default=900.0)
@@ -569,7 +587,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == 'folder':
             report: dict[str, Any] = build_folder(
-                args.out, args.photos, args.count, args.clip, args.faces
+                args.out,
+                args.photos,
+                args.count,
+                args.clip,
+                args.faces,
+                require_faces=args.require_faces,
             )
             failed = False
         elif args.command == 'documents':

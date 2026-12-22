@@ -476,6 +476,29 @@ def test_the_check_waits_for_an_empty_list_only_while_a_job_is_active(
     assert report == {'missing_routes': [], 'missing_data': []}
 
 
+def test_required_faces_fail_the_folder_step_when_no_person_has_three_photos(
+    tmp_path: Path,
+) -> None:
+    faces, photos = tmp_path / 'faces', tmp_path / 'coco'
+    write_photos(photos, ['a.jpg'])
+    rows = [('ana', 'a1'), ('ana', 'a2'), ('bo', 'b1')]
+    lines = []
+    for person, name in rows:
+        (faces / person).mkdir(parents=True, exist_ok=True)
+        (faces / person / f'{name}.jpg').write_bytes(name.encode())
+        line = {'identity': person, 'path': f'{person}/{name}.jpg', 'licence': 'CC0'}
+        lines.append(json.dumps(line))
+    (faces / 'labels.jsonl').write_text('\n'.join(lines))
+    with pytest.raises(seed.SeedError, match='OP_R3_SEED_FACES is unset'):
+        seed.build_folder(tmp_path / 'one', photos, 1, [], None, require_faces=True)
+    with pytest.raises(seed.SeedError, match='three or more photos'):
+        seed.build_folder(tmp_path / 'two', photos, 1, [], faces, require_faces=True)
+    assert not (tmp_path / 'two').exists()
+    args = ['folder', '--out', str(tmp_path / 'cli'), '--photos', str(photos), '--require-faces']
+    assert seed.main(args) == 2
+    assert seed.build_folder(tmp_path / 'optional', photos, 1, [], faces)['faces'] == 2
+
+
 def test_the_second_person_shares_an_album_and_a_partner_view_with_the_owner(
     tmp_path: Path,
 ) -> None:
