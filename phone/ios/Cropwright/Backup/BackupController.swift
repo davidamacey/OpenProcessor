@@ -23,7 +23,10 @@ final class BackupController {
   /// outlives the app.
   private(set) var isPaused: Bool
   /// The network path now; the status card says why nothing is sent from it.
-  private(set) var path: PathSnapshot
+  var path: PathSnapshot
+  /// The server refused this iPhone's key (401): the person has to connect again. (Written here and in the
+  /// controller's other files.)
+  var needsReconnect = false
   private(set) var status: BackupStatus?
   /// What is left to back up and its size, from the local queue (the same offline).
   private(set) var left: WaitingTotals?
@@ -51,11 +54,11 @@ final class BackupController {
   private var progress: ((Int64) -> Void)?
   var reported: Int64 = 0
   /// The running pass's token, so a pause stops it between steps.
-  private var running: CancelToken?
+  var running: CancelToken?
   /// The person chose other albums while a pass ran: another pass lists the new scope when it ends.
   private var rescopedDuringPass = false
-  private var uploading = false
-  private var uploadAgain = false
+  var uploading = false
+  var uploadAgain = false
   var settling = false
   var automaticPass = false
   var pulse: Task<Void, Never>?
@@ -70,6 +73,21 @@ final class BackupController {
   var settlement: Task<Void, Never>?
   /// When the round under way started: the report says so.
   var roundStarted: Date?
+  /// The backup was shut down: its library is left, and it writes and sends nothing more.
+  var isShutDown = false
+  /// Ends the calls made outside a pass (settling the round, sending what became due) when the backup is shut down.
+  let ending = CancelToken()
+  /// What may still write to the store or call the server, and the report on its way, for `shutDown` to wait for.
+  let work = Underway()
+  let reports = Underway()
+  /// The last pass exported or sent a file, so another one may get further.
+  var movedSinceBegin = false
+  /// Sending became possible while a pass ran: one more follows it.
+  var resumeWanted = false
+  /// Whether the path and the switches allowed sending when last looked at.
+  var maySend: Bool
+  /// Held so that the observer lives as long as the controller.
+  private var settingsWatch: SettingsWatch?
 
   init(parts: BackupParts) {
     self.parts = parts
@@ -79,8 +97,12 @@ final class BackupController {
     scope = parts.scopeStore.load()
     tracker = StatusTracker(defaults: parts.settings.defaults)
     lastFinished = tracker.lastBackup
+    maySend = NetworkPolicy(settings: parts.settings).mayUpload(on: parts.network.current)
     parts.network.onChange { [weak self] in
-      Task { @MainActor in self?.path = parts.network.current }
+      Task { @MainActor in self?.sendingMayHaveChanged() }
+    }
+    settingsWatch = SettingsWatch { [weak self] in
+      Task { @MainActor in self?.sendingMayHaveChanged() }
     }
   }
 
@@ -120,6 +142,8 @@ final class BackupController {
   /// upload tasks are cancelled, and what the core held as in flight goes back to its queue (due at once,
   /// no failure) so Resume continues from where it was.
   func pause() async {
+    work.begin()
+    defer { work.end() }
     parts.settings.setBackupPaused(true)
     isPaused = true
     running?.cancel()
@@ -135,17 +159,36 @@ final class BackupController {
     isPaused = false
   }
 
-  /// One pass. A pass that is already running is not started twice; `cancel` stops it between steps
-  /// and ends the core's calls, and whatever the core recorded stays for the next pass. `progress` hears
-  /// the pass's share done, 0 to 100, never going back.
+  /// A run: a pass, and further passes while the export budget left files behind and the last one got somewhere. A run
+  /// that is already under way is not started twice; `cancel` stops it between steps and ends the core's calls, and
+  /// whatever the core recorded stays for the next run. `progress` hears the run's share done, 0 to 100, never going
+  /// back.
   func run(_ trigger: BackupTrigger, cancel: CancelToken = CancelToken(), progress: ((Int64) -> Void)? = nil) async {
-    guard phase != .running, !isPaused else { return }
+    guard phase != .running, !isPaused, !isShutDown else { return }
     access = parts.scanner.reader.access()
     guard access.canRead else {
       phase = .idle
       return
     }
-    await begin(trigger, cancel: cancel, progress: progress)
+    work.begin()
+    defer { work.end() }
+    self.progress = progress
+    reported = 0
+    var next: BackupTrigger? = trigger
+    while let current = next {
+      await pass(current, cancel: cancel)
+      next = phase == .finished && transfers.pending == 0 && anotherPassHelps(cancel) ? current.continuation : nil
+    }
+    advance(to: 100)
+    self.progress = nil
+    if rescopedDuringPass, !isShutDown {
+      rescopedDuringPass = false
+      parts.start(self)
+    }
+  }
+
+  private func pass(_ trigger: BackupTrigger, cancel: CancelToken) async {
+    await begin(trigger, cancel: cancel)
     defer { running = nil }
     do {
       try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read())
@@ -162,8 +205,9 @@ final class BackupController {
       try stopIfCancelled(cancel)
       advance(to: 90)
       phase = .finished
-      markFinished()
+      if !waitsForExport { markFinished() }
     } catch {
+      noteRefusedKey(error)
       phase = cancel.isCancelled() ? .stopped : .failed(AppModel.sentence(for: error))
       if case .failed(let sentence) = phase { tracker.failed(sentence) }
     }
@@ -172,22 +216,20 @@ final class BackupController {
     refreshStatus()
     libraryTick += 1
     if !cancel.isCancelled() { await report(cancel) }
-    advance(to: 100)
-    self.progress = nil
-    if rescopedDuringPass {
-      rescopedDuringPass = false
-      parts.start(self)
-    }
   }
 
   /// A pass starts: its state, and a new round when none is under way (the files the session still carries from
   /// an earlier launch belong to the round).
-  private func begin(_ trigger: BackupTrigger, cancel: CancelToken, progress: ((Int64) -> Void)?) async {
+  private func begin(_ trigger: BackupTrigger, cancel: CancelToken) async {
+    // A following pass shows that the run goes on, without going back.
+    if reported > 0 { advance(to: min(99, reported + 1)) }
     phase = .running
     stopRecheck()
     stage = .preparing
     running = cancel
     automaticPass = trigger.isAutomatic
+    movedSinceBegin = false
+    resumeWanted = false
     if transfers.pending == 0 {
       transfers = Transfers()
       roundStarted = parts.clock()
@@ -197,8 +239,6 @@ final class BackupController {
     identifiers = [:]
     wholeLibraryRead = false
     changedThisPass = []
-    self.progress = progress
-    reported = 0
   }
 
   /// The steps stop between calls too, not only inside the core's.
@@ -291,58 +331,6 @@ final class BackupController {
     identifiers.merge(await parts.scanner.allReferences()) { known, _ in known }
     return identifiers[localRef]
   }
-
-  // MARK: Upload
-
-  /// Hands the core's due uploads to the uploader while the path and the switches allow it. A file the
-  /// system removed from Caches is exported again; the core already knows its hashes, and a file that
-  /// changed is refused by the server and goes back to be hashed again.
-  func upload(_ cancel: CancelToken) async throws {
-    // One round at a time: a call that comes while another runs makes it look again before it ends.
-    guard !uploading else {
-      uploadAgain = true
-      return
-    }
-    uploading = true
-    defer { uploading = false }
-    repeat {
-      uploadAgain = false
-      try await uploadDue(cancel)
-    } while uploadAgain && !cancel.isCancelled()
-  }
-
-  private func uploadDue(_ cancel: CancelToken) async throws {
-    let policy = NetworkPolicy(settings: parts.settings)
-    let path = parts.network.current
-    guard policy.mayUpload(on: path) else { return }
-    let backup = parts.backup
-    let inFlight = await parts.uploader.inFlight()
-    // A force-quit makes the system cancel the session's tasks without telling the core: what the core
-    // holds as in flight and the session no longer has goes back to the queue (and is planned below).
-    _ = try backup.resetStaleUploads(live: inFlight.map { UploadKey(localRef: $0.localRef, kind: $0.kind) })
-    for plan in try backup.dueUploads(now: nowSeconds, limit: Self.uploadWindow) where !cancel.isCancelled() {
-      let key = ResourceKey(localRef: plan.localRef, kind: plan.kind)
-      guard !inFlight.contains(key) else { continue }
-      if !parts.exporter.holds(key) {
-        guard let identifier = await identifier(of: key.localRef) else { continue }
-        do {
-          _ = try await parts.exporter.export(key, identifier: identifier, network: policy.mayFetchFromICloud(on: path))
-        } catch {
-          let failure = error as? ExportFailure ?? .failed
-          _ = try backup.uploadFailed(localRef: key.localRef, kind: key.kind, now: nowSeconds, error: failure.sentence)
-          continue
-        }
-      }
-      let request = try await backup.uploadRequest(localRef: key.localRef, kind: key.kind, cancel: cancel)
-      try parts.uploader.enqueue(key, request: request, policy: policy)
-      transfers.hand()
-    }
-  }
-
-  /// The most uploads one pass hands to the system's session.
-  static let uploadWindow: UInt32 = 200
-
-  var nowSeconds: Int64 { Int64(parts.clock().timeIntervalSince1970) }
 
   /// Runs a synchronous core call (a store transaction over many rows) away from the main actor.
   @concurrent nonisolated static func offMain(_ work: @escaping @Sendable () throws -> Void) async throws {

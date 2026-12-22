@@ -16,6 +16,7 @@ extension BackupController {
   /// an original was accepted the files that wait for it (a Live Photo's clip) are sent now; and when the last
   /// transfer of the round ended after its pass, the round is settled here.
   func uploadEnded(_ end: UploadEnd) {
+    guard !isShutDown else { return }
     transfers.end(end)
     if end == .accepted { libraryTick += 1 }
     refreshStatus()
@@ -36,14 +37,17 @@ extension BackupController {
     guard NetworkPolicy(settings: parts.settings).mayUpload(on: parts.network.current),
       let due = try? parts.backup.dueUploads(now: nowSeconds, limit: 1), !due.isEmpty
     else { return false }
-    Task { try? await upload(CancelToken()) }
+    Task { try? await upload(ending) }
     return true
   }
 
   /// The last transfer of a round ended after the pass that started it: what the server accepted is verified and
-  /// described, "Last backup" moves to now, and the server hears of it.
+  /// described, "Last backup" moves to now when nothing waits for export, and the server hears of it. What the export
+  /// budget left behind is read by another pass.
   private func finishRound() async {
-    guard phase != .running, !isPaused, !settling, transfers.pending == 0 else { return }
+    guard phase != .running, !isPaused, !isShutDown, !settling, transfers.pending == 0 else { return }
+    work.begin()
+    defer { work.end() }
     settling = true
     stage = .processing
     defer {
@@ -51,18 +55,24 @@ extension BackupController {
       stage = .idle
       pulse?.cancel()
     }
-    let cancel = CancelToken()
+    var settled = false
     do {
-      try await settle(cancel)
-      markFinished()
+      try await settle(ending)
+      settled = true
+      if !waitsForExport { markFinished() }
     } catch {
+      noteRefusedKey(error)
       tracker.failed(AppModel.sentence(for: error))
     }
     refreshStatus()
     // A file the server refused is the last error, in the server's own words, until a pass ends without one.
     if transfers.failed > 0, let refused = failures.first { tracker.failed(FailureWords.sentence(of: refused)) }
     libraryTick += 1
-    await report(cancel)
+    await report(ending)
+    if settled, transfers.pending == 0, anotherPassHelps(ending) {
+      let next: BackupTrigger = automaticPass ? .refresh : .appOpen
+      Task { await run(next) }
+    }
   }
 }
 
@@ -107,17 +117,28 @@ extension BackupController {
   /// One report goes at a time: a call that comes while one is on its way returns at once and makes it send the
   /// newest state once more when it is done, so an old state never arrives after a newer one.
   func report(_ cancel: CancelToken) async {
+    guard !isShutDown else { return }
     guard !reporting else {
       reportAgain = true
       return
     }
     reporting = true
-    defer { reporting = false }
+    reports.begin()
+    defer {
+      reporting = false
+      reports.end()
+    }
     repeat {
       reportAgain = false
-      guard let device = try? await parts.backup.reportDevice(info: deviceInfo(), cancel: cancel) else { return }
-      tracker.reported(device, at: parts.clock())
-    } while reportAgain
+      do {
+        let device = try await parts.backup.reportDevice(info: deviceInfo(), cancel: cancel)
+        tracker.reported(device, at: parts.clock())
+        needsReconnect = false
+      } catch {
+        noteRefusedKey(error)
+        return
+      }
+    } while reportAgain && !isShutDown
   }
 
   /// What the server is told of this iPhone besides the counts. The pass state is what the status card says:
@@ -169,6 +190,7 @@ extension BackupController {
   /// named, and the system is asked to wake the app for the same look when it is in the background.
   /// https://developer.apple.com/documentation/backgroundtasks/bgtaskrequest/earliestbegindate
   func watch(_ summary: VerifySummary) {
+    guard !isShutDown else { return }
     serverProcessing = ServerProcessing(summary)
     guard let wait = serverProcessing.recheckAfter else { return endRecheck() }
     parts.scheduleRefresh(TimeInterval(wait.components.seconds))
@@ -197,9 +219,12 @@ extension BackupController {
   }
 
   private func recheckOnce(_ cancel: CancelToken) async {
+    work.begin()
+    defer { work.end() }
     do {
       try await settle(cancel)
     } catch {
+      noteRefusedKey(error)
       return
     }
     refreshStatus()

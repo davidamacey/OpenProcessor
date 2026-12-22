@@ -14,6 +14,51 @@ enum BackupTrigger: Equatable, Sendable {
 
   /// Started by the system rather than by the person: in Low Power Mode it uploads nothing.
   var isAutomatic: Bool { self == .refresh || self == .fullScan }
+
+  /// What a pass that follows one of this kind is: it reads the change history, not the whole library again.
+  var continuation: BackupTrigger { isAutomatic ? .refresh : .appOpen }
+}
+
+/// Counts the calls under way, so that shutting a backup down can wait for them to end.
+@MainActor
+final class Underway {
+  private var count = 0
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func begin() {
+    count += 1
+  }
+
+  func end() {
+    count -= 1
+    guard count == 0 else { return }
+    let ended = waiters
+    waiters = []
+    for waiter in ended { waiter.resume() }
+  }
+
+  /// Returns once nothing is under way.
+  func wait() async {
+    guard count > 0 else { return }
+    await withCheckedContinuation { waiters.append($0) }
+  }
+}
+
+/// Calls `handler` each time a setting is written in this process (the switches are written by `@AppStorage`), for as
+/// long as it is held.
+/// https://developer.apple.com/documentation/foundation/userdefaults/didchangenotification
+final class SettingsWatch {
+  private let token: any NSObjectProtocol
+
+  init(_ handler: @escaping @Sendable () -> Void) {
+    token = NotificationCenter.default.addObserver(
+      forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+    ) { _ in handler() }
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(token)
+  }
 }
 
 /// What the device report says about this iPhone besides the core's counts.

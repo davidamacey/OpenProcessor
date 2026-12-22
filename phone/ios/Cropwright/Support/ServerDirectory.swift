@@ -8,7 +8,9 @@ import OPPhoneCore
 protocol ServerDirectory {
   func authStatus(server: URL) async throws -> AuthStatus
   func libraries(server: URL, secret: String) async throws -> [Library]
-  func forgetDevice(server: URL, secret: String, library: String, deviceID: String) async throws
+  /// The library forgets this iPhone, and the server ends its key unless `keepKey` (the phone moves to another
+  /// library; only the phone's own key may ask to keep it).
+  func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws
   /// Whose account and which library the scanned pairing code joins.
   func pairingPreview(server: URL, code: String) async throws -> PairingPreview
   /// Ask to join under `deviceName`; `challenge` is the S256 challenge of the verifier kept for `pairingToken`.
@@ -53,9 +55,10 @@ struct HTTPServerDirectory: ServerDirectory {
     return found
   }
 
-  func forgetDevice(server: URL, secret: String, library: String, deviceID: String) async throws {
+  func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws {
     var forget = try request(
-      server, path: "/curation/projects/\(library)/library/phone/devices/\(deviceID)", secret: secret)
+      server, path: "/curation/projects/\(library)/library/phone/devices/\(deviceID)",
+      query: keepKey ? [URLQueryItem(name: "keep_key", value: "true")] : [], secret: secret)
     forget.httpMethod = "DELETE"
     _ = try await send(forget)
   }

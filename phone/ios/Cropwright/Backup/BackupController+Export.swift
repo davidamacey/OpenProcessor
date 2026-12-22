@@ -11,7 +11,7 @@ extension BackupController {
     let network = NetworkPolicy(settings: parts.settings).mayFetchFromICloud(on: parts.network.current)
     var seen = Set<ResourceKey>()
     while !cancel.isCancelled() && !parts.exporter.overBudget {
-      let batch = try backup.toExport(now: nowSeconds, limit: ResourceExporter.batch).map {
+      let batch = try backup.toExport(now: nowSeconds, limit: parts.exporter.batch).map {
         ResourceKey(localRef: $0.localRef, kind: $0.kind)
       }
       // A resource handed out twice in one pass made no progress: the next pass tries again.
@@ -19,7 +19,10 @@ extension BackupController {
       seen.formUnion(batch)
       var exported: [ResourceKey] = []
       for key in batch where !cancel.isCancelled() {
-        if try await export(key, network: network) { exported.append(key) }
+        if try await export(key, network: network) {
+          exported.append(key)
+          movedSinceBegin = true
+        }
       }
       _ = try await backup.check(cancel: cancel)
       let queued = Set(
