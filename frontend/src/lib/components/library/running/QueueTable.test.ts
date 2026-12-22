@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { flushSync, mount, unmount } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
@@ -20,6 +20,21 @@ vi.mock('$lib/api_libraryRunning', () => ({
   runStage: (...a: unknown[]) => runStage(...a),
 }));
 
+const getJob = vi.fn();
+vi.mock('$lib/api_jobs', () => ({ getJob: (...a: unknown[]) => getJob(...a) }));
+
+const jobView = (status: string, over: Record<string, unknown> = {}) => ({
+  id: 'job-1',
+  status,
+  progress: {},
+  error_message: null,
+  pause_reason: null,
+  ...over,
+});
+const elapse = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  flushSync();
+};
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -74,6 +89,10 @@ beforeEach(() => {
   setScopedPrefix('/curation/projects/p');
   getQueues.mockResolvedValue(queues());
   getFailedJobs.mockResolvedValue({ items: [failedJob], next_cursor: null });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('QueueTable', () => {
@@ -168,5 +187,138 @@ describe('QueueTable', () => {
     expect(retryJob).toHaveBeenCalledWith('j1');
     release({ id: 'n', label: 'Places', kind: 'k', kind_label: 'k', started_at: null });
     await settle();
+  });
+
+  const busy = () => queues();
+  const idle = (failed = 2) => {
+    const view = queues();
+    view.queues[0]!.counts = { queued: 0, running: 0, failed };
+    return view;
+  };
+  const click = (el: HTMLElement, testid: string) =>
+    el.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)!.click();
+
+  it('reads the queues again while work is queued or running, and stops when none is', async () => {
+    vi.useFakeTimers();
+    getQueues
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValueOnce(busy())
+      .mockResolvedValue(idle());
+    const el = mountUi(QueueTable);
+    await elapse(0);
+    expect(getQueues).toHaveBeenCalledTimes(1);
+    await elapse(10_000);
+    expect(getQueues).toHaveBeenCalledTimes(3);
+    expect(el.querySelector('[data-testid="queue-row"]')!.textContent).toMatch(
+      /In progress\s*0/,
+    );
+    await elapse(60_000);
+    expect(getQueues).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not read again when nothing is queued or running', async () => {
+    vi.useFakeTimers();
+    getQueues.mockResolvedValue(idle());
+    mountUi(QueueTable);
+    await elapse(60_000);
+    expect(getQueues).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops reading when the screen closes', async () => {
+    vi.useFakeTimers();
+    const target = document.body.appendChild(document.createElement('div'));
+    const screen = mount(QueueTable, { target });
+    await elapse(10_000);
+    const before = getQueues.mock.calls.length;
+    expect(before).toBeGreaterThan(1);
+    await unmount(screen);
+    target.remove();
+    await elapse(60_000);
+    expect(getQueues).toHaveBeenCalledTimes(before);
+  });
+
+  it('reads the failed jobs again when a job fails while the page is open', async () => {
+    vi.useFakeTimers();
+    getQueues.mockResolvedValueOnce(busy()).mockResolvedValue(idle(3));
+    getFailedJobs
+      .mockResolvedValueOnce({ items: [], next_cursor: null })
+      .mockResolvedValue({ items: [failedJob], next_cursor: null });
+    const el = mountUi(QueueTable);
+    await elapse(10_000);
+    expect(el.textContent).toContain('The places reader stopped.');
+    expect(getFailedJobs).toHaveBeenCalledTimes(2);
+  });
+
+  it('says so when the queues stop being read, and reads them again on request', async () => {
+    vi.useFakeTimers();
+    getQueues.mockResolvedValueOnce(busy()).mockRejectedValue(new Error('No route.'));
+    const el = mountUi(QueueTable);
+    await elapse(60_000);
+    const stale = el.querySelector('[data-testid="queues-stale"]')!;
+    expect(stale.textContent).toContain('No route.');
+    expect(el.querySelectorAll('[data-testid="queue-row"]').length).toBe(2);
+    getQueues.mockResolvedValue(idle());
+    stale.querySelector('button')!.click();
+    await elapse(0);
+    expect(el.querySelector('[data-testid="queues-stale"]')).toBeNull();
+  });
+
+  it('keeps the rows on screen when the read after an act fails', async () => {
+    getQueues.mockResolvedValueOnce(idle()).mockRejectedValue(new Error('No route.'));
+    retryJob.mockResolvedValue({ id: 'job-1', label: 'Places' });
+    getJob.mockResolvedValue(jobView('completed'));
+    const el = mountUi(QueueTable);
+    await settle();
+    click(el, 'failed-retry');
+    await settle();
+    expect(el.querySelectorAll('[data-testid="queue-row"]').length).toBe(2);
+    expect(el.querySelector('[data-testid="queues-stale"]')!.textContent).toContain(
+      'No route.',
+    );
+  });
+
+  it('shows the state of a started stage and reads the queues again when it ends', async () => {
+    vi.useFakeTimers();
+    getQueues.mockResolvedValue(idle());
+    runStage.mockResolvedValue({ id: 'job-1', label: 'Places' });
+    getJob
+      .mockResolvedValueOnce(jobView('running', { progress: { done: 5, total: 120 } }))
+      .mockResolvedValue(jobView('completed'));
+    const el = mountUi(QueueTable);
+    await elapse(0);
+    click(el, 'stage-run-places');
+    flushSync();
+    document.querySelector<HTMLButtonElement>('[data-testid="stage-confirm"]')!.click();
+    await elapse(0);
+    const line = () => el.querySelector('[data-testid="followed-job"]')!.textContent;
+    expect(line()).toContain('Running 5 of 120');
+    const before = getQueues.mock.calls.length;
+    await elapse(5_000);
+    expect(getJob).toHaveBeenCalledWith('job-1', expect.anything());
+    expect(line()).toContain('Places finished');
+    expect(getQueues.mock.calls.length).toBeGreaterThan(before);
+  });
+
+  it('shows the message of a retried job that failed again', async () => {
+    vi.useFakeTimers();
+    getQueues.mockResolvedValue(idle());
+    retryJob.mockResolvedValue({ id: 'job-1', label: 'Places' });
+    getJob.mockResolvedValue(
+      jobView('failed', { error_message: 'The places index is missing.' }),
+    );
+    const el = mountUi(QueueTable);
+    await elapse(0);
+    click(el, 'failed-retry');
+    await elapse(1_000);
+    const alert = el.querySelector('[data-testid="followed-job"] [role="alert"]')!;
+    expect(alert.textContent).toContain('The places index is missing.');
+  });
+
+  it('promises a stage run only for the photos that miss it', async () => {
+    const el = mountUi(QueueTable);
+    await settle();
+    const stage = el.querySelector('[data-testid="stage-row"]')!.textContent!;
+    expect(stage).toContain('120 photos miss it');
+    expect(stage).not.toContain('every');
   });
 });

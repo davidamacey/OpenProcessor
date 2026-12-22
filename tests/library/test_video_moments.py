@@ -133,19 +133,17 @@ async def test_a_frame_below_the_floor_of_the_encoder_is_not_a_hit(
 
 @pytest.mark.asyncio
 async def test_the_text_and_caption_arms_carry_their_why(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def frames_matching(*args: Any, **kwargs: Any) -> list[reads.FrameAt]:
+    async def frames_matching(*args: Any, **kwargs: Any) -> tuple[list[reads.VideoFrames], bool]:
         return [
-            reads.FrameAt(1, 70, 12.0, 2.0),
-            reads.FrameAt(2, 70, 14.0, 2.0),
-            reads.FrameAt(3, 90, 3.0, 2.0),
-        ]
+            reads.VideoFrames(90, (3.0,), 2.0),
+            reads.VideoFrames(70, (12.0, 14.0), 2.0),
+        ], False
 
-    async def cues_matching(*args: Any, **kwargs: Any) -> list[reads.CueAt]:
+    async def cues_matching(*args: Any, **kwargs: Any) -> tuple[list[reads.CueAt], bool]:
         return [
-            reads.CueAt(90, 30.0, 33.0, 0.2, 2.0),
             reads.CueAt(90, 50.0, 52.0, 0.9, 2.0),
             reads.CueAt(70, 8.0, 9.0, 0.1, 2.0),
-        ]
+        ], False
 
     monkeypatch.setattr(reads, 'frames_matching', frames_matching)
     monkeypatch.setattr(reads, 'cues_matching', cues_matching)
@@ -158,6 +156,45 @@ async def test_the_text_and_caption_arms_carry_their_why(monkeypatch: pytest.Mon
         'the best cue of the video'
     )
     assert (text.weight, caption.weight) == (moments.EXACT_WORD_WEIGHT, moments.EXACT_WORD_WEIGHT)
+
+
+class _Rows:
+    """A session whose one read answers ``rows``; what it was asked is kept."""
+
+    def __init__(self, rows: list[tuple[Any, ...]]) -> None:
+        self.rows = rows
+        self.params: dict[str, Any] = {}
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> list[tuple[Any, ...]]:
+        self.params = params
+        return self.rows
+
+
+@pytest.mark.asyncio
+async def test_a_words_read_that_reached_its_bound_says_so_when_the_filter_leaves_no_video() -> (
+    None
+):
+    read = reads.WORDS_READ_MAX
+    frames: Any = _Rows([(None, None, None, read)])
+    cues: Any = _Rows([(None, None, None, None, None, read)])
+    text = await moments.text_arm(frames, PROJECT, 'sale', ['NOT s.locked'], {})
+    caption = await moments.caption_arm(cues, PROJECT, 'sale', ['NOT s.locked'], {})
+    assert (text.keys, text.bounded) == ([], True)
+    assert (caption.keys, caption.bounded) == ([], True)
+
+
+@pytest.mark.asyncio
+async def test_the_words_arms_read_past_the_videos_they_list_and_judge_the_bound_on_what_was_read() -> (
+    None
+):
+    """One long video's 3,000 frames do not use up the read: the second video is listed and nothing is cut."""
+    session: Any = _Rows(
+        [(90, [3.0], 2.0, 3001), (70, [float(t) for t in range(0, 6000, 2)], 2.0, 3001)]
+    )
+    arm = await moments.text_arm(session, PROJECT, 'sale', [], {})
+    assert (arm.keys, arm.bounded) == ([90, 70], False)
+    assert (arm.spans[70].start_s, arm.spans[70].end_s) == (0.0, 5998.0)
+    assert session.params['moment_read_cap'] > 3001 > session.params['moment_cap']
 
 
 def test_a_video_shows_the_span_of_the_arm_that_ranks_it_best_and_a_tie_goes_to_the_earlier_arm() -> (
@@ -268,15 +305,15 @@ async def test_the_library_arms_keep_only_the_videos_the_filter_keeps(
 
     async def frames_matching(
         session: Any, project: Any, words: str, where: Any, params: Any, *, cap: int
-    ) -> list:
+    ) -> tuple[list, bool]:
         seen['text'] = where
-        return []
+        return [], False
 
     async def cues_matching(
         session: Any, project: Any, words: str, where: Any, params: Any, *, cap: int
-    ) -> list:
+    ) -> tuple[list, bool]:
         seen['caption'] = where
-        return []
+        return [], False
 
     monkeypatch.setattr(moments, 'picture_arm', picture_arm)
     monkeypatch.setattr(reads, 'frames_matching', frames_matching)
@@ -307,11 +344,8 @@ async def test_the_library_arms_keep_only_the_videos_the_filter_keeps(
 async def test_a_library_without_a_video_frame_space_has_no_picture_arm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def none(*args: Any, **kwargs: Any) -> list:
-        return []
-
-    monkeypatch.setattr(reads, 'frames_matching', none)
-    monkeypatch.setattr(reads, 'cues_matching', none)
+    monkeypatch.setattr(reads, 'frames_matching', _no_words)
+    monkeypatch.setattr(reads, 'cues_matching', _no_words)
     monkeypatch.setattr(object_reads, 'family_names_of', _no_class)
     arms = await moments.library_arms(
         SESSION,
@@ -334,9 +368,9 @@ def test_the_filter_probe_and_the_statements_read_the_video_by_its_key_under_the
     )
     frames, cues = reads.frames_matching_sql(where), reads.cues_matching_sql(where)
     assert 'public.op_video_frames_matching(' in frames
-    assert 's.photo_key = f.photo_key AND NOT s.locked' in frames
+    assert 's.photo_key = per_video.photo_key AND NOT s.locked' in frames
     assert 'public.op_video_cues_matching(' in cues
-    assert 's.photo_key = cap.photo_key AND NOT s.locked' in cues
+    assert 's.photo_key = b.photo_key AND NOT s.locked' in cues
     assert all(':moment_words' in sql and 'OFFSET' not in sql for sql in (frames, cues))
 
 
@@ -510,6 +544,10 @@ async def _no_class(*args: Any, **kwargs: Any) -> tuple[str, ...]:
     return ()
 
 
+async def _no_words(*args: Any, **kwargs: Any) -> tuple[list, bool]:
+    return [], False
+
+
 @pytest.mark.asyncio
 async def test_a_videos_object_moment_is_its_best_track_opened_at_the_best_second(
     monkeypatch: pytest.MonkeyPatch,
@@ -623,9 +661,6 @@ async def test_typed_words_that_name_a_class_add_the_object_arm_first_over_the_v
     """The ch14 objects row typed "dog": no arm read the dog tracks, so the videos came in the order of pictures
     that resemble a dog and every moment was a picture's (0 of 62 served the dog)."""
 
-    async def none(*args: Any, **kwargs: Any) -> list:
-        return []
-
     async def family_names_of(session: Any, project: Any, words: str) -> tuple[str, ...]:
         return ('dog', 'puppy') if words == 'dog' else ()
 
@@ -634,8 +669,8 @@ async def test_typed_words_that_name_a_class_add_the_object_arm_first_over_the_v
         object_reads.ObjectTrack(90, 4, 'dog', 20.0, 30.0, 26.0, 0.93, 2.0),
         object_reads.ObjectTrack(70, 1, 'puppy', 5.0, 5.0, 5.0, 0.41, 2.0),
     ]
-    monkeypatch.setattr(reads, 'frames_matching', none)
-    monkeypatch.setattr(reads, 'cues_matching', none)
+    monkeypatch.setattr(reads, 'frames_matching', _no_words)
+    monkeypatch.setattr(reads, 'cues_matching', _no_words)
     monkeypatch.setattr(object_reads, 'family_names_of', family_names_of)
     monkeypatch.setattr(object_reads, 'best_tracks', _tracks_read(tracks, seen, bounded=True))
     rules = ['NOT s.locked']
@@ -665,14 +700,11 @@ async def test_typed_words_that_name_a_class_add_the_object_arm_first_over_the_v
 
 @pytest.mark.asyncio
 async def test_words_that_name_no_class_read_no_tracks(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def none(*args: Any, **kwargs: Any) -> list:
-        return []
-
     async def best_tracks(*args: Any, **kwargs: Any) -> Any:
         raise AssertionError('no class is named, so no track is read')
 
-    monkeypatch.setattr(reads, 'frames_matching', none)
-    monkeypatch.setattr(reads, 'cues_matching', none)
+    monkeypatch.setattr(reads, 'frames_matching', _no_words)
+    monkeypatch.setattr(reads, 'cues_matching', _no_words)
     monkeypatch.setattr(object_reads, 'family_names_of', _no_class)
     monkeypatch.setattr(object_reads, 'best_tracks', best_tracks)
     arms = await moments.library_arms(

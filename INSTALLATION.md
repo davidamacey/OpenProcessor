@@ -261,7 +261,7 @@ Consent variables for unattended runs:
 Other variables: `OP_GH_REPO` (the GitHub `org/repo` to install from),
 `OP_IMAGE_NAMESPACE` (Docker Hub namespace, default `davidamacey`),
 `OP_ARTIFACT_BASE_URL` / `OP_RAW_BASE_URL` (https mirrors), `OP_DOCS_URL`,
-`OP_HEALTH_TIMEOUT` (cap in seconds on each health wait), `OP_READY_TIMEOUT` (seconds the installer and `./openprocessor start` wait for the models to load, default 3600). The header of
+`OP_HEALTH_TIMEOUT` (cap in seconds on each health wait), `OP_READY_TIMEOUT` (seconds the installer and `./openprocessor start` wait for the models to load, default 3600), `OP_READY_STALL_S` (the wait also ends when no model is loading and nothing has changed this many seconds, default 600; like `OP_READY_TIMEOUT` it is read from the shell, not from `.env`). The header of
 `setup-openprocessor.sh` lists them all.
 
 ### Where the product keeps its own files

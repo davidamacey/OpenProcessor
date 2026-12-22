@@ -17045,7 +17045,8 @@
               "sign_in_busy",
               "photo_locked",
               "user_not_found",
-              "model_share_other_owner"
+              "model_share_other_owner",
+              "purpose_invalid"
             ],
             "title": "Error",
             "type": "string"
@@ -82077,6 +82078,18 @@
           }
         ],
         "properties": {
+          "broken_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the stored rule cannot be run now; null for an album that works.",
+            "title": "Broken Reason"
+          },
           "calendar_event": {
             "anyOf": [
               {
@@ -82099,7 +82112,7 @@
           },
           "count_unknown": {
             "default": false,
-            "description": "The count timed out; `count` means nothing.",
+            "description": "The count timed out or the album is broken; `count` means nothing.",
             "title": "Count Unknown",
             "type": "boolean"
           },
@@ -82203,6 +82216,7 @@
           "count",
           "count_capped",
           "count_unknown",
+          "broken_reason",
           "cover_url",
           "revision",
           "state",

@@ -5,8 +5,8 @@ Only the export image carries PyTorch and Ultralytics, so a promote runs here
 this module gives it the converter: ``weights.yolo convert`` (``export/weights/yolo.py``) reads the
 run's ``best.pt`` and writes the verified ``model.json`` and ``model.safetensors`` the frame engine
 loads, in its own process like the ``model_export`` work (``export_tasks.py``), so PyTorch and
-Ultralytics never touch the worker's process state; ``engine_build.build_model_engines`` then builds the
-model's TensorRT engines with the script that builds the product's engines.
+Ultralytics never touch the worker's process state; ``engine_card.engine_builder`` then builds the
+model's TensorRT engines with the script that builds the product's engines, holding the worker's card.
 """
 
 from __future__ import annotations
@@ -14,7 +14,8 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from src.services.models import convert_run, engine_build, model_folder
+from src.services.models import convert_run, model_folder
+from src.services.models.engine_card import engine_builder
 from src.services.training.promote_errors import EngineBuildError
 from src.services.training.promote_handler import make_promote_handler
 from src.tasks.runtime.register import register_job
@@ -48,4 +49,4 @@ async def convert_native(checkpoint: Path, out_dir: Path, *, name: str, version:
     await asyncio.to_thread(model_folder.keep_source, checkpoint, out_dir)
 
 
-register_job('promote', make_promote_handler(convert_native, engine_build.build_model_engines))
+register_job('promote', make_promote_handler(convert_native, engine_builder))

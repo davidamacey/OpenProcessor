@@ -129,6 +129,38 @@ model_instance_count() {
     fi
 }
 
+# config_replace FILE CMD... -- FILE becomes CMD's output, keeping its mode (another user reads these files;
+# a bare mktemp would leave them 0600). CMD may read FILE. A CMD that fails leaves FILE as it was.
+config_replace() {
+    local file="$1" temp
+    shift
+    temp="$(mktemp "${file}.XXXXXX")" || return 1
+    if "$@" > "$temp" && chmod --reference="$file" "$temp" && mv "$temp" "$file"; then
+        return 0
+    fi
+    rm -f "$temp"
+    return 1
+}
+
+# _config_instance_groups FILE COUNT GPU -- FILE with the instance group's count and card set (multi-line)
+_config_instance_groups() {
+    awk -v count="$2" -v gpu="$3" '
+    /instance_group/ { in_group=1 }
+    in_group && /count:/ { gsub(/count: [0-9]+/, "count: " count) }
+    in_group && /gpus:/ { gsub(/gpus: \[ [0-9]+ \]/, "gpus: [ " gpu " ]") }
+    /^]$/ && in_group { in_group=0 }
+    { print }
+    ' "$1"
+}
+
+# _config_profile_rewrite FILE MAX_BATCH BATCH_SIZES COUNT GPU
+_config_profile_rewrite() (
+    set -o pipefail
+    sed -e "s/^max_batch_size:.*/max_batch_size: $2/" \
+        -e "s/preferred_batch_size:.*/preferred_batch_size: [ $3 ]/" "$1" \
+        | _config_instance_groups - "$4" "$5"
+)
+
 # Update profile-specific settings in existing config
 # This preserves the input/output names that match the TensorRT model
 update_config_profile_settings() {
@@ -147,27 +179,8 @@ update_config_profile_settings() {
     local batch_sizes
     batch_sizes=$(get_batch_sizes_string "$profile")
 
-    # Create temp file for updates
-    local temp_file
-    temp_file=$(mktemp)
-
-    # Update max_batch_size
-    sed "s/^max_batch_size:.*/max_batch_size: $max_batch/" "$config_file" > "$temp_file"
-
-    # Update instance_group count (handles multi-line)
-    awk -v count="$instance_count" -v gpu="$gpu_id" '
-    /instance_group/ { in_group=1 }
-    in_group && /count:/ { gsub(/count: [0-9]+/, "count: " count) }
-    in_group && /gpus:/ { gsub(/gpus: \[ [0-9]+ \]/, "gpus: [ " gpu " ]") }
-    /^]$/ && in_group { in_group=0 }
-    { print }
-    ' "$temp_file" > "${temp_file}.2"
-
-    # Update preferred_batch_size
-    sed -i "s/preferred_batch_size:.*/preferred_batch_size: [ $batch_sizes ]/" "${temp_file}.2"
-
-    mv "${temp_file}.2" "$config_file"
-    rm -f "$temp_file"
+    config_replace "$config_file" _config_profile_rewrite \
+        "$config_file" "$max_batch" "$batch_sizes" "$instance_count" "$gpu_id" || return 1
 
     log_debug "Updated profile settings in $config_file"
     return 0
@@ -188,19 +201,8 @@ update_config_instance_settings() {
     local instance_count
     instance_count="$(model_instance_count "$config_file" "${4:-$PROFILE_INSTANCE_COUNT}")"
 
-    # Only update instance_group count and gpu_id (not max_batch_size or preferred_batch_size)
-    local temp_file
-    temp_file=$(mktemp)
-
-    awk -v count="$instance_count" -v gpu="$gpu_id" '
-    /instance_group/ { in_group=1 }
-    in_group && /count:/ { gsub(/count: [0-9]+/, "count: " count) }
-    in_group && /gpus:/ { gsub(/gpus: \[ [0-9]+ \]/, "gpus: [ " gpu " ]") }
-    /^]$/ && in_group { in_group=0 }
-    { print }
-    ' "$config_file" > "$temp_file"
-
-    mv "$temp_file" "$config_file"
+    # Only the instance_group count and gpu_id (not max_batch_size or preferred_batch_size)
+    config_replace "$config_file" _config_instance_groups "$config_file" "$instance_count" "$gpu_id" || return 1
 
     log_debug "Updated instance settings in $config_file"
     return 0

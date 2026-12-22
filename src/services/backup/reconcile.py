@@ -3,7 +3,8 @@
 ``restic snapshots --json --tag op`` is read after every prune and after every restore (a restored database does
 not know the runs made after its dump). The snapshots are grouped by their ``run:<id>`` tag. A run is a restore
 point when it holds a dump (``db``) and a file pass made after it (the last pass, which carries the manifest); a
-run that stopped between the two is not. A point the index lacks is added by the unique ``(target_key,
+run that stopped between the two is not, and neither is a run marked ``failed`` (:mod:`runs` writes the marker when a
+run fails after its last pass started: its own row may not be in this database). A point the index lacks is added by the unique ``(target_key,
 db_snapshot)`` (statement R4, ``ON CONFLICT DO NOTHING``); a run row whose dump is no longer in the repository gets
 ``forgotten_at`` (retention removed it). A row that already exists keeps its status: a failed run's snapshots are
 recorded on its failed row, so they never become a point. The one exception is a row still ``running`` with no
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
 
 SNAPSHOTS_TIMEOUT_S: Final = 600.0
 RUN_TAG: Final = 'run:'
+FAILED_TAG: Final = 'failed'
+"""The tag of the marker snapshot of a failed run."""
 _REASON = 'backup reconcile: the repository decides which restore points exist'
 
 
@@ -69,7 +72,8 @@ def _run_id(snapshot: Snapshot) -> uuid.UUID | None:
 
 
 def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set[str]]:
-    """The complete runs among ``snapshots`` (oldest first), and the id of every dump the repository holds."""
+    """The complete runs among ``snapshots`` that are not marked failed (oldest first), and the id of every dump
+    the repository holds."""
     runs: dict[uuid.UUID, list[Snapshot]] = {}
     for snapshot in snapshots:
         run = _run_id(snapshot)
@@ -79,7 +83,7 @@ def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set
     points = []
     for run, group in runs.items():
         dumps = [s for s in group if 'db' in s.tags]
-        if not dumps:
+        if not dumps or any(FAILED_TAG in s.tags for s in group):
             continue
         dump = dumps[0]
         files = sorted((s for s in group if 'files' in s.tags), key=lambda s: s.time)

@@ -2,20 +2,24 @@
   /**
    * Makes a video of the memory: choose the shape, start the render, follow it by its served
    * status and play the finished file in the app's player. A render the server calls stale (a
-   * photo is no longer eligible) is shown as unavailable and offers a new one.
+   * photo is no longer eligible) is shown as unavailable and offers a new one. The video started
+   * last in this tab is shown again when the dialog is opened again; a failed one says why, in
+   * the job's words.
    */
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import VideoPlayer from '$components/ui/VideoPlayer.svelte';
   import type { Render } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
-  import { apiErrorText } from '$lib/api_errors';
+  import { ApiError, apiErrorText } from '$lib/api_errors';
+  import { getJob } from '$lib/api_jobs';
   import { getRender, startRender } from '$lib/api_libraryMemories';
   import { formatBytes } from '$lib/format/bytes';
   import { formatDuration } from '$lib/format/duration';
   import { pollWhile } from '$lib/jobs/followJob';
+  import { keepMadeFile, madeFile } from '$lib/library/madeFiles';
   import {
     PRESETS,
     RENDER_ACTIVE,
@@ -32,12 +36,23 @@
   }
   let { memoryId, title, preset, onclose }: Props = $props();
 
+  interface Made {
+    render_id: string;
+    job_id: string;
+    preset: string;
+  }
+  const keptAs = untrack(() => `render:${memoryId}`);
+  const kept = madeFile<Made>(keptAs);
+
   let chosen = $state(
-    untrack(() => (presetFacts(preset) ? preset : Object.keys(PRESETS)[0]!)),
+    untrack(
+      () => kept?.preset ?? (presetFacts(preset) ? preset : Object.keys(PRESETS)[0]!),
+    ),
   );
   let render = $state<Render | null>(null);
   let starting = $state(false);
   let error = $state<unknown>(null);
+  let reason = $state<string | null>(null);
   let ctrl = new AbortController();
   const name = $props.id();
 
@@ -49,29 +64,65 @@
   const finished = $derived(render?.status === 'done' && !!render.file_url);
   const heading = $derived(finished ? 'Your video' : 'Make a video');
 
-  async function make(): Promise<void> {
+  /** Aborts what was being followed and hands out the signal of the next. */
+  function restart(): AbortController {
     ctrl.abort();
-    const mine = (ctrl = new AbortController());
-    starting = true;
     error = null;
+    reason = null;
     render = null;
+    return (ctrl = new AbortController());
+  }
+
+  async function follow(made: Made, mine: AbortController): Promise<void> {
+    starting = true;
     try {
-      const started = await startRender(memoryId, {
-        preset: chosen as keyof typeof PRESETS,
-        length: null,
-      });
       render = await pollWhile(
-        (signal) => getRender(started.render_id, signal),
+        (signal) => getRender(made.render_id, signal),
         (r) => (RENDER_ACTIVE as readonly string[]).includes(r.status),
         { signal: mine.signal, onUpdate: (r) => (render = r) },
       );
+      if (render.status === 'failed') {
+        const job = await getJob(made.job_id, mine.signal);
+        reason = job.error_message;
+      }
     } catch (e) {
-      if (!mine.signal.aborted) error = e;
+      if (mine.signal.aborted) return;
+      // a kept render the server no longer holds is forgotten, not reported
+      if (e instanceof ApiError && e.status === 404) keepMadeFile(keptAs, null);
+      else error = e;
     } finally {
       if (!mine.signal.aborted) starting = false;
     }
   }
 
+  async function make(): Promise<void> {
+    const mine = restart();
+    starting = true;
+    const shape = chosen;
+    try {
+      const started = await startRender(memoryId, {
+        preset: shape as keyof typeof PRESETS,
+        length: null,
+      });
+      const made = { ...started, preset: shape };
+      // kept even when the dialog closed meanwhile: the render is queued all the same
+      keepMadeFile(keptAs, made);
+      if (!mine.signal.aborted) await follow(made, mine);
+    } catch (e) {
+      if (mine.signal.aborted) return;
+      error = e;
+      starting = false;
+    }
+  }
+
+  function another(): void {
+    restart();
+    keepMadeFile(keptAs, null);
+  }
+
+  onMount(() => {
+    if (kept) void follow(kept, restart());
+  });
   onDestroy(() => ctrl.abort());
 </script>
 
@@ -106,6 +157,9 @@
         >
           Download video
         </a>
+        <Button class="touch:min-h-11" onclick={another} data-testid="render-again">
+          Make another video
+        </Button>
         <Button class="touch:min-h-11" onclick={onclose}>Close</Button>
       </div>
     </div>
@@ -139,7 +193,9 @@
       </p>
     {:else if render?.status === 'failed'}
       <p class="mb-3 text-body text-danger-text" role="alert" data-testid="render-failed">
-        The video was not made. Try again in a moment.
+        The video was not made. {reason
+          ? `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/\.$/, '')}.`
+          : 'Try again in a moment.'}
       </p>
     {:else if following}
       <p class="mb-3 text-body text-fg-2" role="status" data-testid="render-status">

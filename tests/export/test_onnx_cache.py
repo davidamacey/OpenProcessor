@@ -46,7 +46,9 @@ def test_a_current_file_is_not_built_again(tmp_path: Path) -> None:
     assert out.stat().st_mtime_ns == before
 
 
-@pytest.mark.parametrize('change', ['input', 'params', 'recipe', 'size', 'stamp', 'output'])
+@pytest.mark.parametrize(
+    'change', ['input', 'params', 'recipe', 'size', 'content', 'stamp', 'output']
+)
 def test_a_file_that_is_not_current_is_built_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -69,6 +71,8 @@ def test_a_file_that_is_not_current_is_built_again(
         monkeypatch.setattr(onnx_cache, '_recipe_digest', lambda: 'another recipe')
     elif change == 'size':
         out.write_bytes(b'cut')
+    elif change == 'content':
+        out.write_bytes(b'ONNX BYTES')
     elif change == 'stamp':
         onnx_cache.stamp_path(out).write_text('not json')
     else:

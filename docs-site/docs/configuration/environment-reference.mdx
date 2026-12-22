@@ -456,6 +456,7 @@ The encoder of object crops (item and box vectors) and the square its engine was
 |---|---|---|---|---|
 | `OP_DISK_CRITICAL_PCT` | `3` | tuning | api | Free-disk percent below which /ready fails and ingest refuses new work. |
 | `OP_DISK_LOW_PCT` | `10` | tuning | api | Free-disk percent below which /ready warns. |
+| `OP_READY_STALL_S` | `600` | tuning | installer | Seconds with no model loading and no change after which the readiness wait stops. |
 | `OP_GRAFANA_URL` | `https://grafana.example.com` | tuning | api | Browser address of Grafana, for the served resource links. |
 | `OP_METRICS_MAX_PROJECT_LABELS` | `50` | tuning | api | Projects that get their own project label on op_* metrics; the rest report as other. |
 | `OP_METRICS_REFRESH_INTERVAL_S` | `30` | tuning | api | Seconds between samples of the queue depth gauges; 0 disables them. |
@@ -464,6 +465,10 @@ The encoder of object crops (item and box vectors) and the square its engine was
 **`OP_DISK_LOW_PCT`**
 
 Free-disk thresholds, as a percentage of each watched volume (the data volume). Below LOW, /ready says `disk: low` (still ready) and logs a warning; below CRITICAL, /ready answers 503 naming `disk` and ingest, import and upload starts refuse with 507 insufficient_storage.
+
+**`OP_READY_STALL_S`**
+
+Read by the installer's and `./openprocessor start`'s wait for the API to be ready, from the environment of the shell that runs them only: a line in `.env` has no effect. When the frame engine answers, no model it holds back is loading and nothing has changed for this long, the wait stops and names each model with its state, the engine's reason and the command that repairs it. A model that is still loading, or an engine that does not answer yet, never ends the wait this way.
 
 **`OP_METRICS_REFRESH_INTERVAL_S`**
 
