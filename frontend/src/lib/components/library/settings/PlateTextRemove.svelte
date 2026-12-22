@@ -4,15 +4,25 @@
    * every stored reading (the ones a person typed included) while plate reading is off. It asks
    * first, in the served words, and answers in the server's own sentence on a refusal (reading
    * still on, another text job running). The button is absent while reading is on: turning it off
-   * already removes the text, and this one is for what remains.
+   * already removes the text, and this one is for what remains. The removal is a job: it is
+   * followed to its end, and then `onchanged` reads the settings again.
    */
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
+  import JobStateLine from '$components/ui/JobStateLine.svelte';
+  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { purgePlateText } from '$lib/api_libraryPlateAdmin';
   import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { newUuid } from '$lib/uuid';
-  import { toastStore } from '$stores/toast.svelte';
+
+  interface Props {
+    onchanged: () => unknown;
+  }
+  let { onchanged }: Props = $props();
+
+  const job = new FollowedJob();
+  $effect(() => () => job.dispose());
 
   let confirming = $state(false);
   let busy = $state(false);
@@ -25,10 +35,13 @@
     busy = true;
     error = null;
     try {
-      await purgePlateText(key);
+      const purge = await purgePlateText(key);
       key = newUuid();
       confirming = false;
-      toastStore.success(`${remove.label}: started`);
+      void job.run(
+        async () => ({ id: purge.job_id, kind_label: remove.label }),
+        onchanged,
+      );
     } catch (e) {
       error = apiErrorText(e);
     } finally {
@@ -43,6 +56,7 @@
     icon="trash"
     class="touch:min-h-11"
     data-testid="plate-remove-open"
+    loading={job.busy}
     onclick={() => {
       error = null;
       confirming = true;
@@ -50,6 +64,7 @@
   >
     {remove.label}
   </Button>
+  <JobStateLine {job} />
 </div>
 
 {#if confirming}

@@ -16,6 +16,8 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
+  import JobStateLine from '$components/ui/JobStateLine.svelte';
+  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import type { Automation, AutomationOption } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
@@ -52,7 +54,10 @@
   );
   onMount(() => {
     void list.load();
-    return () => list.dispose();
+    return () => {
+      list.dispose();
+      job.dispose();
+    };
   });
 
   type Mode =
@@ -62,18 +67,26 @@
   let mode = $state<Mode>({ name: 'list' });
   let deleting = $state<Automation | null>(null);
   let busy = $state<string | null>(null);
+  const job = new FollowedJob();
+  /** The rule `job` is, or was last, running. */
   let running = $state<string | null>(null);
+  /** Moves when a run ends, so an open "What it did" reads again. */
+  let ran = $state(0);
 
   async function runNow(rule: Automation): Promise<void> {
-    if (running) return;
-    running = rule.rule_id as string;
+    if (job.busy) return;
+    const id = rule.rule_id as string;
+    running = id;
     try {
-      const job = await runAutomation(running);
-      toastStore.success(`${job.kind_label} started`);
+      await job.run(
+        () => runAutomation(id),
+        () => {
+          ran++;
+          return list.load(true);
+        },
+      );
     } catch (e) {
       toastStore.error(apiErrorText(e));
-    } finally {
-      running = null;
     }
   }
 
@@ -240,8 +253,8 @@
               icon="play"
               class="touch:min-h-11"
               title="Run this rule now on the photos it covers; every run can be undone"
-              loading={running === rule.rule_id}
-              disabled={running !== null}
+              loading={job.busy && running === rule.rule_id}
+              disabled={job.busy}
               data-testid="rule-run"
               onclick={() => void runNow(rule)}
             >
@@ -263,6 +276,9 @@
               onclick={() => (deleting = rule)}
             />
           </div>
+          {#if running === rule.rule_id}
+            <div class="w-full"><JobStateLine {job} /></div>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -281,11 +297,13 @@
     {/if}
     {#if mode.name === 'runs'}
       <div class="mt-8">
-        <RuleRuns
-          ruleId={mode.rule.rule_id as string}
-          title={mode.rule.title}
-          onclose={() => (mode = { name: 'list' })}
-        />
+        {#key ran}
+          <RuleRuns
+            ruleId={mode.rule.rule_id as string}
+            title={mode.rule.title}
+            onclose={() => (mode = { name: 'list' })}
+          />
+        {/key}
       </div>
     {/if}
   {/if}

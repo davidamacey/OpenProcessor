@@ -14,6 +14,7 @@ const words = vi.hoisted(() => ({ getPlateTextWords: vi.fn() }));
 vi.mock('$lib/api_libraryPlateAdmin', () => api);
 vi.mock('$lib/api_plateText', () => words);
 
+import { deferredJob } from '$lib/test/jobFixture';
 import PlateTextRemove from '$components/library/settings/PlateTextRemove.svelte';
 import PlateTurnOnEstimate from '$components/library/settings/PlateTurnOnEstimate.svelte';
 import { ApiError } from '$lib/api_errors';
@@ -56,9 +57,12 @@ describe('the turn-on estimate', () => {
   });
 });
 
+const jobs = vi.hoisted(() => ({ getJob: vi.fn() }));
+vi.mock('$lib/api_jobs', () => ({ getJob: jobs.getJob }));
+
 describe('Remove all plate text', () => {
   it('asks first in the served words and removes nothing until it is confirmed', () => {
-    const el = mountUi(PlateTextRemove, {});
+    const el = mountUi(PlateTextRemove, { onchanged: vi.fn() });
     const open = el.querySelector<HTMLButtonElement>('[data-testid=plate-remove-open]')!;
     expect(open.textContent?.trim()).toBe(LABEL);
     open.click();
@@ -71,12 +75,32 @@ describe('Remove all plate text', () => {
 
   it('starts the removal with an Idempotency-Key once confirmed', async () => {
     api.purgePlateText.mockResolvedValue({ job_id: 'j1' });
-    const el = mountUi(PlateTextRemove, {});
+    const el = mountUi(PlateTextRemove, { onchanged: vi.fn() });
     el.querySelector<HTMLButtonElement>('[data-testid=plate-remove-open]')!.click();
     flushSync();
     dialogButton(LABEL).click();
     await vi.waitFor(() => expect(api.purgePlateText).toHaveBeenCalledOnce());
     expect(String(api.purgePlateText.mock.calls[0]![0]).length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('follows the removal and reads the settings again only once it ends', async () => {
+    const job = deferredJob();
+    jobs.getJob.mockReturnValue(job.read);
+    api.purgePlateText.mockResolvedValue({ job_id: 'j1' });
+    const onchanged = vi.fn();
+    const el = mountUi(PlateTextRemove, { onchanged });
+    el.querySelector<HTMLButtonElement>('[data-testid=plate-remove-open]')!.click();
+    flushSync();
+    dialogButton(LABEL).click();
+    await vi.waitFor(() => expect(jobs.getJob).toHaveBeenCalled());
+    flushSync();
+    expect(el.querySelector('[data-testid=job-state]')).not.toBeNull();
+    expect(onchanged).not.toHaveBeenCalled();
+    job.end('failed', 'The text store is read only.');
+    await vi.waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
+    expect(el.querySelector('[data-testid=job-failure]')?.textContent).toContain(
+      'The text store is read only.',
+    );
   });
 
   it('shows the server sentence when reading is still on and keeps the dialog open', async () => {
@@ -88,7 +112,7 @@ describe('Remove all plate text', () => {
         },
       }),
     );
-    const el = mountUi(PlateTextRemove, {});
+    const el = mountUi(PlateTextRemove, { onchanged: vi.fn() });
     el.querySelector<HTMLButtonElement>('[data-testid=plate-remove-open]')!.click();
     flushSync();
     dialogButton(LABEL).click();

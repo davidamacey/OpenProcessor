@@ -10,6 +10,9 @@ vi.mock('$lib/api_sharing', () => ({
   findPersonLinks: vi.fn(),
   putShareOptout: vi.fn(),
 }));
+vi.mock('$lib/api_jobs', () => ({ getJob: vi.fn() }));
+import { getJob } from '$lib/api_jobs';
+import { deferredJob, jobView, startedRef } from '$lib/test/jobFixture';
 import * as api from '$lib/api_sharing';
 import PersonLinksPanel from '$lib/components/sharing/owner/PersonLinksPanel.svelte';
 import { personShareItems } from '$lib/components/sharing/owner/personShareMenu';
@@ -86,12 +89,31 @@ describe('PersonLinksPanel', () => {
   });
 
   it('says there is nothing to propose and can look again', async () => {
-    vi.mocked(api.findPersonLinks).mockResolvedValue({} as never);
+    const job = deferredJob();
+    vi.mocked(getJob).mockReturnValue(job.read);
+    vi.mocked(api.findPersonLinks).mockResolvedValue(startedRef('Look for the person'));
     await open([]);
     expect(q('person-links-none')).not.toBeNull();
     q('person-links-find')!.click();
-    await vi.waitFor(() => expect(api.findPersonLinks).toHaveBeenCalledWith('p1'));
+    await vi.waitFor(() => expect(getJob).toHaveBeenCalled());
     flushSync();
+    expect(q('job-state')).not.toBeNull();
+    expect(api.getPersonLinks).toHaveBeenCalledTimes(1);
+    vi.mocked(api.getPersonLinks).mockResolvedValue({ links: [link()], sentence: null });
+    job.end('completed');
+    await vi.waitFor(() => expect(q('person-link')).not.toBeNull());
+  });
+
+  it('says why a failed look failed', async () => {
+    vi.mocked(getJob).mockResolvedValue(
+      jobView('failed', { error_message: 'The shared library is closed.' }),
+    );
+    vi.mocked(api.findPersonLinks).mockResolvedValue(startedRef('Look for the person'));
+    await open([]);
+    q('person-links-find')!.click();
+    await vi.waitFor(() =>
+      expect(q('job-failure')?.textContent).toContain('The shared library is closed.'),
+    );
   });
 });
 

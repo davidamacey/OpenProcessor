@@ -8,6 +8,8 @@
   import { SvelteSet } from 'svelte/reactivity';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
+  import JobStateLine from '$components/ui/JobStateLine.svelte';
+  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -84,7 +86,8 @@
   const chosen = new SvelteSet<string>();
   let merging = $state(false);
   let busy = $state<'hide' | 'pin' | null>(null);
-  let grouping = $state(false);
+  const grouping = new FollowedJob();
+  $effect(() => () => grouping.dispose());
   // Changes whenever the people change under the banner, which then counts again.
   let changes = $state(0);
 
@@ -183,15 +186,12 @@
     }
   }
 
+  /** Groups the new faces; the people are read again when the run ends, not before. */
   async function groupNow(): Promise<void> {
-    grouping = true;
     try {
-      const job = await startGrouping();
-      toastStore.success(`${job.kind_label} started`);
+      await grouping.run(startGrouping, reload);
     } catch (e) {
       toastStore.error(apiErrorText(e));
-    } finally {
-      grouping = false;
     }
   }
 </script>
@@ -219,7 +219,11 @@
   </PageHeader>
 
   {#if !noPeopleYet && !facesOff}
-    <GroupingStatusLine onstarted={reload} />
+    <GroupingStatusLine
+      version={changes}
+      busy={grouping.busy}
+      ongroup={() => void groupNow()}
+    />
     <!-- Read once the list is: while recognition is off the list says so and the counts would be refused too. -->
     {#if listed}
       <ReviewCountsBanner
@@ -228,6 +232,7 @@
       />
     {/if}
   {/if}
+  <JobStateLine job={grouping} />
   {#if !facesOff && (list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter))}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
   {/if}
@@ -286,7 +291,7 @@
       description="Faces in your photos are grouped into people. Group them now to see who is in your library."
     >
       {#snippet action()}
-        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}>
+        <Button variant="primary" loading={grouping.busy} onclick={() => void groupNow()}>
           Group new faces
         </Button>
       {/snippet}

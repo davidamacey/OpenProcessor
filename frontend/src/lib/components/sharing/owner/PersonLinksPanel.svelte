@@ -10,6 +10,8 @@
   import Chip from '$components/ui/Chip.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import JobStateLine from '$components/ui/JobStateLine.svelte';
+  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { PersonLink, PersonLinks } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
@@ -30,10 +32,14 @@
   let { personId }: Props = $props();
   const links = new ReadState<PersonLinks>((s) => getPersonLinks(personId, s));
   let busy = $state(false);
+  const look = new FollowedJob();
 
   onMount(() => {
     void links.load();
-    return () => links.dispose();
+    return () => {
+      links.dispose();
+      look.dispose();
+    };
   });
 
   const proposed = $derived(
@@ -87,16 +93,15 @@
   const unlink = (l: PersonLink): Promise<void> =>
     act(() => removePersonLink(personId, l.link_id), 'Link removed');
 
+  /** Looks in the shared libraries; the matches are read again when the look ends. */
   async function lookAgain(): Promise<void> {
-    if (busy) return;
-    busy = true;
     try {
-      await findPersonLinks(personId);
-      toastStore.success('Looking in the shared libraries. New matches appear here.');
+      await look.run(
+        () => findPersonLinks(personId),
+        () => links.load(true),
+      );
     } catch (e) {
       toastStore.error(apiErrorText(e));
-    } finally {
-      busy = false;
     }
   }
 </script>
@@ -191,11 +196,13 @@
             size="sm"
             icon="search"
             disabled={busy}
+            loading={look.busy}
             data-testid="person-links-find"
             onclick={() => void lookAgain()}
           >
             Look again
           </Button>
+          <JobStateLine job={look} />
         </div>
       {/if}
     </div>

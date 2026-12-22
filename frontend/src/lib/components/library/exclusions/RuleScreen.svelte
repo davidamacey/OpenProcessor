@@ -10,6 +10,8 @@
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import JobStateLine from '$components/ui/JobStateLine.svelte';
+  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Section from '$components/ui/Section.svelte';
@@ -52,7 +54,7 @@
   let coverageError = $state('');
   let note = $state('');
   let busy = $state(false);
-  let sweeping = $state(false);
+  const sweeping = new FollowedJob();
 
   async function load(): Promise<void> {
     status = 'loading';
@@ -91,6 +93,7 @@
   onMount(() => {
     void load();
     void exclusionWords.ensure();
+    return () => sweeping.dispose();
   });
 
   async function change(
@@ -110,14 +113,10 @@
   }
 
   async function sweep(): Promise<void> {
-    sweeping = true;
     try {
-      const job = await startExclusionSweep(ruleId);
-      toastStore.success(`${job.kind_label} started`);
+      await sweeping.run(() => startExclusionSweep(ruleId), reread);
     } catch (e) {
       toastStore.error(apiErrorText(e));
-    } finally {
-      sweeping = false;
     }
   }
 
@@ -246,7 +245,7 @@
         {#if rule!.subject_kind === 'person'}
           <Button
             icon="refresh-cw"
-            loading={sweeping}
+            loading={sweeping.busy}
             title="Look through your photos again for more of this person"
             data-testid="rule-sweep"
             onclick={() => void sweep()}
@@ -255,6 +254,7 @@
           </Button>
         {/if}
       {/snippet}
+      <JobStateLine job={sweeping} />
       {#if coverage}
         <CoveragePanel {coverage} />
       {:else if coverageError}
