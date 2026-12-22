@@ -11,7 +11,7 @@ from __future__ import annotations
 import tempfile
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +20,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
+from src.clients.restic import ResticFailedError
 from src.config.database import MAINTENANCE_DATABASE
 from src.domain import backup_policy as policy
 from src.domain.maintenance import REASON_RESTORE_STOPPED, RestoreJournal, words
@@ -719,6 +720,34 @@ def test_an_undo_brings_the_kept_library_back_and_drops_the_restored_one(state_f
 
 def test_a_restore_journal_is_not_an_undo(state_file: Path) -> None:
     assert not swap.is_undo(_prepared(state_file), LIVE)
+
+
+def _repository_away(world: World) -> swap.SwapDeps:
+    def away(journal: RestoreJournal) -> None:
+        raise ResticFailedError('the repository cannot be listed', exit_code=1)
+
+    return replace(_deps(world), reconcile=away)
+
+
+def test_an_undo_ends_maintenance_while_the_backup_place_is_away(state_file: Path) -> None:
+    w = _undo_world()
+    _undo_prepared()
+    assert swap.run(_repository_away(w)) == 'done'
+    assert w.dbs == {LIVE: True}
+    assert not state_file.exists()
+    assert w.calls['files'] == 1
+
+
+def test_a_restore_waits_offline_while_the_backup_place_is_away(state_file: Path) -> None:
+    w = World()
+    _prepared(state_file)
+    with pytest.raises(swap.SwapStoppedError) as raised:
+        swap.run(_repository_away(w))
+    assert raised.value.step == swap.STEP_RECONCILE
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.state.level == 'offline'
+    assert w.calls.get('files', 0) == 0
 
 
 @pytest.mark.parametrize('crash_at', range(1, 40, 3))

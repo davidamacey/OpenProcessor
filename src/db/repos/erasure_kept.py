@@ -121,17 +121,20 @@ async def kept_counts_of_keys(
 #
 # Deployment-wide on purpose: a combine copy shares a folder original's ``source/<root>/...`` key as it
 # is, and a second library may read the same root, so whether a file may move is a question about every
-# project. One probe of ix_photos_storage_key (project_id, storage_key, photo_key) per project row, its
-# leading column bound by the lateral join; run inside the runner's deployment transaction.
+# project: as a photo or as a member file of one. Per project row, one probe of ix_photos_storage_key and
+# one of ix_photo_files_storage_key, their leading column bound by the lateral join; run inside the
+# runner's deployment transaction.
 _SOURCE_KEYS_HELD = text(
     """SELECT DISTINCT h.storage_key FROM projects pr
   CROSS JOIN LATERAL (SELECT ph.storage_key FROM photos ph
-                       WHERE ph.project_id = pr.id AND ph.storage_key = ANY(:keys)) h"""
+                       WHERE ph.project_id = pr.id AND ph.storage_key = ANY(:keys)
+                      UNION ALL SELECT f.storage_key FROM photo_files f
+                       WHERE f.project_id = pr.id AND f.storage_key = ANY(:keys)) h"""
 ).bindparams(bindparam('keys', type_=ARRAY(Text())))
 
 
 async def source_keys_held(session: AsyncSession, storage_keys: Sequence[str]) -> set[str]:
-    """The keys among ``storage_keys`` that some photo row of any project still names."""
+    """The keys among ``storage_keys`` that some photo or member-file row of any project still names."""
     if not storage_keys:
         return set()
     rows = await session.execute(_SOURCE_KEYS_HELD, {'keys': sorted(set(storage_keys))})

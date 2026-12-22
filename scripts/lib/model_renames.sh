@@ -104,15 +104,18 @@ _mr_rewrite_preload() {
         BEGIN { n = split(map, pairs, ";"); for (i = 1; i <= n; i++) { split(pairs[i], kv, "="); if (kv[1] != "") rename[kv[1]] = kv[2] } }
         { i = index($0, "=") }
         i > 1 && substr($0, 1, i - 1) == "OP_MODEL_PRELOAD" {
-            v = substr($0, i + 1); m = split(v, tok, ","); out = ""
+            v = substr($0, i + 1); q = ""
+            if (v ~ /^["\047]/) { q = substr(v, 1, 1); v = substr(v, 2); sub(q "$", "", v) }
+            m = split(v, tok, ","); out = ""; split("", seen)
             for (j = 1; j <= m; j++) {
-                t = tok[j]; q1 = ""; q2 = ""; core = t
-                if (core ~ /^["\047]/) { q1 = substr(core, 1, 1); core = substr(core, 2) }
-                if (core ~ /["\047]$/) { q2 = substr(core, length(core), 1); core = substr(core, 1, length(core) - 1) }
+                core = tok[j]
                 if (core in rename) core = rename[core]
-                out = out (j > 1 ? "," : "") q1 core q2
+                # a list with both names of one model would name it twice, which the engine refuses
+                if (core != "" && (core in seen)) continue
+                seen[core] = 1
+                out = out (j > 1 ? "," : "") core
             }
-            print substr($0, 1, i) out; next
+            print substr($0, 1, i) q out q; next
         }
         { print }
     ' "$file" > "$tmp"

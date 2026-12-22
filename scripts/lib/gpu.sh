@@ -14,6 +14,8 @@ _GPU_SH_SRC_DIR="${BASH_SOURCE[0]}"
 _GPU_SH_DIR="$(cd "$_GPU_SH_SRC_DIR" && pwd)"
 # shellcheck source=colors.sh
 [[ -z "${NC:-}" ]] && source "${_GPU_SH_DIR}/colors.sh"
+# shellcheck source=footprint.sh
+source "${_GPU_SH_DIR}/footprint.sh" # the card thresholds (SMALL_MIN_FREE_MIB)
 
 # =============================================================================
 # GPU Detection
@@ -91,11 +93,11 @@ check_gpu_memory() {
 # Profile Selection
 # =============================================================================
 
-# Profiles based on the card's FREE VRAM in whole GB (the same thresholds as
-# _profile_for_free_gb in setup-openprocessor.sh; tests/installer/test_profile_rules_agree.py
+# Profiles based on the card's FREE VRAM in MiB (the same thresholds as
+# _profile_for_free_mib in setup-openprocessor.sh; tests/installer/test_profile_rules_agree.py
 # keeps the two equal)
-# minimal:  <12GB  (6-8GB GPUs like RTX 3060, RTX 4060; a 12GB card with other users)
-# small:    12-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
+# minimal:  <11GB  (6-8GB GPUs like RTX 3060, RTX 4060; a 12GB card with other users)
+# small:    11-16GB (12GB GPUs like RTX 3080 Ti, RTX 3060 12GB): all models, one instance
 #           each, half the standard max batch
 # standard: 16-40GB (16-24GB GPUs like RTX 4080, RTX 4090)
 # full:     >=40GB (A6000, A100, etc.)
@@ -104,19 +106,19 @@ check_gpu_memory() {
 select_profile() {
     detect_gpu || return 1
 
-    local free_gb=$(((GPU_VRAM_MB - GPU_VRAM_USED_MB) / 1024))
-    if ((free_gb < 12)); then
+    local free_mib=$((GPU_VRAM_MB - GPU_VRAM_USED_MB))
+    if ((free_mib < SMALL_MIN_FREE_MIB)); then
         SELECTED_PROFILE="minimal"
-    elif ((free_gb < 16)); then
+    elif ((free_mib < 16 * 1024)); then
         SELECTED_PROFILE="small"
-    elif ((free_gb < 40)); then
+    elif ((free_mib < 40 * 1024)); then
         SELECTED_PROFILE="standard"
     else
         SELECTED_PROFILE="full"
     fi
 
     export SELECTED_PROFILE
-    log_debug "Auto-selected profile: $SELECTED_PROFILE (based on ${free_gb}GB free VRAM)"
+    log_debug "Auto-selected profile: $SELECTED_PROFILE (based on ${free_mib} MiB free VRAM)"
 }
 
 # Get profile description

@@ -24,6 +24,7 @@
   import BuildMemories from './BuildMemories.svelte';
   import FeaturedStrip from './FeaturedStrip.svelte';
   import MemoryCard from './MemoryCard.svelte';
+  import MemoryFromWords from './MemoryFromWords.svelte';
   import MemoryKinds from './MemoryKinds.svelte';
   import { MemoriesList } from './memoriesList.svelte';
   import { STAGE_DRAFT, STAGE_WORDS, STATE_TABS, STATE_WORDS } from './memoryWords';
@@ -112,6 +113,8 @@
       <BuildMemories onmade={reload} />
     {/snippet}
   </PageHeader>
+
+  <MemoryFromWords />
 
   {#if featuredFailed}
     <ErrorState

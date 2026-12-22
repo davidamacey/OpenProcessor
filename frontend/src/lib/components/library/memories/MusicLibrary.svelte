@@ -40,7 +40,7 @@
       t.mood === null ? null : moodWord(t.mood),
       formatDuration(t.duration_s),
       t.licence,
-      t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : null,
+      t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : t.analysis_off,
     ]
       .filter((x) => x !== null)
       .join(', ');
@@ -200,7 +200,9 @@
         {:else if col.id === 'licence'}
           {t.licence}
         {:else if col.id === 'beats'}
-          {t.analysed && t.bpm !== null ? `${Math.round(t.bpm)} BPM` : 'Not analyzed yet'}
+          {t.analysed && t.bpm !== null
+            ? `${Math.round(t.bpm)} BPM`
+            : (t.analysis_off ?? 'Not analyzed yet')}
         {:else}
           {@render trackActs(t)}
         {/if}

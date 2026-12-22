@@ -316,6 +316,32 @@ def test_the_count_of_the_bound_stops_at_its_limit(world: Any, kind: str) -> Non
     assert rows_read(plan, 'box_state' if kind == 'p' else 'video_still_boxes') <= SMALL
 
 
+def test_a_vehicle_known_only_from_a_typed_plate_counts_its_sightings(world: Any) -> None:
+    """A plate a person typed on a box no region stage produced has a ``box_state`` row with no ``box_key``: it is a
+    sighting all the same, in the list's count and in the vehicle's own sightings."""
+    conn, project, _other, _video = world
+    where, params = _where(project)
+    base = {**params, 'project': project, 'vehicle': 'TYPED', 'kind': 'p', 'lim': 51}
+    stats = library_vehicle_reads.stats_sql('photo', where, 'bx.text_fold = ANY(:folds)')
+    page = sighting_reads.sightings_sql(
+        'p', where, newest=True, after=False, seen_from=False, seen_to=False
+    )
+    count = sighting_reads.count_sql('p', where, seen_from=False, seen_to=False)
+    with conn.transaction(force_rollback=True):
+        conn.execute(
+            'INSERT INTO box_state (project_id, item_key, box_key, box_id, bbox, state, text, text_fold, ordinal) '
+            "SELECT project_id, item_key, NULL, 'typed', '{0.3,0.3,0.4,0.4}'::real[], 'accepted', 'TY-PED', "
+            "'TYPED', 1 FROM items WHERE project_id = %s ORDER BY item_key LIMIT 1",
+            (project,),
+        )
+        entry = conn.execute(_statement_text(stats), {**base, 'folds': ['TYPED']}).fetchone()
+        seen = conn.execute(_statement_text(page), base).fetchall()
+        total = conn.execute(_statement_text(count), base).fetchone()
+    assert entry[:2] == ('TYPED', 1)
+    assert len(seen) == 1
+    assert total == (1,)
+
+
 # --- Q4, Q5: together and nearby ---------------------------------------------------------------------------------
 
 

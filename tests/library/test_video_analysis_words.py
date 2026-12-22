@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, cast, get_args
 
 import pytest
 
+from src.db.repos.library_tiles import TILES_SQL
 from src.db.repos.video_dispatch_reads import AnalysisRow
 from src.domain import video_words
 from src.domain.video_analysis import analysis_state, windows_of
@@ -124,6 +125,7 @@ def test_a_video_tile_says_why_it_has_no_poster_and_a_photo_or_an_analysed_video
     def tile(**kw: object) -> RowMapping:
         base = {
             'media_kind': 'video',
+            'has_poster': False,
             'analysed': False,
             'analysis_started': False,
             'analysis_state': 'pending',
@@ -136,8 +138,25 @@ def test_a_video_tile_says_why_it_has_no_poster_and_a_photo_or_an_analysed_video
         _analysis_words(tile(analysis_state='failed'), analysing_on=True) == 'Could not be analyzed'
     )
     assert _analysis_words(tile(), analysing_on=False) == 'Not analyzed'
-    assert _analysis_words(tile(analysed=True, analysis_state='done'), analysing_on=True) is None
+    analysed = {'analysed': True, 'analysis_state': 'done'}
+    assert _analysis_words(tile(**analysed, has_poster=True), analysing_on=True) is None
     assert _analysis_words(tile(media_kind='photo'), analysing_on=True) is None
+
+
+def test_an_analysed_video_whose_poster_was_not_made_says_no_preview() -> None:
+    """``finish_video`` marks the video analysed with ``poster_t_s`` null when the engine refused the poster."""
+    row_of = cast(
+        'RowMapping',
+        {
+            'media_kind': 'video',
+            'analysed': True,
+            'analysis_started': True,
+            'analysis_state': 'done',
+            'has_poster': False,
+        },
+    )
+    assert _analysis_words(row_of, analysing_on=True) == 'No preview'
+    assert 'lv.poster_t_s IS NOT NULL AS has_poster' in TILES_SQL
 
 
 def test_the_stored_poster_time_is_served_and_null_before_the_analysis_ran() -> None:

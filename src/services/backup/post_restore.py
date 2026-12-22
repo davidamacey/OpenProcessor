@@ -73,6 +73,7 @@ def settle(session: Session, run_id: uuid.UUID, kept: KeptFacts) -> Settled:
     """
     settled = runs_repo.settled_xid(session)
     runs_repo.truncate_events(session)
+    runs_repo.delete_dumping_runs(session)
     photos, claims = runs_repo.settle_added_xids(session, settled)
     settle_phone_sync(session, settled)
     share_links.delete_all_sessions_sync(session)

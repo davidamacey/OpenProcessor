@@ -16,8 +16,9 @@
 //! - **States** are `gpu_sched`'s: absent, loading, ready, draining, unloaded. A call holds a
 //!   [`ModelHandle`], which is a lease (a refcount) taken only while the model is ready; unload
 //!   turns the model to draining (no new lease), waits for the leases within a grace period, then
-//!   stops the runner and frees the weights. A drain that outlasts its grace is reported, never
-//!   forced. This removes the unload race of a repository that unloads under a running request.
+//!   stops the runner and frees the weights. A drain that outlasts its grace is never forced: the
+//!   unload is given up and reported, and the model serves again. This removes the unload race of
+//!   a repository that unloads under a running request.
 //! - **Calls block**: a load reads files and uploads weights on the calling thread, so it belongs
 //!   on a blocking pool, never on an async worker.
 
@@ -97,8 +98,11 @@ pub enum RegistryError {
     /// The runner thread did not start or stop cleanly.
     #[error(transparent)]
     Runner(#[from] RunnerError),
-    /// Calls still hold the model after its grace period; it stays draining.
-    #[error("model {model} is still held by {leases} call(s) after its grace period")]
+    /// Calls still hold the model after its grace period; the unload is given up and the model is
+    /// ready again.
+    #[error(
+        "model {model} is still held by {leases} call(s) after its grace period; it stays loaded"
+    )]
     StillLeased {
         /// The model.
         model: ModelId,
@@ -478,11 +482,18 @@ impl<D: DeviceBackend> ModelRegistry<D> {
     /// # Errors
     ///
     /// [`RegistryError::StillLeased`] when the grace period ran out with calls still holding the
-    /// model (it stays draining, nothing is forced); [`RegistryError::Runner`] when the runner did
-    /// not stop in time; [`RegistryError::State`] unless the model is draining.
+    /// model (nothing is forced: the unload is given up and the model is ready again);
+    /// [`RegistryError::Runner`] when the runner did not stop in time; [`RegistryError::State`]
+    /// unless the model is draining.
     pub fn complete_unload(&self, id: &ModelId) -> Result<Unload, RegistryError> {
         let residency = self.residency(id)?;
-        match residency.drain_status(self.0.clock.now()) {
+        let drain = residency
+            .advance_unload(self.0.clock.now())
+            .map_err(|source| RegistryError::State {
+                model: id.clone(),
+                source,
+            })?;
+        match drain {
             DrainStatus::Waiting { leases, .. } => return Ok(Unload::Waiting { leases }),
             DrainStatus::TimedOut { leases } => {
                 return Err(RegistryError::StillLeased {

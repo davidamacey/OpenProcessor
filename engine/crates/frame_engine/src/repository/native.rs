@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use gpu_runtime::{DeviceBackend, LoadError, ModelId, ModelRegistry, RegistryError, WeightError};
 use gpu_sched::{BatcherConfig, ResidencyState};
@@ -221,6 +221,8 @@ impl<D: DeviceBackend> Inner<D> {
         };
         match self.families.load(&self.registry, request) {
             Ok(()) => {
+                // a model just loaded is not an idle one
+                self.metrics.used(name, SystemTime::now());
                 // a config with no tensor table (no input, a string tensor) loads and is simply not
                 // callable as a tensor model
                 if let Ok(table) = parsed.tensor_model() {

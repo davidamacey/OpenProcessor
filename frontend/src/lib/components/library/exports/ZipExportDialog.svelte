@@ -8,6 +8,8 @@
    * RAW file gets a sidecar for them (the RAW itself is never changed). "Only the picture" writes no
    * tag and no sidecar, so the two tag options say so and are off while it is chosen. The library
    * itself is not changed.
+   * The zip started last in this tab is shown again when the dialog is opened on the same
+   * photos, and stays reachable above the choices for other photos.
    */
   import { untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
@@ -18,6 +20,7 @@
   import type { LibrarySelection, ZipEstimate } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getZipEstimate, postZipExport } from '$lib/api_libraryTidy';
+  import { keepMadeFile, madeFile } from '$lib/library/madeFiles';
   import ExportStatus from './ExportStatus.svelte';
 
   interface Props {
@@ -35,11 +38,19 @@
   let rawSidecars = $state(true);
   let starting = $state(false);
   let error = $state<string | null>(null);
-  let exportId = $state<string | null>(null);
+  interface Made {
+    export_id: string;
+    photos: string;
+  }
+  const photos = untrack(() => JSON.stringify(parts));
+  const made = madeFile<Made>('zip');
+  let exportId = $state<string | null>(made?.photos === photos ? made.export_id : null);
+  let earlierId = $state(made && made.photos !== photos ? made.export_id : null);
   let attempt = $state(0);
 
   $effect(() => {
     void attempt;
+    if (exportId !== null) return;
     const ctrl = new AbortController();
     untrack(() => {
       estimate = null;
@@ -63,6 +74,12 @@
     estimate !== null && estimate.refusal === null && location !== '',
   );
 
+  function forget(): void {
+    keepMadeFile('zip', null);
+    exportId = null;
+    earlierId = null;
+  }
+
   async function start(): Promise<void> {
     if (starting || !canStart) return;
     starting = true;
@@ -76,6 +93,8 @@
         raw_sidecars: rawSidecars,
       });
       exportId = job.id;
+      earlierId = null;
+      keepMadeFile('zip', { export_id: job.id, photos });
     } catch (e) {
       error = apiErrorText(e);
     } finally {
@@ -97,8 +116,11 @@
   </p>
 
   {#if exportId !== null}
-    <ExportStatus {exportId} />
-    <div class="mt-4 flex justify-end">
+    <ExportStatus {exportId} ongone={forget} />
+    <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <Button class="touch:min-h-11" data-testid="zip-again" onclick={forget}>
+        Make another zip
+      </Button>
       <Button class="touch:min-h-11" data-testid="zip-close" onclick={onclose}>
         Close
       </Button>
@@ -113,6 +135,12 @@
     <div data-testid="zip-loading"><Skeleton lines={3} /></div>
   {:else}
     <div class="flex flex-col gap-4">
+      {#if earlierId !== null}
+        <div class="flex flex-col gap-1" data-testid="zip-earlier">
+          <p class="text-meta text-fg-2">The zip you made last</p>
+          <ExportStatus exportId={earlierId} ongone={forget} />
+        </div>
+      {/if}
       <div class="flex flex-col gap-1">
         <Segmented
           label="Location in the copies"

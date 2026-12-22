@@ -127,10 +127,35 @@ def test_the_hour_a_clock_goes_back_does_not_start_a_second_run() -> None:
 
 def test_next_due_is_the_next_slots_start_and_never_in_the_past() -> None:
     last = run(at(1, 3, 5))
-    assert schedule.next_due_at(target(), last, at(1, 9)) == at(2, 3)
-    assert schedule.next_due_at(target(), last, at(5, 9)) == at(5, 9)
-    assert schedule.next_due_at(target(), None, at(5, 9)) == at(5, 9)
-    assert schedule.next_due_at(target(enabled=False), last, at(1, 9)) is None
+    assert schedule.next_due_at(target(), last, last, at(1, 9)) == at(2, 3)
+    assert schedule.next_due_at(target(), last, last, at(5, 9)) == at(5, 9)
+    assert schedule.next_due_at(target(), None, None, at(5, 9)) == at(5, 9)
+    assert schedule.next_due_at(target(enabled=False), last, last, at(1, 9)) is None
+
+
+@pytest.mark.parametrize(
+    ('every_hours', 'attempted_at', 'now', 'expected'),
+    [
+        (24, at(2, 3, 5), at(2, 9), at(3, 3)),
+        (48, at(3, 3, 5), at(3, 9), at(4, 3)),
+        (6, at(1, 9, 5), at(1, 10), at(1, 15)),
+    ],
+)
+def test_next_due_after_a_failed_run_is_the_next_slot(
+    every_hours: int, attempted_at: dt.datetime, now: dt.datetime, expected: dt.datetime
+) -> None:
+    t = target(every_hours=every_hours)
+    last = run(at(1, 3, 5))
+    assert schedule.next_due_at(t, last, run(attempted_at), now) == expected
+
+
+def test_next_due_of_a_first_backup_that_failed_is_the_next_slot() -> None:
+    assert schedule.next_due_at(target(), None, run(at(1, 3, 5)), at(1, 9)) == at(2, 3)
+
+
+def test_next_due_is_now_in_a_new_slot_that_was_not_tried_yet() -> None:
+    last = run(at(1, 3, 5))
+    assert schedule.next_due_at(target(), last, run(at(2, 3, 5)), at(3, 3, 1)) == at(3, 3, 1)
 
 
 # --- the order of the starts ---------------------------------------------------------------------------
@@ -149,6 +174,34 @@ def test_the_same_slot_gives_the_same_key_on_every_tick() -> None:
     assert a[0].key == b[0].key
 
 
+def _run_key_at(every_hours: int, last: Any, now: dt.datetime) -> str:
+    starts = schedule.plan_starts(
+        [target(every_hours=every_hours)], facts(success={1: last}, prune={1: last}), now
+    )
+    (key,) = [s.key for s in starts if s.kind == 'backup_run']
+    return key
+
+
+@pytest.mark.parametrize(
+    ('every_hours', 'failed_at', 'next_slot_at'),
+    [(24, at(2, 3, 0), at(3, 3, 0)), (48, at(3, 3, 0), at(4, 3, 0)), (6, at(1, 9), at(1, 15))],
+)
+def test_a_failed_run_does_not_stop_the_schedule(
+    every_hours: int, failed_at: dt.datetime, next_slot_at: dt.datetime
+) -> None:
+    """A used key answers the old job, also a failed one, so an overdue target needs a new key each slot."""
+    last = run(at(1, 3, 5))
+    failed = _run_key_at(every_hours, last, failed_at)
+    assert _run_key_at(every_hours, last, failed_at + dt.timedelta(minutes=10)) == failed
+    assert _run_key_at(every_hours, last, next_slot_at) != failed
+
+
+def test_a_first_backup_that_failed_is_tried_again_the_next_day_of_a_long_period() -> None:
+    t = target(every_hours=48)
+    slots = [schedule.due_slot(t, None, at(day, 4)) for day in (1, 2, 3)]
+    assert len(set(slots)) == 3
+
+
 def test_follow_ups_come_before_the_next_backup_in_the_order_check_then_prune() -> None:
     done = run(at(1, 3, 5), verified=at(1, 4))
     pending = run(at(1, 3, 5))
@@ -160,6 +213,31 @@ def test_follow_ups_come_before_the_next_backup_in_the_order_check_then_prune() 
     assert [s.kind for s in starts] == ['backup_verify', 'backup_prune', 'backup_run']
     assert starts[0].params['run_id'] == str(pending.run_id)
     assert str(done.run_id) in starts[1].key
+
+
+def test_a_check_that_could_not_run_is_started_again_the_next_day() -> None:
+    """Such a check writes nothing on the backup, which stays pending: its key must not stay the same."""
+    pending = run(at(1, 3, 5))
+
+    def key(now: dt.datetime) -> str:
+        starts = schedule.plan_starts([target()], facts(pending={1: pending}), now)
+        (found,) = [s.key for s in starts if s.kind == 'backup_verify']
+        return found
+
+    assert key(at(1, 5)) == key(at(1, 23, 50))
+    assert key(at(1, 5)) != key(at(2, 0, 10))
+
+
+def test_a_prune_that_failed_is_started_again_the_next_day() -> None:
+    done = run(at(1, 3, 5), verified=at(1, 4))
+
+    def key(now: dt.datetime) -> str:
+        starts = schedule.plan_starts([target()], facts(success={1: done}, verified={1: done}), now)
+        (found,) = [s.key for s in starts if s.kind == 'backup_prune']
+        return found
+
+    assert key(at(1, 5)) == key(at(1, 23, 50))
+    assert key(at(1, 5)) != key(at(2, 0, 10))
 
 
 def test_no_prune_when_the_last_prune_is_newer_than_the_last_backup() -> None:
@@ -249,24 +327,34 @@ def test_a_busy_group_counts_nothing_started(monkeypatch: pytest.MonkeyPatch) ->
 
 
 class FakeRepository:
-    """The part of the restic client the prune calls; records the order of the calls."""
+    """The part of the restic client the prune calls; records the order of the calls. The repository it holds is
+    empty (what goes from a full one is ``test_retention_runs.py``)."""
 
     def __init__(self, calls: list[str], *, fail: Exception | None = None) -> None:
         self.calls = calls
         self.fail = fail
         self.policy: Any = None
-        self.prune: bool | None = None
 
     def unlock(self, *, timeout_s: float) -> None:
         self.calls.append('unlock')
 
-    def forget(self, policy: Any, *, prune: bool, timeout_s: float) -> Any:
+    def snapshots(self, *, timeout_s: float, tags: Any = ()) -> list[Any]:
+        self.calls.append('snapshots')
+        return []
+
+    def forget(self, policy: Any, *, timeout_s: float) -> Any:
         self.calls.append('forget')
         if self.fail is not None:
             raise self.fail
-        self.policy, self.prune = policy, prune
-        assert timeout_s == retention.PRUNE_TIMEOUT_S
+        self.policy = policy
         return SimpleNamespace(removed=('a', 'b'), kept_count=14)
+
+    def forget_snapshots(self, snapshots: Any, *, timeout_s: float) -> None:
+        self.calls.append('forget_snapshots')
+
+    def prune(self, *, timeout_s: float) -> None:
+        self.calls.append('prune')
+        assert timeout_s == retention.PRUNE_TIMEOUT_S
 
 
 def _reconciler(calls: list[str]) -> Any:
@@ -287,8 +375,7 @@ def test_the_prune_applies_the_targets_policy_then_reconciles() -> None:
             reconcile=_reconciler(calls),
         )
     )
-    assert calls == ['unlock', 'forget', 'reconcile:1']
-    assert repo.prune is True
+    assert calls == ['unlock', 'snapshots', 'forget', 'prune', 'reconcile:1']
     assert (repo.policy.keep_daily, repo.policy.keep_weekly, repo.policy.keep_monthly) == (
         14,
         8,
@@ -317,7 +404,7 @@ def test_a_failed_forget_names_its_code_and_never_reconciles(
             )
         )
     assert caught.value.code == code
-    assert calls == ['unlock', 'forget']
+    assert calls == ['unlock', 'snapshots', 'forget']
 
 
 def test_the_prune_job_is_a_registered_kind_of_the_backup_group() -> None:

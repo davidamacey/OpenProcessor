@@ -748,6 +748,7 @@ class MusicTrack(LibraryResponse):
         bpm=96.0,
         analysed=True,
         mood='calm',
+        analysis_off=None,
     )
 
     track_id: str
@@ -758,6 +759,10 @@ class MusicTrack(LibraryResponse):
     bpm: float | None
     analysed: bool
     mood: Mood | None
+    analysis_off: str | None = Field(
+        description='Why a track that is not analyzed will not be: slideshow videos are off on this '
+        'server. Null for an analyzed track and while the analysis can run.'
+    )
 
 
 class MusicTracks(LibraryResponse):

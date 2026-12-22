@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
 import { directUpload, RETRY_WAIT_MS, uploadTimeoutMs } from './directUpload';
 import { DIRECT_REJECTION_TEXT } from './directUploadCopy';
+import { FakeXhr } from '$lib/test/fakeXhr';
 import type {
   CurationBatchIngestResponse,
   DirectUploadFinishResponse,
@@ -24,6 +25,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.resetAllMocks();
+  FakeXhr.onSend = null;
 });
 
 const SUMMARY: CurationBatchIngestResponse['summary'] = {
@@ -356,5 +358,27 @@ describe('directUpload', () => {
     const res = await run;
 
     expect(res.results[0]!.error).toBe('the storage bucket refused the upload (CORS)');
+  });
+});
+
+describe('directUpload progress', () => {
+  it("reports the share of the chunk's bytes that reached the bucket", async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    FakeXhr.onSend = (xhr) => {
+      xhr.progress(1, 2);
+      xhr.answer(204, '');
+    };
+    sign([postFile(0, 'incoming/p/u/0.jpg'), postFile(1, 'incoming/p/u/1.jpg')]);
+    vi.mocked(finishDirectUpload).mockResolvedValue(finishAnswer([]));
+    const fractions: number[] = [];
+
+    await directUpload(
+      mkReq(new File(['aaaa'], 'a.jpg'), new File(['bbbb'], 'b.jpg')),
+      undefined,
+      (f) => fractions.push(f),
+    );
+
+    expect(fractions).toEqual([0.25, 0.5, 0.75, 1]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

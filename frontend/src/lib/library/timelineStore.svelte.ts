@@ -39,7 +39,8 @@ interface TimelineEntry {
   scrollTop: number;
 }
 
-/** A burst of ingest commits is answered by one read this long after the last one. */
+/** A change is read this long after the first one not yet read, however many follow it, so a
+ *  steady stream of commits cannot hold the timeline back. */
 const LIVE_REFRESH_MS = 1500;
 
 const MAX_TIMELINES = 4;
@@ -125,6 +126,9 @@ export class TimelineStore {
   readonly #restored = new Set<string>();
   #unwatch: (() => void) | null = null;
   #liveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** A change has arrived that no read has started after. */
+  #liveDirty = false;
+  #liveReading = false;
 
   /** `order` is the served order inside each month (`added` is Recently added); the server's
    *  default (`taken`) when left out. */
@@ -298,6 +302,7 @@ export class TimelineStore {
     this.#unwatch = null;
     if (this.#liveTimer) clearTimeout(this.#liveTimer);
     this.#liveTimer = null;
+    this.#liveDirty = false;
   }
 
   /** Follows the library: a change (an ingest commit, a phone's upload) reads the counts and the
@@ -305,13 +310,28 @@ export class TimelineStore {
    *  position and the selection stay. */
   #watch(): void {
     this.#unwatch ??= onLibraryChanged(() => {
-      if (this.#liveTimer) clearTimeout(this.#liveTimer);
-      this.#liveTimer = setTimeout(() => {
-        this.#liveTimer = null;
-        if (this.status === 'ready') void this.refresh();
-        else if (this.status === 'failed') void this.load();
-      }, LIVE_REFRESH_MS);
+      this.#liveDirty = true;
+      this.#scheduleLive();
     });
+  }
+
+  /** One read at a time: changes that arrive during it are read once it has ended. */
+  #scheduleLive(): void {
+    if (this.#liveTimer || this.#liveReading) return;
+    this.#liveTimer = setTimeout(() => void this.#readLive(), LIVE_REFRESH_MS);
+  }
+
+  async #readLive(): Promise<void> {
+    this.#liveTimer = null;
+    this.#liveDirty = false;
+    this.#liveReading = true;
+    try {
+      if (this.status === 'ready') await this.refresh();
+      else if (this.status === 'failed') await this.load();
+    } finally {
+      this.#liveReading = false;
+      if (this.#liveDirty) this.#scheduleLive();
+    }
   }
 
   #set(key: string, section: TimelineSection): void {
@@ -323,6 +343,7 @@ export class TimelineStore {
     const photos: MomentTile[] = [];
     let cursor: string | null = null;
     let cappedAt: number | null = null;
+    const { signal } = this.#ctrl;
     try {
       do {
         const page = await getTimelinePhotos(
@@ -333,7 +354,7 @@ export class TimelineStore {
             limit: TIMELINE_PAGE_LIMIT,
             ...(this.#order ? { order: this.#order } : {}),
           },
-          this.#ctrl.signal,
+          signal,
         );
         photos.push(...page.photos);
         if (page.total_capped) cappedAt = page.total;
@@ -341,7 +362,9 @@ export class TimelineStore {
       } while (cursor);
       this.#set(key, { status: 'ready', photos, error: null, cappedAt });
     } catch (e) {
-      if (this.#ctrl.signal.aborted) return;
+      if (signal.aborted) return;
+      // A background read that fails leaves the photos on screen; the next change reads again.
+      if (keepShown && this.sections[key]?.status === 'ready') return;
       this.#set(key, { status: 'failed', photos: [], error: e });
     }
   }

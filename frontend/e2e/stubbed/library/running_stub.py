@@ -50,6 +50,35 @@ STATE_LABELS = {'off': 'Off', 'on': 'On', 'not_configured': 'Not set up'}
 SCOPE_LABELS = {'library': 'This library', 'deployment': 'The whole server'}
 
 
+def job_view(job_id: str, status: str, error: str | None) -> dict[str, Any]:
+    """``JobView`` of a job a screen started and follows."""
+    return {
+        'id': job_id,
+        'kind': 'library_job',
+        'status': status,
+        'project': 'holiday',
+        'scope': 'project',
+        'queue': 'library',
+        'progress': {'done': 40, 'total': 120} if status == 'running' else {},
+        'progress_updated_at': None,
+        'result': None,
+        'error_code': 'job_failed' if error else None,
+        'error_message': error,
+        'pause_reason': None,
+        'pause_requested': False,
+        'cancel_requested': False,
+        'attempt': 1,
+        'max_attempts': 3,
+        'retry_count': 0,
+        'requested_by': 'e2e',
+        'created_at': '2026-11-27T02:00:00Z',
+        'queued_at': None,
+        'started_at': '2026-11-27T02:00:05Z',
+        'finished_at': None,
+        'updated_at': '2026-11-27T02:00:05Z',
+    }
+
+
 def job_ref(job_id: str, label: str) -> dict[str, Any]:
     return {
         'kind': 'library_job',
@@ -71,6 +100,9 @@ class RunningData:
     stats: dict[str, Any]
     outbound: list[dict[str, Any]]
     stopped_at_limit: bool = False
+    #: What every job started here reads as, and its message when it failed.
+    job_status: str = 'completed'
+    job_error: str | None = None
     writes: list[tuple[str, Any]] = field(default_factory=list)
 
 
@@ -364,6 +396,11 @@ def serve_running(
         }
 
     stub.on('GET', r'/jobs$', failed_jobs)
+    stub.on(
+        'GET',
+        r'/jobs/(job-[a-z]+)$',
+        lambda r, m: job_view(m.group(1), data.job_status, data.job_error),
+    )
 
     def retry(_request: Any, match: Any) -> Any:
         data.writes.append(('retry', match.group(1)))

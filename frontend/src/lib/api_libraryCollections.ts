@@ -8,6 +8,7 @@ import type {
   Album,
   AlbumCreate,
   AlbumPatch,
+  AlbumReorderRequest,
   Albums,
   Keyword,
   KeywordCreate,
@@ -24,6 +25,7 @@ import type {
   SmartAlbumTakeOut,
   SmartAlbumWrite,
   SmartAlbums,
+  TimelinePhotos,
   TrashEmptyRequest,
   TrashEmptyResponse,
   TrashPage,
@@ -95,6 +97,29 @@ export function removeFromAlbum(
     `${scoped()}/library/albums/${id(albumId)}/photos/remove`,
     { method: 'POST', body: JSON.stringify(body) },
   );
+}
+
+/** `GET {L}/albums/{album_id}/photos`: the album's photos in the album's own order, a page at a
+ *  time. */
+export function getAlbumPhotos(
+  albumId: string,
+  cursor: string | null,
+  signal?: AbortSignal,
+): Promise<TimelinePhotos> {
+  return apiFetch<TimelinePhotos>(
+    `${scoped()}/library/albums/${id(albumId)}/photos${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/albums/{album_id}/photos/reorder`: move photos to just after `after_image_id` (null:
+ *  to the front); 409 when `expected_revision` is behind. */
+export function reorderAlbum(albumId: string, body: AlbumReorderRequest): Promise<Album> {
+  return apiFetch<Album>(`${scoped()}/library/albums/${id(albumId)}/photos/reorder`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
 }
 
 /** `GET {L}/smart_albums` */

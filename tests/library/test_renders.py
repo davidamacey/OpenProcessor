@@ -232,6 +232,30 @@ def test_a_memory_with_no_photo_left_is_422_and_queues_nothing(world: World) -> 
     assert world.inserted == {}
 
 
+@pytest.mark.parametrize(
+    ('env', 'value', 'words'),
+    [
+        (
+            'OP_TIERS',
+            'core,cropwright',
+            'run the installer again with --tiers core,cropwright,render',
+        ),
+        ('OP_FOOTPRINT', 'tiny', 'Slideshow videos are off on the tiny footprint'),
+    ],
+)
+def test_a_render_no_worker_would_run_is_refused_and_queues_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch, env: str, value: str, words: str
+) -> None:
+    monkeypatch.setenv(env, value)
+    with pytest.raises(RequestRejectedError) as refused:
+        _start()
+    assert refused.value.status_code == 409
+    assert refused.value.detail['error'] == 'feature_off'
+    assert words in refused.value.detail['message']
+    assert world.jobs == []
+    assert world.inserted == {}
+
+
 # --- read -----------------------------------------------------------------------------------------
 
 

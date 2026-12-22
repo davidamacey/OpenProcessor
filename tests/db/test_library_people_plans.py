@@ -179,6 +179,20 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         {'group_kind': 'library_people_group', 'assign_kind': 'library_people_assign'},
     ),
     (
+        'persons of the project and whether a person acted on each',
+        'ix_entity_state_list',
+        ('entity_state',),
+        _psycopg(person_faces._PERSONS),
+        {},
+    ),
+    (
+        'documents a person saved',
+        'ix_smart_albums_state|ix_print_documents_recent|uq_config_documents_project_id_kind_name',
+        (),
+        _psycopg(reads._SAVED_DOCUMENTS),
+        {},
+    ),
+    (
         'last full run mark and grouping digest',
         'ix_jobs_project_recent',
         ('jobs',),

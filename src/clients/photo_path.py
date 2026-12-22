@@ -469,7 +469,8 @@ class PhotoPathClient:
         self, project_key: int, slug: str, paths: Sequence[str]
     ) -> list[bool | PhotoPathError]:
         """Delete link files of the project's readable tree, and the folders they leave empty; ``False``
-        for a path with nothing at it. Only a regular file is removed, never an original."""
+        for a path with nothing at it, which is every path of a bucket store (it has no tree). Only a
+        regular file is removed, never an original."""
         entries = await self._results(
             'link_originals',
             {'project_key': project_key, 'slug': slug},

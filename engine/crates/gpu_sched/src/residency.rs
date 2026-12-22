@@ -4,8 +4,9 @@
 //! Calls hold a [`Lease`] (a refcount); a lease is granted only in `Ready`. Unload drains: the
 //! state turns `Draining` (no new lease), existing leases finish, and the unload completes once
 //! none is out, within a grace period that the caller checks against its own clock. This removes
-//! the unload race of a repository that unloads under a running request. The machine is pure
-//! bookkeeping: the weights, the VRAM ledger and the repository API are `gpu_runtime`'s.
+//! the unload race of a repository that unloads under a running request. An unload whose grace
+//! runs out is given up, so no model stays `Draining` with nobody to finish it. The machine is
+//! pure bookkeeping: the weights, the VRAM ledger and the repository API are `gpu_runtime`'s.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -73,8 +74,8 @@ pub enum DrainStatus {
         /// When the grace period ends.
         until: Instant,
     },
-    /// The grace period ran out with leases out. The model stays `Draining`; the caller reports
-    /// the stuck calls and decides (the unload is refused, not forced).
+    /// The grace period ran out with leases out. [`Residency::advance_unload`] gives the unload
+    /// up (the model serves again); the caller reports the stuck calls (nothing is forced).
     TimedOut {
         /// Leases out now.
         leases: usize,
@@ -88,6 +89,23 @@ struct Inner {
     resting: ResidencyState,
     leases: usize,
     drain_until: Option<Instant>,
+}
+
+impl Inner {
+    fn drain_status(&self, now: Instant) -> DrainStatus {
+        if self.leases == 0 {
+            return DrainStatus::Drained;
+        }
+        match self.drain_until {
+            Some(until) if now < until => DrainStatus::Waiting {
+                leases: self.leases,
+                until,
+            },
+            _ => DrainStatus::TimedOut {
+                leases: self.leases,
+            },
+        }
+    }
 }
 
 /// The residency of one model. Cheap to clone; clones share the state.
@@ -238,17 +256,30 @@ impl Residency {
     /// its leases read as timed out).
     #[must_use]
     pub fn drain_status(&self, now: Instant) -> DrainStatus {
-        let st = lock(&self.inner);
-        if st.leases == 0 {
-            return DrainStatus::Drained;
+        lock(&self.inner).drain_status(now)
+    }
+
+    /// [`Self::drain_status`] for the caller that drives the unload: refused in any state but
+    /// `Draining`, and a drain that has run out of its grace is given up here, so the model goes
+    /// back to `Ready` and serves again (nothing is forced and nothing stays half unloaded).
+    ///
+    /// # Errors
+    ///
+    /// [`ResidencyError::InvalidTransition`] from any state but `Draining`.
+    pub fn advance_unload(&self, now: Instant) -> Result<DrainStatus, ResidencyError> {
+        let mut st = lock(&self.inner);
+        if st.state != ResidencyState::Draining {
+            return Err(ResidencyError::InvalidTransition {
+                action: "finish unloading",
+                from: st.state,
+            });
         }
-        match st.drain_until {
-            Some(until) if now < until => DrainStatus::Waiting {
-                leases: st.leases,
-                until,
-            },
-            _ => DrainStatus::TimedOut { leases: st.leases },
+        let status = st.drain_status(now);
+        if matches!(status, DrainStatus::TimedOut { .. }) {
+            st.state = ResidencyState::Ready;
+            st.drain_until = None;
         }
+        Ok(status)
     }
 
     /// `Draining` to `Unloaded`, once no lease is out.

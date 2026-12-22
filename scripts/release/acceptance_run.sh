@@ -44,7 +44,8 @@ PHASES=(
     upgrade_seed:0 upgrade_layout:0 upgrade_carry:0 health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
     ingest_folder:0 video:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
-    loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
+    loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 models_work:0 uploaded_detector:0
+    metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 vlm_live:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
     layout:0 installer_uninstall:0 teardown:1
 )
@@ -410,6 +411,8 @@ source "${_ACC_DIR}/acceptance_phases_library.sh"
 source "${_ACC_DIR}/acceptance_phases_layout.sh"
 # shellcheck source=scripts/release/acceptance_phases_upgrade.sh
 source "${_ACC_DIR}/acceptance_phases_upgrade.sh"
+# shellcheck source=scripts/release/acceptance_phases_models.sh
+source "${_ACC_DIR}/acceptance_phases_models.sh"
 
 if ((PREPARE_ONLY)); then
     prepare_old_install
@@ -427,12 +430,19 @@ record() { # record NAME REQUIRED STATUS SECONDS MESSAGE
 }
 
 n_pass=0 n_fail=0 n_skip=0 req_failed=0
+STOPPED="" # why the run ended early: every later phase is recorded as skipped with it
 for entry in "${PHASES[@]}"; do
     name="${entry%%:*}"
     required="${entry##*:}"
     EV_FILE="$WORKDIR/ev.${name}"
     : > "$EV_FILE"
     rm -f "${EV_FILE}.failed"
+    if [[ -n "$STOPPED" ]]; then
+        echo "SKIP: ${STOPPED}" > "$EV_FILE"
+        record "$name" "$required" skip 0 "$STOPPED"
+        n_skip=$((n_skip + 1))
+        continue
+    fi
     if ! is_selected "$name"; then
         echo "SKIP: not selected" > "$EV_FILE"
         record "$name" "$required" skip 0 "not selected (--only)"
@@ -487,6 +497,11 @@ for entry in "${PHASES[@]}"; do
     esac
     record "$name" "$required" "$status" "$secs" "$last"
     printf '%-4s %-18s %6ss  %s\n' "$(echo "$status" | tr '[:lower:]' '[:upper:]')" "$name" "$secs" "$last"
+    # An upgrade of an install the seed did not finish proves nothing, and takes hours to say so.
+    if [[ "$name" == upgrade_seed && "$status" == fail && -n "$UPGRADE_FROM" ]]; then
+        STOPPED="not run: upgrade_seed failed: ${last}"
+        echo "acceptance_run.sh: the run ends here: ${STOPPED}" >&2
+    fi
 done
 
 # the trap deletes anything teardown did not (and is idempotent)

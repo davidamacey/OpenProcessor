@@ -59,7 +59,10 @@ def _snapshot(new: Path) -> dict[str, bytes]:
     return {
         str(p.relative_to(new)): p.read_bytes()
         for p in sorted(new.rglob('*'))
-        if p.is_file() and 'install.log' not in p.name and p.name != 'lock'
+        if p.is_file()
+        and 'install.log' not in p.name
+        and p.name != 'lock'
+        and not p.name.startswith('timings-')
     }
 
 

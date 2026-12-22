@@ -9,12 +9,19 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
 import json
 import re
+import sys
+import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
+
+from src.services.curation.reprocess_models import ReprocessRequest
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -34,16 +41,16 @@ IDS = [f'{n:032x}' for n in range(1, 25)]
 PLATE_ID = IDS[3]
 
 
-def request_schema(path: str) -> dict[str, Any]:
-    """The JSON request schema of the POST route `path` is an instance of."""
+def request_schema(path: str, method: str = 'post') -> dict[str, Any]:
+    """The JSON request schema of the `method` route `path` is an instance of."""
     for template, ops in CONTRACT['paths'].items():
         pattern = re.sub(r'\{[^}]+\}', '[^/]+', template)
-        if 'post' in ops and re.fullmatch(pattern, path):
-            schema: dict[str, Any] = ops['post']['requestBody']['content']['application/json'][
+        if method in ops and re.fullmatch(pattern, path):
+            schema: dict[str, Any] = ops[method]['requestBody']['content']['application/json'][
                 'schema'
             ]
             return schema
-    raise AssertionError(f'no POST route of the contract matches {path}')
+    raise AssertionError(f'no {method} route of the contract matches {path}')
 
 
 def problems(value: Any, schema: dict[str, Any], where: str = 'body') -> list[str]:
@@ -71,11 +78,14 @@ def problems(value: Any, schema: dict[str, Any], where: str = 'body') -> list[st
 class FakeApi:
     """A loaded install: lists that start empty, acts that answer as the contract says."""
 
-    def __init__(self, *, fail: str = '', shared: bool = False, active: str | None = None) -> None:
+    def __init__(
+        self, *, fail: str = '', shared: bool = False, active: str | None = None, held: bool = False
+    ) -> None:
         self.posts: list[tuple[str, dict[str, Any]]] = []
         self.fail = fail
         self.shared = shared
         self.active = active
+        self.held = held  # the workspace holds every photo a send names already
         self.albums: list[dict[str, str]] = []
 
     def get(self, path: str) -> Any:
@@ -86,11 +96,18 @@ class FakeApi:
             return {'photos': [{'image_id': i} for i in IDS[:limit]]}
         if '/jobs/' in path:
             return {'status': 'completed'}
+        if path == f'{WS}/map' and self.sent():
+            return {'available': not self.held}
+        if path.startswith(f'{WS}/review/regions?') and self.sent():
+            return {'items': [{'crop_id': 'c1'}]}
         if path == '/curation/shared':
             return {'albums': [{'share_id': 's'}] if self.shared else []}
         if path == '/curation/shared/partners':
             return {'partners': [{'partner_id': 'p'}] if self.shared else []}
         return self.documents(path)
+
+    def sent(self) -> bool:
+        return any(path.endswith('/send_to_project') for path, _body in self.posts)
 
     def documents(self, path: str) -> Any:
         if '/library/albums?' in path:
@@ -117,7 +134,9 @@ class FakeApi:
         if path.endswith('/library/prints'):
             return {'print_id': 'prn-1', 'job_id': 'job-2'}
         if path.endswith('/send_to_project'):
-            return {'job_id': 'job-3', 'n_photos': 24}
+            sent = 0 if self.held else 24
+            left_out = {'n_left_out_by_rules': 0, 'n_left_out_trashed': 0}
+            return {'job_id': 'job-3' if sent else None, 'n_photos': sent, **left_out}
         return {'job_id': None}
 
     def wait_event(self, _path: str, _wait_s: float) -> bool:
@@ -136,7 +155,7 @@ def assert_contract_bodies(api: FakeApi) -> None:
 def write_photos(folder: Path, names: list[str]) -> None:
     folder.mkdir(parents=True)
     for name in names:
-        (folder / name).write_bytes(name.encode())
+        (folder / name).write_bytes(b'\xff\xd8' + name.encode())
 
 
 def test_the_folder_takes_the_last_photos_of_the_set_the_plate_photo_and_a_track(
@@ -160,6 +179,21 @@ def test_the_folder_takes_the_last_photos_of_the_set_the_plate_photo_and_a_track
         seed.build_folder(out, tmp_path, 2, [])
     with pytest.raises(seed.SeedError, match='no such clip'):
         seed.build_folder(out, photos, 2, [tmp_path / 'missing.mp4'])
+
+
+def test_each_library_photo_carries_the_seed_place_in_its_file(tmp_path: Path) -> None:
+    """A send copies what a photo's file holds, not a place set in the library: without this the workspace
+    gets no map (COCO photos carry no position). The picture itself is not re-encoded."""
+    photos, out = tmp_path / 'coco', tmp_path / 'seed'
+    photos.mkdir()
+    Image.new('RGB', (32, 24), (10, 200, 30)).save(photos / 'a.jpg')
+    seed.build_folder(out, photos, 1, [])
+    with Image.open(out / 'library' / 'a.jpg') as copy, Image.open(photos / 'a.jpg') as original:
+        gps = copy.getexif().get_ifd(0x8825)
+        assert copy.tobytes() == original.tobytes()
+    degrees = [d + m / 60 + sec / 3600 for d, m, sec in (gps[2], gps[4])]
+    assert (gps[1], gps[3]) == ('N', 'W')
+    assert degrees == pytest.approx([seed.PLACE['lat'], -seed.PLACE['lon']], abs=1e-5)
 
 
 def test_the_track_is_a_gpx_file_the_product_reads_as_one_segment() -> None:
@@ -274,7 +308,92 @@ def test_the_workspace_gets_its_documents_and_a_served_region_profile_before_the
     assert activate == {'expected_active': {'name': None, 'revision': None, 'display_name': None}}
     send = next(b for p, b in api.posts if p.endswith('/send_to_project'))
     assert send == {'selection': {'image_ids': IDS}, 'target': {'slug': 'ws'}}
+    assert names.index('send_to_workspace') < names.index('rejected_region') < names.index('events')
+    assert not any(
+        p.endswith('/reprocess') for p, _b in api.posts
+    )  # a region reads rejected already
     assert_contract_bodies(api)
+
+
+def test_a_send_that_leaves_the_workspace_without_a_map_fails_naming_the_duplicates() -> None:
+    api = FakeApi(held=True)
+    report = seed.run_steps(seed.document_steps(api, 'lib', 'ws', IDS, 5.0))
+    assert report['send_to_workspace'].startswith('RuntimeError: the workspace serves no map')
+    assert '24 of the 24 photos' in report['send_to_workspace']
+
+
+class RegionApi(FakeApi):
+    """A workspace whose items a send brought: the region worker is done after `busy` reads of the drain."""
+
+    def __init__(
+        self, *, verifier: bool = False, boxes: bool = True, sticks: bool = True, busy: int = 2
+    ) -> None:
+        super().__init__()
+        self.verifier, self.boxes, self.sticks, self.busy = verifier, boxes, sticks, busy
+        self.rejected, self.drain_reads = False, 0
+        self.patches: list[tuple[str, dict[str, Any]]] = []
+
+    def get(self, path: str) -> Any:
+        if path == f'{WS}/review/regions?region_status=verify_rejected&limit=1':
+            return {'items': [{'crop_id': 'c1'}] if self.rejected else []}
+        if path == f'{WS}/ingest/region_drain':
+            assert any(p == f'{WS}/reprocess' for p, _b in self.posts)
+            self.drain_reads += 1
+            done = self.drain_reads > self.busy
+            self.rejected = self.rejected or (done and self.verifier)
+            return {'drained': done}
+        if path.startswith(f'{WS}/regions?'):
+            assert self.drain_reads > self.busy  # the worker's pass is over
+            accepted = 'box_state' not in path and self.boxes
+            return {'items': [{'crop_id': 'c7'}] if accepted else []}
+        return super().get(path)
+
+    def request(self, method: str, path: str, body: dict[str, Any]) -> Any:
+        assert method == 'PATCH'
+        self.patches.append((path, body))
+        self.rejected = self.sticks
+        return {}
+
+
+def region_report(api: RegionApi, timeout_s: float = 5.0) -> str:
+    steps = dict(seed.document_steps(api, 'lib', 'ws', IDS, timeout_s))
+    return seed.run_steps([('rejected_region', steps['rejected_region'])])['rejected_region']
+
+
+def test_the_seed_runs_the_region_stage_over_the_sent_items_and_keeps_the_verifiers_verdict() -> (
+    None
+):
+    api = RegionApi(verifier=True)
+    assert region_report(api) == 'ok'
+    body = {'targets': {'filter': {'missing_status': True}}, 'scopes': ['region'], 'dry_run': False}
+    assert api.posts == [(f'{WS}/reprocess', body)]
+    ReprocessRequest.model_validate(body)
+    assert_contract_bodies(api)
+    assert api.drain_reads == 3
+    assert api.patches == []
+
+
+def test_when_the_verifier_rejects_nothing_the_seed_rejects_one_region_as_a_person() -> None:
+    api = RegionApi()
+    assert region_report(api) == 'ok'
+    ((path, body),) = api.patches
+    assert path == f'{WS}/crops/c7/region_meta'
+    assert body == {'region_status': 'verify_rejected', 'region_rejection_reason': 'human'}
+    assert problems(body, request_schema(path, 'patch')) == []
+
+
+@pytest.mark.parametrize(
+    ('api', 'timeout_s', 'reason'),
+    [
+        (RegionApi(boxes=False), 5.0, 'no box to reject'),
+        (RegionApi(sticks=False), 5.0, 'does not read as verify_rejected'),
+        (RegionApi(busy=10**9), 0.0, 'the region stage is still working'),
+    ],
+)
+def test_a_rejected_region_the_seed_cannot_get_fails_the_step(
+    api: RegionApi, timeout_s: float, reason: str
+) -> None:
+    assert reason in region_report(api, timeout_s)
 
 
 def test_a_workspace_that_serves_a_region_profile_keeps_it() -> None:
@@ -327,6 +446,172 @@ def test_a_job_that_does_not_complete_fails_its_step() -> None:
 
     report = seed.run_steps(seed.build_steps(Failing(), LIB, 5.0))
     assert report['events'] == 'SeedError: job job-1 ended failed'
+
+
+def refused(*_args: Any, **_kwargs: Any) -> Any:
+    raise urllib.error.URLError(ConnectionRefusedError(111, 'Connection refused'))
+
+
+def closed_at_once(*_args: Any, **_kwargs: Any) -> Any:
+    return io.BytesIO(b'')
+
+
+@pytest.mark.parametrize('stream', [refused, closed_at_once])
+def test_a_job_wait_over_a_dead_event_stream_does_not_spin(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> None:
+    now = [0.0]
+
+    def monotonic() -> float:
+        now[0] += 0.001  # a loop that never sleeps still moves on, so this test ends
+        return now[0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    clock = SimpleNamespace(monotonic=monotonic, sleep=sleep)
+    live_api = sys.modules['ch4_live_api']
+    monkeypatch.setattr(live_api, 'time', clock)
+    monkeypatch.setattr(seed, 'time', clock)
+    monkeypatch.setattr(live_api.urllib.request, 'urlopen', stream)
+
+    api = seed.LiveApi('http://127.0.0.1:1')
+    reads: list[str] = []
+
+    def running(path: str) -> dict[str, str]:
+        reads.append(path)
+        return {'status': 'running'}
+
+    monkeypatch.setattr(api, 'get', running)
+    with pytest.raises(seed.SeedError, match='still running after 10 s'):
+        seed.wait_job(api, LIB, 'job-1', 10.0)
+    assert len(reads) <= 10 / 2 + 1
+
+
+class Sweep:
+    """The route resolver as `check` uses it: one route, unresolved for `reason` while `filled` is false."""
+
+    VIDEO_PAGE_ROUTE = '/video'
+    LIBRARY_ENV = 'LIB_ENV'
+    WORKSPACE_ENV = 'WS_ENV'
+
+    class LiveRoutesError(Exception):
+        pass
+
+    def __init__(self, reason: str = '', unlisted: str = '') -> None:
+        self.reason, self.unlisted = reason, unlisted
+        self.filled: Any = lambda: not reason
+
+    def sweep_routes(self) -> list[str]:
+        return ['/a']
+
+    def resolve_live(self, _url: str, _routes: list[str], _env: dict[str, str]) -> list[Any]:
+        if self.unlisted:
+            raise self.LiveRoutesError(self.unlisted)
+        return [SimpleNamespace(pattern='/a', resolved=self.filled(), reason=self.reason)]
+
+
+class CheckApi(FakeApi):
+    """A seeded install: every data probe answers, and `busy` reads of the jobs list show a running job."""
+
+    def __init__(self, *, busy: int = 0, profile: bool = True) -> None:
+        super().__init__()
+        self.busy, self.profile, self.job_reads = busy, profile, 0
+
+    def get(self, path: str) -> Any:
+        if '/jobs?' in path:
+            assert 'status=queued' in path
+            assert 'status=running' in path
+            self.job_reads += 1
+            return {'items': [{'id': 'j'}] if self.job_reads <= self.busy else []}
+        if path.endswith('/health'):
+            return {'region_profile': {'region_class_name': 'wheel'} if self.profile else None}
+        full = {'videos': [1], 'available': True, 'total': 1, 'items': [1]}
+        return {**full, 'clusters': {'cluster_count': 1}}
+
+
+def run_check(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], sweep: Sweep, api: CheckApi
+) -> tuple[int, dict[str, Any], list[float]]:
+    """`round_seed.py check --wait 600` on a fake clock: its exit code, report and the pauses it made."""
+    now, pauses = [0.0], []
+
+    def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(seed, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    monkeypatch.setattr(seed, 'load_live_routes', lambda: sweep)
+    monkeypatch.setattr(seed, 'LiveApi', lambda *_args, **_kwargs: api)
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'a1' * 32)
+    code = seed.main(
+        ['check', '--api', 'http://127.0.0.1:1', '--library', 'lib', '--workspace', 'ws']
+    )
+    return code, json.loads(capsys.readouterr().out), pauses
+
+
+@pytest.mark.parametrize(
+    ('sweep', 'api', 'line'),
+    [
+        (Sweep('reading its id failed: HTTP Error 502: Bad Gateway (lib)'), CheckApi(busy=99),
+         '502'),
+        (Sweep('no id source is defined for /x/[y]'), CheckApi(busy=99), 'no id source'),
+        (Sweep(unlisted="project 'lib' is not in GET /curation/projects"), CheckApi(busy=99),
+         'is not in GET'),
+        (Sweep(), CheckApi(busy=99, profile=False), 'serves no region profile'),
+    ],
+)  # fmt: skip
+def test_the_check_ends_at_once_on_a_gap_no_wait_can_fill(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sweep: Sweep,
+    api: CheckApi,
+    line: str,
+) -> None:
+    code, report, pauses = run_check(monkeypatch, capsys, sweep, api)
+    assert code == 1
+    assert line in json.dumps(report)
+    assert pauses == []
+
+
+def test_the_check_waits_for_an_empty_list_only_while_a_job_is_active(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sweep = Sweep('the list the screen reads is empty')
+    idle = CheckApi()
+    code, report, pauses = run_check(monkeypatch, capsys, sweep, idle)
+    assert (code, pauses) == (1, [])
+    assert idle.job_reads == 2  # the library and the workspace were both asked
+    assert report['missing_routes'] == ['/a: the list the screen reads is empty']
+
+    api = CheckApi(busy=4)
+    sweep.filled = lambda: api.job_reads > 2  # the list fills while the job still runs
+    code, report, pauses = run_check(monkeypatch, capsys, sweep, api)
+    assert (code, len(pauses)) == (0, 2)
+    assert report == {'missing_routes': [], 'missing_data': []}
+
+
+def test_required_faces_fail_the_folder_step_when_no_person_has_three_photos(
+    tmp_path: Path,
+) -> None:
+    faces, photos = tmp_path / 'faces', tmp_path / 'coco'
+    write_photos(photos, ['a.jpg'])
+    rows = [('ana', 'a1'), ('ana', 'a2'), ('bo', 'b1')]
+    lines = []
+    for person, name in rows:
+        (faces / person).mkdir(parents=True, exist_ok=True)
+        (faces / person / f'{name}.jpg').write_bytes(name.encode())
+        line = {'identity': person, 'path': f'{person}/{name}.jpg', 'licence': 'CC0'}
+        lines.append(json.dumps(line))
+    (faces / 'labels.jsonl').write_text('\n'.join(lines))
+    with pytest.raises(seed.SeedError, match='OP_R3_SEED_FACES is unset'):
+        seed.build_folder(tmp_path / 'one', photos, 1, [], None, require_faces=True)
+    with pytest.raises(seed.SeedError, match='three or more photos'):
+        seed.build_folder(tmp_path / 'two', photos, 1, [], faces, require_faces=True)
+    assert not (tmp_path / 'two').exists()
+    args = ['folder', '--out', str(tmp_path / 'cli'), '--photos', str(photos), '--require-faces']
+    assert seed.main(args) == 2
+    assert seed.build_folder(tmp_path / 'optional', photos, 1, [], faces)['faces'] == 2
 
 
 def test_the_second_person_shares_an_album_and_a_partner_view_with_the_owner(
@@ -391,3 +676,33 @@ def test_the_check_lists_the_routes_of_the_sweep_that_have_no_id() -> None:
             return [Route('/a', True), Route('/b', False)]
 
     assert seed.missing_routes(Routes, 'http://127.0.0.1:1', {}) == ['/b: the list is empty']
+
+
+class JobsApi:
+    """The jobs lists of a library that is not served (404) and of a workspace that answers `status`."""
+
+    def __init__(self, status: int = 200) -> None:
+        self.status = status
+
+    def get(self, path: str) -> Any:
+        status = 404 if '/lib/' in path else self.status
+        if status != 200:
+            raise seed.ApiError(status, 'GET', path, 'no')
+        return {'items': [{'id': 'j'}]}
+
+
+def test_the_active_job_probe_skips_an_unserved_project_and_no_other_error() -> None:
+    assert seed.job_active(JobsApi(), 'lib', 'ws')
+    with pytest.raises(seed.ApiError, match='500'):
+        seed.job_active(JobsApi(500), 'lib', 'ws')
+
+
+def test_a_seed_photo_that_is_not_a_jpeg_ends_the_folder_step_with_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos = tmp_path / 'coco'
+    photos.mkdir()
+    (photos / 'a.jpg').write_bytes(b'not a picture')
+    args = ['folder', '--out', str(tmp_path / 'seed'), '--photos', str(photos), '--count', '1']
+    assert seed.main(args) == 2
+    assert 'not a JPEG' in capsys.readouterr().err

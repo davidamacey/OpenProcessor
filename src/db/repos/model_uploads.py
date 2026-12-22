@@ -1,7 +1,8 @@
 """The registry rows an uploaded model's export writes: its ``models`` version.
 
 The start path of ``POST /models/upload`` and ``POST /models/{name}/export`` inserts the ``models``
-version in the same transaction as the ``model_export`` job row; the job then sets the class names
+version in the same transaction as the ``model_export`` job row, with what the person said the model
+is for and the uploaded file's digest; the job then sets the class names and the task
 it read from the converted weights, or removes the version when the model was refused. Every
 function takes a sync ``Session`` the caller already scoped and never commits; an async caller
 reaches them through ``AsyncSession.run_sync``.
@@ -41,6 +42,8 @@ def add_model_version(
     family: str,
     artifact_storage_key: str,
     created_by: str,
+    purpose: str | None = None,
+    source_sha256: str | None = None,
 ) -> ModelVersion:
     """A new deployment-wide ``uploaded`` version of ``name`` (the next number after the last)."""
     last = session.scalar(
@@ -56,15 +59,21 @@ def add_model_version(
         labels=list(labels),
         artifact_storage_key=make_key(*artifact_storage_key.split('/')),
         created_by=created_by,
+        purpose=purpose,
+        source_sha256=source_sha256,
     )
     session.add(row)
     session.flush()
     return ModelVersion(row.id, row.name, row.version)
 
 
-def set_model_labels(session: Session, model_id: uuid.UUID, labels: Sequence[str]) -> None:
-    """The class names the export job read from the weights, on the version it builds."""
-    session.execute(update(Model).where(Model.id == model_id).values(labels=list(labels)))
+def set_model_facts(
+    session: Session, model_id: uuid.UUID, *, labels: Sequence[str], task: str
+) -> None:
+    """The class names and the task the export job read from the weights, on the version it builds."""
+    session.execute(
+        update(Model).where(Model.id == model_id).values(labels=list(labels), task=task)
+    )
 
 
 def delete_unbuilt_version(session: Session, model_id: uuid.UUID) -> bool:

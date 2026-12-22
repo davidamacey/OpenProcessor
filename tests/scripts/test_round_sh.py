@@ -1391,12 +1391,15 @@ def test_the_engine_stage_runs_once_per_needed_card_before_the_gpu_tiers(
     items = [ln for ln in lines if ln.startswith('== build item ')]
     assert items.index('== build item engines-0') + 1 == items.index('== build item engines-1')
     assert items.index('== build item images') < items.index('== build item engines-0')
-    for card in (0, 1):
+    # card 1 runs the real-engine stack: its engines are those of its profile's view of the repository
+    for card, folder in ((0, f'{models}'), (1, f'{models}-small')):
         row = next(
-            ln for ln in command_lines(done.stdout) if ln.startswith(f'[build-engines-{card}] ')
+            ln
+            for ln in command_lines(done.stdout)
+            if ln.startswith(f'[build-engines-{card}] engines-card-{card}')
         )
         assert f'scripts/test/build_test_engines.sh --card {card} --tag 9.9.9-r3-' in row
-        assert f'--models {models} --cache {cache}' in row
+        assert f'--models {folder} --cache {cache}' in row
         assert re.search(r'timeout --kill-after=60 [0-9]+ ', row)
     first_tier = min(lines.index(ln) for ln in lines if ln.startswith('== tier '))
     assert lines.index('== build item engines-1') < first_tier

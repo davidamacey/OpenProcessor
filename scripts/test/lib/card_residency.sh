@@ -9,6 +9,10 @@
 # default list stands. On the 12 GB RTX 3080 Ti that is the `small` footprint and its short preload, which is what
 # a 12 GB install runs (issue #510), never a hand-picked list.
 #
+# What it copies from an install is only that: OP_MODEL_PRELOAD and OP_MODEL_ON_DEMAND. The model configs and
+# engines of the stack's card are the profile's view of the test repository (round_build.sh, _card_models), and
+# the engine's own sizes are the overlay's (compose.real-engine.yml).
+#
 # OP_NVIDIA_SMI names the nvidia-smi to run (tests); OP_HOST_MEM_MB overrides the host's memory (host_sizing.sh).
 set -euo pipefail
 
@@ -33,7 +37,7 @@ footprint="$(footprint_auto "$ram" "$free")" || {
     exit 1
 }
 echo "# footprint ${footprint}: GPU $1 has ${free} MiB free" >&2
-footprint_env_lines "$footprint" "$((free / 1024))" | while IFS='=' read -r key value; do
+footprint_env_lines "$footprint" "$free" | while IFS='=' read -r key value; do
     case "$key" in
         OP_MODEL_PRELOAD | OP_MODEL_ON_DEMAND) printf 'export %s=%q\n' "$key" "$value" ;;
     esac
