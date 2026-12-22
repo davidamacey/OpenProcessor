@@ -30,6 +30,7 @@ from src.schemas.curation.library_people import (
 )
 from src.services.classes import registry as class_registry
 from src.services.library import send_to_project as send
+from src.tasks.runtime.context import JobResult
 from tests.projects.combine.world import FakeCombineContext, RecordWorld
 
 
@@ -283,7 +284,9 @@ async def _run_part(
     )
     ctx = _SendCtx(plan.params, job_id=job_id, project_id=library, project_slug='lib')
     # the job's registered handler, as the worker runs it (each page read again by the rules)
-    return counts, await send.run_library_send(ctx), ctx
+    done = await send.run_library_send(ctx)
+    assert not isinstance(done, JobResult), done  # no photo failed: the job ends completed
+    return counts, done, ctx
 
 
 def _held(world: RecordWorld, slug: str) -> dict[str, int]:
@@ -338,6 +341,7 @@ async def test_the_job_copies_what_the_dry_run_counted_with_provenance_and_names
 
     assert result == {
         'n_photos_copied': len(counts.new_keys),
+        'n_photos_failed': 0,
         'n_items_copied': counts.n_items,
         'n_classes_copied': len(counts.classes),
         'n_left_out_by_rules': 0,

@@ -26,6 +26,9 @@ from _copy_world import (
 )
 
 from src.clients.storage.roots import RootedStore
+from src.db.repos.claims import append_claims
+from src.db.session import async_session_factory, project_tx
+from src.domain.claim_builders_library_meta import text_set
 from src.services.erasure import copies, files, kept, runner
 
 
@@ -264,3 +267,68 @@ def test_a_photo_combine_only_matched_stays_with_its_labels_and_loses_its_link(p
         (matched,),
     ) == [(None, None)]
     assert result.kept_for_models.n_photos == 0
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_two_videos_erased_one_after_the_other_in_one_send_take_their_labelled_stills(
+    pg: Any,
+) -> None:
+    """A send erases the copies page by page under its one job id. Each pass needs a ``running`` erasure
+    row: a person's claim on a copy can be deleted only under one."""
+
+    async def seed() -> tuple[uuid.UUID, list[uuid.UUID], uuid.UUID, uuid.UUID, list[int]]:
+        library, _keys, ids = await library_world(pg, 2)
+        workspace_id = workspace(pg, 'train')
+        run = combine_run(pg, workspace_id)
+        lib = slug_of(pg, library)
+        stills = [
+            add_copy(pg, workspace_id, uuid.uuid4(), (lib, i), run_tag=str(run), combine_job=run)
+            for i in ids
+        ]
+        async with async_session_factory()() as session, project_tx(session, workspace_id):
+            await append_claims(
+                session,
+                workspace_id,
+                [text_set(k, title='Mine', caption=None, op_id=None) for k in stills],
+            )
+        return library, ids, workspace_id, run, stills
+
+    library, ids, workspace_id, run, stills = asyncio.run(seed())
+
+    async def passes() -> None:
+        async with asyncio.timeout(TIMEOUT_S):
+            for image_id in ids:
+                await runner.erase_copies_of(run, library, [image_id])
+
+    asyncio.run(passes())
+
+    assert rows(pg, 'SELECT count(*) FROM photos WHERE photo_key = ANY(%s)', (stills,)) == [(0,)]
+    assert rows(
+        pg,
+        'SELECT state FROM erasure_jobs WHERE job_id = %s AND project_id = %s',
+        (run, workspace_id),
+    ) == [('done',), ('done',)]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_a_withdrawn_photo_goes_from_the_project_and_leaves_no_tombstone(pg: Any) -> None:
+    """A send takes back the stills of a video the rules held back while they landed: a later send
+    must be able to bring them."""
+    workspace_id = workspace(pg, 'train')
+    run = combine_run(pg, workspace_id)
+    key = add_copy(
+        pg, workspace_id, uuid.uuid4(), None, storage_key='source/x/a.jpg', run_tag=str(run)
+    )
+
+    async def go() -> None:
+        async with asyncio.timeout(TIMEOUT_S):
+            await runner.withdraw_photos(run, workspace_id, [key])
+
+    asyncio.run(go())
+
+    assert rows(pg, 'SELECT count(*) FROM photos WHERE photo_key = %s', (key,)) == [(0,)]
+    assert rows(
+        pg, 'SELECT count(*) FROM erased_originals WHERE project_id = %s', (workspace_id,)
+    ) == [(0,)]

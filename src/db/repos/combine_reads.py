@@ -19,7 +19,7 @@ from sqlalchemy.orm import aliased
 from src.db.models.analysis import AnalysisLedger
 from src.db.models.boxes import BoxText, RegionBox
 from src.db.models.claims import Claim as ClaimRow
-from src.db.models.gallery import PhotoDerivative
+from src.db.models.gallery import PhotoDerivative, PhotoState
 from src.db.models.item_state import ItemStateRow
 from src.db.models.items import ClassOpinion, Detection, Item, ItemNote, ItemRegionResult
 from src.db.models.photos import Photo, PhotoCapture
@@ -71,6 +71,18 @@ ITEM_STATE_COLUMNS = (
     'geometry_source',
     'geometry_revision',
     'region_revision',
+)
+
+EFFECTIVE_COLUMNS = (
+    'photo_key',
+    'taken_local',
+    'taken_utc',
+    'time_source',
+    'lat',
+    'lon',
+    'location_source',
+    'title',
+    'caption',
 )
 
 # Per item: the result tables a combine copies as rows. ``box_texts`` is read by box key.
@@ -228,6 +240,17 @@ def ledger_statement(project_id: uuid.UUID, photo_keys: Sequence[int]) -> Select
     )
 
 
+def effective_statement(
+    project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> Select[*tuple[Any, ...]]:
+    """R8, a library's folded time, position, title and caption of the photos (what a person set is
+    in it): the primary key ``photo_key`` of ``photo_state``. No row for a workspace's photo."""
+    return select(*(getattr(PhotoState, c) for c in EFFECTIVE_COLUMNS)).where(
+        PhotoState.project_id == project_id,
+        any_of(PhotoState.photo_key, sorted(set(photo_keys))),
+    )
+
+
 def frozen_crop_ids_statement(op_ids: Sequence[uuid.UUID]) -> Select[*tuple[Any, ...]]:
     """R10, the crop ids the operations froze and no withdraw has taken back: ``uq_claims_op_subject``
     (``op_id, kind`` lead) and ``uq_claims_withdraws`` for the ``NOT EXISTS``."""
@@ -313,13 +336,20 @@ async def result_rows(
 async def photo_rows(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
 ) -> dict[str, list[dict[str, Any]]]:
-    """The capture (R7), derivative and ledger (R8) rows of the photos, as column dicts."""
+    """The capture (R7), derivative, ledger and folded state (R8) rows of the photos, as column
+    dicts."""
     if not photo_keys:
-        return {'photo_capture': [], 'photo_derivatives': [], 'analysis_ledger': []}
+        return {
+            'photo_capture': [],
+            'photo_derivatives': [],
+            'analysis_ledger': [],
+            'photo_state': [],
+        }
     statements = {
         'photo_capture': capture_statement(project_id, photo_keys),
         'photo_derivatives': derivative_statement(project_id, photo_keys),
         'analysis_ledger': ledger_statement(project_id, photo_keys),
+        'photo_state': effective_statement(project_id, photo_keys),
     }
     return {
         name: [dict(r._mapping) for r in await session.execute(statement)]

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.models.datasets import CombineRun, CombineSource
 from src.db.repos import combine_runs
+from src.db.repos.photo_locks import hold_photos
 from src.db.session import deployment_tx, rebound_project
 
 
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
     from src.db.repos.jobs import JobRow
     from src.services.projects.combine.models import HoldoutMode
+    from src.services.projects.combine.selection import KeepPhotos
 
 _HOLDOUT_COLUMN: dict[str, str] = {
     'preserve_union': 'union',
@@ -72,6 +74,22 @@ async def insert_rows(
             for position, r in enumerate(sources)
         )
         await session.flush()
+
+
+async def hold_source_photos(
+    session: AsyncSession,
+    source_id: uuid.UUID,
+    photo_keys: list[int],
+    keep: KeepPhotos | None = None,
+) -> set[int]:
+    """Inside the target's transaction, hold the source project's photos until it ends
+    (:func:`~src.db.repos.photo_locks.hold_photos`, under the source's binding). The keys that are
+    still there and that ``keep`` (``SendSelection.keep``) still lets leave."""
+    async with rebound_project(session, source_id):
+        held = await hold_photos(session, photo_keys)
+        if keep is not None and held:
+            held &= set(await keep(session, source_id, sorted(held)))
+        return held
 
 
 async def find(session: AsyncSession, wanted: uuid.UUID) -> CombineRunRow | None:

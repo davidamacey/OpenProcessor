@@ -137,6 +137,7 @@ from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content
 from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
+from src.services.record.person_capture import keep_person_set
 from src.services.source_backfill.capture import capture_analyser
 from src.utils.retry import TRITON_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
@@ -773,8 +774,11 @@ async def _store_group(
     await _find_stored(session, project, group)
     exported = _exported_edits(group)
     before = await revisions_before(session, project, group)
-    await delete_replaced(session, list(profile_settings(service)), replaced_photos(group))
+    replaced = replaced_photos(group)
+    await delete_replaced(session, list(profile_settings(service)), replaced)
     results, captures, ledger = photo_rows(group, policy, renditions=renditions, reader=reader)
+    if group.refreshed and policy is not None:  # a changed file keeps what a person set
+        captures = await keep_person_set(session, project, captures, policy=policy)
     found = {
         group.photo_keys[i]: found_objects(
             prepared[i], detectors, open_vocab.get(i), imported.get(i)

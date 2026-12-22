@@ -33,13 +33,26 @@ from src.db.repos.photo_provenance import NewProvenance, combined_origins, inser
 from src.db.repos.photos import NewPhoto, photo_keys_by_image_id, photos_by_sha256
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
-from src.domain.claim_builders_combine import carry_item_claims, combine_holdout_freeze
+from src.domain.claim_builders_combine import (
+    carried_photo_values,
+    carry_item_claims,
+    combine_holdout_freeze,
+)
 from src.domain.fold_class import freeze_machine_class
 from src.domain.item_geometry import crop_revision
 from src.services.curation.ingest_index import store_new_photos
 from src.services.events.publish import apublish_crops_created
 from src.services.near_duplicates.pending import enqueue_pending
-from src.services.projects.combine import item_copy, merge_copy, page_plan, region_copy, vector_copy
+from src.services.projects.combine import (
+    item_copy,
+    merge_copy,
+    page_plan,
+    region_copy,
+    region_seed,
+    source_hold,
+    vector_copy,
+)
+from src.services.projects.combine.source import LEFT_OUT_BY_RULES
 from src.services.projects.combine.storage import place_files, target_key
 from src.services.record.apply import apply
 from src.services.record.attach import FoundObject, attach
@@ -59,6 +72,7 @@ if TYPE_CHECKING:
     from src.services.projects.combine.dedup import MergeDecision
     from src.services.projects.combine.mapping import CombineMapping
     from src.services.projects.combine.models import HoldoutMode
+    from src.services.projects.combine.selection import KeepPhotos
     from src.services.projects.combine.source import SourceItem, SourcePage, SourcePhoto
     from src.services.record.apply import FoldContext
     from src.services.record.human import Seen
@@ -105,7 +119,11 @@ class PageContext:
     holdout: HoldoutMode
     texts_admitted: bool
     """Whether the target may store readings of plate text (its mode, read once per job)."""
+    region_parents: tuple[str, ...] | None
+    """:func:`~.region_seed.region_parents` of the target, read once per job."""
     containment: float = region_copy.DEFAULT_CONTAINMENT
+    keep: KeepPhotos | None = None
+    """``SendSelection.keep``: asked again when a page is written."""
 
 
 @dataclass(frozen=True)
@@ -175,12 +193,27 @@ async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResul
     """Copy (or merge) one source page into the target; the page's report counters."""
     seen = await _read_plan(ctx, index, page)
     source = ctx.sources[index]
-    keys = [target_key(p.storage_key, source=source, target=ctx.target) for p in seen.plan.new]
+    keys = [
+        target_key(p.storage_key, source_slug=source.slug, target=ctx.target) for p in seen.plan.new
+    ]
     placed, files = await place_files(ctx.target, keys)
     tid, _ = _ids(ctx.target)
-    async with async_session_factory()() as session, project_tx(session, tid):
-        writer = _Writer(session, ctx, index, page, seen, placed)
-        result = await writer.run()
+    plan, left_out = seen.plan, 0
+    while True:
+        async with async_session_factory()() as session, project_tx(session, tid):
+            plan, gone, dropped = await source_hold.hold_sources(
+                session, source, plan, keep=ctx.keep
+            )
+            left_out += dropped
+            if gone:  # removed and committed before the write, holding only the hash locks
+                shas = {p.storage_key: p.content_sha256.hex() for p in gone}
+                await source_hold.unplace(session, ctx.target, shas, keys, placed)
+                continue
+            writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
+            result = await writer.run()
+        break
+    if left_out:
+        result.counts[LEFT_OUT_BY_RULES] += left_out
     result.counts.update(files)
     return result
 
@@ -237,6 +270,7 @@ class _Writer:
         self.work: dict[int, _Work] = {}
         self.counts: Counter[str] = Counter()
         self.claims = 0
+        self.captured: dict[int, item_copy.Row] = {}
         self.standalone: list[tuple[str, str]] = []
         """``(crop id, image id)`` of the standalone region items made."""
         self.context: FoldContext
@@ -251,6 +285,13 @@ class _Writer:
         await self._attach()
         await self._claims()
         await self._holdout_pass()
+        await region_seed.seed_copied(
+            self.session,
+            self.tid,
+            {self.keys[c.item.keys.crop_id]: c.item for c in self.copies},
+            parents=self.ctx.region_parents,
+            context=self.context,
+        )
         await self._rows()
         return PageResult(self.counts, self.claims)
 
@@ -320,10 +361,16 @@ class _Writer:
             for r in p.rows.get('photo_derivatives', ())
         ]
         capture = [
-            item_copy.capture_of(r, self.ctx.location_policy, photo_key=self.tkeys[p.photo_key])
+            item_copy.capture_of(
+                # a row made for what a person set names the job's analyser
+                {**r, 'analyser_id': r['analyser_id'] or self.ctx.proposed_analyser},
+                self.ctx.location_policy,
+                photo_key=self.tkeys[p.photo_key],
+            )
             for p in self.plan.new
             for r in p.rows.get('photo_capture', ())
         ]
+        self.captured = {r['photo_key']: r for r in capture}
         if photos:
             await attach(
                 self.session,
@@ -371,6 +418,7 @@ class _Writer:
         """Every claim and result row of the page, then ``apply`` per photo group."""
         for copy in self.copies:
             self._carry(copy)
+        self._carry_photo_values()
         self._merge_writes()
         await self._regions()
         await self._apply_groups()
@@ -396,6 +444,21 @@ class _Writer:
                 item, self.rename, self.op, chosen=None, texts=self.ctx.texts_admitted
             ).items():
                 work.results.append(ResultWrite(table, [{**r, 'item_key': key} for r in rows]))
+
+    def _carry_photo_values(self) -> None:
+        """What a person set on a new photo becomes their claim in the target too: a later read of
+        the file then leaves it alone."""
+        for photo in self.plan.new:
+            tkey = self.tkeys[photo.photo_key]
+            if photo.person_set and tkey in self.captured:
+                self._work(tkey).claims += carried_photo_values(
+                    tkey,
+                    self.captured[tkey],
+                    photo.person_set,
+                    job_id=str(self.ctx.job_id),
+                    source_slug=self.slug,
+                    op_id=str(self.op),
+                )
 
     def _first_source(self, tkey: int) -> str:
         """The earliest listed source that wrote the target photo (D16: a held item is named for

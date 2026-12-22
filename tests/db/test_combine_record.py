@@ -474,6 +474,7 @@ def test_r6_box_texts_are_read_by_a_key_led_by_box_key(big: Any) -> None:
         ('photo_capture', reads.capture_statement),
         ('photo_derivatives', reads.derivative_statement),
         ('analysis_ledger', reads.ledger_statement),
+        ('photo_state', reads.effective_statement),
     ],
 )
 def test_r7_and_r8_a_photos_rows_are_read_by_the_primary_key(

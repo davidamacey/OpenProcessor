@@ -521,6 +521,8 @@ COLUMNS_NOW = {
     **phone2.COLUMNS,  # 0048
     **graph.COLUMNS,  # 0051
 }
+# revision 0109 appends when a music track's analysis was last tried
+COLUMNS_NOW['music_tracks'] = (*COLUMNS_NOW['music_tracks'], 'analysis_attempted_at')
 TABLES_NOW = (
     TABLES
     | TABLES_0011

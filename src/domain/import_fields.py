@@ -112,7 +112,7 @@ def _sets_time(payload: Payload) -> bool:
 
 
 def _sets_place(payload: Payload) -> bool:
-    return isinstance(payload, CaptureCorrected) and payload.lat is not None
+    return isinstance(payload, CaptureCorrected) and (payload.lat is not None or payload.place_held)
 
 
 def _sets_caption(payload: Payload) -> bool:

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from src.services.record import person_capture
 from src.services.source_backfill import capture, job, location_purge
 
 
@@ -23,6 +24,14 @@ if TYPE_CHECKING:
     from src.db.repos.analysers import LedgerEntry
 
 READER = 5
+
+
+async def _not_a_library(_session: Any, _project: Any) -> bool:
+    return False
+
+
+async def _no_claims(_session: Any, _keys: Any) -> dict[int, list[Any]]:
+    return {}
 
 
 @dataclass
@@ -92,6 +101,8 @@ class CaptureRecord:
             monkeypatch.setattr(module, 'store_states', self.store_states)
         for name in ('photo_page', 'located_captures', 'lock_photos', 'is_library'):
             monkeypatch.setattr(location_purge, name, getattr(self, name))
+        monkeypatch.setattr(person_capture, 'is_library', _not_a_library)
+        monkeypatch.setattr(person_capture, 'load_photo_claims', _no_claims)
         monkeypatch.setattr(location_purge.places_repo, 'clear_places', self.no_rows)
         monkeypatch.setattr(location_purge.places_repo, 'strip_towns', self.no_rows)
         monkeypatch.setattr(location_purge.track_places_repo, 'limit_positions', self.no_rows)

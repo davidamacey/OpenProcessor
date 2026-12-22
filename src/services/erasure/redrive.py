@@ -55,7 +55,7 @@ logger = logging.getLogger(__name__)
 KIND = 'library_erasure'
 ROWS_PER_RUN = 1_000
 # The front, the store, the database and a malformed entry: what one row's files can fail with.
-_ROW_ERRORS = (
+ROW_ERRORS = (
     RuntimeError,
     OSError,
     ValueError,
@@ -198,7 +198,7 @@ async def run(
     for done, work in enumerate(rows, start=1):
         try:
             await _finish_row(job_id, project, work)
-        except _ROW_ERRORS as exc:
+        except ROW_ERRORS as exc:
             logger.warning('erasure_redrive_row_failed row=%s', work.row.id, exc_info=True)
             failure = failure or exc
         if progress is not None:

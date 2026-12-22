@@ -4546,6 +4546,7 @@ export interface SearchTile {
 
 export interface SendToProjectJobResult {
   n_photos_copied: number;
+  n_photos_failed: number;
   n_items_copied: number;
   n_classes_copied: number;
   n_left_out_by_rules: number;

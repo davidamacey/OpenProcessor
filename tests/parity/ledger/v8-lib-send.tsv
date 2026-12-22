@@ -1,0 +1,3 @@
+# Lane v8-lib-send: a placed original is removed only when no row names it, under its hash lock.
+tests/projects/combine/test_combine_source_hold.py::test_the_files_placed_for_an_erased_photo_are_removed	python: tests/projects/combine/test_combine_source_hold.py::test_only_what_no_row_names_is_removed_and_under_the_hash_lock
+tests/projects/combine/test_combine_leftovers.py::test_a_settle_that_fails_keeps_the_record_for_the_next_tick	python: tests/projects/combine/test_combine_leftovers.py::test_a_settle_that_fails_keeps_the_record_and_the_others_go_on

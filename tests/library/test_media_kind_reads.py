@@ -775,8 +775,11 @@ _put(
     'both',
     'locks the rows of the keys given, whatever they are',
     'lock_photos',
+    'hold_photos',
 )
 _put(_repo('core_ingest_reads'), 'both', _BY_KEY, 'PHOTOS_BY_ID', 'PHOTOS_BY_KEY')
+_put(_repo('combine_reads'), 'both', _BY_KEY, 'effective_statement')
+_put(_repo('library_trash'), 'both', _BY_KEY, 'hidden_of')
 _put(
     _repo('combine_reads'),
     'both',
@@ -938,6 +941,12 @@ _put(
     'both',
     "an erasure keeps what the project holds again: a video's row holds its id, key and hash as a photo's does",
     '_HELD_AGAIN',
+)
+_put(
+    _repo('photo_provenance'),
+    'both',
+    'a send withdraws the photos its own run wrote, by key; they are the stills of videos',
+    'photos_only_of_origins',
 )
 _put(
     _repo('exclusion_body_link'),

@@ -23,8 +23,8 @@ A dry run answers `n_photos`, `n_items`, `n_video_stills`, `n_still_boxes`, `cla
 photos' objects and the stills' boxes together), `n_left_out_by_rules` and `n_left_out_trashed`, with
 `job_id` null. Without `dry_run` the answer holds the `job_id`, followed with `GET /jobs/{job_id}`; the job
 result is `n_photos_copied`, `n_items_copied`, `n_classes_copied`, `n_left_out_by_rules`,
-`n_video_stills_copied`, `n_still_items_copied` and `n_video_stills_failed`. A 400 answers a refused
-selection or filter.
+`n_video_stills_copied`, `n_still_items_copied`, `n_video_stills_failed` and `n_photos_failed`. A job with a
+failed photo or still ends `completed_with_errors`. A 400 answers a refused selection or filter.
 
 ## Videos
 
@@ -66,7 +66,44 @@ origin's analyzers and of every `video_objects` analyzer on the still and touche
 
 - **Class identity is the name.** Classes cross by name, never by index.
 - **Exclusion rules are read again** when each page is copied, so a rule turned on after the request
-  still applies (counted in `n_left_out_by_rules`); `hide` and `block` both leave a photo out.
+  still applies (counted in `n_left_out_by_rules`); `hide` and `block` both leave a photo out, and so does a
+  photo moved to the trash since the request.
+- **What a person set travels as the capture row.** The library folds its claims and camera clocks into
+  `photo_state`; a workspace reads `photo_capture`. The copy writes the effective time, place, title and
+  caption into the target's capture row (`src/services/projects/combine/corrections.py`), under the target's
+  location policy. The library's own claims are not copied, and favorite, pick, hidden, archived, locked and
+  trash marks never are.
+- **A person's value stays.** Each value a person set is also a claim of the combine in the target (carried
+  decider: human). `source_backfill` and a refreshed file keep those columns of the capture row, under the
+  location policy as it is then (`src/services/record/person_capture.py`). The claim of a position names no
+  coordinate (`place_held`): a claim is never changed, so the position lives only in the capture row, which a
+  location purge rewrites.
+- **Hidden since the request.** The job's parameters hold the keys that were hidden when the send was asked
+  for; a key hidden since is left out.
+- **Erased during the copy.** The page's write transaction holds the source photos `FOR KEY SHARE`, so a
+  permanent erase waits and then finds the copy. It asks the send's rules again: a photo already gone, trashed,
+  hidden or locked is left out and counted. Its placed file is removed first, in a transaction that holds only
+  the original's hash lock and only when no row names it (`combine/source_hold.py`).
+- **A video erased or held back while its stills land.** The transaction that names the stills holds the videos
+  the same way and asks the send's rules again. A video already gone is named all the same and its copies are
+  erased again by the send job (`runner.erase_copies_of`, under an erasure row of its own per pass). The stills
+  of a video trashed, hidden or locked meanwhile are withdrawn: the photos this run wrote for it go from the
+  target and leave no tombstone (`runner.withdraw_photos`). What the ingest kept for a still with no row is
+  removed. The checkpoint keeps the page being landed, so a resumed job does all of this for a page it was
+  killed in.
+- **A job that stops mid-page.** A page's photos are named in the job's checkpoint before their files are placed
+  (and a page of stills before it lands). A resumed job first removes what was placed and no row names, under the
+  originals' hash lock; a job that failed or was canceled gets the same from the project sweep
+  (`periodic/copy_leftovers.py`, after its deletes), which leaves it while another copy into the target is live.
+  A source or library that is gone still has what it left in the target removed, by the hashes the checkpoint
+  names.
+- **Retry.** A retried send gets its own `combine_runs` row; it is refused when the run is gone or the target
+  is neither active nor building.
+- **Region stage.** With an active region profile in the target, each copied item in its parent classes that
+  has no region result and no box or verdict of a person is written `pending_detection` in the page's
+  transaction (`combine/region_seed.py`).
+- **A send that never ran.** A project made for a send or a combine that is still `building` with no live copy
+  job (canceled while queued) is marked `failed` by the project sweep (`op.periodic.project_delete_sweep`).
 - **Content-addressed.** A photo whose content the target already holds is not copied again.
 - **Identity fields are stripped.** Faces, people and text read on objects do not cross.
 - **Tiers.** The target is a workspace, which needs the project tiers; with them off the create of a
