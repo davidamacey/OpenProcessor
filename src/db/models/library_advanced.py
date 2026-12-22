@@ -538,6 +538,7 @@ class MusicTrack(Base):
     beats_key: Mapped[str | None]
     analysed_at: Mapped[dt.datetime | None]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    analysis_queued_at: Mapped[dt.datetime | None]
 
 
 class Render(Base):

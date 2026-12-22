@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import datetime as dt
 import uuid
 from types import SimpleNamespace
@@ -92,6 +93,7 @@ class World:
             'bpm': 100.0,
             'beats_key': f'projects/home/library/music/{key}.beats.json',
             'analysed_at': NOW,
+            'analysis_queued_at': None,
         }
         return tracks.TrackRow(**{**values, **fields})
 
@@ -130,7 +132,23 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     async def add_if_room(rows: Any, _p: Any, new: tracks.NewTrack) -> bool:
         if state.room:
             state.added.append(new)
+            state.rows.append(
+                state.row(
+                    100 + len(state.rows),
+                    track_id=new.track_id,
+                    storage_key=new.storage_key,
+                    analysed_at=None,
+                    beats_key=None,
+                    bpm=None,
+                )
+            )
         return state.room
+
+    async def mark_analysis_queued(_s: Any, _p: Any, track_id: uuid.UUID) -> None:
+        state.rows = [
+            dataclasses.replace(r, analysis_queued_at=NOW) if r.track_id == track_id else r
+            for r in state.rows
+        ]
 
     async def start_job(
         _session: Any,
@@ -150,6 +168,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(tracks, 'get', get)
     monkeypatch.setattr(tracks, 'delete', delete)
     monkeypatch.setattr(tracks, 'add_if_room', add_if_room)
+    monkeypatch.setattr(tracks, 'mark_analysis_queued', mark_analysis_queued)
     monkeypatch.setattr(service, 'start_job', start_job)
     monkeypatch.setattr(service, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(
@@ -368,6 +387,30 @@ def test_an_unfetched_starter_track_is_not_promised_when_nothing_would_fetch_it(
     assert got.json()['detail']['error'] == 'feature_off'
     assert OFF_WORDS in got.json()['detail']['message']
     assert world.jobs == []
+
+
+def _queued_for(world: World, track_id: str) -> int:
+    return sum(1 for j in world.jobs if j['track_id'] == track_id)
+
+
+def test_a_track_uploaded_while_slideshows_were_off_is_analysed_once_they_are_on(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright')
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright,render')
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    assert _queued_for(world, served.track_id) == 1
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    asyncio.run(service.pick_for(fake_session(), PROJECT, 'calm', 60.0))
+    assert _queued_for(world, served.track_id) == 1
+
+
+def test_an_upload_whose_analysis_was_queued_is_not_queued_again(world: World) -> None:
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    asyncio.run(service.pick_for(fake_session(), PROJECT, 'calm', 60.0))
+    assert _queued_for(world, served.track_id) == 1
 
 
 # --- a delete -------------------------------------------------------------------------------------

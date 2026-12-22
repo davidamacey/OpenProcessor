@@ -259,6 +259,13 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'DELETE FROM music_tracks WHERE music_track_key = %(rule)s',
     ),
     (
+        'uq_music_tracks_track_id',
+        'music_tracks',
+        # music_tracks.mark_analysis_queued
+        ('UPDATE music_tracks SET analysis_queued_at = now() WHERE project_id = %(p)s '
+        "AND track_id = '00000000-0000-7000-8000-000000000001'"),
+    ),
+    (
         'pk_event_meanings',
         'event_meanings',
         'SELECT meaning_entity_key, score FROM event_meanings WHERE entity_key = ANY(%(keys)s)',

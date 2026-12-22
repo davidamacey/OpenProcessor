@@ -109,6 +109,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *graph.ADDED_COLUMNS.get(table, ()),  # and 0051 to the events
             *privacy_reads.ADDED_COLUMNS.get(table, ()),  # and 0082 to the privacy row
             *culling.ADDED_COLUMNS.get(table, ()),  # and 0085 to the faces
+            *{'music_tracks': ('analysis_queued_at',)}.get(table, ()),  # and 0109 to the tracks
         )
         old, new = accounts.SEAM_COLUMNS.get(
             table, ('', '')

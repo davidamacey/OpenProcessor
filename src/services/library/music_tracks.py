@@ -117,9 +117,18 @@ async def _analyse(session: AsyncSession, project: uuid.UUID, track_id: uuid.UUI
     where no worker would run it."""
     if _analysis_off():
         return
+
+    async def queued(rows: AsyncSession, _job: JobRow) -> None:
+        await tracks.mark_analysis_queued(rows, project, track_id)
+
     try:
         await start_job(
-            session, ANALYSE_KIND, project, params={'track_id': str(track_id)}, requested_by='api'
+            session,
+            ANALYSE_KIND,
+            project,
+            params={'track_id': str(track_id)},
+            requested_by='api',
+            with_rows=queued,
         )
     except RequestRejectedError as busy:
         if busy.status_code != 409:
@@ -128,7 +137,8 @@ async def _analyse(session: AsyncSession, project: uuid.UUID, track_id: uuid.UUI
 
 async def ensure_starter(session: AsyncSession, project: uuid.UUID, *, analyse: bool) -> None:
     """Add the starter set to the library on first use; with ``analyse`` queue the analysis (which fetches
-    the file) of every starter track that is not analysed. The session has no transaction."""
+    the file) of every starter track that is not analysed, and of every upload never queued. The session
+    has no transaction."""
     slug = current_project().record.slug
     wanted = [
         tracks.NewTrack(
@@ -151,13 +161,27 @@ async def ensure_starter(session: AsyncSession, project: uuid.UUID, *, analyse: 
         for row in rows:
             if row.analysed_at is None and music.starter_for_key(row.storage_key) is not None:
                 await _analyse(session, project, row.track_id)
+        await _analyse_waiting(session, project, rows)
+
+
+async def _analyse_waiting(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[tracks.TrackRow]
+) -> None:
+    """Queue the uploads that were never queued (stored while slideshow videos were off). One whose
+    analysis failed stays as it is, so a broken file is not analysed for ever."""
+    for row in rows:
+        never = row.analysed_at is None and row.analysis_queued_at is None
+        if never and music.starter_for_key(row.storage_key) is None:
+            await _analyse(session, project, row.track_id)
 
 
 async def list_tracks(session: AsyncSession, project: uuid.UUID) -> MusicTracks:
-    """``GET {L}/music``: the library's tracks, oldest first, at most :data:`MAX_TRACKS`."""
+    """``GET {L}/music``: the library's tracks, oldest first, at most :data:`MAX_TRACKS`. An upload
+    that was never queued for analysis is queued now (where an analysis can run)."""
     await ensure_starter(session, project, analyse=False)
     async with project_tx(session, project):
         rows = await tracks.list_all(session, project)
+    await _analyse_waiting(session, project, rows)
     return MusicTracks(tracks=[to_wire(r) for r in rows])
 
 
@@ -233,11 +257,13 @@ async def upload(
         duration_s=0.0,
     )
 
-    async def insert(rows: AsyncSession, _job: JobRow | None = None) -> None:
+    async def insert(rows: AsyncSession, job: JobRow | None = None) -> None:
         if not await tracks.add_if_room(rows, project, row):
             raise rejection(
                 409, 'music_library_full', f'a library holds at most {MAX_TRACKS} music tracks'
             )
+        if job is not None:
+            await tracks.mark_analysis_queued(rows, project, track_id)
 
     try:
         try:
