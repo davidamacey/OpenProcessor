@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients import engine_needs
 from src.services.models import convert_run
@@ -88,6 +89,21 @@ def test_the_card_is_released_after_a_build_that_failed(card: Card) -> None:
         card.build()
 
     assert card.events == ['claim', 'build', 'release']
+
+
+def test_a_release_that_fails_does_not_lose_the_engine_that_was_built(
+    card: Card, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A reservation that stays behind ends with the job; the finished build must not."""
+    import export_tasks
+
+    async def release(_ctx: Any) -> None:
+        raise SQLAlchemyError('the database went away')
+
+    monkeypatch.setattr(export_tasks, 'release_cards', release)
+
+    assert card.build() is not None
+    assert card.events == ['claim', 'build']
 
 
 def test_a_card_that_stays_busy_starts_no_build(card: Card) -> None:
