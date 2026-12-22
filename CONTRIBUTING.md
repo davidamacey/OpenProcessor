@@ -516,7 +516,8 @@ ratchet as the Python (`check-duplication`, baseline only shrinks); the RustSec 
 CI runs the same gates once in the job `native`, and the `pre-commit` job skips those hooks.
 The hooks `cargo-clippy`, `cargo-doc` and `cargo-test` run on the crates a commit changes plus the crates that depend on
 them (`scripts/dev/native_cargo_scoped.sh`, which asks `scripts/codegen/cargo_affected.py`; reverse dependencies come from
-`cargo metadata`); a change to `Cargo.lock`, the workspace `Cargo.toml`, a toolchain file, `.cargo/` or an engine file no crate
+`cargo metadata`, a dev-dependency edge selects the crate that declares it and is not followed further, and the files one
+crate reads from another without a dependency are listed in that script). A change to `Cargo.lock`, the workspace `Cargo.toml`, a toolchain file, `.cargo/` or an engine file no crate
 owns, and a merge commit whose diff against its first parent cannot be read, run the whole workspace (a merge is scoped by that diff, not by the files pre-commit passes, which include the mainline's earlier changes). Nothing is skipped: the job `native` and the
 wave run the whole workspace, and `OP_CARGO_SCOPE=workspace` makes a local run do the same (plan
 [11](docs/design/v080_rust/11_build_test_once_plan.md) section 2.2).
