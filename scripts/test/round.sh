@@ -17,7 +17,8 @@
 #                     acceptance run: OP_R3_VIDEO_DIR, OP_R3_VLM_ID, OP_R3_METRICS_URL (each turns one phase on).
 #   --only TIERS      only these tiers (comma list), plus the builds and stacks they need
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
-#                     (default: all, in that order)
+#                     (default: all). A phase is a group of nodes, not a barrier: a full round starts each node as soon
+#                     as what it waits for has ended
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
 #   --device-udid UDID, --team ID   the cabled phone and the signing team of tier ios-device
 #   --ui-stage STAGE  tier fe-ui-acceptance: `prepare` writes the contact sheets, `apply` (after the coordinator
@@ -28,15 +29,16 @@
 #
 # The tiers, their selection, their junit file, the hooks each covers, what each needs and the track that runs
 # it are in scripts/test/tiers.toml, read through tiers.py. A tier is one function
-# `tier_<name>` in scripts/test/lib/round_*.sh. Phases (plan docs/design/v080_rust/20_test_integrity_plan.md,
-# section 5): 0 builds everything once (images, nextest archives, the release binary, the video engine's ctest);
-# 1 runs the CPU tracks (A cores 0-15, B 16-25, C 26-37, D 38-47, each pinned with taskset) and GPU 0 side by side,
-# and starts the two long tracks, db-scale and the Mac, which run on through phases 2 and 3 and are waited for in
-# phase 4; 2 the stacks (each its own compose project op-r3-*, its own 147xx ports, its own owner key); 3 the installs
-# (ports chosen free by the preflight; owner keys made through each install's own CLI); 4 the verdict
-# (scripts/dev/gate_verdict.py: results, exit codes, the partition of tests into tiers) and the cleanup (stacks and installs
-# down, cargo clean). An interrupt or a failure runs the same teardown. The installs stay up while fe-ui-acceptance waits
-# for its second stage; after it, `--only fe-ui-acceptance --ui-stage apply` and then `--phase 4` judge the whole round.
+# `tier_<name>` in scripts/test/lib/round_*.sh. The groups (plan docs/design/v080_rust/20_test_integrity_plan.md,
+# section 5; the scheduler: 32_release_completion_plan.md section 5.4): 0 builds everything once (images, nextest
+# archives, the release binary, the video engine's ctest); 1 the CPU tracks (A cores 0-15, B 16-25, C 26-37, D 38-47,
+# each pinned with taskset), GPU 0 and the two long tracks, db-scale and the Mac, which nothing waits for before the
+# verdict; 2 the stacks (each its own compose project op-r3-*, its own 147xx ports, its own owner key); 3 the three
+# install tracks (a fresh one on GPU 2, the 0.7.0 upgrade on GPU 0, a fresh small one on GPU 1; ports chosen free by the
+# preflight; owner keys made through each install's own CLI); 4 the verdict (scripts/dev/gate_verdict.py: results, exit
+# codes, the partition of tests into tiers) and the cleanup (stacks and installs down, cargo clean). An interrupt or a
+# failure runs the same teardown. The fresh install stays up while fe-ui-acceptance waits for its second stage; after it,
+# `--only fe-ui-acceptance --ui-stage apply` and then `--phase 4` judge the whole round.
 # Environment set for every tier: OP_GATE_STRICT=1 (an unlisted skip fails), CARGO_TARGET_DIR (the round's own
 # folder: <cargo cache folder>/round3, the folder is ROUND_CARGO_ROOT or git config op.cargoScratch), OP_SECRETS_DIR (the main checkout's secrets). Every step has a timeout.
 # A red is never retried into green: it goes to the fix lane and the next round runs what it touched.
@@ -115,6 +117,10 @@ done
 [[ -z $UI_STAGE || $UI_STAGE == prepare || $UI_STAGE == apply ]] || {
     echo "round.sh: --ui-stage takes prepare or apply" >&2; exit 2
 }
+# the scheduler blocks in `wait -n -p` (bash 5.1)
+((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1))) || {
+    echo "round.sh: bash 5.1 or newer is needed" >&2; exit 3
+}
 for tool in jq python3 timeout taskset; do
     command -v "$tool" > /dev/null || {
         echo "round.sh: $tool is needed" >&2; exit 3
@@ -164,7 +170,7 @@ declare -A PHASE_TRACKS=(
     [0]="build"
     [1]="cpu-a cpu-b cpu-c cpu-d gpu0 scale mac"
     [2]="stack-gpu stack-live image"
-    [3]="inst"
+    [3]="bundle fresh-setup inst-fresh inst-v070 inst-small inst-v070-card12"
 )
 
 if ((${#ONLY[@]} > 0)); then
@@ -176,52 +182,221 @@ if ((${#ONLY[@]} > 0)); then
     done
 fi
 
+# -- the scheduler ---------------------------------------------------------------------------------------------
+# A node is a build item or a track. It starts as soon as what it waits for (NODE_AFTER, round_core.sh) has ended; the
+# round's main shell blocks in `wait -n -p` until one node ends, so nothing polls (bash manual, "Job Control Builtins",
+# wait). A node whose hard need failed (NODE_NEEDS) runs blocked: its tiers and stages are NOT RUN with the reason.
+# The dry run walks the same graph one node at a time, so its order is one a real round may take.
+
+NODES=()
+declare -A NODE_ACTIVE=() NODE_STATE=() NODE_PHASE=()
+
+is_build_item() { [[ " ${BUILD_ITEMS[*]} " == *" $1 "* ]]; }
+
+# Is a selected tier one of this track's?
+track_selected() {
+    local tier
+    while IFS= read -r tier; do
+        tier_selected "$tier" && return 0
+    done < <(tiers_json | jq -r --arg t "$1" '.[] | select(.round == $t) | .name')
+    return 1
+}
+
+installs_needed() {
+    needs_install op-r3-inst || needs_install op-r3-v070 || needs_install op-r3-small || tier_selected installs-small
+}
+
+# node_has_work NODE ITEMS: is the node part of this run? ITEMS: the build items the selected tiers ask for.
+node_has_work() {
+    local node=$1 items=$2
+    case "$node" in
+        # every install runs the round's images, whatever its tiers name
+        images) grep -qx images <<< "$items" || installs_needed ;;
+        bundle) installs_needed ;;
+        fresh-setup) needs_install op-r3-inst ;;
+        inst-v070) needs_install op-r3-v070 ;;
+        inst-small) needs_install op-r3-small || tier_selected installs-small ;;
+        *)
+            if is_build_item "$node"; then grep -qx -- "$node" <<< "$items"; else track_selected "$node"; fi
+            ;;
+    esac
+}
+
+# The nodes of the selected phases that have work, in the order of the tables (which is an order they can run in).
+select_nodes() {
+    local phase node items
+    local -a candidates
+    items=$(needed_items)
+    NODES=()
+    NODE_ACTIVE=()
+    NODE_STATE=()
+    for phase in 0 1 2 3; do
+        [[ -n $PHASE && $PHASE != "$phase" ]] && continue
+        read -r -a candidates <<< "${PHASE_TRACKS[$phase]}"
+        ((phase != 0)) || candidates=("${BUILD_ITEMS[@]}" "${candidates[@]}")
+        for node in "${candidates[@]}"; do
+            node_has_work "$node" "$items" || continue
+            NODES+=("$node")
+            NODE_ACTIVE[$node]=1
+            NODE_PHASE[$node]=$phase
+            NODE_STATE[$node]=pending
+        done
+    done
+}
+
+# node_waits NODE: the nodes of this run it waits for, one per line (a name may repeat).
+node_waits() {
+    local before
+    for before in ${NODE_AFTER[$1]:-}; do
+        if [[ -n ${NODE_ACTIVE[$before]:-} ]]; then echo "$before"; else node_waits "$before"; fi
+    done
+}
+
+node_ready() {
+    local before
+    while IFS= read -r before; do
+        [[ ${NODE_STATE[$before]} == 'done' || ${NODE_STATE[$before]} == failed ]] || return 1
+    done < <(node_waits "$1")
+}
+
+# node_blocked NODE: why the node cannot run (a hard need failed), or status 1.
+node_blocked() {
+    local need log
+    for need in ${NODE_NEEDS[$1]:-}; do
+        [[ ${NODE_STATE[$need]:-} == failed ]] || continue
+        log=$need.log
+        is_build_item "$need" && log=build-$need.log
+        [[ $need != bundle ]] || log=installs-prepare.log
+        printf 'the node %s failed (see %s)' "$need" "$log"
+        return 0
+    done
+    return 1
+}
+
 run_track() {
     local track=$1
     CUR_CORES=${TRACK_CORES[$track]:-}
     "track_${track//-/_}"
 }
 
-# Does phase N have anything to run for the selected tiers?
-phase_has_work() {
-    local ph=$1 tier track
-    if [[ $ph == 0 ]]; then
-        [[ -n $(needed_items) ]] && return 0
+# run_node NODE: the node's work; non-zero when what other nodes need of it is not there.
+run_node() {
+    local node=$1
+    if is_build_item "$node"; then
+        # the archives run side by side and unpinned: each cargo gets a share of the host's cores
+        [[ $node == archive-* ]] && export CARGO_BUILD_JOBS=16
+        item_run "$node"
+        [[ $DRY == 1 || -e $OUT/.built/$node ]]
+        return
     fi
-    while IFS= read -r tier; do
-        tier_selected "$tier" || continue
-        track=$(tier_track "$tier")
-        [[ -n $track && ${TRACK_PHASE[$track]:-x} == "$ph" ]] && return 0
-    done < <(tier_names)
-    return 1
+    TIER_RC=0
+    run_track "$node"
+    [[ $node != bundle ]] || ((TIER_RC == 0))
 }
 
-run_phase() {
-    local ph=$1 track
-    phase_has_work "$ph" || return 0
-    printf '== phase %s\n' "$ph"
-    if [[ $DRY == 1 ]]; then
-        for track in ${PHASE_TRACKS[$ph]}; do
-            printf '== track %s (cores %s)\n' "$track" "${TRACK_CORES[$track]:-unpinned}"
-            run_track "$track"
-        done
-        return 0
+# skip_node NODE REASON: nothing of a blocked node runs; its item, tiers and stages are recorded with the reason.
+skip_node() {
+    local node=$1 reason=$2
+    if is_build_item "$node"; then
+        printf 'NOT RUN: %s\nrc=4\n' "$reason" > "$OUT/build-$node.log"
+        printf 'build-%s\t4\tNOT RUN: %s\n' "$node" "$reason" >> "$OUT/status.tsv"
+    else
+        (
+            NODE_BLOCKED=$reason
+            run_node "$node"
+        )
     fi
-    local -a pids=()
-    local detached
-    for track in ${PHASE_TRACKS[$ph]}; do
-        run_track "$track" &
-        detached=0
-        [[ " ${DETACHED_TRACKS[*]} " == *" $track "* ]] && detached=1
-        if ((detached == 1)); then DETACHED_PIDS+=($!); else pids+=($!); fi
-    done
-    TRACK_PIDS=("${pids[@]}")
+}
+
+# The dry run's line of a node: its group, its cores and what it waits for in this run.
+node_header() {
+    local node=$1 waits cores=unpinned
+    waits=$(node_waits "$node" | awk '!seen[$0]++' | paste -sd, - | sed 's/,/, /g')
+    [[ -z ${TRACK_CORES[$node]:-} ]] || cores="cores ${TRACK_CORES[$node]}"
+    printf '== node %s (phase %s, %s, after: %s)\n' "$node" "${NODE_PHASE[$node]}" "$cores" "${waits:-nothing}"
+}
+
+# node_event NODE EVENT: a real round keeps when each node started and ended (<out>/nodes.tsv).
+node_event() {
+    local at
+    at=$(date -u +%FT%TZ)
+    printf '== node %s %s %s\n' "$1" "$2" "$at"
+    printf '%s\t%s\t%s\n' "$1" "$2" "$at" >> "$OUT/nodes.tsv"
+}
+
+# drop_pid ARRAY PID
+drop_pid() {
+    local -n list=$1
     local pid
-    for pid in "${pids[@]}"; do wait "$pid"; done
-    TRACK_PIDS=()
+    local -a kept=()
+    for pid in "${list[@]}"; do
+        [[ $pid == "$2" ]] || kept+=("$pid")
+    done
+    list=("${kept[@]}")
 }
 
-# The long tracks started in phase 1 (db-scale, the Mac) finish here, within their own bounds.
+# Start every node whose waits have ended, block until one ends, and again. It returns when nothing is pending and only
+# the detached tracks still run (wait_detached joins them). TRACK_PIDS and DETACHED_PIDS hold what kill_tracks stops.
+schedule() {
+    local node phase='' pid ended rc pending progressed reason
+    local -a running
+    local -A node_of=()
+    TRACK_PIDS=()
+    while :; do
+        pending=0
+        progressed=0
+        for node in "${NODES[@]}"; do
+            [[ ${NODE_STATE[$node]} == pending ]] || continue
+            if ! node_ready "$node"; then
+                pending=1
+                continue
+            fi
+            progressed=1
+            if [[ $DRY == 1 ]]; then
+                if [[ ${NODE_PHASE[$node]} != "$phase" ]]; then
+                    phase=${NODE_PHASE[$node]}
+                    printf '== phase %s\n' "$phase"
+                fi
+                node_header "$node"
+                run_node "$node"
+                NODE_STATE[$node]='done'
+            elif reason=$(node_blocked "$node"); then
+                node_event "$node" "blocked: $reason"
+                skip_node "$node" "$reason"
+                NODE_STATE[$node]=failed
+            else
+                node_event "$node" start
+                run_node "$node" &
+                pid=$!
+                node_of[$pid]=$node
+                NODE_STATE[$node]=running
+                if [[ " ${DETACHED_TRACKS[*]} " == *" $node "* ]]; then
+                    DETACHED_PIDS+=("$pid")
+                else
+                    TRACK_PIDS+=("$pid")
+                fi
+            fi
+        done
+        ((pending == 1 || ${#TRACK_PIDS[@]} > 0)) || break
+        running=("${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}")
+        if ((${#running[@]} == 0)); then
+            ((progressed == 1)) || die "the node table has a cycle: some node never becomes ready" 3
+            continue
+        fi
+        ended=''
+        wait -n -p ended "${running[@]}"
+        rc=$?
+        [[ -n $ended ]] || die "waiting for a node failed (status $rc)" 3
+        node=${node_of[$ended]}
+        NODE_STATE[$node]='done'
+        ((rc == 0)) || NODE_STATE[$node]=failed
+        drop_pid TRACK_PIDS "$ended"
+        drop_pid DETACHED_PIDS "$ended"
+        node_event "$node" "${NODE_STATE[$node]}"
+    done
+}
+
+# The long tracks (db-scale, the Mac) that still run finish here, within their own bounds.
 wait_detached() {
     local pid
     for pid in "${DETACHED_PIDS[@]}"; do wait "$pid"; done
@@ -248,12 +423,10 @@ plan_check() {
     done < <(tier_names)
 }
 
+# The nodes of phases 0 to 3 (or of --phase), then phase 4.
 run_phases() {
-    local ph
-    for ph in 0 1 2 3; do
-        [[ -n $PHASE && $PHASE != "$ph" ]] && continue
-        run_phase "$ph"
-    done
+    select_nodes
+    schedule
     if [[ -z $PHASE || $PHASE == 4 ]]; then
         printf '== phase 4\n'
         phase4

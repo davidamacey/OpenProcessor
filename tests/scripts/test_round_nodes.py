@@ -1,0 +1,291 @@
+"""The round's node scheduler and install tracks (scripts/test/round.sh), read from its tables and its dry run."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from typing import TYPE_CHECKING
+
+import pytest
+
+from tests.scripts.test_round_sh import (
+    REPO,
+    ROUND_TIERS,
+    SCRIPTS,
+    _flag,
+    make_sandbox,
+    plan_lines,
+    run_round,
+    tier_headers,
+)
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+# -- the scheduler: nodes, what each waits for, and the three install tracks (plan 32 section 5.4) --------------------
+
+
+@pytest.fixture
+def sandbox(tmp_path: Path) -> Path:
+    return make_sandbox(tmp_path / 'repo')
+
+
+@pytest.fixture(scope='module')
+def full_plan(tmp_path_factory: pytest.TempPathFactory) -> str:
+    """The dry run of a whole round, made once for the read-only checks."""
+    root = make_sandbox(tmp_path_factory.mktemp('plan') / 'repo')
+    return run_round(root, '--dry-run', check_returncode=True).stdout
+
+
+def bash_table(name: str) -> dict[str, list[str]]:
+    """One `declare -A NAME=(...)` table of round_core.sh, as bash itself reads it."""
+    script = (
+        f'ROOT={REPO}; source {SCRIPTS}/lib/round_core.sh; '
+        f'for k in "${{!{name}[@]}}"; do printf "%s\\t%s\\n" "$k" "${{{name}[$k]}}"; done'
+    )
+    done = subprocess.run(['bash', '-c', script], capture_output=True, text=True, check=True)
+    rows = (line.split('\t') for line in done.stdout.splitlines())
+    return {key: value.split() for key, value in rows}
+
+
+def before(after: dict[str, list[str]], node: str) -> set[str]:
+    """Every node that has ended when `node` starts."""
+    found: set[str] = set()
+    todo = list(after.get(node, []))
+    while todo:
+        step = todo.pop()
+        assert step != node, f'{node} waits for itself'
+        if step not in found:
+            found.add(step)
+            todo += after.get(step, [])
+    return found
+
+
+def test_pinned_cores_of_nodes_that_can_run_together_never_overlap() -> None:
+    after, cores = bash_table('NODE_AFTER'), bash_table('TRACK_CORES')
+    spans = {}
+    for node, value in cores.items():
+        low, high = value[0].split('-')
+        spans[node] = set(range(int(low), int(high) + 1))
+    assert len(spans) >= 7
+    for one, first in spans.items():
+        for two, second in spans.items():
+            if one < two and first & second:
+                assert one in before(after, two) or two in before(after, one), (one, two)
+
+
+# the host's cards and the nodes that use each (round_install.sh V070_GPU, INST_GPU, SMALL_GPU)
+CARD_NODES = {
+    0: ['engines-0', 'gpu0', 'inst-v070'],
+    1: ['engines-1', 'stack-gpu', 'inst-small', 'inst-v070-card12'],
+    2: ['fresh-setup', 'inst-fresh'],
+}
+
+
+def test_two_nodes_of_one_card_never_run_together() -> None:
+    after = bash_table('NODE_AFTER')
+    for card, nodes in CARD_NODES.items():
+        for one in nodes:
+            for two in nodes:
+                if one < two:
+                    assert one in before(after, two) or two in before(after, one), (card, one, two)
+
+
+def test_every_hard_need_of_a_node_is_one_of_its_waits() -> None:
+    after, needs = bash_table('NODE_AFTER'), bash_table('NODE_NEEDS')
+    for node, hard in needs.items():
+        assert set(hard) <= set(after[node]), node
+
+
+def test_every_tier_starts_after_what_it_needs_is_built() -> None:
+    after = bash_table('NODE_AFTER')
+    for tier in ROUND_TIERS:
+        node = tier['round']
+        if node == 'build':
+            continue
+        waited = before(after, node)
+        for need in tier['needs']:
+            kind, _, name = need.partition(':')
+            wanted = {
+                'images': ['images', 'test-images'],
+                'engines': [f'engines-{name}'],
+                'archive': [f'archive-{name}'],
+                'install': ['images', 'bundle'],
+                'harness': ['images'],
+            }.get(kind, [])
+            for item in wanted:
+                assert item in waited, (tier['name'], need, node, item)
+
+
+def node_lines(plan: str) -> dict[str, str]:
+    return {ln.split()[2]: ln for ln in plan.splitlines() if ln.startswith('== node ')}
+
+
+def test_the_dry_run_prints_what_each_node_waits_for(full_plan: str) -> None:
+    nodes = node_lines(full_plan)
+    assert nodes['images'].endswith('(phase 0, unpinned, after: nothing)')
+    assert nodes['stack-gpu'].endswith(
+        '(phase 2, cores 0-15, after: images, test-images, engines-1, archive-cpu, cpu-a)'
+    )
+    assert nodes['inst-small'].endswith('(phase 3, unpinned, after: images, bundle, stack-gpu)')
+    plain = {'partition', 'gpu0', 'scale', 'mac', 'image', 'bundle'}
+    tracks = {'cpu-a', 'cpu-b', 'cpu-c', 'cpu-d', 'stack-live', 'fresh-setup'}
+    installs = {'inst-fresh', 'inst-v070', 'inst-v070-card12'}
+    assert plain | tracks | installs <= set(nodes)
+
+
+def test_a_node_that_is_not_part_of_the_run_passes_its_waits_on(sandbox: Path) -> None:
+    """Without stack-gpu the small install still waits for the images it runs."""
+    out = run_round(
+        sandbox, '--dry-run', '--only', 'acceptance-small', check_returncode=True
+    ).stdout
+    nodes = node_lines(out)
+    assert list(nodes) == ['images', 'bundle', 'inst-small']
+    assert nodes['inst-small'].endswith('after: images, bundle)')
+
+
+def test_a_phase_runs_the_nodes_of_that_phase_alone(sandbox: Path) -> None:
+    out = run_round(sandbox, '--dry-run', '--phase', '2', check_returncode=True).stdout
+    assert list(node_lines(out)) == ['stack-gpu', 'stack-live', 'image']
+    assert node_lines(out)['stack-gpu'].endswith('after: nothing)')
+
+
+def test_the_small_install_is_a_fresh_one_on_the_12_gb_card_and_goes_down_before_the_upgrade_takes_the_card(
+    full_plan: str,
+) -> None:
+    line = next(ln for ln in plan_lines(full_plan, 'installs-small') if '] install:' in ln)
+    line = line.replace('\\', '')
+    assert _flag(line, '--footprint') == 'auto'
+    assert _flag(line, '--executor') == 'auto'
+    assert _flag(line, '--project') == 'op-r3-small'
+    assert _flag(line, '--gpu-plan') == 'engine=1,segmenter=1,vlm=1,trainer=1'
+    heads = [ln for ln in full_plan.splitlines() if ln.startswith(('== tier ', '== stage '))]
+    names = [ln.split()[2] for ln in heads]
+    assert (
+        names.index('installs-small')
+        < names.index('installs-small-key')
+        < names.index('acceptance-small')
+        < names.index('vram-budget-small')
+        < names.index('installs-small-down')
+        < names.index('upgrade-card-12')
+    )
+    acceptance = next(
+        ln for ln in plan_lines(full_plan, 'acceptance-small') if '] acceptance:' in ln
+    )
+    assert _flag(acceptance, '--train-gpu') == '1'
+    assert _flag(acceptance, '--project-name') == 'op-r3-small'
+    budget = next(ln for ln in plan_lines(full_plan, 'vram-budget-small') if '] budget:' in ln)
+    assert 'config_templates/profiles/small.json' in budget
+    ingest = next(ln for ln in plan_lines(full_plan, 'vram-budget-small') if '] ingest:' in ln)
+    assert 'library_ingest' in ingest
+
+
+def test_each_install_track_sets_up_and_keys_its_install_in_order(full_plan: str) -> None:
+    heads = [ln for ln in full_plan.splitlines() if ln.startswith('== stage installs-')]
+    assert [ln.split()[2] for ln in heads] == [
+        'installs-prepare',
+        'installs-fresh',
+        'installs-fresh-key',
+        'installs-fresh-seed',
+        'installs-v070',
+        'installs-v070-key',
+        'installs-small-key',
+        'installs-small-down',
+    ]
+
+
+def lib_shell(script: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ['bash', '-c', script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, **env},
+        cwd=REPO,
+    )
+
+
+def test_the_kept_key_set_of_the_fresh_install_holds_names_and_no_value(tmp_path: Path) -> None:
+    install = tmp_path / 'inst' / 'fresh'
+    (install / '.install').mkdir(parents=True)
+    (install / '.env').write_text('# NOTE=1\nHF_TOKEN=secret-value\n  export PORT=4700\n\n')
+    (install / '.install' / 'managed.env').write_text('OP_EXECUTOR=rust\n')
+    done = lib_shell(
+        'ROOT=$PWD; source scripts/test/lib/round_core.sh; source scripts/test/lib/round_install.sh;'
+        f' OUT={tmp_path}; step_sh() {{ bash -c "$3"; }}; _fresh_keyset'
+    )
+    assert done.returncode == 0, done.stderr
+    kept = tmp_path / 'keyset' / 'fresh'
+    assert (kept / '.env').read_text() == 'HF_TOKEN=\nPORT=\n'
+    assert (kept / '.install' / 'managed.env').read_text() == 'OP_EXECUTOR=\n'
+
+
+def test_an_install_tier_chosen_alone_still_gets_its_install(sandbox: Path) -> None:
+    out = run_round(
+        sandbox, '--dry-run', '--only', 'acceptance-small', check_returncode=True
+    ).stdout
+    assert '== stage installs-small-up' in out
+    assert '== tier installs-small ' not in out
+
+
+# tier: (installer flags the re-run carries, engine card, memory bar of the budget step)
+CARD_CELLS = {
+    'fresh-card-24': ({'--footprint': 'standard', '--profile': 'standard'}, '2', '--budget-mib 23040'),
+    'upgrade-card-48': ({'--profile': 'full'}, '0', '--budget-mib 46000'),
+    'upgrade-card-12': (
+        {'--footprint': 'auto'},
+        '1',
+        '--profile-json config_templates/profiles/small.json',
+    ),
+    'install-trt': ({'--executor': 'tensorrt', '--profile': 'full'}, '2', '--budget-mib 46000'),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize('tier', sorted(CARD_CELLS))
+def test_each_card_cell_reinstalls_loads_every_model_and_holds_its_memory_bar(
+    full_plan: str, tier: str
+) -> None:
+    flags, card, bar = CARD_CELLS[tier]
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, tier)]
+    labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in lines]
+    assert labels == ['reinstall', 'health', 'models-work', 'budget']
+    for name, value in flags.items():
+        assert _flag(lines[0], name) == value, name
+    assert dict(kv.split('=') for kv in _flag(lines[0], '--gpu-plan').split(','))['engine'] == card
+    assert _flag(lines[2], '--only') == 'health,models_work'
+    assert bar in lines[3]
+    assert f'--gpu {card} ' in lines[3]
+    assert 'label=com.docker.compose.service=frame-engine' in lines[3]
+
+
+def test_the_upgrade_is_held_to_the_24_gb_bar_after_the_acceptance_run(full_plan: str) -> None:
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'acceptance-upgrade')]
+    labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in lines]
+    assert labels == ['acceptance', 'installs-env-diff', 'budget']
+    assert '--budget-mib 23040' in lines[2]
+    diff = lines[1]
+    assert 'scripts/release/env_keyset_diff.py' in diff
+    assert _flag(diff, '--upgraded').endswith('/inst/v070')
+    assert _flag(diff, '--fresh').endswith('/keyset/fresh')
+    assert _flag(diff, '--allow') == 'scripts/release/env_keyset_allow.tsv'
+    kept = next(ln for ln in plan_lines(full_plan, 'installs-fresh-key') if '] keyset:' in ln)
+    assert '/keyset/fresh' in kept
+
+
+def test_the_key_set_check_needs_the_fresh_install_of_the_round(sandbox: Path) -> None:
+    out = run_round(
+        sandbox, '--dry-run', '--only', 'acceptance-upgrade', check_returncode=True
+    ).stdout
+    assert 'env_keyset_diff' not in out
+    assert 'keyset' not in out
+
+
+def test_the_fresh_card_tier_runs_before_the_tensorrt_reinstall(full_plan: str) -> None:
+    headers = tier_headers(full_plan)
+    assert headers.index('example-wheel') < headers.index('fresh-card-24')
+    assert headers.index('fresh-card-24') < headers.index('install-trt')
+    assert headers.index('acceptance-upgrade') < headers.index('upgrade-card-48')
+    assert headers.index('upgrade-card-48') < headers.index('upgrade-card-12')

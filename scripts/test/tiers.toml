@@ -400,7 +400,7 @@ name = "acceptance"
 kind = "script"
 select = "all"
 paths = ["scripts/release/acceptance_run.sh"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: installs the product and trains a model"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "acceptance.xml"
@@ -414,7 +414,7 @@ name = "example-wheel"
 kind = "script"
 select = "all"
 paths = ["scripts/examples/wheel_example_live.py"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: needs the segmenter, a trainer card and the COCO car sets"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "input:OP_EXAMPLE_COCO_CARS_DIR", "input:OP_EXAMPLE_HF_TOKEN_FILE"]
 junit = "example-wheel.xml"
@@ -425,7 +425,7 @@ name = "acceptance-upgrade"
 kind = "script"
 select = "all"
 paths = ["scripts/release/acceptance_run.sh"]
-round = "inst"
+round = "inst-v070"
 ci = "none: installs the product and trains a model"
 needs = ["install:op-r3-v070", "owner-key:op-r3-v070"]
 junit = "acceptance-upgrade.xml"
@@ -436,9 +436,9 @@ name = "install-trt"
 kind = "script"
 select = "all"
 paths = ["setup-openprocessor.sh"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: builds TensorRT engines on a card"
-needs = ["install:op-r3-inst"]
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "install-trt.xml"
 covers_hooks = []
 
@@ -450,7 +450,7 @@ name = "py-install-cli"
 kind = "pytest"
 select = "install_cli"
 paths = ["tests/install"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: needs a real install"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "py-install-cli.xml"
@@ -461,7 +461,7 @@ name = "fe-live"
 kind = "playwright"
 select = "not writes and not ui_acceptance"
 paths = ["frontend/e2e/live/"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: needs the fresh install"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "fe-live.xml"
@@ -472,7 +472,7 @@ name = "fe-live-writes"
 kind = "playwright"
 select = "writes"
 paths = ["frontend/e2e/live/"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: needs the fresh install"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "fe-live-writes.xml"
@@ -483,7 +483,7 @@ name = "fe-passkeys"
 kind = "script"
 select = "all"
 paths = ["frontend/e2e/live/test_passkeys_live.py", "scripts/bench/accounts_eval.py"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: needs the fresh install on https"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst"]
 junit = "fe-passkeys.xml"
@@ -494,10 +494,78 @@ name = "fe-ui-acceptance"
 kind = "playwright"
 select = "ui_acceptance"
 paths = ["frontend/e2e/live/test_ui_label_train.py"]
-round = "inst"
+round = "inst-fresh"
 ci = "none: labels and trains through the real screens; the verdicts are written by the coordinator"
 needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "input:OP_UI_ACCEPTANCE_DATA_ROOT"]
 junit = "fe-ui-acceptance.xml"
+covers_hooks = []
+
+# Every card size, a fresh install and an upgrade (plan 32 section 5.4 item 6): the fresh 48 GB and upgraded 24 GB
+# cells are install-trt and acceptance-upgrade above; the 24 GB profiles run on a 48 GB card under a 24 GB bar.
+[[tier]]
+name = "installs-small"
+kind = "script"
+select = "all"
+paths = ["setup-openprocessor.sh"]
+round = "inst-small"
+ci = "none: installs on the 12 GB card"
+needs = ["gpu:1"]
+junit = "installs-small.xml"
+covers_hooks = []
+
+[[tier]]
+name = "acceptance-small"
+kind = "script"
+select = "all"
+paths = ["scripts/release/acceptance_run.sh"]
+round = "inst-small"
+ci = "none: needs an install on a card"
+needs = ["install:op-r3-small", "owner-key:op-r3-small", "gpu:1"]
+junit = "acceptance-small.xml"
+covers_hooks = []
+
+[[tier]]
+name = "vram-budget-small"
+kind = "script"
+select = "all"
+paths = ["scripts/bench/gpu_memory_budget.py"]
+round = "inst-small"
+ci = "none: needs an install on a card"
+needs = ["install:op-r3-small", "owner-key:op-r3-small", "gpu:1"]
+junit = "vram-budget-small.xml"
+covers_hooks = []
+
+[[tier]]
+name = "fresh-card-24"
+kind = "script"
+select = "all"
+paths = ["setup-openprocessor.sh"]
+round = "inst-fresh"
+ci = "none: needs an install on a card"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+junit = "fresh-card-24.xml"
+covers_hooks = []
+
+[[tier]]
+name = "upgrade-card-48"
+kind = "script"
+select = "all"
+paths = ["setup-openprocessor.sh"]
+round = "inst-v070"
+ci = "none: needs an upgraded install on a card"
+needs = ["install:op-r3-v070", "owner-key:op-r3-v070", "gpu:0"]
+junit = "upgrade-card-48.xml"
+covers_hooks = []
+
+[[tier]]
+name = "upgrade-card-12"
+kind = "script"
+select = "all"
+paths = ["setup-openprocessor.sh"]
+round = "inst-v070-card12"
+ci = "none: needs an upgraded install on a card"
+needs = ["install:op-r3-v070", "owner-key:op-r3-v070", "gpu:1"]
+junit = "upgrade-card-12.xml"
 covers_hooks = []
 
 [[tier]]

@@ -142,11 +142,5 @@ tier_video_engine_ctest() {
     fi
 }
 
-track_build() {
-    local item needed
-    needed=$(needed_items)
-    for item in "${BUILD_ITEMS[@]}"; do
-        grep -qx "$item" <<< "$needed" && item_run "$item"
-    done
-    tier_run video-engine-ctest
-}
+# The build items are nodes of their own (round.sh, the scheduler); this track is the one tier among them.
+track_build() { tier_run video-engine-ctest; }

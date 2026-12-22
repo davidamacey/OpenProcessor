@@ -470,3 +470,124 @@ def test_a_real_round_stops_at_the_preflight_before_any_step(rnd: Round) -> None
     done = rnd.run('--only', 'py-image')
     assert done.returncode == 3
     assert not (rnd.out / 'py-image.log').exists()
+
+
+# -- the scheduler with fake nodes of known lengths (plan 32 section 5.4 item 1) ---------------------------------------
+
+# Appended to the sandbox's last-sourced library: every node of the selection does nothing but record its start and end.
+FAKE_NODES = r"""
+fake_node() {
+    CUR_TIER="node-$1"
+    printf '%s start %s\n' "$1" "$EPOCHREALTIME" >> "$FAKE_NODE_LOG"
+    stepn sleep 600 sleep "$2"
+    printf '%s end %s\n' "$1" "$EPOCHREALTIME" >> "$FAKE_NODE_LOG"
+}
+# fake FUNCTION NODE SECONDS: the plan (dry) keeps the real function, a real run sleeps
+fake() {
+    eval "$(declare -f "$1" | sed "1s/^$1 /_real_$1 /")"
+    eval "$1() { if [[ \$DRY == 1 ]]; then _real_$1; else fake_node $2 $3; fi; }"
+}
+preflight() { echo 'preflight: ok'; }
+"""
+
+
+def fake_nodes(rnd: Round, *fakes: str, extra: str = '') -> Path:
+    """Replace node functions of the sandbox (`fake fn node seconds` lines) and commit; returns the nodes' log."""
+    lib = rnd.root / 'scripts' / 'test' / 'lib' / 'round_preflight.sh'
+    lib.write_text(lib.read_text() + FAKE_NODES + ''.join(f'fake {f}\n' for f in fakes) + extra)
+    git = ['git', '-C', str(rnd.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+    subprocess.run([*git, '-c', 'commit.gpgsign=false', 'commit', '-qam', 'fakes'], check=True)
+    (rnd.out / '.built' / 'images').unlink()
+    return rnd.root.parent / 'nodes.log'
+
+
+def node_times(log: Path) -> dict[str, dict[str, float]]:
+    found: dict[str, dict[str, float]] = {}
+    for line in log.read_text().splitlines():
+        node, event, at = line.split()
+        found.setdefault(node, {})[event] = float(at)
+    return found
+
+
+NODE_FAKES = (
+    'build_images images 3',
+    'build_test_images test-images 1',
+    'build_engines_1 engines-1 1',
+    'build_archive_cpu archive-cpu 1',
+    'build_archive_native_bin archive-native-bin 2',
+    'track_cpu_a cpu-a 1',
+    'track_cpu_c cpu-c 2',
+    'track_cpu_d cpu-d 1',
+    'track_stack_gpu stack-gpu 1',
+    'track_stack_live stack-live 1',
+)
+NODE_TIERS = 'py-offline,rust-host,py-native,fe-unit,py-gpu,py-live'
+
+
+def test_each_node_starts_when_its_waits_have_ended_and_no_later_phase_holds_it(rnd: Round) -> None:
+    log = fake_nodes(rnd, *NODE_FAKES)
+    done = rnd.run('--only', NODE_TIERS, FAKE_NODE_LOG=str(rnd.root.parent / 'nodes.log'))
+    assert log.is_file(), done.stdout + done.stderr
+    times = node_times(log)
+    waits = {
+        'images': [],
+        'test-images': ['images'],
+        'engines-1': ['images'],
+        'archive-cpu': [],
+        'archive-native-bin': [],
+        'cpu-a': [],
+        'cpu-c': ['archive-cpu', 'archive-native-bin'],
+        'cpu-d': [],
+        'stack-gpu': ['images', 'test-images', 'engines-1', 'archive-cpu', 'cpu-a'],
+        'stack-live': ['images', 'test-images', 'archive-cpu', 'cpu-c', 'cpu-d'],
+    }
+    assert sorted(times) == sorted(waits), done.stdout + done.stderr
+    for node, needed in waits.items():
+        for other in needed:
+            assert times[node]['start'] >= times[other]['end'], (node, other)
+    # no barrier: a CPU track and an archive run while the images are still building
+    assert times['cpu-a']['start'] < times['images']['end']
+    assert times['archive-cpu']['start'] < times['images']['end']
+
+
+def test_a_failed_need_leaves_the_tiers_behind_it_not_run_with_the_reason(rnd: Round) -> None:
+    fake_nodes(rnd, 'build_test_images test-images 0', extra='build_images() { TIER_RC=1; }\n')
+    done = rnd.run('--only', 'py-live,fe-unit', FAKE_NODE_LOG=str(rnd.root.parent / 'nodes.log'))
+    codes = status_codes(rnd.out)
+    assert codes['build-images'] == '0' or codes['build-images'] == '1', done.stdout
+    assert codes['py-live'] == '4', done.stdout + done.stderr
+    assert 'the node test-images failed' in (rnd.out / 'py-live.log').read_text() or (
+        'the node images failed' in (rnd.out / 'py-live.log').read_text()
+    )
+    assert codes['stack-live-up'] == '4'
+    assert 'docker compose -p op-r3-live up' not in rnd.calls()
+    assert 'fe-unit' in codes, 'a node that does not wait for the images still runs'
+    assert done.returncode != 0
+
+
+def test_an_interrupt_stops_every_node_that_is_running(rnd: Round) -> None:
+    log = fake_nodes(rnd, 'track_cpu_a cpu-a 300', 'track_cpu_d cpu-d 300')
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-offline,fe-unit'),
+        env=rnd.env(FAKE_NODE_LOG=str(log)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 120
+        while not (log.is_file() and len(log.read_text().splitlines()) == 2):
+            assert proc.poll() is None, proc.communicate()
+            assert time.monotonic() < deadline, 'the two nodes never ran together'
+            time.sleep(0.5)
+        steps = [int(p.read_text()) for p in (rnd.out / '.pids').iterdir()]
+        assert len(steps) == 2
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=120)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
+    for pid in steps:
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)

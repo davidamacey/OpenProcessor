@@ -11,13 +11,44 @@ declare -A TRACK_PHASE=(
     [build]=0
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
     ['stack-gpu']=2 ['stack-live']=2 [image]=2
-    [inst]=3
+    [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
 )
-# Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned.
+# Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned. Two nodes whose
+# sets overlap never run together: one waits for the other (NODE_AFTER).
 declare -A TRACK_CORES=(
     ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-37 ['cpu-d']=38-47 [scale]=16-25
-    ['stack-gpu']=0-23 ['stack-live']=24-47
+    ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
 )
+# What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
+# card it takes over. Cards: GPU 0 engines-0, gpu0, inst-v070; GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12;
+# GPU 2 fresh-setup, inst-fresh. A node with no entry waits for nothing; one that is not part of a run passes its waits
+# on to the nodes behind it (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup`
+# is the fresh install and its key, which the 0.7.0 track's key-set check reads.
+declare -A NODE_AFTER=(
+    ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
+    [partition]="archive-cpu" [build]="images"
+    ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin"
+    [gpu0]="archive-gpu engines-0" [scale]="images test-images cpu-b"
+    ['stack-gpu']="images test-images engines-1 archive-cpu cpu-a"
+    ['stack-live']="images test-images archive-cpu cpu-c cpu-d"
+    [image]="images test-images cpu-c cpu-d stack-live"
+    ['fresh-setup']="images bundle"
+    ['inst-fresh']="images bundle fresh-setup"
+    ['inst-v070']="images bundle gpu0 fresh-setup"
+    ['inst-small']="images bundle stack-gpu"
+    ['inst-v070-card12']="images bundle inst-v070 inst-small"
+)
+# The waits whose failure makes the node NOT RUN (the other waits only order it: a red tier frees its cores and card).
+# What one tier alone needs (an archive, an engine set) is its own check (check_needs).
+declare -A NODE_NEEDS=(
+    ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
+    [partition]="archive-cpu" [scale]="images"
+    ['stack-gpu']="images test-images" ['stack-live']="images test-images" [image]="images"
+    ['fresh-setup']="images bundle" ['inst-fresh']="images bundle" ['inst-v070']="images bundle"
+    ['inst-small']="images bundle" ['inst-v070-card12']="images bundle"
+)
+# Set by the scheduler in the shell of a node whose hard need failed: its tiers and stages are NOT RUN with this reason.
+NODE_BLOCKED=""
 # Tracks that phase 1 starts and phase 4 waits for: db-scale runs for hours and the Mac is another machine, and
 # neither may hold phase 2 and 3 back (plan 20 section 5.2: "runs on through phases 2-3 within its own bounds").
 DETACHED_TRACKS=(scale mac)
@@ -231,6 +262,10 @@ tier_active() { tier_selected "$1" && [[ -z $(tier_excluded_reason "$1") ]]; }
 
 check_needs() {
     local tier=$1 need name
+    [[ -z $NODE_BLOCKED ]] || {
+        printf '%s\n' "$NODE_BLOCKED"
+        return 0
+    }
     while IFS= read -r need; do
         [[ -z $need ]] && continue
         case "$need" in
@@ -392,7 +427,12 @@ stage_run() {
         return 0
     fi
     : > "$OUT/$stage.log"
-    "$fn"
+    if [[ -n $NODE_BLOCKED ]]; then
+        printf 'NOT RUN: %s\n' "$NODE_BLOCKED" >> "$OUT/$stage.log"
+        TIER_RC=4
+    else
+        "$fn"
+    fi
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$stage.log"
     printf '%s\t%s\n' "$stage" "$TIER_RC" >> "$OUT/status.tsv"
     LAST_TIER=$stage
