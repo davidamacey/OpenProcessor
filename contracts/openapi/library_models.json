@@ -26157,6 +26157,7 @@
           {
             "track": {
               "analysed": true,
+              "analysis_off": null,
               "artist": "A. Artist",
               "bpm": 96.0,
               "duration_s": 142.0,
@@ -26192,6 +26193,7 @@
         "examples": [
           {
             "analysed": true,
+            "analysis_off": null,
             "artist": "A. Artist",
             "bpm": 96.0,
             "duration_s": 142.0,
@@ -26205,6 +26207,18 @@
           "analysed": {
             "title": "Analysed",
             "type": "boolean"
+          },
+          "analysis_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a track that is not analyzed will not be: slideshow videos are off on this server. Null for an analyzed track and while the analysis can run.",
+            "title": "Analysis Off"
           },
           "artist": {
             "title": "Artist",
@@ -26262,7 +26276,8 @@
           "duration_s",
           "bpm",
           "analysed",
-          "mood"
+          "mood",
+          "analysis_off"
         ],
         "title": "MusicTrack",
         "type": "object"
@@ -26352,6 +26367,7 @@
             "tracks": [
               {
                 "analysed": true,
+                "analysis_off": null,
                 "artist": "A. Artist",
                 "bpm": 96.0,
                 "duration_s": 142.0,

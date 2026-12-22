@@ -2863,6 +2863,7 @@ export interface MusicTrack {
   bpm: number | null;
   analysed: boolean;
   mood: string | null;
+  analysis_off: string | null;
 }
 
 export interface MusicTrackUpload {
