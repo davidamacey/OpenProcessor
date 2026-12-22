@@ -18,8 +18,8 @@ the model you need, on your own GPU. It is also a self-hosted photo library.
   YOLO or COCO datasets, and a vision-language model can suggest labels if you turn one on. A label a person set
   is never overwritten by a machine.
 - **"I need a model I can run."** Export the dataset, train YOLO26, compare it on held-out photos and promote it.
-  Name the promoted model in a `/detect` call and it answers in your classes. You can also add a YOLO detector
-  you already have (`.pt` or `.onnx`).
+  Call `/detect?model_name=<project>__<name>` (in the `default` project, just `<name>`) and it answers in your
+  classes. You can also add a YOLO detector you already have (`.pt` or `.onnx`).
 - **"I want my photos on my own machine."** A timeline, albums, people, places, memories, search by meaning,
   video, sharing, accounts and backup, on the same engine.
 
@@ -36,7 +36,7 @@ Cluster review: name a whole group of similar objects at once.
 
 The photo library: your years of photos on one timeline.
 
-![The Train page, with past runs and training cohorts](docs-site/static/img/screenshots/app/workspace-train-1440.webp)
+![The Train page, with the training cohorts per class](docs-site/static/img/screenshots/app/workspace-train-1440.webp)
 
 Training: train on your exported set, then compare and promote the winner.
 
@@ -54,26 +54,28 @@ Toolkit. Details: [prerequisites](INSTALLATION.md#prerequisites) and
 curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setup-openprocessor.sh | bash
 ```
 
-This installs the latest release into `./openprocessor/`, with no git clone and no local image build. It asks what
-to install, downloads the models, starts everything, runs a health check and prints a one-time link to set up the
-first account.
+This installs the latest release into `./openprocessor/`, with no git clone: images are downloaded ready-made, and
+only the optional video tier builds one on your machine. It asks what to install, downloads the models, starts
+everything, runs a health check and prints a one-time link to set up the first account.
 
 ### Tiers
 
 `--tiers` picks what is installed: `core` (the inference API), `curation`, `segmenter`, `vlm`, `trainer`,
-`cropwright` (the web app), `render` and `video` (asks you to accept NVIDIA's DeepStream license). For the photo
-library alone use `--tiers core,cropwright,render`; the project tiers can be added later without importing your
-photos again. Sizes and flags: [installer walkthrough](docs-site/docs/getting-started/installer.mdx).
+`cropwright` (the web app), `render` and `video` (builds its engine on your machine, about a 10 GB download, after
+you accept NVIDIA's DeepStream license). For the photo library alone use `--tiers core,cropwright,render`; the
+project tiers can be added later without importing your photos again. Sizes and flags:
+[installer walkthrough](docs-site/docs/getting-started/installer.mdx).
 
 ### Open Cropwright
 
 Open the setup link the installer printed (`./openprocessor user setup-link` in the install folder makes a new
 one). Cropwright is on port 5184: `https://<this computer's address>:5184` from your network, or
-`http://localhost:5184` after a `--local-only` install. Without the web app, see
+`http://localhost:5184` after a `--local-only` install. Your browser warns about the certificate until you
+[trust it once](INSTALLATION.md#use-it-from-other-computers-on-your-network). Without the web app, see
 [sign-in](INSTALLATION.md#sign-in-https-and-single-sign-on).
 
 Cropwright is reachable on your LAN by default, for homelab or
-small-business use. The API itself stays bound to 127.0.0.1. On a LAN bind,
+small-business use. The API itself stays bound to 127.0.0.1. Signed-in people reach it through Cropwright. On a LAN bind,
 people sign in to Cropwright with their own accounts (an administrator adds them). Pass
 `--local-only` to opt out and keep everything on 127.0.0.1. Never port-forward
 any OpenProcessor port to the public internet; use a reverse proxy with
@@ -121,13 +123,18 @@ A public, end-to-end example: find cars, find the wheels on each, train a wheel 
 
 All on port 4603. Parameters and answers: [core routes](docs-site/docs/api-reference/core.mdx).
 
+A key with **Use the models** opens only `/detect`, `/embed`, `/ocr`, `/analyze`, `/faces/detect`,
+`/faces/recognize` and `/faces/verify`. Search, ingest, people and query routes use the install owner's built-in
+library and, like `/models/` and projects, need **Read workspaces** or **Change workspaces**. The photo libraries
+under `/curation/` need **Read libraries** or **Change libraries**.
+
 | For | Routes |
 |---|---|
 | Objects, text, everything at once | `/detect`, `/detect/batch`, `/ocr/predict`, `/ocr/batch`, `/analyze`, `/analyze/batch` |
 | Faces and people | `/faces/detect`, `/faces/recognize`, `/faces/verify`, `/faces/search`, `/faces/identify`, `/persons` |
 | Embeddings and search | `/embed/image`, `/embed/text`, `/embed/batch`, `/embed/boxes`, `/search/image`, `/search/text`, `/search/face`, `/search/ocr`, `/search/object` |
 | Your library | `/ingest`, `/ingest/batch`, `/ingest/directory`, `/query/image/{image_id}`, `/query/stats`, `/query/duplicates` |
-| Models and health | `/models`, `/ready` |
+| Models and health | `/models/`, `/ready` |
 | Projects and labeling | `/curation/...` ([contract](docs/design/curation_api_contract.md)) |
 
 ## Speed, honestly

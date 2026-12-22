@@ -55,7 +55,7 @@ export const siteConfig = {
   announcementBar: {
     id: 'not-for-the-internet',
     content:
-      'Every route that touches your data needs a sign-in or an API key, but OpenProcessor is not hardened ' +
+      'Your data needs a sign-in, an API key or a share link you made, but OpenProcessor is not hardened ' +
       'for the open internet. ' +
       '<a target="_blank" rel="noopener" href="/OpenProcessor/docs/deployment/security">Read the security notes</a>.',
     backgroundColor: '#2a1a1a',
@@ -69,6 +69,8 @@ export const siteConfig = {
       'Cropwright (Account, API keys, "Use the models") and call the API on port 4603.',
     command:
       `curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setup-openprocessor.sh | bash\n` +
+      '# make a key in Cropwright first: Account, API keys, "Use the models"\n' +
+      'export OP_API_KEY=op_...   # your key\n' +
       'curl -X POST http://127.0.0.1:4603/detect \\\n' +
       '  -H "Authorization: Bearer $OP_API_KEY" -F "image=@your-image.jpg"',
     guideLabel: 'Full quick-start guide',

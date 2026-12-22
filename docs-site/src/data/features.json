@@ -12,7 +12,7 @@
   {
     "title": "Train and promote",
     "icon": "chart",
-    "desc": "Export a YOLO dataset with a frozen test holdout, train YOLO26, compare it with a bake-off and promote the winner. Name the promoted model in a /detect call and it answers in your classes."
+    "desc": "Export a YOLO dataset with a frozen test holdout, train YOLO26, compare it with a bake-off and promote the winner. Call /detect?model_name=<project>__<name> (in the default project, just <name>) and it answers in your classes."
   },
   {
     "title": "Photo library",
