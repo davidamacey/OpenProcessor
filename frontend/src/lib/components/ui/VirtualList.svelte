@@ -287,7 +287,12 @@
       focusedRow = index === null ? null : rowOfItem(rows, index);
     };
     const leave = (e: FocusEvent): void => {
-      if (!feed.contains(e.relatedTarget as Node | null)) focusedRow = null;
+      if (feed.contains(e.relatedTarget as Node | null)) return;
+      // Moving a row in the document takes the focus from it while Svelte renders, when no state may be
+      // written; by the next microtask the focus is where it stays.
+      queueMicrotask(() => {
+        if (!feed.contains(document.activeElement)) focusedRow = null;
+      });
     };
     feed.addEventListener('focusin', enter);
     feed.addEventListener('focusout', leave);

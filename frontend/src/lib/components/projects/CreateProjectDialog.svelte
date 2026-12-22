@@ -9,6 +9,7 @@
    * verbatim. The answer's served `warnings` toast.
    */
   import type { ProjectsAdmin } from '$lib/projects/projectsAdminController.svelte';
+  import { breaksSlugRule, slugRule } from '$lib/projects/slugRule';
   import { toastStore } from '$stores/toast.svelte';
   import Modal from '$components/Modal.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
@@ -59,15 +60,7 @@
     if (limits.reserved_slugs.includes(s)) return `"${s}" is reserved.`;
     if (limits.retired_slugs?.includes(s))
       return `"${s}" belonged to a deleted project and is retired.`;
-    let re: RegExp | null;
-    try {
-      re = new RegExp(limits.slug_pattern);
-    } catch {
-      re = null;
-    }
-    if (s.length < limits.slug_min || s.length > limits.slug_max || (re && !re.test(s))) {
-      return `Doesn't match the served rule (${limits.slug_min}–${limits.slug_max} characters, ${limits.slug_pattern}).`;
-    }
+    if (breaksSlugRule(s, limits)) return `Use ${slugRule(limits)}.`;
     return null;
   });
 
@@ -140,7 +133,7 @@
           </span>
         {:else if limits}
           <span class="mt-1 block text-caption text-fg-3">
-            {limits.slug_min}–{limits.slug_max} characters, {limits.slug_pattern}
+            {slugRule(limits)}
           </span>
         {/if}
       </label>
