@@ -27,6 +27,8 @@ ON_AND_BUILT = [
 ]
 LIB = f'{SLUG}-walk'
 L = f'/curation/projects/{LIB}'
+POSE_PROJECT = f'{SLUG}-pose'
+P = f'/curation/projects/{POSE_PROJECT}'
 STAGES_OFF_POSE = {'detect': True, 'pose': False, 'embed_frame': True}
 
 
@@ -71,6 +73,7 @@ class Library:
 
     def __init__(self, *, pose_boxes: bool = True) -> None:
         self.state = 'absent'
+        self.pose_state = 'absent'
         self.encoder = 'pe'
         self.pose = False
         self.ingested = 0
@@ -82,6 +85,11 @@ class Library:
         base_create = cast('Any', base[('POST', '/curation/projects')][1])
 
         def create(payload: str):
+            if json.loads(payload)['slug'] == POSE_PROJECT:
+                # the pose boxes are read back on the image routes, which a library does not serve
+                assert json.loads(payload)['kind'] == 'workspace', payload
+                self.pose_state = 'active'
+                return 202, {'project': {'slug': POSE_PROJECT, 'status': 'building'}}
             if json.loads(payload)['slug'] != LIB:
                 return base_create(payload)
             assert json.loads(payload)['kind'] == 'library', payload
@@ -92,6 +100,15 @@ class Library:
             if self.state != 'active':
                 return 404, {'detail': 'nf'}
             return 200, {'slug': LIB, 'status': 'active'}
+
+        def get_pose_project(_payload: str):
+            if self.pose_state != 'active':
+                return 404, {'detail': 'nf'}
+            return 200, {'slug': POSE_PROJECT, 'status': 'active'}
+
+        def delete_pose_project(_payload: str):
+            self.pose_state = 'deleted'
+            return 200, {'deleted': True}
 
         def delete_library(_payload: str):
             self.state = 'deleted'
@@ -138,12 +155,16 @@ class Library:
             ('DELETE', L): (200, delete_library),
             ('GET', f'{L}/library/encoder'): (200, get_encoder),
             ('PUT', f'{L}/library/encoder'): (200, put_encoder),
-            ('GET', f'{L}/processing'): (200, get_processing),
-            ('PUT', f'{L}/processing'): (200, put_processing),
             ('GET', f'{L}/ingest/status'): (200, lambda _p: (200, {'total': self.ingested})),
             ('POST', f'{L}/ingest/upload'): (200, upload),
-            ('GET', f'{L}/images'): (200, {'items': [{'image_id': 'i1'}]}),
-            ('GET', f'{L}/images/i1'): (200, image),
+            ('GET', P): (200, get_pose_project),
+            ('DELETE', P): (200, delete_pose_project),
+            ('GET', f'{P}/processing'): (200, get_processing),
+            ('PUT', f'{P}/processing'): (200, put_processing),
+            ('GET', f'{P}/ingest/status'): (200, lambda _p: (200, {'total': self.ingested})),
+            ('POST', f'{P}/ingest/upload'): (200, upload),
+            ('GET', f'{P}/images'): (200, {'items': [{'image_id': 'i1'}]}),
+            ('GET', f'{P}/images/i1'): (200, image),
         }
 
 
@@ -198,9 +219,13 @@ def test_every_model_that_is_on_and_built_is_loaded_and_called(fake, tmp_path, i
     assert ('GET', '/ready') in f.requests
     evidence = '\n'.join(by_name(data)['models_work']['evidence'])
     assert 'evictions counted by the server: 3' in evidence
-    # the two models no core route reaches run in one library ingest, chosen before the photo goes in
-    assert library.order == ['encoder', 'pose', 'ingest']
-    assert (library.encoder, library.state) == ('mobileclip', 'deleted')
+    # the two models no core route reaches run in one ingest each, chosen before the photo goes in
+    assert library.order == ['pose', 'ingest', 'encoder', 'ingest']
+    assert (library.encoder, library.state, library.pose_state) == (
+        'mobileclip',
+        'deleted',
+        'deleted',
+    )
 
 
 def test_an_ocr_route_that_answers_503_fails_the_phase_naming_the_ocr_detector(

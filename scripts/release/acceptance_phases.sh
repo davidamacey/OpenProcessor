@@ -374,8 +374,6 @@ ph_vlm_label() {
 # runs end to end, not that the model is any good.
 ph_confirm_labels() {
     local ids cid class_id n=0
-    ids="$(st_get crop_ids)"
-    [[ -n "$ids" ]] || fail "no crop ids (vlm_label did not run in this session)"
     api GET "${PROJECT_API}/classes"
     expect 200
     class_id="$(jqb '[.classes[]? | (.class_id // .id)] | .[0] // empty')"

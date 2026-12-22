@@ -31,7 +31,10 @@ inst_ca_env() { printf '%s\n' "SSL_CERT_FILE=$(inst_ca)" "NODE_EXTRA_CA_CERTS=$(
 V070_GPU=${UPGRADE_CARD:-2}
 INST_GPU=2
 SMALL_GPU=1
-SMALL_GPU_PLAN="engine=$SMALL_GPU,segmenter=$SMALL_GPU,vlm=$SMALL_GPU,trainer=$SMALL_GPU"
+# No catalog VLM fits a 12 GB card next to the frame engine (the installer refuses the tier there and names
+# --vlm-remote), so the small install has no vlm tier, and its acceptance run labels without one.
+SMALL_TIERS=core,cropwright,render,curation,trainer
+SMALL_GPU_PLAN="engine=$SMALL_GPU,trainer=$SMALL_GPU"
 # The fresh install holds the library and the projects side (INSTALLATION.md "Library, projects, or both"): the acceptance
 # run, the label-and-train walk (fe-ui-acceptance) and the workspace screens of fe-live need a workspace, a VLM and the
 # trainer, and a library-only install refuses a workspace (409 project_tiers_off). The example-wheel tier's second
@@ -317,12 +320,17 @@ _acceptance_flags() {
 # signs in as the owner too (with_owner): the phase uploaded_detector turns a model off, which a key may not.
 _fresh_acceptance() {
     local name=$1 dir=$2 url=$3 gpu=$4 report=$5
+    local omit=$ACCEPTANCE_OMIT_FRESH
     local -a flags=()
     mapfile -t flags < <(_acceptance_flags)
+    if [[ $name == op-r3-small ]]; then
+        flags=(--skip vlm_label)
+        omit+=,vlm_label,vlm_switch,vlm_live
+    fi
     step_sh acceptance 14400 "$(with_owner "$name" scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$url" \
         --project-name "$name" --install-dir "$dir" --models-dir "$dir/models" --project acc-r3 \
         --images-dir data/samples/coco_va --layout home --train-gpu "$gpu" "${flags[@]}" --report "$report")"
-    _acceptance_junit "$report" "$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"
+    _acceptance_junit "$report" "$(_acceptance_omit "$omit")"
 }
 
 tier_acceptance() {
@@ -444,7 +452,7 @@ _setup_small() {
     mapfile -t extra < <(_model_cache_args small)
     extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
-        --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$INST_TIERS" \
+        --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$SMALL_TIERS" \
         "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(small_url)/ready"
 }

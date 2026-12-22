@@ -314,7 +314,7 @@ def test_the_small_install_is_a_fresh_one_on_the_12_gb_card_and_goes_down_before
     assert _flag(line, '--footprint') == 'auto'
     assert _flag(line, '--executor') == 'auto'
     assert _flag(line, '--project') == 'op-r3-small'
-    assert _flag(line, '--gpu-plan') == 'engine=1,segmenter=1,vlm=1,trainer=1'
+    assert _flag(line, '--gpu-plan') == 'engine=1,trainer=1'
     heads = [ln for ln in full_plan.splitlines() if ln.startswith(('== tier ', '== stage '))]
     names = [ln.split()[2] for ln in heads]
     assert (
