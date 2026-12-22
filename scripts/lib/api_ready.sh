@@ -183,9 +183,32 @@ api_ready_wait() {
     done
 }
 
-# wait_http URL SECONDS [GREP_FIXED [CURL_FLAGS]] -- until 200 (and body contains GREP); -sS accepts any status
+# _wait_http_dead SERVICE -- why the service's container will not answer by waiting ("" when it may).
+_wait_http_dead() {
+    local row state="" code=0 id=""
+    row="$(dc ps -a --format json "$1" 2> /dev/null)" || return 0
+    [[ "$row" =~ \"State\":\"([a-z]+)\" ]] && state="${BASH_REMATCH[1]}"
+    [[ "$row" =~ \"ExitCode\":([0-9]+) ]] && code="${BASH_REMATCH[1]}"
+    case "$state" in
+        exited) echo "exited with code ${code}" ;;
+        restarting)
+            if ((code != 0)); then
+                echo "restarting after exit code ${code}"
+            elif [[ "$row" =~ \"ID\":\"([^\"]+)\" ]]; then
+                id="${BASH_REMATCH[1]}"
+                [[ "$(docker inspect --format '{{.State.OOMKilled}}' "$id" 2> /dev/null)" != true ]] \
+                    || echo "restarting after it ran out of memory"
+            fi
+            ;;
+    esac
+}
+
+# wait_http URL SECONDS [GREP_FIXED [CURL_FLAGS [CURL_CONFIG [COMPOSE_SERVICE]]]] -- until 200 (and body contains
+# GREP); -sS accepts any status. With a COMPOSE_SERVICE (the caller supplies dc) the wait also ends, showing the
+# container's last log lines, when that container has stopped or is crash looping (read every sixth poll).
 wait_http() {
-    local url="$1" secs="$2" want="${3:-}" waited=0 step body curlf="${4:--fsS}" cfg="${5:-}"
+    local url="$1" secs="$2" want="${3:-}" waited=0 step body curlf="${4:--fsS}" cfg="${5:-}" service="${6:-}"
+    local polls=0 dead
     local -a extra=()
     [[ -n "$cfg" ]] && extra=(-K "$cfg")
     local cap="${OP_HEALTH_TIMEOUT:-}"
@@ -202,5 +225,14 @@ wait_http() {
         step=$((secs - waited < 5 ? secs - waited : 5))
         sleep "$step"
         waited=$((waited + step))
+        polls=$((polls + 1))
+        if [[ -n "$service" ]] && ((polls % 6 == 0)); then
+            dead="$(_wait_http_dead "$service")"
+            if [[ -n "$dead" ]]; then
+                log_error "${service}: the container ${dead}, so ${url} will not answer; its last log lines:"
+                dc logs --no-color --tail 30 "$service" >&2 || true
+                return 1
+            fi
+        fi
     done
 }

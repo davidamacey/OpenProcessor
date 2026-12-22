@@ -215,6 +215,27 @@ def test_uninstall_targets_the_installs_own_project(shimmed: Shimmed, restore: R
     assert f'uninstalled project {PROJECT}' in result.stdout
 
 
+def test_uninstall_hands_the_model_cache_back_to_the_installing_user(
+    shimmed: Shimmed, restore: Restore
+) -> None:
+    """The `vlm` service writes its hub cache as root: without this a later delete needs sudo."""
+    restore('installed', shimmed)
+    reset_mutations(shimmed)
+    cache = shimmed.root / 'inst' / 'cache'
+    (cache / 'vllm').mkdir(parents=True, exist_ok=True)
+    result = shimmed.run(
+        ['--uninstall', '--purge-data', '--unattended', '--dir', 'inst'], OP_CONFIRM_PURGE=PROJECT
+    )
+    assert result.returncode == 0, result.stderr
+    calls = shimmed.mutating_docker_calls()
+    (handback,) = [ln for ln in calls if '--entrypoint chown' in ln]
+    assert handback.startswith(f'docker run --rm --user 0 -v {cache}:/d ')
+    assert f' -R {os.getuid()}:{os.getgid()} ' in handback
+    assert '/d/vllm' in handback
+    down = next(i for i, ln in enumerate(calls) if ' down ' in ln)
+    assert down < calls.index(handback)
+
+
 def test_uninstall_project_flag_must_match(shimmed: Shimmed, restore: Restore) -> None:
     restore('installed', shimmed)
     reset_mutations(shimmed)
