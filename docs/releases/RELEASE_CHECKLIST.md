@@ -151,7 +151,7 @@ their result. The `shots` phase needs `render_detect_hero.py` and the `--round-i
 | Command | What it does |
 |---|---|
 | `scripts/test/round.sh --phase speed --out <out>` | tiers `speed-image`, `speed-video`, `leak-check`, `leak-check-small`: the image cells on both executors with their per-stage tables, the video passes at 1, 6 and 16 slots, the repeated-load memory check on the fresh install and on a 12 GB install the phase makes and takes down. Results in `artifacts_local/reports/speed_prelim_<date>/`, never committed |
-| `scripts/test/round.sh --phase shots --out <out>` | the three screenshot scripts and `render_detect_hero.py --check`, into `<out>/shots/`; look at every image before one is committed |
+| `scripts/test/round.sh --phase shots --out <out>` | the three screenshot scripts and `render_detect_hero.py --check`, into `<out>/shots/`; the states the install cannot render are listed as not captured ([which and why](../../docs-site/docs/developer-guide/screenshots.mdx)); look at every image before one is committed |
 | `scripts/test/round.sh --phase owner-stack --out <out>` | `scripts/release/owner_stack.sh` with the round's release bundle and images, one card, its own project and ports; the stack stays up |
 
 The speed runs time a shared host, so they refuse to start until `OP_R3_QUIET_ACK` in the round inputs names the

@@ -3,8 +3,8 @@
 
 from __future__ import annotations
 
-import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -216,10 +216,25 @@ def test_the_shots_phase_runs_the_three_captures_and_checks_the_hero(tmp_path: P
     assert 'OP_LIVE_OWNER_EMAIL=' in docs
     assert 'keys/op-r3-inst/owner.password' in docs
     assert 'SSL_CERT_FILE=' in docs
-    # the demo account, never the owner: capture_user_screenshots.py refuses an owner session
+    # only the states the install renders, the seeded workspace read for both its own pages and its import
+    assert '--needs project import config throwaway ' in docs
+    assert '--project r3-ws --import-project r3-ws ' in docs
+    # the seeded workspace and library are the owner's, and only a project's members open it
     (user,) = [line for line in lines if 'capture_user_screenshots.py' in line]
-    assert 'keys/op-r3-inst/demo.password' in user
-    assert 'owner.password' not in user
+    assert 'keys/op-r3-inst/owner.password' in user
+    assert '--round-install' in user
+    # the states that need a write get it first, after the app pictures (their switchers list every project)
+    order = [
+        'capture_user_screenshots.py',
+        'docs_screenshot_fixtures.py config',
+        'docs_screenshot_fixtures.py setup',
+        'docs_screenshot_fixtures.py bulk',
+        'capture_docs_screenshots.py',
+    ]
+    found = [next(i for i, ln in enumerate(lines) if tool in ln) for tool in order]
+    assert found == sorted(found)
+    (backend,) = [line for line in lines if 'capture_backend_screens.py' in line]
+    assert '--mlflow http://127.0.0.1:4709 ' in backend
     assert done.stdout.rstrip().endswith('plan errors: 0')
 
 
@@ -242,6 +257,10 @@ echo "${0##*/} $*" >> "$STUB_LOG"
 case "${0##*/} $*" in
     "docker ps"*) echo engine123 ;;
     "nvidia-smi"*) echo GPU-0000 ;;
+    *"docs_screenshot_fixtures.py setup"*) echo "  POST /projects -> 202"; echo "export COMBINE_JOB_ID=job-1" ;;
+    *"docs_screenshot_fixtures.py bulk"*) echo "export BULK_RUN_PROJECT=cwlife-run BULK_FAIL_PROJECT=cwlife-fail" ;;
+    *"docs_screenshot_fixtures.py slugs"*) echo r3-lib,r3-ws ;;
+    *capture_docs_screenshots.py*) echo "job=${COMBINE_JOB_ID:-} bulk=${BULK_RUN_PROJECT:-}" >> "$STUB_LOG" ;;
 esac
 """
 
@@ -275,6 +294,8 @@ def stubbed_run(tmp_path: Path, call: str, inputs: dict[str, str]) -> list[str]:
         folder.mkdir(parents=True)
         (folder / 'docker-compose.yml').write_text('services: {}\n')
     (out / 'keys/op-r3-inst/owner.key').write_text('key-inst')
+    (out / 'keys/op-r3-inst/owner.email').write_text('owner@example.test')
+    (out / 'keys/op-r3-inst/owner.password').write_text('pw-owner')
     (out / 'keys/op-r3-small/owner.key').write_text('key-small')
     log = tmp_path / 'stub.log'
     done = release_shell(
@@ -330,21 +351,51 @@ def test_the_speed_steps_run_as_written(tmp_path: Path) -> None:
     assert '--metrics-url http://127.0.0.1:5113/metrics' in leak
 
 
+def test_the_shots_allowlist_names_the_projects_the_round_makes(tmp_path: Path) -> None:
+    done = release_shell(tmp_path, 'printf "%s\\n" "$SHOTS_PUBLIC"', {})
+    pattern = re.compile(done.stdout.splitlines()[0])
+
+    made = [
+        'default',
+        'r3-lib',
+        'r3-ws',
+        'r3-ws-imp',
+        'wheels',
+        'coco-editors',
+        'cwlife-merged-1700000000',
+        'b-1a2b3c-coco-val',
+        'cmp-s1-r3-rust-default-1-1700000000',
+    ]
+    assert [slug for slug in made if not pattern.fullmatch(slug)] == []
+    # a UI acceptance project may hold the owner's photos; anything the round did not name fails the pages
+    others = ('ui-acc-1', 'setp200', 'b-family-coco-val', 'cmp-setp-r3-1', 'holiday')
+    assert [slug for slug in others if pattern.fullmatch(slug)] == []
+
+
 def test_the_shots_steps_run_as_written(tmp_path: Path) -> None:
-    state = tmp_path / 'round/seed/accounts/state/people.json'
-    state.parent.mkdir(parents=True)
-    state.write_text(
-        json.dumps({'people': {'b': {'email': 'demo@example.test', 'password': 'pw-1'}}})
-    )
     calls = stubbed_run(tmp_path, 'release_shots', {})
 
-    password = tmp_path / 'round/keys/op-r3-inst/demo.password'
-    assert password.read_text().strip() == 'pw-1'
-    assert password.stat().st_mode & 0o077 == 0
+    out = tmp_path / 'round'
     (app,) = [c for c in calls if 'capture_user_screenshots.py' in c]
-    assert '--email demo@example.test ' in app
-    assert 'pw-1' not in app
-    assert not any('key-inst' in c or 'pw-1' in c for c in calls)
+    assert '--email owner@example.test ' in app
+    assert not any('key-inst' in c or 'pw-owner' in c for c in calls)
+    (bulk,) = [c for c in calls if 'docs_screenshot_fixtures.py bulk' in c]
+    assert '--folder /data/seed/library ' in bulk
+    assert bulk.endswith('--container engine123')
+    (docs,) = [c for c in calls if 'capture_docs_screenshots.py' in c]
+    assert docs.endswith('--public-projects r3-lib,r3-ws')
+    # what the fixture steps printed reaches the capture
+    assert 'job=job-1 bulk=cwlife-run' in calls
+    # the round passes no option a capture script does not have
+    scripts = REPO / 'frontend' / 'scripts'
+    for name, line in (('capture_user_screenshots', app), ('capture_docs_screenshots', docs)):
+        help_text = subprocess.run(
+            [sys.executable, str(scripts / f'{name}.py'), '--help'],
+            capture_output=True, text=True, check=True, timeout=60,
+        ).stdout  # fmt: skip
+        unknown = [w for w in line.split() if w.startswith('--') and w not in help_text]
+        assert not unknown, (name, unknown)
+    assert (out / 'status.tsv').read_text() == 'shots\t0\n'
 
 
 def bundle(tmp_path: Path) -> Path:
