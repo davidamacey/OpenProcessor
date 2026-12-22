@@ -368,6 +368,7 @@ class AndroidGate(PhoneGate):
         expect('left on the phone', left, ['NEW_000.jpg', 'NEW_001.jpg', 'NEW_002.jpg'])
         expect('offered', offered, len(self.on_phone) - 3)
         self.on_phone = {name: self.on_phone[name] for name in left}
+        self.phone.tap('Back')
         self.press_back_up_now()
         time.sleep(8)
         self.open_deleting()
