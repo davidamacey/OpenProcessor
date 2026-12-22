@@ -48,6 +48,7 @@ TIMEOUT_SECONDS: Final = 20
 MAX_REDIRECTS: Final = 3
 MAX_RESPONSE_BYTES: Final = 4 * ics_fetch.MAX_BYTES
 MAX_CALENDARS: Final = 50
+ADDRESS_RULE: Final = 'A CalDAV server needs a public https address.'
 DavCode = Literal[
     'caldav_auth_failed',
     'caldav_unreachable',
@@ -135,8 +136,12 @@ class GuardedAdapter(HTTPAdapter):
 def _refused_address(exc: ics_fetch.FetchError) -> DavError:
     """The refusal of the address rule as a CalDAV one: a name that does not resolve is an unreachable server."""
     if exc.code == 'calendar_url_denied':
-        return DavError('calendar_url_denied', 'this address cannot be used')
-    return DavError('caldav_unreachable', 'the server could not be reached')
+        return DavError(
+            'calendar_url_denied', f'this address cannot be used: {exc.why}. {ADDRESS_RULE}'
+        )
+    return DavError(
+        'caldav_unreachable', f'the server could not be reached: {exc.why}. {ADDRESS_RULE}'
+    )
 
 
 def _translate(exc: BaseException, guard: GuardedAdapter) -> DavError:
