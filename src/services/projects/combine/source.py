@@ -25,6 +25,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_layers import split_claims
 from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import to_wire
+from src.services.projects.combine.corrections import effective_capture
 
 
 if TYPE_CHECKING:
@@ -194,6 +195,15 @@ def _photo(row: Any, items: tuple[SourceItem, ...], provenance: Sequence[Any]) -
     )
 
 
+def _rows_of(
+    photo: SourcePhoto, extra: Mapping[str, Sequence[Mapping[str, Any]]]
+) -> dict[str, list[Mapping[str, Any]]]:
+    """The photo's side rows by table, its capture row holding what a person set on it."""
+    rows = {t: [r for r in rs if r['photo_key'] == photo.photo_key] for t, rs in extra.items()}
+    rows['photo_capture'] = effective_capture(rows['photo_capture'], rows.pop('photo_state'))
+    return rows
+
+
 async def _vectors(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -309,11 +319,7 @@ async def _read(
         i.keys.item_key: replace(i, results=_item_results(i.keys.item_key, results)) for i in kept
     }
     photos = [
-        replace(
-            p,
-            items=tuple(full[i.keys.item_key] for i in p.items),
-            rows={t: [r for r in rs if r['photo_key'] == p.photo_key] for t, rs in extra.items()},
-        )
+        replace(p, items=tuple(full[i.keys.item_key] for i in p.items), rows=_rows_of(p, extra))
         for p in photos
     ]
     vectors: dict[Target, SourceVectors] = {}

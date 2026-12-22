@@ -320,7 +320,12 @@ class _Writer:
             for r in p.rows.get('photo_derivatives', ())
         ]
         capture = [
-            item_copy.capture_of(r, self.ctx.location_policy, photo_key=self.tkeys[p.photo_key])
+            item_copy.capture_of(
+                # a row made for what a person set names the job's analyser
+                {**r, 'analyser_id': r['analyser_id'] or self.ctx.proposed_analyser},
+                self.ctx.location_policy,
+                photo_key=self.tkeys[p.photo_key],
+            )
             for p in self.plan.new
             for r in p.rows.get('photo_capture', ())
         ]
