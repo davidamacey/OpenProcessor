@@ -263,7 +263,10 @@ def test_analyze_on_a_full_card_is_a_typed_503(
     detail = resp.json()['detail']
     assert detail['error'] == 'model_memory_full'
     assert (detail['needed_mib'], detail['free_mib']) == (1444, 1212)
-    assert detail['resident'] == ['arcface_w600k_r50', 'scrfd_10g_bnkps']
+    assert [(m['name'], m['evictable'], m['held_by']) for m in detail['resident']] == [
+        ('arcface_w600k_r50', False, 'in_use'),
+        ('scrfd_10g_bnkps', False, 'in_use'),
+    ]
 
 
 def test_a_full_card_whose_models_cannot_be_read_names_none(

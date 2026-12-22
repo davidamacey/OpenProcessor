@@ -16,9 +16,12 @@ import time
 from typing import TYPE_CHECKING
 
 from src.clients import engine_control, model_residency
+from src.config.settings import TritonModelConfig
 from src.core.exceptions import RequestRejectedError
-from src.schemas.curation.config_common import error_body
+from src.domain import model_sets
+from src.schemas.curation.config_common import ResidentModel, error_body
 from src.services.models import idle_unload as rules
+from src.services.models.server_status import read_engine_memory
 from src.services.server_settings import store as server_settings_store
 
 
@@ -36,6 +39,38 @@ async def _room(control: rules.RoomControl, wanted: str, keep: Collection[str]) 
 async def make_room(wanted: str, keep: Collection[str]) -> list[str]:
     """The :class:`~src.clients.model_residency.MakeRoom` policy of the async callers."""
     return await _room(engine_control.EngineControl(), wanted, keep)
+
+
+async def resident_models(keep: Collection[str]) -> list[ResidentModel]:
+    """Each model the engine holds loaded, its size and whether :func:`make_room` could take it for a call
+    that keeps ``keep``.
+
+    Raises:
+        EngineControlError: the engine cannot be asked.
+    """
+    control = engine_control.EngineControl()
+    ready = sorted({row['name'] for row in await control.index() if row['state'] == 'READY'})
+    memory = await read_engine_memory()
+    held: list[ResidentModel] = []
+    for name in ready:
+        use = rules.use_from_statistics(await control.statistics(name))
+        held_by = None
+        if name in keep:
+            held_by = 'in_callers_list'
+        elif rules.in_use(use.last_inference_ms, time.time()):
+            held_by = 'in_use'
+        size = None if memory is None else memory.model_bytes.get(name)
+        entry = model_sets.entry_of(name, encoder=TritonModelConfig.CORE_ENCODER)
+        held.append(
+            ResidentModel(
+                name=name,
+                mib=None if size is None else -(-size // (1024 * 1024)),
+                model_set=entry.model_set,
+                evictable=held_by is None,
+                held_by=held_by,
+            )
+        )
+    return held
 
 
 def make_room_sync(url: str) -> model_residency.MakeRoomSync:

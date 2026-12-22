@@ -17447,7 +17447,7 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ResidentModel"
                 },
                 "type": "array"
               },
@@ -71922,6 +71922,69 @@
           "data"
         ],
         "title": "ResetLine",
+        "type": "object"
+      },
+      "ResidentModel": {
+        "description": "One model the engine holds loaded, on a ``model_memory_full`` refusal.",
+        "properties": {
+          "evictable": {
+            "description": "Whether the refused call could have taken it off the card.",
+            "title": "Evictable",
+            "type": "boolean"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_callers_list",
+                  "in_use"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it could not: a model of the refused call itself, or one used (or loaded) moments ago.",
+            "title": "Held By"
+          },
+          "mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MiB the engine reports for the model on the card; null when it does not say.",
+            "title": "Mib"
+          },
+          "model_set": {
+            "enum": [
+              "library_ingest",
+              "box_vectors",
+              "plates",
+              "poses",
+              "other_family",
+              "detectors"
+            ],
+            "title": "Model Set",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mib",
+          "model_set",
+          "evictable",
+          "held_by"
+        ],
+        "title": "ResidentModel",
         "type": "object"
       },
       "ResolveNewClassCreate": {

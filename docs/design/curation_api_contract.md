@@ -151,7 +151,7 @@ failures of a request body are the standard FastAPI `422` list.
 | `429` | `probe_busy` (VLM endpoint probe), `test_busy` (test-on-crop) |
 | `500` | `internal_isolation_error` (a cross-project access was refused), `path_escape` |
 | `502` | `vlm_transport_error`, `segmenter_error`, `detector_error`, a model load refusal on promote |
-| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), a database outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
+| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), a database outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored), `model_memory_full` (the card cannot hold a model the call needs, `Retry-After`) |
 | `504` | `test_timeout` |
 
 **An uploaded `.pt` is checked twice.** `POST /models/upload` and `POST /models/{model_name}/export` answer
@@ -2595,6 +2595,11 @@ Deployment-wide, administrators only. Wire models: `src/schemas/model_catalog.py
   `model_name`, `POST /models/{model_name}/load`, `POST /models/{model_name}/test`, and the activation of an
   ingest or region profile that runs it (`force` does not bypass it). The promoted-model reload, and what a
   GPU claim puts back, skip a model that is off.
+- `503 model_memory_full` carries `needed_mib` and `free_mib` (each absent when the engine does not say) and
+  `resident[]` (absent when the engine cannot be asked): each loaded model with `name`, `mib` (`null` when
+  unknown), `model_set`, `evictable` and `held_by`, which is `in_callers_list` (a model of the refused call
+  itself), `in_use` (used or loaded in the last 30 s) or `null` for an evictable one. The API turns no model
+  off by itself.
 
 ## Bake-off
 

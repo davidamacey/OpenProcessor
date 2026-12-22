@@ -283,6 +283,11 @@ class RoomControl(Protocol):
         ...
 
 
+def in_use(last_inference_ms: int, now: float) -> bool:
+    """Whether a model was used, or loaded, too recently to be unloaded to make room."""
+    return now - last_inference_ms / 1000.0 < EVICT_IDLE_FLOOR_S
+
+
 async def make_room(
     control: RoomControl,
     wanted: str,
@@ -305,7 +310,7 @@ async def make_room(
     idle: list[tuple[int, str]] = []
     for name in (ready & set(candidates)) - set(keep) - {wanted}:
         last_ms = use_from_statistics(await control.statistics(name)).last_inference_ms
-        if now - last_ms / 1000.0 >= EVICT_IDLE_FLOOR_S:
+        if not in_use(last_ms, now):
             idle.append((last_ms, name))
     for _last_ms, name in sorted(idle):
         try:

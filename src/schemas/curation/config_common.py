@@ -15,6 +15,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, Field, model_validator
 
 from src.domain.display_names import pack_display_name
+from src.domain.model_sets import ModelSet
 from src.schemas.curation.dataset_issue import DatasetIssueWire
 from src.utils.issue_ids import stamp_issue_ids
 
@@ -554,6 +555,24 @@ class AuditGateClass(BaseModel):
     precision: float | None = Field(description='Audited detector precision; null with none.')
 
 
+class ResidentModel(BaseModel):
+    """One model the engine holds loaded, on a ``model_memory_full`` refusal."""
+
+    name: str
+    mib: int | None = Field(
+        description='MiB the engine reports for the model on the card; null when it does not say.'
+    )
+    model_set: ModelSet
+    evictable: bool = Field(
+        description='Whether the refused call could have taken it off the card.'
+    )
+    held_by: Literal['in_callers_list', 'in_use'] | None = Field(
+        description=(
+            'Why it could not: a model of the refused call itself, or one used (or loaded) moments ago.'
+        )
+    )
+
+
 class ConfigErrorDetail(BaseModel):
     """The ``detail`` body of every project/config-store route's 4xx/5xx.
 
@@ -639,10 +658,10 @@ class ConfigErrorDetail(BaseModel):
     classes: list[AuditGateClass] | None = None
     promote_min_precision: float | None = None
     # 503 model_memory_full: the MiB the refused load asked for and the MiB left for it (each absent when
-    # the engine does not say), and the models the engine holds loaded (absent when it cannot be asked).
+    # the engine does not say), and each model the engine holds loaded (absent when it cannot be asked).
     needed_mib: int | None = None
     free_mib: int | None = None
-    resident: list[str] | None = None
+    resident: list[ResidentModel] | None = None
 
 
 class ApiErrorResponse(BaseModel):
