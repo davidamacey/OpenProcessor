@@ -493,6 +493,18 @@ def test_a_gpu_need_is_met_by_a_card_the_query_form_finds(rnd: Round) -> None:
     (rnd.out / '.built' / 'archive-gpu').write_text('')
     done = rnd.run('--only', 'native-parity-real')
     assert done.returncode != 3, done.stdout + done.stderr
+
+
+def test_the_gpu_need_of_a_device_tier_is_the_device_card(rnd: Round) -> None:
+    """Card 0 holds other work on the host: neither the preflight nor the tier may ask for it."""
+    only_card_2 = '#!/bin/bash\n[[ $1 == -i && $2 == 2 ]] && echo 2 && exit 0\n[[ $1 == -i ]] && exit 6\nexit 0\n'
+    make_executable(rnd.bin / 'nvidia-smi', only_card_2)
+    (rnd.out / '.built' / 'archive-gpu').write_text('')
+    done = rnd.run('--only', 'native-parity-real', OP_ROUND_DEVICE_CARD='2')
+    assert done.returncode != 3, done.stdout + done.stderr
+    assert 'run_real.py --gpu 2 ' in (rnd.out / 'native-parity-real.log').read_text().replace(
+        '\\', ''
+    )
     assert 'NOT RUN' not in (rnd.out / 'native-parity-real.log').read_text(), (
         done.stdout + done.stderr
     )

@@ -272,6 +272,12 @@ excluded_collect_ids() {
 # tier_active TIER: selected and not excluded (what a stack is brought up for).
 tier_active() { tier_selected "$1" && [[ -z $(tier_excluded_reason "$1") ]]; }
 
+# need_card TIER N: the card a `gpu:N` need of the tier stands for. tiers.toml names card 0 for the device tests (the
+# gpu0 track); the round runs them on DEVICE_CARD. Every other tier's need is the card it names.
+need_card() {
+    if [[ $2 == 0 && $(tier_get "$1" round) == gpu0 ]]; then printf '%s\n' "$DEVICE_CARD"; else printf '%s\n' "$2"; fi
+}
+
 check_needs() {
     local tier=$1 need name
     [[ -z $NODE_BLOCKED ]] || {
@@ -321,7 +327,7 @@ check_needs() {
                 fi
                 ;;
             gpu:*)
-                name=${need#gpu:}
+                name=$(need_card "$tier" "${need#gpu:}")
                 nvidia-smi -i "$name" --query-gpu=index --format=csv,noheader > /dev/null 2>&1 || {
                     echo "GPU $name is not there"; return 0
                 }

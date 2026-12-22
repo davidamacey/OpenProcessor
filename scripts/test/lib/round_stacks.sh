@@ -103,22 +103,22 @@ _stack_pytest() {
     step_sh pytest "$timeout_s" "$(_stack_exports "$name" "$base" "$overlays"); export ${_stack_env:+$_stack_env }OP_API_KEY=\"\$(< $(printf '%q' "$(keys_dir "$name")")/owner.key)\"; $(ids_collect_text "$CUR_TIER" "$paths" "$expr") && exec \"$PY\" -m pytest $paths -q --no-cov -rs -p no:cacheprovider -m '$expr' --junitxml='$junit' $*"
 }
 
-# -- GPU 0, phase 1 ------------------------------------------------------------------------------------------
+# -- the device card, phase 1 ------------------------------------------------------------------------------------------
 
-# The device tests of the Rust engine on card 0 from the one all-features archive, with the inputs of the host
+# The device tests of the Rust engine on DEVICE_CARD from the one all-features archive, with the inputs of the host
 # (gpu_device_tests.sh, plan 20 decision 7 and 8; its own JUnit file is the tier's). The ids are those the runner runs:
 # its ignored card tests only, under its own filter (its packages less the carved-out writers), read from the runner so
 # the two cannot drift.
 tier_rust_gpu_device() {
     ids_nextest gpu gpu-device only "$("$ROOT/scripts/test/gpu_device_tests.sh" --print-filter 2> /dev/null)"
     CUR_DIR=$ROOT
-    step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
+    step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu $DEVICE_CARD --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
 }
 
 # The real-weights writers of every native model and the judges that compare them (plan 20 R-P1): one JUnit case
 # per model from the judge's exit code (run_real.py, lane v8-ti-parity).
 tier_native_parity_real() {
-    step run-real 14400 "$PY" scripts/native_parity/run_real.py --gpu 0 --env-file "$INPUTS_FILE" \
+    step run-real 14400 "$PY" scripts/native_parity/run_real.py --gpu "$DEVICE_CARD" --env-file "$INPUTS_FILE" \
         --archive "$OUT/archives/gpu.tar.zst" --junit "$OUT/$(tier_get native-parity-real junit)"
 }
 

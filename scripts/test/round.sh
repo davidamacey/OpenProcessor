@@ -39,6 +39,9 @@
 # codes, the partition of tests into tiers) and the cleanup (stacks and installs down, cargo clean). An interrupt or a
 # failure runs the same teardown. The fresh install stays up while fe-ui-acceptance waits for its second stage; after it,
 # `--only fe-ui-acceptance --ui-stage apply` and then `--phase 4` judge the whole round.
+# OP_ROUND_DEVICE_CARD=N (environment, default 0) is the card of the device tests: their TensorRT engines, the
+# tiers rust-gpu-device and native-parity-real and their `gpu:0` need. Where N is a card another node uses (1: the
+# stacks and the small install, 2: the fresh install), that node waits for the device tests.
 # Environment set for every tier: OP_GATE_STRICT=1 (an unlisted skip fails), CARGO_TARGET_DIR (the round's own
 # folder: <cargo cache folder>/round3, the folder is ROUND_CARGO_ROOT or git config op.cargoScratch), OP_SECRETS_DIR (the main checkout's secrets). Every step has a timeout.
 # A red is never retried into green: it goes to the fix lane and the next round runs what it touched.
@@ -60,6 +63,11 @@ PREFLIGHT_ONLY=0
 ONLY=()
 PHASE=""
 MAC_HOST=macstudio
+DEVICE_CARD=${OP_ROUND_DEVICE_CARD:-0}
+[[ $DEVICE_CARD =~ ^[0-9]+$ ]] || {
+    echo "round.sh: OP_ROUND_DEVICE_CARD is a card number, not '$DEVICE_CARD'" >&2
+    exit 2
+}
 DEVICE_UDID=""
 TEAM_ID=""
 UI_STAGE=""
@@ -165,6 +173,15 @@ source "$LIB/round_install.sh"
 source "$LIB/round_preflight.sh"
 
 load_tiers
+
+# the device tests share their card with these nodes (round_core.sh, NODE_AFTER)
+case $DEVICE_CARD in
+    1)
+        NODE_AFTER['engines-0']+=" engines-1"
+        NODE_AFTER['stack-gpu']+=" gpu0"
+        ;;
+    2) NODE_AFTER['fresh-setup']+=" gpu0" ;;
+esac
 
 declare -A PHASE_TRACKS=(
     [0]="build"

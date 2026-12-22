@@ -433,3 +433,83 @@ def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_pa
     assert len(back) == 1
     assert f' {cache}/v070 ' in back[0]
     assert f'{cache}/fresh' not in back[0], 'nothing writes a cache that another install is using'
+
+
+# -- the device tests' card (OP_ROUND_DEVICE_CARD) -------------------------------------------------------------------
+
+
+def device_plan(sandbox: Path, card: str, only: str) -> str:
+    done = subprocess.run(
+        [
+            'bash',
+            str(sandbox / 'scripts' / 'test' / 'round.sh'),
+            '--dry-run',
+            '--out',
+            str(sandbox / 'out'),
+            '--only',
+            only,
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=110,
+        env={
+            **os.environ,
+            'OP_ROUND_DEVICE_CARD': card,
+            'ROUND_CARGO_ROOT': str(sandbox / 'cargo'),
+        },
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def waits(plan: str, node: str) -> list[str]:
+    line = next(ln for ln in plan.splitlines() if ln.startswith(f'== node {node} '))
+    return line.split('after: ', 1)[1].rstrip(')').split(', ')
+
+
+DEVICE_TIERS = 'rust-gpu-device,native-parity-real'
+
+
+def test_the_device_tests_run_on_the_card_the_environment_names(sandbox: Path) -> None:
+    lines = [ln.replace('\\', '') for ln in command_lines(device_plan(sandbox, '2', DEVICE_TIERS))]
+    engines = next(ln for ln in lines if ln.startswith('[build-engines-0] '))
+    assert 'build_test_engines.sh --card 2 ' in engines
+    runner = next(ln for ln in lines if ln.startswith('[rust-gpu-device] runner:'))
+    assert 'gpu_device_tests.sh --gpu 2 ' in runner
+    parity = next(ln for ln in lines if ln.startswith('[native-parity-real] run-real:'))
+    assert 'run_real.py --gpu 2 ' in parity
+
+
+def test_the_fresh_install_waits_for_the_device_tests_that_share_its_card(sandbox: Path) -> None:
+    plan = device_plan(sandbox, '2', DEVICE_TIERS + ',acceptance')
+    assert 'gpu0' in waits(plan, 'fresh-setup')
+    assert 'gpu0' not in waits(
+        device_plan(sandbox, '0', DEVICE_TIERS + ',acceptance'), 'fresh-setup'
+    )
+
+
+def test_on_the_stack_card_the_device_tests_run_alone_and_the_engines_are_built_once(
+    sandbox: Path,
+) -> None:
+    plan = device_plan(sandbox, '1', 'rust-gpu-device,py-gpu,acceptance-small')
+    assert 'gpu0' in waits(plan, 'stack-gpu')
+    assert 'engines-1' in waits(plan, 'engines-0')
+    builds = [ln for ln in command_lines(plan) if 'build_test_engines.sh' in ln]
+    assert len(builds) == 1
+    assert '--card 1 ' in builds[0].replace('\\', '')
+    alone = device_plan(sandbox, '1', 'rust-gpu-device')
+    assert 'build_test_engines.sh --card 1 ' in alone.replace('\\', '')
+
+
+def test_the_device_card_is_a_card_number(sandbox: Path) -> None:
+    done = subprocess.run(
+        ['bash', str(sandbox / 'scripts' / 'test' / 'round.sh'), '--dry-run'],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=110,
+        env={**os.environ, 'OP_ROUND_DEVICE_CARD': 'two'},
+    )
+    assert done.returncode == 2
+    assert 'OP_ROUND_DEVICE_CARD' in done.stderr

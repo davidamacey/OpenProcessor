@@ -350,7 +350,8 @@ pf_gpus() {
     done < <(
         {
             for tier in $(tier_names); do
-                tier_selected "$tier" && tier_get "$tier" needs | sed -n 's/^gpu://p'
+                tier_selected "$tier" || continue
+                for n in $(tier_get "$tier" needs | sed -n 's/^gpu://p'); do need_card "$tier" "$n"; done
             done
         } | sort -u
     )
