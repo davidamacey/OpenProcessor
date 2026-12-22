@@ -82,6 +82,19 @@ def test_an_external_dependency_is_not_a_member_edge(tmp_path: Path) -> None:
     assert scope(tmp_path, 'engine/crates/lone/Cargo.toml').packages == ['lone']
 
 
+def test_a_tracked_model_config_selects_the_crate_that_parses_it(tmp_path: Path) -> None:
+    meta = metadata(tmp_path)
+    meta['packages'].append(
+        {
+            'name': 'frame_engine',
+            'manifest_path': str(tmp_path / 'engine/crates/frame_engine/Cargo.toml'),
+            'dependencies': [],
+        }
+    )
+    got = ca.decide(['models/yolo26_small_trt/config.pbtxt'], tmp_path, meta)
+    assert got.packages == ['frame_engine']
+
+
 def test_the_longest_crate_directory_owns_a_nested_file(tmp_path: Path) -> None:
     meta = metadata(tmp_path)
     meta['packages'].append(

@@ -42,7 +42,7 @@ The rules:
    sources and manifests under ``engine/kernels/`` are such files).
 4. No effect on a Rust run: ``engine/deny.toml``, ``engine/rustfmt.toml`` (their own hooks run), a
    ``.md`` file outside a crate, and ``engine/video_engine/`` (not a Cargo member). Files outside
-   ``engine/`` are ignored.
+   ``engine/`` are ignored, except the inputs a crate's tests read (``REPO_INPUTS``).
 5. A merge in progress (``MERGE_HEAD`` exists): pre-commit hands the hooks the files that differ from
    either parent (``get_conflicted_files`` in pre-commit's ``git.py``, ``git diff -m <tree> HEAD
    MERGE_HEAD``). The diff against the second parent is the mainline's own earlier work (already
@@ -99,6 +99,11 @@ TEST_INPUTS: dict[str, tuple[str, ...]] = {
     f'{ENGINE}/crates/frame_engine/tests/golden/*': ('op_api', 'op_media'),
     f'{ENGINE}/crates/op_media/tests/goldens/*': ('op_phone_core',),
     f'{ENGINE}/crates/ppocr_rs/benches/support/*': ('vit_rs',),
+}
+# Files outside ``engine/`` that a crate's tests read.
+REPO_INPUTS: dict[str, tuple[str, ...]] = {
+    # frame_engine/tests/repository_configs.rs parses every tracked model config against its golden table
+    'models/*/config.pbtxt': ('frame_engine',),
 }
 
 
@@ -220,6 +225,7 @@ def scope_of(files: list[str], packages: list[Package]) -> Scope:
     readers: set[str] = set()
     for raw in files:
         path = _normal(raw)
+        readers |= _readers(path, REPO_INPUTS) & members
         if not path.startswith(f'{ENGINE}/') or path in NO_RUST_EFFECT_FILES:
             continue
         if path.startswith(NO_RUST_EFFECT_DIRS):
@@ -234,7 +240,7 @@ def scope_of(files: list[str], packages: list[Package]) -> Scope:
             readers |= _readers(path, TEST_INPUTS) & members
         elif not path.endswith('.md'):
             return Scope(workspace=True, reason=f'{path} belongs to no crate')
-    if not changed:
+    if not changed and not readers:
         return Scope(reason='no file needs a Rust run')
     closure = sorted(dependents_closure(changed, packages) | readers)
     libraries = {pkg.name for pkg in packages if pkg.has_library}
