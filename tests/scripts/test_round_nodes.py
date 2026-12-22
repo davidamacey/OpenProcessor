@@ -15,6 +15,7 @@ from tests.scripts.test_round_sh import (
     SCRIPTS,
     _flag,
     _stage_lines,
+    command_lines,
     make_sandbox,
     plan_lines,
     run_round,
@@ -123,6 +124,38 @@ def test_every_tier_starts_after_what_it_needs_is_built() -> None:
 
 def node_lines(plan: str) -> dict[str, str]:
     return {ln.split()[2]: ln for ln in plan.splitlines() if ln.startswith('== node ')}
+
+
+def test_every_node_that_runs_the_images_waits_for_their_scan() -> None:
+    after, needs = bash_table('NODE_AFTER'), bash_table('NODE_NEEDS')
+    nodes = {
+        t['round']
+        for t in ROUND_TIERS
+        if any(n == 'images' or n.startswith('install:') for n in t['needs'])
+    }
+    assert len(nodes) >= 7
+    for node in nodes:
+        assert 'scan' in before(after, node), node
+        assert 'scan' in needs[node], node
+
+
+def test_a_node_that_takes_a_card_over_names_the_stacks_that_must_be_down_first() -> None:
+    takes = bash_table('NODE_TAKES_OVER')
+    assert takes['inst-small'] == ['op-r3-gpu']
+    assert takes['inst-v070-card12'] == ['op-r3-gpu', 'inst-op-r3-small']
+
+
+@pytest.mark.parametrize('tiers', ['acceptance-upgrade', 'upgrade-card-12', 'fresh-card-24'])
+def test_an_install_tier_chosen_alone_still_scans_the_images_it_installs(
+    sandbox: Path, tiers: str
+) -> None:
+    lib = sandbox / 'scripts' / 'test' / 'lib' / 'round_build.sh'
+    lib.write_text(
+        lib.read_text()
+        + 'BUILD_ITEMS=(images scan test-images)\nbuild_scan() { stepn scan 60 true; }\nscan_reopen() { :; }\n'
+    )
+    plan = run_round(sandbox, '--dry-run', '--only', tiers, check_returncode=True).stdout
+    assert '== node scan ' in plan
 
 
 def test_the_dry_run_prints_what_each_node_waits_for(full_plan: str) -> None:
@@ -271,21 +304,23 @@ def test_each_card_cell_reinstalls_loads_every_model_and_holds_its_memory_bar(
     flags, card, bar = CARD_CELLS[tier]
     lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, tier)]
     labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in lines]
-    assert labels == ['reinstall', 'health', 'models-work', 'budget']
+    assert labels == ['reinstall', 'health', 'cell', 'models-work', 'budget']
     for name, value in flags.items():
         assert _flag(lines[0], name) == value, name
     assert dict(kv.split('=') for kv in _flag(lines[0], '--gpu-plan').split(','))['engine'] == card
-    assert _flag(lines[2], '--only') == 'health,models_work'
-    assert bar in lines[3]
-    assert f'--gpu {card} ' in lines[3]
-    assert 'label=com.docker.compose.service=frame-engine' in lines[3]
+    assert _flag(lines[3], '--only') == 'health,models_work'
+    assert bar in lines[4]
+    assert f'--gpu {card} ' in lines[4]
+    assert 'label=com.docker.compose.service=frame-engine' in lines[4]
 
 
 def test_the_upgrade_is_held_to_the_24_gb_bar_after_the_acceptance_run(full_plan: str) -> None:
     lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'acceptance-upgrade')]
     labels = [ln.split('] ', 1)[1].split(':', 1)[0] for ln in lines]
-    assert labels == ['acceptance', 'installs-env-diff', 'budget']
-    assert '--budget-mib 23040' in lines[2]
+    assert labels == ['acceptance', 'installs-env-diff', 'cell', 'budget']
+    # the installer picks a profile from the card when it is given a placement; this cell is the 24 GB one
+    assert '--profile standard' in lines[0]
+    assert '--budget-mib 23040' in lines[3]
     diff = lines[1]
     assert 'scripts/release/env_keyset_diff.py' in diff
     assert _flag(diff, '--upgraded').endswith('/inst/v070')
@@ -324,3 +359,77 @@ def test_the_seed_must_find_its_faces_when_a_browser_tier_reads_them(sandbox: Pa
         out = run_round(sandbox, '--dry-run', '--only', only, check_returncode=True).stdout
         folder = next(ln for ln in _stage_lines(out, 'installs-fresh') if '] seed-folder:' in ln)
         assert ('--require-faces' in folder) is wanted, only
+
+
+# what each cell's install must record: footprint, GPU profile, executor (a card-size proof is of the profile that ran)
+CELLS = {
+    'installs-small': ('inst/small', 'small small auto'),
+    'fresh-card-24': ('inst/fresh', 'standard standard rust'),
+    'upgrade-card-12': ('inst/v070', 'standard small auto'),
+    'acceptance-upgrade': ('inst/v070', 'standard standard auto'),
+    'upgrade-card-48': ('inst/v070', 'standard full auto'),
+    'install-trt': ('inst/fresh', 'small full tensorrt'),
+}
+
+
+@pytest.mark.parametrize('tier', sorted(CELLS))
+def test_each_card_cell_checks_the_profile_its_install_records(full_plan: str, tier: str) -> None:
+    folder, wanted = CELLS[tier]
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, tier)]
+    check = next(ln for ln in lines if '] cell:' in ln)
+    assert re.search(rf'cell_state \S*/{folder} {wanted}\b', check), check
+
+
+def installed(folder: Path, footprint: str, profile: str, executor: str | None) -> Path:
+    (folder / '.install').mkdir(parents=True)
+    (folder / '.install' / 'state.json').write_text(
+        f'{{"footprint": "{footprint}", "gpu_plan": "engine=1,vlm=1,profile={profile}"}}\n'
+    )
+    line = f'OP_FRAME_ENGINE_EXECUTOR={executor}\n' if executor else ''
+    (folder / '.env').write_text(f'HF_TOKEN=secret-value\n{line}')
+    return folder
+
+
+@pytest.mark.parametrize(
+    ('have', 'ok'),
+    [
+        (('standard', 'small', None), True),
+        (('standard', 'small', 'auto'), True),
+        (('standard', 'full', 'auto'), False),
+        (('small', 'small', 'auto'), False),
+        (('standard', 'small', 'rust'), False),
+    ],
+)
+def test_the_cell_check_reads_the_record_of_the_install(
+    tmp_path: Path, have: tuple[str, str, str | None], ok: bool
+) -> None:
+    folder = installed(tmp_path / 'install', *have)
+    done = lib_shell(
+        f'source scripts/test/lib/cell_state.sh && cell_state {folder} standard small auto'
+    )
+    assert (done.returncode == 0) is ok, done.stdout + done.stderr
+    assert 'secret-value' not in done.stdout + done.stderr
+    if not ok:
+        assert have[1] in done.stderr, 'the message says what the install records'
+
+
+def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_path: Path) -> None:
+    """They run side by side, and the engine builds of one cache folder would take each other's scratch folders."""
+    cache = tmp_path / 'cache'
+    cache.mkdir()
+    inputs = tmp_path / 'inputs.env'
+    inputs.write_text(f'OP_R3_MODEL_CACHE={cache}\n')
+    plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
+    small = next(ln for ln in plan_lines(plan, 'installs-small') if '] install:' in ln)
+    fresh = next(ln for ln in _stage_lines(plan, 'installs-fresh') if '] install:' in ln)
+    assert _flag(small.replace('\\', ''), '--model-cache') == f'{cache}/small'
+    assert _flag(fresh, '--model-cache') == f'{cache}/fresh'
+    copies = [ln.replace('\\', '') for ln in command_lines(plan) if 'cache_copy' in ln]
+    into = [c for c in copies if '] engine-cache:' in c]
+    back = [c for c in copies if '] engine-cache-back:' in c]
+    assert len(into) == 1
+    assert f'cache_copy {cache}/fresh ' in into[0]
+    assert f'cache_copy {cache}/v070 ' in into[0]
+    assert len(back) == 1
+    assert f' {cache}/v070 ' in back[0]
+    assert f'{cache}/fresh' not in back[0], 'nothing writes a cache that another install is using'

@@ -57,15 +57,17 @@ seed_root() { printf '%s/seed-source' "$OUT"; }
 SEED_PHASES=project_create,library_ingest,exclusion_rule,send_to_project,detect_embed,cluster,vlm_label,confirm_labels,near_dup,holdout,export,dataset_import,combine
 
 # The downloaded model files (the hub cache, the vLLM cache, the source weights) are the same every round: the optional
-# input OP_R3_MODEL_CACHE names one host folder that outlives a round and the fresh install keeps its downloads in its
-# `fresh` subfolder (--model-cache, INSTALLATION.md "One folder for the model files"). Unset, it downloads into its own
-# folder under <out>. The 0.7.0 install gets no cache, on purpose: the upgrade must prove that its ./pytorch_models moves
-# to ./cache (acceptance_phases_upgrade.sh), which an install with a cache folder would not show.
-# _model_cache_args: the installer option as words, one per line.
+# input OP_R3_MODEL_CACHE names one host folder that outlives a round; each fresh install keeps its downloads in a
+# subfolder of its own (--model-cache, INSTALLATION.md "One folder for the model files"): `fresh` and `small` run side by
+# side, and the engine builds of one folder would take each other's scratch folders, which are named by the process id
+# inside the container. Unset, each downloads into its own folder under <out>. The 0.7.0 install gets no cache, on
+# purpose: the upgrade must prove that its ./pytorch_models moves to ./cache (acceptance_phases_upgrade.sh), which an
+# install with a cache folder would not show.
+# _model_cache_args NAME: the installer option as words, one per line.
 _model_cache_args() {
     local root
     root=$(input_value OP_R3_MODEL_CACHE)
-    [[ -z $root ]] || printf '%s\n' --model-cache "$root/fresh"
+    [[ -z $root ]] || printf '%s\n' --model-cache "$root/$1"
 }
 
 # _seed_faces_args: the face set the seed folder takes its person from, as words, one per line (none when unset:
@@ -78,7 +80,7 @@ _seed_faces_args() {
 
 # _fresh_args: what every installer run of the fresh install carries besides its own options, one word per line.
 _fresh_args() {
-    _model_cache_args
+    _model_cache_args fresh
     printf '%s\n' --extra-source-root "seed=$(seed_root)"
 }
 
@@ -134,9 +136,11 @@ _release_bundle() {
     step_sh bundle 900 "[[ -e '$OUT/release/SHA256SUMS' ]] || ALLOW_UNPINNED_LOCK=1 scripts/release/build_deploy_bundle.sh v$(< "$ROOT/VERSION") . '$OUT/release'"
 }
 
-# _installer_args GPU: the round's bundle for an installer run on an install whose services all sit on card GPU.
+# _installer_args GPU: the round's bundle for the upgrade of an install whose services all sit on card GPU. The upgrade
+# is the 24 GB class cell: given a placement, the installer picks the profile from the card (`full` on a 48 GB one), so
+# the profile is named.
 _installer_args() {
-    printf -- '--release-dir %s --version v%s --image-tag %s --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
+    printf -- '--release-dir %s --version v%s --image-tag %s --profile standard --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
         "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$1" "$1" "$1"
 }
 
@@ -151,8 +155,8 @@ _v070_old_args() {
         "$V070_BASE" "$V070_GPU" "$V070_GPU" "$V070_GPU"
 }
 
-# How this invocation came by the 0.7.0 install: installed, restored, adopted, or kept (it was up already). Only an
-# install made here is saved: a kept one may be upgraded by now.
+# How this invocation came by the 0.7.0 install: installed, restored, adopted, kept (it was up already) or failed. Only an
+# install that was made or adopted here is saved: a failed one is not an install, and a kept one may be upgraded by now.
 V070_FROM=kept
 
 _setup_v070() {
@@ -163,12 +167,12 @@ _setup_v070() {
         echo "op-r3-v070 is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
     fi
-    V070_FROM=installed
+    V070_FROM=failed
     store=$(input_value OP_R3_V070_SNAPSHOT)
     if [[ -n $store ]]; then
         step_sh restore 5400 "$(_v070_call v070_fill "$store" "$OUT/v070" "$(INST_DIR v070)" "$(keys_dir op-r3-v070)" \
             op-r3-v070 "$(round_image postgres)" "$(v070_url)" "$V070_GPU" "$V070_BASE" "$(_v070_old_args)" "${ROUND_SNAPSHOT_FROM:-}")"
-        ((LAST_RC == 0)) || return 0
+        [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
         if [[ $DRY != 1 && -s $OUT/v070/from ]]; then
             V070_FROM=$(< "$OUT/v070/from")
             return 0
@@ -189,6 +193,10 @@ _setup_v070() {
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
         --old-install-args "$(_v070_old_args)" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    step_sh card 60 "$(_v070_call v070_record_card "$(INST_DIR v070)" "$V070_GPU")"
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
+    V070_FROM=installed
 }
 
 _setup_fresh() {
@@ -228,8 +236,8 @@ _key_v070() {
     fi
     _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)" env -u OP_SECRETS_DIR
     store=$(input_value OP_R3_V070_SNAPSHOT)
-    [[ -n $store && $V070_FROM != kept ]] || return 0
-    ((LAST_RC == 0)) || return 0
+    [[ -n $store && ($DRY == 1 || $V070_FROM == installed || $V070_FROM == adopted) ]] || return 0
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
     # the key of the snapshot is the one the restore step made (<out>/v070/key), read when the step runs
     step_sh snapshot 5400 "source scripts/test/lib/v070_snapshot.sh && v070_save $(_words "$store")\"\$(< $(_words "$OUT/v070/key"))\" $(_words \
         "$(INST_DIR v070)" "$(keys_dir op-r3-v070)" op-r3-v070 "$(round_image postgres)" "$(v070_url)")"
@@ -335,6 +343,7 @@ tier_acceptance_upgrade() {
         step_sh installs-env-diff 300 "[[ -f $(_words "$fresh/.env") ]] || { echo 'no key names of the fresh install were kept' >&2; exit 1; }; exec $(_words \
             "$PY" scripts/release/env_keyset_diff.py --upgraded "$(INST_DIR v070)" --fresh "$fresh" --allow scripts/release/env_keyset_allow.tsv)"
     fi
+    _cell_check "$(INST_DIR v070)" 'standard standard auto'
     _memory_bar op-r3-v070 "$V070_BASE" "$V070_GPU" 23040
     _acceptance_junit "$OUT/acceptance-upgrade.json" "$(_acceptance_omit installer_uninstall)"
     _junit_add_checks
@@ -361,23 +370,33 @@ _memory_bar() {
         "$PY" scripts/bench/gpu_memory_budget.py)--container \"\$id\" $(_words --metrics-url "http://127.0.0.1:$port/metrics" --gpu "$gpu" "$flag" "$bar")"
 }
 
-# _card_checks PROJECT DIR URL PORT_BASE GPU BAR: the install is ready, every model of the catalog loads and answers,
-# and the engine holds the bar. A command before the run (`env -u OP_SECRETS_DIR` for the 0.7.0 install) follows BAR.
+# _cell_check DIR EXPECT: the install records the footprint, GPU profile and executor this cell is about
+# (EXPECT is "footprint profile executor", lib/cell_state.sh).
+_cell_check() {
+    local -a cell=()
+    read -r -a cell <<< "$2"
+    step_sh cell 120 "source scripts/test/lib/cell_state.sh && cell_state $(_words "$1" "${cell[@]}")"
+}
+
+# _card_checks PROJECT DIR URL PORT_BASE GPU BAR EXPECT: the install is ready, it runs what the cell is about
+# (_cell_check), every model of the catalog loads and answers, and the engine holds the bar. A command before the run
+# (`env -u OP_SECRETS_DIR` for the 0.7.0 install) follows EXPECT.
 _card_checks() {
-    local name=$1 dir=$2 url=$3 base=$4 gpu=$5 bar=$6
-    shift 6
+    local name=$1 dir=$2 url=$3 base=$4 gpu=$5 bar=$6 expect=$7
+    shift 7
     # the answer is the cell's evidence, one file per tier
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused -o "$OUT/$CUR_TIER.ready.json" "$url/ready"
+    _cell_check "$dir" "$expect"
     step_sh models-work 3600 "$(with_key "$name" "$@" scripts/release/acceptance_run.sh --strict --no-installer-phases \
         --only health,models_work --base-url "$url" --project-name "$name" --install-dir "$dir" --models-dir "$dir/models" \
         --images-dir data/samples/coco_va --report "$OUT/$CUR_TIER.models.json")"
     _memory_bar "$name" "$base" "$gpu" "$bar"
 }
 
-# tier_card_cell INSTALL GPU FOOTPRINT PROFILE BAR: the installer's own re-run moves a finished install to a footprint,
-# a profile or a card (an empty word keeps the installed one), then _card_checks.
+# tier_card_cell INSTALL GPU FOOTPRINT PROFILE BAR EXPECT: the installer's own re-run moves a finished install to a
+# footprint, a profile or a card (an empty word keeps the installed one), then _card_checks.
 tier_card_cell() {
-    local name=$1 gpu=$2 footprint=$3 profile=$4 bar=$5 dir url base
+    local name=$1 gpu=$2 footprint=$3 profile=$4 bar=$5 expect=$6 dir url base
     local -a extra=() args=() drop=()
     case "$name" in
         op-r3-inst)
@@ -397,13 +416,16 @@ tier_card_cell() {
     stepn reinstall 14400 "${drop[@]}" env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$dir" \
         --project "$name" --port-base "$base" "${args[@]}" "${extra[@]}" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" \
         --image-tag "$ROUND_IMAGE_TAG"
-    _card_checks "$name" "$dir" "$url" "$base" "$gpu" "$bar" "${drop[@]}"
+    _card_checks "$name" "$dir" "$url" "$base" "$gpu" "$bar" "$expect" "${drop[@]}"
     junit_steps
 }
 
-tier_fresh_card_24() { tier_card_cell op-r3-inst "$INST_GPU" standard standard 23040; }
-tier_upgrade_card_48() { tier_card_cell op-r3-v070 "$V070_GPU" '' full 46000; }
-tier_upgrade_card_12() { tier_card_cell op-r3-v070 "$SMALL_GPU" auto '' config_templates/profiles/small.json; }
+tier_fresh_card_24() { tier_card_cell op-r3-inst "$INST_GPU" standard standard 23040 'standard standard rust'; }
+tier_upgrade_card_48() { tier_card_cell op-r3-v070 "$V070_GPU" '' full 46000 'standard full auto'; }
+# `--footprint auto` keeps the installed footprint; the profile follows the 12 GB card
+tier_upgrade_card_12() {
+    tier_card_cell op-r3-v070 "$SMALL_GPU" auto '' config_templates/profiles/small.json 'standard small auto'
+}
 
 # -- the small install on the 12 GB card ----------------------------------------------------------------------
 
@@ -414,7 +436,7 @@ _setup_small() {
         return 0
     fi
     local -a extra=()
-    mapfile -t extra < <(_model_cache_args)
+    mapfile -t extra < <(_model_cache_args small)
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
         --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$INST_TIERS" \
         "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
@@ -424,6 +446,8 @@ _setup_small() {
 tier_installs_small() {
     _setup_small
     ((TIER_RC != 0)) || mark_up op-r3-small
+    # after the marker: a wrong profile fails this tier, and the walk on the install still runs and says more
+    _cell_check "$(INST_DIR small)" 'small small auto'
     junit_steps
 }
 
@@ -461,7 +485,7 @@ tier_install_trt() {
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --profile full "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
-    _card_checks op-r3-inst "$(INST_DIR fresh)" "$(inst_url)" "$INST_BASE" "$INST_GPU" 46000
+    _card_checks op-r3-inst "$(INST_DIR fresh)" "$(inst_url)" "$INST_BASE" "$INST_GPU" 46000 'small full tensorrt'
     junit_steps
 }
 
@@ -655,17 +679,23 @@ track_inst_fresh() {
     tier_run py-install-cli
 }
 
-# The prepared graphs and engines of the round's model cache go into the 0.7.0 install's ./cache before the upgrade,
-# and what the upgrade built comes back (no product setting: the upgrade still proves that ./pytorch_models moves).
+# The prepared graphs and engines of the round's model caches go into the 0.7.0 install's ./cache before the upgrade,
+# the fresh install's and those an earlier upgrade built (no product setting: the upgrade still proves that
+# ./pytorch_models moves). What the upgrade built is kept in a cache folder of its own, `v070`: the fresh install may
+# still be reading and writing `fresh`.
 _v070_cache_in() {
-    local from to
-    from="$(input_value OP_R3_MODEL_CACHE)/fresh" to="$(INST_DIR v070)/cache"
-    step_sh engine-cache 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
+    local root to from script
+    root=$(input_value OP_R3_MODEL_CACHE) to="$(INST_DIR v070)/cache"
+    script="mkdir -p $(_words "$to")"
+    for from in fresh v070; do
+        script+="&& $(_v070_call cache_copy "$root/$from" "$to" "$(round_image postgres)")"
+    done
+    step_sh engine-cache 1800 "$script"
 }
 
 _v070_cache_out() {
     local from to
-    from="$(INST_DIR v070)/cache" to="$(input_value OP_R3_MODEL_CACHE)/fresh"
+    from="$(INST_DIR v070)/cache" to="$(input_value OP_R3_MODEL_CACHE)/v070"
     step_sh engine-cache-back 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
 }
 

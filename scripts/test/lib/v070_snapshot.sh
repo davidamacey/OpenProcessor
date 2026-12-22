@@ -14,18 +14,31 @@ V070_RELEASE=v0.7.0
 # /ready after a start: 45 tries 20 s apart (the models and the VLM load again)
 V070_READY_RETRIES=45
 
+# v070_card GPU: what the engines of an install depend on, printed: the card's name and the driver's major, one a line.
+v070_card() {
+    local card driver
+    card=$(nvidia-smi -i "$1" --query-gpu=name,driver_version --format=csv,noheader) || return 1
+    driver=${card##*, }
+    [[ -n $driver ]] || return 1
+    printf '%s\n' "${card%, *}" "${driver%%.*}"
+}
+
+# v070_record_card INSTALL_DIR GPU: the install keeps the card it was made on; 0.7.0 records none, and an install is
+# adopted only for the same one.
+v070_record_card() {
+    v070_card "$2" > "$1/.install/round-card"
+}
+
 # v070_key SUMS GPU OLD_ARGS PORT_BASE PROJECT: the snapshot key, printed.
 v070_key() {
-    local sums=$1 gpu=$2 old_args=$3 port_base=$4 project=$5 card driver
-    card=$(nvidia-smi -i "$gpu" --query-gpu=name,driver_version --format=csv,noheader) || return 1
-    driver=${card##*, }
-    [[ -s $sums && -n $driver ]] || {
+    local sums=$1 gpu=$2 old_args=$3 port_base=$4 project=$5 card
+    card=$(v070_card "$gpu") && [[ -s $sums ]] || {
         echo "v070_snapshot: no release checksums or no card to make the key of" >&2
         return 1
     }
     {
         cat "$sums"
-        printf '%s\n' "${card%, *}" "${driver%%.*}" "$old_args" "$port_base" "$project"
+        printf '%s\n' "$card" "$old_args" "$port_base" "$project"
     } | sha256sum | cut -d' ' -f1
 }
 
@@ -118,16 +131,18 @@ v070_restore() {
     v070_start "$install" "$url"
 }
 
-# v070_matches INSTALL_DIR PROJECT OLD_ARGS: does the install's own record (.install/state.json) say it was installed
-# with these arguments? The arguments are the key's: port base, footprint, tiers, card of each service.
+# v070_matches INSTALL_DIR PROJECT OLD_ARGS: does the install's own record say it was installed with these arguments?
+# The arguments are the key's: port base, footprint, tiers, card of each service (.install/state.json) and GPU profile
+# (.env: 0.7.0's state has no field of its own for it).
 v070_matches() {
     local state="$1/.install/state.json" project=$2 old_args=$3 word flag='' tier part
-    local footprint='' tiers='' port_base='' gpu_plan=''
+    local footprint='' tiers='' port_base='' gpu_plan='' profile=''
     local -a words
     read -r -a words <<< "$old_args"
     for word in "${words[@]}"; do
         case "$flag" in
             --footprint) footprint=$word ;;
+            --profile) profile=$word ;;
             --tiers) tiers=$word ;;
             --port-base) port_base=$word ;;
             --gpu-plan) gpu_plan=$word ;;
@@ -137,6 +152,7 @@ v070_matches() {
     jq -e --arg v "$V070_RELEASE" --arg p "$project" --arg f "$footprint" --arg port "API_PORT=$((port_base + 3))" \
         '.version == $v and .project == $p and .footprint == $f and (.ports | split(",") | index($port) != null)' \
         "$state" > /dev/null 2>&1 || return 1
+    grep -qx "GPU_PROFILE=$profile" "$1/.env" || return 1
     for tier in ${tiers//,/ }; do
         [[ $tier == core ]] && continue
         jq -e --arg t "$tier" '.tiers | split(" ") | index($t) != null' "$state" > /dev/null || return 1
@@ -146,13 +162,24 @@ v070_matches() {
     done
 }
 
-# v070_adopt FROM INSTALL_DIR PROJECT IMAGE URL OLD_ARGS: an existing 0.7.0 install folder becomes the round's install
-# (its volumes are made anew when it starts: nothing was ingested yet). Exit 3 when its record does not match.
+# v070_adopt FROM INSTALL_DIR PROJECT IMAGE URL OLD_ARGS GPU: an existing 0.7.0 install folder becomes the round's
+# install. Exit 3 when its record does not match: other arguments, or another card or driver. The folder alone is copied
+# and the volumes are made anew, so nothing may have been ingested: whatever was is in the project's volumes, and while
+# those exist (compose would attach them to the copy) the adoption fails.
 v070_adopt() {
-    local from=$1 install=$2 project=$3 image=$4 url=$5 old_args=$6
+    local from=$1 install=$2 project=$3 image=$4 url=$5 old_args=$6 gpu=$7 volumes
     v070_matches "$from" "$project" "$old_args" || {
         echo "v070_snapshot: $from was not installed as this round installs 0.7.0; not adopted" >&2
         return 3
+    }
+    [[ -f $from/.install/round-card && $(< "$from/.install/round-card") == "$(v070_card "$gpu")" ]] || {
+        echo "v070_snapshot: $from was not made on this card and driver (or does not record them); not adopted" >&2
+        return 3
+    }
+    volumes=$(docker volume ls -q --filter "label=com.docker.compose.project=$project") || return 1
+    [[ -z $volumes ]] || {
+        echo "v070_snapshot: volumes of $project exist, so $from cannot be adopted: ${volumes//$'\n'/ }" >&2
+        return 1
     }
     _v070_empty "$install" || return 1
     mkdir -p "$install" || return 1
@@ -184,7 +211,7 @@ v070_fill() {
         *) return "$rc" ;;
     esac
     [[ -n $from ]] || return 0
-    v070_adopt "$from" "$install" "$project" "$image" "$url" "$old_args"
+    v070_adopt "$from" "$install" "$project" "$image" "$url" "$old_args" "$gpu"
     rc=$?
     case $rc in
         0) echo adopted > "$work/from" ;;

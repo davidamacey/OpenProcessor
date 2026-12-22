@@ -47,10 +47,11 @@ done
 if ((prepare)); then
     mkdir -p "$dir/.install" "$dir/models"
     printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "triton=0,vlm=0,trainer=0",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
-    printf 'MODELS=%s/models\n' "$dir" > "$dir/.env"
+    printf 'MODELS=%s/models\nGPU_PROFILE=standard\n' "$dir" > "$dir/.env"
     printf 'engine\n' > "$dir/models/engine.plan"
     printf '#!/bin/bash\necho "cli $*" >> "$FAKE_LOG"\n' > "$dir/openprocessor"
     chmod +x "$dir/openprocessor"
+    exit "${FAKE_PREPARE_RC:-0}"
 else
     printf '{"phases": [{"name": "health", "status": "pass"}]}\n' > "$report"
 fi
@@ -181,7 +182,7 @@ def test_the_second_round_restores_the_0_7_0_install_and_a_changed_key_installs_
     assert not v070.installed(), second.stdout + second.stderr
     install = v070.rnd.out / 'inst' / 'v070'
     assert (install / 'models' / 'engine.plan').is_file()
-    assert (install / '.env').read_text() == f'MODELS={install}/models\n', 'paths follow the folder'
+    assert f'MODELS={install}/models\n' in (install / '.env').read_text(), 'paths follow the folder'
     assert (v070.rnd.out / 'keys' / 'op-r3-v070' / 'owner.key').is_file()
     calls = v070.rnd.calls()
     assert 'docker volume create' in calls
@@ -209,7 +210,7 @@ def test_an_existing_0_7_0_install_is_adopted_once_when_it_matches_the_key(v070:
     shutil.rmtree(v070.store)
     v070.store.mkdir()
 
-    second = v070.round('r2', ROUND_SNAPSHOT_FROM=str(existing))
+    second = v070.round('r2', NO_VOLUME='1', ROUND_SNAPSHOT_FROM=str(existing))
     assert not v070.installed(), second.stdout + second.stderr
     install = v070.rnd.out / 'inst' / 'v070'
     assert (install / 'models' / 'engine.plan').is_file()
@@ -229,6 +230,57 @@ def test_an_install_that_does_not_match_the_key_is_not_adopted(v070: V070Round) 
 
     second = v070.round('r2', ROUND_SNAPSHOT_FROM=str(existing))
     assert v070.installed(), second.stdout + second.stderr
+
+
+def saved_snapshots(v070: V070Round) -> list[str]:
+    return sorted(p.name for p in v070.store.iterdir() if (p / 'complete').is_file())
+
+
+def test_a_failed_install_of_0_7_0_saves_nothing_and_keeps_the_good_snapshot(
+    v070: V070Round,
+) -> None:
+    first = v070.round('r1')
+    good = saved_snapshots(v070)
+    assert len(good) == 1, first.stdout + first.stderr
+    second = v070.round('r2', NO_VOLUME='1', FAKE_DRIVER='600.1', FAKE_PREPARE_RC='1')
+    assert v070.installed(), second.stdout + second.stderr
+    assert saved_snapshots(v070) == good
+    assert status_codes(v070.rnd.out)['installs-v070'] != '0'
+
+
+def existing_install(v070: V070Round) -> Path:
+    """A 0.7.0 install folder of an earlier round, with no snapshot of it."""
+    first = v070.round('r1')
+    assert v070.installed(), first.stdout + first.stderr
+    existing = v070.rnd.root.parent / 'existing'
+    shutil.copytree(v070.rnd.out / 'inst' / 'v070', existing)
+    shutil.rmtree(v070.store)
+    v070.store.mkdir()
+    return existing
+
+
+def test_an_install_of_another_gpu_profile_is_not_adopted(v070: V070Round) -> None:
+    existing = existing_install(v070)
+    env = existing / '.env'
+    env.write_text(env.read_text().replace('GPU_PROFILE=standard', 'GPU_PROFILE=full'))
+    second = v070.round('r2', NO_VOLUME='1', ROUND_SNAPSHOT_FROM=str(existing))
+    assert v070.installed(), second.stdout + second.stderr
+
+
+def test_an_install_made_under_another_driver_is_not_adopted(v070: V070Round) -> None:
+    existing = existing_install(v070)
+    second = v070.round('r2', NO_VOLUME='1', FAKE_DRIVER='600.1', ROUND_SNAPSHOT_FROM=str(existing))
+    assert v070.installed(), second.stdout + second.stderr
+
+
+def test_an_install_is_not_adopted_onto_volumes_that_already_hold_data(v070: V070Round) -> None:
+    """The copy takes the folder only: what was ingested is in the project's volumes, which compose would attach."""
+    existing = existing_install(v070)
+    second = v070.round('r2', ROUND_SNAPSHOT_FROM=str(existing))
+    assert not v070.installed(), second.stdout + second.stderr
+    assert 'volumes of op-r3-v070 exist' in (v070.rnd.out / 'installs-v070.log').read_text()
+    assert status_codes(v070.rnd.out)['installs-v070'] != '0'
+    assert saved_snapshots(v070) == []
 
 
 def test_the_model_cache_copy_adds_what_is_missing_and_never_overwrites(tmp_path: Path) -> None:
@@ -272,7 +324,7 @@ def test_the_frozen_0_7_0_install_is_restored_only_when_the_inputs_name_its_fold
     monkeypatch.setenv('ROUND_SNAPSHOT_FROM', str(kept))
     plan = run_round(sandbox, '--dry-run', '--inputs', str(inputs), check_returncode=True).stdout
     setup = [ln.replace('\\', '') for ln in plan_lines(plan, 'installs-v070')]
-    assert [ln.split('] ', 1)[1].split(':', 1)[0] for ln in setup] == ['restore', 'prepare']
+    assert [ln.split('] ', 1)[1].split(':', 1)[0] for ln in setup] == ['restore', 'prepare', 'card']
     assert 'v070_fill' in setup[0]
     assert str(store) in setup[0]
     assert str(kept) in setup[0]
@@ -283,5 +335,5 @@ def test_the_frozen_0_7_0_install_is_restored_only_when_the_inputs_name_its_fold
     assert len(copies) == 2
     assert f'cache_copy {cache}/fresh ' in copies[0]
     assert '/inst/v070/cache' in copies[0]
-    assert f' {cache}/fresh ' in copies[1].split('/inst/v070/cache', 1)[1]
+    assert f' {cache}/v070 ' in copies[1].split('/inst/v070/cache', 1)[1]
     assert plan.index(copies[0].split(' ')[0]) < plan.index('== tier acceptance-upgrade ')
