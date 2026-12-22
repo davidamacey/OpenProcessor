@@ -21,10 +21,11 @@ fun KeepDeviceReported(model: AppModel) {
   val library = model.state.value.librarySlug ?: return
   val owner = LocalLifecycleOwner.current
   LaunchedEffect(core, library) {
-    val beat = StatusServices.heartbeat(context, StatusServices.environment(context), core, library)
+    val env = StatusServices.environment(context)
+    val beat = StatusServices.heartbeat(context, env, core, library)
     owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
-        beat.beatIfDue()
+        env.backups.run { beat.beatIfDue() }
         delay(Heartbeat.LOOK_MS)
       }
     }

@@ -129,7 +129,9 @@ impl ApiClient {
     }
 
     /// `DELETE {L}/phone/devices/{device_id}` in `library`: the server drops the device's row and
-    /// checkpoints and revokes its key. Answers the row that was removed.
+    /// checkpoints and revokes its key. With `keep_key` (`?keep_key=true`, honoured only for the
+    /// device's own key) the key stays, so the phone can register in another library. Answers the
+    /// row that was removed.
     ///
     /// # Errors
     ///
@@ -139,6 +141,7 @@ impl ApiClient {
         &self,
         library: &str,
         device_id: &str,
+        keep_key: bool,
         cancel: &CancelToken,
     ) -> Result<PhoneDevice, ClientError> {
         if !safe_segment(library) || !safe_segment(device_id) {
@@ -148,7 +151,7 @@ impl ApiClient {
         }
         let none: Option<&()> = None;
         self.bound_to(library, device_id)
-            .call(Route::ForgetDevice, none, cancel)
+            .call(Route::ForgetDevice { keep_key }, none, cancel)
             .await
     }
 }
