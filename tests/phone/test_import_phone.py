@@ -37,7 +37,7 @@ def _batch(w: World, **kw: Any) -> list[ImportItem]:
     }
     return [
         ImportItem(subject_kind='album', source_ref=ALBUM, title='Lisbon'),
-        ImportItem(source_ref=f'{DEVICE}/9d2f6c0a41', image_id=w.ids[0], **{**base, **kw}),
+        ImportItem(**{'source_ref': f'{DEVICE}/9d2f6c0a41', 'image_id': w.ids[0], **base, **kw}),
     ]
 
 
@@ -84,6 +84,43 @@ def test_a_second_identical_phone_batch_writes_nothing_and_opens_no_operation(pg
         w.project,
     )
     assert ops == [(1,)]
+
+
+def test_a_photo_edited_on_the_phone_takes_its_id_favourite_and_album_to_the_new_photo(
+    pg: Any,
+) -> None:
+    async def scenario() -> tuple[World, list[Any]]:
+        w = await world(pg, 'import-phone-edited', [SHOT, SHOT])
+        edited = _batch(w, image_id=w.ids[1])
+        with w.bound():
+            answers = [await imports.apply_batch(w.project, 'phone', _batch(w))]
+            answers += [await imports.apply_batch(w.project, 'phone', edited) for _ in range(2)]
+            w_takeout = [
+                await imports.apply_batch(w.project, 'takeout', b) for b in (_batch(w), edited)
+            ]
+        return w, answers + w_takeout
+
+    w, (_first, moved, again, _takeout, refused) = asyncio.run(scenario())
+    assert (moved.written, moved.refused) == (1, 0)
+    assert (again.written, again.refused, again.op_id) == (0, 0, None)
+    for key in w.keys:
+        assert sql(pg, 'SELECT favourite FROM photo_state WHERE photo_key = %s', key) == [(True,)]
+        assert state(pg, key)['caption'] == 'The first pastel de nata'
+    in_album = sql(
+        pg,
+        "SELECT subject_key FROM membership_state WHERE subject_kind = 'photo' AND subject_key = ANY(%s) "
+        'GROUP BY subject_key',
+        w.keys,
+    )
+    assert sorted(k for (k,) in in_album) == sorted(w.keys)
+    held = sql(
+        pg,
+        "SELECT photo_key FROM library_import_items WHERE project_id = %s AND source_kind = 'phone' "
+        "AND subject_kind = 'photo'",
+        w.project,
+    )
+    assert held == [(w.keys[1],)]
+    assert refused.refused == 1
 
 
 def test_a_caption_the_person_changed_on_the_server_survives_a_later_batch(pg: Any) -> None:

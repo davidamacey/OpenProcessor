@@ -625,7 +625,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 
 | Change | Class | Step and test | Your action |
 |---|---|---|---|
-| A phone app of 0.7.0 against a 0.8.0 server | A | every route the 0.7.0 phone app calls is served by 0.8.0 and the fields it reads are kept (checked against `contracts/openapi/`); its device report lacks the new pass fields, which default to an idle pass (revision `0083_phone_pass_progress`) | None. The "uploading N of M" status needs the 0.8.0 app |
+| A phone app of 0.7.0 against a 0.8.0 server | C | the 0.7.0 app refuses an answer with a field it does not know, and 0.8.0 adds fields to three answers it reads: the phone config (`hint_kinds`), the verify answer (`reason`, `recheck_after_s`, the result `processing`) and the answer to its device report. It cannot connect and it backs up nothing; what it stored on the phone and in the library stays | Update the app on every phone after the server; the phone stays connected |
 | A phone app of 0.8.0 against a 0.7.0 server | C | 0.7.0 refuses the new fields of the device report (unknown fields are refused) and the app cannot read the server's phone list | Upgrade the server first, then the phone apps |
 | Paired phones and their tokens | A | the device rows are kept; `0083` adds columns with defaults | None |
 
@@ -653,8 +653,8 @@ What you may have to do:
 - **Detectors you uploaded or promoted in 0.7.0** are converted by the upgrade. Only a model whose source file is gone
   is named in the install summary: upload it again, or promote the run again with `"overwrite": true`;
   `./setup-openprocessor.sh --repair` retries.
-- **Upgrade the server before the phone apps.** A 0.7.0 phone app keeps working with a 0.8.0 server; a 0.8.0 phone
-  app cannot report to a 0.7.0 server.
+- **Update the phone apps right after the server.** A 0.7.0 phone app backs up nothing to a 0.8.0 server, and a 0.8.0
+  phone app cannot report to a 0.7.0 server. The phones stay connected and the next backup sends what is missing.
 - **Models.** The default detector is YOLO26, every model loads when a task needs it (a small card pauses a few
   seconds when tasks alternate), plate reading is off unless your install already holds a plate detector, and the
   upgrade builds every engine once for your card: about an hour for the full set, and a later repair or reinstall

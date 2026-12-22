@@ -87,7 +87,8 @@ the Phones page: uploaded (the bytes are safe on the server), **processing on th
 holds them; the verify answer is `processing`), backed up (verify answers `kept`: the photo is in the library and its
 file is stored) or **not stored** (the server kept the file and could not make a photo of it; the sentence says why,
 and the file is safe there: a photo the server failed on is tried again by itself every day, and the phone shows it as
-backed up once it is stored). The phone deletes nothing on `uploaded` or `processing`, only on
+backed up once it is stored). A photo edited on an Android phone is backed up as a second photo and the
+first version stays in the library; an iPhone sends an edit as a part of its photo. The phone deletes nothing on `uploaded` or `processing`, only on
 `kept`; while something is processing it asks verify again after `recheck_after_s` (10 s while the uploads move, 60 s
 while one is held up, for example by a photo engine that is not running). `OP_PHONE_PROCESSING_MAX_PENDING` (default
 2,000, 50 to 100,000) bounds how many accepted uploads one library may hold unfinished: at that many, a new upload is
@@ -186,6 +187,7 @@ last error, and "Forget" to end its key; forgetting also drops the uploads the s
 | What you see | Do |
 |---|---|
 | The server cannot be reached | Check both ports are open (`./openprocessor network status`). "This server's certificate is not the one this phone was connected to": scan the code on the Phones page again |
+| An app of 0.7.0 backs up nothing after the server was upgraded to 0.8.0 | It cannot read the new server's answers. Update the app: the phone stays connected and the next backup sends what is missing |
 | Photos wait and never upload | The upload address is the host of `OP_PUBLIC_URL` and port 4617; set `OP_PHONE_UPLOAD_PUBLIC_URL` if the phone reaches the server by another name. `./openprocessor logs phone-upload` |
 | A photo or video shows under Failed | Its row names the reason; a file over `OP_PHONE_UPLOAD_MAX_BYTES` (default 4 GiB) is refused when the upload starts (the upload service answers `413` in plain text, `ERR_MAX_SIZE_EXCEEDED`, before the server's own check runs; the app shows it as a refusal, not a retry); a photo above what the image engine reads (`OP_FRAME_ENGINE_MAX_MESSAGE_MIB`, default 256 MiB for one photo file) is refused when it has arrived as "too large for this server to read", with the limit in the sentence; a reverse proxy of your own in front of the upload URL must also allow bodies that large |
 | A phone says "Processing on the server" for a long time | The row's sentence says what holds it up. "The server's photo engine is not running": start `frame-engine` (`./openprocessor status`); the photos are safe and are processed when it is back. `./openprocessor logs phone-ingest-worker` shows the job |
