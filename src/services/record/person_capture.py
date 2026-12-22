@@ -12,8 +12,8 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.claims import load_photo_claims
 from src.db.repos.photo_state import is_library
 from src.db.repos.photos import captures_for_update
+from src.domain.location_policy import capture_row_within
 from src.domain.person_capture import claimed_fields, with_held_fields
-from src.services.source_backfill.location_purge import within_policy
 
 
 if TYPE_CHECKING:
@@ -45,8 +45,9 @@ async def keep_person_set(
         if before is None:
             kept.append(row)
             continue
-        merged = with_held_fields(row, before, said[row['photo_key']])
-        kept.append(merged if merged['lat'] is None else within_policy(merged, policy))
+        kept.append(
+            capture_row_within(with_held_fields(row, before, said[row['photo_key']]), policy)
+        )
     return kept
 
 
