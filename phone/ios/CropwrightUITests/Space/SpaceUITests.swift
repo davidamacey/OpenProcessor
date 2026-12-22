@@ -17,6 +17,24 @@ final class SpaceUITests: CropwrightUITestCase {
     return app
   }
 
+  func testNeverTurnsFreeingUpOffAndSaysWhereToTurnItOn() {
+    let app = launch(Self.full)
+    openSettings(app)
+    let picker = element(app, "settings.freeup")
+    reveal(picker, in: app)
+    picker.tap()
+    let never = app.buttons["Never"]
+    XCTAssertTrue(never.waitForExistence(timeout: 5), "the choice that turns freeing up off")
+    never.tap()
+    app.tabBars.buttons["Backup"].tap()
+    let link = element(app, "space.link")
+    XCTAssertTrue(link.waitForExistence(timeout: 40))
+    reveal(link, in: app)
+    link.tap()
+    XCTAssertTrue(element(app, "space.off").waitForExistence(timeout: 20), "turned off, with where to turn it on")
+    XCTAssertFalse(element(app, "space.free").exists, "nothing is offered")
+  }
+
   func testTheStatusCardShowsTheLastBackupAndTheServersWords() {
     let app = openBackup(Self.full)
     XCTAssertTrue(element(app, "status.last").waitForExistence(timeout: 40))

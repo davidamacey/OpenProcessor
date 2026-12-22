@@ -22,11 +22,21 @@ import Testing
     #expect(rig.deleter.calls.isEmpty, "checking deletes nothing")
   }
 
-  @Test func theSettingDownToZeroOffersEveryProvedPhoto() async throws {
+  @Test func withTheSettingOnNeverNothingIsOfferedAndTheServerIsNotAsked() async throws {
     let rig = try await SpaceRig([.still("old", daysAgo: 35), .still("recent", daysAgo: 5)])
     rig.settings.defaults.set(0, forKey: DeviceSettings.Key.freeUpDays)
     await rig.space.check()
-    #expect(Set(ready(rig.space)?.refs ?? []) == Set(refs(["old", "recent"])))
+    #expect(ready(rig.space) == nil, "0 is Never: nothing is offered")
+
+    // A server that refuses everything would fail the check if it were asked.
+    let space = SpaceController(
+      parts: SpaceParts(
+        backup: try rig.refusingBackup(), scanner: rig.rig.controller.parts.scanner, deleter: rig.deleter,
+        settings: rig.settings, clock: { SpaceRig.now }))
+    await space.check()
+    #expect(space.state == .off)
+    #expect(rig.space.state == .off)
+    #expect(rig.deleter.calls.isEmpty)
   }
 
   @Test func aPhotoNotYetUploadedIsNeverOffered() async throws {

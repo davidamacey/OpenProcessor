@@ -61,6 +61,8 @@ struct SpaceParts {
 final class SpaceController {
   enum State: Equatable {
     case idle
+    /// The setting is Never: nothing is offered and nobody is asked.
+    case off
     /// Asking the server; `checked` photos so far.
     case checking(checked: Int)
     /// Nothing can be freed now.
@@ -113,6 +115,11 @@ final class SpaceController {
   /// server before it is counted. Nothing is deleted here.
   func check() async {
     guard state != .deleting else { return }
+    guard days != DeviceSettings.freeUpNever else {
+      offer = nil
+      state = .off
+      return
+    }
     cancel = CancelToken()
     state = .checking(checked: 0)
     await pause()

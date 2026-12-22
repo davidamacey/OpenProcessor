@@ -32,6 +32,7 @@ fun stubSpace(word: String): SpaceUiState? {
   val offer = SpaceOffer(sizes.keys.toList(), sizes, keptByFolder = 12, notProven = 3)
   val base = SpaceUiState(days = 30, keep = setOf("Pictures/Screenshots/"))
   return when (word) {
+    "off" -> base.copy(phase = SpacePhase.Off)
     "checking" -> base.copy(phase = SpacePhase.Checking(1500))
     "nothing" -> base.copy(phase = SpacePhase.NothingToFree(notProven = 2))
     "ready" -> base.copy(phase = SpacePhase.Ready(offer))

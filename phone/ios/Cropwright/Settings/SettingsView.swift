@@ -55,6 +55,10 @@ private struct SettingsForm: View {
     _deleteSyncDown = AppStorage(wrappedValue: Initial.deleteSyncDown, Key.deleteSyncDown, store: defaults)
   }
 
+  private static func freeUpWords(_ days: Int) -> Text {
+    days == DeviceSettings.freeUpNever ? Text("Never") : Text("\(days) days")
+  }
+
   var body: some View {
     Form {
       Section {
@@ -79,7 +83,7 @@ private struct SettingsForm: View {
         .accessibilityIdentifier("settings.cache")
         .onChange(of: cacheGB) { model.cacheCapChanged() }
         Picker("Free up space after", selection: $freeUpDays) {
-          ForEach(DeviceSettings.freeUpChoices, id: \.self) { Text("\($0) days").tag($0) }
+          ForEach(DeviceSettings.freeUpChoices, id: \.self) { Self.freeUpWords($0).tag($0) }
         }
         .accessibilityIdentifier("settings.freeup")
         if let issue = model.cacheIssue {

@@ -78,6 +78,9 @@ class SpaceScreenTest {
   }
 
   @Test
+  fun withTheSettingOnNeverTheScreenSaysItIsOff() = showEach("off", "space.off")
+
+  @Test
   fun nothingToFreeSaysSo() = showEach("nothing", "space.empty")
 
   @Test

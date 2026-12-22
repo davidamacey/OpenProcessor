@@ -97,7 +97,7 @@ internal fun SubScreen(
 /**
  * Free up space: the photos the server holds byte for byte, older than the setting and outside the folders kept on
  * this phone, offered with their count and size and trashed only after the person confirms here and in the
- * system's own question. Its states: checking, nothing to free, ready, deleting, done, failed, and no access.
+ * system's own question. Its states: off, checking, nothing to free, ready, deleting, done, failed, and no access.
  */
 @Composable
 fun FreeUpSpaceContent(
@@ -109,6 +109,10 @@ fun FreeUpSpaceContent(
     when (val phase = state.phase) {
       SpacePhase.Idle -> {
         Busy(stringResource(R.string.space_checking), "space.loading")
+      }
+
+      SpacePhase.Off -> {
+        Message(R.string.space_off_title, "space.off", stringResource(R.string.space_off_body))
       }
 
       is SpacePhase.Checking -> {

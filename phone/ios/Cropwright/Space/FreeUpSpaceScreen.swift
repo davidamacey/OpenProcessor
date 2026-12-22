@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Free up space: the photos the server holds byte for byte, older than the setting and outside the albums
 /// kept on this iPhone, offered with their count and size and deleted only after the person confirms here
-/// and in the system's own question. Its states: checking, nothing to free, ready, deleting, done, failed.
+/// and in the system's own question. Its states: off, checking, nothing to free, ready, deleting, done, failed.
 struct FreeUpSpaceScreen: View {
   let controller: SpaceController
 
@@ -15,6 +15,13 @@ struct FreeUpSpaceScreen: View {
 
   @ViewBuilder private var content: some View {
     switch controller.state {
+    case .off:
+      ContentUnavailableView {
+        Label("Freeing up space is off", systemImage: "externaldrive.badge.xmark")
+      } description: {
+        Text("\"Free up space after\" is set to Never. Choose a number of days in Settings to use it.")
+          .accessibilityIdentifier("space.off")
+      }
     case .idle, .checking:
       VStack(spacing: 12) {
         ProgressView()

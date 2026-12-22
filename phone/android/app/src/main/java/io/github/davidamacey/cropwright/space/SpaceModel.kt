@@ -6,6 +6,7 @@ import io.github.davidamacey.cropwright.backup.MediaAccess
 import io.github.davidamacey.cropwright.core.BackupInterface
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.PhoneException
+import io.github.davidamacey.cropwright.support.DeviceSettings
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import kotlinx.coroutines.CoroutineDispatcher
@@ -34,6 +35,9 @@ data class SpaceOffer(
 /** Where freeing up space is: checking, nothing to free, ready, deleting, done, failed. */
 sealed interface SpacePhase {
   data object Idle : SpacePhase
+
+  /** The setting is Never: nothing is offered and nobody is asked. */
+  data object Off : SpacePhase
 
   /** Asking the server; `checked` photos so far. */
   data class Checking(
@@ -125,6 +129,11 @@ class SpaceModel(
   }
 
   private suspend fun checkNow() {
+    val days = settings().freeUpDays
+    if (days == DeviceSettings.FREE_UP_NEVER) {
+      mutable.update { it.copy(days = days, phase = SpacePhase.Off) }
+      return
+    }
     if (access().media != MediaAccess.Full) {
       mutable.update { it.copy(phase = SpacePhase.NeedsAccess) }
       return
@@ -133,7 +142,6 @@ class SpaceModel(
     cancel = token
     mutable.update { it.copy(phase = SpacePhase.Checking(0)) }
     try {
-      val days = settings().freeUpDays
       val keep = store.keep()
       mutable.update { it.copy(days = days, keep = keep) }
       val keptRefs = if (keep.isEmpty()) emptySet() else assets.refsIn(keep)

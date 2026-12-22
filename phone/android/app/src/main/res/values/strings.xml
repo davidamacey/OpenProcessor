@@ -142,6 +142,7 @@
     <string name="settings_cache">Picture cache</string>
     <string name="settings_cache_value">%1$d GB</string>
     <string name="settings_free_up">Free up space after</string>
+    <string name="settings_free_up_never">Never</string>
     <plurals name="settings_free_up_value">
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
@@ -255,6 +256,8 @@
     <string name="space_link">Free up space</string>
     <string name="space_link_deleting">Deleting</string>
     <string name="space_title">Free up space</string>
+    <string name="space_off_title">Freeing up space is off</string>
+    <string name="space_off_body">\"Free up space after\" is set to Never. Choose a number of days in Settings to use it.</string>
     <string name="space_checking">Asking your server which photos it holds</string>
     <plurals name="space_checked">
         <item quantity="one">Checked %1$d photo with your server</item>

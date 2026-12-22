@@ -30,7 +30,9 @@ struct DeviceSettings {
   }
 
   static let cacheChoices = [1, 2, 5, 10]
-  static let freeUpChoices = [0, 7, 30, 60, 90, 180]
+  /// The free-up setting that turns freeing up off; every other choice is an age in days.
+  static let freeUpNever = 0
+  static let freeUpChoices = [freeUpNever, 7, 30, 60, 90, 180]
 
   let defaults: UserDefaults
 
