@@ -104,6 +104,7 @@ _ADMIN = {
         '/curation/backup',
         '/curation/backup/targets/{target_id}/runs',
         '/curation/backup/targets/{target_id}/restore_points',
+        '/models/catalog',
         '/models/exports',
         '/models/export/{task_id}',
     ),

@@ -46867,6 +46867,29 @@
         "title": "ModelRevisionConflictDetail",
         "type": "object"
       },
+      "ModelSettings": {
+        "additionalProperties": false,
+        "description": "Which models are turned off (``GET /models/catalog`` names them).",
+        "properties": {
+          "turned_off": {
+            "default": [
+              "plate_detector",
+              "plate_reader"
+            ],
+            "description": "The models that are off. Work that needs one is not offered.",
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Turned Off",
+            "type": "array"
+          }
+        },
+        "title": "ModelSettings",
+        "type": "object"
+      },
       "ModelSharingConflictResponse": {
         "description": "409: another project still uses the model, or a stale ``expected_revision``.",
         "properties": {
@@ -78239,6 +78262,9 @@
           "exports": {
             "$ref": "#/components/schemas/ExportSettings"
           },
+          "models": {
+            "$ref": "#/components/schemas/ModelSettings"
+          },
           "options": {
             "$ref": "#/components/schemas/ServerSettingsOptions"
           },
@@ -78278,6 +78304,7 @@
           "phones",
           "videos",
           "exports",
+          "models",
           "sections",
           "settings",
           "options"
@@ -78363,6 +78390,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ExportSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelSettings"
               },
               {
                 "type": "null"
@@ -100171,7 +100208,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account or password sign-in turned off with no single sign-on\nprovider that answers its discovery document, naming the field; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
+        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account, password sign-in turned off with no single sign-on\nprovider that answers its discovery document or a model name the catalog does not list, naming the field; 409 `in_use`\nfor a model that cannot be turned off; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
         "operationId": "patch_server_settings_curation_admin_settings_patch",
         "requestBody": {
           "content": {

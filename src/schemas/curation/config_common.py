@@ -603,6 +603,7 @@ class ConfigErrorDetail(BaseModel):
     # 409/422 processing_invalid: the stage at fault (null when no one stage is).
     stage: str | None = None
     # 409 model_manifest_unreadable: the model whose manifest cannot be read.
+    # 409 in_use (PATCH of the server settings): the model that cannot be turned off.
     model: str | None = None
     limit: int | None = None
     # 422 too_few_items: the smallest pool the clustering route accepts.

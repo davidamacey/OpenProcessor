@@ -68,6 +68,7 @@ def _answer(path: str) -> str:
 
 
 PAGE_MODEL_PATHS = (
+    '/models/catalog',
     '/models/upload',
     '/models/exports',
     '/models/export/3f2a',

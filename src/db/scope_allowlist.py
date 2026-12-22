@@ -53,6 +53,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.sharing.partners',  # the libraries shared whole with a person span libraries: read before any library is bound
     'src.services.server_settings*',  # the server settings are one deployment-wide row; a worker without a request reads it by itself
     'src.services.settings_import*',  # the upgrade imports moved values into that row
+    'src.services.models.model_catalog',  # models are deployment-wide: every project's active profiles, exports and the card
 )
 
 REBIND_PROJECT_MODULES: tuple[str, ...] = (

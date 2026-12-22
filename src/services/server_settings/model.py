@@ -1,4 +1,4 @@
-"""The server settings document: the five sections, each with the defaults and bounds of the environment reader it
+"""The server settings document: the sections, each with the defaults and bounds of the environment reader it
 replaces. Stored sparse (a section is in the document once an administrator saved it or the upgrade imported it) and
 read over the defaults, so a section nobody set is every default."""
 
@@ -12,6 +12,7 @@ from src.schemas.curation.admin_settings import (
     SECTIONS,
     EmailSettings,
     ExportSettings,
+    ModelSettings,
     PhoneSettings,
     SignInSettings,
     VideoSettings,
@@ -38,6 +39,7 @@ class ServerSettings(BaseModel):
     phones: PhoneSettings = Field(default_factory=PhoneSettings)
     videos: VideoSettings = Field(default_factory=VideoSettings)
     exports: ExportSettings = Field(default_factory=ExportSettings)
+    models: ModelSettings = Field(default_factory=ModelSettings)
 
     @classmethod
     def from_document(cls, document: Mapping[str, Any] | None) -> ServerSettings:
@@ -75,6 +77,7 @@ _SECTION_MODELS: Final[dict[str, type[BaseModel]]] = {
     'phones': PhoneSettings,
     'videos': VideoSettings,
     'exports': ExportSettings,
+    'models': ModelSettings,
 }
 
 

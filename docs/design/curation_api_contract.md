@@ -2560,6 +2560,27 @@ engine was built when the setting is `auto`; the model then runs on `rust`).
   region-detector or OCR model of the active profile is `403` always. Other
   core pipeline models need `force=true` (`409` without it).
 
+### Model catalog and switches
+
+Deployment-wide, administrators only. Wire models: `src/schemas/model_catalog.py`.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/models/catalog` | `ModelCatalogResponse`: `models[]`, `groups[]` (in the order shown), `card`, `more_not_listed`, `engine_reachable`, `settings_revision`, `upload_words`, `applies_words` |
+
+- A row is a model of the repository table, an uploaded model or a live promotion of any project. At most
+  200, built-in models first (`more_not_listed`). `kind` is `built_in`, `add_on`, `uploaded` or `promoted`.
+- `vram_mib` is from the engine record of the current card (`vram_source: engine_record`), else from the engine
+  while the model is loaded (`measured`), else `null` with `unknown`; never 0.
+- `state` is `null` while the engine does not answer or does not list the model; no figure is guessed.
+- `used_by` names at most 20 active ingest and region profiles, `used_by_more` counts the rest.
+- `can_turn_off` is false, with `locked_reason`, for a model a profile in force runs, and for a face model while
+  `OP_FACES_ENABLED` is off. The text models can be turned off while no active region profile reads text.
+- Turning models on and off is `PATCH /curation/admin/settings` with `{expected_revision, models:
+  {turned_off: [...]}}` (step-up). A name the catalog does not list is `422`; a model that cannot be turned off is
+  `409 in_use` with `detail.model`; a stale revision is `409 revision_conflict`. A loaded model that was turned off
+  is unloaded. A fresh install has the two plate models off.
+
 ## Bake-off
 
 Model comparison on frozen test sets. Models are in
