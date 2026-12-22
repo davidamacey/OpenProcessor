@@ -77,6 +77,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import hashlib
+import inspect
 import json
 import logging
 import os
@@ -335,11 +336,13 @@ def autocast_for(needed: Needed, ctx: Context) -> ek.Autocast:
 
 
 def tool_digest() -> str:
-    """SHA-256 of the text of every ``export/trt/**/*.py``: provenance written to ``engine.json`` (``build.tool``,
+    """SHA-256 of the text of every ``export/trt/**/*.py`` and of the ``uint8`` prefix writer in ``src/``: provenance written to ``engine.json`` (``build.tool``,
     the export image carries no git history to name the recipe by commit). ``engine.json``'s key and verdict leave
     it out (an engine in ``trt/`` goes stale on a change of what a plan is only through
     ``engine_key.RECIPE_VERSION``); the model cache keys on it (``engine_cache``)."""
-    return _text_digest(Path(__file__).resolve().parent)
+    writer = Path(inspect.getfile(uint8_input.add_uint8_input)).resolve()
+    recipe = _text_digest(Path(__file__).resolve().parent)
+    return hashlib.sha256(recipe.encode() + writer.read_bytes()).hexdigest()
 
 
 def _text_digest(root: Path) -> str:
@@ -493,7 +496,6 @@ def _baked(
             'autocast': autocast.model_dump(mode='json'),
             'compute_capability': want.compute_capability,
         },
-        tool=tool_digest(),
         bake=bake,
     )
 
@@ -523,13 +525,13 @@ def build_one(
     source = SOURCES[needed.family]
     checkpoint = source_checkpoint(needed.model, folder, ctx.source_dir, want.source_sha256)
     cache = cache or ecache.PreparedCache(ctx.cache_dir / ecache.PREPARED_DIR)
-    tool = tool_digest()
     key = ecache.prepared_key(
         needed.family,
         needed.opt_shapes,
         common.load_manifest(folder),
-        tool=tool,
+        tool=tool_digest(),
         weights_tool=_text_digest(Path(common.__file__).resolve().parent),
+        libraries=cache.libraries,
     )
     entry, prepared = cache.get(
         needed.model,
@@ -538,18 +540,25 @@ def build_one(
         lambda work: source.prepare(folder, checkpoint, work, needed.opt_shapes),
     )
     versions = ctx.cache_dir / ecache.ENGINES_DIR / needed.model / str(needed.version)
-    entries = versions / ecache.toolchain_key(tool)
+    entries = versions / key
     trt_dir = ctx.trt_dir(needed)
     if not cache.fresh:
-        kept = ecache.cached_engine(
-            entries,
-            want,
-            prepared.onnx_sha256,
-            opt_batch=needed.opt_batch,
-            optimization_level=OPTIMIZATION_LEVEL,
-        )
-        if kept is not None:
-            return Placed(ecache.copy_engine(kept, trt_dir, want.model_json_sha256), reused=True)
+        try:
+            kept = ecache.cached_engine(
+                entries,
+                want,
+                prepared.onnx_sha256,
+                opt_batch=needed.opt_batch,
+                optimization_level=OPTIMIZATION_LEVEL,
+            )
+            if kept is not None:
+                placed = ecache.copy_engine(kept, trt_dir, want.model_json_sha256)
+                return Placed(placed, reused=True)
+        except (
+            OSError,
+            ek.EngineRefusalError,
+        ) as exc:  # changed by another builder since its check
+            logger.warning('%s: the cached engine cannot be used: %s', needed.model, exc)
     trt_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=folders.scratch_prefix()))
     try:
@@ -580,7 +589,10 @@ def build_one(
         shutil.rmtree(work, ignore_errors=True)
     try:
         ecache.copy_engine(target, entries, engine.model_json_sha256)
-    except OSError as exc:  # the engine is in place; only the next install has to build it again
+    except (
+        OSError,
+        ek.EngineRefusalError,
+    ) as exc:  # in place; only the next install builds it again
         logger.warning('%s: the engine is not kept in the model cache: %s', needed.model, exc)
     return Placed(target, reused=False)
 

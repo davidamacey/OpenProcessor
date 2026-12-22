@@ -3,11 +3,12 @@
 - ``prepared/<model>/<key>/`` (:class:`PreparedCache`): the cut and proved graph of a model and the FP16 graphs
   baked from it. The export, the cut, the identity proof and the AutoCast reference run cost minutes, every
   precision of a model needs the same cut graph, and none of them depends on the engine that follows.
-- ``engines/<model>/<version>/<toolchain>/<engine key>/`` (:func:`cached_engine`, :func:`copy_engine`): each built
-  engine. ``<toolchain>`` digests what ``engine_key``'s key leaves out: the recipe's text and the baking libraries.
+- ``engines/<model>/<version>/<key>/<engine key>/`` (:func:`cached_engine`, :func:`copy_engine`): each built
+  engine, under the ``<key>`` of the prepared graph it was built from. That key holds what ``engine_key``'s key
+  leaves out: the recipe's text, the graph's input side and ``mean`` / ``std``, and the installed libraries.
 
-Nothing here is trusted for being there: a graph must be the bytes its record names, and an engine must pass
-``engine_key.check_engine`` for what is asked of it now.
+Nothing here is trusted for being there: a graph and a plan must be the bytes their records name, and an engine
+must pass ``engine_key.check_engine`` for what is asked of it now.
 
 Docs read: ``export/onnx_cache.py`` (a stamp written last and removed before a rebuild) and ``engine_key.py``.
 """
@@ -16,10 +17,12 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import importlib.metadata
 import json
 import logging
 import shutil
 import tempfile
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -43,27 +46,16 @@ logger = logging.getLogger(__name__)
 PREPARED_DIR = 'prepared'
 ENGINES_DIR = 'engines'
 PREPARED_JSON = 'prepared.json'
-#: The libraries whose version changes what a family's ``prepare`` writes, beyond the ``onnx``, ``torch`` and
-#: ``numpy`` that ``onnx_cache.build_key`` covers.
-PREPARE_LIBRARIES = (
-    'onnxruntime',
-    'onnxruntime-gpu',
-    'onnxscript',
-    'onnxsim',
-    'onnxslim',
-    'ultralytics',
-    'ultralytics-opencv-headless',
-    'perception_models',
-    'mobileclip',
-    'timm',
-    'einops',
-)
-#: The libraries whose version changes what the FP16 bake writes.
-BAKE_LIBRARIES = ('nvidia-modelopt', 'onnx', 'onnxruntime', 'onnxruntime-gpu')
 
 
-def _versions(libraries: Sequence[str]) -> dict[str, str]:
-    return {name: onnx_cache.library_version(name) for name in libraries}
+def libraries_digest() -> str:
+    """Every installed distribution by name, version and, for one installed from a repository or a path, where from
+    (``direct_url.json``): any of them may change the bytes of a graph or of an engine."""
+    installed = {
+        (str(d.metadata['Name']).lower(), d.version, d.read_text('direct_url.json') or '')
+        for d in importlib.metadata.distributions()
+    }
+    return hashlib.sha256(ek.canonical_json(sorted(installed)).encode()).hexdigest()
 
 
 def _cache_key(fields: dict[str, Any]) -> str:
@@ -78,11 +70,13 @@ def prepared_key(
     *,
     tool: str,
     weights_tool: str,
+    libraries: str,
 ) -> str:
-    """The folder name of a prepared graph: everything a family's ``prepare`` reads or runs.
+    """The folder name of a prepared graph and of the engines built from it: everything a family's ``prepare``
+    reads or runs.
 
-    ``tool`` digests ``export/trt`` (the family's recipe) and ``weights_tool`` ``export/weights`` (the loaders and
-    the NumPy forwards of the identity proof). Of ``model.json`` all but ``verification`` counts: its measured errors
+    ``tool`` digests ``export/trt`` (the family's recipe), ``weights_tool`` ``export/weights`` (the loaders and
+    the NumPy forwards of the identity proof) and ``libraries`` the installed distributions. Of ``model.json`` all but ``verification`` counts: its measured errors
     need not repeat from one conversion of the same weights to the next, and nothing of the graph follows from them.
     """
     return _cache_key(
@@ -93,15 +87,9 @@ def prepared_key(
             'model': manifest.model_dump(mode='json', exclude={'verification'}),
             'tool': tool,
             'weights_tool': weights_tool,
-            'libraries': _versions(PREPARE_LIBRARIES),
+            'libraries': libraries,
         }
     )
-
-
-def toolchain_key(tool: str) -> str:
-    """What made an engine that ``engine.json``'s key leaves out: the recipe's text and the baking libraries."""
-    fields = {'tool': tool, 'libraries': _versions(BAKE_LIBRARIES)}
-    return hashlib.sha256(ek.canonical_json(fields).encode()).hexdigest()[: ek.KEY_LENGTH]
 
 
 class PreparedCache:
@@ -117,6 +105,11 @@ class PreparedCache:
         self.root = root
         self.fresh = fresh
         self._made: set[Path] = set()
+
+    @cached_property
+    def libraries(self) -> str:
+        """:func:`libraries_digest`, taken once a run."""
+        return libraries_digest()
 
     def get(
         self, model: str, key: str, source: ModuleType, make: Callable[[Path], Prepared]
@@ -135,12 +128,11 @@ class PreparedCache:
         return folder, prepared
 
 
-def baked_graph(
-    entry: Path, fields: dict[str, Any], *, tool: str, bake: Callable[[Path], None]
-) -> Path:
+def baked_graph(entry: Path, fields: dict[str, Any], *, bake: Callable[[Path], None]) -> Path:
     """The FP16 graph of the entry ``entry`` for ``fields`` (the cut graph, the calibration photos, the AutoCast
-    setting and the card's compute capability); ``bake(path)`` writes it on a miss."""
-    key = _cache_key({**fields, 'tool': tool, 'libraries': _versions(BAKE_LIBRARIES)})
+    setting and the card's compute capability); ``bake(path)`` writes it on a miss. The recipe and the libraries
+    are in the entry's own key."""
+    key = _cache_key(fields)
     target = entry / f'fp16-{key}.onnx'
 
     def write() -> None:
@@ -215,9 +207,9 @@ def _read_prepared(folder: Path, source: ModuleType) -> Prepared | None:
 def cached_engine(
     entries: Path, want: ek.Expected, onnx_sha256: str, *, opt_batch: int, optimization_level: int
 ) -> Path | None:
-    """The engine of ``entries`` (engine folders of one model and toolchain) that may serve ``want``: the newest
+    """The engine of ``entries`` (engine folders of one prepared graph) that may serve ``want``: the newest
     whose ``engine.json`` verdict is current for this cut graph, tuned for ``opt_batch``. ``model.json``'s own hash
-    is not held against it: it is no input of a plan (``engine_key.keyed``).
+    is not held against it: all of ``model.json`` but its verification is in the prepared key.
 
     An entry that is not whole (``corrupt`` or ``missing``) is removed. A ``stale`` one is another card's,
     TensorRT's or setting's engine and stays.
@@ -252,7 +244,12 @@ def _check_cached(folder: Path, want: ek.Expected) -> ek.EngineJson:
 
 
 def copy_engine(engine: Path, trt_dir: Path, model_json_sha256: str) -> Path:
-    """``engine`` (a whole engine folder) copied to ``trt_dir`` under its key, recording ``model_json_sha256``."""
+    """``engine`` (a whole engine folder) copied to ``trt_dir`` under its key, recording ``model_json_sha256``.
+
+    Raises:
+        engine_key.EngineRefusalError: The record is not readable, or the plan copied is not the one it names.
+        OSError: A file could not be read or written.
+    """
     trt_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=folders.scratch_prefix()))
     try:
@@ -260,6 +257,9 @@ def copy_engine(engine: Path, trt_dir: Path, model_json_sha256: str) -> Path:
             update={'model_json_sha256': model_json_sha256}
         )
         shutil.copyfile(engine / ek.ENGINE_PLAN, work / ek.ENGINE_PLAN)
+        copied = sha256_file(work / ek.ENGINE_PLAN)
+        if copied != record.plan_sha256:
+            raise ek.EngineRefusalError('corrupt', 'plan_sha256', record.plan_sha256, copied)
         (work / ek.ENGINE_JSON).write_text(ek.render(record), encoding='utf-8')
         return folders.place(work, trt_dir, engine.name)
     finally:

@@ -6,7 +6,7 @@ wasted work and touch files another install may be reading; the installer's rule
 install against a full cache changes nothing in it.
 
 A file is reused only while its sidecar ``<file>.stamp`` holds the key of what would be built now and
-the file still has the size recorded beside it. The key is the sha256 of the input files, the
+the file still has the SHA-256 recorded beside it. The key is the sha256 of the input files, the
 parameters, the text of every ``export/*.py`` and the versions of the libraries that write ONNX; so a changed weight file, parameter, recipe or library rebuilds the
 file. The stamp is written last (atomically) and removed before a rebuild starts, so an interrupted
 write is never taken for a good file.
@@ -40,8 +40,7 @@ def stamp_path(output: Path) -> Path:
     return output.with_name(output.name + STAMP_SUFFIX)
 
 
-def library_version(name: str) -> str:
-    """The installed version of the distribution ``name``, or ``absent``."""
+def _library_version(name: str) -> str:
     try:
         return importlib.metadata.version(name)
     except importlib.metadata.PackageNotFoundError:
@@ -58,7 +57,7 @@ def _recipe_digest() -> str:
             digest.update(source.name.encode())
             digest.update(source.read_bytes())
     for library in _WRITER_LIBRARIES:
-        digest.update(f'{library}=={library_version(library)}'.encode())
+        digest.update(f'{library}=={_library_version(library)}'.encode())
     return digest.hexdigest()
 
 
@@ -72,7 +71,7 @@ def build_key(inputs: Iterable[Path], params: str) -> str:
 
 
 def is_current(output: Path, key: str) -> bool:
-    """Whether ``output`` is present, unchanged in size and stamped with ``key``."""
+    """Whether ``output`` is present, holds the bytes it was stamped with and is stamped with ``key``."""
     import json
 
     stamp = stamp_path(output)
@@ -85,7 +84,7 @@ def is_current(output: Path, key: str) -> bool:
     return (
         isinstance(recorded, dict)
         and recorded.get('key') == key
-        and recorded.get('size') == output.stat().st_size
+        and recorded.get('sha256') == sha256_file(output)
     )
 
 
@@ -109,5 +108,5 @@ def reuse_or_build(
         return output
     stamp_path(output).unlink(missing_ok=True)
     build()
-    atomic_write_json(stamp_path(output), {'key': key, 'size': output.stat().st_size})
+    atomic_write_json(stamp_path(output), {'key': key, 'sha256': sha256_file(output)})
     return output
