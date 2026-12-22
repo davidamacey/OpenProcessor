@@ -185,6 +185,25 @@ def test_an_editor_arranges_edits_and_leaves(stub, page, app_url):
     wait_for_write(page, s.writes, lambda w: w[:2] == ('DELETE', 'membership'))
 
 
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_arranging_keeps_each_move_button_inside_its_own_tile(stub, page, app_url, viewport):
+    s = serve_recipient(stub, role='editor', n_photos=8)
+    for p in s.photos:
+        p.update(width=1080, height=1920)  # tall phone pictures: the narrowest tiles
+    _open(page, app_url, ALBUM, 'arrange-photos', viewport)
+    page.get_by_test_id('arrange-photos').click()
+    expect(page.get_by_test_id('move-later')).to_have_count(8)
+    _no_sideways_scroll(page)
+    for tile in page.get_by_test_id('shared-tile').all():
+        box = tile.bounding_box()
+        for name in ('Move earlier', 'Move later'):
+            button = tile.get_by_role('button', name=name).bounding_box()
+            assert box['x'] <= button['x']
+            assert button['x'] + button['width'] <= box['x'] + box['width']
+            assert box['y'] <= button['y']
+            assert button['y'] + button['height'] <= box['y'] + box['height']
+
+
 def test_removing_photos_asks_once_and_only_offers_the_ones_the_flags_allow(stub, page, app_url):
     s = serve_recipient(stub, can_remove=True)
     s.photos[2]['can_remove'] = False
