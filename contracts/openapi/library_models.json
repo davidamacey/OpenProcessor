@@ -45476,6 +45476,7 @@
         "additionalProperties": false,
         "examples": [
           {
+            "broken_reason": null,
             "calendar_event": null,
             "count": 52,
             "count_capped": false,
@@ -45512,6 +45513,7 @@
             "title": "Summer favorites"
           },
           {
+            "broken_reason": null,
             "calendar_event": {
               "all_day": true,
               "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
@@ -45551,6 +45553,19 @@
           }
         ],
         "properties": {
+          "broken_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why the stored rule cannot be run now; null for an album that works.",
+            "title": "Broken Reason"
+          },
           "calendar_event": {
             "anyOf": [
               {
@@ -45574,7 +45589,7 @@
           },
           "count_unknown": {
             "default": false,
-            "description": "The count timed out; `count` means nothing.",
+            "description": "The count timed out or the album is broken; `count` means nothing.",
             "title": "Count Unknown",
             "type": "boolean"
           },
@@ -45678,6 +45693,7 @@
           "count",
           "count_capped",
           "count_unknown",
+          "broken_reason",
           "cover_url",
           "revision",
           "state",
@@ -45815,6 +45831,7 @@
         "examples": [
           {
             "album": {
+              "broken_reason": null,
               "calendar_event": null,
               "count": 52,
               "count_capped": false,
@@ -45951,6 +45968,7 @@
             "next_cursor": null,
             "smart_albums": [
               {
+                "broken_reason": null,
                 "calendar_event": null,
                 "count": 52,
                 "count_capped": false,

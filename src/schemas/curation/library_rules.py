@@ -142,6 +142,7 @@ class SmartAlbum(PictureRedaction):
             'count': 52,
             'count_capped': False,
             'count_unknown': False,
+            'broken_reason': None,
             'cover_url': None,
             'redact': [],
             'redact_pending': False,
@@ -166,6 +167,7 @@ class SmartAlbum(PictureRedaction):
             'count': 64,
             'count_capped': False,
             'count_unknown': False,
+            'broken_reason': None,
             'cover_url': None,
             'redact': [],
             'redact_pending': False,
@@ -186,7 +188,12 @@ class SmartAlbum(PictureRedaction):
     count: int
     count_capped: bool = False
     count_unknown: bool = Field(
-        default=False, description='The count timed out; `count` means nothing.'
+        default=False,
+        description='The count timed out or the album is broken; `count` means nothing.',
+    )
+    broken_reason: str | None = Field(
+        default=None,
+        description='Why the stored rule cannot be run now; null for an album that works.',
     )
     cover_url: str | None
     revision: int
