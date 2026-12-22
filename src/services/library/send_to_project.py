@@ -161,7 +161,7 @@ async def still_sendable(
     """The keys of a send's page the library's created clauses keep as the rules are now (the
     caller holds ``project_tx``): a rule enabled between the request and the copy is applied when
     the page is copied (INTERFACE section 7, audit L6)."""
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     return await created_photo_keys(session, scope, keys)
 
 

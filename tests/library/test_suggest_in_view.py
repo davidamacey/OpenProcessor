@@ -79,7 +79,11 @@ def _suggested(monkeypatch: pytest.MonkeyPatch, typed: str) -> tuple[list[Any], 
         asked.append(('classes', list(hidden)))
         return []
 
+    async def policy(*_a: Any) -> str:
+        return 'store'
+
     monkeypatch.setattr(search, 'project_tx', no_tx)
+    monkeypatch.setattr(search.settings_repo, 'location_policy_in', policy)
     monkeypatch.setattr(search, 'view_filter', the_view)
     for name in (
         'countries_held',

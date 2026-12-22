@@ -156,7 +156,7 @@ async def _viewed(
 
 
 async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     spec = query.ListSpec(LibraryFilterSpec(visibility='favourites'))
     page = await query.page_keys(session, scope, spec, cursor=None, limit=1)
     cover = await pin_pictures(session, page.photo_keys)

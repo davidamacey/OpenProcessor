@@ -48,7 +48,7 @@ from src.db.models.phone import (
     MARK_ALBUM,
     MARK_ALBUM_MEMBER,
 )
-from src.db.repos import library_albums, phone_sync, share_reads
+from src.db.repos import library_albums, phone_sync, settings as settings_repo, share_reads
 from src.domain.share_details import (
     PlaceLevel,
     place_level,
@@ -377,7 +377,9 @@ async def _member_facts(
         looks=dict(await keyed_tiles_for(session, library, keys)),
         taken_utc={k: instant(e.taken_utc) for k, e in extras.items()},
         file_names={k: stored_file_name(*parts) for k, parts in names.items()},
-        level=place_level(scope.details, await views.policy_of(session, scope)),
+        level=place_level(
+            scope.details, await settings_repo.location_policy_in(session, scope.project_id)
+        ),
     )
 
 

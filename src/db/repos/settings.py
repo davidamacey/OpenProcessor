@@ -25,7 +25,7 @@ from src.db.models.config import (
 from src.db.repos.config import RevisionConflictError, actor_label, bump_epoch
 from src.db.repos.deployment_counters import bump_settings_revision, bump_settings_revision_sync
 from src.db.repos.upserts import upsert_distinct
-from src.domain.location_policy import LOCATION_POLICIES
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, LOCATION_POLICIES
 
 
 if TYPE_CHECKING:
@@ -133,6 +133,14 @@ async def get_settings(
         stmt = stmt.with_for_update()
     row = (await session.execute(stmt)).scalar_one_or_none()
     return None if row is None else _settings_row(row)
+
+
+async def location_policy_in(session: AsyncSession, project_id: uuid.UUID) -> str:
+    """The project's location policy as stored, read in the caller's transaction: what a writer of a position
+    or a place applies, and a reader that must not be behind a change (the request path's cached reader can be
+    seconds old)."""
+    row = await get_settings(session, project_id)
+    return DEFAULT_LOCATION_POLICY if row is None else row.location_policy
 
 
 async def merge_library_keys(

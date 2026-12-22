@@ -20,6 +20,7 @@ from src.db.repos import library_vehicle_reads as reads, sighting_reads as sight
 from src.db.session import project_tx
 from src.domain.derived_keys import cache_key
 from src.domain.library_events import haversine_km
+from src.domain.location_policy import position_within, serves_places
 from src.domain.text_consensus import TEXT_CHOICE_AGREE
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_photo_plate_text import PlateTextReading
@@ -118,10 +119,18 @@ def _video_reading(row: Mapping[str, Any]) -> PlateTextReading:
     )
 
 
-def _place(row: Mapping[str, Any], *, served: bool) -> SightingPlace | None:
-    if not served or row['lat'] is None or row['lon'] is None:
-        return None
-    return SightingPlace(lat=float(row['lat']), lon=float(row['lon']))
+def _place(row: Mapping[str, Any], policy: str | None) -> SightingPlace | None:
+    kept = position_within(row['lat'], row['lon'], policy)
+    return None if kept is None else SightingPlace(lat=float(kept[0]), lon=float(kept[1]))
+
+
+def _within(rows: Sequence[Mapping[str, Any]], policy: str | None) -> list[Mapping[str, Any]]:
+    """The rows that have a position under ``policy``, each with the position it allows."""
+    return [
+        {**r, 'lat': kept[0], 'lon': kept[1]}
+        for r in rows
+        if (kept := position_within(r['lat'], r['lon'], policy)) is not None
+    ]
 
 
 def _open(row: Mapping[str, Any]) -> SightingOpen:
@@ -156,7 +165,7 @@ async def _covers(
     ]
 
 
-def _wire(row: Mapping[str, Any], *, positions: bool, cover: PhotoRedaction) -> VehicleSighting:
+def _wire(row: Mapping[str, Any], *, policy: str | None, cover: PhotoRedaction) -> VehicleSighting:
     prefix = project_api_base()
     image_id = to_wire(row['image_id'])
     video = row['kind'] == sightings_reads.VIDEO
@@ -175,7 +184,7 @@ def _wire(row: Mapping[str, Any], *, positions: bool, cover: PhotoRedaction) -> 
         seen_utc=_iso(_seen(row)),
         video_t_s=float(row['start_s']) if video else None,
         video_end_s=float(row['end_s']) if video else None,
-        place=_place(row, served=positions),
+        place=_place(row, policy),
         reading=_video_reading(row) if video else reading_wire(row),
         open=_open(row),
         **served(cover),
@@ -289,11 +298,11 @@ async def vehicle_sightings(
         if len(rows) > q.limit and last is not None
         else None
     )
-    positions = scope.location_policy != 'drop'
     return VehicleSightings(
         vehicle_id=vehicle_id,
         sightings=[
-            _wire(r, positions=positions, cover=c) for r, c in zip(page, covers, strict=True)
+            _wire(r, policy=scope.location_policy, cover=c)
+            for r, c in zip(page, covers, strict=True)
         ],
         next_cursor=more,
     )
@@ -339,7 +348,7 @@ async def vehicle_map(
     seen_from, seen_to = _utc(q.from_utc), _utc(q.to_utc)
     async with project_tx(session, project):
         scope, built = await vehicles.visible(session, project)
-        if scope.location_policy == 'drop':
+        if not serves_places(scope.location_policy):
             return VehicleMap(vehicle_id=vehicle_id, segments=[], thinned=False, note=POSITIONS_OFF)
         await _too_many(session, built, project, vehicle_id, seen_from, seen_to)
         rows = await _both(
@@ -354,7 +363,7 @@ async def vehicle_map(
             positioned=True,
             texts=False,
         )
-    dated = [r for r in rows if r['seen'] != sightings_reads.NEVER]
+    dated = _within([r for r in rows if r['seen'] != sightings_reads.NEVER], scope.location_policy)
     kept, thinned = _thin(dated)
     return VehicleMap(vehicle_id=vehicle_id, segments=_drives(kept), thinned=thinned, note=None)
 
@@ -463,7 +472,7 @@ async def vehicle_nearby(
     after = None if q.cursor is None else decode_cursor(q.cursor, sort_id=sort_id)
     async with project_tx(session, project):
         scope, built = await vehicles.visible(session, project)
-        if scope.location_policy == 'drop':
+        if not serves_places(scope.location_policy):
             return VehicleNearby(vehicle_id=vehicle_id, vehicles=[], next_cursor=None)
         latest = await _both(
             session,
@@ -475,7 +484,10 @@ async def vehicle_nearby(
             texts=False,
         )
         places = list(
-            dict.fromkeys((round(float(r['lat']), 5), round(float(r['lon']), 5)) for r in latest)
+            dict.fromkeys(
+                (round(float(r['lat']), 5), round(float(r['lon']), 5))
+                for r in _within(latest, scope.location_policy)
+            )
         )
         found = (
             await reads.nearby(
@@ -491,7 +503,7 @@ async def vehicle_nearby(
     shared: dict[str, set[int]] = {}
     nearest: dict[str, float] = {}
     shown: dict[str, str] = {}
-    for r in found:
+    for r in _within(found, scope.location_policy):
         origin = places[int(r['probe']) - 1]
         metres = haversine_km(origin, (float(r['lat']), float(r['lon']))) * 1000
         if metres > q.radius_m:

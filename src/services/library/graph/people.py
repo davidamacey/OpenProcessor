@@ -48,7 +48,7 @@ async def show_less_persons(session: AsyncSession, project: uuid.UUID) -> frozen
     """The ``entity_key`` of every person under an enabled ``show_less`` rule (the live end of the merge chain);
     ``session`` is not inside ``project_tx``."""
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
     return frozenset(
         rule.person_key
         for rule in rules_of(scope)

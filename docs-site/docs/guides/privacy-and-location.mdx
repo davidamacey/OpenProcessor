@@ -38,8 +38,19 @@ curl -X PUT $API/curation/projects/demo/location_policy \
 
 A change that keeps less starts the `location_purge` backfill step and answers
 its `purge_job_id`. If a backfill is already running the call answers
-`409 job_busy`; start the purge later with `POST .../source_backfill/runs` and
-`{"steps": ["location_purge"]}`. Loosening restores nothing: re-ingest.
+`409 job_busy`: the policy is saved and the purge starts by itself after that
+backfill ends. In a library the photo page, the grid's alternative text, search
+suggestions and the chips of a typed sentence follow the new policy at once.
+
+The policy covers every stored position: the file's, one a person, an import or
+a GPS track gave a photo, the places computed from them, and the positions of
+objects seen in videos.
+
+Loosening restores nothing that was read from a file: re-ingest. A position a
+person or an import set stays in the library's edit history, so after `store` is
+set again it can come back the next time that photo is updated. Files made
+before the change (slideshow videos, saved print layouts, `.xmp` files and zips
+that have not expired) keep the place they were made with.
 
 A `drop` project's exports strip the GPS tags from the copied image files
 losslessly; the stored originals keep their bytes. A combine keeps a copied

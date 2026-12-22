@@ -156,7 +156,7 @@ async def shown_clauses(session: AsyncSession, project: uuid.UUID) -> Shown:
     """Read the library's rules and build the ``shown`` conjuncts: the one function :func:`eligibility`
     and :func:`shared_eligibility` both start from."""
     async with project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
     b = Binder(prefix=PREFIX)
     visible = visibility_clause('default')
     processed = f'NOT ({ExclusionSql(scope, b).unprocessed()})'

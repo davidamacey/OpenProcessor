@@ -760,7 +760,7 @@ async def candidates(
         )
         shown = found[:limit]
         keys = [c.photo_key for c in shown]
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         tiles = await keyed_tiles_for(session, scope, keys)
         subjects = await photo_subjects(session, project, keys)
     last = shown[-1] if len(found) > limit and shown else None

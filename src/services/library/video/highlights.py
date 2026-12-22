@@ -190,7 +190,7 @@ async def _ledger(
 
 async def _eligible(ctx: JobContext, project: uuid.UUID, photo_key: int) -> bool:
     async with ctx.session() as session:
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         return bool(await created_photo_keys(session, scope, [photo_key]))
 
 

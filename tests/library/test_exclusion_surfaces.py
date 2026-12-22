@@ -303,7 +303,7 @@ async def _hide(project: uuid.UUID, kind: str, subject: dict[str, Any]) -> Any:
 
 async def _library_total(project: uuid.UUID) -> int:
     async with async_session_factory()() as session, project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         return (await query.count(session, scope, query.ListSpec(LibraryFilterSpec()))).n
 
 
@@ -728,7 +728,7 @@ async def test_the_detail_names_the_rule_and_the_summary_and_map_count_without_i
     rule = await create_person_rule(world, 'hide')
     async with async_session_factory()() as session, project_tx(session, project):
         detail = await photo_detail.read_photo_detail(session, project, 'store', keys[0])
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         totals = await summary.library_summary(session, scope)
     assert detail is not None
     assert [(r.rule_id, r.level, r.reason_label) for r in detail.excluded_by] == [
@@ -903,7 +903,7 @@ async def _thing_in_view(world: dict[str, Any]) -> dict[str, Any]:
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await meaning_reads.list_meanings_page(session, project, ['theme'], None, 10)
         (row,) = [r for r in rows if r.name == 'beach']
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         counted = (await browse._counts(session, project, scope, [row]))[row.entity_key]
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
         searched = await search.stored_match_keys(session, project, 'beach', built)
