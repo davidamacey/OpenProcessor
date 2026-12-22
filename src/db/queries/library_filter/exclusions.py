@@ -34,7 +34,7 @@ from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
 from src.domain.library_filter import UNDATED_BUCKET
 from src.domain.library_visibility import CREATED_LEVELS, PERSON_RULE, VIEW_LEVELS, ActiveRule
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_towns
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.tallies import BUCKET_SQL
 
@@ -270,7 +270,23 @@ def _place(subject: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
     bbox = subject.get('bbox')
     if bbox is not None:
         return f'({location.in_bbox(tuple(float(v) for v in bbox), scope, b)})'
+    key = parse_place_key(_place_key(subject))
+    if key.level == 'locality' and not serves_towns(
+        scope.location_policy or DEFAULT_LOCATION_POLICY
+    ):
+        return _in_region_of_town(key.geonames_id, b)
     return place.condition('place', 'contains_any', [_place_key(subject)], scope, b)
+
+
+def _in_region_of_town(geonames_id: int | None, b: Binder) -> str:
+    """The photos in the region of a town (its country where the town has none): what a town rule covers
+    where no town is kept. A rule that hides never hides less because the policy was tightened."""
+    town = b.bind(geonames_id, cast='integer')
+    return (
+        'EXISTS (SELECT 1 FROM photo_places pp JOIN geo_places xg ON xg.country_code = pp.country_code '  # nosec B608  constant fragments; values are bound
+        'AND xg.admin1_code IS NOT DISTINCT FROM pp.admin1 '
+        f'WHERE xg.geonames_id = {town} AND pp.photo_key = s.photo_key AND pp.project_id = s.project_id)'
+    )
 
 
 def _annual(subject: Mapping[str, Any], b: Binder) -> str:
@@ -461,8 +477,10 @@ def _place_keys(
     subject: Mapping[str, Any], scope: FilterScope, project: str, b: Binder
 ) -> list[str]:
     """The photos of a place rule: a box through ``ix_photo_state_location``, a country, region or town
-    through ``ix_photo_places_filter`` (a town's country and region from ``geo_places``, primary key)."""
-    if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
+    through ``ix_photo_places_filter`` (a town's country and region from ``geo_places``, primary key).
+    Where the location policy keeps no town, a town rule covers the town's region."""
+    policy = scope.location_policy or DEFAULT_LOCATION_POLICY
+    if policy == 'drop':
         return []
     bbox = subject.get('bbox')
     if bbox is not None:
@@ -478,9 +496,10 @@ def _place_keys(
         ]
     geonames_id = b.bind(key.geonames_id, cast='integer')
     one = f'(SELECT * FROM geo_places WHERE geonames_id = {geonames_id}) xg'  # nosec B608  constant fragments; values are bound
+    same_town = ' AND xp.geonames_id = xg.geonames_id' if serves_towns(policy) else ''
     town = (
         f'SELECT xp.photo_key FROM {one} JOIN LATERAL ({rows}AND xp.country_code = xg.country_code '  # nosec B608  constant fragments; values are bound
-        'AND xp.admin1 {admin1} AND xp.geonames_id = xg.geonames_id) xp ON TRUE'
+        'AND xp.admin1 {admin1}' + same_town + ') xp ON TRUE'
     )
     return [
         town.format(admin1='= xg.admin1_code'),

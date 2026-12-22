@@ -112,7 +112,9 @@ def meta_of(
     bounds = (
         None
         if extent is None
-        else GeoBox(west=extent[0], south=extent[1], east=extent[2], north=extent[3])
+        else snap_box(
+            GeoBox(west=extent[0], south=extent[1], east=extent[2], north=extent[3]), policy
+        )
     )
     return MapMeta(
         available=located + also_located > 0,

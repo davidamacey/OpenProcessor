@@ -40,7 +40,11 @@ A change that keeps less starts the `location_purge` backfill step and answers
 its `purge_job_id`. If a backfill is already running the call answers
 `409 job_busy`: the policy is saved and the purge starts by itself after that
 backfill ends. In a library the photo page, the grid's alternative text, search
-suggestions and the chips of a typed sentence follow the new policy at once.
+suggestions, the chips of a typed sentence, the Places list and filter, the map
+and the GPS tracks follow the new policy at once, before the purge has finished.
+
+`store_coarse` keeps no town, so an exclusion rule that hides a town then hides
+the town's whole region: a tighter policy never shows a photo a rule hid.
 
 The policy covers every stored position: the file's, one a person, an import or
 a GPS track gave a photo, the places computed from them, and the positions of

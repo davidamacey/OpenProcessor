@@ -33,7 +33,7 @@ from _site_plan import (
 from fixtures.seed_cache import seed_handle
 
 from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter import LibraryScope, filter_conjuncts
+from src.db.queries.library_filter import LibraryScope, exclusions, filter_conjuncts
 from src.db.repos import (
     library_map_reads,
     library_place_reads,
@@ -43,7 +43,9 @@ from src.db.repos import (
 )
 from src.domain.geo_box import GeoBox
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_visibility import ActiveRule
 from src.services.library import query
+from src.services.source_backfill.location_purge import PURGE_BATCH
 
 
 if TYPE_CHECKING:
@@ -142,6 +144,13 @@ def _filter_where(project: Any) -> Statement:
     return 'SELECT s.photo_key FROM photo_state s WHERE ' + ' AND '.join(where), binder.params
 
 
+def _town_rule_with_no_town_kept(project: Any) -> Statement:
+    binder = Binder()
+    scope = LibraryScope(project_id=project, location_policy='store_coarse')
+    rule = ActiveRule(1, 'place', 'hide', {'locality': 1})
+    return exclusions.hidden_keys_sql([rule], scope, binder), binder.params
+
+
 # (case, index the plan must use (``a|b``: either), statement of the bound project)
 CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('nearest town of 50 positions', 'ix_geo_places_point', _nearest),
@@ -151,6 +160,7 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('regions of a country', 'ix_photo_places_filter|ix_photo_state_favourite', _places('admin1', 'country', favourite=True)),
     ('towns of a region', 'ix_photo_places_filter', _places('locality', 'admin1')),
     ('the place filter', 'ix_photo_places_filter', _filter_where),
+    ('a town rule under store_coarse', 'ix_photo_places_filter', _town_rule_with_no_town_kept),
     ('map cells of a viewport', 'ix_photo_state_location', _map),
     ('word search', 'ix_photo_search_doc', _words),
 )  # fmt: skip
@@ -236,6 +246,14 @@ def test_the_place_groups_function_sends_the_statement_of_its_level(planner) -> 
 def test_the_places_of_photos_are_cleared_by_the_photo_key(planner) -> None:
     conn, project = planner
     plan = plan_of_call(conn, lambda s: library_places.clear_places(s, [1, 2, 3]), project=project)
+    assert_plan(plan, ('pk_photo_places|ix_photo_places_filter',), never_scanned=('photo_places',))
+
+
+def test_the_towns_of_a_page_of_photos_are_stripped_by_the_photo_key(planner) -> None:
+    """``library_places.strip_towns`` (the location purge) on a whole page of photos."""
+    conn, project = planner
+    keys = list(range(1, PURGE_BATCH + 1))
+    plan = plan_of_call(conn, lambda s: library_places.strip_towns(s, keys), project=project)
     assert_plan(plan, ('pk_photo_places|ix_photo_places_filter',), never_scanned=('photo_places',))
 
 

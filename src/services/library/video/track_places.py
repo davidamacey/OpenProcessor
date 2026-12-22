@@ -56,7 +56,7 @@ async def _segments(
     choice = await video_track.choose_track(session, project, video, policy)
     if choice.state is not None:
         return [], False
-    alignment, segments, _stride = await video_track.read_segments(session, choice, video)
+    alignment, segments, _stride = await video_track.read_segments(session, choice, video, policy)
     if alignment == 'none':
         return [], False
     return segments, all(row['policy_applied'] == 'store' for row in choice.rows)

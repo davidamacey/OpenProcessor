@@ -5,7 +5,8 @@ Asked of the photo's ``photo_places`` row (primary key ``photo_key``; the lists 
 ``EXISTS`` on that row, so it is TRUE or FALSE, never NULL. A ``point:<GERS id>`` value is resolved once per request (``LibraryScope.loaded_points``): a landmark the
 loaded set lacks is refused, never read as another landmark. Several values of the ``place`` field
 mean any of them (a photo is taken in one place). Under ``drop`` no place is served, as no position
-is. The facet ``place_country`` counts the photos of each country, valued by the filter's own key.
+is, and under ``store_coarse`` a town or a landmark matches no photo (the rows may still name it until
+the purge ends). The facet ``place_country`` counts the photos of each country, valued by the filter's own key.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places, serves_towns
 from src.domain.place_keys import parse_place_key, parse_point_key
 from src.domain.points_of_interest import POINT_NOT_LOADED
 
@@ -59,6 +60,11 @@ def _one(key: str, scope: FilterScope, b: Binder) -> str:
     return f'pp.geonames_id = {b.bind(parsed.geonames_id, cast="integer")}'
 
 
+def _names_a_town(key: str) -> bool:
+    """Whether ``key`` is finer than a region: a town or a landmark."""
+    return parse_point_key(key) is not None or parse_place_key(key).level == 'locality'
+
+
 def _any_of(value: Any, scope: FilterScope, b: Binder) -> str:
     if (
         not isinstance(value, list | tuple)
@@ -67,9 +73,13 @@ def _any_of(value: Any, scope: FilterScope, b: Binder) -> str:
     ):
         msg = 'place: give a list of place keys'
         raise ValueError(msg)
-    if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
+    policy = scope.location_policy or DEFAULT_LOCATION_POLICY
+    keys = sorted(set(value))
+    if not serves_towns(policy):
+        keys = [k for k in keys if not _names_a_town(k)]
+    if not (keys and serves_places(policy)):
         return 'FALSE'
-    tests = ' OR '.join(_one(v, scope, b) for v in sorted(set(value)))
+    tests = ' OR '.join(_one(v, scope, b) for v in keys)
     return (
         'EXISTS (SELECT 1 FROM photo_places pp WHERE pp.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
         f'AND pp.project_id = s.project_id AND ({tests}))'

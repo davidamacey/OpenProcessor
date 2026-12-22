@@ -286,8 +286,9 @@ def _track_choice(monkeypatch: pytest.MonkeyPatch, d: _Db, *, state: Any, policy
         d.reads.append(f'choose:{given}:{video["video_key"]}')
         return SimpleNamespace(state=state, rows=[{'policy_applied': policy}], embedded=True)
 
-    async def read(_s: Any, _choice: Any, _video: Any) -> Any:
+    async def read(_s: Any, _choice: Any, _video: Any, given: str) -> Any:
         d.reads.append('read')
+        assert given in ('store', 'store_coarse')
         return 'sample_time', [[_p(0.0, 0.0), _p(10.0, 0.010)]], 1
 
     monkeypatch.setattr(track_places.video_track, 'choose_track', choose)
