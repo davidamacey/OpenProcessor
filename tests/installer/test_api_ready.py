@@ -106,6 +106,16 @@ def test_a_load_slower_than_the_bound_ends_in_still_loading_not_unhealthy(tmp_pa
     assert 'unhealthy' not in out
 
 
+def test_an_engine_that_never_answers_ends_at_the_bound_naming_its_log(tmp_path: Path) -> None:
+    down = '{"status":"not_ready","services":{"triton":{"ok":false}}}'
+    done = _wait(tmp_path, [('503', down)], seconds=20)
+    assert done.returncode == 2, done.stdout + done.stderr
+    out = done.stdout + done.stderr
+    assert 'the frame engine does not answer' in out
+    assert './openprocessor logs frame-engine' in out
+    assert 'still loading' not in out
+
+
 def test_models_that_cannot_load_fail_at_once_and_say_why(tmp_path: Path) -> None:
     broken = _body(
         [

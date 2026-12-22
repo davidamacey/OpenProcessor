@@ -73,11 +73,11 @@ _api_ready_failed() {
 # waiting | failed), _API_READY_LINE (one line: "models READY n of m: waiting for ...") and
 # _API_READY_FAILED (one `name (STATE): reason` line per model not READY). _API_READY_IDLE is set when the
 # engine judged every such model and none of them is LOADING: it then holds what the next answer must
-# change for the wait to be moving.
+# change for the wait to be moving. _API_READY_ENGINE_DOWN is 1 when the API answers and the engine does not.
 _api_ready_assess() {
     local code="$1" body="${2//$'\n'/ }" pending required n=0 names="" all_failed=1 name state reason
     local moving=0
-    _API_READY_VERDICT=waiting _API_READY_FAILED="" _API_READY_IDLE=""
+    _API_READY_VERDICT=waiting _API_READY_FAILED="" _API_READY_IDLE="" _API_READY_ENGINE_DOWN=0
     if [[ "$code" == 200 ]]; then
         _API_READY_VERDICT=ready _API_READY_LINE="ready"
         return 0
@@ -87,7 +87,7 @@ _api_ready_assess() {
         if [[ "$code" == 000 ]]; then
             _API_READY_LINE="the API does not answer yet"
         elif grep -q '"triton":{"ok":false' <<< "$body"; then
-            _API_READY_LINE="waiting for the frame engine (HTTP ${code})"
+            _API_READY_LINE="waiting for the frame engine (HTTP ${code})" _API_READY_ENGINE_DOWN=1
         else
             _API_READY_LINE="the API answered HTTP ${code}, not ready yet"
         fi
@@ -135,7 +135,7 @@ api_ready_status_line() {
 
 # api_ready_wait BASE_URL [SECONDS]
 # 0 ready | 1 a model cannot load, or nothing is loading and nothing changes (each model named, with its
-# reason) | 2 still loading when the bound ran out.
+# reason) | 2 still loading, or the engine does not answer, when the bound ran out.
 api_ready_wait() {
     local base="$1" secs="${2:-$API_READY_DEFAULT_TIMEOUT_S}" waited=0 shown_at=0 last="" out code step
     local stall="${OP_READY_STALL_S:-$API_READY_DEFAULT_STALL_S}" idle="" idle_since=0
@@ -170,7 +170,11 @@ api_ready_wait() {
             last="$_API_READY_LINE" shown_at=$waited
         fi
         if ((waited >= secs)); then
-            log_warn "Stopped waiting after ${secs}s; still loading: ${last}. The services keep running and keep loading; see ./openprocessor status, or wait longer with OP_READY_TIMEOUT=<seconds> ./openprocessor start"
+            if ((_API_READY_ENGINE_DOWN)); then
+                log_warn "Stopped waiting after ${secs}s; the frame engine does not answer. See ./openprocessor logs frame-engine: a model of its start list that it cannot load ends its start"
+            else
+                log_warn "Stopped waiting after ${secs}s; still loading: ${last}. The services keep running and keep loading; see ./openprocessor status, or wait longer with OP_READY_TIMEOUT=<seconds> ./openprocessor start"
+            fi
             return 2
         fi
         step=$((secs - waited < _API_READY_STEP_S ? secs - waited : _API_READY_STEP_S))
