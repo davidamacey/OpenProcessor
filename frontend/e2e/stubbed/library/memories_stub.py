@@ -578,6 +578,16 @@ def serve_memories(stub: Any, data: Memories | None = None, **kw: Any) -> Memori
         )
 
     stub.on('GET', r'/library/renders/([^/]+)$', read_render)
+    stub.on(
+        'GET',
+        r'/jobs/(job-render-\d+)$',
+        lambda _r, m: job(
+            m.group(1),
+            'failed',
+            kind='library_render',
+            error_message='rendering took too long',
+        ),
+    )
 
     def handle_media(route: Any) -> None:
         path = urlparse(route.request.url).path
