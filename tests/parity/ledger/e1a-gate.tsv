@@ -1,0 +1,1 @@
+tests/curation/test_line_reader_profile.py::test_a_line_reader_that_is_loading_blocks_activation	contract: tests/curation/test_line_reader_profile.py test_a_line_reader_whose_load_failed_blocks_activation; a model that loads on use may be activated now, so the refusal is for a failed load

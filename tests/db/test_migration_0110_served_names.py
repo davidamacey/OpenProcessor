@@ -212,7 +212,7 @@ async def test_every_stored_old_name_is_renamed_and_the_downgrade_puts_it_back(
     _move(pg, PREVIOUS, down=True)
     seeded = _seed(pg)
     before = _stored(pg)
-    assert before['encoders'], 'the shipped encoder catalogue is what the column rename is read on'
+    assert before['encoders'], 'the shipped encoder catalog is what the column rename is read on'
 
     _move(pg, 'head', down=False)
     await _read_new_names(seeded, before)

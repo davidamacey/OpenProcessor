@@ -369,6 +369,7 @@ describe('VideoPlayer', () => {
       expect(second!.getAttribute('label')).toBe('Commentary');
     });
 
+    // The first mount of the real player can take over 5 s on a loaded test host.
     it('adds no track before the player has attached to the media element', async () => {
       const root = mountUi(VideoPlayer, {
         src: null,
@@ -381,7 +382,7 @@ describe('VideoPlayer', () => {
       const player = root.querySelector('video-player') as Parts['player'];
       await vi.waitFor(() => expect(player.store.target).toBeTruthy());
       await vi.waitFor(() => expect(root.querySelectorAll('track').length).toBe(2));
-    });
+    }, 20_000);
 
     it('puts the tracks inside an HLS element too', async () => {
       const root = mountUi(VideoPlayer, {

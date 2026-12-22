@@ -113,6 +113,7 @@ beforeEach(() => {
 });
 
 describe('VideoPane', () => {
+  // The first mount of the real player can take over 5 s on a loaded test host.
   it('shows a skeleton of the player while the video is read, then the player', async () => {
     api.getVideo.mockResolvedValue(detail());
     const el = mountUi(VideoPane, { imageId: 'i1' });
@@ -120,7 +121,7 @@ describe('VideoPane', () => {
     await vi.waitFor(() => expect(q(el, 'video-player')).not.toBeNull());
     expect(api.getVideo.mock.calls[0]![0]).toBe('i1');
     expect(q(el, 'video-pane-loading')).toBeNull();
-  });
+  }, 20_000);
 
   it('shows the failure with a retry that reads the video again', async () => {
     api.getVideo.mockRejectedValueOnce(new Error('boom'));
