@@ -660,3 +660,12 @@ def test_the_device_card_is_a_card_number(sandbox: Path) -> None:
     )
     assert done.returncode == 2
     assert 'OP_ROUND_DEVICE_CARD' in done.stderr
+
+
+def test_the_native_engine_is_built_before_its_tests(sandbox: Path) -> None:
+    # built inside the first test's setup, the engine had that test's time limit and a loaded host overran it
+    done = run_round(sandbox, '--dry-run', '--only', 'py-native')
+    assert done.returncode == 0, done.stderr
+    build = done.stdout.find('cargo build --release --locked -p frame_engine')
+    tests = done.stdout.find('[py-native] pytest:')
+    assert 0 <= build < tests, done.stdout

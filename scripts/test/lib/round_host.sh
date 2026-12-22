@@ -113,7 +113,14 @@ tier_precommit() {
     junit_steps
 }
 
-tier_py_native() { _pytest 3600; }
+# The engine is built before the tests: built by their session fixture it had the first test's time limit, and a
+# cold build of a loaded host took longer. The fixture's own build is then a no-op.
+tier_py_native() {
+    CUR_DIR="$ROOT/engine"
+    step build-engine 3600 env CARGO_BUILD_JOBS=12 cargo build --release --locked -p frame_engine
+    CUR_DIR="$ROOT"
+    _pytest 3600
+}
 tier_py_families() { _pytest 3600; }
 # Video set V is the folder the Rust device tests call OP_VIDEO_SET_V and the set's own script VIDEO_SET_V_ROOT; the caption
 # test reads the second name, the inputs file holds the first.
