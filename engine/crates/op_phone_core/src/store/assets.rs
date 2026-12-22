@@ -267,8 +267,8 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, Store
 }
 
 /// Take the shell's list of resources: new ones are stored as `new`, a changed one drops its
-/// hashes and its queued upload and becomes `new` again, an unchanged one is left alone. An
-/// asset the person erased on the server (`server_deleted`) is left as it is.
+/// hashes and its queued upload and becomes `new` again (so does one that lost its hash), an unchanged
+/// one is left alone. An asset the person erased on the server (`server_deleted`) is left as it is.
 ///
 /// # Errors
 ///
@@ -310,7 +310,7 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                 summary.added += 1;
             }
             Some(row) if row.state == AssetState::ServerDeleted => summary.unchanged += 1,
-            Some(row) if unchanged(&row, asset) => {
+            Some(row) if unchanged(&row, asset) && !lost_its_hash(&row) => {
                 if row.size.is_none() && size.is_some() {
                     conn.execute(
                         "UPDATE local_assets SET size = ?3 WHERE local_ref = ?1 AND resource_kind = ?2",
@@ -356,6 +356,13 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
         }
     }
     Ok(summary)
+}
+
+/// Whether a row went past `new` without the hash of what it holds. Nothing can verify it, so what it says
+/// about the server is not believed (the update to version 12 leaves such a row alone while its photo is
+/// deleted from the phone).
+fn lost_its_hash(row: &AssetRow) -> bool {
+    row.sha256.is_none() && row.state != AssetState::New
 }
 
 /// Whether the phone still lists the resource as the row knows it. An unknown size on either side is no
@@ -560,7 +567,8 @@ pub fn requeue_server_deleted(conn: &Connection, local_refs: &[String]) -> Resul
         return Ok(0);
     }
     Ok(conn.execute(
-        "UPDATE local_assets SET state = CASE WHEN image_id IS NULL THEN 'new' ELSE 'hashed' END
+        "UPDATE local_assets SET state = iif(sha256 IS NULL, 'new', 'hashed'),
+                                 image_id = iif(sha256 IS NULL, NULL, image_id)
          WHERE local_ref IN rarray(?1) AND state = 'server_deleted'",
         [ref_list(local_refs)],
     )? as u64)
