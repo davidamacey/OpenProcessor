@@ -36,7 +36,8 @@ them, `<classname>::<name>`); a pytest or nextest tier without that file is NOT 
 `--status FILE` is the round's `status.tsv` (`<tier> <TAB> <exit code> ...`, the last line of a tier wins): a runner that
 exited non-zero while its report shows no failure is red (the report and the exit code disagree). A tier whose row
 says `NOT RUN: known red: <reason>` (status 5, `scripts/test/known_red.tsv`) is printed as `KNOWN RED` and fails the
-round. A round proves its
+round, and so does a build item (`build-<item>`) whose last row is not 0: some builds have no tier that needs them
+(the vulnerability scan). A round proves its
 partition too: no test id is in two tiers (red), and with `--partition` (a full round) every id of `ids_universe-pytest.txt`
 (all of `tests/`, collected with every tier marker asked for) is in a pytest tier and every id of
 `ids_universe-nextest.txt` (all tests of the CPU archive, ignored ones included) is in a Rust tier (NOT MEASURED when not).
@@ -75,6 +76,7 @@ UNIVERSE_KINDS: Final = {'pytest': frozenset({'pytest'}), 'nextest': frozenset({
 MAX_NAMED: Final = 3
 #: nextest's skip reasons for a test the run did not select (https://nexte.st/docs/machine-readable/junit/): the tier's
 #: `--run-ignored` choice or its profile's default-filter left it to another tier.
+BUILD_ROW_PREFIX: Final = 'build-'
 KNOWN_RED_STATUS: Final = '5'
 KNOWN_RED_MARK: Final = 'NOT RUN: known red: '
 NOT_SELECTED: Final = (
@@ -341,6 +343,11 @@ def judge(
                 unmeasured.append(
                     f'{tier.name}: {len(absent)} collected test(s) never ran: {absent[:3]}'
                 )
+    red += [
+        f'{name}: the build exited {code}'
+        for name, code in (status or {}).items()
+        if name.startswith(BUILD_ROW_PREFIX) and code != 0
+    ]
     if stale:
         red += [
             f'stale skip-list entry (matched nothing): {e.pattern.pattern}'
