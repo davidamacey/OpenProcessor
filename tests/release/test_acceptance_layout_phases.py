@@ -219,7 +219,13 @@ def test_new_phases_skip_without_their_option(fake, tmp_path) -> None:
 
 @pytest.mark.parametrize(
     'args',
-    [['--layout', 'bogus'], ['--upgrade-from', '0.7'], ['--prepare-only']],
+    [
+        ['--layout', 'bogus'],
+        ['--upgrade-from', '0.7'],
+        ['--prepare-only'],
+        ['--no-layout-supervision'],
+        ['--layout', 'scale', '--no-layout-supervision'],
+    ],
 )
 def test_bad_layout_options_are_usage_errors(fake, tmp_path, args) -> None:
     proc, _ = run(fake(), tmp_path, *args)
@@ -262,6 +268,22 @@ def test_layout_home_passes_and_only_addresses_its_own_project(fake, stack, imag
 
     assert not any(re.match(r'compose (?!-p )', c) for c in calls)
     assert (stack['inst'] / '.env').read_text() == 'OP_LAYOUT=home\nOP_FOOTPRINT=tiny\n'
+
+
+def test_layout_home_without_the_supervision_checks_the_container_set_alone(
+    fake, stack, images
+) -> None:
+    proc, data = _run_layout(fake, stack, images, 'home', args=('--no-layout-supervision',))
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'pass', (ph['message'], proc.stderr)
+    assert '--no-layout-supervision' in ' '.join(ph['evidence'])
+    assert not [c for c in _docker_calls(stack) if 's6-svc' in c or ' stop' in c]
+    services = stack['state'] / 'services'
+    services.write_text(services.read_text() + 'jobs-worker\n')
+    again = {**stack, 'tmp': stack['tmp'] / 'again'}
+    again['tmp'].mkdir()
+    _proc, data = _run_layout(fake, again, images, 'home', args=('--no-layout-supervision',))
+    assert by_name(data)['layout']['status'] == 'fail'
 
 
 def test_layout_home_proves_both_refusals_of_a_retired_variable(fake, stack, images) -> None:

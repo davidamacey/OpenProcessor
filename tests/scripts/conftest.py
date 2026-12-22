@@ -17,8 +17,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-# what `scripts/test/round.sh` exports to its tiers from its own flags
-ROUND_FLAG_EXPORTS = ('ROUND_SCAN', 'ROUND_SNAPSHOT_FROM')
+# what `scripts/test/round.sh` exports to its tiers from its own flags and for its acceptance runs
+ROUND_FLAG_EXPORTS = ('ROUND_SCAN', 'ROUND_SNAPSHOT_FROM', 'ROUND_TRUE_FRESH', 'ACC_POLL_S')
 
 
 @pytest.fixture(scope='session', autouse=True)
