@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Add a detector** asks what the model is for, a required line of up to 256 characters. The upload sends it as `purpose`, which the server now requires; without the field every upload from the page was refused.
+
 ### Fixed
 
 - A smart album whose landmark is no longer in the loaded places of interest is listed with the reason in place of its count; before, it stopped the whole Smart albums list from loading.

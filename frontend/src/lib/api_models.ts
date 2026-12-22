@@ -84,17 +84,20 @@ export function unloadModel(
 // -- detector upload: core routes, not project-scoped ----------------------------------------
 
 /**
- * `POST /models/upload`: one multipart `file` (a `.pt` or `.onnx`) and, when typed, the model
- * name (`triton_name`; the server checks it and words a refusal). The batch size is left to the
- * server's default. 409 name taken and 503 no export worker carry the server's sentence.
+ * `POST /models/upload`: one multipart `file` (a `.pt` or `.onnx`), its `purpose` (what the
+ * model is for, in the person's words) and, when typed, the model name (`triton_name`). The server
+ * checks both and words a refusal. The batch size is left to the server's default. 409 name taken
+ * and 503 no export worker carry the server's sentence.
  */
 export function uploadDetector(
   file: File,
   name: string,
+  purpose: string,
   signal?: AbortSignal,
 ): Promise<ExportTaskResponse> {
   const body = new FormData();
   body.append('file', file, file.name);
+  body.append('purpose', purpose.trim());
   if (name.trim()) body.append('triton_name', name.trim());
   return apiFetch<ExportTaskResponse>(
     `${coreApi()}/models/upload`,
