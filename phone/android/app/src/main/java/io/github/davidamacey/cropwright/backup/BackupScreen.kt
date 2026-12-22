@@ -283,7 +283,7 @@ private fun BackUpNow(
       ButtonIcon(R.drawable.ic_cloud_upload)
       Text(stringResource(R.string.backup_now))
     }
-    if (state.running) {
+    if (state.running && state.reason == null) {
       LinearProgressIndicator(Modifier.fillMaxWidth().testTag("backup.progress"))
       Text(stringResource(R.string.backup_running), style = MaterialTheme.typography.bodyMedium)
     }

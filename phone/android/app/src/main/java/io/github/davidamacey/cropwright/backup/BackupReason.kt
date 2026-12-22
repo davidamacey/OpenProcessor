@@ -16,7 +16,10 @@ enum class BackupReason {
   ;
 
   companion object {
-    /** `null` while a run is on, or when nothing waits. */
+    /**
+     * `null` while a run sends, or when nothing waits. [running] is also true of a run the system holds until its
+     * network is back, so the network is asked first.
+     */
     fun of(
       paused: Boolean,
       running: Boolean,
@@ -25,12 +28,13 @@ enum class BackupReason {
       network: NetworkFacts?,
     ): BackupReason? {
       if (paused) return Paused
-      if (running || waiting <= 0) return null
+      if (waiting <= 0) return null
       val cellular = UploadNetwork.of(settings).cellular
       return when {
         network == null || !network.validated -> NoNetwork
         network.metered && !cellular -> if (settings.wifiOnly) WaitingForWifi else CellularOff
         network.roaming && cellular -> Roaming
+        running -> null
         else -> WaitingForSystem
       }
     }
