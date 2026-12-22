@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import socket
+
 import pytest
 from starlette.requests import Request
 
@@ -10,6 +12,7 @@ from src.core import client_ip
 
 FRONT = '172.18.0.5'
 STRANGER = '172.18.0.99'
+RESOLVE = client_ip._resolve
 
 
 def _request(peer: str | None, headers: dict[str, str]) -> Request:
@@ -87,3 +90,24 @@ async def test_the_front_names_are_resolved_once_in_the_interval(
 
 def test_an_unresolvable_name_trusts_nobody() -> None:
     assert client_ip._resolve(('no-such-service.invalid',)) == frozenset()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('layout', ['home', 'scale'])
+async def test_the_loopback_peer_is_the_front_on_the_home_layout_only(
+    monkeypatch: pytest.MonkeyPatch, layout: str
+) -> None:
+    """One container runs the front and the Python API there, and the front calls 127.0.0.1: every
+    visitor was recorded, and rate limited, as 127.0.0.1."""
+    monkeypatch.setenv('OP_LAYOUT', layout)
+    monkeypatch.setattr(socket, 'getaddrinfo', lambda *_a, **_k: [(0, 0, 0, '', (FRONT, 0))])
+    monkeypatch.setattr(client_ip, '_resolve', RESOLVE)
+    monkeypatch.setattr(client_ip._RESOLVED, 'at', -client_ip.RESOLVE_TTL)
+    await client_ip.refresh_trusted_fronts(now=1000.0)
+    sent = {'X-Forwarded-For': '198.51.100.7', 'X-Forwarded-Proto': 'https'}
+    inside, stranger = _request('127.0.0.1', sent), _request(STRANGER, sent)
+    home = layout == 'home'
+    assert client_ip.client_address(inside) == ('198.51.100.7' if home else '127.0.0.1')
+    assert client_ip.request_is_https(inside) is home
+    assert client_ip.client_address(_request(FRONT, sent)) == '198.51.100.7'
+    assert client_ip.client_address(stranger) == STRANGER
