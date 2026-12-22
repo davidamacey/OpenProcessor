@@ -312,7 +312,7 @@ METRICS: list[dict[str, Any]] = [
     {'name': 'op_frame_engine_slab_waits', 'type': 'gauge', 'labels': []},
     {'name': 'op_frame_engine_budget_in_use_bytes', 'type': 'gauge', 'labels': []},
     {'name': 'op_frame_engine_budget_waits', 'type': 'counter', 'labels': ['outcome']},
-    {'name': 'op_frame_engine_triton_call_errors', 'type': 'counter',
+    {'name': 'op_frame_engine_model_call_errors', 'type': 'counter',
      'labels': ['model', 'code', 'reason']},
     {'name': 'op_frame_engine_request_deadlines', 'type': 'counter', 'labels': ['stage']},
     {'name': 'op_frame_engine_images', 'type': 'counter', 'labels': ['status', 'decode_route']},

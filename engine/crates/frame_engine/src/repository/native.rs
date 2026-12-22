@@ -118,8 +118,8 @@ where
     D::Buffer: Sync,
 {
     /// Load `names` in order before the engine serves, as an explicit `RepositoryModelLoad` of
-    /// each would. This is Triton's `--load-model` of explicit model control, with one difference:
-    /// Triton marks a model that fails `UNAVAILABLE` and goes on
+    /// each would. The documented preload of explicit model control differs in one way: it
+    /// marks a model that fails `UNAVAILABLE` and goes on
     /// (<https://github.com/triton-inference-server/server/blob/r26.11/docs/user_guide/model_management.md>),
     /// where an engine that was told to hold these models and cannot refuses the start. The models
     /// already loaded are unloaded before the refusal returns ([`Self::unload_on_error`]): the
@@ -365,7 +365,7 @@ pub(crate) fn versions(dir: &Path) -> Vec<u64> {
     found
 }
 
-/// Triton's index states for a model's standing. In explicit model control a model never asked
+/// The index states of explicit model control for a model's standing. A model never asked
 /// to load is listed `UNAVAILABLE` with the reason `unloaded`, as one that was unloaded is.
 fn describe(status: Option<&gpu_runtime::ModelStatus>) -> (&'static str, String) {
     let unloaded = || ("UNAVAILABLE", "unloaded".to_owned());

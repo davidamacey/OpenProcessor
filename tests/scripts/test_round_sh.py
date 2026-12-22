@@ -392,6 +392,12 @@ def test_a_stack_tier_brings_its_stack_up_and_down(sandbox: Path) -> None:
     ]
 
 
+def test_a_new_stack_drops_the_owner_key_of_the_one_before(sandbox: Path) -> None:
+    out = run_round(sandbox, '--dry-run', '--only', 'py-live-s3', check_returncode=True).stdout
+    up = next(line for line in out.splitlines() if 'up -d --no-build --wait' in line)
+    assert re.search(r'rm -rf "\$VERIFY_DATA_DIR" "[^"]*/keys/op-r3-s3"', up), up
+
+
 def test_the_direct_upload_stack_signs_for_the_address_its_test_host_reaches(sandbox: Path) -> None:
     """RR5 audit C8: with OP_UPLOAD_DIRECT on and no public endpoint the API signs for the store's own
     `http://minio:9000`, which the host's upload tool cannot resolve. The public endpoint is the S3 server's
@@ -1024,7 +1030,7 @@ def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full
     prepare = next(ln for ln in plan_lines(full_plan, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
     assert set(_flag(old, '--tiers').split(',')) >= {'core', 'curation', 'vlm', 'trainer'}
-    assert _flag(old, '--gpu-plan') == 'frame_engine=2,vlm=2,trainer=2'
+    assert _flag(old, '--gpu-plan') == 'triton=2,vlm=2,trainer=2'
     upgrade = next(
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
     )
@@ -1066,6 +1072,17 @@ def _omit(base: str, inputs: dict[str, str]) -> set[str]:
     return set(done.stdout.split(','))
 
 
+def test_the_12_gb_install_asks_for_no_local_vlm_and_labels_without_one(full_plan: str) -> None:
+    """No catalog VLM fits a 12 GB card: the installer refuses the tier there."""
+    install = next(ln for ln in plan_lines(full_plan, 'installs-small') if '] install:' in ln)
+    assert 'vlm' not in _flag(install, '--tiers')
+    assert 'vlm=' not in _flag(install, '--gpu-plan')
+    run = next(ln for ln in plan_lines(full_plan, 'acceptance-small') if '] acceptance:' in ln)
+    assert '--skip vlm_label' in run.replace('\\', '')
+    assert '--vlm-switch-id' not in run
+    assert '--vlm-live' not in run
+
+
 def test_an_acceptance_tier_leaves_out_the_phases_that_cannot_apply_to_it(full_plan: str) -> None:
     """C3: a phase that skips itself is a skipped case, which the verdict does not accept (NOT MEASURED). The
     phases a tier cannot run are left out by name: the ingest routes the run does not take, and the phases
@@ -1076,7 +1093,7 @@ def test_an_acceptance_tier_leaves_out_the_phases_that_cannot_apply_to_it(full_p
     given = {'OP_R3_VIDEO_DIR': '/v', 'OP_R3_VLM_ID': 'qwen'}
     assert _omit('installer_uninstall', given) == {'installer_uninstall', 'ingest', 'ingest_folder'}
     install = (SCRIPTS / 'lib' / 'round_install.sh').read_text(encoding='utf-8')
-    assert '"$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"' in install
+    assert '"$(_acceptance_omit "$omit")"' in install
     assert '"$(_acceptance_omit installer_uninstall)"' in install
     upgrade = next(
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln

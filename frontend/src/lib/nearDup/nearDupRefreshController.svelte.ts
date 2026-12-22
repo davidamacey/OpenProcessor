@@ -1,6 +1,7 @@
 /**
- * Clears a `near_dup_stale` refusal: starts one run per stale level and
- * follows each job to its end. The refused action (freeze, export) is retried
+ * Clears a `near_dup_stale` refusal: runs the stale levels one after the other, the image level
+ * first. The server refuses an item run before the first image run is done and starts one itself
+ * after an image run, so that job is followed instead of asking for a second. The refused action (freeze, export) is retried
  * by the user afterwards; this controller never retries it.
  */
 import { apiErrorText } from '$lib/api_errors';
@@ -36,25 +37,27 @@ export function createNearDupRefreshController() {
     const mine = new AbortController();
     controller = mine;
     try {
-      const jobs: { level: string; id: string }[] = [];
-      for (const lv of stale) {
-        const started = await startNearDupRun(
-          { level: lv.level, mode: runModeFor(lv) },
-          mine.signal,
-        );
-        jobs.push({ level: lv.level, id: started.job_id });
-      }
-      for (const j of jobs) {
-        const done: JobView = await followJob(j.id, {
+      const levels = [...stale].sort(
+        (a, b) => Number(a.level === 'item') - Number(b.level === 'item'),
+      );
+      let chained: string | null = null;
+      for (const lv of levels) {
+        const id =
+          (lv.level === 'item' && chained) ||
+          (await startNearDupRun({ level: lv.level, mode: runModeFor(lv) }, mine.signal))
+            .job_id;
+        const done: JobView = await followJob(id, {
           signal: mine.signal,
           onUpdate: (job) => {
-            message = `${j.level} level: ${job.status}`;
+            message = `${lv.level} level: ${job.status}`;
           },
         });
         if (done.status !== 'completed') {
-          error = `${j.level} level run ${done.status}${done.error_message ? `: ${done.error_message}` : ''}`;
+          error = `${lv.level} level run ${done.status}${done.error_message ? `: ${done.error_message}` : ''}`;
           return;
         }
+        const next = done.result?.item_job_id;
+        chained = typeof next === 'string' ? next : null;
       }
       stale = [];
       message = 'Near-duplicate groups are up to date. Run the action again.';

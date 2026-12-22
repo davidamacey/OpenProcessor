@@ -7,8 +7,8 @@
 
 //! `ClassQueue<T>`: the one bounded queue with the scheduler's ordering.
 //!
-//! Every model batcher holds one, so the ordering rule exists once. Pop order (plan 6.2, Triton's
-//! `priority_levels`: <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>):
+//! Every model batcher holds one, so the ordering rule exists once. Pop order (plan 6.2, the
+//! `priority_levels` of <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>):
 //!
 //! 1. **A turn for a starved class.** A lower class that had work ready through
 //!    [`ClassQueue::turn_after`] consecutive pops of higher classes is owed a turn, and is served
@@ -27,7 +27,7 @@
 //! executes), so an `Interactive` call waits for at most the one lower-class batch in flight.
 //!
 //! Each class holds at most `max_queue_size` items: a push beyond that returns the item in
-//! [`QueueFull`] (Triton's `ModelQueuePolicy.max_queue_size`, which rejects immediately). The state
+//! [`QueueFull`] (`ModelQueuePolicy.max_queue_size`, which rejects immediately). The state
 //! sits behind one `std::sync::Mutex`; a panic in a caller's predicate leaves the queue usable
 //! (`crate::sync::lock`).
 

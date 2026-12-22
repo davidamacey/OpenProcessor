@@ -394,7 +394,7 @@ def serialize_record(
         'class_id': s.class_id,
         'class_name': record.class_name or '',
         'class_source': s.class_source or '',
-        'confidence': float(s.class_confidence or 0.0),
+        'confidence': None if s.class_confidence is None else float(s.class_confidence),
         'class_confidence': label_conf,
         'class_confidence_source': label_conf_source,
         'label_source': s.label_source or '',

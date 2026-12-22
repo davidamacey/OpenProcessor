@@ -151,7 +151,7 @@ async fn a_model_is_on_the_card_only_after_an_explicit_load() {
     assert_eq!(
         row(&index, "stub_a"),
         ("1".into(), "UNAVAILABLE".into(), "unloaded".into()),
-        "Triton lists a model never loaded UNAVAILABLE with the reason unloaded"
+        "the index lists a model never loaded UNAVAILABLE with the reason unloaded"
     );
     assert!(!c.repo.is_ready("stub_a"));
 

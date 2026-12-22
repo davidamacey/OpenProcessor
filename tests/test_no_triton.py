@@ -54,6 +54,8 @@ _RETIRED_HOMES = (
     'scripts/lib/retired_env.sh',
     'scripts/codegen/retired_env_contract.py',
     'contracts/json/retired_env.json',
+    # The allow list of the name guard spells what it allows.
+    'scripts/codegen/backend_names_allowlist.txt',
     'tests/test_no_triton.py',
     'tests/test_env_surface.py',
     'tests/config/test_retired_env.py',
@@ -69,6 +71,11 @@ _RETIRED_HOMES = (
     'tests/installer/test_env_upgrade_universe.py',
     # The upgrade acceptance seeds an install of the previous release, whose .env names the retired setting.
     'scripts/release/acceptance_phases_upgrade.sh',
+    # The round installs the previous release with that release's own installer flags.
+    'scripts/test/lib/round_install.sh',
+    'tests/scripts/test_round_nodes.py',
+    'tests/scripts/test_round_sh.py',
+    'tests/scripts/test_round_v070.py',
     'scripts/release/acceptance_run.sh',
     'tests/release/test_acceptance_upgrade.py',
 )

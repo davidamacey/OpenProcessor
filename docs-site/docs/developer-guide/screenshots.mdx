@@ -24,7 +24,7 @@ does not exist yet renders a "pending" placeholder. See
 ## Cropwright screenshots
 
 `frontend/scripts/capture_docs_screenshots.py` drives a real browser against
-a running Cropwright instance and writes full-page PNGs into
+a running Cropwright instance and writes PNGs of the app window into
 `docs-site/static/img/screenshots/cropwright/`. Route captures come in two
 widths (1600 and 800 px); only the 1600 px files are committed. States
 (a dialog opened, a crop selected, a bulk run in progress) are captured at
@@ -94,25 +94,37 @@ with plain API calls (every write asserts the `cwlife-` prefix).
 
 ```bash
 cd frontend
-# Two throwaway projects: a bulk run in progress and a finished run with two
-# missing paths. <api-container> is the API container name; the folder is a
-# container path with public images. The run takes about half a minute, so
-# capture right after, with the two variables the command prints.
-python3 scripts/docs_screenshot_fixtures.py bulk --base-url http://localhost:<api-port> \
-  --folder /data/source/valid/images --container <api-container>
-BULK_RUN_PROJECT=<printed> BULK_FAIL_PROJECT=<printed> \
+# Once: the public photos, data/samples/coco_va.
+make -C .. sample-coco
+# A project with a source, an ingest policy, a region profile and an open-vocabulary set.
+python3 scripts/docs_screenshot_fixtures.py life --base-url http://localhost:<api-port>
+# Two projects: a bulk run in progress and a finished run with two missing files. The run takes
+# about half a minute, so capture right after.
+python3 scripts/docs_screenshot_fixtures.py bulk --base-url http://localhost:<api-port>
+# With the variables the two commands print:
+LIFE_PROJECT=<printed> BULK_RUN_PROJECT=<printed> BULK_FAIL_PROJECT=<printed> \
   e2e/.venv/bin/python scripts/capture_docs_screenshots.py --base-url http://localhost:<cropwright-port> \
-  --project coco-bench-2k --only ingest-bulk-run ingest-bulk-failures
+  --project coco-bench-2k --needs life throwaway --skip-routes
 ```
 
-The `bulk` command starts the run with 8 images per batch and 2 batches in
-flight, so it is slow enough to catch mid-run. The speed shown in that
+The photos are read on this machine (`--images`, default `data/samples/coco_va/images`) and
+uploaded through the API, so no command needs access to a container. The bulk run sends one image
+at a time, so it is slow enough to catch mid-run. The speed shown in that
 screenshot is therefore not a throughput figure; quote only
 [`docs/PERFORMANCE.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PERFORMANCE.md).
-A deleted project slug is retired for good, so each `bulk` call uses fresh
+A deleted project slug is retired for good, so each call uses fresh
 slugs. `teardown` deletes every `cwlife-*` project. `setup` makes a paused project, a combine source and
 a combine job, and prints `export COMBINE_JOB_ID=...` for the capture; `config` makes `coco-editors` and
-`coco-vlm-off` when the backend does not hold them.
+`coco-vlm-off` when the backend does not hold them. On an install without a segmenter the server refuses the
+wheel region profile, so `region-profile-editor` (of the `config` states) fails there.
+
+### What fails a capture
+
+A page that shows the app's error page, its "Page not found" page, an unknown project or the sign-in
+page is never saved, and neither is one that sent a request the read-only guard blocked: the state is listed as failed and the script exits non-zero. A route whose
+`wait_for` marker does not appear fails too. `tests/test_docs_screenshot_pages.py` checks without a
+browser that every address the script opens is a route of the app, and that every `data-testid` it
+waits for is still in the source.
 
 ### What the release round captures
 
@@ -124,13 +136,14 @@ backend holds one outside `--public-projects` fails the run.
 `scripts/test/round.sh --phase shots` runs on the round's own install. It takes the app pictures
 first, then makes the config projects and the `cwlife-` fixtures with
 `docs_screenshot_fixtures.py`, then captures the routes and the states of the needs `project`,
-`import`, `config` and `throwaway`. It does not capture these, which still need a capture by hand or a
+`vlm`, `import`, `config`, `throwaway` and `life`. It does not capture these, which still need a capture by hand or a
 stack that provides them:
 
 | Need | States |
 | --- | --- |
-| `seeded-stack` | `review-regions-multibox`, `box-editor`, `region-profile-test`, `import-wizard`, `run-results-confusion` |
-| `life` | the twelve states of the throwaway wheel project (`LIFE_PROJECT`) |
+| `seeded-stack` | `review-regions-multibox`, `box-editor`, `region-profile-test` |
+| `trained` | `run-results-confusion` (`--import-project` with a finished training run) |
+| `segmenter` | `wheels-inventory-card`, `region-gallery-boxes`, `region-profile-testable`, `segmenter-prompt-check`, `region-stage-panel`, `open-vocab-test` (a segmenter; without one the server refuses the wheel profile) |
 | `sharing` | `models-sharing`, `models-unshare-force` |
 
 The backend pictures of that phase have no Prometheus or Grafana: the round's install does not run
@@ -207,7 +220,7 @@ What is real and what is a stand-in, so nobody reads a number off these images:
 | `audit-1600.png` | Audit page |
 | `cluster-detail-1600.png` | One cluster's grid and toolbar |
 | `assist-dialog-1600.png` | The Assist dialog on a cluster with the page selected and a representative sample chosen; the server's dry run only, nothing is started |
-| `dataset-imports-1600.png` | Dataset imports list (empty on the sample project) |
+| `dataset-imports-1600.png` | The Import dataset tab with the list of earlier imports |
 | `prompt-packs-list-1600.png`, `region-profiles-list-1600.png`, `open-vocab-list-1600.png` | The three settings list pages |
 
 The older state slots are listed in

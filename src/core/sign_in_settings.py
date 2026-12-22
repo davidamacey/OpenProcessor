@@ -33,7 +33,7 @@ async def sign_in_loaded_or_none() -> store.SignInRead | None:
     try:
         return await store.current_sign_in()
     except UnreadableServerSettingsError:
-        logger.error('server_settings_unreadable at sign-out')
+        logger.error('server_settings_unreadable')
         return None
 
 
@@ -48,4 +48,5 @@ async def password_min_length_for(*, password_is_set: bool) -> int:
 SignInLoaded = Annotated[store.SignInRead, Depends(sign_in_loaded)]
 """The sign-in section and the revision it was read at."""
 SignInLoadedOrNone = Annotated[store.SignInRead | None, Depends(sign_in_loaded_or_none)]
-"""For sign-out only: it must work while the settings cannot be read, and then the provider is not told."""
+"""For sign-out and for reading the session: both must work while the settings cannot be read. The provider is
+then not told of a sign-out, and a provider is not among the ways to confirm."""

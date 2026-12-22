@@ -11,6 +11,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'codegen'))
 import check_us_spelling as scan  # reason: the script is not a package
 
+from src.db.queries.library_filter import FAMILIES
+
 
 @pytest.mark.parametrize(
     ('path', 'before', 'after'),
@@ -79,3 +81,9 @@ def test_the_phone_apps_string_catalogs_are_scanned() -> None:
     files = scan.tracked_files()
     assert 'phone/ios/Cropwright/Localizable.xcstrings' in files
     assert 'phone/android/app/src/main/res/values/strings.xml' in files
+
+
+def test_the_label_of_a_library_rule_field_is_us_english() -> None:
+    """The scan skips ``src/db``, where these served labels are written."""
+    labels = [f'{r.label!r}' for fam in FAMILIES.values() for r in fam.rule_fields]
+    assert [text for text in labels if scan.fixed_text('a.py', text) != text] == []

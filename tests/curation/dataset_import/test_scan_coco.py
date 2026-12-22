@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING
 
+import pytest
+
 from src.services.curation.dataset_import.coco import CocoAnnotationFile, scan_coco
+from src.services.curation.dataset_import.options import DatasetSource
+from src.services.curation.dataset_import.scan import DatasetScan, scan_dataset
 
 
 if TYPE_CHECKING:
@@ -13,6 +18,9 @@ if TYPE_CHECKING:
 
 
 def _write(tmp_path: Path, name: str, data: dict) -> Path:
+    """The annotation file, and beside it every image it names."""
+    for image in data['images']:
+        (tmp_path / image['file_name']).write_bytes(b'x')
     p = tmp_path / name
     p.write_text(json.dumps(data))
     return p
@@ -150,3 +158,44 @@ def test_bbox_wins_over_the_polygon(tmp_path: Path) -> None:
     ann_path = _write(tmp_path, 'instances_train.json', data)
     scan = scan_coco([CocoAnnotationFile(path=ann_path, images_dir=tmp_path)])
     assert [b.bbox_norm for b in scan.entries[0].boxes] == [(0.1, 0.1, 0.3, 0.3)]
+
+
+def _coco_folder(root: Path, name: str) -> Path:
+    (root / 'annotations').mkdir()
+    (root / 'annotations' / f'instances_{name}.json').write_text(json.dumps(_base_data()))
+    return root
+
+
+def _scan(root: Path) -> DatasetScan:
+    source = DatasetSource(path=str(root), format='coco')
+    return asyncio.run(scan_dataset(source, path_guard=lambda _p: True))
+
+
+@pytest.mark.parametrize('folder', ['train2017', 'images/train2017', 'images'])
+def test_the_image_folder_named_after_the_annotation_file_is_read(
+    tmp_path: Path, folder: str
+) -> None:
+    """The official download has ``train2017/`` beside ``annotations/instances_train2017.json``."""
+    root = _coco_folder(tmp_path, 'train2017')
+    (root / folder).mkdir(parents=True)
+    (root / folder / 'a.jpg').write_bytes(b'x')
+    (entry,) = _scan(root).entries
+    assert entry.abs_image_path == (root / folder / 'a.jpg').resolve()
+    assert entry.split == 'train'
+
+
+def test_an_image_the_folder_does_not_hold_is_an_issue_of_the_preview(tmp_path: Path) -> None:
+    """It was an entry "to ingest", and the import then failed on every image."""
+    scan = _scan(_coco_folder(tmp_path, 'train2017'))
+    assert scan.entries == []
+    assert [i.code for i in scan.issues.issues()] == ['image_file_missing']
+
+
+def test_two_splits_with_one_file_name_stay_two_images(tmp_path: Path) -> None:
+    _coco_folder(tmp_path, 'train2017')
+    (tmp_path / 'annotations' / 'instances_val2017.json').write_text(json.dumps(_base_data()))
+    for folder in ('train2017', 'val2017'):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / 'a.jpg').write_bytes(b'x')
+    found = [(e.rel_path, e.split) for e in _scan(tmp_path).entries]
+    assert found == [('train2017/a.jpg', 'train'), ('val2017/a.jpg', 'val')]

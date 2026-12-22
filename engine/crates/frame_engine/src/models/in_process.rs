@@ -5,8 +5,8 @@
 //! * **Bounded everywhere.** The queue is the batcher's (a full class answers
 //!   [`CallError::Overload`] with a retry hint at once); the wait for the answer is the smaller of
 //!   the per-call timeout and what is left of the request.
-//! * **Rows.** A call adds the batch dimension of its first input to a batch (Triton counts a
-//!   request's batch dimension, `docs/user_guide/batcher.md`). A call with more rows than the
+//! * **Rows.** A call adds the batch dimension of its first input to a batch (the rule of
+//!   <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>). A call with more rows than the
 //!   model's `max_batch` can never run: it is refused at once as `InvalidArgument`.
 //! * **Whose turn.** A call's [`CallTurn`] names its owner (the batcher's round-robin key) and may
 //!   shorten its wait for company: a video's frame has nothing to gain from the model's delay,

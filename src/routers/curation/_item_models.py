@@ -111,7 +111,7 @@ class ItemDoc(BaseModel):
     class_name: str | None = ''
     class_source: str | None = ''
     # The detector/classifier score, whatever wrote the label.
-    confidence: float = 0.0
+    confidence: float | None = None
     # Per item space (keyed by space key): 'embedded' = has a vector in it; the other values
     # say why not. A space with no entry: written before the field existed, or not built yet.
     embedding_states: dict[str, EmbeddingState] = Field(default_factory=dict)

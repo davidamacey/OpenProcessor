@@ -96,7 +96,7 @@ def populate_eval_block(
             candidate_summary={k: v for k, v in eval_block.items() if k in ('map50', 'map50_95')},
             data_yaml_path=data_yaml_path,
         )
-    except Exception as exc:  # a missing Triton must not tank the run
+    except Exception as exc:  # a missing frame engine must not tank the run
         logger.warning('compare: comparison block failed', error=str(exc))
         return
     if compare_block is not None:

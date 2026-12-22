@@ -28,6 +28,7 @@
     finishMemory,
     getMemory,
     getTimeline,
+    listMemoryRenders,
     listMusic,
     patchMemory,
     refreshMemory,
@@ -75,6 +76,7 @@
   let tracksError = $state<unknown>(null);
   let editing = $state(false);
   let rendering = $state(false);
+  let filmMade = $state(false);
   let changing = $state(false);
   let finishing = $state(false);
   let refreshing = $state(false);
@@ -111,6 +113,22 @@
     }
   }
 
+  /** Whether the server holds a finished video. A failed read leaves Make video, whose dialog
+   *  reads the videos again and says why it could not. */
+  async function loadFilm(id: string, signal: AbortSignal): Promise<void> {
+    try {
+      const { renders } = await listMemoryRenders(id, signal);
+      if (!signal.aborted) filmMade = renders.some((r) => r.status === 'done');
+    } catch {
+      if (!signal.aborted) filmMade = false;
+    }
+  }
+
+  function closeRender(): void {
+    rendering = false;
+    void loadFilm(memoryId, ctrl.signal);
+  }
+
   /** Reads the memory and its slideshow. `quiet` keeps the page and the editor as they are
    *  (a refresh, a photo added or taken out) instead of starting again from the skeleton. */
   async function load(id: string, quiet = false): Promise<void> {
@@ -119,6 +137,7 @@
     if (!quiet) {
       status = 'loading';
       editing = false;
+      filmMade = false;
     }
     try {
       const [m, t] = await Promise.all([
@@ -131,6 +150,7 @@
       draft = t.timeline;
       status = 'ready';
       void loadTracks(mine.signal);
+      void loadFilm(id, mine.signal);
     } catch (e) {
       if (mine.signal.aborted) return;
       error = e;
@@ -368,12 +388,13 @@
           class="touch:min-h-11"
           variant={editing ? 'secondary' : 'primary'}
           icon="video"
-          disabled={dirty || renderOff !== null}
-          title={renderOff ?? (dirty ? 'Save the slideshow first' : undefined)}
+          disabled={dirty || (renderOff !== null && !filmMade)}
+          title={(filmMade ? null : renderOff) ??
+            (dirty ? 'Save the slideshow first' : undefined)}
           onclick={() => (rendering = true)}
           data-testid="memory-render"
         >
-          Make video
+          {filmMade ? 'Watch video' : 'Make video'}
         </Button>
         <Button
           class="touch:min-h-11"
@@ -482,6 +503,6 @@
     memoryId={memory.memory_id}
     title={memory.title}
     preset={draft.preset}
-    onclose={() => (rendering = false)}
+    onclose={closeRender}
   />
 {/if}

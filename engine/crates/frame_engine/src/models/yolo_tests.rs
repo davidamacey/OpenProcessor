@@ -508,6 +508,31 @@ impl DetectRun for Posing {
 }
 
 #[test]
+fn a_calls_floor_and_row_limit_apply_to_the_rows_of_a_pose_answer() {
+    let points: &[(f32, f32, Option<f32>)] = &[(7.0, 8.0, Some(0.25))];
+    let people = |scores: &[f32]| {
+        let rows: Vec<Person<'_>> = scores.iter().map(|&s| ([0.0; 4], s, 0, points)).collect();
+        posed(&rows)
+    };
+    let scores = |answer: &Answer| match answer {
+        Answer::Posed(poses) => poses.rows.iter().map(|r| r.detection.score).collect(),
+        _ => Vec::new(),
+    };
+    let floor = CallSuppression {
+        conf: Some(0.25),
+        ..CallSuppression::NONE
+    };
+    let kept: Vec<f32> = scores(&narrowed(people(&[0.8, 0.3, 0.25, 0.001]), &floor));
+    assert_eq!(kept, [0.8, 0.3]);
+    let limit = CallSuppression {
+        max_det: Some(1),
+        ..CallSuppression::NONE
+    };
+    let kept: Vec<f32> = scores(&narrowed(people(&[0.8, 0.3]), &limit));
+    assert_eq!(kept, [0.8]);
+}
+
+#[test]
 fn the_pose_forward_answers_output0_with_the_wide_rows_and_the_box_forward_refuses_them() {
     let call = call(1, &[2, 3, 64, 64]);
     let mut forward = YoloForward::of(Posing, RowKind::Pose { keypoints: 1 });

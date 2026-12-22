@@ -4,7 +4,7 @@
 # Post-processing: anchor decode + NMS in the frame engine (engine/crates/frame_engine/src/branches/faces/scrfd.rs)
 #
 # The ONNX is batch-patched (export_scrfd.py) so the TensorRT engine supports
-# dynamic batch via Triton's implicit batching (max_batch_size > 0).
+# dynamic batches from the frame engine's batcher (max_batch_size > 0).
 # Anchor counts per stride: 12800 (stride 8), 3200 (stride 16), 800 (stride 32).
 
 name: "scrfd_10g_bnkps"

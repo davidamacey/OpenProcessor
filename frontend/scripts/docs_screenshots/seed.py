@@ -227,9 +227,16 @@ def activate_vlm(call: Call, slug: str) -> None:
     _ok(call, 'POST', f'/projects/{slug}/vlm/endpoints/env/activate', {'expected_active': None})
 
 
-def create_wheel_profile(call: Call, slug: str, name: str, activate: bool) -> None:
+def create_wheel_profile(call: Call, slug: str, name: str, activate: bool) -> bool:
+    """False when the server refuses the profile because it has no segmenter to draw its boxes."""
     body = wheel_profile_body(json.loads(WHEEL_EXAMPLE.read_text()))
-    _ok(call, 'POST', f'/projects/{slug}/region_profiles', {'name': name, 'body': body})
+    path = f'/projects/{slug}/region_profiles'
+    status, out = call('POST', path, {'name': name, 'body': body})
+    if status == 422 and 'no_candidate_source' in json.dumps(out):
+        print(f'  {slug}: no region profile, the install has no segmenter')
+        return False
+    if status >= 300:
+        raise SeedError(f'POST {path} -> {status}: {json.dumps(out)[:400]}')
     if activate:
         _ok(
             call,
@@ -237,6 +244,7 @@ def create_wheel_profile(call: Call, slug: str, name: str, activate: bool) -> No
             f'/projects/{slug}/region_profiles/{name}/activate',
             {'expected_active': None},
         )
+    return True
 
 
 def run_worker(container: str, slug: str) -> None:
@@ -271,7 +279,8 @@ def seed_vehicles(call: Call, container: str, source: str) -> None:
     slug = VEHICLES_PROJECT
     create_project(call, slug, 'COCO vehicles')
     ids = create_classes(call, slug, list(VEHICLE_CLASSES), 'vehicle')
-    create_wheel_profile(call, slug, VEHICLES_PROFILE, activate=True)
+    if not create_wheel_profile(call, slug, VEHICLES_PROFILE, activate=True):
+        raise SeedError('the seeded stack needs its stand-in segmenter')
     activate_vlm(call, slug)
     preview = _ok(call, 'POST', f'/projects/{slug}/datasets/preview', {'source': {'path': source}})
     run_import(

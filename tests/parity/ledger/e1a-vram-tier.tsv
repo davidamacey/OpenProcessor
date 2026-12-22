@@ -1,0 +1,1 @@
+tests/scripts/test_round_card_engines.py::test_the_vram_table_measures_the_gpu_stacks_engine_after_its_tests	contract: tests/scripts/test_round_card_engines.py test_the_vram_table_measures_an_engine_of_its_own_after_the_gpu_stack_is_down; the table measures a free card now, not the live stack

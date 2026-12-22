@@ -185,7 +185,7 @@ tier_leak_check_small() { _leak_check "$SMALL_PROJECT" "$SMALL_BASE" "$SMALL_GPU
 # The needs of the docs states this install meets (frontend/scripts/docs_screenshots/registry.py, which names each
 # need): the seeded workspace (its pages and its own dataset import), the two config projects and the throwaway
 # fixtures the steps below make. The capture lists every state of the other needs as not captured.
-SHOTS_NEEDS=(project import config throwaway)
+SHOTS_NEEDS=(project vlm import config throwaway life)
 # The projects of the fresh install that the round itself made from public data; the pages that list every project
 # are refused (and the step fails) while the install holds any other.
 # (cmp-s1-*: the comparison libraries a speed run leaves, on the COCO set s1).
@@ -213,8 +213,9 @@ _release_shots_steps() {
     step_sh fixtures-reset 60 "mkdir -p $(printf '%q' "$shots") && : > $(printf '%q' "$env_file")"
     step_sh fixtures-config 900 "$(_shots_fixtures '' config)"
     step_sh fixtures-combine 900 "$(_shots_fixtures '' setup)"
+    step_sh fixtures-life 900 "$(_shots_fixtures '' life --images data/samples/coco_va/images)"
     # last: the bulk run is pictured while it runs
-    step_sh fixtures-bulk 900 "container=\$(docker ps -q --filter label=com.docker.compose.project=op-r3-inst --filter label=com.docker.compose.service=api-py); [[ -n \$container ]] || { echo 'no api-py container of op-r3-inst' >&2; exit 1; }; $(_shots_fixtures '--container "$container"' bulk --folder /data/seed/library)"
+    step_sh fixtures-bulk 900 "$(_shots_fixtures '' bulk --images data/samples/coco_va/images)"
     step_sh cropwright 3600 "set -eu; source $(printf '%q' "$env_file"); public=\$($(with_key op-r3-inst "$python" frontend/scripts/docs_screenshot_fixtures.py slugs --base-url "$(inst_url)" --match "$SHOTS_PUBLIC")); $(with_owner op-r3-inst env "${ca[@]}" "$python" frontend/scripts/capture_docs_screenshots.py --base-url "$(inst_cw_url)" \
         --needs "${SHOTS_NEEDS[@]}" --project "$SEED_WORKSPACE" --import-project "$SEED_WORKSPACE" --out "$shots/cropwright") --public-projects \"\$public\""
     # MLflow is the trainer tier's (port base + 9); the install runs no Prometheus or Grafana

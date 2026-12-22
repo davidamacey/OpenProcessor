@@ -176,6 +176,25 @@ def test_a_server_address_that_is_not_public_https_is_refused_before_any_request
     assert world.calls == []
 
 
+@pytest.mark.parametrize(
+    ('url', 'code', 'why'),
+    [
+        ('https://inside.example.org/dav/', 'calendar_url_denied', 'private network'),
+        ('https://10.0.0.5/dav/', 'calendar_url_denied', 'private network'),
+        ('http://dav.example.org/dav/', 'calendar_url_denied', 'must be an https address'),
+        ('https://nas.example.org/dav/', 'caldav_unreachable', 'does not resolve'),
+    ],
+)
+def test_a_refused_server_address_says_why_and_what_is_accepted(
+    world: DavWorld, url: str, code: str, why: str
+) -> None:
+    error = _refused(dav.list_calendars, _creds(server_url=url))
+    assert error.code == code
+    assert why in str(error)
+    assert 'public https address' in str(error)
+    assert 'example.org' not in str(error)
+
+
 def test_a_redirect_to_a_private_address_is_not_followed(world: DavWorld) -> None:
     world.redirect_root = 'https://inside.example.org/dav/'
     error = _refused(dav.list_calendars, _creds())

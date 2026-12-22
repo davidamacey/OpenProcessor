@@ -4,13 +4,19 @@ a state or a page from being dropped or faked without a word."""
 from __future__ import annotations
 
 import importlib
+import io
 import sys
+import zipfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 from urllib.parse import urlsplit
 
 import pytest
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / 'frontend' / 'scripts'
@@ -25,7 +31,9 @@ PUBLIC = frozenset({'default', 'main-ws', 'imported', 'coco-editors', 'coco-vlm-
 # The projects a state of each need may open, given `--project main-ws --import-project imported`.
 ALLOWED = {
     'project': {'main-ws'},
+    'vlm': {'main-ws'},
     'import': {'imported'},
+    'trained': {'imported'},
     'config': {'coco-editors', 'coco-vlm-off'},
 }
 
@@ -37,17 +45,20 @@ def test_every_state_declares_one_need() -> None:
 
 def test_the_seeded_stack_gives_every_need_of_its_states() -> None:
     needs = {registry.STATE_NEEDS[name] for name in registry.SEEDED_STATES}
-    assert needs <= {'project', 'import', 'config', 'seeded-stack'}
+    assert needs <= set(registry.NEEDS) - {'throwaway', 'life', 'sharing'}
 
 
 def _api(base: str, path: str) -> dict:
     """One answer with what every state looks up before it opens its page."""
-    crop = {'crop_id': 'c1', 'label_locked': True, 'cluster_id': 1}
-    return {
-        'items': [{'import_id': 'i1', 'status': 'completed'}],
-        'clusters': [{'cluster_id': 1, 'size': 14}],
-        'crops': [crop],
+    item = {
+        'import_id': 'i1',
+        'status': 'completed',
+        'source': {'root': '/data/source/d'},
+        'cluster_uid': 'u1',
+        'size': 14,
+        'validated_count': 3,
     }
+    return {'items': [item], 'crops': [{'crop_id': 'c1'}]}
 
 
 @pytest.mark.parametrize(
@@ -60,6 +71,7 @@ def test_a_state_opens_only_the_projects_of_its_need(
         monkeypatch.setattr(f'docs_screenshots.{module}.api_get', _api)
     page = MagicMock()
     page.locator.return_value.count.return_value = 0
+    page.get_by_test_id.return_value.count.return_value = 0
     ctx = ctx_mod.Ctx('http://h', 'main-ws', 'imported', PUBLIC)
 
     registry.STATES[name](page, ctx)
@@ -74,7 +86,8 @@ class _Browser:
         self.shots: list[str] = []
 
     def new_page(self, **_options: Any) -> MagicMock:
-        page = MagicMock()
+        page = MagicMock(url='http://h/p/main-ws/x')
+        page.locator.return_value.count.return_value = 0
         page.screenshot.side_effect = lambda path, **_kw: self.shots.append(Path(path).stem)
         return page
 
@@ -232,30 +245,85 @@ def test_setup_runs_twice_and_prints_the_combine_job(
     assert not any('clone' in p for _m, p, _b in api.writes)
 
 
-def test_bulk_writes_its_manifest_under_the_containers_own_projects_root(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def _images(folder: Path) -> Path:
+    for i in range(12):
+        (folder / f'{i:02}.jpg').write_bytes(b'jpeg')
+    return folder
+
+
+def _extracting(api: _Api) -> Callable[..., tuple[int, dict]]:
+    """The API with an upload folder: each archive lands in its own numbered one."""
+    uploads: list[list[str]] = []
+
+    def call(
+        base: str, method: str, path: str, body: dict | None = None, upload: bytes | None = None
+    ) -> tuple[int, dict]:
+        if upload is not None:
+            uploads.append(zipfile.ZipFile(io.BytesIO(upload)).namelist())
+            api.writes.append((method, path, uploads[-1]))
+            return 202, {'job_id': str(len(uploads))}
+        if '/jobs/' in path:
+            return 200, {'result': {'dataset_path': f'/up/{path.rsplit("/", 1)[1]}'}}
+        if method == 'GET' and '/ingest/sources/' in path:
+            return 200, {'counts': {'done': 12}}
+        if path.endswith('/ingest/sources'):
+            api.writes.append((method, path, body))
+            return 201, {'source_id': 's1'}
+        return api(base, method, path, body)
+
+    return call
+
+
+def test_bulk_uploads_its_images_and_a_manifest_with_two_missing_files(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
-    """An install and the seeded stack keep their projects under different folders."""
+    """No path of the host or of a container: the files go through the API."""
     api = _Api({})
-    monkeypatch.setattr(fixtures, 'call', api)
-    monkeypatch.setattr(fixtures.time, 'time', lambda: 100.0)
-    ran: list[list[str]] = []
+    monkeypatch.setattr(fixtures, 'call', _extracting(api))
+    monkeypatch.setattr(fixtures.time, 'time', lambda: 1e9)
 
-    def run(argv: list[str], **_kw: object) -> MagicMock:
-        ran.append(argv)
-        answer = 'a.jpg' if argv[-1].startswith('ls ') else '/app/data/projects'
-        return MagicMock(stdout=answer)
+    fixtures.bulk('http://h', _images(tmp_path))
 
-    monkeypatch.setattr(fixtures.subprocess, 'run', run)
-
-    fixtures.bulk('http://h', '/data/seed/library', 'api-1')
-
-    root = '/app/data/projects/cwlife-bulk-fail-100/uploads'
-    assert any(f'cat > {root}/manifest.txt' in argv[-1] for argv in ran)
-    assert [body for _m, _p, body in api.writes][-1] == {'manifest': f'{root}/manifest.txt'}
+    runs = [(p.split('/')[2], b) for _m, p, b in api.writes if p.endswith('/ingest/bulk')]
+    assert runs == [
+        ('cwlife-bulk-fail-1000000000', {'manifest': '/up/2/manifest.txt'}),
+        ('cwlife-bulk-run-1000000000', {'folder': '/up/3', 'batch_size': 1, 'concurrency': 1}),
+    ]
+    assert [len(b) for _m, p, b in api.writes if p.endswith('/datasets/uploads')] == [10, 1, 12]
     assert capsys.readouterr().out.endswith(
-        'export BULK_RUN_PROJECT=cwlife-bulk-run-100 BULK_FAIL_PROJECT=cwlife-bulk-fail-100\n'
+        'export BULK_RUN_PROJECT=cwlife-bulk-run-1000000000 BULK_FAIL_PROJECT=cwlife-bulk-fail-1000000000\n'
     )
+
+
+def test_life_makes_the_project_its_states_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    api = _Api({})
+    monkeypatch.setattr(fixtures, 'call', _extracting(api))
+    monkeypatch.setattr(fixtures.seed, 'make_call', lambda _base: None)
+    profiles: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        fixtures.seed,
+        'create_wheel_profile',
+        lambda _call, slug, name, activate: profiles.append((slug, name)),
+    )
+    monkeypatch.setattr(fixtures.time, 'time', lambda: 1e9)
+    monkeypatch.setattr(fixtures.time, 'sleep', lambda _s: None)
+
+    fixtures.life('http://h', _images(tmp_path))
+
+    assert capsys.readouterr().out.endswith('export LIFE_PROJECT=cwlife-1000000000-x\n')
+    assert profiles == [('cwlife-1000000000-x', 'wheels')]
+    made = {p.removeprefix('/projects/cwlife-1000000000-x'): b for _m, p, b in api.writes}
+    assert made['/open_vocab']['name'] == 'vehicle_parts'
+    assert made['/ingest/policy']['embedding']['classes'] == ['car', 'truck']
+    assert made['/ingest/sources']['folder'] == '/up/1'
+    assert '/ingest/sources/s1/run' in made
+
+
+def test_a_folder_without_public_images_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match='make sample-coco'):
+        fixtures.public_images(tmp_path, 5)
 
 
 @pytest.mark.parametrize('present', [False, True])

@@ -1,5 +1,5 @@
 /**
- * The video and zip this tab has started, so a dialog opened again finds its file: no route
+ * The zip this tab has started, so a dialog opened again finds its file: no route
  * lists them. Per tab (`sessionStorage`) and per scope (project), ids only; the server still
  * decides whether each can be read.
  */

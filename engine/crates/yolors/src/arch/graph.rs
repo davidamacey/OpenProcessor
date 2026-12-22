@@ -24,6 +24,7 @@ use gpu_nn::shape::Activation;
 
 use crate::SpecError;
 use crate::arch::blocks;
+use crate::arch::pad::pad_hidden_maps;
 use crate::arch::spec::{Module, Spec};
 use crate::heads;
 
@@ -84,6 +85,9 @@ pub struct WeightPlan {
     pub layout: WeightLayout,
     /// The tensors after the first that a fused weight joins (empty for every other weight).
     pub joined: Vec<Part>,
+    /// Zeros after the last tensor's values: the output channels a padded map has beyond the
+    /// checkpoint's (`arch::pad`).
+    pub zero_tail: usize,
 }
 
 impl WeightPlan {
@@ -267,6 +271,7 @@ impl Lowering {
             shape,
             layout,
             joined: Vec::new(),
+            zero_tail: 0,
         });
         WeightId(u32::try_from(self.weights.len() - 1).unwrap_or(u32::MAX))
     }
@@ -500,10 +505,11 @@ impl Lowering {
         self.steps.push(step);
     }
 
-    /// Finishes the program: `output` is the buffer the caller reads.
+    /// Finishes the program: `output` is the buffer the caller reads. Hidden maps a tensor-core
+    /// convolution could not read are padded to whole 16-byte rows (`arch::pad`).
     #[must_use]
     pub fn finish(self, output: BufferId) -> Lowered {
-        Lowered {
+        let mut lowered = Lowered {
             program: Program {
                 buffers: self.buffers,
                 weights: self.descs,
@@ -512,7 +518,9 @@ impl Lowering {
                 output,
             },
             weights: self.weights,
-        }
+        };
+        pad_hidden_maps(&mut lowered);
+        lowered
     }
 }
 

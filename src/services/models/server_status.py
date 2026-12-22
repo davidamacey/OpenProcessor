@@ -10,7 +10,11 @@ engine's ``op_frame_engine_model_*`` series (``engine/crates/frame_engine/src/re
 inferences, so ``inference_failed`` is 0.
 
 The device memory the engine leases (``op_frame_engine_ledger_bytes`` by kind,
-``op_frame_engine_model_device_bytes`` by model) is read from its metrics port with ``prometheus_client.parser``.
+``op_frame_engine_model_device_bytes`` by model) is read from its metrics port with ``prometheus_client.parser``, and
+with it the card the engine opened (``op_frame_engine_card_memory_bytes``). The engine names its own card because a card
+number means nothing outside the container that counted it: NVML numbers the cards a process sees, compose gives each
+container its own set, and NVIDIA says to look a card up by UUID or PCI id
+(https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html, ``nvmlDeviceGetHandleByIndex``).
 
 An engine that cannot answer is ``reachable=False`` and its models read ``unavailable``.
 """
@@ -33,6 +37,7 @@ logger = get_logger(__name__)
 
 _MODEL_BYTES: Final = 'op_frame_engine_model_device_bytes'
 _LEDGER_BYTES: Final = 'op_frame_engine_ledger_bytes'
+_CARD_BYTES: Final = 'op_frame_engine_card_memory_bytes'
 
 
 @dataclass(frozen=True)
@@ -102,23 +107,43 @@ async def probe_engine() -> ServerProbe:
 
 
 @dataclass(frozen=True)
+class EngineCard:
+    """The card the engine opened, as NVML describes it."""
+
+    gpu_uuid: str
+    name: str
+    compute_capability: str
+    memory_total_mib: int
+
+
+@dataclass(frozen=True)
 class EngineMemory:
-    """Device bytes the engine leases now: all of it, and the weights of each loaded model."""
+    """Device bytes the engine leases now (all of it, and the weights of each loaded model) and its card."""
 
     leased_bytes: int
     model_bytes: dict[str, int]
+    card: EngineCard | None = None
+    """``None`` until the engine has opened its card."""
 
 
 def parse_engine_memory(metrics_text: str) -> EngineMemory:
     leased = 0
     models: dict[str, int] = {}
+    card: EngineCard | None = None
     for family in text_string_to_metric_families(metrics_text):
         for sample in family.samples:
             if sample.name == _LEDGER_BYTES:
                 leased += int(sample.value)
             elif sample.name == _MODEL_BYTES and sample.value > 0:
                 models[sample.labels['model']] = int(sample.value)
-    return EngineMemory(leased, models)
+            elif sample.name == _CARD_BYTES:
+                card = EngineCard(
+                    gpu_uuid=sample.labels['uuid'],
+                    name=sample.labels['name'],
+                    compute_capability=sample.labels['compute_capability'],
+                    memory_total_mib=int(sample.value) // (1024 * 1024),
+                )
+    return EngineMemory(leased, models, card)
 
 
 async def read_engine_memory() -> EngineMemory | None:

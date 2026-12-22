@@ -123,7 +123,7 @@ pub trait Model<D: DeviceBackend>: Send + 'static {
     }
 
     /// Run one throw-away batch of `batch_size` jobs, so kernels, cuBLASLt plans and graphs for
-    /// that size exist before the model is ready. Triton's `model_warmup`.
+    /// that size exist before the model is ready (the `model_warmup` of `model_config.proto`).
     ///
     /// # Errors
     ///

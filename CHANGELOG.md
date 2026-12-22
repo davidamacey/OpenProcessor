@@ -41,7 +41,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   `triton_name_reserved_separator`, `triton_unreachable`, `triton_deadline_exceeded` and `triton_unavailable` are
   `served_name_invalid`, `served_name_reserved_separator`, `frame_engine_unreachable`,
   `frame_engine_deadline_exceeded` and `engine_unavailable`. The bake-off flag `--triton-model` is
-  `--served-model`. The upgrade renames the stored values (database revision `0108_served_names`).
+  `--served-model`. The engine metric `op_frame_engine_triton_call_errors_total` is
+  `op_frame_engine_model_call_errors_total`. The upgrade renames the stored values (database revision
+  `0110_served_names`).
 - The frame engine is the only model server. `/health` and `/ready` report it under `frame_engine` (was `triton`).
 - `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`), and the
   `engines` group then builds the TensorRT engines the frame engine's settings need on its card (none with `--executor rust`);
@@ -157,6 +159,11 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - **The phone apps say in plain words why a call failed.** With the server away the Backup tab said "error sending request". The apps now say that the server could not be reached, did not answer in time, or that the connection was lost.
 - **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
 - **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.
+- **A video with no picture says why on its tile.** A video's picture is chosen by video analysis, so with analysis off its tile showed only a faint mark. The reason now stands on the tile ("No preview: not analyzed", "Waiting to be analyzed"), where a touch screen shows it too.
+- **A refused CalDAV server says why.** A server on the home network was refused with "this address cannot be used" and nothing more. The answer now gives the reason (a private network, plain http, a name that does not resolve) and the rule: a CalDAV server needs a public https address.
+- **A dataset import shows its progress photo by photo.** The bar moved only when a whole chunk was done, so an import looked stuck at 0 for minutes. It now moves about once a second.
+- **A finished memory video is found from any device.** Only the browser tab that started a video could show it again. The memory's page now asks the server (`GET {L}/memories/{memory_id}/renders`) and offers Watch video when one is finished, also where new videos are switched off.
+- **The Models screen and the capabilities page name the right card on a host with several.** The frame engine reports the card it opened (`op_frame_engine_card_memory_bytes`, by NVML UUID); the host's card number was compared with each container's own numbering, so an engine off card 0 read "not known" for ever or named another card.
 - **The Android app says why a backup is waiting when the network goes away.** Android stops a running backup and holds it until the network is back; the Backup tab went on saying "Backing up" the whole time. It now says "No network" or "Waiting for Wi-Fi".
 - **A backup the phone's system stops half way loses no favorite and no folder.** Android ends an app without warning when it needs memory; the favorites and folders of the photos sent in that run were kept only in memory and never reached the library. They are now on the phone's disk before the first photo is sent.
 - **An Android phone sees by itself that the server finished its photos.** After a run the app asked the server once and then not again until the next run, so photos stayed at "Processing" for hours and their favorites and folders were not sent. It now asks again after the time the server names, also while the app is closed, and at once when the app is opened.

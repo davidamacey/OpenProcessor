@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -92,6 +93,11 @@ def login(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 class _Page:
+    url = 'http://127.0.0.1/p/coco-sample/dashboard'
+
+    def locator(self, _selector: str) -> MagicMock:
+        return MagicMock(count=lambda: 0)  # no error page
+
     def screenshot(self, path: str, **_kw: object) -> None:
         Path(path).write_bytes(b'png')
 

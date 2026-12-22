@@ -5,9 +5,12 @@
 
 Through the engine's model control (``src/clients/engine_control.py``): every model is unloaded and the engine
 process read (``unnamed``); each model is loaded alone, read and unloaded again; then the library ingest set
-(``--set``) is loaded together, and each task model (``--task-models``) is added on top until one is refused.
+(``--set``) is loaded together, and each task model (``--task-models``) is added on top until the card is full
+(one that fails for another reason is a row of its own).
 A reading is the engine process's MiB (``nvidia-smi``), the ledger bytes by kind and the device bytes by model
-(``/metrics``). ``vram_table.json`` and ``vram_table.md`` are written into ``--out``.
+(``/metrics``). The engine sets those gauges on its health tick (``OP_FRAME_ENGINE_HEALTH_SECONDS``), not at the
+load, so a figure is taken only when two readings one tick apart agree. ``vram_table.json`` and
+``vram_table.md`` are written into ``--out``.
 
 The rule of the plan: the set fits when ``S + R <= F - 1536`` (``S`` the process with the set loaded, ``R`` the
 reserve, ``F`` what the card has free before the engine starts).
@@ -35,7 +38,7 @@ from src.clients.engine_control import EngineControl, EngineControlError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
 EXIT_SET_REFUSED: Final = 1
 EXIT_UNUSABLE: Final = 2
@@ -45,6 +48,10 @@ KEPT_MIB: Final = 64
 _MIB: Final = 1024 * 1024
 _UNLOAD_READS: Final = 40
 _UNLOAD_READ_S: Final = 0.5
+#: Longer than the engine's health tick (``OP_FRAME_ENGINE_HEALTH_SECONDS``, default 2 s): a reading this long
+#: after a load or an unload holds gauges set after it.
+TICK_S: Final = 2.5
+_SETTLE_READS: Final = 24
 #: The library ingest set (plan 32 section 4.7.2, M3) and what loads by task beside it.
 LIBRARY_SET: Final = (
     'yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,'
@@ -72,12 +79,25 @@ class Meter:
         gpu: str | None,
         read_metrics: Callable[[str], str],
         read_smi: Callable[[str | None], str],
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._pid = pid
         self._url = metrics_url
         self._gpu = gpu
         self._read_metrics = read_metrics
         self._read_smi = read_smi
+        self._sleep = sleep
+
+    async def settled(self) -> dict[str, Any]:
+        """The reading once two in a row, a health tick apart, agree; the first is a tick after the call."""
+        last = None
+        for _ in range(_SETTLE_READS):
+            await self._sleep(TICK_S)
+            now = self.read()
+            if now == last:
+                return now
+            last = now
+        raise ValueError(f'the engine memory still changes after {_SETTLE_READS * TICK_S:.0f} s')
 
     def read(self) -> dict[str, Any]:
         row = gmb.build_row(
@@ -105,28 +125,33 @@ async def _unload_all(control: Control) -> None:
     raise EngineControlError(f'still loaded after the unload: {", ".join(busy)}', status='FAILED')
 
 
-async def _try_load(control: Control, name: str) -> str | None:
-    """The engine's refusal text, or ``None`` when the model serves; an unreachable engine raises."""
+async def _try_load(control: Control, name: str) -> EngineControlError | None:
+    """The engine's refusal or failed load, or ``None`` when the model serves; an unreachable engine raises."""
     try:
         await control.load(name)
     except EngineControlError as e:
         if not e.refused:
-            raise
-        return str(e)
+            await (
+                control.index()
+            )  # a load that failed inside an engine that still answers is a row of the table
+        return e
     return None
 
 
-async def _alone(control: Control, meter: Meter, name: str) -> dict[str, Any]:
-    before = meter.read()
+async def _alone(
+    control: Control, meter: Meter, name: str, before: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The model's row, and the reading after it, which is the next model's ``before``."""
     refusal = await _try_load(control, name)
     if refusal is not None:
-        return {'model': name, 'error': refusal, 'mib_before': before['mib']}
-    loaded = meter.read()
+        row = {'model': name, 'error': str(refusal), 'mib_before': before['mib']}
+        return row, await meter.settled()
+    loaded = await meter.settled()
     await control.unload(name)
-    after = meter.read()
+    after = await meter.settled()
     kept = after['mib'] - before['mib']
     kept_ledger = sum(after[k] - before[k] for k in ('weights_mib', 'working_mib'))
-    return {
+    row = {
         'model': name,
         'weights_mib': loaded['weights_mib'] - before['weights_mib'],
         'working_mib': loaded['working_mib'] - before['working_mib'],
@@ -138,6 +163,7 @@ async def _alone(control: Control, meter: Meter, name: str) -> dict[str, Any]:
         'kept_ledger_mib': kept_ledger,
         'flagged': kept > KEPT_MIB or kept_ledger > 0,
     }
+    return row, after
 
 
 async def measure(
@@ -151,27 +177,38 @@ async def measure(
 ) -> dict[str, Any]:
     """The table. ``card_mib`` is the card's (total, used) read with the engine running."""
     await _unload_all(control)
-    empty = meter.read()
+    empty = await meter.settled()
     total, used = card_mib
     free = total - used + empty['mib']
 
-    models = [await _alone(control, meter, name) for name in dict.fromkeys([*library, *tasks])]
+    models = []
+    reading = empty
+    for name in dict.fromkeys([*library, *tasks]):
+        row, reading = await _alone(control, meter, name, reading)
+        models.append(row)
 
     refused = []
     for name in library:
         error = await _try_load(control, name)
         if error is not None:
-            refused.append({'model': name, 'error': error, 'mib_before': meter.read()['mib']})
-    together = meter.read()
+            held = (await meter.settled())['mib']
+            refused.append({'model': name, 'error': str(error), 'mib_before': held})
+    together = await meter.settled()
     added: list[dict[str, Any]] = []
+    failed: list[dict[str, Any]] = []
     first_refusal = None
+    held = together['mib']
     for name in tasks:
-        before = meter.read()
         error = await _try_load(control, name)
-        if error is not None:
-            first_refusal = {'model': name, 'error': error, 'mib_before': before['mib']}
+        if error is None:
+            added.append({'model': name, **(await meter.settled())})
+            held = added[-1]['mib']
+            continue
+        answer = {'model': name, 'error': str(error), 'mib_before': held}
+        if error.card_full:
+            first_refusal = answer
             break
-        added.append({'model': name, **meter.read()})
+        failed.append(answer)
     await _unload_all(control)
 
     return {
@@ -181,11 +218,13 @@ async def measure(
         'models': models,
         'set': {
             'models': library,
+            'before_mib': reading['mib'],
             **together,
             'refused': refused,
             'fits_rule': not refused and together['mib'] + reserve_mib <= free - MARGIN_MIB,
         },
         'task_models': added,
+        'task_models_failed': failed,
         'first_refusal': first_refusal,
     }
 
@@ -217,13 +256,14 @@ def markdown(table: dict[str, Any]) -> str:
         '',
         (
             f'Library ingest set together (S): {group["mib"]} (weights {group["weights_mib"]}, '
-            f'working {group["working_mib"]}). S + R <= F - {MARGIN_MIB}: '
+            f'working {group["working_mib"]}; the process held {group["before_mib"]} before it). S + R <= F - {MARGIN_MIB}: '
             f'{"yes" if group["fits_rule"] else "NO"}.'
         ),
     ]
     lines += [f'Refused in the set: {r["model"]}: {r["error"]}' for r in group['refused']]
     lines += ['', '| Task model added | Process |', '|---|---|']
     lines += [f'| {t["model"]} | {t["mib"]} |' for t in table['task_models']]
+    lines += [f'| {f["model"]} | failed: {f["error"]} |' for f in table['task_models_failed']]
     refusal = table['first_refusal']
     if refusal:
         lines += [
@@ -272,6 +312,7 @@ def main(
     read_metrics: Callable[[str], str] = gmb._read_metrics,
     read_smi: Callable[[str | None], str] = gmb._read_smi,
     read_card: Callable[[str | None], str] = _read_card,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -279,7 +320,7 @@ def main(
         if pid is None:
             pid = gmb.engine_pid(args.container, gmb.parse_smi(read_smi(args.gpu)))
         total, used = (int(x) for x in read_card(args.gpu).split(','))
-        meter = Meter(pid, args.metrics_url, args.gpu, read_metrics, read_smi)
+        meter = Meter(pid, args.metrics_url, args.gpu, read_metrics, read_smi, sleep)
         table = asyncio.run(
             measure(
                 control or EngineControl(args.engine_url),

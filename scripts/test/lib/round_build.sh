@@ -185,6 +185,8 @@ _build_engines() {
     # the card of the real-engine stack runs the engines of its profile's view of the repository
     if [[ $card == "$_GPU_STACK_CARD" ]]; then
         view=$(_card_models)
+        stepn "weights-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --weights-only \
+            --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}"
         stepn "view-card-$card" 1800 scripts/test/profile_test_models.sh --from "$models" --to "$view" \
             --profile "$_GPU_STACK_PROFILE"
         models=$view

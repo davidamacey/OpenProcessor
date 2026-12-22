@@ -17,7 +17,7 @@
    * playback plan gives (`motion/playback`), asked at the first hover, and plays nothing when the
    * plan has no clip a browser can open as it is; the viewer says why. A video found by what is in it (a search hit, a class, a person, a rule) says the time and the reason of its moment. A video shows its served length in words at the bottom right. While
    * the server serves `analysis_words` (there is no poster) the tile asks for no picture and shows a
-   * video mark titled with those words; a picture that fails to load gives the same mark. The served blur
+   * video mark over those words; a picture that fails to load gives the same mark. The served blur
    * and cover boxes of the faces and plates are drawn over the picture (`RedactLayer`), and a tile
    * still waiting for them is covered.
    */
@@ -66,7 +66,13 @@
   const moment = $derived(photo.moment ?? null);
   // The tile's name: a moment adds its clock and reason, which a narrow tile does not show.
   const name = $derived(
-    moment ? `${photo.alt}. ${moment.time_words}: ${moment.why_words}` : photo.alt,
+    [
+      photo.alt,
+      moment ? `${moment.time_words}: ${moment.why_words}` : null,
+      photo.media_kind === 'video' ? photo.analysis_words : null,
+    ]
+      .filter(Boolean)
+      .join('. '),
   );
   // A video found at a moment shows the storyboard tile of that second over its poster.
   const picture = $derived(pictureSet(photo.thumbnail_url, photo.aspect, box.width));
@@ -156,11 +162,13 @@
     {/if}
     {#if pending || noPoster !== null}
       <span
-        class="absolute inset-0 flex items-center justify-center text-fg-3"
-        title={noPoster}
+        class="absolute inset-0 flex flex-col items-center justify-center gap-1 px-1 pt-1 pb-7 text-fg-2"
         data-testid="tile-pending"
       >
-        <Icon name="video" size={28} />
+        <Icon name="video" size={28} class="shrink-0" />
+        {#if noPoster}
+          <span class="line-clamp-3 text-center text-meta">{noPoster}</span>
+        {/if}
       </span>
     {/if}
     {#if hover.playing && clipSrc}

@@ -130,3 +130,34 @@ def test_g7_a_chunk_after_the_last_event_reads_nothing_of_the_photos(library) ->
     conn, project, events, _located = library
     statement = _sent(graph_reads.EVENT_PLACES_SQL, p=project, after=events[-1], n=CHUNK)
     check(conn, [statement], project, bounded={'membership_state': 0})
+
+
+def test_g7_counts_the_shown_located_photos_of_each_event_per_place(library) -> None:
+    """The answer beside a plain count of the same rows: an event with ten located photos (some at no gazetteer
+    place), events with one, and events with none (one row, a zero count)."""
+    conn, project, events, _located = library
+    chunk = events[:CHUNK]
+    sent = _sent(graph_reads.EVENT_PLACES_SQL, p=project, after=chunk[0] - 1, n=CHUNK)
+    with conn.transaction(force_rollback=True):
+        conn.execute(
+            'UPDATE photo_state SET lat = 1, lon = 1, hidden = false, archived = false, trashed_at = NULL '
+            "WHERE photo_key IN (SELECT subject_key FROM membership_state WHERE entity_key = %s AND subject_kind = 'photo')",
+            (chunk[0],),
+        )
+        rows = conn.execute(sent.text, sent.params).fetchall()
+        shown = conn.execute(
+            'SELECT m.entity_key, p.geonames_id, p.admin1, p.country_code, count(*) '
+            'FROM membership_state m JOIN photo_state s ON s.photo_key = m.subject_key '
+            'LEFT JOIN photo_places p ON p.photo_key = s.photo_key '
+            "WHERE m.entity_key = ANY(%s) AND m.subject_kind = 'photo' AND s.lat IS NOT NULL "
+            'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived GROUP BY 1, 2, 3, 4',
+            (chunk,),
+        ).fetchall()
+    located = {r[0] for r in shown}
+    assert sum(r[4] for r in shown if r[0] == chunk[0]) == PER_EVENT
+    assert any(r[4] > 1 for r in shown)
+    assert 1 < len(located) < CHUNK
+    expected = {*shown, *((k, None, None, None, 0) for k in chunk if k not in located)}
+    answered = [(r[0], *r[5:]) for r in rows]
+    assert len(answered) == len(expected)
+    assert set(answered) == expected

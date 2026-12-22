@@ -123,7 +123,7 @@ def test_the_upgrade_install_follows_the_card_it_is_given(
     ).stdout
     prepare = next(ln for ln in plan_lines(out, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
-    assert _flag(old, '--gpu-plan') == f'frame_engine={card},vlm={card},trainer={card}'
+    assert _flag(old, '--gpu-plan') == f'triton={card},vlm={card},trainer={card}'
     upgrade = next(ln for ln in plan_lines(out, 'acceptance-upgrade') if '] acceptance:' in ln)
     assert _flag(upgrade, '--train-gpu') == card
     budget = next(ln for ln in plan_lines(out, 'upgrade-card-48') if '] budget:' in ln)
@@ -314,7 +314,7 @@ def test_the_small_install_is_a_fresh_one_on_the_12_gb_card_and_goes_down_before
     assert _flag(line, '--footprint') == 'auto'
     assert _flag(line, '--executor') == 'auto'
     assert _flag(line, '--project') == 'op-r3-small'
-    assert _flag(line, '--gpu-plan') == 'engine=1,segmenter=1,vlm=1,trainer=1'
+    assert _flag(line, '--gpu-plan') == 'engine=1,trainer=1'
     heads = [ln for ln in full_plan.splitlines() if ln.startswith(('== tier ', '== stage '))]
     names = [ln.split()[2] for ln in heads]
     assert (
@@ -641,9 +641,10 @@ def test_on_the_stack_card_the_device_tests_run_alone_and_the_engines_are_built_
     plan = device_plan(sandbox, '1', 'rust-gpu-device,py-gpu,acceptance-small')
     assert 'gpu0' in waits(plan, 'stack-gpu')
     assert 'engines-1' in waits(plan, 'engines-0')
-    builds = [ln for ln in command_lines(plan) if 'build_test_engines.sh' in ln]
-    assert len(builds) == 1
-    assert '--card 1 ' in builds[0].replace('\\', '')
+    calls = [ln.replace('\\', '') for ln in command_lines(plan) if 'build_test_engines.sh' in ln]
+    weights, build = calls  # the repository's missing models once, then the one engine build
+    assert '--weights-only' in weights
+    assert '--card 1 ' in build
     alone = device_plan(sandbox, '1', 'rust-gpu-device')
     assert 'build_test_engines.sh --card 1 ' in alone.replace('\\', '')
 

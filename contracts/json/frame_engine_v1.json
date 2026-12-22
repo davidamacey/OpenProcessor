@@ -305,7 +305,7 @@
         "code",
         "reason"
       ],
-      "name": "op_frame_engine_triton_call_errors",
+      "name": "op_frame_engine_model_call_errors",
       "type": "counter"
     },
     {

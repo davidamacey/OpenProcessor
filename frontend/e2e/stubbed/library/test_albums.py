@@ -133,6 +133,8 @@ def test_an_album_in_the_order_i_set_is_arranged_photo_by_photo(stub, page, app_
     )
     page.get_by_test_id('arrange-done').click()
     expect(page.get_by_test_id('arrange-album')).to_be_visible()
+    # Moving the tile whose button has the focus once threw in the list's focusout handler.
+    assert not [c for c in stub.console_errors if c.startswith('pageerror')]
 
 
 @pytest.mark.parametrize('sort', ['position', 'taken_asc'])

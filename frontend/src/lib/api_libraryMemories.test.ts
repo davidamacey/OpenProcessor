@@ -13,6 +13,7 @@ import {
   getSuggestedMusic,
   getTimeline,
   listMemories,
+  listMemoryRenders,
   listMusic,
   patchMemory,
   putTimeline,
@@ -135,6 +136,9 @@ describe('music and render routes', () => {
       length: null,
     });
     expect(call(1).url.pathname).toBe(`${L}/renders/r1`);
+    await listMemoryRenders('m1');
+    expect(call(2).url.pathname).toBe(`${L}/memories/m1/renders`);
+    expect(call(2).init?.method).toBeUndefined();
   });
 });
 

@@ -905,9 +905,16 @@
         "type": "array"
       },
       "confidence": {
-        "default": 0.0,
-        "title": "Confidence",
-        "type": "number"
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Confidence"
       },
       "crop_area_norm": {
         "anyOf": [

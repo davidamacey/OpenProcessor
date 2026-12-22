@@ -99,7 +99,7 @@ class FakeApi:
         if path == f'{WS}/map' and self.sent():
             return {'available': not self.held}
         if path.startswith(f'{WS}/review/regions?') and self.sent():
-            return {'items': [{'crop_id': 'c1'}]}
+            return {'items': [{'crop_id': 'c1', 'region_rejection_reason': 'human'}]}
         if path == '/curation/shared':
             return {'albums': [{'share_id': 's'}] if self.shared else []}
         if path == '/curation/shared/partners':
@@ -334,8 +334,9 @@ class RegionApi(FakeApi):
         self.patches: list[tuple[str, dict[str, Any]]] = []
 
     def get(self, path: str) -> Any:
-        if path == f'{WS}/review/regions?region_status=verify_rejected&limit=1':
-            return {'items': [{'crop_id': 'c1'}] if self.rejected else []}
+        if path == f'{WS}/review/regions?region_status=verify_rejected&limit=50':
+            row = {'crop_id': 'c1', 'region_rejection_reason': 'human'}
+            return {'items': [row] if self.rejected else []}
         if path == f'{WS}/ingest/region_drain':
             assert any(p == f'{WS}/reprocess' for p, _b in self.posts)
             self.drain_reads += 1
@@ -526,7 +527,8 @@ class CheckApi(FakeApi):
             return {'items': [{'id': 'j'}] if self.job_reads <= self.busy else []}
         if path.endswith('/health'):
             return {'region_profile': {'region_class_name': 'wheel'} if self.profile else None}
-        full = {'videos': [1], 'available': True, 'total': 1, 'items': [1]}
+        rows = [{'region_rejection_reason': 'human'}]
+        full = {'videos': [1], 'available': True, 'total': 1, 'items': rows}
         return {**full, 'clusters': {'cluster_count': 1}}
 
 

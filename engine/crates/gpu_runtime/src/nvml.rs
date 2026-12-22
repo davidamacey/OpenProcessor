@@ -136,6 +136,18 @@ impl GpuIdentity {
             driver: nvml.driver_version()?,
         }))
     }
+
+    /// [`Self::query`] through this system's NVML.
+    ///
+    /// # Errors
+    ///
+    /// NVML is absent or does not open, or [`Self::query`] fails.
+    pub fn of_system(cuda_uuid: &str) -> Result<Self, String> {
+        let nvml = NvmlLib::load().map_err(|e| format!("NVML: {e}"))?;
+        Self::query(nvml.as_ref().map(|n| n as &dyn NvmlSource), cuda_uuid)
+            .map_err(|e| format!("NVML: {e}"))?
+            .ok_or_else(|| "NVML is not available: the card cannot be named".to_owned())
+    }
 }
 
 /// The CUDA driver's 16-byte device UUID in NVML's `GPU-8-4-4-4-12` form.

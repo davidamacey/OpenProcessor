@@ -98,6 +98,16 @@ class RenderView:
     encoder: str | None
 
 
+@dataclass(frozen=True)
+class MemoryRender:
+    """A render found by its memory: its wire id, shape and job (``None`` once the job row is gone)."""
+
+    render_id: uuid.UUID
+    preset: str
+    job_id: uuid.UUID | None
+    view: RenderView
+
+
 # An insert: no index is read. job_id names the job row inserted in the same transaction.
 _INSERT = text(
     'INSERT INTO renders (project_id, render_id, memory_entity_key, timeline, preset, '
@@ -109,6 +119,13 @@ _VIEW = text(
     'SELECT r.render_key, r.status, r.n_photos, r.output_key, r.file_deleted_at, r.duration_s, '
     "r.size_bytes, r.created_at, j.progress #>> '{counters,encoder}' AS encoder FROM renders r "
     'LEFT JOIN jobs j ON j.id = r.job_id WHERE r.project_id = :project AND r.render_id = :render_id'
+)
+# Index ix_renders_memory (memory_entity_key, render_key DESC), then the primary key of jobs.
+_OF_MEMORY = text(
+    'SELECT r.render_id, r.preset, r.job_id, r.render_key, r.status, r.n_photos, r.output_key, '
+    "r.file_deleted_at, r.duration_s, r.size_bytes, r.created_at, j.progress #>> '{counters,encoder}' AS encoder "
+    'FROM renders r LEFT JOIN jobs j ON j.id = r.job_id WHERE r.project_id = :project '
+    'AND r.memory_entity_key = :memory ORDER BY r.render_key DESC LIMIT :n'
 )
 
 
@@ -146,6 +163,21 @@ async def view(
     """The render of the wire id with the encoder its job reported, or ``None`` for another library's."""
     row = (await session.execute(_VIEW, {'project': project, 'render_id': render_id})).one_or_none()
     return None if row is None else RenderView(**dict(row._mapping))
+
+
+async def of_memory(
+    session: AsyncSession, project: uuid.UUID, memory_entity_key: int, limit: int
+) -> list[MemoryRender]:
+    """The renders of a memory, newest first, at most ``limit``."""
+    rows = await session.execute(
+        _OF_MEMORY, {'project': project, 'memory': memory_entity_key, 'n': limit}
+    )
+    found = []
+    for row in rows:
+        fields = dict(row._mapping)
+        render_id, preset, job_id = (fields.pop(k) for k in ('render_id', 'preset', 'job_id'))
+        found.append(MemoryRender(render_id, preset, job_id, RenderView(**fields)))
+    return found
 
 
 async def load(

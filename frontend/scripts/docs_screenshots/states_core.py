@@ -15,7 +15,6 @@ from docs_screenshots import signin
 from docs_screenshots.ctx import (
     EDITORS_PROJECT,
     IMPORT_PREVIEW_PATH,
-    IMPORT_PROJECT,
     PACK_NAME,
     PROFILE_NAME,
     SHARE_MODEL,
@@ -25,14 +24,22 @@ from docs_screenshots.ctx import (
     Ctx,
     _settle,
     api_get,
+    clusters,
+    open_cluster,
+    open_reprocess,
 )
-from docs_screenshots.guard import _read_only
 
 
 def _open_projects(page, ctx: Ctx) -> None:
     page.goto(f'{ctx.base}/projects', wait_until='domcontentloaded', timeout=30_000)
     page.wait_for_selector('table', timeout=10_000)
     _settle(page)
+
+
+def _project_action(page, slug: str, action: str) -> None:
+    """One entry of a project row's "More actions" menu."""
+    page.get_by_test_id(f'project-more-{slug}').get_by_role('button').first.click()
+    page.get_by_test_id(f'project-{action}-{slug}').click()
 
 
 def state_projects_delete_dry_run(page, ctx: Ctx) -> None:
@@ -47,7 +54,7 @@ def state_projects_delete_dry_run(page, ctx: Ctx) -> None:
     _open_projects(page, ctx)
     slug = ctx.project
     busy = False
-    if page.locator('tr', has_text='cwlife-src').count() > 0:
+    if page.get_by_test_id('project-row-cwlife-src').count() > 0:
         import docs_screenshot_fixtures as fx  # scripts/ is on sys.path
 
         slug = fx.SRC
@@ -58,8 +65,7 @@ def state_projects_delete_dry_run(page, ctx: Ctx) -> None:
             if 'project_busy' in rep.get('blocking', []):
                 break
             time.sleep(0.1)
-    row = page.locator('tr', has_text=slug).first
-    row.get_by_role('button', name='Delete').click()
+    _project_action(page, slug, 'delete')
     page.wait_for_selector("[data-testid='delete-project-report']", timeout=15_000)
     if busy:
         page.wait_for_selector("[data-testid='delete-project-blocking']", timeout=5_000)
@@ -68,25 +74,23 @@ def state_projects_delete_dry_run(page, ctx: Ctx) -> None:
 
 def state_projects_copy_settings(page, ctx: Ctx) -> None:
     _open_projects(page, ctx)
-    row = page.locator('tr', has_text=ctx.project).first
-    row.get_by_role('button', name='Copy settings').click()
+    _project_action(page, ctx.project, 'clone')
     page.wait_for_selector("[data-testid='clone-settings-dialog']", timeout=10_000)
     _settle(page, 800)
 
 
 def state_combine_wizard(page, ctx: Ctx) -> None:
-    # Two real sources and a target slug that does not exist: the preview is a
-    # read-only report (allow-listed); "Start combine" is never clicked.
+    # Two real sources and a target address that does not exist: the preview is a
+    # read-only report (allow-listed); "Combine projects" is never clicked.
     page.goto(f'{ctx.base}/projects/combine', wait_until='domcontentloaded', timeout=30_000)
-    page.wait_for_selector('text=Add a source project', timeout=10_000)
-    picker = page.locator(
-        "xpath=//span[normalize-space()='Add a source project']/following::select[1]"
-    )
-    for slug in (ctx.project, 'default'):
+    picker = page.get_by_test_id('combine-add-source')
+    picker.wait_for(timeout=10_000)
+    second = ctx.import_project if ctx.import_project != ctx.project else 'default'
+    for slug in (ctx.project, second):
         picker.select_option(value=slug)
         page.wait_for_timeout(600)
-    page.get_by_label('Target slug').fill('sample-coco-combined')
-    page.get_by_label('Display name').fill('Sample COCO combined')
+    page.get_by_test_id('combine-target-slug').fill('sample-coco-combined')
+    page.get_by_test_id('combine-target-name').fill('Sample COCO combined')
     page.wait_for_selector("[data-testid='combine-preview']", timeout=20_000)
     _settle(page, 1500)
 
@@ -103,26 +107,9 @@ def state_combine_job(page, ctx: Ctx) -> None:
 
 
 def state_reprocess_dialog(page, ctx: Ctx) -> None:
-    cl = ctx.api('/clusters?page_size=40')
-    cid = next(
-        c['cluster_id']
-        for c in cl.get('clusters', cl.get('items', []))
-        if c.get('cluster_id', -1) >= 0
-        and 12 <= c.get('size', 0) <= 20  # >20 items: the server demands one scope at a time
-    )
-    page.goto(ctx.url(f'/clusters/{cid}'), wait_until='domcontentloaded', timeout=30_000)
-    page.wait_for_selector("[data-testid='cluster-header-counts']", timeout=15_000)
-    _settle(page)
-    page.keyboard.press('a')  # select all on the page
-    page.wait_for_timeout(500)
-    page.locator("[data-testid='reprocess-open']").first.click()
-    page.wait_for_selector("[role='dialog'][aria-label='Reprocess']", timeout=10_000)
-    scopes = page.locator("[role='dialog'][aria-label='Reprocess'] input[type=checkbox]")
-    scopes.nth(0).check()  # choosing scopes only enables the dry-run button
-    scopes.nth(2).check()
-    page.get_by_role('button', name='Check what would run').click()
-    page.wait_for_selector("[data-testid='reprocess-dry-run']", timeout=30_000)
-    _settle(page, 800)
+    rows = clusters(ctx.base, ctx.project)
+    open_cluster(page, ctx.base, ctx.project, max(rows, key=lambda c: c['size'])['cluster_uid'])
+    open_reprocess(page, (0, 5))
 
 
 def state_prompt_pack_editor(page, ctx: Ctx) -> None:
@@ -134,9 +121,12 @@ def state_prompt_pack_editor(page, ctx: Ctx) -> None:
     page.wait_for_selector('textarea', timeout=15_000)
     # Break the required placeholder in a TEXT AREA ONLY (never saved) so the
     # live validation shows a real issue.
-    ta = page.locator('textarea').nth(1)
-    ta.fill('Class names are listed elsewhere. Label each numbered crop.')
-    page.wait_for_selector("[data-testid='config-issue']", timeout=15_000)
+    page.locator('#pack-field-class_user_template').fill(
+        'Class names are listed elsewhere. Label each numbered crop.'
+    )
+    page.get_by_test_id('config-issue').filter(has_text='class_names_csv').first.wait_for(
+        timeout=15_000
+    )
     _settle(page, 800)
 
 
@@ -170,7 +160,7 @@ def state_region_profile_editor(page, ctx: Ctx) -> None:
 
 def state_vlm_endpoint_editor(page, ctx: Ctx) -> None:
     page.goto(ctx.url('/settings/models/vlm/env'), wait_until='domcontentloaded', timeout=30_000)
-    page.wait_for_selector('text=API key', timeout=15_000)
+    page.wait_for_selector("[data-testid='vlm-test-connection']", timeout=15_000)
     _settle(page)
 
 
@@ -242,28 +232,47 @@ def state_region_profile_test(page, ctx: Ctx) -> None:
 
 
 def state_import_wizard(page, ctx: Ctx) -> None:
-    path = IMPORT_PREVIEW_PATH
-    page.goto(
-        f'{ctx.base}/p/{IMPORT_PROJECT}/datasets/import',
-        wait_until='domcontentloaded',
-        timeout=30_000,
-    )
-    page.get_by_placeholder('/data/source/my_dataset').fill(path)
-    page.wait_for_selector('text=Class mapping', timeout=60_000)
+    # An import may name only the image folder of its dataset, which previews as an error: take the
+    # first that previews.
+    paths = [IMPORT_PREVIEW_PATH] if IMPORT_PREVIEW_PATH else []
+    paths = paths or [j['source']['root'] for j in _completed_imports(ctx)]
+    refused = page.locator("[data-testid='preview-error']")
+    for path in paths:
+        page.goto(  # again for each path: the last one's error stays until the next answer
+            f'{ctx.base}/p/{ctx.import_project}/ingest?tab=import',
+            wait_until='domcontentloaded',
+            timeout=30_000,
+        )
+        page.get_by_test_id('import-path').fill(path)
+        page.get_by_text('Class mapping').or_(refused).first.wait_for(timeout=60_000)
+        if not refused.count():
+            break
+    else:
+        raise RuntimeError(f'no dataset previews: {refused.inner_text()}')
     page.get_by_label('Accept suggestions').check()  # client-side choice only
     _settle(page, 1500)
 
 
-def state_import_job(page, ctx: Ctx) -> None:
+def _completed_imports(ctx: Ctx) -> list[dict]:
     jobs = api_get(ctx.base, f'/curation/projects/{ctx.import_project}/datasets/imports')['items']
-    jid = next(j['import_id'] for j in jobs if j['status'].startswith('completed'))
+    done = [j for j in jobs if j['status'].startswith('completed')]
+    if not done:
+        raise RuntimeError(f'{ctx.import_project} has no completed dataset import')
+    return done
+
+
+def open_import_job(page, ctx: Ctx) -> None:
     page.goto(
-        f'{ctx.base}/p/{ctx.import_project}/datasets/imports/{jid}',
+        f'{ctx.base}/p/{ctx.import_project}/ingest/imports/{_completed_imports(ctx)[0]["import_id"]}',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
     page.wait_for_selector("[data-testid='import-job']", timeout=15_000)
     _settle(page, 1200)
+
+
+def state_import_job(page, ctx: Ctx) -> None:
+    open_import_job(page, ctx)
 
 
 def state_models_sharing(page, ctx: Ctx) -> None:
@@ -317,7 +326,7 @@ def state_models_unshare_force(page, ctx: Ctx) -> None:
                 outcome['unexpected'] = resp.status
             route.fulfill(response=resp)
             return
-        _read_only(route)
+        route.fallback()  # to the capture's read-only guard
 
     page.route('**/*', handler)
     page.goto(f'{ctx.base}/p/{SHARE_OWNER}/models', wait_until='domcontentloaded', timeout=30_000)
@@ -355,16 +364,15 @@ def state_models_unshare_force(page, ctx: Ctx) -> None:
 
 
 def state_vlm_run_picker(page, ctx: Ctx) -> None:
-    """The assist bar expanded with the per-run VLM select opened; no run is started."""
-    page.goto(ctx.url('/dashboard'), wait_until='domcontentloaded', timeout=30_000)
+    """The Workspace's AI labeling menu with the per-run VLM select opened; no run is started."""
+    page.goto(ctx.url('/workspace?view=detections'), wait_until='domcontentloaded', timeout=30_000)
+    page.get_by_test_id('vlm-menu-toggle').click()
     page.get_by_role('button', name=re.compile('assist:')).first.click()
     page.wait_for_selector("[data-testid='vlm-run-picker']", timeout=15_000)
-    page.get_by_role('heading', name='Dashboard').click()  # close the class list
     # A native select popup is not part of a screenshot: show its options inline
     # (display only; nothing is picked, no run is started).
     page.locator("[data-testid='vlm-run-select']").evaluate(
         'el => { el.size = el.options.length; }'
     )
-    page.keyboard.press('Escape')
     page.locator("[data-testid='vlm-run-picker']").scroll_into_view_if_needed()
     _settle(page, 800)

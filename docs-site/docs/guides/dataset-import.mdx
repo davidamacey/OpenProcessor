@@ -23,7 +23,7 @@ AUTH="Authorization: Bearer $OP_API_KEY"
 | Format | Layout |
 |---|---|
 | `yolo` | `data.yaml` (or `classes.txt`, `obj.names`, `names.txt`) plus `images/` and `labels/` per split. Rows with more than five columns (polygon, oriented box) import as their bounding box. |
-| `coco` | A directory with `images/` and `annotations/*.json` (pass the directory, not `images/` or a JSON file). Segmentation-only files are not read. |
+| `coco` | A directory with `images/` and `annotations/*.json`, or the official download: `train2017/` beside `annotations/instances_train2017.json` (pass the directory, not `images/` or a JSON file). Segmentation-only files are not read. |
 | `voc` | `Annotations/*.xml`, images in `JPEGImages/` (else `images/`), optional `ImageSets/Main/*.txt` splits. Objects marked `difficult` are skipped. |
 | `openimages` | `class-descriptions-boxable.csv`, `*-annotations-bbox.csv` (split from the file name), images named `<ImageID>.<ext>`. Group boxes skipped; images with no box row are not imported. |
 | `cvat`, `labelstudio`, `kitti`, `createml`, `labelme` | CVAT "for images 1.1" `annotations.xml`; Label Studio full JSON (not `JSON_MIN`) with `rectanglelabels`; KITTI `label_2/`; CreateML; LabelMe `rectangle` shapes. Non-box shapes are skipped (`shape_not_box_skipped`). CVAT video tracks are not read. |

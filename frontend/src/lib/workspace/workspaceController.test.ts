@@ -524,6 +524,18 @@ describe('WorkspaceController', () => {
       expect(c.actingOn).toBe('every item in this cluster');
     });
 
+    it('a split narrows what is labeled to one detector class and stays on the cluster', () => {
+      visit('?view=clusters&scope=cluster%3Au1');
+      const c = make();
+      c.startLabelCluster();
+      c.narrowToDetectorClass('lamp');
+      expect(c.itemSelection()).toEqual({
+        filter: { cluster_uids: ['u1'], detector_class_names: ['lamp'] },
+      });
+      expect(c.labelThenNext).toBe(false);
+      expect(c.actingOn).toBe('every item in this cluster detected as lamp');
+    });
+
     it('with a selection it labels the selection and stays on the cluster', () => {
       visit('?view=clusters&scope=cluster%3Au1');
       const c = make();

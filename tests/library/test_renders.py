@@ -19,7 +19,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import music_tracks, renders as repo
 from src.domain.memory_timeline import EndCard, Motion, Music, Shot, Timeline
 from src.main import app
-from src.schemas.curation.library_create import Render, RenderRequest, RenderStarted
+from src.schemas.curation.library_create import MemoryRenders, Render, RenderRequest, RenderStarted
 from src.services.library import renders as service
 from src.services.library.scope import require_library
 from tests._fake_args import fake_session
@@ -67,6 +67,8 @@ class World:
         self.inserted: dict[str, Any] = {}
         self.jobs: list[tuple[str, dict[str, Any]]] = []
         self.view: repo.RenderView | None = None
+        self.memory_known = True
+        self.made: list[repo.MemoryRender] = []
         self.stale_keys: set[int] = set()
         self.sweep_busy = False
 
@@ -83,7 +85,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
         return state.timeline, 11
 
     async def memory_row(*_a: Any) -> Any:
-        return SimpleNamespace(mood='calm')
+        return SimpleNamespace(mood='calm', entity_key=11) if state.memory_known else None
 
     async def pick_for(_s: Any, _p: Any, mood: str | None, length_s: float) -> Any:
         state.picked = (mood, length_s)
@@ -118,6 +120,10 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
     async def view(*_a: Any) -> repo.RenderView | None:
         return state.view
 
+    async def of_memory(_s: Any, _p: Any, memory: int, limit: int) -> list[repo.MemoryRender]:
+        assert memory == 11
+        return state.made[:limit]
+
     async def eligibility(*_a: Any) -> Any:
         return 'rules'
 
@@ -132,6 +138,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> World:
     monkeypatch.setattr(service.renders, 'insert_queued', insert_queued)
     monkeypatch.setattr(service, 'lock_entities', held)
     monkeypatch.setattr(service.renders, 'view', view)
+    monkeypatch.setattr(service.renders, 'of_memory', of_memory)
     monkeypatch.setattr(service, 'start_job', start_job)
     monkeypatch.setattr(service, 'eligibility', eligibility)
     monkeypatch.setattr(service.stale, 'stale_render_keys', stale_render_keys)
@@ -317,6 +324,45 @@ def test_a_render_the_library_does_not_hold_is_404(world: World, render_id: str)
     assert refused.value.status_code == 404
 
 
+# --- the renders of a memory ----------------------------------------------------------------------
+
+
+def _made(n: int, **changed: Any) -> repo.MemoryRender:
+    return repo.MemoryRender(
+        uuid.UUID(int=n), 'square_1080p', uuid.UUID(int=900 + n), _view(render_key=n, **changed)
+    )
+
+
+def _of_memory() -> MemoryRenders:
+    return asyncio.run(service.of_memory(fake_session(), PROJECT, MEMORY))
+
+
+def test_the_renders_of_a_memory_are_found_by_the_memory_alone(world: World) -> None:
+    world.made = [_made(4, status='running', output_key=None), _made(3), _made(2)]
+    world.stale_keys = {2}
+    served = _of_memory().renders
+    assert [r.status for r in served] == ['running', 'done', 'stale']
+    assert [r.render_id for r in served] == [str(uuid.UUID(int=n)) for n in (4, 3, 2)]
+    assert [r.file_url for r in served] == [
+        None,
+        f'/api/library/renders/{uuid.UUID(int=3)}/file',
+        None,
+    ]
+    assert (served[1].preset, served[1].job_id) == ('square_1080p', str(uuid.UUID(int=903)))
+
+
+def test_a_memory_with_no_render_lists_none(world: World) -> None:
+    assert _of_memory().renders == []
+
+
+def test_the_renders_of_a_memory_the_library_does_not_serve_are_404(world: World) -> None:
+    world.memory_known = False
+    world.made = [_made(3)]
+    with pytest.raises(RequestRejectedError) as refused:
+        _of_memory()
+    assert refused.value.status_code == 404
+
+
 # --- the file -------------------------------------------------------------------------------------
 
 
@@ -382,6 +428,7 @@ def test_a_render_that_has_no_file_yet_is_409(world: World, status: str) -> None
     ('path', 'method', 'model', 'status'),
     [
         ('/memories/{memory_id}/renders', 'POST', RenderStarted, 202),
+        ('/memories/{memory_id}/renders', 'GET', MemoryRenders, 200),
         ('/renders/{render_id}', 'GET', Render, 200),
         ('/renders/{render_id}/file', 'GET', None, 200),
     ],
