@@ -161,7 +161,25 @@ async def test_the_callers_own_floor_takes_the_place_of_the_top_k_default_only(r
 
 
 @pytest.mark.asyncio
-async def test_a_model_not_served_keeps_what_is_stored_and_adds_nothing(repo: Path) -> None:
+@pytest.mark.parametrize(('floor', 'asked'), [(None, 0.25), (0.1, 0.1)])
+async def test_a_model_whose_head_cannot_be_read_still_gets_a_floor_and_the_log_says_so(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, floor: float | None, asked: float
+) -> None:
+    """A worker with no model repository mounted sent no floor, and 200 near-zero objects a photo were stored."""
+    said: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(service.logger, 'error', lambda event, **kw: said.append((event, kw)))
     mine = SuppressionSettings(iou=0.4)
-    found = await service.over_heads(['nowhere', 'nor_here', ''], {'nowhere': mine})
-    assert found == {'nowhere': mine}
+    low = SuppressionSettings(conf=0.02)
+    found = await service.over_heads(
+        ['nowhere', 'saved', 'low', ''], {'saved': mine, 'low': low}, floor=floor
+    )
+    assert found == {
+        'nowhere': SuppressionSettings(conf=asked),
+        'saved': SuppressionSettings(conf=asked, iou=0.4),
+        'low': low,
+    }
+    assert [(event, kw['model'], kw['code'], kw['floor']) for event, kw in said] == [
+        ('detector_head_unread', 'nowhere', 'model_not_found', asked),
+        ('detector_head_unread', 'saved', 'model_not_found', asked),
+        ('detector_head_unread', 'low', 'model_not_found', 0.02),
+    ]

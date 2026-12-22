@@ -83,7 +83,9 @@ async def test_the_region_plan_carries_what_the_user_stored_for_its_model(
     monkeypatch.setattr(model_suppression, 'stored_for', stored)
     await RegionDetector(_profile()).detect_batch_multi(b'photo', [(0.2, 0.2, 0.6, 0.8)])
     [call] = engine.calls
-    assert call['plan'].region_detector.suppression == SuppressionSettings(iou=0.3, max_det=40)
+    assert call['plan'].region_detector.suppression == SuppressionSettings(
+        conf=_profile().confidence_floor, iou=0.3, max_det=40
+    )
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from src.config.model_repo import model_repo_dir
+from src.core.logging import get_logger
 from src.db.repos import model_suppression as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.suppression import MAX_DET, TOPK_DEFAULT_CONF, SuppressionSettings, refuse_unusable
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+logger = get_logger(__name__)
 
 
 class ModelHeadError(LookupError):
@@ -199,8 +203,9 @@ async def over_heads(
 ) -> dict[str, SuppressionSettings]:
     """The settings ``found`` holds for each of ``models``, over the model's own (:attr:`ModelHead.defaults`: a
     head with no suppression has a default floor, so its near-zero rows are not all stored). ``floor`` is the
-    floor of the caller's own profile, which such a head takes in place of the default. A model with no
-    manifest keeps what is stored: a model that is not served is the engine's refusal to name, not this one's.
+    floor of the caller's own profile, which such a head takes in place of the default. A model whose head cannot
+    be read gets the same floor under what is stored, and an error in the log: without one, a head that keeps its
+    top rows would store them all. That the model is not served is the engine's refusal to name, not this one's.
 
     The stored settings are held against the head here, when the plan is built: a model that was replaced by one
     with no suppression (a YOLO26 where a YOLO11 was) must not send its old ``iou`` to an engine that refuses
@@ -210,15 +215,22 @@ async def over_heads(
         SuppressionRefusedError: stored ``iou`` or ``agnostic`` for a model whose head has no suppression.
     """
     out: dict[str, SuppressionSettings] = {}
-    for model in dict.fromkeys(models):
-        mine = found.get(model)
+    for model in filter(None, dict.fromkeys(models)):
+        mine = found.get(model, SuppressionSettings())
         try:
             head = await head_of(model)
-        except ModelHeadError:
-            if mine is not None:
-                out[model] = mine
+        except ModelHeadError as exc:
+            out[model] = mine.over(
+                SuppressionSettings(conf=TOPK_DEFAULT_CONF if floor is None else floor)
+            )
+            logger.error(
+                'detector_head_unread',
+                model=model,
+                code=exc.code,
+                error=str(exc),
+                floor=out[model].conf,
+            )
             continue
-        mine = mine or SuppressionSettings()
         refuse_unusable(mine, model=model, has_nms=head.has_nms)
         own = SuppressionSettings(conf=None if head.has_nms else floor).over(head.defaults)
         out[model] = mine.over(own)
