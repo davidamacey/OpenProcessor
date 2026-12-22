@@ -469,7 +469,10 @@ fn after_a_shrink_later_batches_are_cut_to_the_cap_before_they_run() {
     let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
-    s.registry.load(&id("m"), b, batcher(8, &[8])).unwrap();
+    let mut cfg = batcher(8, &[8]);
+    // long enough that all eight jobs are queued before a batch leaves, also on a loaded host
+    cfg.max_queue_delay = Duration::from_secs(2);
+    s.registry.load(&id("m"), b, cfg).unwrap();
     let _ = s.gov.class_cap(&id("m")).shrink_below(8);
     behaviour.batches.lock().unwrap().clear();
     let rxs = submit_all(&s, &id("m"), &[1, 2, 3, 4, 5, 6, 7, 8]);
