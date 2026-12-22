@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from src.config.faces import FacesDisabledError
     from src.core.exceptions import EngineUnavailableError, RequestRejectedError
     from src.domain.wire_ids import WireIdError
+    from src.schemas.curation.config_common import ResidentModel
     from src.utils.retry import FrameEngineDeadlineError, RetryExhaustedError
     from src.utils.upstream_errors import UpstreamError
 
@@ -84,17 +85,17 @@ async def frame_engine_unavailable_response(
     )
 
 
-async def _resident_models() -> list[str] | None:
+async def _resident_models(keep: frozenset[str]) -> list[ResidentModel] | None:
     """The models the engine holds loaded; ``None`` when it cannot be asked in time."""
     # Imported here for the reason given in frame_engine_unavailable_response.
-    from src.clients.engine_control import EngineControl, EngineControlError
+    from src.clients.engine_control import EngineControlError
+    from src.services.models import residency
 
     try:
         async with asyncio.timeout(MODELS_PROBE_TIMEOUT_S):
-            rows = await EngineControl().index()
+            return await residency.resident_models(keep)
     except (EngineControlError, TimeoutError):
         return None
-    return sorted({row['name'] for row in rows if row['state'] == 'READY'})
 
 
 async def _model_memory_full_response(request: Request, exc: EngineControlError) -> JSONResponse:
@@ -113,7 +114,7 @@ async def _model_memory_full_response(request: Request, exc: EngineControlError)
         'The GPU does not have room for this model now. Retry shortly.',
         needed_mib=exc.needed_mib,
         free_mib=exc.free_mib,
-        resident=await _resident_models(),
+        resident=await _resident_models(exc.keep),
     )
     return JSONResponse(
         status_code=503,

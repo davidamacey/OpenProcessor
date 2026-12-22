@@ -10,6 +10,7 @@ import pytest
 from curation.model_promote._helpers import FakeEngineControl, _make_promoted_model_dir, _promoter
 from src.config.model_repo import DEFAULT_MODEL_REPO, model_repo_dir
 from src.services.training.model_promote import ModelPromoter
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -83,6 +84,26 @@ async def test_reload_promoted_models_skips_already_ready_models(
     engine = FakeEngineControl(ready={'op_ready_v1'}).install(monkeypatch)
 
     result = await reload_promoted_models(_promoter(scratch_models_dir))
+
+    assert result == {'status': 'ok', 'reloaded': [], 'failed': []}
+    assert engine.load_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('honor_unloaded', [True, False])
+async def test_reload_promoted_models_leaves_a_model_that_is_turned_off(
+    scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch, honor_unloaded: bool
+) -> None:
+    from src.services.training.model_reload import reload_promoted_models
+
+    serve_models_off(monkeypatch, 'op_off_v1')
+    _make_promoted_model_dir(scratch_models_dir, 'op_off_v1')
+    engine = FakeEngineControl().install(monkeypatch)
+    engine.known.add('op_off_v1')
+
+    result = await reload_promoted_models(
+        _promoter(scratch_models_dir), honor_unloaded=honor_unloaded
+    )
 
     assert result == {'status': 'ok', 'reloaded': [], 'failed': []}
     assert engine.load_calls == []

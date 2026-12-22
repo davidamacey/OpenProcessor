@@ -28,7 +28,7 @@ from src.utils.retry import RetryExhaustedError
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
+    from collections.abc import AsyncIterator, Collection, Mapping, Sequence
 
     import numpy as np
 
@@ -97,6 +97,8 @@ class EngineControlError(RetryExhaustedError):
     ) -> None:
         super().__init__(message, last_error)
         self.status = status
+        #: The models of the refused call itself, which no eviction for it may take.
+        self.keep: frozenset[str] = frozenset()
 
     @property
     def refused(self) -> bool:
@@ -128,12 +130,15 @@ class EngineControlError(RetryExhaustedError):
             return int(match[1]), max(int(match[3]) - int(match[2]), 0)
         return None
 
-    def still_short(self, unloaded: Sequence[str]) -> EngineControlError:
-        """This refusal as the one that stands: the engine's reason and what was unloaded for it."""
+    def still_short(self, unloaded: Sequence[str], keep: Collection[str]) -> EngineControlError:
+        """This refusal as the one that stands: the engine's reason, what was unloaded for it and the models
+        the call keeps."""
         names = ', '.join(unloaded) or 'none'
-        return EngineControlError(
+        stands = EngineControlError(
             f'{self}; unloaded: {names}; still short', self.last_error, status=self.status
         )
+        stands.keep = frozenset(keep)
+        return stands
 
 
 def _failures() -> tuple[type[Exception], ...]:

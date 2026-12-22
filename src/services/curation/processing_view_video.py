@@ -14,9 +14,9 @@ from src.domain import processing_words as words, video_words
 from src.domain.display_names import model_display_name
 from src.domain.video_choice import (
     SAMPLE_INTERVALS_S,
-    VIDEO,
     VIDEO_STAGES,
     engine_tasks,
+    family_for,
     is_fixed_set,
     unrunnable,
 )
@@ -99,6 +99,7 @@ def build_video_view(
     intervals a person may pick, the videos waiting on a refusal (``waiting``) and, per stage, a note when no engine in
     ``replicas`` runs the set (``None``: there is no client of the engines, so no note). ``backfill`` is the steps a write offers. ``faces_off_sentence`` says why faces are
     off (the library's setting or the server's) while ``faces`` is not in ``allowed``, the switches a stage may run under."""
+    family = family_for(facts)
     reasons: dict[VideoStage, str] = {
         stage: (
             faces_off_sentence
@@ -120,7 +121,7 @@ def build_video_view(
         stage_rows=[
             row.model_copy(update={'engine_note': notes.get(row.stage)})
             for row in stage_rows(
-                VIDEO,
+                family,
                 words.VIDEO,
                 choice.stages,
                 VideoStageRow,
@@ -129,14 +130,14 @@ def build_video_view(
             )
         ],
         presets=preset_options(
-            VIDEO,
+            family,
             words.VIDEO,
             VideoPresetOption,
             video_stage_set,
             allowed=allowed,
             refusal=lambda err: words.refusal(err.reason, err.stage, words.VIDEO),
         ),
-        effects=feature_effects(VIDEO, words.VIDEO, choice.stages, VideoFeatureEffect),
+        effects=feature_effects(family, words.VIDEO, choice.stages, VideoFeatureEffect),
         detectors=[
             DetectorOption(
                 model=model,

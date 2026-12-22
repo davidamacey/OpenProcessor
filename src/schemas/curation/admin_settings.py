@@ -1,6 +1,6 @@
 """Wire models of ``GET`` and ``PATCH /curation/admin/settings``: the server settings (plan 25 card E2).
 
-The five section models are the one definition of every setting, its default and its bounds: the answer carries
+The section models are the one definition of every setting, its default and its bounds: the answer carries
 them, the ``PATCH`` takes them, and the service stores them
 (:mod:`src.services.server_settings`). A ``PATCH`` merges each section it names field by field: a field the
 request leaves out keeps its stored value (the default while nothing is stored), a field sent as ``null`` is cleared,
@@ -22,6 +22,7 @@ from src.config.accounts import (
     DEFAULT_OIDC_BUTTON_TEXT,
     DEFAULT_OIDC_SCOPES,
 )
+from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.smtp import is_address, is_plain_host, literal_host_is_private
 from src.domain.access import (
     PASSWORD_MIN_LENGTH_CEILING,
@@ -31,11 +32,13 @@ from src.domain.access import (
 from src.schemas.curation.accounts import LabelledChoice
 
 
-SECTIONS: Final = ('sign_in', 'email', 'phones', 'videos', 'exports')
+SECTIONS: Final = ('sign_in', 'email', 'phones', 'videos', 'exports', 'models')
 """The sections, in the order the screen shows them."""
 DEFAULT_EXPORT_KEEP_LAST: Final = 5
 MAX_TEXT: Final = 256
 """The longest free text of a setting (an address, a claim name, a button's words)."""
+MAX_TURNED_OFF: Final = 200
+"""The most models that can be turned off (the most the model catalog lists)."""
 
 Security = Literal['starttls', 'tls', 'none']
 Transcode = Literal['nvenc', 'off']
@@ -196,6 +199,21 @@ class ExportSettings(_Section):
     )
 
 
+class ModelSettings(_Section):
+    """Which models are turned off (``GET /models/catalog`` names them)."""
+
+    turned_off: tuple[Text, ...] = Field(
+        (PLATE_DETECTOR_MODEL, PLATE_READER_MODEL),
+        max_length=MAX_TURNED_OFF,
+        description='The models that are off. Work that needs one is not offered.',
+    )
+
+    @field_validator('turned_off')
+    @classmethod
+    def _once(cls, names: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(names))
+
+
 class IntBounds(BaseModel):
     """What a number setting accepts and what it is when left out."""
 
@@ -244,6 +262,7 @@ class ServerSettingsAnswer(BaseModel):
     phones: PhoneSettings
     videos: VideoSettings
     exports: ExportSettings
+    models: ModelSettings
     sections: list[SectionWords]
     settings: list[SettingWords]
     options: ServerSettingsOptions
@@ -263,6 +282,7 @@ class ServerSettingsPatch(BaseModel):
     phones: PhoneSettings | None = None
     videos: VideoSettings | None = None
     exports: ExportSettings | None = None
+    models: ModelSettings | None = None
 
     @model_validator(mode='after')
     def _names_a_section(self) -> Self:
@@ -286,6 +306,7 @@ __all__ = [
     'EmailSettings',
     'ExportSettings',
     'IntBounds',
+    'ModelSettings',
     'PhoneSettings',
     'SectionWords',
     'ServerSettingsAnswer',

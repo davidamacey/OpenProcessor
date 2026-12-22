@@ -151,7 +151,7 @@ cmd_models_install() {
     model_cache_make_dirs "$PROJECT_DIR" || return 1
     if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
         if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
-            log_warn "no model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; the plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only <group>"
+            log_warn "no model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; the plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only <group> and turn the plate detector on under Models"
         fi
         log_success "model groups done"
     else

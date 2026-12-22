@@ -10,14 +10,16 @@ The rules, in the order they are checked:
 1. **The preset exists for the kind.** ``photo_library`` needs a face and a text store, which a
    workspace has not (``preset_not_supported``). ``custom`` is not a set to pick: send the stages.
 2. **The kind allows every stage** (:data:`KIND_ALLOWED`; ``stage_not_supported``).
-3. **A switched stage needs the deployment's switch** (``faces``: ``OP_FACES_ENABLED``,
+3. **The server can run every stage** (``stage_not_built``): a stage whose model is turned off is left out of a
+   preset and of a read, and a write that names it is refused (:func:`family_for`).
+4. **A switched stage needs the deployment's switch** (``faces``: ``OP_FACES_ENABLED``,
    ``faces_disabled``; ``plates``: ``OP_PLATE_TEXT_MAX_MODE``, ``plates_disabled``). A stage set that
    names one is refused while its switch is off; a preset means its stages this server can run
    (:func:`src.domain.stage_choice.preset_stages`), so it leaves ``faces`` out, as the routes' default plans do
    (:func:`src.domain.processing_plan.resolve`); a read leaves a switched stage out too. The switch is
    deployment state, not part of the stored choice, so turning it off never makes a stored choice
    invalid, and no choice read on a server with a switch off ever runs that stage.
-4. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
+5. **Every stage's needs are on** (:data:`STAGE_REQUIRES`; ``missing_dependency``, naming the
    missing stage; ``embed_crops`` needs ``detect`` or ``pose``, :data:`STAGE_REQUIRES_ANY`, and names
    ``detect`` when both are off).
 
@@ -42,7 +44,7 @@ the ingest plan.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from src.domain import stage_choice
@@ -232,14 +234,37 @@ FAMILIES: Final[Mapping[ChoiceKind, StageFamily[ProcessingStage, PresetName]]] =
 """The photo stages as one family for each kind of project."""
 
 
+def switches_off(kind: ChoiceKind, off: frozenset[ProcessingStage]) -> frozenset[Switch]:
+    """The switches of ``kind`` whose own stage is in ``off`` (a workspace's faces switch is its
+    ``face_traits``)."""
+    family = FAMILIES[kind]
+    carriers = {**family.switched, **family.switch_shown_by}
+    return frozenset(
+        switch for stage, switch in carriers.items() if stage in family.allowed and stage in off
+    )
+
+
+def family_for(
+    kind: ChoiceKind, off: frozenset[ProcessingStage] = frozenset()
+) -> StageFamily[ProcessingStage, PresetName]:
+    """``FAMILIES[kind]`` while the stages of ``off`` have their model turned off; a stage that needs a switch
+    that went with one of them goes too (no faces are found, so no smile is scored)."""
+    family = FAMILIES[kind]
+    gone = switches_off(kind, off)
+    needing = {stage for stage, switch in family.switch_needs.items() if switch in gone}
+    return replace(family, off=off | needing)
+
+
 def resolve_choice(
     kind: ChoiceKind,
     *,
     preset: PresetName | None = None,
     stages: Iterable[str] | None = None,
     allowed: frozenset[Switch],
+    off: frozenset[ProcessingStage] = frozenset(),
 ) -> ProcessingChoice:
-    """The choice a write asks for. ``allowed`` holds the switches the deployment allows.
+    """The choice a write asks for. ``allowed`` holds the switches the deployment allows, ``off`` the stages whose
+    model is turned off.
 
     Exactly one of ``preset`` and ``stages`` is given. ``stages`` holds the effective stage set,
     switched stages included for a library. A preset gives its stages this server can run
@@ -251,7 +276,7 @@ def resolve_choice(
             model refuses it first).
     """
     name, chosen = stage_choice.resolve(
-        FAMILIES[kind], preset=preset, stages=stages, allowed=allowed
+        family_for(kind, off), preset=preset, stages=stages, allowed=allowed
     )
     return ProcessingChoice(kind, name, chosen)
 
@@ -267,12 +292,13 @@ def stored_choice(
     *,
     allowed: frozenset[Switch],
     on: frozenset[Switch],
+    off: frozenset[ProcessingStage] = frozenset(),
 ) -> ProcessingChoice:
     """The choice a project runs: its stored document, or ``full`` when it has none.
 
     ``on`` is the switches the library's own settings turn on (a workspace has only ``faces``, on while the deployment
     allows it: anything else is a caller bug); ``allowed`` the deployment's. A switched stage is read as on only when its switch is
-    in both, and its needs are met. The stored ``preset`` is not trusted: the name comes from the set, so it
+    in both, and its needs are met. A stage of ``off`` is not run. The stored ``preset`` is not trusted: the name comes from the set, so it
     cannot disagree with it after a switch moves on its own.
 
     Raises:
@@ -282,7 +308,7 @@ def stored_choice(
     if kind == 'workspace' and on - {'faces'}:
         msg = 'a workspace has only the faces switch: its choice is read with no other on'
         raise ValueError(msg)
-    name, chosen = stage_choice.stored_stages(FAMILIES[kind], stored, allowed=allowed, on=on)
+    name, chosen = stage_choice.stored_stages(family_for(kind, off), stored, allowed=allowed, on=on)
     return ProcessingChoice(kind, name, chosen)
 
 

@@ -34,6 +34,14 @@ class ModelVersion:
     version: int
 
 
+@dataclass(frozen=True)
+class UploadedModel:
+    name: str
+    task: str
+    labels: list[str]
+    purpose: str | None
+
+
 def add_model_version(
     session: Session,
     *,
@@ -109,6 +117,20 @@ def has_uploaded_version(session: Session, name: str) -> bool:
             )
         )
     )
+
+
+def uploaded_models(session: Session, *, limit: int) -> list[UploadedModel]:
+    """The newest version of each uploaded model, by name, at most ``limit``."""
+    rows = session.execute(
+        select(Model.name, Model.task, Model.labels, Model.purpose)
+        .where(Model.project_id.is_(None), Model.origin == 'uploaded')
+        .distinct(Model.name)
+        .order_by(Model.name, Model.version.desc())
+        .limit(limit)
+    ).all()
+    return [
+        UploadedModel(name, task, list(labels), purpose) for name, task, labels, purpose in rows
+    ]
 
 
 def deployment_model_names(session: Session, *, limit: int) -> dict[str, str]:

@@ -97,9 +97,11 @@ def answer(loaded: Loaded) -> ServerSettingsAnswer:
         phones=settings.phones,
         videos=settings.videos,
         exports=settings.exports,
+        models=settings.models,
         sections=[
             SectionWords(key=key, title=SECTION_WORDS[key][0], help=SECTION_WORDS[key][1])
             for key in SECTIONS
+            if key != 'models'  # switched on the Models screen, not on this one
         ],
         settings=[SettingWords(field=f, label=w[0], help=w[1]) for f, w in FIELD_WORDS.items()],
         options=_options(),

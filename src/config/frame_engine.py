@@ -25,6 +25,15 @@ def frame_engine_url() -> str:
     return env_str(URL_VAR, URL_DEFAULT)
 
 
+ENGINE_CARD_VAR: Final = 'FRAME_ENGINE_GPU_ID'
+
+
+def card_position(variable: str = ENGINE_CARD_VAR) -> int:
+    """The first host card number a ``*_GPU_ID`` variable names (``0``, the compose default, when unset)."""
+    first = env_str(variable, '0').split(',')[0].strip()
+    return int(first) if first.isdigit() else 0
+
+
 MAX_MESSAGE_MIB_VAR: Final = 'OP_FRAME_ENGINE_MAX_MESSAGE_MIB'
 MAX_MESSAGE_MIB_DEFAULT: Final = 256
 MAX_MESSAGE_MIB_LIMITS: Final = (1, 2047)

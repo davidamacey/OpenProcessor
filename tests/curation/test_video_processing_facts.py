@@ -18,6 +18,7 @@ from src.services.models.detector_catalogue import MAX_OFFERED_DETECTORS, ModelU
 from src.services.models.model_control import ModelControlService
 from src.services.models.suppression import ModelHeadError
 from src.utils.class_names import clear_class_name_cache
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -62,7 +63,23 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(detector_catalogue, 'video_object_model', lambda: 'a_trt')
     monkeypatch.setattr(detector_catalogue.ServedModels, 'YOLO_MODEL', 'yolo_photo')
     monkeypatch.setattr(facts_module, 'first_segmenter_url', lambda: state['segmenter'])
+    serve_models_off(monkeypatch)
+
+    async def core_encoder_library() -> None:
+        return None
+
+    monkeypatch.setattr(facts_module, 'project_encoder', core_encoder_library)
     return state
+
+
+def test_the_facts_name_the_video_stages_of_a_model_that_is_off(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert asyncio.run(facts_module.gather()).off == frozenset()
+    serve_models_off(monkeypatch, 'paddleocr_rec_trt_uint8', 'plate_detector')
+
+    # plates is a video stage too, so the plate detector takes it beside the text reading
+    assert asyncio.run(facts_module.gather()).off == {'ocr', 'plates'}
 
 
 def test_the_offer_is_the_catalogue_with_the_server_default_first(world: dict[str, Any]) -> None:

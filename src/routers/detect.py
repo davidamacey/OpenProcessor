@@ -27,7 +27,7 @@ from src.routers._errors import server_error
 from src.routers._suppression import REFUSED, head_refusal, settings_refusal
 from src.schemas.detection import BatchInferenceResult, InferenceResult
 from src.services import engine_inference
-from src.services.models import suppression as suppression_service
+from src.services.models import residency, suppression as suppression_service
 from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
@@ -80,7 +80,9 @@ async def _asked(
     Raises:
         HTTPException: 404, 409 or 422 for a model that cannot be asked, 422 for a value its head
             cannot take.
+        RequestRejectedError: 409 ``model_disabled`` for a model that is turned off.
     """
+    residency.refuse_off([model_name], await residency.turned_off())
     try:
         return await suppression_service.for_request(session, model_name, request)
     except suppression_service.ModelHeadError as exc:

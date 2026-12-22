@@ -143,7 +143,7 @@ permanent_hint() {
             echo "image is stale or wrong; run 'openprocessor repair --images'"
             ;;
         permanent:not_supplied)
-            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only plate_detector; plate finding stays off until then"
+            echo "the plate detector is not published: put a one-class detector (.pt or ONNX export) at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only plate_detector and turn the plate detector on under Models; plate finding stays off until then"
             ;;
         permanent:gated)
             echo "token or license issue: accept the model's license and re-check the token"

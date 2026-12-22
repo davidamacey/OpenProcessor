@@ -68,12 +68,17 @@ export interface ServerSettingsOptions {
   oidc_default_scopes: string[];
 }
 
+export interface ModelSettings {
+  turned_off: string[];
+}
+
 export interface ServerSettingsSections {
   sign_in: SignInSettings;
   email: EmailSettings;
   phones: PhoneSettings;
   videos: VideoSettings;
   exports: ExportSettings;
+  models: ModelSettings;
 }
 
 export interface ServerSettingsAnswer extends ServerSettingsSections {

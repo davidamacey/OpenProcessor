@@ -40,7 +40,7 @@ _TEXT_TOWERS: Final[dict[EncoderFamily, str]] = {
     'pe': ServedModels.PE_TEXT_MODEL,
     'mobileclip': ServedModels.CLIP_TEXT_MODEL,
 }
-_FACE_MODELS: Final = frozenset(
+FACE_MODELS: Final = frozenset(
     {
         FRAME_ENGINE_FACE_DETECTOR,
         FRAME_ENGINE_FACE_RECOGNISER,
@@ -194,7 +194,7 @@ def start_list(*, encoder: EncoderFamily, faces: bool, free_mib: int) -> tuple[s
     return tuple(
         e.name
         for e in catalogue(encoder)
-        if e.model_set == 'library_ingest' and (faces or e.name not in _FACE_MODELS)
+        if e.model_set == 'library_ingest' and (faces or e.name not in FACE_MODELS)
     )
 
 
@@ -207,6 +207,14 @@ def models_of(stages: Collection[ProcessingStage], *, encoder: EncoderFamily) ->
         for e in catalogue(encoder)
         if e.model_set not in _CHOSEN_BY_NAME and wanted & set(e.stages)
     )
+
+
+def stages_off(
+    turned_off: Collection[str], *, encoder: EncoderFamily
+) -> frozenset[ProcessingStage]:
+    """The stages the switched-off models of ``turned_off`` take away. The detect stage's model is named by the
+    deployment or a profile and the one in use cannot be switched off, so the default detector never takes it."""
+    return stages_without(set(turned_off) - {DEFAULT_DETECTOR_MODEL}, encoder=encoder)
 
 
 def stages_without(

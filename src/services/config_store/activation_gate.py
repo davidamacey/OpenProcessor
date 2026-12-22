@@ -27,6 +27,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_curation_config
+from src.services.models import residency
+from src.services.models.model_unload_guard import profile_run_models
 
 
 if TYPE_CHECKING:
@@ -94,6 +96,8 @@ async def run_activation_gate(
     store.
 
     Raises a :class:`~src.core.exceptions.RequestRejectedError` (via ``rejection``) for:
+    - 409 ``model_disabled`` -- an ingest or region profile that runs a model the server settings turned off
+      (``force`` does not bypass it);
     - 404 ``not_found`` -- unknown name/revision;
     - 403 ``read_only`` -- a template can't be activated directly;
     - 422 ``validation_failed`` -- blocking `for_activation` errors, i.e.
@@ -163,6 +167,7 @@ async def run_activation_gate(
         active_pack = active_prompt_pack() if pending_sibling is _UNSET else pending_sibling
         paired_pack = active_pack
         paired_profile = _decode_profile(name, profile_body)
+        residency.refuse_off(profile_run_models([paired_profile]), await residency.turned_off())
         report = await validate_profile(
             None,
             profile_body,
@@ -233,6 +238,9 @@ async def _run_ingest_profile_gate(
         if record.read_only and record.source == 'template':
             raise rejection(403, 'read_only', f'{name!r} is a template; clone it first')
         body = record.body
+    detectors = [d for d in body.get('detectors') or [] if isinstance(d, dict)]
+    named = [m for d in detectors if isinstance(m := d.get('model'), str)]
+    residency.refuse_off(named, await residency.turned_off())
     report = await validate_ingest_profile(
         name, body, for_activation=True, pool_provider=get_async_model_pool
     )

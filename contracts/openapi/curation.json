@@ -12174,6 +12174,7 @@
                   "footprint_off",
                   "gpu_too_small",
                   "model_not_built",
+                  "model_turned_off",
                   "endpoint_not_configured"
                 ],
                 "type": "string"
@@ -16874,6 +16875,7 @@
               "target_not_empty",
               "preview_stale",
               "in_use",
+              "model_disabled",
               "processing_invalid",
               "too_many_stage_sets",
               "model_manifest_unreadable",
@@ -17445,7 +17447,7 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ResidentModel"
                 },
                 "type": "array"
               },
@@ -39501,7 +39503,7 @@
             "type": "boolean"
           },
           "plate_text_available": {
-            "description": "Whether plates can be read here: the plate detector is installed and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `plate_text_unavailable`).",
+            "description": "Whether plates can be read here: the plate detector is installed and on, and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `plate_text_unavailable`).",
             "title": "Plate Text Available",
             "type": "boolean"
           },
@@ -39528,6 +39530,7 @@
               {
                 "enum": [
                   "model_not_built",
+                  "model_turned_off",
                   "footprint_off",
                   "gpu_too_small",
                   "tier_off",
@@ -46865,6 +46868,29 @@
           "current_revision"
         ],
         "title": "ModelRevisionConflictDetail",
+        "type": "object"
+      },
+      "ModelSettings": {
+        "additionalProperties": false,
+        "description": "Which models are turned off (``GET /models/catalog`` names them).",
+        "properties": {
+          "turned_off": {
+            "default": [
+              "plate_detector",
+              "plate_reader"
+            ],
+            "description": "The models that are off. Work that needs one is not offered.",
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Turned Off",
+            "type": "array"
+          }
+        },
+        "title": "ModelSettings",
         "type": "object"
       },
       "ModelSharingConflictResponse": {
@@ -57215,7 +57241,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/PlateTextWord"
             },
-            "description": "By the reason id of `plate_text_unavailable_reason` (`model_not_built`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
+            "description": "By the reason id of `plate_text_unavailable_reason` (`model_not_built`, `model_turned_off`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
             "title": "Unavailable",
             "type": "object"
           }
@@ -71898,6 +71924,69 @@
         "title": "ResetLine",
         "type": "object"
       },
+      "ResidentModel": {
+        "description": "One model the engine holds loaded, on a ``model_memory_full`` refusal.",
+        "properties": {
+          "evictable": {
+            "description": "Whether the refused call could have taken it off the card.",
+            "title": "Evictable",
+            "type": "boolean"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_callers_list",
+                  "in_use"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it could not: a model of the refused call itself, or one used (or loaded) moments ago.",
+            "title": "Held By"
+          },
+          "mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MiB the engine reports for the model on the card; null when it does not say.",
+            "title": "Mib"
+          },
+          "model_set": {
+            "enum": [
+              "library_ingest",
+              "box_vectors",
+              "plates",
+              "poses",
+              "other_family",
+              "detectors"
+            ],
+            "title": "Model Set",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mib",
+          "model_set",
+          "evictable",
+          "held_by"
+        ],
+        "title": "ResidentModel",
+        "type": "object"
+      },
       "ResolveNewClassCreate": {
         "description": "``create`` payload on ``POST /review/new_class_proposals/resolve``:\nregister a brand-new registry class before resolving the term. Same\nslug rule as ``ClassCreateRequest.name`` (``class_name`` here, to\nmatch the term the VLM proposed rather than an internal field name).",
         "properties": {
@@ -78239,6 +78328,9 @@
           "exports": {
             "$ref": "#/components/schemas/ExportSettings"
           },
+          "models": {
+            "$ref": "#/components/schemas/ModelSettings"
+          },
           "options": {
             "$ref": "#/components/schemas/ServerSettingsOptions"
           },
@@ -78278,6 +78370,7 @@
           "phones",
           "videos",
           "exports",
+          "models",
           "sections",
           "settings",
           "options"
@@ -78363,6 +78456,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ExportSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelSettings"
               },
               {
                 "type": "null"
@@ -100171,7 +100274,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account or password sign-in turned off with no single sign-on\nprovider that answers its discovery document, naming the field; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
+        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account, password sign-in turned off with no single sign-on\nprovider that answers its discovery document or a model name the catalog does not list, naming the field; 409 `in_use`\nfor a model that cannot be turned off; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
         "operationId": "patch_server_settings_curation_admin_settings_patch",
         "requestBody": {
           "content": {

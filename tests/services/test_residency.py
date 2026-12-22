@@ -158,6 +158,8 @@ def test_a_text_search_on_a_card_with_nothing_idle_is_a_typed_503(
 
     assert answer.status_code == 503, answer.text
     assert answer.json()['detail']['error'] == 'model_memory_full'
-    assert answer.json()['detail']['resident'] == [OCR_DET]  # what holds the card
+    # what holds the card, and why it stays
+    (held,) = answer.json()['detail']['resident']
+    assert (held['name'], held['evictable'], held['held_by']) == (OCR_DET, False, 'in_use')
     assert answer.headers['Retry-After'] == '30'
     assert _calls(engine, 'unload') == []

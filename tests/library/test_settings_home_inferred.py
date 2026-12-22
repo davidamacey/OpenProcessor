@@ -14,6 +14,7 @@ import pytest
 from src.domain.graph_places import HOME, INFERRED, SETTING, PlaceFact, StoredPlace
 from src.services.library import settings
 from src.services.system_capabilities import PlateTextStatus
+from tests._server_settings_fake import serve_models_off
 
 
 PROJECT = uuid.UUID(int=31)
@@ -99,6 +100,7 @@ def test_the_settings_answer_carries_the_inferred_home_and_its_day(
 
     monkeypatch.setattr(settings, 'place_ref', place)
     monkeypatch.setattr(settings, '_plate_reading', _no_plate_reading)
+    serve_models_off(monkeypatch)
     wire = asyncio.run(
         settings._wire(cast('Any', None), PROJECT, settings.LibraryValues(), plates=PLATES)
     )

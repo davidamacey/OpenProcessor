@@ -6,6 +6,8 @@ the value is checked by the field's own model (:mod:`src.schemas.curation.admin_
 type and bounds, so a value the environment reader would have refused is refused here too. A name that needs more
 than the string (a list the environment wrote with spaces) gives ``parse``.
 
+A fact the installer found on an upgrade, which no ``.env`` held, gets its entry in :func:`installer_facts`.
+
 A project's setting (plan 25 cards E8, E9b) is a :class:`ProjectField`: it lands in every project that has none; E9a's
 are :class:`ProfileDocument`.
 """
@@ -89,8 +91,24 @@ def _choice(raw: str) -> str:
     return raw.strip().lower()
 
 
+def _no_model(_raw: str) -> list[str]:
+    return []
+
+
+def installer_facts() -> dict[str, Handler]:
+    """Names the installer writes to the import file itself. An upgrade from 0.7.0 that holds a supplied
+    plate detector turns no model off (``settings_import_keep_plate_models``, scripts/lib/settings_import.sh);
+    without it the plate models are off, as on a fresh install."""
+    return {'OP_UPGRADE_PLATE_DETECTOR_SUPPLIED': ServerField('models', 'turned_off', _no_model)}
+
+
+def registered() -> dict[str, Handler]:
+    """Every name the import takes."""
+    return {**handlers(), **installer_facts()}
+
+
 def handlers() -> dict[str, Handler]:
-    """Every registered name, built fresh on each call (a card adds its lines to the literal, no module holds a
+    """Every moved name, built fresh on each call (a card adds its lines to the literal, no module holds a
     mutable table)."""
     return {
         'OP_PASSWORD_SIGN_IN': ServerField('sign_in', 'password_sign_in'),

@@ -145,13 +145,13 @@ failures of a request body are the standard FastAPI `422` list.
 |---|---|
 | `404` | `project_not_found`, `not_found`, `ingest_source_not_found`, `unknown_revision`, `model_not_found`, `crop_not_found`, `image_not_found`, `import_not_found`, `combine_not_found`, an export artifact that is not whitelisted or not present, `unknown_box_id` |
 | `403` | `read_only` (a non-stored pack, profile or endpoint), region-detector models in `DELETE /models/{model_name}` |
-| `409` | `crop_not_embedded`, `box_not_embedded` (`GET /search/similar`), `project_archived`, `project_read_only`, `project_building`, `project_deleting`, `project_failed`, `project_busy`, `project_protected`, `slug_taken`, `slug_deleting`, `slug_retired`, `last_active_project`, `shard_budget_exceeded`, `invalid_transition`, `target_not_empty`, `clone_source_not_ready`, `in_use`, `name_conflict`, `revision_conflict`, `active_conflict`, `no_previous`, `previous_deleted`, `no_active_profile`, `preview_stale`, `assist_loop_running`, `audit_no_candidates`, `detector_in_use`, `project_owned_model`, `webhook_disabled`, `combine_not_resumable`, `import_busy`, `import_resumable`, `import_not_resumable`, `import_not_undoable`, `protected_by_model`, `dataset_changed`, `reprocess_busy`, `class_hotkey_conflict`, `hotkey_taken`, `region_conflict`, `vlm_not_configured`, `vlm_endpoint_unavailable`, `no_local_vlm`, `finish_in_progress`, `no_classes` |
+| `409` | `crop_not_embedded`, `box_not_embedded` (`GET /search/similar`), `project_archived`, `project_read_only`, `project_building`, `project_deleting`, `project_failed`, `project_busy`, `project_protected`, `slug_taken`, `slug_deleting`, `slug_retired`, `last_active_project`, `shard_budget_exceeded`, `invalid_transition`, `target_not_empty`, `clone_source_not_ready`, `in_use`, `name_conflict`, `revision_conflict`, `active_conflict`, `no_previous`, `previous_deleted`, `no_active_profile`, `preview_stale`, `assist_loop_running`, `audit_no_candidates`, `detector_in_use`, `project_owned_model`, `webhook_disabled`, `combine_not_resumable`, `import_busy`, `import_resumable`, `import_not_resumable`, `import_not_undoable`, `protected_by_model`, `dataset_changed`, `reprocess_busy`, `class_hotkey_conflict`, `hotkey_taken`, `region_conflict`, `vlm_not_configured`, `vlm_endpoint_unavailable`, `no_local_vlm`, `finish_in_progress`, `no_classes`, `model_disabled` |
 | `413` | `upload_too_large` (also `POST /search/image`: over `OP_SEARCH_IMAGE_MAX_BYTES`, or too many pixels for the engine), an upload or batch over its per-request limit |
 | `422` | `validation_failed`, `slug_invalid`, `confirm_mismatch`, `combine_invalid`, `class_mapping_incomplete`, `class_mapping_invalid`, `import_blocked`, `format_undetected`, `dataset_path_not_allowed`, `archive_invalid`, `reprocess_targets_invalid`, `region_profile_required`, `unknown_pack`, `unknown_profile`, `unknown_detector_names`, `ingest_source_invalid`, `too_few_items`, `unknown_vlm`, `vlm_external_not_acknowledged`, `unknown_catalog_id`, `vlm_catalog_does_not_fit`, `export_not_found`, `pack_invalid`, `profile_invalid`, `no_box_to_verify`, `too_many_crops`, `too_many_crop_ids`, `too_many_boxes`, `region_text_disabled`, `box_id_in_batch`, `box_id_required`, `purpose_invalid` |
 | `429` | `probe_busy` (VLM endpoint probe), `test_busy` (test-on-crop) |
 | `500` | `internal_isolation_error` (a cross-project access was refused), `path_escape` |
 | `502` | `vlm_transport_error`, `segmenter_error`, `detector_error`, a model load refusal on promote |
-| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), a database outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored) |
+| `503` | `config_store_unavailable`, `detector_unavailable` (`POST /classes/seed_from_detector`), `vlm_unreachable` (`POST /vlm/label_batch`: no crop got an answer, nothing was written), a database outage on a read, ingest unavailable before the encoder has loaded, `engine_unavailable` (an ingest request while the image engine is not ready or when it took none of the new photos: nothing was stored, `Retry-After: 5`), `database_busy` (no database connection in time, or a lock wait past the role's `lock_timeout`; nothing stored), `model_memory_full` (the card cannot hold a model the call needs, `Retry-After`) |
 | `504` | `test_timeout` |
 
 **An uploaded `.pt` is checked twice.** `POST /models/upload` and `POST /models/{model_name}/export` answer
@@ -430,7 +430,8 @@ A library chooses which tasks run on its videos, the way every project chooses t
 
 The stages are `detect`, `faces`, `embed_frame`, `ocr`, `pose` and `open_vocab`; the presets `full` (the default,
 what runs on a video today) and `find_in_videos` (no object detector); `custom` is the name of any other set, never
-a set to pick. `pose` and `open_vocab` are refused as `stage_not_built` until their runners exist. `faces` is on only
+a set to pick. A stage whose model is turned off is refused as `stage_not_built` (see Model catalog and switches).
+`faces` is on only
 while the library's `faces_enabled` and the server's switch both are, is never stored in this document, and a stage
 set that names it past either is `422 faces_disabled`; a preset leaves it out instead. `detector` is an installed
 object model (null: the server default, `OP_VIDEO_OBJECT_MODEL`) offered in the view's `detectors`, and `classes`
@@ -2559,6 +2560,46 @@ engine was built when the setting is `auto`; the model then runs on `rust`).
 - `DELETE /models/{model_name}`: an external-service model is `400`. A
   region-detector or OCR model of the active profile is `403` always. Other
   core pipeline models need `force=true` (`409` without it).
+
+### Model catalog and switches
+
+Deployment-wide, administrators only. Wire models: `src/schemas/model_catalog.py`.
+
+| Method | Path | Response |
+|---|---|---|
+| GET | `/models/catalog` | `ModelCatalogResponse`: `models[]`, `groups[]` (in the order shown), `card`, `more_not_listed`, `engine_reachable`, `settings_revision`, `upload_words`, `applies_words` |
+
+- A row is a model of the repository table, an uploaded model or a live promotion of any project. At most
+  200, built-in models first (`more_not_listed`). `kind` is `built_in`, `add_on`, `uploaded` or `promoted`.
+- `vram_mib` is from the engine record of the current card (`vram_source: engine_record`), else from the engine
+  while the model is loaded (`measured`), else `null` with `unknown`; never 0.
+- `state` is `null` while the engine does not answer or does not list the model; no figure is guessed.
+- `used_by` names at most 20 active ingest and region profiles, `used_by_more` counts the rest.
+- `can_turn_off` is false, with `locked_reason`, for a model a profile in force runs, and for a face model while
+  `OP_FACES_ENABLED` is off. The text models can be turned off while no active region profile reads text.
+- Turning models on and off is `PATCH /curation/admin/settings` with `{expected_revision, models:
+  {turned_off: [...]}}` (step-up). A name the catalog does not list is `422`; a model that cannot be turned off is
+  `409 in_use` with `detail.model`; a stale revision is `409 revision_conflict`. A loaded model that was turned off
+  is unloaded. A fresh install has the two plate models off.
+- A model that is off takes its stages out of every processing choice, photo and video: a read leaves them out
+  (the stored document is not rewritten), a preset means its stages less these, a write that names one is
+  `422 processing_invalid` with `reason: stage_not_built`, and new work records them `skipped` (`stage_off`).
+  A write stores the stages it names, so a stage saved while its model is off stays off until chosen again.
+  A faces or plates switch goes with its stage.
+- Such a feature answers `available: false`, `reason: model_turned_off` in `GET /curation/system/capabilities`;
+  the library settings answer `plate_text_unavailable_reason: model_turned_off` and `faces_available: false`.
+- The default detector being off never takes `detect` away: the detector in use is named by a profile or the
+  deployment and cannot be turned off.
+- A call that names a model that is off is refused `409 model_disabled` with `detail.model` and a `message`
+  that names the model and the Models screen, and nothing is loaded: `POST /detect` and `/detect/batch` with
+  `model_name`, `POST /models/{model_name}/load`, `POST /models/{model_name}/test`, and the activation of an
+  ingest or region profile that runs it (`force` does not bypass it). The promoted-model reload, and what a
+  GPU claim puts back, skip a model that is off.
+- `503 model_memory_full` carries `needed_mib` and `free_mib` (each absent when the engine does not say) and
+  `resident[]` (absent when the engine cannot be asked): each loaded model with `name`, `mib` (`null` when
+  unknown), `model_set`, `evictable` and `held_by`, which is `in_callers_list` (a model of the refused call
+  itself), `in_use` (used or loaded in the last 30 s) or `null` for an evictable one. The API turns no model
+  off by itself.
 
 ## Bake-off
 

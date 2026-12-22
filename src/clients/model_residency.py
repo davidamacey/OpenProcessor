@@ -140,7 +140,7 @@ def ensure_loaded_sync(
                 raise
             freed = make_room(model_name, keep)
             if not freed:
-                raise refusal.still_short(unloaded) from exc
+                raise refusal.still_short(unloaded, keep) from exc
             unloaded += freed
 
 
@@ -253,7 +253,7 @@ async def ensure_loaded(
                 raise
             freed = await make_room(model_name, keep)
             if not freed:
-                raise exc.still_short(unloaded) from exc
+                raise exc.still_short(unloaded, keep) from exc
             unloaded += freed
 
 

@@ -21,6 +21,7 @@ SECTION_WORDS: Final[dict[str, tuple[str, str]]] = {
     'phones': ('Phones', 'What this server accepts from phone apps.'),
     'videos': ('Videos', 'How videos are prepared for playing in the browser.'),
     'exports': ('Exports', 'How many finished exports each project keeps.'),
+    'models': ('Models', 'Which models may run.'),
 }
 
 FIELD_WORDS: Final[dict[str, tuple[str, str]]] = {
@@ -86,6 +87,7 @@ FIELD_WORDS: Final[dict[str, tuple[str, str]]] = {
         'Exports kept',
         'How many finished exports a project keeps. 0 keeps all of them.',
     ),
+    'models.turned_off': ('Models off', 'Work that needs one of these models is not offered.'),
 }
 
 SECURITY_LABELS: Final[dict[str, str]] = {
