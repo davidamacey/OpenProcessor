@@ -9,13 +9,12 @@ never `source` it.
 
 `images.lock` pins every image an install can pull, one `key=repo:tag@sha256:digest`
 line per key. The keys come from `scripts/lib/image_keys.sh`, the one table the release
-script and the installer share. After `make release` there are 24 lines:
+script and the installer share. After `make release` there are 23 lines:
 
-- Eleven images built from this repository and pushed by step 6
+- Ten images built from this repository and pushed by step 6
   (`davidamacey/...:0.7.0`, plus `latest`): `api` (`openprocessor`), `server`
   (`openprocessor-server`, the Rust front), `export` (`openprocessor-export`), `ml`
-  (`openprocessor-ml`), `triton` (`openprocessor-triton`), `segmenter`
-  (`openprocessor-segmenter`), `frame_engine` (`openprocessor-frame-engine`), `trainer`
+  (`openprocessor-ml`), `segmenter` (`openprocessor-segmenter`), `frame_engine` (`openprocessor-frame-engine`), `trainer`
   (`openprocessor-trainer`), `library_render` (`openprocessor-library-render`), `cropwright`
   (`cropwright`, built from `frontend/Dockerfile` with `frontend/` as its build context plus the named
   context `contracts`=`contracts/`) and `postgres` (`openprocessor-postgres`, with VectorChord).
@@ -41,9 +40,7 @@ its image from `images.lock`.
 
 Every `FROM` in a tracked Dockerfile is `image:tag@sha256:<index digest>`: the tag says what
 was meant, the digest is what Docker pulls, so a rebuild never silently changes the base.
-`tests/test_dockerfile_hygiene.py` fails on a `FROM` without a digest. `Dockerfile.triton` names two
-(the NGC full image and the CUDA DL min image); they move together with the release tag
-(its header says how).
+`tests/test_dockerfile_hygiene.py` fails on a `FROM` without a digest.
 
 To bump a base (a Dependabot docker PR does the same edit):
 
@@ -59,7 +56,7 @@ To bump a base (a Dependabot docker PR does the same edit):
 ## Release decisions: all DECIDED
 
 - **`:latest` tag.** v0.7.0 is the numbered release and `latest` is published together with it for all
-  eleven images. `make release` pushes `:0.7.0` and `:latest` for each image, and refuses a non-X.Y.Z
+  ten images. `make release` pushes `:0.7.0` and `:latest` for each image, and refuses a non-X.Y.Z
   version, so `latest` can only ever point at a stable release. A backport or an old line is pushed by
   hand with `docker push` of the version tag only. The installer pins digests from `images.lock` and
   never uses `latest`.
@@ -132,7 +129,7 @@ The upgrade rows are two steps. `acceptance_run.sh --upgrade-from v0.7.0 --prepa
 --project-name NAME --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base 4700"` installs
 the old release from its published installer and seeds the files 0.7.0 had no API for: three legacy detector folders
 holding only `model.plan` (an uploaded one with its source weights, a promoted one, one whose source is gone) listed in
-`OP_TRITON_PRELOAD`, and the retired `.env` lines. Make the owner key, then run the acceptance run with the same
+the preload setting of 0.7.0, and the retired `.env` lines. Make the owner key, then run the acceptance run with the same
 `--upgrade-from`, `--install-dir`, `--project-name` and the new release's `--installer-args`. The `upgrade_seed` phase
 fills the old install through its API, `upgrade_layout` upgrades it, and `upgrade_carry` runs one named check per class
 A row of `docs/releases/upgrade_0.7.0_to_0.8.0.md` (raw detector profile, `.env` names, plate detector and plate reads,
@@ -187,7 +184,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 | `docs.yml` | in `docs-site/`: `npm ci && npm run typecheck && npm run build` (fails on a broken link) |
 | `docs-links.yml` (weekly) | `lychee --no-progress --scheme https --max-retries 2 --timeout 20 README.md INSTALLATION.md SECURITY.md CONTRIBUTING.md docs docs-site/docs` (network) |
 | `security-scan.yml` `fs-scan` | `trivy fs --severity CRITICAL,HIGH --ignore-unfixed --ignorefile scripts/release/trivy-allowlist.txt --exit-code 1 .` |
-| `security-scan.yml` `image-scan` x11 | covered by step 5 (the Trivy CRITICAL,HIGH gate on all eleven images) |
+| `security-scan.yml` `image-scan` x10 | covered by step 5 (the Trivy CRITICAL,HIGH gate on all ten images) |
 | `phone-android.yml`, `phone-ios.yml` | `phone/android/scripts/test.sh --device`; `phone/ios/scripts/test.sh` on the Mac (not release gates: the apps are not shipped) |
 
 ## Steps
@@ -217,21 +214,21 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
    points-of-interest file is a separate release set (`scripts/release/publish_points_asset.py`).
 5. Build, audit, Trivy-scan and dry-run the images, nothing pushed, from a clean tree at the release
    commit: `scripts/release/build_and_publish.sh --dry-run` (also `make release-dry-run`). It builds all
-   eleven images from an archive of the committed revision, audits each one
+   ten images from an archive of the committed revision, audits each one
    (`scripts/release/audit_image_files.py`: every file of a directory the image copies from the build
    context must be tracked at the release revision, and no model artifact over 1 MiB may be baked in),
    runs the image-size budgets (`scripts/release/image_budgets.tsv`), the Trivy CRITICAL,HIGH gate
-   (no fixable CRITICAL or HIGH outside `scripts/release/trivy-allowlist.txt`), the Cropwright nginx smoke and the
-   Triton libraries smoke. **Read the log: it must show eleven `[release] OK audit clean: <service>` lines**,
-   one per image, before step 6. The Triton image is about 7 GB: keep 40 GB free. A dirty tree is refused
+   (no fixable CRITICAL or HIGH outside `scripts/release/trivy-allowlist.txt`) and the Cropwright nginx
+   smoke. **Read the log: it must show ten `[release] OK audit clean: <service>` lines**,
+   one per image, before step 6. Keep 40 GB free. A dirty tree is refused
    by design; `--allow-dirty` is for local tests only and is refused with `--push`.
 6. Push images and pin them: `docker login`, `docker pull` every third-party ref of
    `scripts/lib/image_keys.sh`, then `scripts/release/build_and_publish.sh --push` (also `make release`;
    `VERSION` must equal the tag on HEAD, and an existing `v0.7.0` tag that is not at HEAD is refused).
-   It pushes `davidamacey/{openprocessor,openprocessor-server,openprocessor-export,openprocessor-ml,openprocessor-triton,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,openprocessor-library-render,openprocessor-postgres,cropwright}:0.7.0`
-   (plus `latest`), resolves the third-party digests, and writes `images.lock` (24 lines) and
+   It pushes `davidamacey/{openprocessor,openprocessor-server,openprocessor-export,openprocessor-ml,openprocessor-segmenter,openprocessor-frame-engine,openprocessor-trainer,openprocessor-library-render,openprocessor-postgres,cropwright}:0.7.0`
+   (plus `latest`), resolves the third-party digests, and writes `images.lock` (23 lines) and
    `images.lock.sha256`. Check `rg 'dev[0-9a-f]$' images.lock` finds nothing and that `rg -c . images.lock`
-   is 24 with a `cropwright=` line, a `tusd=` line and no `opensearch` line.
+   is 23 with a `cropwright=` line, a `tusd=` line and no `opensearch` line.
    `tests/compose/test_image_keys_cover_compose.py` fails when a compose service image has no key in the
    table. If a key is added to the table after step 6 has pushed, do not rebuild: run
    `scripts/release/build_and_publish.sh --third-party-only`, which pulls and pins only the keys the lock
@@ -281,7 +278,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
       `tests/test_release_build_and_publish.py`).
     - Docker Hub: the images are named `davidamacey/<name>` (`OP_IMAGE_NAMESPACE` in
       `scripts/release/build_and_publish.sh`, the `OP_IMAGE_REPO` defaults in the compose files). A new
-      namespace needs the eleven repositories created, the images re-pushed by a new `make release`, and
+      namespace needs the ten repositories created, the images re-pushed by a new `make release`, and
       a fresh `images.lock`. Old tags stay pullable under the old name.
     - `CODEOWNERS` and `.github/dependabot.yml` (reviewers, assignees).
     - Repository secrets and variables (Docker Hub token, Actions secrets) and the `github-pages`
@@ -305,6 +302,6 @@ prints PASS or FAIL per check and touches no running stack. The real install and
   `--version v0.7.0`, the health check passes, and Cropwright answers on its port.
 - `docker pull davidamacey/openprocessor:0.7.0` digest equals the `api` line in `images.lock`, and
   `docker pull davidamacey/cropwright:0.7.0` equals the `cropwright` line.
-- Docker Hub shows the eleven repositories at `0.7.0` and `latest`.
+- Docker Hub shows the ten repositories at `0.7.0` and `latest`.
 - On a 0.6.0 install, `./setup-openprocessor.sh --version v0.7.0` is refused with "this version cannot
   upgrade in place" and the install is left as it was.
