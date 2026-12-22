@@ -201,6 +201,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - A video re-analysis keeps the detector's own classes, refuses malformed stored class names, deletes the still boxes of the frames it keeps, runs a loss the person confirmed, starts clean when asked while a job is paused and reads one page at a time for a backfill. The nightly re-open of refused videos keeps its cursor in a PostgreSQL row, not in Valkey. `label_objects` with the stills stated off is refused instead of switched on.
 - A wrong video engine setting no longer stops the start, and an off video analysis says nothing about engines.
 - The still phase of a send to a project names every stored still, checks its lease, resumes after a restart and honours `include_items`; a kept video still is fetched from a bucket store.
+- Two sends to one project that share photos no longer count a shared photo as failed or as copied twice: the photo is copied by the send that stored it first.
+- Search by picture (`POST /curation/projects/{project}/search/image`) says `image_encoder_unavailable` when the image engine is down and `model_memory_full` when the card has no room for the model, instead of `image search failed`.
 - A photo stored without a pose run while the stage is on waits for one in the ledger; an ingest service requires the pose model only when the stage runs.
 - The native Rust workspace pins serde 1.0.230: 1.0.229 was yanked from crates.io after the 0.7.0 release, and the dependency
   check refuses yanked crates.

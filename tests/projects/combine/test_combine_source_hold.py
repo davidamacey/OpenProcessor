@@ -66,9 +66,15 @@ def test_the_rules_are_asked_again_under_the_sources_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     bound: list[uuid.UUID] = []
+    begun: list[bool] = []
+
+    class _Session:
+        async def connection(self) -> None:
+            begun.append(True)
 
     @contextlib.asynccontextmanager
     async def rebound(_s: Any, project: uuid.UUID) -> AsyncIterator[None]:
+        assert begun  # a transaction not yet begun cannot be bound to another project
         bound.append(project)
         yield
         bound.pop()
@@ -84,7 +90,9 @@ def test_the_rules_are_asked_again_under_the_sources_binding(
 
     monkeypatch.setattr(runs, 'rebound_project', rebound)
     monkeypatch.setattr(runs, 'hold_photos', hold)
-    held = asyncio.run(runs.hold_source_photos(fake_session(), SOURCE.id, [1, 2, 3], keep))
+    held = asyncio.run(
+        runs.hold_source_photos(fake_session(_Session()), SOURCE.id, [1, 2, 3], keep)
+    )
     assert held == {1}
 
 
@@ -167,7 +175,7 @@ def test_the_removal_commits_before_the_page_is_written_and_the_drop_is_counted(
         steps.append('commit')
 
     async def read_plan(*_a: Any) -> Any:
-        return record_copy._Seen(plan, set())
+        return record_copy._Seen(plan, {})
 
     async def place(*_a: Any) -> Any:
         return {'key-1': 'target-1', 'key-2': 'target-2'}, Counter()

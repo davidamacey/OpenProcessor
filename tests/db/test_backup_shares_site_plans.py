@@ -24,6 +24,9 @@ world = sharing.world
 ID = uuid.uuid4()
 KEY = 7
 ROWS = 20_000
+MODEL = uuid.UUID('00000000-0000-0000-0001-000000000001')
+CONSUMER = uuid.UUID('00000000-0000-0000-0002-000000000004')
+"""A share of ``planner``: its fourth row (4 // 4, 4 % 100)."""
 
 
 @pytest.fixture(scope='module')
@@ -46,7 +49,10 @@ def planner(world):
     )
     conn.execute(
         'INSERT INTO model_shares (model_id, consumer_project_id, created_by) '
-        "SELECT gen_random_uuid(), gen_random_uuid(), 'plan' FROM generate_series(1, %s)",
+        # a project takes many models, a model goes to a few projects
+        "SELECT ('00000000-0000-0000-0001-' || lpad((n / 4)::text, 12, '0'))::uuid, "
+        "('00000000-0000-0000-0002-' || lpad((n %% 100)::text, 12, '0'))::uuid, 'plan' "
+        'FROM generate_series(1, %s) n',
         (ROWS,),
     )
     conn.execute(
@@ -138,7 +144,7 @@ def test_a_restore_reads_and_narrows_a_sharing_table_by_its_keys(
         ),
         (_paged(repo.model_share_pages), ('pk_model_shares',), ('model_shares',)),
         (
-            _call(repo.remove_model_shares, [{'b_model': ID, 'b_consumer': ID}]),
+            _call(repo.remove_model_shares, [{'b_model': MODEL, 'b_consumer': CONSUMER}]),
             ('pk_model_shares',),
             ('model_shares',),
         ),

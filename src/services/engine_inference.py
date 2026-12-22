@@ -521,6 +521,7 @@ async def run(
     Raises:
         EngineUnavailableError: the engine is down, or busy past its deadline (the app answers
             503 with ``Retry-After``).
+        EngineControlError: the engine refused to load a model of the plan (the card is full).
         ImageRejectedError: the engine could not decode the picture, or refused its size.
     """
     from src.core.exceptions import EngineUnavailableError  # src.core imports this package
@@ -529,7 +530,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    await residency.prepare(plan_models(plan))
+    await residency.prepare_for_call(plan_models(plan))
     plan = await fit_batches(plan)
     try:
         decoded = await decode_input(photo)

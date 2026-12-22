@@ -24,6 +24,7 @@ from curation.engine_fakes import Engine
 from src.clients import photo_path
 from src.config.settings import TritonModelConfig
 from src.services.curation import derived_files, semantic_search_image
+from tests._engine_fake import HoldsEveryModel
 
 
 if TYPE_CHECKING:
@@ -305,6 +306,7 @@ def leak_env(
     engine.read_sizes = True
     engine.embed_dim = EMBED_DIM  # the seeded vectors' width, or a vector read sees a mixed page
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: engine)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
     # The route names a photo by its key and asks the front (fingerprint, capture): the fake front
     # answers from the seeded files under the source root.
     front = PhotoFront(tmp_path / 'images')

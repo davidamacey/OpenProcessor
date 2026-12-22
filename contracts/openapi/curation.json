@@ -166654,7 +166654,7 @@
                 }
               }
             },
-            "description": "image_encoder_unavailable"
+            "description": "image_encoder_unavailable, model_memory_full"
           }
         },
         "summary": "Search Image",

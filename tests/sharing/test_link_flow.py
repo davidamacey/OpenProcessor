@@ -23,6 +23,7 @@ from argon2 import PasswordHasher
 from argon2.profiles import CHEAPEST
 from limits.aio.strategies import MovingWindowRateLimiter
 from limits.storage import storage_from_string
+from psycopg.types.json import Jsonb
 
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
@@ -392,11 +393,12 @@ async def test_the_zip_of_a_link_is_withdrawn_when_a_photo_of_it_is_hidden(
         world.conn.execute(
             'INSERT INTO jobs (id, project_id, kind, scope, queue, status, max_queue_wait, requested_by, '
             "finished_at, params, result) VALUES (%s, %s, 'share_zip', %s, 'library', 'completed', "
-            "interval '2 hours', 'link', now(), '{\"n_photos\": 1}', %s::jsonb)",
+            "interval '2 hours', 'link', now(), %s, %s::jsonb)",
             (
                 export,
                 world.lib.project,
                 str(link_id),
+                Jsonb({'n_photos': 1, 'location': scope.details}),
                 '{"key": "store/x/77.zip", "size_bytes": 1, "photo_keys": ['
                 + ','.join(str(k) for k in chosen.keys)
                 + ']}',

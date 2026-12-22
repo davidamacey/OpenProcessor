@@ -12,13 +12,15 @@ from fixtures.project_features import serve_features
 from PIL import Image
 
 from src.clients.photo_path_errors import PhotoPathError
+from src.core.error_handlers import triton_unavailable_response
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.db.repos.photo_reads import PhotoSource
 from src.db.repos.vector_search import Hit
 from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.ingest_gpu_decode import crop_embed_spec
-from tests._engine_fake import install
+from src.utils.retry import RetryExhaustedError
+from tests._engine_fake import HoldsEveryModel, install
 from tests._fake_args import stub_attr
 from tests.curation import search_fakes
 
@@ -237,6 +239,32 @@ def test_a_busy_engine_is_503_never_an_empty_200(client):
     assert resp.status_code == 503
     assert resp.json()['detail']['error'] == 'image_encoder_unavailable'
     assert client.calls.spaces_searched == []
+
+
+@pytest.mark.parametrize(
+    ('status', 'error'),
+    [
+        ('StatusCode.UNAVAILABLE', 'image_encoder_unavailable'),
+        ('StatusCode.RESOURCE_EXHAUSTED', 'model_memory_full'),
+    ],
+)
+def test_a_model_that_cannot_be_made_ready_is_a_typed_503(
+    client, monkeypatch: pytest.MonkeyPatch, status: str, error: str
+):
+    from src.clients import engine_control
+
+    class _NoModel(HoldsEveryModel):
+        async def is_ready(self, name: str) -> bool:
+            raise engine_control.EngineControlError(f'engine ready {name}', status=status)
+
+    monkeypatch.setattr(engine_control, 'EngineControl', _NoModel)
+    client.app.add_exception_handler(
+        RetryExhaustedError, triton_unavailable_response
+    )  # the factory's
+    resp = _post(client, _image())
+    assert resp.status_code == 503
+    assert resp.json()['detail']['error'] == error
+    assert not client.engine.calls
 
 
 def test_a_failed_crop_branch_is_503(client):

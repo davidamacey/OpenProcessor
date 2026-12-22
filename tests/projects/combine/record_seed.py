@@ -38,6 +38,7 @@ _ANALYSER_KIND = {
     'item_scores': 'score',
     'item_projections': 'projection',
     'probe_predictions': 'probe',
+    'item_region_results': 'region_stage',
     'region_boxes': 'region_stage',
     'box_texts': 'text_reader',
 }
@@ -230,14 +231,16 @@ async def scores(
 async def machine_box(
     world: RecordWorld, slug: str, crop: str, bbox: list[float], text: str
 ) -> None:
-    """A region box the machine proposed on the item, and the text the reader read in it (the fold
-    refuses readings without an active region profile: see :func:`region_profile`)."""
+    """What the region stage writes for an item it found one region on: the item's outcome, the box it
+    proposed and the text the reader read in it (the fold refuses readings without an active region
+    profile: see :func:`region_profile`)."""
     box = {'box_id': 'b1', 'region_seq': 1, 'bbox': bbox, 'state': 'proposed', 'score': 0.9}
     await _write(
         world,
         slug,
         crop,
         {
+            'item_region_results': {'status': 'detected'},
             'region_boxes': {**box, 'detector': 'seed', 'detector_version': '1'},
             'box_texts': {'box_id': 'b1', 'reader': 'ocr', 'text': text},
         },

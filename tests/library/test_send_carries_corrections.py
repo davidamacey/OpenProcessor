@@ -52,9 +52,13 @@ async def _person_sets(world: RecordWorld) -> tuple[list[str], list[int]]:
     keys, ids = [r[0] for r in rows], [r[1] for r in rows]
     sql(
         world.pg,
-        'UPDATE photo_capture SET taken_local = %s, taken_utc = %s, offset_minutes = 0, '
-        "time_source = 'exif_original', camera_model = 'X-T3', lat = 48.0, lon = 11.0, has_location = true "
-        'WHERE project_id = %s',
+        "WITH parser AS (INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('capture_parser', "
+        "'send-test', '1', repeat('c', 64)) ON CONFLICT DO NOTHING RETURNING analyser_id) "
+        'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, taken_local, taken_utc, '
+        'offset_minutes, time_source, camera_model, lat, lon, has_location) '
+        "SELECT p.photo_key, p.project_id, a.analyser_id, 'ok', %s, %s, 0, 'exif_original', 'X-T3', 48.0, 11.0, true "
+        'FROM photos p CROSS JOIN (SELECT analyser_id FROM parser UNION SELECT analyser_id FROM analysers '
+        "WHERE name = 'send-test') a WHERE p.project_id = %s",
         RAW_TIME,
         RAW_TIME,
         library,
@@ -151,7 +155,8 @@ async def test_the_targets_capture_holds_what_the_person_set(
     claims = sql(
         world.pg,
         'SELECT c.kind, c.actor_kind, c.carried_actor_kind FROM claims c JOIN photos p USING (photo_key) '
-        "WHERE c.project_id = %s AND encode(uuid_send(p.image_id), 'hex') = %s ORDER BY c.kind",
+        "WHERE c.project_id = %s AND encode(uuid_send(p.image_id), 'hex') = %s AND c.subject_crop_id IS NULL "
+        'ORDER BY c.kind',
         _id(world, 'cars'),
         ids[0],
     )
@@ -197,7 +202,7 @@ async def test_a_canceled_first_job_leaves_the_new_project_failed(world: RecordW
     target = await world.project('fresh', [], status='building')
     sql(
         world.pg,
-        'UPDATE projects SET origin = %s WHERE id = %s',
+        "UPDATE projects SET status = 'building', origin = %s WHERE id = %s",
         Jsonb({'kind': 'send', 'sources': ['lib']}),
         target.id,
     )
