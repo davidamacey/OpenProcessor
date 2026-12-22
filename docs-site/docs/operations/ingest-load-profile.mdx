@@ -77,10 +77,11 @@ which takes a few seconds once. When the card is full the API unloads the least 
 job at hand does not need and tries the load again; a model used in the last 30 seconds, or held by a running call,
 stays. If nothing more can go, the call fails with `model_memory_full` and the memory it needed.
 
-`/ready` follows the same split: a model in `OP_MODEL_PRELOAD` must be READY, and any other
-required model only has to be in the model repository and loadable (loaded, or unloaded). A model
-that is missing from the repository, or failed to load, still keeps `/ready` red. The body of
-`/ready` lists the loadable models as `services.models.loadable`, and `./openprocessor start` does
+`/ready` asks a required model only to be in the model repository and loadable (loaded, or unloaded), so a
+model that idled out or made room for another does not turn it red. A model of `OP_MODEL_PRELOAD` that the
+engine is still loading is waited for. A model that is missing from the repository, or failed to load, keeps
+`/ready` red. The body of
+`/ready` lists the required models outside the start list as `services.models.loadable`, and `./openprocessor start` does
 not wait for them. The same rule applies when you switch the library encoder (`OP_CORE_ENCODER`) and
 when you start a reindex: a built engine that is only unloaded is accepted (the reindex loads it),
 while a missing or failed one still refuses.

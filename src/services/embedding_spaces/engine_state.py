@@ -31,10 +31,9 @@ RETRY_AFTER_S = 15
 
 
 async def require_loaded(names: Sequence[str]) -> None:
-    """Raise unless every Triton model in ``names`` is READY right now or, outside the start list,
-    unloaded and loadable: such a model is loaded here (``model_readiness.unserved_models``, the rule
-    of ``/ready``). One already on its way up or down is refused with a ``Retry-After`` instead of
-    being waited for in a request.
+    """Raise unless every Triton model in ``names`` is READY right now or unloaded and loadable: such
+    a model is loaded here (``model_readiness.unserved_models``, the rule of ``/ready``). One already
+    on its way up or down is refused with a ``Retry-After`` instead of being waited for in a request.
 
     Raises:
         EmbeddingSpaceError: ``embedding_model_loading`` (503, ``Retry-After``) when a model is

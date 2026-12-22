@@ -24,6 +24,7 @@ from src.db.engine import dispose_engines
 from src.db.session import system_actor
 from src.domain.query_language import warm_detector
 from src.domain.query_sentence import warm_dates
+from src.services.models import residency
 from src.utils.cpu_pool import shutdown_cpu_executor
 from src.utils.metrics_processes import forget_process
 
@@ -94,7 +95,6 @@ async def _start_pools() -> None:
 
     # High-throughput async Triton pool: one gRPC channel is one TCP connection. The router
     # follows the active serving profile; with none it is the single configured server.
-    from src.services.models import residency
     from src.services.serving_router import build_router
 
     AppResources.async_triton_pool = AsyncModelPool(
@@ -202,7 +202,10 @@ def _warm_pe_encoder(app: FastAPI) -> None:
 
     from src.clients.pe_encoder import PEEncoder
 
-    app.state.pe_encoder = PEEncoder(triton_pool=AppResources.async_triton_pool)
+    app.state.pe_encoder = PEEncoder(
+        triton_pool=AppResources.async_triton_pool,
+        make_room=residency.make_room_sync(frame_engine_url()),
+    )
     try:
         app.state.pe_encoder.warm_text_encoder()
         app.state.pe_encoder.prime_text_backend()

@@ -17,7 +17,7 @@ attempts and have to move the row back to ``queued`` first, while the wait here 
 for ``retry_backoff`` (exponential, capped); ``src.tasks.runtime.gpu_claim`` waits for the GPU
 arbiter the same way.
 
-A model the server was not told to preload (``OP_MODEL_PRELOAD``, ``src.clients.model_residency``) is
+A model that is unloaded (never asked for, idled out or evicted, one of the start list too) is
 not waited for either: it is loaded (an idle model making room on a full card,
 ``src.services.models.residency``) and the work runs again at once.
 Readiness counts it as loadable (``src.services.models.model_readiness``), so an idle unload never
@@ -38,16 +38,13 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.clients.engine_control import UNLOADED_REASON
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.job_failure import JobFailedError
 from src.services.models import residency
 from src.services.models.model_control import ModelControlService
-from src.services.models.model_readiness import (
-    UNLOADED_REASON,
-    required_model_names,
-    unserved_models,
-)
+from src.services.models.model_readiness import required_model_names, unserved_models
 from src.utils.upstream_errors import UpstreamError
 
 

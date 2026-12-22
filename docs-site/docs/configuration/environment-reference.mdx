@@ -1009,7 +1009,7 @@ without it the front keeps every source read-only.
 
 **`OP_REQUIRED_MODELS`**
 
-Triton models /ready requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the active core encoder (OP_CORE_ENCODER) are required whatever this list says, so a switch to an encoder that is not built shows not ready. The face models are dropped from the list when OP_FACES_ENABLED=false.
+Models /ready requires (comma list). A required model must be READY or loadable (it loads on its next use); only a start-list model (OP_MODEL_PRELOAD) that is still loading is waited for. A missing model or a failed load is never ready. Unset = the YOLO, SCRFD and ArcFace models, the image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the active core encoder (OP_CORE_ENCODER) are required whatever this list says, so a switch to an encoder that is not built shows not ready. The face models are dropped from the list when OP_FACES_ENABLED=false.
 
 **`OP_SEGMENTER_URL`**
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.clients import model_residency
+from src.clients.engine_control import is_loadable
 from src.config import get_settings
 from src.config.env import env_str
 from src.config.faces import (
@@ -25,14 +26,6 @@ from src.services.core_encoder import install_encoder
 
 if TYPE_CHECKING:
     from collections.abc import Collection
-
-#: What the repository index says (``reason``; the engine's rows are put in Triton's words) of a model that is in the repository and not
-#: loaded. The model repository extension documents ``state`` and ``reason`` as free text
-#: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
-#: the server writes ``unloaded``, matched here in lower case without its ending.
-UNLOADED_REASON = 'unload'
-#: States of a model that is on its way to READY or back to unloaded: not a fault.
-_TRANSIENT_STATES = frozenset({'LOADING', 'UNLOADING'})
 
 
 def required_model_names() -> list[str]:
@@ -147,21 +140,19 @@ def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
     )
 
 
-def on_demand_model_names(required: list[str]) -> list[str]:
-    """The required models that only have to be loadable: the ones the start list (``OP_MODEL_PRELOAD``)
-    leaves out. The engine loads the start list, every other model loads on its first call and may be
-    unloaded again, so it need not be READY for the stack to be ready."""
+def on_demand_model_names(repository_index: list[dict[str, Any]], required: list[str]) -> list[str]:
+    """The required models that only have to be loadable: all of them but a start-list model
+    (``OP_MODEL_PRELOAD``) the engine is still loading. Every model loads on its next use, so one that is
+    unloaded (never asked for, idled out or evicted) serves."""
+    preload = model_residency.preloaded_models()
+    loading = {str(e.get('name', '')) for e in repository_index if e.get('state') == 'LOADING'}
+    return [n for n in required if n not in preload or n not in loading]
+
+
+def outside_start_list(required: list[str]) -> list[str]:
+    """The required models the start list leaves out: the ``loadable`` field of ``/ready``."""
     preload = model_residency.preloaded_models()
     return [n for n in required if n not in preload]
-
-
-def _is_unloaded(entry: dict[str, str]) -> bool:
-    return entry['state'] == 'UNAVAILABLE' and UNLOADED_REASON in entry['reason'].lower()
-
-
-def _is_loadable(entry: dict[str, str]) -> bool:
-    state = entry['state']
-    return state == 'READY' or state in _TRANSIENT_STATES or _is_unloaded(entry)
 
 
 def installed_models(repository_index: list[dict[str, Any]]) -> frozenset[str]:
@@ -175,7 +166,7 @@ def installed_models(repository_index: list[dict[str, Any]]) -> frozenset[str]:
         if e.get('name')
         and e.get('version')
         and e.get('state')  # a model never loaded may be a directory whose engine was never built
-        and _is_loadable({'state': str(e.get('state') or ''), 'reason': str(e.get('reason') or '')})
+        and is_loadable({'state': str(e.get('state') or ''), 'reason': str(e.get('reason') or '')})
     )
 
 
@@ -208,7 +199,7 @@ def models_not_ready(
             'state': str(entry.get('state') or 'UNKNOWN'),
             'reason': str(entry.get('reason') or ''),
         }
-    loadable = {n for n in on_demand if n in versioned and _is_loadable(seen[n])}
+    loadable = {n for n in on_demand if n in versioned and is_loadable(seen[n])}
     return [
         seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the Triton repository'})
         for name in required
@@ -229,10 +220,10 @@ def unserved_models(
 ) -> tuple[list[dict[str, str]], list[str]]:
     """The one readiness rule for any list of models: ``(not_ready, unloaded)``.
 
-    ``not_ready`` are the models that fail it (READY, or loadable when ``on_demand_model_names``
-    says so; a missing model or a failed load always fails). ``unloaded`` are the models that pass
+    ``not_ready`` are the models that fail it (a model that can be loaded passes, unless the start list
+    is still loading it; a missing model or a failed load always fails). ``unloaded`` are the models that pass
     without being READY: a call that needs them loads them first."""
-    on_demand = on_demand_model_names(names)
+    on_demand = on_demand_model_names(repository_index, names)
     bad = models_not_ready(repository_index, names, on_demand)
     held = {m['name'] for m in bad}
     return bad, [n for n in models_unloaded(repository_index, on_demand) if n not in held]

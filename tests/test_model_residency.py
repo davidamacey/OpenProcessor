@@ -176,6 +176,27 @@ async def test_the_pool_loads_before_it_infers(monkeypatch: pytest.MonkeyPatch) 
     assert engine.loads == ['scrfd_10g_bnkps']
 
 
+@pytest.mark.asyncio
+async def test_the_pool_loads_before_it_reads_a_models_outputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.clients.model_pool import AsyncModelPool
+
+    pool = AsyncModelPool(url='unused:1', pool_size=1, max_concurrent=2)
+    engine = _Engine(monkeypatch)
+
+    class Client:
+        async def get_model_metadata(self, *_a: Any, **_k: Any) -> dict[str, Any]:
+            assert engine.loads == ['scrfd_10g_bnkps']
+            return {'outputs': [{'name': 'score', 'shape': ['-1', '1']}]}
+
+    pool._clients = [Client()]
+    pool._lock = asyncio.Lock()
+    pool._initialized = True
+    assert await pool.get_model_output_shape('scrfd_10g_bnkps', 'score') == (-1, 1)
+    assert await pool.get_model_output_names('scrfd_10g_bnkps') == ['score']
+
+
 class _InferringClient(_SyncClient):
     def __init__(self) -> None:
         super().__init__()

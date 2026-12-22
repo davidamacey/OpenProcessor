@@ -73,11 +73,6 @@ class ModelRouter:
         """False for the single default server, which is always eligible and needs no reports."""
         return self._ready is not None
 
-    def reports_ready(self, model: str) -> bool:
-        """Whether some server of a serving profile reports ``model`` ready; False for the single
-        default server, which consults no reports."""
-        return self._ready is not None and any(model in models for models in self._ready.values())
-
     def update_ready(self, ready: Mapping[str, Iterable[str]]) -> None:
         """Replace the per-server ready models (from ``serving_reports``); unknown servers are ignored."""
         self._ready = {server: frozenset(ready.get(server, ())) for server in self._servers}

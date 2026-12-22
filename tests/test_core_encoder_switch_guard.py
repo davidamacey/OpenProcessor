@@ -77,11 +77,16 @@ async def test_unloaded_engines_outside_the_start_list_pass(
     await core_library._require_engines_ready(core_library.install_encoder())
 
 
-async def test_unloaded_engines_of_the_start_list_refuse(
+async def test_unloaded_engines_of_the_start_list_pass_and_loading_ones_refuse(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """An idled or evicted model of the start list loads on its next use; one the engine is still
+    loading is waited for."""
     monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(MOBILECLIP))
     _index(monkeypatch, _unloaded())
+    await core_library._require_engines_ready(core_library.install_encoder())
+
+    _index(monkeypatch, [{'name': n, 'version': '1', 'state': 'LOADING'} for n in MOBILECLIP])
     with pytest.raises(EmbeddingSpaceError):
         await core_library._require_engines_ready(core_library.install_encoder())
 

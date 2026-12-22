@@ -25,7 +25,7 @@ import grpc
 import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.utils import InferenceServerException
 
-from src.clients.model_residency import LOAD_TIMEOUT_S, READY_TIMEOUT_S, MakeRoom, ensure_loaded
+from src.clients.model_residency import READY_TIMEOUT_S, MakeRoom, ensure_loaded
 from src.clients.model_router import ModelRouter, NoServerError
 from src.utils.retry import RetryExhaustedError, is_retryable_error
 
@@ -297,16 +297,21 @@ class AsyncModelPool:
             self._indexes[server_url] = (idx + 1) % self.pool_size
             return idx
 
-    async def _load_first_use(self, model_name: str) -> None:
-        """Load ``model_name`` on first use. A server of a serving profile that reports it ready takes
-        the call, so nothing is loaded on the default engine then."""
-        if not self.router.reports_ready(model_name):
-            await ensure_loaded(model_name, make_room=self._make_room)
+    async def _load_first_use(self, model_name: str, server_url: str) -> None:
+        """Load ``model_name`` before a call to the pool's own engine, asked there: a serving report may
+        be older than an idle unload. A call routed to another server of a serving profile loads
+        nothing."""
+        if server_url == self.url:
+            await ensure_loaded(model_name, make_room=self._make_room, url=server_url)
 
-    async def _next_client(self, model_name: str) -> grpcclient_aio.InferenceServerClient:
-        """A channel to the server the router picks for ``model_name`` (metadata reads)."""
+    async def _loaded_client(self, model_name: str) -> grpcclient_aio.InferenceServerClient:
+        """A channel to the server the router picks for ``model_name``, loaded there first (metadata
+        reads)."""
         with self.router.route(model_name) as route:
-            return self._channels(route.url)[await self._get_client_index(route.url)]
+            client = self._channels(route.url)[await self._get_client_index(route.url)]
+            server_url = route.url
+        await self._load_first_use(model_name, server_url)
+        return client
 
     async def infer(
         self,
@@ -350,7 +355,7 @@ class AsyncModelPool:
         timeout: float,
         retries: int,
     ) -> Any:
-        await self._load_first_use(model_name)
+        await self._load_first_use(model_name, server_url)
 
         # Backpressure, bounded: a call that finds no free slot within its own timeout fails like
         # an exhausted retry (503) instead of waiting behind the others without limit.
@@ -442,8 +447,7 @@ class AsyncModelPool:
             return cached[1]
         if not self._initialized:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
-        client = await self._next_client(model_name)
-        await self._load_first_use(model_name)
+        client = await self._loaded_client(model_name)
         metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
         for tensor in metadata.get('outputs', []):
             if tensor.get('name') == output_name:
@@ -456,8 +460,7 @@ class AsyncModelPool:
     async def _metadata_names(self, model_name: str, key: str, timeout: float) -> list[str]:
         if not self._initialized:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
-        client = await self._next_client(model_name)
-        await self._load_first_use(model_name)
+        client = await self._loaded_client(model_name)
         metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
         return [str(t.get('name', '')) for t in metadata.get(key, [])]
 
@@ -526,13 +529,6 @@ class AsyncModelPool:
         return bool(
             await clients[channel % len(clients)].is_model_ready(model_name, client_timeout=timeout)
         )
-
-    async def load_model(self, model_name: str, *, client_timeout: float = LOAD_TIMEOUT_S) -> None:
-        """Ask the server (explicit model control) to load ``model_name``; raises on failure,
-        and when the server does not answer within ``client_timeout``."""
-        if not self._initialized:
-            raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
-        await self._first_server().load_model(model_name, client_timeout=client_timeout)
 
     async def close(self) -> None:
         """Close all client connections."""

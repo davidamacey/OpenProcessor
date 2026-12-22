@@ -13,7 +13,6 @@ import time
 from typing import TYPE_CHECKING
 
 from src.clients import engine_control, model_residency
-from src.clients.model_client_manager import ModelClientManager
 from src.services.models import idle_unload as rules
 
 
@@ -37,6 +36,9 @@ def make_room_sync(url: str) -> model_residency.MakeRoomSync:
     """The policy of a sync caller on the engine at ``url``; it runs on the caller's own worker thread."""
 
     def policy(wanted: str, keep: Collection[str]) -> list[str]:
+        # imported here: it imports tritonclient, which the Celery app must not load at import
+        from src.clients.model_client_manager import ModelClientManager
+
         control = engine_control.SyncEngineControl(ModelClientManager.get_sync_client(url))
         return asyncio.run(_room(control, wanted, keep))
 

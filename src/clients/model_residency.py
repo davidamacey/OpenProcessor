@@ -32,9 +32,7 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.env import env_int, env_str
-from src.config.faces import faces_enabled
 from src.config.footprint import SMALL_MIN_FREE_MIB
-from src.config.settings import TritonModelConfig
 from src.domain import model_sets
 from src.domain.frame_engine_wire import MODEL_NAME as ENGINE_MODEL
 
@@ -102,18 +100,12 @@ def idle_unload_s() -> int:
 
 
 def preloaded_models() -> frozenset[str]:
-    """The start list: the models of ``OP_MODEL_PRELOAD``. Unset or blank, the engine loads the compose default, which
-    is the start list of the active encoder on a card with room (``model_sets.start_list``)."""
+    """The start list: the models of ``OP_MODEL_PRELOAD``. Unset or blank, the engine loads the compose file's
+    default, which is the PE library's list with faces on whatever this install's encoder and switches are."""
     names = [n.strip() for n in env_str('OP_MODEL_PRELOAD').split(',') if n.strip()]
     if names:
         return frozenset(names)
-    return frozenset(
-        model_sets.start_list(
-            encoder=TritonModelConfig.CORE_ENCODER,
-            faces=faces_enabled(),
-            free_mib=SMALL_MIN_FREE_MIB,
-        )
-    )
+    return frozenset(model_sets.start_list(encoder='pe', faces=True, free_mib=SMALL_MIN_FREE_MIB))
 
 
 def ensure_loaded_sync(
@@ -183,29 +175,26 @@ def _ready_after_failed_load_sync(client: _SyncClient, model_name: str) -> bool:
     return ready
 
 
-async def is_ready(model_name: str) -> bool:
-    """Whether ``model_name`` is READY on the engine. An engine that cannot be asked raises
-    :class:`~src.clients.engine_control.EngineControlError`."""
-    from src.clients.engine_control import EngineControl
-
-    return await EngineControl().is_ready(model_name)
-
-
 async def ensure_loaded(
-    model_name: str, *, keep: Collection[str] = (), make_room: MakeRoom | None = None
+    model_name: str,
+    *,
+    keep: Collection[str] = (),
+    make_room: MakeRoom | None = None,
+    url: str | None = None,
 ) -> bool:
     """Make ``model_name`` READY on the engine when it loads on demand (:func:`loads_on_demand`); every
     call is bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded.
 
     A load the card cannot hold calls ``make_room`` and is tried again while that unloads a model; when it
-    unloads none the engine's refusal is raised, naming what was unloaded. ``keep`` is handed to it."""
+    unloads none the engine's refusal is raised, naming what was unloaded. ``keep`` is handed to it.
+    ``url`` is the engine asked, else the configured one."""
     if not loads_on_demand(model_name):
         return False
     # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
     # Celery app imports this module (tests/tasks/test_no_cuda_import.py).
     from src.clients.engine_control import EngineControl, EngineControlError
 
-    control = EngineControl()
+    control = EngineControl() if url is None else EngineControl(url)
     if await control.is_ready(model_name):
         return False
     unloaded: list[str] = []
@@ -257,15 +246,28 @@ async def call_reloading[T](
     The retry happens only when a model was actually loaded: that is the evidence that an idle
     unload took the model between the caller's readiness check and the server's use of it, so
     a photo that fails for any other reason fails once, as before. The second outcome, good or bad, is
-    the call's. A load that fails raises its own error.
+    the call's. A load the engine refuses raises its own error; an engine that cannot be asked is no
+    evidence of an unload, so the call's own outcome stands.
     """
     wanted = tuple(models)
+
+    async def reloaded() -> bool:
+        # Imported here for the reason given in ensure_loaded.
+        from src.clients.engine_control import EngineControlError
+
+        try:
+            return bool(await load_unloaded(wanted, keep=keep, make_room=make_room))
+        except EngineControlError as exc:
+            if exc.refused:
+                raise
+            return False
+
     try:
         result = await call()
     except errors as exc:
-        if not failed(exc) or not await load_unloaded(wanted, keep=keep, make_room=make_room):
+        if not failed(exc) or not await reloaded():
             raise
         return await call()
-    if failed(result) and await load_unloaded(wanted, keep=keep, make_room=make_room):
+    if failed(result) and await reloaded():
         return await call()
     return result

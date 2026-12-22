@@ -10,6 +10,7 @@ import logging
 from typing import Any
 
 from src.clients.engine_control import EngineControl
+from src.services.models import residency
 from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
@@ -27,7 +28,7 @@ class ModelControlService:
         try:
             if await control.is_ready(model_name):
                 await control.unload(model_name)
-            await control.load(model_name)
+            await residency.prepare([model_name])
         except RetryExhaustedError as e:
             return False, f'Load refused: {e}'
         logger.info(f'Loaded model {model_name} into the frame engine')

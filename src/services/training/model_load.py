@@ -17,6 +17,7 @@ import numpy as np
 
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.core.logging import get_logger
+from src.services.models import residency
 from src.services.training.promote_errors import TritonLoadError
 from src.services.training.unload_marker import set_explicitly_unloaded
 
@@ -87,7 +88,7 @@ class ModelLoadControl:
         try:
             if await control.is_ready(name):
                 await control.unload(name)
-            await control.load(name)
+            await residency.prepare([name])
             if not await control.is_ready(name):
                 raise TritonLoadError(
                     f'the engine loaded {name!r} but does not serve it', status_code=502

@@ -150,11 +150,10 @@ async def test_an_unloaded_model_outside_the_start_list_is_loaded(
 
 
 @pytest.mark.asyncio
-async def test_an_unloaded_model_of_the_start_list_refuses(
+async def test_an_unloaded_model_of_the_start_list_is_loaded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The engine loads the start list at start: one of its models that is not READY is a fault, not
-    something to load."""
+    """An idled or evicted model of the start list is not a fault: it is loaded for the call."""
     names = ['pe_image_encoder', 'pe_text_encoder']
     monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(names))
     index = [
@@ -162,8 +161,14 @@ async def test_an_unloaded_model_of_the_start_list_refuses(
         {'name': 'pe_text_encoder', 'version': '1', 'state': 'UNAVAILABLE', 'reason': 'unloaded'},
     ]
     _serve(monkeypatch, [index])
-    with pytest.raises(EmbeddingSpaceError):
-        await engine_state.require_loaded(names)
+    loaded: list[list[str]] = []
+
+    async def load(wanted: list[str]) -> None:
+        loaded.append(list(wanted))
+
+    monkeypatch.setattr(engine_state, 'load_unloaded_models', load)
+    await engine_state.require_loaded(names)
+    assert loaded == [['pe_text_encoder']]
 
 
 @pytest.mark.asyncio

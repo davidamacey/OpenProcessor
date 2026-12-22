@@ -269,3 +269,25 @@ async def test_the_engine_is_called_as_it_was_before_the_retry_existed(
     )
 
     assert seen == [('pool', b'jpeg', plan, None, 5.0)]
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_cannot_be_asked_leaves_the_calls_own_error_standing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Every model loads on demand, so a down engine is also asked what it has loaded: that question
+    failing is not what the caller's work reports."""
+
+    class Down(_Triton):
+        async def is_ready(self, name: str) -> bool:
+            raise engine_control.EngineControlError(
+                'engine ready: UNAVAILABLE', status='UNAVAILABLE'
+            )
+
+    Down().install(monkeypatch)
+    calls = _Calls([_outage()])
+
+    with pytest.raises(frame_engine.EngineCallError):
+        await _reload(calls)
+
+    assert calls.runs == 1

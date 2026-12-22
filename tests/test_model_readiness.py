@@ -190,10 +190,11 @@ def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
 ) -> None:
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,pe_image_encoder')
     required = mr.required_model_names()
-    assert mr.on_demand_model_names(required) == [
+    index = [_entry(n, 'LOADING') for n in required]
+    assert mr.on_demand_model_names(index, required) == [
         n for n in required if n not in ('a', 'pe_image_encoder')
     ]
-    assert 'a' not in mr.on_demand_model_names(required)
+    assert mr.on_demand_model_names([_entry(n, 'READY') for n in required], required) == required
 
 
 @pytest.mark.usefixtures('_split_env')
@@ -206,7 +207,8 @@ def test_an_unset_start_list_leaves_out_what_the_stock_list_of_a_large_card_leav
     else:
         monkeypatch.setenv('OP_MODEL_PRELOAD', preload)
     required = ['yolo26_small_trt', 'pe_image_encoder', 'pe_crop_encoder']
-    assert mr.on_demand_model_names(required) == ['pe_crop_encoder']
+    index = [_entry(n, 'LOADING') for n in required]
+    assert mr.on_demand_model_names(index, required) == ['pe_crop_encoder']
 
 
 def test_a_model_with_no_version_on_disk_is_not_loadable() -> None:
@@ -375,7 +377,7 @@ async def test_readiness_passes_a_crop_engine_of_the_configured_size(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('state', ['LOADING', 'UNAVAILABLE', 'UNLOADING'])
+@pytest.mark.parametrize('state', ['LOADING', 'UNAVAILABLE'])
 async def test_ready_waits_for_the_served_encoders_image_and_text_engines(
     monkeypatch: pytest.MonkeyPatch, state: str
 ) -> None:
@@ -387,6 +389,8 @@ async def test_ready_waits_for_the_served_encoders_image_and_text_engines(
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip', raising=False)
     served = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
+    # the start list of such an install names them: the engine loads them at start
+    monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(served))
 
     for loading in served:
 
@@ -518,16 +522,17 @@ def test_a_never_loaded_model_does_not_excuse_the_active_family() -> None:
 
 
 @pytest.mark.usefixtures('_both_built_pe_core')
-def test_the_active_family_is_never_excused_for_being_unloaded() -> None:
+def test_an_unloaded_model_of_the_active_family_is_loaded_not_awaited() -> None:
     required = mr.required_model_names()
     index = [
         _entry('pe_image_encoder', 'UNAVAILABLE', 'unloaded'),
         _entry('pe_crop_encoder', 'READY'),
         *(_entry(n, 'READY') for n in MOBILECLIP),
     ]
-    bad, unloaded = mr.unserved_models(index, required)
+    assert mr.unserved_models(index, required) == ([], ['pe_image_encoder'])
+    index[0] = _entry('pe_image_encoder', 'LOADING')
+    bad, _unloaded = mr.unserved_models(index, required)
     assert [b['name'] for b in bad] == ['pe_image_encoder']
-    assert unloaded == []
 
 
 @pytest.mark.usefixtures('_both_built_pe_core')

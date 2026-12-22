@@ -108,3 +108,29 @@ async def test_a_call_in_flight_on_a_server_dropped_by_a_new_router_fails_closed
     )  # it already holds its channel; nothing new goes to the dropped server
     await pool.infer('yolo', [], [])
     assert clients['a:8001'].calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_call_to_the_default_engine_is_loaded_even_when_a_stale_report_says_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[str] = []
+
+    async def loaded(name: str, **_k: Any) -> None:
+        asked.append(name)
+
+    monkeypatch.setattr(model_pool, 'ensure_loaded', loaded)
+    router = ModelRouter({'a': 'a:8001', 'b': 'b:8001'})
+    router.update_ready(
+        {'a': ['yolo']}
+    )  # read before an idle unload took the model off the default engine
+    pool, clients = _pool(router, ('a:8001', 'b:8001'))
+    await _run(pool, clients, 1)
+    assert asked == ['yolo']
+
+    router.update_ready(
+        {'b': ['yolo']}
+    )  # another server of the profile loads nothing on the default one
+    await _run(pool, clients, 1)
+    assert asked == ['yolo']
+    assert clients['b:8001'].calls == 1

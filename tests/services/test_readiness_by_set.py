@@ -1,4 +1,5 @@
-"""Readiness with models that load by set: a required model the start list leaves out only has to be loadable."""
+"""Readiness with models that load by set: a required model only has to be loadable, except a start-list one that
+is still loading."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ def _not_ready(index: list[dict[str, str]]) -> list[str]:
     required = [*STARTED, *NOT_STARTED]
     return [
         row['name']
-        for row in mr.models_not_ready(index, required, mr.on_demand_model_names(required))
+        for row in mr.models_not_ready(index, required, mr.on_demand_model_names(index, required))
     ]
 
 
@@ -54,9 +55,18 @@ def test_a_required_model_whose_load_failed_still_fails() -> None:
     assert _not_ready(index) == [NOT_STARTED[1]]
 
 
-def test_a_model_of_the_start_list_is_awaited() -> None:
-    index = [_unloaded(STARTED[0])] + [_ready(n) for n in [*STARTED[1:], *NOT_STARTED]]
+def test_a_model_of_the_start_list_is_awaited_while_it_loads() -> None:
+    loading = {'name': STARTED[0], 'version': '1', 'state': 'LOADING', 'reason': ''}
+    index = [loading] + [_ready(n) for n in [*STARTED[1:], *NOT_STARTED]]
     assert _not_ready(index) == [STARTED[0]]
+
+
+@pytest.mark.parametrize(
+    'row', [_unloaded(STARTED[0]), {**_ready(STARTED[0]), 'state': 'UNLOADING'}]
+)
+def test_an_evicted_model_of_the_start_list_is_served_on_its_next_use(row: dict[str, str]) -> None:
+    index = [row] + [_ready(n) for n in [*STARTED[1:], *NOT_STARTED]]
+    assert _not_ready(index) == []
 
 
 def test_a_required_model_whose_engine_was_never_built_still_fails() -> None:

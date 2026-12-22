@@ -3186,7 +3186,9 @@ kind = "managed"
 default = ""
 summary = "Extra models /ready requires before it reports ready."
 detail = """
-Triton models /ready requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the
+Models /ready requires (comma list). A required model must be READY or loadable (it loads on its next
+use); only a start-list model (OP_MODEL_PRELOAD) that is still loading is waited for. A missing model or a
+failed load is never ready. Unset = the YOLO, SCRFD and ArcFace models, the
 image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The
 installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or
 the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the

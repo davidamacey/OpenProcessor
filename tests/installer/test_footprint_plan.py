@@ -334,7 +334,7 @@ def test_a_12gb_card_on_standard_with_curation_loads_its_models_on_first_use(
     monkeypatch.setenv('OP_MODEL_PRELOAD', env.get('OP_MODEL_PRELOAD', ''))
     assert 'pe_crop_encoder' not in model_residency.preloaded_models()
     assert model_residency.loads_on_demand('pe_crop_encoder')
-    assert model_readiness.on_demand_model_names(['pe_crop_encoder']) == ['pe_crop_encoder']
+    assert model_readiness.on_demand_model_names([], ['pe_crop_encoder']) == ['pe_crop_encoder']
 
 
 def test_an_install_made_before_footprints_stays_standard(shimmed: Shimmed) -> None:
