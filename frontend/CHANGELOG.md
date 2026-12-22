@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end, show why one failed and read their lists again. A report that was never run says "Not checked yet".
 - A refused setting is shown beside its control, and the empty Things screens link to Jobs.
 - Send to project says how many photos could not be copied.
+- On a phone, Review's collapsed source strip shows the photo again: the box controls filled its 120 px and left the picture 2 px tall. They now appear when the strip is expanded.
 
 ## [0.8.0] - 2026-12-17
 
