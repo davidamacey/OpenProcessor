@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 from celery.schedules import crontab
 
+from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.tasks.beat_schedule import HOURLY_EXPIRES_S, build_schedule
@@ -202,6 +203,21 @@ def test_the_library_ticks_run_every_hour_and_each_job_waits_for_its_local_hour(
     assert schedule['library_captions']['task'] == 'op.periodic.library_captions'
     for name in ('library_meanings', 'library_exclusion', 'library_memories', 'library_graph'):
         assert schedule[name]['task'] == f'op.periodic.{name}'
+
+
+@pytest.mark.parametrize(
+    'kind',
+    [
+        'library_meanings_build',
+        'library_graph_build',
+        'library_memories_build',
+        'library_statistics',
+        'library_exclusion_sweep',
+    ],
+)
+def test_a_nightly_job_waits_a_day_in_the_queue(kind: str) -> None:
+    """Its idempotency key carries the day, so a job that failed waiting is not started again."""
+    assert KINDS[kind].max_queue_wait_s == 24 * 3600
 
 
 def test_the_incremental_meanings_tick_runs_every_slot_of_the_job_key() -> None:

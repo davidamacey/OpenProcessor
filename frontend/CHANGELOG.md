@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Upload: a run that could not send every file ended as "complete"; it now says how many were not sent and why, lists them and offers Retry. Files of an unsupported type are counted instead of dropped silently, the over-limit message names the limit and the file's size, the progress bar follows the bytes sent, and a library's upload speaks of photos and links to them.
+- History names an act that is not finished ("In progress", or "Interrupted" when its job died part way). Undo is offered on an interrupted act, not on one still being made, and the undo key passes over the latter; before, a failed bulk act looked finished and its Undo answered that it was busy for ever.
 - A smart album whose landmark is no longer in the loaded places of interest is listed with the reason in place of its count; before, it stopped the whole Smart albums list from loading.
 - The lock on a crop card is announced as "Label locked": its mark has the image role that an accessible name needs.
 - A video with no poster (waiting to be analyzed, analyzing, not analyzed, refused, or analyzed with no preview) shows a video mark titled with the reason and no longer asks for a picture that does not exist.

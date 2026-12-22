@@ -34,6 +34,7 @@ from src.services.library.memories.eligibility import eligibility
 from src.services.library.memories.served_row import served_row
 from src.services.library.render import stale
 from src.services.rejections import rejection
+from src.services.system_capabilities import slideshow_render_status
 
 
 if TYPE_CHECKING:
@@ -83,9 +84,12 @@ async def start(
     """``POST {L}/memories/{memory_id}/renders``: freeze the timeline and queue the render.
 
     Raises:
-        RequestRejectedError: 404 for a memory the library does not hold, 422 when no photo of the memory
-            may be shown now.
+        RequestRejectedError: 409 ``feature_off`` when slideshow videos are off on this deployment, 404
+            for a memory the library does not hold, 422 when no photo of the memory may be shown now.
     """
+    renderer = slideshow_render_status()
+    if not renderer.available:
+        raise rejection(409, 'feature_off', renderer.words)
     timeline, entity_key = await timelines.timeline_for_render(
         session, project, memory_id, body.preset, body.length
     )

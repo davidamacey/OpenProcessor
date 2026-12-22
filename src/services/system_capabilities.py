@@ -86,14 +86,14 @@ def _off(name: CapabilityFeatureName, reason: CapabilityReason, words: str) -> C
     )
 
 
-def _tier_command(missing: str, facts: Facts) -> str:
-    wanted = {*(facts.tiers or ()), missing}
+def _tier_command(missing: str, tiers: tuple[str, ...] | None) -> str:
+    wanted = {*(tiers or ()), missing}
     ordered = sorted(wanted, key=lambda t: TIER_ORDER.index(t) if t in TIER_ORDER else 99)
     return f'run the installer again with --tiers {",".join(ordered)}'
 
 
-def _tier_missing(facts: Facts, tier: str) -> bool:
-    return facts.tiers is not None and tier not in facts.tiers
+def _tier_missing(tiers: tuple[str, ...] | None, tier: str) -> bool:
+    return tiers is not None and tier not in tiers
 
 
 def _models_missing(facts: Facts, models: list[str]) -> list[str]:
@@ -135,11 +135,11 @@ def _video_analysis(facts: Facts) -> CapabilityFeature:
 
 def _local_vlm(facts: Facts) -> CapabilityFeature:
     name: CapabilityFeatureName = 'local_vlm'
-    if _tier_missing(facts, 'vlm'):
+    if _tier_missing(facts.tiers, 'vlm'):
         return _off(
             name,
             'tier_off',
-            f'The local labeling model is not installed: {_tier_command("vlm", facts)}.',
+            f'The local labeling model is not installed: {_tier_command("vlm", facts.tiers)}.',
         )
     gpu = facts.gpu
     if gpu is not None and gpu.memory_mib < LOCAL_VLM_MIN_MEMORY_MIB:
@@ -165,11 +165,11 @@ def _photo_lookup(facts: Facts) -> CapabilityFeature:
 
 def _training(facts: Facts) -> CapabilityFeature:
     name: CapabilityFeatureName = 'training'
-    if _tier_missing(facts, 'trainer'):
+    if _tier_missing(facts.tiers, 'trainer'):
         return _off(
             name,
             'tier_off',
-            f'Training is not installed: {_tier_command("trainer", facts)}.',
+            f'Training is not installed: {_tier_command("trainer", facts.tiers)}.',
         )
     if facts.footprint == 'tiny':
         return _off(
@@ -180,21 +180,32 @@ def _training(facts: Facts) -> CapabilityFeature:
     return _on(name, 'Models can be trained on a workspace.')
 
 
-def _slideshow_render(facts: Facts) -> CapabilityFeature:
+def _slideshow_render_of(
+    name_of_footprint: str, tiers: tuple[str, ...] | None
+) -> CapabilityFeature:
     name: CapabilityFeatureName = 'slideshow_render'
-    if _tier_missing(facts, 'render'):
+    if _tier_missing(tiers, 'render'):
         return _off(
             name,
             'tier_off',
-            f'Slideshow videos are not installed: {_tier_command("render", facts)}.',
+            f'Slideshow videos are not installed: {_tier_command("render", tiers)}.',
         )
-    if facts.footprint == 'tiny':
+    if name_of_footprint == 'tiny':
         return _off(
             name,
             'footprint_off',
             'Slideshow videos are off on the tiny footprint, which keeps the card free for photos.',
         )
     return _on(name, 'Memories can be rendered as slideshow videos.')
+
+
+def slideshow_render_status() -> CapabilityFeature:
+    """The ``slideshow_render`` row of this deployment, read from configuration alone."""
+    return _slideshow_render_of(footprint(), installed_tiers())
+
+
+def _slideshow_render(facts: Facts) -> CapabilityFeature:
+    return _slideshow_render_of(facts.footprint, facts.tiers)
 
 
 def _workspaces(facts: Facts) -> CapabilityFeature:
@@ -204,7 +215,7 @@ def _workspaces(facts: Facts) -> CapabilityFeature:
             name,
             'tier_off',
             'This install has the photo library only. Workspaces for labeling and training need '
-            f'the curation tier: {_tier_command("curation", facts)}.',
+            f'the curation tier: {_tier_command("curation", facts.tiers)}.',
         )
     return _on(name, 'Workspaces for labeling and training are available.')
 
@@ -411,5 +422,6 @@ __all__ = [
     'features',
     'plate_text_status',
     'plate_text_status_of',
+    'slideshow_render_status',
     'system_capabilities',
 ]
