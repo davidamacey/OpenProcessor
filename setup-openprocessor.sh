@@ -3569,8 +3569,7 @@ sys.exit(1)
         if _tree_has_foreign_files "$p"; then
             # Files owned by the container user: delete them the way they were
             # created, from a container, scoped to this one directory.
-            img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
-            [[ -n "$img" ]] || img="$(read_env_var "$ENV_FILE" OP_IMAGE_REPO || echo "$OP_IMAGE_NAMESPACE")/openprocessor:$(read_env_var "$ENV_FILE" OP_IMAGE_TAG || true)"
+            img="$(installed_api_image)"
             docker run --rm --user 0 --entrypoint rm -v "$(dirname "$p"):/purge" "$img" \
                 -rf --one-file-system -- "/purge/$(basename "$p")" \
                 || die "could not delete ${p} (it holds files owned by the container user)"
@@ -3612,6 +3611,30 @@ sys.exit(1)
         die "${what} needs confirmation, and there is no terminal: re-run with --yes (or --unattended)" "$EXIT_CONSENT"
     }
 
+    # hand_back_model_cache -- the `vlm` service writes its hub cache as root, and the others as uid 1000:
+    # give the cache folders to the installing user through a container, so removing them needs no sudo.
+    hand_back_model_cache() {
+        local root img d
+        local -a dirs=()
+        root="$(model_cache_resolved)"
+        [[ -n "$root" ]] || root="${OP_REAL_DIR}/cache"
+        for d in huggingface vllm pytorch_models tensorrt_timing sam3; do
+            [[ -d "${root}/${d}" && ! -L "${root}/${d}" ]] && dirs+=("/d/${d}")
+        done
+        ((${#dirs[@]})) || return 0
+        img="$(installed_api_image)"
+        docker_mut run --rm --user 0 -v "${root}:/d" --entrypoint chown "$img" -R "$(id -u):$(id -g)" "${dirs[@]}" \
+            || log_warn "could not hand ${root} back to you; removing it may need root"
+    }
+
+    # installed_api_image -- the API image this install runs
+    installed_api_image() {
+        local img
+        img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
+        [[ -n "$img" ]] || img="$(read_env_var "$ENV_FILE" OP_IMAGE_REPO || echo "$OP_IMAGE_NAMESPACE")/openprocessor:$(read_env_var "$ENV_FILE" OP_IMAGE_TAG || true)"
+        echo "$img"
+    }
+
     do_uninstall() {
         [[ -d "$OP_DIR" ]] || die "no install at ${OP_DIR}"
         require_owned_install
@@ -3649,6 +3672,7 @@ sys.exit(1)
         else
             dc --profile '*' down --remove-orphans || die "compose down failed"
         fi
+        hand_back_model_cache
 
         local p
         for p in "${paths[@]}"; do
