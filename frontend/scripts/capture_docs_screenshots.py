@@ -38,6 +38,9 @@ Besides the routes it captures a set of STATE slots (a dialog opened, a crop
 selected, a pack test run) with scripted navigation — see STATES in
 docs_screenshots/registry.py. A
 state only ever opens and looks: nothing is saved, submitted or confirmed.
+STATE_NEEDS there says which data each state reads; `--needs` captures the states
+of the needs a backend meets and lists the others as not captured. A page refused
+by the public-data guard fails the run.
 
 Read-only guard: GET/HEAD pass; every other request is aborted EXCEPT the
 small explicit allow-list in READ_ONLY_CALLS (docs_screenshots/guard.py; calls the UI makes only to
@@ -60,9 +63,16 @@ import urllib.error
 from pathlib import Path
 
 from docs_screenshots import public_data, seed, signin
-from docs_screenshots.ctx import MAIN_PROJECT, SEEDED_PROJECTS, Ctx, _settle, api_get
+from docs_screenshots.ctx import (
+    IMPORT_PROJECT,
+    MAIN_PROJECT,
+    SEEDED_PROJECTS,
+    Ctx,
+    _settle,
+    api_get,
+)
 from docs_screenshots.guard import _read_only
-from docs_screenshots.registry import SEEDED_STATES, STATE_HEIGHT, STATES
+from docs_screenshots.registry import NEEDS, SEEDED_STATES, STATE_HEIGHT, STATE_NEEDS, STATES
 from playwright.sync_api import sync_playwright
 
 
@@ -109,6 +119,18 @@ def main() -> int:
         '--project must be one of them, and the pages that list all projects are refused '
         'while the backend holds any project outside this list.',
     )
+    parser.add_argument(
+        '--import-project',
+        default=IMPORT_PROJECT,
+        help="Project the dataset-import and lock states read (default: the seeded stack's).",
+    )
+    parser.add_argument(
+        '--needs',
+        nargs='+',
+        choices=sorted(NEEDS),
+        help='Capture only the states whose need is named (docs_screenshots/registry.py); every '
+        'other state is listed as not captured. Routes are not states: see --skip-routes.',
+    )
     parser.add_argument('--out', type=Path, default=OUT_DIR)
     parser.add_argument(
         '--only',
@@ -151,6 +173,8 @@ def main() -> int:
             sys.exit('--seeded needs --ml-container <a container of the ML image>')
         if args.skip_routes:
             sys.exit('--seeded captures only states; drop --skip-routes')
+        if args.needs:
+            sys.exit('--seeded captures the SEEDED_STATES; drop --needs')
         args.project = MAIN_PROJECT
         args.public_projects = ','.join(('default', *SEEDED_PROJECTS))
         args.skip_routes = True
@@ -185,18 +209,29 @@ def main() -> int:
     states = (
         {k: v for k, v in STATES.items() if k in SEEDED_STATES} if args.seeded else dict(STATES)
     )
+    if args.needs:
+        for name in [n for n in states if STATE_NEEDS[n] not in args.needs]:
+            need = STATE_NEEDS[name]
+            print(f'  not captured: {name} needs {need}: {NEEDS[need]}')
+            del states[name]
     if args.only:
         routes = [r for r in routes if r['name'] in args.only]
         states = {k: v for k, v in states.items() if k in args.only}
         if not routes and not states:
             sys.exit(f'no matching routes or states for --only {args.only}')
 
+    if any(STATE_NEEDS[name] == 'import' for name in states):
+        try:
+            public_data.require_allowlisted_project(args.import_project, allowed)
+        except ValueError as e:
+            sys.exit(f'--import-project: {e}')
     try:
         listing = api_get(args.base_url, '/curation/projects?include_archived=true')
     except urllib.error.HTTPError as e:
         if e.code != 401:
             raise
         sys.exit(signin.LOGIN_NEEDED)
+    failed: list[str] = []
     refused = public_data.listing_pages_to_refuse(
         [r['name'] for r in routes if r['route'].startswith('/projects')]
         + [r['name'] for r in routes]
@@ -208,8 +243,9 @@ def main() -> int:
         foreign = public_data.foreign_projects(listing, allowed)
         print(
             f'  refusing pages that list every project ({sorted(set(refused))}): the backend also '
-            f'holds {len(foreign)} project(s) outside the public allowlist.'
+            f'holds {foreign}, outside the public allowlist.'
         )
+        failed += sorted(set(refused))
         routes = [
             r for r in routes if r['name'] not in refused and not r['route'].startswith('/projects')
         ]
@@ -227,7 +263,6 @@ def main() -> int:
             page.screenshot(path=str(out_path), full_page=True)
         print(f'  wrote {out_path}')
 
-    failed: list[str] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(
             args=['--disable-gpu', *signin.ca_trust.chromium_trust_args(os.environ, base)]
@@ -249,19 +284,20 @@ def main() -> int:
                     _settle(page)
                     finish(page, route['name'], width)
                     page.close()
-            ctx = Ctx(args.base_url, args.project or '')
+            ctx = Ctx(args.base_url, args.project or '', args.import_project, frozenset(allowed))
             for name, fn in states.items():
                 page = new_page(browser, 1600, STATE_HEIGHT.get(name, VIEWPORT_HEIGHT))
                 try:
                     finish(page, name, 1600, fn(page, ctx))
-                except Exception as e:  # keep going; a failed state is reported, not faked
+                # keep going; a failed state is reported, not faked (a fixture write exits)
+                except (Exception, SystemExit) as e:
                     failed.append(name)
                     print(f'  FAILED state {name}: {type(e).__name__}: {str(e)[:300]}')
                 page.close()
         finally:
             browser.close()
     if failed:
-        print(f'\nFAILED states: {failed}')
+        print(f'\nFAILED: {failed}')
         return 1
 
     print(

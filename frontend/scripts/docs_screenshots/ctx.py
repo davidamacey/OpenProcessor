@@ -20,11 +20,20 @@ def api_get(base: str, path: str) -> dict:
 
 
 class Ctx:
-    """What a state function needs: the target and the project to read from."""
+    """What a state function needs: the target, the projects to read from and the slugs declared
+    public."""
 
-    def __init__(self, base: str, project: str) -> None:
+    def __init__(
+        self,
+        base: str,
+        project: str,
+        import_project: str,
+        public: frozenset[str],
+    ) -> None:
         self.base = base.rstrip('/')
         self.project = project
+        self.import_project = import_project
+        self.public = public
 
     def url(self, path: str) -> str:
         return f'{self.base}/p/{self.project}{path}'

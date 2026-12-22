@@ -4,16 +4,7 @@ from __future__ import annotations
 
 import re
 
-from docs_screenshots.ctx import (
-    IMPORT_PROJECT,
-    MAIN_PROJECT,
-    SHARE_CONSUMER,
-    SHARE_OWNER,
-    Ctx,
-    _life,
-    _settle,
-    api_get,
-)
+from docs_screenshots.ctx import IMPORT_PROJECT, Ctx, _life, _settle, api_get
 
 
 # --- v0.4.0 feature slots (issue #36) -------------------------------------------------
@@ -24,9 +15,7 @@ from docs_screenshots.ctx import (
 
 
 def state_resources_menu(page, ctx: Ctx) -> None:
-    page.goto(
-        f'{ctx.base}/p/{MAIN_PROJECT}/dashboard', wait_until='domcontentloaded', timeout=30_000
-    )
+    page.goto(ctx.url('/dashboard'), wait_until='domcontentloaded', timeout=30_000)
     page.wait_for_selector("[data-testid='resources-trigger']", timeout=20_000)
     _settle(page, 1500)
     page.locator("[data-testid='resources-trigger']").click()
@@ -51,10 +40,10 @@ def state_region_gallery_boxes(page, ctx: Ctx) -> None:
 
 
 def state_import_job_actions(page, ctx: Ctx) -> None:
-    jobs = api_get(ctx.base, f'/curation/projects/{IMPORT_PROJECT}/datasets/imports')['items']
+    jobs = api_get(ctx.base, f'/curation/projects/{ctx.import_project}/datasets/imports')['items']
     jid = next(j['import_id'] for j in jobs if j['status'].startswith('completed'))
     page.goto(
-        f'{ctx.base}/p/{IMPORT_PROJECT}/datasets/imports/{jid}',
+        f'{ctx.base}/p/{ctx.import_project}/datasets/imports/{jid}',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
@@ -100,8 +89,8 @@ def state_segmenter_prompt_check(page, ctx: Ctx) -> None:
     )
 
 
-def _first_locked_cluster(base: str) -> int:
-    d = api_get(base, f'/curation/projects/{IMPORT_PROJECT}/crops?page_size=100')
+def _first_locked_cluster(ctx: Ctx) -> int:
+    d = api_get(ctx.base, f'/curation/projects/{ctx.import_project}/crops?page_size=100')
     counts: dict[int, int] = {}
     for c in d['crops']:
         if c.get('label_locked') and c.get('cluster_id', -1) >= 0:
@@ -110,9 +99,9 @@ def _first_locked_cluster(base: str) -> int:
 
 
 def state_locked_item_badge(page, ctx: Ctx) -> None:
-    cid = _first_locked_cluster(ctx.base)
+    cid = _first_locked_cluster(ctx)
     page.goto(
-        f'{ctx.base}/p/{IMPORT_PROJECT}/clusters/{cid}',
+        f'{ctx.base}/p/{ctx.import_project}/clusters/{cid}',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
@@ -121,9 +110,9 @@ def state_locked_item_badge(page, ctx: Ctx) -> None:
 
 
 def state_reprocess_served_scopes(page, ctx: Ctx) -> None:
-    cid = _first_locked_cluster(ctx.base)
+    cid = _first_locked_cluster(ctx)
     page.goto(
-        f'{ctx.base}/p/{IMPORT_PROJECT}/clusters/{cid}',
+        f'{ctx.base}/p/{ctx.import_project}/clusters/{cid}',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
@@ -146,16 +135,12 @@ def state_reprocess_served_scopes(page, ctx: Ctx) -> None:
 
 
 def state_clone_from_project(page, ctx: Ctx) -> None:
-    page.goto(
-        f'{ctx.base}/p/{MAIN_PROJECT}/settings/prompt-packs',
-        wait_until='domcontentloaded',
-        timeout=30_000,
-    )
+    page.goto(ctx.url('/settings/prompt-packs'), wait_until='domcontentloaded', timeout=30_000)
     page.get_by_role('button', name=re.compile('^Clone')).first.click()
     page.wait_for_selector("[data-testid='clone-from-project']", timeout=15_000)
     # A native select popup is not part of a screenshot: show its options inline
     # (display only; nothing is picked, nothing is submitted).
-    # Only the public sample projects are listed in the image: other options are
+    # Only the projects declared public are listed in the image: other options are
     # removed from this page's DOM before the shot (the served list is unchanged).
     page.locator("[data-testid='clone-from-project']").evaluate(
         """(el, keep) => {
@@ -164,7 +149,7 @@ def state_clone_from_project(page, ctx: Ctx) -> None:
           }
           el.size = el.options.length;
         }""",
-        [MAIN_PROJECT, IMPORT_PROJECT, 'sample-coco-vehicles-v2', SHARE_OWNER, SHARE_CONSUMER],
+        sorted(ctx.public),
     )
     _settle(page, 800)
 
