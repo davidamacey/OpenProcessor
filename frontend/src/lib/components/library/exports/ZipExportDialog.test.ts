@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { flushSync } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
+import { ApiError } from '$lib/api_errors';
 import { mountUi } from '$lib/test/mountUi';
 import ZipExportDialog from './ZipExportDialog.svelte';
 
@@ -23,6 +24,8 @@ beforeEach(() => {
   getZipEstimate.mockReset();
   postZipExport.mockReset();
   getZipExport.mockReset();
+  sessionStorage.clear();
+  document.body.innerHTML = '';
   setScopedPrefix('/curation/projects/holiday');
 });
 
@@ -235,5 +238,78 @@ describe('ZipExportDialog', () => {
       embed_tags: false,
       raw_sidecars: true,
     });
+  });
+
+  const q = (id: string) => document.body.querySelector(`[data-testid="${id}"]`);
+  async function makeZip() {
+    getZipEstimate.mockResolvedValue({
+      choices: [
+        { value: 'drop', label: 'Remove', help: 'd', allowed: true, reason: null },
+      ],
+      n_photos: 2,
+      n_photos_capped: false,
+      size_bytes: 10,
+      refusal: null,
+      sentence: 'The zip will hold 2 photos.',
+    });
+    postZipExport.mockResolvedValue({ id: 'e1' });
+    getZipExport.mockResolvedValue({
+      export_id: 'e1',
+      state: 'completed',
+      state_label: 'Ready',
+      n_photos: 2,
+      progress_photos: 2,
+      size_bytes: 10,
+      expires_at: null,
+      file_url: '/curation/projects/holiday/library/exports/e1/file',
+      sentence: 'Kept for 72 hours.',
+    });
+    const shown = mount(ZipExportDialog, {
+      target: document.body,
+      props: { parts, onclose: vi.fn() },
+    });
+    flushSync();
+    await settle();
+    (q('zip-start') as HTMLButtonElement).click();
+    await settle();
+    await settle();
+    void unmount(shown);
+  }
+
+  it('closed and opened again on the same photos, it shows the same zip', async () => {
+    await makeZip();
+    mountUi(ZipExportDialog, { parts, onclose: vi.fn() });
+    await settle();
+    expect(q('zip-download')).not.toBeNull();
+    expect(q('zip-start')).toBeNull();
+    expect(postZipExport).toHaveBeenCalledTimes(1);
+    (q('zip-again') as HTMLButtonElement).click();
+    await settle();
+    expect(q('zip-start')).not.toBeNull();
+  });
+
+  it('keeps the last zip reachable when other photos are chosen', async () => {
+    await makeZip();
+    mountUi(ZipExportDialog, {
+      parts: [{ image_ids: ['c'], filter: null, buckets: null }],
+      onclose: vi.fn(),
+    });
+    await settle();
+    await settle();
+    expect(q('zip-start')).not.toBeNull();
+    expect(
+      q('zip-earlier')!.querySelector('[data-testid="zip-download"]'),
+    ).not.toBeNull();
+  });
+
+  it('forgets a zip the server no longer has', async () => {
+    await makeZip();
+    getZipExport.mockRejectedValue(new ApiError(404, '/x', {}));
+    mountUi(ZipExportDialog, { parts, onclose: vi.fn() });
+    for (let i = 0; i < 4; i++) await settle();
+    await new Promise((r) => setTimeout(r, 1500));
+    await settle();
+    expect(q('zip-start')).not.toBeNull();
+    expect(q('zip-earlier')).toBeNull();
   });
 });

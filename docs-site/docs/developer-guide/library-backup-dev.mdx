@@ -55,7 +55,13 @@ manifest does not name or one erased inside the run, otherwise `failed` with `so
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
 (`retention.py`: `restic forget --group-by host,paths --keep-* --prune`) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and a later file pass.
+index; a run is a restore point when it holds a dump and a later file pass, and no `failed` marker.
+
+A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
+`failed` (restic cannot add a tag to the run's own snapshots from this client). Its path is the run's own, so
+retention keeps it for as long as the repository lives. The reconcile leaves a marked run out, so a database
+without the run's failed row (an older restored copy, a new install) does not list it. A run whose worker was
+killed has no marker.
 
 ## Verify: prove it by restoring
 
@@ -88,7 +94,8 @@ terminate other sessions; **one transaction on the cluster's `postgres` database
 `<before>` and the restored database to the live name**; check; the **post-restore transaction**
 (`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
 restore missing files from the point (never overwriting); `off`; the health report of every library. Before
-the rename a failure is taken back; after it the executor only goes forward and the beat tick
+the rename a failure is taken back; after it the executor only goes forward (an undo goes on past a reconcile it
+cannot do, because it needs nothing from the repository; the next prune reconciles) and the beat tick
 `backup_maintenance` sends it again while the install is `offline`. The beat lock is on the cluster's
 `postgres` database so it survives the swap. Undo and discard of the kept database are the job
 `backup_restore_finish`.

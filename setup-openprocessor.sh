@@ -3442,10 +3442,12 @@ sys.exit(1)
             wait_http "http://${h}:${p}/ready" 240 '"database":{"ok":true' -sS \
                 && log_warn "API is up but not ready (expected without the model weights: --skip-models)" \
                 || fails+=("API /ready not ready: ./openprocessor logs api-py")
+        elif ((api_rc == 2 && ${_API_READY_ENGINE_DOWN:-0})); then
+            fails+=("the frame engine did not answer within the wait (OP_READY_TIMEOUT): ./openprocessor logs frame-engine, then ./openprocessor start")
         elif ((api_rc == 2)); then
             fails+=("API still loading its models after the wait (OP_READY_TIMEOUT): ./openprocessor status; it keeps loading, run ./openprocessor start to wait again")
         elif ((api_rc != 0)); then
-            fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
+            fails+=("API not ready, a model cannot load or nothing is loading it: ./openprocessor models repair; ./openprocessor logs frame-engine")
         else
             if ! dc_py_exec "$OP_DIR" python -c "$_API_PROBE_PY" "http://api:8000"; then
                 fails+=("the API is not ready from inside the docker network: ./openprocessor logs api-py")
@@ -5437,6 +5439,11 @@ EOF
             model_setup_run_groups "$SELECTED_TIERS" || group_rc=1
             state_write
         fi
+
+        # A start list carried from 0.7.0 may name a model this install has no weights for: the engine would not
+        # start. (Without a model setup there is nothing to judge by: `models install` does it then.)
+        [[ "$OP_DRY_RUN" == 1 || "$OP_SKIP_MODELS" == 1 || -z "${UPGRADE_BACKUP:-}" ]] \
+            || legacy_models_preload_trim "$OP_DIR"
 
         # --- up + health ----------------------------------------------------------
         log_step "Start"

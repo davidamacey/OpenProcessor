@@ -9,7 +9,8 @@ Rows of ``smart_albums`` are written only here (INTERFACE section 4: not claims,
 asks once in the screen). A smart album is evaluated in the default list (archived, hidden and
 trashed photos left out). The count, its cap and the cover of every smart album of a page come from
 ONE statement (``smart_album_page_sql``) read inside :data:`SMART_ALBUM_PAGE_BUDGET_MS`; when it runs
-over, every row of the page answers ``count_unknown`` with no cover.
+over, every row of the page answers ``count_unknown`` with no cover. An album whose rule names a
+landmark the loaded set lacks is left out of that statement and served with its ``broken_reason``.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ from src.domain.library_rules import (
 )
 from src.domain.library_visibility import show_less_test
 from src.domain.list_totals import TOTAL_CAP
+from src.domain.points_of_interest import LandmarkNotLoadedError
 from src.domain.wire_ids import parse_dashed
 from src.schemas.curation.library_organise import DEFAULT_PAGE, PhotoTile
 from src.schemas.curation.library_rules import (
@@ -169,7 +171,8 @@ async def counted(
 ) -> list[SmartAlbum]:
     """The wire rows of ``rows`` with their counts and covers, read in one statement. An album of a
     calendar entry is counted through its own test (the created-output rules and the person's adds and
-    removals), every other album through its stored rule."""
+    removals), every other album through its stored rule. An album that names a lost landmark has
+    ``broken_reason``, ``count_unknown`` and no cover."""
     if not rows:
         return []
     calendar_ids = [str(r['smart_album_id']) for r in rows if r['kind'] == 'calendar_album']
@@ -179,7 +182,8 @@ async def counted(
         rules=[r['rule'] for r in rows if r['kind'] != 'calendar_album'],
         smart_albums=calendar_ids,
     )
-    sql, params = page_statement(scope, rows)
+    broken: dict[int, str] = {}
+    sql, params = page_statement(scope, rows, broken)
     found = (
         await smart_albums_repo.page_counts(session, sql, params, SMART_ALBUM_PAGE_BUDGET_MS)
         if sql
@@ -206,7 +210,8 @@ async def counted(
                 pinned=row['pinned'],
                 count=min(n, TOTAL_CAP),
                 count_capped=n > TOTAL_CAP,
-                count_unknown=found is None or _is_search(row),
+                count_unknown=found is None or i in broken or _is_search(row),
+                broken_reason=broken.get(i),
                 cover_url=None if cover is None else picture_thumbnail_url(prefix, covers[cover]),
                 revision=int(row['revision']),
                 state=row['state'],
@@ -226,13 +231,16 @@ def _is_search(row: Mapping[str, Any]) -> bool:
 
 
 def page_statement(
-    scope: LibraryScope, rows: Sequence[Mapping[str, Any]]
+    scope: LibraryScope,
+    rows: Sequence[Mapping[str, Any]],
+    broken: dict[int, str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """The statement that counts and covers every album of ``rows`` (rows ``(i, n, cover)``, ``i`` the place in
     ``rows``) and its values. The calendar albums whose rule is one ``during`` are one correlated statement
     planned once (:func:`calendar_page_sql`); every other album is an arm of a ``UNION ALL``. A saved search
     that holds a meaning search is ranked by the search route, not counted here; the statement is empty when
-    nothing on the page is counted."""
+    nothing on the page is counted. An album that names a lost landmark gets no arm: its sentence goes into
+    ``broken`` under its place in ``rows``; with no ``broken`` the error is raised."""
     params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
     lessening = Binder(prefix='sl')
     less = show_less_test(rules_of(scope), ExclusionSql(scope, lessening))
@@ -242,8 +250,9 @@ def page_statement(
     if windows:
         parts.append(_window_sql(scope, rows, windows, less, params))
     arms = [i for i in range(len(rows)) if i not in windows and not _is_search(rows[i])]
+    branches: list[tuple[str, ...]] = []
+    counted_rows: list[int] = []
     if arms:
-        branches: list[tuple[str, ...]] = []
         for i in arms:
             row = rows[i]
             spec = (
@@ -251,16 +260,26 @@ def page_statement(
                 if row['kind'] == 'calendar_album'
                 else query.ListSpec(LibraryFilterSpec(), rule=row['rule'])
             )
-            built = query.build(scope, spec, prefix=f'sa{i}p')
+            try:
+                built = query.build(scope, spec, prefix=f'sa{i}p')
+            except LandmarkNotLoadedError as exc:
+                if broken is None:
+                    raise
+                broken[i] = str(exc)
+                continue
+            counted_rows.append(i)
             branches.append(built.where)
             params.update(built.params)
+    if branches:
         parts.append(
             smart_album_page_sql(
                 branches,
                 ORDERS['taken'].sort,
                 cap_param='cap_plus',
-                lessened=[less if rows[i]['kind'] == 'calendar_album' else None for i in arms],
-                rows=arms,
+                lessened=[
+                    less if rows[i]['kind'] == 'calendar_album' else None for i in counted_rows
+                ],
+                rows=counted_rows,
             )
         )
     return ' UNION ALL '.join(parts), params
@@ -414,6 +433,13 @@ def _write_params(body: SmartAlbumWrite, rule: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _storable(album: SmartAlbum) -> SmartAlbum:
+    """``album`` as just written; a broken one is refused, which rolls the write back."""
+    if album.broken_reason is not None:
+        raise LandmarkNotLoadedError(album.broken_reason)
+    return album
+
+
 async def create_smart_album(
     session: AsyncSession, project_id: uuid.UUID, body: SmartAlbumWrite
 ) -> SmartAlbum:
@@ -421,11 +447,12 @@ async def create_smart_album(
 
     Raises:
         RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
+        LandmarkNotLoadedError: the rule names a lost landmark (400).
     """
     params = _write_params(body, await checked_rule(session, project_id, body.rule, body.kind))
     async with project_tx(session, project_id):
         found = await smart_albums_repo.insert_album(session, project_id, params)
-        return (await counted(session, project_id, [dict(found)]))[0]
+        return _storable((await counted(session, project_id, [dict(found)]))[0])
 
 
 async def save_smart_album(
@@ -436,11 +463,12 @@ async def save_smart_album(
     Raises:
         SmartAlbumNotFoundError: no such smart album (404).
         RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
+        LandmarkNotLoadedError: the rule names a lost landmark (400).
     """
     rule = await checked_rule(session, project_id, body.rule, body.kind)
     params = {**_write_params(body, rule), 'smart_album_id': _id(smart_album_id)}
     async with project_tx(session, project_id):
-        return await _one(session, project_id, SMART_ALBUM_UPDATE_SQL, params)
+        return _storable(await _one(session, project_id, SMART_ALBUM_UPDATE_SQL, params))
 
 
 async def delete_smart_album(
