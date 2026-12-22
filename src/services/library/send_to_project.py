@@ -158,11 +158,14 @@ async def _trashed(session: AsyncSession, project: uuid.UUID, keys: Sequence[int
 async def still_sendable(
     session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
 ) -> list[int]:
-    """The keys of a send's page the library's created clauses keep as the rules are now (the
-    caller holds ``project_tx``): a rule enabled between the request and the copy is applied when
-    the page is copied (INTERFACE section 7, audit L6)."""
+    """The keys of a send's page the library's created clauses keep as the rules are now and that
+    are not in the trash (the caller holds ``project_tx``): a rule enabled, or a photo trashed,
+    between the request and the copy is applied when the page is copied (INTERFACE section 7,
+    audit L6)."""
     scope = await query.library_scope(session, project, positions=False)
-    return await created_photo_keys(session, scope, keys)
+    kept = await created_photo_keys(session, scope, keys)
+    trashed = await _trashed(session, project, kept)
+    return [k for k in kept if k not in trashed]
 
 
 async def run_library_send(ctx: JobContext) -> dict[str, Any] | None:

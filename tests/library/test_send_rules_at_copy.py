@@ -15,6 +15,7 @@ import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+from src.db.repos import library_trash
 from src.services.library import send_to_project
 from src.services.projects.combine import source
 from src.services.projects.combine.selection import SendSelection
@@ -96,6 +97,10 @@ def test_still_sendable_keeps_what_the_created_clauses_keep(
     async def created(_s: Any, scope: str, keys: Sequence[int]) -> list[int]:
         return [k for k in keys if k != 2] if scope == f'scope:{PROJECT}:False' else []
 
+    async def none_trashed(_s: Any, _p: uuid.UUID, _keys: Sequence[int]) -> dict[int, Any]:
+        return {}
+
     monkeypatch.setattr(send_to_project.query, 'library_scope', scope)
     monkeypatch.setattr(send_to_project, 'created_photo_keys', created)
+    monkeypatch.setattr(library_trash, 'trashed_at_of', none_trashed)
     assert asyncio.run(send_to_project.still_sendable(fake_session(), PROJECT, [1, 2, 3])) == [1, 3]
