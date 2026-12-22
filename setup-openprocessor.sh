@@ -5438,6 +5438,11 @@ EOF
             state_write
         fi
 
+        # A start list carried from 0.7.0 may name a model this install has no weights for: the engine would not
+        # start. (Without a model setup there is nothing to judge by: `models install` does it then.)
+        [[ "$OP_DRY_RUN" == 1 || "$OP_SKIP_MODELS" == 1 || -z "${UPGRADE_BACKUP:-}" ]] \
+            || legacy_models_preload_trim "$OP_DIR"
+
         # --- up + health ----------------------------------------------------------
         log_step "Start"
         local gate=()

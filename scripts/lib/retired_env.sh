@@ -325,6 +325,38 @@ _retired_env_repeats_managed() {
     [[ "$own" == "$theirs" ]]
 }
 
+# _retired_env_tidy_list FILE NAME: NAME's comma list in FILE without spaces, empty items, repeated names and an
+# unquoted trailing comment. 0.7.0's Triton start script skipped all of those; the engine refuses to start on an
+# empty or a repeated name. 0 when the file changed, 1 when there was nothing to tidy.
+_retired_env_tidy_list() {
+    local file="$1" name="$2"
+    awk -v k="$name" '
+        { i = index($0, "=") }
+        i > 1 && substr($0, 1, i - 1) == k {
+            v = substr($0, i + 1); q = substr(v, 1, 1)
+            if (q == "\"" || q == "\047") {
+                v = substr(v, 2); e = index(v, q)
+                if (e) v = substr(v, 1, e - 1)
+            } else {
+                q = ""; sub(/[[:space:]]+#.*$/, "", v)
+            }
+            n = split(v, tok, ","); out = ""; split("", seen)
+            for (j = 1; j <= n; j++) {
+                t = tok[j]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+                if (t == "" || (t in seen)) continue
+                seen[t] = 1; out = out (out == "" ? "" : ",") t
+            }
+            print k "=" q out q; next
+        }
+        { print }
+    ' "$file" > "${file}.n"
+    if cmp -s "$file" "${file}.n"; then
+        rm -f -- "${file}.n"
+        return 1
+    fi
+    mv -f "${file}.n" "$file"
+}
+
 # _retired_env_migrate_file FILE ROOT DRY: the upgrade of one env file of the install in ROOT: rename the renamed
 # names, delete the stripped ones, move the settings that now live in the app to ROOT/.install/settings-import.env and
 # the secrets to their files under ROOT/secrets/ (values never printed), drop from .env a reset name that only repeats
@@ -376,6 +408,9 @@ _retired_env_migrate_file() {
         mv -f "${tmp}.n" "$tmp"
         echo "[INFO] ${file}: ${old} is now ${new}" >&2
     done
+    if _retired_env_tidy_list "$tmp" OP_MODEL_PRELOAD; then
+        echo "[INFO] ${file}: OP_MODEL_PRELOAD tidied: spaces, empty items and repeated names are gone (the engine refuses them)" >&2
+    fi
     for name in "${RETIRED_RESET_ENV[@]}"; do
         _retired_env_repeats_managed "$file" "$tmp" "$name" "$root" || continue
         _retired_env_drop "$tmp" "$name"
