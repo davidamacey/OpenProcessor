@@ -1,15 +1,16 @@
 //! The repository on a fake card with the stub family: explicit load and unload, drain before
 //! unload, a load beyond the budget, and the front's five calls over it.
 
+use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
     EvictingGovernor, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry, NoSink,
     PinnedPool, RuntimeSettings, VramBudget, WeightStore,
 };
-use gpu_sched::{ResidencyState, SystemClock};
+use gpu_sched::{Class, FairnessKey, ResidencyState, Submission, SystemClock};
 use gpu_trt::Engine;
 use gpu_trt::fake::FakeRows;
 use tonic::{Code, Request};
@@ -20,7 +21,7 @@ use super::{
 use crate::engine::native::{StartError, stub_repository};
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
-use crate::models::job::{InferJob, ShapeKey};
+use crate::models::job::{InferJob, InputSpan, ShapeKey};
 use crate::models::stub::{StubFamilies, StubModel};
 use crate::models::trt::range::tests::{self as range_tests, STREAM};
 use crate::models::trt::range::{RangePlan, RangeProbe};
@@ -391,6 +392,68 @@ async fn a_load_whose_engine_context_the_governor_refuses_is_resource_exhausted(
     assert_eq!(state, "UNAVAILABLE");
     assert!(reason.contains("1099511627776"), "{reason}");
     assert_eq!(tonic::Status::from(refused).code(), Code::ResourceExhausted);
+}
+
+/// Milliseconds since the epoch, as `last_inference` counts them.
+fn now_ms() -> u64 {
+    let since = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("after the epoch");
+    u64::try_from(since.as_millis()).expect("fits")
+}
+
+/// One call of `name` through the registry's handle, as the in-process filling submits it, answered.
+async fn answer_one_call(registry: &ModelRegistry<FakeDevice>, name: &str) {
+    let handle = registry
+        .acquire::<InferJob, ShapeKey>(&ModelId::new(name))
+        .expect("loaded");
+    let inputs = vec![InputSpan {
+        name: "images".into(),
+        datatype: "UINT8".into(),
+        shape: vec![1, 3, 640, 640],
+        addr: 0x1000,
+        len: 3 * 640 * 640,
+        host: None,
+    }];
+    let key = ShapeKey::of(&inputs);
+    let (job, answer, _flight) = InferJob::new(1, inputs, Vec::new(), None);
+    handle
+        .submit(Submission {
+            class: Class::Interactive,
+            fairness: FairnessKey([1; 16]),
+            key,
+            rows: NonZeroU32::MIN,
+            delay: Some(Duration::ZERO),
+            deadline: None,
+            item: job,
+        })
+        .expect("queued");
+    answer.await.expect("answered").expect("no fault");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_statistics_say_when_a_model_last_answered_or_else_when_it_was_loaded() {
+    let c = card(8 * MIB, &["stub_a"]);
+    let last_use =
+        || async { c.repo.statistics("stub_a").await.expect("statistics")[0].last_inference };
+    assert_eq!(last_use().await, 0, "never loaded");
+
+    let before_load = now_ms();
+    c.repo.load("stub_a").await.expect("loads");
+    let loaded = last_use().await;
+    assert!(
+        (before_load..=now_ms()).contains(&loaded),
+        "loaded and never called: {loaded}, the load began at {before_load}"
+    );
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let before_call = now_ms();
+    answer_one_call(&c.registry, "stub_a").await;
+    let answered = last_use().await;
+    assert!(
+        (before_call..=now_ms()).contains(&answered),
+        "the call's time: {answered}, the call began at {before_call}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
