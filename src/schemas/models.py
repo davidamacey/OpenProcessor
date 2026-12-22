@@ -53,8 +53,12 @@ class ExportTaskStatus(BaseModel):
     error: str | None = None
     error_code: str | None = Field(
         default=None,
-        description='Stable code of a refused or failed export (`model_refused`, `family_not_served`, '
-        '`class_names_invalid`, ...): what a client acts on; `error` is the words',
+        description='Stable code of a refused or failed export (`model_refused`, `task_not_served`, '
+        '`family_not_served`, `class_names_invalid`, ...): what a client acts on; `error` is the words',
+    )
+    task: str | None = Field(
+        default=None,
+        description="The task read from the model's head (`detect`); null until the conversion finished",
     )
     num_classes: int | None = None
     class_names: list[str] | None = None

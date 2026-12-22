@@ -1359,6 +1359,12 @@
             "title": "Max Batch",
             "type": "integer"
           },
+          "purpose": {
+            "default": "",
+            "description": "Required: what the model is for, in 1 to 256 characters",
+            "title": "Purpose",
+            "type": "string"
+          },
           "triton_name": {
             "anyOf": [
               {
@@ -2413,7 +2419,7 @@
                 "type": "null"
               }
             ],
-            "description": "Stable code of a refused or failed export (`model_refused`, `family_not_served`, `class_names_invalid`, ...): what a client acts on; `error` is the words",
+            "description": "Stable code of a refused or failed export (`model_refused`, `task_not_served`, `family_not_served`, `class_names_invalid`, ...): what a client acts on; `error` is the words",
             "title": "Error Code"
           },
           "export_duration_seconds": {
@@ -2495,6 +2501,18 @@
             ],
             "description": "Timing for each export step in seconds",
             "title": "Step Times"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The task read from the model's head (`detect`); null until the conversion finished",
+            "title": "Task"
           },
           "task_id": {
             "title": "Task Id",
@@ -7121,7 +7139,7 @@
     },
     "/models/upload": {
       "post": {
-        "description": "Upload a YOLO detection model and have the frame engine serve it.\n\nThe conversion runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being\nconverted or when the name belongs to a model no upload created.\n\n**File Requirements:**\n- A .pt file (Ultralytics checkpoint) or an .onnx file (an Ultralytics export)\n- Maximum size: 500MB\n- Must be a YOLO detection model (not segmentation, pose, etc.)\n\n**Export Process:**\n1. The file's structure is checked (a .pt is a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads a .pt in the restricted mode and converts the weights to the engine's own\n   format, checked against the source model on two public photos; a model that fails either is\n   refused and leaves nothing behind (the earlier weights of that name stay)\n5. The verified weights, `config.pbtxt` and `labels.txt` are placed in the model repository\n   as a new version, and the worker loads the model into the engine (if auto_load=True)\n\nReturns task_id for status polling.",
+        "description": "Upload a YOLO detection model and have the frame engine serve it.\n\nThe conversion runs in the model-export worker. Use /models/export/{task_id} to check status.\nAnswers 503 when that worker service is not running and 409 while this model is being\nconverted or when the name belongs to a model no upload created. A ``purpose`` that is empty\nor too long is 422 ``purpose_invalid``. The form has no field for the task: the job reads it\nfrom the model's head and refuses one this release does not serve (``task_not_served``).\n\n**File Requirements:**\n- A .pt file (Ultralytics checkpoint) or an .onnx file (an Ultralytics export)\n- Maximum size: 500MB\n- A YOLO detection model (segmentation, pose, classification are refused)\n\n**Export Process:**\n1. The file's structure is checked (a .pt is a zip archive with one data.pkl)\n2. It is kept beside its final path in pytorch_models/\n3. A model_export job is started for the model-export worker\n4. The job loads a .pt in the restricted mode and converts the weights to the engine's own\n   format, checked against the source model on two public photos; a model that fails either is\n   refused and leaves nothing behind (the earlier weights of that name stay)\n5. The verified weights, `config.pbtxt` and `labels.txt` are placed in the model repository\n   as a new version, and the worker loads the model into the engine (if auto_load=True)\n\nReturns task_id for status polling.",
         "operationId": "upload_model_models_upload_post",
         "requestBody": {
           "content": {

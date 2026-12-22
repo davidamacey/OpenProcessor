@@ -164,7 +164,7 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
     """
     try:
         import torch
-        from ultralytics.nn.tasks import _SafeLoad, torch_safe_load
+        from ultralytics.nn.tasks import _SafeLoad, guess_model_task, torch_safe_load
 
         # torch_safe_load quietly drops safe_only when this torch cannot restrict
         # unpickling; refuse instead of falling back to an unrestricted load.
@@ -190,7 +190,8 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
         names = model.names
 
         model_info = {
-            'task': getattr(model, 'task', 'detect'),
+            # read from the head: a saved checkpoint need not record a task
+            'task': guess_model_task(model) or 'detect',
             'num_classes': len(names),
             'class_names': list(names.values()) if isinstance(names, dict) else [],
             'ultralytics_version': ckpt.get('version'),

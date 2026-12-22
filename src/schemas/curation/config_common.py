@@ -383,6 +383,8 @@ ErrorCode = Literal[
     'photo_locked',
     'user_not_found',
     'model_share_other_owner',
+    # ``POST /models/upload``: an empty or too long ``purpose``
+    'purpose_invalid',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
