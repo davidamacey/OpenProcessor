@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import meaning_reads
+from src.db.repos import library_places, meaning_reads, settings as settings_repo
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.gallery_state import create_machine_entity, store_memberships
 from src.db.session import async_session_factory, project_tx
@@ -67,6 +67,7 @@ from src.services.library.people import edits as people_edits, faces, listing
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
 from src.services.record import human
+from tests._fake_args import present
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -303,7 +304,7 @@ async def _hide(project: uuid.UUID, kind: str, subject: dict[str, Any]) -> Any:
 
 async def _library_total(project: uuid.UUID) -> int:
     async with async_session_factory()() as session, project_tx(session, project):
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         return (await query.count(session, scope, query.ListSpec(LibraryFilterSpec()))).n
 
 
@@ -344,6 +345,39 @@ async def test_the_counts_under_a_rule_of_each_kind_are_the_photos_in_view(
         async with async_session_factory()() as session:
             await exclusions.delete_rule(session, project, rule.rule_id)
     assert seen == [(k, s, n, n, n, n) for k, s, n in cases]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.parametrize('town', [_TOWN, _TOWN_NO_REGION])
+async def test_a_town_rule_still_hides_after_the_towns_are_stripped(
+    world: dict[str, Any], town: int
+) -> None:
+    """Under ``store_coarse`` the purge strips every town: a town rule then covers the town's region, so
+    the photos it hid stay hidden."""
+    project, keys = world['project'], world['keys']
+    _kinds_world(world)
+    await _hide(project, 'place', {'locality': str(town)})
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = await settings_repo.get_settings(session, project)
+        await settings_repo.put_settings(
+            session,
+            project,
+            expected_revision=0 if row is None else row.revision,
+            changes={'location_policy': 'store_coarse'},
+        )
+        await library_places.strip_towns(session, keys)
+    assert await _library_total(project) == PHOTOS - 1
+    # set back to store: the rows stay without a town, so the rule still covers the region
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = await settings_repo.get_settings(session, project)
+        await settings_repo.put_settings(
+            session,
+            project,
+            expected_revision=present(row).revision,
+            changes={'location_policy': 'store'},
+        )
+    assert await _library_total(project) == PHOTOS - 1
 
 
 async def _left_out_and_excluded(project: uuid.UUID) -> tuple[int, int]:
@@ -728,7 +762,7 @@ async def test_the_detail_names_the_rule_and_the_summary_and_map_count_without_i
     rule = await create_person_rule(world, 'hide')
     async with async_session_factory()() as session, project_tx(session, project):
         detail = await photo_detail.read_photo_detail(session, project, 'store', keys[0])
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         totals = await summary.library_summary(session, scope)
     assert detail is not None
     assert [(r.rule_id, r.level, r.reason_label) for r in detail.excluded_by] == [
@@ -903,7 +937,7 @@ async def _thing_in_view(world: dict[str, Any]) -> dict[str, Any]:
     async with async_session_factory()() as session, project_tx(session, project):
         rows = await meaning_reads.list_meanings_page(session, project, ['theme'], None, 10)
         (row,) = [r for r in rows if r.name == 'beach']
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         counted = (await browse._counts(session, project, scope, [row]))[row.entity_key]
         built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
         searched = await search.stored_match_keys(session, project, 'beach', built)

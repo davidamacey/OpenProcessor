@@ -162,7 +162,7 @@ curl -X POST http://localhost:4603/ocr/predict -F "image=@your_image.jpg"
 
 The engine's settings (`engine/crates/frame_engine/src/models/config.rs`) are the source of truth; read them rather than a copy here.
 
-Which models load at start is `OP_MODEL_PRELOAD`; with `OP_MODEL_ON_DEMAND=true` the OCR pair loads on the first call that needs it and `OP_MODEL_IDLE_UNLOAD_S` unloads it again when idle.
+Which models load at start is `OP_MODEL_PRELOAD`; a model left out loads on the first call that needs it, and `OP_MODEL_IDLE_UNLOAD_S` unloads it again when idle.
 
 The branch returns up to `max_lines` texts per image: the quadrilaterals, texts, detection scores,
 recognition scores (the mean over a line's characters) and `ocr_char_min` (the lowest single-character probability
@@ -362,7 +362,7 @@ the analysis and set `ocr_error` when OCR failed (`faces_error` likewise when th
 
 **Cause**: Multiple models competing for GPU memory.
 
-**Solution**: preload fewer models with `OP_MODEL_PRELOAD` and set `OP_MODEL_ON_DEMAND=true` (see
+**Solution**: preload fewer models with `OP_MODEL_PRELOAD`; the others load when a call needs them (see
 [Ingest load profile](../docs-site/docs/operations/ingest-load-profile.mdx)).
 
 ---

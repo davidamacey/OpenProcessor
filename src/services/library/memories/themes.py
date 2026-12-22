@@ -49,8 +49,8 @@ def _candidate(
     )
 
 
-def _place_label(group: reads.Group, regions: dict[tuple[str, str], str]) -> str:
-    if group.locality:
+def _place_label(group: reads.Group, regions: dict[tuple[str, str], str], *, towns: bool) -> str:
+    if towns and group.locality:
         return group.locality
     if group.country and group.admin1 and (group.country, group.admin1) in regions:
         return regions[(group.country, group.admin1)]
@@ -105,7 +105,7 @@ async def theme_candidates(session: AsyncSession, ctx: BuildContext) -> list[Can
             )
         )
 
-    wanted = [k for k, m in by_key.items() if 'place' in m.trend_scopes]
+    wanted = [k for k, m in by_key.items() if ctx.names.places and 'place' in m.trend_scopes]
     places = await reads.place_groups(
         session, ctx.project, wanted, where, params, min_photos=minimums.person, top=TOP_GROUPS
     )
@@ -127,7 +127,7 @@ async def theme_candidates(session: AsyncSession, ctx: BuildContext) -> list[Can
                 group,
                 scope=Scope('place', place=group.place),
                 subject=f'theme:{entry.name}:place:{group.place}',
-                extra={'place': _place_label(group, regions)},
+                extra={'place': _place_label(group, regions, towns=ctx.names.towns)},
             )
         )
     return out

@@ -9,6 +9,13 @@ Every project has its own keyboard shortcut map for the review UI. The backend h
 action registry, validates changes and stores overrides; a frontend such as Cropwright binds
 keys from it. Examples assume `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Action.** One bindable operation with an id such as `review.queue.confirm`, a `context`,
@@ -41,7 +48,7 @@ Under `/curation/projects/{project}/keymap`:
 ## Read and validate
 
 ```bash
-curl -s "$API/curation/projects/cars/keymap"
+curl -s -H "$AUTH" "$API/curation/projects/cars/keymap"
 ```
 
 The response has `actions` (`id`, `context`, `group`, `label`, `description`, `default`,
@@ -53,7 +60,7 @@ The response has `actions` (`id`, `context`, `group`, `label`, `description`, `d
 body that validates clean also passes the real write.
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/keymap/validate" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/keymap/validate" \
   -H 'Content-Type: application/json' \
   -d '{"overrides": {"review.queue.discard": ["x"], "review.skip": ["s"]}}'
 ```
@@ -78,11 +85,11 @@ revision comes from `expected_revision` in the body or an `If-Match: "keymap:<re
 header (if both, they must agree).
 
 ```bash
-curl -s -X PUT "$API/curation/projects/cars/keymap" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X PUT "$API/curation/projects/cars/keymap" -H 'Content-Type: application/json' \
   -d '{"expected_revision": 0, "overrides": {"review.queue.discard": ["x"]},
        "unbind_conflicting_class_hotkeys": false}'
 # reset all, or only some actions (action_ids omitted or null = all)
-curl -s -X POST "$API/curation/projects/cars/keymap/reset" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/keymap/reset" -H 'Content-Type: application/json' \
   -d '{"expected_revision": 2, "action_ids": ["review.queue.discard"]}'
 ```
 

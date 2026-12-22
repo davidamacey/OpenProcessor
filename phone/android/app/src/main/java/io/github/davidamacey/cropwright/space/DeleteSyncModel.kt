@@ -135,25 +135,28 @@ class DeleteSyncModel(
     }
   }
 
-  /** Trashes what the library deleted from this phone (the system asks once more per batch). */
+  /**
+   * Trashes what the library deleted from this phone (the system asks once more per batch); each batch is recorded and
+   * leaves the list as soon as it is gone. Not proved first: the library erased its copy, which is why it asks.
+   */
   fun deleteHere() =
     act {
       // Under "selected photos" an asset the app does not see is not a deleted one.
       if (access().media != MediaAccess.Full) return@act
       val refs = mutable.value.deletedThere.map { it.localRef }
-      val result = phone.delete(refs)
-      val gone = result.deleted + result.missing
-      if (gone.isNotEmpty()) withContext(io) { core.phoneDeleted(gone, clock()) }
-      val left = refs.toSet() - gone.toSet()
+      val result =
+        phone.delete(refs, proving = false) { batch ->
+          val gone = batch.gone.toSet()
+          if (gone.isNotEmpty()) withContext(io) { core.phoneDeleted(batch.gone, clock()) }
+          mutable.update { s -> s.copy(deletedThere = s.deletedThere.filter { it.localRef !in gone }) }
+        }
       val words =
         if (result.declined) {
           UiText.Plural(R.plurals.deleting_deleted_declined, result.deleted.size)
         } else {
           UiText.Plural(R.plurals.deleting_deleted_here, result.deleted.size)
         }
-      mutable.update { s ->
-        s.copy(deletedThere = s.deletedThere.filter { it.localRef in left }, done = DeleteSyncDone(words))
-      }
+      mutable.update { it.copy(done = DeleteSyncDone(words)) }
     }
 
   /** The person keeps these photos on this phone and wants them backed up again. */

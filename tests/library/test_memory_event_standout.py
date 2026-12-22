@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_memory_person_reads as person_reads, library_memory_reads as reads
+from src.domain.place_names import PlaceNames
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import event_standout
 from src.services.library.event_graph_facts import GraphFacts
@@ -69,7 +70,13 @@ def _candidates(
     monkeypatch.setattr(reads, 'eligible_counts', counts)
     monkeypatch.setattr(person_reads, 'people_of_events', named)
     monkeypatch.setattr(reads, 'utility_counts', utility_of)
-    ctx = BuildContext(uuid.uuid4(), profile, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
+    ctx = BuildContext(
+        uuid.uuid4(),
+        profile,
+        dt.date(2026, 7, 1),
+        Eligibility(('s.x',), {}),
+        names=PlaceNames(places=True, towns=True, event_labels=True),
+    )
     return asyncio.run(candidates.events(fake_session(SimpleNamespace()), ctx))
 
 

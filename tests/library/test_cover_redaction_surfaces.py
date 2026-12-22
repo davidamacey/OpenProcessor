@@ -19,6 +19,7 @@ from src.schemas.curation.privacy_display import RedactBox
 from src.services.library import albums, event_lists
 from src.services.library.meanings import browse
 from src.services.library.memories import detail
+from src.services.library.memories.shown_titles import ShownTitles
 from src.services.library.people import listing
 from src.services.library.prints import served
 from src.services.privacy.redact_boxes import PhotoRedaction
@@ -69,9 +70,9 @@ def test_an_event_card_carries_the_boxes_of_its_cover() -> None:
         None,
     )
     summary = event_reads.MemberSummary(3, 8, 55)
-    card = event_lists._card(row, summary, {55: PICTURE}, {55: COVERED}, 'en')
+    card = event_lists._card(row, summary, {55: PICTURE}, {55: COVERED}, 'en', named=True)
     assert (card.cover_url is not None, card.redact, card.redact_pending) == (True, [FACE], False)
-    pending = event_lists._card(row, summary, {55: PICTURE}, {55: PENDING}, 'en')
+    pending = event_lists._card(row, summary, {55: PICTURE}, {55: PENDING}, 'en', named=True)
     assert pending.redact_pending
 
 
@@ -93,9 +94,9 @@ def _memory_row() -> Any:
 
 
 def test_a_memory_card_carries_the_boxes_of_its_cover() -> None:
-    card = detail.memory_card(_memory_row(), 4, PICTURE, COVERED)
+    card = detail.memory_card(_memory_row(), ShownTitles(None), 4, PICTURE, COVERED)
     assert (card.redact, card.redact_pending) == ([FACE], False)
-    assert detail.memory_card(_memory_row(), 4, PICTURE, PENDING).redact_pending
+    assert detail.memory_card(_memory_row(), ShownTitles(None), 4, PICTURE, PENDING).redact_pending
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,6 @@ repository and tensor rules, so the clients connect, load, unload, read and infe
 
 from __future__ import annotations
 
-import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -19,6 +18,7 @@ from src.clients import engine_control, model_residency
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.services.models import model_readiness
 from src.services.models.model_control import ModelControlService
+from src.services.training.model_load import ModelLoadControl
 from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
@@ -64,13 +64,21 @@ async def test_a_load_the_engine_refuses_fails_with_its_reason(engine: Running) 
 async def test_a_model_another_caller_is_loading_is_waited_for(
     engine: Running, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(model_residency, 'LOADING_POLL_S', 0.05)
+    monkeypatch.setattr(model_residency, 'LOADING_POLL_S', 0.01)
     engine.engine.states[YOLO] = 'LOADING'
-    threading.Timer(0.3, lambda: engine.engine.states.__setitem__(YOLO, 'READY')).start()
-    started = time.monotonic()
+    engine.engine.ready_on_index[YOLO] = 3
     assert await model_residency.ensure_loaded(YOLO) is True
-    assert time.monotonic() - started >= 0.25
+    assert [c for c in engine.engine.calls if c[0] == 'index'] == [('index', '')] * 3
     assert [c for c in engine.engine.calls if c[0] == 'load'] == [('load', YOLO)]
+
+
+@pytest.mark.asyncio
+async def test_a_model_that_turns_ready_between_two_reads_is_ready(engine: Running) -> None:
+    """The load is refused because another caller's load is running, and that load ends before the
+    engine is asked again: the first read after the refusal already says READY."""
+    engine.engine.states[YOLO] = 'LOADING'
+    engine.engine.ready_on_index[YOLO] = 1
+    assert await model_residency.ensure_loaded(YOLO) is True
 
 
 @pytest.mark.asyncio
@@ -113,7 +121,8 @@ async def test_load_of_a_ready_native_model_unloads_it_first_as_load_model_safel
         True,
         f'Model {YOLO} loaded successfully',
     )
-    assert [c[0] for c in engine.engine.calls] == ['ready', 'unload', 'load']
+    # the second 'ready' is residency's own look before it loads
+    assert [c[0] for c in engine.engine.calls] == ['ready', 'unload', 'ready', 'load']
     assert engine.engine.states[YOLO] == 'READY'
 
 
@@ -180,8 +189,18 @@ async def test_an_engine_that_is_down_makes_the_index_unavailable_not_empty(
 
 
 @pytest.mark.asyncio
-async def test_the_region_worker_asks_the_engine_whether_a_native_crop_encoder_is_ready(
-    engine: Running, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ('state', 'reason', 'embeds'),
+    [('', '', True), ('READY', '', True), ('UNAVAILABLE', 'load failed: no engine', False)],
+    ids=['never loaded', 'ready', 'a load that failed'],
+)
+async def test_the_region_worker_embeds_boxes_whenever_the_crop_encoder_can_be_loaded(
+    engine: Running,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    state: str,
+    reason: str,
+    embeds: bool,
 ) -> None:
     from scripts.curation.worker import runner
     from src.app.resources import AppResources
@@ -189,10 +208,45 @@ async def test_the_region_worker_asks_the_engine_whether_a_native_crop_encoder_i
 
     write_model(tmp_path, PE_CROP_MODEL, 'pe')
     monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
-    engine.engine.states[PE_CROP_MODEL] = ''
-    assert await runner._build_region_embedder() is None  # not loaded on the engine
-    engine.engine.states[PE_CROP_MODEL] = 'READY'
+    engine.engine.states[PE_CROP_MODEL] = state
+    if reason:
+        engine.engine.reasons[PE_CROP_MODEL] = reason
+
+    found = await runner._build_region_embedder()
+
+    assert (found is AppResources.frame_engine_pool) if embeds else (found is None)
+
+
+@pytest.mark.asyncio
+async def test_the_region_worker_keeps_the_embedder_when_the_engine_cannot_be_asked_at_start(
+    engine: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.curation.worker import runner
+    from src.app.resources import AppResources
+
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
+    engine.stop()
+
     assert await runner._build_region_embedder() is AppResources.frame_engine_pool
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('by', ['name', 'promotion'])
+async def test_a_load_a_person_asked_for_unloads_an_idle_model_on_a_full_card(
+    engine: Running, by: str
+) -> None:
+    engine.engine.states[PE_IMAGE] = 'READY'
+    engine.engine.last_inference[PE_IMAGE] = int((time.time() - 600) * 1000)
+    engine.engine.capacity = 1
+
+    if by == 'name':
+        ok, message = await ModelControlService().load_model(YOLO)
+        assert ok, message
+    else:
+        assert await ModelLoadControl()._load_on_engine(YOLO) is True
+
+    assert ('unload', PE_IMAGE) in engine.engine.calls
+    assert engine.engine.states[YOLO] == 'READY'
 
 
 @pytest.mark.asyncio

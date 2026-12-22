@@ -5210,6 +5210,32 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CaldavConnection": {
+        "additionalProperties": false,
+        "description": "``GET {L}/calendar/accounts/{account_id}/caldav``: where a CalDAV account connects and as whom,\nfor the reconnect form. It never carries the password.",
+        "examples": [
+          {
+            "server_url": "https://dav.example.org/",
+            "username": "anna"
+          }
+        ],
+        "properties": {
+          "server_url": {
+            "title": "Server Url",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "username"
+        ],
+        "title": "CaldavConnection",
+        "type": "object"
+      },
       "CaldavRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/calendar/accounts/caldav``. The password is written once and never served.",
@@ -5696,6 +5722,101 @@
         "title": "CalendarDisconnectQuery",
         "type": "object"
       },
+      "CalendarEntryRow": {
+        "additionalProperties": false,
+        "description": "One entry of ``GET {L}/calendar/events``, with the person a birthday entry is linked to.",
+        "examples": [
+          {
+            "all_day": true,
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "end": "2026-06-14",
+            "event_type": "birthday",
+            "person_id": null,
+            "person_name": null,
+            "source_title": "Family",
+            "start": "2026-06-13",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The linked person; null when none is linked.",
+            "title": "Person Id"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null when none is linked or the person is unnamed.",
+            "title": "Person Name"
+          },
+          "source_title": {
+            "title": "Source Title",
+            "type": "string"
+          },
+          "start": {
+            "description": "A date for an all-day entry, else a local date-time.",
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "summary",
+          "start",
+          "end",
+          "all_day",
+          "event_type",
+          "source_title",
+          "person_id",
+          "person_name"
+        ],
+        "title": "CalendarEntryRow",
+        "type": "object"
+      },
       "CalendarEventRow": {
         "additionalProperties": false,
         "examples": [
@@ -5770,6 +5891,8 @@
                 "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
                 "end": "2026-06-14",
                 "event_type": "birthday",
+                "person_id": null,
+                "person_name": null,
                 "source_title": "Family",
                 "start": "2026-06-13",
                 "summary": "Anna`s birthday"
@@ -5784,7 +5907,7 @@
         "properties": {
           "events": {
             "items": {
-              "$ref": "#/components/schemas/CalendarEventRow"
+              "$ref": "#/components/schemas/CalendarEntryRow"
             },
             "title": "Events",
             "type": "array"
@@ -5852,6 +5975,20 @@
             "default": null,
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
+          },
+          "event_type": {
+            "anyOf": [
+              {
+                "const": "birthday",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`birthday`: only the entries a person can be linked to.",
+            "title": "Event Type"
           },
           "from": {
             "description": "ISO date, inclusive.",
@@ -20061,6 +20198,8 @@
                 "label": "Shifted capture time by 60 minutes",
                 "n_media": 40,
                 "op_id": "op-7",
+                "state": null,
+                "state_label": null,
                 "undone": false
               }
             ],
@@ -26157,6 +26296,7 @@
           {
             "track": {
               "analysed": true,
+              "analysis_off": null,
               "artist": "A. Artist",
               "bpm": 96.0,
               "duration_s": 142.0,
@@ -26192,6 +26332,7 @@
         "examples": [
           {
             "analysed": true,
+            "analysis_off": null,
             "artist": "A. Artist",
             "bpm": 96.0,
             "duration_s": 142.0,
@@ -26205,6 +26346,18 @@
           "analysed": {
             "title": "Analysed",
             "type": "boolean"
+          },
+          "analysis_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a track that is not analyzed will not be: slideshow videos are off on this server. Null for an analyzed track and while the analysis can run.",
+            "title": "Analysis Off"
           },
           "artist": {
             "title": "Artist",
@@ -26262,7 +26415,8 @@
           "duration_s",
           "bpm",
           "analysed",
-          "mood"
+          "mood",
+          "analysis_off"
         ],
         "title": "MusicTrack",
         "type": "object"
@@ -26352,6 +26506,7 @@
             "tracks": [
               {
                 "analysed": true,
+                "analysis_off": null,
                 "artist": "A. Artist",
                 "bpm": 96.0,
                 "duration_s": 142.0,
@@ -26505,7 +26660,7 @@
           },
           "context": {
             "default": "timeline",
-            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
+            "description": "`timeline` (the list the library filter describes: a person, a place, Hidden and every other filter-defined list), `album:<id>` (an album in its own sort, whatever `order` says), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "title": "Context",
             "type": "string"
           },
@@ -27460,6 +27615,8 @@
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
+            "state": null,
+            "state_label": null,
             "undone": false
           }
         ],
@@ -27506,6 +27663,34 @@
             "title": "Photos",
             "type": "array"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -27518,6 +27703,8 @@
           "created_at",
           "n_media",
           "undone",
+          "state",
+          "state_label",
           "photos",
           "next_cursor"
         ],
@@ -27533,6 +27720,8 @@
             "label": "Shifted capture time by 60 minutes",
             "n_media": 40,
             "op_id": "op-7",
+            "state": null,
+            "state_label": null,
             "undone": false
           }
         ],
@@ -27559,6 +27748,34 @@
             "title": "Op Id",
             "type": "string"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -27570,7 +27787,9 @@
           "label",
           "created_at",
           "n_media",
-          "undone"
+          "undone",
+          "state",
+          "state_label"
         ],
         "title": "OperationRow",
         "type": "object"
@@ -28692,6 +28911,20 @@
             "default": null,
             "description": "True: named people only; false: unnamed.",
             "title": "Named"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Typed words: only the entries whose title has a word beginning with each of them, ignoring case and accents. Blank (after trimming) means no filter.",
+            "title": "Q"
           },
           "sort": {
             "default": "photos",
@@ -41677,6 +41910,7 @@
             "n_items_copied": 180,
             "n_left_out_by_rules": 0,
             "n_photos_copied": 120,
+            "n_photos_failed": 0,
             "n_still_items_copied": 31,
             "n_video_stills_copied": 14,
             "n_video_stills_failed": 0
@@ -41692,12 +41926,18 @@
             "type": "integer"
           },
           "n_left_out_by_rules": {
-            "description": "Photos and videos the library rules left out when their page was copied.",
+            "description": "Photos and videos left out of the send: by the library rules, or hidden, moved to the trash or erased after the send was asked for.",
             "title": "N Left Out By Rules",
             "type": "integer"
           },
           "n_photos_copied": {
             "title": "N Photos Copied",
+            "type": "integer"
+          },
+          "n_photos_failed": {
+            "default": 0,
+            "description": "Photos of the selection that could not be copied.",
+            "title": "N Photos Failed",
             "type": "integer"
           },
           "n_still_items_copied": {
@@ -41721,6 +41961,7 @@
         },
         "required": [
           "n_photos_copied",
+          "n_photos_failed",
           "n_items_copied",
           "n_classes_copied",
           "n_left_out_by_rules",
@@ -45476,6 +45717,7 @@
         "additionalProperties": false,
         "examples": [
           {
+            "broken_reason": null,
             "calendar_event": null,
             "count": 52,
             "count_capped": false,
@@ -45512,6 +45754,7 @@
             "title": "Summer favorites"
           },
           {
+            "broken_reason": null,
             "calendar_event": {
               "all_day": true,
               "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
@@ -45551,6 +45794,19 @@
           }
         ],
         "properties": {
+          "broken_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why the stored rule cannot be run now; null for an album that works.",
+            "title": "Broken Reason"
+          },
           "calendar_event": {
             "anyOf": [
               {
@@ -45574,7 +45830,7 @@
           },
           "count_unknown": {
             "default": false,
-            "description": "The count timed out; `count` means nothing.",
+            "description": "The count timed out or the album is broken; `count` means nothing.",
             "title": "Count Unknown",
             "type": "boolean"
           },
@@ -45678,6 +45934,7 @@
           "count",
           "count_capped",
           "count_unknown",
+          "broken_reason",
           "cover_url",
           "revision",
           "state",
@@ -45815,6 +46072,7 @@
         "examples": [
           {
             "album": {
+              "broken_reason": null,
               "calendar_event": null,
               "count": 52,
               "count_capped": false,
@@ -45951,6 +46209,7 @@
             "next_cursor": null,
             "smart_albums": [
               {
+                "broken_reason": null,
                 "calendar_event": null,
                 "count": 52,
                 "count_capped": false,

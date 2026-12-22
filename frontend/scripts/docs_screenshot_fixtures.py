@@ -32,6 +32,8 @@ import time
 import urllib.error
 import urllib.request
 
+from docs_screenshots import signin
+
 
 PREFIX = 'cwlife-'
 API = '/curation'
@@ -51,7 +53,10 @@ def call(base: str, method: str, path: str, body: dict | None = None) -> tuple[i
         base.rstrip('/') + API + path,
         data=data,
         method=method,
-        headers={'content-type': 'application/json'} if data else {},
+        headers={
+            **signin.live_auth.sign_in_headers(base.rstrip('/')),
+            **({'content-type': 'application/json'} if data else {}),
+        },
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as r:

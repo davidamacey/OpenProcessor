@@ -27,24 +27,33 @@ function make(steps: ExportTaskStatus[], upload = vi.fn()) {
     wait: () => Promise.resolve(),
     onfinished: finished,
   });
+  c.purpose = 'finds number plates';
   return { c, upload, getTask, finished };
 }
 
 const file = new File(['x'], 'plates.onnx');
 
 describe('DetectorUploadController', () => {
-  it('sends the file and the typed name', async () => {
+  it('sends the file, the typed name and the purpose', async () => {
     const { c, upload } = make([
       task({ status: 'completed', frame_engine_loaded: true }),
     ]);
     c.file = file;
     c.name = 'plates';
     await c.submit();
-    expect(upload).toHaveBeenCalledWith(file, 'plates');
+    expect(upload).toHaveBeenCalledWith(file, 'plates', 'finds number plates');
   });
 
   it('sends nothing without a file', async () => {
     const { c, upload } = make([]);
+    await c.submit();
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing without a purpose', async () => {
+    const { c, upload } = make([]);
+    c.file = file;
+    c.purpose = '   ';
     await c.submit();
     expect(upload).not.toHaveBeenCalled();
   });

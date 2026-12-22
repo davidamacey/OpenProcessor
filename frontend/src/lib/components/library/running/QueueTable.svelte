@@ -2,7 +2,8 @@
   /**
    * The jobs page: one row per served queue (counts by state, held or not), pause and resume,
    * clearing failed jobs after the served count is confirmed, the failed jobs with a retry (a
-   * new job), and the stages that can run again for the photos that miss them or for all.
+   * new job), and the stages that can run again for the photos that miss them. The queues are
+   * read again while work is queued or running, and a job started here is followed to its end.
    * Counts, labels and the sentence about what a pause holds are served.
    */
   import { onMount } from 'svelte';
@@ -17,7 +18,12 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { QueueStage, QueueState, Queues } from '$contracts/ts/libraryWire';
+  import type {
+    JobRefWire,
+    QueueStage,
+    QueueState,
+    Queues,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     clearFailedJobs,
@@ -30,8 +36,10 @@
   import { formatCount } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
+  import { pollWhile } from '$lib/jobs/followJob';
   import type { JobView } from '$lib/types_jobs';
   import { toastStore } from '$stores/toast.svelte';
+  import FollowedJob from './FollowedJob.svelte';
   import { gpuHoldLine } from './gpuHoldLine';
   import StageRunDialog from './StageRunDialog.svelte';
 
@@ -47,21 +55,78 @@
   let clearing = $state<QueueState | null>(null);
   let clearBusy = $state(false);
   let stageOpen = $state<QueueStage | null>(null);
+  /** The jobs started here, followed where they were started. */
+  let stageJobs = $state<Record<string, JobRefWire>>({});
+  let retried = $state<JobRefWire[]>([]);
+  /** Why the queues on screen are no longer being read again. */
+  let stale = $state<unknown>(null);
+  let watching: AbortController | null = null;
   const ctrl = new AbortController();
 
   const queueLabel = (queue: string): string =>
     queues?.queues.find((q) => q.queue === queue)?.label ?? 'Other work';
   const failedCount = (q: QueueState): number => q.counts['failed'] ?? 0;
+  const failedTotal = (v: Queues): number =>
+    v.queues.reduce((n, q) => n + failedCount(q), 0);
+  const working = (v: Queues): boolean =>
+    v.queues.some((q) => (q.counts['queued'] ?? 0) + (q.counts['running'] ?? 0) > 0);
+
+  /** Reads the queues again, after the wait, until no job in them is queued or running. */
+  async function watch(shown: Queues, signal: AbortSignal): Promise<void> {
+    let inHand: Queues | null = shown;
+    try {
+      await pollWhile(
+        async () => {
+          const first = inHand;
+          inHand = null;
+          return first ?? getQueues(signal);
+        },
+        working,
+        {
+          intervalMs: 2000,
+          maxIntervalMs: 5000,
+          signal,
+          onUpdate: (next) => {
+            if (signal.aborted || !queues) return;
+            const failedBefore = failedTotal(queues);
+            queues = next;
+            if (failedTotal(next) !== failedBefore) void loadFailed();
+          },
+        },
+      );
+    } catch (e) {
+      if (!signal.aborted) stale = e;
+    }
+  }
+
+  /** Puts a fresh answer on screen and starts the reads again from it. */
+  function show(next: Queues): void {
+    if (ctrl.signal.aborted) return;
+    watching?.abort();
+    watching = new AbortController();
+    queues = next;
+    stale = null;
+    void watch(next, watching.signal);
+  }
 
   async function loadQueues(): Promise<void> {
     try {
-      queues = await getQueues(ctrl.signal);
+      show(await getQueues(ctrl.signal));
       status = 'ready';
     } catch (e) {
       if (ctrl.signal.aborted) return;
+      if (queues) {
+        stale = e;
+        return;
+      }
       error = e;
       status = 'failed';
     }
+  }
+
+  function jobEnded(): void {
+    void loadQueues();
+    void loadFailed();
   }
 
   async function loadFailed(more = false): Promise<void> {
@@ -83,7 +148,7 @@
     if (busyQueue) return;
     busyQueue = q.queue;
     try {
-      queues = await setQueuePaused(q.queue, paused);
+      show(await setQueuePaused(q.queue, paused));
       toastStore.push({
         kind: 'success',
         text: paused ? `${q.label} paused for every library` : `${q.label} resumed`,
@@ -104,7 +169,7 @@
     const q = clearing;
     clearBusy = true;
     try {
-      queues = await clearFailedJobs(q.queue, failedCount(q));
+      show(await clearFailedJobs(q.queue, failedCount(q)));
       toastStore.success(
         `${plural(failedCount(q), 'failed job')} cleared from ${q.label}`,
       );
@@ -122,6 +187,7 @@
     busyRetry = job.id;
     try {
       const started = await retryJob(job.id);
+      retried = [started, ...retried];
       toastStore.success(`${started.label} started again`);
       await Promise.all([loadQueues(), loadFailed()]);
     } catch (e) {
@@ -133,6 +199,7 @@
 
   async function runStageNow(stage: QueueStage): Promise<void> {
     const started = await runStage(stage.stage);
+    stageJobs[stage.stage] = started;
     toastStore.success(`${started.label} started`);
     await loadQueues();
   }
@@ -147,7 +214,10 @@
   onMount(() => {
     void loadQueues();
     void loadFailed();
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+      watching?.abort();
+    };
   });
 </script>
 
@@ -170,6 +240,26 @@
       }}
     />
   {:else if queues}
+    {#if stale}
+      <div
+        class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2"
+        data-testid="queues-stale"
+      >
+        <p class="text-body text-danger-text" role="alert">
+          These queues are not being read again: {apiErrorText(stale)}
+        </p>
+        <Button size="sm" icon="refresh-cw" onclick={() => void loadQueues()}>
+          Read again
+        </Button>
+      </div>
+    {/if}
+    {#if queues.video_backlog}
+      <Section title="Video analysis">
+        <p class="text-body text-fg-2 tabular-nums" data-testid="video-backlog">
+          {queues.video_backlog.words}
+        </p>
+      </Section>
+    {/if}
     {#if queues.queues.length === 0}
       <EmptyState icon="jobs" title="No work queues" description={queues.sentence} />
     {:else}
@@ -261,9 +351,14 @@
                   {plural(s.n_missing, 'photo')} miss it
                 </p>
                 <p class="text-meta text-fg-3">
-                  Run again redoes this work for the photos that miss it, or for every
-                  photo.
+                  Run again does this work for the photos that miss it.
                 </p>
+                {#if stageJobs[s.stage]}
+                  {@const run = stageJobs[s.stage]!}
+                  {#key run.id}
+                    <FollowedJob jobId={run.id} label={run.label} onended={jobEnded} />
+                  {/key}
+                {/if}
               </div>
               <Button
                 size="sm"
@@ -280,6 +375,15 @@
     {/if}
 
     <Section title="Failed jobs">
+      {#if retried.length > 0}
+        <ul class="mb-3 flex flex-col gap-1">
+          {#each retried as run (run.id)}
+            <li>
+              <FollowedJob jobId={run.id} label={run.label} onended={jobEnded} />
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if failedError}
         <ErrorState
           title="The failed jobs did not load"

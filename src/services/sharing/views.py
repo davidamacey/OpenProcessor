@@ -36,7 +36,6 @@ from src.db.repos.project_members import owner_key_of
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import UNDATED_BUCKET, LibraryFilterSpec
 from src.domain.list_totals import TOTAL_CAP, Total
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.privacy_display import PrivacyValues, text_served
 from src.domain.redaction import outbound_action
 from src.domain.share_details import (
@@ -112,16 +111,11 @@ async def share_read(scope: ShareScope) -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def policy_of(session: AsyncSession, scope: ShareScope) -> str:
+async def location_policy(scope: ShareScope) -> str:
     """The library's location policy, read in the share's own transaction (the cached reader of the owner's
     routes binds the library by a deployment lookup, which a share actor may not make)."""
-    row = await settings_repo.get_settings(session, scope.project_id)
-    return DEFAULT_LOCATION_POLICY if row is None else row.location_policy
-
-
-async def location_policy(scope: ShareScope) -> str:
     async with share_read(scope) as session:
-        return await policy_of(session, scope)
+        return await settings_repo.location_policy_in(session, scope.project_id)
 
 
 def _source_kind(scope: ShareScope) -> tuple[str, dict[str, int]]:
@@ -330,7 +324,7 @@ async def photo_page(
         RequestRejectedError: the album is gone (the one 404).
     """
     async with share_read(scope) as session:
-        policy = await policy_of(session, scope)
+        policy = await settings_repo.location_policy_in(session, scope.project_id)
         if isinstance(scope.source, LinkPhotos):
             keys, next_cursor, total = await _link_page(
                 session, scope, scope.source.link_key, cursor, limit
@@ -391,10 +385,12 @@ def _focal_words(base: Any) -> str | None:
     return f'{words} ({equal:g} mm equivalent)' if equal is not None and equal != focal else words
 
 
-async def _place_words(session: AsyncSession, key: int, level: PlaceLevel) -> str | None:
+async def _place_words(
+    session: AsyncSession, key: int, level: PlaceLevel, policy: str
+) -> str | None:
     if level == 'none':
         return None
-    place = await place_of(session, key)
+    place = await place_of(session, key, policy)
     if place is None:
         return None
     if level == 'full':
@@ -465,7 +461,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         RequestRejectedError: the photo is not in the share or not shared now (the one 404).
     """
     async with share_read(scope) as session:
-        policy = await policy_of(session, scope)
+        policy = await settings_repo.location_policy_in(session, scope.project_id)
         level = place_level(scope.details, policy)
         key = await shared_photo_key(session, scope, image_id)
         tiles = await _tiles(session, scope, [key], base, policy)
@@ -473,7 +469,7 @@ async def photo_detail(scope: ShareScope, image_id: str, *, base: str) -> Shared
         if facts is None:
             raise not_found('photo_gone')
         position = served_position(facts['lat'], facts['lon'], level)
-        place = await _place_words(session, key, level)
+        place = await _place_words(session, key, level, policy)
         people = await _linked_people(session, scope, key)
         liked = await _liked(session, scope, key)
         readings = await shared_plate_text(session, scope, key)

@@ -196,6 +196,7 @@ const CORE_CASES: [string, string[]][] = [
       error_code: true,
       load_message: true,
       frame_engine_loaded: true,
+      task: true,
       class_names: true,
       num_classes: true,
       export_duration_seconds: true,

@@ -148,6 +148,9 @@ def test_cli_start_precreates_every_bind_mount_dir_as_the_user(tmp_path: Path) -
         'data/source',
         'cache/huggingface',
         'cache/vllm',
+        'cache/tensorrt_timing',
+        'cache/prepared',
+        'cache/engines',
         'test_images',
         'library-backup',
     ):

@@ -205,7 +205,7 @@ async def test_every_stack_read_names_its_index_and_scans_no_large_table(library
     conn, project, run = library
     with capturing() as capture:
         async with undone_session(project) as session:
-            scope = await query.library_scope(session, project, positions=False)
+            scope = await query.library_scope(session, project)
             assert scope.stack_run_id == run
             plain = query.build(scope, query.ListSpec(LibraryFilterSpec()))
             collapsed = query.ListSpec(LibraryFilterSpec(collapse_stacks=True))

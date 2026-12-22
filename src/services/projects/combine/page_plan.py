@@ -60,6 +60,9 @@ class PagePlan:
     """Photos whose image id and whose SHA-256 id both name other bytes in the target."""
     origins: Mapping[str, str] = field(default_factory=dict)
     """For a photo of ``new`` that took the SHA-256 id: its id now, to the id the source gave it."""
+    held: tuple[Matched, ...] = ()
+    """Photos another copy job already brought from this source: nothing is written, and they count
+    as duplicates whose items merged."""
 
 
 def taken_content_id(photo: SourcePhoto) -> str:
@@ -94,6 +97,7 @@ def split_page(
     taken_ids: Collection[str],
     source_slug: str,
     earlier_sources: Collection[str] = (),
+    other_jobs: Collection[tuple[int, str, str]] = (),
 ) -> PagePlan:
     """Sort a page's photos. ``held``: the target's photos by SHA-256 (``photos_by_sha256``);
     ``combined``: the ``(target photo key, origin slug, origin image id)`` rows of the held
@@ -102,11 +106,13 @@ def split_page(
     SHA-256 id and crop ids derived from it (``origins`` keeps the source's id); it fails only
     when that id is taken too;
     ``earlier_sources``: the slugs listed before this source (the creator of a held photo is the
-    earliest source that has a row for it)."""
+    earliest source that has a row for it); ``other_jobs``: the rows of ``combined`` another job
+    wrote (two parts of a send may name the same photo)."""
     new: list[SourcePhoto] = []
     duplicate: list[Matched] = []
     replayed: list[Matched] = []
     failed: list[SourcePhoto] = []
+    brought: list[Matched] = []
     origins: dict[str, str] = {}
     for photo in photos:
         found = held.get(photo.content_sha256)
@@ -121,14 +127,19 @@ def split_page(
                 new.append(renamed)
             continue
         key = found[0]
-        if (key, source_slug, photo.image_id) in combined:
+        row = (key, source_slug, photo.image_id)
+        if row in other_jobs:
+            brought.append(Matched(photo, key))
+        elif row in combined:
             by_earlier = any(k == key and slug in earlier_sources for k, slug, _ in combined)
             # the earlier run stored it under the SHA-256 id, so its items are the ones with re-derived crop ids
             stored = _with_content_id(photo) if found[1] == taken_content_id(photo) else photo
             replayed.append(Matched(stored, key, copied_here=not by_earlier))
         else:
             duplicate.append(Matched(photo, key))
-    return PagePlan(tuple(new), tuple(duplicate), tuple(replayed), tuple(failed), origins)
+    return PagePlan(
+        tuple(new), tuple(duplicate), tuple(replayed), tuple(failed), origins, tuple(brought)
+    )
 
 
 def is_box(value: object) -> bool:
@@ -212,7 +223,7 @@ def counts_of(
     merged = [m for m in (*plan.duplicate, *plan.replayed) if not m.copied_here]
     copied = [*plan.new, *(m.photo for m in plan.replayed if m.copied_here)]
     counts['images_copied'] += len(copied)
-    counts['images_duplicate'] += len(merged)
+    counts['images_duplicate'] += len(merged) + len(plan.held)
     for photo in copied:
         for item in photo.items:
             action = actions[item.keys.crop_id]
@@ -227,6 +238,13 @@ def counts_of(
                 counts['items_skipped'] += 1
             elif action.kind == 'copy':
                 counts[_ITEM_KEY[merges[item.keys.crop_id].kind]] += 1
+    for match in plan.held:
+        for item in match.photo.items:
+            action = actions[item.keys.crop_id]
+            if action.kind == 'skip':
+                counts['items_skipped'] += 1
+            elif action.kind == 'copy':
+                counts['items_merged'] += 1
     return counts
 
 

@@ -423,22 +423,48 @@ def located_captures_statement(photo_keys: Sequence[int]) -> Select[Any]:
     )
 
 
-async def located_captures(
-    session: AsyncSession, photo_keys: Iterable[int]
-) -> list[dict[str, Any]]:
-    """The located capture rows of ``photo_keys`` as ``store_states(capture=...)`` rows (every column
-    a writer may set: not ``project_id``, not a generated column, which PostgreSQL lets no statement
-    write), locked until the caller's transaction ends."""
-    keys = sorted(set(photo_keys))
-    if not keys:
-        return []
+def captures_statement(photo_keys: Sequence[int]) -> Select[Any]:
+    """The capture rows of ``photo_keys``, locked for the rewrite (the ``photo_capture`` primary
+    key)."""
+    return (
+        select(PhotoCapture)
+        .where(any_of(PhotoCapture.photo_key, photo_keys))
+        .order_by(PhotoCapture.photo_key)
+        .with_for_update()
+    )
+
+
+def _written_columns(rows: Iterable[PhotoCapture]) -> list[dict[str, Any]]:
+    """``store_states(capture=...)`` rows: every column a writer may set (not ``project_id``, not a
+    generated column, which PostgreSQL lets no statement write)."""
     columns = [
         c.key
         for c in PhotoCapture.__table__.columns
         if c.key != 'project_id' and c.computed is None
     ]
+    return [{c: getattr(row, c) for c in columns} for row in rows]
+
+
+async def captures_for_update(
+    session: AsyncSession, photo_keys: Iterable[int]
+) -> list[dict[str, Any]]:
+    """The capture rows of ``photo_keys``, locked until the caller's transaction ends."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
+    found = await session.execute(captures_statement(keys))
+    return _written_columns(found.scalars())
+
+
+async def located_captures(
+    session: AsyncSession, photo_keys: Iterable[int]
+) -> list[dict[str, Any]]:
+    """The located capture rows of ``photo_keys``, locked until the caller's transaction ends."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
     found = await session.execute(located_captures_statement(keys))
-    return [{c: getattr(row, c) for c in columns} for row in found.scalars()]
+    return _written_columns(found.scalars())
 
 
 SUMMARY_DAYS = 14

@@ -12,7 +12,6 @@ Two subcommands, both against a stack holding public sample data only:
 ``capture``
     1600-px-wide PNGs of every tool the stack ships:
 
-    * ``models.png``: ``GET /models/``, rendered as a terminal frame;
     * ``swagger.png``: the Swagger UI endpoint groups at ``/docs``;
     * ``prometheus-targets.png``: Prometheus scrape targets;
     * ``grafana-<uid>.png``: each provisioned Grafana dashboard (dark theme,
@@ -26,7 +25,9 @@ Two subcommands, both against a stack holding public sample data only:
     either, the Grafana captures are skipped.
 
 Every URL is refused if its port is in 4600-4799 (ports reserved for
-non-public stacks). Needs Playwright with Chromium inside a venv.
+non-public stacks). ``--round-install-base PORT`` names a release round's own
+install instead: then every URL must be one of its 20 ports on this host.
+Needs Playwright with Chromium inside a venv.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ from typing import TYPE_CHECKING, Any
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from capture_hero_frames import _guard_api, _multipart, _terminal_html
+from capture_hero_frames import _guard_api, _multipart
 
 from scripts.lib import api_auth
 
@@ -60,6 +61,10 @@ if TYPE_CHECKING:
 WIDTH = 1600
 MANIFEST = Path(__file__).resolve().parents[1] / 'datasets/manifests/coco_va_200.json'
 COCO_HOST = 'http://images.cocodataset.org'
+# The default stack's ports, and the size of the block a release round gives one install
+# (scripts/test/lib/round_preflight.sh).
+DEFAULT_STACK_PORTS = range(4600, 4620)
+INSTALL_PORTS = 20
 # Read-only routes only; /embed/image is read-only.
 TRAFFIC_ROUTES = [
     '/detect',
@@ -158,27 +163,6 @@ def _shot(page: Page, path: Path, full_page: bool = False) -> None:
     print(f'wrote {path}')
 
 
-def capture_models(page: Page, api: str, out: Path, auth: dict[str, str]) -> None:
-    models = _get_json(f'{api}/models/', headers=auth).get('models', [])
-    # Loaded models first; the rest are in the repository but not loaded
-    # (Triton runs in explicit model-control mode).
-    models.sort(key=lambda m: (m.get('status') != 'READY', m.get('name', '')))
-    keys = ('name', 'status', 'backend', 'max_batch_size')
-    lines = [
-        ('comment', f'# API={api}  (Triton models behind the API, public sample stack)'),
-        (
-            'cmd',
-            "curl -s $API/models/ | jq -c '.models[] | {name, status, backend, max_batch_size}'",
-        ),
-    ]
-    lines += [('out', json.dumps({k: m.get(k) for k in keys})) for m in models]
-    term = out / '_terminal.html'
-    term.write_text(_terminal_html(lines, title='OpenProcessor API: Triton model status'))
-    page.goto(term.resolve().as_uri(), wait_until='load')
-    _shot(page, out / 'models.png')
-    term.unlink(missing_ok=True)
-
-
 def capture_swagger(page: Page, api: str, out: Path) -> None:
     page.goto(f'{api}/docs', wait_until='networkidle')
     page.wait_for_selector('.opblock-tag')
@@ -213,7 +197,7 @@ GRAFANA_LOADING = (
 
 # Per dashboard, the panel title where a 1600x1000 "focus" crop starts:
 # the most informative region for the docs and the hero GIF.
-GRAFANA_FOCUS = {'yolo-triton-unified': 'Model Track Throughput Comparison'}
+GRAFANA_FOCUS = {'engine-unified': 'Model Track Throughput Comparison'}
 
 
 def _wait_for_panels(page: Page, timeout_s: float = 90.0, settle_ms: int = 4000) -> None:
@@ -336,7 +320,6 @@ def capture(args: argparse.Namespace) -> None:
                 viewport={'width': WIDTH, 'height': 1000}, color_scheme='dark'
             ).new_page()
 
-        capture_models(fresh(), args.api, out, api_auth.headers_for(args.api, args))
         capture_swagger(fresh(), args.api, out)
         if args.prometheus:
             capture_prometheus(fresh(), args.prometheus, out)
@@ -347,7 +330,25 @@ def capture(args: argparse.Namespace) -> None:
         browser.close()
 
 
-def main() -> int:
+def _guard(url: str, round_base: int | None) -> None:
+    """Refuse a stack that may hold data that is not public."""
+    if round_base is None:
+        _guard_api(url)
+        return
+    block = range(round_base, round_base + INSTALL_PORTS)
+    if block.start < DEFAULT_STACK_PORTS.stop and DEFAULT_STACK_PORTS.start < block.stop:
+        sys.exit(
+            f'refusing --round-install-base {round_base}: it covers ports of the default stack'
+        )
+    parts = urllib.parse.urlsplit(url)
+    if parts.hostname not in ('localhost', '127.0.0.1') or parts.port not in block:
+        sys.exit(
+            f'refusing to capture from {url}: not a port of the round install at {round_base} '
+            'on this host'
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
@@ -360,19 +361,25 @@ def main() -> int:
     t.add_argument('--cache', type=Path, default=Path('cache/docs-hero'))
     c = sub.add_parser('capture', help='screenshot every tool')
     c.add_argument('--api', required=True)
-    api_auth.add_api_key_argument(c)
     c.add_argument('--prometheus')
     c.add_argument('--grafana')
     c.add_argument('--mlflow')
     c.add_argument('--minutes', type=int, default=5, help='Grafana time range, in minutes')
     c.add_argument('--out', type=Path, required=True)
-    args = ap.parse_args()
+    for command in (t, c):
+        command.add_argument(
+            '--round-install-base',
+            type=int,
+            metavar='PORT',
+            help='capture the release-round install whose ports start at PORT, on this host only',
+        )
+    args = ap.parse_args(argv)
 
     for name in ('api', 'prometheus', 'grafana', 'mlflow'):
         url = getattr(args, name, None)
         if url:
             url = url.rstrip('/')
-            _guard_api(url)
+            _guard(url, args.round_install_base)
             setattr(args, name, url)
     if args.cmd == 'traffic':
         traffic(

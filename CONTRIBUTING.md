@@ -133,7 +133,8 @@ tests that each run the real installer script for seconds. The default `load` mo
 contiguous block of the collection and cannot take a block back, so the installer folder ended up on two
 workers while the other fourteen were idle; one run took 86 minutes at `-n 16` and was still going, replaying
 the schedulers on its per-test times gives 4,562 s for `load` against 2,260 s for `worksteal` (2,117 s is the
-floor, total test seconds over workers). Measured on a 16-core slice of the tier, `-n 16` was as fast as `-n 24` and
+floor, total test seconds over workers). So a run that gives `-n` and names no `--dist` gets `worksteal`
+(`tests/fixtures/db_xdist_grouping.py`); name `--dist load` to get xdist's own default. Measured on a 16-core slice of the tier, `-n 16` was as fast as `-n 24` and
 `-n 8` took about 1.7 times longer, so give a worker to every core and no more: each extra worker collects the
 whole tree again (about two minutes of CPU) before it runs a test. Do not use `worksteal` with `-m db`: it splits
 a module over workers, and each rebuilds the module's seed (the db tier keeps `loadfile` on its own, see below).
@@ -516,7 +517,11 @@ ratchet as the Python (`check-duplication`, baseline only shrinks); the RustSec 
 CI runs the same gates once in the job `native`, and the `pre-commit` job skips those hooks.
 The hooks `cargo-clippy`, `cargo-doc` and `cargo-test` run on the crates a commit changes plus the crates that depend on
 them (`scripts/dev/native_cargo_scoped.sh`, which asks `scripts/codegen/cargo_affected.py`; reverse dependencies come from
-`cargo metadata`); a change to `Cargo.lock`, the workspace `Cargo.toml`, a toolchain file, `.cargo/` or an engine file no crate
+`cargo metadata`, a dev-dependency edge selects the crate that declares it and is not followed further, and the files one
+crate reads from another without a dependency are listed in that script). The `cargo-test` hook runs the tests with
+`cargo nextest run` and then the doc tests with `cargo test --doc`, so a commit that touches `engine/` needs
+`cargo-nextest` at the version in `engine/.config/nextest.toml`; `NEXTEST_TEST_THREADS` sets its thread count (default
+16). nextest runs each test in its own process, and the job `native` still runs `cargo test`. A change to `Cargo.lock`, the workspace `Cargo.toml`, a toolchain file, `.cargo/` or an engine file no crate
 owns, and a merge commit whose diff against its first parent cannot be read, run the whole workspace (a merge is scoped by that diff, not by the files pre-commit passes, which include the mainline's earlier changes). Nothing is skipped: the job `native` and the
 wave run the whole workspace, and `OP_CARGO_SCOPE=workspace` makes a local run do the same (plan
 [11](docs/design/v080_rust/11_build_test_once_plan.md) section 2.2).

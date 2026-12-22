@@ -50,7 +50,7 @@ class _FakeTritonClient:
         self.ready_checks: list[str] = []
         self.infer_calls: list[tuple[str, list[int], str]] = []
 
-    def is_model_ready(self, model_name: str) -> bool:
+    def is_model_ready(self, model_name: str, client_timeout: float | None = None) -> bool:
         self.ready_checks.append(model_name)
         return self.ready
 

@@ -12,18 +12,25 @@ promote one. In Cropwright this is **Settings, Presets and embedding spaces, Emb
 [Embedding spaces in Cropwright](../cropwright/user-guide/embedding-spaces.md). Every route
 below sits under `http://localhost:4603/curation/projects/<slug>`; `B` is that base URL.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
 ```bash
-curl -s "$B/embedding/spaces?target=item"                    # live and retired spaces
-curl -s "$API/curation/embedding/models"                     # encoders this deployment can serve
-curl -s -X POST "$B/embedding/spaces" -H 'content-type: application/json' \
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
+```bash
+curl -s -H "$AUTH" "$B/embedding/spaces?target=item"                    # live and retired spaces
+curl -s -H "$AUTH" "$API/curation/embedding/models"                     # encoders this deployment can serve
+curl -s -H "$AUTH" -X POST "$B/embedding/spaces" -H 'content-type: application/json' \
   -H 'Idempotency-Key: try-12345678' \
   -d '{"model_key":"mobileclip2_s2","model_version":1,"target":"item"}'   # register and start the build
-curl -s "$B/embedding/reindex-runs/RUN_ID"                   # build progress
-curl -s -X POST "$B/embedding/spaces/SPACE_KEY/build?target=item" -H 'content-type: application/json' \
+curl -s -H "$AUTH" "$B/embedding/reindex-runs/RUN_ID"                   # build progress
+curl -s -H "$AUTH" -X POST "$B/embedding/spaces/SPACE_KEY/build?target=item" -H 'content-type: application/json' \
   -d '{"mode":"backfill","batch_size":64}'                   # restart a failed build or backfill
-curl -s -X POST "$B/embedding/spaces/SPACE_KEY/promote?target=item"   # make it the primary
-curl -s -X POST "$B/embedding/spaces/SPACE_KEY/retire?target=item"   # retire a non-primary space
-curl -s -X POST "$B/embedding/reindex-runs/RUN_ID/cancel?abandon=false"   # stop a build
+curl -s -H "$AUTH" -X POST "$B/embedding/spaces/SPACE_KEY/promote?target=item"   # make it the primary
+curl -s -H "$AUTH" -X POST "$B/embedding/spaces/SPACE_KEY/retire?target=item"   # retire a non-primary space
+curl -s -H "$AUTH" -X POST "$B/embedding/reindex-runs/RUN_ID/cancel?abandon=false"   # stop a build
 ```
 
 Each space of the list carries `run_id`, `run_mode` and `run_status` (the job status) of its newest

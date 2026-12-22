@@ -60,6 +60,10 @@ async def _through_db_outage[T](write: Callable[[], Awaitable[T]]) -> T:
     raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
 
 
+TIME_LIMIT_CANCEL = 'time_limit'
+"""The message of the cancel the job's own soft time limit sends its handler: ``CancelledError`` carries it,
+so a handler can tell the limit, which ends the job, from a shutdown, which only interrupts it."""
+
 ClientFactory = Callable[[], Awaitable[Any]]
 """Builds one client inside the task's loop; the wrapper closes it (``aclose`` or ``close``)."""
 
@@ -158,7 +162,7 @@ class JobContext:
         if not stored:
             self._beat.lost.set()
             return
-        self._beat.pause_requested.set()
+        self._beat.own_pause()
 
     # --- fenced writes ---------------------------------------------------------------------
 

@@ -31,6 +31,8 @@ UP_CHECKPOINT_URL=https://github.com/ultralytics/assets/releases/download/v8.3.0
 UP_CHECKPOINT_SHA256=85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5
 UP_CLASSES=80
 UP_PROFILE=acc-raw-up
+# A custom share address needs a password (0.7.0 and now). A public test value.
+UP_SHARE_PASSWORD=acceptance-share-passphrase
 UP_RAW_NOTE='"output": "raw" removed from detector 2'
 UP_PRELOAD_DEFAULT=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder
 UP_RUN_DIR=/var/lib/openprocessor/training_runs/acc-legacy
@@ -224,19 +226,38 @@ upgrade_seed_searches() {
     ev "old install: text search top five ${text}; image search (like ${example}) top five ${image}"
 }
 
+# upgrade_share_visit SLUG LINK: a visitor opens the custom address and gives the password, as the product's page
+# does: two public posts that the cross-site rule judges (Sec-Fetch-Site, src/core/csrf.py), the second with the
+# cookie the first answered (read from its header: the cookie is Secure and the stack may be plain http).
+upgrade_share_visit() {
+    local slug="$1" link="$2" headers cookie
+    local -a post=(-H 'Content-Type: application/json' -H 'Sec-Fetch-Site: same-origin')
+    headers="$(mktemp "$WORKDIR/share.headers.XXXXXX")"
+    api POST /curation/s/open "${post[@]}" -D "$headers" --data "$(jq -nc --arg s "$slug" '{slug:$s}')"
+    [[ "$HTTP_CODE" == 200 ]] || fail "the share link ${slug} answers HTTP ${HTTP_CODE}: $(snippet)"
+    [[ "$(jqb '.link_id')" == "$link" ]] || fail "the share link ${slug} opens as $(jqb '.link_id'), not ${link}"
+    cookie="$(sed -n -E 's/^set-cookie: (__Host-op_link_[^;]*);.*/\1/Ip' "$headers" | head -n 1)"
+    rm -f -- "$headers"
+    [[ "$(jqb '.needs_password')" == true && -n "$cookie" ]] \
+        || fail "the share link ${slug} did not ask for its password: $(snippet)"
+    api POST "/curation/s/${link}/password" "${post[@]}" -b "$cookie" \
+        --data "$(jq -nc --arg p "$UP_SHARE_PASSWORD" '{password:$p}')"
+    [[ "$HTTP_CODE" == 200 && "$(jqb '.needs_password')" == false ]] \
+        || fail "the share link ${slug} does not take its 0.7.0 password: HTTP ${HTTP_CODE}: $(snippet)"
+}
+
 upgrade_seed_share() {
     local lib_api="$1" slug="${SLUG}-shr" ids link
     ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_library_top "$lib_api")")"
-    api_json POST "${lib_api}/library/shares/links" "$(jq -nc --arg s "$slug" --argjson ids "$ids" '
-        {target:"photos", image_ids:$ids, details:"keep", slug:$s, title:"acceptance upgrade", allow_download:true}')"
+    api_json POST "${lib_api}/library/shares/links" "$(jq -nc --arg s "$slug" --arg p "$UP_SHARE_PASSWORD" \
+        --argjson ids "$ids" '{target:"photos", image_ids:$ids, details:"keep", slug:$s, password:$p,
+            title:"acceptance upgrade", allow_download:true}')"
     expect 200 201
     link="$(jqb '.link.link_id')"
-    api_json POST /curation/s/open "$(jq -nc --arg s "$slug" '{slug:$s}')"
-    expect 200
-    [[ "$(jqb '.link_id')" == "$link" ]] || fail "the old install opens the share link ${slug} as $(jqb '.link_id'), not ${link}"
+    upgrade_share_visit "$slug" "$link"
     st_set upgrade_share_slug "$slug"
     st_set upgrade_share_link "$link"
-    ev "old install: share link ${slug} (${link}) created and opens"
+    ev "old install: share link ${slug} (${link}) created, opens and takes its password"
 }
 
 # 0.7.0 shape of a phone's report: no pass fields.
@@ -391,7 +412,7 @@ carry_env() {
     for line in OP_TRITON_PRELOAD "${UP_OLD_ENV[@]%%=*}"; do
         env_has_name "$line" "$old" || fail ".env.pre-0.8.0 has no ${line} line: it is not the old file"
     done
-    for key in OP_TRITON_PRELOAD OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT OP_REGION_DETECTION_PLATE_TEXT; do
+    for key in OP_TRITON_PRELOAD OP_TRITON_ON_DEMAND OP_MODEL_ON_DEMAND OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT OP_REGION_DETECTION_PLATE_TEXT; do
         ! env_has_name "$key" "$env" || fail "the upgraded .env still has ${key}: the upgrade must rename or remove it"
     done
     # A renamed value lives under its new name in the file that held it: .install/managed.env when the installer
@@ -402,7 +423,7 @@ carry_env() {
     in_managed="$(grep -E '^OP_MODEL_PRELOAD=' "$managed" 2> /dev/null | tail -n 1 || true)"
     [[ -n "$in_env" || -n "$in_managed" ]] || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env or .install/managed.env"
     [[ -z "$in_env" || "$in_env" != "$in_managed" ]] || fail "OP_MODEL_PRELOAD is the same line in .env and .install/managed.env: the computed 0.7.0 value became a person's override"
-    for key in OP_TRITON_PRELOAD OP_TRITON_IMAGE TRITON_GPU_ID SEGMENTER_INSTANCES; do
+    for key in OP_TRITON_PRELOAD OP_TRITON_ON_DEMAND OP_MODEL_ON_DEMAND OP_TRITON_IMAGE TRITON_GPU_ID SEGMENTER_INSTANCES; do
         ! env_has_name "$key" "$managed" || fail "the upgraded .install/managed.env still has ${key}: every container loads it and refuses a retired name"
     done
     # OP_REGION_DETECTION_IDENTITY_TEXT is renamed to OP_REGION_DETECTION_PLATE_TEXT, which then moves into the region
@@ -504,14 +525,12 @@ carry_share() {
     local slug link lib_api="$1"
     slug="$(st_get upgrade_share_slug)"
     link="$(st_get upgrade_share_link)"
-    api_json POST /curation/s/open "$(jq -nc --arg s "$slug" '{slug:$s}')"
-    [[ "$HTTP_CODE" == 200 ]] || fail "the share link ${slug} made in 0.7.0 answers HTTP ${HTTP_CODE} after the upgrade: $(snippet)"
-    [[ "$(jqb '.link_id')" == "$link" ]] || fail "the share link ${slug} opens as $(jqb '.link_id') after the upgrade, not ${link}"
+    upgrade_share_visit "$slug" "$link"
     api GET "${lib_api}/library/shares/links"
     expect 200
     [[ "$(jqa --arg l "$link" '[.links[] | select(.link_id == $l and .state == "active")] | length')" == 1 ]] \
         || fail "the share link ${link} is not listed as active after the upgrade"
-    ev "share: link ${slug} still opens and is listed active"
+    ev "share: link ${slug} still opens with its password and is listed active"
 }
 
 carry_phone() {

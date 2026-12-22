@@ -140,6 +140,8 @@ async def test_a_missing_model_fails_at_once_with_its_name_and_reason() -> None:
         await run(work, States(MISSING), reporter, clock)
     assert failed.value.code == 'model_unavailable'
     assert 'yolo (MISSING): not in the Triton repository' in str(failed.value)
+    # the same words the CLI's wait ends with (scripts/lib/api_ready.sh)
+    assert str(failed.value).endswith('. Repair them with ./openprocessor models repair')
     assert (work.calls, clock.slept) == (1, [])
 
 
@@ -360,13 +362,12 @@ async def test_models_still_loading_are_waited_for_before_anything_is_loaded() -
 async def test_the_state_lists_the_on_demand_models_that_are_not_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a')
     monkeypatch.setattr(model_wait, 'required_model_names', lambda: ['a', 'b', 'c'])
     index = [
         {'name': 'a', 'state': 'READY', 'reason': ''},
-        {'name': 'b', 'state': 'UNAVAILABLE', 'reason': 'unloaded'},
-        {'name': 'c', 'state': 'UNAVAILABLE', 'reason': 'failed to load: bad plan'},
+        {'name': 'b', 'version': '1', 'state': 'UNAVAILABLE', 'reason': 'unloaded'},
+        {'name': 'c', 'version': '1', 'state': 'UNAVAILABLE', 'reason': 'failed to load: bad plan'},
     ]
     monkeypatch.setattr(model_wait, 'ModelControlService', lambda: _Index(index))
     state = await read_models_state()

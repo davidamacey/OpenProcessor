@@ -661,7 +661,10 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 17',
     ),
     'memory_title_drafts': (
-        'the title drafts route, and the use and dismiss routes (lane L-HN); the erasure of its memory removes it',
+        (
+            'the title drafts route, and the use and dismiss routes (lane L-HN); the erasure of its memory removes it, as '
+            'does the retitle after a tightened location policy'
+        ),
         "the title requests of a phone and the memory's detail (lane L-HN)",
         'chapter 17',
     ),

@@ -18,7 +18,8 @@ source "${_BIND_DIRS_SH_DIR}/weights_move.sh"
 
 # --- The model cache: OP_MODEL_CACHE_DIR --------------------------------------
 # One host folder holds the Hugging Face hub cache (<dir>/huggingface), the vLLM cache (<dir>/vllm),
-# the source weights (<dir>/pytorch_models) and the TensorRT timing caches (<dir>/tensorrt_timing); installs that name the same folder share one copy.
+# the source weights (<dir>/pytorch_models) and what the engine builds keep (<dir>/tensorrt_timing, <dir>/prepared,
+# <dir>/engines); installs that name the same folder share one copy.
 # docker-compose.yml mounts the same paths (tests/compose/test_model_cache_mounts.py): with no
 # setting <dir> is ./cache, so the weights are ./cache/pytorch_models (0.7.0 kept them in
 # ./pytorch_models: model_cache_move_weights moves that folder once). The SAM 3 files of the segmenter tier are
@@ -66,17 +67,22 @@ model_cache_sam3_dir() {
     _model_cache_path "$1" "${set:-cache}/sam3"
 }
 
-# The builder's timing caches of the TensorRT engines (plan 09 section 4.2), written by `engine-build`.
-model_cache_timing_dir() {
-    local set
+# model_cache_engine_dirs ROOT: the folders `engine-build` keeps between runs, one per line: the timing caches
+# (plan 09 section 4.2), the prepared graphs and the built engines.
+model_cache_engine_dirs() {
+    local set name
     set="$(model_cache_setting "$1")"
-    _model_cache_path "$1" "${set:-cache}/tensorrt_timing"
+    for name in tensorrt_timing prepared engines; do
+        _model_cache_path "$1" "${set:-cache}/${name}"
+    done
 }
 
-# model_cache_make_dirs ROOT: create the five folders as the invoking user.
+# model_cache_make_dirs ROOT: create the folders above as the invoking user.
 model_cache_make_dirs() {
     local dir
-    for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")" "$(model_cache_sam3_dir "$1")" "$(model_cache_timing_dir "$1")"; do
+    local -a dirs
+    mapfile -t dirs < <(model_cache_engine_dirs "$1")
+    for dir in "$(model_cache_hub_dir "$1")" "$(model_cache_vllm_dir "$1")" "$(model_cache_weights_dir "$1")" "$(model_cache_sam3_dir "$1")" "${dirs[@]}"; do
         mkdir -p -- "$dir" || {
             log_error "cannot create ${dir} (OP_MODEL_CACHE_DIR)"; return 1
         }

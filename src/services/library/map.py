@@ -16,7 +16,7 @@ from src.config.project_context import project_api_base
 from src.db.repos import library_map_reads as reads, library_track_reads as track_reads, photo_reads
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY, snap_box
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places, snap_box
 from src.schemas.curation.map import (
     LibraryMapRoutesQuery,
     MapCellCollection,
@@ -29,7 +29,7 @@ from src.schemas.curation.map import (
 from src.services.curation import map_cells
 from src.services.library import query, timeline
 from src.services.library.exclusion_filters import view_filter
-from src.services.library.metadata.tracks import parse_bound, track_card
+from src.services.library.metadata.tracks import parse_bound, track_card, track_row_within
 from src.services.privacy.redact_boxes import surface_styles
 
 
@@ -177,7 +177,8 @@ async def library_map_routes(
 ) -> MapRouteCollection:
     """The tracks of the library in view as lines, and a marker for each video that has a track: the
     stored simplified lines, newest first, at most :data:`ROUTES_MAX`. A track an exclusion rule covers
-    is left out whole; under ``drop`` nothing is stored and nothing is served.
+    is left out whole; under ``drop`` nothing is served, and under ``store_coarse`` the lines and the
+    viewport are rounded, whatever is still stored.
 
     Raises:
         ValueError: ``from`` or ``to`` is not a UTC date or date-time.
@@ -186,7 +187,8 @@ async def library_map_routes(
     time_to = parse_bound(q.to, end=True)
     async with project_tx(session, project_id):
         scope = await query.library_scope(session, project_id)
-        if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
+        policy = scope.location_policy or DEFAULT_LOCATION_POLICY
+        if not serves_places(policy):
             return MapRouteCollection(features=[])
         view = await view_filter(session, project_id)
         rows = await track_reads.map_routes(
@@ -194,12 +196,14 @@ async def library_map_routes(
             project_id,
             time_from=time_from,
             time_to=time_to,
-            box=box,
+            box=None if box is None else snap_box(box, policy),
             limit=ROUTES_MAX + 1,
             view=view.tracks,
             view_params=view.params,
         )
     return MapRouteCollection(
-        features=[f for row in rows[:ROUTES_MAX] for f in _route_features(row)],
+        features=[
+            f for row in rows[:ROUTES_MAX] for f in _route_features(track_row_within(row, policy))
+        ],
         truncated=len(rows) > ROUTES_MAX,
     )

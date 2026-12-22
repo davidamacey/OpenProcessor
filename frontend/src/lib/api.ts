@@ -15,6 +15,7 @@
  * All endpoint URL patterns come from Section "Phase 2D" of the v7 plan.
  */
 
+import { fetchWithProgress, type UploadProgress } from '$lib/api_xhr';
 import {
   ApiError,
   RegionProfileUnavailableError,
@@ -300,6 +301,8 @@ export interface ApiFetchOptions {
   /** A GLOBAL route (`/projects*`, global `/health`): never dropped as
    *  stale when the active project changes mid-request. */
   global?: boolean;
+  /** Report how much of the body has been sent (the request then goes by XMLHttpRequest). */
+  onUploadProgress?: UploadProgress;
 }
 
 /** Bodies the browser types itself (a multipart boundary, a form encoding, a blob's own type):
@@ -384,7 +387,13 @@ export async function apiFetch<T>(
   const maxAttempts =
     method === 'GET' || method === 'HEAD' ? RETRY_DELAYS_MS.length + 1 : 1;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const result = await attemptFetch<T>(url, init, signal, assertFresh);
+    const result = await attemptFetch<T>(
+      url,
+      init,
+      signal,
+      assertFresh,
+      opts.onUploadProgress,
+    );
     if ('value' in result) return result.value;
     lastError = result.error;
     // A retry after the project changed would fetch the OLD project's
@@ -427,14 +436,18 @@ async function attemptFetch<T>(
   init: RequestInit,
   signal: AbortSignal | undefined,
   assertFresh: () => void,
+  onUploadProgress: UploadProgress | undefined,
 ): Promise<AttemptResult<T>> {
   let retryAfterMs: number | null = null;
   try {
-    const res = await fetch(url, {
+    const request: RequestInit = {
       ...init,
       signal: signal ?? init.signal ?? null,
       headers: requestHeaders(init),
-    });
+    };
+    const res = await (onUploadProgress
+      ? fetchWithProgress(url, request, onUploadProgress)
+      : fetch(url, request));
     assertFresh();
     if (res.ok) return { value: await readOkBody<T>(res, assertFresh) };
     const body = await readErrorBody(res);

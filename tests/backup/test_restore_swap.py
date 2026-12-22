@@ -11,7 +11,7 @@ from __future__ import annotations
 import tempfile
 import uuid
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -20,6 +20,7 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.exc import OperationalError
 
+from src.clients.restic import ResticFailedError
 from src.config.database import MAINTENANCE_DATABASE
 from src.domain import backup_policy as policy
 from src.domain.maintenance import REASON_RESTORE_STOPPED, RestoreJournal, words
@@ -63,6 +64,7 @@ class World:
     renames: list[tuple[str, str]] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)
     rollbacks: list[str | None] = field(default_factory=list)
+    resumed: list[tuple[list[Any], bool]] = field(default_factory=list)
     kept: list[KeptFacts] = field(default_factory=list)
     fail: dict[str, int] = field(default_factory=dict)
     sessions_stay: bool = False
@@ -161,6 +163,10 @@ class FakeCluster:
         return 1000 if name == LIVE else 2000
 
 
+def writer_held() -> bool:
+    return maintenance_state.load(maintenance_state.state_path()) is not None
+
+
 def _deps(world: World) -> swap.SwapDeps:
     def stop_work() -> int:
         world.tick('stop_work')
@@ -179,6 +185,9 @@ def _deps(world: World) -> swap.SwapDeps:
         world.rollbacks.append(code)
         world.tick('record_rollback')
 
+    def resume(paused: Any) -> None:
+        world.resumed.append((list(paused), writer_held()))
+
     return swap.SwapDeps(
         live=LIVE,
         cluster=FakeCluster(world),
@@ -188,6 +197,7 @@ def _deps(world: World) -> swap.SwapDeps:
         restore_files=step('files'),
         start_health=step('health'),
         record_rollback=record,
+        resume=resume,
         sleep=world.sleep,
         clock=lambda: world.clock,
     )
@@ -225,7 +235,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     return w
 
 
-def _prepared(state_file: Path) -> RestoreJournal:
+def _prepared(state_file: Path, **more: Any) -> RestoreJournal:
     journal = RestoreJournal(
         run_id=RUN_ID,
         target_id=TARGET_ID,
@@ -234,6 +244,7 @@ def _prepared(state_file: Path) -> RestoreJournal:
         restore_db=RESTORE,
         before_db=BEFORE,
         updated_at='2026-12-01T03:00:00+00:00',
+        **more,
     )
     writer.enter('read_only', 'restore', RUN_ID, journal=journal)
     return journal
@@ -406,6 +417,15 @@ def test_a_job_still_running_stops_the_restore_with_its_code_and_swaps_nothing(
     assert world.calls.get('allow', 0) == 0
     assert world.slept >= policy.DRAIN_S + policy.QUIESCE_S
     assert not state_file.exists()
+
+
+def test_a_swap_that_rolls_back_resumes_what_the_drain_paused_after_maintenance_ends(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file, paused_jobs=[('a-job', None)])
+    world.running = 1
+    assert swap.run(_deps(world)) == 'rolled_back'
+    assert world.resumed == [([('a-job', None)], False)]
 
 
 def test_a_long_wait_rewrites_the_journal_so_the_stall_tick_does_not_send_a_second_executor(
@@ -719,6 +739,34 @@ def test_an_undo_brings_the_kept_library_back_and_drops_the_restored_one(state_f
 
 def test_a_restore_journal_is_not_an_undo(state_file: Path) -> None:
     assert not swap.is_undo(_prepared(state_file), LIVE)
+
+
+def _repository_away(world: World) -> swap.SwapDeps:
+    def away(journal: RestoreJournal) -> None:
+        raise ResticFailedError('the repository cannot be listed', exit_code=1)
+
+    return replace(_deps(world), reconcile=away)
+
+
+def test_an_undo_ends_maintenance_while_the_backup_place_is_away(state_file: Path) -> None:
+    w = _undo_world()
+    _undo_prepared()
+    assert swap.run(_repository_away(w)) == 'done'
+    assert w.dbs == {LIVE: True}
+    assert not state_file.exists()
+    assert w.calls['files'] == 1
+
+
+def test_a_restore_waits_offline_while_the_backup_place_is_away(state_file: Path) -> None:
+    w = World()
+    _prepared(state_file)
+    with pytest.raises(swap.SwapStoppedError) as raised:
+        swap.run(_repository_away(w))
+    assert raised.value.step == swap.STEP_RECONCILE
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.state.level == 'offline'
+    assert w.calls.get('files', 0) == 0
 
 
 @pytest.mark.parametrize('crash_at', range(1, 40, 3))

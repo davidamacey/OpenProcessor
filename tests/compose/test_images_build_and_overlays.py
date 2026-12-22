@@ -2,14 +2,9 @@
 
 from __future__ import annotations
 
-import json
-import shutil
-import subprocess
-
-import pytest
 import yaml
 
-from compose._helpers import COMPOSE_PATH, REPO_ROOT, _load_yaml, _services, overlay
+from compose._helpers import REPO_ROOT, _load_yaml, _services, overlay
 
 
 # =============================================================================
@@ -209,69 +204,3 @@ def test_gpu_arbiter_overlay_exists_and_mounts_docker_socket() -> None:
     # an opt-in overlay).
     base_mounts = [str(v) for v in (_services()['api-py'].get('volumes') or [])]
     assert not any('docker.sock' in m for m in base_mounts), base_mounts
-
-
-GPU_CLUSTERING_OVERLAY = overlay('gpu-clustering')
-
-
-def test_gpu_clustering_overlay_touches_only_the_auto_label_worker() -> None:
-    services = _load_yaml(GPU_CLUSTERING_OVERLAY)['services']
-    assert set(services) == {'curation-auto-label-worker'}
-    assert 'curation-auto-label-worker' in _load_yaml(COMPOSE_PATH)['services']
-    worker = services['curation-auto-label-worker']
-    (device,) = worker['deploy']['resources']['reservations']['devices']
-    assert device['device_ids'] == ['${OP_CLUSTER_GPU_DEVICE:-0}']
-    assert 'NVIDIA_VISIBLE_DEVICES=${OP_CLUSTER_GPU_DEVICE:-0}' in worker['environment']
-
-
-@pytest.mark.skipif(shutil.which('docker') is None, reason='no docker CLI')
-def test_gpu_clustering_overlay_renders_one_pinned_device() -> None:
-    result = subprocess.run(
-        [
-            'docker',
-            'compose',
-            '-f',
-            str(COMPOSE_PATH),
-            '-f',
-            str(GPU_CLUSTERING_OVERLAY),
-            '--profile',
-            'curation',
-            'config',
-            '--format',
-            'json',
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-        env={
-            'PATH': '/usr/bin:/bin:/usr/local/bin',
-            'HOME': str(REPO_ROOT),
-            'OP_CLUSTER_GPU_DEVICE': '2',
-        },
-    )
-    if 'docker: unknown command' in result.stderr or 'is not a docker command' in result.stderr:
-        pytest.skip('docker compose plugin unavailable')
-    assert result.returncode == 0, result.stderr
-    worker = json.loads(result.stdout)['services']['curation-auto-label-worker']
-    (device,) = worker['deploy']['resources']['reservations']['devices']
-    assert device['device_ids'] == ['2']
-    assert worker['environment']['NVIDIA_VISIBLE_DEVICES'] == '2'
-    assert worker['runtime'] == 'nvidia'
-
-
-@pytest.mark.skipif(shutil.which('make') is None, reason='no make')
-def test_cluster_make_targets_recreate_only_the_worker() -> None:
-    def dry_run(target: str) -> str:
-        return subprocess.run(
-            ['make', '-n', target],
-            check=True,
-            capture_output=True,
-            text=True,
-            cwd=REPO_ROOT,
-        ).stdout
-
-    gpu, cpu = dry_run('cluster-gpu'), dry_run('cluster-cpu')
-    assert '-f deploy/compose/docker-compose.gpu-clustering.yml' in gpu
-    assert 'deploy/compose/docker-compose.gpu-clustering.yml' not in cpu
-    for out in (gpu, cpu):
-        assert '--no-deps --force-recreate curation-auto-label-worker' in out

@@ -256,6 +256,8 @@ export interface ExportTaskStatus {
   error_code?: string | null;
   load_message?: string | null;
   frame_engine_loaded?: boolean;
+  /** The task read from the model's head; null until the conversion finished. */
+  task?: string | null;
   class_names?: string[] | null;
   num_classes?: number | null;
   export_duration_seconds?: number | null;

@@ -10,6 +10,13 @@ the API reads and writes it. This page covers the project settings document, the
 route that lists every model choice, and cloning settings between projects. Examples assume
 `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Config store.** Per-project versioned documents: prompt packs, region profiles, ingest
@@ -27,7 +34,7 @@ route that lists every model choice, and cloning settings between projects. Exam
 ## Read and write settings
 
 ```bash
-curl -s "$API/curation/projects/cars/settings"
+curl -s -H "$AUTH" "$API/curation/projects/cars/settings"
 ```
 
 ```json
@@ -42,7 +49,7 @@ document. `updated_by` is the public id of the person who last saved the setting
 Update with a partial body; only present axes change, and `null` clears one:
 
 ```bash
-curl -s -X PUT "$API/curation/projects/cars/settings" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X PUT "$API/curation/projects/cars/settings" -H 'Content-Type: application/json' \
   -d '{"defaults": {"sort": "uncertainty", "detection_profile": "vehicle_wheel"}}'
 ```
 
@@ -64,8 +71,8 @@ every part passes.
 One call returns every choice a configuration form needs:
 
 ```bash
-curl -s "$API/curation/projects/cars/config/vocabulary"
-curl -s "$API/curation/projects/cars/config/vocabulary?include_other_projects=true"
+curl -s -H "$AUTH" "$API/curation/projects/cars/config/vocabulary"
+curl -s -H "$AUTH" "$API/curation/projects/cars/config/vocabulary?include_other_projects=true"
 ```
 
 | Field | Content |
@@ -103,7 +110,7 @@ not settable, `reason`:
 Copy configuration into an existing `active` project; a clone is a starting point, never a merge:
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/clone_settings" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/clone_settings" -H 'Content-Type: application/json' \
   -d '{"from": "default", "axes": ["classes", "prompt_packs", "keymap"], "expected_revision": 2}'
 ```
 

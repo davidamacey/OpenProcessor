@@ -18,6 +18,7 @@ its own).
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
@@ -30,6 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping, Sequence
 
     import numpy as np
+
+    from src.clients.model_residency import _SyncClient
 
 #: ``client_timeout`` of a readiness read, of the index, config and statistics reads, of an unload
 #: (the engine waits for the calls that hold the model, bounded by its own grace) and of a load.
@@ -54,6 +57,33 @@ REFUSAL_STATUSES: Final = frozenset(
 )
 
 
+#: The figures of the governor's two refusals of a load (``gpu_runtime::VramError``): the bytes asked for,
+#: and what the load could have had. A device that is full refuses when the request, the leases still to be
+#: allocated and the headroom pass what it reports free. A test reads the formats from the Rust source.
+_DEVICE_FULL = re.compile(
+    r'(\d+) bytes requested but the device reports (\d+) free, of which (\d+) are leased to '
+    r'allocations still being made and (\d+) must stay free'
+)
+_OVER_BUDGET = re.compile(r'(\d+) bytes requested, (\d+) leased of a (\d+)-byte budget')
+_MIB = 1024 * 1024
+
+
+#: What the repository index says (``reason``; the engine's rows are put in Triton's words) of a model that is in the
+#: repository and not loaded. The model repository extension documents ``state`` and ``reason`` as free text
+#: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
+#: the server writes ``unloaded``, matched here in lower case without its ending.
+UNLOADED_REASON: Final = 'unload'
+
+
+def is_loadable(row: Mapping[str, str]) -> bool:
+    """Whether the model of an index row serves or loads on its next use: READY, on its way up or down, or
+    unloaded. A load that failed (``UNAVAILABLE`` for another reason) is not."""
+    state = row['state']
+    if state == 'UNAVAILABLE':
+        return UNLOADED_REASON in row['reason'].lower()
+    return state in ('READY', 'LOADING', 'UNLOADING')
+
+
 class EngineControlError(RetryExhaustedError):
     """The engine refused or could not answer a control call; the text is the reason. A
     ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
@@ -72,6 +102,39 @@ class EngineControlError(RetryExhaustedError):
     def refused(self) -> bool:
         return any(code in self.status for code in REFUSAL_STATUSES)
 
+    @property
+    def card_full(self) -> bool:
+        """Whether the engine refused because the card cannot hold what was asked."""
+        return 'RESOURCE_EXHAUSTED' in self.status
+
+    @property
+    def needed_mib(self) -> int | None:
+        """MiB the refused load asked for; ``None`` when the engine's reason does not say."""
+        figures = self._figures()
+        return None if figures is None else -(-figures[0] // _MIB)
+
+    @property
+    def free_mib(self) -> int | None:
+        """MiB the load could have had of the card (or of the engine's budget); ``None`` as
+        :attr:`needed_mib`."""
+        figures = self._figures()
+        return None if figures is None else figures[1] // _MIB
+
+    def _figures(self) -> tuple[int, int] | None:
+        if match := _DEVICE_FULL.search(str(self)):
+            requested, free, pending, headroom = (int(figure) for figure in match.groups())
+            return requested, max(free - pending - headroom, 0)
+        if match := _OVER_BUDGET.search(str(self)):
+            return int(match[1]), max(int(match[3]) - int(match[2]), 0)
+        return None
+
+    def still_short(self, unloaded: Sequence[str]) -> EngineControlError:
+        """This refusal as the one that stands: the engine's reason and what was unloaded for it."""
+        names = ', '.join(unloaded) or 'none'
+        return EngineControlError(
+            f'{self}; unloaded: {names}; still short', self.last_error, status=self.status
+        )
+
 
 def _failures() -> tuple[type[Exception], ...]:
     # tritonclient is imported on the first call, not at import: the Celery app imports this module
@@ -87,6 +150,11 @@ def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
     return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
+
+
+def load_failure(name: str, exc: Exception) -> EngineControlError:
+    """What a sync client's load raised, as the error :meth:`EngineControl.load` raises."""
+    return _fail('load', name, exc)
 
 
 @asynccontextmanager
@@ -111,6 +179,53 @@ def _rows(index: dict[str, Any]) -> list[dict[str, str]]:
         {key: str(row.get(key) or '') for key in ('name', 'version', 'state', 'reason')}
         for row in index.get('models') or ()
     ]
+
+
+class SyncEngineControl:
+    """The index, statistics and unload calls of :class:`EngineControl` over a sync ``tritonclient``
+    client already connected to the engine, so the sync path makes room on the same engine it loads on.
+    The methods are coroutines to fit the one eviction policy, and block: run them on a thread of their own
+    (``asyncio.run`` on a worker thread)."""
+
+    def __init__(self, client: _SyncClient) -> None:
+        self._client = client
+
+    async def index(self) -> list[dict[str, str]]:
+        return self.read_index()
+
+    def read_index(self) -> list[dict[str, str]]:
+        """:meth:`index` for a caller that has no coroutine to make."""
+        try:
+            answer = self._client.get_model_repository_index(
+                as_json=True, client_timeout=READ_TIMEOUT_S
+            )
+        except _failures() as exc:
+            raise _fail('index', '', exc) from exc
+        return _rows(answer)
+
+    def can_serve(self, name: str) -> bool:
+        """Whether the model serves now or can be loaded (:func:`is_loadable`, with a version on disk). Loads
+        nothing, so a request's readiness probe may call it."""
+        if self._client.is_model_ready(name, client_timeout=READY_TIMEOUT_S):
+            return True
+        return any(
+            row['name'] == name and row['version'] and is_loadable(row) for row in self.read_index()
+        )
+
+    async def statistics(self, name: str) -> dict[str, Any]:
+        try:
+            answer = self._client.get_inference_statistics(
+                name, as_json=True, client_timeout=READ_TIMEOUT_S
+            )
+        except _failures() as exc:
+            raise _fail('statistics', name, exc) from exc
+        return answer if isinstance(answer, dict) else {}
+
+    async def unload(self, name: str) -> None:
+        try:
+            self._client.unload_model(name, client_timeout=UNLOAD_TIMEOUT_S)
+        except _failures() as exc:
+            raise _fail('unload', name, exc) from exc
 
 
 class EngineControl:

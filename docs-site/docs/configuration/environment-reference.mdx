@@ -280,7 +280,7 @@ Long-side cap in pixels for the item crops the label and test routes cut (aspect
 
 **`OP_OUTLIER_CACHE_TTL_S`**
 
-A project turns automatic clustering off with the ingest policy field clustering.automatic=false (no ingest placement, no refresh, no idle retrain).
+A project turns automatic clustering off with the `clustering` stage of its processing choice (no ingest placement, no refresh).
 
 **`OP_REGION_DRAIN_POLL_INTERVAL_S`**
 
@@ -440,7 +440,7 @@ Rust server only: the second pool, for the `tracks` call (the streams and the em
 | `PE_CROP_SIZE` | `224` | tuning | api | Square the crop encoder was built at: 224 or 336. |
 | `PE_IMAGE_MODEL` | `pe_image_encoder` | tuning | api | Repository name of the PE image encoder. |
 | `PE_TEXT_MODEL` | `pe_text_encoder` | tuning | api | Repository name of the PE text encoder. |
-| `YOLO_MODEL` | `yolov11_small_trt_end2end` | tuning | api | Repository name of the default object detector. |
+| `YOLO_MODEL` | `yolo26_small_trt` | tuning | api | Repository name of the default object detector. |
 
 **`OP_POSE_MODEL`**
 
@@ -456,6 +456,7 @@ The encoder of object crops (item and box vectors) and the square its engine was
 |---|---|---|---|---|
 | `OP_DISK_CRITICAL_PCT` | `3` | tuning | api | Free-disk percent below which /ready fails and ingest refuses new work. |
 | `OP_DISK_LOW_PCT` | `10` | tuning | api | Free-disk percent below which /ready warns. |
+| `OP_READY_STALL_S` | `600` | tuning | installer | Seconds with no model loading and no change after which the readiness wait stops. |
 | `OP_GRAFANA_URL` | `https://grafana.example.com` | tuning | api | Browser address of Grafana, for the served resource links. |
 | `OP_METRICS_MAX_PROJECT_LABELS` | `50` | tuning | api | Projects that get their own project label on op_* metrics; the rest report as other. |
 | `OP_METRICS_REFRESH_INTERVAL_S` | `30` | tuning | api | Seconds between samples of the queue depth gauges; 0 disables them. |
@@ -464,6 +465,10 @@ The encoder of object crops (item and box vectors) and the square its engine was
 **`OP_DISK_LOW_PCT`**
 
 Free-disk thresholds, as a percentage of each watched volume (the data volume). Below LOW, /ready says `disk: low` (still ready) and logs a warning; below CRITICAL, /ready answers 503 naming `disk` and ingest, import and upload starts refuse with 507 insufficient_storage.
+
+**`OP_READY_STALL_S`**
+
+Read by the installer's and `./openprocessor start`'s wait for the API to be ready, from the environment of the shell that runs them only: a line in `.env` has no effect. When the frame engine answers, no model it holds back is loading and nothing has changed for this long, the wait stops and names each model with its state, the engine's reason and the command that repairs it. A model that is still loading, or an engine that does not answer yet, never ends the wait this way.
 
 **`OP_METRICS_REFRESH_INTERVAL_S`**
 
@@ -479,7 +484,7 @@ Seconds between the API's database samples of the queue depth gauges (0 disables
 | `OP_PHONE_PROCESSING_MAX_PENDING` | `2000` | tuning | api | Most accepted uploads of one library waiting to be processed, 50 to 100000. |
 | `OP_PHONE_SYNC_PAGE` | `1000` | tuning | api | Marks of one kind per page of the phone change feed, 1 to 10000. |
 | `OP_PHONE_TOMBSTONE_DAYS` | `60` | tuning | api | Days a phone may stay away before deleted-photo marks are pruned, 1 to 3650. |
-| `OP_PHONE_UPLOAD_EXPIRE_H` | `72` | tuning | api | Hours an unfinished phone upload may sit before the daily sweep removes it. |
+| `OP_PHONE_UPLOAD_EXPIRE_H` | `72` | tuning | api | Hours an unfinished phone upload may sit before the hourly sweep removes it. |
 | `OP_PHONE_UPLOAD_MAX_BYTES` | `4294967296` | tuning | api | Largest file a phone may upload, in bytes (4 GiB). |
 | `OP_PHONE_UPLOAD_PUBLIC_URL` | unset | tuning | api | Address a phone is given for uploads; unset uses OP_PUBLIC_URL's host. |
 
@@ -501,7 +506,7 @@ Days a phone may stay away before the prune may take the deleted-photo marks it 
 
 **`OP_PHONE_UPLOAD_EXPIRE_H`**
 
-Hours an unfinished upload may sit untouched before the daily sweep removes it (1 to 8760).
+Hours an unfinished upload may sit untouched before the hourly sweep removes it (1 to 8760).
 
 **`OP_PHONE_UPLOAD_MAX_BYTES`**
 
@@ -883,9 +888,8 @@ The curation detection and VLM workers use the same grace.
 | `OP_IMAGE_REPO` | `davidamacey` | managed | compose | Image repository the services pull from; the installer writes it. |
 | `OP_LOCAL_VLM_ENDPOINT` | unset | managed | api | Name of the registered VLM endpoint that reaches the in-compose vLLM. |
 | `OP_LOOPBACK_PORTS` | `4603,5184` | managed | api | Ports the product publishes on localhost (comma separated); the installer writes it. |
-| `OP_MODEL_IDLE_UNLOAD_S` | `300` | managed | api | Seconds a base model may go uncalled before it is unloaded; 0 keeps it loaded. |
-| `OP_MODEL_ON_DEMAND` | `false` | managed | api | Load base models on first use instead of at start (the footprint decides). |
-| `OP_MODEL_PRELOAD` | `yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder` | managed | api | Models the engine loads at start; the installer writes it from the tiers. |
+| `OP_MODEL_IDLE_UNLOAD_S` | `0` | managed | api | Seconds a base model may go uncalled before it is unloaded; 0 keeps it loaded. |
+| `OP_MODEL_PRELOAD` | `yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder` | managed | api | Models the engine loads at start: the library ingest set, or the text tower on a small card. |
 | `OP_PG_EFFECTIVE_CACHE_SIZE` | `3GB` | managed | compose | PostgreSQL effective_cache_size, sized from the host's memory. |
 | `OP_PG_MAINTENANCE_WORK_MEM` | `256MB` | managed | compose | PostgreSQL maintenance_work_mem, sized from the host's memory. |
 | `OP_PG_MAX_CONNECTIONS` | `400` | managed | compose | PostgreSQL max_connections, sized from the host. |
@@ -985,15 +989,11 @@ The ports the product publishes on localhost (comma separated), reached as `http
 
 **`OP_MODEL_IDLE_UNLOAD_S`**
 
-Seconds a base model (the detector, the face, OCR and encoder models) may go without a call before it is unloaded to free card memory, with OP_MODEL_ON_DEMAND=true; the next call loads it again (a call that fails because of the unload is run once more). Models in OP_MODEL_PRELOAD and promoted project models are never unloaded. 0 turns it off. Default 300; the installer writes 300 for tiny and small and for an install without the curation tier, 0 for the rest.
-
-**`OP_MODEL_ON_DEMAND`**
-
-true: a model the engine did not preload loads when a client is about to call it (a few seconds, once), and /ready counts it as loadable, not as missing. /faces, /embed, /ocr, /search and /analyze still answer. A model that cannot load (a missing engine, a card that is full) fails the call, never silently. Replaces the retired ingest load profile setting, which the stack refuses to start with. The installer writes true for the footprints tiny and small and for an install without the curation tier, false otherwise.
+Seconds a base model (the detector, the face, OCR and encoder models) may go without a call before it is unloaded to free card memory; the next call loads it again (a call that fails because of the unload is run once more). Models in OP_MODEL_PRELOAD and models a region profile runs are never unloaded by the timer. 0 (the default) turns the timer off; the installer writes 300 for tiny and small. A full card still unloads the least recently used idle model to make room for one that is needed.
 
 **`OP_MODEL_PRELOAD`**
 
-The models the engine loads at start (OP_FRAME_ENGINE_PRELOAD): a comma list of model names. Unset: every model the API can call. A shorter list leaves the others unloaded and frees their GPU memory (the face, MobileCLIP and OCR models are about 27 GB on the measured card, which the frame engine can use); a model that is not listed and not loaded is refused by the engine unless OP_MODEL_ON_DEMAND=true. The installer writes it from the install's footprint; with faces off the CLI and the Makefile drop the face models from the default themselves. An install without the curation tier (a library only) loads on demand, so its derived list is the text tower of the library encoder alone (OP_CORE_ENCODER), whatever the footprint; one with the tier keeps the list above. Needs an engine restart. See docs-site/docs/operations/ingest-load-profile.mdx.
+The start list (OP_FRAME_ENGINE_PRELOAD): the models the engine loads before it serves, a comma list of model names. Every other model loads on the first call that needs it. Unset: the library ingest set of the library encoder (OP_CORE_ENCODER), so one photo is processed in one pass; the face and expression models leave it with faces off (OP_FACES_ENABLED), and the CLI and the Makefile pass that list themselves. The installer writes the text tower alone on a card with less than 11 GiB free. A shorter list frees card memory. Needs an engine restart. See docs-site/docs/operations/ingest-load-profile.mdx.
 
 **`OP_PG_MAX_CONNECTIONS`**
 
@@ -1009,7 +1009,7 @@ without it the front keeps every source read-only.
 
 **`OP_REQUIRED_MODELS`**
 
-Triton models /ready requires to be READY (comma list). Unset = the YOLO, SCRFD and ArcFace models, the image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the active core encoder (OP_CORE_ENCODER) are required whatever this list says, so a switch to an encoder that is not built shows not ready. The face models are dropped from the list when OP_FACES_ENABLED=false.
+Models /ready requires (comma list). A required model must be READY or loadable (it loads on its next use); only a start-list model (OP_MODEL_PRELOAD) that is still loading is waited for. A missing model or a failed load is never ready. Unset = the YOLO, SCRFD and ArcFace models, the image, crop and text models of the core encoder (OP_CORE_ENCODER) and the PE image and crop models. The installer rewrites this key on every run, from the model groups it installs (PE with the curation tier or the pe library encoder, MobileCLIP with the mobileclip one; both with --encoder both). The engines of the active core encoder (OP_CORE_ENCODER) are required whatever this list says, so a switch to an encoder that is not built shows not ready. The face models are dropped from the list when OP_FACES_ENABLED=false.
 
 **`OP_SEGMENTER_URL`**
 
@@ -1479,7 +1479,6 @@ Pin a real vLLM release tag; confirm it supports your model's multimodal (image)
 | `OP_BUILD_DATE` | unset | developer | api | Build time baked into the API image, shown by About. |
 | `OP_BUILD_SHA` | unset | developer | api | Commit baked into the API, trainer and evaluator images at build time. |
 | `OP_BUILD_VERSION` | unset | developer | api | Release baked into the API image; unset reports the VERSION file. |
-| `OP_CLUSTER_GPU_DEVICE` | `0` | developer | compose | Host GPU index of the auto-label worker under make cluster-gpu. |
 | `OP_CURATION_PROJECT` | `default` | developer | api | Project a worker or script binds; its --project default. |
 | `OP_DOCS_IMAGE` | `openprocessor-docs:local` | developer | compose | Image of the documentation site overlay. |
 | `OP_EVENT_API_URL` | unset | developer | workers | Where the detection worker posts region verification events; unset falls back to OP_API_BASE_URL. |
@@ -1537,10 +1536,6 @@ Baked into api / curation-trainer / curation-evaluator at BUILD time (docker-com
 **`OP_BUILD_VERSION`**
 
 The release and the build time About shows (`GET /curation/about`). The release script bakes both into the api image; unset, About reports the VERSION file and no build time.
-
-**`OP_CLUSTER_GPU_DEVICE`**
-
-Host GPU index the auto-label worker gets under `make cluster-gpu` (deploy/compose/docker-compose.gpu-clustering.yml). cuML clustering needs a worker image with cuml + cupy; see docs/research/gpu_clustering.md.
 
 **`OP_CURATION_PROJECT`**
 

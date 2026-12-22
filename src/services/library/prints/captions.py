@@ -27,12 +27,13 @@ from src.db.repos import (
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.date_words import day_words
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_towns
 from src.domain.wire_ids import parse_dashed
 from src.services.library import albums
 from src.services.library.memories.candidate_types import midnight
 from src.services.library.memories.detail import not_found
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.shown_titles import shown_titles
 
 
 if TYPE_CHECKING:
@@ -43,13 +44,11 @@ if TYPE_CHECKING:
     from src.schemas.curation.library_prints import PrintSource
     from src.services.library.prints.picks import PrintPick
 
-DROP = 'drop'
-
 
 @dataclass(frozen=True)
 class PhotoWords:
-    """The caption of one photo: its town (``None`` without one, or under the policy ``drop``) and its
-    day in words."""
+    """The caption of one photo: its town (``None`` without one, or where the location policy serves no
+    town) and its day in words."""
 
     place: str | None
     day: str
@@ -76,6 +75,8 @@ class _Head:
     start: dt.date | None
     end: dt.date | None
     chapter_captions: Mapping[int, str]
+    withheld: str | None = None
+    """The source's stored title where ``title`` may not be it: a print that holds it does not keep it."""
 
 
 def _span(picks: Sequence[PrintPick]) -> tuple[dt.date, dt.date] | tuple[None, None]:
@@ -102,12 +103,14 @@ async def _head(
         if memory is None:
             raise not_found(source.memory_id)
         stored = await views.chapters(session, memory.entity_key)
+        title = (await shown_titles(session, project)).title(memory)
         return _Head(
-            memory.name or '',
+            title,
             memory.description or memory.subtitle,
             memory.period_start,
             memory.period_end,
             {c.idx: c.caption for c in stored if c.caption},
+            None if title == memory.name else memory.name,
         )
     if source.range is not None:
         start, end = (
@@ -131,8 +134,8 @@ async def words_for(
     *,
     title: str | None = None,
 ) -> PrintWords:
-    """The words of a print of ``source`` that holds ``picks``; ``title`` (the person's own) replaces the
-    source's title."""
+    """The words of a print of ``source`` that holds ``picks``; ``title`` (the person's own, or the one the
+    document holds) replaces the source's title, unless it is a source title that may no longer be shown."""
     e = await eligibility(session, project)
     async with project_tx(session, project):
         head = await _head(session, project, source, picks, e.excluded_persons)
@@ -140,7 +143,7 @@ async def words_for(
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
         places: tuple[str, ...] = ()
         towns: dict[int, str] = {}
-        if policy != DROP:
+        if serves_towns(policy):
             if head.start is not None and head.end is not None:
                 found = await library_memory_facts.top_places(
                     session,
@@ -160,7 +163,7 @@ async def words_for(
         else print_words.period_words(head.start, head.end)
     )
     return PrintWords(
-        title=head.title if title is None else title,
+        title=head.title if title is None or title == head.withheld else title,
         subtitle=head.subtitle,
         period=period,
         places=places,

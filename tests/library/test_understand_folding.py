@@ -61,12 +61,16 @@ def _the_database_as_the_sql_fold(monkeypatch: pytest.MonkeyPatch) -> None:
     async def no_countries(*_a: Any, **_k: Any) -> set[str]:
         return set()
 
+    async def policy(*_a: Any) -> str:
+        return 'store'
+
     monkeypatch.setattr(reads, 'candidate_keys', candidate_keys)
     monkeypatch.setattr(reads, 'people', people)
     monkeypatch.setattr(reads, 'places', places)
     for name in ('albums', 'keywords', 'classes'):
         monkeypatch.setattr(reads, name, none)
     monkeypatch.setattr(search_reads, 'countries_held', no_countries)
+    monkeypatch.setattr(understand.settings_repo, 'location_policy_in', policy)
     monkeypatch.setattr(qs, 'dateparser_dates', lambda _text, _ctx: [])
 
 

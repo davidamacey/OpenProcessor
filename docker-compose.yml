@@ -143,11 +143,10 @@ services:
   # plate reader) from the safetensors of the model repository, which it mounts read-only: there is no
   # separate model server. Every Python process finds it at OP_FRAME_ENGINE_URL (KServe v2 gRPC, model
   # frame_engine plus the repository calls; default frame-engine:8001, set in src/clients/frame_engine.py).
-  # It loads OP_MODEL_PRELOAD before it serves; every other model of the repository loads on demand when
-  # OP_MODEL_ON_DEMAND=true. The CLI, the installer and the Makefile pass a shorter list
-  # (scripts/lib/compose_files.sh, compose_model_preload) that leaves out the face models with faces off
-  # and the embedding family OP_CORE_ENCODER does not name; that family loads on demand
-  # (src/clients/model_residency.py).
+  # It loads OP_MODEL_PRELOAD, the start list, before it serves; every other model of the repository loads on first use
+  # (src/clients/model_residency.py). The default below is the library ingest set of the default encoder; the CLI, the
+  # installer and the Makefile pass the list for OP_CORE_ENCODER and OP_FACES_ENABLED (scripts/lib/model_groups.sh,
+  # model_start_list), and the installer writes the text tower alone on a card with no room for the set.
   frame-engine:
     image: ${OP_FRAME_ENGINE_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-frame-engine:${OP_IMAGE_TAG:-0.8.0}}
     logging: *default-logging
@@ -163,13 +162,11 @@ services:
     env_file: *env-files
     environment:
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
-      # The in-process models: every family, loaded from the mounted repository. The models loaded
-      # before the engine serves (a comma list) are the models the API can call. G-07: pe_image_encoder
-      # backs curation semantic search and the near-dup/uniqueness item scorers and is required, so it
-      # is listed. pe_crop_encoder is the same weights at a 224 input, one vector per object box (its
-      # own vector space; the frame engine's plan.crop_embed).
+      # The in-process models: every family, loaded from the mounted repository. The start list (a comma
+      # list) is loaded before the engine serves. G-07: pe_image_encoder backs curation semantic search and
+      # the near-dup/uniqueness item scorers and is required, so it is listed.
       - OP_FRAME_ENGINE_MODEL_DIR=/models
-      - OP_FRAME_ENGINE_PRELOAD=${OP_MODEL_PRELOAD:-yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,plate_detector,plate_reader}
+      - OP_FRAME_ENGINE_PRELOAD=${OP_MODEL_PRELOAD:-yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder}
       - OP_FRAME_ENGINE_POOL_MIB=${OP_FRAME_ENGINE_POOL_MIB:-4096}
       # Empty is unset to the engine: the cores, lowered to what fits on the card.
       - OP_FRAME_ENGINE_LANES=${OP_FRAME_ENGINE_LANES:-}
@@ -1119,8 +1116,9 @@ services:
     networks:
       - op_net
 
-  # Label operations a person waits on (single label, cluster label, undo) have their own queue and
-  # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
+  # Label operations a person waits on (single label, cluster label, undo) and the library's large acts
+  # and their undo have their own queue and worker, so bulk jobs on the `jobs` and `library` queues
+  # cannot hold every slot in front of them.
   interactive-worker:
     init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
@@ -1145,6 +1143,7 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -2131,7 +2130,8 @@ services:
   # `op-frame-engine engines needed | build_engines.py --needed /dev/stdin` with
   # `docker compose run --rm --no-deps -T engine-build ...`; `up` never starts it (profile
   # `setup`). The repository is read-write (an engine is written to
-  # models/<name>/<version>/trt/<key>/); the builder's timing caches live in the model cache.
+  # models/<name>/<version>/trt/<key>/); the builder's timing caches, prepared graphs and built
+  # engines live in the model cache.
   # ===================================================================
   engine-build:
     init: true
@@ -2146,6 +2146,8 @@ services:
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
+      - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
     shm_size: 8g
     ulimits:
@@ -2205,8 +2207,10 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
-      # the engine builds' timing caches, shared with engine-build
+      # the engine builds' timing caches, prepared graphs and built engines, shared with engine-build
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
+      - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
       # run outputs are mounted at the trainer's path (read-only: the build works on a copy).
       - openprocessor-state:/var/lib/openprocessor:ro

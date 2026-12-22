@@ -80,6 +80,11 @@ class Repos:
     ) -> AccountRow | None:
         return self.rows.get(account_id)
 
+    async def secret_of(
+        self, session: Any, project: uuid.UUID, account_key: int
+    ) -> tuple[bytes | None, str | None]:
+        return self.secrets.get(account_key, (None, None))
+
 
 @pytest.fixture
 def world(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[Repos, DavWorld]:
@@ -269,6 +274,60 @@ def test_a_missing_token_key_is_503_before_the_server_is_called(
     assert repos.rows == {}
 
 
+def _read(account_id: str) -> Any:
+    return asyncio.run(caldav_accounts.connection(NO_SESSION, PROJECT, account_id))
+
+
+def test_the_stored_connection_reads_back_the_server_and_user_name_never_the_password(
+    world: tuple[Repos, DavWorld],
+) -> None:
+    account = _connect()
+    found = _read(account.account_id)
+    assert (found.server_url, found.username) == (SERVER, USER)
+    assert PASSWORD not in found.model_dump_json()
+
+
+def test_only_a_caldav_account_with_a_readable_connection_has_one_to_show(
+    world: tuple[Repos, DavWorld],
+) -> None:
+    repos, _ = world
+    account = _connect()
+    (key,) = repos.secrets
+    sealed = repos.secrets[key]
+
+    def refused(account_id: str) -> int:
+        with pytest.raises(RequestRejectedError) as raised:
+            _read(account_id)
+        return raised.value.status_code
+
+    assert refused(str(uuid.uuid4())) == 404
+    repos.secrets[key] = (b'not a sealed text', sealed[1])
+    assert refused(account.account_id) == 404
+    del repos.secrets[key]
+    assert refused(account.account_id) == 404
+    repos.secrets[key] = sealed
+    (row,) = repos.rows.values()
+    repos.rows[row.account_id] = dataclasses.replace(row, provider='google')
+    assert refused(account.account_id) == 404
+
+
+def test_the_stored_connection_answers_503_without_the_token_key(
+    world: tuple[Repos, DavWorld], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = _connect()
+
+    def no_key(*_: Any) -> None:
+        raise calendar_keys.TokenKeyError('no calendar token key')
+
+    monkeypatch.setattr(calendar_keys, 'unseal', no_key)
+    with pytest.raises(RequestRejectedError) as refused:
+        _read(account.account_id)
+    assert (refused.value.status_code, refused.value.detail['error']) == (
+        503,
+        'calendar_secrets_unavailable',
+    )
+
+
 # --- the route -----------------------------------------------------------------------------------
 
 
@@ -337,3 +396,12 @@ def test_a_bad_body_is_422_and_never_echoes_the_password(
     assert extra.status_code == 422
     assert PASSWORD not in extra.text
     assert seen == []
+
+
+def test_the_stored_connection_route_is_a_read_of_one_account() -> None:
+    (route,) = [
+        r.original_route
+        for r in api_routes(app)
+        if r.path == '/curation/projects/{project}/library/calendar/accounts/{account_id}/caldav'
+    ]
+    assert set(route.methods) == {'GET'}

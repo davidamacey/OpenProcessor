@@ -197,6 +197,8 @@ ErrorCode = Literal[
     'test_busy',
     'image_engine_busy',
     'image_engine_unavailable',
+    # a model a call needs does not fit on the card
+    'model_memory_full',
     'test_timeout',
     'vlm_transport_error',
     'vlm_unreachable',
@@ -383,6 +385,8 @@ ErrorCode = Literal[
     'photo_locked',
     'user_not_found',
     'model_share_other_owner',
+    # ``POST /models/upload``: an empty or too long ``purpose``
+    'purpose_invalid',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
@@ -631,6 +635,11 @@ class ConfigErrorDetail(BaseModel):
     # classes the accuracy audit does not clear, and the precision they needed.
     classes: list[AuditGateClass] | None = None
     promote_min_precision: float | None = None
+    # 503 model_memory_full: the MiB the refused load asked for and the MiB left for it (each absent when
+    # the engine does not say), and the models the engine holds loaded (absent when it cannot be asked).
+    needed_mib: int | None = None
+    free_mib: int | None = None
+    resident: list[str] | None = None
 
 
 class ApiErrorResponse(BaseModel):

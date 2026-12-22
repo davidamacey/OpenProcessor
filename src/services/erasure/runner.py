@@ -22,6 +22,9 @@ entity rows (their state, edges, memberships and claims cascade). The photos sta
 A trained model is never deleted here. A library chunk is followed by the
 erase of its photos' copies in other projects (``copies.py``), except those a trained model saw
 (``kept.py``), and then by its files.
+
+A run that fails settles its rows to ``failed`` (the files left stay listed on them); ``redrive.py``
+finishes those, and the rows of a job that was killed, from the daily trash tick.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ import logging
 import socket
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
@@ -68,15 +72,16 @@ from src.services.erasure.catalogue import (
     video_frame_vector_delete_statement,
     video_track_vector_delete_statement,
 )
+from src.services.jobs.front_outage import through_front_outage
 from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
 from src.services.sharing import share_zip
-from src.tasks.runtime.context import JobResult
+from src.tasks.runtime.context import TIME_LIMIT_CANCEL, JobResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -93,6 +98,14 @@ PHOTO_COUNTS = ('photos', 'items', 'faces', 'files', 'videos', 'tracks', 'track_
 PERSON_COUNTS = ('persons', 'faces', 'faces_unassigned', 'files', 'operations', 'smart_albums')
 RENDER_SWEEP = 'library_render_sweep'
 """Chapter 5's job kind (lane L-C4b); started by name only when registered."""
+
+type Progress = Callable[..., Awaitable[None]]
+"""``JobContext.progress``: the items done, their total when known and the stage."""
+
+
+class ErasureSettledError(RuntimeError):
+    """The job's row of an earlier attempt was already settled ``failed``: what it was erasing is no
+    longer known, so this attempt must not answer as if it had erased it."""
 
 
 @dataclass(frozen=True)
@@ -142,6 +155,11 @@ class SupersededPhotos(PhotoKeys):
     key, which the kept photo holds too). The user's file is never touched."""
 
 
+class WithdrawnPhotos(PhotoKeys):
+    """Photos a send had just written into a project when the library's rules held their video
+    back. No tombstone: a later send brings them."""
+
+
 def _without_sidecars(entries: list[str]) -> list[str]:
     return [e for e in entries if not e.startswith(f'{files.SIDECAR}:')]
 
@@ -176,7 +194,11 @@ async def open_row(
     job_id: uuid.UUID, project_id: uuid.UUID, subject_kind: str, **subject: Any
 ) -> repo.JobRow:
     async with async_session_factory()() as session, deployment_tx(session, REASON):
-        return await repo.open_job(session, job_id, project_id, subject_kind, **subject)
+        row = await repo.open_job(session, job_id, project_id, subject_kind, **subject)
+    if row.state == 'failed':
+        msg = f'erasure job row {row.id} of job {job_id} was settled as failed; ask again'
+        raise ErasureSettledError(msg)
+    return row
 
 
 def _vector_delete(
@@ -319,7 +341,9 @@ async def _photo_chunk(
             session,
             project,
             keys,
-            tombstone=not isinstance(subject, ImportPhotos | ClipPhotos | SupersededPhotos),
+            tombstone=not isinstance(
+                subject, ImportPhotos | ClipPhotos | SupersededPhotos | WithdrawnPhotos
+            ),
             shares_key=isinstance(subject, SupersededPhotos),
         )
         for name, n in (
@@ -373,7 +397,8 @@ def sum_rows(rows: list[repo.JobRow], names: tuple[str, ...] = PHOTO_COUNTS) -> 
     return {name: sum(int(r.counts.get(name, 0)) for r in rows) for name in names}
 
 
-async def _result(job_id: uuid.UUID) -> ErasureResult:
+async def result_of(job_id: uuid.UUID) -> ErasureResult:
+    """The served answer of the job, summed over its rows."""
     async with async_session_factory()() as session, deployment_tx(session, REASON):
         rows = await repo.job_rows(session, job_id)
         answer = await kept.kept_of_rows(session, rows)
@@ -383,7 +408,7 @@ async def _result(job_id: uuid.UUID) -> ErasureResult:
 
 async def photos_erased(job_id: uuid.UUID) -> int:
     """The photos every pass of the job has erased so far."""
-    return (await _result(job_id)).n_photos
+    return (await result_of(job_id)).n_photos
 
 
 def _answer(
@@ -402,7 +427,7 @@ def _answer(
     )
 
 
-async def _erase_copy_chunk(
+async def erase_copy_chunk(
     project: ProjectRow,
     row: repo.JobRow,
     keys: tuple[int, ...],
@@ -417,15 +442,47 @@ async def _erase_copy_chunk(
     return row
 
 
+async def erase_copies_of(
+    job_id: uuid.UUID, library_id: uuid.UUID, image_ids: Sequence[uuid.UUID]
+) -> None:
+    """Erase the copies of erased library photos that job ``job_id`` was still writing when their
+    erasure walked the copies (a send's stills): the same walk again, then the audit row."""
+    library = await project_of(library_id)
+    await copies.erase_copies(job_id, library, image_ids, erase_copy_chunk, own_pass=True)
+    await finish(job_id, 'photos')
+
+
+async def withdraw_photos(job_id: uuid.UUID, project_id: uuid.UUID, keys: Sequence[int]) -> None:
+    """Remove from a project the photos job ``job_id`` has just written there and must not keep:
+    one pass of the job, with its audit row."""
+    project = await project_of(project_id)
+    row = await open_row(job_id, project_id, 'photo', photo_keys=keys)
+    ordered = sorted(keys)
+    for start in range(0, len(ordered), CHUNK):
+        chunk = WithdrawnPhotos(tuple(ordered[start : start + CHUNK]))
+        row, _ = await _photo_chunk(project, row, chunk, None)
+        row = await files.remove_pending(project, row)
+    await finish(job_id, 'photos')
+
+
 async def _settle(
-    job_id: uuid.UUID, project: ProjectRow, row: repo.JobRow, *, reach_copies: bool
+    job_id: uuid.UUID,
+    project: ProjectRow,
+    row: repo.JobRow,
+    *,
+    reach_copies: bool,
 ) -> repo.JobRow:
     """The files of a library chunk's photos go last. Their copies in other projects go first, found
     from the pending ``derived:`` entries: the photos are already deleted, so nothing can restore one
-    while its copies are erased, and a kill leaves the entries for the resumed job to find them."""
+    while its copies are erased, and a kill leaves the entries for the resumed job to find them.
+
+    A share zip may hold an erased photo: the zips go first, while the row still lists files, so a run
+    that fails here or later is finished by the sweep, which removes them again."""
+    if row.pending_files:
+        await through_front_outage(partial(share_zip.delete_files, project.id, project.lock_key))
     if reach_copies:
         ids = copies.pending_image_ids(row.pending_files)
-        await copies.erase_copies(job_id, project, ids, _erase_copy_chunk)
+        await copies.erase_copies(job_id, project, ids, erase_copy_chunk)
     return await files.remove_pending(project, row)
 
 
@@ -435,6 +492,7 @@ async def erase_photos(
     subject: TrashedBefore | PhotoKeys,
     *,
     reach_copies: bool,
+    progress: Progress | None = None,
 ) -> ErasureResult:
     """Erase the subject's photos of ``project_id`` chunk by chunk; resumable from the job's rows.
 
@@ -442,22 +500,28 @@ async def erase_photos(
     are erased (``copies.erase_copies``), except those a trained model saw."""
     project = await project_of(project_id)
     keys = list(subject.keys) if isinstance(subject, PhotoKeys) else None
-    row = await open_row(job_id, project_id, 'photo', photo_keys=keys)
+    row = await open_row(job_id, project_id, 'photo', photo_keys=keys, reach_copies=reach_copies)
     if row.state == repo.RUNNING:
         if reach_copies:
-            await copies.finish_pending(job_id, project_id, _erase_copy_chunk)
-        row = await _settle(job_id, project, row, reach_copies=reach_copies)
+            await copies.finish_pending(job_id, project_id, erase_copy_chunk)
+        if row.pending_files:  # an earlier attempt's: a photo added again since has no copy walked
+            row = await files.drop_held_again(project, row)
+        settle = partial(_settle, job_id, project, reach_copies=reach_copies)
+        row = await settle(row)
         if isinstance(subject, TrashedBefore) and reach_copies:
             row = await media.erase_track_chunks(project, row, subject.watermark)
         more = True
         while more:
             row, more = await _photo_chunk(project, row, subject)
-            row = await _settle(job_id, project, row, reach_copies=reach_copies)
+            row = await settle(row)
+            if progress is not None:
+                total = None if keys is None else len(keys)
+                await progress(row.counts.get('photos', 0), total, 'photos')
         await files.remove_pending(project, row, with_transcripts=True)
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
         await share_zip.delete_files(project.id, project.lock_key)
-    result = await _result(job_id)
+    result = await result_of(job_id)
     if result.n_videos:
         await media.start_cache_reap(job_id)
     return result
@@ -558,7 +622,12 @@ async def _person_chunk(
 
 
 async def erase_person(
-    job_id: uuid.UUID, project_id: uuid.UUID, person_entity_key: int, *, keep_faces: bool
+    job_id: uuid.UUID,
+    project_id: uuid.UUID,
+    person_entity_key: int,
+    *,
+    keep_faces: bool,
+    progress: Progress | None = None,
 ) -> ErasureResult:
     """Erase a person and every person merged into it; resumable from the job's row. The photos
     stay; with ``keep_faces`` the faces stay too and fold to ``unassigned``. A person never reaches
@@ -579,8 +648,11 @@ async def erase_person(
                 project, row, person_keys, keep_faces=keep_faces, seen=seen
             )
             row = await files.remove_pending(project, row)
+            if progress is not None:
+                done = row.counts.get('faces', 0) + row.counts.get('faces_unassigned', 0)
+                await progress(done, None, 'faces')
         await finish(job_id, 'person', PERSON_COUNTS)
-    return await _result(job_id)
+    return await result_of(job_id)
 
 
 async def _count_chunk(
@@ -639,7 +711,7 @@ async def erase_plate_text(job_id: uuid.UUID, project_id: uuid.UUID) -> ErasureR
             while n:
                 row, n = await _count_chunk(project_id, row, name, delete)
         await finish(job_id, 'plate_text', (*(e.table for e in entries), *(n for n, _ in steps)))
-    return await _result(job_id)
+    return await result_of(job_id)
 
 
 async def sweep_renders(project_id: uuid.UUID, job_id: uuid.UUID) -> None:
@@ -698,6 +770,8 @@ WHILE_FACES_OFF = 'while_faces_off'
 """A ``faces_all`` job started for one library carries this param: it stops when the library's face
 switch is on again (the deployment's purge, which has no library, does not carry it)."""
 TEXT_ALL = 'text_all'
+REDRIVE = 'redrive'
+"""Finish what a stopped erasure of the project left (``redrive.py``)."""
 
 
 class ErasureParamsError(ValueError):
@@ -758,23 +832,48 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     if ctx.project_id is None:
         msg = f'library_erasure job {ctx.job_id} has no project'
         raise ErasureParamsError(msg)
+    try:
+        return await _run_subject(ctx, ctx.project_id)
+    except ErasureParamsError:
+        raise  # refused before a row was opened
+    except asyncio.CancelledError as cancelled:
+        # The time limit ends the job; any other cancel (a shutdown) interrupts it, and it resumes.
+        if TIME_LIMIT_CANCEL in cancelled.args:
+            await _settle_failed(ctx)
+        raise
+    except Exception:
+        await _settle_failed(ctx)
+        raise
+
+
+async def _settle_failed(ctx: JobContext) -> None:
+    """A lost lease means another attempt resumes from these rows: they are not ours to settle."""
+    if not ctx.lost():
+        from src.services.erasure import redrive
+
+        await redrive.settle_job_logged(ctx.job_id)
+
+
+async def _run_subject(ctx: JobContext, project_id: uuid.UUID) -> dict[str, Any]:
     subject = ctx.params.get('subject')
     if subject == TRASH:
-        project = await project_of(ctx.project_id)
+        project = await project_of(project_id)
         result = await erase_photos(
             ctx.job_id,
-            ctx.project_id,
+            project_id,
             TrashedBefore(_watermark(ctx.params)),
             reach_copies=project.kind == LIBRARY,
+            progress=ctx.progress,
         )
         return photo_answer(result)
     if subject == PHOTO:
-        project = await project_of(ctx.project_id)
+        project = await project_of(project_id)
         result = await erase_photos(
             ctx.job_id,
-            ctx.project_id,
+            project_id,
             PhotoKeys(_photo_keys(ctx.params)),
             reach_copies=project.kind == LIBRARY,
+            progress=ctx.progress,
         )
         return photo_answer(result)
     if subject in (FACES_ALL, TEXT_ALL):
@@ -782,17 +881,25 @@ async def run(ctx: JobContext) -> dict[str, Any]:
 
         if subject == FACES_ALL:
             guard = purges.library_faces_on if ctx.params.get(WHILE_FACES_OFF) else None
-            return await purges.erase_all_faces(ctx.job_id, ctx.project_id, stop_if=guard)
-        return await purges.erase_all_text(ctx.job_id, ctx.project_id)
+            return await purges.erase_all_faces(
+                ctx.job_id, project_id, stop_if=guard, progress=ctx.progress
+            )
+        return await purges.erase_all_text(ctx.job_id, project_id, progress=ctx.progress)
     if subject == PLATE_TEXT:
-        return job_result(await erase_plate_text(ctx.job_id, ctx.project_id))
+        return job_result(await erase_plate_text(ctx.job_id, project_id))
     if subject == PERSON:
-        key = await _person_key(ctx.job_id, ctx.project_id, ctx.params.get('person_entity_id'))
+        key = await _person_key(ctx.job_id, project_id, ctx.params.get('person_entity_id'))
         keep = ctx.params.get('keep_faces', False)
         if not isinstance(keep, bool):
             msg = 'library_erasure: keep_faces is true or false'
             raise ErasureParamsError(msg)
-        return job_result(await erase_person(ctx.job_id, ctx.project_id, key, keep_faces=keep))
+        return job_result(
+            await erase_person(ctx.job_id, project_id, key, keep_faces=keep, progress=ctx.progress)
+        )
+    if subject == REDRIVE:
+        from src.services.erasure import redrive
+
+        return job_result(await redrive.run(ctx.job_id, project_id, progress=ctx.progress))
     msg = f'library_erasure: unknown subject {subject!r}'
     raise ErasureParamsError(msg)
 

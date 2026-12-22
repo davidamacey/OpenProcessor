@@ -39,6 +39,7 @@ fun LibraryChoiceContent(
   onRetry: () -> Unit,
   onSignOut: () -> Unit,
   modifier: Modifier = Modifier,
+  signingOut: Boolean = false,
 ) {
   Scaffold(
     modifier = modifier,
@@ -46,7 +47,7 @@ fun LibraryChoiceContent(
       CenterAlignedTopAppBar(
         title = { Text(stringResource(R.string.library_title)) },
         actions = {
-          TextButton(onClick = onSignOut, modifier = Modifier.testTag("library.signout")) {
+          TextButton(onClick = onSignOut, enabled = !signingOut, modifier = Modifier.testTag("library.signout")) {
             Text(stringResource(R.string.sign_out), color = MaterialTheme.colorScheme.error)
           }
         },
@@ -54,6 +55,12 @@ fun LibraryChoiceContent(
     },
   ) { padding ->
     val live = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    if (signingOut) {
+      Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+        WorkingRow(R.string.library_signing_out, "library.signingout", live)
+      }
+      return@Scaffold
+    }
     when (libraries) {
       LibrariesState.Loading -> {
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {

@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 import subprocess  # nosec B404 - fixed git invocation, no shell
 import sys
 import tomllib
@@ -541,6 +542,14 @@ def check_env_names() -> list[str]:
     return errors
 
 
+def check_roadmap() -> list[str]:
+    """``docs-site/src/data/roadmap.json`` is what the feature index generates."""
+    build_roadmap = runpy.run_path(str(REPO_ROOT / 'scripts' / 'docs' / 'build_roadmap.py'))
+    if build_roadmap['main'](['--check']) == 0:
+        return []
+    return ['docs-site/src/data/roadmap.json is stale: run scripts/docs/build_roadmap.py']
+
+
 CHECKS = {
     'routes': check_routes,
     'env': check_env,
@@ -551,6 +560,7 @@ CHECKS = {
     'envfiles': check_envfiles,
     'envnames': check_env_names,
     'links': check_links,
+    'roadmap': check_roadmap,
 }
 
 

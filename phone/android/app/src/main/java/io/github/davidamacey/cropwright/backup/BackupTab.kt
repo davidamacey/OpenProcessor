@@ -113,12 +113,13 @@ fun BackupTab(
       ),
     modifier = modifier,
   )
+  state.review?.let { ReviewFolders(it, onStart = backup::startReview, onCancel = backup::cancelReview) }
   if (picking) {
     FolderPicker(
       choices = choices,
       chosen = state.scope.folders,
       onDone = {
-        backup.chooseFolders(it)
+        backup.reviewFolders(it)
         picking = false
         choices = null
       },

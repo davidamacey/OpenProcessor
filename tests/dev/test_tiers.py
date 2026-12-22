@@ -111,3 +111,103 @@ def test_the_cli_lists_gets_and_resolves(tmp_path):
     assert cli('get', 'py-offline', 'needs').stdout.split() == ['input:OP_X']
     assert cli('marker', 'py-offline').stdout.strip() == 'not live and not db'
     assert cli('get', 'nothing', 'junit').returncode == 2
+
+
+SETS = '\n[sets]\nsmoke = ["py-offline", "py-live"]\n'
+
+
+def test_a_named_set_lists_its_tiers_and_an_unknown_one_is_refused(tmp_path):
+    path = write(tmp_path, ONE + SETS)
+    assert tiers.load_sets(path) == {'smoke': ('py-offline', 'py-live')}
+
+    def cli(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(SCRIPT), '--tiers', str(path), *args],
+            capture_output=True, text=True, timeout=60, check=False,
+        )  # fmt: skip
+
+    assert cli('set', 'smoke').stdout.split() == ['py-offline', 'py-live']
+    unknown = cli('set', 'nothing')
+    assert unknown.returncode == 2
+    assert 'no set named nothing' in unknown.stderr
+
+
+@pytest.mark.parametrize(
+    'sets', ['smoke = "py-offline"', 'smoke = []', 'smoke = ["py-live", "py-live"]', 'smoke = [1]']
+)
+def test_a_set_that_is_not_a_list_of_distinct_names_is_refused(tmp_path, sets):
+    with pytest.raises(tiers.TiersError):
+        tiers.load_sets(write(tmp_path, f'{ONE}\n[sets]\n{sets}\n'))
+
+
+@pytest.mark.parametrize(
+    ('member', 'message'),
+    [
+        ('no-such-tier', "tier set smoke: names an unknown tier 'no-such-tier'"),
+        ('fe-mutation', "tier set smoke: 'fe-mutation' runs in no round track"),
+    ],
+)
+def test_the_matrix_check_refuses_a_set_that_names_a_tier_a_round_cannot_run(
+    tmp_path, member, message
+):
+    real = (ROOT / 'scripts' / 'test' / 'tiers.toml').read_text(encoding='utf-8')
+    text = real.replace('[sets]\n', f'[sets]\nsmoke = ["{member}"]\n')
+    assert text != real
+    done = subprocess.run(
+        [sys.executable, str(ROOT / 'scripts' / 'codegen' / 'check_tier_matrix.py'),
+         '--tiers', str(write(tmp_path, text))],
+        capture_output=True, text=True, timeout=120, check=False,
+    )  # fmt: skip
+    assert done.returncode == 1
+    assert message in done.stderr
+
+
+def test_the_recorded_set_of_the_targeted_round_holds_its_eighteen_tiers():
+    assert len(tiers.load_sets()['rr14']) == 18
+    in_round = {t.name for t in tiers.load() if t.in_round}
+    assert set(tiers.load_sets()['rr14']) <= in_round
+
+
+SPEED_TIERS = {'speed-image', 'speed-video', 'leak-check', 'leak-check-small'}
+
+
+def test_the_speed_tiers_run_on_request_and_are_in_no_full_round_or_set():
+    loaded = {t.name: t for t in tiers.load()}
+    assert {n for n, t in loaded.items() if t.on_request} == SPEED_TIERS
+    assert all(t.in_round and not t.in_full_round for t in loaded.values() if t.on_request)
+    listed = subprocess.run(
+        [sys.executable, str(SCRIPT), 'list', '--round'], capture_output=True, text=True, check=True
+    ).stdout.split()
+    assert 'py-offline' in listed
+    assert not SPEED_TIERS & set(listed)
+    assert not SPEED_TIERS & {m for members in tiers.load_sets().values() for m in members}
+
+
+@pytest.mark.parametrize(
+    ('line', 'round_value'),
+    [('on_request = "yes"', 'speed'), ('on_request = true', 'none: by hand')],
+)
+def test_on_request_is_a_flag_of_a_tier_on_a_track(tmp_path, line, round_value):
+    path = tmp_path / 'tiers.toml'
+    path.write_text(
+        f'[[tier]]\nname = "a"\nkind = "script"\nselect = "all"\nround = "{round_value}"\n'
+        f'ci = "ci.yml#pytest"\njunit = "a.xml"\n{line}\n'
+    )
+    with pytest.raises(tiers.TiersError, match='on_request'):
+        tiers.load(path)
+
+
+def test_the_release_set_and_the_first_run_paths_are_recorded():
+    sets = tiers.load_sets()
+    release, first = set(sets['release-0.8.0']), set(sets['first-run-paths'])
+    assert len(release) == 36
+    assert first <= release
+    assert not release & {
+        'db-scale',
+        'ios-device',
+        'fe-mutation',
+        'py-live-burn',
+        'video-engine-ctest',
+    }
+    full = {t.name for t in tiers.load() if t.in_full_round}
+    assert release <= full

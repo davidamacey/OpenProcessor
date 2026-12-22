@@ -31,11 +31,12 @@ def test_the_group_is_in_the_tier_list_after_the_detector_and_installs_its_model
 
 
 def test_the_model_gets_its_config_by_name_only() -> None:
+    from compose._helpers import default_model_preload
+
     configs = (REPO_ROOT / 'scripts/lib/config.sh').read_text()
     # The plate pair is a member of the profile pass since the instance counts moved there: a seed
     # sync carries an installed count, so only the pass can bring an upgraded install down to one.
     assert configs.count(MODEL) == 3, (
         'a case arm, a member of generate_all_configs, an instance cap'
     )
-    compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    assert f',{MODEL}}}' in compose, "the engine preloads the default install's plate reader"
+    assert MODEL not in default_model_preload(), 'an add-on: it loads on its first call'

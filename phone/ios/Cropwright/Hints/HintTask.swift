@@ -11,7 +11,9 @@ enum ReadingTask {
   static func run(core: Core, defaults: UserDefaults, cancel: CancelToken) async -> Bool {
     guard let config = try? await core.serverConfig(cancel: cancel) else { return false }
     var finished = true
-    if config.hints, !(await readPhotos(core: core, kinds: Set(config.hintKinds), cancel: cancel)) {
+    if config.hints,
+      !(await readPhotos(core: core, defaults: defaults, kinds: Set(config.hintKinds), cancel: cancel))
+    {
       finished = false
     }
     if !(await draftTitles(core: core, defaults: defaults, serverTakes: config.titleDrafts, cancel: cancel)) {
@@ -20,11 +22,14 @@ enum ReadingTask {
     return finished
   }
 
-  private static func readPhotos(core: Core, kinds: Set<HintKind>, cancel: CancelToken) async -> Bool {
+  private static func readPhotos(
+    core: Core, defaults: UserDefaults, kinds: Set<HintKind>, cancel: CancelToken
+  ) async -> Bool {
     let references = ReferenceIndex(scanner: LibraryScanner(reader: PhotoKitLibrary()))
     let run = HintRun(
       assets: core.backup(), queue: core.hints(), pictures: PhotoKitPictures(references: references),
-      reader: HintReader(osVersion: UIDevice.current.systemVersion, kinds: kinds))
+      reader: HintReader(osVersion: UIDevice.current.systemVersion, kinds: kinds),
+      cursor: HintCursor(defaults: defaults))
     do {
       _ = try await run.run(cancel: cancel)
       return true

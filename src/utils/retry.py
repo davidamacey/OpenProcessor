@@ -7,6 +7,7 @@ Used to ensure requests are processed even under high load.
 
 import logging
 import random
+import re
 from collections.abc import Callable
 from typing import Any, TypeVar
 
@@ -29,6 +30,10 @@ RETRYABLE_STATUSES = frozenset(
         grpc.StatusCode.ABORTED,
     )
 )
+
+
+#: The frame engine's refusal of a call on a model it does not hold (``front/tensor.rs``).
+_NOT_READY_REFUSAL = re.compile(r"model '[^']*' is not ready")
 
 
 class RetryExhaustedError(Exception):
@@ -57,9 +62,24 @@ TRITON_CALL_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
+def is_not_ready_refusal(error: BaseException) -> bool:
+    """Whether the engine refused the call because it does not hold the model: ``UNAVAILABLE`` "model
+    'x' is not ready". Loading the model answers it; waiting does not."""
+    return (
+        isinstance(error, InferenceServerException)
+        and error.status() == str(grpc.StatusCode.UNAVAILABLE)
+        and _NOT_READY_REFUSAL.fullmatch(error.message()) is not None
+    )
+
+
 def is_retryable_error(error: BaseException) -> bool:
-    """Whether a Triton client error is transient: its ``status()`` is in ``RETRYABLE_STATUSES``."""
-    return isinstance(error, InferenceServerException) and error.status() in RETRYABLE_STATUSES
+    """Whether a Triton client error is transient: its ``status()`` is in ``RETRYABLE_STATUSES``, and it
+    is not the refusal of a model the engine does not hold (:func:`is_not_ready_refusal`)."""
+    return (
+        isinstance(error, InferenceServerException)
+        and error.status() in RETRYABLE_STATUSES
+        and not is_not_ready_refusal(error)
+    )
 
 
 def retry_sync[T](

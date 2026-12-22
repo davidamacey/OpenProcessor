@@ -206,25 +206,27 @@ def _view() -> PhotoCaptureView:
 
 
 def test_a_clock_moves_the_local_and_the_utc_time_and_says_so() -> None:
-    row = fold_photo(_view(), [], clock=dt.timedelta(seconds=192))
+    row = fold_photo(_view(), [], clock=dt.timedelta(seconds=192), location_policy='store')
     assert row.taken_local == T + dt.timedelta(seconds=192)
     assert row.taken_utc == T - dt.timedelta(hours=2) + dt.timedelta(seconds=192)
     assert row.time_source == clock.CAMERA_CLOCK_TIME_SOURCE
 
 
 def test_no_clock_leaves_the_read_time_and_its_source() -> None:
-    row = fold_photo(_view(), [])
+    row = fold_photo(_view(), [], location_policy='store')
     assert (row.taken_local, row.time_source) == (T, 'exif_original')
 
 
 def test_a_clock_does_not_invent_a_time_for_a_photo_that_has_none() -> None:
-    row = fold_photo(PhotoCaptureView(), [], clock=dt.timedelta(seconds=60))
+    row = fold_photo(
+        PhotoCaptureView(), [], clock=dt.timedelta(seconds=60), location_policy='store'
+    )
     assert (row.taken_local, row.taken_utc, row.time_source) == (None, None, None)
 
 
 def test_a_clock_on_a_photo_with_no_utc_moves_only_the_local_time() -> None:
     view = PhotoCaptureView(taken_local=T, time_source='exif_original')
-    row = fold_photo(view, [], clock=dt.timedelta(seconds=-30))
+    row = fold_photo(view, [], clock=dt.timedelta(seconds=-30), location_policy='store')
     assert (row.taken_local, row.taken_utc) == (T - dt.timedelta(seconds=30), None)
 
 
@@ -237,7 +239,9 @@ def _claim(taken: dt.datetime, n: int) -> Claim:
 
 def test_a_persons_own_time_for_a_photo_wins_over_the_camera_clock() -> None:
     mine = dt.datetime(2020, 1, 1, 9, 0, 0, tzinfo=dt.UTC).replace(tzinfo=None)
-    row = fold_photo(_view(), [_claim(mine, 1)], clock=dt.timedelta(seconds=192))
+    row = fold_photo(
+        _view(), [_claim(mine, 1)], clock=dt.timedelta(seconds=192), location_policy='store'
+    )
     assert row.taken_local == mine
     assert row.time_source == CORRECTED_TIME_SOURCE
     assert row.taken_utc == mine - dt.timedelta(

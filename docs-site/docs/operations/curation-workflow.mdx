@@ -15,6 +15,13 @@ settings of the same stack. See [Pipeline modes](../guides/pipeline-modes.mdx) f
 which workers to start, what to switch off per project, and what the code cannot yet
 switch off.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## 0. Prerequisites
 
 1. Core stack up and the PE-Core encoders built (`./openprocessor models install --only pe`).
@@ -33,7 +40,7 @@ stack has the `default` project; create one per dataset:
 
 ```bash
 P=my-dataset
-curl -s -X POST "$API/curation/projects" -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects" -H 'content-type: application/json' \
   -d "{\"slug\": \"$P\", \"display_name\": \"My dataset\"}"
 ```
 
@@ -86,9 +93,10 @@ is also seeded `pending_detection` for the detection worker.
 
 ```bash
 docker compose --profile curation up -d
-curl -s -X POST "$API/curation/projects/$P/pipeline/auto_label/start?train_clusters=true"
-curl -s "$API/curation/projects/$P/pipeline/auto_label/status"     # poll until terminal
-curl -s "$API/curation/projects/$P/clusters" | jq '.clusters[0]'
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/clusters/runs" \
+  -H 'content-type: application/json' -d '{"target": "item"}'
+curl -s -H "$AUTH" "$API/curation/projects/$P/clusters/partitions"          # poll until the run is ready
+curl -s -H "$AUTH" "$API/curation/projects/$P/clusters" | jq '.clusters[0]'
 ```
 
 Clustering groups items by embedding. A run writes a **partition**; one partition per
@@ -173,9 +181,9 @@ models find, verify and read it. Create or clone one, check it on a stored
 crop, then activate it:
 
 ```bash
-curl -s -X POST "$API/curation/projects/$P/region_profiles/test" ...   # one stored crop, writes nothing
-curl -s "$API/curation/projects/$P/region_profiles/active/impact"      # what activation affects
-curl -s -X POST "$API/curation/projects/$P/region_profiles/vehicle_wheel/activate"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/region_profiles/test" ...   # one stored crop, writes nothing
+curl -s -H "$AUTH" "$API/curation/projects/$P/region_profiles/active/impact"      # what activation affects
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/region_profiles/vehicle_wheel/activate"
 ```
 
 The detection worker's cascade selects up to `max_regions_per_item`

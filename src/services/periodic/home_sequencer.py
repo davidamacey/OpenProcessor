@@ -13,7 +13,7 @@ Each pass is two short transactions around the Triton calls:
 
 1. intent: release dead holders, read the claims, and with a claim write the sequencer's hold (the bulk queues
    that reach Triton, ``SEQUENCER_QUEUES``), so no queued job starts and loads a model back while the pass works;
-2. Triton: :func:`src.services.models.idle_unload.serve_claims` unloads the base models, or, once no claim is left,
+2. Triton: :func:`src.services.models.idle_unload.serve_claims` unloads every READY model, or, once no claim is left,
    loads the preload list again;
 3. outcome: write the confirmed claims (a claim is acknowledged only once every model is off the card), the models
    still off, and the release of the hold. A queue that is released starts its jobs' queue wait again, as a person's

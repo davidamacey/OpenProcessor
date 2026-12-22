@@ -28,6 +28,7 @@ from src.schemas.curation.library_organise import (
     LibraryWire,
     ObjectCount,
     PageQuery,
+    TitledPageQuery,
     collect_wire_models,
     example,
     page_example,
@@ -49,7 +50,7 @@ OTHER_PERSON_ID = '1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22'
 # --- people -----------------------------------------------------------------
 
 
-class PeopleQuery(PageQuery):
+class PeopleQuery(TitledPageQuery):
     model_config = example(include_hidden=False, named=True, sort='photos', limit=100)
 
     include_hidden: bool = False
@@ -588,6 +589,7 @@ class SendToProjectJobResult(LibraryResponse):
 
     model_config = example(
         n_photos_copied=120,
+        n_photos_failed=0,
         n_items_copied=180,
         n_classes_copied=3,
         n_left_out_by_rules=0,
@@ -597,10 +599,16 @@ class SendToProjectJobResult(LibraryResponse):
     )
 
     n_photos_copied: int
+    n_photos_failed: int = Field(
+        default=0, description='Photos of the selection that could not be copied.'
+    )
     n_items_copied: int
     n_classes_copied: int
     n_left_out_by_rules: int = Field(
-        description='Photos and videos the library rules left out when their page was copied.'
+        description=(
+            'Photos and videos left out of the send: by the library rules, or hidden, moved to'
+            ' the trash or erased after the send was asked for.'
+        )
     )
     n_video_stills_copied: int = Field(
         default=0, description='Kept stills of videos now in the target with their boxes as items.'

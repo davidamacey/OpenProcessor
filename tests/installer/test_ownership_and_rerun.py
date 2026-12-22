@@ -502,14 +502,12 @@ def test_gpu_subtract_own_removes_the_installs_own_vram() -> None:
 def test_fresh_install_sets_a_working_primary_ingest_detector(shimmed: Shimmed) -> None:
     assert install(shimmed, '--no-start').returncode == 0
     inst = shimmed.root / 'inst'
-    assert (
-        env_value(inst / '.env', 'OP_INGEST_PRIMARY_DETECTOR_MODEL') == 'yolov11_small_trt_end2end'
-    )
+    assert env_value(inst / '.env', 'OP_INGEST_PRIMARY_DETECTOR_MODEL') == 'yolo26_small_trt'
 
 
 # The frame engine runs the uint8 face builds; the FP32 pair loads on demand and is not required.
 CORE_REQUIRED_MODELS = (
-    'yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,'
+    'yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,'
     'pe_image_encoder,pe_crop_encoder'
 )
 
@@ -568,13 +566,88 @@ def test_rerun_with_profile_flag_still_overrides(shimmed: Shimmed) -> None:
     assert env_value(inst / '.env', 'GPU_PROFILE') == 'standard'
 
 
+# --- an explicit --gpu-plan places services; it does not re-size an installed engine ---------------
+
+TWO_GPUS = '0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8.6\n2, NVIDIA RTX A6000, 49140, 0, 8.6\n'
+CARD_48 = 'NVIDIA RTX A6000, 49140, 0, 8.6'
+CARD_12 = 'NVIDIA GeForce RTX 3080 Ti, 12288, 0, 8.6'
+BIG_AND_SMALL = f'0, {CARD_48}\n1, {CARD_12}\n'
+PROFILE_KEYS = (
+    'GPU_PROFILE',
+    'OP_FRAME_ENGINE_INPUT_MIB',
+    'OP_FRAME_ENGINE_POOL_MIB',
+    'OP_FRAME_ENGINE_BUDGET_MIB',
+    'OP_FRAME_ENGINE_LANES',
+    'OP_FRAME_ENGINE_WORKERS',
+)
+
+
+def profile_values(inst: Path) -> dict[str, str]:
+    return {key: env_value(inst / '.env', key) for key in PROFILE_KEYS}
+
+
+@pytest.mark.parametrize(
+    ('gpus', 'first', 'again_plan'),
+    [
+        (TWO_GPUS, ('--profile', 'standard', '--gpu-plan', 'engine=0'), 'engine=0'),
+        (TWO_GPUS, ('--profile', 'standard', '--gpu-plan', 'engine=0'), 'engine=1'),
+        (BIG_AND_SMALL, ('--gpu-plan', 'engine=1'), 'engine=0'),
+    ],
+    ids=['same-card', 'card-of-the-same-size', 'bigger-card'],
+)
+def test_rerun_with_a_gpu_plan_keeps_the_installed_profile_and_engine_sizes(
+    shimmed: Shimmed, gpus: str, first: tuple[str, ...], again_plan: str
+) -> None:
+    shimmed.gpus(gpus)
+    done = install(shimmed, '--no-start', *first, tiers='core,curation')
+    assert done.returncode == 0, done.stderr[-1500:]
+    inst = shimmed.root / 'inst'
+    installed = profile_values(inst)
+    again = install(shimmed, '--no-start', '--gpu-plan', again_plan, tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert env_value(inst / '.env', 'FRAME_ENGINE_GPU_ID') == again_plan.removeprefix('engine=')
+    assert profile_values(inst) == installed, again.stdout[-2500:]
+    assert f'keeping the installed GPU profile: {installed["GPU_PROFILE"]}' in again.stdout
+
+
+def test_a_gpu_plan_onto_a_card_too_small_for_the_profile_takes_that_cards_profile(
+    shimmed: Shimmed,
+) -> None:
+    shimmed.gpus(BIG_AND_SMALL)
+    done = install(shimmed, '--no-start', '--gpu-plan', 'engine=0', tiers='core,curation')
+    assert done.returncode == 0, done.stderr[-1500:]
+    inst = shimmed.root / 'inst'
+    assert env_value(inst / '.env', 'GPU_PROFILE') == 'full'
+    again = install(shimmed, '--no-start', '--gpu-plan', 'engine=1', tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert env_value(inst / '.env', 'GPU_PROFILE') == 'small', again.stdout[-2500:]
+    assert env_value(inst / '.env', 'OP_FRAME_ENGINE_LANES') == '1'
+
+
+def test_a_kept_profile_gives_an_install_without_engine_sizes_its_own_sizes(
+    shimmed: Shimmed,
+) -> None:
+    """An install from before the engine sizes (0.7.0) keeps `standard`: the sizes it lacks are
+    that profile's, not those of the bigger profile its card would plan."""
+    shimmed.gpus(TWO_GPUS)
+    first = ('--profile', 'standard', '--gpu-plan', 'engine=0')
+    assert install(shimmed, '--no-start', *first, tiers='core,curation').returncode == 0
+    inst = shimmed.root / 'inst'
+    installed = profile_values(inst)
+    for env in (inst / '.env', inst / '.install' / 'managed.env'):
+        lines = env.read_text().splitlines()
+        env.write_text(
+            '\n'.join(ln for ln in lines if not ln.startswith('OP_FRAME_ENGINE_')) + '\n'
+        )
+    again = install(shimmed, '--no-start', '--gpu-plan', 'engine=0', tiers=None)
+    assert again.returncode == 0, again.stderr[-1500:]
+    assert profile_values(inst) == installed, again.stdout[-2500:]
+
+
 def test_fresh_install_still_plans_from_free_vram(shimmed: Shimmed) -> None:
     shimmed.gpus(LOW_VRAM)
     assert install(shimmed, '--no-start').returncode == 0
     assert env_value(shimmed.root / 'inst' / '.env', 'GPU_PROFILE') == 'minimal'
-
-
-TWO_GPUS = '0, NVIDIA RTX A6000, 49140, 0, 8.6\n1, NVIDIA RTX A6000, 49140, 0, 8.6\n2, NVIDIA RTX A6000, 49140, 0, 8.6\n'
 
 
 def test_explicit_segmenter_plan_survives_reruns_while_the_tier_is_off(shimmed: Shimmed) -> None:

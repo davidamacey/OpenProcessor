@@ -199,6 +199,11 @@ ALBUM_TABLES: Final = ('photos', 'entity_state', 'entities', 'membership_state')
 (``membership_state``): their functions are written out below."""
 
 READ_TIME_ONLY: Final = {
+    'geo_places': (
+        "shared town names a data set install replaces: a town rule reads the town's region from it. An install "
+        "reopens every photo's place, whose write marks the photo; a town that changed region is caught by the "
+        'daily reconcile'
+    ),
     'items': (
         "an item's class is its item_state row (T10), which carries the photo key; an item deleted takes "
         'its item_state row with it by cascade, and that DELETE marks the photo'

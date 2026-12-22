@@ -30,7 +30,7 @@ from sqlalchemy import select
 
 from src.db.models.photos import Photo
 from src.db.repos import analysers
-from src.db.repos.photos import located_captures_statement, photo_page_statement
+from src.db.repos.photos import captures_statement, located_captures_statement, photo_page_statement
 from src.db.repos.upserts import any_of
 
 
@@ -141,3 +141,4 @@ def test_the_purge_pages_photo_keys_by_the_project_key_index(planner) -> None:
 def test_the_purge_locks_located_capture_rows_by_their_primary_key(planner) -> None:
     conn, _project = planner
     _assert_indexed(plan_of(conn, located_captures_statement([1, 2, 3])), 'pk_photo_capture')
+    _assert_indexed(plan_of(conn, captures_statement([1, 2, 3])), 'pk_photo_capture')

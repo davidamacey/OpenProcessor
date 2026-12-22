@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use gpu_nn::net::cuda::{ReadMode, ShapeSpec, TrunkBuffers, TrunkLoad, TrunkSession, TrunkWeights};
 use gpu_runtime::{
-    CudaDevice, DeviceBackend, EvictingGovernor, Fault, GpuError, LoadContext, LoadError, ModelId,
+    CudaDevice, DeviceBackend, EvictingGovernor, GpuError, LoadContext, LoadError, ModelId,
 };
 
 use crate::models::executor::{PlacedTails, TrtPlacement};
@@ -34,7 +34,7 @@ use super::embed::{RowsShapes, TrtRows, TrtRowsPlacement, tail_of};
 use super::engine_dir::CurrentEngine;
 use super::faces::{FaceTails, TrtFaces};
 use super::range::{ContextPool, MakeShape, RangePlan, RangeProbe, RangeRows, RangeTrunk};
-use super::trunk::{CHANNELS, LeasedTails, TrtTrunk, TrunkTails, check_engine};
+use super::trunk::{CHANNELS, LeasedTails, TrtTrunk, TrunkTails, check_engine, load_error};
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
@@ -191,7 +191,7 @@ impl TrtSessions {
                 sink,
             },
         )
-        .map_err(|e| LoadError::Failed(e.to_string()))
+        .map_err(load_error)
     }
 
     /// The sessions of a range engine (plan 29 section 3.5): the engine checked against its record,
@@ -214,7 +214,7 @@ impl TrtSessions {
         let buffers =
             TrunkBuffers::new(&runtime, sizes, Arc::clone(&sink)).map_err(|e| failed(&e))?;
         let stream = buffers.raw_stream().map_err(|e| failed(&e))?;
-        let probe = RangeProbe::new(&engine, plan, stream).map_err(|e| failed(&e))?;
+        let probe = RangeProbe::new(&engine, plan, stream)?;
         let shapes = RangeShapes {
             probe,
             pool: ContextPool::default(),
@@ -230,7 +230,6 @@ impl TrtSessions {
             Arc::clone(plan),
             NonFinite::of(&self.metrics, ctx.id),
         )
-        .map_err(|e| failed(&e))
     }
 }
 
@@ -253,10 +252,10 @@ impl MakeShape for RangeShapes {
         &mut self,
         hw: (usize, usize),
         only_batch: Option<usize>,
-    ) -> Result<Box<dyn TrunkRun>, Fault> {
+    ) -> Result<Box<dyn TrunkRun>, LoadError> {
         let plan = &self.plan;
-        let rows = self.probe.rows(plan, hw).map_err(Fault::Failed)?;
-        let tail = tail_of(plan.kind, (rows, plan.channels)).map_err(Fault::Failed)?;
+        let rows = self.probe.rows(plan, hw).map_err(LoadError::Failed)?;
+        let tail = tail_of(plan.kind, (rows, plan.channels)).map_err(LoadError::Failed)?;
         let trunk = RangeTrunk::at((self.engine.clone(), &self.pool), plan, hw, rows);
         let session = TrunkSession::load_in(
             &self.runtime,
@@ -278,7 +277,7 @@ impl MakeShape for RangeShapes {
             },
             Some(&self.buffers),
         )
-        .map_err(|e| crate::models::wired::fault(&e))?;
+        .map_err(load_error)?;
         Ok(Box::new(session))
     }
 }

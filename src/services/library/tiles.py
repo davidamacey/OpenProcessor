@@ -19,9 +19,10 @@ from typing import TYPE_CHECKING, Any
 from src.config.project_context import project_api_base
 from src.db.repos.library_tiles import tile_rows
 from src.domain.derived_keys import cache_key
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.photo_alt import photo_alt
 from src.domain.video_analysis import analysis_state
-from src.domain.video_words import ANALYSIS_TILE_WORDS, format_duration
+from src.domain.video_words import ANALYSIS_TILE_WORDS, NO_PREVIEW_TILE_WORDS, format_duration
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import PhotoTile
 from src.services.curation.image_facts import thumbnail_url
@@ -53,7 +54,7 @@ def _badges(row: RowMapping, *, serves_positions: bool) -> list[Any]:
 
 
 def _analysis_words(row: RowMapping, *, analysing_on: bool) -> str | None:
-    """Why a video tile has no poster yet, in served words; ``None`` for a photo and for an analysed video."""
+    """Why a video tile has no poster, in served words; ``None`` for a photo and for a video with its poster."""
     if row['media_kind'] != 'video':
         return None
     state = analysis_state(
@@ -62,7 +63,9 @@ def _analysis_words(row: RowMapping, *, analysing_on: bool) -> str | None:
         started=row['analysis_started'],
         ledger_state=row['analysis_state'],
     )
-    return ANALYSIS_TILE_WORDS.get(state)
+    if state == 'done':
+        return None if row['has_poster'] else NO_PREVIEW_TILE_WORDS
+    return ANALYSIS_TILE_WORDS[state]
 
 
 def _tile(
@@ -70,6 +73,7 @@ def _tile(
     prefix: str,
     *,
     serves_positions: bool,
+    names_towns: bool,
     analysing_on: bool = True,
     redaction: PhotoRedaction | None = None,
 ) -> PhotoTile:
@@ -89,7 +93,7 @@ def _tile(
         favourite=row['favourite'],
         pick=row['pick'],
         badges=_badges(row, serves_positions=serves_positions),
-        alt=photo_alt(taken, row['locality']),
+        alt=photo_alt(taken, row['locality'] if names_towns else None),
         stack_size=row['stack_size'],
         motion_url=f'{prefix}/library/photos/{image_id}/files/motion'
         if row['live'] and not covered
@@ -111,13 +115,14 @@ async def keyed_tiles_for(
     """``(photo key, tile)`` of ``photo_keys`` in the input order (a key of another project or with no
     row is left out), read in one statement. ``scope`` carries the project and its
     ``location_policy``: the ``location`` badge is served only where the policy serves positions
-    (not ``drop``)."""
+    (not ``drop``) and the alt text names the town only where it serves towns (``store``)."""
     project = scope.project_id
     if not photo_keys or project is None:
         return []
     by_key = await tile_rows(session, project, photo_keys)
     prefix = project_api_base()
-    serves = scope.location_policy != 'drop'
+    serves = serves_places(scope.location_policy)
+    towns = serves_towns(scope.location_policy)
     # one read of the engines' state per call, and none for a page of photos
     on = (
         await analysis_running()
@@ -133,6 +138,7 @@ async def keyed_tiles_for(
                 by_key[k],
                 prefix,
                 serves_positions=serves,
+                names_towns=towns,
                 analysing_on=on,
                 redaction=redactions.get(k),
             ),

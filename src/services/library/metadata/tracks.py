@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import project_api_base
 from src.core.upload_limits import GPX_MAX_BYTES
+from src.db.repos import settings as settings_repo
 from src.db.repos.erased_originals import clear as clear_tombstones
 from src.db.repos.library_track_reads import (
     TRACK_SORT,
@@ -45,6 +46,7 @@ from src.db.repos.library_videos import delete_embedded_tracks
 from src.db.session import project_tx
 from src.domain.date_words import day_words
 from src.domain.derived_keys import cache_key
+from src.domain.geo_box import GeoBox
 from src.domain.gps_track import (
     GpxRefusedError,
     TrackFix,
@@ -54,6 +56,7 @@ from src.domain.gps_track import (
     summarise,
 )
 from src.domain.list_totals import Total
+from src.domain.location_policy import position_within, serves_places, snap_box, snap_polygon
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_metadata import (
     GpxFileResult,
@@ -272,6 +275,32 @@ SOURCE_LABEL: Final[dict[str, str]] = {'gpx': 'GPX file', 'video': 'Video'}
 """``TrackCard.source_label`` for each wire source kind: what a chip says about where the track came from."""
 
 
+def track_row_within(row: Mapping[str, Any], policy: str) -> Mapping[str, Any]:
+    """A track's box and line as ``policy`` serves them: the purge rewrites the stored rows some time
+    after the policy is tightened. Asked only where the policy serves places."""
+    if policy == 'store':
+        return row
+    box = snap_box(
+        GeoBox(
+            west=row['min_lon'], south=row['min_lat'], east=row['max_lon'], north=row['max_lat']
+        ),
+        'store_coarse',
+    )
+    assert box is not None  # only ``drop`` snaps to nothing
+    kept = {
+        **row,
+        'min_lon': box.west,
+        'min_lat': box.south,
+        'max_lon': box.east,
+        'max_lat': box.north,
+    }
+    if (line := row.get('simplified')) is not None:
+        vertices = [(lon, lat) for lon, lat in line['coordinates']]
+        rounded = snap_polygon(vertices, 'store_coarse') or []
+        kept['simplified'] = {**line, 'coordinates': [list(v) for v in rounded]}
+    return kept
+
+
 def track_card(row: Mapping[str, Any]) -> TrackCard:
     kind = WIRE_SOURCE_KIND[row['source_kind']]
     return TrackCard(
@@ -301,6 +330,11 @@ async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: Track
         None if query.cursor is None else cursor_carry(query.cursor, sort_id=TRACK_SORT.sort_id)
     )
     async with project_tx(session, project_id):
+        policy = await settings_repo.location_policy_in(session, project_id)
+        if not serves_places(policy):
+            return Tracks(
+                tracks=[], next_cursor=None, total=0, total_capped=False, total_unknown=False
+            )
         view = await view_filter(session, project_id)
         total = (
             Total(carried['total'], carried['total_capped'], carried['total_unknown'])
@@ -321,7 +355,7 @@ async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: Track
         )
     kept, next_cursor = split_rows(rows, TRACK_SORT, query.limit, total.as_wire())
     return Tracks(
-        tracks=[track_card(r) for r in kept],
+        tracks=[track_card(track_row_within(r, policy)) for r in kept],
         next_cursor=next_cursor,
         total=total.n,
         total_capped=total.capped,
@@ -334,17 +368,22 @@ async def track_detail(
 ) -> Track | None:
     """The card, line, one page of points and the photos along a track, or ``None`` for a track that is
     not this project's. Two statements for the points and the photos; the card, the line and the
-    video's id come with the first. A track an exclusion rule covers is ``None`` too."""
+    video's id come with the first. A track an exclusion rule covers is ``None`` too, and every track
+    under the location policy ``drop``. Nothing is served finer than the policy, whatever is stored."""
     after_seq = (
         -1
         if query.points_cursor is None
         else int(decode_cursor(query.points_cursor, sort_id=POINTS_CURSOR_SORT)[0])
     )
     async with project_tx(session, project_id):
-        view = await view_filter(session, project_id)
-        row = await track_by_id(session, project_id, track_id, view.tracks, view.params)
-        if row is None:
+        policy = await settings_repo.location_policy_in(session, project_id)
+        if not serves_places(policy):
             return None
+        view = await view_filter(session, project_id)
+        stored = await track_by_id(session, project_id, track_id, view.tracks, view.params)
+        if stored is None:
+            return None
+        row = track_row_within(stored, policy)
         points = await points_page(
             session, row['track_key'], after_seq=after_seq, limit=query.limit + 1
         )
@@ -361,23 +400,40 @@ async def track_detail(
     page = points[: query.limit]
     more = len(points) > query.limit
     prefix = project_api_base()
-    return Track(
-        **track_card(row).model_dump(),
-        line=TrackLine(**row['simplified']),
-        points=[
-            TrackPoint(
-                t_utc=_iso_z(p['t_utc']),
-                lat=p['lat'],
-                lon=p['lon'],
+    shown = apply_track_policy(
+        [
+            TrackFix(
+                p['t_utc'],
+                p['lat'],
+                p['lon'],
                 alt_m=p['alt_m'],
                 speed_mps=p['speed_mps'],
             )
             for p in page
         ],
+        policy,
+    )
+    return Track(
+        **track_card(row).model_dump(),
+        line=TrackLine(**row['simplified']),
+        points=[
+            TrackPoint(
+                t_utc=_iso_z(f.t_utc),
+                lat=f.lat,
+                lon=f.lon,
+                alt_m=f.alt_m,
+                speed_mps=f.speed_mps,
+            )
+            for f in shown
+        ],
         next_points_cursor=(
             encode_cursor(POINTS_CURSOR_SORT, [page[-1]['seq']]) if more and page else None
         ),
-        photos_along=[_photo_along(r, prefix, redactions[r['photo_key']]) for r in along],
+        photos_along=[
+            _photo_along({**r, 'lat': at[0], 'lon': at[1]}, prefix, redactions[r['photo_key']])
+            for r in along
+            if (at := position_within(r['lat'], r['lon'], policy)) is not None
+        ],
     )
 
 
@@ -440,10 +496,9 @@ async def upload_gpx(
     session: AsyncSession,
     project_id: uuid.UUID,
     files: Sequence[tuple[str, bytes]],
-    policy: str,
 ) -> GpxUpload:
     """Parse the uploaded GPX files off the event loop and store the segments of those that read (``gpx_upload``,
-    under ``policy``), in one transaction. The files themselves are not kept. A file that is not a GPX
+    under the location policy read in that transaction), in one transaction. The files themselves are not kept. A file that is not a GPX
     file, is over :data:`~src.core.upload_limits.GPX_MAX_BYTES` or has a DTD is refused by name in its
     own entry of ``files`` and stops no other file."""
     results: dict[int, GpxFileResult] = {}
@@ -464,6 +519,7 @@ async def upload_gpx(
     keys: list[int] = []
     keys_of: dict[int, list[int]] = {}
     async with project_tx(session, project_id):
+        policy = await settings_repo.location_policy_for_write(session, project_id)
         # an upload is an explicit re-add: a GPX file erased from a source folder may come back
         await clear_tombstones(
             session, project_id, [hashlib.sha256(files[i][1]).digest() for i, *_ in parsed]

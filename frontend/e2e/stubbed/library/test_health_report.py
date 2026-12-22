@@ -73,6 +73,7 @@ def test_run_now_starts_the_check_and_says_so(stub, page, app_url):
     _open(page, app_url)
     page.get_by_test_id('health-run').click()
     expect(page.get_by_text('Health check started')).to_be_visible()
+    expect(page.get_by_test_id('followed-job')).to_contain_text('Health check finished')
     assert data.writes.count(('health_run', None)) == 1
     stub.assert_fail_closed()
 

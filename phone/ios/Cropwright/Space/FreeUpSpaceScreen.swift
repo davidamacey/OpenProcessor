@@ -2,19 +2,30 @@ import SwiftUI
 
 /// Free up space: the photos the server holds byte for byte, older than the setting and outside the albums
 /// kept on this iPhone, offered with their count and size and deleted only after the person confirms here
-/// and in the system's own question. Its states: checking, nothing to free, ready, deleting, done, failed.
+/// and in the system's own question. Its states: off, checking, nothing to free, ready, deleting, done, failed.
 struct FreeUpSpaceScreen: View {
   let controller: SpaceController
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     content
       .navigationTitle("Free up space")
       .task { await controller.check() }
+      .onChange(of: scenePhase) { _, phase in
+        if phase == .active { Task { await controller.becameActive() } }
+      }
       .onDisappear { controller.stop() }
   }
 
   @ViewBuilder private var content: some View {
     switch controller.state {
+    case .off:
+      ContentUnavailableView {
+        Label("Freeing up space is off", systemImage: "externaldrive.badge.xmark")
+      } description: {
+        Text("\"Free up space after\" is set to Never. Choose a number of days in Settings to use it.")
+          .accessibilityIdentifier("space.off")
+      }
     case .idle, .checking:
       VStack(spacing: 12) {
         ProgressView()
@@ -36,9 +47,7 @@ struct FreeUpSpaceScreen: View {
       } description: {
         VStack(spacing: 8) {
           Text("Photos older than \(controller.days) days that your server holds are offered here.")
-          if notProven > 0 {
-            Text("The server could not prove \(notProven) photos, so they stay on this iPhone.")
-          }
+          NotProvenText(count: notProven)
         }
         .accessibilityIdentifier("space.empty")
       } actions: {
@@ -54,7 +63,7 @@ struct FreeUpSpaceScreen: View {
       }
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("space.deleting")
-    case .done(let deleted, let bytes, let declined):
+    case .done(let deleted, let bytes, let declined, let notProven):
       ContentUnavailableView {
         Label(
           declined ? LocalizedStringKey("Stopped") : "Space freed",
@@ -64,6 +73,7 @@ struct FreeUpSpaceScreen: View {
           Text("Photos deleted: \(deleted), \(SpaceWords.size(bytes)).")
           Text("They stay on your server. iOS keeps them in Recently Deleted for 30 days.")
           if declined { Text("You said no to the iOS question, so the rest stays on this iPhone.") }
+          NotProvenText(count: notProven)
         }
         .accessibilityIdentifier("space.done")
       } actions: {
@@ -80,6 +90,15 @@ struct FreeUpSpaceScreen: View {
           .accessibilityIdentifier("space.again")
       }
     }
+  }
+}
+
+/// The photos that stay because the server does not prove them, when there are any.
+private struct NotProvenText: View {
+  let count: Int
+
+  var body: some View {
+    if count > 0 { Text("The server could not prove \(count) photos, so they stay on this iPhone.") }
   }
 }
 

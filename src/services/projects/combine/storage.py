@@ -28,7 +28,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.clients.photo_path_keys import file_key, key_path
 from src.config.project_context import ProjectHasNoKeyError
 from src.config.storage import PROJECT_STATE_ROOT
-from src.domain.storage_keys import STORE_ROOT, parse_key
+from src.domain.storage_keys import STORE_ROOT, make_key, parse_key
 
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ def byte_cost(plan: KeyPlan) -> Literal['link', 'copy', 'none']:
     return 'link' if _nearest_dev(plan.path) == _nearest_dev(plan.dest) else 'copy'
 
 
-def target_key(source_key: str, *, source: ProjectRecord, target: ProjectRecord) -> KeyPlan:
+def target_key(source_key: str, *, source_slug: str, target: ProjectRecord) -> KeyPlan:
     """The plan for one source key. Raises ``ValueError`` for a key ``parse_key`` refuses (an unsafe
     part such as ``..``)."""
     parsed = parse_key(source_key)
@@ -113,12 +113,21 @@ def target_key(source_key: str, *, source: ProjectRecord, target: ProjectRecord)
         parsed.root == 'source'
         and len(parts) >= 4
         and parts[0] == PROJECT_STATE_ROOT
-        and parts[1] == source.slug
+        and parts[1] == source_slug
         and parts[2] == _UPLOADS
     ):
-        dest = target.resources.upload_root.joinpath(COMBINED_DIR, source.slug, *parts[3:])
+        dest = target.resources.upload_root.joinpath(COMBINED_DIR, source_slug, *parts[3:])
         return KeyPlan('copied', source_key, file_key(str(dest)), key_path(source_key), dest)
     return KeyPlan('shared', source_key, source_key)
+
+
+def original_key(target: ProjectRecord, sha256: str) -> str:
+    """The key ``keep`` gives an original of ``target``: named by its content, so it is known before
+    and after the file is placed."""
+    if target.lock_key is None:
+        msg = f"project '{target.slug}' has no lock_key"
+        raise ProjectHasNoKeyError(msg)
+    return make_key(STORE_ROOT, 'projects', str(target.lock_key), _ORIGINALS, sha256[:2], sha256)
 
 
 async def place_files(
@@ -163,6 +172,7 @@ __all__ = [
     'LinkResult',
     'byte_cost',
     'link_or_copy',
+    'original_key',
     'place_files',
     'target_key',
 ]

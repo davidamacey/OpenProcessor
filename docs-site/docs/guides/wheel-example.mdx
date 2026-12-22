@@ -46,8 +46,12 @@ or the detector's own label); a raw class index is never used.
 
 ## Run it with the script
 
+The script calls the API with your API key and sends it as a bearer token: make one in Cropwright
+(Account, API keys) and export it as `OP_API_KEY`.
+
 ```bash
 make sample-coco-cars-train   # 200 train + 50 held-out CC BY car photos into data/samples/coco_car_wheel
+export OP_API_KEY=...         # your API key
 .venv/bin/python scripts/examples/wheel_example_live.py \
     --api http://localhost:4603 --project wheels \
     --data-dir data/samples/coco_car_wheel --container-dir /data/source/coco_car_wheel
@@ -97,27 +101,29 @@ The test round runs the script as tier `example-wheel` on the fresh install (it 
 ## The same steps by hand
 
 ```bash
+export OP_API_KEY=...   # your API key (Cropwright, Account, API keys)
+AUTH="Authorization: Bearer $OP_API_KEY"
 API=http://localhost:4603/curation/projects/wheels
-curl -s -X POST http://localhost:4603/curation/projects \
+curl -s -H "$AUTH" -X POST http://localhost:4603/curation/projects \
   -H 'Content-Type: application/json' -d '{"slug": "wheels", "display_name": "Wheels"}'
 for name in car wheel; do
-  curl -s -X POST "$API/classes" -H 'Content-Type: application/json' -d "{\"name\": \"$name\"}"
+  curl -s -H "$AUTH" -X POST "$API/classes" -H 'Content-Type: application/json' -d "{\"name\": \"$name\"}"
 done
 
 BODY=$(jq '{name: "wheel_example", body: del(._comment, .name)}' examples/region_profiles/vehicle_wheel.json)
-curl -s -X POST "$API/region_profiles" -H 'Content-Type: application/json' -d "$BODY"
-curl -s -X POST "$API/region_profiles/wheel_example/activate" \
+curl -s -H "$AUTH" -X POST "$API/region_profiles" -H 'Content-Type: application/json' -d "$BODY"
+curl -s -H "$AUTH" -X POST "$API/region_profiles/wheel_example/activate" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
 
 BODY=$(jq '{name: "wheel_example", body: del(._comment, .name)}' examples/prompt_packs/vehicle_wheel.json)
-curl -s -X POST "$API/prompt_packs" -H 'Content-Type: application/json' -d "$BODY"
-curl -s -X POST "$API/prompt_packs/wheel_example/activate" \
+curl -s -H "$AUTH" -X POST "$API/prompt_packs" -H 'Content-Type: application/json' -d "$BODY"
+curl -s -H "$AUTH" -X POST "$API/prompt_packs/wheel_example/activate" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
 
-curl -s -X POST "$API/ingest/batch" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/ingest/batch" -H 'Content-Type: application/json' \
   -d '{"items": [{"path": "/data/source/coco_car/images/IMAGE.jpg", "source": "coco_car"}]}'
-curl -s "$API/ingest/region_drain"
-curl -s -X POST "$API/export/single_class" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" "$API/ingest/region_drain"
+curl -s -H "$AUTH" -X POST "$API/export/single_class" -H 'Content-Type: application/json' \
   -d '{"profile_name": "wheels", "box_source": "region", "region_class_name": "wheel",
        "image_mode": "item_crop", "class_ids": []}'
 ```
@@ -136,7 +142,7 @@ To re-segment three crops and verify the new boxes with the run's own VLM (the r
 `waiting_region` while the region worker segments):
 
 ```bash
-curl -s -X POST "$API/assist/runs" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/assist/runs" -H 'Content-Type: application/json' \
   -d '{"target": {"kind": "crops", "crop_ids": ["car_1", "car_2", "car_3"]},
        "actions": ["segment", "verify"], "segment": {"verify": "none"}, "dry_run": false}'
 ```

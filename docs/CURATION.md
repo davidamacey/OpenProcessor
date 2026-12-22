@@ -328,6 +328,23 @@ with its files and labels, and only loses the link that names the erased library
 training set is not missing an image and no count of missing images is needed. The same answer is in the
 `kept_for_models` field of the dry run and of the finished job.
 
+## An erasure that stops
+
+The rows of an erased photo are deleted first; its copies in other projects and its files follow. A job that
+stops in between is shown as failed, and the daily trash tick finishes what it left, with at most one such job
+a day for each project. It reaches no further than the erasure did and acts as the person who asked. A photo
+you added again in the meantime keeps its files and copies, and a file that any library still holds is not
+moved into quarantine. When the person who asked is no longer an active account, the erased photos' files still
+go, no copy in another project is removed, their ids stay on the erasure's row and the job says why.
+
+- **Paused and archived projects are not swept.** What an erasure left there stays on disk until the project is
+  resumed, or deleted.
+- Files in a project's uploads folder wait while a combine or a dataset import of that project is queued,
+  running, paused or interrupted.
+- **After an upgrade from 0.7.0**, the first tick finishes what stopped erasures left, which includes deleting
+  their photos' old copies in other projects. Where the record of the job itself is gone, no copy in another
+  project is removed: the log says for how many photos, and their ids stay on the erasure's row.
+
 ## Quarantine
 
 When you empty a library's trash, the photos you threw away leave the library, and the files they were read
@@ -636,7 +653,7 @@ and a box a person draws is kept without its text. Copy text, the photo's own te
 removed or hidden by the mode, in a library or in a workspace.
 
 A reading is kept as long as its photo unless the setting `raw_retention_days` ("keep for N days", 1 or more; none by default)
-is set in the privacy settings. Once a day (02:50, server time) a check starts the `plate_text_purge` job with that bound for each
+is set in the privacy settings. Once a day (UTC) an hourly check starts the `plate_text_purge` job with that bound for each
 project that has the setting and a reading run older than it. The job removes the readings of an item whose readings were
 all made more than that many days ago (the age is the start of the reading's run), in any mode, without pausing the region
 stage; an item with one newer reading stays whole. A workspace whose active region profile marks no plate text is skipped.
@@ -1020,10 +1037,15 @@ position (default `store`; a project upgraded from 0.6.0 starts at `drop`):
 
 A change to a policy that keeps less (or the same again) starts the `source_backfill` job with its
 `location_purge` step alone and answers its `purge_job_id`; the step removes or rounds every stored
-coordinate, one page of photos at a time, and records counts only. If a source backfill is already running the
-change is saved and the call answers `409 job_busy`; start the purge with `POST
-/source_backfill/runs` and `{"steps": ["location_purge"]}` when it ends. Loosening a policy restores
-nothing: a cleared coordinate is read again only by re-ingesting the file. A `drop` project's exports
+coordinate, one page of photos at a time, and records counts only. That covers the file's position, one a
+person, an import or a GPS track gave a photo, the places computed from them and the positions of objects seen
+in videos. If a source backfill is already running the change is saved and the call answers `409 job_busy`;
+the purge then starts by itself after that backfill ends. A library's photo page, tile alternative text, search
+suggestions and typed-sentence chips follow the new policy before the purge has run. Loosening a policy restores
+nothing read from a file: a cleared coordinate is read again only by re-ingesting it. A position a person or an
+import set stays in the library's edit history, so after `store` is set again it can come back the next time the
+photo is updated. Files made before the change (slideshow videos, saved print layouts, `.xmp` files and zips
+that have not expired) keep the place they were made with. A `drop` project's exports
 strip the GPS tags from the copied image files losslessly (ExifTool); the stored originals keep their
 bytes. `store` and `store_coarse` projects export the files as they are, embedded GPS included. A
 combine keeps a copied photo's position only as far as the target project's policy allows.
@@ -2065,7 +2087,17 @@ taken on a camera clock 60 minutes or more off the library's `time_zone` at that
 anything about neither breaks nor joins a run. Home is where the memories graph found the person lived (the residences
 of its build; a set `home_place` wins); until the first graph build only the camera clock can say an event is away. With
 the location policy `drop` there are no places, centers or trips; with `store_coarse` an event's center is rounded like
-the positions. The settings answer serves the residence the graph found as `home_inferred` (a place) with `home_inferred_since` (the first day a photo was taken there); both are null when the photos give none, and confirming it is a `PATCH` of `home_place`.
+the positions. After the policy is tightened, the events list, an event's page, search and calendar matches name no
+town at once (under `store_coarse` no stored event label is shown until the events are cut again). Memory cards,
+chapters, search hits, newly built slideshows and a print's title leave the place out of a stored title at once too,
+and a title draft a phone wrote before is neither shown nor usable. Until the cut, the memories list's title search
+(`q`) finds only titles a person typed or a calendar gave. A draft posted later from facts read under a finer
+policy is refused with `title_facts_changed`: the `facts_revision` a phone echoes records how coarse the policy was.
+A slideshow a person saved, the titles frozen with a render, finished videos and saved print layouts are left as they
+are. Once the location purge has run, the events tick starts one
+`full` build: saved memories are retitled (a title a person typed stays, and a title the vision-language model wrote is
+replaced by a plain one), the title drafts are removed, and every calendar match, an accepted or rejected one too,
+loses a place reason its event's label no longer names. The settings answer serves the residence the graph found as `home_inferred` (a place) with `home_inferred_since` (the first day a photo was taken there); both are null when the photos give none, and confirming it is a `PATCH` of `home_place`.
 
 A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
 affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or

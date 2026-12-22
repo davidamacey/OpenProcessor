@@ -1,5 +1,5 @@
-"""Add a detector (Admin, Add a detector) in a real browser against the stub: the file and name go
-to `/models/upload`, the job is followed to its end, a refusal and a refused auto-load show the
+"""Add a detector (Admin, Add a detector) in a real browser against the stub: the file, name and
+purpose go to `/models/upload`, the job is followed to its end, a refusal and a refused auto-load show the
 server's words, and the model list offers Load, Unload and Delete. Every view is taken at 1440 and
 430 px for the UX hand-over. Pending wave run (not run in the lane)."""
 
@@ -74,6 +74,7 @@ def _add(page, tmp_path):
     f.write_bytes(b'x')
     page.get_by_test_id('detector-file').set_input_files(str(f))
     page.get_by_test_id('detector-name').fill('plates')
+    page.get_by_test_id('detector-purpose').fill('finds number plates')
     page.get_by_test_id('detector-submit').click()
 
 

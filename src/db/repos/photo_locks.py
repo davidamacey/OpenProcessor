@@ -18,6 +18,22 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
+async def hold_photos(session: AsyncSession, photo_keys: Iterable[int]) -> set[int]:
+    """``FOR KEY SHARE`` on the photos, in key order: until the caller's transaction ends none of them
+    can be erased (the erasure locks ``FOR UPDATE``), while other writers go on. The keys that exist;
+    one an erasure holds is waited for and then missing."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return set()
+    rows = await session.execute(
+        select(Photo.photo_key)
+        .where(any_of(Photo.photo_key, wanted))
+        .order_by(Photo.photo_key)
+        .with_for_update(read=True, key_share=True)
+    )
+    return {r.photo_key for r in rows}
+
+
 async def lock_photos(session: AsyncSession, photo_keys: Iterable[int]) -> list[int]:
     """``FOR NO KEY UPDATE`` on the photos, in key order (rank 5 of the lock order, 15a section 7).
 

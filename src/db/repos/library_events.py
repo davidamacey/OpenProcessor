@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, DateTime, Integer, bindparam, text
 
 from src.db.models.library_advanced import EventDetail
+from src.db.repos import settings as settings_repo
 from src.db.repos.upserts import upsert_distinct
 from src.db.rowcount import rows_affected
+from src.domain.location_policy import position_within, serves_places, serves_towns
 
 
 if TYPE_CHECKING:
@@ -222,17 +224,49 @@ async def delete_entities(
         await session.execute(_DELETE_ENTITIES, {'p': project, 'keys': sorted(set(entity_keys))})
 
 
+# The stored labels of these events and trips, by the primary key of ``event_details``.
+_CLEAR_LABELS = text(
+    'UPDATE event_details SET place_label = NULL WHERE entity_key = ANY(:keys) AND place_label IS NOT NULL'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def clear_labels(session: AsyncSession, entity_keys: Sequence[int]) -> int:
+    """Take the place label off these events and trips; the rows changed."""
+    if not entity_keys:
+        return 0
+    result = await session.execute(_CLEAR_LABELS, {'keys': sorted(set(entity_keys))})
+    return rows_affected(result)
+
+
 async def write_details(
-    session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+    session: AsyncSession,
+    project: uuid.UUID,
+    rows: Sequence[Mapping[str, Any]],
+    labelled_under: str,
 ) -> int:
     """Upsert ``event_details`` rows (``entity_key`` and the model's other columns); the rows
-    changed. A row that holds the same values writes nothing."""
+    changed. A row that holds the same values writes nothing. The centre and label follow the policy of this
+    transaction: ``labelled_under`` is the one the labels were made under, and a label that may be finer
+    than the current one is left out."""
+    policy = await settings_repo.location_policy_for_write(session, project)
+    rows = [_within(row, policy, labelled_under) for row in rows]
     return await upsert_distinct(
         session,
         EventDetail,
         [{'project_id': project, **r} for r in rows],
         key=('entity_key',),
     )
+
+
+def _within(row: Mapping[str, Any], policy: str, labelled_under: str) -> dict[str, Any]:
+    centre = position_within(row.get('centre_lat'), row.get('centre_lon'), policy)
+    lat, lon = (None, None) if centre is None else centre
+    named = serves_towns(policy) or (serves_places(policy) and labelled_under == policy)
+    kept = (
+        {'place_label': row.get('place_label') if named else None} if 'place_label' in row else {}
+    )
+    at = {'centre_lat': lat, 'centre_lon': lon} if 'centre_lat' in row else {}
+    return {**row, **at, **kept}
 
 
 async def place_counts(

@@ -29,6 +29,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from docs_screenshots import signin
 from docs_screenshots.ctx import (
     EDITORS_PROJECT,
     IMPORT_PROJECT,
@@ -113,13 +114,15 @@ def missing_data(samples: Path) -> list[str]:
 
 
 def make_call(base: str) -> Call:
+    signed_in = signin.live_auth.sign_in_headers(base.rstrip('/'))
+
     def call(method: str, path: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(
             base.rstrip('/') + API + path,
             data=data,
             method=method,
-            headers={'content-type': 'application/json'} if data else {},
+            headers={**signed_in, **({'content-type': 'application/json'} if data else {})},
         )
         try:
             with urllib.request.urlopen(req, timeout=120) as r:  # nosec B310  the isolated stack's own URL

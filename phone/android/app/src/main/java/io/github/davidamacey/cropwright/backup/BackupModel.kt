@@ -11,6 +11,7 @@ import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +49,13 @@ data class LeftPage(
   val next: String?,
 )
 
+/** A folder choice that waits for Start backup; `estimate` is `null` while the folders are counted. */
+data class ScopeReview(
+  val folders: Set<String>,
+  val estimate: Measure?,
+  val wifiOnly: Boolean,
+)
+
 data class BackupUiState(
   val access: BackupAccess = BackupAccess(MediaAccess.Denied, originals = false),
   val backedUp: Long = 0,
@@ -69,6 +77,8 @@ data class BackupUiState(
   val scope: FolderScope = FolderScope(),
   /** What the server says of this phone, the last error of a run and the space freed so far. */
   val status: StatusCardState = StatusCardState(),
+  /** Set while the person is asked about a new folder choice. */
+  val review: ScopeReview? = null,
   /** Set when the system did not take "Back up now", or the core could not be read. */
   val issue: UiText? = null,
 )
@@ -99,6 +109,7 @@ class BackupModel(
   val state: StateFlow<BackupUiState> = mutable
   private var network: NetworkFacts? = null
   private var switches = DeviceSettingsValues()
+  private var counting: Job? = null
 
   init {
     scope.launch {
@@ -245,11 +256,35 @@ class BackupModel(
   /** The folders to offer: every folder of every volume that holds a photo or a video, with how many. */
   suspend fun folderChoices(): List<FolderChoice> = library.folderChoices(io)
 
-  fun chooseFolders(paths: Set<String>) {
+  /**
+   * The person changed the folders: ask first, with how many and how big. Nothing is kept or sent until
+   * [startReview], so the scheduled backup goes on with the choice that is in force.
+   */
+  fun reviewFolders(paths: Set<String>) {
+    counting?.cancel()
+    mutable.update { it.copy(review = ScopeReview(paths, null, switches.wifiOnly)) }
+    counting =
+      scope.launch {
+        val wifiOnly = settings().wifiOnly
+        val estimate = library.measure(io, FolderScope(paths))
+        mutable.update { it.copy(review = ScopeReview(paths, estimate, wifiOnly)) }
+      }
+  }
+
+  /** "Start backup": keeps the reviewed choice and, unless backup is paused, starts a run. */
+  fun startReview() {
+    val review = mutable.value.review?.takeIf { it.estimate != null } ?: return
+    mutable.update { it.copy(review = null) }
     scope.launch {
-      folders.choose(paths)
+      folders.choose(review.folders)
       refreshNow()
+      if (!pause.isPaused()) startRun()
     }
+  }
+
+  fun cancelReview() {
+    counting?.cancel()
+    mutable.update { it.copy(review = null) }
   }
 
   private fun row(failure: BackupFailure) =

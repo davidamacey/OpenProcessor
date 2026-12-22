@@ -399,13 +399,15 @@ def step_promote(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
     status = rt.poll(f'promote {promote_id}', cfg.job_timeout, promoted)
     if status['status'] != 'done':
         raise WheelError(f'promote ended {status["status"]}: {status.get("error")}')
+    # The served name carries the project's prefix (`<slug>__<name>` outside `default`): the job says it.
+    served = status['served_name']
     models = rt.call('GET', f'{cfg.api}/models/')['models']
-    entry = next((m for m in models if m['name'] == cfg.model_name), None)
+    entry = next((m for m in models if m['name'] == served), None)
     if entry is None or str(entry['status']).upper() != 'READY':
-        raise WheelError(f'{cfg.model_name} is not listed ready by GET /models/')
+        raise WheelError(f'{served} is not listed ready by GET /models/')
     if entry.get('num_classes') != 1:
-        raise WheelError(f'{cfg.model_name} has {entry.get("num_classes")} classes, expected 1')
-    out['promote'] = {'model': cfg.model_name, 'status': entry['status'], 'forced': True}
+        raise WheelError(f'{served} has {entry.get("num_classes")} classes, expected 1')
+    out['promote'] = {'model': served, 'status': entry['status'], 'forced': True}
 
 
 # --- step 6: compare ---------------------------------------------------------------------------
@@ -424,6 +426,7 @@ def step_compare(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
     out['heldout_teacher_seconds'] = ingest_and_drain(cfg, rt, scoped, 'heldout')
     export = export_wheels(rt, scoped, 'wheels_heldout')
     dataset_id = eval_dataset_id(rt, scoped, export['export_name'])
+    model = out['promote']['model']
     accepted = rt.call(
         'POST',
         f'{scoped}/bakeoff/run',
@@ -431,9 +434,9 @@ def step_compare(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
             'models': [
                 {
                     'source': 'custom',
-                    'name': cfg.model_name,
+                    'name': model,
                     'backend': 'frame_engine',
-                    'served_model': cfg.model_name,
+                    'served_model': model,
                 }
             ],
             'datasets': [{'id': dataset_id}],
@@ -486,7 +489,7 @@ def step_infer(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
         result = rt.call(
             'POST',
             f'{cfg.api}/detect',
-            params={'model_name': cfg.model_name},
+            params={'model_name': out['promote']['model']},
             files={'image': (name, image, 'image/jpeg')},
         )
         with_wheel += 1 if result['num_detections'] > 0 else 0

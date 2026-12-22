@@ -1,11 +1,13 @@
 """Accounts across a restore (chapter 13, lane L-BR; ``INTERFACE.md`` sections 4 and 14).
 
-Restoring yesterday's library must not bring back yesterday's passwords and keys. Two moments:
+Restoring yesterday's library must not bring back yesterday's passwords, keys or shares. Three moments:
 
 - **Prepare** (:func:`copy_live_security_state`, called by ``LiveDeps.seed`` in the restore database's own
   transaction, after the targets copy): the live database's security state is written over the restored copy.
   The restore database is already migrated to head (``dump_restore.restore_into``), so a dump from before
   chapter 13 holds the migration's owner row and its memberships by now, and the live state lands on that row.
+- **Undo** (the same function, called by ``finish``'s seed): the library that is current is written over the one
+  kept from before the restore.
 - **After the swap** (:func:`end_sessions`, called by ``post_restore.settle``): every session ends (reason
   ``restore``), every job key is revoked, and one ``session_revoked`` audit row says how many.
 
@@ -22,10 +24,16 @@ What the live database wins, and how people are matched:
   table are first raised past the highest key, so no new row reuses one a claim or a membership names).
 - Passkeys: the live set of a person replaces the backup's. Person and service keys: a key revoked live is revoked;
   a key made since is added (when its library exists after the restore: a library-limited key is never widened);
-  a service key the live database lacks is revoked. Job keys are not carried. Sign-in flows are emptied.
+  a service key the live database lacks is revoked. Job keys are not carried. Sign-in flows and phone
+  connect codes are emptied.
 - Audit rows: a live row whose ``id`` the backup lacks is appended with a new ``event_key`` and its own ``at``.
 
-Nothing of a person's library rows is read or written: only the account tables.
+Sharing, source folders, model shares and calendar secrets follow the same rule (``restore_shares``), and the live
+sign-in rules of the server settings replace the copy's. Neither happens on a fresh install, which has decided
+nothing yet.
+
+A person's key the live database does not hold is revoked, and what a share that stays live shows is narrowed to
+what it shows now (``restore_visibility``). Of a person's library rows only those are read or written.
 """
 
 from __future__ import annotations
@@ -35,7 +43,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from src.db.repos import backup_accounts as repo
+from src.db.repos import backup_accounts as repo, server_settings as settings_repo
+from src.services.backup import restore_shares, restore_visibility
 
 
 if TYPE_CHECKING:
@@ -65,9 +74,7 @@ AUDIT_MARGIN: Final = dt.timedelta(days=1)
 """Live audit rows are read from this long before the backup's newest row: an event's ``at`` is its transaction's
 start, so one that committed after the dump can be older than the newest row the dump holds."""
 FROM_BACKUP_WORDS: Final = 'accounts taken from the backup'
-KEPT_LIVE_WORDS: Final = (
-    'accounts kept as they are now: passwords, keys, passkeys, people and audit rows'
-)
+KEPT_LIVE_WORDS: Final = 'accounts kept as they are now: passwords, keys, passkeys, people, sharing, sign-in rules and audit rows'
 
 
 @dataclass(frozen=True)
@@ -109,6 +116,9 @@ class AccountsCarried:
     keys_dropped: int = 0
     service_keys_revoked: int = 0
     audit_rows: int = 0
+    photos_in_trash: int = 0
+    """The photos erased since the copy was taken, which came back into the trash."""
+    shares: restore_shares.SharesCarried = field(default_factory=restore_shares.SharesCarried)
 
     def as_detail(self) -> dict[str, Any]:
         return {
@@ -123,6 +133,10 @@ class AccountsCarried:
             'keys_dropped': self.keys_dropped,
             'service_keys_revoked': self.service_keys_revoked,
             'audit_rows': self.audit_rows,
+            'shares_ended': self.shares.ended,
+            'members_removed': self.shares.members_removed,
+            'photos_in_trash': self.photos_in_trash,
+            'shares_since_the_dump': self.shares.since_the_dump,
         }
 
 
@@ -237,6 +251,20 @@ def _carry_keys(
     out.service_keys_revoked = repo.revoke_services_not_in(restored, service_ids)
 
 
+def _revoke_keys_live_lacks(live: Session, restored: Session) -> int:
+    """A person's key the database being replaced does not hold was deleted there, or never carried into it: it
+    ends, so no restore and no undo brings it back."""
+    ended = 0
+    now = dt.datetime.now(dt.UTC)
+    for page in repo.keys_made_for_people_and_services(restored):
+        ids = [k['id'] for k in page if k['kind'] == 'person' and k['revoked_at'] is None]
+        held = repo.keys_present(live, ids)
+        gone = [{'b_id': key, 'at': now} for key in ids if key not in held]
+        repo.revoke_keys(restored, gone)
+        ended += len(gone)
+    return ended
+
+
 def _carry_audit(live: Session, restored: Session, key_map: Mapping[int, int]) -> int:
     newest = repo.newest_audit_at(restored)
     lower = None if newest is None else newest - AUDIT_MARGIN
@@ -291,14 +319,44 @@ def _carry_people(live: Session, restored: Session, out: AccountsCarried) -> dic
     return key_map
 
 
-def copy_live_security_state(live: Session, restored: Session) -> AccountsCarried:
+def _carry_sign_in(live: Session, restored: Session) -> None:
+    """The sign-in rules the library has now replace the copy's. The other sections are the copy's own, or the
+    upgrade's imported ones (``restore_settings``)."""
+    current = settings_repo.read_sync(live)
+    held = settings_repo.read_sync(restored)
+    value = {} if held is None else held.value
+    # no row on a used install: it runs on the defaults
+    sign_in = {} if current is None else current.value.get('sign_in', {})
+    if value.get('sign_in', {}) == sign_in:
+        return
+    revision = settings_repo.NO_ROW if held is None else held.revision
+    settings_repo.write_sync(
+        restored, {**value, 'sign_in': sign_in}, expected_revision=revision, by='restore'
+    )
+
+
+def copy_live_security_state(
+    live: Session,
+    restored: Session,
+    *,
+    since_the_dump: Mapping[str, Sequence[Any]] | None = None,
+) -> AccountsCarried:
     """Write the live database's security state over the restored copy (``live`` read only, ``restored`` in its
-    own transaction, which the caller commits)."""
+    own transaction, which the caller commits). ``since_the_dump``: an undo passes the record its restore made
+    (``restore_shares``)."""
     out = AccountsCarried()
     repo.advance_sequences(restored)
     key_map = _carry_people(live, restored, out)
     _carry_keys(live, restored, key_map, out)
+    if not out.from_backup:
+        out.keys_revoked += _revoke_keys_live_lacks(live, restored)
+        out.shares = restore_shares.carry_shares(live, restored, key_map, since_the_dump)
+        shown = restore_visibility.carry_visibility(live, restored, key_map, since_the_dump)
+        out.shares.since_the_dump.update(shown.record)
+        out.photos_in_trash = shown.kept_in_trash
+        _carry_sign_in(live, restored)
     repo.clear_auth_flows(restored)
+    repo.clear_connect_codes(restored)
     out.audit_rows = _carry_audit(live, restored, key_map)
     return out
 

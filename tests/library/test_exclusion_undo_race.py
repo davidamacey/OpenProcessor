@@ -71,6 +71,12 @@ def _stub(monkeypatch: pytest.MonkeyPatch, status: str | None, calls: list[str])
     async def room(_s: object, _p: object) -> None:
         calls.append('room')
 
+    async def rules(_s: object, project: uuid.UUID) -> None:
+        assert project == PROJECT
+        calls.append('rules')
+
+    monkeypatch.setattr(exclusions, 'lock_rules', rules)
+
     async def save(*_a: Any, **_k: Any) -> None:
         calls.append('save')
 
@@ -101,7 +107,7 @@ def test_an_undo_that_lost_the_race_answers_the_conflict_and_inserts_nothing(
     with pytest.raises(RequestRejectedError) as raised:
         asyncio.run(exclusions.undo_rule_delete(fake_session(_Session(calls)), PROJECT, OP, PARAMS))
     assert (raised.value.status_code, raised.value.detail['error']) == (409, 'already_undone')
-    assert calls == ['status']
+    assert calls == ['rules', 'status']
 
 
 def test_an_undo_of_a_written_delete_runs_after_it_took_the_status_lock(
@@ -110,7 +116,9 @@ def test_an_undo_of_a_written_delete_runs_after_it_took_the_status_lock(
     calls: list[str] = []
     _stub(monkeypatch, 'written', calls)
     asyncio.run(exclusions.undo_rule_delete(fake_session(_Session(calls)), PROJECT, OP, PARAMS))
+    # the rule lock before any photo lock: a switch to drop holds it while it waits for the writers
     assert calls == [
+        'rules',
         'status',
         'claims',
         'photos [3, 4]',

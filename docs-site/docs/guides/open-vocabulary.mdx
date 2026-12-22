@@ -12,6 +12,13 @@ and export row). Crop-scoped region detection is unchanged and stays the refinem
 objects. It needs the segmenter service (`OP_SEGMENTER_URL`). Examples assume
 `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Prompt set.** A versioned, project-scoped config document with the lifecycle of prompt
@@ -57,7 +64,7 @@ target; `force: true` bypasses only the segmenter checks. Cloning a project with
 ## Try a target first
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/open_vocab/test" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/open_vocab/test" \
   -H 'Content-Type: application/json' \
   -d '{"image_id": "IMG_A", "target": {"prompt": "traffic cone", "class_name": "traffic_cone"}}'
 ```
@@ -74,7 +81,7 @@ image. A segmenter outage is `502 segmenter_error`, never an empty result.
 it is a dry run by default and returns the estimate:
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/reprocess" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/reprocess" -H 'Content-Type: application/json' \
   -d '{"targets": {"filter": {"all_images": true}}, "scopes": ["open_vocab"], "dry_run": true}'
 ```
 

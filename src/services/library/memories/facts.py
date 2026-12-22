@@ -13,7 +13,7 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_memory_facts as reads, settings as settings_repo
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_towns
 from src.domain.memory_titles import load_templates
 from src.schemas.curation.library_create import FactItem
 from src.services.library import settings as library_settings
@@ -68,9 +68,9 @@ async def period_facts(
     days = await reads.days_of_range(session, project, lo, hi, e.where, e.params)
     people = await reads.top_people(session, project, lo, hi, e.where, e.params)
     places: list[Any] = (
-        []
-        if policy == 'drop'
-        else await reads.top_places(session, project, lo, hi, e.where, e.params)
+        await reads.top_places(session, project, lo, hi, e.where, e.params)
+        if serves_towns(policy)  # the places listed are towns
+        else []
     )
     trips = await reads.trips_in_range(session, project, lo, hi)
     out: list[FactItem] = []

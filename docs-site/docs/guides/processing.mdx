@@ -46,7 +46,7 @@ warnings the server gives for each task that is off. A task this server cannot r
 reason and stays off. Besides the tasks you can:
 
 - pick the **Detector** for videos from the installed detectors, and keep only some of its classes
-  (none chosen keeps every class);
+  (none chosen keeps every class; see the limit below);
 - pick how often a still is taken, from the intervals the server offers;
 - turn on **Keep stills for labeling**: the analysis then keeps every still that holds a box (an object
   the detector found, a person the pose model found) and stores the boxes with it, so the stills can be
@@ -60,6 +60,10 @@ reason and stays off. Besides the tasks you can:
   and labeled like any other box. Targets with no class (discovery) run on photos only. With no active set the job ends at once and says so; while the
   segmenter is down it waits and tries again, then fails with `segmenter_unavailable`, and the video's
   analysis stays done.
+
+In 0.8.0 the video engine an install runs takes the default detector on every class only. Another detector,
+a class list or detection turned off can be chosen, but leaves videos waiting: the page says "No video engine
+here can run this; videos will wait." Changing the choice back lets the nightly check pick them up.
 
 Lines such as "Videos read text although new photos do not" tell you where the video choice
 differs from the photo choice. A task that is on but that no video engine here runs shows a note

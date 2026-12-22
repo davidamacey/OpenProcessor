@@ -12,7 +12,7 @@ use base64::Engine as _;
 use op_phone_core::backup::{Backup, BackupError, UploadAnswer};
 use op_phone_core::client::tus::{UploadJob, upload_fields};
 use op_phone_core::client::{CancelToken, ClientError, delay_seconds};
-use op_phone_core::planner::{apply_check, list_assets, record_hashes};
+use op_phone_core::planner::{apply_check, check_batch, list_assets, record_hashes};
 use op_phone_core::store::Store;
 use op_phone_core::store::assets::{
     self, AssetKey, AssetState, LocalAsset, ResourceKind, UploadRole,
@@ -91,7 +91,8 @@ fn queued(refs: &[&str]) -> (Backup, Arc<Mutex<Store>>) {
                 state: BackupPresence::Absent,
             })
             .collect();
-        apply_check(&mut held, &answers).unwrap();
+        let asked = check_batch(&held).unwrap();
+        apply_check(&mut held, &asked, &answers).unwrap();
     }
     (
         Backup::new(Arc::clone(&store), client_for("http://127.0.0.1:9")),
@@ -110,6 +111,7 @@ fn answered(
         .upload_answered(
             &refusals(),
             &key(r, ResourceKind::Photo),
+            &format!("sha-{r}"),
             &RawAnswer {
                 status,
                 headers: &pairs(headers),
@@ -584,10 +586,12 @@ fn live_pair() -> (Backup, Arc<Mutex<Store>>) {
                 state: BackupPresence::Absent,
             })
             .collect();
-        apply_check(&mut held, &answers).unwrap();
+        let asked = check_batch(&held).unwrap();
+        apply_check(&mut held, &asked, &answers).unwrap();
         op_phone_core::planner::record_uploaded(
             &mut held,
             &key("L1", ResourceKind::Photo),
+            "sha-photo",
             "id-photo",
         )
         .unwrap();
@@ -598,11 +602,39 @@ fn live_pair() -> (Backup, Arc<Mutex<Store>>) {
     )
 }
 
+#[test]
+fn an_answer_to_a_file_that_was_edited_meanwhile_is_outdated_and_records_nothing() {
+    let (backup, store) = queued(&["L1"]);
+    let k = key("L1", ResourceKind::Photo);
+    backup.started(&k).unwrap();
+    let edited = LocalAsset {
+        key: k.clone(),
+        modified_ms: 2,
+        size: Some(10),
+        created_ms: 0,
+        original_name: None,
+    };
+    backup.list(&[edited]).unwrap();
+
+    let mismatch = r#"{"detail":{"error":"digest_mismatch","message":"m"}}"#;
+    for (status, body) in [(201, ""), (409, "{}"), (409, mismatch), (503, "")] {
+        let got = answered(&backup, "L1", status, &[("OP-Image-Id", "srv")], body);
+        assert_eq!(got, UploadAnswer::Outdated, "{status} {body}");
+        let held = store.lock().unwrap();
+        let row = assets::get(held.conn(), &k).unwrap().unwrap();
+        assert_eq!(
+            (row.state, row.last_code, row.image_id),
+            (AssetState::New, None, None)
+        );
+    }
+}
+
 fn clip_answered(backup: &Backup, status: u16, body: &str, now: i64) -> UploadAnswer {
     backup
         .upload_answered(
             &refusals(),
             &key("L1", ResourceKind::PairedVideo),
+            "sha-paired_video",
             &RawAnswer {
                 status,
                 headers: &[],

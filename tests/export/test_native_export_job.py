@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 import torch
+from ultralytics.nn.tasks import ClassificationModel, SegmentationModel
 from yolo_tiny import export_onnx, save, synthetic
 
 from src.domain.job_failure import JobFailedError
@@ -107,6 +108,53 @@ def tiny_pt(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def tiny_onnx(tmp_path_factory: pytest.TempPathFactory) -> Path:
     work = tmp_path_factory.mktemp('tiny_onnx')
     return export_onnx(save(synthetic('yolo11n.yaml'), work / 'tiny.pt'), nms=True)
+
+
+@pytest.mark.parametrize(
+    ('cfg', 'kind', 'task'),
+    [
+        ('yolo26n-seg.yaml', SegmentationModel, 'segment'),
+        ('yolo26n-cls.yaml', ClassificationModel, 'classify'),
+    ],
+    ids=['segment', 'classify'],
+)
+@pytest.mark.parametrize('recorded', [True, False], ids=['task-recorded', 'task-absent'])
+def test_a_pt_that_is_not_a_detector_is_refused_as_task_not_served_naming_its_task(
+    tmp_path: Path, cfg: str, kind: type, task: str, recorded: bool
+) -> None:
+    """The task is read from the model's head: a checkpoint need not record one."""
+    model = synthetic(cfg, kind=kind, task=task)
+    if not recorded:
+        del model.task
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    staged = save(model, tmp_path / '.upload-abc.pt')
+
+    with pytest.raises(JobFailedError) as refused:
+        _build(_job(stored, staged), models)
+
+    assert refused.value.code == 'task_not_served'
+    assert f'{task!r}' in str(refused.value)
+    assert "serves 'detect'" in str(refused.value)
+    assert not (models / 'car').exists()
+    assert not staged.exists()
+
+
+def test_an_onnx_export_that_is_not_a_detector_is_refused_as_task_not_served(
+    tmp_path: Path,
+) -> None:
+    model = synthetic('yolo26n-seg.yaml', kind=SegmentationModel, task='segment')
+    exported = export_onnx(save(model, tmp_path / 'seg.pt'), nms=False)
+    stored, models = tmp_path / 'car.onnx', tmp_path / 'models'
+    staged = tmp_path / '.upload-abc.onnx'
+    staged.write_bytes(exported.read_bytes())
+
+    with pytest.raises(JobFailedError) as refused:
+        _build(_job(stored, staged), models)
+
+    assert refused.value.code == 'task_not_served'
+    assert "'segment'" in str(refused.value)
+    assert not (models / 'car').exists()
+    assert not staged.exists()
 
 
 def test_an_uploaded_pt_becomes_a_verified_pair_with_its_config_and_labels(

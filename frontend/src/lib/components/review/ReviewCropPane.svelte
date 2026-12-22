@@ -127,6 +127,7 @@
         maxDim={1600}
         align="start"
         spotlight
+        controlsClass={sourceOpen ? '' : 'max-lg:hidden'}
       />
     {:else}
       <p class="text-meta text-fg-3">No source image is recorded for this item.</p>

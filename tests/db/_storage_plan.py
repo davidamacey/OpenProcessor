@@ -14,6 +14,7 @@ import _captions_plan as captions
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
+import _erasure_redrive_plan as erasure_redrive
 import _graph_schema_plan as graph
 import _library9_plan as library9
 import _library_advanced_plan as advanced
@@ -439,6 +440,9 @@ ADDED_COLUMNS_0087 = {
 ADDED_COLUMNS_0088 = camera_clock.ADDED_COLUMNS
 # revision 0092: the stored look-alike key of a photo's plate reading
 ADDED_COLUMNS_0092 = {'box_state': ('text_key',)}
+# revision 0108: how far an erasure reached and who asked (its foreign key is compared with 0036's)
+ADDED_COLUMNS_0108 = erasure_redrive.ADDED_COLUMNS
+FOREIGN_KEYS_0108 = erasure_redrive.FOREIGN_KEYS
 # stored generated columns: the database writes them, no writer puts them in an insert
 GENERATED_COLUMNS = {'box_state': ('text_key',)}
 
@@ -467,6 +471,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0087.get(table, ()),  # 0087
         *ADDED_COLUMNS_0088.get(table, ()),  # 0088
         *ADDED_COLUMNS_0092.get(table, ()),  # 0092
+        *ADDED_COLUMNS_0108.get(table, ()),  # 0108
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
@@ -516,6 +521,8 @@ COLUMNS_NOW = {
     **phone2.COLUMNS,  # 0048
     **graph.COLUMNS,  # 0051
 }
+# revision 0109 appends when a music track's analysis was last tried
+COLUMNS_NOW['music_tracks'] = (*COLUMNS_NOW['music_tracks'], 'analysis_attempted_at')
 TABLES_NOW = (
     TABLES
     | TABLES_0011

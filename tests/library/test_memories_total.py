@@ -23,6 +23,7 @@ from src.db.session import async_session_factory
 from src.schemas.curation.library_create import MemoriesQuery, MemoryKind, MemoryKindCount
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
+from src.services.library.memories.shown_titles import ShownTitles
 from tests._fake_args import fake_session
 
 
@@ -134,6 +135,7 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         params: Any,
         excluded: Any,
         title_q: Any,
+        typed_titles_only: bool,
     ) -> tuple[int, bool]:
         seen['total'] = (tuple(where), dict(params))
         seen['total_excluded'] = excluded
@@ -156,6 +158,10 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
     async def values(*_a: Any) -> Any:
         return SimpleNamespace(language='en', time_zone='UTC')
 
+    async def as_stored(*_a: Any) -> ShownTitles:
+        return ShownTitles(None)
+
+    monkeypatch.setattr(detail, 'shown_titles', as_stored)
     monkeypatch.setattr(detail, 'eligibility', eligibility)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')

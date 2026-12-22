@@ -12,14 +12,16 @@ from __future__ import annotations
 
 import re
 import uuid
-from typing import Any
+from collections.abc import Iterator
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _app_plan import APP_ROLE, rows_read
 from _library9_frame import named, planner_frame, psycopg_style
-from _site_plan import assert_statement_plan, explain, plan_tree
+from _site_plan import assert_statement_plan, explain, plan_tree, run_real
 from _storage_seed import analyser
 from _video_world import VIDEO_WORLD_SEED
+from fixtures.postgres import point_settings_at
 
 from src.db import vector_ddl
 from src.db.repos import vector_search, video_moment_reads as moment_reads
@@ -27,7 +29,17 @@ from src.domain.embedding_spaces import Target
 from src.services.library.video import moments
 
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+
+@pytest.fixture
+def pg_env(pg_module_own: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Any]:
+    """The services bound by ``bound_async_engine`` read the database the plan statements read."""
+    yield from point_settings_at(pg_module_own, monkeypatch, tmp_path)
 
 
 @pytest.fixture(scope='module')
@@ -665,7 +677,8 @@ def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_pr
     world,
 ) -> None:
     """L-ST: the bytes of a library's originals by place and kind, two grouped reads of the project's own
-    rows (the photos by their project index, the Live clips by ``ix_photo_files_project_id``), run by the
+    rows (the photos by their project index, the Live clips by an index that leads with the project:
+    ``ix_photo_files_project_id`` or ``ix_photo_files_storage_key``, which fetch the same rows), run by the
     statistics job and never by a request."""
     import re
 
@@ -675,7 +688,12 @@ def test_st1_the_storage_bars_read_the_originals_and_motion_files_through_the_pr
     found = explain(
         conn, _own(ORIGINALS_SQL), {**params, 'project': params['p']}, project=params['p']
     )
-    assert 'ix_photo_files_project_id' in found, found
+    clips = re.search(
+        r'Bitmap Index Scan on ix_photo_files_(project_id|storage_key)\b.*\n\s*Index Cond: \(project_id = '
+        r'|Index Scan using ix_photo_files_(project_id|storage_key) on photo_files\b.*\n\s*Index Cond: \(project_id = ',
+        found,
+    )
+    assert clips, found
     assert re.search(r'Index (Only )?Scan using \S+ on photos|Bitmap Index Scan on \S+', found), (
         found
     )
@@ -809,6 +827,7 @@ def _moment_params(params: dict[str, Any], words: str) -> dict[str, Any]:
     return {
         'moment_words': words,
         'moment_cap': moments.WORDS_DEPTH,
+        'moment_read_cap': moment_reads.WORDS_READ_MAX,
         'moment_project': params['p'],
         'moment_video': params['video'],
     }
@@ -882,6 +901,86 @@ def test_statement_26_the_words_read_in_frames_use_the_partial_gin_index_through
     assert 'ix_text_lines_video_words' in found, found
     for table in ('text_lines', 'video_frames', 'photo_state'):
         assert f'Seq Scan on {table}' not in found, found
+
+
+@pytest.fixture
+def drowned(world):
+    """A word one video holds 2,001 times and a second video once, in its frames and in its caption cues."""
+    conn, params = world
+    project = params['p']
+    frames_of = conn.execute(
+        'SELECT photo_key FROM library_videos WHERE project_id = %s ORDER BY photo_key LIMIT 2',
+        (project,),
+    ).fetchall()
+    loud, quiet = (r[0] for r in frames_of)
+    tracks = conn.execute(
+        'SELECT caption_key, photo_key FROM video_captions WHERE project_id = %s '
+        "AND source = 'embedded' ORDER BY photo_key LIMIT 2",
+        (project,),
+    ).fetchall()
+    try:
+        for video, times in ((loud, 2001), (quiet, 1)):
+            conn.execute(
+                'INSERT INTO video_frames (project_id, photo_key, t_s, segment_no, quality, motion, faces, '
+                'has_text) SELECT %s, %s, 10000 + f, 0, 0.5, 0.5, 0, true FROM generate_series(1, %s) f',
+                (project, video, times),
+            )
+        conn.execute(
+            'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm, '
+            "video_frame_key) SELECT project_id, photo_key, %s, 1, 'drowned', '{0.1,0.1,0.4,0.2}', "
+            'video_frame_key FROM video_frames WHERE project_id = %s AND t_s > 10000 ORDER BY video_frame_key',
+            (analyser(conn), project),
+        )
+        for (caption_key, _), times in zip(tracks, (2001, 1), strict=True):
+            conn.execute(
+                'INSERT INTO video_caption_text (caption_key, project_id, seq, start_s, end_s, text) '
+                "SELECT %s, %s, 1000 + q, q, q + 1, 'drowned' FROM generate_series(1, %s) q",
+                (caption_key, project, times),
+            )
+        yield conn, project, (loud, quiet), tuple(t[1] for t in tracks)
+    finally:
+        conn.execute(
+            'DELETE FROM text_lines WHERE project_id = %s AND text = %s', (project, 'drowned')
+        )
+        conn.execute('DELETE FROM video_frames WHERE project_id = %s AND t_s > 10000', (project,))
+        conn.execute(
+            'DELETE FROM video_caption_text WHERE project_id = %s AND text = %s',
+            (project, 'drowned'),
+        )
+
+
+def test_a_word_one_video_holds_thousands_of_times_does_not_hide_the_video_that_holds_it_once(
+    drowned,
+) -> None:
+    conn, project, frame_videos, cue_videos = drowned
+    for read, videos in (
+        (moment_reads.frames_matching, frame_videos),
+        (moment_reads.cues_matching, cue_videos),
+    ):
+        (found, bounded), _ = run_real(
+            conn,
+            project,
+            lambda s, read=read: read(
+                s, project, 'drowned', _MOMENT_WHERE, {}, cap=moments.WORDS_DEPTH
+            ),
+        )
+        assert ({v.photo_key for v in found}, bounded) == (set(videos), False)
+
+
+def test_a_words_read_at_its_bound_says_so_though_the_filter_leaves_no_video(
+    drowned, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn, project, _, _ = drowned
+    monkeypatch.setattr(moment_reads, 'WORDS_READ_MAX', 3)
+    for read in (moment_reads.frames_matching, moment_reads.cues_matching):
+        found, _ = run_real(
+            conn,
+            project,
+            lambda s, read=read: read(
+                s, project, 'drowned', ['s.locked'], {}, cap=moments.WORDS_DEPTH
+            ),
+        )
+        assert found == ([], True)
 
 
 def test_statement_12_the_picture_arm_keeps_a_video_by_a_primary_key_probe_of_its_state(

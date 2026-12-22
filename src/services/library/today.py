@@ -32,6 +32,7 @@ from src.services.library import settings as library_settings
 from src.services.library.calendar import albums
 from src.services.library.memories import detail, featured
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.shown_titles import shown_titles
 from src.services.library.people.birthdays import todays_birthdays
 from src.services.library.people.listing import person_wire
 from src.services.privacy.cover_redaction import covers_by_key
@@ -61,9 +62,11 @@ async def _cards(
     covers = await views.eligible_covers(session, project, keys, e.member_where, e.params)
     ids = await photo_reads.pin_pictures(session, list(covers.values()))
     redactions = await covers_by_key(session, project, list(covers.values()))
+    titles = await shown_titles(session, project)
     return {
         r.entity_key: detail.memory_card(
             r,
+            titles,
             counts[r.entity_key],
             ids[covers[r.entity_key]],
             redactions[covers[r.entity_key]],

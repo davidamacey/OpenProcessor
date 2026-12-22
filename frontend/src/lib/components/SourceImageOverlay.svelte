@@ -71,6 +71,8 @@
     extraShapes?: OverlayShape[];
     /** The selected box is the subject: highlighted, everything else dimmed and unlabelled. */
     spotlight?: boolean;
+    /** Classes of the box-controls rows: a caller with a short pane hides them there. */
+    controlsClass?: string;
   }
 
   let {
@@ -83,6 +85,7 @@
     context: providedContext = null,
     extraShapes = [],
     spotlight = false,
+    controlsClass = '',
   }: Props = $props();
 
   let fetchedContext = $state<ImageDetailResponse | null>(null);
@@ -151,29 +154,31 @@
       <SourceMissingBadge missing={sourceMissing} />
     </div>
   {:else}
-    <div class="flex shrink-0 justify-end gap-1 pb-1">
-      <button
-        type="button"
-        class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
-        onclick={() => (showBoxes = !showBoxes)}
-      >
-        {showBoxes ? 'hide boxes' : 'show boxes'}
-      </button>
-      {#if showBoxes}
+    <div class="shrink-0 {controlsClass}" data-testid="overlay-controls">
+      <div class="flex justify-end gap-1 pb-1">
         <button
           type="button"
           class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
-          aria-pressed={allRegions}
-          data-testid="overlay-all-regions"
-          onclick={() => (allRegions = !allRegions)}
+          onclick={() => (showBoxes = !showBoxes)}
         >
-          All regions
+          {showBoxes ? 'hide boxes' : 'show boxes'}
         </button>
+        {#if showBoxes}
+          <button
+            type="button"
+            class="min-h-6 touch:min-h-11 rounded border border-line-strong bg-surface-0/80 px-1.5 py-0.5 text-caption whitespace-nowrap text-fg-2 hover:bg-surface-1"
+            aria-pressed={allRegions}
+            data-testid="overlay-all-regions"
+            onclick={() => (allRegions = !allRegions)}
+          >
+            All regions
+          </button>
+        {/if}
+      </div>
+      {#if showBoxes && context}
+        <DetectorToggles detectors={context.detectors} />
       {/if}
     </div>
-    {#if showBoxes && context}
-      <DetectorToggles detectors={context.detectors} />
-    {/if}
     <div
       class="flex min-h-0 flex-1 justify-center {align === 'start'
         ? 'items-start'

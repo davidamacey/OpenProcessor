@@ -22,6 +22,14 @@
       "was": "removed: the OpenAPI tag of the curation routes is always Curation"
     },
     {
+      "name": "OP_CLUSTER_GPU_DEVICE",
+      "was": "removed: clustering runs on the CPU; the GPU clustering overlay is gone"
+    },
+    {
+      "name": "OP_DB_SSLROOTCERT",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
       "name": "OP_EMBEDDING_DIM",
       "was": "removed: the vector width is a property of the model and cannot be set"
     },
@@ -118,8 +126,24 @@
       "was": "removed: it is a setting of each project now: Region profiles > Item text; the upgrade imported your value"
     },
     {
+      "name": "OP_JOB_DRAIN_S",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
+      "name": "OP_JOB_MAX_RUNNING",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
+      "name": "OP_JOB_POLL_INTERVAL_S",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
       "name": "OP_MEDIA_TRANSCODE",
       "was": "removed: set it in Settings > Server settings > Videos; the upgrade imported your value"
+    },
+    {
+      "name": "OP_MODEL_ON_DEMAND",
+      "was": "removed: every model the start list leaves out loads on first use; delete the line"
     },
     {
       "name": "OP_NEW_CLASS_GENERIC_TERMS",
@@ -279,7 +303,7 @@
     },
     {
       "name": "OP_TRITON_ON_DEMAND",
-      "was": "renamed to OP_MODEL_ON_DEMAND"
+      "was": "removed: every model the start list leaves out loads on first use; delete the line"
     },
     {
       "name": "OP_TRITON_PRELOAD",

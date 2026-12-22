@@ -89,10 +89,16 @@ def _export(api: Any, task_id: str) -> dict[str, Any]:
 
 def test_upload_refuses_a_file_that_is_not_a_checkpoint(api: Any) -> None:
     exports_before = api.get('/models/exports').json()
-    not_pt = api.post('/models/upload', files={'file': ('weights.bin', b'x' * 4000)})
+    not_pt = api.post(
+        '/models/upload',
+        files={'file': ('weights.bin', b'x' * 4000)},
+        data={'purpose': 'live test'},
+    )
     assert not_pt.status_code == 400, not_pt.text
     junk = api.post(
-        '/models/upload', files={'file': ('junk.pt', b'this is not a checkpoint' * 100)}
+        '/models/upload',
+        files={'file': ('junk.pt', b'this is not a checkpoint' * 100)},
+        data={'purpose': 'live test'},
     )
     assert junk.status_code == 400, junk.text
     assert api.get('/models/exports').json() == exports_before, 'a refused upload queued a job'
@@ -105,7 +111,7 @@ def test_upload_validates_queues_and_completes_through_the_worker(
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', tiny_checkpoint)},
-        data={'served_name': name, 'auto_load': 'false'},
+        data={'purpose': 'live test', 'served_name': name, 'auto_load': 'false'},
     )
     assert resp.status_code == 200, resp.text
     started = resp.json()
@@ -138,7 +144,7 @@ def test_a_checkpoint_whose_class_names_fold_together_is_refused_and_places_noth
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', folding_checkpoint)},
-        data={'served_name': name, 'auto_load': 'false'},
+        data={'purpose': 'live test', 'served_name': name, 'auto_load': 'false'},
     )
     assert resp.status_code == 200, resp.text
 
@@ -158,7 +164,7 @@ def test_a_finished_upload_serves_the_engines_sentence_when_the_load_was_refused
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', tiny_checkpoint)},
-        data={'served_name': name, 'auto_load': 'true'},
+        data={'purpose': 'live test', 'served_name': name, 'auto_load': 'true'},
     )
     assert resp.status_code == 200, resp.text
 

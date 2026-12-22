@@ -74,6 +74,20 @@ class TestStartInTheDatabase:
         assert not final.exists(), 'the job places it after the conversion was verified'
 
     @pytest.mark.asyncio
+    async def test_the_upload_row_holds_the_purpose_and_the_digest(self, pg) -> None:
+        await jobs.start_export(
+            served_name='purposekept',
+            source_file=Path('/app/pytorch_models/purposekept.pt'),
+            max_batch=16,
+            auto_load=False,
+            new_version=True,
+            purpose='find wheels',
+            source_sha256='a' * 64,
+        )
+        rows = sql(pg, "SELECT purpose, source_sha256 FROM models WHERE name = 'purposekept'")
+        assert rows == [('find wheels', 'a' * 64)]
+
+    @pytest.mark.asyncio
     async def test_a_status_after_the_run_carries_the_labels_the_job_read(self, pg) -> None:
         started = await start('thelabelsfromjob')
         sql(  # a job runs before it completes: the state machine refuses queued -> completed
@@ -167,7 +181,7 @@ def test_upload_without_a_gpu_export_consumer_is_a_503_naming_the_service(
 
     monkeypatch.setattr(jobs, '_consumer_listens', lambda: False)
     monkeypatch.setattr(model_export, 'PYTORCH_MODELS_DIR', tmp_path / 'pytorch_models')
-    resp = client.post('/models/upload', files=_pt())
+    resp = client.post('/models/upload', files=_pt(), data={'purpose': 'find cars'})
     assert resp.status_code == 503
     assert 'model-export-worker' in resp.json()['detail']
     assert '--profile export' in resp.json()['detail']

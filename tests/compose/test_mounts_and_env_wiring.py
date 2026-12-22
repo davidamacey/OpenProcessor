@@ -223,7 +223,7 @@ def test_pe_image_encoder_in_default_model_preload_list() -> None:
     every deployment to add by hand."""
     from compose._helpers import default_model_preload
 
-    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default_model_preload())
+    assert 'pe_image_encoder' in default_model_preload()
 
 
 def test_api_service_aggregates_metrics_across_workers() -> None:

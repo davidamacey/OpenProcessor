@@ -511,12 +511,17 @@ describe('endpoint catalog: completeness', () => {
         (p) => !p.endsWith('.test.ts') && !p.startsWith(path.join('lib', 'contract')),
       );
     const scannedSet = new Set<string>(SCANNED_FILES);
-    // The HTTP core declares `scoped()` and names it in its doc comments
-    // only; it is exempt while it holds no call site of its own.
+    // The HTTP core declares `scoped()` and names it in its doc comments only, so it is
+    // exempt while it holds no call site of its own. madeFiles uses `scoped()` as a
+    // storage key, so it is exempt while it makes no request.
     const unscanned = hits.filter(
       (p) =>
         !scannedSet.has(p as (typeof SCANNED_FILES)[number]) &&
-        !(p === HTTP_CORE_FILE && resolveCalls(p).length === 0),
+        !(p === HTTP_CORE_FILE && resolveCalls(p).length === 0) &&
+        !(
+          p === 'lib/library/madeFiles.ts' &&
+          !/\b(apiFetch\w*|fetch)\s*[<(]/.test(read(p))
+        ),
     );
     expect(unscanned).toEqual([]);
   });
@@ -686,6 +691,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_viz.ts GET /viz/projection',
   // A spread of the library filter and the page limit (the events list).
   'lib/api_libraryCalendar.ts GET /library/events',
+  // A spread of the window, the event type, the cursor and the page limit (the calendar entries).
+  'lib/api_libraryCalendar.ts GET /library/calendar/events',
   // A spread of the match state, the cursor and the page limit (the calendar matches list).
   'lib/api_libraryCalendar.ts GET /library/calendar/matches',
   // A spread of the library filter and the page limit (the stacks and culling lists).

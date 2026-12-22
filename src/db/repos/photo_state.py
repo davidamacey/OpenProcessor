@@ -3,7 +3,8 @@
 Every function takes a session inside ``project_tx`` and never commits. :func:`store_photo_states`
 folds each photo's capture row, file facts and live claims (:func:`src.domain.fold_photo.fold_photo`; the
 file facts decide ``utility_by_metadata``, so a write of a photo's name, size, camera or software must be
-followed by this writer; the library's camera clocks move the time the file said, read once per call), writes
+followed by this writer; the library's camera clocks move the time the file said and its location policy bounds the
+position, each read once per call), writes
 the rows that differ and emits the kind-11 deltas of each change of month or visibility, so
 ``sum_timeline_now`` always equals a ``GROUP BY`` of this table. :func:`delete_photo_states` is the
 erasure path: it removes the rows and emits the reversing deltas. Both are called from
@@ -25,6 +26,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from src.db.models.gallery import PhotoState
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.projects import Project
+from src.db.repos import settings as settings_repo
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.camera_clocks import clocks_of_library
 from src.db.repos.claims import load_photo_claims
@@ -36,6 +38,7 @@ from src.db.repos.upserts import any_of, upsert_returning
 from src.domain import camera_clock, tallies
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts
 from src.domain.fold_photo import fold_photo
+from src.domain.location_policy import COARSE_DECIMALS
 
 
 if TYPE_CHECKING:
@@ -43,6 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 LIBRARY = 'library'
 
@@ -71,6 +75,21 @@ _RETURNING = {
     **{f'o_{c}': f'old.{c}' for c in _KEY_COLUMNS},
     **{f'n_{c}': f'new.{c}' for c in _KEY_COLUMNS},
 }
+# half a step of the coarse grid, and the width of a float: the most a rounding moves a coordinate
+_HALF_STEP = 0.5 * 10**-COARSE_DECIMALS + 1e-9
+_ONLY_ROUNDED = ' AND '.join(f'abs(new.{c} - old.{c}) < {_HALF_STEP!r}' for c in ('lat', 'lon'))
+
+
+def _returning(policy: str) -> dict[str, str]:
+    """:data:`_RETURNING` under ``policy``. Under ``store_coarse`` a position that was only rounded is no
+    move: the places computed from the exact point stay (named again from the rounded one they could fall in a
+    neighbouring region, and a rule that hides the first region would let the photo back)."""
+    if policy != 'store_coarse':
+        return _RETURNING
+    moved = f'({_RETURNING["moved"]}) AND NOT COALESCE({_ONLY_ROUNDED}, false)'
+    return {**_RETURNING, 'moved': moved}
+
+
 _FOLDED = tuple(f.name for f in dataclasses.fields(PhotoCaptureView))
 
 
@@ -95,27 +114,42 @@ def _key(row: Any, prefix: str) -> tallies.TimelineKey:
     return tallies.timeline_key(*(getattr(row, f'{prefix}{c}') for c in _KEY_COLUMNS))
 
 
-async def _insert_timeline(
-    session: AsyncSession, project: uuid.UUID, deltas: Iterable[tallies.Delta]
-) -> int:
-    """The deltas summed per (month, visibility), zeros dropped, in one ``INSERT ... unnest``."""
+def _timeline_params(project: uuid.UUID, deltas: Iterable[tallies.Delta]) -> dict[str, Any] | None:
+    """The deltas summed per (month, visibility), zeros dropped, as the values of one ``INSERT ... unnest``
+    (``None``: nothing to write)."""
     summed: Counter[tuple[int, tuple[tuple[str, Any], ...]]] = Counter()
     for d in deltas:
         summed[d.kind, d.key] += d.n
     rows = [(kind, dict(key), n) for (kind, key), n in sorted(summed.items()) if n]
     if not rows:
+        return None
+    return {
+        'p': project,
+        'kind': [kind for kind, _key, _n in rows],
+        'bucket': [key['bucket'] for _kind, key, _n in rows],
+        'vis': [key['vis'] for _kind, key, _n in rows],
+        'n': [n for _kind, _key, n in rows],
+    }
+
+
+async def _insert_timeline(
+    session: AsyncSession, project: uuid.UUID, deltas: Iterable[tallies.Delta]
+) -> int:
+    """Write the deltas; the rows written."""
+    params = _timeline_params(project, deltas)
+    if params is None:
         return 0
-    await session.execute(
-        _INSERT_TIMELINE,
-        {
-            'p': project,
-            'kind': [kind for kind, _key, _n in rows],
-            'bucket': [key['bucket'] for _kind, key, _n in rows],
-            'vis': [key['vis'] for _kind, key, _n in rows],
-            'n': [n for _kind, _key, n in rows],
-        },
-    )
-    return len(rows)
+    await session.execute(_INSERT_TIMELINE, params)
+    return len(params['n'])
+
+
+def insert_timeline_sync(
+    session: Session, project: uuid.UUID, deltas: Iterable[tallies.Delta]
+) -> None:
+    """The same deltas in a blocking session: the restore's carry of photo marks (``restore_visibility``)."""
+    params = _timeline_params(project, deltas)
+    if params is not None:
+        session.execute(_INSERT_TIMELINE, params)
 
 
 async def _inputs(
@@ -197,6 +231,7 @@ async def store_photo_states(
     captures, files, bodies = await _inputs(session, keys)
     claims = await load_photo_claims(session, keys)
     clocks = await clocks_of_library(session, project)
+    policy = await settings_repo.location_policy_for_write(session, project)
     now = datetime.now(UTC)
     rows = [
         {
@@ -208,6 +243,7 @@ async def store_photo_states(
                     claims[k],
                     files.get(k),
                     _clock_of(clocks, bodies.get(k), captures.get(k)),
+                    location_policy=policy,
                 )
             ),
             'updated_at': now,
@@ -219,7 +255,7 @@ async def store_photo_states(
         PhotoState,
         rows,
         key=('photo_key',),
-        returning=_RETURNING,
+        returning=_returning(policy),
         no_compare=('updated_at',),
     )
     await _insert_timeline(

@@ -50,7 +50,7 @@ _compose_env_sources() {
 # The keys one compose_file_args call reads from DIR/.env (compose_setting and compose_env_value). They are read by one
 # awk when the call starts (_compose_cache_load) and answered from memory until it returns, so the call costs one
 # process, not one per setting.
-COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_MODEL_ON_DEMAND OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
+COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
 declare -gA _COMPOSE_CACHE=()
 _COMPOSE_CACHE_ENV=""
 
@@ -96,113 +96,25 @@ compose_env_file_args() {
     [[ ! -f "$1/.env" ]] || COMPOSE_ENV_FILE_ARGS+=(--env-file "$1/.env")
 }
 
-# compose_inactive_encoder_models DIR: the models of the embedding family OP_CORE_ENCODER does not name, as a
-# space separated list, for an install that has no OP_MODEL_PRELOAD of its own. With encoder pe (the default) they
-# are the MobileCLIP models; with mobileclip they are the PE models, which stay when workspaces need them (the
-# curation tier is installed, or the install has no recorded tiers, as in src/services/models/model_readiness.py).
-# An OP_CORE_ENCODER that is neither prints nothing (the API refuses to start with it).
-compose_inactive_encoder_models() {
-    local dir="$1" tiers encoder
-    encoder="$(compose_setting "$dir" OP_CORE_ENCODER)"
-    case "${encoder,,}" in
-        '' | pe) model_setup_group_models mobileclip ;;
-        mobileclip)
-            tiers="$(compose_setting "$dir" OP_TIERS)"
-            [[ -z "$tiers" || ",${tiers// /}," == *,curation,* ]] || model_setup_group_models pe
-            ;;
-        *) ;;
-    esac
-}
-
-# The default models whose weights the project does not publish: the user supplies them, and an install
-# that did not has the model's config in its repository but no weights. The engine refuses to start with a
-# preloaded model it cannot load, so such a model is left out of the preload list (its feature then reports
-# itself unavailable, src/services/system_capabilities.py). Every other default model is published, and its
-# weights missing must stop the engine loudly.
-COMPOSE_USER_SUPPLIED_MODELS=(plate_detector)
-
-# compose_unsupplied_models DIR: the user-supplied models whose folder in DIR/models has a config and no
-# version folder with weights, as a space separated list.
-compose_unsupplied_models() {
-    local dir="$1" model
-    for model in "${COMPOSE_USER_SUPPLIED_MODELS[@]}"; do
-        [[ -f "$dir/models/$model/config.pbtxt" && ! -s "$dir/models/$model/1/model.safetensors" ]] && printf '%s ' "$model"
-    done
-    return 0
-}
-
 # compose_preload_default DIR: the frame-engine preload list docker-compose.yml names as its default (the
 # OP_MODEL_PRELOAD fallback), comma separated; empty when the file has none.
 compose_preload_default() {
     sed -n -E 's/^ *- OP_FRAME_ENGINE_PRELOAD=\$\{OP_MODEL_PRELOAD:-([^}]*)\}$/\1/p' "$1/docker-compose.yml" 2> /dev/null
 }
 
-# compose_library_text_model DIR: the text tower of the embedding family OP_CORE_ENCODER names (the default,
-# pe, or mobileclip); nothing for an encoder that is neither (the API refuses to start with it).
-compose_library_text_model() {
-    local encoder
-    encoder="$(compose_setting "$1" OP_CORE_ENCODER)"
-    case "${encoder,,}" in
-        '' | pe) echo pe_text_encoder ;;
-        mobileclip) echo mobileclip2_s2_text_encoder ;;
-        *) ;;
-    esac
-}
-
-# compose_library_preload DIR: the preload list of an install without the curation tier whose models load on demand
-# (OP_MODEL_ON_DEMAND=true, which the installer writes with the tiers): the active encoder's text tower alone, so a
-# search answers at once and every other model takes card memory only while a stage that needs it runs
-# (docs/design/v080_rust/19_library_gpu_memory_plan.md). Prints nothing when the install records no tiers, has the
-# curation tier, or does not load on demand: a model that is neither preloaded nor loadable on demand would be
-# refused on its first call, so those installs keep the list compose_model_preload derives.
-compose_library_preload() {
-    local dir="$1" model on_demand
-    tiers_lack_curation "$(compose_setting "$dir" OP_TIERS)" || return 0
-    on_demand="$(compose_setting "$dir" OP_MODEL_ON_DEMAND)"
-    on_demand="${on_demand,,}"
-    [[ "$on_demand" == true || "$on_demand" == 1 || "$on_demand" == yes || "$on_demand" == on ]] || return 0
-    model="$(compose_library_text_model "$dir")"
-    [[ -n "$model" && ",$(compose_preload_default "$dir")," == *",${model},"* ]] && echo "$model"
-    return 0
-}
-
-# compose_model_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the
-# shell sets one: docker-compose.yml's default list without the models the install never calls. An install
-# without the curation tier that loads on demand gets the text tower alone (compose_library_preload). Those are the
-# face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
-# does not name (compose_inactive_encoder_models): the active family stays resident and the other loads through
-# the engine's repository calls when a call needs it (src/clients/model_residency.py, inactive_encoder_models),
-# so its models no longer hold card memory all day.
-# It prints nothing when no model is left out and the compose default applies as written. The default list is
-# read from docker-compose.yml itself, so the file stays the one place that names it (a compose file that has
-# no such default prints nothing).
+# compose_model_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the shell sets
+# one: the start list (model_start_list) of its OP_CORE_ENCODER and OP_FACES_ENABLED on a card with room. A smaller
+# card has the text tower written by the installer. It prints nothing when the compose default is that list, when the
+# compose file has no such default, or when a setting is malformed (the API refuses to start with it).
 compose_model_preload() {
-    local dir="$1" env_file="$1/.env" list left_out="" name faces
-    local -a names=() kept=()
+    local dir="$1" env_file="$1/.env" list default encoder
     [[ -z "${OP_MODEL_PRELOAD:-}" && -z "$(compose_env_value "$env_file" OP_MODEL_PRELOAD)" ]] || return 0
-    list="$(compose_library_preload "$dir")"
-    [[ -z "$list" ]] || {
-        echo "$list"; return 0
-    }
-    faces="$(compose_setting "$dir" OP_FACES_ENABLED)"
-    case "${faces,,}" in
-        0 | false | no | off) left_out+=" $(model_setup_group_models faces)" ;;
-        *) ;;
-    esac
-    left_out+=" $(compose_inactive_encoder_models "$dir")"
-    left_out+=" $(compose_unsupplied_models "$dir")"
-    list="$(compose_preload_default "$dir")"
-    [[ -n "$list" ]] || return 0
-    left_out+=" "
-    IFS=',' read -ra names <<< "$list"
-    for name in "${names[@]}"; do
-        [[ "$left_out" == *" ${name} "* ]] || kept+=("$name")
-    done
-    ((${#kept[@]} < ${#names[@]})) || return 0
-    (
-        IFS=','
-        echo "${kept[*]}"
-    )
+    default="$(compose_preload_default "$dir")"
+    [[ -n "$default" ]] || return 0
+    encoder="$(compose_setting "$dir" OP_CORE_ENCODER)"
+    list="$(model_start_list "${encoder,,}" "$(compose_setting "$dir" OP_FACES_ENABLED)" "$SMALL_MIN_FREE_MIB")" \
+        || return 0
+    [[ "$list" == "$default" ]] || echo "$list"
 }
 
 # compose_setting DIR KEY: the value of KEY from the shell, else from DIR/.env over DIR/.install/managed.env, else

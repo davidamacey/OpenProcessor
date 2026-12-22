@@ -108,6 +108,11 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(library_settings, 'read_values', values)
 
+    async def location_policy(_s: Any, _p: Any) -> str:
+        return 'store'
+
+    monkeypatch.setattr(titles.settings_repo, 'location_policy_in', location_policy)
+
     monkeypatch.setenv('OP_FACES_ENABLED', '1')
     return seen
 

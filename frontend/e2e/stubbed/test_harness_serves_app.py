@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from harness.assets import fetch_app_asset
 from harness.constants import ACTION_TIMEOUT_MS, API_PREFIX
+from harness.screens import shot
 
 
 def test_every_app_origin_request_is_fulfilled_by_the_harness(stub, page, app_url):
@@ -67,6 +68,18 @@ def test_a_request_with_a_doubled_content_type_is_refused(stub, page, app_url):
     assert len(stub.bad_content_types) == 1
     assert 'application/json, application/json' in stub.bad_content_types[0]
     stub.bad_content_types.clear()
+
+
+def test_a_screenshot_at_other_widths_leaves_the_viewport_of_the_test(page, tmp_path, monkeypatch):
+    """A test that narrows the page to a phone, takes screenshots and goes on must still be on a
+    phone, as it is when no screenshot directory is set."""
+    monkeypatch.setenv('OP_E2E_SHOT_DIR', str(tmp_path))
+    page.set_viewport_size({'width': 430, 'height': 900})
+
+    shot(page, 'probe', widths=(1440, 430))
+
+    assert page.viewport_size == {'width': 430, 'height': 900}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ['probe-1440.png', 'probe-430.png']
 
 
 class _FlakyRoute:

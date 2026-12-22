@@ -86,8 +86,8 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     async def bound(_ctx: Any):
         yield PROJECT
 
-    async def policy(*, fresh: bool = False) -> tuple[str, int]:
-        return seen.policy, 1
+    async def policy(*_a: Any) -> events.event_places.CutState:
+        return events.event_places.CutState(seen.policy, 1, stale=False, settled=False)
 
     async def analyser(*_a: Any) -> tuple[int, None]:
         return 5, None
@@ -116,11 +116,11 @@ def job(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return []
 
     monkeypatch.setattr(events, 'bound_job_project', bound)
-    monkeypatch.setattr(events, 'read_location_policy', policy)
+    monkeypatch.setattr(events.event_places, 'cut_state', policy)
     monkeypatch.setattr(events, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(events, 'project_tx', lambda session, _p: session)
     monkeypatch.setattr(events, 'current_analyser', analyser)
-    monkeypatch.setattr(events, 'home_model', home)
+    monkeypatch.setattr(events.home_cut, 'home_model', home)
     monkeypatch.setattr(events, 'build_window', build)
     monkeypatch.setattr(events, '_every_photo_closed', closed)
     monkeypatch.setattr(events, 'photos_waiting', waiting)

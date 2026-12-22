@@ -37,7 +37,7 @@ def persons_of(scope: LibraryScope) -> frozenset[int]:
 
 async def excluded_persons_in(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
     """:func:`excluded_persons` for a session already inside ``project_tx``."""
-    return persons_of(await query.library_scope(session, project, positions=False))
+    return persons_of(await query.library_scope(session, project))
 
 
 async def excluded_persons(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:

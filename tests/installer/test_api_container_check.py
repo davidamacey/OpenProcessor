@@ -68,8 +68,7 @@ def test_download_all_and_essential_name_what_they_fetch(
     assert any(f'python {INSTALL}' in c and ' --all' in c for c in every), every
     essential = _download(shimmed, repo_root, tmp_path, 'essential')
     assert any(
-        f'python {INSTALL}' in c
-        and 'yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50' in c
+        f'python {INSTALL}' in c and 'yolo26_small_trt scrfd_10g_bnkps arcface_w600k_r50' in c
         for c in essential
     ), essential
 

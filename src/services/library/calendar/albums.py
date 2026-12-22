@@ -157,7 +157,7 @@ async def suggest_calendar_albums(
     )
     if not ordered:
         return []
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     on = await query.meanings_switch(session, project)
     room = MAX_SUGGESTED - await repo.suggested_count(session, project)
     made: list[int] = []
@@ -189,9 +189,7 @@ async def _pin(
     """A ``pinned`` override of each of ``albums`` for every photo its own test keeps now."""
     if not albums:
         return 0
-    scope = await query.library_scope(
-        session, project, smart_albums=[str(i) for _, i in albums], positions=False
-    )
+    scope = await query.library_scope(session, project, smart_albums=[str(i) for _, i in albums])
     written = 0
     for key, album_id in albums:
         spec = query.ListSpec(LibraryFilterSpec(smart_album=str(album_id)))

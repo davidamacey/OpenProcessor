@@ -1,19 +1,54 @@
 ---
 sidebar_position: 3
-title: Roadmap and work in progress
+title: Roadmap
 ---
 
-# Roadmap and work in progress
+# Roadmap
 
-Everything else in this site describes behavior that exists on the 0.7.0
-branch. The items below are in progress and are **not** shipped; do not plan on
-them yet.
+Each release has one theme, a goal and a few checks that say when it is met. There are no dates.
+The feature list, with its status, is on the [Roadmap page](/roadmap); everything else in this site
+describes what 0.8.0 does. The themes after 0.8.0 are proposals and may change after measurement.
 
-- **Decode once on the GPU.** One decode per photo shared by every stage.
-- **PP-OCRv6.** The next text-recognition model generation.
-- **Crop sizing.** Choosing crop sizes per model input.
-- **Plate text.** Reading registration plates in the region cascade.
-- **GPU speed.** Further ingest and inference throughput work, measured against
-  the recorded baseline in `docs/PERFORMANCE.md` before any claim is made.
+## 0.8.0: one native engine for photos, your own detectors, consumer cards
 
-Progress is tracked on the project's issue tracker and in the changelog.
+Shipped in 0.8.0. Goal: one engine of our own runs every model on a photo (the optional segmenter and
+VLM are their own services), takes your detector, and fits a consumer card.
+
+- A photo is decoded once on the GPU and every stage the engine runs reads that frame.
+- A YOLO detector added on the Add a detector page runs on photos, in a project and in the library. Videos keep
+  the default detector in this release.
+- The library ingest set loads together on a 12 GB card with the small GPU profile.
+- A project or a request chooses which stages run.
+
+Plans: [the native engine](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/v080_rust/00_plan.md),
+[your own detector](../guides/your-own-detector.mdx).
+
+## Next: the labeling loop learns from the reviewer
+
+Goal: the person's review answers decide what is trained and labeled next, and training waits less.
+
+- The loop's labels per hour and its precision against a person are recorded on a public set.
+- A detector training run on the same public set takes less time than on 0.8.0, at the same accuracy.
+- The video analyzer passes its gate against the DeepStream path, and that path is removed.
+
+Plans: [training data feed](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/training_data_feed_plan.md),
+[auto-label loop](../guides/auto-label-loop.mdx).
+
+## Later: processing on the Mac and the phone
+
+Goal: a Mac or a phone does part of the work before the server sees a photo.
+
+- A paired phone sends its own readings with an upload and the server uses them.
+- A Mac app processes a folder on the Mac and the library shows the result.
+
+Plans: [phone](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/phone_on_device_hints_plan.md),
+[Mac](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/mac_desktop_processing_plan.md).
+
+## Later: storage and scale across hosts
+
+Goal: one install serves a large library from storage that more than one host reaches.
+
+- A two-host run over one bucket is recorded.
+- The public ladder reaches one million images, with its numbers published.
+
+Plan: [storage layout](https://github.com/davidamacey/OpenProcessor/blob/main/docs/design/storage_layout_plan.md).

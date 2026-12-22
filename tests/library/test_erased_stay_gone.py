@@ -162,7 +162,7 @@ async def test_an_erased_gpx_file_stays_gone_after_a_rescan_and_an_upload_brings
     assert (again.gpx_files, again.erased) == (0, 1)
     assert _sql(pg, 'SELECT count(*) FROM media_tracks WHERE project_id = %s', project) == [(0,)]
     async with async_session_factory()() as session:
-        stored = await tracks_service.upload_gpx(session, project, [('day.gpx', GPX)], 'store')
+        stored = await tracks_service.upload_gpx(session, project, [('day.gpx', GPX)])
     assert len(stored.tracks) == 1
     assert _sql(pg, 'SELECT count(*) FROM erased_originals WHERE project_id = %s', project) == [
         (0,)

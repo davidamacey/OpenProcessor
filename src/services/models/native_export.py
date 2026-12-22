@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.domain.fused_detector_config import render_fused_config
 from src.domain.job_failure import JobFailedError
-from src.domain.model_families import SERVED_ARCHITECTURES
+from src.domain.model_families import MODEL_TASKS, SERVED_ARCHITECTURES, SERVED_TASKS
 from src.services.models import model_folder
 from src.services.training.yolo_labels import render_labels_file
 from src.utils.atomic_write import atomic_write_bytes
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 REFUSED = 'model_refused'
 FAMILY_NOT_SERVED = 'family_not_served'
 CLASS_NAMES_INVALID = 'class_names_invalid'
+TASK_NOT_SERVED = 'task_not_served'
 
 
 @dataclass(frozen=True)
@@ -41,6 +42,7 @@ class ConvertedModel:
     architecture: str
     class_names: tuple[str, ...]
     input_size: int
+    task: str
 
 
 def _refused(folder: Path, why: str) -> JobFailedError:
@@ -58,6 +60,18 @@ def refuse_family(architecture: str) -> JobFailedError | None:
     return JobFailedError(
         FAMILY_NOT_SERVED,
         f'the {architecture!r} family is not served; the engine serves {", ".join(SERVED_ARCHITECTURES)}',
+    )
+
+
+def refuse_task(task: str) -> JobFailedError | None:
+    """``task_not_served`` for a model whose head is of a task this release does not serve, else ``None``."""
+    if task in SERVED_TASKS:
+        return None
+    served = ', '.join(repr(name) for name in SERVED_TASKS)
+    absent = ', '.join(name for name in MODEL_TASKS if name not in SERVED_TASKS)
+    return JobFailedError(
+        TASK_NOT_SERVED,
+        f"the model's task is {task!r}; this release serves {served} (not in this release: {absent})",
     )
 
 
@@ -85,7 +99,8 @@ def read_converted(folder: Path) -> ConvertedModel:
 
     Raises:
         JobFailedError: ``model_refused``: no manifest, a manifest whose numeric verification did
-            not pass, a model that is not a detector, or one whose input is not a square image.
+            not pass, or one whose input is not a square image. ``task_not_served``: a model that is
+            not a detector.
             ``family_not_served``: an architecture the engine has no template for.
             ``class_names_invalid``: a class name the registry or ``labels.txt`` cannot hold.
     """
@@ -96,8 +111,10 @@ def read_converted(folder: Path) -> ConvertedModel:
         raise _refused(folder, f'the conversion left no readable {path.name}: {exc}') from exc
     if not (manifest.get('verification') or {}).get('passed'):
         raise _refused(folder, 'the converted weights did not pass verification')
-    if manifest.get('task') != 'detect':
-        raise _refused(folder, f'only detection models are served, got {manifest.get("task")!r}')
+    task = str(manifest.get('task'))
+    refusal = refuse_task(task)
+    if refusal is not None:
+        raise refusal
     architecture = str(manifest.get('architecture'))
     refusal = refuse_family(architecture)
     if refusal is not None:
@@ -116,7 +133,7 @@ def read_converted(folder: Path) -> ConvertedModel:
             'no letter or digit a-z or 0-9, or the same name as another once folded): '
             + ', '.join(repr(name) for name in unusable),
         )
-    return ConvertedModel(architecture, names, int(shape[1]))
+    return ConvertedModel(architecture, names, int(shape[1]), task)
 
 
 def install(

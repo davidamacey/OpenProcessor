@@ -182,13 +182,16 @@ compose_setting "{install}" OP_QUARANTINE_OVERLAY
 def test_lower_casing_by_expansion_takes_the_same_branch_as_tr(
     tmp_path: Path, value: str, want: str
 ) -> None:
-    install = _install(tmp_path, [f'OP_CORE_ENCODER={value}'])
+    install = _install(tmp_path, [f'OP_CORE_ENCODER={value}', 'OP_FACES_ENABLED=false'])
+    (install / 'docker-compose.yml').write_text(
+        '      - OP_FRAME_ENGINE_PRELOAD=${OP_MODEL_PRELOAD:-stock}\n'
+    )
     proc, counts = _run(
         tmp_path,
-        f'source scripts/lib/compose_files.sh; compose_library_text_model "{install}"',
+        f'source scripts/lib/compose_files.sh; compose_model_preload "{install}"',
         env={'LC_ALL': 'C.UTF-8'},
     )
-    assert proc.stdout.strip() == want, proc.stderr
+    assert proc.stdout.strip().split(',')[-1] == want, proc.stderr
     assert counts['tr'] == 0
 
 

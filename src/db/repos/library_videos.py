@@ -13,12 +13,13 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library import LibraryVideo, MediaTrack
 from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
+from src.domain.location_policy import COARSE_DECIMALS, serves_places, serves_towns
 
 
 if TYPE_CHECKING:
@@ -139,6 +140,39 @@ async def set_storyboard(
         .where(LibraryVideo.video_key == video_key, LibraryVideo.project_id == project_id)
         .values(storyboard=stored)
     )
+
+
+_HELD_POSITION = "WHERE photo_key = ANY(:keys) AND jsonb_typeof(capture -> 'location') = 'object'"
+_KEYS = bindparam('keys', type_=ARRAY(BigInteger()))
+_DROP_CAPTURE_POSITIONS = text(
+    "UPDATE library_videos SET capture = jsonb_set(capture, '{location}', 'null'::jsonb) "  # nosec B608  constant fragments; keys are bound
+    + _HELD_POSITION
+).bindparams(_KEYS)
+_LAT, _LON = (
+    f"round((capture -> 'location' ->> '{axis}')::numeric, :decimals)"
+    for axis in ('latitude', 'longitude')
+)
+# (0, 0) is no location, as ``coarse_location`` rules
+_ROUND_CAPTURE_POSITIONS = text(
+    "UPDATE library_videos SET capture = jsonb_set(capture, '{location}', "  # nosec B608  constant fragments; keys and decimals are bound
+    f"CASE WHEN {_LAT} = 0 AND {_LON} = 0 THEN 'null'::jsonb "
+    f"ELSE jsonb_build_object('latitude', {_LAT}, 'longitude', {_LON}, 'precision', 'coarse') END) "
+    + _HELD_POSITION
+    + " AND capture -> 'location' ->> 'precision' IS DISTINCT FROM 'coarse'"
+).bindparams(_KEYS)
+
+
+async def limit_captures(session: AsyncSession, photo_keys: Sequence[int], policy: str) -> None:
+    """The position in the capture each of the videos among ``photo_keys`` keeps, as ``policy`` allows (the
+    location purge; by ``uq_library_videos_photo``): none under ``drop``, rounded and nothing finer under
+    ``store_coarse``, untouched under ``store``."""
+    if serves_towns(policy) or not photo_keys:
+        return
+    params: dict[str, Any] = {'keys': sorted(set(photo_keys))}
+    if serves_places(policy):
+        await session.execute(_ROUND_CAPTURE_POSITIONS, {**params, 'decimals': COARSE_DECIMALS})
+    else:
+        await session.execute(_DROP_CAPTURE_POSITIONS, params)
 
 
 async def delete_embedded_tracks(session: AsyncSession, video_keys: Sequence[int]) -> None:

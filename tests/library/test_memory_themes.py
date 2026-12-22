@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from src.db.repos import meaning_reads, theme_reads
+from src.domain.place_names import PlaceNames
 from src.schemas.curation.meaning_set import MeaningEntry, MeaningSetBody
 from src.schemas.curation.memories_profile import MemoriesProfileBody, ThemeEvidence
 from src.services.library.meanings.document import LoadedSet
@@ -27,6 +28,7 @@ PROJECT = uuid.uuid4()
 SNOW = 71
 FIRST = dt.datetime(2019, 12, 1, 9, tzinfo=dt.UTC)
 LAST = dt.datetime(2024, 2, 9, 17, tzinfo=dt.UTC)
+EVERY_NAME = PlaceNames(places=True, towns=True, event_labels=True)
 
 
 def entry(name: str = 'snow', scopes: list[str] | None = None, **more: Any) -> MeaningEntry:
@@ -98,9 +100,13 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     return World(monkeypatch)
 
 
-def run() -> list[Candidate]:
+def run(names: PlaceNames = EVERY_NAME) -> list[Candidate]:
     ctx = BuildContext(
-        PROJECT, MemoriesProfileBody(), dt.date(2026, 6, 4), Eligibility(('s.x',), {})
+        PROJECT,
+        MemoriesProfileBody(),
+        dt.date(2026, 6, 4),
+        Eligibility(('s.x',), {}),
+        names=names,
     )
     return asyncio.run(themes.theme_candidates(fake_session(SimpleNamespace()), ctx))
 
@@ -146,6 +152,20 @@ def test_a_place_scope_names_the_town_else_the_region_else_the_country(world: Wo
     assert found[1].scope == Scope('place', place='admin1:PT.14')
     assert found[2].subject == 'theme:snow:place:country:CH'
     assert world.asked['regions'] == [('PT', '14')]  # one read, each region once
+
+
+def test_a_place_scope_names_no_town_where_only_a_region_may_be_named(world: World) -> None:
+    world.places = [
+        group(40, place='locality:2267057', country='PT', admin1='14', locality='Lisbon')
+    ]
+    (found,) = run(PlaceNames(places=True))
+    assert found.facts['place'] == 'Lisbon District'
+
+
+def test_a_place_scope_makes_no_memory_where_no_place_may_be_named(world: World) -> None:
+    world.places = [group(40, place='country:CH', country='CH')]
+    assert run(PlaceNames()) == []
+    assert world.asked['place'][0] == []
 
 
 def test_only_the_scopes_a_meaning_names_are_read(world: World) -> None:

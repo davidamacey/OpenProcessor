@@ -33,6 +33,7 @@ from src.schemas.curation.library_prints import PrintRange, PrintSource
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories.eligibility import Eligibility
 from src.services.library.memories.shots import Pool
+from src.services.library.memories.shown_titles import ShownTitles
 from src.services.library.prints import captions, picks
 from tests._fake_args import fake_session
 
@@ -607,6 +608,9 @@ def words_world(monkeypatch: pytest.MonkeyPatch) -> Words:
     async def get_settings(*_a: Any, **_k: Any) -> Any:
         return SimpleNamespace(location_policy=w.policy)
 
+    async def as_stored(*_a: Any) -> ShownTitles:
+        return ShownTitles(None)
+
     async def top_places(
         _s: Any, _p: Any, lo: dt.datetime, hi: dt.datetime, where: Any, _params: Any
     ) -> list[Any]:
@@ -626,6 +630,7 @@ def words_world(monkeypatch: pytest.MonkeyPatch) -> Words:
     patch(captions.albums, 'album_row', album_row)
     patch(captions.albums, 'is_favourites', lambda _p, _id: False)
     patch(captions.settings_repo, 'get_settings', get_settings)
+    patch(captions, 'shown_titles', as_stored)
     patch(captions.library_memory_facts, 'top_places', top_places)
     patch(captions.library_place_reads, 'photo_towns', photo_towns)
     return w
@@ -694,6 +699,16 @@ def test_every_photo_s_town_is_read_by_one_call_for_the_whole_set(words_world: W
 
 def test_under_the_location_policy_drop_no_place_is_read_or_served(words_world: Words) -> None:
     words_world.policy = 'drop'
+    words_world.towns = {1: 'Lisbon'}
+    got = _words(PrintSource(memory_id=MEMORY_ID))
+    assert got.places == ()
+    assert all(w.place is None for w in got.photos.values())
+    assert 'top_places' not in words_world.calls
+    assert 'photo_towns' not in words_world.calls
+
+
+def test_under_store_coarse_no_town_is_printed(words_world: Words) -> None:
+    words_world.policy = 'store_coarse'
     words_world.towns = {1: 'Lisbon'}
     got = _words(PrintSource(memory_id=MEMORY_ID))
     assert got.places == ()

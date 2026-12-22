@@ -11,6 +11,13 @@ directory, `{OP_PROJECTS_DATA_ROOT}/{slug}/exports/`. Class ids in an
 export are the project's own dense ids, written with the ordered class-name
 list.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Freezing a test holdout first
 
 `POST /curation/projects/{project}/test_holdout/freeze` marks a per-class test split once, so
@@ -21,8 +28,8 @@ holdout are protected: a class merge that would move them is refused.
 ## Multi-class YOLO export
 
 ```bash
-curl -s -X POST "$API/curation/projects/$P/export/yolo" -H 'content-type: application/json' -d '{}'
-curl -s "$API/curation/projects/$P/export/status"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/export/yolo" -H 'content-type: application/json' -d '{}'
+curl -s -H "$AUTH" "$API/curation/projects/$P/export/status"
 ```
 
 - **Always every class.** `POST /export/yolo` has no `classes` field and rejects

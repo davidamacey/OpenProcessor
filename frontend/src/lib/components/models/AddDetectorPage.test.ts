@@ -48,15 +48,24 @@ function caps(rows: { name: string; available: boolean; words: string }[]) {
   } as never;
 }
 
-async function pick(page: HTMLElement, name = 'plates'): Promise<void> {
+function type(id: string, value: string): void {
+  const field = q(id) as HTMLInputElement;
+  field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+}
+
+async function pick(
+  page: HTMLElement,
+  name = 'plates',
+  purpose = 'finds number plates',
+): Promise<void> {
   const input = page.querySelector<HTMLInputElement>('input[type="file"]')!;
   const file = new File(['x'], 'plates.onnx');
   Object.defineProperty(input, 'files', { value: [file], configurable: true });
   input.dispatchEvent(new Event('change', { bubbles: true }));
-  const field = q('detector-name') as HTMLInputElement;
-  field.value = name;
-  field.dispatchEvent(new Event('input', { bubbles: true }));
-  flushSync();
+  type('detector-name', name);
+  type('detector-purpose', purpose);
 }
 
 beforeEach(() => {
@@ -77,7 +86,7 @@ beforeEach(() => {
 });
 
 describe('AddDetectorPage', () => {
-  it('sends the file and the name, then shows the finished model with its class names', async () => {
+  it('sends the file, the name and the purpose, then shows the finished model with its class names', async () => {
     vi.mocked(api.getExportTask).mockResolvedValue(done());
     const page = mountUi(AddDetectorPage);
     await tick();
@@ -88,11 +97,25 @@ describe('AddDetectorPage', () => {
     expect(api.uploadDetector).toHaveBeenCalledWith(
       expect.any(File),
       'plates',
+      'finds number plates',
       expect.anything(),
     );
     expect(q('detector-done')!.textContent).toContain('Model ready');
     expect(q('model-row-plates')!.textContent).toContain('widget');
     expect(q('model-row-plates')!.textContent).toContain('gadget');
+  });
+
+  it('cannot be sent until the purpose is typed', async () => {
+    const page = mountUi(AddDetectorPage);
+    await tick();
+    await pick(page, 'plates', '   ');
+    const submit = q('detector-submit') as HTMLButtonElement;
+    const purpose = q('detector-purpose') as HTMLInputElement;
+    expect(submit.disabled).toBe(true);
+    expect(purpose.required).toBe(true);
+    expect(purpose.maxLength).toBe(256);
+    type('detector-purpose', 'finds number plates');
+    expect(submit.disabled).toBe(false);
   });
 
   it('shows the server sentence for a taken name', async () => {

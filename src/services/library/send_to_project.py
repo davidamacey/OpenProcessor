@@ -20,6 +20,7 @@ import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.db.repos import combine_reads, library_trash
@@ -52,15 +53,17 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.projects import ProjectRecord
+    from src.db.repos.jobs import JobRow
     from src.schemas.curation.config_common import ErrorCode
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
-    from src.tasks.runtime.context import JobContext
+    from src.services.projects.combine.selection import KeepPhotos
+    from src.tasks.runtime.context import JobContext, JobResult
 
 MAX_SEND_PHOTOS = 50_000
 """Photos one send takes: the keys travel in the job's parameters. A larger selection is sent in
@@ -81,6 +84,8 @@ class PhotosToSend:
     """Photos in the selection that are in the trash: never sent, whether named or matched."""
     video_keys: tuple[int, ...] = ()
     """The videos of the selection that may leave the library: their kept stills are what is sent."""
+    hidden_keys: tuple[int, ...] = ()
+    """Photos of ``keys`` that were hidden when the send was asked for (named on purpose: sent)."""
 
 
 @dataclass(frozen=True)
@@ -135,11 +140,13 @@ async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection
         sendable = [k for k in named if k not in trashed]
         eligible = await created_photo_keys(session, scope, sendable)
         videos = set(await video_keys_among(session, eligible))
+        hidden = await _hidden(session, project, eligible)
     return PhotosToSend(
         tuple(k for k in eligible if k not in videos),
         n_left_out_by_rules=len(sendable) - len(eligible),
         n_left_out_trashed=len(trashed),
         video_keys=tuple(sorted(videos)),
+        hidden_keys=tuple(sorted(hidden)),
     )
 
 
@@ -155,20 +162,42 @@ async def _trashed(session: AsyncSession, project: uuid.UUID, keys: Sequence[int
     return found
 
 
+async def _hidden(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> set[int]:
+    found: set[int] = set()
+    for start in range(0, len(keys), LOOKUP_CHUNK):
+        found |= await library_trash.hidden_of(session, project, keys[start : start + LOOKUP_CHUNK])
+    return found
+
+
 async def still_sendable(
-    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+    session: AsyncSession,
+    project: uuid.UUID,
+    keys: Sequence[int],
+    *,
+    named_hidden: Collection[int] = (),
 ) -> list[int]:
-    """The keys of a send's page the library's created clauses keep as the rules are now (the
-    caller holds ``project_tx``): a rule enabled between the request and the copy is applied when
-    the page is copied (INTERFACE section 7, audit L6)."""
-    scope = await query.library_scope(session, project, positions=False)
-    return await created_photo_keys(session, scope, keys)
+    """The keys of a send's page the library's created clauses keep as the rules are now, that are
+    not in the trash and were not hidden since the send was asked for (``named_hidden``: hidden then,
+    and sent). The caller holds ``project_tx``. A rule enabled, or a photo trashed or hidden, between
+    the request and the copy is applied when the page is copied (INTERFACE section 7, audit L6)."""
+    scope = await query.library_scope(session, project)
+    kept = await created_photo_keys(session, scope, keys)
+    gone = await _trashed(session, project, kept)
+    gone |= (await _hidden(session, project, kept)).difference(named_hidden)
+    return [k for k in kept if k not in gone]
 
 
-async def run_library_send(ctx: JobContext) -> dict[str, Any] | None:
+def keep_of(send: Mapping[str, Any]) -> KeepPhotos:
+    """The rules a send's job parameters (``params['send']``) are read under: :func:`still_sendable`,
+    with the photos that were hidden when it was asked for."""
+    named = SendSelection.from_params(send).hidden_keys
+    return partial(still_sendable, named_hidden=frozenset(named)) if named else still_sendable
+
+
+async def run_library_send(ctx: JobContext) -> dict[str, Any] | JobResult | None:
     """The ``library_send`` job: the combine's send job, each page read again through
     :func:`still_sendable`."""
-    return await run_send_job(ctx, keep=still_sendable)
+    return await run_send_job(ctx, keep=keep_of(ctx.params['send']))
 
 
 async def count_send(
@@ -373,6 +402,7 @@ async def plan_send(
         include_items=request.include_items,
         existing_target=not claimed,
         n_left_out_by_rules=resolved.n_left_out_by_rules,
+        hidden_keys=resolved.hidden_keys,
     )
     document = mapping_document(mapping, len(counts.new_keys))
     params = {
@@ -382,6 +412,44 @@ async def plan_send(
         'document': document,
     }
     return SendPlan(library, target, params, document, claimed)
+
+
+async def retry_rows(
+    session: AsyncSession, project: uuid.UUID, failed: JobRow
+) -> Callable[[AsyncSession, JobRow], Awaitable[None]]:
+    """The run row the new job of a retried send needs, as ``start_job``'s ``with_rows``: the sweep
+    finds a live build by it and the provenance of the copied photos references it.
+
+    Raises:
+        RequestRejectedError: 409 ``invalid_transition`` when the failed job has no run or its target
+            takes no photos any more.
+    """
+    run = await runs.find(session, failed.id)
+    target = await get_project_registry().lookup(str(failed.params['target_slug']))
+    if (
+        run is None
+        or target is None
+        or target.id != run.target_project_id
+        or target.status not in ('building', 'active')
+    ):
+        raise rejection(
+            409,
+            'invalid_transition',
+            'The project this send went into takes no photos any more. Send the photos again.',
+        )
+    library = _library_record(project)
+
+    async def with_rows(session: Any, job: Any) -> None:
+        await runs.insert_rows(
+            session,
+            job,
+            target=target,
+            sources=[library],
+            holdout='none',
+            document=run.document,
+        )
+
+    return with_rows
 
 
 async def _start_send(

@@ -41,7 +41,8 @@
   border: 1px solid var(--cw-border);
 }
 
-.heroDemo img {
+.heroDemo img,
+.heroDemo video {
   width: 100%;
   display: block;
 }

@@ -47,6 +47,7 @@ import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import io.github.davidamacey.cropwright.ui.connect.ButtonIcon
 import io.github.davidamacey.cropwright.ui.root.AppModel
+import io.github.davidamacey.cropwright.ui.root.SignOutIssueDialog
 import kotlinx.coroutines.launch
 
 /** What the person sets for this phone, the way out, and what this app is. */
@@ -127,19 +128,7 @@ fun SettingsScreen(
     )
   }
   state.signOutIssue?.let { issue ->
-    AlertDialog(
-      onDismissRequest = model::dismissSignOutIssue,
-      title = { Text(stringResource(R.string.sign_out_failed_title)) },
-      text = { Text(issue.resolve()) },
-      confirmButton = {
-        TextButton(onClick = { model.signOut(force = true) }) {
-          Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = model::dismissSignOutIssue) { Text(stringResource(R.string.stay_signed_in)) }
-      },
-    )
+    SignOutIssueDialog(issue, onSignOutAnyway = { model.signOut(force = true) }, onStay = model::dismissSignOutIssue)
   }
 }
 
@@ -190,12 +179,8 @@ fun SettingsContent(
         ) { chosen -> onChange { it.copy(cacheGb = chosen) } }
         ChoiceRow(
           title = R.string.settings_free_up,
-          valueText = pluralStringResource(R.plurals.settings_free_up_value, values.freeUpDays, values.freeUpDays),
-          options =
-            DeviceSettings.FREE_UP_CHOICES.map {
-              it to
-                pluralStringResource(R.plurals.settings_free_up_value, it, it)
-            },
+          valueText = freeUpWords(values.freeUpDays),
+          options = DeviceSettings.FREE_UP_CHOICES.map { it to freeUpWords(it) },
           tag = "settings.freeup",
         ) { chosen -> onChange { it.copy(freeUpDays = chosen) } }
         cacheIssue?.let {
@@ -314,6 +299,14 @@ private fun ChoiceRow(
     }
   }
 }
+
+@Composable
+private fun freeUpWords(days: Int): String =
+  if (days == DeviceSettings.FREE_UP_NEVER) {
+    stringResource(R.string.settings_free_up_never)
+  } else {
+    pluralStringResource(R.plurals.settings_free_up_value, days, days)
+  }
 
 @Composable
 private fun FactRow(

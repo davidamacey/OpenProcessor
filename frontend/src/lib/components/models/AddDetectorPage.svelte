@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Add a detector: pick a `.pt` or `.onnx` file, name it, and follow the server's check, export
+   * Add a detector: pick a `.pt` or `.onnx` file, name it, say what it is for, and follow the server's check, export
    * and load until it ends. A finished model is listed with its classes and then offered where a
    * box detector is chosen (the ingest policy and the video processing choice). Every sentence
    * (stage, refusal, load message, capability) is the server's; a refusal's `error_code` only
@@ -30,7 +30,9 @@
   import type { ModelListEntry } from '$lib/types_models';
   import { capabilitiesStore } from '$stores/capabilities.svelte';
 
-  const nameId = $props.id();
+  const uid = $props.id();
+  const nameId = `${uid}-name`;
+  const purposeId = `${uid}-purpose`;
   const abort = new AbortController();
   const upload = new DetectorUploadController({ onfinished: () => void refresh() });
 
@@ -150,13 +152,27 @@
           data-testid="detector-name"
         />
       </div>
+      <div class="flex flex-col gap-1">
+        <label class="text-meta text-fg-2" for={purposeId}>What it is for</label>
+        <input
+          id={purposeId}
+          class="input w-full"
+          type="text"
+          autocomplete="off"
+          required
+          maxlength="256"
+          bind:value={upload.purpose}
+          disabled={upload.busy}
+          data-testid="detector-purpose"
+        />
+      </div>
       <div>
         <Button
           type="submit"
           variant="primary"
           icon="upload"
           loading={upload.busy}
-          disabled={!upload.file}
+          disabled={!upload.ready}
           data-testid="detector-submit"
         >
           Add detector

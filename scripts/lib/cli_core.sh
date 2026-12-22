@@ -147,6 +147,8 @@ cmd_models_install() {
     _models_load_env
     [[ -f "$PROJECT_DIR/.install/state.json" ]] \
         || log_info "no .install/state.json (a checkout, not an installed directory): every model group is installed"
+    # Before Docker would make a missing mount folder, owned by root (an update brings new mounts).
+    model_cache_make_dirs "$PROJECT_DIR" || return 1
     if model_setup_run_groups "$_MODELS_TIERS" "$only"; then
         if [[ -n "${MODEL_SETUP_UNAVAILABLE_GROUPS:-}" ]]; then
             log_warn "no model was supplied for: ${MODEL_SETUP_UNAVAILABLE_GROUPS}; the plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt, then run ./openprocessor models install --only <group>"
@@ -159,6 +161,13 @@ cmd_models_install() {
     if [[ -z "$only" || "$only" == engines ]] && ! _models_engines_verify; then
         log_error "an engine is missing or stale (the lines above name the field); see ${PROJECT_DIR}/.install/logs, then ./openprocessor models engines"
         return 1
+    fi
+    # A full install that finishes an upgrade (--no-start, --skip-models): the start list is still the old install's and
+    # may name a model with no weights, which stops the engine.
+    if [[ -z "$only" ]] && grep -qE '^  "upgrade_backup": ' "$PROJECT_DIR/.install/state.json" 2> /dev/null; then
+        # shellcheck source=scripts/lib/legacy_models.sh
+        source "${SCRIPT_DIR}/lib/legacy_models.sh"
+        legacy_models_preload_trim "$PROJECT_DIR"
     fi
     dc up -d frame-engine
     dc restart frame-engine
@@ -425,7 +434,7 @@ cmd_download() {
     local target="${1:-all}" models
     case "$target" in
         all) models="--all" ;;
-        essential) models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50" ;;
+        essential) models="yolo26_small_trt scrfd_10g_bnkps arcface_w600k_r50" ;;
         ocr | paddleocr) models="paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         *) models="$target" ;;
     esac

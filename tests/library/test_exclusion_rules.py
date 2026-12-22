@@ -11,7 +11,7 @@ import pytest
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import collections, location, objects, place, text, time
 from src.db.queries.library_filter.exclusions import ExclusionSql, annual_days, predicate
-from src.db.queries.library_filter.objects import LibraryScope
+from src.db.queries.library_filter.objects import LibraryScope, hiding
 from src.domain.library_visibility import ActiveRule, view_clauses
 
 
@@ -55,22 +55,22 @@ def test_the_kinds_call_the_family_conditions() -> None:
     _same(
         'place',
         {'country_code': 'PT'},
-        lambda b: place.condition('place', 'contains_any', ['country:PT'], SCOPE, b),
+        lambda b: place.condition('place', 'contains_any', ['country:PT'], hiding(SCOPE), b),
     )
     _same(
         'place',
         {'country_code': 'PT', 'admin1': '14'},
-        lambda b: place.condition('place', 'contains_any', ['admin1:PT.14'], SCOPE, b),
+        lambda b: place.condition('place', 'contains_any', ['admin1:PT.14'], hiding(SCOPE), b),
     )
     _same(
         'place',
         {'locality': '2267057'},
-        lambda b: place.condition('place', 'contains_any', ['locality:2267057'], SCOPE, b),
+        lambda b: place.condition('place', 'contains_any', ['locality:2267057'], hiding(SCOPE), b),
     )
     _same(
         'place',
         {'bbox': [-10.0, 38.0, -9.0, 39.0]},
-        lambda b: f'({location.in_bbox((-10.0, 38.0, -9.0, 39.0), SCOPE, b)})',
+        lambda b: f'({location.in_bbox((-10.0, 38.0, -9.0, 39.0), hiding(SCOPE), b)})',
     )
     _same(
         'album',

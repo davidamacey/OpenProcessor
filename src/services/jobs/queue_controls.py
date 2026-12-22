@@ -42,6 +42,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_running import GpuHold, Queues, QueueStage, QueueState
 from src.services.jobs.blockers import QUEUE_PAUSED
 from src.services.jobs.service import pause_job, start_job
+from src.services.library import send_to_project
 from src.services.library.video.dispatch import video_backlog
 from src.services.rejections import rejection
 
@@ -206,6 +207,9 @@ async def retry_job(session: AsyncSession, project: uuid.UUID, job_id: uuid.UUID
         raise rejection(404, 'not_found', 'This job is not in your library.')
     if failed.status != js.FAILED:
         raise rejection(409, 'invalid_transition', 'Only a failed job can be tried again.')
+    with_rows = None
+    if failed.kind == 'library_send':
+        with_rows = await send_to_project.retry_rows(session, project, failed)
     started = await start_job(
         session,
         failed.kind,
@@ -213,6 +217,7 @@ async def retry_job(session: AsyncSession, project: uuid.UUID, job_id: uuid.UUID
         params=dict(failed.params or {}),
         scope=failed.scope,
         requested_by=REQUESTER,
+        with_rows=with_rows,
     )
     word = kind_word(failed.kind)
     return JobRefWire(kind=failed.kind, kind_label=word, id=str(started.job.id), label=word)

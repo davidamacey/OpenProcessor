@@ -15,6 +15,7 @@ import pytest
 
 from src.db.repos import library_occasion_reads as occasions
 from src.domain.holidays import HolidayDay, UnknownPlaceError
+from src.domain.place_names import PlaceNames
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library import settings as library_settings
 from src.services.library.memories import candidates, kinds_more
@@ -27,7 +28,13 @@ PROJECT = uuid.uuid4()
 
 
 def ctx() -> BuildContext:
-    return BuildContext(PROJECT, MemoriesProfileBody(), TODAY, Eligibility(('s.x',), {}))
+    return BuildContext(
+        PROJECT,
+        MemoriesProfileBody(),
+        TODAY,
+        Eligibility(('s.x',), {}),
+        names=PlaceNames(places=True, towns=True, event_labels=True),
+    )
 
 
 class World:

@@ -15,12 +15,13 @@ from functools import cache
 
 from src.clients.model_client import ModelClient
 from src.config.frame_engine import frame_engine_url
+from src.services.models import residency
 
 
 # Per-process wrapper cache, one per engine URL (the channel itself is shared by the manager).
 @cache
 def _model_client(url: str) -> ModelClient:
-    return ModelClient(url)
+    return ModelClient(url, make_room=residency.make_room_sync(url))
 
 
 def engine_client() -> ModelClient:

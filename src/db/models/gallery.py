@@ -326,6 +326,8 @@ class PhotoFile(Base):
     __tablename__ = 'photo_files'
     __table_args__ = (
         fk_index('photo_files', 'project_id'),
+        # revision 0108: whether a file is still held as a member of some photo
+        Index('ix_photo_files_storage_key', 'project_id', 'storage_key'),
         # ER-a: the shared-original count before a kept original is removed
         Index(
             'ix_photo_files_sha256',

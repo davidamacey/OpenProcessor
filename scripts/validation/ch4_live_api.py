@@ -16,6 +16,7 @@ from typing import Any, Final
 
 
 TIMEOUT_S: Final = 30
+EVENT_RETRY_GAP_S: Final = 2.0
 EVENT_FRAME_PREFIX: Final = b'data:'
 
 
@@ -86,19 +87,25 @@ class LiveApi:
 
     def wait_event(self, events_path: str, wait_s: float) -> bool:
         """Block until the project's event stream sends a frame, or `wait_s` passes. True when a
-        frame came. The stream only wakes the caller; what happened is read from the run itself."""
+        frame came. The stream only wakes the caller; what happened is read from the run itself.
+
+        A stream that is refused, drops or closes without a frame returns at once, and a caller that
+        reads again on every return would then spin. So without a frame this returns no sooner than
+        `EVENT_RETRY_GAP_S` after the call (or `wait_s`, if that is less): one bounded sleep."""
         req = urllib.request.Request(  # the operator's own deployment
             f'{self.base_url}{events_path}',
             headers={**self._headers, 'Accept': 'text/event-stream'},
         )
-        deadline = time.monotonic() + wait_s
+        started = time.monotonic()
+        deadline = started + wait_s
         try:
             with urllib.request.urlopen(req, timeout=wait_s) as stream:  # nosec B310  scheme checked in __init__
                 for line in stream:
                     if line.startswith(EVENT_FRAME_PREFIX):
                         return True
                     if time.monotonic() > deadline:  # heartbeats keep the socket busy
-                        return False
+                        break
         except OSError:
-            return False  # the wait ran out, or the stream dropped: the caller reads the run again
+            pass  # the wait ran out, or the stream dropped: the caller reads the run again
+        time.sleep(max(0.0, min(started + EVENT_RETRY_GAP_S, deadline) - time.monotonic()))
         return False

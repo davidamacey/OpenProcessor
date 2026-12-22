@@ -42,6 +42,12 @@ pf_tool() {
     command -v "$tool" > /dev/null || pf_fail "$tool is not installed${*:+ (needed by: $*)}"
 }
 
+# The scan (build item `scan`) runs when images are needed, unless a kept --out already holds a passing one.
+pf_scan_can_run() {
+    pf_needed '^images$' || return 1
+    [[ ${ROUND_SCAN:-} == always || ! -e $OUT/.built/scan ]]
+}
+
 pf_tools() {
     local t
     for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
@@ -61,10 +67,11 @@ pf_tools() {
     pf_tool xvfb-run fe-e2e
     pf_tool node fe-unit fe-e2e release-checks
     pf_tool npm fe-unit fe-e2e release-checks
-    pf_needed '^images$' && pf_tool trivy
+    pf_scan_can_run && pf_tool trivy
     pf_tool exiftool rust-host-data py-host-data
     pf_tool setpriv rust-host-data py-host-data
-    pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export
+    pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export installs-small acceptance-small \
+        vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12 install-trt acceptance-upgrade
     pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
     if pf_tier_selected_any acceptance-upgrade; then
         pf_tool gh acceptance-upgrade
@@ -100,8 +107,13 @@ pf_inputs() {
     for name in "${INPUT_NAMES[@]}"; do
         [[ $name == OP_API_KEY ]] \
             && pf_fail "the inputs file sets OP_API_KEY: the round makes the owner key of each install itself (round_owner_key.py)"
-        pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
+        # the scan cache is written by the round: it need not exist yet
+        [[ $name == OP_R3_SCAN_CACHE ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
     done
+    # Without it the acceptance run leaves these two phases out by name (_acceptance_omit); a release set requires them.
+    if [[ $SET_NAME == release-* ]] && tier_selected acceptance && [[ -z $(input_value OP_R3_VLM_ID) ]]; then
+        pf_fail "set $SET_NAME requires the acceptance phases vlm_switch and vlm_live: set OP_R3_VLM_ID (a catalog VLM id) in $INPUTS_FILE"
+    fi
     local tier need
     while IFS= read -r tier; do
         tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] || continue
@@ -175,11 +187,12 @@ pf_ports() {
     done
 }
 
-# The first candidate base whose block (base..base+19 and Cropwright at base+584) is free; empty when none is.
+# The first candidate base whose block (base..base+19 and Cropwright at base+584) is free and is none of the words
+# given; empty when none is.
 pf_pick_base() {
-    local avoid=${1:-} base port ok
+    local avoid=" $* " base port ok
     for base in 4700 4900 5100 5300 5500 5700; do
-        [[ $base == "$avoid" ]] && continue
+        [[ $avoid == *" $base "* ]] && continue
         ok=1
         for port in $(seq "$base" $((base + 19))) $((base + 584)); do
             pf_port_free "$port" || {
@@ -193,27 +206,31 @@ pf_pick_base() {
     return 1
 }
 
-# The two install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
+# The three install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
 # each), so a resumed round (--phase 3) uses the same ones.
 pf_base_kept() { [[ -f $OUT/.bases ]] && grep -q "^$1=" "$OUT/.bases"; }
 
 pf_install_bases() {
-    pf_needed '^install:' || return 0
+    pf_needed '^install:' || pf_tier_selected_any installs-small || return 0
     if pf_base_kept INST_BASE; then
         # shellcheck source=/dev/null
         source "$OUT/.bases"
         return 0
     fi
-    local inst v070
+    local inst v070 small
     inst=$(pf_pick_base) || {
         pf_fail "no free block of 20 ports (and base+584) for the fresh install among 4700 4900 5100 5300 5500 5700"; return 0
     }
     v070=$(pf_pick_base "$inst") || {
         pf_fail "no free block of 20 ports for the 0.7.0 install"; return 0
     }
+    small=$(pf_pick_base "$inst" "$v070") || {
+        pf_fail "no free block of 20 ports for the small install"; return 0
+    }
     INST_BASE=$inst
     V070_BASE=$v070
-    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\n' "$inst" "$v070" >> "$OUT/.bases"
+    SMALL_BASE=$small
+    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\nSMALL_BASE=%s\n' "$inst" "$v070" "$small" >> "$OUT/.bases"
     return 0
 }
 
@@ -275,7 +292,7 @@ pf_link_shared() {
         'frontend/node_modules:fe-unit fe-e2e'
         'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
         'docs-site/node_modules:release-checks'
-        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance'
+        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance acceptance-small vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12'
         'test_images/coco:fe-live-writes'
     )
     # how the main checkout gets a folder that is not an install of its own
@@ -333,7 +350,7 @@ EOF
     command -v cargo > /dev/null || return 0
     have=$(cd "$ROOT/engine" && cargo metadata --no-deps --format-version 1 --locked 2> /dev/null | jq -r '.packages[] | .name as $n | .features | keys[] | "\($n)/\(.)"')
     for feature in $(cpu_features | tr ',' ' '); do
-        printf '%s\n' "$have" | grep -qx -- "$feature" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
+        grep -qx -- "$feature" <<< "$have" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
     done
 }
 
@@ -344,7 +361,8 @@ pf_gpus() {
     done < <(
         {
             for tier in $(tier_names); do
-                tier_selected "$tier" && tier_get "$tier" needs | sed -n 's/^gpu://p'
+                tier_selected "$tier" || continue
+                for n in $(tier_get "$tier" needs | sed -n 's/^gpu://p'); do need_card "$tier" "$n"; done
             done
         } | sort -u
     )
@@ -377,6 +395,15 @@ pf_veth_rule() {
     pf_fail "the udev rule $installed is missing or differs from scripts/test/host/$PF_VETH_RULE; without it every container start fails the browser tiers with ERR_NETWORK_CHANGED. Install: sudo install -m 0644 scripts/test/host/$PF_VETH_RULE /etc/udev/rules.d/ && sudo udevadm control --reload"
 }
 
+# The seed of the fresh install takes its person from the face set; without it a live browser tier finds no person.
+pf_seed_faces() {
+    pf_tier_selected_any "${PF_BROWSER_LIVE_TIERS[@]}" || return 0
+    local dir
+    dir=$(input_value OP_R3_SEED_FACES)
+    [[ -n $dir && -s $dir/labels.jsonl ]] \
+        || pf_fail "input OP_R3_SEED_FACES must name a folder holding a non-empty labels.jsonl (scripts/datasets/fetch_commons_faces.py); $INPUTS_FILE has ${dir:-nothing}"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
@@ -398,6 +425,7 @@ preflight() {
     pf_mac
     pf_release
     pf_veth_rule
+    pf_seed_faces
     if ((PREFLIGHT_FAILS > 0)); then
         printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2
         return 3

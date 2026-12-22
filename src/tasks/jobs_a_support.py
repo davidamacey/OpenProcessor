@@ -11,7 +11,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
+from src.config.frame_engine import frame_engine_url
 from src.config.project_context import bind_project
+from src.services.models import residency
 
 
 if TYPE_CHECKING:
@@ -82,7 +84,9 @@ class WorkerIngest:
             registry=await get_class_registry().snapshot(),
             profile=profile,
             later_profiles=later,
-            pe_encoder=PEEncoder(triton_pool=self._pool),
+            pe_encoder=PEEncoder(
+                triton_pool=self._pool, make_room=residency.make_room_sync(frame_engine_url())
+            ),
             policy=await get_ingest_policy(),
             location_policy=get_location_policy,
             class_ensurer=ensure_detector_classes,

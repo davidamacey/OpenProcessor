@@ -6,7 +6,8 @@ entry or event. Indexes: the candidate events of a window by ``ix_event_details_
 ``(project_id, start_local DESC, entity_key DESC)``; the candidate entries of an event by
 ``ix_calendar_events_start`` (timed) and ``ix_calendar_events_date`` (all-day); an entry's matches by
 ``uq_calendar_matches_pair`` (it leads with the entry); an event's by ``ix_calendar_matches_event_entity_key``;
-the list of matches by ``uq_calendar_matches_match_id`` (``match_id`` is a time-ordered uuid, so it is the keyset).
+the list of matches by ``uq_calendar_matches_match_id`` (``match_id`` is a time-ordered uuid, so it is the keyset),
+as are the page of the matches that hold a place reason and the rewrite of their reasons.
 The photos of an event are read through the library filter's own conjuncts (``query.build``), so a hidden photo
 or one a rule keeps out of view counts for nothing.
 """
@@ -14,6 +15,8 @@ or one a rule keeps out of view counts for nothing.
 from __future__ import annotations
 
 import datetime as dt
+import json
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +26,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Text,
+    Uuid,
     bindparam,
     delete,
     func,
@@ -37,11 +41,10 @@ from src.db.repos.library_event_reads import EventRow
 from src.db.repos.library_memory_reads import OWNING
 from src.db.repos.upserts import upsert_distinct
 from src.db.rowcount import rows_affected
-from src.domain.calendar_matching import MAX_EVENT_DAYS, SKIPPED_TYPES
+from src.domain.calendar_matching import MAX_EVENT_DAYS, PLACE_LABEL, SKIPPED_TYPES
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -630,3 +633,57 @@ async def refs_of(session: AsyncSession, entity_keys: Sequence[int]) -> dict[int
         )
         for r in rows
     }
+
+
+@dataclass(frozen=True)
+class PlaceReasons:
+    """The reasons of a match that holds a place reason, and the label of its event as it is now."""
+
+    match_id: uuid.UUID
+    reasons: list[dict[str, str]]
+    place_label: str | None
+
+
+_PLACE_REASONS = text(
+    'SELECT m.match_id, m.reasons, d.place_label FROM calendar_matches m '
+    'LEFT JOIN event_details d ON d.entity_key = m.event_entity_key '
+    'WHERE m.project_id = :p AND m.match_id > :after AND m.reasons @> CAST(:held AS jsonb) '
+    'ORDER BY m.match_id LIMIT :limit'
+)
+
+
+async def place_reasons(
+    session: AsyncSession, project: uuid.UUID, after: uuid.UUID | None, limit: int
+) -> list[PlaceReasons]:
+    """The next ``limit`` matches after ``after`` that hold a place reason, in any state."""
+    rows = await session.execute(
+        _PLACE_REASONS,
+        {
+            'p': project,
+            'after': after or uuid.UUID(int=0),
+            'held': json.dumps([{'label': PLACE_LABEL}]),
+            'limit': limit,
+        },
+    )
+    return [PlaceReasons(r.match_id, r.reasons, r.place_label) for r in rows]
+
+
+_SET_REASONS = text(
+    'UPDATE calendar_matches m SET reasons = CAST(w.reasons AS jsonb) '
+    'FROM unnest(:ids, :reasons) AS w(match_id, reasons) WHERE m.project_id = :p AND m.match_id = w.match_id'
+).bindparams(bindparam('ids', type_=ARRAY(Uuid())), bindparam('reasons', type_=ARRAY(Text())))
+
+
+async def set_reasons(
+    session: AsyncSession, project: uuid.UUID, reasons: Mapping[uuid.UUID, list[dict[str, str]]]
+) -> None:
+    """Write the reasons of these matches; their state and score stay."""
+    if reasons:
+        await session.execute(
+            _SET_REASONS,
+            {
+                'p': project,
+                'ids': list(reasons),
+                'reasons': [json.dumps(r) for r in reasons.values()],
+            },
+        )

@@ -31,16 +31,21 @@ cd openprocessor
 Expected: the `/ready` JSON with `"status": "ready"`. The API listens on
 `127.0.0.1:4603`.
 
+Every route but the probes asks for a key. Set a password with the one-time link the installer printed
+(`./openprocessor user setup-link` makes a new one), create a key in Cropwright under Account, API
+keys (the [quick start](./quick-start.mdx) walks through it), then:
+
 ```bash
-curl -X POST http://127.0.0.1:4603/detect -F "image=@your-image.jpg"
+export OP_API_KEY=...   # your key
+curl -X POST http://127.0.0.1:4603/detect \
+  -H "Authorization: Bearer $OP_API_KEY" -F "image=@your-image.jpg"
 ```
 
 Expected: a `detections` list with normalized `0.0-1.0` boxes.
 
 Next:
 
-- The interactive API docs are at `http://127.0.0.1:4603/docs`. Every core
-  route is also under `/v1`. See the [Core API](../api-reference/core.mdx).
+- The interactive API docs are at `http://127.0.0.1:4603/docs`. See the [Core API](../api-reference/core.mdx).
 - Swap the detector or add YOLO26 in [Model export](./model-export.mdx).
 - Size the card and the host in [GPU sizing](../deployment/gpu-sizing.mdx).
 - Sign-in is not hardening for the open internet. Read [Security](../deployment/security.mdx)

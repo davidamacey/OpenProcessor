@@ -17,7 +17,7 @@ from src.clients.photo_path import get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.clients.photo_path_keys import kept_location
 from src.config.project_context import current_project_key
-from src.db.repos import video_frames
+from src.db.repos import settings as settings_repo, video_frames
 from src.db.session import async_session_factory, project_tx
 from src.domain.accepted_formats import extensions_of_kind
 from src.domain.video_words import REFUSAL_WORDS
@@ -30,7 +30,6 @@ from src.services.curation.ingest_models import (
     IngestResult,
     IngestSummary,
 )
-from src.services.curation.location_policy_store import get_location_policy
 from src.services.library.changes import announce_library_changed
 from src.services.library.erased_originals import readd
 from src.services.library.metadata.scan import VideoRead, read_videos, video_row
@@ -91,19 +90,32 @@ async def register_landed_videos(
         return [_failed(v, ERROR_KIND_UNSUPPORTED_TYPE, NOT_A_LIBRARY) for v in videos]
     project = await bound_project_id()
     lock_key = current_project_key()
-    policy = await get_location_policy()
     await readd(project, [v.content.sha256 for v in videos])
     reads = await read_videos(get_photo_path_client(), [(v.key, v.content.size) for v in videos])
     results: dict[str, IngestResult] = {}
-    ready: list[tuple[LandedVideo, VideoToRegister, VideoRead]] = []
+    readable: list[tuple[LandedVideo, VideoRead]] = []
     for video, read in zip(videos, reads, strict=True):
         if isinstance(read, PhotoPathError):
             results[video.key] = _failed(video, ERROR_KIND_DECODE_FAILED, REFUSAL_WORDS[UNREADABLE])
             continue
-        row = video_row(video.key, video.content.size, read, policy)
-        request = VideoToRegister(video.key, video.identifier, row, read.capture, video.content)
-        ready.append((video, request, read))
+        readable.append((video, read))
     async with async_session_factory()() as session, project_tx(session, project):
+        # read here, after the files: a policy tightened while they were read holds for these rows too
+        policy = await settings_repo.location_policy_for_write(session, project)
+        ready = [
+            (
+                video,
+                VideoToRegister(
+                    video.key,
+                    video.identifier,
+                    video_row(video.key, video.content.size, read, policy),
+                    read.capture,
+                    video.content,
+                ),
+                read,
+            )
+            for video, read in readable
+        ]
         registered = await register_videos(
             session, project, lock_key, [r for _v, r, _read in ready], source=source, policy=policy
         )

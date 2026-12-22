@@ -215,6 +215,13 @@ impl<D: DeviceBackend> WeightStore<D> {
             .sum()
     }
 
+    /// The workspace leased for the load of `owner` is on the card: a session says so as soon as
+    /// it has allocated its arena, so that the rest of the load, its weights first, is checked
+    /// against the free memory as it is and not with the arena counted a second time.
+    pub fn workspace_allocated(&self, owner: &ModelId) {
+        self.gov.settle(owner);
+    }
+
     /// `values` as the F32 tensor `name`, resident on the card: for the weights a family computes
     /// at load (re-laid, tables) rather than reads from a file. The digest is of the bytes given,
     /// so the tensor is keyed, shared and freed like one of a file.

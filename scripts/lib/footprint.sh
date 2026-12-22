@@ -24,12 +24,12 @@
 #   the engine reservation, which `standard` leaves to the compose default.
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults
 #   OP_DB_API_CONNECTIONS_TOTAL     database connections shared by every API process
-#   OP_MODEL_ON_DEMAND, OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
+#   OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
 #   OP_DEFAULT_TIERS                the tiers a fresh install of this footprint starts with
 #   MIN_RAM_MIB                     RAM for Docker below which the install is refused (and `auto` steps up)
 #   MIN_FREE_VRAM_MIB               free VRAM of the engine's card below which the install is refused
 #   AUTO_MIN_FREE_VRAM_MIB          free VRAM from which `auto` picks this footprint
-# By card (functions below): footprint_gpu_profile, footprint_preload.
+# By card (functions below): footprint_gpu_profile, footprint_env_lines' start list.
 # OP_REQUIRED_MODELS is derived, not a cell: for an on-demand footprint it is the preload list
 # intersected with the install's models (plan section 6.6), written by the installer.
 # =============================================================================
@@ -68,7 +68,6 @@ _footprint_row() {
         OP_VALKEY_MAXMEMORY) echo '128mb|256mb|1gb' ;;
         OP_VALKEY_MEM_LIMIT) echo '256m|512m|2g' ;;
         OP_DB_API_CONNECTIONS_TOTAL) echo '16|16|128' ;;
-        OP_MODEL_ON_DEMAND) echo 'true|true|false' ;;
         OP_MODEL_IDLE_UNLOAD_S) echo '300|300|0' ;;
         OP_STAGED_INGEST) echo 'true|false|false' ;;
         OP_DEFAULT_TIERS) echo 'core,cropwright|core,cropwright|' ;;
@@ -143,18 +142,23 @@ footprint_api_workers() {
     echo "$n"
 }
 
-# footprint_gpu_profile FOOTPRINT FREE_GB -> the GPU profile the footprint allows on a card with FREE_GB
-# whole GB free (plan section 4): `tiny` micro; `small` minimal from 8 GB and small from 12 GB, refused
-# (non-zero, nothing printed) below 8; `standard` prints nothing and returns 0, the existing rule decides.
+# The free VRAM of the engine's card, in MiB, from which it is in a class. A 12 GB card with a display on it has
+# about 12,200 MiB free, 11 whole GiB, so the 12 GB class starts at 11 GiB. Twins in src/config/footprint.py.
+SMALL_MIN_FREE_MIB=11264
+MINIMAL_MIN_FREE_MIB=8192
+
+# footprint_gpu_profile FOOTPRINT FREE_MIB -> the GPU profile the footprint allows on a card with FREE_MIB
+# free: `tiny` micro; `small` minimal from MINIMAL_MIN_FREE_MIB and small from SMALL_MIN_FREE_MIB, refused
+# (non-zero, nothing printed) below the first; `standard` prints nothing and returns 0, the existing rule decides.
 footprint_gpu_profile() {
     local free="$2"
     [[ "$free" =~ ^[0-9]+$ ]] || return 1
     case "$1" in
         tiny) echo micro ;;
         small)
-            if ((free >= 12)); then
+            if ((free >= SMALL_MIN_FREE_MIB)); then
                 echo small
-            elif ((free >= 8)); then
+            elif ((free >= MINIMAL_MIN_FREE_MIB)); then
                 echo minimal
             else
                 return 1
@@ -165,19 +169,12 @@ footprint_gpu_profile() {
     esac
 }
 
-# footprint_preload FOOTPRINT FREE_GB -> OP_MODEL_PRELOAD: the models the engine loads at start (plan section
-# 6.3). `standard` prints nothing (the compose default is today's full list); `small` adds OCR from 12 GB.
-footprint_preload() {
-    local free="$2"
-    [[ "$free" =~ ^[0-9]+$ ]] || return 1
-    case "$1" in
-        tiny) echo 'yolov11_small_trt_end2end,pe_image_encoder' ;;
-        small)
-            local list='yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,pe_image_encoder,pe_text_encoder'
-            ((free >= 12)) && list+=',paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8'
-            echo "$list"
-            ;;
-        standard) ;;
+# footprint_text_tower -> the text tower of the active embedding family (OP_CORE_ENCODER, default pe): what a card
+# with no room for the library ingest set starts with (model_groups.sh model_start_list).
+footprint_text_tower() {
+    case "${OP_CORE_ENCODER:-pe}" in
+        pe) echo pe_text_encoder ;;
+        mobileclip) echo mobileclip2_s2_text_encoder ;;
         *) return 1 ;;
     esac
 }
@@ -232,17 +229,8 @@ FOOTPRINT_ENV_KEYS=(
     OP_HOME_APP_MEM_LIMIT OP_HOME_BACKUP_MEM_LIMIT OP_HOME_ENGINE_MEM_RESERVATION
     OP_PG_SHARED_BUFFERS OP_PG_MAX_CONNECTIONS OP_PG_MEM_LIMIT OP_PG_EFFECTIVE_CACHE_SIZE OP_PG_WORK_MEM
     OP_PG_MAINTENANCE_WORK_MEM OP_VALKEY_MAXMEMORY OP_VALKEY_MEM_LIMIT OP_DB_API_CONNECTIONS_TOTAL
-    OP_MODEL_ON_DEMAND OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
+    OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
 )
-
-# The residency of an install without the curation tier (docs/design/v080_rust/19_library_gpu_memory_plan.md,
-# mechanism 1). It runs the photo-library stages only, so the stages it leaves off never load their models: every
-# model loads on first use and unloads after this many idle seconds (the cells `tiny` and `small` already have), and
-# only the active encoder's text tower stays preloaded (compose_model_preload). With the curation tier, which
-# clusters and labels with the whole model set, the footprint's cells decide as before.
-# src/config/footprint.py (LIBRARY_RESIDENCY, residency_for) is the Python twin; tests keep them equal.
-LIBRARY_ON_DEMAND=true
-LIBRARY_IDLE_UNLOAD_S=300
 
 # tiers_lack_curation TIERS -> 0 when TIERS (comma or space separated) is a recorded list without `curation`.
 # An empty list is an install that records no tiers: it keeps today's behaviour.
@@ -251,23 +239,17 @@ tiers_lack_curation() {
     [[ -n "${list//,/}" && ",${list}," != *,curation,* ]]
 }
 
-# residency_lines TIERS -> the KEY=VALUE lines the residency of an install without the curation tier sets, and
-# nothing for an install with it (or with no recorded tiers).
-residency_lines() {
-    tiers_lack_curation "$1" || return 0
-    echo "OP_MODEL_ON_DEMAND=${LIBRARY_ON_DEMAND}"
-    echo "OP_MODEL_IDLE_UNLOAD_S=${LIBRARY_IDLE_UNLOAD_S}"
-}
-
-# footprint_env_lines FOOTPRINT FREE_GB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
-# and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table
-# and OP_MODEL_PRELOAD for the card (footprint_preload); on the home layout the OP_HOME_* cells too, which for
-# `standard` are all it writes (its other values are the compose defaults and the host-sized PostgreSQL and
-# worker values of host_sizing.sh; a test keeps those `standard` cells equal to the compose defaults). LAYOUT
-# defaults to the footprint's own; a pair that is not valid (scale below standard) is refused.
+# footprint_env_lines FOOTPRINT FREE_MIB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
+# and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table; on
+# the home layout the OP_HOME_* cells too, which for `standard` are all it writes (its other values are the compose
+# defaults and the host-sized PostgreSQL and worker values of host_sizing.sh; a test keeps those `standard` cells
+# equal to the compose defaults). On a card with less than SMALL_MIN_FREE_MIB free, whatever the footprint,
+# OP_MODEL_PRELOAD is the text tower alone; a larger card writes no list and starts with the library ingest set.
+# LAYOUT defaults to the footprint's own; a pair that is not valid (scale below standard) is refused.
 footprint_env_lines() {
-    local name="$1" layout="${3:-}" key cell preload
+    local name="$1" free="$2" layout="${3:-}" key cell tower
     footprint_valid "$name" || return 1
+    [[ "$free" =~ ^[0-9]+$ ]] || return 1
     [[ -n "$layout" ]] || layout="$(layout_for_footprint "$name")" || return 1
     layout_pair_valid "$layout" "$name" || return 1
     echo "OP_FOOTPRINT=${name}"
@@ -277,7 +259,7 @@ footprint_env_lines() {
         cell="$(footprint_value "$name" "$key")"
         [[ -z "$cell" ]] || echo "${key}=${cell}"
     done
-    [[ "$name" != standard ]] || return 0
-    preload="$(footprint_preload "$name" "$2")" || return 1
-    [[ -z "$preload" ]] || echo "OP_MODEL_PRELOAD=${preload}"
+    ((free >= SMALL_MIN_FREE_MIB)) && return 0
+    tower="$(footprint_text_tower)" || return 1
+    echo "OP_MODEL_PRELOAD=${tower}"
 }

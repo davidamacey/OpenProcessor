@@ -25,6 +25,7 @@ from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search_image
 from src.services.rejections import rejection
+from src.utils.retry import RetryExhaustedError
 
 
 @router.post(
@@ -38,7 +39,10 @@ from src.services.rejections import rejection
         },
         404: {'model': ApiErrorResponse, 'description': 'image_not_found (image_id)'},
         413: {'model': ApiErrorResponse, 'description': 'upload_too_large (bytes or pixels)'},
-        503: {'model': ApiErrorResponse, 'description': 'image_encoder_unavailable'},
+        503: {
+            'model': ApiErrorResponse,
+            'description': 'image_encoder_unavailable, model_memory_full',
+        },
     },
 )
 async def search_image(
@@ -90,7 +94,7 @@ async def search_image(
             cluster_uid=cluster_uid,
             **window.service_kwargs(),
         )
-    except (HTTPException, RequestRejectedError, EmbeddingSpaceError):
+    except (HTTPException, RequestRejectedError, EmbeddingSpaceError, RetryExhaustedError):
         raise
     except Exception as exc:
         raise server_error(503, 'image search failed', exc) from exc

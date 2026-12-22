@@ -15,6 +15,7 @@ from _calendar_fakes import NO_SESSION, PROJECT
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import calendar_matches as repo
 from src.domain import calendar_matching as cm
+from src.domain.place_names import PlaceNames
 from src.services.library.calendar import matching
 from tests._fake_args import fake_session, present
 
@@ -249,6 +250,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     )
     monkeypatch.setattr(matching, 'project_tx', lambda s, p: _Tx())
 
+    async def names(*_a: Any) -> PlaceNames:
+        return PlaceNames(places=True, towns=True, event_labels=True)
+
+    monkeypatch.setattr(matching.event_places, 'names_now', names)
+
     async def nothing(*a: Any, **k: Any) -> Any:
         return 0
 
@@ -280,6 +286,21 @@ def test_an_entry_with_enough_photos_inside_is_suggested_with_its_reasons(world:
     (drop,) = world.dropped
     assert drop['entry_keys'] == [1]
     assert drop['kept'] == [(1, 70)]
+
+
+def test_a_label_that_may_not_be_named_makes_no_place_reason(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def coarse_and_not_cut(*_a: Any) -> PlaceNames:
+        return PlaceNames(places=True)
+
+    monkeypatch.setattr(matching.event_places, 'names_now', coarse_and_not_cut)
+    world.entries = [_entry(1, location_text='Sintra')]
+    world.candidates = [repo.Candidate(1, 70, 'Sintra, Portugal')]
+    world.shares = [repo.Share(1, 70, 9, 10)]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    (row,) = world.written
+    assert [r['label'] for r in row.reasons] == ['Photos inside the entry']
 
 
 def test_the_photos_are_counted_through_the_library_filter_and_the_entry_window(

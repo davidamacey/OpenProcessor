@@ -3,23 +3,23 @@
 from __future__ import annotations
 
 import json
+import os
+import re
 import subprocess
-from typing import TYPE_CHECKING
+import tomllib
+from pathlib import Path
 
 import cargo_affected as ca
 import pytest
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-# leaf <- mid <- top ; devonly dev-depends on leaf ; lone depends on nothing
+# leaf <- mid <- top ; devonly dev-depends on leaf, devuser depends on devonly ; lone depends on nothing
 GRAPH: dict[str, list[tuple[str, str | None]]] = {
     'leaf': [],
     'mid': [('leaf', None)],
     'top': [('mid', None)],
     'devonly': [('leaf', 'dev')],
+    'devuser': [('devonly', None)],
     'buildy': [('leaf', 'build')],
     'lone': [('serde', None)],
 }
@@ -60,12 +60,39 @@ def test_a_leaf_change_selects_it_and_every_dependent_kind(tmp_path: Path) -> No
     assert not got.workspace
 
 
+def test_a_dev_dependency_is_not_passed_on_to_the_dependents(tmp_path: Path) -> None:
+    # devuser builds devonly's library, which does not contain its dev-dependency leaf
+    assert 'devuser' not in scope(tmp_path, 'engine/crates/leaf/src/lib.rs').packages
+    assert scope(tmp_path, 'engine/crates/devonly/src/lib.rs').packages == ['devonly', 'devuser']
+
+
+def test_a_name_in_both_kinds_is_followed_as_a_normal_dependency(tmp_path: Path) -> None:
+    meta = metadata(tmp_path)
+    mid = next(p for p in meta['packages'] if p['name'] == 'mid')
+    mid['dependencies'].append({'name': 'leaf', 'kind': 'dev'})
+    got = ca.decide(['engine/crates/leaf/src/lib.rs'], tmp_path, meta)
+    assert 'top' in got.packages
+
+
 def test_a_top_change_selects_only_itself(tmp_path: Path) -> None:
     assert scope(tmp_path, 'engine/crates/top/src/main.rs').packages == ['top']
 
 
 def test_an_external_dependency_is_not_a_member_edge(tmp_path: Path) -> None:
     assert scope(tmp_path, 'engine/crates/lone/Cargo.toml').packages == ['lone']
+
+
+def test_a_tracked_model_config_selects_the_crate_that_parses_it(tmp_path: Path) -> None:
+    meta = metadata(tmp_path)
+    meta['packages'].append(
+        {
+            'name': 'frame_engine',
+            'manifest_path': str(tmp_path / 'engine/crates/frame_engine/Cargo.toml'),
+            'dependencies': [],
+        }
+    )
+    got = ca.decide(['models/yolo26_small_trt/config.pbtxt'], tmp_path, meta)
+    assert got.packages == ['frame_engine']
 
 
 def test_the_longest_crate_directory_owns_a_nested_file(tmp_path: Path) -> None:
@@ -156,10 +183,22 @@ def test_a_merge_of_one_crate_selects_it_and_its_dependents(tmp_path: Path) -> N
     assert got.packages == ['buildy', 'devonly', 'leaf', 'mid', 'top']
 
 
+def test_doctest_args_name_only_the_crates_with_a_library(tmp_path: Path) -> None:
+    meta = metadata(tmp_path)
+    kinds = {'mid': ['bin'], 'top': ['proc-macro']}
+    for pkg in meta['packages']:
+        pkg['targets'] = [{'kind': kinds.get(pkg['name'], ['lib'])}, {'kind': ['test']}]
+    got = ca.decide(['engine/crates/mid/src/main.rs'], tmp_path, meta)
+    assert ca.render(got, 'doctest-args') == '-p top'
+    assert ca.render(ca.Scope(workspace=True), 'doctest-args') == '--workspace'
+    binary_only = ca.decide(['engine/crates/lone/src/main.rs'], tmp_path, metadata(tmp_path))
+    assert ca.render(binary_only, 'doctest-args') == ''
+
+
 def test_render_formats(tmp_path: Path) -> None:
-    got = scope(tmp_path, 'engine/crates/devonly/a.rs', 'engine/crates/top/a.rs')
-    assert ca.render(got, 'args') == '-p devonly -p top'
-    assert ca.render(got, 'names') == 'devonly\ntop'
+    got = scope(tmp_path, 'engine/crates/lone/a.rs', 'engine/crates/top/a.rs')
+    assert ca.render(got, 'args') == '-p lone -p top'
+    assert ca.render(got, 'names') == 'lone\ntop'
     assert json.loads(ca.render(got, 'json'))['scope'] == 'packages'
     assert ca.render(ca.Scope(workspace=True), 'names') == 'WORKSPACE'
 
@@ -243,3 +282,99 @@ def test_the_real_workspace_graph_has_no_unknown_member_edges() -> None:
     got = ca.scope_of(['engine/crates/gpu_runtime/src/lib.rs'], packages)
     assert 'gpu_runtime' in got.packages
     assert 'frame_engine' in got.packages
+
+
+def manifest_metadata() -> dict:
+    """The real workspace in the shape of `cargo metadata --no-deps`, from the manifests (no cargo needed)."""
+    engine = ca.REPO_ROOT / 'engine'
+    workspace = tomllib.loads((engine / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']
+    shared = workspace.get('dependencies', {})
+    kinds = {'dependencies': None, 'dev-dependencies': 'dev', 'build-dependencies': 'build'}
+    packages = []
+    for pattern in workspace['members']:
+        for directory in sorted(engine.glob(pattern)):
+            manifest = tomllib.loads((directory / 'Cargo.toml').read_text(encoding='utf-8'))
+            tables = [manifest, *manifest.get('target', {}).values()]
+            dependencies = []
+            for table in tables:
+                for key, kind in kinds.items():
+                    for name, declared in table.get(key, {}).items():
+                        inherited = isinstance(declared, dict) and declared.get('workspace')
+                        spec = shared[name] if inherited else declared
+                        real = spec.get('package', name) if isinstance(spec, dict) else name
+                        dependencies.append({'name': real, 'kind': kind})
+            packages.append(
+                {
+                    'name': manifest['package']['name'],
+                    'manifest_path': str(directory / 'Cargo.toml'),
+                    'dependencies': dependencies,
+                }
+            )
+    return {'packages': packages}
+
+
+# A path written in a Rust source: relative with `..`, or from the repository root or `engine/`.
+PATH_LITERAL = re.compile(r'"((?:[^"\\\n]*\.\./|engine/crates/|crates/)[^"\\\n]*)"')
+
+
+def reads_of_other_crates(packages: list[ca.Package]) -> set[tuple[str, str]]:
+    """(reader crate, path in another crate) for every path literal in the workspace's Rust sources."""
+    root = ca.REPO_ROOT
+    directories = {root / p.directory: p.name for p in packages}
+    found = set()
+    for directory, reader in directories.items():
+        for source in directory.rglob('*.rs'):
+            # xtask writes its `crates/...` literals into fixture trees; LibRaw is third-party C++
+            if 'LibRaw' in source.parts:
+                continue
+            for literal in PATH_LITERAL.findall(source.read_text(encoding='utf-8')):
+                if reader == 'xtask' and literal.startswith('crates/'):
+                    continue
+                bases = (directory, source.parent, root, root / 'engine')
+                for base in bases:
+                    target = Path(os.path.normpath(f'{base}/{literal.lstrip("/")}'))
+                    owners = [d for d in directories if d in target.parents]
+                    if not target.exists() or not owners or owners[0] == directory:
+                        continue
+                    path = target.relative_to(root).as_posix()
+                    found.add((reader, f'{path}/probe' if target.is_dir() else path))
+                    break
+    return found
+
+
+def real_packages() -> list[ca.Package]:
+    return ca.parse_metadata(manifest_metadata(), ca.REPO_ROOT)
+
+
+def test_a_frame_engine_change_selects_only_the_crates_that_need_it() -> None:
+    got = ca.scope_of(['engine/crates/frame_engine/src/lib.rs'], real_packages())
+    # op_engine_client dev-depends on it; gpu_ctx_gate's test reads every crate's sources
+    assert got.packages == ['frame_engine', 'gpu_ctx_gate', 'op_engine_client']
+
+
+def test_a_file_another_crate_reads_selects_that_crate() -> None:
+    packages = real_packages()
+    reads = reads_of_other_crates(packages)
+    # the scan must see the two reads that have no dependency edge at all, or it proves nothing
+    assert ('frame_engine_loadgen', 'engine/crates/gpu_frame/proto/probe') in reads
+    assert any(r == 'op_api' and '/frame_engine/tests/golden/' in p for r, p in reads)
+    missed = sorted(
+        (reader, path)
+        for reader, path in reads
+        if reader not in ca.scope_of([path], packages).packages
+    )
+    assert not missed, f'changing the file does not run the crate that reads it: {missed}'
+
+
+def test_the_protos_select_the_dependents_of_the_crates_built_from_them() -> None:
+    got = ca.scope_of(['engine/crates/gpu_frame/proto/grpc_service.proto'], real_packages())
+    assert {'frame_engine', 'frame_engine_loadgen', 'op_engine_client'} <= set(got.packages)
+    # frame_engine_loadgen's library holds the generated types, so its dependents run too
+    assert 'op_upload_loadgen' in got.packages
+
+
+def test_every_shared_input_exists() -> None:
+    names = {p.name for p in real_packages()}
+    for pattern, readers in (*ca.BUILD_INPUTS.items(), *ca.TEST_INPUTS.items()):
+        assert list(ca.REPO_ROOT.glob(pattern.removesuffix('/*'))), f'{pattern} is gone: delete it'
+        assert set(readers) <= names, f'{pattern}: unknown crate in {readers}'

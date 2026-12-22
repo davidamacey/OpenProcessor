@@ -17,6 +17,7 @@ from src.domain.memory_words import SURFACED_LABEL, reason_sentence
 from src.schemas.curation.library_create import MemoriesQuery
 from src.services.library.memories import detail
 from src.services.library.memories.eligibility import Eligibility
+from src.services.library.memories.shown_titles import ShownTitles
 from src.services.privacy.redact_boxes import PhotoRedaction
 from tests._fake_args import fake_session
 
@@ -82,6 +83,10 @@ def test_the_list_sets_surfaced_only_for_a_memory_picked_on_the_librarys_day(
         asked.append(list(days))
         return [Pick(DAY, 2, 0, 'new', None)]
 
+    async def as_stored(*_a: Any) -> ShownTitles:
+        return ShownTitles(None)
+
+    monkeypatch.setattr(detail, 'shown_titles', as_stored)
     monkeypatch.setattr(detail, 'eligibility', eligibility)
     monkeypatch.setattr(detail, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(detail, 'project_api_base', lambda: '/api')
@@ -118,7 +123,7 @@ def test_a_card_is_recurring_when_its_period_is_a_week_that_comes_back_each_year
         row = _row(1)
         row.kind = kind
         recurring[kind] = detail.memory_card(
-            row, 4, PictureRef('a' * 32, 'a' * 12), PhotoRedaction()
+            row, ShownTitles(None), 4, PictureRef('a' * 32, 'a' * 12), PhotoRedaction()
         ).recurring
     assert recurring == {'on_this_day': True, 'tradition': True, 'period': False, 'trip': False}
 
@@ -132,6 +137,6 @@ def test_a_card_says_when_its_title_already_names_the_period_year(
         row = _row(1)
         row.name = title
         flags[title] = detail.memory_card(
-            row, 4, PictureRef('a' * 32, 'a' * 12), PhotoRedaction()
+            row, ShownTitles(None), 4, PictureRef('a' * 32, 'a' * 12), PhotoRedaction()
         ).title_is_date
     assert flags == {'December 22, 2020': True, 'Trip, December 2020': True, 'Salt air': False}

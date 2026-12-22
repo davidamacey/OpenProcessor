@@ -11,6 +11,13 @@ failures. One route covers every case and is a dry run by default.
 
 Examples assume `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Scopes.** One or more, run in this order:
@@ -88,7 +95,7 @@ the apply act on the same capped items.
 ## Dry run, then apply
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/reprocess" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/reprocess" \
   -H 'Content-Type: application/json' \
   -d '{"targets": {"filter": {"profile_not": "vehicle_wheel", "include_detected": true}},
        "scopes": ["region"], "region_mode": "redetect", "dry_run": true}'
@@ -103,11 +110,11 @@ profile's impact route returns this request ready to post as `suggested_reproces
 Other targets:
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/reprocess" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/reprocess" -H 'Content-Type: application/json' \
   -d '{"targets": {"image_ids": ["IMG_A", "IMG_B"]}, "scopes": ["detect", "embed"], "dry_run": false}'
-curl -s -X POST "$API/curation/projects/cars/crops/CROP_ID/reprocess" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/crops/CROP_ID/reprocess" -H 'Content-Type: application/json' \
   -d '{"scopes": ["region"], "region_mode": "redetect", "dry_run": false}'
-curl -s -X POST "$API/curation/projects/cars/images/IMAGE_ID/reprocess" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/images/IMAGE_ID/reprocess" \
   -H 'Content-Type: application/json' -d '{"scopes": ["detect"]}'
 ```
 
@@ -117,8 +124,8 @@ set with nothing to regenerate answers `locked_skipped: 1`, `queued: 0`.
 ## Jobs
 
 ```bash
-curl -s "$API/curation/projects/cars/reprocess/jobs/JOB_ID"
-curl -s -X POST "$API/curation/projects/cars/reprocess/jobs/JOB_ID/cancel"
+curl -s -H "$AUTH" "$API/curation/projects/cars/reprocess/jobs/JOB_ID"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/reprocess/jobs/JOB_ID/cancel"
 ```
 
 A job has `status` (`queued`, `running`, `completed`, `completed_with_errors`, `cancelled`,

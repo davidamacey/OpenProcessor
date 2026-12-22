@@ -104,12 +104,16 @@ def _required_models_under_the_harness_env() -> list[str]:
     return done.stdout.strip().split(',')
 
 
-def test_the_stub_engine_preloads_every_model_the_harness_api_requires() -> None:
-    """The front's healthcheck asks ``/ready``, which answers 503 while a required model is not
-    READY; the stub engine loads nothing unless its preload names it, so without the list the
-    stack never passes ``up --wait``."""
+def test_every_model_the_harness_api_requires_is_preloaded_or_seeded_loadable() -> None:
+    """The front's healthcheck asks ``/ready``, which answers 503 while a required model of the start list is not
+    READY or a required model outside it cannot be loaded. The stub loads nothing unless its preload names it, and
+    ``verify-data-init`` seeds a version folder of every tracked model."""
     preload = env(SERVICES['frame-engine']).get('OP_FRAME_ENGINE_PRELOAD', '').split(',')
-    missing = [m for m in _required_models_under_the_harness_env() if m not in preload]
+    missing = [
+        m
+        for m in _required_models_under_the_harness_env()
+        if m not in preload and not (REPO_ROOT / 'models' / m / 'config.pbtxt').is_file()
+    ]
     assert not missing, missing
 
 

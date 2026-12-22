@@ -99,14 +99,14 @@ class History:
 
 
 def test_a_photo_nobody_locked_is_not_locked() -> None:
-    row = fold_photo(None, [])
+    row = fold_photo(None, [], location_policy='store')
     assert (row.locked, row.locked_at, row.hidden) == (False, None, False)
 
 
 def test_a_locked_photo_is_hidden_too_and_carries_the_time_of_the_lock() -> None:
     h = History()
     h.lock()
-    row = fold_photo(None, h.claims)
+    row = fold_photo(None, h.claims, location_policy='store')
     assert (row.locked, row.hidden) == (True, True)
     assert row.locked_at == T0 + dt.timedelta(minutes=1)
 
@@ -115,15 +115,15 @@ def test_moving_out_restores_the_hidden_value_the_photo_had_before() -> None:
     plain = History()
     plain.lock()
     plain.lock(value=False)
-    out = fold_photo(None, plain.claims)
+    out = fold_photo(None, plain.claims, location_policy='store')
     assert (out.locked, out.hidden, out.locked_at) == (False, False, None)
 
     was_hidden = History()
     was_hidden.hide()
     was_hidden.lock()
-    assert fold_photo(None, was_hidden.claims).hidden is True
+    assert fold_photo(None, was_hidden.claims, location_policy='store').hidden is True
     was_hidden.lock(value=False)
-    back = fold_photo(None, was_hidden.claims)
+    back = fold_photo(None, was_hidden.claims, location_policy='store')
     assert (back.locked, back.hidden) == (False, True)
 
 
@@ -131,7 +131,7 @@ def test_unhiding_a_locked_photo_does_not_unlock_it() -> None:
     h = History()
     h.lock()
     h.hide(value=False)
-    row = fold_photo(None, h.claims)
+    row = fold_photo(None, h.claims, location_policy='store')
     assert (row.locked, row.hidden) == (True, True)
 
 
@@ -139,7 +139,7 @@ def test_a_withdrawn_lock_is_no_lock() -> None:
     h = History()
     locked = h.lock()
     h.withdraw(locked)
-    row = fold_photo(None, h.claims)
+    row = fold_photo(None, h.claims, location_policy='store')
     assert (row.locked, row.hidden, row.locked_at) == (False, False, None)
 
 
@@ -148,7 +148,7 @@ def test_the_newest_lock_claim_decides_and_its_time_is_the_locked_at() -> None:
     h.lock()
     h.lock(value=False)
     h.lock()
-    row = fold_photo(None, h.claims)
+    row = fold_photo(None, h.claims, location_policy='store')
     assert row.locked is True
     assert row.locked_at == T0 + dt.timedelta(minutes=3)
 

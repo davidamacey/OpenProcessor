@@ -106,7 +106,7 @@ def stats_sql(kind: Kind, where: Sequence[str], selector: str) -> str:
         )
         places = 's.lat IS NOT NULL'
         live = " AND bx.state <> 'rejected'"
-        sight = 'bx.box_key'
+        sight = 'bx.box_row_key'
     else:
         clear, source, alias, fold, order = (
             VIDEO_CLEAREST,

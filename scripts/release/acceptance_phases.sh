@@ -244,14 +244,31 @@ ph_cluster() {
     check_cluster_facets
 }
 
+# post_after_busy PATH BODY WHAT: queue a job (202). A 409 job_busy waits, bounded by PHASE_TIMEOUT for
+# the whole call, for the job its detail names, then queues again; any other answer fails. WHAT names the
+# run in the evidence.
+post_after_busy() {
+    local path="$1" body="$2" what="$3" deadline busy_job
+    deadline=$(($(date +%s) + PHASE_TIMEOUT))
+    while true; do
+        api_json POST "$path" "$body"
+        [[ "$HTTP_CODE" == 409 && "$(jqb '.detail.error')" == job_busy ]] || break
+        busy_job="$(jqb '.detail.active_job_id // empty')"
+        [[ -n "$busy_job" ]] || fail "${what}: job_busy names no job: $(snippet)"
+        ev "${what}: job ${busy_job} is active, waiting for it"
+        (($(date +%s) < deadline)) || fail "${what} still busy after ${PHASE_TIMEOUT}s: $(snippet)"
+        poll $((deadline - $(date +%s))) job_done "$busy_job" || fail "${what}: job ${busy_job} not finished in ${PHASE_TIMEOUT}s"
+    done
+    expect 202
+}
+
 # cluster_items: the product's clustering of the project's items: POST clusters/runs queues a cluster_run job; the
 # project's first partition serves itself when the run ends, a later one is activated (PUT clusters/activation) and
 # served by its fill. The cluster cards and the loop phase read the serving item partition (the loop's dry run is
 # 422 no_roots without one).
 cluster_items() {
     local job partition serving revision
-    api_json POST "${PROJECT_API}/clusters/runs" '{"target":"item"}'
-    expect 202
+    post_after_busy "${PROJECT_API}/clusters/runs" '{"target":"item"}' "cluster run"
     job="$(jqb '.job_id // empty')"
     [[ -n "$job" ]] || fail "cluster run returned no job_id: $(snippet)"
     poll "$PHASE_TIMEOUT" job_done "$job" || fail "cluster run ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
@@ -393,23 +410,6 @@ ph_confirm_labels() {
     ev "labelled ${photos} whole photos (every crop of each, smallest first): the train phase's mAP50 is read on whole-photo labels (val and test)"
 }
 
-# near_dup_post LEVEL: queue the level's run (202). A 409 job_busy waits, bounded by PHASE_TIMEOUT
-# for the whole call, for the job its detail names, then queues again; any other answer fails.
-near_dup_post() {
-    local level="$1" deadline busy_job
-    deadline=$(($(date +%s) + PHASE_TIMEOUT))
-    while true; do
-        api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
-        [[ "$HTTP_CODE" == 409 && "$(jqb '.detail.error')" == job_busy ]] || break
-        busy_job="$(jqb '.detail.active_job_id // empty')"
-        [[ -n "$busy_job" ]] || fail "near-duplicate ${level} run: job_busy names no job: $(snippet)"
-        ev "near-duplicate ${level} run: job ${busy_job} is active, waiting for it"
-        (($(date +%s) < deadline)) || fail "near-duplicate ${level} run still busy after ${PHASE_TIMEOUT}s: $(snippet)"
-        poll $((deadline - $(date +%s))) job_done "$busy_job" || fail "near-duplicate ${level} run: job ${busy_job} not finished in ${PHASE_TIMEOUT}s"
-    done
-    expect 202
-}
-
 # The holdout freeze and the export refuse (409 near_dup_stale) while a level's near-duplicate
 # groups are stale, so run both levels and wait until the served status reports none stale.
 ph_near_dup() {
@@ -428,7 +428,8 @@ ph_near_dup() {
     # 409 job_busy while another job of the group is active (the beat's incremental rescore
     # starts one once confirmed labels mark rows pending)
     for level in image item; do
-        near_dup_post "$level"
+        post_after_busy "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')" \
+            "near-duplicate ${level} run"
         ev "near-duplicate ${level} run queued: $(jqb '.job_id')"
         if [[ "$level" == image ]]; then
             image_job="$(jqb '.job_id')"

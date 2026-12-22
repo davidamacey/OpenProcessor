@@ -32,7 +32,12 @@ from typing import TYPE_CHECKING, Any, Final
 from src.app.resources import job_frame_engine_pool, job_triton_pool
 from src.config.library_plates import LIBRARY_PLATE_PROFILE
 from src.config.plate_text import PLATE_DETECTOR_MODEL
-from src.db.repos import video_plate_reads as reads, video_track_places as places
+from src.db.repos import (
+    settings as settings_repo,
+    video_plate_reads as reads,
+    video_track_places as places,
+)
+from src.db.repos.photo_locks import lock_photos
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import processing_store
 from src.services.curation.region_text_reread import ENGINE_CLIENT
@@ -43,7 +48,6 @@ from src.services.detection.cascade_detect.ocr_recognizer import (
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.region_text_read import model_installed
 from src.services.jobs.bound import bound_job_project
-from src.services.library.query import library_scope
 from src.services.library.video import track_places, video_plates
 from src.services.library.video.stills import still_reader
 from src.services.models.job_pool import triton_pool_for_job
@@ -99,15 +103,17 @@ async def _place_page(
     analyser: int,
     counts: dict[str, int],
 ) -> tuple[int, int]:
-    """Place each video of the page in its own transaction until the job is asked to stop; ``(settled, reached)``."""
-    async with ctx.session() as session:
-        policy = (await library_scope(session, project)).location_policy or 'store'
+    """Place each video of the page in its own transaction until the job is asked to stop; ``(settled, reached)``.
+    The location policy is read after the video's photo is locked, so a write never follows a purge of that video
+    with an older policy."""
     settled = 0
     reached = 0
     for video in page:
         if ctx.cancelled() or ctx.paused():
             break
         async with ctx.session() as session:
+            await lock_photos(session, [video.photo_key])
+            policy = await settings_repo.location_policy_for_write(session, project)
             placed = await track_places.place_video(
                 session, project, video.photo_key, analyser=analyser, policy=policy
             )

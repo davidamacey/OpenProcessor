@@ -243,24 +243,8 @@ def browser_type_launch_args(
 @pytest.fixture(scope='session')
 def browser_context_args(browser_context_args: dict[str, Any], live_url: str) -> dict[str, Any]:
     extra: dict[str, Any] = {}
-    token = _session_token(live_url)
-    if token is not None:
-        host = urllib.parse.urlsplit(live_url).hostname or 'localhost'
-        extra['storage_state'] = {
-            'cookies': [
-                {
-                    'name': live_auth.SESSION_COOKIE,
-                    'value': token,
-                    'domain': host,
-                    'path': '/',
-                    'secure': True,
-                    'httpOnly': True,
-                    'sameSite': 'Lax',
-                    'expires': -1,
-                }
-            ],
-            'origins': [],
-        }
+    if _session_token(live_url) is not None:
+        extra['storage_state'] = {'cookies': live_auth.session_cookies(live_url), 'origins': []}
     return {
         **browser_context_args,
         'viewport': {'width': 1280, 'height': 720},

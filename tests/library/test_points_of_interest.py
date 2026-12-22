@@ -861,7 +861,7 @@ async def _place_line(monkeypatch: pytest.MonkeyPatch, row: dict[str, Any]) -> A
         return row
 
     monkeypatch.setattr(photo_detail.reads, 'place_row', place_row)
-    return await photo_detail.place_of(fake_session(), 1)  # the read is replaced
+    return await photo_detail.place_of(fake_session(), 1, 'store')  # the read is replaced
 
 
 BASE_ROW: dict[str, Any] = {

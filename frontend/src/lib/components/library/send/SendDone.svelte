@@ -30,6 +30,12 @@
       includeItems ? result.n_items_copied + result.n_still_items_copied : null,
     )} to {targetName}.
   </p>
+  {#if result.n_photos_failed > 0}
+    <p class="mt-1 text-meta text-warn-text" data-testid="send-done-photos-failed">
+      {plural(result.n_photos_failed, 'photo')}
+      {result.n_photos_failed === 1 ? 'was' : 'were'} not copied.
+    </p>
+  {/if}
   {#if result.n_video_stills_failed > 0}
     <p class="mt-1 text-meta text-warn-text" data-testid="send-done-stills-failed">
       {plural(result.n_video_stills_failed, 'video still')}
@@ -38,7 +44,8 @@
   {/if}
   {#if result.n_left_out_by_rules > 0}
     <p class="mt-1 text-meta text-warn-text" data-testid="send-done-left-out">
-      {plural(result.n_left_out_by_rules, 'photo')} left out by your rules.
+      {plural(result.n_left_out_by_rules, 'photo')} left out by your rules, or hidden, trashed
+      or erased.
     </p>
   {/if}
   <a

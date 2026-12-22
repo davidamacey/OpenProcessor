@@ -1,0 +1,5 @@
+# Lane v8-bugs-backend: the GPU clustering overlay and its make targets are deleted with the GPU clustering code that lane v8-api-cleanup-1 removed.
+tests/compose/test_images_build_and_overlays.py::test_gpu_clustering_overlay_touches_only_the_auto_label_worker	gone: deploy/compose/docker-compose.gpu-clustering.yml is deleted; no clustering code uses a GPU
+tests/compose/test_images_build_and_overlays.py::test_gpu_clustering_overlay_renders_one_pinned_device	gone: deploy/compose/docker-compose.gpu-clustering.yml is deleted; no clustering code uses a GPU
+tests/compose/test_images_build_and_overlays.py::test_cluster_make_targets_recreate_only_the_worker	gone: make cluster-gpu and cluster-cpu are deleted with the overlay they applied and took away
+tests/compose/test_overlay_location.py::test_compose_files_lists_the_base_and_all_ten_overlays	gone: renamed to test_compose_files_lists_the_base_and_every_overlay; the count follows the OVERLAYS set

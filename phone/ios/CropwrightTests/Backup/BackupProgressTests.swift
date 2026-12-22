@@ -15,8 +15,9 @@ import Testing
     #"{"detail":{"error":"photo_withheld","message":"This photo is not available to phones."}}"#.utf8)
 
   private func answer(_ rig: BackupRig, _ key: ResourceKey, status: UInt16, body: Data = Data()) throws {
-    _ = try CoreLedger(backup: rig.backup).answered(
-      key, status: status, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: body,
+    try rig.answer(
+      key,
+      ServerReply(status: status, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: body),
       now: Int64(Date().timeIntervalSince1970))
   }
 

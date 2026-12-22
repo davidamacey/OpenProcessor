@@ -19,13 +19,15 @@ from src.db.repos.library_memory_reads import NOT_ABOUT_EXCLUDED
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Collection
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MEMORY_SQL = text(
-    'SELECT e.entity_key, s.name, d.subtitle, d.mood FROM entities e '  # nosec B608  constant fragments; values are bound
+    'SELECT e.entity_key, s.name, d.subtitle, d.mood, d.kind, d.title_source, d.period_start, e.machine_name '  # nosec B608  constant fragments; values are bound
+    'FROM entities e '
     'LEFT JOIN entity_state s ON s.entity_key = e.entity_key '
     'LEFT JOIN memory_details d ON d.entity_key = e.entity_key '
     "WHERE e.project_id = :project AND e.entity_id = :memory_id AND e.kind = 'memory' "
@@ -54,6 +56,10 @@ class MemoryRow:
     name: str | None
     subtitle: str | None
     mood: str | None
+    kind: str | None
+    title_source: str | None
+    period_start: dt.date | None
+    machine_name: str | None
 
 
 @dataclass(frozen=True)
@@ -76,15 +82,16 @@ class MemberRow:
 async def memory_row(
     session: AsyncSession, project: uuid.UUID, memory_id: uuid.UUID, excluded: Collection[int]
 ) -> MemoryRow | None:
-    """The memory with this wire id, its title (``entity_state.name``), subtitle and mood; ``None`` for a memory
-    about one of the ``excluded`` persons or about a group with one among its members (:data:`NOT_ABOUT_EXCLUDED`)."""
+    """The memory with this wire id, its title (``entity_state.name``), subtitle, mood and what says which title
+    it is; ``None`` for a memory about one of the ``excluded`` persons or about a group with one among its members
+    (:data:`NOT_ABOUT_EXCLUDED`)."""
     row = (
         await session.execute(
             MEMORY_SQL,
             {'project': project, 'memory_id': memory_id, 'excluded_persons': sorted(set(excluded))},
         )
     ).one_or_none()
-    return None if row is None else MemoryRow(row.entity_key, row.name, row.subtitle, row.mood)
+    return None if row is None else MemoryRow(**dict(row._mapping))
 
 
 async def stored_timeline(
