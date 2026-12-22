@@ -88,6 +88,9 @@ class PlannerCore {
   /** Originals the server has accepted and not finished with: a description of one of them is skipped. */
   val notProved = mutableSetOf<String>()
 
+  /** The wait the server names while it processes; `null` when it leaves it out. */
+  var recheckAfterS: UInt? = 10u
+
   /** The next upload starts (the core marks it in flight) and never ends: the process is killed there. */
   var killedMidUpload = false
 
@@ -190,7 +193,11 @@ class PlannerCore {
         reconciled += firstArg<List<String>>()
         0UL
       }
-    coEvery { core.verify(any()) } returns VerifySummary(0UL, 0UL, 0UL, 0UL, 0UL, null, null)
+    coEvery { core.verify(any()) } answers
+      {
+        val processing = notProved.size.toULong()
+        VerifySummary(0UL, 0UL, 0UL, 0UL, processing, recheckAfterS.takeIf { processing > 0UL }, null)
+      }
     coEvery { core.describe(any(), any()) } answers
       {
         val batch = firstArg<List<AssetDescription>>()
@@ -503,6 +510,62 @@ class BackupControllerTest {
 
       assertEquals(listOf(ref(1)), planner.described.map { it.localRef })
       assertEquals(1, report.described)
+    }
+
+  @Test
+  fun aRunThatLeavesFilesTheServerIsStillWorkingOnSaysWhenToAskAgain() =
+    runTest {
+      addPhotos(1)
+      planner.notProved += ref(1)
+
+      assertEquals(10L, controller(this).run().recheckAfterS)
+
+      planner.recheckAfterS = null
+      assertEquals(60L, controller(this).settle(null).recheckAfterS)
+
+      planner.notProved.clear()
+      assertNull(controller(this).settle(null).recheckAfterS)
+    }
+
+  @Test
+  fun aLookAfterTheRunDescribesWhatTheServerFinishedAndReportsAndScansAndSendsNothing() =
+    runTest {
+      addPhotos(1)
+      planner.notProved += ref(1)
+      controller(this).run()
+      addPhotos(1, 2)
+      planner.notProved.clear()
+
+      val report = controller(this).settle("the last run's error")
+
+      assertEquals(listOf(ref(1)), planner.described.map { it.localRef })
+      assertEquals(listOf(null, "the last run's error"), planner.reports.map { it.lastError })
+      assertEquals(setOf(ref(1)), planner.sent.keys)
+      assertEquals(0L, report.scanned)
+      assertEquals(emptyList<MediaItem>(), DescribeBacklog(File(tmp.root, "describe_backlog.json")).items())
+    }
+
+  @Test
+  fun aLookThatCannotReachTheServerKeepsTheDescriptionsAndSaysSo() =
+    runTest {
+      addPhotos(1)
+      planner.notProved += ref(1)
+      controller(this).run()
+      coEvery { planner.core.verify(any()) } throws PhoneException.Offline("no answer")
+
+      val report = controller(this).settle(null)
+
+      assertTrue(report.offline)
+      assertEquals(1, DescribeBacklog(File(tmp.root, "describe_backlog.json")).items().size)
+    }
+
+  @Test
+  fun aPausedBackupDoesNotLookEither() =
+    runTest {
+      settings = DeviceSettingsValues(backupPaused = true)
+
+      assertTrue(controller(this).settle(null).paused)
+      assertEquals(0, planner.reports.size)
     }
 
   @Test

@@ -54,6 +54,7 @@ class BackupModelTest {
       NetworkFacts(validated = true, metered = false, roaming = false),
     )
   private var settings = DeviceSettingsValues()
+  private val ended = MutableStateFlow(0L)
 
   @After
   fun tearDown() {
@@ -91,6 +92,7 @@ class BackupModelTest {
       runLog = RunLog(File(tmp.root, "run_log.json")),
       access = { access },
       running = running,
+      ended = ended,
       start = {
         started++
         accepted
@@ -117,6 +119,23 @@ class BackupModelTest {
       assertEquals(1284L, state.backedUp)
       assertEquals(12L, state.waiting)
       assertEquals(3L, state.failed)
+    }
+
+  @Test
+  fun theCountsAreReadAgainWhenALookAtWhatTheServerWasWorkingOnEnded() =
+    runTest {
+      status(backedUp = 0UL, onServer = 46UL, waiting = 0UL)
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      val model = model(this)
+      model.refresh()
+      runCurrent()
+      assertEquals(46L, model.state.value.onServer)
+
+      status(backedUp = 46UL, waiting = 0UL)
+      ended.value++
+      runCurrent()
+
+      assertEquals(46L to 0L, model.state.value.backedUp to model.state.value.onServer)
     }
 
   @Test
