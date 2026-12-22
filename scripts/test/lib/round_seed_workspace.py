@@ -124,12 +124,18 @@ def region_step(api: LiveApi, prefix: str, wait_region: Callable[[], None]) -> S
 
     def reject_one() -> None:
         for query in ('box_state=proposed&', ''):  # a box still open, else one the verifier kept
-            rows = api.get(f'{prefix}/regions?{query}limit=1').get('items')
-            if rows:
+            rows = api.get(f'{prefix}/regions?{query}limit=50').get('items') or []
+            boxed = next((row for row in rows if row.get('region_boxes')), None)
+            if boxed is None and rows and not query:
+                # no detector drew a box: a person draws one, for a reason is kept on a box only
+                boxed = rows[0]
+                box = {'boxes': [{'bbox_norm': [0.25, 0.25, 0.75, 0.75]}], 'frame': 'parent'}
+                api.request('PUT', f'{prefix}/crops/{boxed["crop_id"]}/regions', box)
+            if boxed is not None:
                 body = {'region_status': REJECTED, 'region_rejection_reason': 'human'}
-                api.request('PATCH', f'{prefix}/crops/{rows[0]["crop_id"]}/region_meta', body)
+                api.request('PATCH', f'{prefix}/crops/{boxed["crop_id"]}/region_meta', body)
                 return
-        raise RuntimeError('the region stage left no box to reject on the sent items')
+        raise RuntimeError('the region stage left no item to reject on the sent items')
 
     def step() -> None:
         if rejected():
