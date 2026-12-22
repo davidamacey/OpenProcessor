@@ -243,7 +243,11 @@ private struct BackUpNowButton: View {
     Button {
       Task { await tapped() }
     } label: {
-      Label("Back up now", systemImage: "arrow.clockwise.icloud")
+      // Not a Label: in a list row its icon takes the accent colour, which is the button's own background.
+      HStack {
+        Image(systemName: "arrow.clockwise.icloud").accessibilityHidden(true)
+        Text("Back up now")
+      }
     }
     .buttonStyle(.borderedProminent)
     .disabled(controller.phase == .running || controller.isPaused)
