@@ -219,11 +219,15 @@ async def write_photo_chunk(
     refuse_locked(act, marks)
     planned = {k: act.plan(marks.get(k, PhotoMarks()), k, str(op_id)) for k in locked}
     drafts = [d for k in sorted(planned) for d in planned[k].values()]
-    await write_gallery_chunk(
+    outcome = await write_gallery_chunk(
         session, project, GallerySubjects(tuple(locked)), lambda _seen: drafts
     )
+    # a queued act leaves what the person changed since; the tally names only what it wrote
+    written = {(d.subject.photo_key, d.kind) for d in outcome.drafts}
     tally = Tally()
-    tally.add(planned)
+    tally.add(
+        {k: {f: d for f, d in of.items() if (k, d.kind) in written} for k, of in planned.items()}
+    )
     if VISIBILITY_MOVES & tally.changes.keys():
         await announce_library_changed(session, project)
     return tally
