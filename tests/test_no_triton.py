@@ -61,6 +61,11 @@ _RETIRED_HOMES = (
     'tests/installer/test_env_upgrade.py',
     'tests/installer/test_env_upgrade_rewrite.py',
     'tests/installer/test_retired_env_loaded_names.py',
+    # Every setting name of the 0.7.0 template, and the upgrade tests that must seed or expect those names to
+    # show each one is renamed: without them a 0.7.0 name nobody listed stays in .env and does nothing.
+    'tests/installer/fixtures/v070_env_keys.txt',
+    'tests/installer/test_env_upgrade_start_list.py',
+    'tests/installer/test_env_upgrade_universe.py',
     # The upgrade acceptance seeds an install of the previous release, whose .env names the retired setting.
     'scripts/release/acceptance_phases_upgrade.sh',
     'scripts/release/acceptance_run.sh',

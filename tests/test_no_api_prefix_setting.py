@@ -37,6 +37,8 @@ _RETIRED_HOMES = (
     'tests/config/test_retired_env.py',
     'tests/installer/test_env_upgrade.py',
     'tests/installer/test_retired_env_refusal.py',
+    # Every setting name of the 0.7.0 template: the record the upgrade's one-rule-per-name test walks.
+    'tests/installer/fixtures/v070_env_keys.txt',
 )
 
 _SETTING = r'OP_API_PREFIX|OP_API_TAG|PUBLIC_API_PREFIX'
