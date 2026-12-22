@@ -107,6 +107,21 @@ final class BrowseUITests: CropwrightUITestCase {
     XCTAssertTrue(failure.waitForExistence(timeout: 15), "still offline, still said")
   }
 
+  func testTheInfoSheetShowsWhatThePhonesRead() {
+    let app = launch(stubTabs("full"))
+    openViewer(app)
+    app.buttons["viewer.info"].tap()
+    XCTAssertTrue(element(app, "info.list").waitForExistence(timeout: 15))
+    let hint = element(app, "info.hint")
+    var swipes = 0
+    while !hint.exists && swipes < 8 {
+      app.swipeUp()
+      swipes += 1
+    }
+    XCTAssertTrue(hint.exists, "the served reading of a phone")
+    XCTAssertEqual(hint.label, "Labels from the phone · Anna's iPhone · Vision, iOS 26.1")
+  }
+
   func testARefusedCameraSaysSoAndOffersSettingsAndTheTypedAddress() {
     let app = launch(["-stub", "full", "-stub-camera", "denied"])
     let scan = app.buttons["connect.scan"]
