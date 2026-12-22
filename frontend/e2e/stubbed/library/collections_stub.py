@@ -161,6 +161,10 @@ class Collections:
     kept: dict[str, Any] = field(default_factory=lambda: {**KEPT})
     max_conditions: int = 50
     previews: list[dict[str, Any]] = field(default_factory=list)
+    # The photos of an album in its own order, as `albums/{id}/photos` serves them.
+    ordered: list[dict[str, Any]] = field(
+        default_factory=lambda: [tile('2019-06', i, 'June 2019') for i in range(12)]
+    )
     writes: list[tuple[str, str, Any]] = field(default_factory=list)
 
 
@@ -168,8 +172,14 @@ def default_collections(lib: Library) -> Collections:
     return Collections(
         lib=lib,
         albums=[
-            album(FAVOURITES_ID, 'Favorites', lib.total // 9, kind='favourites'),
-            album(PORTUGAL_ID, 'Portugal 2019', 120, description='Two weeks in June'),
+            album(FAVOURITES_ID, 'Favorites', lib.total // 9, kind='favourites', sort='taken_desc'),
+            album(
+                PORTUGAL_ID,
+                'Portugal 2019',
+                120,
+                sort='taken_desc',
+                description='Two weeks in June',
+            ),
             album('a-family', 'Family', 48, sort='taken_desc'),
             album('a-empty', 'Road trip', 0),
         ],
@@ -341,6 +351,25 @@ def serve_collections(
         }
 
     stub.on('POST', r'/library/albums/([^/]+)/photos$', add_photos)
+
+    def reorder(request: Any, m: Any) -> Any:
+        body = request.post_data_json
+        row = _find(c.albums, 'album_id', _id(m))
+        moved = [p for p in c.ordered if p['image_id'] in body['image_ids']]
+        rest = [p for p in c.ordered if p not in moved]
+        anchor = body['after_image_id']
+        at = 0 if anchor is None else [p['image_id'] for p in rest].index(anchor) + 1
+        c.ordered = rest[:at] + moved + rest[at:]
+        row['revision'] += 1
+        write('REORDER', _id(m), body)
+        return row
+
+    def ordered_photos(_request: Any, m: Any) -> Any:
+        held = c.ordered if _find(c.albums, 'album_id', _id(m))['member_count'] else []
+        return {**page_of(photos=held), 'bucket': ''}
+
+    stub.on('GET', r'/library/albums/([^/]+)/photos$', ordered_photos)
+    stub.on('POST', r'/library/albums/([^/]+)/photos/reorder$', reorder)
 
     # Smart albums and their rules
     stub.on(
