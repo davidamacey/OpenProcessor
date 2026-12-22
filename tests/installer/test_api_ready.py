@@ -178,6 +178,14 @@ def test_the_stall_bound_is_a_setting(tmp_path: Path) -> None:
     assert _fetches(done) < 12
 
 
+def test_a_stall_bound_that_is_no_number_is_named_and_the_default_used(tmp_path: Path) -> None:
+    done = _wait(tmp_path, [('503', _STUCK)], seconds=3600, OP_READY_STALL_S='10m')
+    assert done.returncode == 1, done.stdout + done.stderr
+    out = done.stdout + done.stderr
+    assert 'OP_READY_STALL_S=10m is not a whole number of seconds: using 600' in out
+    assert 'nothing changed for 600 s' in out
+
+
 @pytest.mark.parametrize(
     'body',
     [
