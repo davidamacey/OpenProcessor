@@ -4,8 +4,13 @@
 Signs in as a DEMO account (never the install owner: the script refuses an owner session) on an
 install that holds public sample data only, and writes WebP files into a folder of the docs site.
 Run it on an install you prepared for the purpose: a demo user, one library with public photos,
-one workspace with COCO photos. Every PNG-sized look of the result must be checked by eye before
-it is committed (names in switchers, lists and the admin user list).
+one workspace with COCO photos. A project is opened only by its members, so the account must own
+both. `--round-install` is for a release round's own throwaway install on this host, whose owner
+is a generated account and owns the seeded projects: there the owner session is accepted.
+
+A run takes no picture when the account cannot open both projects, and fails when a shot's id is
+not listed by the library. Every PNG-sized look of the result must be checked by eye before it is
+committed (names in switchers, lists and the admin user list).
 
 Usage:
     frontend/e2e/.venv/bin/python frontend/scripts/capture_user_screenshots.py \\
@@ -22,9 +27,11 @@ from __future__ import annotations
 
 import argparse
 import io
+import string
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from PIL import Image
 from playwright.sync_api import Page, sync_playwright
@@ -161,6 +168,12 @@ def resolve(page: Page, base: str, lib: str) -> dict[str, str | None]:
     return ids
 
 
+def missing_ids(template: str, ids: dict[str, str | None]) -> list[str]:
+    """The ids a path template names that the library lists none of."""
+    named = [name for _, name, _, _ in string.Formatter().parse(template) if name]
+    return [name for name in named if name not in ('p', 'w') and not ids.get(name)]
+
+
 def run_steps(page: Page, steps: list[tuple[str, ...]]) -> None:
     for step in steps:
         if step[0] == 'click':
@@ -200,7 +213,14 @@ def main() -> int:
     ap.add_argument(
         '--insecure', action='store_true', help='accept a certificate the browser does not trust'
     )
+    ap.add_argument(
+        '--round-install',
+        action='store_true',
+        help="a release round's own install on this host: accept its generated owner account",
+    )
     a = ap.parse_args()
+    if a.round_install and urlsplit(a.base_url).hostname not in ('localhost', '127.0.0.1'):
+        ap.error('--round-install names an install on this host (localhost)')
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     password = Path(a.password_file).read_text().strip()
@@ -231,19 +251,23 @@ def main() -> int:
         page.keyboard.press('Enter')
         page.wait_for_url(lambda u: '/login' not in u, timeout=20000)
         session = page.request.get(a.base_url + '/curation/auth/session').json()
-        if session['user']['is_owner']:
+        if session['user']['is_owner'] and not a.round_install:
             print('refusing: this is the install owner; use a demo account', file=sys.stderr)
             return 2
+        for slug in (a.library, a.workspace):
+            if not page.request.get(f'{a.base_url}/curation/projects/{slug}').ok:
+                print(f'refusing: this account cannot open project {slug}', file=sys.stderr)
+                return 2
         ids = resolve(page, a.base_url, a.library)
+        missed: list[str] = []
         for shot in SHOTS:
             if a.only and shot.name not in a.only:
                 continue
-            path = shot.path.format(
-                p=a.library, w=a.workspace, **{k: v or '' for k, v in ids.items()}
-            )
-            if '{' in path or '//' in path.replace('://', ''):
-                print('skip (no data):', shot.name)
+            if missing := missing_ids(shot.path, ids):
+                print(f'not captured: {shot.name}: the library lists no {missing}', file=sys.stderr)
+                missed.append(shot.name)
                 continue
+            path = shot.path.format(p=a.library, w=a.workspace, **ids)
             widths = [(1440, 900)] + ([(430, 932)] if shot.phone else [])
             for width, height in widths:
                 page.set_viewport_size({'width': width, 'height': height})
@@ -255,6 +279,9 @@ def main() -> int:
                 taken += 1
         browser.close()
     print('captured', taken)
+    if missed:
+        print(f'FAILED shots: {missed}', file=sys.stderr)
+        return 1
     return 0
 
 

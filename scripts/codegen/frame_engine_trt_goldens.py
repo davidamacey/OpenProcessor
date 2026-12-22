@@ -597,7 +597,7 @@ def document() -> dict[str, Any]:
 def needed_document() -> dict[str, Any]:
     from trt import build_engines as be
 
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     def fixed(*shapes: tuple[int, int]) -> list[dict[str, list[int]]]:
         return [_range_json(ek.ShapeRange.fixed(shape)) for shape in shapes]
@@ -626,7 +626,7 @@ def needed_document() -> dict[str, Any]:
         'accepted_pe_fp16': json.dumps(
             {
                 **good,
-                'model': TritonModelConfig.PE_CROP_MODEL,
+                'model': ServedModels.PE_CROP_MODEL,
                 'family': 'pe',
                 'profiles': fixed((224, 224)),
             }
@@ -634,7 +634,7 @@ def needed_document() -> dict[str, Any]:
         'accepted_clip_fp16': json.dumps(
             {
                 **good,
-                'model': TritonModelConfig.CLIP_IMAGE_MODEL,
+                'model': ServedModels.CLIP_IMAGE_MODEL,
                 'family': 'clip',
                 'profiles': fixed((256, 256)),
             }

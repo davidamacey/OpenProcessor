@@ -7,7 +7,7 @@ Two files under ``contracts/json/``, read by the native engine and by its contra
   ping policy of protocol version 1. It also carries the front's tensor models (``tensor_models``,
   ``tensor_request_rules``, ``tensor_check_order``): the models whose ``ModelInfer`` is one plain
   tensor call with no plan (every model of the native families: the text towers, detectors, SCRFD,
-  ArcFace, PP-OCR, the image encoders, the plate reader), tabled from the tracked Triton
+  ArcFace, PP-OCR, the image encoders, the plate reader), tabled from the tracked frame engine
   ``config.pbtxt`` files (pinned by ``tests/test_frame_engine_contract.py``) and answered in the
   KServe v2 binary layout. Every list that exists as a constant in the Python wire module or the
   API's channel options is read from there; what exists only in the engine's front (which
@@ -129,7 +129,7 @@ CHECK_ORDER: list[dict[str, str]] = [
 
 #: The refusals of a tensor ``ModelInfer`` (``engine/crates/frame_engine/src/front/tensor.rs``): each
 #: answers ``INVALID_ARGUMENT`` with the message as its detail; ``{model}``, ``{name}``, ``{got}``,
-#: ``{want}``, ``{max}`` and ``{expected}`` are filled in by the front. The wording follows Triton's,
+#: ``{want}``, ``{max}`` and ``{expected}`` are filled in by the front. The wording follows the frame engine's,
 #: the status is the contract.
 TENSOR_REQUEST_RULES: list[dict[str, str]] = [
     {'id': 'tensor_input_count',
@@ -178,7 +178,7 @@ def tensor_models(models_dir: Path = MODELS_DIR) -> list[dict[str, Any]]:
     """The models whose ``ModelInfer`` is one plain tensor call, answered beside ``frame_engine``
     (cards P4.4 and the tensor front of every family): one entry for each tracked
     ``models/<name>/config.pbtxt`` (the two text towers, the detectors, SCRFD, ArcFace, the PP-OCR
-    pair, the PE and MobileCLIP image encoders, the plate reader), read with Triton's own
+    pair, the PE and MobileCLIP image encoders, the plate reader), read with the frame engine's own
     ``ModelConfig`` message (``tritonclient.grpc.model_config_pb2``, the proto the server parses
     ``config.pbtxt`` with) in name order. ``shape`` leaves out the batch dimension, as a
     ``config.pbtxt`` does (``-1`` is a free dimension); a request's first dimension is the batch,

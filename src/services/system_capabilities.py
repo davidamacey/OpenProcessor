@@ -3,7 +3,7 @@ the one reason and the sentence the screen shows (deployment profiles plan, sect
 
 ``features`` is a pure function of :class:`Facts`, so every rule is a unit test with no database.
 ``system_capabilities`` gathers the facts: the footprint and the installed tiers (config), the
-serving inventory (``serving_reports``, which holds what each Triton server reports) and the card
+serving inventory (``serving_reports``, which holds what each frame engine reports) and the card
 (``gpu_devices``).
 
 A model counts as built when a server reports it ``ready``, ``loading``, ``unloading`` or

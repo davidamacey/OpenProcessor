@@ -44,7 +44,11 @@ final class StubServerDirectory: ServerDirectory {
     ]
   }
 
-  func forgetDevice(server: URL, secret: String, library: String, deviceID: String) async throws {
+  func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws {
+    try await step(.register)
+  }
+
+  func revokeOwnKey(server: URL, secret: String) async throws {
     try await step(.register)
   }
 

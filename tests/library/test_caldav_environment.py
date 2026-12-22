@@ -2,7 +2,7 @@
 
 ``caldav`` 3.7.0 requires ``niquests``, which requires ``urllib3-future``; that package's ``.pth`` file copies
 its own ``urllib3_future`` over the ``urllib3`` of site-packages at interpreter start, which every other HTTP
-client of the deployment (OpenSearch, Triton, Docker, botocore) imports. The project therefore pins the
+client of the deployment (OpenSearch, the frame engine, Docker, botocore) imports. The project therefore pins the
 niquests-free alpha ``3.7.0a0`` (https://caldav.readthedocs.io/stable/http-libraries.html). These tests fail the
 day a package change brings either back, or a manifest drifts from the pin.
 """

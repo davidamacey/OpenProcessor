@@ -1,10 +1,12 @@
 //! The planner: what is hashed, checked, uploaded and verified, and in which order.
 
+mod answers;
+
+use answers::{apply_check, apply_verify, record_uploaded};
 use op_phone_core::content_key::FileHashes;
 use op_phone_core::planner::{
-    apply_check, apply_verify, check_batch, item_ref, list_assets, needs_hashing, parse_item_ref,
-    plan_uploads, record_failure, record_hashes, record_started, record_uploaded,
-    reset_stale_in_flight, verify_batch,
+    self, check_batch, item_ref, list_assets, needs_hashing, parse_item_ref, plan_uploads,
+    record_failure, record_hashes, record_started, reset_stale_in_flight, verify_batch,
 };
 use op_phone_core::store::Store;
 use op_phone_core::store::assets::{
@@ -802,4 +804,108 @@ fn a_not_stored_verdict_records_the_servers_reason_not_a_fixed_sentence() {
     assert_eq!(state(&store, &k), AssetState::Uploaded);
     assert_eq!(last_error(&store, &k).as_deref(), Some(why));
     assert!(plan_uploads(&store, i64::MAX, 10).unwrap().is_empty());
+}
+
+/// The person edited the photo and the shell listed it again.
+fn edited(store: &mut Store, name: &str) {
+    let mut now = asset(name, ResourceKind::Photo, 1);
+    now.modified_ms += 1;
+    assert_eq!(list_assets(store, &[now]).expect("test store").changed, 1);
+}
+
+#[test]
+fn an_upload_answered_after_its_photo_was_edited_leaves_the_edit_to_be_sent() {
+    let mut store = Store::open_in_memory().unwrap();
+    let k = key("L1", ResourceKind::Photo);
+    queued(&mut store, &[asset("L1", ResourceKind::Photo, 1)], &[]);
+    record_started(&mut store, &k).unwrap();
+
+    edited(&mut store, "L1");
+    let recorded = planner::record_uploaded(&mut store, &k, "sha-L1-photo", "srv-L1").unwrap();
+
+    assert!(!recorded);
+    assert_eq!(state(&store, &k), AssetState::New);
+    assert_eq!(needs_hashing(&store, 0, 10).unwrap().len(), 1);
+
+    // The same answer once the edit was read and queued: the queue still holds the edit.
+    record_hashes(&mut store, &k, &hashes("edit")).unwrap();
+    let asked = check_batch(&store).unwrap();
+    let absent = [CheckResult {
+        item_ref: item_ref(&k),
+        state: BackupPresence::Absent,
+    }];
+    planner::apply_check(&mut store, &asked, &absent).unwrap();
+    assert!(!planner::record_uploaded(&mut store, &k, "sha-L1-photo", "srv-L1").unwrap());
+    let plan = plan_uploads(&store, 0, 10).unwrap();
+    assert_eq!(plan.len(), 1);
+    assert_eq!(plan[0].sha256, "sha-edit");
+
+    assert!(planner::record_uploaded(&mut store, &k, "sha-edit", "srv-edit").unwrap());
+    assert_eq!(state(&store, &k), AssetState::Uploaded);
+}
+
+#[test]
+fn a_verdict_on_the_file_before_an_edit_changes_nothing_of_the_edited_photo() {
+    for result in [
+        VerifyResult::Kept,
+        VerifyResult::Missing,
+        VerifyResult::NotStored,
+        VerifyResult::Processing,
+    ] {
+        let mut store = Store::open_in_memory().unwrap();
+        let k = uploaded_photo(&mut store, "L1");
+        let asked = verify_batch(&store).unwrap();
+
+        edited(&mut store, "L1");
+        let answer = [verdict(&k, result, Some("why"))];
+        planner::apply_verify(&mut store, &asked, &answer).unwrap();
+        assert_eq!(state(&store, &k), AssetState::New, "{result:?}");
+        assert_eq!(last_error(&store, &k), None, "{result:?}");
+
+        record_hashes(&mut store, &k, &hashes("edit")).unwrap();
+        planner::apply_verify(&mut store, &asked, &answer).unwrap();
+        assert_eq!(state(&store, &k), AssetState::Hashed, "{result:?}");
+        assert!(uploads::get(store.conn(), &k).unwrap().is_none());
+    }
+}
+
+#[test]
+fn a_copy_missing_because_the_person_erased_it_meanwhile_is_not_sent_again() {
+    let mut store = Store::open_in_memory().unwrap();
+    let k = uploaded_photo(&mut store, "L1");
+    let asked = verify_batch(&store).unwrap();
+    assets::mark_server_deleted(store.conn(), "srv-L1").unwrap();
+
+    planner::apply_verify(
+        &mut store,
+        &asked,
+        &[verdict(&k, VerifyResult::Missing, None)],
+    )
+    .unwrap();
+
+    assert_eq!(state(&store, &k), AssetState::ServerDeleted);
+    assert!(plan_uploads(&store, i64::MAX, 10).unwrap().is_empty());
+}
+
+#[test]
+fn a_check_of_the_id_before_an_edit_says_nothing_of_the_edited_photo() {
+    let mut store = Store::open_in_memory().unwrap();
+    let k = key("L1", ResourceKind::Photo);
+    list_assets(&mut store, &[asset("L1", ResourceKind::Photo, 1)]).unwrap();
+    record_hashes(&mut store, &k, &hashes("first")).unwrap();
+    let asked = check_batch(&store).unwrap();
+
+    edited(&mut store, "L1");
+    record_hashes(&mut store, &k, &hashes("edit")).unwrap();
+    let present = [CheckResult {
+        item_ref: item_ref(&k),
+        state: BackupPresence::Present,
+    }];
+    planner::apply_check(&mut store, &asked, &present).unwrap();
+
+    assert_eq!(
+        state(&store, &k),
+        AssetState::Hashed,
+        "the edit is still to be asked about"
+    );
 }

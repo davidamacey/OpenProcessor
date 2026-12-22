@@ -126,18 +126,18 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         w.finished.append(dict(counts))
         return True
 
-    async def no_triton(_ctx: Any) -> None:
+    async def no_frame_engine(_ctx: Any) -> None:
         return None
 
     for name, fake in {
         'bound_job_project': bound,
         'job_frame_engine_pool': no_pool,
-        'job_triton_pool': no_pool,
+        'job_model_pool': no_pool,
         'model_installed': installed,
         'photos_needing': needing,
         'open_run': open_run,
         'finish_run': finish_run,
-        'triton_pool_for_job': no_triton,
+        'model_pool_for_job': no_frame_engine,
     }.items():
         monkeypatch.setattr(job, name, fake)
     monkeypatch.setattr(job.processing_store, 'runs_stage', stage_on)

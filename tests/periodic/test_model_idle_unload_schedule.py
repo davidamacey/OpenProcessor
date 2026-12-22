@@ -62,7 +62,7 @@ async def test_a_model_turned_off_is_not_put_back_after_a_claim(
 
     seen: list[frozenset[str]] = []
 
-    async def serve(_triton: object, *, preloaded: frozenset[str]) -> dict[str, list[str]]:
+    async def serve(_frame_engine: object, *, preloaded: frozenset[str]) -> dict[str, list[str]]:
         seen.append(preloaded)
         return {}
 

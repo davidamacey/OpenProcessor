@@ -535,7 +535,7 @@ api-upload-model: require-api-key ## Upload a model via API (usage: make api-upl
 		exit 1; \
 	fi
 	@NAME_ARG=""; \
-	if [ -n "$(NAME)" ]; then NAME_ARG="-F triton_name=$(NAME)"; fi; \
+	if [ -n "$(NAME)" ]; then NAME_ARG="-F served_name=$(NAME)"; fi; \
 	echo "Uploading model $(MODEL) via API..."; \
 	$(API_CURL) -s -X POST http://localhost:$(API_PORT)/models/upload \
 		-F "file=@$(MODEL)" \
@@ -616,7 +616,7 @@ api-test-quick: require-api-key ## Quick API test (no export, just endpoint veri
 	@echo "==================================================================================="
 	@echo ""
 	@echo "--- Testing GET /models/ ---"
-	@$(API_CURL) -s http://localhost:$(API_PORT)/models/ | jq '.triton_status, .total'
+	@$(API_CURL) -s http://localhost:$(API_PORT)/models/ | jq '.frame_engine_status, .total'
 	@echo ""
 	@echo "--- Testing GET /models/exports ---"
 	@$(API_CURL) -s http://localhost:$(API_PORT)/models/exports | jq 'length'
@@ -688,7 +688,7 @@ test-endpoints: require-api-key download-test-images ## Run ALL endpoint integra
 	@./tests/test_endpoints.sh all
 
 .PHONY: test-models
-test-models: ## Verify all models are loaded
+test-models: require-api-key ## Verify all models are loaded
 	@./tests/test_endpoints.sh models
 
 # ==================================================================================

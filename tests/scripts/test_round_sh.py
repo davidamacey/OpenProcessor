@@ -168,7 +168,7 @@ def test_the_round_builds_every_image_the_built_overlay_names_that_the_release_d
 def test_only_a_stack_tier_builds_the_test_images(sandbox: Path) -> None:
     done = run_round(sandbox, '--dry-run', '--only', 'py-live', check_returncode=True)
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert sorted(built) == ['images', 'scan', 'test-images']
+    assert sorted(built) == ['images', 'scan', 'sizes', 'test-images']
 
 
 def test_the_gpu_stack_runs_the_residency_an_install_picks_for_its_card(sandbox: Path) -> None:
@@ -191,7 +191,7 @@ def test_the_export_tier_runs_in_the_export_image_plus_pytest_built_by_the_round
     the tier runs in a test twin of the round's export image, built by the item `test-images` after `images`; the tier also needs the card-1 engines."""
     done = run_round(sandbox, '--dry-run', '--only', 'py-export', check_returncode=True)
     built = [ln.split()[-1] for ln in done.stdout.splitlines() if ln.startswith('== build item ')]
-    assert built == ['images', 'scan', 'test-images', 'engines-1']
+    assert built == ['images', 'scan', 'sizes', 'test-images', 'engines-1']
     lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
     build = next(ln for ln in lines if ln.startswith('[build-test-images] export-test'))
     assert '-f docker/test/Dockerfile.export-test' in build
@@ -1024,7 +1024,7 @@ def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full
     prepare = next(ln for ln in plan_lines(full_plan, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
     assert set(_flag(old, '--tiers').split(',')) >= {'core', 'curation', 'vlm', 'trainer'}
-    assert _flag(old, '--gpu-plan') == 'triton=2,vlm=2,trainer=2'
+    assert _flag(old, '--gpu-plan') == 'frame_engine=2,vlm=2,trainer=2'
     upgrade = next(
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
     )

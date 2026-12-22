@@ -21,7 +21,7 @@ class IngestDetectorSpec(BaseModel):
     version: str = '1'
     input_size: int | None = Field(default=None, ge=32, le=4096)
     # labels.txt-style file naming the model's classes; empty reads the one in
-    # the model's own Triton directory.
+    # the model's own frame engine directory.
     labels_path: str = ''
     confidence_floor: float | None = Field(default=None, ge=0.0, le=1.0)
     batch_limit: int | None = Field(default=None, ge=1, le=256)

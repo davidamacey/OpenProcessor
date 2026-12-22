@@ -459,13 +459,14 @@ describe('API namespaces never serve the single-page-app shell', () => {
       expect(served(p), p).toBe(false);
   });
 
-  it('proxies the core /models paths the Add a detector page calls, and nothing else of /models', () => {
+  it('proxies the core /models paths the Models screen calls, and nothing else of /models', () => {
     // frontend/src/lib/api_models.ts calls these through coreApi(); the core /models API is one route
     // set (the CLI and clients use it), so the edge proxies exactly those paths with the general
     // location's settings and the 500 MB upload cap of src/routers/models_export.py.
     const { conf, status } = render({});
     expect(status).toBe(0);
     for (const p of [
+      '/models/catalog',
       '/models/upload',
       '/models/exports',
       '/models/export/3f2a',

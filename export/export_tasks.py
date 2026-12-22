@@ -85,7 +85,7 @@ async def _stage(ctx: JobContext, stage: str, **counters: Any) -> None:
 
 async def _set_model_facts(ctx: JobContext, converted: ConvertedModel) -> None:
     """The class names and the task read from the converted weights, on the version this job builds."""
-    base = str(ctx.params['triton_name'])
+    base = str(ctx.params['served_name'])
 
     def write(sync: Any) -> None:
         model = model_uploads.latest_model_version(sync, base)
@@ -101,7 +101,7 @@ async def _set_model_facts(ctx: JobContext, converted: ConvertedModel) -> None:
 
 async def _drop_unbuilt_version(ctx: JobContext) -> None:
     """A refused or failed upload's empty ``models`` version goes; a version with labels stays."""
-    base = str(ctx.params['triton_name'])
+    base = str(ctx.params['served_name'])
 
     def write(sync: Any) -> None:
         model = model_uploads.latest_model_version(sync, base)
@@ -140,7 +140,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
     started = perf_counter()
     step_times: dict[str, float] = {}
     job = dict(ctx.params)
-    name = str(job['triton_name'])
+    name = str(job['served_name'])
     await _stage(ctx, 'validating')
     await _sweep_staged_uploads(ctx)
 
@@ -175,7 +175,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
     total = round(perf_counter() - started, 2)
     logger.info('[%s] export completed in %.1fs; step times: %s', ctx.job_id, total, step_times)
     return {
-        'triton_loaded': loaded,
+        'frame_engine_loaded': loaded,
         'load_message': load_message,
         'export_duration_seconds': total,
         'step_times': step_times,

@@ -93,17 +93,17 @@ async def test_model_inference(
         raise HTTPException(status_code=400, detail='Invalid image file')
 
     model_dir = resolve_load_dir(model_repo_dir(), model_name)
-    triton_model_name = model_dir.name if model_dir is not None else model_name
-    residency.refuse_off([triton_model_name], await residency.turned_off())
+    served_name = model_dir.name if model_dir is not None else model_name
+    residency.refuse_off([served_name], await residency.turned_off())
 
     # Verify model exists and is loaded
-    triton = ModelControlService()
-    models = await triton.get_repository_index()
+    frame_engine = ModelControlService()
+    models = await frame_engine.get_repository_index()
     model_found = False
     model_ready = False
 
     for m in models:
-        if m.get('name') == triton_model_name:
+        if m.get('name') == served_name:
             model_found = True
             model_ready = m.get('state') == 'READY'
             break
@@ -111,13 +111,13 @@ async def test_model_inference(
     if not model_found:
         raise HTTPException(
             status_code=404,
-            detail=f'Model {triton_model_name} not found. Upload it first via POST /models/upload',
+            detail=f'Model {served_name} not found. Upload it first via POST /models/upload',
         )
 
     if not model_ready:
         raise HTTPException(
             status_code=503,
-            detail=f'Model {triton_model_name} not ready. Load it first via POST /models/{triton_model_name}/load',
+            detail=f'Model {served_name} not ready. Load it first via POST /models/{served_name}/load',
         )
 
     # Run inference
@@ -126,12 +126,12 @@ async def test_model_inference(
 
         # The engine decodes the photo; the model under test is the detector it runs
         # (it reads the fused [300, 6] tensor of either engine)
-        result = await engine_inference.detect(content, triton_model_name)
+        result = await engine_inference.detect(content, served_name)
 
         inference_time = (time.perf_counter() - start_time) * 1000
 
         return TestInferenceResponse(
-            model_name=triton_model_name,
+            model_name=served_name,
             backend='frame-engine',
             num_detections=result['num_detections'],
             detections=result['detections'],

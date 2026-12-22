@@ -1,5 +1,5 @@
 # Lane v8-p52-switch: Triton removal (infra). The TensorRT build, Triton service, image and installer paths are deleted; the engine mounts the model repository and the installer installs verified weights pairs.
-tests/release/test_image_footprint.py::test_the_segmenter_and_triton_bars_follow_the_build_graph_and_the_measured_sizes	python: tests/release/test_image_footprint.py::test_the_segmenter_bar_is_its_own_image_and_no_triton_image_has_one
+tests/release/test_image_footprint.py::test_the_segmenter_and_triton_bars_follow_the_build_graph_and_the_measured_sizes	python: tests/release/test_image_footprint.py::test_the_segmenter_bar_is_its_own_image_and_no_frame_engine_image_has_one
 tests/release/test_publish_onnx_assets.py::test_the_table_covers_every_onnx_of_the_default_install_groups	python: tests/export/test_install_weights.py::test_every_model_the_installer_groups_name_has_a_recipe
 tests/release/test_smoke_image_binaries.py::test_an_unknown_check_or_missing_image_is_a_usage_error	gone: the Triton image and its library smoke check are removed (lane v8-p52-switch)
 tests/release/test_smoke_image_binaries.py::test_triton_libs_fails_and_names_the_missing_library	gone: the Triton image and its library smoke check are removed (lane v8-p52-switch)

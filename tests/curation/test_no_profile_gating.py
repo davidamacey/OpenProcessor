@@ -41,7 +41,7 @@ def fake_opensearch() -> AsyncMock:
 def app_client(fake_opensearch: AsyncMock) -> Any:
     from fastapi.testclient import TestClient
 
-    from src.core.dependencies import get_async_triton
+    from src.core.dependencies import get_async_frame_engine
     from src.routers.curation import router as curation_router
 
     fake_model_pool = AsyncMock()
@@ -53,7 +53,7 @@ def app_client(fake_opensearch: AsyncMock) -> Any:
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None
-    app.dependency_overrides[get_async_triton] = lambda: fake_model_pool
+    app.dependency_overrides[get_async_frame_engine] = lambda: fake_model_pool
     with TestClient(app) as client:
         yield client
 

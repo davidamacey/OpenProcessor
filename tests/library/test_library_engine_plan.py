@@ -91,16 +91,16 @@ def test_the_plan_build_cases_file_is_current_and_has_a_library_case_per_policy(
 async def test_a_library_with_faces_loads_the_face_models_before_it_is_ready(
     tmp_path, bound_library
 ) -> None:
-    svc, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, frame_engine, _engine, _sizes = engine_service(tmp_path)
     assert await ingest_gpu_decode.engine_ready(svc) is True
-    assert set(triton.loaded) >= FRAME_ENGINE_FACE_MODELS
+    assert set(frame_engine.loaded) >= FRAME_ENGINE_FACE_MODELS
 
 
 @pytest.mark.asyncio
 async def test_a_workspace_loads_no_face_model(tmp_path, bound_workspace) -> None:
-    svc, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, frame_engine, _engine, _sizes = engine_service(tmp_path)
     assert await ingest_gpu_decode.engine_ready(svc) is True
-    assert not FRAME_ENGINE_FACE_MODELS & set(triton.loaded)
+    assert not FRAME_ENGINE_FACE_MODELS & set(frame_engine.loaded)
 
 
 @pytest.mark.asyncio
@@ -108,22 +108,22 @@ async def test_a_library_with_faces_off_loads_no_face_model(
     tmp_path, bound_library, monkeypatch
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    svc, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, frame_engine, _engine, _sizes = engine_service(tmp_path)
     assert await ingest_gpu_decode.engine_ready(svc) is True
-    assert not FRAME_ENGINE_FACE_MODELS & set(triton.loaded)
+    assert not FRAME_ENGINE_FACE_MODELS & set(frame_engine.loaded)
 
 
 @pytest.mark.asyncio
 async def test_a_face_model_that_will_not_load_means_not_ready_never_a_failed_face_row(
     tmp_path, bound_library
 ) -> None:
-    svc, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, frame_engine, _engine, _sizes = engine_service(tmp_path)
 
     async def load_model(model: str) -> None:
         if model in FRAME_ENGINE_FACE_MODELS:
             raise InferenceServerException('model is loading')
-        triton.loaded.append(model)
+        frame_engine.loaded.append(model)
 
-    triton.load_model = load_model
+    frame_engine.load_model = load_model
     assert await ingest_gpu_decode.engine_ready(svc) is False
     assert ingest_gpu_decode._READY == {}

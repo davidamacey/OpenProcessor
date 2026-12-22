@@ -1,7 +1,7 @@
 """V-1 (fresh-start E2E findings 2026-09-25, coordinator visual review):
 surface *why* the region-detection queue is stalled.
 
-With a region profile configured but its Triton model(s) unreachable
+With a region profile configured but its served model(s) unreachable
 (segmenter down, no `HF_TOKEN`, model never loaded, ...), items sit in
 `pending_detection` forever -- by design, the detection worker never
 writes a terminal status on an infra failure (see
@@ -14,8 +14,8 @@ with no code change needed here -- but the operator-facing surface
 dependency is down", both of which just read as a flat pending count
 with no trend.
 
-This checks the active profile's Triton model(s) directly from the API
-process (which can always reach Triton over the network, unlike probing
+This checks the active profile's served model(s) directly from the API
+process (which can always reach the frame engine over the network, unlike probing
 the detection worker container, whose own heartbeat is written to a
 container-local path the API can't see) and persists a per-model
 "first seen unavailable" timestamp in the project's `region_dependency_health` marker
@@ -74,17 +74,17 @@ async def _write_state(
 
 @dataclass(frozen=True)
 class RegionDependencyStatus:
-    """One Triton model the active region profile depends on."""
+    """One served model the active region profile depends on."""
 
     role: str  # 'detector' | 'segmenter'
-    model: str  # Triton model name
+    model: str  # served model name
     ready: bool
     unavailable_since: str | None  # ISO8601, None when ready
     detail: str
 
 
 def _model_state_map(repo_index: list[dict[str, Any]]) -> dict[str, str]:
-    """``{model_name: state}`` from a Triton repository-index response.
+    """``{model_name: state}`` from a model repository-index response.
     A model absent from the index entirely (never loaded) has no entry."""
     return {
         str(entry.get('name', '')): str(entry.get('state', ''))
@@ -99,8 +99,8 @@ async def _default_check_segmenter_health() -> tuple[bool, str]:
     entry (:func:`src.services.detection.segmenter_health._segmenter_health`),
     rather than re-implementing an HTTP health check here. That probe
     hits the segmenter's own HTTP service directly and requires
-    ``loaded: true`` -- unlike the Triton repository index, which SAM 3 (or
-    whatever's configured) never appears in, since it isn't a Triton-served
+    ``loaded: true`` -- unlike the model repository index, which SAM 3 (or
+    whatever's configured) never appears in, since it isn't an engine-served
     model (V-1 follow-up)."""
     from src.services.detection.segmenter_health import _segmenter_health
 
@@ -127,12 +127,12 @@ async def check_region_dependencies(
 ) -> list[RegionDependencyStatus]:
     """Check the active profile's detector/segmenter dependencies.
 
-    The detector is Triton-served, so it's checked against Triton's
+    The detector is engine-served, so it's checked against the frame engine's
     repository index (``get_repository_index``). The segmenter (e.g.
-    SAM 3) runs as its own HTTP service, not in Triton -- it's checked via
+    SAM 3) runs as its own HTTP service, not in the frame engine -- it's checked via
     ``check_segmenter_health`` (defaults to :func:`_default_check_segmenter_health`,
     a ``GET {OP_SEGMENTER_URL}/health`` with a short timeout, requiring
-    ``loaded: true``). Looking the segmenter up in the Triton repository
+    ``loaded: true``). Looking the segmenter up in the model repository
     index (the original implementation) meant ``stall_reason`` never
     cleared even with a perfectly healthy segmenter, since it would never
     appear in that index.
@@ -152,7 +152,7 @@ async def check_region_dependencies(
     tracked = dict(read)
     results: list[RegionDependencyStatus] = []
 
-    # ---- detector: Triton repository index ----
+    # ---- detector: model repository index ----
     if profile.detector_model:
         model = profile.detector_model
         try:
@@ -168,13 +168,13 @@ async def check_region_dependencies(
                     model=model,
                     ready=False,
                     unavailable_since=datetime.fromtimestamp(since, tz=UTC).isoformat(),
-                    detail=f'Triton repository index unavailable: {exc}',
+                    detail=f'Model repository index unavailable: {exc}',
                 )
             )
         else:
             states = _model_state_map(repo_index)
-            triton_state = states.get(model)
-            ready = triton_state == 'READY'
+            frame_engine_state = states.get(model)
+            ready = frame_engine_state == 'READY'
             if ready:
                 tracked.pop(model, None)
                 results.append(
@@ -189,9 +189,9 @@ async def check_region_dependencies(
             else:
                 since = tracked.setdefault(model, epoch)
                 detail = (
-                    f'Triton reports state={triton_state!r}'
-                    if triton_state is not None
-                    else 'not in Triton repository index (never loaded)'
+                    f'The frame engine reports state={frame_engine_state!r}'
+                    if frame_engine_state is not None
+                    else 'not in model repository index (never loaded)'
                 )
                 results.append(
                     RegionDependencyStatus(
@@ -203,7 +203,7 @@ async def check_region_dependencies(
                     )
                 )
 
-    # ---- segmenter: its own HTTP service, never Triton ----
+    # ---- segmenter: its own HTTP service, never the frame engine ----
     if profile.segmenter_name:
         model = profile.segmenter_name
         checker = check_segmenter_health or _default_check_segmenter_health

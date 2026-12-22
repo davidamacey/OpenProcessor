@@ -267,8 +267,8 @@ pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Result<AssetRow, Store
 }
 
 /// Take the shell's list of resources: new ones are stored as `new`, a changed one drops its
-/// hashes and its queued upload and becomes `new` again, an unchanged one is left alone. An
-/// asset the person erased on the server (`server_deleted`) is left as it is.
+/// hashes and its queued upload and becomes `new` again (so does one that lost its hash), an unchanged
+/// one is left alone. An asset the person erased on the server (`server_deleted`) is left as it is.
 ///
 /// # Errors
 ///
@@ -310,7 +310,7 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
                 summary.added += 1;
             }
             Some(row) if row.state == AssetState::ServerDeleted => summary.unchanged += 1,
-            Some(row) if row.modified_ms == asset.modified_ms && same_size(&row, asset) => {
+            Some(row) if unchanged(&row, asset) && !lost_its_hash(&row) => {
                 if row.size.is_none() && size.is_some() {
                     conn.execute(
                         "UPDATE local_assets SET size = ?3 WHERE local_ref = ?1 AND resource_kind = ?2",
@@ -358,13 +358,31 @@ pub fn sync(conn: &Connection, listed: &[LocalAsset]) -> Result<SyncSummary, Sto
     Ok(summary)
 }
 
-/// Whether the listed size says the stored file changed: an unknown size on either side is no
-/// evidence, so the modification date alone decides.
-fn same_size(row: &AssetRow, asset: &LocalAsset) -> bool {
-    match (row.size, asset.size) {
-        (Some(stored), Some(listed)) => stored == listed,
-        _ => true,
-    }
+/// Whether a row went past `new` without the hash of what it holds. Nothing can verify it, so what it says
+/// about the server is not believed (the update to version 12 leaves such a row alone while its photo is
+/// deleted from the phone).
+fn lost_its_hash(row: &AssetRow) -> bool {
+    row.sha256.is_none() && row.state != AssetState::New
+}
+
+/// Whether the phone still lists the resource as the row knows it. An unknown size on either side is no
+/// evidence of a change, so the modification date alone decides then.
+#[must_use]
+pub fn unchanged(row: &AssetRow, asset: &LocalAsset) -> bool {
+    row.modified_ms == asset.modified_ms
+        && match (row.size, asset.size) {
+            (Some(stored), Some(listed)) => stored == listed,
+            _ => true,
+        }
+}
+
+/// Whether the resource still holds the file with this SHA-256.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn holds(conn: &Connection, key: &AssetKey, sha256: &str) -> Result<bool, StoreError> {
+    Ok(get(conn, key)?.is_some_and(|row| row.sha256.as_deref() == Some(sha256)))
 }
 
 /// One resource.
@@ -549,7 +567,8 @@ pub fn requeue_server_deleted(conn: &Connection, local_refs: &[String]) -> Resul
         return Ok(0);
     }
     Ok(conn.execute(
-        "UPDATE local_assets SET state = CASE WHEN image_id IS NULL THEN 'new' ELSE 'hashed' END
+        "UPDATE local_assets SET state = iif(sha256 IS NULL, 'new', 'hashed'),
+                                 image_id = iif(sha256 IS NULL, NULL, image_id)
          WHERE local_ref IN rarray(?1) AND state = 'server_deleted'",
         [ref_list(local_refs)],
     )? as u64)
@@ -616,10 +635,28 @@ pub(super) fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
     )
 }
 
+/// The assets the app was removing itself among the listed ones (`?1` the refs).
+pub const FREED_DELETED_SQL: &str = "SELECT local_ref FROM freeing WHERE local_ref IN rarray(?1)";
+/// [`FREED_DELETED_SQL`] for the assets the phone no longer lists.
+pub const FREED_MISSING_SQL: &str =
+    "SELECT local_ref FROM freeing WHERE local_ref NOT IN rarray(?1)";
+
+/// Forget the assets the app was removing itself that are gone, before the rest is taken for what the
+/// person deleted; `which` names them.
+fn forget_freed(conn: &Connection, which: &str, list: &Rc<Vec<Value>>) -> Result<(), StoreError> {
+    let freed: Vec<String> = conn
+        .prepare(which)?
+        .query_map([list], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    forget(conn, &freed)?;
+    Ok(())
+}
+
 /// The phone says these assets were deleted from it. Resources the server does not hold (`new`,
 /// `hashed`, `absent`, `server_deleted`) are forgotten at once with their queued uploads, since
 /// nothing is left to sync; those it holds keep their state and image id and get the time as
-/// `local_deleted_ms` (a mark is set once). Returns how many resources were marked.
+/// `local_deleted_ms` (a mark is set once). An asset the app was removing itself ([`start_freeing`]) is
+/// forgotten whatever its state: the person did not delete it. Returns how many resources were marked.
 ///
 /// # Errors
 ///
@@ -633,6 +670,7 @@ pub fn phone_deleted(
         return Ok(0);
     }
     let list = ref_list(local_refs);
+    forget_freed(conn, FREED_DELETED_SQL, &list)?;
     conn.execute(FORGET_DELETED_SQL, params![&list])?;
     Ok(conn.execute(MARK_DELETED_SQL, params![&list, now_ms])? as u64)
 }
@@ -651,6 +689,7 @@ pub fn reconcile_present(
     now_ms: i64,
 ) -> Result<u64, StoreError> {
     let list = ref_list(all_local_refs);
+    forget_freed(conn, FREED_MISSING_SQL, &list)?;
     conn.execute(FORGET_MISSING_SQL, params![&list])?;
     Ok(conn.execute(MARK_MISSING_SQL, params![&list, now_ms])? as u64)
 }
@@ -667,6 +706,44 @@ pub fn drop_outside_scope(conn: &Connection, in_scope_refs: &[String]) -> Result
     Ok(conn.execute(DROP_OUTSIDE_SCOPE_SQL, params![ref_list(in_scope_refs)])? as u64)
 }
 
+/// The shell is about to remove these assets from the phone itself: they join the list ([`freeing`])
+/// before the system is asked, see [`phone_deleted`]. They leave it when they are forgotten or by
+/// [`settle_freeing`].
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn start_freeing(conn: &Connection, local_refs: &[String]) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT OR IGNORE INTO freeing (local_ref) SELECT value FROM rarray(?1)",
+        [ref_list(local_refs)],
+    )?;
+    Ok(())
+}
+
+/// The assets the shell set out to remove whose end the core has not heard of.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn freeing(conn: &Connection) -> Result<Vec<String>, StoreError> {
+    let mut found = conn.prepare("SELECT local_ref FROM freeing ORDER BY local_ref")?;
+    let refs = found.query_map([], |row| row.get(0))?;
+    Ok(refs.collect::<Result<_, _>>()?)
+}
+
+/// The shell looked which assets of [`freeing`] are still on the phone: the others are gone by its own
+/// hand and are forgotten, and the list is empty again.
+///
+/// # Errors
+///
+/// A SQLite error.
+pub fn settle_freeing(conn: &Connection, still_here: &[String]) -> Result<(), StoreError> {
+    forget_freed(conn, FREED_MISSING_SQL, &ref_list(still_here))?;
+    conn.execute("DELETE FROM freeing", [])?;
+    Ok(())
+}
+
 /// Forget assets that left the phone and need no more care (the shell acted on them), with the
 /// older deletion marks of the same photos ([`FORGET_OTHER_MARKS_SQL`]): two statements for the
 /// whole list. Returns how many resources of `local_refs`.
@@ -679,6 +756,10 @@ pub fn forget(conn: &Connection, local_refs: &[String]) -> Result<u64, StoreErro
         return Ok(0);
     }
     let list = ref_list(local_refs);
+    conn.execute(
+        "DELETE FROM freeing WHERE local_ref IN rarray(?1)",
+        params![&list],
+    )?;
     conn.execute(FORGET_OTHER_MARKS_SQL, params![&list])?;
     Ok(conn.execute(FORGET_SQL, params![&list])? as u64)
 }

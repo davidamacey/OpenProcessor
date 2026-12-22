@@ -1,6 +1,6 @@
 """nd:P1 tier 2: push the constructed set through a live stack and read the vectors back.
 
-Needs an isolated stack (project ``op-nd-t2``: Triton with the frame engine; see the note, section 7).
+Needs an isolated stack (project ``op-nd-t2``: the frame engine with the frame engine; see the note, section 7).
 It runs the live GPU decode, the frame engine, over gRPC (``--grpc``, its address; a plan of
 ``embed_frame`` only gives ``whole_embedding``, the vector the curation ingest stores), in family
 order, originals of a chunk first; files the engine declines (status not ``ok``, for example PNG) are
@@ -41,12 +41,12 @@ def ingest_pe(
 ) -> tuple[np.ndarray, np.ndarray, dict[str, int]]:
     import tritonclient.grpc as grpcclient
 
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
     from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 
     client = grpcclient.InferenceServerClient(grpc_url)
     plan = wire.EnginePlan(
-        branches=('embed_frame',), embed=wire.EmbedSpec(TritonModelConfig.PE_IMAGE_MODEL, 336)
+        branches=('embed_frame',), embed=wire.EmbedSpec(ServedModels.PE_IMAGE_MODEL, 336)
     ).to_json()
     vec = np.zeros((len(rows), 1024), dtype=np.float32)
     have = np.zeros(len(rows), dtype=bool)

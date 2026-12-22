@@ -71,7 +71,7 @@ def test_upload_stages_the_weights_and_starts_the_job(client, weights, pg, produ
     resp = client.post(
         '/models/upload',
         files=_pt(content),
-        data={'purpose': 'find cars', 'triton_name': 'uproute'},
+        data={'purpose': 'find cars', 'served_name': 'uproute'},
     )
     assert resp.status_code == 200, resp.text
     task_id = resp.json()['task_id']
@@ -96,7 +96,7 @@ def test_a_text_file_renamed_to_pt_is_a_400_and_leaves_nothing(
     resp = client.post(
         '/models/upload',
         files=_pt(b'hello ' * 400),
-        data={'purpose': 'find cars', 'triton_name': 'text'},
+        data={'purpose': 'find cars', 'served_name': 'text'},
     )
     assert resp.status_code == 400
     assert 'zip archive' in resp.json()['detail']
@@ -134,7 +134,7 @@ def test_a_refused_upload_does_not_replace_the_weights_a_running_build_reads(
     first = client.post(
         '/models/upload',
         files=_pt(_checkpoint(b'a')),
-        data={'purpose': 'find cars', 'triton_name': 'racename'},
+        data={'purpose': 'find cars', 'served_name': 'racename'},
     )
     assert first.status_code == 200, first.text
     [first_staged] = _staged(weights)
@@ -146,7 +146,7 @@ def test_a_refused_upload_does_not_replace_the_weights_a_running_build_reads(
     second = client.post(
         '/models/upload',
         files=_pt(_checkpoint(b'b')),
-        data={'purpose': 'find cars', 'triton_name': 'racename'},
+        data={'purpose': 'find cars', 'served_name': 'racename'},
     )
     assert second.status_code == 409
     assert second.json()['detail']['error'] == 'job_busy'
@@ -162,7 +162,7 @@ def test_an_onnx_upload_is_staged_with_its_own_type_and_starts_the_job(
     resp = client.post(
         '/models/upload',
         files={'file': ('van.onnx', content, 'application/octet-stream')},
-        data={'purpose': 'find cars', 'triton_name': 'upvan'},
+        data={'purpose': 'find cars', 'served_name': 'upvan'},
     )
     assert resp.status_code == 200, resp.text
     [staged] = sorted(weights.glob('.upload-*.onnx'))
@@ -181,7 +181,7 @@ def test_a_name_that_is_a_model_no_upload_created_is_a_409_and_stages_nothing(
     resp = client.post(
         '/models/upload',
         files=_pt(_checkpoint(b'a')),
-        data={'purpose': 'find cars', 'triton_name': 'shipped_model'},
+        data={'purpose': 'find cars', 'served_name': 'shipped_model'},
     )
     assert resp.status_code == 409, resp.text
     assert 'no upload created' in resp.json()['detail']
@@ -208,6 +208,6 @@ def test_an_uploaded_model_may_be_uploaded_again_over_its_own_folder(
     resp = client.post(
         '/models/upload',
         files=_pt(_checkpoint(b'a')),
-        data={'purpose': 'find cars', 'triton_name': 'again'},
+        data={'purpose': 'find cars', 'served_name': 'again'},
     )
     assert resp.status_code == 200, resp.text

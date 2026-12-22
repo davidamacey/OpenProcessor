@@ -1,7 +1,7 @@
 """Models, promotions, shares and engines: the model registry in PostgreSQL.
 
 Every function takes the caller's session inside the caller's ``project_tx`` or ``deployment_tx``
-and never commits. A promote is one transaction: the previous live promotion of the Triton model
+and never commits. A promote is one transaction: the previous live promotion of the served model
 name gets ``superseded_at`` and the new one is inserted, so the partial unique index
 ``uq_promotions_live`` never sees two live rows. Two promotes of one name serialise on a
 transaction-scoped advisory lock keyed by the name
@@ -77,8 +77,8 @@ class PromotionRow:
     id: uuid.UUID
     project_id: uuid.UUID
     model_id: uuid.UUID
-    triton_model_name: str
-    triton_version: int
+    served_name: str
+    served_version: int
     class_remap: Any | None
     job_id: uuid.UUID | None
     promoted_at: dt.datetime
@@ -97,11 +97,11 @@ class LiveModel:
 
 
 class LivePromotionConflictError(RuntimeError):
-    """Another project holds the live promotion of this Triton model name."""
+    """Another project holds the live promotion of this served model name."""
 
-    def __init__(self, triton_model_name: str) -> None:
-        super().__init__(f'a live promotion of {triton_model_name!r} already exists')
-        self.triton_model_name = triton_model_name
+    def __init__(self, served_name: str) -> None:
+        super().__init__(f'a live promotion of {served_name!r} already exists')
+        self.served_name = served_name
 
 
 def _model_row(row: Model) -> ModelRow:
@@ -127,8 +127,8 @@ def _promotion_row(row: Promotion) -> PromotionRow:
         id=row.id,
         project_id=row.project_id,
         model_id=row.model_id,
-        triton_model_name=row.triton_model_name,
-        triton_version=row.triton_version,
+        served_name=row.served_name,
+        served_version=row.served_version,
         class_remap=row.class_remap,
         job_id=row.job_id,
         promoted_at=row.promoted_at,
@@ -137,10 +137,10 @@ def _promotion_row(row: Promotion) -> PromotionRow:
     )
 
 
-async def _lock_name(session: AsyncSession, triton_model_name: str) -> None:
+async def _lock_name(session: AsyncSession, served_name: str) -> None:
     await session.execute(
         text('SELECT pg_advisory_xact_lock(hashtextextended(:name, 0))'),
-        {'name': f'promote:{triton_model_name}'},
+        {'name': f'promote:{served_name}'},
     )
 
 
@@ -176,8 +176,8 @@ async def record_promotion(
     session: AsyncSession,
     *,
     model: NewModel,
-    triton_model_name: str,
-    triton_version: int,
+    served_name: str,
+    served_version: int,
     class_remap: Any | None,
     job_id: uuid.UUID | None,
     promoted_by: str,
@@ -189,18 +189,18 @@ async def record_promotion(
     """
     if model.project_id is None:
         raise ValueError('a promotion belongs to a project')
-    await _lock_name(session, triton_model_name)
+    await _lock_name(session, served_name)
     await session.execute(
         update(Promotion)
-        .where(Promotion.triton_model_name == triton_model_name, Promotion.superseded_at.is_(None))
+        .where(Promotion.served_name == served_name, Promotion.superseded_at.is_(None))
         .values(superseded_at=func.now())
     )
     inserted = await insert_model(session, model)
     row = Promotion(
         project_id=model.project_id,
         model_id=inserted.id,
-        triton_model_name=triton_model_name,
-        triton_version=triton_version,
+        served_name=served_name,
+        served_version=served_version,
         class_remap=class_remap,
         job_id=job_id,
         promoted_by=promoted_by,
@@ -211,7 +211,7 @@ async def record_promotion(
     except IntegrityError as exc:
         # Another project's live promotion holds the name (the index spans projects, and this
         # transaction cannot see that row): fail closed rather than serve a name twice.
-        raise LivePromotionConflictError(triton_model_name) from exc
+        raise LivePromotionConflictError(served_name) from exc
     await session.refresh(row)
     return inserted, _promotion_row(row)
 
@@ -223,12 +223,12 @@ async def withdraw_promotion(session: AsyncSession, promotion_id: uuid.UUID) -> 
     ).scalar_one_or_none()
     if found is None:
         return
-    await _lock_name(session, found.triton_model_name)
+    await _lock_name(session, found.served_name)
     previous = (
         await session.execute(
             select(Promotion.id)
             .where(
-                Promotion.triton_model_name == found.triton_model_name,
+                Promotion.served_name == found.served_name,
                 Promotion.id != found.id,
                 Promotion.superseded_at.is_not(None),
             )
@@ -269,12 +269,10 @@ def _live(found: Any) -> LiveModel:
     return LiveModel(_promotion_row(found[0]), _model_row(found[1]), found[2], found[3])
 
 
-async def get_live(session: AsyncSession, triton_model_name: str) -> LiveModel | None:
-    """The live promotion of ``triton_model_name`` with its model and owner, or ``None``."""
+async def get_live(session: AsyncSession, served_name: str) -> LiveModel | None:
+    """The live promotion of ``served_name`` with its model and owner, or ``None``."""
     found = (
-        await session.execute(
-            _live_select().where(Promotion.triton_model_name == triton_model_name)
-        )
+        await session.execute(_live_select().where(Promotion.served_name == served_name))
     ).first()
     return None if found is None else _live(found)
 
@@ -282,8 +280,8 @@ async def get_live(session: AsyncSession, triton_model_name: str) -> LiveModel |
 async def list_live(
     session: AsyncSession, *, owner_project_id: uuid.UUID | None = None
 ) -> list[LiveModel]:
-    """Every live promotion (of one owner when given), by Triton name."""
-    stmt = _live_select().order_by(Promotion.triton_model_name)
+    """Every live promotion (of one owner when given), by the frame engine name."""
+    stmt = _live_select().order_by(Promotion.served_name)
     if owner_project_id is not None:
         stmt = stmt.where(Promotion.project_id == owner_project_id)
     return [_live(found) for found in (await session.execute(stmt)).all()]
@@ -297,7 +295,7 @@ async def list_live_shared_with(
         _live_select()
         .join(ModelShare, ModelShare.model_id == Model.id)
         .where(ModelShare.consumer_project_id == consumer_project_id)
-        .order_by(Promotion.triton_model_name)
+        .order_by(Promotion.served_name)
     )
     return [_live(found) for found in (await session.execute(stmt)).all()]
 
@@ -306,7 +304,7 @@ async def list_live_shares(
     session: AsyncSession, owner_project_id: uuid.UUID
 ) -> list[tuple[LiveModel, str]]:
     """One row per share of a live promotion the owner holds: the model and the consumer's slug,
-    by Triton name then slug. Models that are not shared are absent."""
+    by the frame engine name then slug. Models that are not shared are absent."""
     consumer = aliased(Project)
     stmt = (
         _live_select()
@@ -314,7 +312,7 @@ async def list_live_shares(
         .join(consumer, consumer.id == ModelShare.consumer_project_id)
         .add_columns(consumer.slug)
         .where(Promotion.project_id == owner_project_id)
-        .order_by(Promotion.triton_model_name, consumer.slug)
+        .order_by(Promotion.served_name, consumer.slug)
     )
     return [(_live(found), found[4]) for found in (await session.execute(stmt)).all()]
 
@@ -369,12 +367,12 @@ async def replace_shares(
         )
 
 
-async def supersede_live(session: AsyncSession, triton_model_name: str) -> bool:
+async def supersede_live(session: AsyncSession, served_name: str) -> bool:
     """End the name's live promotion (the model was unloaded and deleted); ``True`` if one ended."""
-    await _lock_name(session, triton_model_name)
+    await _lock_name(session, served_name)
     done = await session.execute(
         update(Promotion)
-        .where(Promotion.triton_model_name == triton_model_name, Promotion.superseded_at.is_(None))
+        .where(Promotion.served_name == served_name, Promotion.superseded_at.is_(None))
         .values(superseded_at=func.now())
         .returning(Promotion.id)
     )
@@ -391,13 +389,13 @@ def find_deployment_model(session: Session, name: str, version: int) -> Model | 
 
 
 def has_engine_row(
-    session: Session, triton_model_name: str, *, trt_version: str, gpu_arch: str, build_profile: str
+    session: Session, served_name: str, *, trt_version: str, gpu_arch: str, build_profile: str
 ) -> bool:
     """Whether an engine row of this name and these build keys exists."""
     return (
         session.execute(
             select(ModelEngine.id).where(
-                ModelEngine.triton_model_name == triton_model_name,
+                ModelEngine.served_name == served_name,
                 ModelEngine.trt_version == trt_version,
                 ModelEngine.gpu_arch == gpu_arch,
                 ModelEngine.build_profile == build_profile,

@@ -204,7 +204,7 @@ async def _restore_files(journal: RestoreJournal) -> None:
         settings.name,
         store_presence(build_rooted_store(storage_root_paths())),
     )
-    promoted = [m.promotion.triton_model_name for m in await model_registry.all_live()]
+    promoted = [m.promotion.served_name for m in await model_registry.all_live()]
     want = wanted(presence.missing, _local_store(), _folders(promoted))
     with ScratchFolder(f'restore-files-{journal.run_id}') as scratch:
         snapshots = await asyncio.to_thread(newest_first, client, point)

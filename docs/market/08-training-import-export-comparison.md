@@ -1,14 +1,14 @@
 # 08 - Training, import and export comparison
 
 **Summary.** Few labeling tools train; those that do are hosted (Roboflow, Ultralytics
-Platform). OpenProcessor trains YOLO26 locally and promotes to Triton. Its format coverage is
+Platform). OpenProcessor trains YOLO26 locally and promotes to its frame engine. Its format coverage is
 the narrowest of the field: YOLO, COCO and its own export in, YOLO out.
 
 ## Training
 
 | Product | Training | Notes |
 |---|---|---|
-| **OpenProcessor** | YOLO26 through a separate trainer service (multi-size campaigns, bake-off, frozen holdout, lineage manifest, MLflow); needs about 16 GB free VRAM while training per README tiers | Promote exports to Triton under the project; a subset or single-class run without its `class_remap` is refused with 422 (docs/CURATION.md) |
+| **OpenProcessor** | YOLO26 through a separate trainer service (multi-size campaigns, bake-off, frozen holdout, lineage manifest, MLflow); needs about 16 GB free VRAM while training per README tiers | Promote adds the model to the frame engine under the project; a subset or single-class run without its `class_remap` is refused with 422 (docs/CURATION.md) |
 | Roboflow | Hosted training; credits (about 30 trainings on the free 10 credits per vendor page) | |
 | Ultralytics Platform | Cloud GPUs from $0.24/hr; example 1,000 images YOLO26n 100 epochs about $6 (vendor page) | AGPL-3.0 terms on Free; Enterprise License for closed use |
 | Autodistill | Target models YOLOv8, YOLO-NAS, YOLOv5, DETR, ViT | Library only |

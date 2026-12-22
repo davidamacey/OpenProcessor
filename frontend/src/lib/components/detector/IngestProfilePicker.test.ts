@@ -54,11 +54,11 @@ const LIST: IngestProfileList = {
   config_revision: 9,
 };
 
-async function render(ctl: Ctl): Promise<HTMLDivElement> {
+async function render(ctl: Ctl, detector?: string): Promise<HTMLDivElement> {
   await ctl.load();
   target = document.createElement('div');
   document.body.appendChild(target);
-  instance = mount(IngestProfilePicker, { target, props: { ctl } });
+  instance = mount(IngestProfilePicker, { target, props: { ctl, detector } });
   flushSync();
   return target;
 }
@@ -80,7 +80,7 @@ function refusal(force: boolean): ApiError {
             id: 'detector_model_not_ready',
             severity: 'error',
             field: 'detectors[0].model',
-            message: 'yolo11_large_trt is not loaded in Triton',
+            message: 'yolo11_large_trt is not loaded in the frame engine',
             detail: {},
             bypassable: force,
           },
@@ -205,7 +205,9 @@ describe('IngestProfilePicker', () => {
     flushSync();
     const box = el.querySelector('[data-testid="ingest-profile-refusal"]');
     expect(box?.textContent).toContain('cannot activate');
-    expect(box?.textContent).toContain('yolo11_large_trt is not loaded in Triton');
+    expect(box?.textContent).toContain(
+      'yolo11_large_trt is not loaded in the frame engine',
+    );
     expect(box?.textContent).toContain('detector_model_not_ready');
     expect(el.querySelector('[data-testid="ingest-profile-force"]')).toBeNull();
   });
@@ -501,5 +503,52 @@ describe('IngestProfilePicker editor links', () => {
     await tick();
     flushSync();
     expect(field('new-profile-error').textContent).toContain('already taken');
+  });
+});
+
+describe('IngestProfilePicker with a detector to add', () => {
+  const ctl = () =>
+    new Ctl({ list: async () => LIST, activate: vi.fn(), onactivated: async () => {} });
+
+  it('says what to do and carries the detector to the editor', async () => {
+    const el = await render(ctl(), 'widgets v1');
+    expect(
+      el.querySelector('[data-testid="ingest-profile-detector-hint"]')!.textContent,
+    ).toContain('widgets v1');
+    const link = el.querySelector('[data-testid="ingest-profile-edit"]')!;
+    expect(link.getAttribute('href')).toBe(
+      '/p/default/settings/ingest-profiles/yolo-primary?detector=widgets%20v1',
+    );
+  });
+
+  it('a new profile opens its editor with the detector too', async () => {
+    vi.mocked(createIngestProfile).mockResolvedValue({ name: 'my-set' } as never);
+    vi.mocked(getConfigVocabulary).mockResolvedValue({
+      detectors: [{ choice: { id: 'face_scrfd', label: 'face_scrfd' } }],
+    } as never);
+    const el = await render(ctl(), 'widgets_v1');
+    (el.querySelector('[data-testid="ingest-profile-new"]') as HTMLButtonElement).click();
+    await tick();
+    flushSync();
+    const name = document.querySelector<HTMLInputElement>(
+      '[data-testid="new-profile-name"]',
+    )!;
+    name.value = 'my-set';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    const model = document.querySelector<HTMLSelectElement>(
+      '[data-testid="new-profile-model"]',
+    )!;
+    expect(model.value).toBe('');
+    model.value = 'face_scrfd';
+    model.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find((b) => b.textContent!.includes('Create profile'))!
+      .click();
+    await tick();
+    flushSync();
+    expect(goto).toHaveBeenCalledWith(
+      '/p/default/settings/ingest-profiles/my-set?detector=widgets_v1',
+    );
   });
 });

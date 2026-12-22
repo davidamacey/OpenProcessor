@@ -14,7 +14,7 @@ from src.core.logging import get_logger
 from src.services.models import residency
 from src.services.training import model_registry
 from src.services.training.model_promote import ModelPromoter
-from src.services.training.promote_errors import TritonLoadError
+from src.services.training.promote_errors import ModelLoadError
 from src.services.training.unload_marker import UNLOADED_MARKER
 
 
@@ -62,10 +62,10 @@ async def reload_promoted_models(
     off = await residency.turned_off()
     promoted_names = [
         name
-        for name in (m.promotion.triton_model_name for m in live)
+        for name in (m.promotion.served_name for m in live)
         if name not in off
-        and (p.triton_models_dir / name).is_dir()
-        and not (honor_unloaded and (p.triton_models_dir / name / UNLOADED_MARKER).exists())
+        and (p.engine_models_dir / name).is_dir()
+        and not (honor_unloaded and (p.engine_models_dir / name / UNLOADED_MARKER).exists())
     ]
     if not promoted_names:
         return {'status': 'ok', 'reloaded': [], 'failed': []}
@@ -85,7 +85,7 @@ async def reload_promoted_models(
             # the tick (honor_unloaded) skipped every marked model, so it has no marker to clear
             # and runs on a read-only mount; only the explicit reload (the API) clears markers
             ok = await p._trigger_load(name, clear_marker=not honor_unloaded)
-        except TritonLoadError as exc:
+        except ModelLoadError as exc:
             logger.warning('reload_promoted_model_failed', name=name, error=str(exc))
             ok = False
         (reloaded if ok else failed).append(name)

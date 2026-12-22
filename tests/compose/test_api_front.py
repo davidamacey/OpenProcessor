@@ -59,7 +59,7 @@ def test_the_front_starts_after_the_python_api_is_healthy() -> None:
 def test_the_front_is_healthy_when_the_python_api_answers_through_it() -> None:
     check = _services()['api']['healthcheck']
     # Health is liveness: `/` is forwarded to the Python API and asks no dependency. `/ready`
-    # answers 503 until the Triton models are READY, which would leave a fresh install
+    # answers 503 until the served models are READY, which would leave a fresh install
     # "unhealthy" while it only loads them. The front's own `/live` would not reach the Python API.
     assert check['test'] == ['CMD', 'op-server', 'health', '--path', '/', '--timeout-s', '9']
     assert check['timeout'] == '10s'
@@ -194,5 +194,5 @@ def test_the_internal_listener_is_never_published() -> None:
             for port in svc.get('ports') or []:
                 text = str(port)
                 if name not in ('api', 'front'):
-                    continue  # Triton, the engine and the scale proxy use 8001 for their own ports
+                    continue  # the frame engine, the engine and the scale proxy use 8001 for their own ports
                 assert not re.search(r':8001(/|$)', text), (path.name, name, port)

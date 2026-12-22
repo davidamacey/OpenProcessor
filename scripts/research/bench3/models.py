@@ -26,13 +26,13 @@ from pathlib import Path
 from typing import Any
 
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.utils.http_download import sha256_file
 
 
 #: The v0.7.0 ONNX assets of the two face models carry the settings' default model names.
-SCRFD = TritonModelConfig.FACE_DETECT_MODEL
-ARCFACE = TritonModelConfig.ARCFACE_MODEL
+SCRFD = ServedModels.FACE_DETECT_MODEL
+ARCFACE = ServedModels.ARCFACE_MODEL
 
 
 #: ONNX asset name -> where the stacks' export steps read it (``scripts/lib/model_groups.sh``, group ``engines``).

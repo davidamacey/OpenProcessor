@@ -73,8 +73,8 @@ class ReindexEncoder(Encoder):
             space_key=space.space_key,
             target=space.target,
             space_build=(
-                EncoderBuild(version.triton_image_model, image_input_size(version.input_spec))
-                if version and version.triton_image_model
+                EncoderBuild(version.image_model, image_input_size(version.input_spec))
+                if version and version.image_model
                 else None
             ),
             served_build=served_build_for(space.target, encoder),

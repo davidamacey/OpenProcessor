@@ -15,8 +15,8 @@ from _fake_object_store import FakeObjectStore
 from _object_front_fake import install_object_front
 
 from integration.ingest_fakes import (
+    FakeModelPool,
     FakePEEncoder,
-    FakeTritonPool,
     curation_app,
     file_engine,
     jpeg_bytes,
@@ -56,7 +56,7 @@ def client(
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
     install_object_front(store, tmp_path, monkeypatch)
     with curation_app(
-        FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
+        FakeModelPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
     ) as c:
         yield c
 

@@ -14,7 +14,7 @@ import numpy as np
 
 from src.config import get_settings
 from src.config.frame_engine import frame_engine_url
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.clip_text_encoder import clip_text_encoder
 from src.services.core_encoder import install_encoder
 from src.services.models import residency
@@ -33,7 +33,7 @@ def _pe_text_encoder() -> 'PEEncoder':
     from src.clients.pe_encoder import PEEncoder  # imported late: it loads a tokenizer
 
     encoder = PEEncoder(
-        triton_pool=AppResources.async_triton_pool,
+        model_pool=AppResources.async_model_pool,
         make_room=residency.make_room_sync(frame_engine_url()),
     )
     encoder.warm_text_encoder()
@@ -87,8 +87,8 @@ async def refuse_text_model_off() -> None:
         RequestRejectedError: 409 ``model_disabled``, the core encoder's text tower is turned off.
     """
     model = (
-        TritonModelConfig.PE_TEXT_MODEL
+        ServedModels.PE_TEXT_MODEL
         if install_encoder().key == 'pe'
-        else TritonModelConfig.CLIP_TEXT_MODEL
+        else ServedModels.CLIP_TEXT_MODEL
     )
     residency.refuse_off([model], await residency.turned_off())

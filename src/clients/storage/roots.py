@@ -32,7 +32,7 @@ _ROOT_SETTINGS = {
 }
 # A project's bake-off results stay where 0.6.0 put them: ``<slug>/bakeoff_jobs/out/<job_id>``.
 BAKEOFF_RESULTS_LAYOUT = ('bakeoff_jobs', 'out')
-# Uploaded weights live on their own mount, not under the Triton model repository.
+# Uploaded weights live on their own mount, not under the served model repository.
 PYTORCH_MODELS_PART = 'pytorch_models'
 # A project's dataset-import and combine copies: ``source/project_state/<slug>/uploads/...``.
 UPLOADS_PART = 'uploads'

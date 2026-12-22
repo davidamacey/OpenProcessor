@@ -42,7 +42,7 @@ import numpy as np
 from src.clients import frame_engine
 from src.clients.model_residency import call_reloading, ensure_loaded
 from src.config.faces import faces_enabled
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.decode_route import UNREADABLE_PICTURE_STATUSES
@@ -72,7 +72,7 @@ from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
 from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
-from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
+from src.utils.affine import format_detections, inverse_letterbox_coords
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -95,16 +95,16 @@ DEFAULT_DETECTOR_SIZE = 640
 OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
 #: The line reader of the ``ocr`` branch (``export/plate_reader_source.py``, whose own copy of
-#: the numbers a test keeps equal to these): the Triton model, its input and its character classes.
+#: the numbers a test keeps equal to these): the served model, its input and its character classes.
 LINE_READER_MODEL = 'plate_reader'
 LINE_READER_HEIGHT = 64
 LINE_READER_WIDTH = 128
 LINE_READER_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'
 LINE_READER_PAD = '_'
-#: How long a detector's input size read from Triton is trusted.
+#: How long a detector's input size read from the frame engine is trusted.
 DETECTOR_SIZE_TTL_S = 30.0
-OCR_DETECTOR = TritonModelConfig.OCR_DET_MODEL
-OCR_RECOGNISER = TritonModelConfig.OCR_REC_MODEL
+OCR_DETECTOR = ServedModels.OCR_DET_MODEL
+OCR_RECOGNISER = ServedModels.OCR_REC_MODEL
 #: Engine statuses that mean the engine is busy, not that the photo is bad.
 _BUSY = frozenset({'gpu_memory'})
 #: Engine statuses that mean the photo is larger than the engine takes.
@@ -113,7 +113,7 @@ _TOO_LARGE = frozenset({'huge', 'over_budget'})
 
 @dataclass(frozen=True)
 class _Served:
-    """What a loaded model's Triton config says that the plan needs."""
+    """What a loaded model's frame engine config says that the plan needs."""
 
     input_size: int
     """A detector's square ``images`` size (:data:`DEFAULT_DETECTOR_SIZE` when dynamic or absent)."""
@@ -335,7 +335,7 @@ async def pose_spec(suppression: SuppressionSettings | None = None) -> wire.Pose
     Raises:
         UpstreamError: the engine cannot say what the model's input is.
     """
-    model = TritonModelConfig.POSE_MODEL
+    model = ServedModels.POSE_MODEL
     served = await _served_input(model)
     return wire.PoseSpec(
         model, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
@@ -375,7 +375,7 @@ async def _read_served(model_name: str) -> _Served:
 
 def forget_detector_size(model_name: str) -> None:
     """Drop the kept input size and max batch of ``model_name``: this process just loaded,
-    unloaded or reloaded it, so the next call reads what Triton now serves. Other processes keep
+    unloaded or reloaded it, so the next call reads what the frame engine now serves. Other processes keep
     theirs until :data:`DETECTOR_SIZE_TTL_S` ends."""
     _served.pop(model_name, None)
 
@@ -397,7 +397,7 @@ async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
     ``max_batch_size``.
 
     The engine sends a photo's faces (and boxes) in calls of ``faces.batch`` (``crop_embed.batch``)
-    and Triton refuses a call above the model's limit, which would fail ``face_embed``
+    and the frame engine refuses a call above the model's limit, which would fail ``face_embed``
     (``embed_crops``) and leave every face of a crowd photo without a vector. A smaller limit
     shrinks the calls; everything still goes out.
 
@@ -418,7 +418,7 @@ async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
 
 async def default_detector() -> wire.DetectorSpec:
     """The deployment's default detector (``YOLO_MODEL``) as the engine runs it."""
-    return await detector_spec(TritonModelConfig.YOLO_MODEL)
+    return await detector_spec(ServedModels.YOLO_MODEL)
 
 
 # --- the call ----------------------------------------------------------------------------------
@@ -433,7 +433,7 @@ def _engine_outage(exc: Exception) -> bool:
 
 
 def _branch_failed(answer: frame_engine.EngineAnswer) -> bool:
-    """The photo was decoded and a branch failed: Triton refuses a call to an unloaded model with
+    """The photo was decoded and a branch failed: the frame engine refuses a call to an unloaded model with
     ``NOT_FOUND`` (``has no available versions``), which the engine reports as that branch's failure."""
     return answer.status == wire.STATUS_OK and any(
         state != 'ok' for state, _ in answer.branches.values()
@@ -520,6 +520,7 @@ async def run(
     Raises:
         EngineUnavailableError: the engine is down, or busy past its deadline (the app answers
             503 with ``Retry-After``).
+        EngineControlError: the engine refused to load a model of the plan (the card is full).
         ImageRejectedError: the engine could not decode the picture, or refused its size.
     """
     from src.core.exceptions import EngineUnavailableError  # src.core imports this package
@@ -528,7 +529,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    await residency.prepare(plan_models(plan))
+    await residency.prepare_for_call(plan_models(plan))
     plan = await fit_batches(plan)
     try:
         decoded = await decode_input(photo)
@@ -635,7 +636,7 @@ def detection_result(eng: Engine, *, with_crops: bool = False) -> dict[str, Any]
 def detections(eng: Engine, model_name: str) -> list[dict[str, Any]]:
     """The formatted detections (normalized ``x1 y1 x2 y2``, ``confidence``, ``class``,
     ``class_name``) in the order of the engine's rows."""
-    return format_detections_from_triton(detection_result(eng), model_name=model_name)
+    return format_detections(detection_result(eng), model_name=model_name)
 
 
 def _text(value: Any) -> str:
@@ -703,7 +704,7 @@ def build_response(
         'num_detections': len(detections_),
         'status': 'success',
         'image': {'height': image_shape[0], 'width': image_shape[1]},
-        'model': {'name': model_name, 'backend': 'triton'},
+        'model': {'name': model_name, 'backend': 'frame_engine'},
     }
 
 
@@ -713,7 +714,7 @@ async def detect(
     """``/detect``, ``/detect/batch`` and ``POST /models/{name}/test``: the detector alone, with
     ``suppression`` for its floor, overlap threshold, class rule and row limit (``None``: the model's
     own). The engine applies them; the rows that come back are the answer."""
-    model = model_name or TritonModelConfig.YOLO_MODEL
+    model = model_name or ServedModels.YOLO_MODEL
     plan = engine_plan(['detect'], detector=await detector_spec(model, suppression))
     eng = await run_for_person(data, plan)
     return build_response(detections(eng, model), (eng.height, eng.width), model)

@@ -211,14 +211,14 @@ def validate_pytorch_model(file_path: Path) -> tuple[bool, str, dict[str, Any]]:
         return False, f'Validation error: {e}', {}
 
 
-TRITON_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
+SERVED_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_]{0,63}$')
 """The name becomes a file under pytorch_models/, a model directory and the worker's
 ``pt:name:batch`` argument, so it is a slug or nothing."""
 
 
-def check_triton_name(name: str) -> str:
-    """Return ``name`` if it is a Triton model slug, else raise ValueError."""
-    if not TRITON_NAME_RE.fullmatch(name):
+def check_served_name(name: str) -> str:
+    """Return ``name`` if it is a served model slug, else raise ValueError."""
+    if not SERVED_NAME_RE.fullmatch(name):
         msg = (
             f'Invalid model name {name!r}: use 1-64 lowercase letters, digits or underscores, '
             'starting with a letter or digit'
@@ -227,10 +227,10 @@ def check_triton_name(name: str) -> str:
     return name
 
 
-def generate_triton_name(filename: str, custom_name: str | None = None) -> str:
-    """Triton model name from ``custom_name`` or the file name, normalised then checked."""
+def generate_served_name(filename: str, custom_name: str | None = None) -> str:
+    """Served model name from ``custom_name`` or the file name, normalised then checked."""
     if custom_name:
-        return check_triton_name(custom_name.lower().replace('-', '_').replace(' ', '_'))
+        return check_served_name(custom_name.lower().replace('-', '_').replace(' ', '_'))
 
     stem = Path(filename).stem.lower().replace('-', '_').replace(' ', '_')
 
@@ -239,7 +239,7 @@ def generate_triton_name(filename: str, custom_name: str | None = None) -> str:
         if stem.endswith(suffix):
             stem = stem[: -len(suffix)]
 
-    return check_triton_name(stem)
+    return check_served_name(stem)
 
 
 class ExportWorkerUnavailableError(RuntimeError):
@@ -265,7 +265,7 @@ class StagedUpload:
         self.path.unlink(missing_ok=True)
 
 
-async def stage_uploaded_file(content: bytes, triton_name: str, suffix: str) -> StagedUpload:
+async def stage_uploaded_file(content: bytes, served_name: str, suffix: str) -> StagedUpload:
     """
     Check an uploaded file's structure and keep it next to its final path without replacing anything.
 
@@ -298,4 +298,4 @@ async def stage_uploaded_file(content: bytes, triton_name: str, suffix: str) -> 
     except Exception as e:
         tmp_path.unlink(missing_ok=True)
         raise ValueError(f'Failed to save file: {e}') from e
-    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{triton_name}{suffix}')
+    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{served_name}{suffix}')

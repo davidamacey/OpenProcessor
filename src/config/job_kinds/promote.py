@@ -1,6 +1,6 @@
-"""Job kinds of the `promote` family: a trained model going live in Triton (02b section 2.1).
+"""Job kinds of the `promote` family: a trained model going live in the frame engine (02b section 2.1).
 
-The promote builds the TensorRT engine of the trained ONNX (the Triton image serves TensorRT
+The promote builds the TensorRT engine of the trained ONNX (the frame engine image serves TensorRT
 plans only), so it runs on ``gpu_export``, in the export image that carries TensorRT.
 """
 
@@ -20,6 +20,6 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=3 * 3600 + 900,
         max_queue_wait_s=24 * 3600,
         exclusive_group='promote',
-        exclusive_scope='triton_name',
+        exclusive_scope='served_name',
     ),
 )

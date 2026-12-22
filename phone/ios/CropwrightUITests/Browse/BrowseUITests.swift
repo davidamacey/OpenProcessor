@@ -43,7 +43,7 @@ final class BrowseUITests: CropwrightUITestCase {
     XCTAssertTrue(firstTile(app).waitForExistence(timeout: 20), "the album's photo")
     app.navigationBars.buttons.firstMatch.tap()
     app.buttons["albums.favourites"].tap()
-    XCTAssertTrue(element(app, "No favourites yet").waitForExistence(timeout: 15), "no favourites yet")
+    XCTAssertTrue(element(app, "No favorites yet").waitForExistence(timeout: 15), "no favorites yet")
   }
 
   func testViewerTogglesTheHeartShowsTheOriginalAndTheInfo() {
@@ -52,10 +52,10 @@ final class BrowseUITests: CropwrightUITestCase {
     firstTile(app).tap()
     let heart = app.buttons["viewer.favourite"]
     XCTAssertTrue(heart.waitForExistence(timeout: 15), "the viewer opens")
-    XCTAssertEqual(heart.label, "Add to favourites")
+    XCTAssertEqual(heart.label, "Add to favorites")
     heart.tap()
     let marked = expectation(
-      for: NSPredicate(format: "label == %@", "Remove from favourites"), evaluatedWith: heart)
+      for: NSPredicate(format: "label == %@", "Remove from favorites"), evaluatedWith: heart)
     wait(for: [marked], timeout: 15)
     let original = app.buttons["viewer.original"]
     XCTAssertTrue(original.waitForExistence(timeout: 15), "the original is offered")
@@ -78,6 +78,64 @@ final class BrowseUITests: CropwrightUITestCase {
     XCTAssertTrue(close.waitForExistence(timeout: 10), "the viewer is open")
     waitUntilGone(close, timeout: 40)
     XCTAssertTrue(element(app, "No photos yet").waitForExistence(timeout: 15), "the grid shows the library is empty")
+  }
+
+  func testAFailedFavoriteSaysWhyUntilTheNextAct() {
+    fillTheStore()
+    let app = launch(stubTabs("offline"), reset: false)
+    openViewer(app)
+    app.buttons["viewer.favourite"].tap()
+    let issue = element(app, "viewer.issue")
+    XCTAssertTrue(issue.waitForExistence(timeout: 15), "the heart that did nothing says why")
+    XCTAssertEqual(issue.label, "You are offline. Photos you opened before are still here.")
+    app.buttons["viewer.info"].tap()
+    let close = app.buttons["info.close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 15))
+    close.tap()
+    waitUntilGone(issue)
+  }
+
+  func testAnUnreadableCoverSaysSoAndOffersTryAgain() {
+    fillTheStore()
+    let app = launch(stubTabs("offline"), reset: false)
+    openViewer(app)
+    let failure = element(app, "viewer.cover.failure")
+    XCTAssertTrue(failure.waitForExistence(timeout: 20), "a photo that stays covered says why")
+    let retry = app.buttons["viewer.cover.retry"]
+    XCTAssertTrue(retry.exists)
+    let said = app.staticTexts.matching(NSPredicate(format: "label == %@", failure.label))
+    XCTAssertEqual(said.count, 1, "the cover and the picture failed alike: said once")
+    retry.tap()
+    XCTAssertTrue(failure.waitForExistence(timeout: 15), "still offline, still said")
+  }
+
+  func testTheInfoSheetShowsWhatThePhonesRead() {
+    let app = launch(stubTabs("full"))
+    openViewer(app)
+    app.buttons["viewer.info"].tap()
+    XCTAssertTrue(element(app, "info.list").waitForExistence(timeout: 15))
+    let hint = element(app, "info.hint")
+    var swipes = 0
+    while !hint.exists && swipes < 8 {
+      app.swipeUp()
+      swipes += 1
+    }
+    XCTAssertTrue(hint.exists, "the served reading of a phone")
+    XCTAssertEqual(hint.label, "Labels from the phone · Anna's iPhone · Vision, iOS 26.1")
+  }
+
+  func testARefusedCameraSaysSoAndOffersSettingsAndTheTypedAddress() {
+    let app = launch(["-stub", "full", "-stub-camera", "denied"])
+    let scan = app.buttons["connect.scan"]
+    XCTAssertTrue(scan.waitForExistence(timeout: 15))
+    scan.tap()
+    XCTAssertTrue(element(app, "scan.denied").waitForExistence(timeout: 10), "not a black screen")
+    XCTAssertTrue(app.buttons["scan.settings"].exists)
+    let typed = app.buttons["scan.type"]
+    XCTAssertTrue(typed.exists)
+    typed.tap()
+    XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 10))
+    waitUntilGone(typed)
   }
 
   /// Ten thousand tiles scrolled fast; the signpost metric is recorded, no bar is set.

@@ -10,7 +10,7 @@ before the confidence floor. Each model is ``NAME:uint8`` (engine scales in the
 graph), ``NAME:fp32`` (this script divides by 255) or ``NAME:gpu_decode`` (detector NAME run by
 the ingest GPU decode, the frame engine at ``--engine-url``: it takes the encoded file, decodes and
 letterboxes on the GPU and returns the detector rows with its letterbox). Needs ``tritonclient``,
-``pillow`` and ``numpy`` (the API image has them); read-only against Triton.
+``pillow`` and ``numpy`` (the API image has them); read-only against the frame engine.
 
     python scripts/bench/detector_capture.py --url 127.0.0.1:4961 \\
         --manifest scripts/datasets/manifests/coco_bench_2000.json \\
@@ -53,7 +53,7 @@ def fused_detections(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarr
 def detect_letterbox(
     img: Image.Image, size: int, *, scaleup: bool
 ) -> tuple[np.ndarray, float, tuple[float, float]]:
-    """``POST /detect``'s preprocessing (``triton_client.infer_fused_detector``): the
+    """``POST /detect``'s preprocessing (``model_client.infer_fused_detector``): the
     Ultralytics ``LetterBox`` (cv2 resize, fill 114) with ``scaleup`` as given, and the scale
     and pad that method reports. ``scaleup=False`` is the product; ``True`` is the ingest-like
     arm that D-35 weighs; nothing else differs."""
@@ -181,7 +181,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument('--url', required=True, help='Triton gRPC host:port')
+    p.add_argument('--url', required=True, help='Frame engine gRPC host:port')
     p.add_argument('--engine-url', help='frame engine gRPC host:port (the gpu_decode models)')
     p.add_argument('--manifest', required=True)
     p.add_argument('--images', required=True)

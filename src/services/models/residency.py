@@ -16,7 +16,7 @@ import time
 from typing import TYPE_CHECKING
 
 from src.clients import engine_control, model_residency
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.exceptions import RequestRejectedError
 from src.domain import model_sets
 from src.schemas.curation.config_common import ResidentModel, error_body
@@ -60,7 +60,7 @@ async def resident_models(keep: Collection[str]) -> list[ResidentModel]:
         elif rules.in_use(use.last_inference_ms, time.time()):
             held_by = 'in_use'
         size = None if memory is None else memory.model_bytes.get(name)
-        entry = model_sets.entry_of(name, encoder=TritonModelConfig.CORE_ENCODER)
+        entry = model_sets.entry_of(name, encoder=ServedModels.CORE_ENCODER)
         held.append(
             ResidentModel(
                 name=name,
@@ -101,12 +101,25 @@ def refuse_off(models: Iterable[str], off: Collection[str]) -> None:
         raise RequestRejectedError(409, error_body('model_disabled', message, model=named))
 
 
-async def prepare(
-    models: Iterable[str], *, keep: Collection[str] = (), off: Collection[str] = ()
-) -> list[str]:
+async def prepare(models: Iterable[str], *, keep: Collection[str] = ()) -> list[str]:
     """Each of ``models`` READY on the engine; the names that were loaded. None of them, and none of ``keep``,
-    is unloaded to make room for another. A load that fails raises. A caller that names a model for a person
-    passes ``off`` (:func:`turned_off`): one of those is refused and nothing is loaded."""
-    wanted = tuple(models)
-    refuse_off(wanted, off)
-    return await model_residency.load_unloaded(wanted, keep=keep, make_room=make_room)
+    is unloaded to make room for another. A load that fails raises. It does not ask which models
+    are off: a call for a person is refused before it (:func:`refuse_off`), a job leaves their stages out at its start."""
+    return await model_residency.load_unloaded(tuple(models), keep=keep, make_room=make_room)
+
+
+async def prepare_for_call(models: Iterable[str]) -> list[str]:
+    """:func:`prepare` for a call that is about to run on the engine.
+
+    Raises:
+        EngineUnavailableError: the engine could not be asked (it is down).
+        EngineControlError: it refused a load (the card is full).
+    """
+    from src.core.exceptions import EngineUnavailableError  # src.core imports this package
+
+    try:
+        return await prepare(models)
+    except engine_control.EngineControlError as exc:
+        if exc.refused:
+            raise
+        raise EngineUnavailableError('the image engine did not answer') from exc

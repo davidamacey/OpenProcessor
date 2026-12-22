@@ -632,8 +632,9 @@ ENV RUSTUP_TOOLCHAIN=1.100.0
 WORKDIR /repo
 COPY engine /repo/engine
 # Two cache mounts (Dockerfile reference, "RUN --mount=type=cache": id, sharing; the mount options take
-# ARG expansion): the registry (crates are content-addressed, so a shared locked cache is safe) and the
-# target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by
+# ARG expansion): the registry (one per image: cargo locks it with a file outside the mount, so
+# two builds must not write one registry at once, and one shared locked mount makes the images wait for each
+# other) and the target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by
 # several checkouts reused newer artifacts in an older one (unresolved import op_media::motion_photo).
 # The target cache id therefore carries CARGO_CACHE_SCOPE, one value per build line (compose build.args,
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
@@ -641,7 +642,7 @@ COPY engine /repo/engine
 # rebuild and only registry crates come from the cache: cargo freshness is by mtime and a `git archive` export
 # has commit-time mtimes (the reason is written out in docker/frame-engine/Dockerfile).
 ARG CARGO_CACHE_SCOPE=default
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+RUN --mount=type=cache,id=cargo-registry-op-print,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-print,target=/repo/engine/target,sharing=locked \
     find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked --manifest-path engine/Cargo.toml -p op_print \
@@ -680,7 +681,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ARG CARGO_CACHE_SCOPE=default
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+RUN --mount=type=cache,id=cargo-registry-op-server-api,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-op-server-api,target=/repo/engine/target,sharing=locked \
     find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked --manifest-path engine/Cargo.toml -p op_server \

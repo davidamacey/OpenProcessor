@@ -2,7 +2,7 @@
 
 The release binary runs ``--pipeline stub`` (no GPU, no model server), and ``tritonclient`` drives
 it the way the API's text callers and the detector and face callers do (``src/clients/pe_text_backends.py``, ``src/clients/
-triton_client.py``): int64 token ids in the raw binary layout, float32 embeddings back. The stub
+model_client.py``): int64 token ids in the raw binary layout, float32 embeddings back. The stub
 answers each row with ``(sum of the row's bytes + column) % 97 / 97``, so a changed or reordered
 byte shows in the answer. The table, the messages and the order of the checks are
 ``tensor_models``, ``tensor_request_rules`` and ``tensor_check_order`` of
@@ -24,7 +24,7 @@ import pytest_asyncio
 from tritonclient.grpc import InferenceServerClient, InferInput, InferRequestedOutput, aio
 from tritonclient.utils import InferenceServerException
 
-from src.clients.pe_text_backends import TritonTextBackend, trim_text_tokens
+from src.clients.pe_text_backends import FrameEngineTextBackend, trim_text_tokens
 
 
 if TYPE_CHECKING:
@@ -92,13 +92,13 @@ async def test_the_clip_tower_takes_77_tokens_and_the_outputs_filter_applies(cli
 
 
 async def test_the_api_text_backend_gets_its_embeddings_through_the_engine(client: Any) -> None:
-    """``TritonTextBackend.encode`` is the caller: it trims the padding, sends int64 ``[B, T]``."""
+    """``FrameEngineTextBackend.encode`` is the caller: it trims the padding, sends int64 ``[B, T]``."""
     padded = np.zeros((2, 32), dtype=np.int64)
     padded[0, :4] = [49406, 320, 1125, 49407]
     padded[1, :3] = [49406, 2368, 49407]
     sync = InferenceServerClient(client.engine.target)
     try:
-        backend = TritonTextBackend(lambda: sync)
+        backend = FrameEngineTextBackend(lambda: sync)
         got = await asyncio.to_thread(backend.encode, trim_text_tokens(padded))
     finally:
         sync.close()
@@ -189,7 +189,7 @@ def stub_rows(batch: np.ndarray, width: int) -> np.ndarray:
 
 
 async def test_a_detector_takes_uint8_planes_and_answers_its_300_padded_rows(client: Any) -> None:
-    """What ``triton_trt`` and the incumbent comparison send: ``images`` UINT8, ``output0`` back."""
+    """What ``frame_engine_trt`` and the incumbent comparison send: ``images`` UINT8, ``output0`` back."""
     images = planes(2, 640, 640)
     inp = InferInput('images', list(images.shape), 'UINT8')
     inp.set_data_from_numpy(images)

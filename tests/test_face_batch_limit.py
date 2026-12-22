@@ -2,7 +2,7 @@
 the loaded model's own ``max_batch_size``, so every face and box of a photo gets its vector whatever
 the count.
 
-The plan asks for ``FACE_BATCH`` faces and ``CROP_BATCH`` crops per call; Triton refuses a call above
+The plan asks for ``FACE_BATCH`` faces and ``CROP_BATCH`` crops per call; the frame engine refuses a call above
 the loaded model's ``max_batch_size`` (a deployment's GPU profile sets it for ArcFace and the
 MobileCLIP image encoder: 16 on the small and minimal profiles), and the engine then fails
 ``face_embed`` or ``embed_crops`` for the whole photo. Both callers of the engine
@@ -41,7 +41,7 @@ class _Answer:
 
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
-    """Triton answers ``served['config']`` for any model; the memo starts and ends empty."""
+    """The frame engine answers ``served['config']`` for any model; the memo starts and ends empty."""
     state: dict[str, Any] = {'config': {'max_batch_size': 16}, 'asked': []}
 
     async def config(_self: object, name: str) -> dict[str, Any] | None:
@@ -106,7 +106,7 @@ async def test_the_plans_face_batch_never_exceeds_the_loaded_models_max_batch_si
 
 
 @pytest.mark.asyncio
-async def test_a_plan_without_faces_asks_triton_nothing(served: dict[str, Any]) -> None:
+async def test_a_plan_without_faces_asks_frame_engine_nothing(served: dict[str, Any]) -> None:
     plan = engine_inference.engine_plan(['embed_frame'])
 
     assert await engine_inference.fit_batches(plan) is plan
@@ -158,7 +158,7 @@ async def test_the_ingest_call_sends_the_engine_the_fitted_batch(
 
 
 @pytest.mark.asyncio
-async def test_the_ingest_call_reports_a_model_it_cannot_size_instead_of_sending_a_batch_triton_may_refuse(
+async def test_the_ingest_call_reports_a_model_it_cannot_size_instead_of_sending_a_batch_frame_engine_may_refuse(
     served: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sent = _sent_plans(monkeypatch)

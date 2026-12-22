@@ -172,7 +172,7 @@ def test_baseline_models_per_profile_and_run_lookup(
         'class_map': None,
         'backend_options': {},
         'training_data': 'COCO',
-        'triton_model': None,
+        'served_model': None,
     }
     for bad in ('license_plate', 'nope', '../../etc/x.json'):
         r = client.get(

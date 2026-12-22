@@ -29,11 +29,20 @@ final class StatusTracker {
     lastError = defaults.string(forKey: Key.error)
   }
 
+  /// The error of an earlier pass goes with one that went well.
+  func passed() {
+    lastError = nil
+    defaults.removeObject(forKey: Key.error)
+  }
+
   func finished(at date: Date) {
     lastBackup = date
-    lastError = nil
     defaults.set(date, forKey: Key.backup)
-    defaults.removeObject(forKey: Key.error)
+  }
+
+  /// Everything said of a library that is left, so that none of it shows for, or is reported to, the next one.
+  static func forget(in defaults: UserDefaults) {
+    for key in [Key.backup, Key.report, Key.label, Key.error] { defaults.removeObject(forKey: key) }
   }
 
   func failed(_ sentence: String) {
@@ -78,7 +87,7 @@ final class Heartbeat {
     let last = [controller.tracker.lastReported, lastTry].compactMap { $0 }.max()
     if let last, now.timeIntervalSince(last) < Self.interval { return false }
     lastTry = now
-    await controller.report(CancelToken())
+    await controller.report(controller.ending)
     return true
   }
 

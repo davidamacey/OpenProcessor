@@ -101,7 +101,7 @@ def evaluate_promote_gate(eval_block: dict[str, Any] | None) -> list[PromoteGate
         # A non-numeric metric (null, string, missing) is a gate FAILURE,
         # not a skip — an unreadable eval is exactly the case the gate
         # exists to catch. isinstance(x, bool) is deliberately not
-        # excluded from the numeric check for precision since Triton/trainer
+        # excluded from the numeric check for precision since the frame engine/trainer
         # never emits bool there; support uses `int` so a JSON `true`/`false`
         # would (correctly) still gate-fail on the < comparison below it if
         # it ever slipped through as a bool.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from src.app.resources import job_triton_pool
+from src.app.resources import job_model_pool
 from src.config.video_engine import VideoEngineSettings
 from src.domain.video_analysis import COPY_FAILED, COPY_FAILED_PARAM
 from src.services import engine_inference
@@ -12,7 +12,7 @@ from src.services.jobs.bound import bound_job_project
 from src.services.library.video.analyse_choice import Refusal, resolve_run
 from src.services.library.video.analyse_job import ENGINE_CLIENT, analyse, refuse_choice
 from src.services.library.video.analyse_ports import open_db, open_ports
-from src.services.models.job_pool import triton_pool_for_job
+from src.services.models.job_pool import model_pool_for_job
 from src.tasks.runtime.context import JobResult
 
 
@@ -36,7 +36,7 @@ async def run_job(ctx: JobContext) -> JobResult | Paused | Yield:
     if VideoEngineSettings.from_env().analyse == 'off':
         return JobResult({'skipped': 'video analysis is off on this server'})
     async with bound_job_project(ctx) as project:
-        with job_triton_pool(await triton_pool_for_job(ctx)):
+        with job_model_pool(await model_pool_for_job(ctx)):
             opened = await open_db(ctx, project)
             if opened is None:
                 return JobResult({'skipped': 'the video is gone'})

@@ -443,7 +443,7 @@ ValidationCode = Literal[
     'detector_model_not_shared',
     'detector_model_other_project',
     'detector_model_classes_unmapped',
-    'triton_unreachable',
+    'frame_engine_unreachable',
     'no_candidate_source',
     'segmenter_prompt_empty',
     'segmenter_prompt_too_long',

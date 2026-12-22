@@ -12,7 +12,7 @@ detector isn't a stall" semantics), but `/models/status` showed a flat red
 indistinguishable from a real regression (present in the frame engine's
 repository index but failed to load).
 
-Fix: `_build_triton_entry` gains an `optional` flag; `models_status()` sets
+Fix: `_build_served_entry` gains an `optional` flag; `models_status()` sets
 it True only for the active profile's region detector when a segmenter is
 also configured. When optional and the model is entirely absent from the
 engine's repository index, status is the new `not_installed` value

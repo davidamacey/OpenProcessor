@@ -22,7 +22,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.bench.suite_report import fmt, table
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 def point_key(point: str) -> tuple[int, int]:
@@ -50,7 +50,7 @@ def sweep_table(doc: dict[str, Any], gpu: str, mode: str = 'upload') -> str:
                 f'{sorted(api_cores)[len(api_cores) // 2]:.1f}',
                 fmt(s.get('host_busy_pct'), 0),
                 fmt(s.get(f'gpu{gpu}_sm_mhz_mean'), 0),
-                fmt(s.get(f'engine_{TritonModelConfig.PE_IMAGE_MODEL}_mean_batch'), 1),
+                fmt(s.get(f'engine_{ServedModels.PE_IMAGE_MODEL}_mean_batch'), 1),
                 fmt(s.get('load_avg_1m'), 0),
             ]
         )

@@ -279,7 +279,7 @@ class ProcessingView(_Wire):
 
 
 MAX_MODEL_NAME_CHARS = 64
-"""A model name is a slug of 1 to 64 characters (``TRITON_NAME_RE`` in ``src/services/models/model_export.py``)."""
+"""A model name is a slug of 1 to 64 characters (``SERVED_NAME_RE`` in ``src/services/models/model_export.py``)."""
 MAX_CLASS_NAME_CHARS = 128
 """As a class name in ``src/schemas/curation/images.py``."""
 MAX_CLASSES = 5000

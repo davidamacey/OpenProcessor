@@ -4,7 +4,7 @@ difference of a re-run, a person's removal, group mode and the detail answers.
 The vectors are made up on the axes of the library's frame space (a photo on axis 0 is "beach", on axis 1
 "snow"), the phrase vectors likewise, so every cosine is known: 1.0 on the same axis, 0.0 on another.
 The build is driven through :func:`src.services.library.meanings.build.build_batch` with a hand-made
-:class:`~src.services.library.meanings.build.Run` (the text encoder is Triton's, which this tier has not).
+:class:`~src.services.library.meanings.build.Run` (the text encoder is the frame engine's, which this tier has not).
 """
 
 from __future__ import annotations
@@ -128,8 +128,8 @@ class Lab:
             dim=self.dim,
             model_key='test_encoder',
             model_version=1,
-            triton_image_model=None,
-            triton_text_model=None,
+            image_model=None,
+            text_model=None,
             vector_table=self.space.vector_table,
             input_size=None,
         )

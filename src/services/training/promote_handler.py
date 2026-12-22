@@ -8,7 +8,7 @@ image registers this handler with its builder (``export/promote_tasks.py``). The
 (httpx, the ONNX tools) stay inside the handler so importing this module loads none of them.
 
 The phases the promoter reports (``exporting``, ``building``, ``loading``, ``warming``) become
-``progress.stage`` values; cancel is checked before the work starts (the build and the Triton
+``progress.stage`` values; cancel is checked before the work starts (the build and the model
 load are not interruptible without leaving a half-placed model; a failure rolls back).
 """
 

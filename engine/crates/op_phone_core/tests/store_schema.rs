@@ -5,6 +5,8 @@
     reason = "clippy.toml allows unwrap only inside #[test] functions; the helpers of the migration test panic on a broken fixture"
 )]
 
+use op_phone_core::store::assets::{self, AssetKey, AssetState, ResourceKind};
+use op_phone_core::store::counts::backup_counts;
 use op_phone_core::store::schema::{CURRENT_VERSION, MIGRATIONS};
 use op_phone_core::store::{Store, StoreError};
 
@@ -33,6 +35,7 @@ fn a_new_store_has_the_tables_and_the_current_version() {
             "album_members",
             "albums",
             "checkpoints",
+            "freeing",
             "hint_queue",
             "local_assets",
             "photos",
@@ -311,8 +314,9 @@ fn a_version_8_file_gains_the_hinted_mark_with_every_asset_kept_unread() {
         }
         conn.pragma_update(None, "user_version", 8).unwrap();
         conn.execute(
-            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms, image_id, state)
-             VALUES ('a', 'photo', 1, 10, 100, 'img-a', 'uploaded')",
+            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms, image_id,
+                                       sha256, state)
+             VALUES ('a', 'photo', 1, 10, 100, 'img-a', 'sha-a', 'uploaded')",
             [],
         )
         .unwrap();
@@ -329,4 +333,99 @@ fn a_version_8_file_gains_the_hinted_mark_with_every_asset_kept_unread() {
     assert_eq!(hinted, None, "an asset is unread until the reader marks it");
     let listed = op_phone_core::store::hint_assets::uploaded_assets(store.conn(), None, 5).unwrap();
     assert_eq!(listed.items.len(), 1);
+}
+
+#[test]
+fn a_version_10_file_gains_the_list_of_photos_being_freed_with_every_asset_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v10.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        for script in &MIGRATIONS[..10] {
+            conn.execute_batch(script).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 10).unwrap();
+        conn.execute(
+            "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms, image_id, state)
+             VALUES ('a', 'photo', 1, 10, 100, 'img-a', 'verified')",
+            [],
+        )
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert_eq!(count(&store, "freeing"), 0);
+    assert_eq!(count(&store, "local_assets"), 1);
+}
+
+/// A late answer to the file before an edit left the edited photo held and without a hash; a
+/// store of any version before the repair can hold such rows.
+#[test]
+fn a_photo_whose_edit_was_taken_for_backed_up_is_read_and_sent_after_the_update() {
+    for version in [9_usize, 10, 11] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stuck.sqlite");
+        {
+            let conn = rusqlite::Connection::open(&path).unwrap();
+            for script in &MIGRATIONS[..version] {
+                conn.execute_batch(script).unwrap();
+            }
+            conn.pragma_update(None, "user_version", i64::try_from(version).unwrap())
+                .unwrap();
+            for (name, state, sha256, deleted) in [
+                ("present", "present", None, None),
+                ("uploaded", "uploaded", None, None),
+                ("verified", "verified", None, None),
+                ("absent", "absent", None, None),
+                ("hashed", "hashed", None, None),
+                ("whole", "verified", Some("sha"), None),
+                ("gone", "verified", None, Some(5)),
+                ("erased", "server_deleted", None, None),
+            ] {
+                conn.execute(
+                    "INSERT INTO local_assets (local_ref, resource_kind, modified_ms, size, created_ms, image_id,
+                                               imohash, sha256, state, local_deleted_ms, last_error)
+                     VALUES (?1, 'photo', 2, 10, 100, 'img-' || ?1, 'imo', ?2, ?3, ?4, 'old')",
+                    rusqlite::params![name, sha256, state, deleted],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO uploads (local_ref, resource_kind, state) VALUES (?1, 'photo', 'done')",
+                    [name],
+                )
+                .unwrap();
+            }
+        }
+        let store = Store::open(&path).unwrap();
+
+        let to_read: Vec<_> = assets::to_export(store.conn(), 0, 50)
+            .unwrap()
+            .into_iter()
+            .map(|row| {
+                let bare = (row.image_id, row.imohash, row.last_error);
+                assert_eq!(bare, (None, None, None), "{}", row.key.local_ref);
+                row.key.local_ref
+            })
+            .collect();
+        assert_eq!(
+            to_read,
+            ["verified", "uploaded", "present", "hashed", "absent"],
+            "from version {version}"
+        );
+        assert_eq!(count(&store, "uploads"), 3, "only the others keep theirs");
+        let counts = backup_counts(store.conn()).unwrap();
+        assert_eq!((counts.waiting, counts.backed_up), (5, 2));
+        let key = |name: &str| AssetKey {
+            local_ref: name.into(),
+            kind: ResourceKind::Photo,
+        };
+        for (name, state) in [
+            ("whole", AssetState::Verified),
+            ("gone", AssetState::Verified),
+            ("erased", AssetState::ServerDeleted),
+        ] {
+            let kept = assets::get(store.conn(), &key(name)).unwrap().unwrap();
+            assert_eq!(kept.state, state, "{name}");
+            assert_eq!(kept.image_id, Some(format!("img-{name}")));
+        }
+    }
 }

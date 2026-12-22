@@ -33,10 +33,26 @@ struct LeftToBackUpList: View {
       }
     }
     .navigationTitle("Left to back up")
-    .task {
-      loadMore()
+    .task { loadMore() }
+    .onChange(of: controller.status?.waiting) { readAgain() }
+    .task(id: items.map(\.localRef)) {
+      guard items.contains(where: { identifiers[$0.localRef] == nil }) else { return }
       identifiers = await controller.parts.scanner.allReferences()
     }
+  }
+
+  /// The queue changed: the pages shown are read again from the start, as many as were on screen.
+  private func readAgain() {
+    var fresh: [WaitingItem] = []
+    var after: String?
+    repeat {
+      guard let page = controller.leftPage(after: after) else { return }
+      fresh += page.items
+      after = page.next
+    } while after != nil && fresh.count < items.count
+    items = fresh
+    next = after
+    loaded = true
   }
 
   private func loadMore() {
@@ -56,7 +72,11 @@ struct LeftToBackUpList: View {
   }
 
   static func dateWords(_ createdMs: Int64) -> String {
-    Date(timeIntervalSince1970: TimeInterval(createdMs) / 1000).formatted(date: .abbreviated, time: .shortened)
+    dateWords(Date(timeIntervalSince1970: TimeInterval(createdMs) / 1000))
+  }
+
+  static func dateWords(_ date: Date) -> String {
+    date.formatted(date: .abbreviated, time: .shortened)
   }
 }
 
@@ -64,19 +84,17 @@ extension WaitingItem {
   fileprivate var rowID: String { localRef + "/" + kind.word }
 }
 
-/// The resources that keep failing, each with its reason (the server's sentence, or this app's words).
+/// The resources that keep failing: which file each is, why (the server's sentence, or this app's words) and
+/// when it is tried again. A picture and a date show while the photo is still on this iPhone.
 struct FailedList: View {
   let controller: BackupController
+  @State private var identifiers: [String: String] = [:]
+  @State private var taken: [String: Date] = [:]
 
   var body: some View {
     List {
-      ForEach(Array(controller.failures.enumerated()), id: \.offset) { _, failure in
-        Label {
-          Text(verbatim: FailureWords.sentence(of: failure))
-        } icon: {
-          Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
-        }
-        .accessibilityIdentifier("backup.failed.row")
+      ForEach(controller.failures, id: \.rowID) { failure in
+        row(failure)
       }
       if controller.moreFailures != nil {
         Button("Show more") { controller.loadMoreFailures() }
@@ -88,7 +106,42 @@ struct FailedList: View {
       }
     }
     .navigationTitle("Not backed up yet")
+    .task(id: controller.failures.map(\.localRef)) { await resolve() }
   }
+
+  private func row(_ failure: BackupFailure) -> some View {
+    HStack(spacing: 12) {
+      LocalThumbnail(identifier: identifiers[failure.localRef])
+      VStack(alignment: .leading, spacing: 2) {
+        Text(LeftToBackUpList.kindWords(failure.kind))
+        if let date = taken[failure.localRef] {
+          Text(LeftToBackUpList.dateWords(date)).font(.footnote).foregroundStyle(.secondary)
+        }
+        Text(verbatim: FailureWords.sentence(of: failure)).font(.footnote)
+        if let next = FailureWords.nextTry(of: failure, now: controller.parts.clock()) {
+          Text(verbatim: next).font(.footnote).foregroundStyle(.secondary)
+        }
+      }
+    }
+    .accessibilityElement(children: .combine)
+    .accessibilityIdentifier("backup.failed.row")
+  }
+
+  /// The photos behind the rows not yet resolved, a page of rows at a time.
+  private func resolve() async {
+    let unknown = controller.failures.map(\.localRef).filter { identifiers[$0] == nil }
+    guard !unknown.isEmpty else { return }
+    let scanner = controller.parts.scanner
+    let all = await scanner.allReferences()
+    let found = all.filter { unknown.contains($0.key) }
+    let dates = await scanner.takenDates(of: found)
+    identifiers.merge(found) { _, new in new }
+    taken.merge(dates) { _, new in new }
+  }
+}
+
+extension BackupFailure {
+  fileprivate var rowID: String { localRef + "/" + kind.word }
 }
 
 /// The picture of a file still on this iPhone, a small one read from PhotoKit; a grey square while it loads

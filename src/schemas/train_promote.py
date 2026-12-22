@@ -5,18 +5,20 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+from src.schemas.renamed_fields import refuse_renamed_fields
 
 
 class PromoteRequest(BaseModel):
     """Body for ``POST {api_prefix}/train/promote/{job_id}``."""
 
-    triton_name: str = Field(
+    served_name: str = Field(
         ...,
         description=(
-            'Desired Triton model name (lowercase letters, digits, underscore, hyphen). The model is served as '
-            '`<project>__<triton_name>` (no prefix for `default`); the final name is returned as '
-            '`triton_name` in the promote result and job status.'
+            'Desired served model name (lowercase letters, digits, underscore, hyphen). The model is served as '
+            '`<project>__<served_name>` (no prefix for `default`); the final name is returned as '
+            '`served_name` in the promote result and job status.'
         ),
         min_length=1,
         max_length=64,
@@ -25,7 +27,7 @@ class PromoteRequest(BaseModel):
         default=8,
         ge=1,
         le=64,
-        description='Triton dynamic-batch upper bound. Must match what the '
+        description='Frame engine dynamic-batch upper bound. Must match what the '
         'ONNX export was done with (default 8).',
     )
     input_size: int = Field(
@@ -36,7 +38,7 @@ class PromoteRequest(BaseModel):
     )
     overwrite: bool = Field(
         default=False,
-        description='If a Triton model with this name exists, delete it first.',
+        description='If a served model with this name exists, delete it first.',
     )
     force: bool = Field(
         default=False,
@@ -46,14 +48,19 @@ class PromoteRequest(BaseModel):
         ),
     )
 
+    @model_validator(mode='before')
+    @classmethod
+    def _a_renamed_field_names_its_replacement(cls, data: Any) -> Any:
+        return refuse_renamed_fields(data)
+
 
 class PromoteResponse(BaseModel):
     job_id: str
-    triton_name: str
+    served_name: str
     onnx_path: str
     config_path: str
     labels_path: str
-    triton_loaded: bool
+    frame_engine_loaded: bool
     force_used: bool = False
     gate_report: dict[str, Any] | None = None
     lineage_stamped: bool = False
@@ -71,7 +78,7 @@ class PromoteJobStatus(BaseModel):
 
     promote_id: str
     job_id: str
-    triton_name: str
+    served_name: str
     status: Literal['queued', 'exporting', 'loading', 'building', 'warming', 'done', 'failed']
     error: str | None = None
     result: PromoteResponse | None = None

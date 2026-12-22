@@ -32,6 +32,18 @@ object AssetRef {
       .joinToString("") { "%02x".format(it) }
 }
 
+private const val MILLIS_PER_SECOND = 1000L
+
+/** The item as the core lists it; the core tells an edit by the date and the size. */
+fun MediaItem.toLocalResource() =
+  LocalResource(
+    localRef = AssetRef.of(this),
+    kind = if (kind == MediaKind.Image) ResourceKind.PHOTO else ResourceKind.VIDEO,
+    modifiedMs = modifiedSeconds * MILLIS_PER_SECOND,
+    size = size.coerceAtLeast(0).toULong(),
+    createdMs = if (takenMillis > 0) takenMillis else addedSeconds * MILLIS_PER_SECOND,
+  )
+
 /** What one scan did. */
 data class ScanReport(
   val full: Boolean,
@@ -87,7 +99,7 @@ class MediaScanner(
               if (rowsRead.isEmpty()) break
               val chunk = rowsRead.filter(scope::contains)
               if (chunk.isEmpty()) continue
-              val summary = core.list(chunk.map { resource(it) })
+              val summary = core.list(chunk.map { it.toLocalResource() })
               seen += chunk
               report =
                 report.copy(
@@ -148,17 +160,7 @@ class MediaScanner(
 
   private fun mountedVersions(): Map<String, String?> = library.volumes().associateWith(library::version)
 
-  private fun resource(item: MediaItem) =
-    LocalResource(
-      localRef = AssetRef.of(item),
-      kind = if (item.kind == MediaKind.Image) ResourceKind.PHOTO else ResourceKind.VIDEO,
-      modifiedMs = item.modifiedSeconds * MILLIS,
-      size = item.size.coerceAtLeast(0).toULong(),
-      createdMs = if (item.takenMillis > 0) item.takenMillis else item.addedSeconds * MILLIS,
-    )
-
   private companion object {
     const val CHUNK = 1000
-    const val MILLIS = 1000L
   }
 }

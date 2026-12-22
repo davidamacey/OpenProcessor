@@ -118,16 +118,16 @@ async def promote_job_status(
 
 @router.post('/reload_promoted', response_model=ReloadPromotedResponse)
 async def reload_promoted() -> ReloadPromotedResponse:
-    """Re-``/load`` every promoted model Triton doesn't report READY.
+    """Re-``/load`` every promoted model the frame engine doesn't report READY.
 
-    Triton in explicit-control mode only loads its ``--load-model`` list
-    at startup, so a bare Triton restart (``make restart-triton``, or any
-    ``docker compose restart``/recreate of the Triton service) silently
+    The frame engine in explicit-control mode only loads its ``--load-model`` list
+    at startup, so a bare frame engine restart (``make restart frame-engine``, or any
+    ``docker compose restart``/recreate of the frame engine service) silently
     strands every previously-promoted model at UNAVAILABLE until someone
     POSTs ``/load`` again. The API already runs this once at its own
     startup and on its periodic reconcile tick (see ``src/app/lifespan.py``); this
     route lets an operator trigger it on demand right after bouncing
-    Triton, without needing a full API restart. ``make reload-promoted``
+    the frame engine, without needing a full API restart. ``make reload-promoted``
     calls this.
 
     A model that's been through ``DELETE {api_prefix}/models/{name}`` is

@@ -525,9 +525,9 @@ def job_world(monkeypatch: pytest.MonkeyPatch) -> _JobWorld:
     monkeypatch.setattr(job, 'still_reader', lambda: None)
     monkeypatch.setattr(job, 'RegionDetector', lambda _profile: object())
     monkeypatch.setattr(job, 'PaddleOcrTextRecognizer', lambda _profile: object())
-    monkeypatch.setattr(job, 'triton_pool_for_job', pool_for_job)
+    monkeypatch.setattr(job, 'model_pool_for_job', pool_for_job)
     monkeypatch.setattr(job, 'job_frame_engine_pool', pool)
-    monkeypatch.setattr(job, 'job_triton_pool', pool)
+    monkeypatch.setattr(job, 'job_model_pool', pool)
     return w
 
 
@@ -650,14 +650,14 @@ async def test_a_library_with_nothing_waiting_wants_no_run(start_world: _JobWorl
 
 
 @pytest.mark.asyncio
-async def test_an_unreachable_triton_is_not_now_and_not_an_error(
+async def test_an_unreachable_frame_engine_is_not_now_and_not_an_error(
     start_world: _JobWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
     from src.services.library.video import objects_job as job
 
     async def down(_s: Any, _p: Any) -> str | None:
-        raise OcrUnavailableError('triton is down')
+        raise OcrUnavailableError('The frame engine is down')
 
     monkeypatch.setattr(job, '_plates_skip', down)
     assert await job.wants_run(PROJECT) is False

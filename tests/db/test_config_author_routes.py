@@ -150,7 +150,7 @@ def _segmenter_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _ingest_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('src.app.resources.get_async_triton_pool', Pool)
+    monkeypatch.setattr('src.app.resources.get_async_model_pool', Pool)
 
 
 RULE_ID = str(uuid.uuid4())

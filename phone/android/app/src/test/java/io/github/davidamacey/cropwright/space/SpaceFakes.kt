@@ -10,6 +10,11 @@ class FakeAssets(
 ) : PhoneAssets {
   val held = items.associateBy { AssetRef.of(it) }.toMutableMap()
 
+  /** The person edited the photo a minute later. */
+  fun edit(ref: String) {
+    held.computeIfPresent(ref) { _, item -> item.copy(modifiedSeconds = item.modifiedSeconds + 60) }
+  }
+
   override suspend fun resolve(refs: Set<String>) = held.filterKeys { it in refs }
 
   override suspend fun refsIn(folders: Set<String>) = folders.flatMap { this.folders[it].orEmpty() }.toSet()

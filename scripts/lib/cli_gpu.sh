@@ -23,7 +23,7 @@ _gpu_model_mib() {
     local model="$1" mib=""
     if command -v docker &> /dev/null && [[ -n "$(dc ps -q postgres 2> /dev/null)" ]]; then
         mib="$(dc exec -T postgres psql -U op_owner -d openprocessor -Atc \
-            "SELECT device_mib_measured FROM model_engines WHERE triton_model_name = '${model}' AND status = 'ready' AND device_mib_measured IS NOT NULL ORDER BY built_at DESC NULLS LAST LIMIT 1" \
+            "SELECT device_mib_measured FROM model_engines WHERE served_name = '${model}' AND status = 'ready' AND device_mib_measured IS NOT NULL ORDER BY built_at DESC NULLS LAST LIMIT 1" \
             2> /dev/null | head -1 | tr -d '[:space:]')" || mib=""
     fi
     if [[ ! "$mib" =~ ^[0-9]+$ ]]; then

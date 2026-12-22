@@ -20,6 +20,10 @@ struct AppPaths {
   /// `library` is the slug, or `nil` for the short-lived core that exchanges the connect code.
   func data(for library: String?) -> URL { support.appendingPathComponent(library ?? "connect", isDirectory: true) }
   func cache(for library: String?) -> URL { caches.appendingPathComponent(library ?? "connect", isDirectory: true) }
+  /// The files read from the photo library that wait for their upload.
+  func export(for library: String) -> URL {
+    caches.appendingPathComponent("export", isDirectory: true).appendingPathComponent(library, isDirectory: true)
+  }
 
   func removeAll() {
     try? FileManager.default.removeItem(at: support)

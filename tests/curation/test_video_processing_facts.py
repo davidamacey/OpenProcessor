@@ -61,7 +61,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(detector_catalogue, 'deployment_models', rows)
     monkeypatch.setattr(detector_catalogue, 'project_ingest_profiles', lambda: state['profiles'])
     monkeypatch.setattr(detector_catalogue, 'video_object_model', lambda: 'a_trt')
-    monkeypatch.setattr(detector_catalogue.TritonModelConfig, 'YOLO_MODEL', 'yolo_photo')
+    monkeypatch.setattr(detector_catalogue.ServedModels, 'YOLO_MODEL', 'yolo_photo')
     monkeypatch.setattr(facts_module, 'first_segmenter_url', lambda: state['segmenter'])
     serve_models_off(monkeypatch)
 

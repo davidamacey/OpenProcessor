@@ -10,7 +10,7 @@ change their own section and never each other's:
                 use``). A crashed command must not pause the workers forever, so a section older
                 than :data:`SWITCH_TTL_S` counts for nothing.
 ``sequencer``   the home GPU sequencer's record (:class:`SequencerRecord`): the queues it holds while a
-                claim runs (``held_queues``) and the Triton models it took off the card
+                claim runs (``held_queues``) and the served models it took off the card
                 (``unloaded``). On ``tiny`` and ``small`` the sequencer, not the Docker-socket arbiter,
                 serves the claims: it writes its confirmed claims into the ``arbiter`` section, so the
                 VLM pause and the claim wait read them as they read the arbiter's. Its hold is a
@@ -38,7 +38,7 @@ SEQUENCER = 'sequencer'
 HELD_QUEUES = 'held_queues'
 SWITCH_TTL_S = 1800.0
 SEQUENCER_QUEUES = (TaskQueues.LIBRARY, TaskQueues.MEDIA_ANALYSE)
-"""The queues the sequencer holds while a claim runs: the two whose jobs call the Triton models (the library's
+"""The queues the sequencer holds while a claim runs: the two whose jobs call the served models (the library's
 photo and face work, the video analysis). ``periodic`` and ``interactive`` are never held, and the erasure kinds
 are exempt from every hold (:data:`src.domain.queue_words.EXEMPT_KINDS`)."""
 

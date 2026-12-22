@@ -1,5 +1,5 @@
-"""Activating an ingest profile asks Triton whether the detector is ready. A readiness call that
-could not be delivered (reset or aged-out channel, timeout) is "Triton could not be asked", never
+"""Activating an ingest profile asks the frame engine whether the detector is ready. A readiness call that
+could not be delivered (reset or aged-out channel, timeout) is "The frame engine could not be asked", never
 "the model is not loaded": the first would let the person force through, the second blocks them
 with a wrong message."""
 
@@ -60,10 +60,10 @@ async def test_an_undelivered_probe_is_asked_again_on_another_channel() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_probe_never_delivered_is_triton_unreachable_not_not_ready() -> None:
+async def test_a_probe_never_delivered_is_frame_engine_unreachable_not_not_ready() -> None:
     pool = _Flaky(failures=99)
     found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
-    assert [i.code for i in found] == ['triton_unreachable']
+    assert [i.code for i in found] == ['frame_engine_unreachable']
     assert 'Too many pings' in found[0].message
     assert len(pool.channels) == frame_engine.PROBE_ATTEMPTS
 

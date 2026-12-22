@@ -15,7 +15,7 @@ import pytest
 from clients._engine_server import Engine, Running
 from fastapi.testclient import TestClient
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import model_sets
 from src.services.models import residency
 from tests._suppression_fake import no_session
@@ -127,7 +127,7 @@ def client() -> Iterator[TestClient]:
 def _search_by_words(client: TestClient, engine: Running, monkeypatch: pytest.MonkeyPatch) -> Any:
     """``/embed/text`` with MobileCLIP, whose text tower is called by the sync client, on a card that holds
     one model."""
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     # the tokenizer files are in the image, not in the checkout; the fake engine reads no token
     monkeypatch.setattr(
         'src.services.clip_text_encoder.clip_text_tokens', lambda _q: np.zeros((1, 77), np.int64)

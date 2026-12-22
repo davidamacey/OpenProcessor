@@ -12,7 +12,7 @@ class ModelStatusResponse(BaseModel):
     exists: bool = Field(description='Whether model files exist')
     pytorch_model: bool = Field(description='Whether .pt file exists in pytorch_models/')
     served: bool = Field(description="Whether the frame engine's model repository holds the model")
-    triton_status: str | None = Field(
+    frame_engine_status: str | None = Field(
         default=None, description='Frame engine model state (READY, LOADING, UNAVAILABLE)'
     )
     export_status: ExportStatus | None = Field(

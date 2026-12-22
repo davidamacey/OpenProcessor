@@ -230,7 +230,7 @@ async def _resolve_run_ref(
         'imgsz': run.imgsz,
         'mode': ref.mode,
         'backend_options': {},
-        'triton_model': None,
+        'served_model': None,
         'training_data': None,
     }
     mappings = _mappings(lambda d, s: run_class_mapping(run, d, s), datasets, scored)
@@ -253,7 +253,7 @@ def _resolve_external_ref(
         'imgsz': model.imgsz,
         'mode': model.mode,
         'backend_options': dict(model.backend_options),
-        'triton_model': model.triton_model,
+        'served_model': model.served_model,
         'training_data': getattr(model, 'training_data', None),
     }
     mappings = _mappings(

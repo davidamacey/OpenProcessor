@@ -17,7 +17,7 @@ from _switch_sets import faces_switch
 
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
 from src.services.curation import ingest_gpu_decode, ingest_pose_items
@@ -28,7 +28,7 @@ from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 if TYPE_CHECKING:
     from _record_fake import Record
 
-POSE = TritonModelConfig.POSE_MODEL
+POSE = ServedModels.POSE_MODEL
 SPEC = wire.PoseSpec(POSE, 320, 114)
 PERSON = ((0.25, 0.25, 0.75, 0.5), 0.8, 0, [0.4, 0.3, 0.9, 0.6, 0.45, 0.2])
 """A box (fractions of the photo), a score, a class id and two key points as ``x, y, visibility``."""
@@ -127,7 +127,7 @@ def test_a_pose_row_is_an_item_of_its_own_class_by_name_with_its_key_points() ->
 async def test_a_photo_stored_with_pose_on_has_a_person_item_with_key_points_and_a_crop_vector(
     tmp_path: Any, record_rows: Record
 ) -> None:
-    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
     svc.recipe = _recipe('detect', 'pose', 'embed_crops', 'embed_frame')
     engine.poses = [PERSON]
     photo = register(sizes, _jpeg_bytes((640, 480), seed=31), (640, 480))
@@ -155,7 +155,7 @@ async def test_a_photo_stored_with_pose_on_has_a_person_item_with_key_points_and
 async def test_a_photo_stored_with_pose_on_and_detect_off_has_its_person_crop_and_blur_from_one_decode(
     tmp_path: Any, record_rows: Record
 ) -> None:
-    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
     svc.recipe = _recipe('pose')
     engine.poses = [PERSON]
     photo = register(sizes, _jpeg_bytes((640, 480), seed=33), (640, 480))
@@ -193,7 +193,7 @@ def test_the_engines_answer_to_a_pose_only_plan_has_one_crop_row_per_person_and_
 async def test_a_photo_stored_with_pose_off_says_stage_off_in_its_ledger_and_has_no_key_points(
     tmp_path: Any, record_rows: Record
 ) -> None:
-    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
     photo = register(sizes, _jpeg_bytes((640, 480), seed=32), (640, 480))
     await svc.ingest_batch(offline_files([photo]), ['/x/q.jpg'])
     assert not engine.calls[0]['plan'].runs('pose')

@@ -14,6 +14,7 @@ would (region writes answer 409 `no_active_profile` without it).
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -22,6 +23,7 @@ from typing import Any
 
 import pytest
 from conftest import API_PREFIX, _auth_headers
+from playwright.sync_api import expect
 
 
 pytestmark = pytest.mark.writes
@@ -378,3 +380,45 @@ def test_editor_draws_moves_deletes_and_undoes_in_the_browser(
         assert final['geometry_source'] == 'human'
     finally:
         context.close()
+
+
+def _turned_off(api: Any) -> list[str]:
+    answer = api.get(f'{API_PREFIX}/admin/settings')
+    assert answer.status == 200, answer.text()
+    return sorted(answer.json()['models']['turned_off'])
+
+
+def _press_switch(page: Any, switch: Any, checked: bool) -> None:
+    """Press the switch and wait for the saved value; a save may ask who the person is first."""
+    switch.click()
+    dialog = page.get_by_test_id('reauth-password')
+    any_free = page.locator('[data-testid^="model-switch-"]:enabled')
+    expect(dialog.or_(any_free).first).to_be_visible(timeout=POLL_TIMEOUT_S * 1000)
+    if dialog.is_visible():
+        password_file = os.environ.get('OP_LIVE_OWNER_PASSWORD_FILE')
+        assert password_file, 'the save asks for the password: set OP_LIVE_OWNER_PASSWORD_FILE'
+        dialog.fill(Path(password_file).read_text(encoding='utf-8').rstrip('\r\n'))
+        page.get_by_test_id('reauth-confirm').click()
+    expect(switch).to_be_enabled(timeout=POLL_TIMEOUT_S * 1000)
+    expect(switch).to_be_checked(checked=checked)
+
+
+def test_the_models_screen_turns_the_plate_detector_on_and_off(
+    page: Any, live_url: str, api: Any
+) -> None:
+    """A deployment-wide setting, so the test ends with the value it found. The plate detector is
+    an add-on no job needs to be loaded for this: only the stored choice changes."""
+    before = _turned_off(api)
+    was_on = 'plate_detector' not in before
+    page.goto(f'{live_url}/admin/models')
+    switch = page.get_by_test_id('model-switch-plate_detector')
+    switch.wait_for(timeout=POLL_TIMEOUT_S * 1000)
+    expect(switch, 'a profile of this deployment runs the plate detector').to_be_enabled()
+    expect(switch).to_be_checked(checked=was_on)
+
+    _press_switch(page, switch, not was_on)
+    try:
+        assert ('plate_detector' not in _turned_off(api)) is (not was_on)
+    finally:
+        _press_switch(page, switch, was_on)
+    assert _turned_off(api) == before

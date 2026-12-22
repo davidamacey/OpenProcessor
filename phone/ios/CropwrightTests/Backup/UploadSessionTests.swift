@@ -44,7 +44,7 @@ import Testing
   @Test func eachRequestCarriesTheSwitchesOfThePolicy() {
     let request = UploadRequest(
       url: "https://photos.example.org:4617/phone/v1/uploads/", method: "POST",
-      headers: [HttpHeader(name: "OP-Role", value: "original")])
+      headers: [HttpHeader(name: "OP-Role", value: "original")], sha256: "")
     let url = URL(string: request.url) ?? URL(fileURLWithPath: "/")
     let built = UploadSession.urlRequest(url, request, policy(wifiOnly: true, cellular: false))
     #expect(built.httpMethod == "POST")
@@ -59,7 +59,8 @@ import Testing
     func name(_ value: String) -> String? {
       let request = UploadRequest(
         url: "https://photos.example.org:4617/phone/v1/uploads/", method: "POST",
-        headers: [HttpHeader(name: "OP-Name", value: value), HttpHeader(name: "OP-Role", value: "original")])
+        headers: [HttpHeader(name: "OP-Name", value: value), HttpHeader(name: "OP-Role", value: "original")],
+        sha256: "")
       let built = UploadSession.urlRequest(url, request, policy(wifiOnly: true, cellular: false))
       #expect(built.value(forHTTPHeaderField: "OP-Role") == "original")
       return built.value(forHTTPHeaderField: "OP-Name")
@@ -80,8 +81,7 @@ import Testing
     await rig.controller.run(.appOpen)
     #expect(rig.uploader.keys.count == 1)
     let still = try #require(rig.uploader.keys.first)
-    _ = try CoreLedger(backup: rig.backup).answered(
-      still, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: 1)
+    try rig.accept(still)
     await rig.controller.run(.appOpen)
     #expect(rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo])
     let clip = try #require(rig.uploader.sent.withLock { $0.last?.request })
@@ -132,7 +132,8 @@ import Testing
     let url = try #require(URL(string: "https://photos.example.org:4617/phone/v1/uploads/7"))
     let response = HTTPURLResponse(
       url: url, statusCode: 200, httpVersion: nil, headerFields: ["op-image-id": "img-7", "OP-Result": "accepted"])
-    relaunched.finished(task: 7, description: UploadSession.description(of: key), response: response, error: nil)
+    relaunched.finished(
+      task: 7, description: UploadSession.description(of: try rig.sent(key)), response: response, error: nil)
     relaunched.urlSessionDidFinishEvents(forBackgroundURLSession: URLSession.shared)
 
     #expect(!rig.exporter.holds(key))
@@ -147,7 +148,7 @@ import Testing
     let key = try #require(rig.uploader.keys.first)
     let session = UploadSession(ledger: CoreLedger(backup: rig.backup), exporter: rig.exporter)
     session.finished(
-      task: 1, description: UploadSession.description(of: key), response: nil,
+      task: 1, description: UploadSession.description(of: try rig.sent(key)), response: nil,
       error: URLError(.networkConnectionLost))
     #expect(rig.exporter.holds(key))
     let failure = try #require(rig.backup.failures(after: nil, limit: 10).items.first)
@@ -165,8 +166,43 @@ import Testing
 
   @Test func aTaskDescriptionNamesItsResource() {
     let key = ResourceKey(localRef: LibraryScanner.localRef(of: "A/L0/001"), kind: .fullSizeVideo)
-    #expect(UploadSession.key(of: UploadSession.description(of: key)) == key)
-    #expect(UploadSession.key(of: "not a task of ours") == nil)
-    #expect(UploadSession.key(of: nil) == nil)
+    let sent = SentFile(key: key, sha256: String(repeating: "ab", count: 32))
+    #expect(UploadSession.sent(by: UploadSession.description(of: sent)) == sent)
+    #expect(UploadSession.sent(by: "not a task") == nil)
+    #expect(UploadSession.sent(by: "photo " + key.localRef) == nil, "a task of 0.7.0 does not say what it sends")
+    #expect(UploadSession.sent(by: nil) == nil)
+  }
+
+  @Test func anAnswerToThePhotoBeforeAnEditLeavesTheEditToBeSent() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.controller.run(.appOpen)
+    let key = try #require(rig.uploader.keys.first)
+    let ends = Mutex<[UploadEnd]>([])
+    let session = UploadSession(
+      ledger: CoreLedger(backup: rig.backup), exporter: rig.exporter,
+      onEnded: { _, end in ends.withLock { $0.append(end) } })
+    let url = try #require(URL(string: "https://photos.example.org:4617/phone/v1/uploads/7"))
+    let response = HTTPURLResponse(
+      url: url, statusCode: 200, httpVersion: nil, headerFields: ["OP-Image-Id": "img-7", "OP-Result": "accepted"])
+    // The core holds the hash of the photo as it is now; the task sent the bytes it had before.
+    let before = SentFile(key: key, sha256: String(repeating: "0", count: 64))
+    session.finished(task: 7, description: UploadSession.description(of: before), response: response, error: nil)
+
+    #expect(ends.withLock { $0 } == [.cancelled], "neither sent nor failed")
+    #expect(try rig.backup.status().waiting == 1, "the photo as it is now still waits")
+    #expect(!rig.exporter.holds(key), "its file is written again")
+  }
+
+  @Test func theResumeDataOfAnUploadBeforeAnEditIsNotUsedForTheEdit() throws {
+    let rig = try BackupRig()
+    let key = ResourceKey(localRef: "ref-a", kind: .photo)
+    try FileManager.default.createDirectory(at: rig.exporter.folder, withIntermediateDirectories: true)
+    let sent = SentFile(key: key, sha256: "before")
+    rig.exporter.keepResume(Data("resume".utf8), of: sent)
+    #expect(rig.exporter.takeResume(of: sent) == Data("resume".utf8))
+    #expect(rig.exporter.takeResume(of: sent) == nil, "handed out once")
+    rig.exporter.keepResume(Data("resume".utf8), of: sent)
+    #expect(rig.exporter.takeResume(of: SentFile(key: key, sha256: "after")) == nil)
+    #expect(rig.exporter.takeResume(of: sent) == nil, "and gone")
   }
 }

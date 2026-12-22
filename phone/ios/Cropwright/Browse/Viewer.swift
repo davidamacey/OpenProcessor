@@ -51,13 +51,16 @@ final class ViewerModel {
     photo = current.flatMap { read($0) }
   }
 
+  /// The message of a failed act goes with the next one.
+  func dismissIssue() { issue = nil }
+
   /// The heart: the server first, then the phone's copy (the core does both).
   func toggleFavourite() async {
     guard let held = photo else { return }
+    dismissIssue()
     do {
       photo = try await hub.browse.setFavourite(
         imageId: held.imageId, favourite: !held.favourite, cancel: CancelToken())
-      issue = nil
     } catch PhoneError.Gone {
       remove(held.imageId)
     } catch {
@@ -89,6 +92,7 @@ struct ViewerScreen: View {
     NavigationStack {
       pager
         .background(Color.black)
+        .overlay(alignment: .top) { issueNote }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbar }
@@ -96,7 +100,10 @@ struct ViewerScreen: View {
     }
     .preferredColorScheme(.dark)
     .onChange(of: model.hub.version) { model.revalidate() }
-    .onChange(of: model.current) { model.revalidate() }
+    .onChange(of: model.current) {
+      model.dismissIssue()
+      model.revalidate()
+    }
     .onChange(of: model.isEmpty) {
       if model.isEmpty { dismiss() }
     }
@@ -105,6 +112,17 @@ struct ViewerScreen: View {
   private var title: Text {
     guard let index = model.position else { return Text("Photo") }
     return Text("\(index + 1) of \(model.ids.count)")
+  }
+
+  @ViewBuilder private var issueNote: some View {
+    if let issue = model.issue {
+      Text(verbatim: issue)
+        .font(.footnote)
+        .padding(8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))
+        .padding()
+        .accessibilityIdentifier("viewer.issue")
+    }
   }
 
   private var pager: some View {
@@ -134,12 +152,13 @@ struct ViewerScreen: View {
         Task { await model.toggleFavourite() }
       } label: {
         Label(
-          favourite ? LocalizedStringKey("Remove from favourites") : LocalizedStringKey("Add to favourites"),
+          favourite ? LocalizedStringKey("Remove from favorites") : LocalizedStringKey("Add to favorites"),
           systemImage: favourite ? "heart.fill" : "heart")
       }
       .disabled(model.photo == nil)
       .accessibilityIdentifier("viewer.favourite")
       Button {
+        model.dismissIssue()
         showingInfo = true
       } label: {
         Label("Info", systemImage: "info.circle")

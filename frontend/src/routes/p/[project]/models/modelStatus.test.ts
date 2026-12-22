@@ -14,7 +14,7 @@ let instance: unknown;
 
 const BASE = {
   role: 'region_detector',
-  kind: 'triton',
+  kind: 'frame_engine',
   model_type: 'TensorRT detection',
   version: null,
   inference_count: 0,
@@ -22,7 +22,7 @@ const BASE = {
   inference_failed: 0,
   avg_latency_ms: null,
   last_error: null,
-  endpoint: 'http://triton:8000',
+  endpoint: 'http://frame-engine:8000',
   is_region_protected: true,
   unloadable: true,
   requires_force_to_unload: false,

@@ -124,7 +124,7 @@ def test_pair_activates_without_the_reader_and_the_status_says_reader_missing() 
     assert missing[0].field == 'text_line_reader_model'
 
 
-def test_an_unbuilt_reader_that_triton_lists_as_unavailable_is_missing_too() -> None:
+def test_an_unbuilt_reader_that_frame_engine_lists_as_unavailable_is_missing_too() -> None:
     report = _validate(PAIR, _index(reader='UNAVAILABLE'), activate=True)
     assert not report.errors
     assert [w.code for w in report.warnings if w.code == 'reader_missing'] == ['reader_missing']

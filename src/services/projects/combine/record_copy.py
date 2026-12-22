@@ -10,8 +10,8 @@ objects with detections, the items with none, the copied counters, then the clai
 a claim of the combine actor (:mod:`src.domain.claim_builders_combine`); machine results travel as
 rows. A page redone after a lost checkpoint writes nothing twice: a photo this source already
 wrote is found by its provenance row, and the claims' unique key (operation, kind, subject) holds
-for the rest. The plan is made by the pure modules of this package; nothing here decides what a
-merge is.
+for the rest. A photo another job stored first is planned again, and is then one the target
+holds. The plan is made by the pure modules of this package; nothing here decides what a merge is.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from src.config.project_context import ProjectHasNoKeyError
+from src.core.logging import get_logger
 from src.db.params import chunked
 from src.db.repos import combine_reads, combine_writes
 from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
@@ -61,7 +62,7 @@ from src.services.record.human import CHUNK, lock_scope, see_items
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -76,6 +77,8 @@ if TYPE_CHECKING:
     from src.services.projects.combine.source import SourceItem, SourcePage, SourcePhoto
     from src.services.record.apply import FoldContext
     from src.services.record.human import Seen
+
+logger = get_logger(__name__)
 
 OPERATION_KIND = 'combine'
 PROPOSED_ANALYSER_NAME = region_copy.COMBINE_DETECTOR
@@ -157,7 +160,7 @@ class _Seen:
     """What the target holds of the page's photos before the write."""
 
     plan: page_plan.PagePlan
-    combined: set[tuple[int, str, str]]
+    combined: Mapping[tuple[int, str, str], uuid.UUID | None]
 
 
 def _ids(target: ProjectRecord) -> tuple[uuid.UUID, int]:
@@ -185,12 +188,32 @@ async def _read_plan(ctx: PageContext, index: int, page: SourcePage) -> _Seen:
         taken_ids=set(taken),
         source_slug=ctx.sources[index].slug,
         earlier_sources=[s.slug for s in ctx.sources[:index]],
+        other_jobs={row for row, job in combined.items() if job != ctx.job_id},
     )
     return _Seen(plan, combined)
 
 
+class _StoredMeanwhileError(Exception):
+    """Another transaction stored photos of the page between its plan and its write."""
+
+    def __init__(self, held: Collection[str]) -> None:
+        super().__init__(f'{len(held)} photos of the page are in the target now')
+        self.held = held
+        """The image ids whose exact bytes the target holds."""
+
+
 async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResult:
-    """Copy (or merge) one source page into the target; the page's report counters."""
+    """Copy (or merge) one source page into the target; the page's report counters. A photo that
+    another job stored after the page was planned (two parts of a send may overlap) is planned again:
+    the page is read once more, and the photo is then one the target holds."""
+    while True:
+        try:
+            return await _copy_planned(ctx, index, page)
+        except _StoredMeanwhileError as exc:
+            logger.info('combine_page_planned_again', job_id=str(ctx.job_id), reason=str(exc))
+
+
+async def _copy_planned(ctx: PageContext, index: int, page: SourcePage) -> PageResult:
     seen = await _read_plan(ctx, index, page)
     source = ctx.sources[index]
     keys = [
@@ -198,20 +221,29 @@ async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResul
     ]
     placed, files = await place_files(ctx.target, keys)
     tid, _ = _ids(ctx.target)
+
+    async def unplace(session: AsyncSession, photos: Iterable[SourcePhoto]) -> None:
+        shas = {p.storage_key: p.content_sha256.hex() for p in photos}
+        await source_hold.unplace(session, ctx.target, shas, keys, placed)
+
     plan, left_out = seen.plan, 0
-    while True:
+    try:
+        while True:
+            async with async_session_factory()() as session, project_tx(session, tid):
+                plan, gone, dropped = await source_hold.hold_sources(
+                    session, source, plan, keep=ctx.keep
+                )
+                left_out += dropped
+                if gone:  # removed and committed before the write, holding only the hash locks
+                    await unplace(session, gone)
+                    continue
+                writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
+                result = await writer.run()
+            break
+    except _StoredMeanwhileError as exc:
         async with async_session_factory()() as session, project_tx(session, tid):
-            plan, gone, dropped = await source_hold.hold_sources(
-                session, source, plan, keep=ctx.keep
-            )
-            left_out += dropped
-            if gone:  # removed and committed before the write, holding only the hash locks
-                shas = {p.storage_key: p.content_sha256.hex() for p in gone}
-                await source_hold.unplace(session, ctx.target, shas, keys, placed)
-                continue
-            writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
-            result = await writer.run()
-        break
+            await unplace(session, [p for p in seen.plan.new if p.image_id in exc.held])
+        raise
     if left_out:
         result.counts[LEFT_OUT_BY_RULES] += left_out
     result.counts.update(files)
@@ -298,6 +330,8 @@ class _Writer:
     async def _store_photos(self) -> None:
         rows = [_new_photo(p, self.placed, self.ctx.job_id) for p in self.plan.new]
         answer = await store_new_photos(self.session, self.tid, self.lock_key, rows)
+        if answer.duplicate or answer.taken or answer.raced:
+            raise _StoredMeanwhileError(answer.duplicate.keys())
         stored = tuple(p for p in self.plan.new if p.image_id in answer.stored)
         lost = tuple(p for p in self.plan.new if p.image_id not in answer.stored)
         self.plan = replace(self.plan, new=stored, failed=(*self.plan.failed, *lost))

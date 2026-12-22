@@ -36,7 +36,7 @@ NOT_STORAGE_KEYS = frozenset(
         'by_key',
         'model_key',
         'source_key',
-        # a Triton model-name prefix (``alpha__``), never a path
+        # a served model-name prefix (``alpha__``), never a path
         'model_prefix',
         # the compared datasets' ids joined by commas, never a path
         'eval_dataset_key',

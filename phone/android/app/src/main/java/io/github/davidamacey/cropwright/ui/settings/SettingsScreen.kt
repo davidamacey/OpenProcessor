@@ -179,12 +179,8 @@ fun SettingsContent(
         ) { chosen -> onChange { it.copy(cacheGb = chosen) } }
         ChoiceRow(
           title = R.string.settings_free_up,
-          valueText = pluralStringResource(R.plurals.settings_free_up_value, values.freeUpDays, values.freeUpDays),
-          options =
-            DeviceSettings.FREE_UP_CHOICES.map {
-              it to
-                pluralStringResource(R.plurals.settings_free_up_value, it, it)
-            },
+          valueText = freeUpWords(values.freeUpDays),
+          options = DeviceSettings.FREE_UP_CHOICES.map { it to freeUpWords(it) },
           tag = "settings.freeup",
         ) { chosen -> onChange { it.copy(freeUpDays = chosen) } }
         cacheIssue?.let {
@@ -303,6 +299,14 @@ private fun ChoiceRow(
     }
   }
 }
+
+@Composable
+private fun freeUpWords(days: Int): String =
+  if (days == DeviceSettings.FREE_UP_NEVER) {
+    stringResource(R.string.settings_free_up_never)
+  } else {
+    pluralStringResource(R.plurals.settings_free_up_value, days, days)
+  }
 
 @Composable
 private fun FactRow(

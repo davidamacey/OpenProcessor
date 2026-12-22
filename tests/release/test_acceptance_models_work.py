@@ -153,7 +153,7 @@ def _routes(library: Library | None = None) -> dict[tuple[str, str], tuple[int, 
     routes[('GET', '/models/catalog')] = (200, _catalog())
     for name, _task, _stages, _set in ON_AND_BUILT:
         routes[('POST', f'/models/{name}/load')] = (200, {'success': True})
-        routes[('GET', f'/models/{name}/status')] = (200, {'triton_status': 'READY'})
+        routes[('GET', f'/models/{name}/status')] = (200, {'frame_engine_status': 'READY'})
 
     def detect(_payload: str, query: dict):
         model = query.get('model_name', [DETECTOR])[0]

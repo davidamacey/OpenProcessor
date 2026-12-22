@@ -76,9 +76,9 @@ class FakeApi(ev.HttpApi):
         self.policy_status = policy_status
         self.calls: list[tuple[str, str]] = []
         self.models: list[dict[str, Any]] = [
-            {'name': 'ocr_rec', 'friendly_name': 'Text', 'model_type': 'TensorRT OCR', 'kind': 'triton', 'status': 'ready'},
-            {'name': 'proposer_down', 'friendly_name': 'Primary Item Proposer', 'model_type': 'TensorRT detection', 'kind': 'triton', 'status': 'not_ready'},
-            {'name': 'proposer', 'friendly_name': 'Primary Item Proposer', 'model_type': 'TensorRT detection', 'kind': 'triton', 'status': 'ready'},
+            {'name': 'ocr_rec', 'friendly_name': 'Text', 'model_type': 'TensorRT OCR', 'kind': 'frame_engine', 'status': 'ready'},
+            {'name': 'proposer_down', 'friendly_name': 'Primary Item Proposer', 'model_type': 'TensorRT detection', 'kind': 'frame_engine', 'status': 'not_ready'},
+            {'name': 'proposer', 'friendly_name': 'Primary Item Proposer', 'model_type': 'TensorRT detection', 'kind': 'frame_engine', 'status': 'ready'},
         ]  # fmt: skip
         self.profiles: list[dict[str, Any]] = []
         self.current = ev.TODAYS

@@ -486,7 +486,7 @@ export function vocabularyFixture(): ConfigVocabulary {
   const model = (name: string, over: object = {}) => ({
     name,
     choice: { id: name, label: name },
-    source: 'triton',
+    source: 'frame_engine',
     state: 'READY',
     ready: true,
     versions: ['1'],

@@ -76,7 +76,7 @@ describe('buildRunRequest', () => {
       runIds: ['r1'],
       baselineNames: ['b1'],
       customRefs: [
-        { source: 'custom', name: 'c1', backend: 'triton', triton_model: 'm' },
+        { source: 'custom', name: 'c1', backend: 'frame_engine', served_model: 'm' },
       ],
       profile: 'generic',
     });
@@ -85,7 +85,7 @@ describe('buildRunRequest', () => {
       models: [
         { source: 'run', run_id: 'r1' },
         { source: 'baseline', name: 'b1' },
-        { source: 'custom', name: 'c1', backend: 'triton', triton_model: 'm' },
+        { source: 'custom', name: 'c1', backend: 'frame_engine', served_model: 'm' },
       ],
       profile: 'generic',
     });

@@ -1,4 +1,4 @@
-"""The ingest service bound to the running app's encoder and Triton pool."""
+"""The ingest service bound to the running app's encoder and model pool."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ async def get_ingest_service(
     none is configured, and with 409 ``processing_invalid`` (``model_missing``) when the recipe runs ``pose``
     while its model is not installed. A caller that stores no pose (a re-run of one other stage) passes
     ``pose_model_required=False``."""
-    from src.app.resources import get_async_triton_pool, get_frame_engine_pool
+    from src.app.resources import get_async_model_pool, get_frame_engine_pool
     from src.main import app
 
     pe_encoder = getattr(app.state, 'pe_encoder', None)
@@ -63,12 +63,12 @@ async def get_ingest_service(
             detail=(
                 'No detector configured for ingest — activate an ingest profile for this project '
                 '(POST /curation/projects/{project}/ingest_profiles/{name}/activate) or set '
-                'OP_INGEST_PRIMARY_DETECTOR_MODEL to a Triton model name that serves item '
+                'OP_INGEST_PRIMARY_DETECTOR_MODEL to a served model name that serves item '
                 'proposals for this deployment'
             ),
         )
     return CurationIngestService(
-        triton_pool=get_async_triton_pool(),
+        model_pool=get_async_model_pool(),
         registry=await registry.snapshot(),
         profile=profile,
         later_profiles=profiles.detectors[1:],

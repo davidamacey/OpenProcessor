@@ -109,7 +109,7 @@ class TextTowerError(RuntimeError):
 
 @dataclass
 class TextTower:
-    """What the job needs to encode text: the Triton pool, the encoder over it and a thread to run it on."""
+    """What the job needs to encode text: the model pool, the encoder over it and a thread to run it on."""
 
     pool: AsyncModelPool
     pe_encoder: Any
@@ -138,7 +138,7 @@ async def open_text_tower() -> TextTower:
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     tower = TextTower(
         pool,
-        PEEncoder(triton_pool=pool, make_room=residency.make_room_sync(frame_engine_url())),
+        PEEncoder(model_pool=pool, make_room=residency.make_room_sync(frame_engine_url())),
         ThreadPoolExecutor(max_workers=1, thread_name_prefix='prompt-text-'),
     )
     try:

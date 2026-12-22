@@ -21,6 +21,7 @@ object SpaceServices {
   private fun phone(
     context: Context,
     env: AppEnvironment,
+    core: CoreInterface,
     library: String,
     confirm: SystemConfirm,
   ): Pair<PhoneAssets, PhoneDeleter> {
@@ -33,7 +34,8 @@ object SpaceServices {
         env.io,
       )
     val assets = MediaStoreAssets(media, reader, env.io)
-    return assets to PhoneDeleter(assets, MediaStoreDeleter(MediaStoreTrash(context.contentResolver), confirm, env.io))
+    val deleter = MediaStoreDeleter(MediaStoreTrash(context.contentResolver), confirm, env.io)
+    return assets to PhoneDeleter(core.backup(), assets, deleter, env.newCancel, env.io)
   }
 
   fun space(
@@ -44,7 +46,7 @@ object SpaceServices {
     confirm: SystemConfirm,
     scope: CoroutineScope,
   ): SpaceModel {
-    val (assets, deleter) = phone(context, env, library, confirm)
+    val (assets, deleter) = phone(context, env, core, library, confirm)
     return SpaceModel(
       core = core.backup(),
       assets = assets,
@@ -67,7 +69,7 @@ object SpaceServices {
     confirm: SystemConfirm,
     scope: CoroutineScope,
   ): DeleteSyncModel {
-    val (_, deleter) = phone(context, env, library, confirm)
+    val (_, deleter) = phone(context, env, core, library, confirm)
     return DeleteSyncModel(
       core = core.backup(),
       phone = deleter,

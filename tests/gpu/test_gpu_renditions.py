@@ -1,7 +1,7 @@
 """Stored renditions from the resident frame against Pillow's thumbnail (ground truth).
 
 Run like ``test_gpu_decode_parity.py`` (GPU tier; ``OP_TEST_FRAME_ENGINE_GRPC`` names an engine whose
-Triton has ``pe_image_encoder``). The reference is ``ImageOps.exif_transpose`` + ``Image.thumbnail``
+the frame engine has ``pe_image_encoder``). The reference is ``ImageOps.exif_transpose`` + ``Image.thumbnail``
 (LANCZOS) from the original file; the pixels transformed by the inverse of each EXIF op make the
 upright source the second, independent truth. Greyscale, CMYK and progressive files are decoded on the
 host (``engine/crates/frame_engine/src/host/``) and get the same renditions from the same kernels.

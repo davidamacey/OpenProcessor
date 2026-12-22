@@ -38,4 +38,14 @@ final class SettingsUITests: CropwrightUITestCase {
     confirm.tap()
     XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 15))
   }
+
+  func testSigningOutFromTheLibraryListSaysSoWhileItRunsThenReturnsToConnect() {
+    let app = launch(["-stub", "full", "-stub-start", "library", "-stub-delay", "3"])
+    let signOut = app.buttons["library.signout"]
+    XCTAssertTrue(signOut.waitForExistence(timeout: 30), "the library list's way out")
+    signOut.tap()
+    let progress = app.descendants(matching: .any).matching(identifier: "leaving.progress").firstMatch
+    XCTAssertTrue(progress.waitForExistence(timeout: 3), "it says what it is doing")
+    XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 30))
+  }
 }

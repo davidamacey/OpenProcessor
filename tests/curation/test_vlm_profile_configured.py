@@ -11,7 +11,7 @@ from src.services.models.model_control import ModelControlService
 
 
 @pytest.fixture(autouse=True)
-def _no_triton(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_frame_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     async def listing(_self):
         return []
 
@@ -41,7 +41,7 @@ def test_a_stored_active_endpoint_counts_as_a_configured_vlm(vlm_api) -> None:
     assert vlm_api.activate('alpha', expected_active=None).status_code == 200
     codes = _codes(_validate(vlm_api))
     assert 'vlm_not_configured' not in codes
-    assert 'triton_unreachable' not in codes
+    assert 'frame_engine_unreachable' not in codes
 
 
 def test_the_env_url_does_not_count_once_the_project_switched_the_vlm_off(

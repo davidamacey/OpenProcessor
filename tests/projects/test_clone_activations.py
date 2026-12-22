@@ -177,7 +177,7 @@ async def test_clone_refuses_a_profile_whose_detector_is_private_to_the_source_p
 
     model_registry_fake.promote('alpha__wheel_det', owner='alpha', labels=['wheel'])
 
-    # Triton must report the detector READY: the clone's activation gate also checks
+    # the frame engine must report the detector READY: the clone's activation gate also checks
     # that, and without it the clone would fail on `detector_model_not_found` before the
     # ownership check (`detector_model_not_shared`) ever runs, passing for the wrong reason.
     async def _repo():
@@ -226,5 +226,5 @@ async def test_clone_refuses_a_profile_whose_detector_is_private_to_the_source_p
     assert not (act and act.get('name') == 'private_rp'), (
         "clone activated a profile using another project's non-shared detector in the target"
     )
-    # The clone must fail on the ownership check specifically, not on Triton not being set up.
+    # The clone must fail on the ownership check specifically, not on the frame engine not being set up.
     assert clone_codes == ['detector_model_not_shared'], clone_codes

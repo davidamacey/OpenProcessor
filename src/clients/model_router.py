@@ -1,4 +1,4 @@
-"""Pick the Triton server for each call (research GPU S-15, S-23).
+"""Pick the frame engine for each call (research GPU S-15, S-23).
 
 The servers come from the active serving profile (one server by default). A call goes to the
 server with the fewest outstanding requests *in this process* among those whose
@@ -24,11 +24,11 @@ from prometheus_client import Gauge
 
 
 DEFAULT_SERVER = 'default'
-"""The name of the single server a deployment with no active serving profile uses (``TRITON_URL``)."""
+"""The name of the single server a deployment with no active serving profile uses (``FRAME_ENGINE_URL``)."""
 
 OUTSTANDING = Gauge(
     'op_model_router_outstanding',
-    'Triton calls this process has in flight, by server.',
+    'Model calls this process has in flight, by server.',
     ['server'],
     multiprocess_mode='livesum',
 )

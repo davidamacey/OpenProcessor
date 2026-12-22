@@ -368,10 +368,10 @@ async def test_a_library_that_is_off_loads_no_face_model(tmp_path: Any, bound_li
     from src.services.curation import ingest_gpu_decode
 
     ingest_gpu_decode._READY.clear()
-    svc, triton, _engine, _sizes = engine_service(tmp_path)
+    svc, model_server, _engine, _sizes = engine_service(tmp_path)
     svc.recipe = _off_service(tmp_path).recipe
     assert await ingest_gpu_decode.engine_ready(svc) is True
-    assert not FRAME_ENGINE_FACE_MODELS & set(triton.loaded)
+    assert not FRAME_ENGINE_FACE_MODELS & set(model_server.loaded)
     ingest_gpu_decode._READY.clear()
 
 
@@ -466,7 +466,7 @@ async def test_the_ingest_service_of_a_library_carries_that_librarys_settings(
         async def snapshot(self) -> Any:
             return SimpleNamespace(classes=[])
 
-    monkeypatch.setattr(resources, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources, 'get_async_model_pool', object)
     monkeypatch.setattr(resources, 'get_frame_engine_pool', lambda: None)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
     monkeypatch.setattr(factory, 'refreshed_ingest_profiles', profiles)

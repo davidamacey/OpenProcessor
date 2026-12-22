@@ -70,33 +70,51 @@ struct HintRunSummary: Equatable {
   var refused = 0
 }
 
+/// Where the last run stopped looking: the core's page cursor, kept across runs.
+/// `UserDefaults` is thread-safe (https://developer.apple.com/documentation/foundation/userdefaults).
+struct HintCursor: @unchecked Sendable {
+  static let key = "hint_cursor"
+
+  let defaults: UserDefaults
+
+  var after: String? { defaults.string(forKey: Self.key) }
+
+  func save(_ after: String?) { defaults.set(after, forKey: Self.key) }
+}
+
 /// One run of the on-device reader: the backed-up photos still on the phone that no reading has covered, oldest
-/// first, at most `photosPerRun` of them; each is read once, its readings go to the core's queue and the photo is
-/// marked read. The queue is flushed at the end (the core keeps what the network did not let out).
+/// first, until `photosPerRun` of them are read; each is read once, its readings go to the core's queue and the
+/// photo is marked read. A photo with no picture here does not count; a run looks at no more than `lookedPerRead`
+/// times its bound and the next one goes on from there, so a long stretch of iCloud-only photos is passed. The
+/// queue is flushed at the end (the core keeps what the network did not let out).
 struct HintRun: Sendable {
   /// The most photos one run reads: a processing task is given minutes on power, and Vision runs four requests
   /// on each photo. The server serves no figure for this.
   static let photosPerRun = 100
   static let pageSize: UInt32 = 50
+  /// The most photos one run looks at, for each one it may read.
+  static let lookedPerRead = 10
 
   let assets: any HintAssets
   let queue: any HintQueue
   let pictures: any HintPictures
   let reader: any PictureReading
+  let cursor: HintCursor
   var photosPerRun = HintRun.photosPerRun
   var now: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
 
   func run(cancel: CancelToken) async throws -> HintRunSummary {
     var summary = HintRunSummary()
-    var after: String?
-    var seen = 0
+    var after = cursor.after
+    let mostLooked = photosPerRun * Self.lookedPerRead
+    var looked = 0
     repeat {
-      let room = UInt32(max(1, min(Int(Self.pageSize), photosPerRun - seen)))
-      let page = try assets.uploadedAssets(after: after, limit: room)
+      let room = min(Int(Self.pageSize), photosPerRun - summary.read, mostLooked - looked)
+      let page = try unread(after: after, limit: UInt32(max(1, room)))
       var done: [String] = []
       for asset in page.items {
         if cancel.isCancelled() { break }
-        seen += 1
+        looked += 1
         guard let image = await pictures.image(localRef: asset.localRef) else {
           summary.unavailable += 1
           continue
@@ -112,9 +130,22 @@ struct HintRun: Sendable {
         }
       }
       if !done.isEmpty { _ = try assets.markHinted(localRefs: done, nowMs: now()) }
+      // A page cut short by a cancel is looked at again.
+      if cancel.isCancelled() { break }
       after = page.next
-    } while after != nil && seen < photosPerRun && !cancel.isCancelled()
+      cursor.save(after)
+    } while after != nil && summary.read < photosPerRun && looked < mostLooked
     _ = try? await queue.flush(cancel: cancel)
     return summary
+  }
+
+  /// A cursor the core will not take is forgotten, so the next run starts from the oldest again.
+  private func unread(after: String?, limit: UInt32) throws -> UploadedPage {
+    do {
+      return try assets.uploadedAssets(after: after, limit: limit)
+    } catch {
+      cursor.save(nil)
+      throw error
+    }
   }
 }

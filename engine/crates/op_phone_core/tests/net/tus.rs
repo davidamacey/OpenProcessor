@@ -292,15 +292,15 @@ fn queued(store: &Mutex<Store>) -> AssetKey {
         image_id: "img1".into(),
     };
     record_hashes(&mut store, &key, &hashes).unwrap();
-    let results: Vec<CheckResult> = check_batch(&store)
-        .unwrap()
-        .into_iter()
+    let asked = check_batch(&store).unwrap();
+    let results: Vec<CheckResult> = asked
+        .iter()
         .map(|item| CheckResult {
-            item_ref: item.item_ref,
+            item_ref: item.item_ref.clone(),
             state: BackupPresence::Absent,
         })
         .collect();
-    apply_check(&mut store, &results).unwrap();
+    apply_check(&mut store, &asked, &results).unwrap();
     key
 }
 

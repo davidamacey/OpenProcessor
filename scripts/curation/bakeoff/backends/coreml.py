@@ -3,7 +3,7 @@
 Runs the FP16 / INT8 CoreML packages produced on the Mac Studio so they get the
 SAME COCO metrics + latency as every other backend, on the same frozen test set.
 
-Two CoreML-specific differences from the ONNX/Triton path:
+Two CoreML-specific differences from the ONNX/frame engine path:
   * Ultralytics' CoreML export takes an IMAGE input with the ``1/255`` scale baked
     in, so we feed a letterboxed PIL image directly and must NOT divide by 255
     ourselves (no ``to_input_tensor``) -- doing both would double-normalize.

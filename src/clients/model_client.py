@@ -1,5 +1,5 @@
 """
-Sync Triton client for the MobileCLIP text path.
+Sync model client for the MobileCLIP text path.
 
 ``encode_text`` is what ``InferenceService.encode_text`` calls when ``OP_CORE_ENCODER`` is
 ``mobileclip``. It is sync because the caller runs on a worker thread
@@ -7,7 +7,7 @@ Sync Triton client for the MobileCLIP text path.
 :class:`~src.clients.model_client_manager.ModelClientManager`. Pictures never reach this
 client: the frame engine reads them.
 
-Active text model: ``mobileclip2_s2_text_encoder`` (``TritonModelConfig.CLIP_TEXT_MODEL``).
+Active text model: ``mobileclip2_s2_text_encoder`` (``ServedModels.CLIP_TEXT_MODEL``).
 """
 
 import logging
@@ -20,7 +20,7 @@ from tritonclient.utils import InferenceServerException
 from src.clients.model_client_manager import ModelClientManager
 from src.clients.model_deadline import infer_with_deadline
 from src.clients.model_residency import call_reloading_sync
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.utils.retry import RetryExhaustedError, retry_sync
 
 
@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 
 class ModelClient:
     """
-    Sync Triton client with retries and a client deadline on every call.
+    Sync model client with retries and a client deadline on every call.
 
     CRITICAL: sync gRPC only (not async) to prevent server deadlock at high concurrency
     (256+ clients). FastAPI runs the callers on its thread pool.
@@ -41,23 +41,23 @@ class ModelClient:
 
     def __init__(
         self,
-        triton_url: str,
+        frame_engine_url: str,
         max_retries: int = 3,
         retry_base_delay: float = 0.1,
         retry_max_delay: float = 5.0,
         make_room: 'MakeRoomSync | None' = None,
     ):
-        self.triton_url = triton_url
-        self.client = ModelClientManager.get_sync_client(triton_url)
+        self.frame_engine_url = frame_engine_url
+        self.client = ModelClientManager.get_sync_client(frame_engine_url)
         self.max_retries = max_retries
         self.retry_base_delay = retry_base_delay
         self.retry_max_delay = retry_max_delay
         #: Frees the card when a model this client loads does not fit (``ensure_loaded_sync``).
         self.make_room = make_room
-        logger.info(f'Triton client initialized (sync, retries={max_retries})')
+        logger.info(f'Model client initialized (sync, retries={max_retries})')
 
     def _infer_with_retry(self, model_name: str, inputs: list, outputs: list) -> Any:
-        """Execute Triton inference with automatic retry on transient failures."""
+        """Execute model inference with automatic retry on transient failures."""
         return call_reloading_sync(
             self.client,
             model_name,
@@ -81,7 +81,7 @@ class ModelClient:
         input_tensor.set_data_from_numpy(tokens.astype(np.int64))
 
         output = InferRequestedOutput('text_embeddings')
-        clip_text_model = TritonModelConfig.CLIP_TEXT_MODEL
+        clip_text_model = ServedModels.CLIP_TEXT_MODEL
         response = self._infer_with_retry(clip_text_model, [input_tensor], [output])
 
         typed: np.ndarray = response.as_numpy('text_embeddings')[0]

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_wire as wire
 from src.services.core_encoder import install_encoder
 
@@ -52,7 +52,7 @@ def test_only_the_mobileclip_core_encoder_cuts_crops_by_centre(
     monkeypatch: pytest.MonkeyPatch, key: str, recipe: str
 ) -> None:
     """The PE crop encoder (the core default) is a letterbox; the centre crop is MobileCLIP's alone."""
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
     assert install_encoder().crop.recipe == recipe
 
 

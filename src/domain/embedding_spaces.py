@@ -127,7 +127,7 @@ def input_spec_sha256(input_spec: dict[str, Any]) -> str:
 
 
 class EncoderBuild(NamedTuple):
-    """One build of an image encoder: its Triton model and the side of the square it takes.
+    """One build of an image encoder: its served model and the side of the square it takes.
 
     The same weights built at two input sizes are two builds whose vectors cannot be compared, so
     the pair is what a space is registered for and what a deployment serves."""
@@ -164,8 +164,8 @@ class ResolvedSpace:
     dim: int
     model_key: str
     model_version: int
-    triton_image_model: str | None
-    triton_text_model: str | None
+    image_model: str | None
+    text_model: str | None
     vector_table: str
     #: Side of the square image input the version's ``input_spec`` declares (``None``: no image
     #: input, or not a fixed square).
@@ -174,9 +174,9 @@ class ResolvedSpace:
     @property
     def encoder_build(self) -> EncoderBuild | None:
         """The image encoder build this space's vectors come from (``None``: no image model)."""
-        if self.triton_image_model is None:
+        if self.image_model is None:
             return None
-        return EncoderBuild(self.triton_image_model, self.input_size)
+        return EncoderBuild(self.image_model, self.input_size)
 
 
 class EmbeddingSpaceError(Exception):

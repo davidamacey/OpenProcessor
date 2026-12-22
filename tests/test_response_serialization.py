@@ -175,7 +175,7 @@ GOLDEN: list[tuple[type[BaseModel], dict[str, Any]]] = [
             ],
             'num_detections': 1,
             'image': {'width': 4, 'height': 2},
-            'model': {'name': 'm', 'backend': 'triton'},
+            'model': {'name': 'm', 'backend': 'frame_engine'},
             'total_time_ms': math.nan,
         },
     ),

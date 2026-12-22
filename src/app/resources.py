@@ -13,7 +13,7 @@ class AppResources:
     """Container for shared application resources."""
 
     shared_executor: ThreadPoolExecutor | None = None
-    async_triton_pool: AsyncModelPool | None = None
+    async_model_pool: AsyncModelPool | None = None
     #: A pool on the frame engine's address (src/clients/frame_engine.py).
     frame_engine_pool: AsyncModelPool | None = None
     #: Channels to the video engines (OP_VIDEO_ENGINE_URLS), for the one bounded ``Status`` call of the Processing
@@ -43,9 +43,9 @@ def get_shared_executor() -> ThreadPoolExecutor:
     return AppResources.shared_executor
 
 
-def get_async_triton_pool() -> AsyncModelPool:
+def get_async_model_pool() -> AsyncModelPool:
     """
-    Get the high-throughput async Triton connection pool.
+    Get the high-throughput async connection pool to the frame engine.
 
     Use this for batch ingestion and high-concurrency operations.
     Features:
@@ -59,9 +59,9 @@ def get_async_triton_pool() -> AsyncModelPool:
     Raises:
         RuntimeError: If called before lifespan initialization
     """
-    if AppResources.async_triton_pool is None:
+    if AppResources.async_model_pool is None:
         raise RuntimeError('AsyncModelPool not initialized. Call during lifespan.')
-    return AppResources.async_triton_pool
+    return AppResources.async_model_pool
 
 
 def get_frame_engine_pool() -> AsyncModelPool:
@@ -91,17 +91,17 @@ def job_frame_engine_pool(pool: AsyncModelPool) -> Iterator[None]:
 
 
 @contextmanager
-def job_triton_pool(pool: AsyncModelPool | None) -> Iterator[None]:
-    """Make ``pool`` (the job's own pool on the Triton server, opened for its event loop) the app's Triton pool
+def job_model_pool(pool: AsyncModelPool | None) -> Iterator[None]:
+    """Make ``pool`` (the job's own pool on the frame engine, opened for its event loop) the app's model pool
     for the body of the job, where the engine calls load and reload a plan's models.
     ``None`` leaves things as they are: a job that needs no model loading holds no pool. A job process runs one
     job at a time (a library worker is ``-c 1 --max-tasks-per-child=1``)."""
     if pool is None:
         yield
         return
-    previous = AppResources.async_triton_pool
-    AppResources.async_triton_pool = pool
+    previous = AppResources.async_model_pool
+    AppResources.async_model_pool = pool
     try:
         yield
     finally:
-        AppResources.async_triton_pool = previous
+        AppResources.async_model_pool = previous

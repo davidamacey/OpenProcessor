@@ -360,7 +360,7 @@ target.
 
 | Method | Path | Response |
 |---|---|---|
-| GET | `/curation/health` | `GlobalHealthResponse`: `status` (`ok`, `degraded`, `down`), `triton` (the frame engine), `vlm` (the active endpoint), `mlflow_public_url`, `version`, `api_version` |
+| GET | `/curation/health` | `GlobalHealthResponse`: `status` (`ok`, `degraded`, `down`), `frame_engine`, `vlm` (the active endpoint), `mlflow_public_url`, `version`, `api_version` |
 | GET | `/health` | `HealthResponse`: the same facts plus `project`, `registry` and `region_profile` (`name`, `display_name`, `display_name_singular`, `region_class_name`, `text_reader`, `reads_text`, `text_hint_enabled`, `limits.max_boxes_per_write`; `null` when no profile is active) |
 
 `mlflow_public_url` (`OP_MLFLOW_PUBLIC_URL`) is the browser-reachable MLflow
@@ -2514,15 +2514,15 @@ trained it.
 
 `POST /train/promote/{job_id}` queues a `promote` job on the model-export worker. It converts the
 run's checkpoint into `models/<name>/<version>/`, builds the TensorRT engines the frame engine's
-settings need and has the engine load and warm the model. Request: `triton_name`, `force`,
+settings need and has the engine load and warm the model. Request: `served_name`, `force`,
 `input_size`, `max_batch_size`, `overwrite`. `force` may also be given as the query parameter
-`?force=true` (either one bypasses the gate). Result: `triton_name`, `onnx_path`, `config_path`,
-`labels_path`, `triton_loaded`, `class_remap_source`, `force_used`, `gate_report`,
+`?force=true` (either one bypasses the gate). Result: `served_name`, `onnx_path`, `config_path`,
+`labels_path`, `frame_engine_loaded`, `class_remap_source`, `force_used`, `gate_report`,
 `lineage_stamped`, `cold_start_expected_on_first_inference` and `engine_message` (why no TensorRT
 engine was built when the setting is `auto`; the model then runs on `rust`).
 
-- The model is stored as `<slug>__<triton_name>` for every project except
-  `default`. `triton_name` may not contain `__` (`422`). An existing name is
+- The model is stored as `<slug>__<served_name>` for every project except
+  `default`. `served_name` may not contain `__` (`422`). An existing name is
   `409` unless `overwrite`.
 - Errors: `404` unknown job or no ONNX export; `422` the run is not
   `finished` or `exporting`, the promote gate failed, or class identity cannot
@@ -2548,7 +2548,7 @@ engine was built when the setting is `auto`; the model then runs on `rust`).
 | GET | `/models/status` | `include_other_projects` | `{models[]}`: the frame engine's models and the segmenter and VLM services. Exactly one `kind: external` segmenter row is always listed (named by the region profile's `segmenter_name`, else `sam3`) with `status` `ready`, `unavailable` or `not_configured`; the same fact is `GET /open_vocab` `segmenter {configured, reachable}`. Each model entry carries `project`, `shared`, `owned`, `sharing_revision`, `class_mapping`, `optional`. VLM rows are one per registered endpoint with `kind: vlm`, `active` and `active_in` (the bound project only) | |
 | GET | `/models/{model_name}/class_mapping` | | `{model, model_project, project, entries[], unmapped[], not_covered[], labels}` | `404 model_not_found` |
 | PUT | `/models/{model_name}/sharing` | `{shared, expected_revision}`, query `force` | `{name, project, shared, revision, used_by[]}` | `404 model_not_found`, `409 revision_conflict`, `409 in_use` (another project's active detection profile uses the model; typed `ModelSharingConflictResponse`: `detail.projects[]` slugs and `detail.used_by[]` rows `{project, profile}`; `force` bypasses), `503 config_store_unavailable` (typed `ModelSharingUnavailableResponse`; `force` bypasses) |
-| DELETE | `/models/{model_name}` | query `force` | `{triton_name, triton_unloaded, directory_removed, forced, warning}` | `404`, `400`, `403`, `409` |
+| DELETE | `/models/{model_name}` | query `force` | `{served_name, frame_engine_unloaded, directory_removed, forced, warning}` | `404`, `400`, `403`, `409` |
 
 - A model's classes reach another project by name only. `class_mapping`
   matches them onto the bound project's registry; an entry has `match` of
@@ -2632,7 +2632,7 @@ version 2 is `409 bake-off result <file> has an unsupported schema`.
 `datasets: [{id}]` (an `id` may be `run:<job_id>`), `models[]` and
 `quantize`. A model is one of `{source: "run", run_id, backend, mode}`,
 `{source: "baseline", name}` or `{source: "custom", name, backend, weights,
-triton_model, imgsz, mode, class_map, backend_options}`. Errors: `400`
+served_model, imgsz, mode, class_map, backend_options}`. Errors: `400`
 (no models, no datasets, unknown dataset, run or baseline id, duplicate model
 keys, unknown profile), `422` (a single-class run over several classes on a
 multi-class dataset, unknown fields), `409` (the job id exists, or

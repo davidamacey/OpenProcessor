@@ -23,7 +23,7 @@ _LOAD_SUFFIXES = ('_trt_end2end', '_trt')
 
 
 REPOSITORY_NAME_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,127}$')
-"""A directory of the model repository: a core or exported model (``TRITON_NAME_RE`` in
+"""A directory of the model repository: a core or exported model (``SERVED_NAME_RE`` in
 ``src/services/models/model_export.py``, which an export still requires) or a promoted model,
 ``<project slug>__<name>`` (``src/config/projects.py`` ``new_project_names``), whose slug and name may
 hold a hyphen: ``acc-r3__acc_acc_r3`` (RR11: refused here, so /detect answered 500 for every model a

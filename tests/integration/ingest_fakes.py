@@ -1,6 +1,6 @@
 """Shared fakes for the curation ingest integration tests.
 
-Fakes the OpenSearch / Triton / PE-encoder I/O boundary (per this repo's
+Fakes the OpenSearch / frame engine / PE-encoder I/O boundary (per this repo's
 house rule: don't add the repo's first live-stack dependency) so ingest
 can run through the real app and the real
 ``CurationIngestService``. Used by ``test_ingest_roundtrip.py`` (path
@@ -52,7 +52,7 @@ class FakeInferResult:
         return self._outputs[name]
 
 
-class FakeTritonPool(GpuDecodeAbsent):
+class FakeModelPool(GpuDecodeAbsent):
     """One detection per image, box (0.1, 0.1, 0.5, 0.5) of the network input, class 0.
 
     Replies with one row per *requested* image so the batched ingest path
@@ -89,7 +89,7 @@ def file_engine() -> Engine:
 
 def planted_box_engine() -> PlantedBoxEngine:
     """:func:`file_engine` whose one detection is box (0.1, 0.1, 0.5, 0.5) of the detector canvas, as
-    the fake Triton detector planted it."""
+    the fake frame engine detector planted it."""
     engine = PlantedBoxEngine()
     engine.embed_dim = 2
     engine.det_class = 0
@@ -143,7 +143,7 @@ class FakeRegistry:
 
 @contextmanager
 def curation_app(
-    fake_pool: FakeTritonPool,
+    fake_pool: FakeModelPool,
     monkeypatch: pytest.MonkeyPatch,
     *,
     registry: Any = None,
@@ -151,7 +151,7 @@ def curation_app(
     state_dir: Path | None = None,
     engine: Engine | None = None,
 ) -> Iterator[TestClient]:
-    """The real app with the Triton/PE/registry boundary faked.
+    """The real app with the frame engine/PE/registry boundary faked.
 
     ``registry='project'`` leaves the class registry unfaked: each request
     resolves the bound project's own ``class_registry.json``, as in
@@ -159,24 +159,24 @@ def curation_app(
     import src.app.resources as resources_module
     import src.main as main_module
     from src.config.project_context import current_project
-    from src.core.dependencies import get_async_triton
+    from src.core.dependencies import get_async_frame_engine
     from src.routers.curation._common import _registry_dep
 
     # the registry's project has no database row, so no key for the engine's derived files
     monkeypatch.setattr(current_project().record, 'lock_key', 12, raising=False)
     reg = registry if registry is not None else FakeRegistry()
     per_project_registry = registry == 'project'
-    main_module.app.dependency_overrides[get_async_triton] = lambda: fake_pool
+    main_module.app.dependency_overrides[get_async_frame_engine] = lambda: fake_pool
     if not per_project_registry:
         main_module.app.dependency_overrides[_registry_dep] = lambda: reg
 
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'fake_item_detector')
-    # The lifespan sizes its thread and Triton pools as a share of the deployment totals, which
+    # The lifespan sizes its thread and model pools as a share of the deployment totals, which
     # needs the API worker count; 32 is the shipping count the totals are sized for.
     monkeypatch.setenv('WEB_CONCURRENCY', '32')
 
     async def no_active_profile() -> None:
-        # The lifespan builds the Triton router from the active serving profile (a settings row);
+        # The lifespan builds the frame engine router from the active serving profile (a settings row);
         # these tests run with no database, so none is active and the router is the single server.
         return None
 
@@ -191,11 +191,11 @@ def curation_app(
     )
     # the project's processing choice is a settings row too: the project never stored one (everything runs)
     project_has_no_stored_choice(monkeypatch)
-    # ingest.py's service factory reaches AppResources.async_triton_pool /
+    # ingest.py's service factory reaches AppResources.async_model_pool /
     # app.state.pe_encoder directly (not via FastAPI Depends()), and the
     # lifespan startup below unconditionally (re)builds both -- so these
     # must be patched AFTER entering the TestClient context, not before.
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: fake_pool)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', lambda: fake_pool)
     # every photo goes through the frame engine; this one reads each file's size and answers with
     # the PE encoder fake's vector width
     frame_engine = engine or file_engine()

@@ -239,7 +239,7 @@ async def _drive_worker(
         project_opts_in_to_env_vlm(monkeypatch)
     args = parse_args(
         [
-            '--triton=triton.invalid:8001',
+            '--frame-engine=frame_engine.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
             '--continuous',
             '--poll-interval=0.01',

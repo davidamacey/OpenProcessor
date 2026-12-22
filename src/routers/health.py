@@ -5,7 +5,7 @@ Provides liveness/readiness probes, service info, and connection pool
 statistics.
 
 - /live   — process responsive, no dependency probing (livenessProbe)
-- /ready  — the database, the task queue, Triton, its required models
+- /ready  — the database, the task queue, the frame engine, its required models
             and free disk space actively probed, one after another (readinessProbe / LB drain)
 """
 
@@ -112,22 +112,22 @@ async def _probe_core_library() -> tuple[bool, str]:
     return await _bounded_probe('core_library', check)
 
 
-async def _probe_triton() -> tuple[bool, str]:
-    """Probe Triton via a real ``is_server_live()`` gRPC round-trip.
+async def _probe_frame_engine() -> tuple[bool, str]:
+    """Probe the frame engine via a real ``is_server_live()`` gRPC round-trip.
 
     Counting the open pool connections is not a
     valid readiness signal: the count stays 0 until the first real infer call
     lands on the pool. Combined with ``depends_on: service_healthy`` on
     dependent containers, that produces a startup deadlock — dependents
-    wait for api to report healthy, but nothing is calling Triton
+    wait for api to report healthy, but nothing is calling the frame engine
     through api to wake the pool, so the count never moves.
 
-    ``is_server_live()`` actively probes Triton via the async client
+    ``is_server_live()`` actively probes the frame engine via the async client
     (created lazily on first call). The side effect is exactly what we
     want for a readiness check: it both tests reachability AND warms the
     connection so subsequent infer requests skip the
     connection-establishment cost. Bounded by ``_READY_PROBE_TIMEOUT_S``
-    so a degraded Triton can't stall the probe past the k8s readiness
+    so a degraded frame engine can't stall the probe past the k8s readiness
     window.
     """
 
@@ -140,13 +140,13 @@ async def _probe_triton() -> tuple[bool, str]:
             raise ProbeFailedError('is_server_live returned False')
         return 'is_server_live OK'
 
-    return await _bounded_probe('triton', check)
+    return await _bounded_probe('frame_engine', check)
 
 
 async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
-    """Check that every required model is READY in Triton's repository index.
+    """Check that every required model is READY in the frame engine's repository index.
 
-    Triton runs with ``--exit-on-error=false``, so a model that failed to load
+    The frame engine runs with ``--exit-on-error=false``, so a model that failed to load
     leaves the server live; only the index shows it. An unreadable index counts
     as not ready (fail closed).
     """
@@ -281,20 +281,24 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
     settings = get_settings()
     database_ok, database_detail = await _probe_dependency('database')
     queue_ok, queue_detail = await _probe_dependency('queue')
-    triton_ok, triton_detail = await _probe_triton()
+    frame_engine_ok, frame_engine_detail = await _probe_frame_engine()
 
     services: dict[str, Any] = {
         'database': {'ok': database_ok, 'detail': database_detail},
         'queue': {'ok': queue_ok, 'detail': queue_detail},
-        'triton': {'ok': triton_ok, 'detail': triton_detail, 'url': frame_engine_url()},
+        'frame_engine': {
+            'ok': frame_engine_ok,
+            'detail': frame_engine_detail,
+            'url': frame_engine_url(),
+        },
     }
-    all_ok = database_ok and queue_ok and triton_ok
+    all_ok = database_ok and queue_ok and frame_engine_ok
     if database_ok:
         core_ok, core_detail = await _probe_core_library()
         services['core_library'] = {'ok': core_ok, 'detail': core_detail}
         all_ok = all_ok and core_ok
-    if triton_ok:
-        # Without a reachable Triton the models cannot be judged; the triton
+    if frame_engine_ok:
+        # Without a reachable frame engine the models cannot be judged; the frame engine
         # entry already fails the probe.
         required = required_model_names()
         models_ok, models_detail, not_ready = await _probe_required_models()
@@ -358,7 +362,7 @@ def root() -> dict[str, Any]:
             'ocr_recognition': settings.models.OCR_REC_MODEL,
         },
         'backend': {
-            'triton_url': f'grpc://{frame_engine_url()}',
+            'frame_engine_url': f'grpc://{frame_engine_url()}',
             'gpu_available': len(visible_devices()) > 0,
         },
     }
@@ -370,7 +374,7 @@ def live() -> dict[str, str]:
 
     Designed for k8s ``livenessProbe`` and the container HEALTHCHECK: a
     true response here means the event loop is healthy and the process
-    should NOT be restarted. A degraded dependency (Triton)
+    should NOT be restarted. A degraded dependency (frame engine)
     must NOT flap liveness; use /ready for that.
     """
     return {'status': 'alive'}
@@ -378,7 +382,7 @@ def live() -> dict[str, str]:
 
 @router.get('/ready')
 async def ready() -> JSONResponse:
-    """Readiness probe — the database, the queue, Triton, its required models and free disk space.
+    """Readiness probe — the database, the queue, the frame engine, its required models and free disk space.
 
     Returns 200 with ``status='ready'`` when every dep responds; 503
     with per-service detail when at least one is unreachable. Designed
@@ -406,8 +410,8 @@ async def ready() -> JSONResponse:
 def pe_text_health(request: Request) -> JSONResponse:
     """PE-Core text encoder status (backs ``GET /curation/search/text``).
 
-    200 once the Triton text model is bound; 503 while cold or when the model was not ready.
-    Local to this process; does not probe Triton.
+    200 once the frame engine text model is bound; 503 while cold or when the model was not ready.
+    Local to this process; does not probe the frame engine.
     """
     encoder = getattr(request.app.state, 'pe_encoder', None)
     if encoder is None:

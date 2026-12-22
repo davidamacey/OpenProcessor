@@ -76,9 +76,9 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
         primary-hit crops already proved a region is present
         and bypass the filter)
 
-    Decoupling the primary detector (fast Triton) from the
+    Decoupling the primary detector (fast the frame engine) from the
     secondary segmenter (slow GPU) keeps the primary-detector
-    Triton instances saturated during long segmenter / VLM stalls.
+    frame engine instances saturated during long segmenter / VLM stalls.
     """
     in_q = ctx.in_q
     vlm_visible_q = ctx.vlm_visible_q
@@ -184,7 +184,7 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                 )
 
             # Path 2: pending + non-secondary-shape — try the
-            # primary detector first (fast Triton call). A profile with
+            # primary detector first (fast model call). A profile with
             # no detector_model has no detector leg: straight to Path 3,
             # with nothing on the trace.
             if (

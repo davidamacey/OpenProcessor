@@ -51,7 +51,7 @@ def _first(conn: Any, sql: str, project: uuid.UUID) -> int:
     return int(row[0])
 
 
-CASES: tuple[tuple[str, str, str], ...] = (
+CASES: tuple[tuple[str, str, Any], ...] = (
     ('ix_event_details_range', 'event_details', _sql(repo._CANDIDATE_EVENTS)),
     ('ix_calendar_events_start', 'calendar_events', _sql(repo._CANDIDATE_ENTRIES)),
     ('ix_calendar_events_date', 'calendar_events', _sql(repo._CANDIDATE_ENTRIES)),
@@ -129,7 +129,7 @@ CASES: tuple[tuple[str, str, str], ...] = (
     ),
     # the recut under a tightened location policy: a page of the matches holding a place reason, and its rewrite
     ('uq_calendar_matches_match_id', 'calendar_matches', _sql(repo._PLACE_REASONS)),
-    ('uq_calendar_matches_match_id', 'calendar_matches', _sql(repo._SET_REASONS)),
+    ('uq_calendar_matches_match_id', 'calendar_matches', repo._SET_REASONS),
     # L-K2: the named people an entry's title is read against, most photos first
     ('ix_entity_state_list', 'entity_state', _sql(repo._NAMED_PEOPLE)),
     # L-K2: the automatic accept of the entries of a run, by their pairs, and their calendars' album limits
@@ -304,10 +304,10 @@ def planner(pg):
     ('index', 'table', 'statement'), CASES, ids=[c[0] + str(i) for i, c in enumerate(CASES)]
 )
 def test_each_calendar_matching_statement_uses_its_index_and_never_scans_its_table(
-    planner, index: str, table: str, statement: str
+    planner, index: str, table: str, statement: Any
 ) -> None:
     conn, params = planner
-    if statement == '__tick__':
+    if isinstance(statement, str) and statement == '__tick__':
         found = plan_of(conn, library_calendar.syncable_statement(params['p']))
     else:
         found = plan_of(conn, statement, params)

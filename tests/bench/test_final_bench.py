@@ -358,7 +358,7 @@ def test_compute_apps_are_read_and_split_into_stack_and_foreign() -> None:
     index = holds.parse_gpu_index('0, GPU-a\n1, GPU-b\n')
     assert index == {'GPU-a': 0, 'GPU-b': 1}
     by_service, foreign = holds.classify_apps(
-        apps, index, {'op-api-1': {101}, 'op-triton-1': {999}}, [0]
+        apps, index, {'op-api-1': {101}, 'op-engine-1': {999}}, [0]
     )
     assert by_service == {'op-api-1': 3000}
     assert foreign == [{'pid': 202, 'gpu': 0, 'mem_mib': 800}]  # card 1 is not watched

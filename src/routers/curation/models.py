@@ -4,7 +4,7 @@ Drives the pipeline-model roster off generic config rather than any
 hardcoded, domain-specific model list:
 :class:`~src.config.detection_profile.DetectionProfile` (the configured
 region detector + OCR det/rec models) and
-:class:`~src.config.settings.TritonModelConfig` (CLIP/face-recognition
+:class:`~src.config.settings.ServedModels` (CLIP/face-recognition
 models), plus the PE-Core image encoder. A deployment with a different
 ``DetectionProfile`` gets its own roster and its own "never unload this"
 guard for free.
@@ -23,7 +23,7 @@ from src.routers.curation._api_error import api_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._models_class_mapping import (
     bound_registry,
-    dedupe_triton_rows,
+    dedupe_served_rows,
     discover_foreign_shared_models,
     listing_fields,
 )
@@ -73,7 +73,7 @@ async def _attach_listing_fields(models: list[dict[str, Any]]) -> None:
     # class list of their own.
     registry = await bound_registry()
     for entry in models:
-        if entry['kind'] == 'triton':
+        if entry['kind'] == 'frame_engine':
             entry.update(await listing_fields(entry['name'], registry))
         else:
             entry.update(
@@ -98,11 +98,11 @@ async def models_status(
 ) -> dict[str, Any]:
     """Status + usage stats for the models that drive the curation labeling pipeline.
 
-    Returns a single ``{"models": [...]}`` object describing each Triton model
+    Returns a single ``{"models": [...]}`` object describing each served model
     the labeler depends on, plus the external VLM and segmenter services.
     Each entry carries enough metadata for the labeler ``/models`` page to
     render a self-explanatory card without requiring access to
-    Triton/Prometheus directly. Every Triton entry also carries
+    the frame engine/Prometheus directly. Every frame engine entry also carries
     ``project``, ``shared`` and ``class_mapping`` (§5.5: its classes
     matched by name onto this project's registry).
     """
@@ -110,7 +110,7 @@ async def models_status(
 
     used_elsewhere = await _models_other_projects_run()
 
-    def _build_triton_entry(
+    def _build_served_entry(
         name: str,
         friendly: str,
         role: str,
@@ -135,7 +135,7 @@ async def models_status(
             # Only the profile's region detector is ever marked `optional`
             # (when a segmenter is configured as its fallback -- see the
             # `models_status` call site). A model that's simply absent from
-            # Triton's repository index entirely (never shipped/installed),
+            # the frame engine's repository index entirely (never shipped/installed),
             # as opposed to present-but-unloaded or present-but-failed
             # (which stay `not_ready`, unchanged), isn't a stall when the
             # cascade already falls back to a ready segmenter -- see
@@ -147,7 +147,7 @@ async def models_status(
             'name': name,
             'friendly_name': friendly,
             'role': role,
-            'kind': 'triton',
+            'kind': 'frame_engine',
             'model_type': mtype,
             'status': status,
             'version': state.get('version'),
@@ -171,10 +171,10 @@ async def models_status(
             # frontend uses this to render "optional, not installed"
             # instead of a red NOT READY. False for every other entry.
             'optional': optional,
-            # A real Triton model repository entry — DELETE /models/{name}
+            # A real served model repository entry — DELETE /models/{name}
             # can act on it (subject to the guard flags above). Contrast
             # with external-service entries (segmenter, VLM), which have
-            # no Triton repository entry at all.
+            # no model repository entry at all.
             'unloadable': True,
             **({'accuracy': row} if (row := (probe.accuracy or {}).get(name)) else {}),
         }
@@ -185,7 +185,7 @@ async def models_status(
     models: list[dict[str, Any]] = []
     for name, friendly, role, mtype in _core_models():
         # The segmenter is its own HTTP service (OP_SEGMENTER_URL), never a
-        # Triton model — probing it via the Triton repository index always
+        # served model — probing it via the model repository index always
         # reported `not_ready` even while healthy. See build_segmenter_entry.
         if segmenter_name and name == segmenter_name:
             models.append(await build_segmenter_entry(name, friendly, role, mtype))
@@ -198,10 +198,10 @@ async def models_status(
             # The cascade falls back to the segmenter when the region
             # detector is missing (see region_dependency_health's
             # stall_reason) -- so a detector that isn't installed in
-            # Triton at all is not a red NOT READY here, it's optional.
-            models.append(_build_triton_entry(name, friendly, role, mtype, optional=True))
+            # the frame engine at all is not a red NOT READY here, it's optional.
+            models.append(_build_served_entry(name, friendly, role, mtype, optional=True))
         else:
-            models.append(_build_triton_entry(name, friendly, role, mtype))
+            models.append(_build_served_entry(name, friendly, role, mtype))
     if not segmenter_name:
         # No region profile names a segmenter, but open-vocabulary sets still
         # need one: always say whether it is configured and reachable.
@@ -212,7 +212,7 @@ async def models_status(
     # throwaway/experimental promote is visible (and unloadable) from
     # /models without a shell into the host.
     models.extend(
-        _build_triton_entry(
+        _build_served_entry(
             promoted['name'],
             f'{promoted["name"]} (promoted)',
             'Promoted via /curation/train/promote'
@@ -225,7 +225,7 @@ async def models_status(
     )
     if include_other_projects:
         models.extend(
-            _build_triton_entry(
+            _build_served_entry(
                 shared['name'],
                 f'{shared["name"]} (shared by {shared["project"]})',
                 f'Promoted in project {shared["project"]} and shared with other projects',
@@ -236,7 +236,7 @@ async def models_status(
             for shared in await discover_foreign_shared_models()
         )
 
-    models = dedupe_triton_rows(models)
+    models = dedupe_served_rows(models)
     models.extend(await vlm_status_rows())
 
     await _attach_listing_fields(models)
@@ -249,7 +249,7 @@ async def models_status(
 # =============================================================================
 #
 # Mirrors src/services/training/model_promote.py's promote() path (same
-# Triton /v2/repository/models/<name>/{load,unload} control endpoint, same
+# frame engine /v2/repository/models/<name>/{load,unload} control endpoint, same
 # on-disk model repo) but in reverse, with guardrails a promote doesn't
 # need: unloading the wrong model breaks live serving instantly, where a
 # bad promote at worst fails to load. (The guard lives in
@@ -264,8 +264,8 @@ from src.routers.curation import _models_sharing  # noqa: E402,F401  # bottom-of
 
 
 class UnloadModelResponse(BaseModel):
-    triton_name: str
-    triton_unloaded: bool
+    served_name: str
+    frame_engine_unloaded: bool
     directory_removed: bool
     forced: bool
     warning: str | None = None
@@ -279,12 +279,12 @@ async def unload_model(
         Query(description='Bypass the region-detector / core-pipeline / ingest-detector guard'),
     ] = False,
 ) -> UnloadModelResponse:
-    """Unload ``model_name`` from Triton and delete its model repo directory.
+    """Unload ``model_name`` from the frame engine and delete its model repo directory.
 
     Guardrails:
     - External-service entries (the segmenter, the VLM) are rejected
-      unconditionally: there is no Triton repository entry to unload, and
-      treating their name as one would just surface a confusing Triton
+      unconditionally: there is no model repository entry to unload, and
+      treating their name as one would just surface a confusing frame engine
       404.
     - Region-detector + OCR models (per the active ``DetectionProfile``)
       can **never** be unloaded here, even with ``force=true`` — 403
@@ -341,7 +341,7 @@ async def unload_model(
 
     logger.warning(
         'model_unloaded',
-        triton_name=model_name,
+        served_name=model_name,
         forced=force,
         was_core=is_core,
     )
@@ -353,8 +353,8 @@ async def unload_model(
             'is loaded/promoted.'
         )
     return UnloadModelResponse(
-        triton_name=result.triton_name,
-        triton_unloaded=result.triton_unloaded,
+        served_name=result.served_name,
+        frame_engine_unloaded=result.frame_engine_unloaded,
         directory_removed=result.directory_removed,
         forced=force,
         warning=warning,

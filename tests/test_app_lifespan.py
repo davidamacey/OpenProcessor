@@ -3,7 +3,7 @@ step's failure is handled.
 
 Every collaborator is replaced where the lifespan looks it up (the lazily imported
 service functions at their own modules, the pool and client factories on the lifespan
-module), so the test records the steps without touching Triton or Docker.
+module), so the test records the steps without touching frame engine or Docker.
 """
 
 from __future__ import annotations
@@ -84,17 +84,17 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
         async def close(self) -> None:
             w.step('pool_close')
 
-    class FakeTritonFactory:
+    class FakeFrameEngineFactory:
         @staticmethod
         async def close_all() -> None:
-            w.step('triton_clients_close')
+            w.step('model_clients_close')
 
     class FakeEncoder:
         text_model = 'fake'
 
-        def __init__(self, triton_pool: Any, **_kwargs: Any) -> None:
+        def __init__(self, model_pool: Any, **_kwargs: Any) -> None:
             w.events.append('pe_encoder_created')
-            self.triton_pool = triton_pool
+            self.model_pool = model_pool
 
         def warm_text_encoder(self) -> None:
             w.step('pe_encoder_warm')
@@ -141,7 +141,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
             'new_vector_async_engine',
             _api_never_opens_the_vector_role,
         ),
-        ('src.app.lifespan', 'TritonClientFactory', FakeTritonFactory),
+        ('src.app.lifespan', 'FrameEngineClientFactory', FakeFrameEngineFactory),
         ('src.app.lifespan', 'warm_dates', _sync_step(w, 'dates_warm')),
         ('src.app.lifespan', 'warm_detector', _sync_step(w, 'detector_warm')),
         ('src.app.lifespan', 'shutdown_cpu_executor', _sync_step(w, 'cpu_executor_shutdown')),
@@ -186,7 +186,7 @@ EXPECTED_SHUTDOWN = [
     'event_listener_stop',
     'pool_close',
     'cpu_executor_shutdown',
-    'triton_clients_close',
+    'model_clients_close',
 ]
 
 
@@ -201,7 +201,7 @@ def test_startup_then_shutdown_run_every_step_in_order(world: World) -> None:
     async def body() -> None:
         seen['startup'] = list(world.events)
         seen['executor'] = AppResources.shared_executor
-        seen['pool'] = AppResources.async_triton_pool
+        seen['pool'] = AppResources.async_model_pool
         seen['ops'] = AppResources.ops_metrics_task
         seen['bus'] = AppResources.event_bus_started
         await asyncio.sleep(0)
@@ -214,14 +214,14 @@ def test_startup_then_shutdown_run_every_step_in_order(world: World) -> None:
     assert seen['pool'] is not None
     assert seen['ops'] is not None
     assert seen['bus'] is True
-    assert app.state.pe_encoder.triton_pool is seen['pool']
+    assert app.state.pe_encoder.model_pool is seen['pool']
     assert _normalized(world.events)[len(EXPECTED_STARTUP) :] == EXPECTED_SHUTDOWN
     # shutdown clears the tasks and flags and unpublishes the closed pool and executor
     assert AppResources.ops_metrics_task is None
     assert AppResources.project_registry_poll_task is None
     assert AppResources.config_store_poll_task is None
     assert AppResources.event_bus_started is False
-    assert AppResources.async_triton_pool is None
+    assert AppResources.async_model_pool is None
     assert AppResources.shared_executor is None
 
 
@@ -275,7 +275,7 @@ def test_a_failing_pe_encoder_warmup_does_not_block_startup(world: World) -> Non
     'failing',
     [
         'pool_close',
-        'triton_clients_close',
+        'model_clients_close',
         'project_registry_shutdown',
         'config_store_shutdown',
     ],

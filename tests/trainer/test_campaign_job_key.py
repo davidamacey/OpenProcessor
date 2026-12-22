@@ -11,6 +11,7 @@ from typing import Any
 import campaign
 import pytest
 
+from src.schemas.train_promote import PromoteRequest
 from src.tasks.runtime import job_keys
 
 
@@ -59,3 +60,11 @@ def test_the_quantising_bake_off_sends_the_runs_key_and_none_without(
     posts.clear()
     campaign.write_quant_bakeoff_job(_spec(), state)
     assert posts == []
+
+
+def test_the_auto_promote_body_is_one_the_promote_route_accepts(
+    posts: list[dict[str, Any]],
+) -> None:
+    with job_keys.carrying(job_keys.JobKeyHolder(KEY, lambda: KEY)):
+        assert campaign._post_promote('p', 'run1', 'cars_best') is True
+    assert PromoteRequest.model_validate(posts[0]['json']).served_name == 'cars_best'

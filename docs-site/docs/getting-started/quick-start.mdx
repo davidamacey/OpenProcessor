@@ -56,7 +56,7 @@ cd openprocessor
 ```
 
 Expected: the pretty-printed API `/ready` JSON. `status` is `ready` and
-both `database` and `triton` (the model server, now the frame engine) report `"ok": true`:
+both `database` and `frame_engine` report `"ok": true`:
 
 ```json
 {
@@ -65,7 +65,7 @@ both `database` and `triton` (the model server, now the frame engine) report `"o
     "api_version": "v1",
     "services": {
         "database": {"ok": true, ...},
-        "triton": {"ok": true, "detail": "is_server_live OK", ...}
+        "frame_engine": {"ok": true, "detail": "is_server_live OK", ...}
     },
     ...
 }

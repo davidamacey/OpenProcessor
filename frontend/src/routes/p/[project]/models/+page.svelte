@@ -146,7 +146,7 @@
         res = await unloadModel(m.name, true);
       }
       toastStore.success(
-        `Unloaded ${res.triton_name}` + (res.warning ? ` — ${res.warning}` : ''),
+        `Unloaded ${res.served_name}` + (res.warning ? ` — ${res.warning}` : ''),
       );
       await refresh();
     } catch (e) {
@@ -270,7 +270,7 @@
                 </dd>
               </div>
             {/if}
-            {#if m.kind === 'triton'}
+            {#if m.kind === 'frame_engine'}
               <div>
                 <dt class="text-meta text-fg-3">Batches run</dt>
                 <dd class="text-fg-1 tabular-nums">{fmtCount(m.exec_count)}</dd>

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 # time, not baked in as an import-time constant. A deployment overlay that
 # mounts the model repo somewhere other than /app/models (the
 # private deployment mounts it at /models) previously had promote() write
-# into a directory Triton never reads, with no error at all -- the write
+# into a directory frame engine never reads, with no error at all -- the write
 # "succeeds" against the container's own writable layer.
 # =============================================================================
 
@@ -32,7 +32,7 @@ def test_default_promoter_uses_app_models_when_env_unset(monkeypatch: pytest.Mon
 
     promoter = ModelPromoter()
 
-    assert promoter.triton_models_dir == DEFAULT_MODEL_REPO
+    assert promoter.engine_models_dir == DEFAULT_MODEL_REPO
 
 
 def test_promoter_honors_op_model_repo_env_at_construction(
@@ -40,15 +40,15 @@ def test_promoter_honors_op_model_repo_env_at_construction(
 ) -> None:
     """This is the exact bug: a deployment sets OP_MODEL_REPO=/models
     (matching where the repo is actually mounted), but a promoter built
-    with no explicit `triton_models_dir` used to always resolve to the
+    with no explicit `engine_models_dir` used to always resolve to the
     hard-coded /app/models constant, regardless of the env var."""
     override = tmp_path / 'models'
     monkeypatch.setenv('OP_MODEL_REPO', str(override))
 
     promoter = ModelPromoter()
 
-    assert promoter.triton_models_dir == override
-    assert promoter.triton_models_dir != DEFAULT_MODEL_REPO
+    assert promoter.engine_models_dir == override
+    assert promoter.engine_models_dir != DEFAULT_MODEL_REPO
 
 
 def test_explicit_constructor_args_still_win_over_env(
@@ -57,9 +57,9 @@ def test_explicit_constructor_args_still_win_over_env(
     monkeypatch.setenv('OP_MODEL_REPO', '/should-not-be-used')
     explicit = tmp_path / 'explicit'
 
-    promoter = ModelPromoter(triton_models_dir=explicit)
+    promoter = ModelPromoter(engine_models_dir=explicit)
 
-    assert promoter.triton_models_dir == explicit
+    assert promoter.engine_models_dir == explicit
 
 
 def test_model_repo_dir_matches_promoter_default(

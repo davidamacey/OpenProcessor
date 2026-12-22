@@ -1,12 +1,12 @@
 """Model control on the frame engine's gRPC front: the repository calls of a native model.
 
-The engine serves Triton's explicit model control for the families it runs in process (plan
+The engine serves the KServe v2 server's explicit model control for the families it runs in process (plan
 ``docs/design/v080_rust/00_plan.md`` 6.3 and 6.4): ``RepositoryIndex``, ``RepositoryModelLoad``,
 ``RepositoryModelUnload``, ``ModelReady``, ``ModelConfig`` and ``ModelStatistics`` of the KServe v2
 model repository extension
 (https://github.com/triton-inference-server/server/blob/main/docs/protocol/extension_model_repository.md,
 https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_management.md),
-through ``tritonclient.grpc`` (2.75), the same client every call to Triton uses.
+through ``tritonclient.grpc`` (2.75), the same client every call to the frame engine uses.
 
 Every call has a ``client_timeout`` and fails closed: a failure raises :class:`EngineControlError`
 whose text names the gRPC status and the engine's own reason (an over-budget load carries the
@@ -68,7 +68,7 @@ _OVER_BUDGET = re.compile(r'(\d+) bytes requested, (\d+) leased of a (\d+)-byte 
 _MIB = 1024 * 1024
 
 
-#: What the repository index says (``reason``; the engine's rows are put in Triton's words) of a model that is in the
+#: What the repository index says (``reason``; the engine's rows are put in the frame engine's words) of a model that is in the
 #: repository and not loaded. The model repository extension documents ``state`` and ``reason`` as free text
 #: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
 #: the server writes ``unloaded``, matched here in lower case without its ending.
@@ -87,7 +87,7 @@ def is_loadable(row: Mapping[str, str]) -> bool:
 class EngineControlError(RetryExhaustedError):
     """The engine refused or could not answer a control call; the text is the reason. A
     ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
-    (``src/core/error_handlers.py``) and the callers that catch ``TRITON_CALL_ERRORS`` catch it.
+    (``src/core/error_handlers.py``) and the callers that catch ``MODEL_CALL_ERRORS`` catch it.
 
     ``status`` is the gRPC status (``StatusCode.INVALID_ARGUMENT``) or the exception's type name;
     :attr:`refused` tells an answer of the engine from a failure to reach it."""
@@ -164,7 +164,7 @@ def load_failure(name: str, exc: Exception) -> EngineControlError:
 
 @asynccontextmanager
 async def _client(url: str | None) -> AsyncIterator[Any]:
-    # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports the Triton pool,
+    # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports the model pool,
     # which imports ``model_residency``, which imports this module.
     import tritonclient.grpc.aio as grpcclient_aio
 
@@ -249,7 +249,7 @@ class EngineControl:
 
     async def index(self) -> list[dict[str, str]]:
         """Every model in the engine's repository, one row per version; a model never asked to load is
-        ``UNAVAILABLE`` with the reason ``unloaded``, as Triton lists it."""
+        ``UNAVAILABLE`` with the reason ``unloaded``, as the frame engine lists it."""
         try:
             async with _client(self._url) as client:
                 answer = await client.get_model_repository_index(
@@ -271,7 +271,7 @@ class EngineControl:
     async def load(self, name: str) -> None:
         """Load the model and return when it serves; raises with the engine's reason when refused.
 
-        The call blocks until the model serves (Triton's model-control contract). The engine marks a
+        The call blocks until the model serves (the KServe v2 server's model control contract). The engine marks a
         model ``LOADING`` as soon as the load is accepted, before it gets its turn, so a call that passes
         ``LOAD_TIMEOUT_S`` is not a failure while the index still lists the model ``LOADING``: it is
         waited for, up to ``LOAD_WAIT_S`` in all. A model that stops loading without serving raises.

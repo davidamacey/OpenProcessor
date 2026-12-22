@@ -1,9 +1,9 @@
 """The person's API key on an httpx client, sent to the API's address only.
 
 `api_auth.headers_for` gives the header; a client made with `headers=` would send it to every host the
-script reads with that client (Triton, the metrics ports). `api_only` is an httpx auth (the documented
+script reads with that client (frame engine, the metrics ports). `api_only` is an httpx auth (the documented
 "custom authentication scheme": an `httpx.Auth` with `auth_flow`) that adds the header to a request whose
-scheme, host and port are the API's, so a script scrapes Triton and the metrics with the same client and
+scheme, host and port are the API's, so a script scrapes the frame engine and the metrics with the same client and
 the key goes to the API alone. It keeps `api_auth`'s refusal of a plain `http://` LAN address.
 """
 

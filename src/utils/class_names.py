@@ -17,7 +17,7 @@ Resolution order, cached per model name:
    and what the stock detectors already ship (see
    ``models/yolov11_small_trt_end2end/labels.txt``).
 2. A ``label_filename`` referenced from the model's ``config.pbtxt``
-   (Triton's own native mechanism for this; unused by any config this
+   (frame engine's own native mechanism for this; unused by any config this
    repo currently generates, but honored here for a hand-authored or
    third-party model that sets it).
 
@@ -54,7 +54,7 @@ _class_name_cache: dict[str, tuple[tuple[int, int], dict[int, str]]] = {}
 
 def confine_labels_path(path: str) -> Path:
     """Resolve a configured ``labels_path`` and require it to be a ``.txt``
-    regular file inside the Triton model repository (symlinks followed, so a
+    regular file inside the served model repository (symlinks followed, so a
     link out of the repository is refused too). Raises ``ValueError`` before
     anything is read."""
     root = model_repo_dir().resolve()

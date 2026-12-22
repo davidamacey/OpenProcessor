@@ -26,7 +26,7 @@ looks like a model that is still loading.
 What is *not* waited for: an engine error while every required model is READY (a real fault: it
 propagates with its own text), and a model that will not load by waiting (not in the repository,
 a size mismatch, a load that failed with a reason): :class:`ModelsNotLoadableError` names it at
-once. Triton's repository index carries ``state`` and ``reason`` per model
+once. The frame engine's repository index carries ``state`` and ``reason`` per model
 (https://github.com/triton-inference-server/server/blob/main/docs/protocol/extension_model_repository.md);
 the "will not load" rule is the one ``scripts/lib/api_ready.sh`` applies for ``openprocessor start``.
 """
@@ -144,7 +144,7 @@ class ModelWaitCancelledError(Exception):
 
 def will_not_load(state: str, reason: str) -> bool:
     """Whether waiting cannot fix the model: not in the repository, a size that does not match,
-    or a load that failed (``UNAVAILABLE`` with a reason other than Triton's plain "unloaded")."""
+    or a load that failed (``UNAVAILABLE`` with a reason other than the frame engine's plain "unloaded")."""
     if state in ('MISSING', 'MISCONFIGURED'):
         return True
     if state == 'UNAVAILABLE':

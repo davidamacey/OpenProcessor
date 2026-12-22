@@ -30,10 +30,7 @@ final class SpaceGateTests: CropwrightUITestCase {
     let app = openBackup(arguments, reset: !live)
     var report: [String: Int] = [:]
 
-    let deleting = element(app, "deleting.link")
-    XCTAssertTrue(deleting.waitForExistence(timeout: 60), "the Deleting link")
-    reveal(deleting, in: app)
-    deleting.tap()
+    followBackupLink("deleting.link", in: app)
     XCTAssertTrue(element(app, "deleting.switch.up").waitForExistence(timeout: 30))
     report["deleting_shown"] = 1
     app.navigationBars.buttons.firstMatch.tap()

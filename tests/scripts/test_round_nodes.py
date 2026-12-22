@@ -123,7 +123,7 @@ def test_the_upgrade_install_follows_the_card_it_is_given(
     ).stdout
     prepare = next(ln for ln in plan_lines(out, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
-    assert _flag(old, '--gpu-plan') == f'triton={card},vlm={card},trainer={card}'
+    assert _flag(old, '--gpu-plan') == f'frame_engine={card},vlm={card},trainer={card}'
     upgrade = next(ln for ln in plan_lines(out, 'acceptance-upgrade') if '] acceptance:' in ln)
     assert _flag(upgrade, '--train-gpu') == card
     budget = next(ln for ln in plan_lines(out, 'upgrade-card-48') if '] budget:' in ln)
@@ -249,6 +249,13 @@ def test_every_node_that_runs_the_images_waits_for_their_scan() -> None:
         assert 'scan' in needs[node], node
 
 
+def test_nothing_waits_for_the_size_check(full_plan: str) -> None:
+    """It gates nothing (an image past its budget is reported), so it runs beside the tiers."""
+    assert node_lines(full_plan)['sizes'].endswith('(phase 0, unpinned, after: images)')
+    for table in ('NODE_AFTER', 'NODE_NEEDS'):
+        assert not [node for node, waits in bash_table(table).items() if 'sizes' in waits]
+
+
 def test_a_node_that_takes_a_card_over_names_the_stacks_that_must_be_down_first() -> None:
     takes = bash_table('NODE_TAKES_OVER')
     assert takes['inst-small'] == ['op-r3-gpu']
@@ -289,7 +296,7 @@ def test_a_node_that_is_not_part_of_the_run_passes_its_waits_on(sandbox: Path) -
         sandbox, '--dry-run', '--only', 'acceptance-small', check_returncode=True
     ).stdout
     nodes = node_lines(out)
-    assert list(nodes) == ['images', 'scan', 'bundle', 'inst-small']
+    assert list(nodes) == ['images', 'scan', 'sizes', 'bundle', 'inst-small']
     assert nodes['inst-small'].endswith('after: images, scan, bundle)')
 
 

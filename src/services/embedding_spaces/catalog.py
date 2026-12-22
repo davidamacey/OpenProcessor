@@ -43,8 +43,8 @@ COLUMNS = (
     'weights_ref',
     'weights_sha256',
     'precision',
-    'triton_image_model',
-    'triton_text_model',
+    'image_model',
+    'text_model',
     'licence',
     'status',
 )
@@ -78,8 +78,8 @@ def _entry(row: dict[str, str]) -> repo.NewModelVersion:
         weights_ref=row['weights_ref'].strip(),
         weights_sha256=row['weights_sha256'].strip(),
         precision=row['precision'].strip(),
-        triton_image_model=row['triton_image_model'].strip() or None,
-        triton_text_model=row['triton_text_model'].strip() or None,
+        image_model=row['image_model'].strip() or None,
+        text_model=row['text_model'].strip() or None,
         licence=row['licence'].strip(),
         status=row['status'].strip(),
         created_by=CREATED_BY,
@@ -113,8 +113,8 @@ _IMMUTABLE = (
     'weights_ref',
     'weights_sha256',
     'precision',
-    'triton_image_model',
-    'triton_text_model',
+    'image_model',
+    'text_model',
     'licence',
 )
 
@@ -173,23 +173,23 @@ def availability(
 ) -> Availability:
     """Can this version back a space now? Fail closed: a missing or different engine says no.
 
-    ``ready_engines`` maps a Triton model name to the ``input_contract`` of its ready engine.
+    ``ready_engines`` maps a served model name to the ``input_contract`` of its ready engine.
     The image part of the version's ``input_spec`` must equal that contract exactly.
     """
     if version.status != 'available':
         return Availability(False, f'This model version is {version.status}')
-    for name in (version.triton_image_model, version.triton_text_model):
+    for name in (version.image_model, version.text_model):
         if name is not None and name not in ready_engines:
             return Availability(
                 False, f'The {model_display_name(name)} model has no ready engine; install it first'
             )
-    if version.triton_image_model is not None:
+    if version.image_model is not None:
         want = EncoderInputSpec.model_validate(version.input_spec).image
-        have = EngineInputContract.model_validate(ready_engines[version.triton_image_model])
+        have = EngineInputContract.model_validate(ready_engines[version.image_model])
         if want != have:
             return Availability(
                 False,
-                f'The installed engine for {model_display_name(version.triton_image_model)} was built '
+                f'The installed engine for {model_display_name(version.image_model)} was built '
                 'for a different image input than this model expects. Rebuild the engine to use it.',
             )
     return Availability(True)

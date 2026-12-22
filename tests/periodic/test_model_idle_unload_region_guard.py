@@ -3,7 +3,7 @@
 The detector is on the idle-unload allow-list, so a workspace whose active region profile runs it must not
 lose it to the idle clock. The tick reads every project's active region profile (the guard of
 ``src/services/models/model_unload_guard.py``) and passes the detectors they name to the pass as protected.
-No database and no Triton: the periodic tick runs over fakes.
+No database and no frame engine: the periodic tick runs over fakes.
 """
 
 from __future__ import annotations
@@ -27,19 +27,19 @@ OCR = 'paddleocr_rec_trt_uint8'
 NOW = 2_000_000.0
 
 
-class FakeTriton:
+class FakeModelServer:
     ready: set[str] = set()
     unloaded: list[str] = []
 
     async def ready_models(self) -> frozenset[str]:
-        return frozenset(FakeTriton.ready)
+        return frozenset(FakeModelServer.ready)
 
     async def model_use(self, name: str) -> rules.ModelUse:
         return rules.ModelUse(0, 0)
 
     async def unload(self, name: str) -> None:
-        FakeTriton.ready.discard(name)
-        FakeTriton.unloaded.append(name)
+        FakeModelServer.ready.discard(name)
+        FakeModelServer.unloaded.append(name)
 
 
 class MemoryMarkers:
@@ -61,10 +61,10 @@ async def _held(*_args: Any) -> AsyncIterator[bool]:
 def world(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
-    monkeypatch.setattr(model_idle_unload, '_Triton', FakeTriton)
+    monkeypatch.setattr(model_idle_unload, '_ModelServer', FakeModelServer)
     monkeypatch.setattr(model_idle_unload, '_DatabaseMarkers', MemoryMarkers)
     monkeypatch.setattr(model_idle_unload, 'tick_lock', _held)
-    FakeTriton.ready, FakeTriton.unloaded = {PLATES, OCR}, []
+    FakeModelServer.ready, FakeModelServer.unloaded = {PLATES, OCR}, []
     MemoryMarkers.stored = {
         PLATES: rules.Marker(NOW - 99_999, 0),
         OCR: rules.Marker(NOW - 99_999, 0),
@@ -89,9 +89,9 @@ async def test_a_profile_that_names_the_detector_keeps_it_loaded(world) -> None:
 
     result = await model_idle_unload.tick()
 
-    assert FakeTriton.unloaded == [OCR]
+    assert FakeModelServer.unloaded == [OCR]
     assert result['unloaded'] == [OCR]
-    assert PLATES in FakeTriton.ready
+    assert PLATES in FakeModelServer.ready
 
 
 @pytest.mark.asyncio
@@ -100,7 +100,7 @@ async def test_a_detector_no_profile_names_is_unloaded_when_idle(world) -> None:
 
     await model_idle_unload.tick()
 
-    assert sorted(FakeTriton.unloaded) == sorted([PLATES, OCR])
+    assert sorted(FakeModelServer.unloaded) == sorted([PLATES, OCR])
 
 
 @pytest.mark.asyncio
@@ -113,4 +113,4 @@ async def test_an_unreadable_profile_stops_the_pass_and_unloads_nothing(world) -
     result = await model_idle_unload.tick()
 
     assert 'vehicles' in result['skipped']
-    assert FakeTriton.unloaded == []
+    assert FakeModelServer.unloaded == []

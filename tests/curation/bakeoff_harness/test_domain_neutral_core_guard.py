@@ -55,7 +55,7 @@ def test_builtin_backends_are_generic() -> None:
         [sys.executable, '-c', code], cwd=REPO_ROOT, capture_output=True, text=True, check=False
     )
     assert proc.returncode == 0, proc.stderr
-    builtins = {'ultralytics', 'triton', 'two-stage', 'onnxruntime', 'coreml'}
+    builtins = {'ultralytics', 'frame_engine', 'two-stage', 'onnxruntime', 'coreml'}
     assert set(proc.stdout.strip().split(',')) == builtins
     from scripts.curation.bakeoff.profile import BACKENDS
 

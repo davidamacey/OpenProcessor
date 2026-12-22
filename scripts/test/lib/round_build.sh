@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images scan test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
+BUILD_ITEMS=(images scan sizes test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -18,21 +18,28 @@ _archive() {
 
 build_images() {
     # The images of the release, built from the committed tree under the local namespace op-local and the round's tag
-    # suffix (never :latest) and audited against git, with the size budgets; the vulnerability scan is its own item
-    # (build_scan). `--allow-dirty` only skips the release-tag gate of the script, the round itself refuses a dirty tree
+    # suffix (never :latest) and audited against git; the vulnerability scan and the size check are items of
+    # their own (build_scan, build_sizes). `--allow-dirty` only skips the release-tag gate of the script, the round itself refuses a dirty tree
     # (round.sh --require-clean). OP_R3_OS_REFRESH pins the OS package upgrade so a warm build cache stays warm; the
     # final build (ROUND_SCAN=always) takes today's date.
     local pin
     local -a refresh=()
     pin=$(input_value OP_R3_OS_REFRESH)
     [[ -n $pin && ${ROUND_SCAN:-} != always ]] && refresh=(--os-refresh "$pin")
-    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty --no-scan \
+    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty --no-scan --no-sizes \
         --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" "${refresh[@]}"
+}
+
+# The size budgets of the built images. Nothing waits for this item: an image past its budget is reported
+# (build-sizes.log) and stops nothing, and reading a layer nobody has measured yet takes minutes.
+build_sizes() {
+    stepn sizes 3600 scripts/release/build_and_publish.sh --sizes-only --allow-dirty \
+        --namespace op-local --local-tag-suffix "$ROUND_SUFFIX"
 }
 
 # -- the vulnerability scan ------------------------------------------------------------------------------------
 # One Trivy scan per image (https://trivy.dev/latest/docs/target/container_image/: it reads the image's OS packages
-# and the language lock files in it). An image whose scan inputs did not change since its last passing scan is not
+# and the language lock files in it), all in one call of the release script, which runs them side by side. An image whose scan inputs did not change since its last passing scan is not
 # scanned again: OP_R3_SCAN_CACHE names the file, one `key <TAB> files-hash <TAB> packages-hash <TAB> date` line each.
 # ROUND_SCAN=always scans every image. A dry run runs no container, so it compares the files hash only.
 
@@ -100,25 +107,43 @@ scan_reopen() {
 }
 
 build_scan() {
-    local mode=${ROUND_SCAN:-changed} cache key static packages since failed=0
+    local mode=${ROUND_SCAN:-changed} cache key since failed=0 results="$OUT/trivy/results.tsv"
+    local -a todo=()
+    local -A static=() packages=()
     [[ $mode == changed || $mode == always ]] || die "ROUND_SCAN is '$mode': 'always', or unset" 2
     cache=$(input_value OP_R3_SCAN_CACHE)
     for key in $(image_keys build); do
-        static="" packages="" since=""
+        static[$key]="" packages[$key]=""
         if [[ -n $cache ]]; then
-            static=$(scan_static_hash "$key")
-            [[ $DRY == 1 ]] || packages=$(scan_packages_hash "$key")
+            static[$key]=$(scan_static_hash "$key")
+            [[ $DRY == 1 ]] || packages[$key]=$(scan_packages_hash "$key")
         fi
-        if [[ $mode == changed ]] && since=$(scan_unchanged_since "$key" "$static" "$packages" "$cache"); then
+        if [[ $mode == changed ]] && since=$(scan_unchanged_since "$key" "${static[$key]}" "${packages[$key]}" "$cache"); then
             local note="$key: scan skipped: inputs unchanged since $since"
             if [[ $DRY == 1 ]]; then say "$note"; else say "$note" | tee -a "$OUT/$CUR_TIER.log"; fi
             continue
         fi
-        stepn "scan-$key" 3600 scripts/release/build_and_publish.sh --scan-only --only "$key" --allow-dirty \
-            --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
-        [[ $DRY == 1 ]] && continue
-        if ((LAST_RC == 0)); then
-            scan_record "$key" "$static" "$packages" "$cache"
+        todo+=("$key")
+    done
+    ((${#todo[@]} > 0)) || return 0
+    if [[ $DRY != 1 ]]; then
+        rm -f "$results"
+        mkdir -p "$OUT/trivy/tmp"
+    fi
+    # Trivy unpacks the images under TMPDIR: the round's disk, not the root disk
+    stepn scan-images 7200 env "TMPDIR=$OUT/trivy/tmp" scripts/release/build_and_publish.sh --scan-only \
+        --only "$(
+            IFS=,
+            echo "${todo[*]}"
+        )" --allow-dirty --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" \
+        --report-dir "$OUT/trivy" --scan-results "$results"
+    [[ $DRY != 1 ]] || return 0
+    rm -rf "$OUT/trivy/tmp"
+    ((LAST_RC == 0)) || failed=1
+    for key in "${todo[@]}"; do
+        # an image without its own pass (a scan that was stopped wrote no row) is not recorded and fails the item
+        if [[ -f $results ]] && grep -qx -- "$key"$'\t0' "$results"; then
+            scan_record "$key" "${static[$key]}" "${packages[$key]}" "$cache"
         else
             failed=1
         fi
@@ -238,9 +263,9 @@ needed_items() {
     for tier in "${ONLY[@]}"; do
         while IFS= read -r need; do
             case "$need" in
-                images) printf '%s\n' images scan test-images ;;
-                engines:*) printf '%s\n' images scan "engines-${need#engines:}" ;;
-                archive:postgres-image) printf '%s\n' images scan archive-postgres-image ;;
+                images) printf '%s\n' images scan sizes test-images ;;
+                engines:*) printf '%s\n' images scan sizes "engines-${need#engines:}" ;;
+                archive:postgres-image) printf '%s\n' images scan sizes archive-postgres-image ;;
                 archive:*) echo "archive-${need#archive:}" ;;
             esac
         done < <(tier_get "$tier" needs)

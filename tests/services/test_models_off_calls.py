@@ -9,7 +9,7 @@ from _full_app import full_app
 from curation.ingest_fakes import _jpeg_bytes
 from fastapi.testclient import TestClient
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.exceptions import RequestRejectedError
 from src.services import core_search, engine_inference
 from src.services.curation import reprocess_analysis, semantic_search
@@ -25,10 +25,10 @@ if TYPE_CHECKING:
 FACE = 'scrfd_10g_bnkps_uint8'
 CALLS: list[tuple[str, str, Callable[[bytes], Awaitable[Any]]]] = [
     ('detect_faces', FACE, lambda b: engine_inference.detect_faces(b)),
-    ('extract_text', TritonModelConfig.OCR_DET_MODEL, lambda b: engine_inference.extract_text(b)),
+    ('extract_text', ServedModels.OCR_DET_MODEL, lambda b: engine_inference.extract_text(b)),
     (
         'encode_image',
-        TritonModelConfig.PE_IMAGE_MODEL,
+        ServedModels.PE_IMAGE_MODEL,
         lambda b: engine_inference.encode_image(b, use_cache=False),
     ),
     (
@@ -74,7 +74,7 @@ async def test_a_call_whose_model_is_off_is_refused_before_the_engine(
 def test_the_text_route_answers_409_when_a_text_model_is_off(
     engine: FakeEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    serve_models_off(monkeypatch, TritonModelConfig.OCR_REC_MODEL)
+    serve_models_off(monkeypatch, ServedModels.OCR_REC_MODEL)
 
     response = TestClient(full_app()).post(
         '/ocr/predict', files={'image': ('a.jpg', _jpeg_bytes(), 'image/jpeg')}
@@ -88,24 +88,24 @@ def test_the_text_route_answers_409_when_a_text_model_is_off(
 def test_a_text_embedding_is_refused_when_the_text_tower_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    serve_models_off(monkeypatch, TritonModelConfig.PE_TEXT_MODEL)
+    serve_models_off(monkeypatch, ServedModels.PE_TEXT_MODEL)
 
     response = TestClient(full_app()).post('/embed/text', json={'text': 'a red car'})
 
     assert response.status_code == 409, response.text
-    assert response.json()['detail']['model'] == TritonModelConfig.PE_TEXT_MODEL
+    assert response.json()['detail']['model'] == ServedModels.PE_TEXT_MODEL
 
 
 @pytest.mark.asyncio
 async def test_a_text_search_is_refused_when_the_text_tower_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    serve_models_off(monkeypatch, TritonModelConfig.PE_TEXT_MODEL)
+    serve_models_off(monkeypatch, ServedModels.PE_TEXT_MODEL)
 
     with pytest.raises(RequestRejectedError) as refused:
         await core_search.search_by_text(cast('Any', None), 'a red car', 5, 0.0, use_cache=False)
 
-    _refused(refused, TritonModelConfig.PE_TEXT_MODEL)
+    _refused(refused, ServedModels.PE_TEXT_MODEL)
 
 
 @pytest.mark.asyncio
@@ -113,28 +113,28 @@ async def test_a_search_by_words_in_a_space_is_refused_when_its_tower_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     class _Tower:
-        text_model = TritonModelConfig.PE_TEXT_MODEL
+        text_model = ServedModels.PE_TEXT_MODEL
 
         def encode_text(self, _queries: list[str]) -> Any:
             raise AssertionError('the tower is off and was asked')
 
     monkeypatch.setattr(semantic_search, 'text_tower_for', lambda *_a: _Tower())
-    serve_models_off(monkeypatch, TritonModelConfig.PE_TEXT_MODEL)
+    serve_models_off(monkeypatch, ServedModels.PE_TEXT_MODEL)
 
     with pytest.raises(RequestRejectedError) as refused:
         await semantic_search.text_vectors(None, None, 'a red car', [cast('Any', object())])
 
-    _refused(refused, TritonModelConfig.PE_TEXT_MODEL)
+    _refused(refused, ServedModels.PE_TEXT_MODEL)
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('scope', 'model'),
     [
-        ('ocr', TritonModelConfig.OCR_DET_MODEL),
+        ('ocr', ServedModels.OCR_DET_MODEL),
         ('faces', FACE),
         ('expressions', 'facemesh_v2'),
-        ('embed', TritonModelConfig.PE_IMAGE_MODEL),
+        ('embed', ServedModels.PE_IMAGE_MODEL),
     ],
 )
 async def test_a_reprocess_scope_whose_stage_is_off_is_refused(
@@ -184,7 +184,7 @@ async def test_the_auto_label_embed_stage_asks_no_engine_when_its_encoder_is_off
         return None
 
     monkeypatch.setattr('src.services.curation.stage_switches.project_encoder', own_encoder)
-    serve_models_off(monkeypatch, TritonModelConfig.PE_IMAGE_MODEL)
+    serve_models_off(monkeypatch, ServedModels.PE_IMAGE_MODEL)
 
     summary = await run_embed_missing_stage(
         class_id=1, cluster_uid=None, item_filter=None, route=cast('Any', object())

@@ -7,7 +7,8 @@ enum UploadEnd: Equatable, Sendable {
   /// The server refused it, or the connection broke: the core recorded it as failed and tries it again after its
   /// back-off.
   case failed
-  /// The app cancelled it (Pause, sign-out): it goes back to the queue and is no failure.
+  /// The app cancelled it (Pause, sign-out), or the photo was edited while its file was on the way: what the photo is
+  /// now is still to be sent, and it is no failure.
   case cancelled
 }
 

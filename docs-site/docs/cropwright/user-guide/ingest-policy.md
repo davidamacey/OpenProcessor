@@ -55,7 +55,7 @@ The detector a project ingests with is chosen by its active ingest profile.
   and has **Activate** on the others.
 - A refused activation shows the backend's message and each issue it served
   (for example `detector_model_not_ready`, `detector_model_unusable`,
-  `triton_unreachable`) as sent. **Activate anyway** appears only when the
+  `frame_engine_unreachable`) as sent. **Activate anyway** appears only when the
   backend says the refusal can be overridden. Warnings on a successful
   activation are listed under "Activated, with warnings."
 

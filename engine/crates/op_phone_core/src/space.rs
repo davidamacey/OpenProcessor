@@ -7,7 +7,8 @@
 //!   that it holds every resource of the asset byte for byte (`kept`). A resource the server
 //!   answers `different` or `missing` is queued for upload again; a `not_stored` one keeps its
 //!   state and the asset is not offered; so is one the server still `processing`: it holds the
-//!   bytes safely but has not finished with them, which proves nothing yet.
+//!   bytes safely but has not finished with them, which proves nothing yet; so is an asset the phone
+//!   lists otherwise than when it was hashed: the server's copy is of the photo before that edit.
 //! * What the phone deleted is trashed on the server only for assets the store marked as deleted
 //!   from the phone, and only when the server changed exactly the photos named.
 //! * Nothing here deletes from the phone and nothing on the server is erased: the server's trash
@@ -17,9 +18,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::backup::{Backup, BackupError};
 use crate::client::CancelToken;
-use crate::planner::{apply_verify, item_ref, parse_item_ref};
+use crate::planner::{apply_verify, item_ref};
 use crate::store::StoreError;
-use crate::store::assets::{self, AssetKey};
+use crate::store::assets::{self, AssetRow, AssetState, LocalAsset};
 use crate::store::browse::Page;
 use crate::store::space::{self, HeldAsset};
 use crate::wire::{PhoneConfig, VerifyItem, VerifyResult};
@@ -33,7 +34,8 @@ pub struct DeletionVerdict {
     /// The assets whose every resource the server holds byte for byte, in the order asked.
     pub offered: Vec<HeldAsset>,
     /// The assets asked about that are not offered (a resource differs, is missing, was declined or
-    /// is still processing on the server, was never hashed, or the asset left the phone meanwhile).
+    /// is still processing on the server, was never hashed or was edited since, or the asset left the
+    /// phone meanwhile).
     pub refused: u32,
     /// The resources the server answered `different` or `missing`: queued for upload again.
     pub requeued: u32,
@@ -77,8 +79,9 @@ impl Backup {
 
     /// Prove the stored copies of these assets, up to [`FREE_UP_BATCH`], right now: every resource
     /// is verified in calls of the served size and the verdicts are applied (`different` and
-    /// `missing` queue the upload again). Only an asset all of whose resources came back `kept` is
-    /// offered.
+    /// `missing` queue the upload again). `current` is every resource of these assets as the phone's
+    /// library lists them now. Only an asset all of whose resources came back `kept` and that is listed
+    /// as it was hashed is offered; an edit the backup has not read yet keeps its asset out.
     ///
     /// # Errors
     ///
@@ -87,88 +90,98 @@ impl Backup {
         &self,
         config: &PhoneConfig,
         local_refs: &[String],
+        current: &[LocalAsset],
         cancel: &CancelToken,
     ) -> Result<DeletionVerdict, BackupError> {
         if local_refs.len() > FREE_UP_BATCH {
             return Err(invalid_batch(local_refs.len()));
         }
-        let rows = assets::of_refs(self.store().conn(), local_refs)?;
-        let mut asked: BTreeMap<&str, u32> = BTreeMap::new();
-        let mut unproven: BTreeSet<&str> = BTreeSet::new();
-        let mut items = Vec::new();
-        for row in &rows {
-            *asked.entry(row.key.local_ref.as_str()).or_default() += 1;
-            match (&row.image_id, &row.sha256) {
-                (Some(image_id), Some(sha256)) => items.push(VerifyItem {
+        let items: Vec<VerifyItem> = assets::of_refs(self.store().conn(), local_refs)?
+            .into_iter()
+            .filter_map(|row| {
+                Some(VerifyItem {
                     item_ref: item_ref(&row.key),
-                    image_id: image_id.clone(),
-                    sha256: sha256.clone(),
-                }),
-                _ => {
-                    unproven.insert(row.key.local_ref.as_str());
-                }
-            }
-        }
+                    image_id: row.image_id?,
+                    sha256: row.sha256?,
+                })
+            })
+            .collect();
         let answer = self
             .client
             .verify(&items, config.verify_max_items as usize, cancel)
             .await?;
-        apply_verify(&mut self.store(), &answer.items)?;
-        let mut kept: BTreeMap<String, u32> = BTreeMap::new();
+        apply_verify(&mut self.store(), &items, &answer.items)?;
+        let mut kept: BTreeSet<&str> = BTreeSet::new();
         let mut requeued = 0;
         for outcome in &answer.items {
-            let Some(AssetKey { local_ref, .. }) = parse_item_ref(&outcome.item_ref) else {
-                continue;
-            };
             match outcome.result {
-                VerifyResult::Kept => *kept.entry(local_ref).or_default() += 1,
+                VerifyResult::Kept => {
+                    kept.insert(outcome.item_ref.as_str());
+                }
                 VerifyResult::Different | VerifyResult::Missing => requeued += 1,
                 VerifyResult::NotStored | VerifyResult::Processing => {}
             }
         }
-        let mut verdict = DeletionVerdict {
+        let proved: BTreeMap<&str, &str> = items
+            .iter()
+            .filter(|item| kept.contains(item.item_ref.as_str()))
+            .map(|item| (item.item_ref.as_str(), item.sha256.as_str()))
+            .collect();
+        let offered = self.still_proved(local_refs, current, &proved)?;
+        Ok(DeletionVerdict {
+            refused: u32::try_from(local_refs.len() - offered.len()).unwrap_or(u32::MAX),
             requeued,
-            ..DeletionVerdict::default()
-        };
-        let offered = self.sized(local_refs.iter().filter(|local_ref| {
-            let held = asked.get(local_ref.as_str()).copied().unwrap_or(0);
-            held > 0
-                && !unproven.contains(local_ref.as_str())
-                && kept.get(local_ref.as_str()).copied() == Some(held)
-        }))?;
-        let count = |refs: &[String]| u32::try_from(refs.len()).unwrap_or(u32::MAX);
-        verdict.refused = count(local_refs).saturating_sub(count(
-            &offered
-                .iter()
-                .map(|a| a.local_ref.clone())
-                .collect::<Vec<_>>(),
-        ));
-        verdict.offered = offered;
-        Ok(verdict)
+            offered,
+        })
     }
 
-    /// The listed assets as [`HeldAsset`]s, with their sizes and creation dates, in the order given.
-    fn sized<'a>(
+    /// The assets that may go, in the order asked. The rows are read again after the server answered: an
+    /// asset is offered when each of its rows holds the bytes `proved` (item reference to SHA-256) and
+    /// each resource the phone lists for it is one of these rows, unchanged.
+    fn still_proved(
         &self,
-        local_refs: impl Iterator<Item = &'a String>,
+        local_refs: &[String],
+        current: &[LocalAsset],
+        proved: &BTreeMap<&str, &str>,
     ) -> Result<Vec<HeldAsset>, BackupError> {
-        let refs: Vec<String> = local_refs.cloned().collect();
-        let rows = assets::of_refs(self.store().conn(), &refs)?;
-        let mut by_ref: BTreeMap<&str, HeldAsset> = BTreeMap::new();
-        for row in &rows {
-            let held = by_ref
-                .entry(row.key.local_ref.as_str())
-                .or_insert_with(|| HeldAsset {
-                    local_ref: row.key.local_ref.clone(),
-                    size_bytes: 0,
-                    created_ms: row.created_ms,
-                });
-            held.size_bytes += row.size.unwrap_or(0);
+        let mut rows: BTreeMap<String, Vec<AssetRow>> = BTreeMap::new();
+        let found = assets::of_refs(self.store().conn(), local_refs)?;
+        for row in found {
+            rows.entry(row.key.local_ref.clone()).or_default().push(row);
         }
-        Ok(refs
-            .iter()
-            .filter_map(|local_ref| by_ref.remove(local_ref.as_str()))
-            .collect())
+        let mut listed: BTreeMap<&str, Vec<&LocalAsset>> = BTreeMap::new();
+        for resource in current {
+            listed
+                .entry(resource.key.local_ref.as_str())
+                .or_default()
+                .push(resource);
+        }
+        let mut offered = Vec::new();
+        for local_ref in local_refs {
+            // Taken out of both maps, so a reference named twice is offered once.
+            let (Some(rows), Some(listed)) =
+                (rows.remove(local_ref), listed.remove(local_ref.as_str()))
+            else {
+                continue;
+            };
+            let held = rows.iter().all(|row| {
+                row.state == AssetState::Verified
+                    && row.sha256.is_some()
+                    && row.sha256.as_deref() == proved.get(item_ref(&row.key).as_str()).copied()
+            });
+            let same = listed.iter().all(|resource| {
+                rows.iter()
+                    .any(|row| row.key == resource.key && assets::unchanged(row, resource))
+            });
+            if held && same {
+                offered.push(HeldAsset {
+                    local_ref: local_ref.clone(),
+                    size_bytes: rows.iter().filter_map(|row| row.size).sum(),
+                    created_ms: rows[0].created_ms,
+                });
+            }
+        }
+        Ok(offered)
     }
 
     /// The assets the server has erased or trashed that are still on the phone, oldest first: the

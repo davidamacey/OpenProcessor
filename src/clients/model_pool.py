@@ -1,9 +1,9 @@
 """
-Async Triton gRPC connection pool and request helpers.
+Async frame engine gRPC connection pool and request helpers.
 
 Features:
 - True gRPC connection pool with round-robin selection (AsyncModelPool)
-- Connection pooling enables Triton dynamic batching (5-10x throughput)
+- Connection pooling enables frame engine dynamic batching (5-10x throughput)
 - Backpressure via semaphore to prevent server overload
 - Monitoring and statistics
 
@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 # How long a model's metadata (input size, datatype, adapter) is trusted before it is re-read,
 # so a model re-promoted under the same name is picked up.
 MODEL_INFO_TTL_S = 30.0
-# What closing a Triton gRPC client can raise: a transport failure (``grpc.RpcError``, an ``OSError``), a
+# What closing a frame engine gRPC client can raise: a transport failure (``grpc.RpcError``, an ``OSError``), a
 # server-side ``InferenceServerException`` from the stream stop, and ``RuntimeError`` from a closed event
 # loop. Shutdown logs one of these and closes the next client; any other error is a bug and propagates.
 CLOSE_ERRORS = (InferenceServerException, grpc.RpcError, OSError, RuntimeError)
@@ -49,8 +49,8 @@ CLOSE_ERRORS = (InferenceServerException, grpc.RpcError, OSError, RuntimeError)
 RECONNECT_MAX_BACKOFF_MS = 3000
 GRPC_CHANNEL_OPTIONS = [
     # Keep connections alive (prevents reconnection overhead). The model server must permit
-    # these idle pings (compose Triton flags, the harness's fake server);
-    # tests/test_triton_keepalive.py pins them to these values.
+    # these idle pings (compose frame engine flags, the harness's fake server);
+    # tests/test_frame_engine_keepalive.py pins them to these values.
     ('grpc.keepalive_time_ms', 30000),  # Send keepalive ping every 30s
     ('grpc.keepalive_timeout_ms', 10000),  # Wait 10s for keepalive response
     ('grpc.keepalive_permit_without_calls', 1),  # Allow keepalive when idle
@@ -158,13 +158,13 @@ class AsyncModelPool:
         make_room: MakeRoom | None = None,
     ):
         """
-        Initialize the async Triton connection pool.
+        Initialize the async frame engine connection pool.
 
         Args:
-            url: Triton gRPC endpoint (host:port)
+            url: frame engine gRPC endpoint (host:port)
             pool_size: Number of gRPC channels to create
             max_concurrent: Maximum concurrent requests (backpressure)
-            verbose: Enable verbose Triton client logging
+            verbose: Enable verbose model client logging
             router: Picks the server of each call; ``pool_size`` channels are opened to every
                 server it knows. None is the single server at ``url``, as before routing.
             channel_options: The gRPC channel arguments of every channel; None is
@@ -234,7 +234,7 @@ class AsyncModelPool:
             # CRITICAL: Different user-agent forces separate TCP connections
             channel_args = [
                 *self._channel_options,
-                ('grpc.primary_user_agent', f'triton-pool-{i}'),
+                ('grpc.primary_user_agent', f'model-pool-{i}'),
             ]
             client = grpcclient_aio.InferenceServerClient(
                 url=server_url,
@@ -334,14 +334,14 @@ class AsyncModelPool:
         Inference with automatic backpressure and client selection.
 
         Args:
-            model_name: Name of the Triton model
+            model_name: Name of the served model
             inputs: List of InferInput objects
             outputs: List of InferRequestedOutput objects
             timeout: Timeout in seconds
             retries: Number of retry attempts on failure
 
         Returns:
-            InferResult from Triton
+            InferResult from the frame engine
 
         Raises:
             Exception: If inference fails after all retries
@@ -376,7 +376,7 @@ class AsyncModelPool:
                 await semaphore.acquire()
         except TimeoutError as exc:
             msg = (
-                f'stage=triton_pool cause=semaphore waited_s={timeout:.1f} '
+                f'stage=model_pool cause=semaphore waited_s={timeout:.1f} '
                 f'all {self.max_concurrent} call slots are busy'
             )
             raise RetryExhaustedError(msg) from exc
@@ -438,11 +438,11 @@ class AsyncModelPool:
             semaphore.release()
 
     async def get_model_output_names(self, model_name: str, timeout: float = 10.0) -> list[str]:
-        """Output tensor names from the model's Triton metadata.
+        """Output tensor names from the model's frame engine metadata.
 
         Lets callers request an optional output (e.g. a detector's
         backbone feature map) only when the loaded model actually has it.
-        Raises on any Triton error — callers decide how to degrade.
+        Raises on any frame engine error — callers decide how to degrade.
         """
         return await self._metadata_names(model_name, 'outputs', timeout)
 

@@ -45,7 +45,7 @@ class EncoderMismatchSpace(BaseModel):
     target: Literal['item', 'box']
     space_key: str
     registered_model: str | None = Field(
-        description="The Triton image model the space's vectors came from."
+        description="The frame engine image model the space's vectors came from."
     )
     encoder_model: str = Field(description="The model this deployment's encoder makes them with.")
     message: str

@@ -157,7 +157,7 @@ def _service(tmp_path: Path, detector: str, **profile: Any) -> Any:
         input_size=640,
         **profile,
     )
-    service, _triton, engine, sizes = engine_service(tmp_path, later_profiles=(second,))
+    service, _frame_engine, engine, sizes = engine_service(tmp_path, later_profiles=(second,))
     service.profile = dataclasses.replace(service.profile, detector_model=DEFAULT_DETECTOR_MODEL)
     return service, engine, sizes
 

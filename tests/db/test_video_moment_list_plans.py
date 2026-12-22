@@ -39,6 +39,16 @@ def test_the_person_moments_of_a_page_of_videos_read_the_tracks_by_the_primary_k
         'cap': 2_000,
     }
     sql = video_plans._own(video_people_reads._PERSON_TRACKS)
-    assert_statement_plan(conn, page, sql, 'video_face_tracks', 'pk_video_face_tracks')
-    assert_statement_plan(conn, page, sql, 'faces', 'pk_faces')
-    assert_statement_plan(conn, page, sql, 'video_frames', 'pk_video_frames')
+    # a person of a few tracks: their faces are fewer than the tracks of the page, and the exemplar key leads there
+    few = 'pk_video_face_tracks|ix_video_face_tracks_exemplar'
+    assert_statement_plan(conn, page, sql, 'video_face_tracks', few)
+    with conn.transaction(force_rollback=True):
+        # a person met in a third of the videos: only the tracks of the page may be read
+        conn.execute(
+            'UPDATE face_state SET person_entity_key = 1 '
+            "WHERE project_id = %s AND person_state = 'assigned'",
+            (params['p'],),
+        )
+        conn.execute('ANALYZE face_state')
+        for table in ('video_face_tracks', 'faces', 'video_frames', 'face_state'):
+            assert_statement_plan(conn, page, sql, table, f'pk_{table}')

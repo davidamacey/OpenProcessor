@@ -22,7 +22,7 @@ from src.config.faces import (
 )
 from src.config.footprint import SMALL_MIN_FREE_MIB
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
-from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, TritonModelConfig
+from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, ServedModels
 from src.config.video_engine import video_object_model
 from src.domain.processing_choice import STAGE_REQUIRES, STAGE_REQUIRES_ANY
 
@@ -38,8 +38,8 @@ ModelKind = Literal['built_in', 'add_on', 'uploaded']
 EncoderFamily = Literal['pe', 'mobileclip']
 
 _TEXT_TOWERS: Final[dict[EncoderFamily, str]] = {
-    'pe': TritonModelConfig.PE_TEXT_MODEL,
-    'mobileclip': TritonModelConfig.CLIP_TEXT_MODEL,
+    'pe': ServedModels.PE_TEXT_MODEL,
+    'mobileclip': ServedModels.CLIP_TEXT_MODEL,
 }
 FACE_MODELS: Final = frozenset(
     {
@@ -75,30 +75,30 @@ def _encoders(active: EncoderFamily) -> tuple[ModelEntry, ...]:
     clip_set: ModelSet = 'other_family' if pe_active else 'library_ingest'
     return (
         ModelEntry(
-            TritonModelConfig.PE_IMAGE_MODEL,
+            ServedModels.PE_IMAGE_MODEL,
             pe_set,
             'PE-Core vectors of whole photos, for search by meaning and near duplicates.',
             ('embed_frame',),
         ),
         ModelEntry(
-            TritonModelConfig.PE_TEXT_MODEL,
+            ServedModels.PE_TEXT_MODEL,
             pe_set,
             'PE-Core vectors of the words of a search by meaning.',
         ),
         ModelEntry(
-            TritonModelConfig.PE_CROP_MODEL,
+            ServedModels.PE_CROP_MODEL,
             crop_set,
             'PE-Core vectors of object boxes, for clusters and the assist loop.',
             ('embed_crops',),
         ),
         ModelEntry(
-            TritonModelConfig.CLIP_IMAGE_MODEL,
+            ServedModels.CLIP_IMAGE_MODEL,
             clip_set,
             'MobileCLIP2-S2 vectors of whole photos and of object boxes.',
             ('embed_frame', 'embed_crops'),
         ),
         ModelEntry(
-            TritonModelConfig.CLIP_TEXT_MODEL,
+            ServedModels.CLIP_TEXT_MODEL,
             clip_set,
             'MobileCLIP2-S2 vectors of the words of a search by meaning.',
         ),
@@ -138,13 +138,13 @@ def catalogue(encoder: EncoderFamily) -> tuple[ModelEntry, ...]:
             ('expressions', 'face_traits'),
         ),
         ModelEntry(
-            TritonModelConfig.OCR_DET_MODEL,
+            ServedModels.OCR_DET_MODEL,
             'library_ingest',
             'Finds the lines of text in a photo.',
             ('ocr', 'plates'),
         ),
         ModelEntry(
-            TritonModelConfig.OCR_REC_MODEL,
+            ServedModels.OCR_REC_MODEL,
             'library_ingest',
             'Reads the lines of text.',
             ('ocr', 'plates'),
@@ -166,9 +166,7 @@ def catalogue(encoder: EncoderFamily) -> tuple[ModelEntry, ...]:
             kind='add_on',
             optional=True,
         ),
-        ModelEntry(
-            TritonModelConfig.POSE_MODEL, 'poses', 'Finds the body points of people.', ('pose',)
-        ),
+        ModelEntry(ServedModels.POSE_MODEL, 'poses', 'Finds the body points of people.', ('pose',)),
         ModelEntry(
             PREVIOUS_DETECTOR_MODEL,
             'detectors',

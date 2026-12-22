@@ -8,6 +8,13 @@ struct ResourceKey: Hashable, Sendable {
   let kind: ResourceKind
 }
 
+/// A file handed to the session: its resource, and the SHA-256 of what it held when the core planned it. The photo may
+/// be edited while its file is on the way, so the server's answer is about these bytes and not about the resource.
+struct SentFile: Hashable, Sendable {
+  let key: ResourceKey
+  let sha256: String
+}
+
 extension ResourceKind {
   static let all: [ResourceKind] = [
     .photo, .video, .pairedVideo, .fullSizePhoto, .fullSizeVideo, .adjustmentData, .alternatePhoto,
@@ -80,17 +87,19 @@ protocol ResourceWriter: Sendable {
 /// one pass and the upload sends the same file. The folder is in Caches and never holds more than the
 /// budget of files waiting for their upload.
 struct ResourceExporter: Sendable {
-  static let batch: UInt32 = 50
   /// How far into the upload queue a batch looks for its own resources after the check.
   static let queueWindow: UInt32 = 10_000
   let writer: any ResourceWriter
   let folder: URL
   let budgetBytes: Int64
+  /// The resources asked of the core at once; the budget is looked at between batches.
+  let batch: UInt32
 
-  init(writer: any ResourceWriter, folder: URL, budgetBytes: Int64 = 1_000_000_000) {
+  init(writer: any ResourceWriter, folder: URL, budgetBytes: Int64 = 1_000_000_000, batch: UInt32 = 50) {
     self.writer = writer
     self.folder = folder
     self.budgetBytes = budgetBytes
+    self.batch = batch
   }
 
   func file(for key: ResourceKey) -> URL {
@@ -111,9 +120,31 @@ struct ResourceExporter: Sendable {
     return target
   }
 
-  /// Where the upload session keeps the resume data of a cut-off upload of this file.
-  func resumeFile(for key: ResourceKey) -> URL {
+  /// The resume data of a cut-off upload, and the bytes it goes on sending.
+  private struct Resume: Codable {
+    let sha256: String
+    let data: Data
+  }
+
+  private func resumeFile(for key: ResourceKey) -> URL {
     file(for: key).appendingPathExtension("resume")
+  }
+
+  /// Keeps the resume data of a cut-off upload beside its file.
+  func keepResume(_ data: Data, of sent: SentFile) {
+    let resume = try? PropertyListEncoder().encode(Resume(sha256: sent.sha256, data: data))
+    try? resume?.write(to: resumeFile(for: sent.key), options: [.atomic])
+  }
+
+  /// Hands out the resume data once, when it is of these bytes: resuming the upload of the file before an edit would
+  /// send the old photo in the name of the new one.
+  func takeResume(of sent: SentFile) -> Data? {
+    let file = resumeFile(for: sent.key)
+    defer { try? FileManager.default.removeItem(at: file) }
+    guard let kept = try? Data(contentsOf: file),
+      let resume = try? PropertyListDecoder().decode(Resume.self, from: kept), resume.sha256 == sent.sha256
+    else { return nil }
+    return resume.data
   }
 
   /// Removes the file and any resume data kept beside it.
@@ -140,9 +171,8 @@ struct ResourceExporter: Sendable {
 }
 
 extension PhotoKitLibrary: ResourceWriter {
-  /// `PHAssetResourceManager.writeData(for:toFile:options:)` writes the resource progressively into the
-  /// file, so a large video is never held whole in memory.
-  /// https://developer.apple.com/documentation/photos/phassetresourcemanager/writedata(for:tofile:options:completionhandler:)
+  /// The resource's data arrives in chunks that go straight into the file (`DataRequestFile`), so a large video is
+  /// never held whole in memory, and cancelling the task ends the read.
   func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
     let options = Self.backupFetchOptions()
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: options).firstObject else {
@@ -155,7 +185,13 @@ extension PhotoKitLibrary: ResourceWriter {
     let request = PHAssetResourceRequestOptions()
     request.isNetworkAccessAllowed = network
     do {
-      try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: request)
+      try await DataRequestFile.write(
+        to: file,
+        start: { received, ended in
+          PHAssetResourceManager.default().requestData(
+            for: resource, options: request, dataReceivedHandler: received, completionHandler: ended)
+        },
+        cancel: { PHAssetResourceManager.default().cancelDataRequest($0) })
     } catch let error as PHPhotosError where error.code == .networkAccessRequired {
       throw ExportFailure.needsNetwork
     }

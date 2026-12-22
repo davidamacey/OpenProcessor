@@ -1,8 +1,8 @@
-"""The text-tower contract of :class:`src.clients.pe_encoder.PEEncoder` and its Triton call.
+"""The text-tower contract of :class:`src.clients.pe_encoder.PEEncoder` and its model call.
 
-:class:`TritonTextBackend` maps int64 token ids ``[B, T]`` to float32 ``[B, 1024]`` with a
-synchronous gRPC call to Triton's ``pe_text_encoder``; it is the only text backend. tritonclient
-is imported inside :meth:`TritonTextBackend.encode`, so this module stays importable without it.
+:class:`FrameEngineTextBackend` maps int64 token ids ``[B, T]`` to float32 ``[B, 1024]`` with a
+synchronous gRPC call to the frame engine's ``pe_text_encoder``; it is the only text backend. tritonclient
+is imported inside :meth:`FrameEngineTextBackend.encode`, so this module stays importable without it.
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import numpy as np
 
 from src.clients.model_deadline import infer_with_deadline
 from src.clients.model_residency import call_reloading_sync
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.utils.retry import RetryExhaustedError, retry_sync
 
 
@@ -50,19 +50,19 @@ def trim_text_tokens(tokens: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(arr[:, :length])
 
 
-class TritonTextBackend:
-    """Synchronous gRPC call to the ``pe_text_encoder`` Triton model.
+class FrameEngineTextBackend:
+    """Synchronous gRPC call to the ``pe_text_encoder`` served model.
 
     Synchronous on purpose: ``encode_text`` already runs off the event loop
     in an executor thread (see ``semantic_search.semantic_text_search``).
     """
 
-    name = 'triton'
+    name = 'frame_engine'
 
     def __init__(
         self,
         client_source: Callable[[], Any],
-        model_name: str = TritonModelConfig.PE_TEXT_MODEL,
+        model_name: str = ServedModels.PE_TEXT_MODEL,
         *,
         make_room: MakeRoomSync | None = None,
     ) -> None:

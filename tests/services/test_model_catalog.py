@@ -11,7 +11,7 @@ import pytest
 from clients._engine_server import Engine, Running
 
 from src.config import DetectionProfile
-from src.config.settings import DEFAULT_DETECTOR_MODEL, TritonModelConfig
+from src.config.settings import DEFAULT_DETECTOR_MODEL, ServedModels
 from src.db.repos.gpu_devices import Card
 from src.db.repos.model_uploads import UploadedModel
 from src.db.repos.model_usage import ModelUser
@@ -112,7 +112,7 @@ async def test_every_model_has_one_row_in_the_order_of_the_groups(world: World) 
     answer = await model_catalog.catalog()
 
     names = [m.name for m in answer.models]
-    table = [e.name for e in model_sets.catalogue(TritonModelConfig.CORE_ENCODER)]
+    table = [e.name for e in model_sets.catalogue(ServedModels.CORE_ENCODER)]
     assert sorted(names) == sorted([*table, UPLOADED])
     order = [g.key for g in answer.groups]
     assert order == ['library', 'on_demand', 'add_ons', 'yours']
@@ -202,7 +202,7 @@ async def test_a_model_something_in_force_runs_cannot_be_turned_off(world: World
     assert mine.used_by_more == 3
     assert not rows[DEFAULT_DETECTOR_MODEL].can_turn_off
     # no profile in force reads text, so the text models may be turned off
-    assert rows[TritonModelConfig.OCR_DET_MODEL].can_turn_off
+    assert rows[ServedModels.OCR_DET_MODEL].can_turn_off
 
 
 @pytest.mark.asyncio
@@ -211,7 +211,7 @@ async def test_a_region_profile_that_reads_text_keeps_the_text_models_on(world: 
 
     rows = _by_name(await model_catalog.catalog())
 
-    for name in (UPLOADED, TritonModelConfig.OCR_DET_MODEL, TritonModelConfig.OCR_REC_MODEL):
+    for name in (UPLOADED, ServedModels.OCR_DET_MODEL, ServedModels.OCR_REC_MODEL):
         assert rows[name].locked_reason == 'An active region profile of the project signs runs it.'
 
 
@@ -279,20 +279,18 @@ async def test_a_change_may_add_only_listed_models_nothing_runs(world: World) ->
     with pytest.raises(model_switch.ModelKeptOnError) as kept:
         await model_switch.check_turn_off(['gone_model', UPLOADED], stored=stored)
     assert kept.value.model == UPLOADED
-    await model_switch.check_turn_off(
-        ['gone_model', TritonModelConfig.OCR_DET_MODEL], stored=stored
-    )
+    await model_switch.check_turn_off(['gone_model', ServedModels.OCR_DET_MODEL], stored=stored)
 
 
 @pytest.mark.asyncio
 async def test_turning_a_loaded_model_off_unloads_it(world: World) -> None:
     detector = f'other_{uuid.uuid4().hex[:6]}'
-    world.engine.states.update({detector: 'READY', TritonModelConfig.OCR_DET_MODEL: 'READY'})
+    world.engine.states.update({detector: 'READY', ServedModels.OCR_DET_MODEL: 'READY'})
 
-    await model_switch.unload([detector, TritonModelConfig.OCR_DET_MODEL, UPLOADED])
+    await model_switch.unload([detector, ServedModels.OCR_DET_MODEL, UPLOADED])
 
     unloaded = [name for call, name in world.engine.calls if call == 'unload']
-    assert unloaded == [detector, TritonModelConfig.OCR_DET_MODEL]
+    assert unloaded == [detector, ServedModels.OCR_DET_MODEL]
 
 
 def test_the_engine_memory_is_read_from_its_series() -> None:
@@ -320,4 +318,4 @@ async def test_the_detector_videos_default_to_cannot_be_turned_off(
         False,
         'Videos use it unless a video choice names another detector.',
     )
-    assert model_sets.stages_off([UPLOADED], encoder=TritonModelConfig.CORE_ENCODER) == frozenset()
+    assert model_sets.stages_off([UPLOADED], encoder=ServedModels.CORE_ENCODER) == frozenset()

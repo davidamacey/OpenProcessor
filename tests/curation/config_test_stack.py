@@ -285,7 +285,7 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
 
 def profile_body(**over: Any) -> dict[str, Any]:
-    """A text-free, segmenter-only draft profile (no Triton leg)."""
+    """A text-free, segmenter-only draft profile (no frame engine leg)."""
     from dataclasses import asdict
 
     from src.config import DetectionProfile

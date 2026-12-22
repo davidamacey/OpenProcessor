@@ -85,6 +85,8 @@ async def hold_source_photos(
     """Inside the target's transaction, hold the source project's photos until it ends
     (:func:`~src.db.repos.photo_locks.hold_photos`, under the source's binding). The keys that are
     still there and that ``keep`` (``SendSelection.keep``) still lets leave."""
+    # a scoped transaction begins at its first statement, and this may be it; rebinding needs it open
+    await session.connection()
     async with rebound_project(session, source_id):
         held = await hold_photos(session, photo_keys)
         if keep is not None and held:

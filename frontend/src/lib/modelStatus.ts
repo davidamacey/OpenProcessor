@@ -6,7 +6,7 @@
  * `not_installed` (OpenProcessor ba88751) is served only for an entry the
  * backend marks `optional` — today, a region profile's dedicated detector
  * when a segmenter covers the same job — and only when the model is absent
- * from the Triton repository entirely. It is not a fault, so it renders
+ * from the model repository entirely. It is not a fault, so it renders
  * neutral rather than as a warning.
  */
 

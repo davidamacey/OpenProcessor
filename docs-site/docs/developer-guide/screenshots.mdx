@@ -110,7 +110,31 @@ flight, so it is slow enough to catch mid-run. The speed shown in that
 screenshot is therefore not a throughput figure; quote only
 [`docs/PERFORMANCE.md`](https://github.com/davidamacey/OpenProcessor/blob/main/docs/PERFORMANCE.md).
 A deleted project slug is retired for good, so each `bulk` call uses fresh
-slugs. `teardown` deletes every `cwlife-*` project.
+slugs. `teardown` deletes every `cwlife-*` project. `setup` makes a paused project, a combine source and
+a combine job, and prints `export COMBINE_JOB_ID=...` for the capture; `config` makes `coco-editors` and
+`coco-vlm-off` when the backend does not hold them.
+
+### What the release round captures
+
+Each state names what it reads in `STATE_NEEDS`
+(`frontend/scripts/docs_screenshots/registry.py`), and `--needs` captures the states of the needs a
+backend meets, listing every other one as not captured. A page that lists every project while the
+backend holds one outside `--public-projects` fails the run.
+
+`scripts/test/round.sh --phase shots` runs on the round's own install. It takes the app pictures
+first, then makes the config projects and the `cwlife-` fixtures with
+`docs_screenshot_fixtures.py`, then captures the routes and the states of the needs `project`,
+`import`, `config` and `throwaway`. It does not capture these, which still need a capture by hand or a
+stack that provides them:
+
+| Need | States |
+| --- | --- |
+| `seeded-stack` | `review-regions-multibox`, `box-editor`, `region-profile-test`, `import-wizard`, `run-results-confusion` |
+| `life` | the twelve states of the throwaway wheel project (`LIFE_PROJECT`) |
+| `sharing` | `models-sharing`, `models-unshare-force` |
+
+The backend pictures of that phase have no Prometheus or Grafana: the round's install does not run
+them.
 
 ### Seeded capture on an isolated stack
 
@@ -195,7 +219,10 @@ The user pages of the photo library, sharing, accounts, the workspace and settin
 signed-in app, written to `docs-site/static/img/screenshots/app/` by
 `frontend/scripts/capture_user_screenshots.py`. It signs in as a demo account (never the install owner: the
 script refuses an owner session) on an install you prepared for the purpose, with one library of public
-photos and one workspace with COCO photos. Each shot is a name, a path template and optional steps; a shot with
+photos and one workspace with COCO photos, both owned by that account (a project is opened only by its
+members). On a release round's own install on this host, `--round-install` accepts the generated owner
+account. The script takes no picture when the account cannot open both projects, and fails when the
+library lists nothing for a shot's id. Each shot is a name, a path template and optional steps; a shot with
 `phone: true` is also taken at 430 px wide. The script writes 1440 px WebP files.
 
 ```bash

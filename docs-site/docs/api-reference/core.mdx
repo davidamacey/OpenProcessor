@@ -123,7 +123,8 @@ curl -H "$AUTH" -X POST http://localhost:4603/ingest -F image=@photo.jpg -F 'sta
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/models` | Models in the model repository |
-| POST | `/models/upload` | Upload a checkpoint (`file`, at most 500 MB, else 413; form `purpose`, required: what the model is for, 1 to 256 characters, else 422 `purpose_invalid`; `triton_name`, `max_batch`, `formats`, `auto_load`). A refused or failed job's status carries `error_code` (`model_refused`, `task_not_served`, `family_not_served`, `class_names_invalid`, `gpu_busy`) beside `error`, and `load_message` when the engine refused the auto-load |
+| GET | `/models/catalog` | Every model of the deployment: purpose, stages, on/off and why it is locked, state, card memory and who uses it (administrators only). Turned on and off with `PATCH /curation/admin/settings`, section `models` |
+| POST | `/models/upload` | Upload a checkpoint (`file`, at most 500 MB, else 413; form `purpose`, required: what the model is for, 1 to 256 characters, else 422 `purpose_invalid`; `served_name`, `max_batch`, `formats`, `auto_load`). A refused or failed job's status carries `error_code` (`model_refused`, `task_not_served`, `family_not_served`, `class_names_invalid`, `gpu_busy`) beside `error`, and `load_message` when the engine refused the auto-load |
 | POST | `/models/{model_name}/export` | Export in the background |
 | GET | `/models/export/{task_id}`, `/models/exports` | Export task status (`error_code`, `load_message`) |
 | GET | `/models/{model_name}/status` | Load status |

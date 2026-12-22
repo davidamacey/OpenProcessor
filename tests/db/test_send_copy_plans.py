@@ -61,4 +61,11 @@ async def test_a_send_picks_the_photos_to_withdraw_by_their_keys(library) -> Non
         async with undone_session(project) as session:
             recorder.step('photos of one origin', ('pk_photos', 'ix_photos_project_photo'))
             await photo_provenance.photos_only_of_origins(session, project, keys, 'run', [project])
-    check_captured(conn, recorder, project=project, large={'photos', 'photo_provenance'})
+    with conn.transaction(force_rollback=True):
+        # the run of a send that brought one photo in ten: its tag names many more photos than a page holds
+        conn.execute(
+            "UPDATE photos SET ingest_run_tag = 'run' WHERE project_id = %s AND photo_key %% 10 = 0",
+            (project,),
+        )
+        conn.execute('ANALYZE photos')
+        check_captured(conn, recorder, project=project, large={'photos', 'photo_provenance'})

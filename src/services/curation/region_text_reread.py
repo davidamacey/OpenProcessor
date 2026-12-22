@@ -36,7 +36,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.app.resources import job_frame_engine_pool, job_triton_pool
+from src.app.resources import job_frame_engine_pool, job_model_pool
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.items import lock_items
 from src.db.repos.region_text import finish_run, open_run
@@ -65,7 +65,7 @@ from src.services.detection.region_text_read import (
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 from src.services.jobs.bound import bound_job_project
 from src.services.models import residency
-from src.services.models.job_pool import triton_pool_for_job
+from src.services.models.job_pool import model_pool_for_job
 from src.services.record.apply import apply
 from src.services.record.context import active_region_profile, fold_context
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -288,7 +288,7 @@ async def run_reread_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[s
             return {'skipped': 1}
         run_id, after, counts = await _open_or_resume(ctx, project, plan)
         engine = await ctx.client(ENGINE_CLIENT)
-        with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_for_job(ctx)):
+        with job_frame_engine_pool(engine), job_model_pool(await model_pool_for_job(ctx)):
             outcome = await _read_pages(ctx, project, plan, run_id, after, counts)
         if outcome is not None:
             return outcome

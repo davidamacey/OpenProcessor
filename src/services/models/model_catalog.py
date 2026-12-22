@@ -23,7 +23,7 @@ from src.config.frame_engine import card_position
 from src.config.installed_tiers import installed_tiers
 from src.config.model_repo import model_repo_dir
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
-from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, TritonModelConfig
+from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, ServedModels
 from src.config.video_engine import video_object_model
 from src.core.logging import get_logger
 from src.db.repos import gpu_devices, model_uploads, model_usage
@@ -72,15 +72,15 @@ _STATES: Final[dict[str, EngineState]] = {s: s for s in get_args(EngineState)}
 _GROUP_ORDER: Final = tuple(key for key, _title, _help in words.GROUPS)
 _EMBED: Final = frozenset(
     {
-        TritonModelConfig.PE_IMAGE_MODEL,
-        TritonModelConfig.PE_CROP_MODEL,
-        TritonModelConfig.PE_TEXT_MODEL,
-        TritonModelConfig.CLIP_IMAGE_MODEL,
-        TritonModelConfig.CLIP_TEXT_MODEL,
+        ServedModels.PE_IMAGE_MODEL,
+        ServedModels.PE_CROP_MODEL,
+        ServedModels.PE_TEXT_MODEL,
+        ServedModels.CLIP_IMAGE_MODEL,
+        ServedModels.CLIP_TEXT_MODEL,
     }
 )
 _OCR: Final = frozenset(
-    {TritonModelConfig.OCR_DET_MODEL, TritonModelConfig.OCR_REC_MODEL, PLATE_READER_MODEL}
+    {ServedModels.OCR_DET_MODEL, ServedModels.OCR_REC_MODEL, PLATE_READER_MODEL}
 )
 _BOX_DETECTORS: Final = frozenset(
     {DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, PLATE_DETECTOR_MODEL}
@@ -177,7 +177,7 @@ def _listed(
     """Every row, in the order the screen shows the groups; the table first, so it is never the part cut off."""
     table = [
         _Listed(e.name, e.kind, e.model_set, e.purpose, _task_of(e.name), e.stages)
-        for e in model_sets.catalogue(TritonModelConfig.CORE_ENCODER)
+        for e in model_sets.catalogue(ServedModels.CORE_ENCODER)
     ]
     table.sort(key=lambda row: _GROUP_ORDER.index(_group_of(row)))
     named = {row.name for row in table}
@@ -196,7 +196,7 @@ def _listed(
     ]
     yours += [
         _Listed(
-            live.promotion.triton_model_name,
+            live.promotion.served_name,
             'promoted',
             'detectors',
             words.PURPOSE_PROMOTED.format(project=live.owner_slug),
@@ -206,7 +206,7 @@ def _listed(
             live.owner_slug,
         )
         for live in promoted
-        if live.promotion.triton_model_name not in named
+        if live.promotion.served_name not in named
     ]
     return [*table, *yours]
 
@@ -430,7 +430,7 @@ async def catalog() -> ModelCatalogResponse:
     folders = await asyncio.to_thread(_folders, [r.name for r in rows], records.card)
     conversions: dict[str, ExportTaskStatus] = {}
     for task in exports:  # newest first
-        conversions.setdefault(task.triton_name, task)
+        conversions.setdefault(task.served_name, task)
     turned_off = frozenset(loaded.settings.models.turned_off)
     started = preloaded_models()
     return ModelCatalogResponse(

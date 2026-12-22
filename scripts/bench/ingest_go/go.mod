@@ -1,3 +1,3 @@
-module triton-api/benchmarks
+module engine-api/benchmarks
 
 go 1.21

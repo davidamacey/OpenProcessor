@@ -97,7 +97,7 @@ def test_a_real_training_run_completes_end_to_end(
     monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'scratch')
     # Keep Ultralytics' settings/cache inside tmp_path.
     monkeypatch.setenv('YOLO_CONFIG_DIR', str(tmp_path / 'ultralytics'))
-    # No incumbent -> no Triton call from the comparison leg.
+    # No incumbent -> no model call from the comparison leg.
     monkeypatch.delenv('OP_TRAIN_INCUMBENT_MODELS', raising=False)
     # File-backed MLflow store: exercises the tracking path with no server.
     monkeypatch.setenv('MLFLOW_TRACKING_URI', f'file://{tmp_path / "mlruns"}')
@@ -138,7 +138,7 @@ def test_a_real_training_run_completes_end_to_end(
     best_pt = Path(state.checkpoint_path)
     assert best_pt.is_file(), 'Ultralytics produced no best.pt'
     assert best_pt.stat().st_size > 0
-    # promote copies this ONNX into the Triton model repo; without it a
+    # promote copies this ONNX into the served model repo; without it a
     # finished run is unservable.
     assert best_pt.with_suffix('.onnx').is_file(), 'ONNX export did not run'
     # results.csv -> eval block is what the runs list and promote gate read.

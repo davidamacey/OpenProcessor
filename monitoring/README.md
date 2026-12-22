@@ -236,7 +236,7 @@ below (rows per batch, queue wait) answer percentile questions.
 
 ### Batch Size Metrics
 
-A batch counts rows, as Triton's dynamic batcher does: a call of three images is three rows. The
+A batch counts rows, as a server's dynamic batcher does: a call of three images is three rows. The
 histogram `op_frame_engine_model_batch_rows` has one observation per batch, so its count is the
 batches run and its sum the rows.
 

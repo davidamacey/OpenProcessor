@@ -1,5 +1,5 @@
 {
-  "_comment": "Example text-free region profile: wheels on car crops. SAM3 proposes wheel boxes from a text prompt; there is no detector leg (detector_model is empty) and no text reading. After you train and promote a wheel detector, set detector_model to its Triton name to add the detector leg.",
+  "_comment": "Example text-free region profile: wheels on car crops. SAM3 proposes wheel boxes from a text prompt; there is no detector leg (detector_model is empty) and no text reading. After you train and promote a wheel detector, set detector_model to its frame engine name to add the detector leg.",
   "name": "vehicle_wheel",
   "detector_model": "",
   "segmenter_name": "sam3",

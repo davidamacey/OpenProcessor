@@ -209,7 +209,7 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'op_upload_loadgen': frozenset({'frame_engine_loadgen'}),
     'op_domain': frozenset(),
     'op_store': frozenset({'op_domain'}),
-    # v0.8.0 plan section 4.2: the native GPU crates replacing Triton. Each lane that creates one
+    # v0.8.0 plan section 4.2: the native GPU crates replacing the frame engine. Each lane that creates one
     # of them adds it to the workspace; until then the row is a planned one.
     'gpu_parity': frozenset(),
     'gpu_sched': frozenset(),

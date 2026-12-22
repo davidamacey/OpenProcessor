@@ -102,7 +102,10 @@ struct SharedAlbumScreen: View {
       ContentUnavailableView {
         Label("Could not read your library", systemImage: "exclamationmark.triangle")
       } description: {
-        Text(verbatim: readFailure)
+        Text(verbatim: readFailure).accessibilityIdentifier("shared.album.failure")
+      } actions: {
+        Button("Try again") { reload() }
+          .accessibilityIdentifier("shared.album.retry")
       }
     } else if photos.isEmpty {
       ContentUnavailableView {

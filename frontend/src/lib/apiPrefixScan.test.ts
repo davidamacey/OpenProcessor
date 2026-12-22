@@ -207,7 +207,7 @@ describe('api*.ts composition ratchet — every apiFetch path starts with ${scop
     // scoped", never a hand-assembled prefix. ${projectPrefix(project)}:
     // a scoped route of a SPECIFIC project (`/projects` row actions),
     // built from that project's served `prefix`. ${coreApi()}: the core routes at the origin root
-    // (the /models family of the Add a detector page), proxied by their own nginx location.
+    // (the /models family of the Models screen), proxied by their own nginx location.
     const bad = calls.filter(
       (h) =>
         !h.startsWith('`${scoped()}') &&

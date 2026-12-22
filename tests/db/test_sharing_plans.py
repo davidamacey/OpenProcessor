@@ -1247,9 +1247,11 @@ def jobs_world(world):
         "+ interval '20 seconds' FROM generate_series(1, %s) n",
         (lib.project, ZIP_JOBS),
     )
+    # one in a hundred of the other jobs is an export zip
     conn.execute(
         'INSERT INTO jobs (project_id, kind, scope, queue, status, max_queue_wait, requested_by, '
-        "created_at, finished_at) SELECT %s, 'library_zip', '', 'library', 'completed', "
+        "created_at, finished_at) SELECT %s, CASE WHEN n %% 100 = 0 THEN 'library_zip' ELSE 'library_places' END, "
+        "'', 'library', 'completed', "
         "interval '2 hours', 'api', now() - n * interval '1 minute', now() - n * interval '1 minute' "
         "+ interval '20 seconds' FROM generate_series(1, %s) n",
         (lib.project, OTHER_JOBS),

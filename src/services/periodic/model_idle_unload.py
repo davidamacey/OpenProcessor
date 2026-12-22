@@ -6,7 +6,7 @@ first unloads the loaded models the server settings turn off: the engine loads i
 a model that is off is back on the card after a restart, on every footprint.
 
 The idle pass runs when ``OP_MODEL_IDLE_UNLOAD_S`` is above 0. Its rules are in :mod:`src.services.models.idle_unload`; this module wires
-them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
+them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
 
@@ -14,7 +14,7 @@ A model that any project's active region profile names as its detector is never 
 both a base model and a region detector); a stored profile that no longer decodes stops the pass, as it stops a
 model delete.
 
-``OP_MODEL_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
+``OP_MODEL_PRELOAD`` unset means the frame engine loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
 
 On the home footprints the same tick first runs the home GPU sequencer
@@ -47,8 +47,8 @@ from src.services.periodic.runner import tick_lock
 logger = get_logger(__name__)
 
 
-class _Triton:
-    """Triton's repository index, statistics and model control as the pass asks for them."""
+class _ModelServer:
+    """The frame engine's repository index, statistics and model control as the pass asks for them."""
 
     def __init__(self) -> None:
         self._control = ModelControlService()
@@ -103,9 +103,9 @@ async def tick() -> dict[str, Any]:
         result['turned_off'] = gone
     # a model turned off is not held by the start list, nor put back when a claim gives the card up
     preloaded = model_residency.preloaded_models() - off
-    triton = _Triton()
+    frame_engine = _ModelServer()
     if sequencer_enabled():
-        served = await home_sequencer.serve(triton, preloaded=preloaded)
+        served = await home_sequencer.serve(frame_engine, preloaded=preloaded)
         result['sequencer'] = served
         if served.get('claims') or served.get('skipped'):
             return result  # a claim holds the card (or the lock): the idle clock waits
@@ -120,7 +120,7 @@ async def tick() -> dict[str, Any]:
         if not held:
             return {**result, 'skipped': 'busy'}
         report = await rules.run_pass(
-            triton,
+            frame_engine,
             _DatabaseMarkers(),
             preloaded=preloaded,
             idle_s=idle_s,

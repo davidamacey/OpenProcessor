@@ -3,11 +3,11 @@
 Shared by the models roster, the profile routes and the activation gate.
 The segmenter (``DetectionProfile.segmenter_name``, e.g.
 ``sam3``) is its own HTTP service at ``OP_SEGMENTER_URL`` — never a
-Triton model. It has its own ``GET /health`` (``{"status": "healthy",
+served model. It has its own ``GET /health`` (``{"status": "healthy",
 "model": "sam3", "loaded": true, "instances": 2}``), so it must be
 probed like the VLM entry (``kind: 'external'``), not run through
-Triton's ``/v2/repository/index`` the way every other roster entry is —
-that always reported ``not_ready`` for a healthy segmenter, since Triton
+the frame engine's ``/v2/repository/index`` the way every other roster entry is —
+that always reported ``not_ready`` for a healthy segmenter, since the frame engine
 never lists it at all.
 """
 
@@ -110,10 +110,10 @@ async def build_segmenter_entry(
     role: str,
     mtype: str,
 ) -> dict[str, Any]:
-    """Segmenter roster entry — an external HTTP service, never a Triton model.
+    """Segmenter roster entry — an external HTTP service, never a served model.
 
     Mirrors the VLM entry's shape (``kind: 'external'``, ``unloadable:
-    False``) rather than ``_build_triton_entry``'s.
+    False``) rather than ``_build_served_entry``'s.
     """
     url = env_str('OP_SEGMENTER_URL')
     if not url:

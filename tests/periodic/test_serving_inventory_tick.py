@@ -20,8 +20,8 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_env')]
 
 BODY = {
     'servers': [
-        {'name': 'gpu0', 'grpc_url': 'triton-a:8001', 'metrics_url': 'triton-a:8002'},
-        {'name': 'gpu1', 'grpc_url': 'triton-b:8001', 'metrics_url': 'triton-b:8002'},
+        {'name': 'gpu0', 'grpc_url': 'engine-a:8001', 'metrics_url': 'engine-a:8002'},
+        {'name': 'gpu1', 'grpc_url': 'engine-b:8001', 'metrics_url': 'engine-b:8002'},
     ],
     'instances': {'yolo': 2},
 }
@@ -116,7 +116,7 @@ def test_an_unreachable_server_is_marked_unavailable_and_the_others_still_refres
 ) -> None:
     engine.index = [{'name': 'yolo', 'version': '1', 'state': 'READY'}]
     tick(client())
-    engine.down = ('triton-b',)
+    engine.down = ('engine-b',)
     assert tick(client()) == {'servers': 2, 'unreachable': 1}
     states = {r[0]: r[3] for r in reports(pg)}
     assert states == {'gpu0': 'ready', 'gpu1': 'unavailable'}

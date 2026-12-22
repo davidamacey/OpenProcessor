@@ -12,7 +12,7 @@ pydantic-settings==2.16.3  # Pydantic v2 settings management
 # and the engine-build toolchain is requirements-export.txt; neither ships in the API image
 # (tests/test_requirements_contract.py).
 
-# Triton: src/ uses tritonclient.grpc and tritonclient.utils only
+# The frame engine: src/ uses tritonclient.grpc and tritonclient.utils only
 tritonclient[grpc]==2.75.0
 grpcio==1.84.0  # src/clients/video_engine.py; the same release tritonclient resolves; the generated stubs (src/clients/_video_engine_pb/) need grpcio>=1.81
 protobuf==6.33.6  # the generated stubs' runtime; onnx needs protobuf 6, so grpcio-tools stays at 1.81.0 (requirements-test.txt)
@@ -57,7 +57,7 @@ tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HT
 prometheus-client==0.26.0  # /metrics exposition + HTTP latency histogram
 
 # Text search
-transformers==5.24.1  # CLIP tokenizer for text-to-image search
+transformers==5.25.0  # CLIP tokenizer for text-to-image search
 rapidfuzz==3.14.6  # Levenshtein opcodes: the aligned vote over the readings of one object (src/domain/region_text.py)
 
 # Text tokenizers without torch: MobileCLIP and the PE text tower (src/utils/cache.py)

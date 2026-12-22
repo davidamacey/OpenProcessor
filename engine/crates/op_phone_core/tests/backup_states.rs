@@ -6,13 +6,15 @@
     reason = "clippy.toml allows unwrap only inside #[test] functions; the helpers panic on a broken fixture"
 )]
 
+mod answers;
+
+use answers::{apply_check, apply_verify, record_uploaded};
 use op_phone_core::content_key::FileHashes;
 use std::rc::Rc;
 
 use op_phone_core::planner;
 use op_phone_core::planner::{
-    apply_check, apply_verify, drop_outside_scope, list_assets, plan_uploads, record_hashes,
-    record_started, record_uploaded,
+    drop_outside_scope, list_assets, plan_uploads, record_hashes, record_started,
 };
 use op_phone_core::store::assets::{
     self, AssetKey, AssetState, DELETED_ON_PHONE_AFTER_SQL, DELETED_ON_PHONE_FIRST_SQL,
@@ -398,6 +400,16 @@ fn every_statement_of_the_deletions_names_its_index() {
             "{name}:\n{found}"
         );
     }
+    let freed = plan(c, assets::FREED_DELETED_SQL, &[&list]);
+    assert!(
+        freed.contains("PRIMARY KEY (local_ref=?)"),
+        "the listed refs being freed:\n{freed}"
+    );
+    let freed = plan(c, assets::FREED_MISSING_SQL, &[&list]);
+    assert!(
+        freed.contains("LIST SUBQUERY") && !freed.contains("CORRELATED"),
+        "the missing refs being freed:\n{freed}"
+    );
     let found = plan(c, assets::FORGET_OTHER_MARKS_SQL, &[&list]);
     assert!(
         (found.contains("local_assets_deleted") || found.contains("local_assets_by_image"))
@@ -814,4 +826,124 @@ fn the_union_of_failures_names_both_partial_indexes() {
             );
         }
     }
+}
+
+fn freeing(store: &mut Store, of: &[&str]) {
+    store
+        .write::<_, StoreError>(|tx| assets::start_freeing(tx, &refs(of)))
+        .unwrap();
+}
+
+fn settled(store: &mut Store, still_here: &[&str]) {
+    store
+        .write::<_, StoreError>(|tx| assets::settle_freeing(tx, &refs(still_here)))
+        .unwrap();
+    assert!(assets::freeing(store.conn()).unwrap().is_empty());
+}
+
+/// The photos the person is asked about: deleted on the phone, still in the library.
+fn asked_about(store: &Store) -> Vec<String> {
+    assets::deleted_on_phone(store.conn(), None, 50)
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|a| a.local_ref)
+        .collect()
+}
+
+#[test]
+fn a_photo_the_app_removed_to_free_space_is_never_taken_for_one_the_person_deleted() {
+    // The app was killed after the system deleted the batch and before it could say so.
+    let four = ["a", "b", "c", "d"].map(|r| (r, AssetState::Verified));
+    let mut store = Store::open_in_memory().unwrap();
+    seed(&mut store, &four);
+    freeing(&mut store, &["a", "b"]);
+    deleted(&mut store, &["a", "c"], 7);
+    assert_eq!(asked_about(&store), ["c"], "the change history told");
+    assert!(row(&store, "a").is_none(), "forgotten");
+
+    store
+        .write::<_, StoreError>(|tx| assets::reconcile_present(tx, &refs(&["c"]), 8))
+        .unwrap();
+    assert_eq!(
+        asked_about(&store),
+        ["c", "d"],
+        "a listing of the library told"
+    );
+    assert!(row(&store, "b").is_none(), "forgotten");
+}
+
+#[test]
+fn a_photo_the_app_did_not_remove_after_all_is_the_persons_to_delete() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(
+        &mut store,
+        &[("a", AssetState::Verified), ("b", AssetState::Verified)],
+    );
+    // The person said no to the system's question for a: the app's removal is over.
+    freeing(&mut store, &["a", "b"]);
+    settled(&mut store, &["a"]);
+    assert!(row(&store, "b").is_none(), "gone, and by the app's hand");
+    deleted(&mut store, &["a"], 7);
+    assert_eq!(asked_about(&store), ["a"]);
+}
+
+#[test]
+fn a_removal_the_app_was_killed_in_stays_known_when_the_next_one_starts() {
+    let mut store = Store::open_in_memory().unwrap();
+    let three = ["a", "b", "c"].map(|r| (r, AssetState::Verified));
+    seed(&mut store, &three);
+    // Killed after the system deleted a; no backup pass came before the next removal.
+    freeing(&mut store, &["a"]);
+    freeing(&mut store, &["b"]);
+    assert_eq!(assets::freeing(store.conn()).unwrap(), ["a", "b"]);
+    deleted(&mut store, &["a", "b", "c"], 7);
+    assert_eq!(asked_about(&store), ["c"], "only what the person deleted");
+}
+
+#[test]
+fn a_photo_that_comes_back_without_its_hash_is_read_again() {
+    // An older version could leave a held photo without a hash; the repair of the update leaves out one the
+    // person deleted, and this one is back from Recently Deleted.
+    let mut store = Store::open_in_memory().unwrap();
+    seed(&mut store, &[("a", AssetState::Verified)]);
+    let same = LocalAsset {
+        key: key("a", ResourceKind::Photo),
+        modified_ms: row(&store, "a").unwrap().modified_ms,
+        size: row(&store, "a").unwrap().size,
+        created_ms: 1,
+        original_name: None,
+    };
+    let listed = |store: &mut Store| {
+        store
+            .write::<_, StoreError>(|tx| assets::sync(tx, std::slice::from_ref(&same)))
+            .unwrap()
+    };
+    set_sha256(&store, Some("sha"));
+    assert_eq!(listed(&mut store).unchanged, 1);
+    deleted(&mut store, &["a"], 7);
+    set_sha256(&store, None);
+
+    assert_eq!(listed(&mut store).changed, 1);
+    let back = row(&store, "a").unwrap();
+    assert_eq!((back.state, back.image_id), (AssetState::New, None));
+    assert_eq!(listed(&mut store).unchanged, 1, "once: it waits as new");
+}
+
+#[test]
+fn an_erased_photo_without_its_hash_is_read_again_when_the_person_wants_it_back() {
+    let mut store = Store::open_in_memory().unwrap();
+    seed(&mut store, &[("a", AssetState::ServerDeleted)]);
+    set_sha256(&store, None);
+    store
+        .write::<_, StoreError>(|tx| assets::requeue_server_deleted(tx, &refs(&["a"])))
+        .unwrap();
+    assert_eq!(row(&store, "a").unwrap().state, AssetState::New);
+}
+
+fn set_sha256(store: &Store, to: Option<&str>) {
+    store
+        .conn()
+        .execute("UPDATE local_assets SET sha256 = ?1", [to])
+        .unwrap();
 }

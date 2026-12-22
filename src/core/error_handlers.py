@@ -28,24 +28,26 @@ if TYPE_CHECKING:
     from src.core.exceptions import EngineUnavailableError, RequestRejectedError
     from src.domain.wire_ids import WireIdError
     from src.schemas.curation.config_common import ResidentModel
-    from src.utils.retry import RetryExhaustedError, TritonDeadlineError
+    from src.utils.retry import FrameEngineDeadlineError, RetryExhaustedError
     from src.utils.upstream_errors import UpstreamError
 
 
 logger = get_logger(__name__)
 
-TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 #: An engine restart is ready again in seconds (the engine's own start-up), a model-server restart
 #: in about half a minute: the bulk run's sender retries with its own backoff on top of this hint.
 ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 #: No model is unloaded to make room within 30 s of its last use, so an earlier retry finds the same card.
 MODEL_MEMORY_FULL_RETRY_AFTER_SECONDS = 30
-#: The models read in a 503 answer must not hold the answer up when Triton is the thing that is down.
+#: The models read in a 503 answer must not hold the answer up when the frame engine is the thing that is down.
 MODELS_PROBE_TIMEOUT_S = 2.0
 
 
-async def triton_unavailable_response(request: Request, exc: RetryExhaustedError) -> JSONResponse:
-    """Triton unreachable after retries (gRPC UNAVAILABLE / connection
+async def frame_engine_unavailable_response(
+    request: Request, exc: RetryExhaustedError
+) -> JSONResponse:
+    """The frame engine unreachable after retries (gRPC UNAVAILABLE / connection
     refused / etc.) -> 503, not a bare 500.
 
     Registered ahead of the generic ``Exception`` handler in
@@ -53,7 +55,7 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
     ``/embed/*``, ``/ocr/*``, ``/analyze``) re-raises
     :class:`RetryExhaustedError` unchanged instead of wrapping it in a
     generic ``HTTPException``, so this is the single place that decides
-    the status code and ``Retry-After`` value for a Triton outage.
+    the status code and ``Retry-After`` value for a frame engine outage.
 
     A load the card cannot hold is not an outage and gets its own typed answer.
     """
@@ -64,7 +66,7 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
         return await _model_memory_full_response(request, exc)
     req_id = get_request_id()
     logger.warning(
-        'triton_unavailable',
+        'engine_unavailable',
         request_id=req_id,
         method=request.method,
         path=logged_path(request),
@@ -74,18 +76,18 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
     return JSONResponse(
         status_code=503,
         content={
-            'detail': 'Inference backend (Triton) is temporarily unavailable; retry shortly',
+            'detail': 'Inference backend (frame engine) is temporarily unavailable; retry shortly',
             'request_id': req_id,
         },
         headers={
-            'Retry-After': str(TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS),
+            'Retry-After': str(FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS),
         },
     )
 
 
 async def _resident_models(keep: frozenset[str]) -> list[ResidentModel] | None:
     """The models the engine holds loaded; ``None`` when it cannot be asked in time."""
-    # Imported here for the reason given in triton_unavailable_response.
+    # Imported here for the reason given in frame_engine_unavailable_response.
     from src.clients.engine_control import EngineControlError
     from src.services.models import residency
 
@@ -161,11 +163,13 @@ async def engine_unavailable_response(
     )
 
 
-async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -> JSONResponse:
-    """Triton accepted the call but did not answer within the client deadline -> 504."""
+async def frame_engine_deadline_response(
+    request: Request, exc: FrameEngineDeadlineError
+) -> JSONResponse:
+    """The frame engine accepted the call but did not answer within the client deadline -> 504."""
     req_id = get_request_id()
     logger.warning(
-        'triton_deadline_exceeded',
+        'frame_engine_deadline_exceeded',
         request_id=req_id,
         method=request.method,
         path=logged_path(request),
@@ -174,7 +178,7 @@ async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -
     return JSONResponse(
         status_code=504,
         content={
-            'detail': 'Inference backend (Triton) did not answer in time',
+            'detail': 'Inference backend (frame engine) did not answer in time',
             'request_id': req_id,
             'error_type': type(exc).__name__,
         },
@@ -201,7 +205,7 @@ async def upstream_unavailable_response(request: Request, exc: UpstreamError) ->
             'request_id': req_id,
         },
         headers={
-            'Retry-After': str(TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS),
+            'Retry-After': str(FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS),
         },
     )
 

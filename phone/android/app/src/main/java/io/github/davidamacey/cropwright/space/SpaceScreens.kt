@@ -97,7 +97,7 @@ internal fun SubScreen(
 /**
  * Free up space: the photos the server holds byte for byte, older than the setting and outside the folders kept on
  * this phone, offered with their count and size and trashed only after the person confirms here and in the
- * system's own question. Its states: checking, nothing to free, ready, deleting, done, failed, and no access.
+ * system's own question. Its states: off, checking, nothing to free, ready, deleting, done, failed, and no access.
  */
 @Composable
 fun FreeUpSpaceContent(
@@ -109,6 +109,10 @@ fun FreeUpSpaceContent(
     when (val phase = state.phase) {
       SpacePhase.Idle -> {
         Busy(stringResource(R.string.space_checking), "space.loading")
+      }
+
+      SpacePhase.Off -> {
+        Message(R.string.space_off_title, "space.off", stringResource(R.string.space_off_body))
       }
 
       is SpacePhase.Checking -> {
@@ -198,7 +202,7 @@ private fun NothingFound(
     "space.empty",
     buildString {
       append(pluralStringResource(R.plurals.space_nothing_help, days, days))
-      if (notProven > 0) append(' ').append(pluralStringResource(R.plurals.space_not_proven, notProven, notProven))
+      append(notProvenWords(notProven))
     },
   ) {
     OutlinedButton(onClick = onCheck, modifier = Modifier.testTag("space.again")) {
@@ -206,6 +210,11 @@ private fun NothingFound(
     }
   }
 }
+
+/** The sentence about the photos that stay because the server does not prove them, after a space; nothing for none. */
+@Composable
+private fun notProvenWords(count: Int): String =
+  if (count > 0) " " + pluralStringResource(R.plurals.space_not_proven, count, count) else ""
 
 @Composable
 private fun Done(
@@ -220,6 +229,7 @@ private fun Done(
       append(stringResource(R.string.space_done_body, done.deleted, size))
       append(' ').append(stringResource(R.string.space_done_trash))
       if (done.declined) append(' ').append(stringResource(R.string.space_declined))
+      append(notProvenWords(done.notProven))
     },
   ) {
     OutlinedButton(onClick = onCheck, modifier = Modifier.testTag("space.again")) {

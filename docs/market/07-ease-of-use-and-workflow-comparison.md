@@ -26,7 +26,7 @@ measurement.
 | Review | Task review (some paid) | Review queue | Explore embeddings | Review queues, lock rule, undo |
 | Train | External | Built in, hosted GPU | External | Built-in YOLO26 trainer, campaign, bake-off, frozen holdout |
 | Export | Many formats | Many formats | Export | YOLO exports with manifest SHA |
-| Deploy | External | Hosted or self-hosted Inference | External | Promote to Triton serving, gated |
+| Deploy | External | Hosted or self-hosted Inference | External | Promote to the frame engine, gated |
 
 ## Review UX
 

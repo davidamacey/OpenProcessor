@@ -171,7 +171,7 @@ class FakeApi:
                 200,
                 lambda: {'state': self.train_state, 'eval': {'map50': 0.3}},
             ),
-            (has('/train/promote/job1/jobs/'), 200, {'status': 'done', 'triton_name': SERVED}),
+            (has('/train/promote/job1/jobs/'), 200, {'status': 'done', 'served_name': SERVED}),
             (has('/train/promote/job1'), 202, {'promote_id': 'p1'}),
             (
                 ends('/bakeoff/eval_datasets'),
@@ -271,9 +271,9 @@ def test_compare_and_infer_call_the_model_by_the_name_the_promote_job_served(wor
     cfg, rt, api, _ = world
     w.run(cfg, rt)
     promote = next(b for m, p, b in api.calls if m == 'POST' and p.endswith('/train/promote/job1'))
-    assert promote['triton_name'] == 'wheel_example'  # the request names it without the project
+    assert promote['served_name'] == 'wheel_example'  # the request names it without the project
     bakeoff = next(b for _m, p, b in api.calls if p.endswith('/bakeoff/run'))
-    assert [(m['name'], m['triton_model']) for m in bakeoff['models']] == [(SERVED, SERVED)]
+    assert [(m['name'], m['served_model']) for m in bakeoff['models']] == [(SERVED, SERVED)]
     assert set(api.detect_models) == {SERVED}
 
 

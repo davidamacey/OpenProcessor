@@ -31,7 +31,7 @@ def test_train_finishes_then_promote_succeeds_and_the_model_is_listed(api: Any) 
 
     # The fake run's eval is below the promote score gate, so the success path is the forced one.
     promoted = api.post(
-        f'{BASE}/promote/{job_id}', params={'force': True}, json={'triton_name': name}
+        f'{BASE}/promote/{job_id}', params={'force': True}, json={'served_name': name}
     )
     assert promoted.status_code == 202, promoted.text
     promote_id = promoted.json()['promote_id']

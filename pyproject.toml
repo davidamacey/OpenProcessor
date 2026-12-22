@@ -21,7 +21,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 
-keywords = ["yolo", "triton", "tensorrt", "object-detection", "face-recognition", "clip", "ocr", "visual-search", "fastapi", "inference", "openprocessor"]
+keywords = ["yolo", "tensorrt", "object-detection", "face-recognition", "clip", "ocr", "visual-search", "fastapi", "inference", "openprocessor"]
 
 dependencies = [
     "fastapi==0.165.0",
@@ -51,7 +51,7 @@ dependencies = [
     "rapidfuzz==3.14.6",
     "structlog==26.1.0",
     "tenacity==9.2.1",
-    "transformers==5.24.1",
+    "transformers==5.25.0",
     "huggingface_hub==2.5.0",
     "ftfy==6.3.1",
     "faiss-cpu==1.16.0",
@@ -283,7 +283,7 @@ unfixable = []
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 [tool.ruff.lint.per-file-ignores]
-# The fake Triton implements Triton's gRPC service, whose method names (ServerLive, ModelInfer, ...)
+# The fake frame engine implements the KServe v2 gRPC service, whose method names (ServerLive, ModelInfer, ...)
 # are fixed by its proto.
 "tests/clients/_video_engine_fake.py" = ["N802"] # the generated servicer's method names: Analyse, Status, Cancel
 # Entry-point scripts that must run before their imports are valid: the seed scripts put the
@@ -350,7 +350,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 # Test files can have additional flexibility
 "tests/**/*.py" = [
-    "A002",    # Argument shadows a builtin: fakes of the Triton client keep the real keyword (`id=`)
+    "A002",    # Argument shadows a builtin: fakes of the model client keep the real keyword (`id=`)
     "ARG001",  # Unused function argument (fixtures)
     "ARG002",  # Unused method argument: fakes and stubs implement the real collaborator's signature
     "ARG005",  # Unused lambda argument: monkeypatch replacements take the replaced callable's signature
@@ -557,7 +557,7 @@ timeout_method = "signal"
 faulthandler_timeout = 300
 markers = [
     "integration: tests that exercise several components together (no live stack required)",
-    "gpu: parity tests that drive a running Triton with GPU models from the host venv (docker/test/README.md, GPU tier); an unreachable Triton fails them; run with -m gpu",
+    "gpu: parity tests that drive a running frame engine with GPU models from the host venv (docker/test/README.md, GPU tier); an unreachable frame engine fails them; run with -m gpu",
     "live: write-path tests that require the docker/test/ verification harness to be running",
     "live_serial: live tests that must not share the stack with other tests (stack-acting or unclassified); added by tests/live/conftest.py to every module not in tests/live/_classes.py ISOLATED; run with -m 'live and live_serial' after the parallel part",
     "families: tests that need the official Ultralytics weights or the official YOLOv5 ONNX (CI job `families`); run with -m families",

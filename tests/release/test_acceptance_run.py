@@ -63,7 +63,10 @@ def _happy_routes(
             {
                 'status': 'ready',
                 'version': '9.9.9',
-                'services': {'triton': {'ok': True}, 'models': {'ok': True, 'detail': '6 READY'}},
+                'services': {
+                    'frame_engine': {'ok': True},
+                    'models': {'ok': True, 'detail': '6 READY'},
+                },
             },
         ),
         ('GET', '/live'): (200, {'status': 'alive'}),
@@ -1088,7 +1091,7 @@ def test_confirm_labels_whole_photos_smallest_first(fake, tmp_path):
     assert any('whole photos' in e for e in by_name(data)['confirm_labels']['evidence'])
 
 
-def test_promote_uses_the_namespaced_triton_name(fake, tmp_path):
+def test_promote_uses_the_namespaced_served_name(fake, tmp_path):
     # live API serves the model as <project>__<requested name>
     routes = _happy_routes()
     served = f'{SLUG}__acc_acc_test'
@@ -1097,11 +1100,11 @@ def test_promote_uses_the_namespaced_triton_name(fake, tmp_path):
     routes[('GET', f'{P}/train/status/j')] = (200, {'state': 'finished'})
     routes[('POST', f'{P}/train/promote/j')] = (
         202,
-        {'promote_id': 'p1', 'triton_name': served, 'status': 'building'},
+        {'promote_id': 'p1', 'served_name': served, 'status': 'building'},
     )
     routes[('GET', f'{P}/train/promote/j/jobs/p1')] = (
         200,
-        {'promote_id': 'p1', 'triton_name': served, 'status': 'done'},
+        {'promote_id': 'p1', 'served_name': served, 'status': 'done'},
     )
     routes[('POST', '/detect')] = (200, {'detections': []})
     routes[('DELETE', f'{P}/models/{served}')] = (200, {})

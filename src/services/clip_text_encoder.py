@@ -3,7 +3,7 @@
 :class:`~src.clients.pe_encoder.PEEncoder` answers a text query for a PE space; this class answers
 one for a MobileCLIP space (``OP_CORE_ENCODER=mobileclip``): ``text_model``, ``ensure_text_ready``
 and ``encode_text`` (rows L2-normalised). It is synchronous, like the PE tower: callers run it on a
-worker thread. The Triton call is :meth:`~src.clients.model_client.ModelClient.encode_text`; the
+worker thread. The model call is :meth:`~src.clients.model_client.ModelClient.encode_text`; the
 tokens are open_clip's (:func:`~src.utils.cache.clip_text_tokens`, context 77, zero padded).
 """
 
@@ -17,30 +17,30 @@ from src.clients.engine_control import SyncEngineControl
 from src.clients.model_client_manager import ModelClientManager
 from src.clients.pe_encoder import _l2_normalize
 from src.config.frame_engine import frame_engine_url
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.logging import get_logger
 from src.services.sync_model import engine_client
 from src.utils.cache import clip_text_tokens
-from src.utils.retry import TRITON_CALL_ERRORS, retry_sync
+from src.utils.retry import MODEL_CALL_ERRORS, retry_sync
 
 
 logger = get_logger(__name__)
 
-#: Readiness probe retries: the probe is cheap and Triton may come up after the API did.
+#: Readiness probe retries: the probe is cheap and the frame engine may come up after the API did.
 _READY_RETRIES = 1
-_PROBE_ERRORS: tuple[type[Exception], ...] = TRITON_CALL_ERRORS
+_PROBE_ERRORS: tuple[type[Exception], ...] = MODEL_CALL_ERRORS
 
 
 class ClipTextEncoder:
     """The text tower of the MobileCLIP model the deployment names (``CLIP_TEXT_MODEL``)."""
 
     def __init__(self) -> None:
-        self._text_model = TritonModelConfig.CLIP_TEXT_MODEL
+        self._text_model = ServedModels.CLIP_TEXT_MODEL
         self._ready = False  # a positive probe is kept (the PE tower does the same)
 
     @property
     def text_model(self) -> str:
-        """The Triton model that answers text queries."""
+        """The served model that answers text queries."""
         return self._text_model
 
     def ensure_text_ready(self) -> bool:
