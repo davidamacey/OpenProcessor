@@ -56,9 +56,9 @@ LOADING_POLL_S = 0.5
 
 
 class _SyncClient(Protocol):
-    """What the sync path asks of a ``tritonclient.grpc`` client on the engine: ready and load here, the
-    index, statistics and unload through :class:`~src.clients.engine_control.SyncEngineControl` when a
-    ``make_room`` policy frees the card."""
+    """What the sync path asks of a ``tritonclient.grpc`` client on the engine: ready and load here; the
+    index (of a load the engine refused), and the statistics and unload of a ``make_room`` policy, through
+    :class:`~src.clients.engine_control.SyncEngineControl`."""
 
     def is_model_ready(self, model_name: str, *, client_timeout: float) -> bool: ...
     def load_model(self, model_name: str, *, client_timeout: float) -> None: ...
@@ -155,7 +155,7 @@ def ensure_loaded_sync(
             client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
             return
         except Exception as exc:
-            if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
+            if _ready_after_failed_load_sync(client, model_name):
                 return
             if make_room is None:
                 raise
@@ -170,19 +170,37 @@ def ensure_loaded_sync(
             unloaded += freed
 
 
+def _settled(rows: list[dict[str, str]], model_name: str, deadline: float) -> bool | None:
+    """What one index read says a refused load left behind: ``True`` the model serves, ``False`` it will
+    not, ``None`` it is still loading and ``deadline`` has not passed."""
+    states = {row['state'] for row in rows if row['name'] == model_name}
+    if 'READY' in states:
+        return True
+    if 'LOADING' not in states or time.monotonic() >= deadline:
+        return False
+    return None
+
+
 async def _ready_after_failed_load(control: EngineControl, model_name: str) -> bool:
     """Whether a load the engine refused left the model READY: another caller's load won, or is still
     LOADING (the registry refuses a second load of a model that is loading), which is waited for
     until ``LOAD_WAIT_S`` has passed in all. One index read per turn answers both questions, so a model
     cannot turn READY between two reads and be taken for neither."""
     deadline = time.monotonic() + LOAD_WAIT_S
-    while True:
-        states = {row['state'] for row in await control.index() if row['name'] == model_name}
-        if 'READY' in states:
-            return True
-        if 'LOADING' not in states or time.monotonic() >= deadline:
-            return False
+    while (ready := _settled(await control.index(), model_name, deadline)) is None:
         await asyncio.sleep(LOADING_POLL_S)
+    return ready
+
+
+def _ready_after_failed_load_sync(client: _SyncClient, model_name: str) -> bool:
+    """:func:`_ready_after_failed_load` for the sync path (a worker thread)."""
+    from src.clients.engine_control import SyncEngineControl
+
+    control = SyncEngineControl(client)
+    deadline = time.monotonic() + LOAD_WAIT_S
+    while (ready := _settled(control.read_index(), model_name, deadline)) is None:
+        time.sleep(LOADING_POLL_S)
+    return ready
 
 
 async def is_ready(model_name: str) -> bool:

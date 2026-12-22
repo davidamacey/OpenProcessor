@@ -176,6 +176,7 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self._note('unload', name)
         if name not in self.states:
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {name!r}')
+        # an unload of a model that calls hold is refused and the model serves on, READY
         if name in self.leased:
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, f'{name}: still leased')
         if name in self.unload_error:

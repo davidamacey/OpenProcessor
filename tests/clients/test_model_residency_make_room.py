@@ -144,7 +144,7 @@ async def test_a_model_that_is_kept_or_not_yet_idle_is_never_unloaded(
 
     assert _calls(engine, 'unload') == []
     assert 'RESOURCE_EXHAUSTED' in raised.value.status
-    assert (raised.value.needed_mib, raised.value.free_mib) == (1444, 2236)
+    assert (raised.value.needed_mib, raised.value.free_mib) == (1444, 1212)
 
 
 @pytest.mark.asyncio
@@ -321,6 +321,20 @@ def test_the_sync_path_makes_room_the_same_way(engine: Running) -> None:
     assert PE_IMAGE not in _calls(engine, 'unload')
 
 
+def test_the_sync_path_waits_for_a_model_another_caller_is_loading(
+    engine: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_residency, 'LOADING_POLL_S', 0.01)
+    engine.engine.states[YOLO] = 'LOADING'
+    engine.engine.ready_on_index[YOLO] = 3
+
+    model_residency.ensure_loaded_sync(ModelClientManager.get_sync_client(engine.url), YOLO)
+
+    assert _calls(engine, 'load') == [YOLO]
+    assert len(_calls(engine, 'index')) == 3
+    assert engine.engine.states[YOLO] == 'READY'
+
+
 def test_the_core_client_hands_its_policy_to_the_load(engine: Running) -> None:
     engine.engine.capacity = 0
     asked: list[str] = []
@@ -350,9 +364,9 @@ def test_the_figures_are_read_from_both_refusals_the_governor_writes() -> None:
         'requested': 3 * 1024 * 1024 + 1,
         'leased': 1024 * 1024,
         'usable': 3 * 1024 * 1024,
-        'free': 5 * 1024 * 1024,
-        'pending': 0,
-        'headroom': 0,
+        'free': 9 * 1024 * 1024,
+        'pending': 1024 * 1024,
+        'headroom': 3 * 1024 * 1024,
     }
     (device,) = (f for f in formats if 'must stay free' in f)
     (budget,) = (f for f in formats if 'leased of a' in f)
@@ -360,7 +374,10 @@ def test_the_figures_are_read_from_both_refusals_the_governor_writes() -> None:
     device_full = EngineControlError(device.format(**figures))
     over_budget = EngineControlError(budget.format(**figures))
 
+    # what the load could have had: the free bytes less the pending leases and the headroom
     assert (device_full.needed_mib, device_full.free_mib) == (4, 5)
+    short = EngineControlError(device.format(**figures | {'free': 2 * 1024 * 1024}))
+    assert short.free_mib == 0
     assert (over_budget.needed_mib, over_budget.free_mib) == (4, 2)
     other = EngineControlError('engine load m: StatusCode.RESOURCE_EXHAUSTED: over budget')
     assert (other.needed_mib, other.free_mib) == (None, None)

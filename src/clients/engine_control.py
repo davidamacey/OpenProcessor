@@ -58,8 +58,12 @@ REFUSAL_STATUSES: Final = frozenset(
 
 
 #: The figures of the governor's two refusals of a load (``gpu_runtime::VramError``): the bytes asked for,
-#: and what the device has free or the budget has left. A test reads the formats from the Rust source.
-_DEVICE_FULL = re.compile(r'(\d+) bytes requested but the device reports (\d+) free')
+#: and what the load could have had. A device that is full refuses when the request, the leases still to be
+#: allocated and the headroom pass what it reports free. A test reads the formats from the Rust source.
+_DEVICE_FULL = re.compile(
+    r'(\d+) bytes requested but the device reports (\d+) free, of which (\d+) are leased to '
+    r'allocations still being made and (\d+) must stay free'
+)
 _OVER_BUDGET = re.compile(r'(\d+) bytes requested, (\d+) leased of a (\d+)-byte budget')
 _MIB = 1024 * 1024
 
@@ -95,13 +99,15 @@ class EngineControlError(RetryExhaustedError):
 
     @property
     def free_mib(self) -> int | None:
-        """MiB the card (or the engine's budget) had left for it; ``None`` as :attr:`needed_mib`."""
+        """MiB the load could have had of the card (or of the engine's budget); ``None`` as
+        :attr:`needed_mib`."""
         figures = self._figures()
         return None if figures is None else figures[1] // _MIB
 
     def _figures(self) -> tuple[int, int] | None:
         if match := _DEVICE_FULL.search(str(self)):
-            return int(match[1]), int(match[2])
+            requested, free, pending, headroom = (int(figure) for figure in match.groups())
+            return requested, max(free - pending - headroom, 0)
         if match := _OVER_BUDGET.search(str(self)):
             return int(match[1]), max(int(match[3]) - int(match[2]), 0)
         return None
@@ -169,6 +175,10 @@ class SyncEngineControl:
         self._client = client
 
     async def index(self) -> list[dict[str, str]]:
+        return self.read_index()
+
+    def read_index(self) -> list[dict[str, str]]:
+        """:meth:`index` for a caller that has no coroutine to make."""
         try:
             answer = self._client.get_model_repository_index(
                 as_json=True, client_timeout=READ_TIMEOUT_S
