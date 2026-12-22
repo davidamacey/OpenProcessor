@@ -123,3 +123,30 @@ def test_the_snapshot_folder_reaches_the_round_environment(sandbox: Path) -> Non
     env = next(ln for ln in done.stdout.splitlines() if ln.startswith('env: '))
     assert env.endswith(f' ROUND_SNAPSHOT_FROM={sandbox / "scripts"}')
     assert run_round(sandbox, *args, str(sandbox / 'gone')).returncode == 2
+
+
+# -- the named phases ---------------------------------------------------------------------------------------------
+
+
+def test_the_dry_run_of_the_cleanup_phase_runs_no_tier(sandbox: Path) -> None:
+    done = run_round(sandbox, '--dry-run', '--phase', 'cleanup', check_returncode=True)
+    assert '[cleanup] teardown:' in done.stdout
+    assert '[cleanup] images:' in done.stdout
+    assert not tier_headers(done.stdout)
+    assert '[verdict]' not in done.stdout
+
+
+def test_an_unknown_phase_and_a_name_keep_cannot_hold_are_misuses(sandbox: Path) -> None:
+    unknown = run_round(sandbox, '--dry-run', '--phase', 'speed-up')
+    assert unknown.returncode == 2
+    assert 'cleanup' in unknown.stderr
+    kept = run_round(sandbox, '--dry-run', '--keep', 'op-r3-live')
+    assert kept.returncode == 2
+    assert '--keep' in kept.stderr
+
+
+def test_help_names_the_round_flags(sandbox: Path) -> None:
+    text = run_round(sandbox, '--help', check_returncode=True).stdout
+    for option in ('--set', '--scan', '--keep', '--final', '--resume-green', '--snapshot-from'):
+        assert option in text, option
+    assert 'cleanup' in text

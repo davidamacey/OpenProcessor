@@ -13,6 +13,8 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
+import threading
 import time
 from pathlib import Path
 
@@ -741,3 +743,174 @@ evidence_collect inst-op-r3-inst acceptance
     everything = texts_under(saved)
     assert 's3cr3t-value' not in everything
     assert 'pw-value' not in everything
+
+
+# -- cleanup is part of the round ---------------------------------------------------------------------------------
+
+
+def this_tag(rnd: Round) -> str:
+    sha = subprocess.run(
+        ['git', '-C', str(rnd.root), 'rev-parse', 'HEAD'],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return f'9.9.9-r3-{sha[:8]}'
+
+
+def image(tag: str) -> str:
+    return f'op-local/openprocessor:{tag}'
+
+
+def removed_images(rnd: Round) -> list[str]:
+    return [ln.split()[-1] for ln in rnd.calls().splitlines() if ln.startswith('docker image rm ')]
+
+
+def plant_images(rnd: Round, *tags: str) -> str:
+    """The list `docker image ls` answers with: the value of FAKE_IMAGES."""
+    listing = rnd.root.parent / 'images.txt'
+    listing.write_text(''.join(f'{image(t)}\n' for t in tags))
+    return str(listing)
+
+
+def plant_install(folder: Path, tag: str) -> Path:
+    (folder / '.install').mkdir(parents=True)
+    (folder / '.install' / 'state.json').write_text(f'{{"image_tag": "{tag}"}}')
+    return folder
+
+
+def test_a_round_removes_earlier_tags_at_its_start_and_its_own_at_its_end(
+    rnd: Round, tmp_path: Path
+) -> None:
+    project_stubs(rnd)
+    kept = plant_install(tmp_path / 'elsewhere', '9.9.9-r3-11111111')
+    images = plant_images(
+        rnd, '9.9.9-r3-00000000', '9.9.9-r3-11111111', '9.9.9-r3-22222222', this_tag(rnd), '9.9.9'
+    )
+    done = rnd.run(
+        '--only',
+        'py-image',
+        FAKE_WORKDIRS=str(kept),
+        FAKE_RUNNING=image('9.9.9-r3-22222222'),
+        FAKE_IMAGES=images,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert removed_images(rnd) == [image('9.9.9-r3-00000000'), image(this_tag(rnd))]
+    calls = rnd.calls()
+    assert calls.index(f'image rm {image("9.9.9-r3-00000000")}') < calls.index('py -m pytest')
+    assert calls.index(f'image rm {image(this_tag(rnd))}') > calls.index('py -m pytest')
+    assert f'kept {image("9.9.9-r3-11111111")}' in done.stdout
+    assert f'kept {image("9.9.9-r3-22222222")}' in done.stdout
+    assert not (rnd.out / '.built' / 'images').exists(), 'a resumed round must build them again'
+
+
+def test_a_kept_install_survives_the_round_and_goes_in_the_cleanup_phase(rnd: Round) -> None:
+    project_stubs(rnd)
+    install = plant_install(rnd.out / 'inst' / 'fresh', this_tag(rnd))
+    (rnd.out / '.down').mkdir()
+    went = rnd.out / 'went-down'
+    (rnd.out / '.down' / 'inst-op-r3-inst.sh').write_text(f'cd {install}; touch {went}\n')
+    images = plant_images(rnd, this_tag(rnd))
+    for extra in (['--keep', 'inst-op-r3-inst'], []):  # the second call remembers the keep
+        done = rnd.run('--only', 'py-image', *extra, FAKE_IMAGES=images)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert not went.exists()
+        assert install.is_dir()
+        assert removed_images(rnd) == []
+    assert (rnd.out / '.built' / 'images').exists()
+    done = rnd.run('--phase', 'cleanup', FAKE_IMAGES=images)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert went.exists()
+    assert not install.exists()
+    assert removed_images(rnd) == [image(this_tag(rnd))]
+    calls = rnd.calls()
+    handed = f'docker run --rm --pull=never --user 0 -v {install}:/d --entrypoint chown '
+    assert handed in calls
+    assert calls.index(handed) < calls.index('docker image rm ')
+
+
+def test_the_round_archives_the_small_evidence_and_no_key(rnd: Round, tmp_path: Path) -> None:
+    project_stubs(rnd)
+    history = tmp_path / 'history'
+    history.mkdir()
+    rnd.inputs.write_text(f'OP_R3_HISTORY_DIR={history}\n')
+    rnd.run('--only', 'py-live', FAKE_MODE='fail')
+    kept = history / rnd.out.name
+    for name in (
+        'status.tsv',
+        'head.txt',
+        'verdict.txt',
+        'tiers.txt',
+        'py-live.log',
+        'py-live.xml',
+    ):
+        assert (kept / name).is_file(), name
+    with tarfile.open(kept / 'evidence.tar.gz') as tar:
+        names = tar.getnames()
+        assert any(n.endswith('op-r3-live/py-live/logs/api.log') for n in names)
+        assert not any('owner.key' in n or n.startswith('keys') for n in names)
+    assert not (kept / 'keys').exists()
+
+
+def test_a_round_without_a_history_folder_says_it_did_not_archive(rnd: Round) -> None:
+    done = rnd.run('--only', 'py-image')
+    assert 'not archived: OP_R3_HISTORY_DIR is not set' in done.stdout
+
+
+@pytest.mark.parametrize(
+    ('flags', 'users', 'stopped'),
+    [([], '', False), (['--final'], '', True), (['--final'], 'another-project', False)],
+)
+def test_the_seed_server_stops_only_for_a_final_round_nobody_else_uses(
+    rnd: Round, flags: list[str], users: str, stopped: bool
+) -> None:
+    project_stubs(rnd)
+    done = rnd.run('--only', 'py-image', *flags, FAKE_SEED_IMAGE='pg:test', FAKE_SEED_USERS=users)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ('docker compose -p op-test-seed stop' in rnd.calls()) is stopped
+    assert 'seed server' in done.stdout
+
+
+def test_the_cleanup_phase_needs_the_folder_of_a_round(rnd: Round) -> None:
+    done = rnd.run('--phase', 'cleanup')
+    assert done.returncode == 3
+    assert 'head.txt' in done.stderr
+
+
+@pytest.mark.parametrize('containers', [True, False])
+def test_the_images_of_the_owner_stack_are_never_removed(rnd: Round, containers: bool) -> None:
+    """The stack left for the release owner runs this round's local images, up or stopped (`compose down`)."""
+    project_stubs(rnd)
+    stack = plant_install(rnd.out / 'owner-stack', this_tag(rnd))
+    images = plant_images(rnd, this_tag(rnd))
+    workdirs = str(stack) if containers else ''
+    done = rnd.run('--only', 'py-image', FAKE_WORKDIRS=workdirs, FAKE_IMAGES=images)
+    assert done.returncode == 0, done.stdout + done.stderr
+    again = rnd.run('--phase', 'cleanup', FAKE_WORKDIRS=workdirs, FAKE_IMAGES=images)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert removed_images(rnd) == []
+    assert f'kept {image(this_tag(rnd))}' in again.stdout
+    assert stack.is_dir()
+
+
+# -- the round's own output ---------------------------------------------------------------------------------------
+
+
+def test_a_finished_round_leaves_nothing_holding_its_output(rnd: Round) -> None:
+    """The load sampler sleeps between samples: a caller reading a round's output must see its end when it exits."""
+    read_end, write_end = os.pipe()
+
+    def drain() -> None:
+        while os.read(read_end, 65536):
+            pass
+
+    reader = threading.Thread(target=drain, daemon=True)
+    with subprocess.Popen(
+        rnd.command('--only', 'py-image'), env=rnd.env(), stdout=write_end, stderr=write_end
+    ) as proc:
+        os.close(write_end)
+        reader.start()
+        assert proc.wait(timeout=100) == 0
+    reader.join(timeout=15)
+    assert not reader.is_alive(), 'something still holds the output of the finished round open'
+    os.close(read_end)

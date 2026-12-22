@@ -4,7 +4,7 @@
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
 #                         [--set NAME] [--scan always] [--snapshot-from DIR]
-#                         [--resume-green]
+#                         [--resume-green] [--keep NAME] [--final]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -27,8 +27,13 @@
 #                     read by scripts/test/lib/round_install.sh)
 #   --resume-green    on an --out of the same head: a tier whose last status.tsv row is 0 and whose JUnit file exists is
 #                     not run again, and no stack or install is brought up for it alone
+#   --keep NAME       leave the install NAME (inst-op-r3-inst or inst-op-r3-v070) and its images up after the round;
+#                     repeatable, and remembered in the --out until `--phase cleanup`
+#   --final           the last round on this host: the cleanup also stops the shared seed server when no other project
+#                     uses its image
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
-#                     (default: all, in that order)
+#                     (default: all, in that order), or `cleanup`: on the --out of a round, take down what was kept
+#                     and clean up
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
 #   --device-udid UDID, --team ID   the cabled phone and the signing team of tier ios-device
 #   --ui-stage STAGE  tier fe-ui-acceptance: `prepare` writes the contact sheets, `apply` (after the coordinator
@@ -76,6 +81,8 @@ TEAM_ID=""
 UI_STAGE=""
 DRY=0
 RESUME_GREEN=0
+KEEP=()
+FINAL=0
 FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
 
 usage() { sed -n '3,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -110,8 +117,17 @@ while [[ $# -gt 0 ]]; do
         --resume-green)
             RESUME_GREEN=1; shift
             ;;
+        --keep)
+            [[ ${2:-} =~ ^inst-op-r3-[a-z0-9-]+$ ]] || {
+                echo "round.sh: --keep takes the name of an install: inst-op-r3-inst or inst-op-r3-v070" >&2; exit 2
+            }
+            KEEP+=("$2"); shift 2
+            ;;
+        --final)
+            FINAL=1; shift
+            ;;
         --phase)
-            PHASE=${2:?--phase needs 0 to 4}; shift 2
+            PHASE=${2:?--phase needs 0 to 4 or a phase name}; shift 2
             ;;
         --mac-host)
             MAC_HOST=${2:?--mac-host needs an ssh host}; shift 2
@@ -140,9 +156,6 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
-[[ -z $PHASE || $PHASE =~ ^[0-4]$ ]] || {
-    echo "round.sh: --phase takes 0 to 4" >&2; exit 2
-}
 [[ -z $UI_STAGE || $UI_STAGE == prepare || $UI_STAGE == apply ]] || {
     echo "round.sh: --ui-stage takes prepare or apply" >&2; exit 2
 }
@@ -188,6 +201,10 @@ source "$LIB/round_mac.sh"
 source "$LIB/round_install.sh"
 # shellcheck source=lib/round_preflight.sh
 source "$LIB/round_preflight.sh"
+# shellcheck source=lib/round_cleanup.sh
+source "$LIB/round_cleanup.sh"
+
+[[ -z $PHASE || $PHASE =~ ^[0-4]$ || -n ${EXTRA_PHASES[$PHASE]:-} ]] || die "--phase takes 0 to 4 or one of: ${!EXTRA_PHASES[*]}"
 
 load_tiers
 check_known_red
@@ -323,7 +340,8 @@ run_phases() {
 }
 
 # Phase 4: the long tracks are waited for, the tree is checked clean again, then the verdict (real runs) and the cleanup:
-# stacks and installs down, the round's cargo target dir cleaned.
+# stacks and installs down, the round's cargo target dir cleaned, the evidence archived, the round's folders and image
+# tags removed (lib/round_cleanup.sh).
 phase4() {
     CUR_TIER=verdict
     CUR_DIR=$ROOT
@@ -345,22 +363,21 @@ phase4() {
         echo "round.sh: a stack or an install is still up; the recipes to take it down are in $OUT/.down" >&2
     fi
     CUR_DIR="$ROOT/engine"
-    if [[ $DRY == 1 || -d $CARGO_TARGET_DIR ]]; then stepn cargo-clean 1800 cargo clean; fi
+    if [[ $DRY == 1 || -d $CARGO_TARGET_DIR ]]; then
+        stepn cargo-clean 1800 cargo clean
+        # a round resumed on this --out must build the release binaries again
+        [[ $DRY == 1 ]] || rm -f "$OUT/.built/archive-native-bin"
+    fi
     CUR_DIR=$ROOT
     stepn worktrees 60 git worktree list
-    [[ $DRY == 1 ]] || cleanup_notes
+    CUR_TIER=cleanup
+    cleanup_round
 }
 
 # The tree is checked again after the round: a fixer hook or a test that wrote a tracked file shows here (head.txt).
 tree_after() {
     sed -i '/^dirty-after:/d' "$OUT/head.txt"
     printf 'dirty-after: %s\n' "$(git -C "$ROOT" status --porcelain | wc -l)" >> "$OUT/head.txt"
-}
-
-# What a round leaves on purpose, said once so it does not read as a leak.
-cleanup_notes() {
-    [[ -e $OUT/.keep-installs ]] && echo "installs kept up for the second stage of fe-ui-acceptance; they come down after --only fe-ui-acceptance --ui-stage apply"
-    echo "left on purpose: the images op-local/*:$ROUND_IMAGE_TAG and the folders $OUT/archives and $OUT/inst (models, engines) (the owner removes images); the seed server op-test-seed (port 4620) is shared with the lanes"
 }
 
 # The verdict reads the round's own tier list: a full round is judged on every tier (the stale skip lines and the
@@ -387,6 +404,38 @@ verdict_run() {
     VERDICT_RC=$?
     cat "$OUT/verdict.txt"
 }
+
+# On any exit, an interrupt or a die included: the tracks and their steps are stopped, then every stack and install the
+# round started is taken down (teardown_all; a finished phase 4 left nothing to do). The signal traps turn into an exit so
+# this runs once.
+# shellcheck disable=SC2317  # called by the trap
+on_exit() {
+    local rc=$?
+    trap - EXIT INT TERM
+    [[ -z ${SAMPLER:-} ]] || kill "$SAMPLER" 2> /dev/null
+    kill_tracks
+    teardown_all || echo "round.sh: some stack or install is still up: $OUT/.down" >&2
+    exit "$rc"
+}
+arm_teardown() {
+    trap on_exit EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+}
+
+# A named phase (EXTRA_PHASES) works on the folder of a round, finished or not: it runs no tier and asks nothing of the
+# tree. The image tag is that of the folder's head, not of HEAD now.
+if [[ -n $PHASE && -n ${EXTRA_PHASES[$PHASE]:-} ]]; then
+    if ((DRY != 1)); then
+        [[ -f $OUT/head.txt ]] || die "--phase $PHASE works on the folder of a round: $OUT has no head.txt (give --out)" 3
+        ROUND_SUFFIX="-r3-$(head -c 8 "$OUT/head.txt")"
+        ROUND_IMAGE_TAG="$(< "$ROOT/VERSION")$ROUND_SUFFIX"
+        load_inputs
+        arm_teardown
+    fi
+    "${EXTRA_PHASES[$PHASE]}"
+    exit $?
+fi
 
 if [[ $DRY == 1 ]]; then
     printf 'round plan: head %s, out %s, image tag %s\n' "$HEAD_SHA" "$OUT" "$ROUND_IMAGE_TAG"
@@ -433,7 +482,10 @@ fi
 load_inputs
 mkdir -p "$OUT/archives" "$OUT/.built" "$OUT/.up" "$OUT/.down" "$OUT/stacks" "$OUT/inst" "$OUT/keys"
 chmod 700 "$OUT/keys"
+apply_keeps
 preflight || exit 3
+# a new round first removes the image tags the rounds before it left
+[[ -f $OUT/tiers.txt ]] || remove_round_images earlier
 record_tiers
 if [[ ! -e $OUT/head.txt ]]; then
     {
@@ -443,25 +495,10 @@ if [[ ! -e $OUT/head.txt ]]; then
 fi
 VERDICT_RC=0
 
-sample_load "$OUT/load.tsv" 172800 &
+# its `sleep` outlives a kill of the sampler: it must not hold the output the caller reads
+sample_load "$OUT/load.tsv" 172800 > /dev/null 2>&1 &
 SAMPLER=$!
-# shellcheck disable=SC2317  # called by the trap
-stop_sampler() { kill "$SAMPLER" 2> /dev/null; }
-# On any exit, an interrupt or a die included: the tracks and their steps are stopped, then every stack and install the
-# round started is taken down (teardown_all; a finished phase 4 left nothing to do). The signal traps turn into an exit so
-# this runs once.
-# shellcheck disable=SC2317  # called by the trap
-on_exit() {
-    local rc=$?
-    trap - EXIT INT TERM
-    stop_sampler
-    kill_tracks
-    teardown_all || echo "round.sh: some stack or install is still up: $OUT/.down" >&2
-    exit "$rc"
-}
-trap on_exit EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+arm_teardown
 
 run_phases
 wait_detached

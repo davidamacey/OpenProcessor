@@ -7,6 +7,9 @@
 # Globals set by round.sh before use: ROOT, MAIN_ROOT, OUT, DRY, ONLY (array), PY, MAC_HOST, INPUTS_FILE, UI_STAGE.
 # Globals kept here: CUR_TIER, CUR_CORES, CUR_DIR, STEP_RESULTS, TIER_RC, LAST_RC, SEEN, RAN, PLAN_ERRORS.
 
+# The phases --phase takes besides 0 to 4: a name and the function that runs it, on the folder of a round.
+declare -A EXTRA_PHASES=([cleanup]=phase_cleanup)
+
 declare -A TRACK_PHASE=(
     [build]=0
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
@@ -509,13 +512,14 @@ register_down() {
 }
 
 # teardown_all: run every recipe, its evidence saved first (green or red); installs are kept while a UI stage is
-# pending (<out>/.keep-installs).
+# pending (<out>/.keep-installs), and an install named by --keep stays (<out>/.keep).
 teardown_all() {
     local file name rc=0
     for file in "$OUT"/.down/*.sh; do
         [[ -f $file ]] || continue
         name=$(basename "$file" .sh)
         [[ $name == inst-* && -e $OUT/.keep-installs ]] && continue
+        [[ -e $OUT/.keep/$name ]] && continue
         evidence_collect "$name" teardown
         if timeout --kill-after=30 900 bash "$file" >> "$OUT/cleanup.log" 2>&1; then
             rm -f "$file" "$OUT/.up/${name#inst-}" "$OUT/.up/$name"
