@@ -130,10 +130,13 @@ async def lock_without_file_writers(
     session: AsyncSession, project_id: uuid.UUID, kinds: Sequence[str]
 ) -> bool:
     """Lock the project against new jobs to the end of the transaction and say whether no job of
-    ``kinds`` is live in it. False too when the project's row cannot be locked."""
+    ``kinds`` is live in it. A live one is looked for before the lock is taken, so a wait that is
+    already certain locks nothing. False too when the project's row cannot be locked."""
+    params = {'p': project_id, 'kinds': list(kinds), 'terminal': sorted(js.TERMINAL)}
+    if (await session.execute(_LIVE_JOB, params)).first() is not None:
+        return False
     if (await session.execute(_LOCK_PROJECT, {'p': project_id})).first() is None:
         return False
-    params = {'p': project_id, 'kinds': list(kinds), 'terminal': sorted(js.TERMINAL)}
     return (await session.execute(_LIVE_JOB, params)).first() is None
 
 

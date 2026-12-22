@@ -13,5 +13,7 @@ from __future__ import annotations
 ADDED_COLUMNS = {'erasure_jobs': ('reach_copies', 'actor_user_key')}
 # the rows with work left
 PARTIAL_INDEXES = {'ix_erasure_jobs_work_left'}
+# member files by their key
+PLAIN_INDEXES = {'ix_photo_files_storage_key'}
 # (table, column, referenced table, ON DELETE) as PostgreSQL stores it: a no action
 FOREIGN_KEYS = {('erasure_jobs', 'actor_user_key', 'users', 'a')}

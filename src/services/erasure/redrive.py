@@ -21,9 +21,10 @@ import datetime as dt
 import logging
 import socket
 import uuid
+from functools import partial
 from typing import TYPE_CHECKING
 
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import erasure as repo, erasure_redrive as redrive_repo, privacy_purges
@@ -36,6 +37,7 @@ from src.db.session import (
 )
 from src.domain.job_failure import JobFailedError
 from src.services.erasure import copies, files, runner
+from src.services.jobs.front_outage import through_front_outage
 from src.services.periodic.runner import start_job_or_busy
 from src.services.sharing import share_zip
 
@@ -131,8 +133,8 @@ async def tick_project(project_id: uuid.UUID) -> None:
 
 
 async def _record_unwalked(project: ProjectRow, row: JobRow) -> JobRow:
-    """Before the files of a row with no recorded reach go: keep, as ``unwalked:`` entries, the ids
-    its ``derived:`` entries name, the only trace of which photos may have copies elsewhere."""
+    """Before the files of a row whose copies cannot be looked for go: keep, as ``unwalked:`` entries,
+    the ids its ``derived:`` entries name, the only trace of which photos may have copies elsewhere."""
     pending = files.split_entries(row.pending_files, project.lock_key)
     recorded = [f'{files.UNWALKED}:{image}' for image in sorted(set(pending.derived.values()))]
     new = [entry for entry in recorded if entry not in row.pending_files]
@@ -147,21 +149,33 @@ async def _record_unwalked(project: ProjectRow, row: JobRow) -> JobRow:
 
 async def _finish_row(job_id: uuid.UUID, project: ProjectRow, work: redrive_repo.WorkRow) -> None:
     """The copies of the row's erased photos first (while its ``derived:`` entries still name them),
-    as the person the row names, then its files."""
+    as the person the row names, then its files. For a person who is disabled or deleted no copy is walked:
+    the ids are recorded, the library's own files still go, and the refusal is still raised."""
     row = work.row
     if work.reach_copies is None:
         row = await _record_unwalked(project, row)
     row = await files.drop_held_again(project, row)
+    refused: DBAPIError | None = None
     if work.reach_copies:
-        ids = copies.pending_image_ids(row.pending_files)
-        actor = (
-            system_actor(_SYSTEM_REASON)
-            if work.actor_user_key is None
-            else bind_user_actor(work.actor_user_key)
-        )
-        with actor:
-            await copies.erase_copies(job_id, project, ids, runner.erase_copy_chunk)
-    await files.remove_pending(project, row, keep_held=True)
+        try:
+            await _walk_copies(job_id, project, work.actor_user_key, row)
+        except DBAPIError as exc:
+            if actor_refusal(exc) != 'user_not_active':  # a lost membership can be given back
+                raise
+            refused = exc
+            row = await _record_unwalked(project, row)
+    await files.remove_pending(project, row)
+    if refused is not None:
+        raise refused
+
+
+async def _walk_copies(
+    job_id: uuid.UUID, project: ProjectRow, user_key: int | None, row: JobRow
+) -> None:
+    ids = copies.pending_image_ids(row.pending_files)
+    actor = system_actor(_SYSTEM_REASON) if user_key is None else bind_user_actor(user_key)
+    with actor:
+        await copies.erase_copies(job_id, project, ids, runner.erase_copy_chunk)
 
 
 async def run(
@@ -177,6 +191,9 @@ async def run(
     project = await runner.project_of(project_id)
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         rows = await redrive_repo.rows_with_work_left(session, project_id, ROWS_PER_RUN)
+    # A zip may hold an erased photo. It goes while the rows still list files: a failure here leaves
+    # them for the next run.
+    await through_front_outage(partial(share_zip.delete_files, project.id, project.lock_key))
     failure: Exception | None = None
     for done, work in enumerate(rows, start=1):
         try:
@@ -186,7 +203,6 @@ async def run(
             failure = failure or exc
         if progress is not None:
             await progress(done, len(rows), 'erasures')
-    await share_zip.delete_files(project.id, project.lock_key)  # a zip may hold an erased photo
     if failure is not None:
         if code := actor_refusal(failure):
             raise JobFailedError(code, _REFUSED) from failure

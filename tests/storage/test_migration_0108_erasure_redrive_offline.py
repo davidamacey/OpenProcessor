@@ -53,12 +53,18 @@ def test_the_upgrade_adds_the_columns_the_index_and_fills_the_rows_with_work_lef
         "WHERE state = 'running' OR cardinality(pending_files) > 0" in up
     )
     assert "p.kind = 'library'" in up
+    built = 'CREATE INDEX CONCURRENTLY ix_photo_files_storage_key ON photo_files (project_id, storage_key)'
+    assert built in up
+    assert up.index(built) < up.index('ADD COLUMN reach_copies'), (
+        'a failed build leaves nothing else'
+    )
     assert up.index('UPDATE erasure_jobs') > up.index('ADD COLUMN actor_user_key')
 
 
 def test_the_downgrade_drops_the_index_and_the_columns() -> None:
     down = _render('downgrade')
     assert 'DROP INDEX ix_erasure_jobs_work_left' in down
+    assert 'DROP INDEX CONCURRENTLY IF EXISTS ix_photo_files_storage_key' in down
     for column in plan.ADDED_COLUMNS['erasure_jobs']:
         assert f'ALTER TABLE erasure_jobs DROP COLUMN {column}' in down
 
@@ -67,3 +73,5 @@ def test_the_model_holds_the_plan() -> None:
     table = Base.metadata.tables['erasure_jobs']
     assert tuple(c.name for c in table.columns)[-2:] == plan.ADDED_COLUMNS['erasure_jobs']
     assert {i.name for i in table.indexes} >= plan.PARTIAL_INDEXES
+    files = Base.metadata.tables['photo_files']
+    assert {i.name for i in files.indexes} >= plan.PLAIN_INDEXES

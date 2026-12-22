@@ -90,6 +90,7 @@ def test_a_photo_with_no_recorded_content_names_no_picture() -> None:
     assert not [e for e in entries if e.startswith('rawpreview:')]
 
 
+@pytest.mark.usefixtures('nothing_held')
 @pytest.mark.asyncio
 async def test_the_pictures_of_erased_raws_are_removed_by_path_and_the_entries_cleared(
     monkeypatch: pytest.MonkeyPatch,
@@ -106,7 +107,7 @@ async def test_the_pictures_of_erased_raws_are_removed_by_path_and_the_entries_c
     monkeypatch.setattr(files, '_clear', clear)
     other = 'cd' * 32
     row = type('Row', (), {'pending_files': (f'rawpreview:{other}', f'rawpreview:{SHA}')})()
-    project = type('Project', (), {'lock_key': PROJECT_KEY, 'slug': SLUG})()
+    project = type('Project', (), {'id': uuid.uuid4(), 'lock_key': PROJECT_KEY, 'slug': SLUG})()
 
     await files.remove_pending(project, row)
 

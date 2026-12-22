@@ -61,6 +61,7 @@ def _row(*pending: str, state: str = 'failed') -> JobRow:
 # --- the file steps ride through a restart of the front -------------------------------------------
 
 
+@pytest.mark.usefixtures('nothing_held')
 @pytest.mark.asyncio
 async def test_the_file_steps_are_repeated_while_the_front_restarts(
     monkeypatch: pytest.MonkeyPatch,
@@ -501,3 +502,28 @@ def test_a_disabled_persons_row_fails_the_job_saying_why(
         asyncio.run(redrive.run(JOB, PROJECT, progress=None))
 
     assert failed.value.code == 'user_not_active'
+    assert [s[0] for s in leftover['steps']] == ['files'], "the library's own files still go"
+    assert leftover['appended'].await_args.args[4] == [f'unwalked:{IMAGE.hex}']
+
+
+def test_a_person_who_lost_a_membership_keeps_the_rows_entries_for_a_later_pass(
+    leftover: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.erasure import redrive
+
+    class RefusedError(Exception):
+        sqlstate = '42501'
+        diag = SimpleNamespace(message_primary='not_a_member')
+
+    leftover['rows'] = [_left(reach_copies=True, actor=42)]
+    monkeypatch.setattr(
+        redrive.copies,
+        'erase_copies',
+        AsyncMock(side_effect=DBAPIError('SELECT op_bind_scope()', {}, RefusedError())),
+    )
+
+    with pytest.raises(JobFailedError):
+        asyncio.run(redrive.run(JOB, PROJECT, progress=None))
+
+    assert leftover['steps'] == []
+    leftover['appended'].assert_not_awaited()

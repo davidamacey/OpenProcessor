@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from _site_plan import LIBRARY_SEED, captured, check, library, some
 
-from src.db.repos import erasure, erasure_redrive
+from src.db.repos import erasure, erasure_kept, erasure_redrive
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -92,4 +92,18 @@ async def test_the_upload_files_step_locks_the_project_and_finds_live_writers_by
             s, project, ('combine', 'dataset_import')
         )
     )
-    check(conn, st, project, never_scanned=('jobs',), count=2)
+    check(conn, st, project, never_scanned=('jobs',), count=3)
+
+
+async def test_whether_any_library_still_holds_a_file_is_probed_by_key(library) -> None:
+    conn, project = library
+    keys = some(conn, project, 'storage_key', 'photos', 5)
+    st = await captured(lambda s: erasure_kept.source_keys_held(s, keys))
+    check(
+        conn,
+        st,
+        None,
+        never_scanned=('photos', 'photo_files'),
+        indexes=('ix_photo_files_storage_key',),
+        count=1,
+    )

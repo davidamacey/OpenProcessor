@@ -327,15 +327,26 @@ def test_an_upload_file_waits_for_a_live_combine_into_the_project(
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.parametrize('held_as', ['photo', 'member'])
 def test_a_left_quarantine_move_keeps_a_file_another_library_has_scanned(
-    pg: Any, front: MagicMock, monkeypatch: pytest.MonkeyPatch
+    pg: Any, front: MagicMock, monkeypatch: pytest.MonkeyPatch, held_as: str
 ) -> None:
     from _copy_world import add_copy
     from _library_gf_seed import library_project
 
     mine, other = library_project(pg, 'quar-a'), library_project(pg, 'quar-b')
     key, sha = 'source/photos/shared.jpg', 'cd' * 32
-    add_copy(pg, other, uuid.uuid4(), None, storage_key=key, sha256=bytes.fromhex(sha))
+    theirs = key if held_as == 'photo' else 'source/photos/theirs.jpg'
+    photo = add_copy(pg, other, uuid.uuid4(), None, storage_key=theirs, sha256=bytes.fromhex(sha))
+    if held_as == 'member':
+        _sql(
+            pg,
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+            "VALUES (%s, %s, 'raw', %s, 1)",
+            photo,
+            other,
+            key,
+        )
     move = AsyncMock(return_value=0)
     monkeypatch.setattr(files.quarantine, 'move_pending', move)
     job = _job(pg, mine)
@@ -343,7 +354,7 @@ def test_a_left_quarantine_move_keeps_a_file_another_library_has_scanned(
     async def scenario() -> None:
         row = await _left_row(pg, job, mine, f'quarantine:{sha}:{key}')
         record = await runner.project_of(mine)
-        done = await files.remove_pending(record, row, keep_held=True)
+        done = await files.remove_pending(record, row)
         assert done.pending_files == ()
 
     asyncio.run(scenario())

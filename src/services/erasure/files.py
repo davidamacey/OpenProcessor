@@ -23,10 +23,10 @@ repeated, so a count is added once.
 ``quarantine`` setting moves aside instead of leaving it: the file step moves it into its source's
 ``.op-quarantine`` folder (``services.library.quarantine``), never deleting it. A file read in place
 from a source folder has no other entry: with quarantine off it is never touched.
-``unwalked:<image id>`` is no file: it records a photo erased before an upgrade whose copies in other projects
-were never looked for (``redrive.py``); it stays on the row and nothing acts on it.
-Entries an earlier attempt left are checked against what is held just before each step acts
-(:func:`drop_held_again`); an upload-folder file is checked every time.
+``unwalked:<image id>`` is no file: it records an erased photo whose copies in other projects cannot be looked
+for (``redrive.py``); it stays on the row and nothing acts on it.
+A photo can be added again between a row's commit and its files, also on a first attempt (the copies are
+walked in between), so every file step checks what is held now just before it acts (:func:`drop_held_again`).
 """
 
 from __future__ import annotations
@@ -317,11 +317,13 @@ async def _moves_held(
     return list(kept)
 
 
-async def drop_held_again(project: ProjectRow, row: JobRow) -> JobRow:
-    """The row without the entries that name something held now, cleared with nothing removed. For
-    entries an earlier attempt left: a person can have added the photo anew since, and it is not the
-    erased one."""
+async def drop_held_again(project: ProjectRow, row: JobRow, *, only: str | None = None) -> JobRow:
+    """The row without the entries that name something held now, cleared with nothing removed: a person
+    can have added the photo anew since the entry was made, and it is not the erased one. ``only`` looks
+    at one kind of entry."""
     pending = split_entries(row.pending_files, project.lock_key)
+    if only is not None:
+        pending = Pending(**{only: getattr(pending, only)})
     named = _entry_names(pending)
     moves = pending.quarantines
     if not named and not moves:
@@ -420,27 +422,46 @@ async def _delete_outbound(
         )
 
 
+def _unlink_uploads(rooted: RootedStore, keys: Sequence[str], project_slug: str) -> None:
+    for key in keys:
+        rooted.delete_upload(key, project_slug)
+
+
+async def _remove_upload_batch(
+    project: ProjectRow, row: JobRow, batch: Mapping[str, str], rooted: RootedStore
+) -> JobRow | None:
+    """One batch of upload-folder files in one short transaction; ``None`` when they have to wait. A
+    combine or an import puts a file there before its row commits, and keeps a file already at the path:
+    so with the project locked no such job can start, and while one is live the files wait. A path a row
+    names again stays."""
+    async with async_session_factory()() as session, deployment_tx(session, _HELD_REASON):
+        if not await redrive_repo.lock_without_file_writers(session, project.id, UPLOAD_WRITERS):
+            return None
+        held = await _held(session, project.id, {('key', key) for key in batch.values()})
+        keys = sorted({key for key in batch.values() if ('key', key) not in held})
+        await asyncio.to_thread(_unlink_uploads, rooted, keys, project.slug)
+        pending, counts = await repo.clear_pending(
+            session, project.id, row.id, list(batch), len(keys)
+        )
+    return JobRow(row.id, row.project_id, row.state, counts, pending)
+
+
 async def _remove_uploads(
     project: ProjectRow, row: JobRow, uploads: Mapping[str, str], store: RootedStore | None
 ) -> JobRow:
-    """The upload-folder files, in one short transaction. A combine or an import puts a file there before
-    its row commits, and keeps a file already at the path: so with the project locked no such job can
-    start, and while one is live the files wait for a later pass. A path a row names again stays."""
+    """The upload-folder files, :data:`GROUP` per transaction: the database drops a session left idle
+    in one, so no batch acts on a check it has outlived."""
     rooted = store if store is not None else build_rooted_store(storage_root_paths())
-    async with async_session_factory()() as session, deployment_tx(session, _HELD_REASON):
-        if not await redrive_repo.lock_without_file_writers(session, project.id, UPLOAD_WRITERS):
+    done = 0
+    for batch in itertools.batched(sorted(uploads), GROUP):
+        after = await _remove_upload_batch(project, row, {e: uploads[e] for e in batch}, rooted)
+        if after is None:
             logger.warning(
-                'erasure_uploads_deferred project=%s files=%d', project.slug, len(uploads)
+                'erasure_uploads_deferred project=%s files=%d', project.slug, len(uploads) - done
             )
-            return row
-        held = await _held(session, project.id, {('key', key) for key in uploads.values()})
-        keys = sorted({key for key in uploads.values() if ('key', key) not in held})
-        for key in keys:
-            await asyncio.to_thread(rooted.delete_upload, key, project.slug)
-        pending, counts = await repo.clear_pending(
-            session, project.id, row.id, list(uploads), len(keys)
-        )
-    return JobRow(row.id, row.project_id, row.state, counts, pending)
+            break
+        row, done = after, done + len(batch)
+    return row
 
 
 async def _remove_transcripts(project: ProjectRow, row: JobRow) -> JobRow:
@@ -465,12 +486,10 @@ async def _send_left(
     row: JobRow,
     kind: str,
     send: Callable[[Mapping[str, Any]], Awaitable[object]],
-    keep_held: bool,
 ) -> tuple[JobRow, Mapping[str, Any]]:
-    """The call for one kind of entry; with ``keep_held`` what is held now is dropped just before it, on
-    every repeat. The row after and the entries sent."""
-    if keep_held:
-        row = await drop_held_again(project, row)
+    """The call for one kind of entry; what is held now of that kind is dropped just before it, on every
+    repeat. The row after and the entries sent."""
+    row = await drop_held_again(project, row, only=kind)
     entries = getattr(split_entries(row.pending_files, project.lock_key), kind)
     if entries:
         await send(entries)
@@ -483,13 +502,12 @@ async def _file_step(
     kind: str,
     send: Callable[[Mapping[str, Any]], Awaitable[object]],
     *,
-    keep_held: bool,
     counted: bool = True,
 ) -> JobRow:
     """Send one kind of entry, repeated while the front restarts, then clear what was sent."""
     if not getattr(split_entries(row.pending_files, project.lock_key), kind):
         return row
-    row, done = await through_front_outage(partial(_send_left, project, row, kind, send, keep_held))
+    row, done = await through_front_outage(partial(_send_left, project, row, kind, send))
     if not done:
         return row
     return await _clear(project, row, done, len(done) if counted else 0)
@@ -501,18 +519,16 @@ async def remove_pending(
     *,
     store: RootedStore | None = None,
     with_transcripts: bool = False,
-    keep_held: bool = False,
 ) -> JobRow:
     """Remove the files of the row's pending list, after the rows that named them were committed,
     and clear each kind when it is done; the row after. Repeating it is safe: a file already gone
     counts as done. The OpenTranscribe files go last, after every local one, and only when ``with_transcripts``
-    (the end of a job: a chunk loop must not wait for a server that is down once per chunk).
-    ``keep_held``: an earlier attempt left entries on the row, so what is held now is kept."""
+    (the end of a job: a chunk loop must not wait for a server that is down once per chunk)."""
     if not row.pending_files:
         return row
     # an unknown entry refuses the whole list before anything goes
     split_entries(row.pending_files, project.lock_key)
-    step = partial(_file_step, project, keep_held=keep_held)
+    step = partial(_file_step, project)
     row = await step(row, 'derived', partial(_forget_images, project))
     row = await step(row, 'outbound', partial(_delete_outbound, store, project), counted=False)
     row = await step(row, 'faces', partial(_forget_faces, project))

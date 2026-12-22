@@ -150,7 +150,7 @@ def test_a_photo_added_again_while_the_copies_are_walked_keeps_its_files(world: 
 
     async def scenario() -> None:
         await walk_and_add()
-        await files.remove_pending(_project(), _row(*LEFT), keep_held=True)
+        await files.remove_pending(_project(), _row(*LEFT))
 
     asyncio.run(scenario())
 
@@ -169,7 +169,7 @@ def test_a_photo_added_again_while_the_front_restarts_keeps_its_files(world: Any
 
     world.front.forget_derived.side_effect = down_then_up
 
-    asyncio.run(files.remove_pending(_project(), _row(f'derived:{AGAIN.hex}'), keep_held=True))
+    asyncio.run(files.remove_pending(_project(), _row(f'derived:{AGAIN.hex}')))
 
     assert world.front.forget_derived.await_count == 1, 'the repeat has nothing left to send'
     assert world.cleared == [f'derived:{AGAIN.hex}']
@@ -183,7 +183,7 @@ def test_a_left_quarantine_move_of_a_file_another_library_holds_is_refused(world
     entry = f'quarantine:{SHA}:{key}'
     world.held_elsewhere.return_value = {key}
 
-    asyncio.run(files.remove_pending(_project(), _row(entry), keep_held=True))
+    asyncio.run(files.remove_pending(_project(), _row(entry)))
 
     world.move.assert_not_awaited()
     assert world.refused.await_args.args[1:] == (PROJECT, [(bytes.fromhex(SHA), key)])
@@ -212,3 +212,93 @@ def test_an_upload_file_is_unlinked_only_when_no_row_names_it(world: Any, held: 
 
     assert world.unlinked == ([] if held else [key])
     assert world.cleared == [f'upload:{key}']
+
+
+def test_upload_files_go_in_batches_each_checked_under_its_own_lock(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The database drops a transaction left idle, so no batch acts on an answer it has outlived."""
+    monkeypatch.setattr(files, 'GROUP', 2)
+    keys = [f'{UPLOADS}{n}.jpg' for n in range(5)]
+
+    asyncio.run(files.remove_pending(_project(), _row(*(f'upload:{k}' for k in keys))))
+
+    assert world.unlinked == keys
+    assert world.no_writers.await_count == 3
+    assert [len(c.kwargs['keys']) for c in world.held.await_args_list] == [2, 2, 1]
+
+
+def test_a_job_that_starts_between_two_upload_batches_keeps_the_rest_waiting(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(files, 'GROUP', 2)
+    keys = [f'{UPLOADS}{n}.jpg' for n in range(5)]
+    world.no_writers.side_effect = [True, False]
+
+    asyncio.run(files.remove_pending(_project(), _row(*(f'upload:{k}' for k in keys))))
+
+    assert world.unlinked == keys[:2]
+    assert world.cleared == [f'upload:{k}' for k in keys[:2]]
+
+
+@pytest.mark.parametrize('live_at', [1, 2])
+def test_a_live_writer_is_looked_for_before_and_after_the_project_lock(live_at: int) -> None:
+    sent: list[str] = []
+
+    class Answer:
+        def __init__(self, found: bool) -> None:
+            self.found = found
+
+        def first(self) -> object:
+            return (1,) if self.found else None
+
+    class Session:
+        async def execute(self, statement: Any, _params: Any) -> Answer:
+            sql = str(statement)
+            sent.append('lock' if 'FOR UPDATE' in sql else 'live')
+            return Answer('FOR UPDATE' in sql or sent.count('live') == live_at)
+
+    session: Any = Session()
+    free = asyncio.run(erasure_redrive.lock_without_file_writers(session, PROJECT, ('combine',)))
+
+    assert free is False
+    assert sent == (['live'] if live_at == 1 else ['live', 'lock', 'live'])
+
+
+# --- a first attempt: the copies are walked between the rows and the files -------------------------
+
+
+def test_a_first_attempt_keeps_what_is_held_again_of_every_kind(world: Any) -> None:
+    moved, scanned = 'source/photos/moved.jpg', 'source/photos/scanned.jpg'
+    again_key = 'source/photos/again.jpg'
+    world.held.return_value = {('image', AGAIN.hex), ('key', again_key)}
+    world.held_elsewhere.return_value = {scanned}
+    row = _row(
+        f'derived:{AGAIN.hex}',
+        f'derived:{GONE.hex}',
+        'sidecar:sidecars/photos/again.jpg.xmp',
+        f'quarantine:{SHA}:{scanned}',
+        f'quarantine:{"cd" * 32}:{moved}',
+    )
+
+    asyncio.run(files.remove_pending(_project(), row))
+
+    assert _images_forgotten(world) == [GONE.hex]
+    assert [c for c in world.front.forget_derived.await_args_list if c.kwargs.get('paths')] == []
+    (_project_row, items), _more = world.move.await_args
+    assert [key for key, _sha in items.values()] == [moved]
+
+
+def test_the_share_zips_go_while_the_row_still_lists_the_erased_files(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run that fails after its files are gone has nothing left to bring the sweep back."""
+    monkeypatch.setattr(runner, 'open_row', AsyncMock(return_value=_row(f'derived:{GONE.hex}')))
+    zips = AsyncMock()
+    monkeypatch.setattr(runner.share_zip, 'delete_files', zips)
+    world.front.forget_derived.side_effect = OSError('the disk is gone')
+
+    with pytest.raises(OSError, match='disk is gone'):
+        asyncio.run(runner.erase_photos(JOB, PROJECT, runner.PhotoKeys((1,)), reach_copies=False))
+
+    zips.assert_awaited_once_with(PROJECT, PROJECT_KEY)

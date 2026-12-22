@@ -86,6 +86,7 @@ def test_a_link_entry_is_the_path_once_and_is_sorted_with_the_others() -> None:
     assert list(split.originals) == [f'original:{ORIGINAL}']
 
 
+@pytest.mark.usefixtures('nothing_held')
 def test_the_links_go_before_the_original_and_are_cleared_without_a_file_count(
     log: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -97,6 +98,7 @@ def test_the_links_go_before_the_original_and_are_cleared_without_a_file_count(
     assert log[0][1] == [], 'every entry was cleared'
 
 
+@pytest.mark.usefixtures('nothing_held')
 def test_a_link_that_cannot_be_removed_stops_before_the_original_is_touched(
     log: list[tuple[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:

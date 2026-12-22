@@ -72,6 +72,7 @@ from src.services.erasure.catalogue import (
     video_frame_vector_delete_statement,
     video_track_vector_delete_statement,
 )
+from src.services.jobs.front_outage import through_front_outage
 from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
@@ -427,7 +428,7 @@ async def erase_copy_chunk(
 ) -> repo.JobRow:
     """A copy project's chunk and file steps: its pending files first, then ``keys`` (none: only the
     pending files), with the copy project's own job row and guard."""
-    row = await files.remove_pending(project, row, keep_held=True)
+    row = await files.remove_pending(project, row)
     if keys:
         row, _ = await _photo_chunk(project, row, PhotoKeys(keys), after_lock)
         row = await files.remove_pending(project, row)
@@ -440,15 +441,19 @@ async def _settle(
     row: repo.JobRow,
     *,
     reach_copies: bool,
-    keep_held: bool,
 ) -> repo.JobRow:
     """The files of a library chunk's photos go last. Their copies in other projects go first, found
     from the pending ``derived:`` entries: the photos are already deleted, so nothing can restore one
-    while its copies are erased, and a kill leaves the entries for the resumed job to find them."""
+    while its copies are erased, and a kill leaves the entries for the resumed job to find them.
+
+    A share zip may hold an erased photo: the zips go first, while the row still lists files, so a run
+    that fails here or later is finished by the sweep, which removes them again."""
+    if row.pending_files:
+        await through_front_outage(partial(share_zip.delete_files, project.id, project.lock_key))
     if reach_copies:
         ids = copies.pending_image_ids(row.pending_files)
         await copies.erase_copies(job_id, project, ids, erase_copy_chunk)
-    return await files.remove_pending(project, row, keep_held=keep_held)
+    return await files.remove_pending(project, row)
 
 
 async def erase_photos(
@@ -469,10 +474,9 @@ async def erase_photos(
     if row.state == repo.RUNNING:
         if reach_copies:
             await copies.finish_pending(job_id, project_id, erase_copy_chunk)
-        left = bool(row.pending_files)  # an earlier attempt's: what is held now stays
-        if left:
+        if row.pending_files:  # an earlier attempt's: a photo added again since has no copy walked
             row = await files.drop_held_again(project, row)
-        settle = partial(_settle, job_id, project, reach_copies=reach_copies, keep_held=left)
+        settle = partial(_settle, job_id, project, reach_copies=reach_copies)
         row = await settle(row)
         if isinstance(subject, TrashedBefore) and reach_copies:
             row = await media.erase_track_chunks(project, row, subject.watermark)
@@ -483,7 +487,7 @@ async def erase_photos(
             if progress is not None:
                 total = None if keys is None else len(keys)
                 await progress(row.counts.get('photos', 0), total, 'photos')
-        await files.remove_pending(project, row, with_transcripts=True, keep_held=left)
+        await files.remove_pending(project, row, with_transcripts=True)
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
         await share_zip.delete_files(project.id, project.lock_key)

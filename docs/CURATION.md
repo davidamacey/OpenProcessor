@@ -334,7 +334,8 @@ The rows of an erased photo are deleted first; its copies in other projects and 
 stops in between is shown as failed, and the daily trash tick finishes what it left, with at most one such job
 a day for each project. It reaches no further than the erasure did and acts as the person who asked. A photo
 you added again in the meantime keeps its files and copies, and a file that any library still holds is not
-moved into quarantine.
+moved into quarantine. When the person who asked is no longer an active account, the erased photos' files still
+go, no copy in another project is removed, their ids stay on the erasure's row and the job says why.
 
 - **Paused and archived projects are not swept.** What an erasure left there stays on disk until the project is
   resumed, or deleted.

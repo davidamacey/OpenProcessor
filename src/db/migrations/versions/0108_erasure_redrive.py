@@ -7,7 +7,10 @@ The files and the copies of an erased photo go after its rows. A job that stoppe
 them on the row; the sweep that finishes them must not reach further than the job did, so the row keeps:
 ``reach_copies`` (the copies in other projects go too) and ``actor_user_key`` (the person the job acted
 as, filled by the database like every attribution column; NULL under the system actor). The partial
-index ``ix_erasure_jobs_work_left`` holds the rows with work left.
+index ``ix_erasure_jobs_work_left`` holds the rows with work left. ``ix_photo_files_storage_key`` answers
+whether a file is still held as a member file before it is moved into quarantine; ``photo_files`` is a
+filled table, so it is built concurrently and first (``migrations/concurrent.py``): a build that fails
+leaves nothing else of this revision behind.
 
 Rows that have work left now take both values from their job. Only a photo erasure of a library by the
 trash or photo subject reaches copies; an import undo, a path repair and a clip removal do not. A row
@@ -28,6 +31,8 @@ from typing import Final
 import sqlalchemy as sa
 from alembic import op
 
+from src.db.migrations.concurrent import build_index, drop_index
+
 
 revision = '0108_erasure_redrive'
 down_revision = '0107_model_purpose'
@@ -36,6 +41,7 @@ depends_on = None
 
 #: Written out, never imported from the live code: a released revision must keep doing what it did.
 INDEX: Final = 'ix_erasure_jobs_work_left'
+FILES_INDEX: Final = 'ix_photo_files_storage_key'
 WORK_LEFT: Final = "state = 'running' OR cardinality(pending_files) > 0"
 BACKFILL: Final = sa.text(
     """
@@ -62,6 +68,10 @@ WHERE p.id = e.project_id AND p.kind = 'library' AND e.subject_kind = 'photo'
 
 
 def upgrade() -> None:
+    build_index(
+        FILES_INDEX,
+        f'CREATE INDEX CONCURRENTLY {FILES_INDEX} ON photo_files (project_id, storage_key)',
+    )
     op.add_column(
         'erasure_jobs',
         sa.Column('reach_copies', sa.Boolean(), nullable=True, server_default=sa.text('false')),
@@ -84,6 +94,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    drop_index(FILES_INDEX)
     op.drop_index(INDEX, table_name='erasure_jobs')
     op.drop_column('erasure_jobs', 'actor_user_key')
     op.drop_column('erasure_jobs', 'reach_copies')
