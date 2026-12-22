@@ -3,6 +3,11 @@ import OPPhoneCore
 
 /// What the connect flow leans on: the device's id, stub mode's start, opening the core and the words for a failure.
 extension AppModel {
+  /// What the model is leaving, while it does.
+  enum Leaving: Equatable {
+    case signingOut, changingLibrary
+  }
+
   var deviceID: String {
     if let held = environment.secrets.read(SecretAccount.deviceID) { return held }
     let made = UUID().uuidString.lowercased()

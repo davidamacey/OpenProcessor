@@ -1,7 +1,5 @@
 import Foundation
-import Network
 @preconcurrency import OPPhoneCore
-import Synchronization
 import Testing
 
 @testable import Cropwright
@@ -18,16 +16,6 @@ import Testing
     try await Task.sleep(for: .milliseconds(300))  // settle: a pass that should not start would have by now
   }
 
-  /// The server takes every file in flight and the session says so.
-  private func acceptAll(_ rig: BackupRig) throws {
-    for key in rig.uploader.keys {
-      try rig.acceptNamed(key, imageId: "img-" + key.localRef)
-      rig.exporter.remove(key)
-      rig.uploader.finish(key)
-      rig.controller.uploadEnded(.accepted)
-    }
-  }
-
   @Test func oneRunGoesOnUntilEverythingPastTheExportBudgetIsSent() async throws {
     let rig = try BackupRig((0..<5).map { .still("A/L0/\($0)") }, budgetBytes: 1, batch: 1)
     await rig.controller.run(.now)
@@ -36,7 +24,7 @@ import Testing
 
     var failed: (any Error)?
     let sent = await eventually {
-      do { try acceptAll(rig) } catch { failed = error }
+      do { try rig.acceptAll() } catch { failed = error }
       return rig.uploader.everyKey.count == 5 && rig.controller.lastFinished != nil
     }
     #expect(failed == nil)
@@ -135,30 +123,65 @@ import Testing
     #expect(rig.uploader.keys.isEmpty)
   }
 
-  @Test func shuttingDownWaitsForThePassAndNothingMoreIsWrittenOrSent() async throws {
-    let rig = try BackupRig([.still("A/L0/001"), .still("B/L0/001")])
-    rig.writer.hold()
-    let pass = Task { await rig.controller.run(.now) }
-    #expect(await eventually { rig.writer.isWaiting })
-    var left = false
-    let leaving = Task {
-      await rig.controller.shutDown()
-      left = true
+  @Test func aNetworkThatComesBackDuringAFailingPassIsFollowedByOneMorePass() async throws {
+    let rig = try BackupRig([.still("A/L0/001")], scenario: .offline)
+    rig.path.set(Self.offline)
+    try await settle()
+    var returned = false
+    await rig.controller.run(.appOpen) { share in
+      // 10 is reported once the library is listed, before the pass asks the server anything.
+      guard share == 10, !returned else { return }
+      returned = true
+      rig.path.set(Self.wifi)
     }
     try await settle()
-    #expect(!left, "the file being read is waited for")
-    rig.writer.release()
-    await leaving.value
-    await pass.value
+    #expect(returned)
+    guard case .failed = rig.controller.phase else {
+      Issue.record("the pass did not fail: \(rig.controller.phase)")
+      return
+    }
+    #expect(rig.controller.libraryTick == 2, "the failed pass and one more")
+  }
 
-    #expect(rig.uploader.keys.isEmpty)
-    #expect(rig.writer.writes.count == 1, "no further file is read")
-    let reported = rig.controller.tracker.lastReported
-    await rig.controller.report(CancelToken())
+  @Test func aFileWaitingOutItsBackOffKeepsTheLastBackupWhereItWas() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    rig.defaults.set(false, forKey: DeviceSettings.Key.icloudOriginals)
+    rig.writer.onlyInICloud("A/L0/001")
     await rig.controller.run(.now)
-    try await settle()
-    #expect(rig.controller.tracker.lastReported == reported)
-    #expect(rig.uploader.keys.isEmpty)
+    #expect(rig.controller.phase == .finished)
+    #expect(try rig.toExport().isEmpty, "it waits out its back-off")
+    #expect(rig.controller.lastFinished == nil)
+    #expect(rig.controller.tracker.lastBackup == nil)
+  }
+
+  @Test func filesStillQueuedKeepTheLastBackupWhereItWas() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    rig.controller.tracker.failed("The last pass failed.")
+    await rig.runWithoutUploading()
+    #expect(try rig.queued().count == 1)
+    #expect(rig.controller.lastFinished == nil)
+    #expect(rig.controller.tracker.lastError == nil, "the pass itself went well")
+  }
+
+  @Test func aRoundSettlesWhenWhatBecameDueCannotBeHandedOver() async throws {
+    let rig = try BackupRig([.live("L/L0/001")])
+    await rig.controller.run(.appOpen)
+    #expect(rig.uploader.keys.map(\.kind) == [.photo])
+    rig.uploader.refuse(.pairedVideo)
+    let ticks = rig.controller.libraryTick
+    try rig.acceptAll()
+    #expect(await eventually { rig.controller.tracker.lastError != nil })
+    #expect(rig.controller.libraryTick == ticks + 2, "the upload's end and the settling of the round")
+  }
+
+  @Test func twoAsksForAnAssetNotListedShareOneReadOfTheLibrary() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    let ref = LibraryScanner.localRef(of: "A/L0/001")
+    let controller = rig.controller
+    async let first = controller.identifier(of: ref)
+    async let second = controller.identifier(of: ref)
+    let found = await [first, second]
+    #expect(found == ["A/L0/001", "A/L0/001"])
   }
 
   @Test func aKeyTheServerRefusesAsksToConnectAgain() async throws {
@@ -190,59 +213,4 @@ import Testing
     await rig.controller.report(CancelToken())
     #expect(rig.controller.needsReconnect)
   }
-}
-
-/// A server on the loopback address that answers every request as a server answers a revoked key, and keeps the
-/// request lines it was sent.
-final class RefusingServer: Sendable {
-  private let listener: NWListener
-  private let lines: RequestLines
-  let address: String
-
-  private init(listener: NWListener, lines: RequestLines, port: UInt16) {
-    self.listener = listener
-    self.lines = lines
-    address = "http://127.0.0.1:\(port)"
-  }
-
-  var requests: [String] { lines.all }
-
-  static func start() async throws -> RefusingServer {
-    let listener = try NWListener(using: .tcp, on: .any)
-    let body = #"{"detail":{"error":"credential_refused","message":"This key was revoked."}}"#
-    let head = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\n"
-    let answer = Data((head + "Content-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n" + body).utf8)
-    let lines = RequestLines()
-    listener.newConnectionHandler = { connection in
-      connection.start(queue: .global())
-      connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
-        lines.add(String(bytes: (data ?? Data()).prefix { $0 != 13 }, encoding: .utf8) ?? "")
-        connection.send(content: answer, completion: .contentProcessed { _ in connection.cancel() })
-      }
-    }
-    let ready = AsyncStream<UInt16> { continuation in
-      listener.stateUpdateHandler = { state in
-        if case .ready = state, let port = listener.port?.rawValue {
-          continuation.yield(port)
-          continuation.finish()
-        }
-        if case .failed = state { continuation.finish() }
-      }
-    }
-    listener.start(queue: .global())
-    var port: UInt16?
-    for await found in ready { port = found }
-    return RefusingServer(listener: listener, lines: lines, port: try #require(port))
-  }
-
-  func stop() { listener.cancel() }
-}
-
-/// The first line of each request, in order.
-final class RequestLines: Sendable {
-  private let value = Mutex<[String]>([])
-
-  var all: [String] { value.withLock { $0 } }
-
-  func add(_ line: String) { value.withLock { $0.append(line) } }
 }

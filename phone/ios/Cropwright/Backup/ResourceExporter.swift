@@ -142,9 +142,8 @@ struct ResourceExporter: Sendable {
 }
 
 extension PhotoKitLibrary: ResourceWriter {
-  /// `PHAssetResourceManager.writeData(for:toFile:options:)` writes the resource progressively into the
-  /// file, so a large video is never held whole in memory.
-  /// https://developer.apple.com/documentation/photos/phassetresourcemanager/writedata(for:tofile:options:completionhandler:)
+  /// The resource's data arrives in chunks that go straight into the file (`DataRequestFile`), so a large video is
+  /// never held whole in memory, and cancelling the task ends the read.
   func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
     let options = Self.backupFetchOptions()
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: options).firstObject else {
@@ -157,7 +156,13 @@ extension PhotoKitLibrary: ResourceWriter {
     let request = PHAssetResourceRequestOptions()
     request.isNetworkAccessAllowed = network
     do {
-      try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: request)
+      try await DataRequestFile.write(
+        to: file,
+        start: { received, ended in
+          PHAssetResourceManager.default().requestData(
+            for: resource, options: request, dataReceivedHandler: received, completionHandler: ended)
+        },
+        cancel: { PHAssetResourceManager.default().cancelDataRequest($0) })
     } catch let error as PHPhotosError where error.code == .networkAccessRequired {
       throw ExportFailure.needsNetwork
     }

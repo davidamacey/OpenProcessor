@@ -56,6 +56,7 @@ struct LibraryChoiceView: View {
           .accessibilityIdentifier("library.signout")
       }
     }
+    .leavingProgress(model.leaving)
   }
 }
 

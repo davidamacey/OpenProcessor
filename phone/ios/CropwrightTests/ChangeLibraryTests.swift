@@ -91,6 +91,85 @@ import Testing
     #expect(await eventually { controller.phase == .finished && uploader.keys.count >= 2 }, "it goes on by itself")
   }
 
+  private func sayOfTheOldLibrary(_ rig: ModelRig) {
+    let tracker = StatusTracker(defaults: rig.defaults)
+    tracker.finished(at: Date())
+    tracker.failed("The old library was full.")
+    rig.defaults.set("Backed up", forKey: "status_state_label")
+    rig.defaults.set(Date(), forKey: "status_last_report")
+  }
+
+  private func expectNothingSaid(_ rig: ModelRig) {
+    let tracker = StatusTracker(defaults: rig.defaults)
+    #expect(tracker.lastBackup == nil)
+    #expect(tracker.lastError == nil)
+    #expect(tracker.stateLabel == nil)
+    #expect(tracker.lastReported == nil)
+  }
+
+  @Test func changingLibraryForgetsWhatTheStatusCardSaidOfTheOldOne() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    sayOfTheOldLibrary(rig)
+    await rig.model.changeLibrary()
+    expectNothingSaid(rig)
+  }
+
+  @Test func signingOutForgetsWhatTheStatusCardSaid() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    sayOfTheOldLibrary(rig)
+    await rig.model.signOut()
+    expectNothingSaid(rig)
+  }
+
+  @Test func signingOutAnywayDoesNotWaitForTheBackup() async throws {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    let uploader = try #require(rig.transports.uploaders.last)
+    uploader.holdCancel()
+    var left = false
+    let leaving = Task {
+      await rig.model.signOut(force: true)
+      left = true
+    }
+    #expect(await eventually { left })
+    #expect(rig.model.phase == .connect)
+    uploader.releaseCancel()
+    await leaving.value
+  }
+
+  @Test func theModelSaysWhatItIsDoingWhileItLeaves() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    var during: [AppModel.Leaving?] = []
+    rig.directory.onForget = { during.append(rig.model.leaving) }
+
+    await rig.model.changeLibrary()
+    await rig.model.choose(FakeDirectory.library)
+    await rig.model.signOut()
+
+    #expect(during == [.changingLibrary, .signingOut])
+    #expect(rig.model.leaving == nil)
+  }
+
+  @Test func aLibraryThatCouldNotBeLeftKeepsItsUploadSession() async throws {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    let before = try #require(rig.center.controller)
+    rig.directory.forget = .failure(PhoneError.Offline(message: "No route to host."))
+
+    await rig.model.changeLibrary()
+
+    #expect(rig.transports.uploaders.count == 1, "a second session under one identifier is not made")
+    let after = try #require(rig.center.controller)
+    #expect(after !== before)
+    let ticks = after.libraryTick
+    let ended = try #require(rig.transports.ends.last)
+    ended(ResourceKey(localRef: "any", kind: .photo), .accepted)
+    #expect(await eventually { after.libraryTick > ticks }, "the session tells the backup built again")
+  }
+
   @Test func choosingAgainRegistersThisIPhoneInTheNewLibrary() async {
     let rig = ModelRig()
     await inLibrary(rig)

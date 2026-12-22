@@ -4,9 +4,13 @@ import Foundation
 /// What the backup does around a pass: starting one when the person chooses what to back up, settling the round
 /// once the last file the session carries has ended, and describing and reporting what the server accepted.
 extension BackupController {
-  /// A pass ended, or the files it handed to the session all ended: "Last backup" is now. The error of an earlier
-  /// pass goes with it; the refusals of this one are in the failure list.
-  func markFinished() {
+  /// A pass, or the round it started, ended without an error: the error of an earlier one goes (the refusals of this
+  /// one are in the failure list), and "Last backup" is now when nothing is left to send. A store that cannot be read
+  /// does not say that nothing is left.
+  func concluded() {
+    guard !isShutDown else { return }
+    tracker.passed()
+    guard (try? parts.backup.status().waiting) == 0 else { return }
     lastFinished = parts.clock()
     tracker.finished(at: parts.clock())
   }
@@ -20,7 +24,14 @@ extension BackupController {
     transfers.end(end)
     if end == .accepted { libraryTick += 1 }
     refreshStatus()
-    if end == .accepted, sendMore() { return }
+    if end == .accepted, hasDueUploads {
+      let before = settlement
+      settlement = Task {
+        await before?.value
+        await sendMore()
+      }
+      return
+    }
     if transfers.pending == 0 { settlement = Task { await finishRound() } }
   }
 
@@ -30,21 +41,35 @@ extension BackupController {
     await settlement?.value
   }
 
-  /// Hands over what became due while the round ran: a member is due once the server accepted its original.
-  /// Answers whether anything was handed over or is being.
-  private func sendMore() -> Bool {
-    guard !isPaused, !(automaticPass && parts.lowPower()) else { return false }
-    guard NetworkPolicy(settings: parts.settings).mayUpload(on: parts.network.current),
-      let due = try? parts.backup.dueUploads(now: nowSeconds, limit: 1), !due.isEmpty
+  /// A member is due once the server accepted its original, so something may have become due while the round ran.
+  private var hasDueUploads: Bool {
+    guard !isPaused, !(automaticPass && parts.lowPower()),
+      NetworkPolicy(settings: parts.settings).mayUpload(on: parts.network.current)
     else { return false }
-    Task { try? await upload(ending) }
-    return true
+    return !((try? parts.backup.dueUploads(now: nowSeconds, limit: 1)) ?? []).isEmpty
+  }
+
+  /// Hands over what became due. Whether or not that went through, the round is settled here once the session holds
+  /// nothing of it, because no upload is left whose end would do it.
+  private func sendMore() async {
+    var failure: String?
+    do {
+      try await upload(ending)
+    } catch {
+      noteRefusedKey(error)
+      failure = AppModel.sentence(for: error)
+    }
+    if !uploading, transfers.pending == 0, phase != .running {
+      await finishRound(failure: failure)
+    } else if let failure, !isShutDown {
+      tracker.failed(failure)
+    }
   }
 
   /// The last transfer of a round ended after the pass that started it: what the server accepted is verified and
-  /// described, "Last backup" moves to now when nothing waits for export, and the server hears of it. What the export
-  /// budget left behind is read by another pass.
-  private func finishRound() async {
+  /// described, "Last backup" moves to now when nothing is left to send and `failure` (why what became due was not
+  /// handed over) is nil, and the server hears of it. What the export budget left behind is read by another pass.
+  private func finishRound(failure: String? = nil) async {
     guard phase != .running, !isPaused, !isShutDown, !settling, transfers.pending == 0 else { return }
     work.begin()
     defer { work.end() }
@@ -59,14 +84,17 @@ extension BackupController {
     do {
       try await settle(ending)
       settled = true
-      if !waitsForExport { markFinished() }
+      if failure == nil { concluded() }
     } catch {
       noteRefusedKey(error)
-      tracker.failed(AppModel.sentence(for: error))
+      if !isShutDown { tracker.failed(AppModel.sentence(for: error)) }
     }
     refreshStatus()
+    if let failure, !isShutDown { tracker.failed(failure) }
     // A file the server refused is the last error, in the server's own words, until a pass ends without one.
-    if transfers.failed > 0, let refused = failures.first { tracker.failed(FailureWords.sentence(of: refused)) }
+    if !isShutDown, transfers.failed > 0, let refused = failures.first {
+      tracker.failed(FailureWords.sentence(of: refused))
+    }
     libraryTick += 1
     await report(ending)
     if settled, transfers.pending == 0, anotherPassHelps(ending) {
@@ -132,7 +160,7 @@ extension BackupController {
       reportAgain = false
       do {
         let device = try await parts.backup.reportDevice(info: deviceInfo(), cancel: cancel)
-        tracker.reported(device, at: parts.clock())
+        if !isShutDown { tracker.reported(device, at: parts.clock()) }
         needsReconnect = false
       } catch {
         noteRefusedKey(error)

@@ -41,8 +41,9 @@ extension BackupController {
       if !parts.exporter.holds(key) {
         guard let identifier = await identifier(of: key.localRef) else { continue }
         do {
-          _ = try await parts.exporter.export(key, identifier: identifier, network: policy.mayFetchFromICloud(on: path))
+          _ = try await readFile(key, identifier: identifier, network: policy.mayFetchFromICloud(on: path))
         } catch {
+          if isShutDown || cancel.isCancelled() { break }
           let failure = error as? ExportFailure ?? .failed
           _ = try backup.uploadFailed(localRef: key.localRef, kind: key.kind, now: nowSeconds, error: failure.sentence)
           continue
