@@ -189,6 +189,7 @@ fi
 # The dry run walks the same graph one node at a time, so its order is one a real round may take.
 
 NODES=()
+NODE_ITEMS=""
 declare -A NODE_ACTIVE=() NODE_STATE=() NODE_PHASE=()
 
 is_build_item() { [[ " ${BUILD_ITEMS[*]} " == *" $1 "* ]]; }
@@ -210,8 +211,8 @@ installs_needed() {
 node_has_work() {
     local node=$1 items=$2
     case "$node" in
-        # every install runs the round's images, whatever its tiers name
-        images) grep -qx images <<< "$items" || installs_needed ;;
+        # every install runs the round's images, whatever its tiers name; images that are built are scanned
+        images | scan) is_build_item "$node" && { grep -qx -- "$node" <<< "$items" || installs_needed; } ;;
         bundle) installs_needed ;;
         fresh-setup) needs_install op-r3-inst ;;
         inst-v070) needs_install op-r3-v070 ;;
@@ -224,9 +225,9 @@ node_has_work() {
 
 # The nodes of the selected phases that have work, in the order of the tables (which is an order they can run in).
 select_nodes() {
-    local phase node items
+    local phase node
     local -a candidates
-    items=$(needed_items)
+    NODE_ITEMS=$(needed_items)
     NODES=()
     NODE_ACTIVE=()
     NODE_STATE=()
@@ -235,7 +236,7 @@ select_nodes() {
         read -r -a candidates <<< "${PHASE_TRACKS[$phase]}"
         ((phase != 0)) || candidates=("${BUILD_ITEMS[@]}" "${candidates[@]}")
         for node in "${candidates[@]}"; do
-            node_has_work "$node" "$items" || continue
+            node_has_work "$node" "$NODE_ITEMS" || continue
             NODES+=("$node")
             NODE_ACTIVE[$node]=1
             NODE_PHASE[$node]=$phase
@@ -259,15 +260,27 @@ node_ready() {
     done < <(node_waits "$1")
 }
 
-# node_blocked NODE: why the node cannot run (a hard need failed), or status 1.
+# node_blocked NODE: why the node cannot run, or status 1. A hard need failed: a node of this run, or a build item
+# that an earlier phase of this --out should have built (its marker is the record; a phased run has no other). Or the
+# card it would take over is still held by a stack or an install whose teardown did not succeed.
 node_blocked() {
-    local need log
+    local need log held
     for need in ${NODE_NEEDS[$1]:-}; do
-        [[ ${NODE_STATE[$need]:-} == failed ]] || continue
-        log=$need.log
-        is_build_item "$need" && log=build-$need.log
-        [[ $need != bundle ]] || log=installs-prepare.log
-        printf 'the node %s failed (see %s)' "$need" "$log"
+        if [[ -n ${NODE_ACTIVE[$need]:-} ]]; then
+            [[ ${NODE_STATE[$need]} == failed ]] || continue
+            log=$need.log
+            is_build_item "$need" && log=build-$need.log
+            [[ $need != bundle ]] || log=installs-prepare.log
+            printf 'the node %s failed (see %s)' "$need" "$log"
+            return 0
+        fi
+        is_build_item "$need" && node_has_work "$need" "$NODE_ITEMS" && [[ ! -e $OUT/.built/$need ]] || continue
+        printf '%s is not built in this --out (phase 0; see build-%s.log)' "$need" "$need"
+        return 0
+    done
+    for held in ${NODE_TAKES_OVER[$1]:-}; do
+        [[ -f $OUT/.down/$held.sh ]] || continue
+        printf 'the card is still held: %s was not taken down (recipe %s)' "$held" "$OUT/.down/$held.sh"
         return 0
     done
     return 1
@@ -285,6 +298,8 @@ run_node() {
     if is_build_item "$node"; then
         # the archives run side by side and unpinned: each cargo gets a share of the host's cores
         [[ $node == archive-* ]] && export CARGO_BUILD_JOBS=16
+        # ROUND_SCAN=always opens a scan a kept --out has marked done (scan_reopen, round_build.sh)
+        [[ $node != scan ]] || scan_reopen
         item_run "$node"
         [[ $DRY == 1 || -e $OUT/.built/$node ]]
         return
@@ -368,6 +383,7 @@ schedule() {
                 node_event "$node" start
                 run_node "$node" &
                 pid=$!
+                PID_START[$pid]=$(start_of "$pid")
                 node_of[$pid]=$node
                 NODE_STATE[$node]=running
                 if [[ " ${DETACHED_TRACKS[*]} " == *" $node "* ]]; then
@@ -543,6 +559,8 @@ fi
 load_inputs
 mkdir -p "$OUT/archives" "$OUT/.built" "$OUT/.up" "$OUT/.down" "$OUT/stacks" "$OUT/inst" "$OUT/keys"
 chmod 700 "$OUT/keys"
+# an earlier round on this --out that was killed hard left pid files; their processes are not this round's
+rm -rf -- "${OUT:?}/.pids"
 preflight || exit 3
 if [[ ! -e $OUT/head.txt ]]; then
     {
@@ -555,8 +573,9 @@ VERDICT_RC=0
 # not on the round's own output: its sleep outlives the round, and whoever reads the round would wait for it
 sample_load "$OUT/load.tsv" 172800 > /dev/null 2>&1 &
 SAMPLER=$!
+SAMPLER_START=$(start_of "$SAMPLER")
 # shellcheck disable=SC2317  # called by the trap
-stop_sampler() { kill "$SAMPLER" 2> /dev/null; }
+stop_sampler() { still_is "$SAMPLER" "$SAMPLER_START" && kill "$SAMPLER" 2> /dev/null; }
 # On any exit, an interrupt or a die included: the tracks and their steps are stopped, then every stack and install the
 # round started is taken down (teardown_all; a finished phase 4 left nothing to do). The signal traps turn into an exit so
 # this runs once.
