@@ -98,6 +98,10 @@ One limit: a keep-out rule about a class, a text, a date or a place reads the re
 a rule covered only through something added after the restore point (a label, a text line, a corrected date) can
 show in a share again. Check your shares after a restore.
 
+One limit of the undo: a photo that was added after the restore point, added again inside the restored library
+and then deleted there for good comes back with the undo, because nothing records the deletion of an upload.
+Delete it again afterwards.
+
 A restore point taken before the upgrade to 0.8.0 holds none of the settings the upgrade moved from
 `.env` into the app. Restoring it keeps the values the upgrade imported: server settings (sign-in,
 email and the rest) and project features, unless someone saved them again since, and region profiles
@@ -107,7 +111,7 @@ project's settings. The original values stay in `.env.pre-0.8.0`.
 ## Work that is running
 
 A restore, and its undo, first wait for running work to finish. Work that can pause is paused and runs
-again if the restore does not happen. Nothing is canceled at this point: when some work does not stop in
+again if the restore does not happen, or when you undo it. Nothing is canceled at this point: when some work does not stop in
 time, the restore is not done and says so.
 
 ## Limits
