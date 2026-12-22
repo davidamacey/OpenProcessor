@@ -17,7 +17,7 @@ from src.db.repos import (
 from src.db.repos.photo_reads import pin_pictures
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
-from src.domain.title_words import title_matches
+from src.domain.title_words import title_matches, without_excluded
 from src.schemas.curation.library_today import CollectionHit
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.library import event_lists, query, settings, timeline
@@ -132,9 +132,15 @@ async def collections_found(
     """The events, trips, albums and memories whose title, description or note match ``words``, newest
     change first, at most ten (statement N1), each only while it holds a photo the person may see: an
     event or trip as the events list counts it, an album as the grid does, a memory as the memories list
-    does. A dismissed memory and a hidden album are never found. No query per collection: one read for
+    does. A dismissed memory and a hidden album are never found. While stored titles wait to be rewritten
+    under a tightened location policy, the excluded words are ignored: the statement matches the stored
+    title, so a collection left out would say what it names. No query per collection: one read for
     the words, then one by keys for each kind. Call it outside ``project_tx``."""
     async with project_tx(session, project_id):
+        if not (await shown_titles(session, project_id)).as_stored:
+            words = without_excluded(words)
+        if not words:
+            return []
         rows = await entity_words.find_collections(session, project_id, words)
         if not rows:
             return []

@@ -190,6 +190,8 @@ This release moves the GPU work from NVIDIA Triton to a native Rust engine, whic
 
 ### Fixed
 
+- **A search with an excluded word no longer says where a memory was made.** While a tightened location policy
+  has stored titles waiting to be rewritten, the collection hits of a search ignore its `-word` terms.
 - **A queued library edit no longer overwrites a change made after it.** A bulk act or a batch edit that waited for a worker leaves alone each mark, title, caption, time, place or album membership the person changed in the meantime.
 - **A large library edit is no longer lost in the queue, and History can undo it.** Bulk photo acts run on the queue a person waits on and, like the nightly library jobs, may wait a day for a worker. An act whose job or request died reads `interrupted` in the operations list and can be undone; one still being written reads "In progress". Once an undo begins, the writer it interrupted writes nothing more.
 - **Sign-in from `https://localhost:<port>` is accepted on an install with TLS at the Cropwright edge.** The origin rule allowed the loopback names (`localhost`, `127.0.0.1`, `[::1]`) on the product's ports over `http` only, so the address `./openprocessor network status` prints for this computer answered 403 `csrf_origin_mismatch`. The rule, in the Python API and the Rust front alike, now allows `http` and `https` on those names; any other port, and any private-network address other than `OP_PUBLIC_URL`, is still refused.
