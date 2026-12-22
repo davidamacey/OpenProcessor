@@ -263,6 +263,20 @@ describe('QueueTable', () => {
     expect(el.querySelector('[data-testid="queues-stale"]')).toBeNull();
   });
 
+  it('keeps the rows on screen when the read after an act fails', async () => {
+    getQueues.mockResolvedValueOnce(idle()).mockRejectedValue(new Error('No route.'));
+    retryJob.mockResolvedValue({ id: 'job-1', label: 'Places' });
+    getJob.mockResolvedValue(jobView('completed'));
+    const el = mountUi(QueueTable);
+    await settle();
+    click(el, 'failed-retry');
+    await settle();
+    expect(el.querySelectorAll('[data-testid="queue-row"]').length).toBe(2);
+    expect(el.querySelector('[data-testid="queues-stale"]')!.textContent).toContain(
+      'No route.',
+    );
+  });
+
   it('shows the state of a started stage and reads the queues again when it ends', async () => {
     vi.useFakeTimers();
     getQueues.mockResolvedValue(idle());
