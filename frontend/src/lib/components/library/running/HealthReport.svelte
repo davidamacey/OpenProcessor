@@ -2,7 +2,8 @@
   /**
    * The health report: what the nightly check found, grouped by kind. The sentences, the counts
    * and the last run's facts are served; the check only reports, so the acts here are "Run now",
-   * hiding a finding (with Undo) and "Show all", which adds the hidden and the fixed ones.
+   * followed to its end before the report is read again, hiding a finding (with Undo) and "Show
+   * all", which adds the hidden and the fixed ones.
    */
   import { onMount } from 'svelte';
   import Badge from '$components/ui/Badge.svelte';
@@ -14,7 +15,11 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { HealthFinding, HealthReport } from '$contracts/ts/libraryWire';
+  import type {
+    HealthFinding,
+    HealthReport,
+    JobRefWire,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getHealthReport,
@@ -23,13 +28,17 @@
   } from '$lib/api_libraryRunning';
   import { formatCount } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
+  import { JOB_DONE_STATUSES, type JobView } from '$lib/types_jobs';
   import { toastStore } from '$stores/toast.svelte';
+  import FollowedJob from './FollowedJob.svelte';
 
   let report = $state<HealthReport | null>(null);
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let showAll = $state(false);
   let running = $state(false);
+  let check = $state<JobRefWire | null>(null);
+  let checking = $state(false);
   let moreBusy = $state(false);
   /** The last page read failed; shown at the foot of the list with a Retry. */
   let moreError = $state<unknown>(null);
@@ -72,13 +81,17 @@
     if (running) return;
     running = true;
     try {
-      const job = await runHealthCheck();
-      toastStore.success(`${job.label} started`);
+      check = await runHealthCheck();
+      toastStore.success(`${check.label} started`);
     } catch (e) {
       toastStore.error(apiErrorText(e));
     } finally {
       running = false;
     }
+  }
+
+  function checkEnded(job: JobView): void {
+    if (JOB_DONE_STATUSES.includes(job.status)) void load(true);
   }
 
   async function dismiss(f: HealthFinding, dismissed: boolean): Promise<void> {
@@ -140,7 +153,7 @@
       <Button
         variant="primary"
         icon="refresh-cw"
-        loading={running}
+        loading={running || checking}
         data-testid="health-run"
         onclick={() => void runNow()}
       >
@@ -148,6 +161,19 @@
       </Button>
     {/snippet}
   </PageHeader>
+
+  {#if check}
+    <div class="mb-4">
+      {#key check}
+        <FollowedJob
+          jobId={check.id}
+          label={check.label}
+          bind:busy={checking}
+          onended={checkEnded}
+        />
+      {/key}
+    </div>
+  {/if}
 
   {#if status === 'loading'}
     <div data-testid="health-loading"><Skeleton lines={6} /></div>
@@ -182,7 +208,11 @@
     {#if report.findings.length === 0}
       <EmptyState
         icon="health"
-        title={showAll ? 'Nothing found, dismissed or fixed' : 'Nothing needs attention'}
+        title={!report.last_run_at
+          ? 'Not checked yet'
+          : showAll
+            ? 'Nothing found, dismissed or fixed'
+            : 'Nothing needs attention'}
       />
     {:else}
       {#each groups as [kind, group] (kind)}
