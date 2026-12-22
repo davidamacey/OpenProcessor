@@ -3,6 +3,7 @@
  * (`/ingest/*`).
  */
 import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
+import type { UploadProgress } from '$lib/api_xhr';
 import type { WithSkips } from '$lib/processing/skipStages';
 import type {
   CurationBatchIngestResponse,
@@ -54,6 +55,7 @@ export function ingestPathLookup(
 export function ingestUpload(
   req: IngestUploadRequest,
   signal?: AbortSignal,
+  onProgress?: UploadProgress,
 ): Promise<CurationBatchIngestResponse> {
   const fd = new FormData();
   for (const f of req.files) fd.append('images', f, f.name);
@@ -64,6 +66,7 @@ export function ingestUpload(
     `${scoped()}/ingest/upload`,
     { method: 'POST', body: fd },
     signal,
+    onProgress ? { onUploadProgress: onProgress } : {},
   );
 }
 

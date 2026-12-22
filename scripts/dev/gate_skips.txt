@@ -12,7 +12,7 @@
 # an entry that no skipped test matches is stale and fails `gate_verdict.py --stale`. The list only
 # shrinks: a test is fixed (its data seeded, its tool installed) or deselected by a tier marker and run by
 # that tier, never added here for want of a reason. Every line needs its reason.
-test_every_app_route_mounts_with_real_ids\[/p/\[project\]/library/videos/\[imageId\]\]	covered-by:fe-live-writes=test_a_video_page_prepares_its_video_and_reaches_a_playable_state	the video page writes when it opens (it asks the server for a playable version), so the read-only sweep cannot open it; the writes tier opens it (frontend/e2e/live/test_live_video_page.py)
+test_every_app_route_mounts_with_real_ids\[(chromium-)?/p/\[project\]/library/videos/\[imageId\]\]	covered-by:fe-live-writes=test_a_video_page_prepares_its_video_and_reaches_a_playable_state	the video page writes when it opens (it asks the server for a playable version), so the read-only sweep cannot open it; the writes tier opens it (frontend/e2e/live/test_live_video_page.py)
 HdrUITests::testAnHdrSampleOnAFreeNetworkShowsInHighDynamicRange	covered-by:ios-device	asserts the phone's HDR display, which a simulator does not have; the device tier runs it
 HdrUITests::testAnHdrSampleOnAMeteredNetworkWaitsForTheAsk	covered-by:ios-device	needs the phone's HDR display (a simulator has none); the device tier runs it
 HdrUITests::testThePhonesOwnCopyShowsWithoutAskingEvenOnAMeteredNetwork	covered-by:ios-device	needs the phone's HDR display (a simulator has none); the device tier runs it

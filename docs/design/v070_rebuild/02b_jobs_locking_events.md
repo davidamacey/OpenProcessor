@@ -358,8 +358,11 @@ Busy window after a crash: a dead holder blocks a restart for at most `LEASE_TTL
   [libpq connection parameters](https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-PARAMKEYWORDS)),
   and beat checks the connection every tick, so a half-open connection ends beat within about 30 s
   and the server releases the lock when the session dies.
-- The beat schedule file is ephemeral (a tmpfs path): losing it only resets "last run" times of
-  interval schedules.
+- The beat schedule file is ephemeral (a tmpfs path): losing it resets the "last run" times of
+  interval schedules, and a crontab time missed while the host was off is not caught up. So no entry
+  waits more than 6 h (`tests/periodic/test_beat_schedule.py`): daily and weekly work is asked for
+  every hour and kept to once by a job key that carries the day or week, or by a body that finds
+  nothing left to do.
 
 ## 5. Stream workers (detection and VLM) under replicas (D-53)
 

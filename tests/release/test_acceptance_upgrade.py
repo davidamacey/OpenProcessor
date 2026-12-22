@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.core import csrf
 from src.services.settings_import import importer
 from src.services.settings_import.registry import ServerField, handlers as registered
 from tests.release.test_acceptance_layout_phases import (
@@ -184,10 +185,39 @@ def _routes(inst: Path, **flaws: Any) -> dict:
         extra = [{'kind': 'ingest_bulk'}] if flaws.get('ingest') and upgraded() else []
         return 200, {'items': [{'kind': 'ingest_bulk'}, {'kind': plate}, *extra]}
 
-    def share_open(_payload: str):
+    cookie = '__Host-op_link_link-1=gate-token'
+
+    def share_create(payload: str):
+        # 0.7.0 and now: a custom address is public, so it needs a password
+        made = json.loads(payload)
+        if made.get('slug') and not made.get('password'):
+            return 422, {'detail': {'code': 'share_slug_needs_password'}}
+        life['share_password'] = made.get('password')
+        return 201, {'link': {'link_id': 'link-1'}}
+
+    def cross_site(headers) -> bool:
+        """The product's own rule on a link visitor's two posts (public, so judged with no cookie too)."""
+        return not csrf.request_allowed(
+            'POST', headers, set(), has_cookie=False, public_auth_post=True
+        )
+
+    def share_open(_payload: str, _query: dict, headers):
+        if cross_site(headers):
+            return 403, {'detail': {'code': 'csrf_origin_mismatch'}}
         if upgraded() and flaws.get('share'):
             return 404, {'detail': 'nf'}
-        return 200, {'link_id': 'link-1', 'needs_password': False}
+        gate = {'link_id': 'link-1', 'needs_password': True, 'title': None}
+        return 200, gate, {'Set-Cookie': f'{cookie}; Path=/; Secure; HttpOnly; SameSite=Strict'}
+
+    def share_password(payload: str, _query: dict, headers):
+        if cross_site(headers):
+            return 403, {'detail': {'code': 'csrf_origin_mismatch'}}
+        if cookie not in (headers.get('Cookie') or ''):
+            return 404, {'detail': 'no_cookie'}
+        wrong = json.loads(payload)['password'] != life.get('share_password')
+        if wrong or (upgraded() and flaws.get('share_password')):
+            return 403, {'detail': {'code': 'share_password_wrong'}}
+        return 200, {'link_id': 'link-1', 'needs_password': False, 'title': 'acceptance upgrade'}
 
     def device_report(_payload: str):
         if upgraded() and flaws.get('device'):
@@ -261,8 +291,9 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     routes[('GET', f'{L}/ingest_profiles/acc-raw-up/revisions')] = (200, revisions)
     routes[('POST', f'{L}/ingest_profiles/acc-raw-up/activate')] = (200, {})
     routes[('POST', f'{L}/ingest_profiles/deactivate')] = (200, {})
-    routes[('POST', f'{L}/library/shares/links')] = (201, {'link': {'link_id': 'link-1'}})
+    routes[('POST', f'{L}/library/shares/links')] = (201, share_create)
     routes[('POST', '/curation/s/open')] = (200, share_open)
+    routes[('POST', '/curation/s/link-1/password')] = (200, share_password)
     routes[('GET', f'{L}/library/shares/links')] = (
         200,
         {'links': [{'link_id': 'link-1', 'state': 'active'}]},
@@ -553,6 +584,7 @@ def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0
         ({'ingest': True}, 'photos were ingested again'),
         ({'plates': True}, 'plate reads were redone'),
         ({'share': True}, 'share link'),
+        ({'share_password': True}, 'does not take its 0.7.0 password'),
         ({'device': True}, 'is not listed after the upgrade'),
         ({'region': True}, 'was not carried into the region profile region'),
         ({'settings': True}, 'OP_SMTP_HOST was not imported'),

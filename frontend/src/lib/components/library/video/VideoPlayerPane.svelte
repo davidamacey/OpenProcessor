@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * One video's player with what goes under it: the playback note and its progress while a copy
-   * is prepared, a failed preparation with its retry. The server decides what to play and every
+   * is prepared, a failed preparation with its retry, and a Retry once the preparation is no longer checked. The server decides what to play and every
    * sentence (`PlaybackController`); this places them. The served poster, storyboard and caption
    * tracks of the video go to the player. The viewer, the video page and the map page all use it.
    * The served blur and cover spans (`GET {L}/videos/{image_id}/redaction`) are drawn over the
@@ -46,6 +46,8 @@
   const showNote = $derived(
     plan !== null && (plan.state !== 'ready' || controller.clampTo !== null),
   );
+  // Polling gave up: nothing is coming by itself, so nothing may spin.
+  const waiting = $derived(plan?.state === 'preparing' && !controller.timedOut);
   const progress = $derived(
     plan?.state === 'preparing' && plan.ready_s != null && (duration ?? 0) > 0
       ? Math.min(1, plan.ready_s / duration!)
@@ -74,6 +76,11 @@
   /** Moves the playhead (held at the part that is ready). */
   export function seek(t: number): Promise<number> {
     return player?.seek(t) ?? Promise.resolve(0);
+  }
+
+  /** Reads the blur and cover spans again: an analysis of this video has ended. */
+  export function rereadCover(): void {
+    void redaction.load();
   }
 
   export function play(): Promise<void> {
@@ -154,14 +161,19 @@
   >
     <p class="flex items-start gap-2 text-body text-fg-1">
       <Icon
-        name={plan.state === 'preparing' || plan.state === 'not_started'
+        name={waiting || plan.state === 'not_started'
           ? 'loader-circle'
           : 'triangle-alert'}
         size={16}
-        class="mt-0.5 shrink-0 {plan.state === 'preparing' ? 'animate-spin' : ''}"
+        class="mt-0.5 shrink-0 {waiting ? 'animate-spin' : ''}"
       />
       <span data-testid="playback-note-text">{plan.note}</span>
     </p>
+    {#if controller.timedOut}
+      <p class="text-body text-fg-1" data-testid="playback-timed-out">
+        This is taking longer than expected, so it is no longer being checked.
+      </p>
+    {/if}
     {#if progress !== null}
       <div
         class="h-2 w-full overflow-hidden rounded-chip bg-surface-3"
@@ -175,7 +187,7 @@
         <div class="h-full bg-accent" style:width="{progress * 100}%"></div>
       </div>
     {/if}
-    {#if controller.canRetry}
+    {#if controller.canRetry || controller.timedOut}
       <div>
         <Button
           size="sm"

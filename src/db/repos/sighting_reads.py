@@ -7,8 +7,9 @@ A sighting is no row: a *photo* sighting is a live plate box of a visible photo 
 the track's ``best_*`` position). Both are found by the fold's equality (``ix_box_state_text``,
 ``ix_video_still_boxes_text``), so the rows read are the vehicle's own, at most :data:`SIGHTINGS_MAX` (a vehicle with
 more says to narrow by time). The two kinds are ordered by ``(seen, kind, ref)`` (``kind`` ``p`` before ``v``, ``ref``
-the box key or the still box key), each statement is a page of its kind, and the caller merges the two. The keyset is
-written out as ``seen < :a OR (seen = :a AND ...)``, never a row comparison (``scripts/codegen/check_rls_leakproof.py``).
+the box's state row key or the still box key; a typed plate has a state row and no region box), each statement is a
+page of its kind, and the caller merges the two. The keyset is written out as ``seen < :a OR (seen = :a AND ...)``, never
+a row comparison (``scripts/codegen/check_rls_leakproof.py``).
 Every function runs inside the caller's ``project_tx``; ``where`` is the library's visibility list over ``photo_state s``.
 """
 
@@ -49,7 +50,7 @@ _VIDEO_FROM: Final = (
     'JOIN photos p ON p.photo_key = s.photo_key'
 )
 _PHOTO_COLUMNS: Final = (
-    "'p' AS kind, bx.box_key AS ref, s.photo_key, p.image_id, p.content_sha256, p.imohash, i.crop_id, bx.box_id, "
+    "'p' AS kind, bx.box_row_key AS ref, s.photo_key, p.image_id, p.content_sha256, p.imohash, i.crop_id, bx.box_id, "
     'bx.bbox, bx.text, bx.text_tier, bx.text_source, bx.text_choice, bx.text_disagreement, bx.text_reader, '
     f'{SEEN_PHOTO} AS seen, s.taken_local, s.lat, s.lon'
 )
@@ -72,7 +73,7 @@ _VIDEO_TEXTS: Final = (
 def _kind_parts(kind: str) -> tuple[str, str, str, str, str, str]:
     """``(from, columns, texts, seen, ref, fold column)`` of the statement of one kind."""
     if kind == PHOTO:
-        return _PHOTO_FROM, _PHOTO_COLUMNS, _TEXTS, SEEN_PHOTO, 'bx.box_key', 'bx'
+        return _PHOTO_FROM, _PHOTO_COLUMNS, _TEXTS, SEEN_PHOTO, 'bx.box_row_key', 'bx'
     return _VIDEO_FROM, _VIDEO_COLUMNS, _VIDEO_TEXTS, SEEN_VIDEO, 'r.still_box_key', 'r'
 
 
@@ -87,7 +88,7 @@ def _conditions(
     positioned: bool,
 ) -> str:
     _from, _columns, _texts, seen, ref, alias = _kind_parts(kind)
-    live = " AND bx.state <> 'rejected' AND bx.box_key IS NOT NULL" if kind == PHOTO else ''
+    live = " AND bx.state <> 'rejected'" if kind == PHOTO else ''
     out = f'{" AND ".join(where)} AND {alias}.project_id = :project AND {alias}.text_fold = :vehicle{live}'
     if positioned:
         out += ' AND s.lat IS NOT NULL' if kind == PHOTO else ' AND t.best_lat IS NOT NULL'

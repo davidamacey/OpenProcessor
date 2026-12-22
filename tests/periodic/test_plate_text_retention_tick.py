@@ -104,7 +104,7 @@ async def test_a_project_with_a_retention_and_an_old_run_gets_the_bounded_purge(
         (
             one.id,
             'plate_text_purge',
-            'plate_text_purge:p1:retention:5',
+            'plate_text_purge:p1:retention:30:5',
             {'retention_days': 30},
         )
     ]
@@ -160,7 +160,7 @@ async def test_a_library_with_only_an_old_video_reading_or_text_alert_gets_the_b
     await tick.tick(now=86400.0 * 5 + 10)
 
     assert world['started'] == [
-        (one.id, 'plate_text_purge', 'plate_text_purge:p1:retention:5', {'retention_days': 30})
+        (one.id, 'plate_text_purge', 'plate_text_purge:p1:retention:30:5', {'retention_days': 30})
     ]
 
 
@@ -196,3 +196,21 @@ async def test_the_video_stores_are_not_asked_when_a_photo_run_is_already_old(
 
     assert world['video_asked'] == []
     assert len(world['started']) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_setting_changed_during_the_day_starts_a_job_under_a_key_of_its_own(
+    world: dict[str, Any],
+) -> None:
+    """An hourly tick meets the day's job again; its key with other parameters would be refused (422)."""
+    one = project(1)
+    keep(world, one, 30)
+    await tick.tick(now=86400.0 * 5 + 10)
+    await tick.tick(now=86400.0 * 5 + 3610)
+    world['days'][one.id] = 7
+    await tick.tick(now=86400.0 * 5 + 7210)
+
+    keys = [(key, params['retention_days']) for _, _, key, params in world['started']]
+    assert keys[0] == keys[1]
+    assert keys[2][1] == 7
+    assert keys[2][0] != keys[0][0]

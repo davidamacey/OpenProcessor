@@ -143,18 +143,23 @@ footprint_api_workers() {
     echo "$n"
 }
 
-# footprint_gpu_profile FOOTPRINT FREE_GB -> the GPU profile the footprint allows on a card with FREE_GB
-# whole GB free (plan section 4): `tiny` micro; `small` minimal from 8 GB and small from 12 GB, refused
-# (non-zero, nothing printed) below 8; `standard` prints nothing and returns 0, the existing rule decides.
+# The free VRAM of the engine's card, in MiB, from which it is in a class. A 12 GB card with a display on it has
+# about 12,200 MiB free, 11 whole GiB, so the 12 GB class starts at 11 GiB. Twins in src/config/footprint.py.
+SMALL_MIN_FREE_MIB=11264
+MINIMAL_MIN_FREE_MIB=8192
+
+# footprint_gpu_profile FOOTPRINT FREE_MIB -> the GPU profile the footprint allows on a card with FREE_MIB
+# free: `tiny` micro; `small` minimal from MINIMAL_MIN_FREE_MIB and small from SMALL_MIN_FREE_MIB, refused
+# (non-zero, nothing printed) below the first; `standard` prints nothing and returns 0, the existing rule decides.
 footprint_gpu_profile() {
     local free="$2"
     [[ "$free" =~ ^[0-9]+$ ]] || return 1
     case "$1" in
         tiny) echo micro ;;
         small)
-            if ((free >= 12)); then
+            if ((free >= SMALL_MIN_FREE_MIB)); then
                 echo small
-            elif ((free >= 8)); then
+            elif ((free >= MINIMAL_MIN_FREE_MIB)); then
                 echo minimal
             else
                 return 1
@@ -259,7 +264,7 @@ residency_lines() {
     echo "OP_MODEL_IDLE_UNLOAD_S=${LIBRARY_IDLE_UNLOAD_S}"
 }
 
-# footprint_env_lines FOOTPRINT FREE_GB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
+# footprint_env_lines FOOTPRINT FREE_MIB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
 # and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table
 # and OP_MODEL_PRELOAD for the card (footprint_preload); on the home layout the OP_HOME_* cells too, which for
 # `standard` are all it writes (its other values are the compose defaults and the host-sized PostgreSQL and
@@ -278,6 +283,7 @@ footprint_env_lines() {
         [[ -z "$cell" ]] || echo "${key}=${cell}"
     done
     [[ "$name" != standard ]] || return 0
-    preload="$(footprint_preload "$name" "$2")" || return 1
+    [[ "$2" =~ ^[0-9]+$ ]] || return 1
+    preload="$(footprint_preload "$name" "$(($2 / 1024))")" || return 1
     [[ -z "$preload" ]] || echo "OP_MODEL_PRELOAD=${preload}"
 }

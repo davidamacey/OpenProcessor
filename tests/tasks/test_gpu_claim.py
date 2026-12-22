@@ -19,6 +19,7 @@ from src.config import GpuArbiterConfig
 from src.db.repos import gpu_devices
 from src.db.session import async_session_factory, project_tx
 from src.domain import gpu_arbiter_state as state
+from src.domain.job_failure import JobFailedError
 from src.tasks.runtime import gpu_claim
 from tests._gpu_arbiter_config import use_gpu_arbiter_config
 
@@ -126,8 +127,11 @@ async def test_an_unconfirmed_claim_backs_off_then_fails_closed_with_gpu_busy(wo
         'test',
     )
 
-    with pytest.raises(gpu_claim.GpuBusyError, match=r'gpu_busy.*daemon refused'):
+    with pytest.raises(JobFailedError, match=r'gpu_busy.*daemon refused') as failed:
         await gpu_claim.wait_for_arbiter(ctx, sleep=clock.sleep, clock=clock)
+
+    assert isinstance(failed.value, gpu_claim.GpuBusyError)
+    assert failed.value.code == 'gpu_busy'
 
     assert clock.slept == [2.0, 4.0, 8.0, 15.0, 15.0, 15.0, 1.0]  # bounded, spends the 60 s
     assert clock.now - 1000.0 == 60.0

@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Add a detector** asks what the model is for, a required line of up to 256 characters. The upload sends it as `purpose`, which the server now requires; without the field every upload from the page was refused.
+
 ### Fixed
 
+- Upload: a run that could not send every file ended as "complete"; it now says how many were not sent and why, lists them and offers Retry. Files of an unsupported type are counted instead of dropped silently, the over-limit message names the limit and the file's size, the progress bar follows the bytes sent, and a library's upload speaks of photos and links to them.
+- A smart album whose landmark is no longer in the loaded places of interest is listed with the reason in place of its count; before, it stopped the whole Smart albums list from loading.
+- The lock on a crop card is announced as "Label locked": its mark has the image role that an accessible name needs.
+- A video with no poster (waiting to be analyzed, analyzing, not analyzed, refused, or analyzed with no preview) shows a video mark titled with the reason and no longer asks for a picture that does not exist.
 - Back from a photo to the search results or a person's faces keeps the list at the photo's place: the position is set again until the tile has stood still for a few frames, because the virtual list's own correction could land after it and leave the list a row off.
 
 ## [0.8.0] - 2026-12-17

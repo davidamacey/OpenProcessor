@@ -82,10 +82,12 @@ def _patch_lists(
         seen['vector'] = (where, kw)
         return SpaceHits(hits, None, 0)
 
-    async def no_video_rows(*args: Any, **kwargs: Any) -> list[Any]:
+    async def no_video_rows(*args: Any, **kwargs: Any) -> tuple[list[Any], bool]:
+        return [], False
+
+    async def no_plates(*args: Any, **kwargs: Any) -> list[Any]:
         return []
 
-    no_plates = no_video_rows
     monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
     monkeypatch.setattr(search.plate_text_filter, 'typed_text_keys', no_plates)
     monkeypatch.setattr(search, 'search_space', search_space)

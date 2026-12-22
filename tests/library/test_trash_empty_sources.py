@@ -187,7 +187,10 @@ def test_the_job_result_carries_the_runners_kept_answer_and_the_watermark(
     monkeypatch.setattr(runner, 'erase_photos', fake_runner)
     mark = dt.datetime(2026, 11, 1, 12, tzinfo=dt.UTC)
     ctx = MagicMock(
-        job_id=uuid.uuid4(), project_id=world.project, params=trash.erasure_params(mark)
+        job_id=uuid.uuid4(),
+        project_id=world.project,
+        params=trash.erasure_params(mark),
+        progress=AsyncMock(),
     )
     result = asyncio.run(runner.run(ctx))
     assert result == {
@@ -199,7 +202,13 @@ def test_the_job_result_carries_the_runners_kept_answer_and_the_watermark(
         'n_track_points': 0,
         'kept_for_models': KEPT.model_dump(mode='json'),
     }
-    assert seen == [(world.project, runner.TrashedBefore(mark), {'reach_copies': True})]
+    assert seen == [
+        (
+            world.project,
+            runner.TrashedBefore(mark),
+            {'reach_copies': True, 'progress': ctx.progress},
+        )
+    ]
 
 
 def _tree_hash(root: Path) -> dict[str, str]:
@@ -234,7 +243,7 @@ def test_the_job_erases_the_trash_up_to_the_watermark_and_never_touches_a_source
             "UPDATE photo_state SET trashed_at = now() + interval '1 hour' WHERE photo_key = %s",
             (world.keys[3],),
         )
-    ctx = MagicMock(job_id=uuid.UUID(answer.job_id), project_id=world.project)
+    ctx = MagicMock(job_id=uuid.UUID(answer.job_id), project_id=world.project, progress=AsyncMock())
     ctx.params = _jobs(world, 'library_trash_empty')[0][1]
     result = asyncio.run(runner.run(ctx))
     assert (result['n_photos'], result['n_items'], result['n_faces']) == (3, 3, 2)
@@ -251,7 +260,12 @@ def test_a_killed_empty_job_resumes_and_ends_with_the_same_counts(
     _children(world, items=dict.fromkeys(range(5), 1), faces=dict.fromkeys(range(5), 1))
     answer = _empty(world, dry_run=False, confirm=5)
     params = _jobs(world, 'library_trash_empty')[0][1]
-    ctx = MagicMock(job_id=uuid.UUID(answer.job_id), project_id=world.project, params=params)
+    ctx = MagicMock(
+        job_id=uuid.UUID(answer.job_id),
+        project_id=world.project,
+        params=params,
+        progress=AsyncMock(),
+    )
     monkeypatch.setattr(runner, 'CHUNK', 2)
     real = runner._photo_chunk
     calls = 0
@@ -313,7 +327,7 @@ def test_the_expiry_starts_a_job_only_for_a_library_with_an_expired_photo(
     assert params['subject'] == 'trash'
     cutoff = dt.datetime.fromisoformat(params['watermark'])
     expected = dt.datetime.now(dt.UTC) - dt.timedelta(days=TRASH_RETENTION_DAYS)
-    assert abs(cutoff - expected) < dt.timedelta(minutes=5)
+    assert cutoff == expected.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 @pytest.mark.db

@@ -37,6 +37,7 @@
   import RegionStagePanel from '$lib/components/ingest/RegionStagePanel.svelte';
   import Card from '$components/ui/Card.svelte';
   import Section from '$components/ui/Section.svelte';
+  import { plural } from '$lib/format/plural';
   import { getIngestShell } from '$lib/ingest/ingestShell.svelte';
   import { panelFor } from '$lib/projects/projectPanels';
   import { projectsStore } from '$stores/projects.svelte';
@@ -75,7 +76,9 @@
               onselect={(files) => (selectedFiles = files)}
             />
             {#if selectedFiles.length > 0}
-              <p class="text-meta text-fg-2">{selectedFiles.length} files selected</p>
+              <p class="text-meta text-fg-2">
+                {plural(selectedFiles.length, 'file')} selected
+              </p>
             {/if}
             <IngestRunPanel
               files={selectedFiles}

@@ -60,6 +60,12 @@ def test_the_photo_statement_groups_live_readings_by_fold_and_keeps_the_clearest
     assert sql.index('bx.text_fold = ANY(:f)') < sql.index('GROUP BY')
 
 
+def test_a_photo_sighting_is_counted_by_the_state_row_which_a_typed_plate_has_too() -> None:
+    """A plate a person typed has a ``box_state`` row and no ``box_key``; ``count(DISTINCT)`` ignores nulls."""
+    sql = reads.stats_sql('photo', ['s.project_id = :p'], 'bx.text_fold = ANY(:f)')
+    assert 'count(DISTINCT bx.box_row_key) AS sightings' in sql
+
+
 def test_the_video_statement_reads_the_plates_of_the_tracks_of_visible_videos() -> None:
     sql = reads.stats_sql('video', ['s.project_id = :p'], 'r.text_key = ANY(:k)')
     assert "r.source = 'region'" in sql

@@ -26,6 +26,7 @@ TILES_SQL = (
     'COALESCE(f.raw, false) AS raw, st.member_count AS stack_size, pc.projection, '
     's.media_kind, lv.duration_s, lv.analysed_at IS NOT NULL AS analysed, '
     'COALESCE(lv.analysed_to_s, 0) > 0 AS analysis_started, al.state AS analysis_state, '
+    'lv.poster_t_s IS NOT NULL AS has_poster, '
     'vp.playable_key IS NOT NULL AS preview_ready '
     'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
     'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '

@@ -1,15 +1,18 @@
 //! The repository on a fake card with the stub family: explicit load and unload, drain before
 //! unload, a load beyond the budget, and the front's five calls over it.
 
+use std::num::NonZeroU32;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
 use gpu_runtime::{
-    EvictingGovernor, ModelId, ModelRegistry, NoSink, PinnedPool, RuntimeSettings, VramBudget,
-    WeightStore,
+    EvictingGovernor, LoadContext, LoadError, ModelBuilder, ModelId, ModelRegistry, NoSink,
+    PinnedPool, RuntimeSettings, VramBudget, WeightStore,
 };
-use gpu_sched::{ResidencyState, SystemClock};
+use gpu_sched::{Class, FairnessKey, ResidencyState, Submission, SystemClock};
+use gpu_trt::Engine;
+use gpu_trt::fake::FakeRows;
 use tonic::{Code, Request};
 
 use super::{
@@ -18,9 +21,11 @@ use super::{
 use crate::engine::native::{StartError, stub_repository};
 use crate::front::{Front, FrontConfig};
 use crate::metrics::Metrics;
-use crate::models::ModelEvents;
-use crate::models::job::{InferJob, ShapeKey};
-use crate::models::stub::StubFamilies;
+use crate::models::job::{InferJob, InputSpan, ShapeKey};
+use crate::models::stub::{StubFamilies, StubModel};
+use crate::models::trt::range::tests::{self as range_tests, STREAM};
+use crate::models::trt::range::{RangePlan, RangeProbe};
+use crate::models::{ModelEvents, ModelMetrics};
 use crate::pipeline::Pipeline;
 use crate::proto::grpc_inference_service_server::GrpcInferenceService;
 use crate::proto::model_infer_request::InferInputTensor;
@@ -66,6 +71,19 @@ struct Card {
 
 /// A repository with `models` (each a `config.pbtxt` and a version `1`) on a card of `budget` bytes.
 fn card(budget: u64, models: &[&str]) -> Card {
+    card_with(budget, models, |gov, metrics| {
+        Arc::new(OnlyStubs(
+            StubFamilies::new(Arc::clone(gov), metrics.clone()).leasing(4000),
+        ))
+    })
+}
+
+/// [`card`] serving the models through the families `of` makes from the card's ledger.
+fn card_with(
+    budget: u64,
+    models: &[&str],
+    of: impl FnOnce(&Arc<EvictingGovernor>, &ModelMetrics) -> Arc<dyn Families<FakeDevice>>,
+) -> Card {
     let dir = tempfile::tempdir().expect("a repository directory");
     for name in models {
         let model = dir.path().join(name);
@@ -107,9 +125,7 @@ fn card(budget: u64, models: &[&str]) -> Card {
     let repo = NativeRepository::new(
         dir.path().to_path_buf(),
         registry.clone(),
-        Arc::new(OnlyStubs(
-            StubFamilies::new(Arc::clone(&gov), metrics.models.clone()).leasing(4000),
-        )),
+        of(&gov, &metrics.models),
         metrics.models.clone(),
         Duration::from_secs(30),
     );
@@ -332,6 +348,112 @@ async fn a_load_beyond_the_budget_is_refused_with_the_arithmetic_and_the_index_s
     assert_eq!(state, "UNAVAILABLE");
     assert!(reason.contains("4000"), "{reason}");
     assert_eq!(tonic::Status::from(refused).code(), Code::ResourceExhausted);
+}
+
+/// A family whose load makes the context a range engine's load makes first ([`RangeProbe`]), on
+/// the fake `TensorRT`.
+struct Probing(Engine, Arc<RangePlan>);
+
+impl ModelBuilder<FakeDevice> for Probing {
+    type Model = StubModel<FakeDevice>;
+
+    fn build(&self, _ctx: &LoadContext<'_, FakeDevice>) -> Result<Self::Model, LoadError> {
+        RangeProbe::new(&self.0, &self.1, STREAM)?;
+        Err(LoadError::Failed("the context was made".to_owned()))
+    }
+}
+
+impl Families<FakeDevice> for Probing {
+    fn load(
+        &self,
+        registry: &ModelRegistry<FakeDevice>,
+        request: LoadRequest<'_>,
+    ) -> Result<(), FamilyError> {
+        let builder = Self(self.0.clone(), Arc::clone(&self.1));
+        registry
+            .load(&ModelId::new(request.name), builder, request.batcher)
+            .map_err(FamilyError::Registry)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_load_whose_engine_context_the_governor_refuses_is_resource_exhausted() {
+    let record = range_tests::record(false, 16);
+    let (fake, engine) = range_tests::fake_engine(&record, FakeRows::WidthOver(8));
+    fake.context_memory(1 << 40);
+    let families = Probing(engine, range_tests::rec_plan());
+    let c = card_with(8 * MIB, &["stub_a"], |_, _| Arc::new(families));
+    let refused = c.repo.load("stub_a").await.expect_err("no room");
+    let RepositoryError::OverBudget(ref why) = refused else {
+        panic!("expected an over-budget refusal, got {refused:?}");
+    };
+    assert!(why.contains("1099511627776"), "{why}");
+    let (_, state, reason) = row(&c.repo.index(false).await.unwrap(), "stub_a");
+    assert_eq!(state, "UNAVAILABLE");
+    assert!(reason.contains("1099511627776"), "{reason}");
+    assert_eq!(tonic::Status::from(refused).code(), Code::ResourceExhausted);
+}
+
+/// Milliseconds since the epoch, as `last_inference` counts them.
+fn now_ms() -> u64 {
+    let since = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("after the epoch");
+    u64::try_from(since.as_millis()).expect("fits")
+}
+
+/// One call of `name` through the registry's handle, as the in-process filling submits it, answered.
+async fn answer_one_call(registry: &ModelRegistry<FakeDevice>, name: &str) {
+    let handle = registry
+        .acquire::<InferJob, ShapeKey>(&ModelId::new(name))
+        .expect("loaded");
+    let inputs = vec![InputSpan {
+        name: "images".into(),
+        datatype: "UINT8".into(),
+        shape: vec![1, 3, 640, 640],
+        addr: 0x1000,
+        len: 3 * 640 * 640,
+        host: None,
+    }];
+    let key = ShapeKey::of(&inputs);
+    let (job, answer, _flight) = InferJob::new(1, inputs, Vec::new(), None);
+    handle
+        .submit(Submission {
+            class: Class::Interactive,
+            fairness: FairnessKey([1; 16]),
+            key,
+            rows: NonZeroU32::MIN,
+            delay: Some(Duration::ZERO),
+            deadline: None,
+            item: job,
+        })
+        .expect("queued");
+    answer.await.expect("answered").expect("no fault");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_statistics_say_when_a_model_last_answered_or_else_when_it_was_loaded() {
+    let c = card(8 * MIB, &["stub_a"]);
+    let last_use =
+        || async { c.repo.statistics("stub_a").await.expect("statistics")[0].last_inference };
+    assert_eq!(last_use().await, 0, "never loaded");
+
+    let before_load = now_ms();
+    c.repo.load("stub_a").await.expect("loads");
+    let loaded = last_use().await;
+    assert!(
+        (before_load..=now_ms()).contains(&loaded),
+        "loaded and never called: {loaded}, the load began at {before_load}"
+    );
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let before_call = now_ms();
+    answer_one_call(&c.registry, "stub_a").await;
+    let answered = last_use().await;
+    assert!(
+        (before_call..=now_ms()).contains(&answered),
+        "the call's time: {answered}, the call began at {before_call}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

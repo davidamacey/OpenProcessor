@@ -2131,7 +2131,8 @@ services:
   # `op-frame-engine engines needed | build_engines.py --needed /dev/stdin` with
   # `docker compose run --rm --no-deps -T engine-build ...`; `up` never starts it (profile
   # `setup`). The repository is read-write (an engine is written to
-  # models/<name>/<version>/trt/<key>/); the builder's timing caches live in the model cache.
+  # models/<name>/<version>/trt/<key>/); the builder's timing caches, prepared graphs and built
+  # engines live in the model cache.
   # ===================================================================
   engine-build:
     init: true
@@ -2146,6 +2147,8 @@ services:
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
+      - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
     shm_size: 8g
     ulimits:
@@ -2205,8 +2208,10 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
-      # the engine builds' timing caches, shared with engine-build
+      # the engine builds' timing caches, prepared graphs and built engines, shared with engine-build
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
+      - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
       # run outputs are mounted at the trainer's path (read-only: the build works on a copy).
       - openprocessor-state:/var/lib/openprocessor:ro

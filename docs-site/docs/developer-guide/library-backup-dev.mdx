@@ -53,9 +53,25 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 A restic exit 3 still wrote its snapshot: the run is `partial` only when every unreadable path is a file the
 manifest does not name or one erased inside the run, otherwise `failed` with `source_unreadable`. After a run,
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
-(`retention.py`: `restic forget --group-by host,paths --keep-* --prune`) and then the **reconcile**
+(`retention.py`, below) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and a later file pass.
+index; a run is a restore point when it holds a dump and its last file pass (known by the manifest folder among its
+paths, not by its time), and no `failed` marker.
+
+A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
+`failed` (restic cannot add a tag to the run's own snapshots from this client). The next prune removes the run,
+the marker with it. Until then the reconcile leaves a marked run out, so a database
+without the run's failed row (an older restored copy, a new install) does not list it. A run whose worker was
+killed has no marker.
+
+Retention thins whole runs, because a run's file passes have paths of their own and grouping by paths never
+thins them. The prune removes, in order: the snapshots of runs that are no restore point (marked `failed`,
+stopped before their last pass, or failed by their row), never a run whose row says succeeded or partial, so a
+failed run never takes a good run's place; then
+`restic forget --tag db --group-by host --keep-*` picks the dumps to keep; then every other snapshot of a removed
+dump's run goes by id; then `restic prune --max-unused 0` deletes the data, so erased files do not stay in the
+repository's unused space (restic [Removing backup snapshots](https://restic.readthedocs.io/en/stable/060_forget.html)).
+A file erased from the library stays in the backups until the last run that holds it is thinned.
 
 ## Verify: prove it by restoring
 
@@ -83,9 +99,11 @@ does only what is not done, then advances it, so the executor can be sent again 
 drain requests and stop running work (`jobs_still_running` stops the restore); `ALLOW_CONNECTIONS false` and
 terminate other sessions; **one transaction on the cluster's `postgres` database that renames live to
 `<before>` and the restored database to the live name**; check; the **post-restore transaction**
-(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
+(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks, remove the `running`
+backup row the dump holds, which the reconcile lists again from the repository); `read_only`; reconcile;
 restore missing files from the point (never overwriting); `off`; the health report of every library. Before
-the rename a failure is taken back; after it the executor only goes forward and the beat tick
+the rename a failure is taken back; after it the executor only goes forward (an undo goes on past a reconcile it
+cannot do, because it needs nothing from the repository; the next prune reconciles) and the beat tick
 `backup_maintenance` sends it again while the install is `offline`. The beat lock is on the cluster's
 `postgres` database so it survives the swap. Undo and discard of the kept database are the job
 `backup_restore_finish`.

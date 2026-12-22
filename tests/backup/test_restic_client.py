@@ -206,7 +206,7 @@ def test_the_document_commands_accept_any_layout_of_their_json(h: Harness) -> No
     assert h.client.init(timeout_s=10) == 'cd34'
 
 
-def test_forget_reads_its_document_then_the_prune_lines_that_follow(h: Harness) -> None:
+def test_forget_reads_its_document_then_the_lines_that_follow(h: Harness) -> None:
     group = json.dumps([{'keep': [{'id': 'k1'}], 'remove': [{'id': 'r1'}]}], indent=2)
     h.play(
         {
@@ -219,7 +219,7 @@ def test_forget_reads_its_document_then_the_prune_lines_that_follow(h: Harness) 
             }
         }
     )
-    got = h.client.forget(RetentionPolicy(14, 0, 0), prune=True, timeout_s=10)
+    got = h.client.forget(RetentionPolicy(14, 0, 0), timeout_s=10)
     assert (got.removed, got.kept_count) == (('r1',), 1)
 
 
@@ -740,30 +740,50 @@ def test_check_refuses_a_group_outside_its_range(h: Harness, subset: tuple[int, 
         h.client.check(read_data_subset=subset, timeout_s=10)
 
 
-def test_forget_applies_the_policy_by_host_and_paths(h: Harness) -> None:
+def test_forget_applies_the_policy_to_the_dumps_of_this_host(h: Harness) -> None:
     group = {
         'keep': [{'id': 'k1'}, {'id': 'k2'}],
         'remove': [{'id': 'r1'}],
         'host': 'openprocessor',
     }
     h.play({'forget': {'stdout': [[group], {'message_type': 'summary'}]}})
-    got = h.client.forget(RetentionPolicy(14, 8, 0), prune=True, timeout_s=10)
+    got = h.client.forget(RetentionPolicy(14, 8, 0), timeout_s=10)
     argv = h.calls()[0]['argv']
     assert argv[argv.index('--host') + 1] == 'openprocessor'
-    assert argv[argv.index('--group-by') + 1] == 'host,paths'
+    assert argv[argv.index('--group-by') + 1] == 'host'
+    assert argv[argv.index('--tag') + 1] == 'db'
     assert argv[argv.index('--keep-daily') + 1] == '14'
     assert argv[argv.index('--keep-weekly') + 1] == '8'
     assert '--keep-monthly' not in argv
-    assert '--prune' in argv
+    assert '--prune' not in argv
     assert (got.removed, got.kept_count) == (('r1',), 2)
 
 
 def test_forget_exit_3_is_source_unreadable(h: Harness) -> None:
     h.play({'forget': {'exit': 3, 'stderr': ['Warning: could not remove snapshot']}})
     with pytest.raises(SourceUnreadableError) as caught:
-        h.client.forget(RetentionPolicy(1, 0, 0), prune=False, timeout_s=10)
+        h.client.forget(RetentionPolicy(1, 0, 0), timeout_s=10)
     assert caught.value.exit_code == 3
-    assert '--prune' not in h.calls()[0]['argv']
+
+
+def test_forget_by_id_and_prune_name_exactly_what_they_remove(h: Harness) -> None:
+    h.play({'forget': {}, 'prune': {}})
+    h.client.forget_snapshots([SNAP, 'aaaa1111'], timeout_s=10)
+    h.client.prune(timeout_s=10)
+    assert [c['argv'] for c in h.calls()] == [
+        ['forget', SNAP, 'aaaa1111'],
+        ['prune', '--max-unused', '0'],
+    ]
+    with pytest.raises(ValueError, match='snapshot'):
+        h.client.forget_snapshots([], timeout_s=10)
+    with pytest.raises(ValueError, match='not a snapshot id'):
+        h.client.forget_snapshots(['--prune'], timeout_s=10)
+
+
+def test_a_forget_by_id_that_removes_nothing_is_a_failure(h: Harness) -> None:
+    h.play({'forget': {'exit': 3}})
+    with pytest.raises(SourceUnreadableError):
+        h.client.forget_snapshots(['aaaa1111'], timeout_s=10)
 
 
 def test_backup_is_the_only_call_where_exit_3_is_not_an_error_of_its_own(h: Harness) -> None:
@@ -813,7 +833,7 @@ def test_every_call_that_reads_or_writes_snapshots_carries_the_fixed_host(h: Har
     c.ls('latest', max_entries=5, timeout_s=10)
     c.dump('latest', '/a.dump', h.root / 'o', timeout_s=10)
     c.restore('latest', target=h.root, overwrite='never', timeout_s=10)
-    c.forget(RetentionPolicy(1, 0, 0), prune=False, timeout_s=10)
+    c.forget(RetentionPolicy(1, 0, 0), timeout_s=10)
     c.stats(timeout_s=10)
     calls = h.calls()
     assert [call['argv'][0] for call in calls] == [

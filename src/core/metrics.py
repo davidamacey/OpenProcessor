@@ -68,6 +68,14 @@ BACKUP_LAST_SUCCESS = Gauge(
 )
 
 
+# Models taken off the card so that another could load (``services/models/idle_unload.make_room``).
+OP_MODEL_EVICTIONS_TOTAL = Counter(
+    'op_model_evictions_total',
+    'Models unloaded to make room for a load the card refused.',
+    labelnames=('model',),
+)
+
+
 def render_metrics() -> tuple[bytes, str]:
     """Render the metrics exposition payload.
 

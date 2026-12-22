@@ -14,7 +14,11 @@
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import VideoChoiceFields from '$components/processing/VideoChoiceFields.svelte';
-  import type { LibrarySelection } from '$contracts/ts/libraryWire';
+  import type {
+    LibrarySelection,
+    VideoAnalyseSkipped,
+    VideoAnalyseStarted,
+  } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
   import { AnalyseWith, type AnalyseMode } from '$lib/library/analyseWith.svelte';
   import { toastStore } from '$stores/toast.svelte';
@@ -23,8 +27,8 @@
     /** The videos, as the one selection the server takes. */
     part: LibrarySelection;
     onclose: () => void;
-    /** Called once a run was started (or answered), before the dialog closes. */
-    onstarted?: () => void;
+    /** Called with the server's answer once a run was started, before the dialog closes. */
+    onstarted?: (answer: VideoAnalyseStarted | VideoAnalyseSkipped) => void;
     /** The controller, replaceable in tests. */
     analyse?: AnalyseWith;
   }
@@ -46,7 +50,7 @@
           ? `Analysis started for ${plural(started.videos, 'video')}`
           : 'No video was analyzed again',
       );
-      onstarted?.();
+      onstarted?.(started);
       onclose();
     });
   });

@@ -9,6 +9,8 @@ file, handed over with the ini option `gate_skips_file`.
 
 from __future__ import annotations
 
+import importlib.util
+import sys
 import xml.etree.ElementTree as ET  # nosec B405  the junit file this test just wrote
 from pathlib import Path
 
@@ -119,3 +121,20 @@ def test_a_set_regeneration_switch_ends_the_strict_session(run, name):
     result.stderr.fnmatch_lines([f'*{name}*'])
     assert run('def test_a():\n    pass\n', strict=False, **{name: '1'}).ret == 0
     assert run('def test_a():\n    pass\n', **{name: ''}).ret == 0
+
+
+def test_the_listed_video_page_skip_covers_the_id_with_the_browser_in_it() -> None:
+    """pytest-playwright puts the browser's name in a parametrised id: ``[chromium-/p/...]``."""
+    path = TESTS_DIR.parent / 'scripts' / 'dev' / 'gate_skips.py'
+    spec = importlib.util.spec_from_file_location('gate_skips_under_test', path)
+    assert spec is not None
+    assert spec.loader is not None
+    gate_skips = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = gate_skips
+    spec.loader.exec_module(gate_skips)
+    route = '/p/[project]/library/videos/[imageId]'
+    reason = f'{route}: the page writes when it opens, so the read-only sweep does not open it'
+    entries = gate_skips.load_skip_list()
+    for browser in ('', 'chromium-'):
+        test_id = f'e2e/live/test_route_sweep.py::test_every_app_route_mounts_with_real_ids[{browser}{route}]'
+        assert gate_skips.find_entry(entries, test_id, reason) is not None, test_id

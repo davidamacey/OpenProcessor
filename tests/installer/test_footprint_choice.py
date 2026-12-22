@@ -102,7 +102,7 @@ NOT_ENV_KEYS = {
 
 
 def _env_lines(name: str, free_gb: int, layout: str = '') -> dict[str, str]:
-    done = _foot(f'footprint_env_lines {name} {free_gb} {layout}')
+    done = _foot(f'footprint_env_lines {name} {free_gb * 1024} {layout}')
     assert done.returncode == 0, done.stderr
     return dict(ln.split('=', 1) for ln in done.stdout.splitlines())
 
@@ -148,7 +148,7 @@ def test_standard_on_home_writes_its_home_cells_and_nothing_else() -> None:
 
 @pytest.mark.parametrize('name', ['tiny', 'small'])
 def test_a_scale_layout_writes_no_home_cell_and_is_refused_below_standard(name: str) -> None:
-    assert _foot(f'footprint_env_lines {name} 12 scale').returncode != 0
+    assert _foot(f'footprint_env_lines {name} 12288 scale').returncode != 0
     assert not [k for k in _env_lines('standard', 24, 'scale') if k.startswith('OP_HOME_')]
 
 

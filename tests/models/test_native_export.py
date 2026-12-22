@@ -99,11 +99,10 @@ def test_a_converted_folder_that_keeps_no_source_is_refused_and_leaves_nothing(
     [
         ({'verification': {'passed': False}}, 'did not pass verification'),
         ({'verification': {}}, 'did not pass verification'),
-        ({'task': 'segment'}, 'only detection models'),
         ({'input_shape': [3, 64, 32]}, 'square'),
         ({'class_names': []}, 'no class names'),
     ],
-    ids=['failed', 'no-verdict', 'segment', 'not-square', 'no-classes'],
+    ids=['failed', 'no-verdict', 'not-square', 'no-classes'],
 )
 def test_a_model_that_is_not_a_verified_detector_is_refused_and_leaves_nothing(
     tmp_path: Path, changes: dict[str, Any], why: str
@@ -115,6 +114,23 @@ def test_a_model_that_is_not_a_verified_detector_is_refused_and_leaves_nothing(
 
     assert refused.value.code == 'model_refused'
     assert not model_dir.exists()
+
+
+@pytest.mark.parametrize('task', ['segment', 'classify'])
+def test_a_converted_model_that_is_not_a_detector_is_refused_as_task_not_served(
+    tmp_path: Path, task: str
+) -> None:
+    model_dir = tmp_path / 'models' / 'car'
+
+    with pytest.raises(JobFailedError, match=f'{task!r}') as refused:
+        _install(_built(tmp_path, task=task), model_dir)
+
+    assert refused.value.code == 'task_not_served'
+    assert not model_dir.exists()
+
+
+def test_the_task_of_a_verified_detector_is_read_from_its_manifest(tmp_path: Path) -> None:
+    assert native_export.read_converted(_built(tmp_path)).task == 'detect'
 
 
 @pytest.mark.parametrize(

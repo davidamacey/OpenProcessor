@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
-from tests.live import _ingest_support as support
+from tests.live import _ingest_support as support, test_live_derived_files as derived
 
 
 class _FakePsql:
@@ -58,3 +61,27 @@ def test_wait_for_rows_times_out_with_the_table_and_the_last_count(
     assert 'items' in message
     assert 'holds 7 rows' in message
     assert 'at least 400' in message
+
+
+def test_a_file_removed_while_the_store_is_listed_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(derived, 'STORE', tmp_path)
+    monkeypatch.setattr(derived, 'overlays_named', lambda: False)
+    monkeypatch.setattr(derived, 'project_prefix', lambda slug: f'projects/{slug}/')
+    files = derived._ProjectFiles('p')
+    folder = tmp_path / files.prefix
+    folder.mkdir(parents=True)
+    (folder / 'kept.jpg').write_bytes(b'k')
+    gone = folder / 'gone.jpg'
+    gone.write_bytes(b'g')
+    real = Path.stat
+
+    def vanishing(self: Path, **kwargs: Any) -> object:
+        result = real(self, **kwargs)
+        if self == gone:
+            gone.unlink()  # the next stat of it finds nothing
+        return result
+
+    monkeypatch.setattr(Path, 'stat', vanishing)
+    assert list(files.files()) == ['kept.jpg']
