@@ -624,7 +624,7 @@ def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
     result = install(shimmed, OP_HEALTH_TIMEOUT='600')
     assert result.returncode == 8, result.stderr[-2000:]
     assert 'not in the Triton repository' in result.stdout + result.stderr
-    assert 'a model cannot load' in result.stderr
+    assert 'a model cannot load: ./openprocessor models repair;' in result.stderr
 
 
 def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
