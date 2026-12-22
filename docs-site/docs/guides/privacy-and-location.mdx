@@ -43,12 +43,19 @@ backfill ends. In a library the photo page, the grid's alternative text, search
 suggestions, the chips of a typed sentence, the Places list and filter, the map
 and the GPS tracks follow the new policy at once, before the purge has finished.
 
-`store_coarse` keeps no town, so an exclusion rule that hides a town then hides
-the town's whole region: a tighter policy never shows a photo a rule hid.
+A rule that keeps photos out never keeps fewer out because the policy was
+tightened. `store_coarse` keeps no town, so an exclusion rule that hides a town,
+and a smart album or filter rule that says "not in" a town or a landmark, then
+leaves out the town's whole region or what lies around the landmark. The photos
+that lost their town stay covered after `store` is set again, and an exclusion
+rule with a drawn box also covers positions that were rounded out of it. `drop`
+keeps no place at all: it is refused while an enabled place rule exists, and a
+smart album that says "not in" a place then has nothing to leave out.
 
 The policy covers every stored position: the file's, one a person, an import or
-a GPS track gave a photo, the places computed from them, and the positions of
-objects seen in videos.
+a GPS track gave a photo, the places computed from them, the positions in a
+video's own capture and of the objects seen in it, and the centers of places such
+as home that the library worked out.
 
 Loosening restores nothing that was read from a file: re-ingest. A position a
 person or an import set stays in the library's edit history, so after `store` is

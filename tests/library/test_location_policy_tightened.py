@@ -171,6 +171,7 @@ def test_a_purge_page_locks_refolds_and_limits_places_and_video_tracks(
     monkeypatch.setattr(location_purge.places_repo, 'clear_places', record('clear_places', 0))
     monkeypatch.setattr(location_purge.places_repo, 'strip_towns', record('strip_towns', 0))
     monkeypatch.setattr(location_purge.track_places_repo, 'limit_positions', record('video'))
+    monkeypatch.setattr(location_purge.videos_repo, 'limit_captures', record('capture'))
 
     page = run(location_purge.purge_page(fake_session(), PROJECT, policy, 0))
 
@@ -179,6 +180,30 @@ def test_a_purge_page_locks_refolds_and_limits_places_and_video_tracks(
     assert ('store_photo_states', PROJECT, [1, 2]) in calls
     assert (limit, [1, 2]) in calls
     assert ('video', [1, 2], policy) in calls
+    assert ('capture', [1, 2], policy) in calls
+
+
+@pytest.mark.parametrize('policy', ['drop', 'store_coarse'])
+def test_the_end_of_a_purge_walk_limits_the_tracks_and_the_graph_s_places(
+    monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+
+    def record(name: str, value: Any = None) -> Any:
+        async def call(*args: Any, **_k: Any) -> Any:
+            calls.append((name, *args[1:]))
+            return value
+
+        return call
+
+    monkeypatch.setattr(location_purge, 'photo_page', record('photo_page', []))
+    monkeypatch.setattr(location_purge, 'purge_tracks', record('tracks', 0))
+    monkeypatch.setattr(location_purge.graph_repo, 'limit_centres', record('centres'))
+
+    page = run(location_purge.purge_page(fake_session(), PROJECT, policy, 9))
+
+    assert page == location_purge.PageCounts(None, 0)
+    assert calls[1:] == [('tracks', PROJECT, policy), ('centres', PROJECT, policy)]
 
 
 @pytest.mark.parametrize(
@@ -574,6 +599,12 @@ def test_a_place_set_by_hand_follows_a_tightened_policy_and_the_time_stays(
             'WHERE photo_key = %s',
             'CH', 'ZH', 'Sometown', key,
         )  # fmt: skip
+        _sql(
+            pg,
+            "UPDATE analysis_ledger SET state = 'done' WHERE photo_key = %s AND kind = 'geocoder' "
+            'RETURNING photo_key',
+            key,
+        )
         _set_policy(pg, made.project, policy)
         await _purge(made.project, policy)
         return key
@@ -583,8 +614,20 @@ def test_a_place_set_by_hand_follows_a_tightened_policy_and_the_time_stays(
     after = state(pg, key)
     assert (after['lat'], after['lon']) == position
     assert after['taken_local'] == BY_PERSON
-    places = _sql(pg, 'SELECT geonames_id, locality FROM photo_places WHERE photo_key = %s', key)
-    assert places == ([] if policy == 'drop' else [(None, None)])
+    places = _sql(
+        pg,
+        'SELECT geonames_id, locality, country_code, admin1 FROM photo_places WHERE photo_key = %s',
+        key,
+    )
+    assert places == ([] if policy == 'drop' else [(None, None, 'CH', 'ZH')])
+    if policy == 'store_coarse':
+        # rounding opened no place work: the region stays the one of the exact point
+        ledger = _sql(
+            pg,
+            "SELECT state FROM analysis_ledger WHERE photo_key = %s AND kind = 'geocoder'",
+            key,
+        )
+        assert {r[0] for r in ledger} == {'done'}
 
 
 @pytest.mark.db
@@ -601,6 +644,12 @@ def test_the_positions_of_objects_in_videos_follow_a_tightened_policy(
         'best_lat = %s, best_lon = %s, path_m = 25 RETURNING track_no',
         LAT, LON, LAT, LON, LAT, LON,
     )  # fmt: skip
+    videos.sql(
+        "UPDATE library_videos SET capture = jsonb_build_object('location', jsonb_build_object("
+        "'latitude', %s::float8, 'longitude', %s::float8, 'precision', 'exact')) "
+        'WHERE project_id = %s RETURNING video_key',
+        LAT, LON, videos.project,
+    )  # fmt: skip
     _set_policy(pg, videos.project, policy)
 
     asyncio.run(_purge(videos.project, policy))
@@ -613,6 +662,12 @@ def test_the_positions_of_objects_in_videos_follow_a_tightened_policy(
     assert rows
     assert {r[:3] for r in rows} == {stored}
     assert {(r[3], r[4]) for r in rows} == {stored[:2]}
+    captured = videos.sql(
+        "SELECT capture -> 'location' FROM library_videos WHERE project_id = %s", videos.project
+    )
+    rounded = {'latitude': stored[0], 'longitude': stored[1], 'precision': 'coarse'}
+    assert captured
+    assert [r[0] for r in captured] == [None if policy == 'drop' else rounded] * len(captured)
     others = videos.sql(
         'SELECT best_lat FROM video_object_tracks WHERE project_id = %s', videos.media.other_project
     )

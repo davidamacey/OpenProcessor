@@ -95,6 +95,8 @@ class CaptureRecord:
         monkeypatch.setattr(location_purge.places_repo, 'clear_places', self.no_rows)
         monkeypatch.setattr(location_purge.places_repo, 'strip_towns', self.no_rows)
         monkeypatch.setattr(location_purge.track_places_repo, 'limit_positions', self.no_rows)
+        monkeypatch.setattr(location_purge.videos_repo, 'limit_captures', self.no_rows)
+        monkeypatch.setattr(location_purge.graph_repo, 'limit_centres', self.no_rows)
 
 
 class BackfillCtx:

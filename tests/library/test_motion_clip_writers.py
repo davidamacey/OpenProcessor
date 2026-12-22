@@ -136,7 +136,12 @@ async def test_the_scan_hands_a_found_clip_to_the_member_writer_with_its_facts(
     monkeypatch.setattr(scan, 'known_videos', known)
     monkeypatch.setattr(scan, 'erased_new_files', erased)
     monkeypatch.setattr(scan, 'read_videos', read_videos)
+
+    async def policy(*_a: Any) -> str:
+        return 'store'
+
     monkeypatch.setattr(scan, 'link_members', link)
+    monkeypatch.setattr(scan.settings_repo, 'location_policy_in', policy)
     file = tmp_path / 'IMG_1.MOV'
     file.write_bytes(b'x' * 900)
     entry = MediaEntry(file, 900, file.stat().st_mtime_ns)
@@ -146,7 +151,6 @@ async def test_the_scan_hands_a_found_clip_to_the_member_writer_with_its_facts(
         fake_photo_path_client(object()),
         uuid.uuid4(),
         1,
-        'store',
         'media_scan',
         {entry: key},
         ScanCounts(),

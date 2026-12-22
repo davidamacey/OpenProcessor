@@ -1,0 +1,2 @@
+# Lane v8-lib-location-policy: the rule tests moved to their own file, which covers both polarities.
+tests/library/test_location_policy_window.py::test_a_rule_that_hides_a_town_hides_its_region_once_no_town_is_kept	gone: replaced by tests/library/test_location_rules_never_less.py, which asserts the store and store_coarse cases and drop

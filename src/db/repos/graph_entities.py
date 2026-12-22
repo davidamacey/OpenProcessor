@@ -27,6 +27,7 @@ from src.db.models.library_graph import GroupDetail, HolidayDetail, PlaceDetail
 from src.db.repos.gallery_state import create_machine_entities
 from src.db.repos.upserts import upsert_distinct
 from src.domain.graph_places import FREQUENT, GAZETTEER_KINDS, HOME, WORK, PlaceFact, StoredPlace
+from src.domain.location_policy import COARSE_DECIMALS, serves_places, serves_towns
 from src.domain.place_keys import parse_place_key
 
 
@@ -107,6 +108,31 @@ FORGET_SQL = text(
     'UPDATE place_details SET centre_lat = NULL, centre_lon = NULL, radius_m = NULL '
     'WHERE project_id = :p AND entity_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=_KEYS))
+
+
+_DROP_CENTRES = text(
+    'UPDATE place_details SET centre_lat = NULL, centre_lon = NULL, radius_m = NULL '
+    'WHERE project_id = :p AND centre_lat IS NOT NULL'
+)
+_ROUND_CENTRES = text(
+    'UPDATE place_details SET centre_lat = round(centre_lat::numeric, :decimals)::float8, '
+    'centre_lon = round(centre_lon::numeric, :decimals)::float8 '
+    'WHERE project_id = :p AND centre_lat IS NOT NULL '
+    'AND (centre_lat, centre_lon) IS DISTINCT FROM '
+    '(round(centre_lat::numeric, :decimals)::float8, round(centre_lon::numeric, :decimals)::float8)'
+)
+
+
+async def limit_centres(session: AsyncSession, project: uuid.UUID, policy: str) -> None:
+    """The stored centres of the project's places as ``policy`` allows (the location purge; by the project
+    column of ``ix_place_details_kind``): none under ``drop``, rounded under ``store_coarse``, untouched under
+    ``store``. The next graph run works them out again from the positions the photos then have."""
+    if serves_towns(policy):
+        return
+    if serves_places(policy):
+        await session.execute(_ROUND_CENTRES, {'p': project, 'decimals': COARSE_DECIMALS})
+    else:
+        await session.execute(_DROP_CENTRES, {'p': project})
 
 
 async def place_entities(session: AsyncSession, project: uuid.UUID) -> dict[str, int]:

@@ -1,6 +1,6 @@
 """The location-purge step: bring every stored position of the project within its policy.
 
-The photos' capture rows, their effective positions (``photo_state``: in a library a position a person,
+The photos' capture rows, a video's own copy of its capture, their effective positions (``photo_state``: in a library a position a person,
 an import or a track gave is refolded under the policy), the places computed from them (``photo_places``)
 and the positions of the objects seen in videos all follow it. ``drop`` removes the position (latitude, longitude, altitude, accuracy, heading, precision) from
 every ``photo_capture`` row; ``store_coarse`` rounds an exact position to the coarse grid and removes
@@ -10,7 +10,8 @@ The step walks the project's photos in key order, one transaction a page: it loc
 photos (so a writer that still holds one has committed before anything is read) and located capture rows, rewrites the ones the policy does not allow through
 ``store_states(capture=...)`` (the ``located`` count moves with them) and a re-run writes nothing.
 At the end of the walk the project's GPS tracks follow the same policy (``drop`` deletes them,
-``store_coarse`` thins and rounds them: ``purge_tracks``). A walk that ends under the settings it started with is
+``store_coarse`` thins and rounds them: ``purge_tracks``), and the centres of the graph's places are
+removed or rounded the same way. A walk that ends under the settings it started with is
 recorded as the machine setting ``location_purged_policy``; while it is not, the places tick starts the step again
 (:mod:`src.services.periodic.library_places`). Its record is counts only: no coordinate, image id or path is returned, logged or audited.
 
@@ -25,7 +26,9 @@ import asyncio
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from src.db.repos import (
+    graph_entities as graph_repo,
     library_places as places_repo,
+    library_videos as videos_repo,
     settings as settings_repo,
     video_track_places as track_places_repo,
 )
@@ -100,9 +103,9 @@ async def purge_page(
     """One page of the walk, in the caller's transaction."""
     keys = await photo_page(session, project_id, after_photo_key=after_photo_key, limit=PURGE_BATCH)
     if not keys:
-        await purge_tracks(
-            session, project_id, policy
-        )  # the end of the walk: tracks follow the photos
+        # the end of the walk: what was worked out from many photos follows them
+        await purge_tracks(session, project_id, policy)
+        await graph_repo.limit_centres(session, project_id, policy)
         return PageCounts(None, 0)
     await lock_photos(session, keys)
     changed = [
@@ -118,6 +121,7 @@ async def purge_page(
         refolded = await store_photo_states(session, project_id, keys)
     await _limit_places(session, keys, policy)
     await track_places_repo.limit_positions(session, keys, policy)
+    await videos_repo.limit_captures(session, keys, policy)
     return PageCounts(keys[-1], len(changed) + refolded)
 
 
