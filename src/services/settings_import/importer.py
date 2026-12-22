@@ -29,8 +29,8 @@ from src.services.settings_import.registry import (
     ProfileDocument,
     ProjectField,
     ServerField,
-    handlers as registered,
     read_value,
+    registered,
 )
 
 
