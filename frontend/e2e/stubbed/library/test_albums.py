@@ -115,6 +115,13 @@ def test_an_album_in_the_order_i_set_is_arranged_photo_by_photo(stub, page, app_
     tiles = page.get_by_test_id('arrange-tile')
     expect(tiles.first).to_have_attribute('data-image-id', ids[0], timeout=ACTION_TIMEOUT_MS)
     _no_sideways_scroll(page)
+    # Each tile's two buttons lie inside it: a narrow tile would cut one off.
+    for tile in tiles.all():
+        box = tile.bounding_box()
+        for name in ('Move earlier', 'Move later'):
+            button = tile.get_by_role('button', name=name).bounding_box()
+            assert box['x'] <= button['x']
+            assert button['x'] + button['width'] <= box['x'] + box['width']
     tiles.first.get_by_role('button', name='Move later').click()
     expect(tiles.first).to_have_attribute('data-image-id', ids[1])
     expect(tiles.nth(1)).to_have_attribute('data-image-id', ids[0])

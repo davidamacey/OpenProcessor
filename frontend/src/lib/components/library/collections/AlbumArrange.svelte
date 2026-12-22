@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * An album in "The order I set", being arranged: its photos in that order, a page at a time, and
-   * on each the two buttons that move it one place. A move is written against the album's revision
+   * on each the two buttons that move it one place. The tiles are a grid of squares, not the
+   * justified rows: a narrow portrait tile there would cut the buttons off. A move is written against the album's revision
    * and shown once the server has taken it; a refused one says why and reads the album and its
    * photos again, because the order on screen may no longer be the album's.
    */
@@ -19,12 +20,13 @@
   import type { Album, PhotoTile } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getAlbum, getAlbumPhotos, reorderAlbum } from '$lib/api_libraryCollections';
-  import { justifiedPack } from '$lib/library/justifiedPack';
+  import { placeholderUrl } from '$lib/library/placeholder';
   import { pictureSet } from '$lib/library/thumbnailSet';
   import { scaledPx } from '$lib/library/tileLadder';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
   import { TILE_GAP } from '$lib/library/timelineLayout';
   import { createPager } from '$lib/pager.svelte';
+  import { gridPack } from '$lib/virtual/pack';
   import { moveStep } from '$lib/sharing/recipient';
   import { toastStore } from '$stores/toast.svelte';
   import { untrack } from 'svelte';
@@ -48,13 +50,12 @@
   });
   void pager.loadFirst();
 
-  const pack = $derived.by(() => {
-    const rung = tileSizeStore.rung('timeline');
-    return justifiedPack<PhotoTile>(
-      (p) => p.aspect,
-      (base) => scaledPx(base, rung),
-    );
-  });
+  // A tile is never narrower than the two touch-sized buttons over it and their margins.
+  const BUTTONS_PX = 104;
+  const side = $derived(
+    Math.max(BUTTONS_PX, scaledPx(160, tileSizeStore.rung('timeline'))),
+  );
+  const pack = $derived(gridPack<PhotoTile>({ min: side, gap: TILE_GAP }));
 
   // One move at a time: the next is written against the revision this one answers with.
   let moving = false;
@@ -120,6 +121,7 @@
       items={pager.items}
       itemKey={(p) => p.image_id}
       {pack}
+      columnGap={TILE_GAP}
       rowGap={TILE_GAP}
       label="Photos of {album.title} in order"
       total={pager.total}
@@ -127,14 +129,16 @@
       unknown={pager.totalUnknown}
       busy={pager.loadingMore}
     >
-      {#snippet item(photo, index, box)}
-        {@const picture = pictureSet(photo.thumbnail_url, photo.aspect, box!.width)}
+      {#snippet item(photo, index)}
+        {@const picture = pictureSet(
+          photo.thumbnail_url,
+          photo.aspect,
+          side * Math.max(1, photo.aspect),
+        )}
+        {@const placeholder = placeholderUrl(photo.thumbhash)}
         <div
-          class="absolute overflow-hidden rounded-chip bg-surface-2"
-          style:top="{box!.top}px"
-          style:left="{box!.left}px"
-          style:width="{box!.width}px"
-          style:height="{box!.height}px"
+          class="relative aspect-square overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center"
+          style:background-image={placeholder ? `url(${placeholder})` : undefined}
           data-testid="arrange-tile"
           data-image-id={photo.image_id}
         >
@@ -159,7 +163,11 @@
               <Icon name="video" size={28} />
             </span>
           {/if}
-          <RedactLayer boxes={photo.redact} pending={photo.redact_pending} />
+          <RedactLayer
+            boxes={photo.redact}
+            pending={photo.redact_pending}
+            aspect={photo.aspect}
+          />
           {#if photo.media_kind === 'video'}
             <span
               class="absolute right-1 bottom-1 flex items-center gap-1 rounded-chip bg-black/60 px-1.5 py-0.5 text-caption text-white tabular-nums"
