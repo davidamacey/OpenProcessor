@@ -9,6 +9,7 @@ runs against real rows with a fake engine.
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -166,6 +167,104 @@ def test_a_crash_is_counted_and_the_third_fails_the_row_with_its_members(
         assert (rows[2].state, rows[2].last_error_code) == ('failed', 'upload_original_not_stored')
 
     asyncio.run(run())
+
+
+def test_a_photo_that_kills_every_batch_is_refused_alone_and_its_neighbours_are_stored(
+    project: uuid.UUID,
+) -> None:
+    async def run() -> None:
+        bad, *_good = await _accept(project, *[_new(t) for t in range(1, 7)])
+        stored: list[int] = []
+        for _delivery in range(20):
+            async with _tx(project) as session:
+                await repo.reset_dead_claims(session, project)
+                claimed = await repo.claim_due(session, project, JOB, 5)
+            keys = [r.upload_key for r in claimed]
+            if not keys:
+                break
+            if bad.upload_key in keys:
+                continue  # the worker died: nothing of this batch is written
+            async with _tx(project) as session:
+                await repo.finish_stored(session, project, JOB, keys)
+            stored += keys
+        assert len(stored) == 5, 'every other photo is stored'
+        left = await _rows(project)
+        assert {tag: (r.state, r.last_error_code) for tag, r in left.items()} == {
+            1: ('failed', 'processing_failed')
+        }
+
+    asyncio.run(run())
+
+
+def test_a_row_that_was_in_a_crash_is_claimed_alone_and_clean_rows_together(
+    project: uuid.UUID,
+) -> None:
+    async def run() -> None:
+        first, second = await _accept(project, _new(1), _new(2))
+        async with _tx(project) as session:
+            await repo.claim_due(session, project, JOB, 5)
+        async with _tx(project) as session:
+            await repo.reset_dead_claims(session, project)
+        clean = await _accept(project, _new(3), _new(4))
+        taken = []
+        for _ in range(4):
+            async with _tx(project) as session:
+                taken.append([r.upload_key for r in await repo.claim_due(session, project, JOB, 5)])
+        assert taken == [[first.upload_key], [second.upload_key], [r.upload_key for r in clean], []]
+
+    asyncio.run(run())
+
+
+def test_a_given_up_photo_is_tried_again_alone_a_day_later_with_its_members(
+    pg: PgDatabase, project: uuid.UUID
+) -> None:
+    async def fail_all() -> None:
+        (original,) = await _accept(project, _new(1))
+        assert original.image_id is not None
+        (unreadable,) = await _accept(project, _new(3))
+        await _accept(project, _new(2, 'edited', original.image_id, 'waiting'))
+        async with _tx(project) as session:
+            await repo.claim_due(session, project, JOB, 5)
+            await repo.fail(
+                session,
+                project,
+                JOB,
+                [
+                    (original.upload_key, 'processing_failed', 'x'),
+                    (unreadable.upload_key, 'format_undetected', 'y'),
+                ],
+            )
+            await repo.fail_members_of(
+                session, project, [original.image_id], phone_processing.ORIGINAL_NOT_STORED, 'z'
+            )
+
+    async def retry() -> int:
+        async with _tx(project) as session:
+            return await repo.retry_given_up(
+                session, project, dt.datetime.now(dt.UTC) - dt.timedelta(days=1)
+            )
+
+    asyncio.run(fail_all())
+    assert asyncio.run(retry()) == 0, 'not before its day'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            "UPDATE phone_uploads SET updated_at = now() - interval '25 hours' WHERE project_id = %s",
+            (project,),
+        )
+    assert asyncio.run(retry()) == 1
+
+    async def after() -> None:
+        rows = await _rows(project)
+        assert (rows[1].state, rows[1].last_error_code) == ('queued', None)
+        assert (rows[2].state, rows[2].last_error_code) == ('waiting', None)
+        assert rows[3].state == 'failed', 'a file that is itself at fault is not tried again'
+        async with _tx(project) as session:
+            await repo.claim_due(session, project, JOB, 5)
+        async with _tx(project) as session:
+            reset = await repo.reset_dead_claims(session, project)
+        assert reset.failed_originals == (rows[1].image_id,), 'one try a day, not three'
+
+    asyncio.run(after())
 
 
 @pytest.mark.parametrize('hook_first', [True, False])

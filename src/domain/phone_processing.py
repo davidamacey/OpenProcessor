@@ -16,7 +16,8 @@ UPLOAD_ROLES: Final = ('original', 'edited', 'recipe', 'motion')
 """The parts of a photo a phone sends: the file itself, its edited render, its edit recipe, its Live clip."""
 UPLOAD_STATES: Final = ('queued', 'waiting', 'processing', 'failed')
 MAX_CRASHES: Final = 3
-"""Claims that ended with no outcome (a worker that died) before a row is given up as ``processing_failed``."""
+"""Claims that ended with no outcome (a worker that died) before a row is given up as ``processing_failed``: the first
+may be a neighbour's fault, the later ones run the row alone."""
 DRAIN_TICK_S: Final = 60
 """The period of the tick that starts a library's drain when the hook's own start missed it, and the idempotency slot of its start."""
 RECHECK_MOVING_S: Final = 10
@@ -25,7 +26,7 @@ RECHECK_HELD_S: Final = 60
 """The same while one of them is held up (the engine is down, the database busy): it moves when that clears."""
 MAX_ERROR_MESSAGE: Final = 500
 """The longest sentence a row keeps of why it waits or failed."""
-PROCESSING_FAILED_WORDS: Final = 'The server could not process this file. It is safe on the server and will be tried again when it is sent again.'
+PROCESSING_FAILED_WORDS: Final = 'The server could not process this file. It is safe on the server, which tries it again every day.'
 """The sentence of a row that ran out of claims (``processing_failed``), served in verify and on the Phones page."""
 PROCESSING_FAILED: Final = 'processing_failed'
 """The code a row fails with when its claims end with no outcome :data:`MAX_CRASHES` times."""

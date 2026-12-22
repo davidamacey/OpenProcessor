@@ -154,6 +154,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **One photo the server cannot process no longer keeps the photos around it out of the library.** When a phone's upload batch failed three times, every photo in it was marked "could not process" and none was tried again. Each is now tried on its own, so the others are stored, and a photo the server gave up on is tried again every day; the phone keeps its copy and shows it as backed up once it is stored.
 - **Breaking: the GPU clustering overlay is gone.** `deploy/compose/docker-compose.gpu-clustering.yml`, `make
   cluster-gpu`, `make cluster-cpu` and `OP_CLUSTER_GPU_DEVICE` configured a GPU path the clustering code no longer
   has. The upgrade deletes the line from `.env`; a line left by hand is refused at start.
