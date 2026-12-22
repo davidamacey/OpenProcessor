@@ -573,13 +573,13 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 
 | Change | Class | Step and test | Your action |
 |---|---|---|---|
-| The default detector is `yolo26_small_trt`; the old default stays installed and loads when a profile names it (lane S0, pending) | A, C for a script that relies on the model of a default `/detect` | an upgraded install follows the new default unless a person chose another detector | Name the detector if you need the old one |
-| `OP_MODEL_ON_DEMAND` is retired: every model loads on first use, and models load by task (lane S0, pending) | A | the upgrade removes the line; `OP_MODEL_PRELOAD` only says what is warm at start | None |
-| Plate reading is an add-on, off by default (lanes S0, S1, pending) | A | an upgraded install that holds a supplied plate detector keeps plates on | None |
-| A 12 GB card (11,264 MiB free or more) gets the `small` profile (lane F3, pending) | A | the installer plans the profile again | None |
-| Models unload on a refused load on small cards (lanes S0, F3, pending) | A | idle models make room; the next task that needs one reloads it | Expect a pause of a few seconds when tasks alternate |
-| The upgrade builds every engine once for your card: about an hour for the full set on first upgrade; a later repair or reinstall reuses them (lane P1, pending; RR15 replaces the figure) | A | the upgrade's engines step | Allow about an hour for the first upgrade |
-| The installer writes `.install/timings-<utc>.tsv`, one row per step (lane F2, pending) | A | — | None |
+| The default detector is `yolo26_small_trt`; the old default stays installed and loads when a profile names it | A, C for a script that relies on the model of a default `/detect` | an upgraded install follows the new default unless a person chose another detector | Name the detector if you need the old one |
+| `OP_MODEL_ON_DEMAND` is retired: every model loads on first use, and models load by task | A | the upgrade removes the line; `OP_MODEL_PRELOAD` only says what is warm at start | None |
+| Plate finding needs a plate detector you supply; none is published | A | an upgraded install that holds a supplied plate detector keeps reading plates, unless the privacy setting of the library or project turns them off | None |
+| A 12 GB card (11,264 MiB free or more) gets the `small` profile | A | the installer plans the profile again | None |
+| On a card that cannot hold every model at once, an idle model is unloaded to make room | A | the next task that needs it loads it again | Expect a pause of a few seconds when tasks alternate |
+| The upgrade builds every engine once for your card: about an hour for the full set on first upgrade; a later repair or reinstall reuses them | A | the upgrade's engines step | Allow about an hour for the first upgrade |
+| The installer writes `.install/timings-<utc>.tsv`, one row per step | A | — | None |
 
 ## Database (applied by `db-migrate` on the first start)
 
@@ -595,8 +595,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | The plate policy becomes the privacy row, every display action `show` | A | revision `0082_privacy_and_video_reads`. `tests/db/test_migration_0082.py` | None |
 | The word search reads every text of a photo, plate lines included | A | revision `0086_copy_text_searchable` remakes the affected search documents. `tests/db/test_migration_0086.py` | Optional: lines a 0.7.0 plate purge deleted come back only when the photo's text is read again (reprocess the `ocr` scope) |
 | Jobs that were queued or paused at the upgrade | A | their rows keep their kind (renamed by `0076` where needed) and resume (`auto_resume`) | Let long jobs finish first, as for any upgrade |
-| Models gain the columns `purpose` and `source_sha256` (lane U0, pending) | A | revision `0107_model_purpose`; the upgrade moves the data | None |
-| Served model names and the model residency setting are renamed (lane T1, pending) | A | revision `0108_served_names`; the upgrade moves the data | None |
+| Models gain the columns `purpose` and `source_sha256` | A | revision `0107_model_purpose`; the upgrade moves the data | None |
 | A restore point taken by 0.7.0 | A by design | the restore checks the dump's revision is in the chain, restores it and runs the revisions up to the head (`src/services/backup/dump_restore.py`); no test restores a 0.7.0 dump yet (proposed) | None |
 | Revisions `0098_drop_unused_schema` and `0099_drop_unbuilt_research` drop `upgrade_runs`, unused columns and the research tables and columns no feature was built on (calibrations, backend validations, evaluation runs, cluster naming and loop preset columns, `cluster_memberships.state`) | A | applied by `db-migrate`; the downgrade adds the columns back empty | None |
 
@@ -610,13 +609,6 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | `GET /models/status` loses `triton_trt` and `triton_trt_end2end` and gains `served` | C | — | A monitor that read the old fields reads `served` |
 | Three lists page by cursor: bulk ingest failures, cluster representatives, dataset import entries (`next_cursor` replaces `offset` or `page`) | C | — | Follow `next_cursor` |
 | Command line: the command `identity-text purge` is `plate-text purge`; the command `download status` and the make targets `download-face-models` and `download-paddleocr` are gone | C | — | Update scripts that call them |
-| The health key, status component, model kind, detector source and analysis or text backend `triton` is `frame_engine` (lane T1, pending) | C | — | Change the call: read `frame_engine` |
-| `triton_name` and `suggested_triton_name` (also `triton_model_name`) are `served_name` and `suggested_served_name`, in the promote, model, export-upload and curation model wire (lane T1, pending) | C | — | Change the call |
-| Bake-off `triton_model` and `--triton-model` are `served_model` and its flag (lane T1, pending) | C | — | Change the call and your profile files |
-| `triton_status`, `triton_loaded`, `triton_unloaded`, `unloaded_from_triton`, `triton_unreachable` start with or name `frame_engine` instead: `frame_engine_status`, `frame_engine_loaded`, `frame_engine_unloaded`, `unloaded_from_frame_engine`, `frame_engine_unreachable` (lane T1, pending) | C | — | Change the call |
-| Error codes `triton_name_invalid`, `triton_name_reserved_separator` are `served_name_invalid`, `served_name_reserved_separator` (lane T1, pending) | C | — | Change the call |
-| Error codes `triton_deadline_exceeded`, `triton_unavailable` are `frame_engine_deadline_exceeded` and `frame_engine_unavailable` or `engine_unavailable` (lane T1, pending) | C | — | Change the call |
-| Metric `op_frame_engine_triton_call_errors_total` is `op_frame_engine_model_call_errors_total` (lane T3, pending) | C | the shipped dashboards follow | Change your own dashboards and alerts |
 | The `/v1` twins of the core API and the core `/clusters` routes are gone (`/v1/detect` is `/detect`); `GET /health` is gone | C | a `/v1` path answers 404 | Call the unversioned path; call `/ready` in place of `/health` (`/curation/health` stays) |
 | `/ingest`, `/ingest/batch`, `/ingest/directory` take one `stages` object in place of `enable_detection`, `enable_clip`, `enable_faces`, `enable_ocr`, `detect_near_duplicates`, `defer_heavy_ops`; `/analyze` and `/analyze/batch` take a `plan` in place of their flags | C | a removed flag answers 422 naming its replacement | Send `stages` or `plan` (examples in `CHANGELOG.md`, Changed) |
 | The evaluations route of an embedding space and the promote request body are gone | C | — | Promote with no body |
@@ -659,9 +651,7 @@ What you may have to do:
 - **Models.** The default detector is YOLO26, every model loads when a task needs it (a small card pauses a few
   seconds when tasks alternate), plate reading is off unless your install already holds a plate detector, and the
   upgrade builds every engine once for your card: about an hour for the full set, and a later repair or reinstall
-  reuses them. <!-- pending lanes S0, F3, P1; RR15 replaces the figure -->
-- **Renamed on the wire**: names with `triton` in routes' fields, error codes and the metrics are now `frame_engine`
-  or `served_name`; change your calls. <!-- pending lanes T1, T3 -->
+  reuses them.
 - **Breaking API changes**: `GET /health`, the core `/clusters` routes and every `/v1` twin are gone; the legacy request
   flags of the ingest and analyze routes are replaced by `stages` and `plan`; the embedding-space evaluations route
   and the promote body are gone; the API prefix is fixed at `/curation`.
