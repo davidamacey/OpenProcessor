@@ -67,7 +67,7 @@ struct DeviceSettings {
   func forget() {
     for key in [
       Key.wifiOnly, Key.cellular, Key.icloudOriginals, Key.cacheGB, Key.freeUpDays, Key.deleteSyncUp,
-      Key.deleteSyncDown, Key.backupPaused, TitleSettings.key,
+      Key.deleteSyncDown, Key.backupPaused, TitleSettings.key, HintCursor.key,
     ] {
       defaults.removeObject(forKey: key)
     }
