@@ -12,8 +12,11 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -348,6 +351,7 @@ class AppModelTest {
           .single()
           .first,
       )
+      assertEquals("sign-out ends the key", listOf(false), rig.directory.kept)
       assertEquals(Phase.Connect, model.state.value.phase)
       assertNull(rig.secrets.held["device-key"])
       assertNull(rig.plain.held["library_slug"])
@@ -403,12 +407,49 @@ class AppModelTest {
 
       val forgotten = rig.directory.forgotten.single()
       assertEquals("family", forgotten.first)
+      assertEquals(listOf(true), rig.directory.kept)
       assertEquals("op_secret", rig.secrets.held["device-key"])
       assertEquals(Phase.ChooseLibrary, model.state.value.phase)
       assertNull(model.state.value.librarySlug)
       assertNull(rig.plain.held["library_slug"])
       assertFalse(old.exists())
       assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+    }
+
+  @Test
+  fun changingTheLibraryEndsTheBackupRunsBeforeThisPhoneIsForgottenThere() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val order = mutableListOf<String>()
+      var startedWhileLeaving: String? = "not tried"
+      val run =
+        launch {
+          rig.backups.run<Unit> {
+            try {
+              awaitCancellation()
+            } finally {
+              order += "run ended"
+            }
+          }
+        }
+      runCurrent()
+      rig.directory.onForget = {
+        order += "forgotten"
+        startedWhileLeaving = rig.backups.run { "ran" }
+      }
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      try {
+        assertEquals(listOf("run ended", "forgotten"), order)
+        assertNull(startedWhileLeaving)
+      } finally {
+        run.cancel()
+      }
     }
 
   @Test
@@ -426,6 +467,7 @@ class AppModelTest {
       assertEquals(Phase.Ready, model.state.value.phase)
       assertEquals("family", model.state.value.librarySlug)
       assertEquals(UiText.Served("No route to host."), model.state.value.changeLibraryIssue)
+      assertEquals("backup runs again after a change that did not happen", "ran", rig.backups.run { "ran" })
     }
 
   @Test

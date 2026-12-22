@@ -505,7 +505,7 @@ class AppModel(
     val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
     if (!force && now.server.isNotEmpty() && now.librarySlug != null && secret != null) {
       try {
-        env.directory(now.server, secret, serverPin).forgetDevice(now.librarySlug, deviceId(), env.newCancel())
+        env.directory(now.server, secret, serverPin).forgetDevice(now.librarySlug, deviceId(), false, env.newCancel())
       } catch (error: PhoneException.Refused) {
         // 401 and 404: the server already forgot this device or the key; anything else stays signed in
         if (error.status.toInt() !in FORGOTTEN_STATUSES) {
@@ -539,24 +539,10 @@ class AppModel(
     val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
     val slug = now.librarySlug
     if (now.server.isEmpty() || slug == null || secret == null) return
-    try {
-      env.directory(now.server, secret, serverPin).forgetDevice(slug, deviceId(), env.newCancel())
-    } catch (error: PhoneException.Refused) {
-      if (error.status.toInt() !in FORGOTTEN_STATUSES) {
-        mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
-        return
-      }
-    } catch (error: PhoneException) {
-      mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
-      return
-    }
-    core = null
-    withContext(env.io) {
-      env.paths.data(slug).deleteRecursively()
-      env.paths.cache(slug).deleteRecursively()
-    }
-    env.stored.remove(Stored.LIBRARY)
-    env.stored.remove(Stored.LIBRARY_NAME)
+    // Runs and reports end first and none starts until the phone has left: one that went on would register this
+    // phone in the old library again.
+    val left = env.backups.stopped { leaveLibrary(now.server, secret, slug) }
+    if (!left) return
     mutableState.update {
       it.copy(
         phase = Phase.ChooseLibrary,
@@ -567,6 +553,33 @@ class AppModel(
       )
     }
     loadLibrariesNow()
+  }
+
+  /** The old library forgets this phone (its key stays), then what is here of it goes. False: nothing changed. */
+  private suspend fun leaveLibrary(
+    server: String,
+    secret: String,
+    slug: String,
+  ): Boolean {
+    try {
+      env.directory(server, secret, serverPin).forgetDevice(slug, deviceId(), true, env.newCancel())
+    } catch (error: PhoneException.Refused) {
+      if (error.status.toInt() !in FORGOTTEN_STATUSES) {
+        mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
+        return false
+      }
+    } catch (error: PhoneException) {
+      mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
+      return false
+    }
+    core = null
+    withContext(env.io) {
+      env.paths.data(slug).deleteRecursively()
+      env.paths.cache(slug).deleteRecursively()
+    }
+    env.stored.remove(Stored.LIBRARY)
+    env.stored.remove(Stored.LIBRARY_NAME)
+    return true
   }
 
   fun dismissChangeLibraryIssue() {

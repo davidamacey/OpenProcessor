@@ -158,11 +158,20 @@ class BackupSession(
 
 /** One run for either trigger, counted in the log. */
 object BackupRuns {
-  /** `null` when this phone is not signed in. */
+  /** `null` when this phone is not signed in, or is leaving its library. */
   suspend fun run(
     app: CropwrightApp,
     trigger: Trigger,
     onProgress: (RunProgress) -> Unit = {},
+  ): RunReport? {
+    val gate = app.live.environment.backups
+    return gate.run { runStored(app, trigger, onProgress) }
+  }
+
+  private suspend fun runStored(
+    app: CropwrightApp,
+    trigger: Trigger,
+    onProgress: (RunProgress) -> Unit,
   ): RunReport? {
     val session = BackupServices.session(app) ?: return null
     val report = session.controller.run(onProgress)

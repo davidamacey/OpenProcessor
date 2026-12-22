@@ -3,6 +3,7 @@ package io.github.davidamacey.cropwright.ui.root
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import io.github.davidamacey.cropwright.backup.BackupGate
 import io.github.davidamacey.cropwright.core.AuthMethod
 import io.github.davidamacey.cropwright.core.AuthStatus
 import io.github.davidamacey.cropwright.core.Backup
@@ -95,6 +96,13 @@ class FakeDirectory : DirectoryInterface {
   var libraries: Result<List<ServerLibrary>> = Result.success(listOf(FAMILY))
   var forget: Result<DeviceStatus> = Result.success(DEVICE_STATUS)
   val forgotten = mutableListOf<Pair<String, String>>()
+
+  /** What each forget asked for: whether the key stays. */
+  val kept = mutableListOf<Boolean>()
+
+  /** Like the server: a forget that does not ask to keep the key ends it, and the key answers 401 after. */
+  var keyEnded = false
+  var onForget: suspend () -> Unit = {}
   var heldCredential: String? = null
   var preview: Result<PairingPreview> = Result.success(PAIRING_PREVIEW)
   var claim: Result<Unit> = Result.success(Unit)
@@ -138,15 +146,19 @@ class FakeDirectory : DirectoryInterface {
 
   override suspend fun authStatus(cancel: CancelToken) = status.getOrThrow()
 
-  override suspend fun listLibraries(cancel: CancelToken) = libraries.getOrThrow()
+  override suspend fun listLibraries(cancel: CancelToken) =
+    if (keyEnded) throw refused(401, "The key is revoked.") else libraries.getOrThrow()
 
   override suspend fun forgetDevice(
     library: String,
     deviceId: String,
+    keepKey: Boolean,
     cancel: CancelToken,
   ): DeviceStatus {
     forgotten += library to deviceId
-    return forget.getOrThrow()
+    kept += keepKey
+    onForget()
+    return forget.getOrThrow().also { if (!keepKey) keyEnded = true }
   }
 
   override fun setCredential(secret: String?) {
@@ -193,6 +205,7 @@ class ModelRig(
   val directoriesOpened = mutableListOf<Pair<String, String?>>()
   val pinsUsed = mutableListOf<String?>()
   val settings = DeviceSettings(InMemoryPreferences())
+  val backups = BackupGate()
 
   /** What the browser step does: the redirect it returns at once (a stub), or null (the real browser). */
   var browser: (ConnectRequest) -> String? = { request ->
@@ -237,6 +250,7 @@ class ModelRig(
         if (config.library.isEmpty()) connector else opened
       },
       newCancel = { cancel },
+      backups = backups,
       signIn =
         SignInStarter { request ->
           requests += request
