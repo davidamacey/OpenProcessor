@@ -267,7 +267,8 @@ async def upload_music(
 ) -> MusicTrack:
     """Add a track with its license (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs
     `attribution`, which goes on the end card). The file is stored at once and its beats are found by a
-    job (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`
+    job (`analysed` is false until it ends). Where slideshow videos are off the track is stored, no job
+    runs and `analysis_off` says why. 413 `music_too_large` past 64 MiB, 409 `music_library_full`
     at 500 tracks, 422 for a license, a file type or an empty file the library refuses."""
 
     async def stream() -> AsyncIterator[bytes]:
@@ -286,7 +287,10 @@ async def upload_music(
     dependencies=LIBRARY,
     responses={
         206: {'description': 'the bytes of the `Range` asked for'},
-        409: {'description': 'a starter track is still being fetched (`playable_not_ready`)'},
+        409: {
+            'description': 'a starter track is still being fetched (`playable_not_ready`), or cannot be '
+            'because slideshow videos are off (`feature_off`)'
+        },
     },
 )
 async def get_music_audio(session: DbSessionDep, track_id: str) -> Response:
@@ -330,7 +334,8 @@ async def start_render(
     serves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it
     uses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose
     license asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.
-    404 for a memory the library does not hold, 422 when none of its photos may be shown now."""
+    404 for a memory the library does not hold, 422 when none of its photos may be shown now, 409
+    `feature_off` (the message says what to install) when slideshow videos are off on this server."""
     return await renders.start(session, current_project_id(), memory_id, body)
 
 

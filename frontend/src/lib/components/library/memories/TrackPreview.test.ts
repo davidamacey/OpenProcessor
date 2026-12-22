@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
+import { toastStore } from '$stores/toast.svelte';
 import TrackPreview from './TrackPreview.svelte';
 
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
@@ -45,6 +46,8 @@ const settle = async () => {
   for (let i = 0; i < 40; i++) await Promise.resolve();
   flushSync();
 };
+
+const toasts = () => toastStore.toasts.map((t) => t.text);
 
 const button = (el: HTMLElement) =>
   el.querySelector<HTMLButtonElement>('[data-testid="track-preview"]')!;
@@ -96,6 +99,24 @@ describe('TrackPreview', () => {
     expect(loadMock).toHaveBeenCalledTimes(1);
     expect(playMock).toHaveBeenCalledTimes(2);
     expect(button(el).getAttribute('aria-label')).toBe('Pause Dawn');
+  });
+
+  it('shows the served reason when nothing would fetch the track', async () => {
+    const why = 'Slideshow videos are not installed.';
+    playMock.mockRejectedValue(new Error('no supported source'));
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ detail: { error: 'feature_off', message: why } }), {
+          status: 409,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    const el = mountUi(TrackPreview, { trackId: 'a', title: 'Dawn' });
+    button(el).click();
+    await settle();
+    expect(button(el).getAttribute('aria-label')).toBe('Play Dawn');
+    expect(button(el).getAttribute('title')).toBe(why);
+    expect(toasts()).toContain(why);
   });
 
   it('stops waiting for a fetch that does not end', async () => {

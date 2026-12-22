@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import datetime as dt
 import uuid
 from types import SimpleNamespace
@@ -76,6 +77,9 @@ class World:
         self.jobs: list[dict[str, Any]] = []
         self.deleted_keys: list[int] = []
         self.room = True
+        self.broker_up = True
+        #: tracks whose analysis job is queued or running (the kind's exclusive scope)
+        self.active: set[str] = set()
 
     def row(self, key: int, **fields: Any) -> tracks.TrackRow:
         values: dict[str, Any] = {
@@ -92,6 +96,7 @@ class World:
             'bpm': 100.0,
             'beats_key': f'projects/home/library/music/{key}.beats.json',
             'analysed_at': NOW,
+            'analysis_attempted_at': None,
         }
         return tracks.TrackRow(**{**values, **fields})
 
@@ -130,7 +135,23 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     async def add_if_room(rows: Any, _p: Any, new: tracks.NewTrack) -> bool:
         if state.room:
             state.added.append(new)
+            state.rows.append(
+                state.row(
+                    100 + len(state.rows),
+                    track_id=new.track_id,
+                    storage_key=new.storage_key,
+                    analysed_at=None,
+                    beats_key=None,
+                    bpm=None,
+                )
+            )
         return state.room
+
+    async def mark_analysis_attempted(_s: Any, _p: Any, track_id: uuid.UUID) -> None:
+        state.rows = [
+            dataclasses.replace(r, analysis_attempted_at=NOW) if r.track_id == track_id else r
+            for r in state.rows
+        ]
 
     async def start_job(
         _session: Any,
@@ -141,15 +162,22 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
         with_rows: Any = None,
         **_k: Any,
     ) -> None:
-        state.jobs.append({'kind': kind, **params})
+        track = params['track_id']
+        if track in state.active:
+            raise RequestRejectedError(409, {'error': 'job_busy'})
         if with_rows is not None:
             await with_rows(None, SimpleNamespace(id=uuid.uuid4()))
+        if not state.broker_up:
+            raise RequestRejectedError(503, {'error': 'queue_unavailable'})
+        state.active.add(track)
+        state.jobs.append({'kind': kind, **params})
 
     monkeypatch.setattr(tracks, 'list_all', list_all)
     monkeypatch.setattr(tracks, 'add_missing', add_missing)
     monkeypatch.setattr(tracks, 'get', get)
     monkeypatch.setattr(tracks, 'delete', delete)
     monkeypatch.setattr(tracks, 'add_if_room', add_if_room)
+    monkeypatch.setattr(tracks, 'mark_analysis_attempted', mark_analysis_attempted)
     monkeypatch.setattr(service, 'start_job', start_job)
     monkeypatch.setattr(service, 'project_tx', lambda *_a: contextlib.nullcontext())
     monkeypatch.setattr(
@@ -305,6 +333,145 @@ def test_a_full_library_is_409_and_the_file_is_removed(world: World) -> None:
     refused = _refused(lambda: _upload(world, _fields(), 'a.mp3', b'abc'))
     assert refused.status_code == 409
     assert list(world.store.folder.rglob('*.*')) == []
+
+
+# --- slideshow videos off: nothing consumes the analysis ------------------------------------------
+
+OFF_WORDS = 'run the installer again with --tiers core,cropwright,render'
+
+
+@pytest.fixture
+def render_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright')
+
+
+@pytest.mark.usefixtures('render_off')
+def test_an_upload_with_slideshows_off_is_stored_queues_no_analysis_and_says_why(
+    world: World,
+) -> None:
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    [added] = world.added
+    assert (world.store.folder / added.storage_key).read_bytes() == b'abc'
+    assert served.analysed is False
+    assert served.analysis_off is not None
+    assert OFF_WORDS in served.analysis_off
+    assert world.jobs == []
+
+
+@pytest.mark.usefixtures('render_off')
+def test_a_full_library_with_slideshows_off_is_still_409_and_keeps_no_file(world: World) -> None:
+    world.room = False
+    refused = _refused(lambda: _upload(world, _fields(), 'a.mp3', b'abc'))
+    assert refused.status_code == 409
+    assert list(world.store.folder.rglob('*.*')) == []
+
+
+@pytest.mark.usefixtures('render_off')
+def test_with_slideshows_off_the_starter_tracks_are_listed_with_why_and_never_queued(
+    world: World,
+) -> None:
+    assert asyncio.run(service.pick_for(fake_session(), PROJECT, 'warm', 30.0)) is None
+    listed = asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    assert listed.tracks
+    assert all(t.analysis_off and OFF_WORDS in t.analysis_off for t in listed.tracks)
+    assert world.jobs == []
+
+
+@pytest.mark.usefixtures('render_off')
+def test_an_analysed_track_says_nothing_about_slideshows_being_off(world: World) -> None:
+    world.rows = [world.row(1)]
+    listed = asyncio.run(service.list_tracks(fake_session(), PROJECT)).tracks[0]
+    assert (listed.analysed, listed.analysis_off) == (True, None)
+
+
+@pytest.mark.usefixtures('render_off')
+def test_an_unfetched_starter_track_is_not_promised_when_nothing_would_fetch_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    key = music.music_key('home', music.starter_tracks()[0].file_name)
+    row = world.row(8, storage_key=key, analysed_at=None, beats_key=None)
+    world.rows = [row]
+    got = _audio_client(world, monkeypatch).get(f'/audio/{row.track_id}')
+    assert got.status_code == 409
+    assert got.json()['detail']['error'] == 'feature_off'
+    assert OFF_WORDS in got.json()['detail']['message']
+    assert world.jobs == []
+
+
+def _queued_for(world: World, track_id: str) -> int:
+    return sum(1 for j in world.jobs if j['track_id'] == track_id)
+
+
+def test_a_track_uploaded_while_slideshows_were_off_is_analysed_once_they_are_on(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright')
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright,render')
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    assert _queued_for(world, served.track_id) == 1
+    asyncio.run(service.list_tracks(fake_session(), PROJECT))
+    asyncio.run(service.pick_for(fake_session(), PROJECT, 'calm', 60.0))
+    assert _queued_for(world, served.track_id) == 1
+
+
+def _listed(world: World) -> MusicTracks:
+    return asyncio.run(service.list_tracks(fake_session(), PROJECT))
+
+
+def _uploaded_while_off(world: World, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright')
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    monkeypatch.setenv('OP_TIERS', 'core,cropwright,render')
+    return served.track_id
+
+
+def test_with_the_broker_down_the_list_still_serves_and_the_next_one_queues_the_upload(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    track = _uploaded_while_off(world, monkeypatch)
+    world.broker_up = False
+    assert [t.track_id for t in _listed(world).tracks].count(track) == 1
+    world.broker_up = True
+    _listed(world)
+    assert _queued_for(world, track) == 1
+
+
+def test_an_upload_with_the_broker_down_keeps_the_track_and_its_file_and_is_queued_later(
+    world: World,
+) -> None:
+    world.broker_up = False
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    [added] = world.added
+    assert (world.store.folder / added.storage_key).read_bytes() == b'abc'
+    world.broker_up = True
+    _listed(world)
+    assert _queued_for(world, served.track_id) == 1
+
+
+def test_a_track_whose_analysis_never_ran_is_queued_again(world: World) -> None:
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    _listed(world)
+    assert _queued_for(world, served.track_id) == 1  # still queued: job_busy
+    world.active.clear()  # it waited too long and failed without running
+    _listed(world)
+    assert _queued_for(world, served.track_id) == 2
+
+
+def test_an_upload_whose_analysis_ran_and_failed_is_not_queued_again(world: World) -> None:
+    served = _upload(world, _fields(), 'a.mp3', b'abc')
+    world.active.clear()
+    world.rows = [dataclasses.replace(r, analysis_attempted_at=NOW) for r in world.rows]
+    _listed(world)
+    asyncio.run(service.pick_for(fake_session(), PROJECT, 'calm', 60.0))
+    assert _queued_for(world, served.track_id) == 1
+
+
+def test_a_list_queues_the_waiting_uploads_in_bounded_batches(world: World) -> None:
+    world.rows = [world.row(n, analysed_at=None, beats_key=None, bpm=None) for n in range(1, 51)]
+    _listed(world)
+    waiting = {str(r.track_id) for r in world.rows[:50]}
+    assert len([j for j in world.jobs if j['track_id'] in waiting]) == 20
 
 
 # --- a delete -------------------------------------------------------------------------------------

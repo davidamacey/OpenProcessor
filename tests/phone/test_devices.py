@@ -144,6 +144,33 @@ def test_forget_deletes_the_row_and_its_checkpoints_and_ends_the_key(pg: Any) ->
     ) == [(0,)]
 
 
+def test_a_phone_that_keeps_its_key_registers_in_another_library_with_it(pg: Any) -> None:
+    old, new = _library(pg), _library(pg)
+    device, key = uuid.uuid4(), uuid.uuid4()
+    _report_as(old, device, key)
+    port = _Port()
+
+    async def forget() -> None:
+        async with async_session_factory()() as session:
+            await devices.forget_device(
+                session,
+                old,
+                str(device),
+                devices.DeviceCaller(user_key=1, api_key_id=key),
+                port,
+                keep_key=True,
+                now=NOW,
+            )
+
+    _run(forget())
+    assert port.revoked == []
+    assert sql(pg, 'SELECT count(*) FROM phone_devices WHERE project_id = %s', old) == [(0,)]
+
+    _report_as(new, device, key)
+
+    assert sql(pg, 'SELECT project_id FROM phone_devices WHERE device_id = %s', device) == [(new,)]
+
+
 def test_the_feed_lag_is_zero_with_nothing_held_open_and_grows_with_an_open_transaction(
     pg: Any,
 ) -> None:

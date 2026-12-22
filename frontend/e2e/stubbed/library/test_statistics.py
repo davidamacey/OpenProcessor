@@ -46,6 +46,7 @@ def test_refresh_starts_the_job_once(stub, page, app_url):
     _open(page, app_url)
     page.get_by_test_id('stats-refresh').click()
     expect(page.get_by_text('Statistics started')).to_be_visible()
+    expect(page.get_by_test_id('followed-job')).to_contain_text('Statistics finished')
     assert data.writes.count(('stats_refresh', None)) == 1
     stub.assert_fail_closed()
 

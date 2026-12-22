@@ -1624,9 +1624,9 @@ class = "B"
 group = "Phone upload"
 kind = "tuning"
 default = "72"
-summary = "Hours an unfinished phone upload may sit before the daily sweep removes it."
+summary = "Hours an unfinished phone upload may sit before the hourly sweep removes it."
 detail = """
-Hours an unfinished upload may sit untouched before the daily sweep removes it (1 to 8760).
+Hours an unfinished upload may sit untouched before the hourly sweep removes it (1 to 8760).
 """
 service = "api"
 

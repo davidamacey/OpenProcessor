@@ -840,3 +840,38 @@ def test_a_subset_build_does_not_run_the_size_check(
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 0, result.stderr
     assert ' save ' not in f' {calls.read_text()}'
+
+
+# --- --scan-only: the round scans the images it already built -----------------
+
+
+def test_scan_only_scans_the_built_image_and_builds_nothing(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    log = tmp_path / 'trivy.calls'
+    _write_shim(fake_bin / 'trivy', f'echo "$@" >> {log}; exit 0')
+    result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api', '--local-tag-suffix', '-x'])
+    assert result.returncode == 0, result.stderr
+    assert 'openprocessor:1.2.3-x' in log.read_text()
+    calls = (fake_bin.parent / 'docker_calls.log').read_text()
+    assert not [ln for ln in calls.splitlines() if ln.startswith(('build', 'push'))]
+
+
+def test_scan_only_fails_on_a_finding(sandbox: Path, fake_bin: Path) -> None:
+    _write_shim(fake_bin / 'trivy', 'exit 10')
+    result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api'])
+    assert result.returncode == 1, result.stderr
+
+
+def test_scan_only_fails_on_an_image_that_was_not_built(sandbox: Path, fake_bin: Path) -> None:
+    _write_shim(fake_bin / 'docker', 'exit 1')
+    result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api'])
+    assert result.returncode == 1, result.stderr
+    assert 'not built' in result.stderr
+
+
+def test_scan_only_without_trivy_is_refused(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(
+        sandbox, fake_bin, ['--scan-only', '--only', 'api'], {'TRIVY_BIN': 'no-such-trivy'}
+    )
+    assert result.returncode == 3, result.stderr

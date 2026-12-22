@@ -24,7 +24,8 @@ import json
 from typing import TYPE_CHECKING
 
 from src.domain.suppression import MAX_DET
-from src.services.models import engine_build, model_folder
+from src.services.models import model_folder
+from src.services.models.engine_card import engine_builder
 from src.services.training.promote_handler import make_promote_handler
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.register import register_job
@@ -58,4 +59,4 @@ async def _fake_convert(checkpoint: Path, out_dir: Path, *, name: str, version: 
     model_folder.keep_source(checkpoint, out_dir)
 
 
-register_job('promote', make_promote_handler(_fake_convert, engine_build.build_model_engines))
+register_job('promote', make_promote_handler(_fake_convert, engine_builder))

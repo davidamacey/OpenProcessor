@@ -54,6 +54,20 @@ def test_the_class_names_of_the_converted_weights_are_stored_and_returned(pg, ex
     assert (result['num_classes'], result['class_names']) == (2, ['car', 'bus'])
 
 
+def test_the_row_holds_the_purpose_the_digest_and_the_task_after_the_job(pg, export_env) -> None:
+    job = export_env.start_job(purpose='find wheels', source_sha256='b' * 64)
+    export_env.run(job)
+    status, _code, _msg, result = export_env.job_row(pg, job)
+    assert status == 'completed'
+    assert result['task'] == 'detect'
+    rows = sql(
+        pg,
+        'SELECT purpose, source_sha256, task FROM models WHERE name = %s',
+        job.params['triton_name'],
+    )
+    assert rows == [('find wheels', 'b' * 64, 'detect')]
+
+
 def test_auto_load_off_places_the_model_and_does_not_touch_the_engine(pg, export_env) -> None:
     job = export_env.start_job(auto_load=False)
     export_env.run(job)

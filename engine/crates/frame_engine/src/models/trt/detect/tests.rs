@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use gpu_nn::net::cuda::{ContextKey, Trunk, TrunkLayout, bind_contexts};
 use gpu_nn::shape::Suppress;
 use gpu_runtime::fake::FakeProbe;
-use gpu_runtime::{EvictingGovernor, GpuError, ModelId, VramBudget};
+use gpu_runtime::{EvictingGovernor, GpuError, LoadError, ModelId};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeTensor, FakeTrt};
 use gpu_trt::{
     Allocator, DataType, DeviceBlock, DeviceMemory, Engine, IoMode, ProfileShape, Runtime,
@@ -21,7 +21,8 @@ use super::*;
 use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, ShapeRange, TrtRecord,
 };
-use crate::models::trt::trunk::TrtTrunk;
+use crate::models::trt::trunk::{TrtTrunk, load_error};
+use crate::models::wired::test_support::{governor, governor_over};
 
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
@@ -193,6 +194,15 @@ impl DeviceMemory for Memory {
 }
 
 fn fake_engine(record: &EngineRecord, scratch: [u64; 2]) -> (FakeTrt, Engine) {
+    fake_engine_on(record, scratch, governor(1 << 34))
+}
+
+/// [`fake_engine`] whose memory is leased from `governor`, as the model `det`.
+fn fake_engine_on(
+    record: &EngineRecord,
+    scratch: [u64; 2],
+    governor: Arc<EvictingGovernor>,
+) -> (FakeTrt, Engine) {
     let fake = FakeTrt::new();
     let tensor = |name: &str, mode, dtype, shape: &[i64]| FakeTensor {
         name: name.to_owned(),
@@ -239,17 +249,6 @@ fn fake_engine(record: &EngineRecord, scratch: [u64; 2]) -> (FakeTrt, Engine) {
             weight_alignment: 512,
         },
     );
-    let governor = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: 1 << 34,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            Arc::new(FakeProbe::new(1 << 34, 1 << 34)),
-        )
-        .expect("a governor"),
-    );
     let memory = Arc::new(Memory(Mutex::new(1 << 30)));
     let allocator = Allocator::new(governor, ModelId::new("det"), memory);
     let runtime = Runtime::new(&fake, allocator).expect("a runtime");
@@ -270,6 +269,43 @@ fn an_engine_that_is_not_its_record_is_refused_before_anything_is_bound() {
     let (_, engine) = fake_engine(&record, SCRATCH);
     let why = TrtTrunk::new(engine, &renamed, &tails.hw, &tails.roles).expect_err("names");
     assert!(why.to_string().contains("engine.json says"), "{why}");
+}
+
+#[test]
+fn a_context_the_governor_refuses_fails_the_binding_as_its_refusal() {
+    let tails = DetectorTails::of(&model("tiny_detect"), &shapes()).expect("tails");
+    let record = record_for(&tails, ["box", "cls"]);
+    let (fake, engine) = fake_engine(&record, SCRATCH);
+    // more than the card of `fake_engine` holds: the allocator refuses every context's memory
+    fake.context_memory(1 << 40);
+    let mut trunk = TrtTrunk::new(engine, &record, &tails.hw, &tails.roles).expect("a trunk");
+    let layout = TrunkLayout::plan(&tails.specs(), &trunk, MAX_BATCH).expect("a layout");
+    let why =
+        bind_contexts(&layout, &mut trunk, (0x4000_0000, 0x8000_0000), 0x77).expect_err("no room");
+    let failed = load_error(why.into());
+    assert!(matches!(failed, LoadError::Vram(_)), "{failed:?}");
+}
+
+/// The contexts are bound at the arena's addresses, so by then the arena is on the card: its lease
+/// no longer counts against the free memory that already shows it.
+#[test]
+fn a_context_is_not_refused_for_an_arena_that_is_already_on_the_card() {
+    const CARD: u64 = 16 << 20;
+    const ARENA: u64 = 12 << 20;
+    let tails = DetectorTails::of(&model("tiny_detect"), &shapes()).expect("tails");
+    let record = record_for(&tails, ["box", "cls"]);
+    let probe = Arc::new(FakeProbe::new(CARD, CARD));
+    let ledger = governor_over(Arc::clone(&probe), CARD);
+    let (fake, engine) = fake_engine_on(&record, SCRATCH, Arc::clone(&ledger));
+    fake.context_memory(2048);
+    let _arena = ledger
+        .lease_workspace(&ModelId::new("det"), ARENA)
+        .expect("the arena fits");
+    // allocated: the card shows it, after the engine's 1 MiB of weights
+    probe.set_free(CARD - (1 << 20) - ARENA);
+    let mut trunk = TrtTrunk::new(engine, &record, &tails.hw, &tails.roles).expect("a trunk");
+    let layout = TrunkLayout::plan(&tails.specs(), &trunk, MAX_BATCH).expect("a layout");
+    bind_contexts(&layout, &mut trunk, (0x4000_0000, 0x8000_0000), 0x77).expect("the contexts fit");
 }
 
 /// The outputs are bound at the offsets of the maps their roles name, whatever their order in the

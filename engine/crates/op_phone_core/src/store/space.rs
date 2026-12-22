@@ -10,7 +10,7 @@
 use rusqlite::{Connection, Row, params};
 
 use super::StoreError;
-use super::assets::ref_list;
+use super::assets::{no_live_copy, ref_list};
 use super::browse::{Keyed, Page, decode, invalid, read_page};
 
 /// An asset of the phone that a list names.
@@ -173,14 +173,19 @@ pub fn deleted_on_server(
 }
 
 /// The statement behind [`deleted_originals`] (`?1` the references).
-pub const DELETED_ORIGINALS_SQL: &str = "SELECT local_ref, image_id FROM local_assets
+pub const DELETED_ORIGINALS_SQL: &str = concat!(
+    "SELECT local_ref, image_id FROM local_assets
      WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NOT NULL
        AND resource_kind IN ('photo', 'video', 'alternate_photo')
-       AND state IN ('present', 'uploaded', 'verified') AND image_id IS NOT NULL";
+       AND state IN ('present', 'uploaded', 'verified') AND image_id IS NOT NULL
+       AND ",
+    no_live_copy!()
+);
 
 /// For each of `local_refs` the phone deleted and the server holds: the image ids of its originals,
 /// as `(local_ref, image_id)` pairs. A reference the phone did not delete, or the server does not
-/// hold, names nothing: the core never asks the server to trash what the phone still has.
+/// hold, or whose photo the phone still has under another reference, names nothing: the core never
+/// asks the server to trash what the phone still has.
 ///
 /// # Errors
 ///

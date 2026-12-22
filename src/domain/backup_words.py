@@ -187,6 +187,10 @@ NAMED_AT_MOST: Final = 5
 PARTIAL: Final = (
     'Backed up. Photos that were removed while the backup ran are not in this copy; the rest is.'
 )
+PARTIAL_UNCHECKED: Final = (
+    'This backup was stopped before it could check for files it could not read. It can be restored, '
+    'but a file may be missing from it.'
+)
 
 _LEFT_OUT_THUMBS = 'Thumbnails, crops and previews are made again when you look at a photo.'
 _LEFT_OUT_SECRETS = (
@@ -443,8 +447,11 @@ def see_runs_label(tone: str) -> str | None:
     return SEE_RUNS if tone == 'bad' else None
 
 
-def partial_message(left_out: Sequence[str]) -> str:
-    """The sentence of a partial run: the files erased while it ran, by name (at most ``NAMED_AT_MOST``)."""
+def partial_message(left_out: Sequence[str], error_code: str | None = None) -> str:
+    """The sentence of a partial run: the files erased while it ran, by name (at most ``NAMED_AT_MOST``), or that a
+    stopped run never checked for them."""
+    if error_code == INTERRUPTED_CODE:
+        return PARTIAL_UNCHECKED
     if not left_out:
         return PARTIAL
     shown = list(left_out[:NAMED_AT_MOST])
@@ -474,7 +481,7 @@ def run_message(
                 SUCCEEDED_BARE if photos is None else SUCCEEDED.format(photos=photos_words(photos))
             )
         if status == 'partial':
-            return partial_message(left_out)
+            return partial_message(left_out, error_code)
         if status == 'running':
             return 'Backing up now.'
         return ERROR_WORDS.get(error_code or '', INTERRUPTED)

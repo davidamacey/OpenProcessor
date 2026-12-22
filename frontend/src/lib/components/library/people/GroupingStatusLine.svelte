@@ -1,58 +1,44 @@
 <script lang="ts">
   /**
    * Where face grouping stands, on the People screen: when it last ran, how many faces are
-   * not in a group yet (both served), and the button that groups the new faces. Without the
-   * status the button still works.
+   * not in a group yet (both served), and the button that groups the new faces. The run is the
+   * screen's to follow; `version` moves when the people changed, and the status is read again.
+   * Without the status the button still works.
    */
   import Button from '$components/ui/Button.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { GroupingStatus } from '$contracts/ts/libraryWire';
-  import { apiErrorText } from '$lib/api_errors';
-  import { getGroupingStatus, startGrouping } from '$lib/api_libraryPeople';
+  import { getGroupingStatus } from '$lib/api_libraryPeople';
   import { pluralTotal } from '$lib/format/count';
   import { formatInstant } from '$lib/format/date';
-  import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
-    /** The grouping run was started: the screen reads its list again when it ends. */
-    onstarted?: () => void;
+    version: number;
+    /** A grouping run is under way. */
+    busy: boolean;
+    ongroup: () => void;
   }
-  let { onstarted }: Props = $props();
+  let { version, busy, ongroup }: Props = $props();
 
   let status = $state<GroupingStatus | null>(null);
   let phase = $state<'loading' | 'ready' | 'failed'>('loading');
-  let busy = $state(false);
 
-  async function read(signal?: AbortSignal): Promise<void> {
-    phase = 'loading';
+  async function read(signal: AbortSignal): Promise<void> {
     try {
       status = await getGroupingStatus(signal);
       phase = 'ready';
     } catch (e) {
-      if (signal?.aborted) return;
+      if (signal.aborted) return;
       phase = 'failed';
     }
   }
 
   $effect(() => {
+    void version;
     const ctrl = new AbortController();
     void read(ctrl.signal);
     return () => ctrl.abort();
   });
-
-  async function group(): Promise<void> {
-    busy = true;
-    try {
-      const job = await startGrouping();
-      toastStore.success(`${job.kind_label} started`);
-      onstarted?.();
-      void read();
-    } catch (e) {
-      toastStore.error(apiErrorText(e));
-    } finally {
-      busy = false;
-    }
-  }
 
   const when = formatInstant;
 </script>
@@ -81,7 +67,7 @@
       {/if}
     </span>
   {/if}
-  <Button size="sm" icon="refresh-cw" loading={busy} onclick={() => void group()}>
+  <Button size="sm" icon="refresh-cw" loading={busy} onclick={ongroup}>
     Group new faces
   </Button>
 </div>

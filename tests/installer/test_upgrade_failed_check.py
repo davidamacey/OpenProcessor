@@ -26,7 +26,13 @@ OLD_TAG = 'oldtag'
 NEW_TAG = 'newtag'
 REPO = 'opinst'
 # the run's own bookkeeping: a log, a lock and the verified release unpacked for this run
-VOLATILE = ('backups/', '.install/install.log', '.install/lock', '.install/staging/')
+VOLATILE = (
+    'backups/',
+    '.install/install.log',
+    '.install/lock',
+    '.install/staging/',
+    '.install/timings-',
+)
 
 
 def _tree(inst: Path) -> dict[str, bytes]:

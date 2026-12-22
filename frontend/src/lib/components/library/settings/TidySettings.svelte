@@ -6,14 +6,15 @@
    * it). Readable folder tree: whether uploaded originals are also linked into a tree of
    * readable folders, its layout, how far it is built, and a button to build it now. A switch
    * applies at once with a message and Undo; the settings and the writer come from the page
-   * (`SettingsSectionProps`), so a write carries the page's revision and a refusal shows on the
-   * page's own error line. The served sentences and counts are read again after each write.
+   * (`SettingsSectionProps`), so a write carries the page's revision and a refusal shows
+   * beside the control. The served sentences and counts are read again after each write.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { Quarantine, StorageTree } from '$contracts/ts/libraryWire';
+  import type { JobRefWire, Quarantine, StorageTree } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getQuarantine,
@@ -24,6 +25,7 @@
   import { plural } from '$lib/format/plural';
   import { toastStore } from '$stores/toast.svelte';
   import SettingSwitch from '../calendar/SettingSwitch.svelte';
+  import SettingRefusal from './SettingRefusal.svelte';
   import type { SettingsSectionProps } from './sectionProps';
 
   let { settings, apply, busy }: SettingsSectionProps = $props();
@@ -32,6 +34,7 @@
   let quarantine = $state.raw<Quarantine | null>(null);
   let tree = $state.raw<StorageTree | null>(null);
   let building = $state(false);
+  let buildJob = $state.raw<JobRefWire | null>(null);
   let buildError = $state<string | null>(null);
   let attempt = $state(0);
   let days = $state(untrack(() => String(settings.quarantine_days)));
@@ -80,12 +83,11 @@
     building = true;
     buildError = null;
     try {
-      await postStorageTreeBuild();
+      buildJob = await postStorageTreeBuild();
       toastStore.success('Building the readable folder tree');
     } catch (e) {
-      buildError = apiErrorText(e);
-    } finally {
       building = false;
+      buildError = apiErrorText(e);
     }
   }
 </script>
@@ -118,6 +120,7 @@
       checked={settings.quarantine}
       disabled={busy}
       testid="setting-quarantine"
+      field="quarantine"
       onchange={(on) =>
         apply({ quarantine: on }, `Moving files aside ${on ? 'is on' : 'is off'}`, {
           quarantine: !on,
@@ -150,6 +153,7 @@
         Save changes
       </Button>
     </form>
+    <SettingRefusal fields={['quarantine_days']} />
   </Section>
 
   <Section
@@ -162,6 +166,7 @@
       checked={settings.storage_tree}
       disabled={busy || tree.refusal !== null}
       testid="setting-storage-tree"
+      field="storage_tree"
       onchange={(on) =>
         apply(
           { storage_tree: on },
@@ -197,6 +202,7 @@
         Save changes
       </Button>
     </form>
+    <SettingRefusal fields={['storage_tree_template']} />
     {#if buildError}
       <p
         class="mb-2 text-body text-danger-text"
@@ -222,6 +228,16 @@
           Build the tree now
         </Button>
       </div>
+    {/if}
+    {#if buildJob}
+      {#key buildJob}
+        <FollowedJob
+          jobId={buildJob.id}
+          label={buildJob.kind_label}
+          bind:busy={building}
+          onended={() => attempt++}
+        />
+      {/key}
     {/if}
   </Section>
 {/if}

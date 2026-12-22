@@ -119,7 +119,13 @@ def test_an_album_starts_a_document_with_its_photos_chosen(stub, page, app_url):
     stub.on(
         'GET',
         r'/library/albums/alb-1$',
-        model('Album', album_id='alb-1', title='Garden', member_count=48),
+        model(
+            'Album',
+            album_id='alb-1',
+            title='Garden',
+            member_count=48,
+            sort='taken_desc',  # the month timeline, whose photos `serve_prints` answers
+        ),
     )
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{LIBRARY_URL}/albums/alb-1')

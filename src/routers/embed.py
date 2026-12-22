@@ -91,7 +91,7 @@ async def embed_image(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Image embedding failed: {e}')
@@ -312,7 +312,7 @@ async def embed_boxes(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Box embeddings failed: {e}')

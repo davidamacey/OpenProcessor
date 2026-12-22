@@ -14,6 +14,7 @@
  * `AbortSignal.any`: https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/any_static.
  */
 import { postToBucket, putPartToBucket } from '$lib/api_bucket';
+import type { UploadProgress } from '$lib/api_xhr';
 import { finishDirectUpload, signDirectUpload } from '$lib/api_ingest';
 import { DIRECT_REJECTION_TEXT } from '$lib/ingest/directUploadCopy';
 import type {
@@ -50,6 +51,18 @@ const NO_ETAG =
   'the storage bucket did not expose the part ETag (its CORS rule must expose the ETag header)';
 const UPLOAD_FAILED_KIND = 'upload_failed';
 const EMPTY_FILE_TYPE = 'application/octet-stream';
+
+/** How many bytes of one file have been sent. */
+type BytesSent = (bytes: number) => void;
+
+/** The progress of one request that carries `bytes` of a file, starting `before` bytes in. */
+function fractionOf(
+  onBytes: BytesSent | undefined,
+  before: number,
+  bytes: number,
+): UploadProgress | undefined {
+  return onBytes && ((fraction) => onBytes(before + fraction * bytes));
+}
 
 /** A request to the bucket that failed for good: the file is a failed result, the run goes on. */
 class UploadFailure extends Error {}
@@ -118,13 +131,15 @@ async function sendPost(
   identifier: string,
   target: DirectUploadPostFile,
   run: AbortSignal,
+  onBytes: BytesSent | undefined,
 ): Promise<DirectUploadFinishFile> {
   const form = new FormData();
   for (const [name, value] of Object.entries(target.post.fields))
     form.append(name, value);
   form.append('file', file, file.name); // S3 reads the file field last
   await sendWithRetry(
-    (signal) => postToBucket(target.post.url, form, signal),
+    (signal) =>
+      postToBucket(target.post.url, form, signal, fractionOf(onBytes, 0, file.size)),
     file.size,
     run,
   );
@@ -142,13 +157,15 @@ async function sendParts(
   identifier: string,
   target: DirectUploadMultipartFile,
   run: AbortSignal,
+  onBytes: BytesSent | undefined,
 ): Promise<DirectUploadFinishFile> {
   const parts: { number: number; etag: string }[] = [];
   for (const part of target.parts) {
     const start = (part.number - 1) * target.part_size;
     const body = file.slice(start, Math.min(file.size, start + target.part_size));
     const res = await sendWithRetry(
-      (signal) => putPartToBucket(part.url, body, signal),
+      (signal) =>
+        putPartToBucket(part.url, body, signal, fractionOf(onBytes, start, body.size)),
       body.size,
       run,
     );
@@ -170,10 +187,11 @@ function sendFile(
   identifier: string,
   target: DirectUploadSignResponse['files'][number],
   run: AbortSignal,
+  onBytes: BytesSent | undefined,
 ): Promise<DirectUploadFinishFile> {
   return 'post' in target
-    ? sendPost(file, identifier, target, run)
-    : sendParts(file, identifier, target, run);
+    ? sendPost(file, identifier, target, run, onBytes)
+    : sendParts(file, identifier, target, run, onBytes);
 }
 
 const EMPTY_SUMMARY: BatchIngestSummaryResponse = {
@@ -254,15 +272,54 @@ function combine(
   return { status, summary: { ...base, failed: base.failed + refused }, results };
 }
 
+/** Send each signed file in turn; one that fails for good is in `unsent` with its reason. */
+async function sendAll(
+  req: IngestUploadRequest,
+  targets: DirectUploadSignResponse['files'],
+  signal: AbortSignal,
+  onProgress: UploadProgress | undefined,
+): Promise<{ sent: DirectUploadFinishFile[]; unsent: Map<number, string> }> {
+  const sent: DirectUploadFinishFile[] = [];
+  const unsent = new Map<number, string>();
+  const total = req.files.reduce((n, f) => n + f.size, 0);
+  let before = 0;
+  for (const target of targets) {
+    const file = req.files[target.index];
+    if (!file)
+      throw new Error(`the sign answer names file ${target.index}, which was not sent`);
+    const identifier = req.identifiers[target.index];
+    if (identifier === undefined)
+      throw new Error(
+        `the sign answer names file ${target.index}, which has no identifier`,
+      );
+    const onBytes =
+      onProgress && total > 0
+        ? (bytes: number) => onProgress((before + bytes) / total)
+        : undefined;
+    try {
+      sent.push(await sendFile(file, identifier, target, signal, onBytes));
+      onBytes?.(file.size);
+    } catch (e) {
+      if (!(e instanceof UploadFailure)) throw e;
+      unsent.set(target.index, e.message);
+    }
+    before += file.size;
+  }
+  return { sent, unsent };
+}
+
 /**
  * Sign the chunk, send each file to the bucket, then finish. A file that cannot be sent is a
  * failed result with the bucket's text; a run abort stops at once and rejects with its reason.
+ *
+ * `onProgress` hears how much of the chunk's bytes have reached the bucket.
  *
  * @throws the run's abort reason, or the `ApiError` of the sign or finish call.
  */
 export async function directUpload(
   req: IngestUploadRequest,
   signal: AbortSignal = new AbortController().signal,
+  onProgress?: UploadProgress,
 ): Promise<CurationBatchIngestResponse> {
   const sign = await signDirectUpload(
     {
@@ -274,24 +331,7 @@ export async function directUpload(
     },
     signal,
   );
-  const sent: DirectUploadFinishFile[] = [];
-  const unsent = new Map<number, string>();
-  for (const target of sign.files) {
-    const file = req.files[target.index];
-    if (!file)
-      throw new Error(`the sign answer names file ${target.index}, which was not sent`);
-    const identifier = req.identifiers[target.index];
-    if (identifier === undefined)
-      throw new Error(
-        `the sign answer names file ${target.index}, which has no identifier`,
-      );
-    try {
-      sent.push(await sendFile(file, identifier, target, signal));
-    } catch (e) {
-      if (!(e instanceof UploadFailure)) throw e;
-      unsent.set(target.index, e.message);
-    }
-  }
+  const { sent, unsent } = await sendAll(req, sign.files, signal, onProgress);
   const finish =
     sent.length > 0
       ? await finishDirectUpload(

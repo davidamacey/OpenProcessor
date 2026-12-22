@@ -46,6 +46,15 @@ describe('MusicLibrary', () => {
     expect(document.body.textContent).toContain('Delete this track?');
   });
 
+  it('says why a track has no analysis instead of "Not analyzed yet"', async () => {
+    const why = 'Slideshow videos are not installed.';
+    listMusic.mockResolvedValue({ tracks: [{ ...track, analysis_off: why }] });
+    const el = mountUi(MusicLibrary, {});
+    await settle();
+    expect(el.textContent).toContain(why);
+    expect(el.textContent).not.toContain('Not analyzed yet');
+  });
+
   it('lists tracks as compact cards on a phone, with the facts on one line and no mood word for none', async () => {
     const real = window.matchMedia;
     window.matchMedia = ((q: string) => ({

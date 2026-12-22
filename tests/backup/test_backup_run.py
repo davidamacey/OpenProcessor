@@ -222,8 +222,8 @@ def settings(tmp_path: Path) -> DatabaseSettings:
 def _setup(
     tmp_path: Path, settings: DatabaseSettings, plan: SourcePlan | None = None, **over: Any
 ) -> RunSetup:
-    scratch = tmp_path / 'scratch'
-    scratch.mkdir(exist_ok=True)
+    scratch = tmp_path / 'jobs' / '0b2c0000-0000-4000-8000-000000000000'
+    scratch.mkdir(parents=True, exist_ok=True)
     values: dict[str, Any] = {
         'run_id': RUN_ID,
         'target': _target(),
@@ -690,6 +690,20 @@ def test_a_run_that_fails_while_it_judges_its_unreadable_files_is_no_restore_poi
     assert _points(client.held_snapshots) == []
 
 
+def test_a_snapshot_that_will_not_close_does_not_cost_the_failed_marker(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    class Dead(FakeSnapshot):
+        def close(self) -> None:
+            raise OSError('the connection is gone')
+
+    log: list[str] = []
+    client = Keeping(log, pass_b=_bad_pass_b(cut=True))
+    with pytest.raises((BackupFailedError, OSError)):
+        _run(_setup(tmp_path, settings), _deps(client, Dead(log)))
+    assert _points(client.held_snapshots) == []
+
+
 def test_a_good_run_and_a_partial_one_are_restore_points(
     tmp_path: Path, settings: DatabaseSettings
 ) -> None:
@@ -702,11 +716,11 @@ def test_a_good_run_and_a_partial_one_are_restore_points(
         assert _points(client.held_snapshots) == [RUN_ID]
 
 
-def test_the_failed_marker_is_a_path_of_its_own_so_retention_never_thins_it(
+def test_the_failed_marker_is_a_path_of_its_own_and_is_no_dump(
     tmp_path: Path, settings: DatabaseSettings
 ) -> None:
-    # `forget --group-by host,paths` keeps the newest snapshot of every group: a group of one is never removed,
-    # so the marker stays as long as the dump it marks, which shares one group with every other run's dump.
+    # The policy sees only dumps (`--tag db`), so it never removes the marker; the prune removes it by id with the
+    # rest of its run.
     log: list[str] = []
     client = Keeping(log, pass_b=_bad_pass_b(cut=True))
     with pytest.raises(BackupFailedError):
@@ -715,6 +729,7 @@ def test_the_failed_marker_is_a_path_of_its_own_so_retention_never_thins_it(
     assert marker.tags == ('op', f'run:{RUN_ID}', 'failed')
     [path] = marker.paths
     assert str(RUN_ID) in path
+    assert 'db' not in marker.tags
 
 
 def test_a_marker_that_cannot_be_written_leaves_the_runs_own_failure(

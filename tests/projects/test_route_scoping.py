@@ -133,6 +133,8 @@ GLOBAL_ROUTES = frozenset(
         # the phone's connect code, asked by the signed-in web page; its token exchange has no session yet
         ('POST', f'{API}/account/devices/connect'),
         ('POST', f'{API}/auth/device/token'),
+        # the phone's own key ends itself at sign-out; it names no project
+        ('DELETE', f'{API}/auth/device/key'),
         # approving a phone on the signed-in computer (RFC 8628 shape): the computer makes, reads and decides a
         # pairing for the person's own library; the phone has no session yet, so it previews, claims and collects
         ('POST', f'{API}/account/devices/pairings'),

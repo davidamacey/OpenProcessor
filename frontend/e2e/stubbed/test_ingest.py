@@ -291,6 +291,57 @@ def test_nginx_style_413_html_stops_run(stub, page, app_url):
     page.wait_for_selector('text=OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB')
 
 
+def _ingested(request, _match):
+    paths = parse_multipart(request.post_data).image_paths
+    return fill(
+        'CurationBatchIngestResponse',
+        status='success',
+        summary=fill('BatchIngestSummaryResponse', successful=len(paths), duplicates=0, failed=0),
+        results=[
+            fill(
+                'IngestImageResponse',
+                status='success',
+                image_path=p,
+                source_identifier=p,
+                detector_errors=[],
+            )
+            for p in paths
+        ],
+    )
+
+
+def test_a_dropped_connection_is_told_and_retried(stub, page, app_url):
+    """The upload request never gets an answer: the run says how many files were not sent and why,
+    lists them under Not sent, and Retry sends them. At 430 px the results row stays on screen."""
+    _base_ingest_stubs(stub)
+    stub.on('POST', r'/ingest/path_lookup', {'known_paths': {}})
+    stub.on('POST', r'/ingest/upload', _ingested)
+    cut = re.compile(r'/ingest/upload$')
+    page.route(cut, lambda route: route.abort('internetdisconnected'))
+
+    page.set_viewport_size({'width': 430, 'height': 900})
+    _select_folder(page, app_url)
+    page.wait_for_selector('text=3 files selected')
+    page.get_by_role('button', name='Start', exact=True).click()
+
+    error = page.get_by_test_id('ingest-run-error')
+    expect(error).to_contain_text(
+        '3 files were not sent: The server could not be reached', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_role('button', name='Not sent (3)')).to_be_visible()
+    csv = page.get_by_role('button', name='Download CSV').bounding_box()
+    assert csv is not None and csv['x'] + csv['width'] <= 430, csv
+    shot(page, 'ingest-not-sent', widths=(1440, 430), height=1400)
+
+    page.unroute(cut)
+    page.get_by_role('button', name='Retry', exact=True).click()
+    expect(page.get_by_text('successful 3')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(error).to_have_count(0)
+    expect(page.get_by_role('progressbar', name='Upload progress')).to_have_attribute(
+        'aria-valuenow', '100'
+    )
+
+
 def _open_auto_label(page) -> None:
     """The auto-label run sits collapsed under 'Advanced: auto-label run'."""
     page.get_by_test_id('auto-label-advanced').locator('summary').click()

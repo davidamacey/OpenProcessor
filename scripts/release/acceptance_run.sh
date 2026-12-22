@@ -44,7 +44,8 @@ PHASES=(
     upgrade_seed:0 upgrade_layout:0 upgrade_carry:0 health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 exclusion_rule:0 send_to_project:0 ingest:1
     ingest_folder:0 video:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
-    loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
+    loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 models_work:0 uploaded_detector:0
+    metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 vlm_live:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
     layout:0 installer_uninstall:0 teardown:1
 )
@@ -410,6 +411,8 @@ source "${_ACC_DIR}/acceptance_phases_library.sh"
 source "${_ACC_DIR}/acceptance_phases_layout.sh"
 # shellcheck source=scripts/release/acceptance_phases_upgrade.sh
 source "${_ACC_DIR}/acceptance_phases_upgrade.sh"
+# shellcheck source=scripts/release/acceptance_phases_models.sh
+source "${_ACC_DIR}/acceptance_phases_models.sh"
 
 if ((PREPARE_ONLY)); then
     prepare_old_install

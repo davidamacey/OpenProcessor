@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
+import { deferredJob, jobView, startedRef } from '$lib/test/jobFixture';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
 import RuleList from './RuleList.svelte';
@@ -17,6 +18,8 @@ vi.mock('$lib/api_libraryTidy', () => ({
   listAutomationRuns: vi.fn(),
   previewAutomation: vi.fn(),
 }));
+const getJob = vi.fn();
+vi.mock('$lib/api_jobs', () => ({ getJob: (...a: unknown[]) => getJob(...a) }));
 vi.mock('$lib/api_libraryCollections', () => ({
   getRuleSchema: vi.fn(),
   listAlbums: vi.fn(),
@@ -57,6 +60,7 @@ beforeEach(() => {
   putAutomation.mockReset();
   deleteAutomation.mockReset();
   runAutomation.mockReset();
+  getJob.mockReset();
   toastStore.toasts = [];
   setScopedPrefix('/curation/projects/holiday');
 });
@@ -117,7 +121,7 @@ describe('RuleList', () => {
     const runButton = (el: HTMLElement) =>
       el.querySelector<HTMLButtonElement>('[data-testid="rule-run"]')!;
 
-    it('starts the run, says it started in the served words and stays off while it runs', async () => {
+    it('says it started, follows the job and reads the rules again only once it ends', async () => {
       listAutomations.mockResolvedValue(page([rule(true)]));
       let done!: (v: unknown) => void;
       runAutomation.mockReturnValue(new Promise((r) => (done = r)));
@@ -129,16 +133,35 @@ describe('RuleList', () => {
       expect(runAutomation).toHaveBeenCalledTimes(1);
       expect(runAutomation).toHaveBeenCalledWith('r1');
       expect(runButton(el).disabled).toBe(true);
-      done({
-        kind: 'library_automation_run',
-        kind_label: 'Run the rule',
-        id: 'job-1',
-        label: 'Receipts',
-        started_at: null,
-      });
-      await settle();
+      const job = deferredJob();
+      getJob.mockReturnValue(job.read);
+      done(startedRef('Run the rule'));
+      await vi.waitFor(() => expect(getJob).toHaveBeenCalled());
+      flushSync();
       expect(toastStore.toasts[0]!.text).toBe('Run the rule started');
+      expect(el.querySelector('[data-testid="followed-job"]')).not.toBeNull();
+      expect(runButton(el).disabled).toBe(true);
+      expect(listAutomations).toHaveBeenCalledTimes(1);
+      job.end('completed');
+      await vi.waitFor(() => expect(listAutomations).toHaveBeenCalledTimes(2));
+      await settle();
       expect(runButton(el).disabled).toBe(false);
+    });
+
+    it('says why a failed run failed', async () => {
+      listAutomations.mockResolvedValue(page([rule(true)]));
+      runAutomation.mockResolvedValue(startedRef('Run the rule'));
+      getJob.mockResolvedValue(
+        jobView('failed', { error_message: 'The album is gone.' }),
+      );
+      const el = mountUi(RuleList, {});
+      await settle();
+      runButton(el).click();
+      await vi.waitFor(() =>
+        expect(
+          el.querySelector('[data-testid="followed-job"] [role="alert"]')?.textContent,
+        ).toContain('The album is gone.'),
+      );
     });
 
     it.each([

@@ -42,6 +42,7 @@ from src.db.engine import run_with_engine
 from src.domain import backup_words as words
 from src.services.backup import command_line, reconcile, restore, restore_files, swap, targets
 from src.services.projects.script_binding import bind_script_actor
+from src.utils import maintenance_state
 
 
 if TYPE_CHECKING:
@@ -129,7 +130,7 @@ async def choose(target_name: str, wanted: str, *, fresh: bool) -> Chosen:
 
 
 def _refusal(settings: DatabaseSettings) -> str | None:
-    if restore.restore_held():
+    if maintenance_state.restore_held():
         return words.ERROR_WORDS['restore_running']
     if restore.pooler_in_path(settings):
         return words.ERROR_WORDS['pooler_in_path']

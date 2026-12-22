@@ -17,6 +17,8 @@
 mod layout;
 mod session;
 
+use gpu_runtime::VramError;
+
 use crate::net::BufferId;
 
 pub use layout::{
@@ -85,9 +87,17 @@ pub struct Bindings {
 }
 
 /// Why the engine refused or failed.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum TrunkError {
+    /// The VRAM governor refused device memory the engine asked for while a context was bound.
+    #[error("binding {key}: {source}")]
+    Refused {
+        /// The context.
+        key: ContextKey,
+        /// The governor's refusal.
+        source: VramError,
+    },
     /// The engine refused a binding (a context it cannot make, an address it cannot take).
     #[error("binding {key}: {reason}")]
     Bind {
@@ -130,6 +140,7 @@ pub trait Trunk: Send {
     ///
     /// # Errors
     ///
+    /// [`TrunkError::Refused`] when the VRAM governor refuses the engine memory,
     /// [`TrunkError::Bind`] when the engine refuses.
     fn bind(&mut self, key: ContextKey, at: &Bindings, stream: u64) -> Result<(), TrunkError>;
 

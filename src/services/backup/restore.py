@@ -72,6 +72,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import (
     dump_restore,
     maintenance_writer as writer,
+    reconcile,
     restore_accounts,
     restore_settings,
     swap,
@@ -80,7 +81,6 @@ from src.services.backup import (
 )
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.backup.manifest import MANIFEST_FILE
-from src.services.backup.runs import MANIFEST_FOLDER
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
 from src.utils import maintenance_state
@@ -174,15 +174,6 @@ def pooler_in_path(settings: DatabaseSettings) -> bool:
     return settings.pooler != 'none' or settings.host != settings.direct_host
 
 
-def restore_held() -> bool:
-    """Whether a restore holds the install (an unreadable maintenance file counts as held: fail closed)."""
-    try:
-        held = maintenance_state.load(maintenance_state.state_path())
-    except maintenance_state.MaintenanceUnreadableError:
-        return True
-    return held is not None and (held.state.level != 'off' or held.journal is not None)
-
-
 def confirm_phrase(point: RunRow, target: TargetRow) -> str:
     """The phrase the screen serves for the point (one definition: the restore point's wire)."""
     return targets.restore_point_wire(point, target, estimate=None, now_counts=None).confirm_phrase
@@ -222,8 +213,9 @@ def manifest_of(client: ResticClient, point: RunRow, scratch: Path) -> dict[str,
     )
     if not found:
         raise _no_manifest('the backup holds no file copy')
-    last = max(found, key=lambda s: s.time)
-    folders = [p for p in last.paths if PurePosixPath(p).name == MANIFEST_FOLDER]
+    # by its folder, not its time: a clock stepped back inside the run stamps the last pass first
+    last = max(found, key=lambda s: (bool(reconcile.manifest_folders(s)), s.time))
+    folders = reconcile.manifest_folders(last)
     if len(folders) != 1:
         raise _no_manifest('its last file copy holds no manifest folder')
     written = scratch / MANIFEST_FILE
@@ -553,7 +545,7 @@ class LiveDeps:
 
 
 async def _refusal(ctx: JobContext, settings: DatabaseSettings) -> str | None:
-    if restore_held():
+    if maintenance_state.restore_held():
         return 'restore_running'
     async with ctx.session() as session:
         paused = await session.run_sync(

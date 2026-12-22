@@ -490,10 +490,22 @@ def _stack_summary(
 
 
 def run_row(
-    host: Host, plan: Plan, row: RowSpec, sink: Any, hold_id: str, repeats: int, max_reruns: int
+    host: Host,
+    plan: Plan,
+    row: RowSpec,
+    sink: Any,
+    hold_id: str,
+    repeats: int,
+    max_reruns: int,
+    passes: int | None = None,
 ) -> dict[str, Any]:
     stacks = [s for s in rules.STACKS if s in row.commands]
-    order = [s for s in rules.hold_order(repeats) if s in stacks]
+    if passes is None:
+        order = [s for s in rules.hold_order(repeats) if s in stacks]
+    elif len(stacks) == 1:
+        order = stacks * passes  # one pipeline has no order to balance
+    else:
+        raise PlanError(f'row {row.row_id}: a pass count is for one stack, not {stacks}')
     warmed: set[str] = set()
     valid: dict[str, list[tuple[int, float]]] = {s: [] for s in stacks}
     kept: dict[str, list[dict[str, Any]]] = {s: [] for s in stacks}

@@ -221,7 +221,7 @@ def target_wire(
         last_run=None if last is None else run_wire(last),
         last_success_at=None if success is None else _iso(success.finished_at),
         last_verified_at=None if good is None else _iso(good.finished_at),
-        next_due_at=_iso(schedule.next_due_at(row, success, now)),
+        next_due_at=_iso(schedule.next_due_at(row, success, last, now)),
         bytes_total=total if isinstance(total, int) else None,
         bucket_versioning=None if bucket_facts is None else bucket_facts.versioning,
         bucket_versioning_message=None if bucket_facts is None else bucket_facts.message,
@@ -529,7 +529,9 @@ def restore_point_wire(
         ),
         while_running=words.RESTORE_WHILE_RUNNING,
         summary=words.point_summary(_photos(run), len(models) if isinstance(models, list) else 0),
-        note=words.partial_message(_left_out(run)) if run.status == 'partial' else '',
+        note=words.partial_message(_left_out(run), run.error_code)
+        if run.status == 'partial'
+        else '',
     )
 
 

@@ -14,6 +14,7 @@ import {
   ingestPathLookup,
   ingestUpload,
 } from '$lib/api_ingest';
+import { FakeXhr } from '$lib/test/fakeXhr';
 
 const jsonResponse = (body: unknown, init: ResponseInit = {}) =>
   new Response(JSON.stringify(body), {
@@ -24,6 +25,7 @@ const jsonResponse = (body: unknown, init: ResponseInit = {}) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  FakeXhr.onSend = null;
 });
 
 describe('getIngestStatus', () => {
@@ -204,6 +206,25 @@ describe('ingestUpload', () => {
     await expect(
       ingestUpload({ files: [], identifiers: [], source: 'x' }),
     ).rejects.toMatchObject({ detail: 'detector not configured' });
+  });
+});
+
+describe('ingestUpload with a progress callback', () => {
+  it('reports the body as it goes, and a refusal is the same ApiError', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    FakeXhr.onSend = (xhr) => {
+      xhr.progress(3, 4);
+      xhr.answer(413, JSON.stringify({ detail: 'too many images' }));
+    };
+    const fractions: number[] = [];
+    await expect(
+      ingestUpload({ files: [], identifiers: [], source: 'x' }, undefined, (f) =>
+        fractions.push(f),
+      ),
+    ).rejects.toMatchObject({ status: 413, detail: 'too many images' });
+    expect(FakeXhr.last.opened).toEqual(['POST', `${API_PREFIX}/ingest/upload`]);
+    expect(FakeXhr.last.sent).toBeInstanceOf(FormData);
+    expect(fractions).toEqual([0.75]);
   });
 });
 

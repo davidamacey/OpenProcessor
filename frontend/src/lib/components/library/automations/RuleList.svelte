@@ -6,6 +6,7 @@
    * after one question, or opened to see what it did and undo a run. A new rule or an edit
    * replaces the list with the editor.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import { onMount } from 'svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Badge from '$components/ui/Badge.svelte';
@@ -16,7 +17,11 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
-  import type { Automation, AutomationOption } from '$contracts/ts/libraryWire';
+  import type {
+    Automation,
+    AutomationOption,
+    JobRefWire,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     deleteAutomation,
@@ -62,19 +67,28 @@
   let mode = $state<Mode>({ name: 'list' });
   let deleting = $state<Automation | null>(null);
   let busy = $state<string | null>(null);
-  let running = $state<string | null>(null);
+  let running = $state(false);
+  // The last run started here, followed above the list so that it outlives the editor.
+  let run = $state.raw<(JobRefWire & { title: string; ruleId: string }) | null>(null);
+  /** Moves when a run ends, so an open "What it did" reads again. */
+  let ran = $state(0);
 
   async function runNow(rule: Automation): Promise<void> {
     if (running) return;
-    running = rule.rule_id as string;
+    running = true;
     try {
-      const job = await runAutomation(running);
+      const job = await runAutomation(rule.rule_id as string);
+      run = { ...job, title: rule.title, ruleId: rule.rule_id as string };
       toastStore.success(`${job.kind_label} started`);
     } catch (e) {
+      running = false;
       toastStore.error(apiErrorText(e));
-    } finally {
-      running = null;
     }
+  }
+
+  function runEnded(): void {
+    ran++;
+    void list.load(true);
   }
 
   async function setEnabled(
@@ -152,6 +166,16 @@
     {/snippet}
   </PageHeader>
 
+  {#if run}
+    {#key run}
+      <FollowedJob
+        jobId={run.id}
+        label={run.title}
+        bind:busy={running}
+        onended={runEnded}
+      />
+    {/key}
+  {/if}
   {#if mode.name === 'edit'}
     <RuleEditor
       ruleId={mode.ruleId}
@@ -240,8 +264,8 @@
               icon="play"
               class="touch:min-h-11"
               title="Run this rule now on the photos it covers; every run can be undone"
-              loading={running === rule.rule_id}
-              disabled={running !== null}
+              loading={running && run?.ruleId === rule.rule_id}
+              disabled={running}
               data-testid="rule-run"
               onclick={() => void runNow(rule)}
             >
@@ -281,11 +305,13 @@
     {/if}
     {#if mode.name === 'runs'}
       <div class="mt-8">
-        <RuleRuns
-          ruleId={mode.rule.rule_id as string}
-          title={mode.rule.title}
-          onclose={() => (mode = { name: 'list' })}
-        />
+        {#key ran}
+          <RuleRuns
+            ruleId={mode.rule.rule_id as string}
+            title={mode.rule.title}
+            onclose={() => (mode = { name: 'list' })}
+          />
+        {/key}
       </div>
     {/if}
   {/if}

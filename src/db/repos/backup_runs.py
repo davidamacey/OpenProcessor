@@ -233,15 +233,15 @@ prints after a backup, the listing gives the full one: the match is by prefix.""
 
 
 R4_ADOPT_POINTS_SQL: Final = text(
-    "UPDATE backup_runs r SET status = 'succeeded', finished_at = p.finished_at, db_snapshot = p.db_snapshot, "
-    'files_snapshots = p.files_snapshots FROM jsonb_to_recordset(:points) AS p(run_id uuid, '
+    "UPDATE backup_runs r SET status = 'partial', error_code = 'backup_interrupted', "
+    'finished_at = p.finished_at, db_snapshot = p.db_snapshot, files_snapshots = p.files_snapshots FROM jsonb_to_recordset(:points) AS p(run_id uuid, '
     'started_at timestamptz, finished_at timestamptz, db_snapshot text, files_snapshots text[]) '
     "WHERE r.run_id = p.run_id AND r.target_key = :target_key AND r.kind = 'backup' AND r.status = 'running' "
     'AND r.db_snapshot IS NULL RETURNING r.run_key'
 ).bindparams(bindparam('points', type_=JSONB))
-"""R4, the other half: a run the repository holds completely whose row still says ``running`` with no snapshot is the
-run a dump was taken in (a restored database holds the row as it was when the dump began), or one whose worker
-stopped after its last file pass. The run's tag (``run:<run_id>``) names the row; it is closed as a restore point."""
+"""R4, the other half: a run the repository holds completely whose row still says ``running`` with no snapshot is one
+whose worker stopped after its last file pass. The run's tag (``run:<run_id>``) names the row; it is closed as a restore point,
+``partial`` with ``backup_interrupted``: the check of unreadable files never ran."""
 
 
 async def insert_missing_points(
@@ -786,6 +786,17 @@ def finish_restore(session: Session, run_id: uuid.UUID, detail: Mapping[str, Any
     """Close the restore's row; false when the restored database holds no such row."""
     rows = session.execute(FINISH_RESTORE_SQL, {'run_id': run_id, 'detail': dict(detail)})
     return rows.first() is not None
+
+
+DELETE_DUMPING_RUNS_SQL: Final = text(
+    "DELETE FROM backup_runs WHERE kind = 'backup' AND status = 'running'"
+)
+"""The runs a restored database holds as ``running``: the one its dump was taken in. Left, the next backup would
+mark it failed and the prune drop a good backup; the reconcile lists it again from the repository."""
+
+
+def delete_dumping_runs(session: Session) -> None:
+    session.execute(DELETE_DUMPING_RUNS_SQL)
 
 
 ADD_RESTORE_DETAIL_SQL: Final = text(

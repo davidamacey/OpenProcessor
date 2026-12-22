@@ -9,6 +9,7 @@ describe('the panels of a library', () => {
     'dataset-import',
     'clustering',
     'dashboard',
+    'ingest-internals',
   ];
 
   it('has none of the panels whose routes read stored photos or crops', () => {

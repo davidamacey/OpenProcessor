@@ -15,6 +15,7 @@ from pathlib import Path
 
 import _camera_clock_plan as camera_clock
 import _colour_plan as colour
+import _erasure_redrive_plan as erasure_redrive
 import _graph_schema_plan as graph
 import _library9_plan as chapter9
 import _library_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
@@ -109,6 +110,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
             *video_start_offset.ADDED_COLUMNS.get(table, ()),  # and 0061 to the videos
             *video_processing.ADDED_COLUMNS.get(table, ()),  # and 0077 to the videos
             *camera_clock.ADDED_COLUMNS.get(table, ()),  # and 0088 to the capture
+            *erasure_redrive.ADDED_COLUMNS.get(table, ()),  # and 0108 to the erasure rows
         )
         dropped = (
             *chapter14.DROPPED_COLUMNS_0037B.get(
@@ -136,6 +138,7 @@ def test_the_models_have_the_planned_tables_and_columns() -> None:
                 *phone2.ADDED_COLUMNS.get(table, ()),
                 *graph.ADDED_COLUMNS.get(table, ()),
                 *camera_clock.ADDED_COLUMNS.get(table, ()),
+                *erasure_redrive.ADDED_COLUMNS.get(table, ()),
             )
         ]
         assert names[-len(added) :] == list(added), table
