@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 MAX_TRACKS: Final = 500
 _COLUMNS: Final = (
     'music_track_key, track_id, title, artist, mood, licence, licence_url, attribution, storage_key, '
-    'duration_s, bpm, beats_key, analysed_at, analysis_queued_at'
+    'duration_s, bpm, beats_key, analysed_at, analysis_attempted_at'
 )
 
 
@@ -52,7 +52,7 @@ class TrackRow:
     bpm: float | None
     beats_key: str | None
     analysed_at: dt.datetime | None
-    analysis_queued_at: dt.datetime | None
+    analysis_attempted_at: dt.datetime | None
 
 
 @dataclass(frozen=True)
@@ -112,7 +112,7 @@ _INSERT = text(
 )
 # Unique index uq_music_tracks_track_id.
 _QUEUED = text(
-    'UPDATE music_tracks SET analysis_queued_at = now() '
+    'UPDATE music_tracks SET analysis_attempted_at = now() '
     'WHERE project_id = :project AND track_id = :track_id'
 )
 # The primary key.
@@ -139,10 +139,10 @@ async def set_analysis(
     return done.first() is not None
 
 
-async def mark_analysis_queued(
+async def mark_analysis_attempted(
     session: AsyncSession, project: uuid.UUID, track_id: uuid.UUID
 ) -> None:
-    """Record that the analysis of a track was queued."""
+    """Record that the analysis of a track has run (whatever it found)."""
     await session.execute(_QUEUED, {'project': project, 'track_id': track_id})
 
 

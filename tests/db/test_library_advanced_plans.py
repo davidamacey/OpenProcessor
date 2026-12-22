@@ -261,8 +261,8 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'uq_music_tracks_track_id',
         'music_tracks',
-        # music_tracks.mark_analysis_queued
-        ('UPDATE music_tracks SET analysis_queued_at = now() WHERE project_id = %(p)s '
+        # music_tracks.mark_analysis_attempted
+        ('UPDATE music_tracks SET analysis_attempted_at = now() WHERE project_id = %(p)s '
         "AND track_id = '00000000-0000-7000-8000-000000000001'"),
     ),
     (

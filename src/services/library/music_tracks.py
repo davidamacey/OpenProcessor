@@ -15,6 +15,7 @@ file name is never used to store anything.
 from __future__ import annotations
 
 import asyncio
+import logging
 import posixpath
 import uuid
 from typing import TYPE_CHECKING, Final
@@ -45,7 +46,11 @@ if TYPE_CHECKING:
     from src.db.repos.jobs import JobRow
     from src.schemas.curation.library_create import MusicTrackUpload
 
+logger = logging.getLogger(__name__)
+
 ANALYSE_KIND: Final = 'library_music_analyse'
+ANALYSE_BATCH: Final = 20
+"""The uploads one request queues at most."""
 LICENCES: Final = ('own', 'public_domain', 'cc0', 'cc_by', 'other')
 EXTENSIONS: Final = frozenset({'.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus'})
 MEDIA_TYPES: Final = {
@@ -112,32 +117,32 @@ def _track_uuid(track_id: str) -> uuid.UUID:
     return parsed
 
 
-async def _analyse(session: AsyncSession, project: uuid.UUID, track_id: uuid.UUID) -> None:
-    """Queue the analysis of a track; one already queued or running is left to finish. Nothing is queued
-    where no worker would run it."""
+async def _analyse(session: AsyncSession, project: uuid.UUID, track_id: uuid.UUID) -> bool:
+    """Queue the analysis of a track; one already queued or running is left to finish, and nothing is
+    queued where no worker would run it. ``False`` when the job queue did not take it."""
     if _analysis_off():
-        return
-
-    async def queued(rows: AsyncSession, _job: JobRow) -> None:
-        await tracks.mark_analysis_queued(rows, project, track_id)
-
+        return True
     try:
         await start_job(
-            session,
-            ANALYSE_KIND,
-            project,
-            params={'track_id': str(track_id)},
-            requested_by='api',
-            with_rows=queued,
+            session, ANALYSE_KIND, project, params={'track_id': str(track_id)}, requested_by='api'
         )
-    except RequestRejectedError as busy:
-        if busy.status_code != 409:
+    except RequestRejectedError as refused:
+        if _queue_down(refused):
+            logger.warning('music_analysis_not_queued track_id=%s', track_id)
+            return False
+        if refused.status_code != 409:
             raise
+    return True
+
+
+def _queue_down(refused: RequestRejectedError) -> bool:
+    """Whether ``start_job`` could not reach the broker (the rows of the start are committed)."""
+    return refused.status_code == 503 and refused.detail.get('error') == 'queue_unavailable'
 
 
 async def ensure_starter(session: AsyncSession, project: uuid.UUID, *, analyse: bool) -> None:
     """Add the starter set to the library on first use; with ``analyse`` queue the analysis (which fetches
-    the file) of every starter track that is not analysed, and of every upload never queued. The session
+    the file) of every starter track that is not analysed, and of every upload never attempted. The session
     has no transaction."""
     slug = current_project().record.slug
     wanted = [
@@ -167,17 +172,25 @@ async def ensure_starter(session: AsyncSession, project: uuid.UUID, *, analyse: 
 async def _analyse_waiting(
     session: AsyncSession, project: uuid.UUID, rows: Sequence[tracks.TrackRow]
 ) -> None:
-    """Queue the uploads that were never queued (stored while slideshow videos were off). One whose
-    analysis failed stays as it is, so a broken file is not analysed for ever."""
-    for row in rows:
-        never = row.analysed_at is None and row.analysis_queued_at is None
-        if never and music.starter_for_key(row.storage_key) is None:
-            await _analyse(session, project, row.track_id)
+    """Queue the uploads whose analysis never ran (stored while slideshow videos were off, or while
+    the job queue was down), oldest first and :data:`ANALYSE_BATCH` at most, so that none waits past the
+    queue's limit. One whose analysis ran and failed stays as it is: a broken file is not analysed for
+    ever."""
+    waiting = [
+        r.track_id
+        for r in rows
+        if r.analysed_at is None
+        and r.analysis_attempted_at is None
+        and music.starter_for_key(r.storage_key) is None
+    ]
+    for track_id in waiting[:ANALYSE_BATCH]:
+        if not await _analyse(session, project, track_id):
+            return
 
 
 async def list_tracks(session: AsyncSession, project: uuid.UUID) -> MusicTracks:
     """``GET {L}/music``: the library's tracks, oldest first, at most :data:`MAX_TRACKS`. An upload
-    that was never queued for analysis is queued now (where an analysis can run)."""
+    whose analysis never ran is queued now (where an analysis can run)."""
     await ensure_starter(session, project, analyse=False)
     async with project_tx(session, project):
         rows = await tracks.list_all(session, project)
@@ -257,13 +270,11 @@ async def upload(
         duration_s=0.0,
     )
 
-    async def insert(rows: AsyncSession, job: JobRow | None = None) -> None:
+    async def insert(rows: AsyncSession, _job: JobRow | None = None) -> None:
         if not await tracks.add_if_room(rows, project, row):
             raise rejection(
                 409, 'music_library_full', f'a library holds at most {MAX_TRACKS} music tracks'
             )
-        if job is not None:
-            await tracks.mark_analysis_queued(rows, project, track_id)
 
     try:
         try:
@@ -279,14 +290,20 @@ async def upload(
             async with project_tx(session, project):
                 await insert(session)
         else:
-            await start_job(
-                session,
-                ANALYSE_KIND,
-                project,
-                params={'track_id': str(track_id)},
-                requested_by='api',
-                with_rows=insert,
-            )
+            try:
+                await start_job(
+                    session,
+                    ANALYSE_KIND,
+                    project,
+                    params={'track_id': str(track_id)},
+                    requested_by='api',
+                    with_rows=insert,
+                )
+            except RequestRejectedError as refused:
+                if not _queue_down(refused):
+                    raise
+                # the track is stored; a later list queues its analysis
+                logger.warning('music_analysis_not_queued track_id=%s', track_id)
     except BaseException:
         await asyncio.to_thread(store.delete_prefix, part)
         await asyncio.to_thread(store.delete_prefix, final)
