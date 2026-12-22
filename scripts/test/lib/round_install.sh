@@ -196,6 +196,8 @@ _setup_fresh() {
     # before the install: Docker makes a mount source that is missing as an empty folder of root
     local -a faces=()
     mapfile -t faces < <(_seed_faces_args)
+    # a browser tier reads the person of the face set: a seed without it must fail here, not in the browser
+    pf_tier_selected_any "${PF_BROWSER_LIVE_TIERS[@]}" && faces+=(--require-faces)
     stepn seed-folder 600 "$PY" scripts/test/lib/round_seed.py folder --out "$(seed_root)" --photos data/samples/coco_va/images --clip "$SEED_CLIP" "${faces[@]}"
     if install_alive op-r3-inst "$(inst_url)"; then
         echo "op-r3-inst is up already: kept" >> "$OUT/$CUR_TIER.log"
@@ -298,12 +300,13 @@ _acceptance_flags() {
     return 0
 }
 
-# _fresh_acceptance PROJECT DIR URL GPU REPORT: the full run against a fresh install of the round's images.
+# _fresh_acceptance PROJECT DIR URL GPU REPORT: the full run against a fresh install of the round's images. A full run
+# signs in as the owner too (with_owner): the phase uploaded_detector turns a model off, which a key may not.
 _fresh_acceptance() {
     local name=$1 dir=$2 url=$3 gpu=$4 report=$5
     local -a flags=()
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_key "$name" scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$url" \
+    step_sh acceptance 14400 "$(with_owner "$name" scripts/release/acceptance_run.sh --strict --no-installer-phases --base-url "$url" \
         --project-name "$name" --install-dir "$dir" --models-dir "$dir/models" --project acc-r3 \
         --images-dir data/samples/coco_va --layout home --train-gpu "$gpu" "${flags[@]}" --report "$report")"
     _acceptance_junit "$report" "$(_acceptance_omit "$ACCEPTANCE_OMIT_FRESH")"
@@ -324,7 +327,7 @@ tier_acceptance_upgrade() {
     local -a flags=()
     local fresh="$OUT/keyset/fresh"
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_key op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
+    step_sh acceptance 14400 "$(with_owner op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
         --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --layout scale --train-gpu "$V070_GPU" "${flags[@]}" \
         --installer-args "$(_installer_args "$V070_GPU")" --report "$OUT/acceptance-upgrade.json")"
@@ -483,9 +486,10 @@ tier_example_wheel() {
     # after the example's ten-minute wait for a bake-off nothing runs.
     step_sh evaluator 900 "$(printf '%q' "$(INST_DIR fresh)/openprocessor") curation up curation-evaluator && [[ -n \"\$(docker ps -q --filter label=com.docker.compose.project=op-r3-inst --filter label=com.docker.compose.service=curation-evaluator)\" ]] || { echo 'no curation-evaluator container of op-r3-inst runs' >&2; exit 1; }"
     script=$(with_key op-r3-inst "$PY" scripts/examples/wheel_example_live.py --api "$(inst_url)" --project wheels \
-        --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --results "$OUT/wheel-example.json")
-    # the example's own waits: two drains of 900 s, a training run of 900 s, a promotion and a bake-off of 600 s each
-    step_sh wheel-example 5400 "$script"
+        --data-dir "$coco" --container-dir /data/source --gpu "$INST_GPU" --job-timeout 1800 --results "$OUT/wheel-example.json")
+    # the example's own waits: two drains of 900 s, a training run of 900 s, a promotion (an export and two TensorRT
+    # builds) and a bake-off of 1800 s each
+    step_sh wheel-example 7200 "$script"
     junit_steps
 }
 

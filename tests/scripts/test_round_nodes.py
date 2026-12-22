@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from typing import TYPE_CHECKING
 
@@ -13,6 +14,7 @@ from tests.scripts.test_round_sh import (
     ROUND_TIERS,
     SCRIPTS,
     _flag,
+    _stage_lines,
     make_sandbox,
     plan_lines,
     run_round,
@@ -196,6 +198,24 @@ def test_each_install_track_sets_up_and_keys_its_install_in_order(full_plan: str
     ]
 
 
+@pytest.mark.parametrize(
+    ('tier', 'project'),
+    [
+        ('acceptance', 'op-r3-inst'),
+        ('acceptance-small', 'op-r3-small'),
+        ('acceptance-upgrade', 'op-r3-v070'),
+    ],
+)
+def test_each_full_acceptance_run_can_sign_in_as_the_owner(
+    full_plan: str, tier: str, project: str
+) -> None:
+    """The phase that turns a model off needs a signed-in administrator; an API key is not one."""
+    line = next(ln for ln in plan_lines(full_plan, tier) if '] acceptance:' in ln).replace('\\', '')
+    assert 'OP_LIVE_OWNER_EMAIL="$(< ' in line
+    assert f'/keys/{project}/owner.email)' in line
+    assert re.search(rf'OP_LIVE_OWNER_PASSWORD_FILE=\S*/keys/{project}/owner\.password', line)
+
+
 def lib_shell(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ['bash', '-c', script],
@@ -289,3 +309,18 @@ def test_the_fresh_card_tier_runs_before_the_tensorrt_reinstall(full_plan: str) 
     assert headers.index('fresh-card-24') < headers.index('install-trt')
     assert headers.index('acceptance-upgrade') < headers.index('upgrade-card-48')
     assert headers.index('upgrade-card-48') < headers.index('upgrade-card-12')
+
+
+def test_the_wheel_example_gives_its_jobs_time_for_a_promote_that_exports(full_plan: str) -> None:
+    line = next(ln for ln in plan_lines(full_plan, 'example-wheel') if '] wheel-example:' in ln)
+    assert _flag(line, '--job-timeout') == '1800'
+    bound = re.search(r'--kill-after=60 (\d+) ', line)
+    assert bound is not None
+    assert int(bound.group(1)) >= 900 * 2 + 900 + 1800 + 1800
+
+
+def test_the_seed_must_find_its_faces_when_a_browser_tier_reads_them(sandbox: Path) -> None:
+    for only, wanted in (('acceptance', False), ('fe-live', True)):
+        out = run_round(sandbox, '--dry-run', '--only', only, check_returncode=True).stdout
+        folder = next(ln for ln in _stage_lines(out, 'installs-fresh') if '] seed-folder:' in ln)
+        assert ('--require-faces' in folder) is wanted, only
