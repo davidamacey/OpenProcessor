@@ -155,12 +155,14 @@
             />
           {:else}
             <span
-              class="absolute inset-0 flex items-center justify-center text-fg-3"
+              class="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-fg-2"
               role="img"
               aria-label="{photo.alt}. {photo.analysis_words}"
-              title={photo.analysis_words}
             >
-              <Icon name="video" size={28} />
+              <Icon name="video" size={28} class="shrink-0" />
+              <span class="line-clamp-3 text-center text-meta">
+                {photo.analysis_words}
+              </span>
             </span>
           {/if}
           <RedactLayer

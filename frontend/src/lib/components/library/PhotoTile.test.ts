@@ -108,9 +108,13 @@ describe('PhotoTile of a video', () => {
   it('asks for no picture and shows the mark with the served words while there is no poster', () => {
     const el = mountTile(video({ analysis_words: 'Waiting to be analyzed' }));
     expect(el.querySelector('img')).toBeNull();
-    expect(el.querySelector('[data-testid="tile-pending"]')!.getAttribute('title')).toBe(
+    // on the tile itself: a touch screen shows no title
+    expect(el.querySelector('[data-testid="tile-pending"]')!.textContent!.trim()).toBe(
       'Waiting to be analyzed',
     );
+    expect(
+      el.querySelector('[data-testid="photo-tile"]')!.getAttribute('aria-label'),
+    ).toBe('Video, 1 minute 2 seconds. Waiting to be analyzed');
   });
 
   it('plays a Live Photo clip from the address its served plan gives, not the member file', async () => {

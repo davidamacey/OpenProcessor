@@ -156,6 +156,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A video with no picture says why on its tile.** A video's picture is chosen by video analysis, so with analysis off its tile showed only a faint mark. The reason now stands on the tile ("No preview: videos are not analyzed", "Waiting to be analyzed"), where a touch screen shows it too.
 - **A refused CalDAV server says why.** A server on the home network was refused with "this address cannot be used" and nothing more. The answer now gives the reason (a private network, plain http, a name that does not resolve) and the rule: a CalDAV server needs a public https address.
 - **A dataset import shows its progress photo by photo.** The bar moved only when a whole chunk was done, so an import looked stuck at 0 for minutes. It now moves about once a second.
 - **A finished memory video is found from any device.** Only the browser tab that started a video could show it again. The memory's page now asks the server (`GET {L}/memories/{memory_id}/renders`) and offers Watch video when one is finished, also where new videos are switched off.
