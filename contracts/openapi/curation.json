@@ -50747,6 +50747,34 @@
             "title": "Photos",
             "type": "array"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -50759,6 +50787,8 @@
           "created_at",
           "n_media",
           "undone",
+          "state",
+          "state_label",
           "photos",
           "next_cursor"
         ],
@@ -50800,6 +50830,34 @@
             "title": "Op Id",
             "type": "string"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -50811,7 +50869,9 @@
           "label",
           "created_at",
           "n_media",
-          "undone"
+          "undone",
+          "state",
+          "state_label"
         ],
         "title": "OperationRow",
         "type": "object"

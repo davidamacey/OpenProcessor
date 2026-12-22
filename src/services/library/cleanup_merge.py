@@ -23,15 +23,13 @@ the locks, then one ``write_gallery_chunk``. More than :data:`INLINE_MAX_STACKS`
 An operation is never left ``writing`` for good, so its undo always works for what was merged: the job
 closes it with the partial tally when it is cancelled, fails or reaches its time limit (a killed worker
 resumes it instead), and the request closes it in ``finally``. A request whose worker process dies cannot;
-the inline walk stops taking stacks after :data:`INLINE_DEADLINE_S`, so an inline operation still
-``writing`` after :data:`ABANDONED_AFTER` has no writer left (:func:`abandoned`) and its undo closes it
-first (:func:`close_abandoned`).
+the inline walk stops taking stacks after :data:`INLINE_DEADLINE_S`, which is inside the age at which the
+operations list calls a request's operation abandoned (``src.services.library.operations.ABANDONED_AFTER``).
 """
 
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
 import time
 import uuid
 from collections import Counter
@@ -74,6 +72,7 @@ from src.services.record.human import (
     GallerySubjects,
     lock_gallery,
     open_operation,
+    undo_started,
     write_gallery_chunk,
 )
 from src.utils.timeutil import now_iso
@@ -84,7 +83,6 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.records import LabelOperationRow
     from src.domain.claims import ClaimDraft
     from src.services.library.query import BuiltList
     from src.tasks.runtime.context import JobContext
@@ -100,8 +98,6 @@ DRY_RUN_PAGES = 5
 ``capped`` and its counts are "at least" (the capped-count rule of ``domain.list_totals``)."""
 INLINE_DEADLINE_S = 300.0
 """The request's merge takes no further stack after this long; the rest is the person's next merge."""
-ABANDONED_AFTER = dt.timedelta(seconds=INLINE_DEADLINE_S + 60)
-"""An inline operation still ``writing`` this long after it opened has no writer left."""
 
 
 @dataclass(frozen=True)
@@ -349,6 +345,8 @@ async def _write_stack(
     of it is left to merge."""
     subjects = GallerySubjects(planned.keys, tuple(sorted(planned.gains.collections)))
     async with async_session_factory()() as session, project_tx(session, project):
+        if await undo_started(session, project, uuid.UUID(op)):
+            return None
         await lock_gallery(session, project, subjects)
         if not await repo.lock_group(session, project, planned.group.group_id):
             return 'locked'
@@ -414,6 +412,8 @@ async def _walk(
 
 async def _close(project: uuid.UUID, op_id: uuid.UUID, tally: _Tally) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
+        if await undo_started(session, project, op_id):
+            return
         await save_label_operation(
             session,
             project,
@@ -547,35 +547,11 @@ async def changed_after_sentence(project: uuid.UUID, op_id: uuid.UUID) -> str | 
     return undo_changed_sentence(names[:UNDO_NAMED], more=len(names) > UNDO_NAMED)
 
 
-def abandoned(row: LabelOperationRow, now: dt.datetime) -> bool:
-    """A request's merge whose worker died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
-    return (
-        row.kind == MERGE_KIND
-        and row.status == 'writing'
-        and row.job_id is None
-        and now - row.created_at > ABANDONED_AFTER
-    )
-
-
-async def close_abandoned(project: uuid.UUID, row: LabelOperationRow) -> None:
-    """Close an :func:`abandoned` operation; its tally died with the request, so it says so."""
-    async with async_session_factory()() as session, project_tx(session, project):
-        await save_label_operation(
-            session,
-            project,
-            row.id,
-            status='written',
-            params={**row.params, 'abandoned': True, 'finished_at': now_iso()},
-        )
-
-
 __all__ = [
     'INLINE_MAX_STACKS',
     'JOB_KIND',
     'MERGE_KIND',
-    'abandoned',
     'changed_after_sentence',
-    'close_abandoned',
     'merge',
     'run_merge_job',
 ]

@@ -7,7 +7,7 @@ retention of each family (``src.services.record.human.open_operation``) tell the
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.domain import camera_clock as clock_words
 from src.domain.automation_words import operation_sentence as automation_sentence
@@ -208,6 +208,10 @@ def rule_writer(rule_id: str) -> str:
 
 
 type Sentence = Callable[[Mapping[str, Any]], str]
+
+
+STATE_LABELS: Final[dict[str, str]] = {'writing': 'In progress', 'interrupted': 'Interrupted'}
+"""The words of an operation that is not finished: ``interrupted`` is one whose job died part way."""
 
 
 def photo_count(params: Mapping[str, Any]) -> int:
