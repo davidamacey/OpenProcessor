@@ -129,7 +129,11 @@ class BackupController(
           describe[ref] = it
           uploaded += ref
         }
+        // One run goes at a time, so a row still in flight belongs to a run that was killed. Queued again first
+        // (no failure is counted), the choice of folders can drop it like any other.
+        withContext(io) { core.resetStaleUploads(emptyList()) }
         scan(state)
+        pruneCopies()
         readNew()
         if (!uploadsAllowed()) return report.copy(offline = true)
         onProgress(RunProgress(Stage.Checking, 0, 0))
@@ -163,6 +167,22 @@ class BackupController(
       if (state.media != MediaAccess.Full) return
       report = report.copy(deleted = report.deleted + scanner.reconcile(chosen, clock() * MILLIS))
     }
+
+    /** A copy kept for a later try is only taking room once its photo no longer waits (unticked, removed, sent). */
+    private suspend fun pruneCopies() =
+      withContext(io) {
+        val kept = reader.kept()
+        if (kept.isEmpty()) return@withContext
+        val queued = HashSet<String>()
+        var after: String? = null
+        do {
+          currentCoroutineContext().ensureActive()
+          val page = core.waiting(after, WAITING_PAGE.toUInt())
+          page.items.forEach { if (it.localRef in kept) queued += it.localRef }
+          after = page.next
+        } while (after != null && queued.size < kept.size)
+        reader.prune(queued)
+      }
 
     private suspend fun readNew() {
       while (true) {
@@ -213,9 +233,6 @@ class BackupController(
     }
 
     private suspend fun upload(state: BackupAccess) {
-      // WorkManager runs the upload in this process: a row the core still holds as in flight belongs to a run that
-      // was killed, so none is live. The core queues them again without counting a failure.
-      withContext(io) { core.resetStaleUploads(emptyList()) }
       while (uploadsAllowed()) {
         currentCoroutineContext().ensureActive()
         val due = withContext(io) { core.dueUploads(clock(), UPLOAD_BATCH.toUInt()) }
@@ -359,6 +376,7 @@ class BackupController(
   private companion object {
     const val READ_BATCH = 200
     const val UPLOAD_BATCH = 50
+    const val WAITING_PAGE = 500
     const val DESCRIBE_BATCH = 500
     const val MILLIS = 1000L
   }
