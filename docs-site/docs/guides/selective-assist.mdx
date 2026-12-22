@@ -17,6 +17,13 @@ overwrites a label a human or an import set. Routes and fields:
 
 `API=http://localhost:4603/curation/projects/cars` is assumed.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## The recipe
 
 1. **Ingest** with the VLM off. A project calls no VLM until it activates one or a run names
@@ -48,7 +55,7 @@ sends 20, 1000+ sends 64); `sample.size` (at most 256) overrides it. The plan re
 `scope_count`, `sampled`, the strata and `estimated_vlm_calls` before you start.
 
 ```bash
-curl -s -X POST "$API/assist/runs" -H 'content-type: application/json' -d '{
+curl -s -H "$AUTH" -X POST "$API/assist/runs" -H 'content-type: application/json' -d '{
   "target": {"kind":"cluster","cluster_uid":"7c1e0a52-3b64-4f0e-9d58-2a1f6b3c9e10"},
   "sample": {"mode":"representative","size":24,"seed":3},
   "actions": ["classify","attributes"]
@@ -105,7 +112,7 @@ the Cropwright **Agreement needed** field); otherwise only the distribution is s
 Applying is a separate call, with a dry-run count first:
 
 ```bash
-curl -s -X POST "$API/assist/runs/RUN_ID/apply" -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/assist/runs/RUN_ID/apply" -H 'content-type: application/json' \
   -d '{"class_name":"spoiler","dry_run":true}'
 ```
 
@@ -134,7 +141,7 @@ choice:
   naming the endpoint:
 
 ```bash
-curl -s -X POST "$API/assist/runs" -H 'content-type: application/json' -d '{
+curl -s -H "$AUTH" -X POST "$API/assist/runs" -H 'content-type: application/json' -d '{
   "target": {"kind":"crops","crop_ids":["050ad3a2...","05ad8ec2...","0a1f9c3e..."]},
   "actions": ["segment","verify"],
   "segment": {"verify":"none"},

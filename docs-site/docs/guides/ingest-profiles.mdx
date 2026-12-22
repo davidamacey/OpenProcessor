@@ -16,11 +16,18 @@ profiles: save as often as you like, activate a revision, roll back.
 With no profile active, the deployment's `OP_INGEST_PRIMARY_*` / `OP_INGEST_SECONDARY_*`
 settings apply. The active profile replaces them for that project only.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ```bash
 B=http://localhost:4603/curation/projects/demo/ingest_profiles
-curl -s -X POST $B -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST $B -H 'content-type: application/json' \
   -d '{"name": "coco", "body": {"detectors": [{"model": "yolov11_small_trt_end2end"}]}}'
-curl -s -X POST $B/coco/activate -H 'content-type: application/json' -d '{}'
+curl -s -H "$AUTH" -X POST $B/coco/activate -H 'content-type: application/json' -d '{}'
 ```
 
 ## Body

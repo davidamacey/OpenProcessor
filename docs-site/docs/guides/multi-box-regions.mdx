@@ -12,6 +12,13 @@ one list, `region_boxes`; one region is a list of one. There are no single-box f
 Examples assume `API=http://localhost:4603` and project `cars`. Boxes are
 `[x1, y1, x2, y2]`, normalized 0..1.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Box.** An element of `region_boxes` with `box_id`, `bbox_norm`, `bbox_in_parent`,
@@ -56,7 +63,7 @@ state; `box_id: null` with `bbox_norm` adds a box (default `accepted`); a stored
 is deleted; an empty list is the human answer "no region visible".
 
 ```bash
-curl -s -X PUT "$API/curation/projects/cars/crops/CROP_ID/regions" \
+curl -s -H "$AUTH" -X PUT "$API/curation/projects/cars/crops/CROP_ID/regions" \
   -H 'Content-Type: application/json' \
   -d '{"boxes": [
          {"box_id": "b1"},
@@ -75,7 +82,7 @@ non-empty `boxes`). The response is the item after the write.
 One box, siblings untouched (`text` only when the profile reads text):
 
 ```bash
-curl -s -X PATCH "$API/curation/projects/cars/crops/CROP_ID/regions/b2" \
+curl -s -H "$AUTH" -X PATCH "$API/curation/projects/cars/crops/CROP_ID/regions/b2" \
   -H 'Content-Type: application/json' \
   -d '{"state": "accepted", "text": null, "expected_region_revision": 4}'
 ```
@@ -83,7 +90,7 @@ curl -s -X PATCH "$API/curation/projects/cars/crops/CROP_ID/regions/b2" \
 Item-level metadata, without touching boxes (response has `updated_fields` and `item`):
 
 ```bash
-curl -s -X PATCH "$API/curation/projects/cars/crops/CROP_ID/region_meta" \
+curl -s -H "$AUTH" -X PATCH "$API/curation/projects/cars/crops/CROP_ID/region_meta" \
   -H 'Content-Type: application/json' \
   -d '{"region_status": "verify_rejected", "region_rejection_reason": "human"}'
 ```
@@ -92,10 +99,10 @@ Many items at once:
 
 ```bash
 # one state on named boxes across items
-curl -s -X POST "$API/curation/projects/cars/regions/batch_box_state" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/regions/batch_box_state" -H 'Content-Type: application/json' \
   -d '{"state": "false_positive", "targets": [{"crop_id": "CROP_A", "box_id": "b1"}], "expected_region_revisions": {"CROP_A": 4}}'
 # one item-level status on every box of many items (max 5000 crops)
-curl -s -X POST "$API/curation/projects/cars/regions/batch_status" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/regions/batch_status" -H 'Content-Type: application/json' \
   -d '{"crop_ids": ["CROP_A", "CROP_B"], "region_status": "false_positive"}'
 ```
 
@@ -109,7 +116,7 @@ stores the pack's `box` attributes (a wheel's rim material) in the item's `assis
 Box thumbnail (`size` 32 to 512, default 128):
 
 ```bash
-curl -s -o box.jpg "$API/curation/projects/cars/crops/CROP_ID/region_thumbnail?box_id=b1&size=128"
+curl -s -H "$AUTH" -o box.jpg "$API/curation/projects/cars/crops/CROP_ID/region_thumbnail?box_id=b1&size=128"
 ```
 
 ## Undo
@@ -117,8 +124,8 @@ curl -s -o box.jpg "$API/curation/projects/cars/crops/CROP_ID/region_thumbnail?b
 Each human region write can be undone; repeated calls step back.
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/crops/CROP_ID/region/undo"
-curl -s -X POST "$API/curation/projects/cars/crops/region/undo_batch" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/crops/CROP_ID/region/undo"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/crops/region/undo_batch" \
   -H 'Content-Type: application/json' -d '{"crop_ids": ["CROP_A", "CROP_B"]}'
 ```
 
@@ -149,7 +156,7 @@ bright share is above it (0 to 1). Both read the box's stored measures and keep 
 in the same engine call that embeds it, so no picture reaches Python.
 
 ```bash
-curl -s "$API/curation/projects/cars/regions?box_state=accepted&min_score=0.5&limit=50"
+curl -s -H "$AUTH" "$API/curation/projects/cars/regions?box_state=accepted&min_score=0.5&limit=50"
 ```
 
 A clustering run rebuilds false-positive sub-centroids, flips tight matches to

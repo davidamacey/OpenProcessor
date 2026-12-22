@@ -12,11 +12,18 @@ target, and a space picker). Call them directly for scripts. Every route below s
 Items grid plus `target` (`item` or `box`), `space` and `fuse`. The spaces they rank in are
 managed on the [Embedding spaces](./embedding-spaces.mdx) page.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
 ```bash
-curl -s "$B/search/text?q=red+car&page_size=20"
-curl -s "$B/search/similar?crop_id=CROP_ID&exclude_self=true&page_size=20"
-curl -s -X POST "$B/search/image?page_size=20" -F image=@query.jpg    # nothing is stored
-curl -s "$B/search/text?q=red+car&space=SPACE_A&fuse=SPACE_B"         # reciprocal rank fusion
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
+```bash
+curl -s -H "$AUTH" "$B/search/text?q=red+car&page_size=20"
+curl -s -H "$AUTH" "$B/search/similar?crop_id=CROP_ID&exclude_self=true&page_size=20"
+curl -s -H "$AUTH" -X POST "$B/search/image?page_size=20" -F image=@query.jpg    # nothing is stored
+curl -s -H "$AUTH" "$B/search/text?q=red+car&space=SPACE_A&fuse=SPACE_B"         # reciprocal rank fusion
 ```
 
 `search/image` also accepts `image_id` (a stored image) in place of the upload, and `box` for a

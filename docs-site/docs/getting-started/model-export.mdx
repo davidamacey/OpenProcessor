@@ -21,6 +21,13 @@ of them. It needs no running stack. On an installed directory, use
 (groups: `preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`).
 Weights you download land in the model cache, `cache/pytorch_models/` (or `OP_MODEL_CACHE_DIR`), which both the export and the API containers mount.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Administer** permission (loading a model) and **Use the models** (detect).
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## What the frame engine loads by default
 
 A missing model leaves that one model
@@ -138,8 +145,8 @@ converter's export recipe differs (`src/domain/model_families.py`). Upload a YOL
 ```bash
 docker compose -p openprocessor run --rm --no-deps -T model-export bash -c \
   'cd /app/export && python -m weights.yolo convert /app/pytorch_models/yolo26s.pt --out /app/models/yolo26_small/1 --name yolo26_small'
-curl -X POST http://localhost:4603/models/yolo26_small/load
-curl -X POST "http://localhost:4603/detect?model_name=yolo26_small" -F "image=@photo.jpg"
+curl -H "$AUTH" -X POST http://localhost:4603/models/yolo26_small/load
+curl -H "$AUTH" -X POST "http://localhost:4603/detect?model_name=yolo26_small" -F "image=@photo.jpg"
 ```
 
 Models load and unload at runtime through `POST /models/{name}/load` and

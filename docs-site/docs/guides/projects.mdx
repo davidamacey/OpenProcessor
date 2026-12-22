@@ -12,6 +12,13 @@ another project's rows.
 
 Examples assume `API=http://localhost:4603`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Slug.** The project id in URLs: 2 to 32 characters, lowercase letters and digits with
@@ -72,8 +79,8 @@ added before the stage was on are never filtered out by the face controls.
 ## List and create
 
 ```bash
-curl -s "$API/curation/projects?include_archived=true"
-curl -s -X POST "$API/curation/projects" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" "$API/curation/projects?include_archived=true"
+curl -s -H "$AUTH" -X POST "$API/curation/projects" -H 'Content-Type: application/json' \
   -d '{"slug": "cars", "display_name": "Cars and wheels", "description": "Public car photos",
        "clone_settings_from": null, "clone_axes": null}'
 ```
@@ -93,11 +100,11 @@ copied: `settings_defaults`, `classes`, `activations`, `keymap`, `prompt_packs`,
 ## Edit, archive, unarchive
 
 ```bash
-curl -s -X PATCH "$API/curation/projects/cars" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X PATCH "$API/curation/projects/cars" -H 'Content-Type: application/json' \
   -d '{"expected_revision": 3, "display_name": "Cars", "description": "Public car photos"}'
-curl -s -X POST "$API/curation/projects/cars/archive" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/archive" \
   -H 'Content-Type: application/json' -d '{"expected_revision": 4}'
-curl -s -X POST "$API/curation/projects/cars/unarchive" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/unarchive" \
   -H 'Content-Type: application/json' -d '{"expected_revision": 5}'
 ```
 
@@ -108,8 +115,8 @@ Archive is refused while the project has running jobs and for the last active pr
 Dry run first; it writes nothing:
 
 ```bash
-curl -s -X DELETE "$API/curation/projects/cars?dry_run=true"
-curl -s -X DELETE "$API/curation/projects/cars?confirm=cars"
+curl -s -H "$AUTH" -X DELETE "$API/curation/projects/cars?dry_run=true"
+curl -s -H "$AUTH" -X DELETE "$API/curation/projects/cars?confirm=cars"
 ```
 
 The dry run lists `dirs`, `mlflow_experiment`, `promoted_models`, `running_jobs`,
@@ -126,9 +133,9 @@ uploaded models. It does not skip the last-active check or `default` protection.
 ## Pause and resume
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/pause"
-curl -s "$API/curation/projects/cars/pause"
-curl -s -X POST "$API/curation/projects/cars/resume"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/pause"
+curl -s -H "$AUTH" "$API/curation/projects/cars/pause"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/resume"
 ```
 
 A paused project is skipped at every worker's next cycle. Both are idempotent; the response

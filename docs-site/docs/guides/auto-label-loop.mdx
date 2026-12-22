@@ -15,6 +15,13 @@ large sets: the VLM sees a small share of the crops. Routes and fields:
 
 `API=http://localhost:4603/curation/projects/cars` is assumed.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## What it does and does not do
 
 - **Samples, then proves.** For a cluster of N free members it draws a seeded sample and
@@ -45,7 +52,7 @@ large sets: the VLM sees a small share of the crops. Routes and fields:
 2. **Plan.** A dry run (the default) writes nothing:
 
    ```bash
-   curl -s -X POST $API/assist/loops -H 'content-type: application/json' \
+   curl -s -H "$AUTH" -X POST $API/assist/loops -H 'content-type: application/json' \
      -d '{"scope": {"min_root_size": 40}, "budget": {"max_vlm_crops": 30000}}'
    ```
 

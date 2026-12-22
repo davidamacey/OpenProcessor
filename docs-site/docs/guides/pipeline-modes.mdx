@@ -18,6 +18,13 @@ project's ingest policy, its VLM activation and VLM policy, and
 | [Selective VLM](#recipe-cluster-name-by-hand-then-run-the-vlm-for-one-thing) | Mode (b), VLM for one cluster or filter | The recipe below |
 | [(d) Cluster-sampled loop](#d-iterative-cluster-sampled-auto-labeling) | Mode (b), a VLM, `curation-assist-loop-worker` | `POST .../assist/loops`; see [Auto-label loop](./auto-label-loop.mdx) |
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions; `/detect` needs **Use the models**.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## The knobs
 
 | Knob | Where | Effect |
@@ -42,7 +49,7 @@ clustering work. No worker is needed and no VLM runs.
 **Stateless, nothing stored.** Needs only the frame engine and the API:
 
 ```bash
-curl -s -X POST $API/detect -F "image=@000000000139.jpg"
+curl -s -H "$AUTH" -X POST $API/detect -F "image=@000000000139.jpg"
 ```
 
 `POST /detect/batch` takes up to 64 images.
@@ -52,7 +59,7 @@ curl -s -X POST $API/detect -F "image=@000000000139.jpg"
 whole-photo vector included, and places nothing in clusters:
 
 ```bash
-curl -s -X PUT $API/curation/projects/cars/processing \
+curl -s -H "$AUTH" -X PUT $API/curation/projects/cars/processing \
   -H 'content-type: application/json' \
   -d '{"expected_revision": 1, "preset": "detect_and_label"}'
 ```
@@ -63,8 +70,8 @@ Then ingest ([Ingest a large folder](./ingest-large-folder.mdx)).
 items; a cluster run then groups them (an explicit run works with the `clustering` stage off):
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/pipeline/auto_label/start?embed_missing=true"
-curl -s -X POST "$API/curation/projects/cars/clusters/runs" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/pipeline/auto_label/start?embed_missing=true"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/clusters/runs" \
   -H 'content-type: application/json' -d '{"target": "item"}'
 ```
 
@@ -98,12 +105,12 @@ without an active endpoint. An active endpoint alone labels nothing: the worker 
 scope in the project's VLM policy, and an auto-label run is started by a person.
 
 ```bash
-curl -s $API/curation/projects/cars/vlm/endpoints/active   # "source":"off" on a new project
+curl -s -H "$AUTH" $API/curation/projects/cars/vlm/endpoints/active   # "source":"off" on a new project
 # switch off again (VLM calls that name no endpoint then answer 409 vlm_not_configured):
-curl -s -X POST $API/curation/projects/cars/vlm/endpoints/deactivate \
+curl -s -H "$AUTH" -X POST $API/curation/projects/cars/vlm/endpoints/deactivate \
   -H 'content-type: application/json' -d '{"expected_active": {"name": "env", "revision": null}}'
 # keep the VLM active but stop the two automated writers (explicit requests still work):
-curl -s -X PUT $API/curation/projects/cars/vlm/policy \
+curl -s -H "$AUTH" -X PUT $API/curation/projects/cars/vlm/policy \
   -H 'content-type: application/json' -d '{"expected_revision": 0, "scope": "off"}'
 ```
 
@@ -149,7 +156,7 @@ docker compose -p <project> --profile vlm up -d vlm       # compose
 **2. Activate it for the project:**
 
 ```bash
-curl -s -X POST $API/curation/projects/cars/vlm/endpoints/env/activate \
+curl -s -H "$AUTH" -X POST $API/curation/projects/cars/vlm/endpoints/env/activate \
   -H 'content-type: application/json' \
   -d '{"revision": null, "acknowledge_external": false, "force": false, "expected_active": null}'
 ```
@@ -162,7 +169,7 @@ eligible crop. `representatives` labels the `per_cluster` crops nearest each clu
 center plus every unassigned crop:
 
 ```bash
-curl -s -X PUT $API/curation/projects/cars/vlm/policy \
+curl -s -H "$AUTH" -X PUT $API/curation/projects/cars/vlm/policy \
   -H 'content-type: application/json' \
   -d '{"expected_revision": 0, "scope": "representatives", "per_cluster": 5,
        "max_crops_per_day": 2000}'
@@ -176,8 +183,8 @@ poll `auto_label/status`). A run labels the whole project unless you give `vlm_s
 `GET .../pipeline/auto_label/plan` with the same options says how many items it would send:
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/pipeline/auto_label/start?run_vlm=true&embed_missing=true"
-curl -s "$API/curation/projects/cars/pipeline/auto_label/status"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/pipeline/auto_label/start?run_vlm=true&embed_missing=true"
+curl -s -H "$AUTH" "$API/curation/projects/cars/pipeline/auto_label/status"
 ```
 
 A project with no VLM answers `409 vlm_not_configured` unless the request names an
@@ -200,22 +207,22 @@ the detector lacks), and call the VLM only for the part you choose. `API` below 
 **1. Keep only cars and people** (this stores two of the 80 classes):
 
 ```bash
-curl -s -X PUT $API/ingest/policy -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X PUT $API/ingest/policy -H 'content-type: application/json' \
   -d '{"expected_revision":0,"detect":{"classes":["car","person"]},"embedding":{"mode":"all"}}'
 ```
 
 **2. Ingest** (upload shown; a server folder: [Ingest sources](./ingest-sources.mdx)):
 
 ```bash
-curl -s -X POST $API/ingest/upload -F images=@a.jpg -F images=@b.jpg
+curl -s -H "$AUTH" -X POST $API/ingest/upload -F images=@a.jpg -F images=@b.jpg
 ```
 
 **3. Cluster** (a cluster run calls no VLM):
 
 ```bash
-curl -s -X POST $API/clusters/runs -H 'content-type: application/json' -d '{"target":"item"}'
-curl -s $API/clusters/partitions
-curl -s "$API/clusters?limit=20"
+curl -s -H "$AUTH" -X POST $API/clusters/runs -H 'content-type: application/json' -d '{"target":"item"}'
+curl -s -H "$AUTH" $API/clusters/partitions
+curl -s -H "$AUTH" "$API/clusters?limit=20"
 ```
 
 Activate the new partition (`PUT $API/clusters/activation`) unless the cluster profile does so
@@ -224,10 +231,10 @@ itself. If clusters are too coarse, save a finer cluster profile and run again.
 **4. Name a cluster by hand.** Create the class, list a cluster's crops, label them:
 
 ```bash
-curl -s -X POST $API/classes -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST $API/classes -H 'content-type: application/json' \
   -d '{"name":"spoiler","group":"car_part"}'
-curl -s "$API/crops?cluster_uid=<cluster uid>&limit=200"
-curl -s -X PUT $API/crops/batch_label -H 'content-type: application/json' \
+curl -s -H "$AUTH" "$API/crops?cluster_uid=<cluster uid>&limit=200"
+curl -s -H "$AUTH" -X PUT $API/crops/batch_label -H 'content-type: application/json' \
   -d '{"crop_ids":["050ad3a2...","05ad8ec2..."],"class_id":0,"label_source":"human"}'
 ```
 
@@ -239,9 +246,9 @@ A project without a VLM is refused with `409 vlm_not_configured`; name an endpoi
 run and the project setting stays `off`:
 
 ```bash
-curl -s -X POST "$API/assist/runs" -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/assist/runs" -H 'content-type: application/json' \
   -d '{"target":{"kind":"cluster","cluster_uid":"CLUSTER_UUID"},"actions":["classify"],"vlm":"env","dry_run":false}'
-curl -s "$API/assist/runs/RUN_ID"
+curl -s -H "$AUTH" "$API/assist/runs/RUN_ID"
 ```
 
 Human-validated members are sent for a suggestion but their class is never written
@@ -259,7 +266,7 @@ A cluster run returns a proposal (the agreed class, vote distribution, proposed 
 slugs, attribute summary). Apply it only on purpose:
 
 ```bash
-curl -s -X POST "$API/assist/runs/RUN_ID/apply" -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/assist/runs/RUN_ID/apply" -H 'content-type: application/json' \
   -d '{"class_name":"spoiler","dry_run":true}'
 ```
 
