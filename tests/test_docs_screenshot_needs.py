@@ -283,3 +283,23 @@ def test_slugs_lists_only_the_projects_that_match(
     fixtures.slugs('http://h', 'r3-.+|wheels')
 
     assert capsys.readouterr().out == 'r3-ws,wheels\n'
+
+
+# -- the backend pictures --------------------------------------------------------------------------------
+
+
+def test_the_api_docs_page_is_opened_with_the_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """`/docs` answers a signed-in caller only; without the key the picture waits for a page that never comes."""
+    monkeypatch.syspath_prepend(str(SCRIPTS.parents[1] / 'scripts' / 'docs'))
+    backend = importlib.import_module('capture_backend_screens')
+    monkeypatch.setenv('OP_API_KEY', 'op_k')
+    page = MagicMock()
+    page.locator.return_value.first.count.return_value = 0
+
+    backend.capture_swagger(page, 'http://127.0.0.1:4703', tmp_path)
+
+    calls = [c[0] for c in page.method_calls]
+    assert calls.index('set_extra_http_headers') < calls.index('goto')
+    page.set_extra_http_headers.assert_called_once_with({'Authorization': 'Bearer op_k'})
