@@ -41,41 +41,62 @@ recently used idle model is unloaded first. A model in use, or one the same job 
 `tiny` and `small` footprints a model outside the start list is also unloaded after 300 idle seconds
 (`OP_MODEL_IDLE_UNLOAD_S`).
 
-## The model screen
+## The Models screen
 
-An administrator sees every model on one screen in Cropwright's administration settings: built-in models and
-uploaded detectors together, grouped by how they load. Each row shows what the model is for, which processing
-stages use it, its state and its memory ("not measured yet" where there is no figure). A bar shows the card's total
-memory, what the frame engine holds and what is free for models. Other services that can use the card, such as the
-segmenter and the local VLM, are named on the screen.
+An administrator opens **Settings**, then **Administration**, then **Models** in Cropwright. Every model of the server
+is on it: the built-in ones, the plate add-on, and the detectors uploaded or promoted in any project. The groups are
+**Loaded together for the library**, **Loaded when needed**, **Add-ons** and **Your detectors**.
 
-Each model has an on/off switch:
+The **Card memory** panel shows the card's total, what the engine holds, what it keeps in reserve
+(`OP_FRAME_ENGINE_VRAM_RESERVE_MIB`) and what is free for models. The segmenter and the local VLM are named when they
+use the same card; no figure is shown for them.
+
+Each row shows:
+
+- what the model is for, and the processing stages that use it;
+- its state (loaded, loading, not loaded, not installed, or the last load failed, with the reason);
+- its card memory, or "not measured yet" where there is no figure;
+- the active profiles that use it;
+- **Load** or **Unload**, and for your own detectors **Delete**;
+- for a finished detector of yours, **Use in processing**: pick a library or project and its ingest profile editor
+  opens with the detector selected.
+
+The same list is served by `GET /models/catalog` (administrators only).
+
+## Turn a model off or on
+
+Each row has a switch. The choice is stored in the server settings (section `models`, field `turned_off` of
+`PATCH /curation/admin/settings`), not in `.env`.
 
 - A model that is off never loads, and it is unloaded if it was loaded.
 - Stages that need it are not offered and do not run. A photo ingested meanwhile records that analysis as not run.
   A stored processing choice is kept as you wrote it.
-- The change applies to jobs that start after it. A running job finishes with the stages it started with.
-- A model that an active ingest or region profile runs cannot be turned off. The screen says why.
+- The change applies to jobs that start after it. A running job keeps the stages it started with.
+- A call that names the model (`/detect` with `model_name`, a load, or the activation of a profile that runs it) is
+  refused with `model_disabled`.
+
+Some switches are locked, and the row says why: the item detector of the deployment, a model that the active ingest or
+region profile of a project runs, and the face models while `OP_FACES_ENABLED` is `false`.
 
 The face switch of the deployment (`OP_FACES_ENABLED`) and the plate text privacy setting still apply. A stage runs
 only when the privacy setting allows it **and** its models are on.
 
 ## The plate add-on
 
-Plates are off by default. To read them, supply a plate detector (it is not published with the product) and turn it
-on in the model screen. The OCR models must be on too. With the plate detector alone, the OCR models read the plate;
-you can turn on the plate reader as well to read each plate a second time. An upgraded install that already had a
-plate detector keeps plates on.
+The two plate models are off by default. To read plates, supply a plate detector (it is not published with the
+product) and turn **the plate detector** on in the Models screen. The OCR models must be on too. With the plate
+detector alone, the OCR models read the plate; you can turn on the plate reader as well to read each plate a second
+time. An upgrade from 0.7.0 keeps plates on when the install already holds a supplied plate detector.
 
 What plate text is kept is a separate privacy choice: see [Plate text and vehicles](./plate-text.mdx).
 
 ## Add your own detector
 
-Upload a YOLO box detector as a `.pt` or `.onnx` file, up to 500 MB, and say **what it is for** (1 to 256
-characters). The server reads the task and the class names from the file, converts it and loads it. You never type a
-task or a class index.
+On the Models screen, press **Add a detector**, pick a YOLO box detector (`.pt` or `.onnx`, up to 500 MB) and say
+**what it is for** (1 to 256 characters). The server reads the task and the class names from the file, converts it and
+loads it. You never type a task or a class index.
 
-The finished detector is a row in the model list with your description and its class names. Add it to the ingest
+The finished detector is a row under **Your detectors** with your description and its class names. Add it to the ingest
 profile of a library or a project and it runs in the same pass as the default detector: it loads and unloads like a
 built-in one, and its boxes are stored the same way, with classes matched by name. Videos keep the default detector
 in 0.8.0. The steps, the supported families and the limits are in [Your own detector](./your-own-detector.mdx).
@@ -87,10 +108,14 @@ A file whose task is not detection is refused (`task_not_served`), and the refus
 
 | Refusal | Meaning | What to do |
 |---|---|---|
-| `model_memory_full` (503) | The card has no room, and unloading idle models did not make enough. The answer names the models loaded now and, where the engine reports them, the memory needed and free | Retry after the running work ends. If it stays, turn off a model you do not need, or stop another service on the same card (segmenter, local VLM, video engine) or move it to another card |
-| `model_disabled` (409) | The call names a model that is turned off | Turn it on in the model screen |
+| `model_memory_full` (503) | The card has no room, and unloading idle models did not make enough | Retry after the running work ends. If it stays, turn off a model you do not need, or stop another service on the same card (segmenter, local VLM, video engine) or move it to another card |
+| `model_disabled` (409) | The call names a model that is turned off | Turn it on in the Models screen |
+| `in_use` (409) | A settings change tried to turn off a locked model | Read the row's reason; change or deactivate that profile first |
 
-The server never chooses a model to turn off for you.
+A `model_memory_full` answer carries the memory asked for (`needed_mib`) and free (`free_mib`) where the engine reports
+them, and `resident`: each loaded model with its memory, its model set, whether it could have been unloaded and, if
+not, why (`in_callers_list`: the refused call needs it too; `in_use`: used moments ago). The server never chooses a
+model to turn off for you.
 
 To load fewer models at start, set a shorter `OP_MODEL_PRELOAD` in `.env` and restart the frame engine. Card sizes
 and memory figures are in [Deployment and GPU sizing](../deployment/gpu-sizing.mdx), and the sets in

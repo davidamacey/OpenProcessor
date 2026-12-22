@@ -12,12 +12,13 @@ room it needs, is on [Models and GPU memory](./models.mdx).
 
 ## Add it
 
-1. Open **Settings, Administration, Add a detector**.
+1. Open **Settings, Administration, Models** and press **Add a detector**.
 2. Pick the `.pt` file (or the `.onnx` of an Ultralytics export), type a name, keep the batch size default
    and upload.
 3. The page follows the job through checking, converting and loading, and shows each refusal in the server's
    words. A refused file leaves nothing behind.
-4. The finished model is listed with its class names, with Load, Unload and Delete.
+4. The finished model is listed under **Your detectors** with its class names, its on/off switch, Load or Unload
+   and Delete. See [Models and GPU memory](./models.mdx).
 
 The upload needs the `model-export-worker` service, which runs on every install. If it is stopped the page says
 so and names the start command. A file over 500 MB is refused with a 413 before it is read.
