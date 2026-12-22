@@ -29,13 +29,20 @@ protocol LibraryHistory: Sendable {
 
 /// The last token this library's backup read up to, and what a pass reads next: the changes since it,
 /// or the whole scope when there is no token or the history cannot reach it (a full scan costs no file
-/// reads for what the core already knows). The token is a file beside the core's store, so the two
+/// reads for what the core already knows). A token saved under other listing rules
+/// (`PhotoKitLibrary.listingRules`) counts as none. The token is a file beside the core's store, so the two
 /// are made and removed together: a new store always starts with a full scan.
 struct ChangeHistory {
   enum Read: Equatable {
     /// List the whole scope; save `token` (taken before the scan) once the core has the listing.
     case fullScan(token: Data?)
     case changes(LibraryChanges)
+  }
+
+  /// What the file holds. The file of 0.7.0 is the bare token, which does not read as this.
+  private struct Saved: Codable {
+    let listingRules: Int
+    let token: Data
   }
 
   let history: any LibraryHistory
@@ -48,22 +55,24 @@ struct ChangeHistory {
   }
 
   func read() -> Read {
-    guard let saved = try? Data(contentsOf: file) else { return .fullScan(token: try? history.currentToken()) }
-    do {
-      return .changes(try history.changes(since: saved))
-    } catch {
-      return .fullScan(token: try? history.currentToken())
-    }
+    guard let data = try? Data(contentsOf: file),
+      let saved = try? PropertyListDecoder().decode(Saved.self, from: data),
+      saved.listingRules == PhotoKitLibrary.listingRules,
+      let changes = try? history.changes(since: saved.token)
+    else { return readAll() }
+    return .changes(changes)
   }
 
-  /// A full scan whatever is saved (the system's processing task, or a new scope).
+  /// A full scan whatever is saved.
   func readAll() -> Read {
     .fullScan(token: try? history.currentToken())
   }
 
   func save(_ token: Data?) {
-    guard let token else { return forget() }
-    try? token.write(to: file, options: [.atomic])
+    guard let token,
+      let data = try? PropertyListEncoder().encode(Saved(listingRules: PhotoKitLibrary.listingRules, token: token))
+    else { return forget() }
+    try? data.write(to: file, options: [.atomic])
   }
 
   func forget() {
