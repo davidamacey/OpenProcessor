@@ -109,14 +109,18 @@ def send_step(
     return ('send_to_workspace', send)
 
 
+def has_rejected_region(api: LiveApi, prefix: str) -> bool:
+    """A rejected item that carries a reason: the screen's reason label is what the data test reads."""
+    page = api.get(f'{prefix}/review/regions?region_status={REJECTED}&limit=50')
+    return any(row.get('region_rejection_reason') for row in page.get('items') or ())
+
+
 def region_step(api: LiveApi, prefix: str, wait_region: Callable[[], None]) -> Step:
     """The region stage over the items the send brought, then one region that reads `verify_rejected`
     (`wait_region` returns when the region worker has nothing left)."""
 
     def rejected() -> bool:
-        return bool(
-            api.get(f'{prefix}/review/regions?region_status={REJECTED}&limit=1').get('items')
-        )
+        return has_rejected_region(api, prefix)
 
     def reject_one() -> None:
         for query in ('box_state=proposed&', ''):  # a box still open, else one the verifier kept

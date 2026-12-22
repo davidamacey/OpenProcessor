@@ -78,6 +78,7 @@ sys.path.insert(0, str(REPO))
 import round_seed_workspace as workspace  # a sibling script, not a package
 from ch4_live_api import ApiError, LiveApi  # same
 from ch4_load_library import first_photo_ids  # same
+from round_seed_workspace import has_rejected_region  # same
 
 from scripts.datasets._common import FetchError
 from scripts.datasets.fetch_library_base import restore_exif
@@ -533,9 +534,7 @@ def missing_data(api: LiveApi, library: str, workspace: str) -> list[str]:
         (NO_REGION_PROFILE, lambda: api.get(f'{ws}/health').get('region_profile')),
         (
             'the workspace has no region the verifier rejected',
-            lambda: api.get(f'{ws}/review/regions?region_status=verify_rejected&limit=1').get(
-                'items'
-            ),
+            lambda: has_rejected_region(api, ws),
         ),
     ]
     return [text for text, probe in probes if not probe()]

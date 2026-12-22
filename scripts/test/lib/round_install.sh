@@ -154,8 +154,9 @@ _words() { printf '%q ' "$@"; }
 # A call of a function of lib/v070_snapshot.sh as a step's script text (no `set -e`: its exit 3 is an answer).
 _v070_call() { printf 'source scripts/test/lib/v070_snapshot.sh && %s' "$(_words "$@")"; }
 
+# The 0.7.0 installer's own --gpu-plan key of the engine is `triton`: it refuses any newer name.
 _v070_old_args() {
-    printf -- '--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base %s --gpu-plan frame_engine=%s,vlm=%s,trainer=%s' \
+    printf -- '--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base %s --gpu-plan triton=%s,vlm=%s,trainer=%s' \
         "$V070_BASE" "$V070_GPU" "$V070_GPU" "$V070_GPU"
 }
 
