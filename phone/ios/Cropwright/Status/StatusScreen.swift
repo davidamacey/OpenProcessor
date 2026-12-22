@@ -6,6 +6,8 @@ import SwiftUI
 struct StatusCard: View {
   let controller: BackupController
   let space: SpaceController?
+  /// A sentence the screen already shows above the card; the card does not say it again.
+  var shownAbove: String?
 
   var body: some View {
     Section {
@@ -39,7 +41,7 @@ struct StatusCard: View {
           .accessibilityElement(children: .combine)
           .accessibilityIdentifier("status.server")
       }
-      if let sentence = controller.tracker.lastError {
+      if let sentence = controller.tracker.lastError, sentence != shownAbove {
         Label {
           Text(verbatim: sentence)
         } icon: {

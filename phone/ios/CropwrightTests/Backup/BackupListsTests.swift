@@ -33,6 +33,35 @@ import Testing
     #expect(Set(seen).count == 7, "no repeats")
   }
 
+  @Test func aFailedPassKeepsTheListAndCountsThatCannotBeReadAreNoSpinnerForEver() {
+    let held = BackupStatus(backedUp: 2, onServer: 0, waiting: 1, failed: 0)
+    let none = BackupStatus(backedUp: 0, onServer: 0, waiting: 0, failed: 0)
+    func content(_ phase: BackupController.Phase, _ status: BackupStatus?, read: Bool = true) -> BackupContent {
+      BackupContent.of(canRead: true, phase: phase, status: status, statusRead: read)
+    }
+    #expect(content(.failed("No."), held) == .list(failure: "No."))
+    #expect(content(.failed("No."), none) == .list(failure: "No."), "zero counts are held counts")
+    #expect(content(.failed("No."), nil) == .unavailable("No."))
+    #expect(content(.idle, nil) == .unavailable(nil), "read and not held: not a spinner")
+    #expect(content(.idle, nil, read: false) == .loading)
+    #expect(content(.running, nil) == .loading)
+    #expect(content(.running, none) == .loading)
+    #expect(content(.finished, none) == .empty)
+    #expect(content(.finished, held) == .list(failure: nil))
+  }
+
+  @Test func aFailedFileSaysWhenItIsTriedAgainOnlyWhileThatIsAhead() {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    func next(_ retryAt: Int64) -> String? {
+      let failure = BackupFailure(
+        localRef: "a", kind: .photo, stage: .upload, code: "server", sentence: nil, attempts: 1, retryAt: retryAt)
+      return FailureWords.nextTry(of: failure, now: now)
+    }
+    #expect(next(1_000_060)?.hasPrefix("Tries again at ") == true)
+    #expect(next(1_000_000) == nil)
+    #expect(next(0) == nil)
+  }
+
   @Test func theWordsSayHowManyAndHowBigAndWhenTheSizeIsNotKnownYet() {
     let sized = BackupWords.left(count: 1240, bytes: 18_400_000_000, unsized: 0)
     #expect(sized.contains("1,240 photos and videos"))

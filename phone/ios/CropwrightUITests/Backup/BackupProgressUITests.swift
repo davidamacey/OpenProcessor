@@ -65,8 +65,29 @@ final class BackupProgressUITests: CropwrightUITestCase {
     expectation(for: counted, evaluatedWith: failed)
     waitForExpectations(timeout: 30)
     failed.tap()
-    let row = app.staticTexts["This photo is not available to phones."].firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 10), "the served sentence is listed")
+    let row = element(app, "backup.failed.row")
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    XCTAssertTrue(row.label.contains("This photo is not available to phones."), "the served sentence: \(row.label)")
+    let kinds = ["Photo, ", "Live Photo video, ", "Video, ", "Edit, "]
+    XCTAssertTrue(kinds.contains { row.label.hasPrefix($0) }, "which file it is: \(row.label)")
+    XCTAssertTrue(row.label.contains("Tries again at "), "when it is tried again: \(row.label)")
+  }
+
+  func testAFailedPassKeepsTheCountsAndBackUpNowOnScreen() {
+    let app = openBackup(["-stub", "refusing", "-stub-stage", "register", "-stub-start", "tabs"])
+    XCTAssertTrue(element(app, "backup.error").waitForExistence(timeout: 30), "why it stopped")
+    XCTAssertTrue(element(app, "backup.count.failed").waitForExistence(timeout: 10), "the counts stay")
+    XCTAssertTrue(element(app, "backup.now").exists)
+  }
+
+  func testTheWaitingListFollowsTheCountAsFilesGoUp() {
+    let app = openBackup(BackupStub.full + ["-stub-upload-hold", "15"])
+    XCTAssertTrue(element(app, "backup.activity").waitForExistence(timeout: 30), "the pass of the launch")
+    let waiting = element(app, "backup.count.waiting")
+    XCTAssertTrue(waiting.waitForExistence(timeout: 30))
+    waiting.tap()
+    XCTAssertTrue(element(app, "backup.left.row").waitForExistence(timeout: 10), "the files on their way")
+    XCTAssertTrue(element(app, "backup.left.empty").waitForExistence(timeout: 60), "they left the list")
   }
 
   func testTheEmptyStateOffersBackUpNow() {
