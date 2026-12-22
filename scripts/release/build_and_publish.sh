@@ -69,6 +69,8 @@ TRIVY_TIMEOUT="${TRIVY_TIMEOUT:-30m}"
 ALLOWLIST_FILE="${TRIVY_ALLOWLIST_FILE:-$SCRIPT_DIR/trivy-allowlist.txt}"
 LOCK_FILE="${IMAGES_LOCK_FILE:-$REPO_ROOT/images.lock}"
 BUDGETS_FILE="${IMAGE_BUDGETS_FILE:-$SCRIPT_DIR/image_budgets.tsv}"
+# the size of every image layer measured so far (image_footprint.py --layer-cache)
+LAYER_CACHE_FILE="${IMAGE_LAYER_CACHE_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/openprocessor/image_layers.tsv}"
 LOCK_SUMS_FILE="${IMAGES_LOCK_SUMS_FILE:-${LOCK_FILE}.sha256}"
 if [[ "$(basename "$LOCK_SUMS_FILE")" == release-manifest.txt || "$(basename "$LOCK_FILE")" == release-manifest.txt ]]; then
     err "release-manifest.txt is the installer's file list; the release script never writes it"
@@ -636,7 +638,8 @@ check_size_budgets() {
         refs+=("${svc}=${BUILT_TAGS[$svc]}")
     done
     log "checking image sizes against $BUDGETS_FILE"
-    python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" "${refs[@]}" >&2 \
+    python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" \
+        --layer-cache "$LAYER_CACHE_FILE" "${refs[@]}" >&2 \
         || {
             warn "an image is over its size budget (or could not be measured); reported, the build goes on"; return 0
         }

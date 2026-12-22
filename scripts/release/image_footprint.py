@@ -11,6 +11,11 @@ in it lists `rootfs.diff_ids` in layer order, `manifest.json` lists the layer fi
 order, and each layer file's tar-header size is that layer's exact uncompressed size. The config's
 `history` (with its `empty_layer` flags) is never needed, so nothing is aligned by position.
 A layer is identified by its diff id, so two images that share a prefix share those layers.
+The diff id is the digest of the layer's uncompressed tar (OCI image config specification,
+https://github.com/opencontainers/image-spec/blob/main/config.md), so the size of a diff id never
+changes. An image is therefore saved only for layers no other saved image holds, the saves run side
+by side (dockerd writes one save on one core), and with `--layer-cache FILE` a layer measured in an
+earlier run is not measured again: an image whose layers are all known needs `docker image inspect` only.
 With `--registry HOST:PORT` the compressed (pulled) size of each layer comes from the layer
 descriptors of the image's manifest in that registry (OCI image manifest spec; registry HTTP API
 v2), matched to the diff ids by position in the config.
@@ -28,14 +33,17 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import dataclasses
 import http.client
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 from pathlib import Path
 from typing import IO
@@ -44,6 +52,8 @@ from typing import IO
 EXIT_OVER_BUDGET = 1
 EXIT_ERROR = 2
 _JSON_BLOB_LIMIT = 1 << 20  # config, manifest and index blobs are far smaller than a layer
+_SAVE_JOBS = 6  # `docker save` runs at a time
+_CACHE_ROW = re.compile(r'(sha256:[0-9a-f]{64})\t(\d+)\n')
 
 
 class FootprintError(Exception):
@@ -127,12 +137,80 @@ def _save(ref: str, docker_bin: str, timeout: float) -> list[tuple[str, int]]:
     return layers
 
 
+def _diff_ids(ref: str, docker_bin: str) -> list[str]:
+    run = subprocess.run(  # nosec B603  fixed argv list, no shell
+        [docker_bin, 'image', 'inspect', '--format', '{{json .RootFS.Layers}}', ref],
+        capture_output=True, text=True, check=False, timeout=120,
+    )  # fmt: skip
+    if run.returncode != 0:
+        raise FootprintError(f'{ref}: docker image inspect failed: {run.stderr.strip()}')
+    try:
+        ids = json.loads(run.stdout)
+    except ValueError as exc:
+        raise FootprintError(f'{ref}: docker image inspect gave no layer list: {exc}') from exc
+    return list(ids or [])
+
+
+def read_layer_cache(path: Path) -> dict[str, int]:
+    """{diff id: uncompressed bytes} of the whole rows; anything else in the file is measured again."""
+    if not path.exists():
+        return {}
+    rows = path.read_text(errors='replace').splitlines(keepends=True)
+    return {m[1]: int(m[2]) for m in map(_CACHE_ROW.fullmatch, rows) if m}
+
+
+def write_layer_cache(path: Path, sizes: dict[str, int]) -> None:
+    """Replace the file in one step, so a reader never sees half a row. Two writers at once can lose
+    a row, which costs a measurement, never a wrong size."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = ''.join(f'{d}\t{s}\n' for d, s in sorted({**read_layer_cache(path), **sizes}.items()))
+    with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False) as tmp:
+        tmp.write(rows)
+    Path(tmp.name).replace(path)
+
+
+def _to_save(diff_ids: dict[str, list[str]], known: dict[str, int]) -> list[str]:
+    """The images that must be saved for every layer to be known: one whose unknown layers are all in
+    the other images on the list is dropped, the smallest first."""
+    missing = {ref: set(ids) - known.keys() for ref, ids in diff_ids.items()}
+    chosen = {ref: ids for ref, ids in missing.items() if ids}
+    for ref in sorted(chosen, key=lambda r: len(diff_ids[r])):
+        others = set().union(*(ids for other, ids in chosen.items() if other != ref))
+        if chosen[ref] <= others:
+            del chosen[ref]
+    return list(chosen)
+
+
+def layer_sizes(
+    refs: list[str], *, docker_bin: str, timeout: float, layer_cache: Path | None
+) -> dict[str, list[tuple[str, int]]]:
+    """{ref: [(diff id, uncompressed bytes)]}, bottom first."""
+    diff_ids = {ref: _diff_ids(ref, docker_bin) for ref in refs}
+    known = read_layer_cache(layer_cache) if layer_cache else {}
+    learned: dict[str, int] = {}
+    with concurrent.futures.ThreadPoolExecutor(_SAVE_JOBS) as pool:
+        saves = {pool.submit(_save, r, docker_bin, timeout): r for r in _to_save(diff_ids, known)}
+        try:
+            for done in concurrent.futures.as_completed(saves):
+                layers = done.result()
+                if [d for d, _ in layers] != diff_ids[saves[done]]:
+                    raise FootprintError(f'{saves[done]}: the image changed while it was measured')
+                learned.update(layers)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+            if layer_cache and learned:
+                write_layer_cache(layer_cache, learned)
+    sizes = {**known, **learned}
+    return {ref: [(d, sizes[d]) for d in ids] for ref, ids in diff_ids.items()}
+
+
 def measure(
     refs: list[str],
     *,
     docker_bin: str = 'docker',
     timeout: float = 1800.0,
     compressed: dict[str, int] | None = None,
+    layer_cache: Path | None = None,
 ) -> Report:
     """Measure the images in order; each image's `new` counts only layers not seen before it.
 
@@ -142,8 +220,9 @@ def measure(
     images: list[ImageSize] = []
     distinct = 0
     comp_distinct = 0
+    measured = layer_sizes(refs, docker_bin=docker_bin, timeout=timeout, layer_cache=layer_cache)
     for ref in refs:
-        layers = _save(ref, docker_bin, timeout)
+        layers = measured[ref]
         item = ImageSize(ref=ref, layers=layers, size=sum(s for _, s in layers))
         if compressed is not None:
             item.compressed = sum(compressed.get(d, 0) for d, _ in layers)
@@ -494,6 +573,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar='FILE',
         help='size budgets (key, parent, max bytes); exit 1 on any image over its bar',
     )
+    ap.add_argument(
+        '--layer-cache',
+        type=Path,
+        metavar='FILE',
+        help='keep the size of every measured layer here (diff id, bytes) and do not measure it again',
+    )
     ap.add_argument('--json', action='store_true', help='print JSON instead of the text table')
     args = ap.parse_args(_glue_suffix(sys.argv[1:] if argv is None else argv))
     try:
@@ -508,7 +593,11 @@ def main(argv: list[str] | None = None) -> int:
                     registry_sizes(args.registry, ref, timeout=min(args.timeout, 120.0))
                 )
         report = measure(
-            refs, docker_bin=args.docker_bin, timeout=args.timeout, compressed=compressed
+            refs,
+            docker_bin=args.docker_bin,
+            timeout=args.timeout,
+            compressed=compressed,
+            layer_cache=args.layer_cache,
         )
         breaches = check_budgets(report, keys, load_budgets(args.budgets)) if args.budgets else []
     except FootprintError as exc:

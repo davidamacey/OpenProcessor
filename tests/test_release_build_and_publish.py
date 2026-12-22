@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.release.test_image_footprint import make_save
+from tests.release.test_image_footprint import diff_id, make_save
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -119,6 +119,7 @@ case "$1" in
     image)
         case "$2" in
             inspect)
+                [[ "$*" != *RootFS.Layers* ]] || {{ echo '["{diff_id('only-layer')}"]'; exit 0; }}
                 # last arg is the tag; fabricate a stable digest from it
                 tag="${{@: -1}}"
                 digest=$(printf '%s' "$tag" | sha256sum | cut -d' ' -f1)
@@ -140,6 +141,7 @@ def _run(sandbox: Path, fake_bin: Path, args: list[str], env_extra: dict[str, st
     env = os.environ.copy()
     env['PATH'] = f'{fake_bin}:{env["PATH"]}'
     env.pop('OP_IMAGE_NAMESPACE', None)
+    env['XDG_CACHE_HOME'] = str(sandbox.parent / 'cache')  # never the host's own caches
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
@@ -826,6 +828,18 @@ def test_a_full_build_reports_an_image_past_its_budget_and_goes_on(
     assert result.returncode == 0, result.stderr
     assert 'OVER BUDGET api' in result.stderr
     assert 'reported, the build goes on' in result.stderr
+
+
+def test_a_repeated_full_build_saves_no_image_whose_layers_were_measured(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    calls = tmp_path / 'docker_calls.log'
+    for saves in (1, 0):
+        calls.unlink(missing_ok=True)
+        result = _run(sandbox, fake_bin, ['--dry-run'])
+        assert result.returncode == 0, result.stderr
+        assert 'image sizes within budget' in result.stderr
+        assert len(re.findall(r'^save ', calls.read_text(), re.MULTILINE)) == saves
 
 
 def test_a_full_build_within_the_shipped_budgets_passes(sandbox: Path, fake_bin: Path) -> None:
