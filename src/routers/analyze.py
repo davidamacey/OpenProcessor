@@ -27,6 +27,7 @@ from src.services.analyze_pipeline import (
     query_plan_refusal,
     removed_flag_refusal,
 )
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -121,7 +122,7 @@ async def analyze_image(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError, RetryExhaustedError):
         raise
     except Exception as e:
         logger.error(f'Analysis failed for {filename}: {e}')
