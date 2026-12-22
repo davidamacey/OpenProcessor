@@ -164,6 +164,8 @@ def _shot(page: Page, path: Path, full_page: bool = False) -> None:
 
 
 def capture_swagger(page: Page, api: str, out: Path) -> None:
+    # `/docs` answers a signed-in caller only, and a browser has no session here
+    page.set_extra_http_headers(api_auth.headers_for(api))
     page.goto(f'{api}/docs', wait_until='networkidle')
     page.wait_for_selector('.opblock-tag')
     page.wait_for_timeout(4000)

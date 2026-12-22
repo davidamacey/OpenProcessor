@@ -131,6 +131,71 @@ STATES = {
 }
 
 
+# What a state reads besides being served by a backend of public data. `--needs` selects by these names.
+NEEDS = {
+    'project': '--project: a public project with ingested, clustered items',
+    'import': '--import-project: a project with a completed dataset import and locked items',
+    'config': 'coco-editors and coco-vlm-off (docs_screenshot_fixtures.py config)',
+    'throwaway': 'the cwlife- combine job and bulk runs (docs_screenshot_fixtures.py setup, bulk)',
+    'seeded-stack': 'data only the seeded stack is known to hold (--seeded)',
+    'life': 'LIFE_PROJECT, a throwaway wheel project no tool creates (developer-guide/screenshots.md)',
+    'sharing': 'the model-demo-owner and model-demo-consumer projects, which no tool creates',
+}
+
+_STATES_BY_NEED = {
+    'project': (
+        'projects-delete-dry-run',
+        'projects-copy-settings',
+        'combine-wizard',
+        'reprocess-dialog',
+        'prompt-pack-test',
+        'vlm-endpoint-editor',
+        'vlm-run-picker',
+        'resources-menu',
+        'clone-from-project',
+        'ingest-policy',
+        'audit',
+        'cluster-detail',
+        'assist-dialog',
+        'dataset-imports',
+        'prompt-packs-list',
+        'region-profiles-list',
+        'open-vocab-list',
+    ),
+    'import': ('import-job', 'import-job-actions', 'locked-item-badge', 'reprocess-served-scopes'),
+    'config': (
+        'prompt-pack-editor',
+        'region-profile-editor',
+        'vlm-endpoint-off',
+        'ingest-bulk-panel',
+    ),
+    'throwaway': ('combine-job', 'ingest-bulk-run', 'ingest-bulk-failures'),
+    'seeded-stack': (
+        'review-regions-multibox',
+        'box-editor',
+        'region-profile-test',
+        'import-wizard',
+        'run-results-confusion',
+    ),
+    'life': (
+        'wheels-inventory-card',
+        'region-gallery-boxes',
+        'region-profile-testable',
+        'segmenter-prompt-check',
+        'ingest-policy-preview',
+        'open-vocab-editor',
+        'open-vocab-test',
+        'region-stage-panel',
+        'ingest-sources-panel',
+        'ingest-source-card',
+        'dashboard-embedding',
+        'crop-embedding-row',
+    ),
+    'sharing': ('models-sharing', 'models-unshare-force'),
+}
+STATE_NEEDS = {name: need for need, names in _STATES_BY_NEED.items() for name in names}
+
+
 # The states the seeded stack (docs_screenshots/seed.py) can produce on its own, in one run.
 SEEDED_STATES = (
     'prompt-pack-editor',

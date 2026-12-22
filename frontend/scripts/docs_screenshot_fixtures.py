@@ -3,15 +3,20 @@
 
 The capture script (`capture_docs_screenshots.py`) is read-only by
 construction. A few slots show a state that only exists after a write
-(a combine job, a paused project, an editable prompt pack / region
-profile). Those writes happen here, and ONLY against projects whose slug
-starts with `cwlife-` (every write asserts the prefix first; a combine
-may only read `default` or `cwlife-` sources and writes a `cwlife-`
-target). `teardown` deletes every `cwlife-` project and waits for the
-asynchronous delete to finish.
+(a combine job, a paused project, a bulk run). Those writes happen here,
+and ONLY against projects whose slug starts with `cwlife-` (every write
+asserts the prefix first; a combine may only read `default` or `cwlife-`
+sources and writes a `cwlife-` target). `teardown` deletes every `cwlife-`
+project and waits for the asynchronous delete to finish. `setup` and `bulk`
+print the `export` lines the capture reads, and both may run again.
 
     python3 frontend/scripts/docs_screenshot_fixtures.py setup    --base-url http://localhost:5184
     python3 frontend/scripts/docs_screenshot_fixtures.py teardown --base-url http://localhost:5184
+
+The one exception to the prefix is `config`: it makes the two public projects
+of the config-editor and VLM-off slots, `coco-editors` and `coco-vlm-off`
+(docs_screenshots/seed.py), when the backend does not hold them. `slugs` only
+reads: it prints the project slugs that match a pattern, for `--public-projects`.
 
 `bulk` sets up the slots of the large-folder ingest guide. It needs a folder of
 PUBLIC images that the API container can read (`--folder`, a container path) and
@@ -26,13 +31,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
 
-from docs_screenshots import signin
+from docs_screenshots import seed, signin
+from docs_screenshots.ctx import EDITORS_PROJECT, VLM_OFF_PROJECT
 
 
 PREFIX = 'cwlife-'
@@ -41,10 +48,7 @@ API = '/curation'
 # slug -> why it exists
 SRC = 'cwlife-src'  # empty combine source
 PAUSED = 'cwlife-paused'  # shows the paused chip on /projects
-EDITORS = 'cwlife-editors'  # holds the editable prompt pack + region profile
-MERGED = 'cwlife-merged'  # combine target
-PACK_NAME = 'cwlife_pack'
-PROFILE_NAME = 'cwlife_profile'
+MERGED = 'cwlife-merged'  # combine targets: cwlife-merged-<epoch>
 
 
 def call(base: str, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
@@ -107,29 +111,17 @@ def wait_active(base: str, slug: str) -> None:
 
 
 def setup(base: str) -> None:
-    for slug, name in ((SRC, 'cwlife-src'), (PAUSED, 'cwlife-paused'), (EDITORS, 'cwlife-editors')):
-        create_project(base, slug, name)
-        wait_active(base, slug)
-    write(base, 'POST', PAUSED, '/pause', {})
-    write(
-        base,
-        'POST',
-        EDITORS,
-        '/prompt_packs/generic_item_v1/clone',
-        {'new_name': PACK_NAME, 'source': 'builtin'},
-    )
-    write(
-        base,
-        'POST',
-        EDITORS,
-        '/region_profiles/license_plate/clone',
-        {'new_name': PROFILE_NAME, 'source': 'registered'},
-    )
-    # Combine only `default` / `cwlife-` sources into a `cwlife-` target.
+    for slug in (SRC, PAUSED):
+        _ensure(base, slug)
+    status, out = call(base, 'GET', f'/projects/{PAUSED}')
+    if out.get('project', out).get('status') != 'paused':
+        write(base, 'POST', PAUSED, '/pause', {})
+    # Combine only `default` / `cwlife-` sources into a new `cwlife-` target.
+    merged = f'{MERGED}-{int(time.time())}'
     sources = [{'project': 'default'}, {'project': SRC}]
     assert all(s['project'] == 'default' or s['project'].startswith(PREFIX) for s in sources)
-    assert_cwlife(MERGED)
-    body = {'sources': sources, 'target': {'slug': MERGED, 'display_name': 'cwlife-merged'}}
+    assert_cwlife(merged)
+    body = {'sources': sources, 'target': {'slug': merged, 'display_name': merged}}
     status, prev = call(base, 'POST', '/projects/combine/preview', body)  # read-only
     if status >= 300 or not prev.get('ok'):
         sys.exit(f'combine preview refused: {json.dumps(prev)[:300]}')
@@ -139,6 +131,24 @@ def setup(base: str) -> None:
     print(f'  POST /projects/combine -> {status} {json.dumps(out)[:200]}')
     if status >= 300:
         sys.exit('combine failed')
+    print(f'export COMBINE_JOB_ID={out["job_id"]}')
+
+
+def config(base: str) -> None:
+    """The two public projects of the config-editor and VLM-off slots, when missing."""
+    calls = seed.make_call(base)
+    for slug, make in ((EDITORS_PROJECT, seed.seed_editors), (VLM_OFF_PROJECT, seed.seed_vlm_off)):
+        status, _ = call(base, 'GET', f'/projects/{slug}')
+        if status == 404:
+            make(calls)
+
+
+def slugs(base: str, pattern: str) -> None:
+    status, out = call(base, 'GET', '/projects?include_archived=true')
+    if status >= 300:
+        sys.exit(f'failed: {out}')
+    match = re.compile(pattern)
+    print(','.join(p['slug'] for p in out['projects'] if match.fullmatch(p['slug'])))
 
 
 def _ensure(base: str, slug: str) -> None:
@@ -167,7 +177,21 @@ def bulk(base: str, folder: str, container: str) -> None:
         {'folder': folder, 'batch_size': 8, 'concurrency': 2},
     )  # slow enough to catch mid-run
     _ensure(base, BULK_FAIL)
-    root = f'/var/lib/openprocessor/projects/{BULK_FAIL}/uploads'
+    # the folder this backend keeps its projects under (OP_PROJECTS_DATA_ROOT; unset: ./data/projects in /app)
+    projects_root = subprocess.run(
+        [
+            'docker',
+            'exec',
+            container,
+            'sh',
+            '-c',
+            'echo "${OP_PROJECTS_DATA_ROOT:-/app/data/projects}"',
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    root = f'{projects_root}/{BULK_FAIL}/uploads'
     listing = subprocess.run(
         ['docker', 'exec', container, 'sh', '-c', f'ls {folder} | head -n 10'],
         check=True,
@@ -219,17 +243,22 @@ def teardown(base: str) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('command', choices=['setup', 'teardown', 'bulk'])
+    ap.add_argument('command', choices=['setup', 'teardown', 'bulk', 'config', 'slugs'])
     ap.add_argument('--base-url', required=True)
     ap.add_argument('--folder', help='bulk: a container path holding public images')
     ap.add_argument('--container', help='bulk: the API container name')
+    ap.add_argument('--match', help='slugs: a regular expression a whole slug must match')
     a = ap.parse_args()
     if a.command == 'bulk':
         if not (a.folder and a.container):
             sys.exit('bulk needs --folder and --container')
         bulk(a.base_url, a.folder, a.container)
+    elif a.command == 'slugs':
+        if not a.match:
+            sys.exit('slugs needs --match')
+        slugs(a.base_url, a.match)
     else:
-        (setup if a.command == 'setup' else teardown)(a.base_url)
+        {'setup': setup, 'teardown': teardown, 'config': config}[a.command](a.base_url)
 
 
 if __name__ == '__main__':

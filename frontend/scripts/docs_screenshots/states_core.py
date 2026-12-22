@@ -16,7 +16,6 @@ from docs_screenshots.ctx import (
     EDITORS_PROJECT,
     IMPORT_PREVIEW_PATH,
     IMPORT_PROJECT,
-    MAIN_PROJECT,
     PACK_NAME,
     PROFILE_NAME,
     SHARE_MODEL,
@@ -256,10 +255,10 @@ def state_import_wizard(page, ctx: Ctx) -> None:
 
 
 def state_import_job(page, ctx: Ctx) -> None:
-    jobs = api_get(ctx.base, f'/curation/projects/{IMPORT_PROJECT}/datasets/imports')['items']
+    jobs = api_get(ctx.base, f'/curation/projects/{ctx.import_project}/datasets/imports')['items']
     jid = next(j['import_id'] for j in jobs if j['status'].startswith('completed'))
     page.goto(
-        f'{ctx.base}/p/{IMPORT_PROJECT}/datasets/imports/{jid}',
+        f'{ctx.base}/p/{ctx.import_project}/datasets/imports/{jid}',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
@@ -357,9 +356,7 @@ def state_models_unshare_force(page, ctx: Ctx) -> None:
 
 def state_vlm_run_picker(page, ctx: Ctx) -> None:
     """The assist bar expanded with the per-run VLM select opened; no run is started."""
-    page.goto(
-        f'{ctx.base}/p/{MAIN_PROJECT}/dashboard', wait_until='domcontentloaded', timeout=30_000
-    )
+    page.goto(ctx.url('/dashboard'), wait_until='domcontentloaded', timeout=30_000)
     page.get_by_role('button', name=re.compile('assist:')).first.click()
     page.wait_for_selector("[data-testid='vlm-run-picker']", timeout=15_000)
     page.get_by_role('heading', name='Dashboard').click()  # close the class list

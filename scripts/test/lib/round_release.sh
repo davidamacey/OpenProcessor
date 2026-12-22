@@ -182,18 +182,43 @@ tier_leak_check_small() { _leak_check "$SMALL_PROJECT" "$SMALL_BASE" "$SMALL_GPU
 
 # -- screenshots and the owner's stack --------------------------------------------------------------------------
 
-# Public data only: the seed library and workspace of the fresh install. The Cropwright docs pages include the
-# administrator's, so they are opened as the round's owner. The pages of the app are read by the demo account the
-# accounts kit made (the script refuses an owner session); its password goes through a file of mode 600.
+# The needs of the docs states this install meets (frontend/scripts/docs_screenshots/registry.py, which names each
+# need): the seeded workspace (its pages and its own dataset import), the two config projects and the throwaway
+# fixtures the steps below make. The capture lists every state of the other needs as not captured.
+SHOTS_NEEDS=(project import config throwaway)
+# The projects of the fresh install that the round itself made from public data; the pages that list every project
+# are refused (and the step fails) while the install holds any other.
+# (cmp-s1-*: the comparison libraries a speed run leaves, on the COCO set s1).
+SHOTS_PUBLIC='default|r3-.+|wheels|coco-editors|coco-vlm-off|cwlife-.+|b-[0-9a-f]{6}-coco-val|cmp-s1-.+'
+
+# _shots_fixtures TAIL ARG...: script text of docs_screenshot_fixtures.py ARG... against the fresh install, its `export`
+# lines kept for the capture that follows. TAIL is more arguments as script text, read when the step runs.
+_shots_fixtures() {
+    local tail=$1
+    shift
+    printf 'set -eu; out=$(%s%s); printf "%%s\\n" "$out"; sed -n "/^export /p" <<< "$out" >> %q' \
+        "$(with_key op-r3-inst frontend/e2e/.venv/bin/python frontend/scripts/docs_screenshot_fixtures.py "$@" \
+            --base-url "$(inst_url)")" "$tail" "$OUT/shots/fixtures.env"
+}
+
+# Public data only: the seed library and workspace of the fresh install. A project is opened only by its members and
+# the round's owner made both, so the owner's session takes the app pictures too (a generated account; --round-install).
+# The app pictures come first: the fixtures add projects that would show in their switchers.
 _release_shots_steps() {
-    local shots="$OUT/shots" python=frontend/e2e/.venv/bin/python state="$OUT/seed/accounts/state/people.json" password
+    local shots="$OUT/shots" python=frontend/e2e/.venv/bin/python keys env_file="$OUT/shots/fixtures.env"
     local -a ca=()
     mapfile -t ca < <(inst_ca_env)
-    password="$(keys_dir op-r3-inst)/demo.password"
-    step_sh cropwright 3600 "$(with_owner op-r3-inst env "${ca[@]}" "$python" frontend/scripts/capture_docs_screenshots.py --base-url "$(inst_cw_url)" \
-        --project "$SEED_WORKSPACE" --public-projects "$SEED_LIBRARY,$SEED_WORKSPACE" --out "$shots/cropwright")"
-    step_sh app 3600 "set -eu; umask 077; jq -er .people.b.password $(printf '%q' "$state") > $(printf '%q' "$password"); exec $python frontend/scripts/capture_user_screenshots.py --base-url $(printf '%q' "$(inst_cw_url)") --email \"\$(jq -er .people.b.email $(printf '%q' "$state"))\" --password-file $(printf '%q' "$password") --library $SEED_LIBRARY --workspace $SEED_WORKSPACE --out $(printf '%q' "$shots/app") --insecure"
-    step_sh backend 3600 "$(with_key op-r3-inst "$python" scripts/docs/capture_backend_screens.py capture --api "$(inst_url)" --round-install-base "$INST_BASE" --out "$shots/backend")"
+    keys=$(keys_dir op-r3-inst)
+    step_sh app 3600 "exec $python frontend/scripts/capture_user_screenshots.py --base-url $(printf '%q' "$(inst_cw_url)") --email \"\$(< $(printf '%q' "$keys/owner.email"))\" --password-file $(printf '%q' "$keys/owner.password") --library $SEED_LIBRARY --workspace $SEED_WORKSPACE --out $(printf '%q' "$shots/app") --insecure --round-install"
+    step_sh fixtures-reset 60 "mkdir -p $(printf '%q' "$shots") && : > $(printf '%q' "$env_file")"
+    step_sh fixtures-config 900 "$(_shots_fixtures '' config)"
+    step_sh fixtures-combine 900 "$(_shots_fixtures '' setup)"
+    # last: the bulk run is pictured while it runs
+    step_sh fixtures-bulk 900 "container=\$(docker ps -q --filter label=com.docker.compose.project=op-r3-inst --filter label=com.docker.compose.service=api-py); [[ -n \$container ]] || { echo 'no api-py container of op-r3-inst' >&2; exit 1; }; $(_shots_fixtures '--container "$container"' bulk --folder /data/seed/library)"
+    step_sh cropwright 3600 "set -eu; source $(printf '%q' "$env_file"); public=\$($(with_key op-r3-inst "$python" frontend/scripts/docs_screenshot_fixtures.py slugs --base-url "$(inst_url)" --match "$SHOTS_PUBLIC")); $(with_owner op-r3-inst env "${ca[@]}" "$python" frontend/scripts/capture_docs_screenshots.py --base-url "$(inst_cw_url)" \
+        --needs "${SHOTS_NEEDS[@]}" --project "$SEED_WORKSPACE" --import-project "$SEED_WORKSPACE" --out "$shots/cropwright") --public-projects \"\$public\""
+    # MLflow is the trainer tier's (port base + 9); the install runs no Prometheus or Grafana
+    step_sh backend 3600 "$(with_key op-r3-inst "$python" scripts/docs/capture_backend_screens.py capture --api "$(inst_url)" --mlflow "http://127.0.0.1:$((INST_BASE + 9))" --round-install-base "$INST_BASE" --out "$shots/backend")"
     step_sh hero 900 "$(with_key op-r3-inst "$PY" scripts/docs/render_detect_hero.py --api "$(inst_url)" --out "$shots/hero")"
     stepn hero-check 600 "$PY" scripts/docs/render_detect_hero.py --check "$shots/hero"
 }
