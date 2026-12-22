@@ -19,6 +19,7 @@
 #                     git-ignored; scripts/test/test_inputs.env.example names each). Never executed. It must not set
 #                     OP_API_KEY: the round makes the owner key of each install and stack itself. Optional inputs of the
 #                     acceptance run: OP_R3_VIDEO_DIR, OP_R3_VLM_ID, OP_R3_METRICS_URL (each turns one phase on).
+#                     A `release-*` set requires OP_R3_VLM_ID: the preflight refuses the set without it.
 #   --only TIERS      only these tiers (comma list), plus the builds and stacks they need
 #   --set NAME        only the tiers of a named set (the `[sets]` table of scripts/test/tiers.toml); not with --only
 #   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by

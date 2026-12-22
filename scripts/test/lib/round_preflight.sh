@@ -110,6 +110,10 @@ pf_inputs() {
         # the scan cache is written by the round: it need not exist yet
         [[ $name == OP_R3_SCAN_CACHE ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
     done
+    # Without it the acceptance run leaves these two phases out by name (_acceptance_omit); a release set requires them.
+    if [[ $SET_NAME == release-* ]] && tier_selected acceptance && [[ -z $(input_value OP_R3_VLM_ID) ]]; then
+        pf_fail "set $SET_NAME requires the acceptance phases vlm_switch and vlm_live: set OP_R3_VLM_ID (a catalog VLM id) in $INPUTS_FILE"
+    fi
     local tier need
     while IFS= read -r tier; do
         tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] || continue
