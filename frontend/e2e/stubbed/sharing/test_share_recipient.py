@@ -4,6 +4,7 @@ a partner's library. What the person may do is only what the stub's flags say.""
 
 from __future__ import annotations
 
+import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_write
 from playwright.sync_api import expect
@@ -111,6 +112,17 @@ def test_a_contributor_adds_from_this_device_and_from_their_library(stub, page, 
     assert (kind, what) == ('POST', 'copy')
     assert body['image_ids'] == ['own-2024-06']
     assert body['from_project']
+
+
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_a_video_added_by_someone_shows_its_length_above_their_name(stub, page, app_url, viewport):
+    s = serve_recipient(stub)
+    s.photos[0].update(media_kind='video', duration_s=65)
+    _open(page, app_url, ALBUM, 'video-badge', viewport)
+    tile = page.get_by_test_id('shared-tile').first
+    length = tile.get_by_test_id('video-badge').bounding_box()
+    name = tile.get_by_test_id('added-by').bounding_box()
+    assert length['y'] + length['height'] <= name['y']
 
 
 def test_an_editor_arranges_edits_and_leaves(stub, page, app_url):
