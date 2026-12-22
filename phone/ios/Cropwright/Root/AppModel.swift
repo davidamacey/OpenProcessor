@@ -286,7 +286,6 @@ final class AppModel {
     phase = .connect
   }
 
-  // periphery:ignore - the Backup tab's "Connect again" button (lane v8-ios-tabs) calls it
   /// The server refused this iPhone's key, so there is nothing to ask of it: sign out here, and connect again.
   func reconnect() async {
     await signOut(force: true)

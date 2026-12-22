@@ -9,6 +9,7 @@ import OPPhoneCore
 ///     -stub-start connect|library|tabs        where the app starts (the state is seeded)
 ///     -stub-delay <seconds>                   hold each step, so its loading state can be seen
 ///     -stub-camera denied                     the code scanner meets a refused camera
+///     -stub-key revoked                       the Backup tab meets a server that refused this iPhone's key
 ///     -reset                                  forget the device, the settings and the stored address first
 struct StubLaunch: Equatable {
   enum Stage: String {
@@ -24,6 +25,7 @@ struct StubLaunch: Equatable {
   var start: Start
   var delay: TimeInterval
   var reset: Bool
+  var keyRevoked: Bool
 
   enum Scenario: String {
     case full, empty, refusing, offline
@@ -45,6 +47,7 @@ struct StubLaunch: Equatable {
     start = Self.value(of: "-stub-start", in: arguments).flatMap(Start.init) ?? .connect
     delay = Self.value(of: "-stub-delay", in: arguments).flatMap(TimeInterval.init) ?? 0
     reset = arguments.contains("-reset")
+    keyRevoked = Self.value(of: "-stub-key", in: arguments) == "revoked"
   }
 
   /// The word after `flag`, if there is one that is not itself a flag.

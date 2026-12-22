@@ -1,16 +1,30 @@
 import SwiftUI
 
 /// The Backup tab's status card: when the last backup finished, what the server says of this iPhone (its own
-/// words), the last error as it was served, and how much space freeing up has given back. The counts of
+/// words), the last error as it was served, how much space freeing up has given back, and Connect again when the
+/// server no longer takes this iPhone's key. The counts of
 /// backed-up, waiting and failing photos are the list below it.
 struct StatusCard: View {
+  @Environment(AppModel.self) private var model
   let controller: BackupController
   let space: SpaceController?
   /// A sentence the screen already shows above the card; the card does not say it again.
   var shownAbove: String?
 
+  /// The server refused this iPhone's key; in stub mode `-stub-key revoked` stands for that.
+  private var refusedKey: Bool { controller.needsReconnect || model.environment.stub?.keyRevoked == true }
+
   var body: some View {
     Section {
+      if refusedKey {
+        Label(
+          "Your server no longer accepts this iPhone. Connect again to go on backing up.",
+          systemImage: "person.crop.circle.badge.exclamationmark"
+        )
+        .foregroundStyle(.red)
+        Button("Connect again") { Task { await model.reconnect() } }
+          .accessibilityIdentifier("backup.reconnect")
+      }
       if let activity = controller.activity {
         ActivityRow(activity: activity)
       }
