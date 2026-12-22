@@ -37,7 +37,7 @@ from src.config.settings import TritonModelConfig
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import Awaitable, Callable, Collection, Iterable
 
     from src.clients.engine_control import EngineControl
 
@@ -53,8 +53,32 @@ LOADING_POLL_S = 0.5
 
 
 class _SyncClient(Protocol):
+    """What the sync path asks of a ``tritonclient.grpc`` client on the engine: ready and load here, the
+    index, statistics and unload through :class:`~src.clients.engine_control.SyncEngineControl` when a
+    ``make_room`` policy frees the card."""
+
     def is_model_ready(self, model_name: str, *, client_timeout: float) -> bool: ...
     def load_model(self, model_name: str, *, client_timeout: float) -> None: ...
+    def get_model_repository_index(self, *, as_json: bool, client_timeout: float) -> Any: ...
+    def get_inference_statistics(
+        self, model_name: str, *, as_json: bool, client_timeout: float
+    ) -> Any: ...
+    def unload_model(self, model_name: str, *, client_timeout: float) -> None: ...
+
+
+class MakeRoom(Protocol):
+    """Unload idle models so that ``wanted`` fits on the card; the names it unloaded, an empty list when
+    nothing more can go. A model of ``keep`` (the models of the caller's own job) is never unloaded.
+
+    Injected by the caller: this module never imports ``src.services``."""
+
+    async def __call__(self, wanted: str, keep: Collection[str]) -> list[str]: ...
+
+
+class MakeRoomSync(Protocol):
+    """:class:`MakeRoom` for the sync path (a worker thread)."""
+
+    def __call__(self, wanted: str, keep: Collection[str]) -> list[str]: ...
 
 
 def on_demand() -> bool:
@@ -109,9 +133,16 @@ def preloaded_models() -> frozenset[str] | None:
     return frozenset(names) if names else None
 
 
-def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:
+def ensure_loaded_sync(
+    client: _SyncClient,
+    model_name: str,
+    *,
+    keep: Collection[str] = (),
+    make_room: MakeRoomSync | None = None,
+) -> None:
     """``client`` is a sync ``tritonclient.grpc`` client on the engine (the caller picks its address
     with :func:`src.services.sync_model.engine_client`); both calls are bounded by ``client_timeout``."""
+    del keep, make_room  # the signature only: no policy is called yet
     if not loads_on_demand(model_name):
         return
     if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
@@ -147,9 +178,12 @@ async def is_ready(model_name: str) -> bool:
     return await EngineControl().is_ready(model_name)
 
 
-async def ensure_loaded(model_name: str) -> bool:
+async def ensure_loaded(
+    model_name: str, *, keep: Collection[str] = (), make_room: MakeRoom | None = None
+) -> bool:
     """Make ``model_name`` READY on the engine when it loads on demand (:func:`loads_on_demand`); every
     call is bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded."""
+    del keep, make_room  # the signature only: no policy is called yet
     if not loads_on_demand(model_name):
         return False
     # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
@@ -167,11 +201,21 @@ async def ensure_loaded(model_name: str) -> bool:
     return True
 
 
-async def load_unloaded(models: Iterable[str]) -> list[str]:
+async def load_unloaded(
+    models: Iterable[str], *, keep: Collection[str] = (), make_room: MakeRoom | None = None
+) -> list[str]:
     """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked for a
-    model that does not load on demand (:func:`loads_on_demand`). A load that fails raises."""
-    names = [n for n in dict.fromkeys(models) if loads_on_demand(n)]
-    return [name for name in names if await ensure_loaded(name)]
+    model that does not load on demand (:func:`loads_on_demand`). A load that fails raises.
+
+    ``make_room`` frees the card for a load that does not fit (:func:`ensure_loaded`); all of ``models``
+    and of ``keep`` stay on it, so one job never evicts its own models."""
+    wanted = list(dict.fromkeys(models))
+    held = (*keep, *wanted)
+    return [
+        name
+        for name in wanted
+        if loads_on_demand(name) and await ensure_loaded(name, keep=held, make_room=make_room)
+    ]
 
 
 async def call_reloading[T](
@@ -180,6 +224,8 @@ async def call_reloading[T](
     *,
     errors: tuple[type[Exception], ...],
     failed: Callable[[Any], bool],
+    keep: Collection[str] = (),
+    make_room: MakeRoom | None = None,
 ) -> T:
     """Run ``call``; when it fails (raises one of ``errors`` that ``failed`` accepts, or returns a
     result ``failed`` rejects) and one of ``models`` turns out not to be READY, load it and run
@@ -190,12 +236,13 @@ async def call_reloading[T](
     a photo that fails for any other reason fails once, as before. The second outcome, good or bad, is
     the call's. A load that fails raises its own error.
     """
+    wanted = tuple(models)
     try:
         result = await call()
     except errors as exc:
-        if not failed(exc) or not await load_unloaded(models):
+        if not failed(exc) or not await load_unloaded(wanted, keep=keep, make_room=make_room):
             raise
         return await call()
-    if failed(result) and await load_unloaded(models):
+    if failed(result) and await load_unloaded(wanted, keep=keep, make_room=make_room):
         return await call()
     return result

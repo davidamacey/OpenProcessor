@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
     import numpy as np
 
+    from src.clients.model_residency import _SyncClient
+
 #: ``client_timeout`` of a readiness read, of the index, config and statistics reads, of an unload
 #: (the engine waits for the calls that hold the model, bounded by its own grace) and of a load.
 READY_TIMEOUT_S: Final = 5.0
@@ -111,6 +113,40 @@ def _rows(index: dict[str, Any]) -> list[dict[str, str]]:
         {key: str(row.get(key) or '') for key in ('name', 'version', 'state', 'reason')}
         for row in index.get('models') or ()
     ]
+
+
+class SyncEngineControl:
+    """The index, statistics and unload calls of :class:`EngineControl` over a sync ``tritonclient``
+    client already connected to the engine, so the sync path makes room on the same engine it loads on.
+    The methods are coroutines to fit the one eviction policy, and block: run them on a thread of their own
+    (``asyncio.run`` on a worker thread)."""
+
+    def __init__(self, client: _SyncClient) -> None:
+        self._client = client
+
+    async def index(self) -> list[dict[str, str]]:
+        try:
+            answer = self._client.get_model_repository_index(
+                as_json=True, client_timeout=READ_TIMEOUT_S
+            )
+        except _failures() as exc:
+            raise _fail('index', '', exc) from exc
+        return _rows(answer)
+
+    async def statistics(self, name: str) -> dict[str, Any]:
+        try:
+            answer = self._client.get_inference_statistics(
+                name, as_json=True, client_timeout=READ_TIMEOUT_S
+            )
+        except _failures() as exc:
+            raise _fail('statistics', name, exc) from exc
+        return answer if isinstance(answer, dict) else {}
+
+    async def unload(self, name: str) -> None:
+        try:
+            self._client.unload_model(name, client_timeout=UNLOAD_TIMEOUT_S)
+        except _failures() as exc:
+            raise _fail('unload', name, exc) from exc
 
 
 class EngineControl:

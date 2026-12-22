@@ -295,3 +295,30 @@ async def serve_claims(
                 still_off.discard(name)
     report.off = tuple(sorted(still_off))
     return report
+
+
+class RoomControl(Protocol):
+    """What making room asks of the engine: :class:`~src.clients.engine_control.EngineControl`, or
+    :class:`~src.clients.engine_control.SyncEngineControl` on the sync path."""
+
+    async def index(self) -> list[dict[str, str]]: ...
+
+    async def statistics(self, name: str) -> dict[str, Any]: ...
+
+    async def unload(self, name: str) -> None:
+        """Raises :class:`~src.clients.engine_control.EngineControlError` when the engine refuses."""
+        ...
+
+
+async def make_room(
+    control: RoomControl,
+    wanted: str,
+    keep: Collection[str],
+    candidates: Collection[str],
+    *,
+    now: float,
+) -> list[str]:
+    """Unload one idle model of ``candidates`` so that ``wanted`` can be loaded; the names it unloaded.
+    No model is chosen yet."""
+    del control, wanted, keep, candidates, now  # the signature only
+    return []
