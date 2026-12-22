@@ -170,7 +170,7 @@ The frame engine's text branch adds two small models, `paddleocr_det_trt_uint8` 
 1.2 GB in that server at their one instance each, which is what they ship (2.4 GB at two; measured on an RTX A6000; their
 profiles are one detector image of up to 1920 pixels and 16 text lines of up to 2048 pixels per call). The plate
 detector and reader and the MobileCLIP text tower also ship one instance. The installer keeps these five at one
-whatever the GPU profile says; the whole `small` stack has not been measured.
+whatever the GPU profile says. What the `small` profile holds on a 12 GB card is under [12 GB cards](#12-gb-cards).
 
 ### Each model alone
 
@@ -262,7 +262,43 @@ The `small` profile is the installer's choice for a frame engine card with 11 to
 also drives a display gets it. It runs
 every model with one instance each and writes the engine's smaller sizes. A segmenter (about 2 GB) or the local VLM
 does not fit next to the frame engine on a 12 GB card; the installer's plan leaves them out or warns.
-The peak VRAM of the small profile on a 12 GB card has not been measured yet; the acceptance run for #42 records it in `docs/PERFORMANCE.md`.
+
+Measured on an RTX 3080 Ti (2026-12-22, a 0.8.0 build, `small` profile, no photo in flight): the card had 12,203 MiB free
+and the engine with no model loaded held 350 MiB.
+
+| Loaded | Engine process (MiB) |
+|---|---|
+| The library ingest set (the nine models loaded at start) | 6,762 |
+| and `pe_crop_encoder` | 7,772 |
+| and `yolov11_small_trt_end2end` | 8,230 |
+| and both `mobileclip2_s2` encoders | 8,722 |
+| and `plate_detector`, `plate_reader` | 9,038 |
+
+The set fits: with the engine's reserve of 1,024 MiB and a margin of 1,536 MiB it leaves 2,881 MiB. With the models
+of the last row 605 MiB are left. `yolo26_small_pose` did not load in this build, so its memory is not known. These
+are the loaded models at rest; the peak during an ingest is not measured yet.
+
+What each model takes from the card on that profile, by the engine's own account (weights and working memory):
+
+| Model | MiB |
+|---|---|
+| `paddleocr_det_trt_uint8` | 1,503 |
+| `pe_text_encoder` | 1,360 |
+| `paddleocr_rec_trt_uint8` | 1,163 |
+| `pe_image_encoder` | 1,014 |
+| `pe_crop_encoder` | 790 |
+| `yolo26_small_trt` | 468 |
+| `yolov11_small_trt_end2end` | 404 |
+| `scrfd_10g_bnkps_uint8` | 377 |
+| `mobileclip2_s2_text_encoder` | 254 |
+| `arcface_w600k_r50_uint8` | 233 |
+| `mobileclip2_s2_image_encoder` | 164 |
+| `plate_reader` | 119 |
+| `plate_detector` | 89 |
+| `facemesh_v2` | 44 |
+| `blendshape_v2` | 6 |
+
+An unloaded model gives its share back to the engine at once, but the process can hold part of it until a later load or unload.
 
 ## Segmenter
 
