@@ -605,8 +605,8 @@ class SendToProjectJobResult(LibraryResponse):
     n_classes_copied: int
     n_left_out_by_rules: int = Field(
         description=(
-            'Photos and videos left out of the send: by the library rules, or moved to the trash'
-            ' after the send was asked for.'
+            'Photos and videos left out of the send: by the library rules, or hidden or moved to'
+            ' the trash after the send was asked for.'
         )
     )
     n_video_stills_copied: int = Field(

@@ -87,6 +87,10 @@ def test_a_send_that_copied_everything_ends_as_completed(monkeypatch: pytest.Mon
     assert done['n_photos_failed'] == 0
 
 
+async def _none_hidden(_s: Any, _p: uuid.UUID, _keys: Sequence[int]) -> set[int]:
+    return set()
+
+
 def test_a_photo_trashed_after_the_request_is_not_sendable_at_the_copy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -101,6 +105,7 @@ def test_a_photo_trashed_after_the_request_is_not_sendable_at_the_copy(
 
     monkeypatch.setattr(send.query, 'library_scope', scope)
     monkeypatch.setattr(send, 'created_photo_keys', every_photo_kept)
+    monkeypatch.setattr(library_trash, 'hidden_of', _none_hidden)
     monkeypatch.setattr(library_trash, 'trashed_at_of', trashed)
 
     kept = asyncio.run(send.still_sendable(fake_session(), uuid.UUID(int=3), [1, 2, 3]))

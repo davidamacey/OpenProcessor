@@ -107,6 +107,6 @@ describe('SendDone', () => {
         .querySelector('[data-testid="send-done-left-out"]')!
         .textContent!.replace(/\s+/g, ' ')
         .trim(),
-    ).toBe('5 photos left out by your rules or moved to the trash.');
+    ).toBe('5 photos left out by your rules, or hidden or moved to the trash.');
   });
 });

@@ -84,8 +84,9 @@ def test_the_send_job_carries_the_created_clauses_of_the_library(
         return {}
 
     monkeypatch.setattr(send_to_project, 'run_send_job', job)
-    asyncio.run(send_to_project.run_library_send(fake_job_context('ctx')))
-    assert seen == [('ctx', send_to_project.still_sendable)]
+    ctx = SimpleNamespace(params={'send': _selection([]).to_params()})
+    asyncio.run(send_to_project.run_library_send(fake_job_context(ctx)))
+    assert seen == [(ctx, send_to_project.still_sendable)]
 
 
 def test_still_sendable_keeps_what_the_created_clauses_keep(
@@ -103,4 +104,42 @@ def test_still_sendable_keeps_what_the_created_clauses_keep(
     monkeypatch.setattr(send_to_project.query, 'library_scope', scope)
     monkeypatch.setattr(send_to_project, 'created_photo_keys', created)
     monkeypatch.setattr(library_trash, 'trashed_at_of', none_trashed)
+    monkeypatch.setattr(library_trash, 'hidden_of', _hidden(set()))
     assert asyncio.run(send_to_project.still_sendable(fake_session(), PROJECT, [1, 2, 3])) == [1, 3]
+
+
+def _hidden(now: set[int]) -> Any:
+    async def hidden_of(_s: Any, _p: uuid.UUID, keys: Sequence[int]) -> set[int]:
+        return now & set(keys)
+
+    return hidden_of
+
+
+def test_a_photo_hidden_after_the_request_stays_and_one_named_while_hidden_is_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def scope(_s: Any, _p: uuid.UUID, *, positions: bool) -> str:
+        return 'scope'
+
+    async def created(_s: Any, _scope: str, keys: Sequence[int]) -> list[int]:
+        return list(keys)
+
+    async def none_trashed(_s: Any, _p: uuid.UUID, _keys: Sequence[int]) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(send_to_project.query, 'library_scope', scope)
+    monkeypatch.setattr(send_to_project, 'created_photo_keys', created)
+    monkeypatch.setattr(library_trash, 'trashed_at_of', none_trashed)
+    monkeypatch.setattr(library_trash, 'hidden_of', _hidden({2, 3}))
+    kept: list[Any] = []
+
+    async def job(_ctx: Any, *, keep: Any = None) -> dict[str, Any]:
+        kept.append(await keep(fake_session(), PROJECT, [1, 2, 3]))
+        return {}
+
+    monkeypatch.setattr(send_to_project, 'run_send_job', job)
+    asked = SendSelection((1, 2, 3), include_items=False, existing_target=True, hidden_keys=(2,))
+    assert SendSelection.from_params(asked.to_params()) == asked
+    ctx = SimpleNamespace(params={'send': asked.to_params()})
+    asyncio.run(send_to_project.run_library_send(fake_job_context(ctx)))
+    assert kept == [[1, 2]]

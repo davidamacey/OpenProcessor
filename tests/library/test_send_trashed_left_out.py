@@ -88,6 +88,9 @@ def _world(
         asked.append(sorted(keys))
         return {k: NOW for k in keys if k in trashed}
 
+    async def hidden_of(_session: Any, _project: uuid.UUID, _keys: Sequence[int]) -> set[int]:
+        return set()
+
     async def video_keys_among(_session: Any, keys: Sequence[int]) -> tuple[int, ...]:
         return tuple(sorted(k for k in keys if k in videos))
 
@@ -99,6 +102,7 @@ def _world(
     monkeypatch.setattr(send.query, 'count_selection', count)
     monkeypatch.setattr(send.query, 'resolve_selection', walk)
     monkeypatch.setattr(library_trash, 'trashed_at_of', trashed_at_of)
+    monkeypatch.setattr(library_trash, 'hidden_of', hidden_of)
     return asked
 
 

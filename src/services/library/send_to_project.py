@@ -20,6 +20,7 @@ import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.db.repos import combine_reads, library_trash
@@ -52,7 +53,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Sequence
+    from collections.abc import Awaitable, Callable, Collection, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,6 +83,8 @@ class PhotosToSend:
     """Photos in the selection that are in the trash: never sent, whether named or matched."""
     video_keys: tuple[int, ...] = ()
     """The videos of the selection that may leave the library: their kept stills are what is sent."""
+    hidden_keys: tuple[int, ...] = ()
+    """Photos of ``keys`` that were hidden when the send was asked for (named on purpose: sent)."""
 
 
 @dataclass(frozen=True)
@@ -136,11 +139,13 @@ async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection
         sendable = [k for k in named if k not in trashed]
         eligible = await created_photo_keys(session, scope, sendable)
         videos = set(await video_keys_among(session, eligible))
+        hidden = await _hidden(session, project, eligible)
     return PhotosToSend(
         tuple(k for k in eligible if k not in videos),
         n_left_out_by_rules=len(sendable) - len(eligible),
         n_left_out_trashed=len(trashed),
         video_keys=tuple(sorted(videos)),
+        hidden_keys=tuple(sorted(hidden)),
     )
 
 
@@ -156,23 +161,37 @@ async def _trashed(session: AsyncSession, project: uuid.UUID, keys: Sequence[int
     return found
 
 
+async def _hidden(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> set[int]:
+    found: set[int] = set()
+    for start in range(0, len(keys), LOOKUP_CHUNK):
+        found |= await library_trash.hidden_of(session, project, keys[start : start + LOOKUP_CHUNK])
+    return found
+
+
 async def still_sendable(
-    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+    session: AsyncSession,
+    project: uuid.UUID,
+    keys: Sequence[int],
+    *,
+    named_hidden: Collection[int] = (),
 ) -> list[int]:
-    """The keys of a send's page the library's created clauses keep as the rules are now and that
-    are not in the trash (the caller holds ``project_tx``): a rule enabled, or a photo trashed,
-    between the request and the copy is applied when the page is copied (INTERFACE section 7,
-    audit L6)."""
+    """The keys of a send's page the library's created clauses keep as the rules are now, that are
+    not in the trash and were not hidden since the send was asked for (``named_hidden``: hidden then,
+    and sent). The caller holds ``project_tx``. A rule enabled, or a photo trashed or hidden, between
+    the request and the copy is applied when the page is copied (INTERFACE section 7, audit L6)."""
     scope = await query.library_scope(session, project, positions=False)
     kept = await created_photo_keys(session, scope, keys)
-    trashed = await _trashed(session, project, kept)
-    return [k for k in kept if k not in trashed]
+    gone = await _trashed(session, project, kept)
+    gone |= (await _hidden(session, project, kept)).difference(named_hidden)
+    return [k for k in kept if k not in gone]
 
 
 async def run_library_send(ctx: JobContext) -> dict[str, Any] | JobResult | None:
     """The ``library_send`` job: the combine's send job, each page read again through
     :func:`still_sendable`."""
-    return await run_send_job(ctx, keep=still_sendable)
+    named = SendSelection.from_params(ctx.params['send']).hidden_keys
+    keep = partial(still_sendable, named_hidden=frozenset(named)) if named else still_sendable
+    return await run_send_job(ctx, keep=keep)
 
 
 async def count_send(
@@ -377,6 +396,7 @@ async def plan_send(
         include_items=request.include_items,
         existing_target=not claimed,
         n_left_out_by_rules=resolved.n_left_out_by_rules,
+        hidden_keys=resolved.hidden_keys,
     )
     document = mapping_document(mapping, len(counts.new_keys))
     params = {
