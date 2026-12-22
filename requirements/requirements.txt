@@ -57,7 +57,7 @@ tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HT
 prometheus-client==0.26.0  # /metrics exposition + HTTP latency histogram
 
 # Text search
-transformers==5.24.1  # CLIP tokenizer for text-to-image search
+transformers==5.25.0  # CLIP tokenizer for text-to-image search
 rapidfuzz==3.14.6  # Levenshtein opcodes: the aligned vote over the readings of one object (src/domain/region_text.py)
 
 # Text tokenizers without torch: MobileCLIP and the PE text tower (src/utils/cache.py)

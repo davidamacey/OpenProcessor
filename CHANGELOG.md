@@ -208,6 +208,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Security
 
+- `transformers` moves from 5.24.1 to 5.25.0 (CVE-2026-145808, its `serve` command; nothing here runs it).
 - The frontend lock file moves `cross-spawn` from 7.0.6 to 7.1.2 (three advisories, one critical: argument and command injection when a Windows batch file is spawned), found by the new `npm audit` gate. It is a dev-only dependency of the build tools.
 
 - An uploaded `.pt` is read with PyTorch's restricted loader (`weights_only`, plus a short allow-list of classes for original YOLOv5);
