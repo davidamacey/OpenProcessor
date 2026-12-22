@@ -156,7 +156,7 @@ one test that needs more carries its own `@pytest.mark.timeout(n)`, which that m
 A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
 (`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
 (`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m 'db and not events_server'` with pytest-xdist
-(`-n $(DB_WORKERS)`, default 12; the distribution mode is the plugin's, below), then the `events_server` tests once in one process (`-p no:xdist`), so each db test runs once. **Every pytest process, so every xdist worker, starts its own
+(`-n $(DB_WORKERS)`, default 12; the distribution mode is the plugin's, below), and at the same time the `events_server` tests in one process of their own (`-p no:xdist`), so each db test runs once. **Every pytest process, so every xdist worker, starts its own
 PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
 removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
 and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
@@ -198,8 +198,10 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
   takes `(conn, parent_handle)`: a world shared by many modules is built once and each module adds its own rows.
   The parent's database name is part of the child's key, so a parent that changed makes its children stale.
 - **File order.** The first file of each seed recipe starts first (`tests/fixtures/db_xdist_grouping.py`), then
-  the rest by `.test_durations_db` (`make test-db` passes `--durations-path .test_durations_db`;
-  `--store-durations --durations-path .test_durations_db` writes it).
+  the longest files of the last run (`make test-db` keeps the timings in the main checkout's
+  `.claude/cache/test_durations_db.json`, read and refreshed by every run).
+- **What is collected.** A db run imports only the test files that write `mark.db` (`tests/fixtures/db_files.py`);
+  a file that marks its tests another way stops the collection.
 - **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
   limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
   seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is
@@ -285,11 +287,25 @@ docker compose -p openprocessor exec api-py python -m pytest tests/ -q --ignore=
 
 ## The local gate
 
-`make gate` runs the quick tiers of the round (`GATE_TIERS`, default `py-offline,fe-unit,fe-e2e`) through
-`scripts/test/round.sh --only ...`, and the verdict judges them. `scripts/test/round.sh` is the one orchestrator: it
-runs every tier of `scripts/test/tiers.toml` exactly once (each tier names its pytest `-m` expression, its junit file,
-the CI job that also runs it and what it needs), then `scripts/dev/gate_verdict.py` exits non-zero when a tier is
-missing, ran no test, failed, or skipped a test that the skip list (`scripts/dev/gate_skips.txt`) does not cover.
+**A lane, before it reports done:** `scripts/dev/lane_check.sh` (the hooks over its files) and
+`make test-db-affected` (`DB_BASE=<ref>`, default `int/v080`), which runs the db test files its change can affect.
+`scripts/test/affected_db_tests.py` chooses them: a changed function selects the test files that ran it in the last
+recorded db run (every `make test-db` records that, `tests/fixtures/db_code_map.py`), a changed constant or class
+field the ones that ran any importer of the file, a test helper or a script the ones that name it. A migration, a
+shared fixture, a dependency pin or a file it cannot place selects the whole tier. `--json` says which changed file
+chose each test. It narrows the lane's run only; the merged tree always runs the whole tier.
+
+**The merged tree:** `make gate` (`scripts/test/gate.sh`, `GATE_ARGS="--cores 24"` on a shared host) runs the offline
+suite, the db tier, the Rust checks (engine changes only), the frontend checks (frontend or contract changes only), the
+contracts and docs checks and every other hook at the same time, then prints one table and exits non-zero on any red.
+Each track has its log under `.claude/tmp/gate/<utc>/`. The hooks run in a throwaway worktree of `HEAD`, so one that
+rewrites a file cannot disturb the tests; commit first, the gate refuses a dirty tree. A green gate is the next one's
+base. `--only offline,db` runs some tracks, `--print` shows the commands.
+
+**The release:** `scripts/test/round.sh` is the one orchestrator of the tiers: it runs every tier of
+`scripts/test/tiers.toml` exactly once (each tier names its pytest `-m` expression, its junit file, the CI job that also
+runs it and what it needs), then `scripts/dev/gate_verdict.py` exits non-zero when a tier is missing, ran no test,
+failed, or skipped a test that the skip list (`scripts/dev/gate_skips.txt`) does not cover.
 `scripts/test/round.sh --dry-run` prints every command and refuses a repeated one. Every runner takes the `-m`
 expression of a pytest tier from `scripts/test/tiers.py` (`python3 scripts/test/tiers.py marker py-offline`), so
 `make test`, `make test-db` and the CI jobs cannot drift from the tier list. `OP_GATE_STRICT=1` (set by the round

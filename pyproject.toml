@@ -291,6 +291,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/curation/seed_docs_run_results.py" = ["E402"]
 "scripts/validation/segmenter_gate2.py" = ["E402"]
 "scripts/dev/compare_screens.py" = ["E402"]
+"scripts/test/affected_db_tests.py" = ["E402"]
 "tests/scripts/test_segmenter_gate2.py" = ["E402"]
 "scripts/curation/seed_live_harness.py" = ["E402"]
 "scripts/test/lib/round_seed.py" = ["E402"]

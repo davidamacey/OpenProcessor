@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURES = ROOT / 'tests' / 'fixtures'
+TESTS = ROOT / 'tests'
 
 
 def _pytest(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -19,7 +19,7 @@ def _pytest(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
-        env={'PYTHONPATH': str(FIXTURES), 'PATH': '/usr/bin'},
+        env={'PYTHONPATH': str(TESTS), 'PATH': '/usr/bin'},
     )
 
 
@@ -27,7 +27,7 @@ def _plant(root: Path, body: str, *, where: str) -> Path:
     tests = root / 'tests' / where if where else root / 'tests'
     tests.mkdir(parents=True)
     (root / 'tests' / 'conftest.py').write_text(
-        "import pytest\npytest_plugins = ['db_marker_policy']\n\n"
+        "import pytest\npytest_plugins = ['fixtures.db_marker_policy']\n\n"
         '@pytest.fixture\ndef pg():\n    return None\n'
     )
     (root / 'pytest.ini').write_text('[pytest]\nmarkers = db: needs a database\n')
@@ -48,6 +48,16 @@ def test_unmarked_test_using_pg_fails_collection(tmp_path: Path) -> None:
     result = _pytest(root, '--collect-only', '-q')
     assert result.returncode != 0
     assert 'lack @pytest.mark.db' in result.stdout + result.stderr
+
+
+def test_a_marker_the_file_does_not_name_fails_collection(tmp_path: Path) -> None:
+    root = _plant(
+        tmp_path, 'from marks import needs\n\n@needs\ndef test_x(pg):\n    pass\n', where=''
+    )
+    (root / 'tests' / 'marks.py').write_text('import pytest\nneeds = pytest.mark.db\n')
+    result = _pytest(root, '--collect-only', '-q')
+    assert result.returncode != 0
+    assert 'never write `mark.db`' in result.stdout + result.stderr
 
 
 def test_marked_tests_collect(tmp_path: Path) -> None:

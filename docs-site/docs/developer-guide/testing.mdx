@@ -63,7 +63,8 @@ They are scoped by language so a Python-only commit pays nothing for Rust. The o
 the junit file it writes, the pre-commit hooks it covers, what it needs and the CI job that also runs it.
 `scripts/test/tiers.py` is its only reader, so `make test`, `make test-db` and the CI jobs take their `-m` expression
 from it and cannot drift. `scripts/test/round.sh` runs each tier exactly once on the merged tree (`--dry-run` prints
-every command and refuses a repeated one); `make gate` is `round.sh --only` with the quick tiers (`GATE_TIERS`).
+every command and refuses a repeated one); `make gate` (`scripts/test/gate.sh`)
+is the check between merges: the test suites, Rust, the frontend, the contracts and the hooks side by side.
 `scripts/dev/gate_verdict.py` judges the junit files last and exits **4 (not measured)** when a tier has no junit, ran
 zero tests, skipped a test that `scripts/dev/gate_skips.txt` does not cover or a collected test never ran: a green
 that measured nothing is worse than a red. `OP_GATE_STRICT=1` (the round and every CI test job set it) makes such an
