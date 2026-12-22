@@ -211,6 +211,16 @@ def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
         )
 
 
+def test_a_write_naming_only_some_columns_is_brought_within_the_policy() -> None:
+    row = {'photo_key': 1, 'lat': 38.722252, 'lon': -9.139337, 'exif_status': 'ok'}
+    coarse = {**row, 'lat': 38.72, 'lon': -9.14}
+    assert capture_row_within(row, 'store') == row
+    assert capture_row_within(row, 'store_coarse') == coarse
+    assert capture_row_within(row, 'drop') == {**row, 'lat': None, 'lon': None}
+    dated = {'photo_key': 1, 'taken_at': None, 'exif_status': 'ok'}
+    assert capture_row_within(dated, 'drop') == dated
+
+
 @pytest.mark.asyncio
 async def test_a_located_capture_row_carries_no_generated_column() -> None:
     """The purge writes the rows it read back through the capture upsert, and PostgreSQL refuses a value

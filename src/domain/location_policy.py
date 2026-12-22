@@ -50,19 +50,20 @@ _ROW_POSITION: Final = (
 
 
 def capture_row_within(row: Mapping[str, Any], policy: str) -> dict[str, Any]:
-    """``row`` (a ``photo_capture`` row, every column) with its position as ``policy`` allows."""
-    if row['lat'] is None:
+    """``row`` (``photo_capture`` columns; a write may name only some) with its position as
+    ``policy`` allows. A column the row does not name is not written, so none is added."""
+    if row.get('lat') is None:
         return dict(row)
     stored = CaptureLocation(
         latitude=row['lat'],
         longitude=row['lon'],
-        altitude_m=row['altitude_m'],
-        accuracy_m=row['location_accuracy_m'],
-        heading_deg=row['heading_deg'],
-        precision=row['location_precision'],
-        speed_mps=row['gps_speed_mps'],
-        direction_ref=row['gps_direction_ref'],
-        datum=row['gps_datum'],
+        altitude_m=row.get('altitude_m'),
+        accuracy_m=row.get('location_accuracy_m'),
+        heading_deg=row.get('heading_deg'),
+        precision=row.get('location_precision', 'exact'),
+        speed_mps=row.get('gps_speed_mps'),
+        direction_ref=row.get('gps_direction_ref'),
+        datum=row.get('gps_datum'),
     )
     meta = CaptureMetadata(exif_status=row['exif_status'], location=stored)
     place = apply_location_policy(meta, policy).location
@@ -81,7 +82,7 @@ def capture_row_within(row: Mapping[str, Any], policy: str) -> dict[str, Any]:
             'gps_datum': place.datum,
         }
     )
-    return {**row, **kept}
+    return {**row, **{c: v for c, v in kept.items() if c in row}}
 
 
 def serves_places(policy: str | None) -> bool:
