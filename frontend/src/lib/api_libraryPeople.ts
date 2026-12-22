@@ -35,7 +35,8 @@ function json(body: unknown): Pick<RequestInit, 'body'> {
 
 /** `GET {L}/people`: one page of the people list, in the served order. */
 export function getPeople(
-  query: Pick<PeopleQuery, 'include_hidden' | 'named' | 'sort' | 'cursor' | 'limit'>,
+  query: Pick<PeopleQuery, 'include_hidden' | 'named' | 'sort' | 'cursor' | 'limit'> &
+    Partial<Pick<PeopleQuery, 'q'>>,
   signal?: AbortSignal,
 ): Promise<People> {
   return apiFetch<People>(`${scoped()}/library/people${qs({ ...query })}`, {}, signal);

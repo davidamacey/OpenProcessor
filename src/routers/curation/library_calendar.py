@@ -5,7 +5,8 @@ Google client. ``POST {L}/calendar/accounts/google/start`` begins a Google sign-
 set it reconnects that account: there is no other reconnect route) and answers the consent address;
 ``POST {L}/calendar/accounts/google/complete`` finishes it from the address Google sent the person back
 to. ``POST {L}/calendar/accounts/caldav`` connects a CalDAV server by address, user name and password (the
-password is written once and never served). ``GET {L}/holidays`` lists the holidays of a year for the library's country; ``GET {L}/holiday-countries`` and ``GET {L}/holiday-countries/{country}/regions`` list the countries and regions the holiday setting can name. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
+password is written once and never served);
+``GET {L}/calendar/accounts/{account_id}/caldav`` reads back the address and user name to reconnect with. ``GET {L}/holidays`` lists the holidays of a year for the library's country; ``GET {L}/holiday-countries`` and ``GET {L}/holiday-countries/{country}/regions`` list the countries and regions the holiday setting can name. ``DELETE {L}/calendar/accounts/{account_id}`` disconnects (`purge`, and `dry_run` to count first). Every route needs a library project (``409 project_not_library``).
 
 ``complete`` carries the one-time ``code`` in its body: a request it cannot parse is answered 422
 without echoing that body (:class:`_NoEchoRoute`).
@@ -31,6 +32,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_calendar import (
     BirthdayLink,
     BirthdayLinkRequest,
+    CaldavConnection,
     CaldavRequest,
     CalendarAccount,
     CalendarAccounts,
@@ -222,6 +224,19 @@ router.add_api_route(
     dependencies=LIBRARY,
     route_class_override=_NoEchoRoute,
 )
+
+
+@router.get(
+    '/library/calendar/accounts/{account_id}/caldav',
+    response_model=CaldavConnection,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_caldav_connection(account_id: str, session: DbSessionDep) -> CaldavConnection:
+    """The server address and user name a CalDAV account was connected with, to prefill its reconnect
+    form; never the password. `404 not_found` for no CalDAV account of that id or one with no readable
+    stored connection, `503 calendar_secrets_unavailable`."""
+    return await caldav_accounts.connection(session, current_project_id(), account_id)
 
 
 @router.delete(

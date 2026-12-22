@@ -155,6 +155,16 @@ class CaldavRequest(LibraryWire):
     password: SecretStr = Field(min_length=1, max_length=500)
 
 
+class CaldavConnection(LibraryResponse):
+    """``GET {L}/calendar/accounts/{account_id}/caldav``: where a CalDAV account connects and as whom,
+    for the reconnect form. It never carries the password."""
+
+    model_config = example(server_url='https://dav.example.org/', username='anna')
+
+    server_url: str
+    username: str
+
+
 class CalendarDisconnectQuery(LibraryWire):
     """``DELETE {L}/calendar/accounts/{account_id}``."""
 

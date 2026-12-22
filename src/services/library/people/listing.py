@@ -22,6 +22,7 @@ from src.db.repos.person_details import read_birth_dates
 from src.db.session import project_tx
 from src.domain.list_totals import Total
 from src.domain.person_age import age_on
+from src.domain.title_words import title_prefix_query
 from src.domain.wire_ids import parse_dashed, to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
 from src.schemas.curation.library_today import BirthDate
@@ -166,6 +167,7 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
         CursorError: a cursor of another sort or garbage (400).
     """
     sort = reads.PEOPLE_SORTS[q.sort]
+    title_q = title_prefix_query(q.q)
     after = None if q.cursor is None else decode_cursor_state(q.cursor, sort).after
     async with project_tx(session, project):
         view = await people_filter(session, project)
@@ -173,10 +175,20 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
         total = _carried(q.cursor, sort.sort_id)
         if total is None:
             total = await reads.people_total(
-                session, project, include_hidden=q.include_hidden, named=q.named, view=left_out
+                session,
+                project,
+                include_hidden=q.include_hidden,
+                named=q.named,
+                view=left_out,
+                title_q=title_q,
             )
         pinned = await reads.pinned_people(
-            session, project, include_hidden=q.include_hidden, named=q.named, view=left_out
+            session,
+            project,
+            include_hidden=q.include_hidden,
+            named=q.named,
+            view=left_out,
+            title_q=title_q,
         )
         rows = await reads.people_page(
             session,
@@ -187,6 +199,7 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
             after=after,
             limit=q.limit + 1,
             view=_without(left_out, [r['entity_key'] for r in pinned]),
+            title_q=title_q,
         )
         page, next_cursor = split_rows(rows, sort, q.limit, total.as_wire())
         shown = [] if q.cursor is not None else pinned
