@@ -145,11 +145,15 @@ def _read(
         async def execute(self, *_a: Any) -> list[Any]:
             return []
 
+    async def no_claims(_s: Any, _keys: Any) -> dict[int, list[Any]]:
+        return {}
+
     monkeypatch.setattr(source.combine_reads, 'source_photo_rows', photo_list)
     monkeypatch.setattr(source.combine_reads, 'source_items', no_items)
     monkeypatch.setattr(source.combine_reads, 'result_rows', no_results)
     monkeypatch.setattr(source.combine_reads, 'photo_rows', photo_rows)
     monkeypatch.setattr(source, 'load_registry', registry)
+    monkeypatch.setattr(source, 'load_photo_claims', no_claims)
     page = asyncio.run(
         source._read(fake_session(Session()), PROJECT, 'lib', (0, 10), 'all', False, None)
     )

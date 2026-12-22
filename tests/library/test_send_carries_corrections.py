@@ -18,10 +18,12 @@ from psycopg.types.json import Jsonb
 
 from src.db.repos.claims import append_claims
 from src.db.repos.photo_state import store_photo_states
+from src.db.repos.photos import captures_for_update
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_library_meta import place_corrected, text_set, time_corrected
 from src.services.periodic import project_delete_sweep
 from src.services.projects.combine import job, runs
+from src.services.source_backfill import capture as backfill
 from tests.library.test_send_to_project import _id, _library, _run_part, world
 from tests.projects.combine.record_seed import region_profile
 
@@ -84,6 +86,31 @@ def _captures(world: RecordWorld, slug: str) -> dict[str, tuple[Any, ...]]:
     return {r[0]: r[1:] for r in rows}
 
 
+async def _reread_the_files(world: RecordWorld, slug: str, policy: str) -> None:
+    """``source_backfill``'s write of a second file read: the file's time, no title, another position."""
+    project = _id(world, slug)
+    keys = [
+        r[0] for r in sql(world.pg, 'SELECT photo_key FROM photos WHERE project_id = %s', project)
+    ]
+    async with async_session_factory()() as session, project_tx(session, project):
+        rows = await captures_for_update(session, keys)
+        file_rows = [
+            {
+                **r,
+                'taken_local': RAW_TIME,
+                'taken_utc': None,
+                'time_source': 'exif_original',
+                'title': None,
+                'caption': None,
+                'lat': None,
+                'lon': None,
+            }
+            for r in rows
+        ]
+        writes = backfill.CaptureWrites(file_rows, [], backfill.CaptureCounts())
+        await backfill.store_captures(session, project, writes, policy)
+
+
 @pytest.mark.asyncio
 async def test_an_erased_source_photo_is_not_held(world: RecordWorld) -> None:
     await _library(world)
@@ -121,6 +148,17 @@ async def test_the_targets_capture_holds_what_the_person_set(
         'Harbour',
         'First morning',
     )
+    claims = sql(
+        world.pg,
+        'SELECT c.kind, c.actor_kind, c.carried_actor_kind FROM claims c JOIN photos p USING (photo_key) '
+        "WHERE c.project_id = %s AND encode(uuid_send(p.image_id), 'hex') = %s ORDER BY c.kind",
+        _id(world, 'cars'),
+        ids[0],
+    )
+    assert claims == [('capture_corrected', 'combine', 'human'), ('text_set', 'combine', 'human')]
+    await _reread_the_files(world, 'cars', policy)
+    assert _captures(world, 'cars')[ids[0]] == got[ids[0]]
+
     shifted = RAW_TIME + dt.timedelta(seconds=180)
     assert got[ids[1]][:2] == (shifted, shifted)
     assert got[ids[1]][2:4] == ((48.0, 11.0) if policy == 'store' else (None, None))

@@ -156,7 +156,7 @@ async def _walk(
             return None
         writes = capture_writes(policy, reader, page, await read_captures(page))
         async with ctx.session() as session:
-            state.captured.add(await store_captures(session, project_id, writes))
+            state.captured.add(await store_captures(session, project_id, writes, policy))
         state.after = page[-1][0]
         state.scanned += len(page)
         await ctx.checkpoint(state.cursor())

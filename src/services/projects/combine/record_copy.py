@@ -33,7 +33,11 @@ from src.db.repos.photo_provenance import NewProvenance, combined_origins, inser
 from src.db.repos.photos import NewPhoto, photo_keys_by_image_id, photos_by_sha256
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
-from src.domain.claim_builders_combine import carry_item_claims, combine_holdout_freeze
+from src.domain.claim_builders_combine import (
+    carried_photo_values,
+    carry_item_claims,
+    combine_holdout_freeze,
+)
 from src.domain.fold_class import freeze_machine_class
 from src.domain.item_geometry import crop_revision
 from src.services.curation.ingest_index import store_new_photos
@@ -249,6 +253,7 @@ class _Writer:
         self.work: dict[int, _Work] = {}
         self.counts: Counter[str] = Counter()
         self.claims = 0
+        self.captured: dict[int, item_copy.Row] = {}
         self.standalone: list[tuple[str, str]] = []
         """``(crop id, image id)`` of the standalone region items made."""
         self.context: FoldContext
@@ -348,6 +353,7 @@ class _Writer:
             for p in self.plan.new
             for r in p.rows.get('photo_capture', ())
         ]
+        self.captured = {r['photo_key']: r for r in capture}
         if photos:
             await attach(
                 self.session,
@@ -395,6 +401,7 @@ class _Writer:
         """Every claim and result row of the page, then ``apply`` per photo group."""
         for copy in self.copies:
             self._carry(copy)
+        self._carry_photo_values()
         self._merge_writes()
         await self._regions()
         await self._apply_groups()
@@ -420,6 +427,21 @@ class _Writer:
                 item, self.rename, self.op, chosen=None, texts=self.ctx.texts_admitted
             ).items():
                 work.results.append(ResultWrite(table, [{**r, 'item_key': key} for r in rows]))
+
+    def _carry_photo_values(self) -> None:
+        """What a person set on a new photo becomes their claim in the target too: a later read of
+        the file then leaves it alone."""
+        for photo in self.plan.new:
+            tkey = self.tkeys[photo.photo_key]
+            if photo.person_set and tkey in self.captured:
+                self._work(tkey).claims += carried_photo_values(
+                    tkey,
+                    self.captured[tkey],
+                    photo.person_set,
+                    job_id=str(self.ctx.job_id),
+                    source_slug=self.slug,
+                    op_id=str(self.op),
+                )
 
     def _first_source(self, tkey: int) -> str:
         """The earliest listed source that wrote the target photo (D16: a held item is named for

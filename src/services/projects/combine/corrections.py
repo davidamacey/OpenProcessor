@@ -13,10 +13,13 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.domain.camera_clock import CAMERA_CLOCK_TIME_SOURCE
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE, READ_LOCATION_SOURCE
+from src.domain.person_capture import claimed_fields
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+
+    from src.domain.claims import Claim
 
 SET_TIME_SOURCES: Final = (CORRECTED_TIME_SOURCE, CAMERA_CLOCK_TIME_SOURCE)
 """``time_source`` of a folded time that is not the file's."""
@@ -94,4 +97,24 @@ def effective_capture(
     ]
 
 
-__all__ = ['effective_capture']
+def person_set(
+    captures: Sequence[Mapping[str, Any]],
+    states: Sequence[Mapping[str, Any]],
+    claims: Sequence[Claim],
+) -> frozenset[str]:
+    """The fields of the copied capture row a person set (:mod:`src.domain.person_capture`): by a
+    claim of the photo, or, for a library, by what its fold holds over the file (a camera clock makes
+    no claim)."""
+    said = set(claimed_fields(claims))
+    if states:
+        (state,) = states
+        read = captures[0] if captures else _NO_CAPTURE
+        if state['time_source'] in SET_TIME_SOURCES:
+            said.add('time')
+        if state['location_source'] not in (None, READ_LOCATION_SOURCE):
+            said.add('place')
+        said |= {k for k in ('title', 'caption') if state[k] != read[k]}
+    return frozenset(said)
+
+
+__all__ = ['effective_capture', 'person_set']

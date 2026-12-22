@@ -22,6 +22,9 @@ from curation.ingest_fakes import _jpeg_bytes
 from src.clients.photo_path_keys import file_key
 from src.db.repos.library_files import StoredAtKey
 from src.db.repos.photo_refresh import PhotoContent, PhotoFace
+from src.domain.capture_metadata import CaptureMetadata
+from src.domain.claim_builders_library_meta import text_set
+from src.domain.claims import commit
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import Role, Target
 from src.domain.photo_refresh import Geometry, PathIdentity, file_version, refreshed_face_id
@@ -36,6 +39,7 @@ from src.services.curation.ingest_models import (
 )
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, forget_old_faces, plan_faces
 from src.services.curation.ingest_rerun import Replaces
+from src.services.record import person_capture
 from tests._fake_args import fake_as
 
 
@@ -251,6 +255,40 @@ async def test_an_edit_in_place_refreshes_the_same_photo_and_forgets_its_derived
         'a photo that is no motion photo after the edit must not keep serving its old clip'
     )
     assert names.index('clear_derived_motion') > names.index('clear_refreshed')
+
+
+@pytest.mark.asyncio
+async def test_an_edit_in_place_keeps_the_values_a_person_set_on_the_photo(
+    tmp_path: Path,
+    photo_front: PhotoFront,
+    record_rows: Record,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    svc, _engine = _service(tmp_path, A, B)
+    original = _file(photo_front, 'a.jpg', A, OLD_NS)
+    photo_front.captures[original.key] = CaptureMetadata(exif_status='ok', camera_make='Acme')
+    await svc.ingest_one(original, '/lib/a.jpg')
+    [first_read] = record_rows.captures
+    photo_key = first_read['photo_key']
+    said = text_set(photo_key, title='set by a person', op_id=None)
+    held = {**first_read, 'title': 'set by a person'}
+
+    async def claims(_s: Any, _keys: Any) -> dict[int, list[Any]]:
+        return {photo_key: [commit(said, claim_id=1, at=dt.datetime.now(dt.UTC))]}
+
+    async def captures(_s: Any, _keys: Any) -> list[dict[str, Any]]:
+        return [held]
+
+    monkeypatch.setattr(person_capture, 'load_photo_claims', claims)
+    monkeypatch.setattr(person_capture, 'captures_for_update', captures)
+
+    edited = _file(photo_front, 'a.jpg', B, NOW_NS)
+    photo_front.captures[edited.key] = CaptureMetadata(exif_status='ok', camera_make='Acme')
+
+    result = await svc.ingest_one(edited, '/lib/a.jpg')
+
+    assert result.refreshed
+    assert [r['title'] for r in record_rows.captures[1:]] == ['set by a person']
 
 
 @pytest.mark.asyncio

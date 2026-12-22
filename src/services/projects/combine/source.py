@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import combine_reads
-from src.db.repos.claims import load_subject_claims_of_photos
+from src.db.repos.claims import load_photo_claims, load_subject_claims_of_photos
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.fold_load import load_registry
 from src.db.repos.photo_provenance import provenance_of_photos_statement
@@ -25,7 +25,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_layers import split_claims
 from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import to_wire
-from src.services.projects.combine.corrections import effective_capture
+from src.services.projects.combine.corrections import effective_capture, person_set
 
 
 if TYPE_CHECKING:
@@ -97,6 +97,8 @@ class SourcePhoto:
     items: tuple[SourceItem, ...]
     rows: Mapping[str, Sequence[Mapping[str, Any]]] = field(default_factory=dict)
     """Capture, derivative and ledger rows of the photo, by table name."""
+    person_set: frozenset[str] = frozenset()
+    """The fields of its capture row a person set (:mod:`src.domain.person_capture`)."""
 
 
 @dataclass(frozen=True)
@@ -195,13 +197,17 @@ def _photo(row: Any, items: tuple[SourceItem, ...], provenance: Sequence[Any]) -
     )
 
 
-def _rows_of(
-    photo: SourcePhoto, extra: Mapping[str, Sequence[Mapping[str, Any]]]
-) -> dict[str, list[Mapping[str, Any]]]:
-    """The photo's side rows by table, its capture row holding what a person set on it."""
+def _with_side_rows(
+    photo: SourcePhoto,
+    extra: Mapping[str, Sequence[Mapping[str, Any]]],
+    claims: Sequence[Claim],
+) -> SourcePhoto:
+    """The photo with its side rows by table, its capture row holding what a person set on it."""
     rows = {t: [r for r in rs if r['photo_key'] == photo.photo_key] for t, rs in extra.items()}
-    rows['photo_capture'] = effective_capture(rows['photo_capture'], rows.pop('photo_state'))
-    return rows
+    states = rows.pop('photo_state')
+    said = person_set(rows['photo_capture'], states, claims)
+    rows['photo_capture'] = effective_capture(rows['photo_capture'], states)
+    return replace(photo, rows=rows, person_set=said)
 
 
 async def _vectors(
@@ -318,8 +324,13 @@ async def _read(
     full = {
         i.keys.item_key: replace(i, results=_item_results(i.keys.item_key, results)) for i in kept
     }
+    said = await load_photo_claims(session, [p.photo_key for p in photos]) if photos else {}
     photos = [
-        replace(p, items=tuple(full[i.keys.item_key] for i in p.items), rows=_rows_of(p, extra))
+        _with_side_rows(
+            replace(p, items=tuple(full[i.keys.item_key] for i in p.items)),
+            extra,
+            said.get(p.photo_key, ()),
+        )
         for p in photos
     ]
     vectors: dict[Target, SourceVectors] = {}
