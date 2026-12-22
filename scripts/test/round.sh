@@ -193,7 +193,8 @@ declare -A PHASE_TRACKS=(
 if ((${#ONLY[@]} > 0)); then
     mapfile -t known < <(python3 "$ROOT/scripts/test/tiers.py" list --round)
     for t in "${ONLY[@]}"; do
-        printf '%s\n' "${known[@]}" | grep -qx -- "$t" || {
+        # no pipe: under pipefail a `grep -q` that leaves at its match fails the writer, and so the pipeline
+        grep -qx -- "$t" <<< "$(printf '%s\n' "${known[@]}")" || {
             echo "round.sh: --only names an unknown tier: $t" >&2; exit 2
         }
     done

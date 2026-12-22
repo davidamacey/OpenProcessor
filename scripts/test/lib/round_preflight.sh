@@ -339,7 +339,7 @@ EOF
     command -v cargo > /dev/null || return 0
     have=$(cd "$ROOT/engine" && cargo metadata --no-deps --format-version 1 --locked 2> /dev/null | jq -r '.packages[] | .name as $n | .features | keys[] | "\($n)/\(.)"')
     for feature in $(cpu_features | tr ',' ' '); do
-        printf '%s\n' "$have" | grep -qx -- "$feature" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
+        grep -qx -- "$feature" <<< "$have" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
     done
 }
 
