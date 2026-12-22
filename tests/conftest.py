@@ -812,11 +812,14 @@ def _signed_in_as_owner(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
     monkeypatch.setattr(factory, 'authenticate', as_owner)
     main = sys.modules.get('src.main')
-    if main is not None:
-        main.app.dependency_overrides[auth.authenticate] = as_owner
+    # the app itself, not `main.app` read again below: a test may replace that attribute, and its
+    # monkeypatch is undone only after this teardown
+    app = main.app if main is not None else None
+    if app is not None:
+        app.dependency_overrides[auth.authenticate] = as_owner
     yield
-    if main is not None:
-        main.app.dependency_overrides.pop(auth.authenticate, None)
+    if app is not None:
+        app.dependency_overrides.pop(auth.authenticate, None)
 
 
 @pytest.fixture(scope='session', autouse=True)
