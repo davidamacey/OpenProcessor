@@ -37,7 +37,11 @@ Statements and the index each uses (the plan tests are ``tests/db/test_memory_pl
   edges and surfaced days.
 * ``mark_seen``, ``mark_ready``, ``set_new_photo_count``: the primary key of ``memory_details``.
 * ``edge_photos``, ``delete_edges_except``: the primary key of ``entity_edges`` (leads with ``entity_key``).
-* ``rename_machine``: the primary key of ``entities``.
+* ``rename_machines``: the primary key of ``entities``.
+* ``machine_titles`` (statement T1): reads the project's memories by ``memory_details.project_id``, keyset by
+  entity key; ``entities`` by its primary key.
+* ``retitle_chapters``: the primary key of ``memory_chapters`` (leads with ``entity_key``), for every named
+  memory in one statement.
 * ``write_details``: the primary key of ``memory_details`` (upsert). ``replace_chapters`` and
   ``replace_members``: the primary keys of ``memory_chapters`` and ``memory_member_details`` (both lead
   with ``entity_key``).
@@ -48,9 +52,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, insert, text, update
+from sqlalchemy import delete, insert, text
 
-from src.db.models.gallery import Entity
 from src.db.models.library_advanced import MemberDetail, MemoryChapter, MemoryDetail
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.db.rowcount import rows_affected
@@ -490,14 +493,71 @@ async def write_details(
     )
 
 
-async def rename_machine(session: AsyncSession, key: int, name: str) -> None:
-    """Make ``name`` the generator's base title of the memory; a person's own title is a claim over it and
+_RENAME_SQL = text(
+    'UPDATE entities e SET machine_name = w.name '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:names AS text[])) AS w(entity_key, name) '
+    'WHERE e.entity_key = w.entity_key AND e.machine_name IS DISTINCT FROM w.name'
+)
+
+
+async def rename_machines(session: AsyncSession, names: Mapping[int, str]) -> None:
+    """Make each name the generator's base title of its memory; a person's own title is a claim over it and
     stays."""
-    await session.execute(
-        update(Entity)
-        .where(Entity.entity_key == key, Entity.machine_name.is_distinct_from(name))
-        .values(machine_name=name)
+    if names:
+        await session.execute(_RENAME_SQL, {'keys': list(names), 'names': list(names.values())})
+
+
+@dataclass(frozen=True)
+class MachineTitle:
+    """The base title the generator gave a stored memory, and what it needs to be written again."""
+
+    entity_key: int
+    kind: str
+    title_source: str
+    period_start: dt.date
+    title: str
+
+
+# Statement T1: every stored memory of the project whose title is not a calendar entry's own, a page by key.
+_MACHINE_TITLES_SQL = text(
+    'SELECT d.entity_key, d.kind, d.title_source, d.period_start, e.machine_name AS title '
+    'FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
+    'WHERE d.project_id = :project AND d.entity_key > :after '
+    "AND d.title_source <> 'calendar' AND e.machine_name IS NOT NULL "
+    'ORDER BY d.entity_key LIMIT :limit'
+)
+
+
+async def machine_titles(
+    session: AsyncSession, project: uuid.UUID, after: int, limit: int
+) -> list[MachineTitle]:
+    """The next ``limit`` stored memories after the key ``after`` with their base titles (statement T1)."""
+    rows = await session.execute(
+        _MACHINE_TITLES_SQL, {'project': project, 'after': after, 'limit': limit}
     )
+    return [MachineTitle(**dict(r._mapping)) for r in rows]
+
+
+_RETITLE_SQL = text(
+    'UPDATE memory_chapters c SET title = w.new '
+    'FROM unnest(CAST(:keys AS bigint[]), CAST(:old AS text[]), CAST(:new AS text[])) AS w(entity_key, old, new) '
+    'WHERE c.entity_key = w.entity_key AND (c.title = w.old '
+    'OR NOT EXISTS (SELECT 1 FROM memory_chapters o WHERE o.entity_key = c.entity_key AND o.idx <> c.idx))'
+)
+
+
+async def retitle_chapters(session: AsyncSession, titles: Mapping[int, tuple[str, str]]) -> None:
+    """For each memory key with its ``(old, new)`` title: give ``new`` to the chapters titled ``old``, and to its
+    only chapter whatever that says (a memory of one chapter titles it with its own title)."""
+    if titles:
+        await session.execute(
+            _RETITLE_SQL,
+            {
+                'keys': list(titles),
+                'old': [old for old, _new in titles.values()],
+                'new': [new for _old, new in titles.values()],
+            },
+        )
 
 
 async def replace_chapters(

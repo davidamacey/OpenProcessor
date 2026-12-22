@@ -247,6 +247,13 @@ def test_the_draft_statements_of_the_service_use_the_keys(hint_seed) -> None:
     )
     found = explain(conn, state, {'state': 'used', 'memory': memory}, project=project)
     assert 'pk_memory_title_drafts' in found, found
+    conn.execute(
+        'SET enable_seqscan = off'
+    )  # the project is half the table: show the index the plan can use
+    forget = phone_hints.DELETE_DRAFTS.replace(':project', '%(project)s')
+    found = explain(conn, forget, {'project': project}, project=project)
+    assert 'ix_memory_title_drafts_project_id' in found, found
+    conn.execute('RESET enable_seqscan')
 
 
 def test_the_purge_statements_of_hints_use_the_project_index_and_the_primary_key(hint_seed) -> None:
@@ -325,3 +332,12 @@ async def test_the_hint_and_draft_functions_read_their_keys_on_a_filled_world(hi
             'phone_devices',
         },
     )
+    with capturing() as forgotten:
+        async with undone_session(project) as session:
+            forgotten.step('forget the drafts', 'ix_memory_title_drafts_project_id')
+            await phone_hints.forget_drafts(session, project)
+    conn.execute(
+        'SET enable_seqscan = off'
+    )  # the project is half the table: show the index the plan can use
+    check_captured(conn, forgotten, project=project, large={'memory_title_drafts'})
+    conn.execute('RESET enable_seqscan')

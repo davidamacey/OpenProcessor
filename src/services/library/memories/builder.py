@@ -63,7 +63,7 @@ from src.domain.memory_titles import (
     why_line,
     years_line,
 )
-from src.services.library import settings as library_settings
+from src.services.library import event_places, settings as library_settings
 from src.services.library.meanings import document
 from src.services.library.memories import about, clips, periods, shots, supersede
 from src.services.library.memories.candidate_types import ENTITY_KINDS, MAX_POOL, RECURRING_KINDS
@@ -639,7 +639,8 @@ async def _context(
         update={'weights': await effective_weights(session, project, stored)}
     )
     values = await library_settings.read_values(session, project)
-    ctx = BuildContext(project, profile, library_settings.day_of(values, now), e, look)
+    names = await event_places.names_now(session, project)
+    ctx = BuildContext(project, profile, library_settings.day_of(values, now), e, look, names)
     return ctx, values
 
 

@@ -17,10 +17,12 @@ from src.db.repos import (
 from src.db.repos.photo_reads import pin_pictures
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.title_words import title_matches
 from src.schemas.curation.library_today import CollectionHit
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.library import event_lists, query, settings, timeline
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.shown_titles import shown_titles
 from src.services.privacy.cover_redaction import cover_of, covers_by_key, served
 from src.services.privacy.redact_boxes import PhotoRedaction
 
@@ -78,10 +80,14 @@ async def _album_shown(
 
 
 async def _memory_shown(
-    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[entity_words.CollectionRow]
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    rows: Sequence[entity_words.CollectionRow],
+    words: str,
 ) -> dict[int, _Shown]:
     """The memories among ``rows`` that hold a photo a memory may show now (the eligibility of created
-    outputs, as the memories list applies it). Opens its own transactions."""
+    outputs, as the memories list applies it) and whose served title, note or description still answers the
+    typed ``words``. Opens its own transactions."""
     if not rows:
         return {}
     e = await eligibility(session, project_id)
@@ -95,16 +101,28 @@ async def _memory_shown(
         )
         pictures = await pin_pictures(session, list(covers.values()))
         redactions = await covers_by_key(session, project_id, list(covers.values()))
+        stored = await memory_views.rows_by_keys(session, project_id, keys)
+        titles = await shown_titles(session, project_id)
     base = project_api_base()
+    served_titles = {m.entity_key: titles.title(m) for m in stored}
+    # a hit by a stored title that may no longer be shown is one only if it matches without it
+    named = {
+        r.entity_key: title
+        for r in rows
+        if (title := served_titles.get(r.entity_key)) is not None
+        and (title == r.name or r.snippet is not None or title_matches(words, title, limit=None))
+    }
     return {
         r.entity_key: _Shown(
-            r.name or '',
+            named[r.entity_key],
             counts[r.entity_key],
             picture_thumbnail_url(base, pictures[covers[r.entity_key]]),
             redactions[covers[r.entity_key]],
         )
         for r in rows
-        if counts.get(r.entity_key) and covers.get(r.entity_key) in pictures
+        if counts.get(r.entity_key)
+        and covers.get(r.entity_key) in pictures
+        and r.entity_key in named
     }
 
 
@@ -125,7 +143,7 @@ async def collections_found(
         event_keys = [r.entity_key for k in ('event', 'trip') for r in of[k]]
         cards = await event_lists.cards_of(session, project_id, event_keys) if event_keys else {}
         albums = await _album_shown(session, project_id, of['album'])
-    memories = await _memory_shown(session, project_id, of['memory'])
+    memories = await _memory_shown(session, project_id, of['memory'], words)
     shown = {
         **{
             k: _Shown(

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime as dt
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -19,6 +20,7 @@ from src.db.repos.photo_reads import PictureRef
 from src.domain.motion_style import style_of
 from src.services.library import timelines
 from src.services.library.memories import clips
+from src.services.library.memories.shown_titles import ShownTitles
 from src.services.library.render import music
 from tests._fake_args import fake_session
 
@@ -38,8 +40,6 @@ N_PHOTOS = 8
 
 
 def _row(key: int, *, duration_s: float = 60.0, mood: str | None = 'calm') -> tracks.TrackRow:
-    import datetime as dt
-
     return tracks.TrackRow(
         key,
         uuid.UUID(int=20 + key),
@@ -100,7 +100,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         return state.rows
 
     async def memory(*_a: Any) -> reads.MemoryRow:
-        return reads.MemoryRow(7, 'Summer', 'June', 'calm')
+        june = dt.date(2019, 6, 1)
+        return reads.MemoryRow(7, 'Summer', 'June', 'calm', 'period', 'template', june, 'Summer')
 
     async def stored(*_a: Any) -> reads.StoredTimeline | None:
         return state.stored
@@ -121,6 +122,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def pictures(_s: Any, _p: Any, ids: list[str]) -> dict[str, PictureRef]:
         return {i: PictureRef(i, 'c' * 12) for i in ids}
 
+    async def as_stored(*_a: Any) -> ShownTitles:
+        return ShownTitles(None)
+
+    monkeypatch.setattr(timelines, 'shown_titles', as_stored)
     monkeypatch.setattr(timelines, 'photo_keys_by_image_id', keys_by_id)
     monkeypatch.setattr(timelines.photo_reads, 'pictures_by_image_id', pictures)
     monkeypatch.setattr(reads, 'member_rows', member_rows)

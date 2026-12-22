@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -57,12 +57,13 @@ from src.domain.library_events import (
     segment,
     shots_of,
 )
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.place_keys import parse_place_key
-from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
-from src.services.library import settings as library_settings
+from src.services.library import event_places, settings as library_settings
 from src.services.library.calendar import matching as calendar_matching
 from src.services.library.graph import home_cut
+from src.services.library.memories import retitle
 from src.services.library.memories.profile import load_profile
 from src.services.periodic.runner import start_job_or_busy
 
@@ -168,9 +169,19 @@ async def _widen(
     return window, await repo.overlapping(session, project, window.lo, window.hi)
 
 
+def _without_towns(counts: Sequence[repo.PlaceCount]) -> list[repo.PlaceCount]:
+    """The counts of one group by country and first level alone."""
+    found: Counter[tuple[int, str, str | None]] = Counter()
+    for c in counts:
+        found[c.group, c.country, c.admin1] += c.n
+    return [
+        repo.PlaceCount(g, country, admin1, None, n) for (g, country, admin1), n in found.items()
+    ]
+
+
 def _label(counts: Sequence[repo.PlaceCount], names: dict[tuple[str, str], str]) -> str | None:
     """The place most photos of one group lie in, as ``Town, Country`` (a first-level name when the
-    policy kept no town)."""
+    counts hold no town)."""
     if not counts:
         return None
     best = max(counts, key=lambda c: (c.n, c.country, c.admin1 or '', c.locality or ''))
@@ -179,8 +190,11 @@ def _label(counts: Sequence[repo.PlaceCount], names: dict[tuple[str, str], str])
     return f'{inner}, {country}' if inner else country
 
 
-async def place_labels(session: AsyncSession, groups: Sequence[Sequence[int]]) -> list[str | None]:
-    """The place label of each group of photo keys: one read per chunk of photos, never per group."""
+async def place_labels(
+    session: AsyncSession, groups: Sequence[Sequence[int]], *, towns: bool
+) -> list[str | None]:
+    """The place label of each group of photo keys: one read per chunk of photos, never per group. Without
+    ``towns`` a label names a first-level region or a country, whatever the photos' places still hold."""
     flat = [(p, g) for g, keys in enumerate(groups) for p in keys]
     counts: dict[int, list[repo.PlaceCount]] = defaultdict(list)
     for start in range(0, len(flat), PLACE_CHUNK):
@@ -189,7 +203,10 @@ async def place_labels(session: AsyncSession, groups: Sequence[Sequence[int]]) -
             counts[c.group].append(c)
     pairs = sorted({(c.country, c.admin1) for cs in counts.values() for c in cs if c.admin1})
     names = await library_place_reads.admin1_names(session, pairs)
-    return [_label(counts.get(g, []), names) for g in range(len(groups))]
+    return [
+        _label(found if towns else _without_towns(found), names)
+        for found in (counts.get(g, []) for g in range(len(groups)))
+    ]
 
 
 def _wanted_edges(
@@ -240,12 +257,15 @@ async def _reconcile(
             keys[kind] = [by_group[i] for i in range(len(groups))]
         spared = await repo.pinned_among(session, sorted(gone))
         await repo.delete_entities(session, project, sorted(gone - spared))
+        if not serves_towns(policy):
+            # a kept entity with no group is not written again, so its old label would stay
+            await repo.clear_labels(session, sorted(spared))
         trip_of = _trip_of(seg.trips, keys[TRIP], len(seg.events))
         rows = [
-            _event_row(keys[EVENT][i], e, labels[i], trip_of[i], analyser_id, policy)
+            _event_row(keys[EVENT][i], e, labels[i], trip_of[i], analyser_id)
             for i, e in enumerate(seg.events)
         ] + [
-            _trip_row(k, t, labels[len(seg.events) + i], analyser_id, policy)
+            _trip_row(k, t, labels[len(seg.events) + i], analyser_id)
             for i, (k, t) in enumerate(zip(keys[TRIP], seg.trips, strict=True))
         ]
         # trips first: an event's ``parent_trip_key`` names a trip row
@@ -270,7 +290,7 @@ def _centre(centre: tuple[float, float] | None) -> dict[str, float | None]:
 
 
 def _event_row(
-    key: int, e: Segment, label: str | None, trip: int | None, analyser_id: int, policy: str
+    key: int, e: Segment, label: str | None, trip: int | None, analyser_id: int
 ) -> dict[str, Any]:
     return {
         'entity_key': key,
@@ -278,7 +298,7 @@ def _event_row(
         'end_local': e.end_local,
         'photo_count': len(e.photo_keys),
         **_centre(e.centre),
-        'place_label': None if policy == 'drop' else label,
+        'place_label': label,
         'away_from_home': e.away_from_home,
         'away_evidence': e.away_evidence,
         'parent_trip_key': trip,
@@ -287,16 +307,14 @@ def _event_row(
     }
 
 
-def _trip_row(
-    key: int, t: TripSpan, label: str | None, analyser_id: int, policy: str
-) -> dict[str, Any]:
+def _trip_row(key: int, t: TripSpan, label: str | None, analyser_id: int) -> dict[str, Any]:
     return {
         'entity_key': key,
         'start_local': t.start_local,
         'end_local': t.end_local,
         'photo_count': len(t.photo_keys),
         **_centre(t.centre),
-        'place_label': None if policy == 'drop' else label,
+        'place_label': label,
         'away_from_home': True,
         'away_evidence': t.away_evidence,
         'parent_trip_key': None,
@@ -421,9 +439,9 @@ async def build_window(
     )
     groups = [e.photo_keys for e in seg.events] + [t.photo_keys for t in seg.trips]
     labels: list[str | None] = [None] * len(groups)
-    if policy != 'drop' and groups:
+    if serves_places(policy) and groups:
         async with async_session_factory()() as session, project_tx(session, project):
-            labels = await place_labels(session, groups)
+            labels = await place_labels(session, groups, towns=serves_towns(policy))
     event_keys, trip_keys, spared = await _reconcile(
         project, analyser_id, seg, stored, before, pinned, labels, policy
     )
@@ -503,6 +521,17 @@ def _full_window() -> Window:
     return Window(repo.LOCAL_MIN, repo.LOCAL_MAX)
 
 
+async def _cut_again(project: uuid.UUID, cut: event_places.CutState) -> None:
+    """After a whole build under a tightened policy: the stored memories and calendar matches lose the place, and
+    the cut is recorded when it is final (else the events tick starts another once the purge and the place job are
+    done)."""
+    await retitle.forget_places(project)
+    await calendar_matching.forget_places(project)
+    if cut.settled:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await event_places.record_cut(session, project, cut)
+
+
 async def run_events_job(ctx: JobContext) -> dict[str, Any]:
     """``library_events_build``: ``scope`` ``full`` re-segments the whole library; ``incremental``
     takes the photos the ledger lists, :data:`BATCH` at a time, with the window each spans. A run that changed
@@ -510,8 +539,9 @@ async def run_events_job(ctx: JobContext) -> dict[str, Any]:
     scope = str(ctx.params.get('scope', 'incremental'))
     totals = {'photos': 0, 'events': 0, 'trips': 0, 'edges': 0, 'pinned_kept': 0, 'windows': 0}
     async with bound_job_project(ctx) as project:
-        policy, _revision = await read_location_policy(fresh=True)
         async with async_session_factory()() as session, project_tx(session, project):
+            cut = await event_places.cut_state(session, project)
+            policy = cut.policy
             analyser_id, rule = await current_analyser(session, project)
             home = await home_model(session, project, policy)
             cut_with = await home_cut.stored_fingerprint(session, project)
@@ -522,6 +552,8 @@ async def run_events_job(ctx: JobContext) -> dict[str, Any]:
             await _every_photo_closed(project, analyser_id)
             async with async_session_factory()() as session, project_tx(session, project):
                 await home_cut.record_cut(session, project, cut_with)
+            if cut.stale:
+                await _cut_again(project, cut)
             _add(totals, counts)
         else:
             while not ctx.cancelled():

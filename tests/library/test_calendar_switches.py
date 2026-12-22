@@ -19,6 +19,7 @@ from _calendar_sources_fake import SourcesRepo, Tx
 from pydantic import ValidationError
 
 from src.db.repos import calendar_matches as repo
+from src.domain.place_names import PlaceNames
 from src.schemas.curation.library_calendar import CalendarSourcesPatch
 from src.services.library.calendar import matching, sources
 
@@ -102,6 +103,11 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
         ),
     )
     monkeypatch.setattr(matching, 'project_tx', lambda s, p: Tx())
+
+    async def names(*_a: Any) -> PlaceNames:
+        return PlaceNames(places=True, towns=True, event_labels=True)
+
+    monkeypatch.setattr(matching.event_places, 'names_now', names)
     monkeypatch.setattr(
         matching,
         'albums',

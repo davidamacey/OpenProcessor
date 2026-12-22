@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import graph_reads, library_memory_reads as reads
 from src.domain.graph_trips import TripPlace
+from src.domain.place_names import PlaceNames
 from src.schemas.curation.memories_profile import MemoriesProfileBody
 from src.services.library.memories import candidates
 from src.services.library.memories.candidate_types import BuildContext
@@ -69,7 +70,13 @@ def _facts(
     monkeypatch.setattr(reads, 'event_rows', event_rows)
     monkeypatch.setattr(reads, 'eligible_counts', counts)
     monkeypatch.setattr(graph_reads, 'trip_places', trip_places)
-    ctx = BuildContext(uuid.uuid4(), PROFILE, dt.date(2026, 7, 1), Eligibility(('s.x',), {}))
+    ctx = BuildContext(
+        uuid.uuid4(),
+        PROFILE,
+        dt.date(2026, 7, 1),
+        Eligibility(('s.x',), {}),
+        names=PlaceNames(places=True, towns=True, event_labels=True),
+    )
     found = asyncio.run(candidates.trips(fake_session(SimpleNamespace()), ctx))
     return {c.subject: dict(c.facts) for c in found}
 

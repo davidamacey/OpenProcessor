@@ -24,9 +24,10 @@ def title_prefix_query(typed: str | None) -> str | None:
     return ' & '.join(f'{w}:*' for w in words) if words else None
 
 
-def title_matches(typed: str | None, title: str) -> bool:
+def title_matches(typed: str | None, title: str, *, limit: int | None = MAX_TITLE_WORDS) -> bool:
     """Whether every typed word begins a word of ``title`` (the test of :func:`title_prefix_query`, for a
-    title that is not stored, such as the Favourites album's); no typed word matches everything."""
-    wanted = [w.casefold() for w in _WORD.findall(typed or '')[:MAX_TITLE_WORDS]]
+    title that is not stored, such as the Favourites album's); no typed word matches everything. ``limit`` is
+    how many typed words are tested, ``None`` for all of them."""
+    wanted = [w.casefold() for w in _WORD.findall(typed or '')[:limit]]
     have = [w.casefold() for w in _WORD.findall(title)]
     return all(any(h.startswith(w) for h in have) for w in wanted)

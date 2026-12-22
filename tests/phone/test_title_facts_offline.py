@@ -87,9 +87,6 @@ def test_a_page_of_memories_is_read_with_one_statement_of_each_kind(
         calls.append('admin1')
         return {}
 
-    async def settings(_s: Any, _p: Any) -> Any:
-        return SimpleNamespace(location_policy='store')
-
     async def language(_s: Any, _p: Any) -> str:
         return 'en'
 
@@ -100,7 +97,6 @@ def test_a_page_of_memories_is_read_with_one_statement_of_each_kind(
     monkeypatch.setattr(title_facts.reads, 'people_of', people)
     monkeypatch.setattr(title_facts.meaning_reads, 'meanings_of_events', meanings)
     monkeypatch.setattr(title_facts.place_reads, 'admin1_names', admin1)
-    monkeypatch.setattr(title_facts.settings_repo, 'get_settings', settings)
     monkeypatch.setattr(title_facts, '_language', language)
     monkeypatch.setattr(title_facts, '_meaning_set', meaning_set)
     page = [
@@ -109,7 +105,7 @@ def test_a_page_of_memories_is_read_with_one_statement_of_each_kind(
         _memory(3, dt.date(2026, 7, 1), dt.date(2026, 7, 2)),
     ]
     eligible = fake_as(Eligibility, SimpleNamespace(where=('s.x',), params={}))
-    found = asyncio.run(title_facts.read(fake_session(), uuid.uuid4(), page, eligible))
+    found = asyncio.run(title_facts.read(fake_session(), uuid.uuid4(), page, eligible, 'store'))
     assert sorted(calls) == [
         'meanings',
         'people',
@@ -133,20 +129,16 @@ def test_the_location_policy_drop_serves_no_place(monkeypatch: pytest.MonkeyPatc
     async def no_meanings(*_a: Any) -> dict[int, list[Any]]:
         return {}
 
-    async def settings(_s: Any, _p: Any) -> Any:
-        return SimpleNamespace(location_policy='drop')
-
     async def language(_s: Any, _p: Any) -> str:
         return 'en'
 
     monkeypatch.setattr(title_facts.reads, 'places_of', never)
     monkeypatch.setattr(title_facts.reads, 'people_of', no_people)
     monkeypatch.setattr(title_facts.meaning_reads, 'meanings_of_events', no_meanings)
-    monkeypatch.setattr(title_facts.settings_repo, 'get_settings', settings)
     monkeypatch.setattr(title_facts, '_language', language)
     eligible = fake_as(Eligibility, SimpleNamespace(where=(), params={}))
     page = [_memory(1, dt.date(2026, 6, 10), dt.date(2026, 6, 14))]
-    found = asyncio.run(title_facts.read(fake_session(), uuid.uuid4(), page, eligible))
+    found = asyncio.run(title_facts.read(fake_session(), uuid.uuid4(), page, eligible, 'drop'))
     assert found[1].places == []
 
 

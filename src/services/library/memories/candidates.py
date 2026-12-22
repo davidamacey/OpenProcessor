@@ -10,6 +10,7 @@ The candidate, the build context and the helpers every maker shares are in ``can
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from src.db.repos import (
@@ -91,6 +92,16 @@ async def on_this_day(session: AsyncSession, ctx: BuildContext) -> list[Candidat
     ]
 
 
+def _label_of(ctx: BuildContext, row: reads.EventRow) -> str | None:
+    return row.place_label if ctx.names.event_labels else None
+
+
+def _nameable(ctx: BuildContext, facts: GraphFacts) -> GraphFacts:
+    """``facts`` without the name of the first-visited place where a town may not be named (the fact does not
+    say whether that place is one)."""
+    return facts if ctx.names.towns else replace(facts, first_name=None)
+
+
 async def _from_entities(
     session: AsyncSession,
     ctx: BuildContext,
@@ -103,7 +114,8 @@ async def _from_entities(
 ) -> list[Candidate]:
     """One candidate per group of events or trips (a group of one is the usual case; consecutive days of a
     stay are one group, named by its first event), when its eligible photos reach ``minimum``. The place of a
-    group is its first row's ``place_label``, or ``places[entity key]`` when ``places`` is given. With ``away``
+    group is its first row's ``place_label`` (only while the location policy lets it be said), or
+    ``places[entity key]`` when ``places`` is given. With ``away``
     (a trip's days away from home by entity key) a group with no such day is no candidate, and the period of
     the rest is the span of those days."""
     counts = await reads.eligible_counts(
@@ -136,7 +148,7 @@ async def _from_entities(
                 span_facts(
                     start,
                     end,
-                    first.place_label if places is None else places.get(first.entity_key),
+                    _label_of(ctx, first) if places is None else places.get(first.entity_key),
                 )
                 | ({} if days is None else {'days': len(days)}),
                 entity_key=first.entity_key,
@@ -147,7 +159,7 @@ async def _from_entities(
                 years_ago=anniversary_years(end, ctx.today),
                 graph=None
                 if graph is None
-                else merged(graph.get(r.entity_key, GraphFacts()) for r in g),
+                else _nameable(ctx, merged(graph.get(r.entity_key, GraphFacts()) for r in g)),
             )
         )
     return out
@@ -164,7 +176,7 @@ async def _trip_places(
     for start in range(0, len(keys), TRIP_CHUNK):
         chunk = keys[start : start + TRIP_CHUNK]
         for key, places in (await graph_reads.trip_places(session, ctx.project, chunk)).items():
-            found[key] = title_place(places)
+            found[key] = title_place([p for p in places if ctx.names.names(p.key)])
     return found
 
 

@@ -38,7 +38,15 @@ from src.schemas.curation.library_create import (
 from src.schemas.curation.library_today import EventPatch
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import event_standout, list_pages, notes, query, settings, timeline
+from src.services.library import (
+    event_places,
+    event_standout,
+    list_pages,
+    notes,
+    query,
+    settings,
+    timeline,
+)
 from src.services.library.graph.exclusion import persons_of
 from src.services.library.meanings import answers as meaning_answers
 from src.services.library.memories.profile import load_profile
@@ -92,17 +100,21 @@ def _card(
     redactions: Mapping[int, PhotoRedaction],
     language: str,
     ref: match_reads.MatchRef | None = None,
+    *,
+    named: bool,
 ) -> EventCard:
+    """``named``: whether the location policy lets the stored place label be said."""
+    place = row.place_label if named else None
     cover = None if summary.cover_photo_key is None else covers.get(summary.cover_photo_key)
     return EventCard(
         event_id=str(row.entity_id),
         kind=row.kind,
-        title=event_title(row.kind, row.start_local, row.end_local, row.place_label, language),
+        title=event_title(row.kind, row.start_local, row.end_local, place, language),
         start_local=_iso(row.start_local),
         end_local=_iso(row.end_local),
         photo_count=summary.n,
         cover_url=None if cover is None else picture_thumbnail_url(project_api_base(), cover),
-        place_label=row.place_label,
+        place_label=place,
         calendar_match=_match_ref(ref),
         **served(cover_of(redactions, summary.cover_photo_key)),
     )
@@ -126,8 +138,9 @@ async def cards_of(
     )
     refs = await match_reads.refs_of(session, list(rows))
     language = (await settings.read_values(session, project)).language
+    named = (await event_places.names_now(session, project)).event_labels
     return {
-        key: _card(rows[key], summary, covers, redactions, language, refs.get(key))
+        key: _card(rows[key], summary, covers, redactions, language, refs.get(key), named=named)
         for key, summary in summaries.items()
     }
 
@@ -156,6 +169,7 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
         scope = await timeline.scope_for(session, project, f)
         built = query.build(scope, query.ListSpec(f))
         language = (await settings.read_values(session, project)).language
+        named = (await event_places.names_now(session, project)).event_labels
         only = await _notable_keys(session, project, persons_of(scope)) if q.notable else None
         if only is not None and not only:
             return Events(events=[], next_cursor=None, total=0, total_capped=False)
@@ -184,7 +198,15 @@ async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery)
         )
         refs = await match_reads.refs_of(session, [r.entity_key for r in page])
     cards = [
-        _card(r, summaries[r.entity_key], covers, redactions, language, refs.get(r.entity_key))
+        _card(
+            r,
+            summaries[r.entity_key],
+            covers,
+            redactions,
+            language,
+            refs.get(r.entity_key),
+            named=named,
+        )
         for r in page
         if r.entity_key in summaries
     ]
@@ -255,12 +277,13 @@ async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) ->
         covers = await photo_reads.pin_pictures(session, [summary.cover_photo_key])
         redactions = await covers_by_key(session, project, [summary.cover_photo_key])
         values = await settings.read_values(session, project)
+        named = (await event_places.names_now(session, project)).event_labels
         ref = (await match_reads.refs_of(session, [row.entity_key])).get(row.entity_key)
         state = (await words.notes_of(session, [row.entity_key]))[row.entity_key]
         suggestion = await _note_suggestion(
             session, row.entity_key, state.note, values.calendar_store_descriptions
         )
-    card = _card(row, summary, covers, redactions, values.language, ref)
+    card = _card(row, summary, covers, redactions, values.language, ref, named=named)
     meanings = await meaning_answers.of_event(session, project, row.entity_key)
     return Event(
         **card.model_dump(),

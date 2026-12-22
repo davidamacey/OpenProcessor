@@ -77,7 +77,7 @@ def _run(coro: Any) -> Any:
 def _view(project: uuid.UUID, key: int, revision: int) -> Any:
     async def run() -> Any:
         async with async_session_factory()() as session, project_tx(session, project):
-            return await detail.draft_view(session, key, revision)
+            return await detail.draft_view(session, project, key, revision)
 
     return _run(run())
 

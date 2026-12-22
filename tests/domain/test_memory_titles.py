@@ -12,6 +12,7 @@ import pytest
 
 from src.domain.memory_titles import (
     ANY_EVENT_KIND,
+    PLACE_FIELDS,
     PLAIN,
     TABLE_DIR,
     VARIANTS,
@@ -23,6 +24,7 @@ from src.domain.memory_titles import (
     load_templates,
     plural,
     why_line,
+    without_place,
     years_line,
 )
 from src.schemas.curation.library_create import MemoryKind
@@ -297,3 +299,66 @@ def test_a_reunion_and_a_first_visit_are_titled_by_their_fact_and_no_other_event
     assert 'Together' not in fill_title(
         'event', None, 'person', {**ALWAYS, 'person': 'Ana'}, EN, 'en'
     )
+
+
+_FACTS = {
+    'place': 'Zedville',
+    'place_a': 'Zedville',
+    'place_b': 'Yedville',
+    'region': 'Zedshire',
+    'event': 'Easter',
+    'person': 'Ana',
+    'people': ['Ana', 'Bo'],
+    'words': 'the beach',
+    'days': 3,
+    'n': 2,
+    'month': 6,
+    'year': 2026,
+    'day': 13,
+    'first_year': 2019,
+    'last_year': 2024,
+    'age': 7,
+}
+
+
+@pytest.mark.parametrize(
+    ('kind', 'event_kind', 'variant'),
+    [
+        (kind, event_kind, variant)
+        for kind, families in load_templates('en')['rows'].items()
+        for event_kind, rows in families.items()
+        for variant in rows
+    ],
+)
+def test_a_title_of_every_row_names_no_place_afterwards(
+    kind: str, event_kind: str, variant: str
+) -> None:
+    table = load_templates('en')
+    title = fill_title(kind, event_kind, variant, _FACTS, table, 'en')
+    had_place = any(
+        f'{{{name}}}' in table['rows'][kind][event_kind][variant] for name in PLACE_FIELDS
+    )
+    got = without_place(kind, title, dt.date(2026, 6, 13), table)
+    if had_place:
+        assert got is not None
+        assert not {'Zedville', 'Yedville', 'Zedshire'} & set(re.split(r'\W+', got))
+    else:
+        assert got is None, 'a title with no place is left as it is'
+
+
+@pytest.mark.parametrize(
+    ('kind', 'title', 'expected'),
+    [
+        ('trip', 'Trip to Sintra, Portugal, June 2026', 'Trip, June 2026'),
+        ('event', 'Sintra, Portugal, June 2026', 'June 13, 2026'),
+        ('event', 'Dinner in Sintra, Portugal', 'Around the table'),
+        ('holiday', 'Christmas in Sintra', 'Christmas, 2026'),
+        ('birthday', "Ana's birthday in Sintra", "Ana's birthday"),
+        ('event', 'Ana and Bo on the trail', None),
+        ('event', 'Our own words', None),
+    ],
+)
+def test_a_stored_title_loses_its_place_and_nothing_else(
+    kind: str, title: str, expected: str | None
+) -> None:
+    assert without_place(kind, title, dt.date(2026, 6, 13), load_templates('en')) == expected
