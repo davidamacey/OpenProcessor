@@ -24,7 +24,7 @@ Open the library on a computer where you are signed in, then Phones, then "Conne
 2. The Connect a phone dialog on the computer shows the phone's name and platform. Check the name is your phone and choose Approve (or Deny).
 3. The phone connects and keeps only a key that belongs to this phone. It never sees your password.
 
-The code expires after five minutes and works for one phone. "Show a new code" makes another. If no computer is at hand, or you choose "Sign in instead" in the app, the app opens the server's own sign-in page in the phone's browser and you sign in there. "Forget" on the Phones page, or Sign out in the app, ends the phone's key at once. If the app cannot reach the server, "Sign out anyway" leaves the key in place: remove it on the computer, on your Account page under "API keys". The steps are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library). The design is in [phone_approve_connect_plan.md](design/phone_approve_connect_plan.md).
+The code expires after five minutes and works for one phone. "Show a new code" makes another. If the iPhone app may not use the camera, the scanner says so and offers "Open Settings" and "Type the address". If no computer is at hand, or you choose "Sign in instead" in the app, the app opens the server's own sign-in page in the phone's browser and you sign in there. "Forget" on the Phones page, or Sign out in the app, ends the phone's key at once. If the app cannot reach the server, "Sign out anyway" leaves the key in place: remove it on the computer, on your Account page under "API keys". The steps are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library). The design is in [phone_approve_connect_plan.md](design/phone_approve_connect_plan.md).
 
 The phone reaches two ports on the server: the web app's (Cropwright's, 5184 by default) and the upload
 service's, `PHONE_UPLOAD_PORT` (4617); `./openprocessor network lan` publishes both on the LAN address.
@@ -98,17 +98,29 @@ sends it again a minute later. A bad database moment at the end of an upload is 
 photos and videos are left to back up and how big they are, how many are backed up and how many failed, and the
 last backup. When backup is not sending it says why: "Paused", "No network", "Waiting for Wi-Fi", "Cellular data
 is off", or "Waiting for iOS to run backup" ("Android" on an Android phone). "Waiting" opens the files left, with
-a thumbnail, date and size, a page at a time; on iPhone "Failed" opens the failures with their reasons.
+a thumbnail, date and size, a page at a time; on iPhone "Failed" opens the failures, each with its picture, kind,
+date, reason and the time it is tried again. A backup pass that fails leaves the counts and lists on screen, under
+the reason and "Back up now".
+
+**Large backups and lost networks (iPhone).** While the app is open, a backup bigger than what the phone holds for
+upload at once goes on by itself until nothing is left to send. When Wi-Fi returns, or you allow cellular data, a
+pass starts by itself. "Last backup" moves only when nothing waits.
+
+**The server no longer accepts the phone (iPhone).** After "Forget" on the Phones page, or when the phone's key was
+removed, the Backup tab says so and offers "Connect again", which signs out on the phone; then connect as before.
 
 **Change library.** Settings, "Change library" backs this phone up into another of your libraries without
-signing in again. The old library forgets this phone, the waiting list for it on the phone is cleared and photos
-already backed up stay in it; the new library gets its own backup.
+signing in again: the phone keeps its key. The old library's backup is stopped first, then the old library forgets
+this phone, the waiting list for it on the phone is cleared and photos already backed up stay in it; the new library
+gets its own backup. You can leave an archived or read-only library too. If the server cannot be reached, or
+refuses while the library still lists the phone, nothing changes and the app says why.
 
 ### Free up space
 
 Settings, "Free up space after": photos that the library holds, byte for byte (the server verifies the stored
 original against the phone's SHA-256), can be removed from the phone once they are older than the number of
-days you chose (never, or 7 to 180 days). The Free up space screen shows what would be freed and asks before it
+days you chose (never, or 7 to 180 days). "Never" turns freeing up off: the screen says so and asks nothing of the
+server. Otherwise the Free up space screen shows what would be freed and asks before it
 acts. Photos stay in the library. On iPhone the system asks once more and keeps them in Recently Deleted for 30
 days.
 
@@ -151,6 +163,7 @@ with you are not covered here: their pictures are made by their owner's library.
   separate: while faces are off for the library the phone's face quality readings are not kept or shown, and the
   faces removal also removes what the phone had already sent. Text the phone read is ordinary text: it is always
   kept and shown, whether or not it lies on a plate, and the text removal (`./openprocessor ocr purge`) removes it.
+  A photo's info sheet shows the readings under "Read on your phones".
 - **Memory title drafts.** "Suggest memory titles on this iPhone" uses Apple's on-device model (iOS 26 or
   later); the server takes drafts only while the server setting Phones, title drafts is on (Settings, Server settings; on by default) and your library
   uses one only when you choose it.
@@ -171,7 +184,7 @@ last error, and "Forget" to end its key; forgetting also drops the uploads the s
 | A photo or video shows under Failed | Its row names the reason; a file over `OP_PHONE_UPLOAD_MAX_BYTES` (default 4 GiB) is refused when the upload starts (the upload service answers `413` in plain text, `ERR_MAX_SIZE_EXCEEDED`, before the server's own check runs; the app shows it as a refusal, not a retry); a photo above what the image engine reads (`OP_FRAME_ENGINE_MAX_MESSAGE_MIB`, default 256 MiB for one photo file) is refused when it has arrived as "too large for this server to read", with the limit in the sentence; a reverse proxy of your own in front of the upload URL must also allow bodies that large |
 | A phone says "Processing on the server" for a long time | The row's sentence says what holds it up. "The server's photo engine is not running": start `frame-engine` (`./openprocessor status`); the photos are safe and are processed when it is back. `./openprocessor logs phone-ingest-worker` shows the job |
 | A phone's upload is refused with "still processing earlier photos" | `OP_PHONE_PROCESSING_MAX_PENDING` accepted uploads are waiting; the phone sends the file again after a minute, no action needed |
-| The phone was forgotten | Pair it again |
+| The phone was forgotten | iPhone: "Connect again" on the Backup tab. Android: Sign out in Settings. Then connect it again |
 
 To report a problem, use the list in [phone_device_testing.md](phone_device_testing.md#report-a-problem).
 
