@@ -78,6 +78,13 @@ e2e/.venv/bin/python scripts/capture_docs_screenshots.py \
 `--out` defaults to the committed directory. Capture into a scratch
 directory first, look at the result, then copy the files you want to keep.
 
+An install that requires sign-in needs the owner's login, the one every live
+tool reads: set `OP_LIVE_OWNER_EMAIL` and `OP_LIVE_OWNER_PASSWORD_FILE` (the
+path of a file holding the password), or `OP_LIVE_SESSION_FILE`. An API key is
+not enough, because a browser cannot send it. For an install that serves https
+with its own certificate authority, point `SSL_CERT_FILE` at the authority's
+public certificate.
+
 ### States that need data you write first
 
 The browser never writes. A state that needs a run in progress or a failed

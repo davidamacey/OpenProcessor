@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -62,6 +63,28 @@ def session_cookie(base_url: str, environ: dict[str, str] | None = None) -> str 
         return None
     _SESSIONS[base_url] = token
     return token
+
+
+def session_cookies(
+    base_url: str, environ: dict[str, str] | None = None
+) -> list[dict[str, object]]:
+    """The cookies of a browser signed in as the owner, as Playwright takes them (`add_cookies`,
+    `storage_state`); empty when no login is configured."""
+    token = session_cookie(base_url, environ)
+    if token is None:
+        return []
+    return [
+        {
+            'name': SESSION_COOKIE,
+            'value': token,
+            'domain': urllib.parse.urlsplit(base_url).hostname or 'localhost',
+            'path': '/',
+            'secure': True,
+            'httpOnly': True,
+            'sameSite': 'Lax',
+            'expires': -1,
+        }
+    ]
 
 
 def _read(path: str, name: str) -> str:

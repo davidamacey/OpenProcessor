@@ -8,10 +8,14 @@ import json
 import os
 import urllib.request
 
+from docs_screenshots import signin
+
 
 def api_get(base: str, path: str) -> dict:
     """A plain GET against the API (used only to look up ids for the states)."""
-    with urllib.request.urlopen(base.rstrip('/') + path, timeout=30) as r:
+    base = base.rstrip('/')
+    req = urllib.request.Request(base + path, headers=signin.live_auth.sign_in_headers(base))
+    with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read())
 
 
