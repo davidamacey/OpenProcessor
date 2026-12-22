@@ -12,7 +12,7 @@ start 40 minutes later every night.
 The tick (``services/periodic/backup.py``) starts, per enabled target and in this order: the check of a backup
 nobody checked, the periodic restore check, the prune of a backup that is not yet thinned, and a due backup. A
 follow-up is started by the tick, never by the job before it: a job that starts another kind of its own
-exclusive group gets ``job_busy`` (``src/services/jobs/service.py``). Each key carries the run id or the slot, so
+exclusive group gets ``job_busy`` (``src/services/jobs/service.py``). Each key carries the slot, or the run id (and for a check the day), so
 a tick delivered twice starts one job.
 
 Everything here but :func:`read_plan` is pure: no database, no clock (``now`` is an argument).
@@ -109,19 +109,28 @@ def due_slot(target: TargetRow, last_success: RunRow | None, now: dt.datetime) -
 
 
 def next_due_at(
-    target: TargetRow, last_success: RunRow | None, now: dt.datetime
+    target: TargetRow, last_success: RunRow | None, last_run: RunRow | None, now: dt.datetime
 ) -> dt.datetime | None:
     """When the next scheduled backup starts: never in the past (a target that is due now is due now);
-    ``None`` for a disabled target."""
+    ``None`` for a disabled target. A target whose slot already has a run (``last_run``, a failed one) is tried
+    again when the next slot starts."""
     if not target.enabled:
         return None
-    if last_success is None:
+    slot = due_slot(target, last_success, now)
+    if slot is None and last_success is not None:
+        return max(index_start(_next_index(target, last_success), target), now)
+    if slot is None or last_run is None or hour_index(last_run.started_at, target) < slot:
         return now
-    return max(index_start(_next_index(target, last_success), target), now)
+    return max(index_start(slot + min(target.every_hours, HOURS_PER_DAY), target), now)
 
 
 def _run_key(target: TargetRow, slot: int) -> str:
     return f'{KIND_RUN}:{target.name}:{slot}'
+
+
+def _verify_key(target: TargetRow, run: RunRow, now: dt.datetime) -> str:
+    """One check of a run a day: a check that could not run is started again."""
+    return f'{KIND_VERIFY}:{target.name}:{run.run_id}:{now.date().isoformat()}'
 
 
 def plan_starts(targets: list[TargetRow], facts: Facts, now: dt.datetime) -> list[Start]:
@@ -143,7 +152,7 @@ def plan_starts(targets: list[TargetRow], facts: Facts, now: dt.datetime) -> lis
             follow_ups.append(
                 Start(
                     KIND_VERIFY,
-                    f'{KIND_VERIFY}:{target.name}:{pending.run_id}',
+                    _verify_key(target, pending, now),
                     {**wire, 'run_id': str(pending.run_id)},
                 )
             )
@@ -153,7 +162,7 @@ def plan_starts(targets: list[TargetRow], facts: Facts, now: dt.datetime) -> lis
             follow_ups.append(
                 Start(
                     KIND_VERIFY,
-                    f'{KIND_VERIFY}:{target.name}:{success.run_id}:{now.date().isoformat()}',
+                    _verify_key(target, success, now),
                     {**wire, 'run_id': str(success.run_id)},
                 )
             )

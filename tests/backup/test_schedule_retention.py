@@ -127,10 +127,35 @@ def test_the_hour_a_clock_goes_back_does_not_start_a_second_run() -> None:
 
 def test_next_due_is_the_next_slots_start_and_never_in_the_past() -> None:
     last = run(at(1, 3, 5))
-    assert schedule.next_due_at(target(), last, at(1, 9)) == at(2, 3)
-    assert schedule.next_due_at(target(), last, at(5, 9)) == at(5, 9)
-    assert schedule.next_due_at(target(), None, at(5, 9)) == at(5, 9)
-    assert schedule.next_due_at(target(enabled=False), last, at(1, 9)) is None
+    assert schedule.next_due_at(target(), last, last, at(1, 9)) == at(2, 3)
+    assert schedule.next_due_at(target(), last, last, at(5, 9)) == at(5, 9)
+    assert schedule.next_due_at(target(), None, None, at(5, 9)) == at(5, 9)
+    assert schedule.next_due_at(target(enabled=False), last, last, at(1, 9)) is None
+
+
+@pytest.mark.parametrize(
+    ('every_hours', 'attempted_at', 'now', 'expected'),
+    [
+        (24, at(2, 3, 5), at(2, 9), at(3, 3)),
+        (48, at(3, 3, 5), at(3, 9), at(4, 3)),
+        (6, at(1, 9, 5), at(1, 10), at(1, 15)),
+    ],
+)
+def test_next_due_after_a_failed_run_is_the_next_slot(
+    every_hours: int, attempted_at: dt.datetime, now: dt.datetime, expected: dt.datetime
+) -> None:
+    t = target(every_hours=every_hours)
+    last = run(at(1, 3, 5))
+    assert schedule.next_due_at(t, last, run(attempted_at), now) == expected
+
+
+def test_next_due_of_a_first_backup_that_failed_is_the_next_slot() -> None:
+    assert schedule.next_due_at(target(), None, run(at(1, 3, 5)), at(1, 9)) == at(2, 3)
+
+
+def test_next_due_is_now_in_a_new_slot_that_was_not_tried_yet() -> None:
+    last = run(at(1, 3, 5))
+    assert schedule.next_due_at(target(), last, run(at(2, 3, 5)), at(3, 3, 1)) == at(3, 3, 1)
 
 
 # --- the order of the starts ---------------------------------------------------------------------------
@@ -188,6 +213,19 @@ def test_follow_ups_come_before_the_next_backup_in_the_order_check_then_prune() 
     assert [s.kind for s in starts] == ['backup_verify', 'backup_prune', 'backup_run']
     assert starts[0].params['run_id'] == str(pending.run_id)
     assert str(done.run_id) in starts[1].key
+
+
+def test_a_check_that_could_not_run_is_started_again_the_next_day() -> None:
+    """Such a check writes nothing on the backup, which stays pending: its key must not stay the same."""
+    pending = run(at(1, 3, 5))
+
+    def key(now: dt.datetime) -> str:
+        starts = schedule.plan_starts([target()], facts(pending={1: pending}), now)
+        (found,) = [s.key for s in starts if s.kind == 'backup_verify']
+        return found
+
+    assert key(at(1, 5)) == key(at(1, 23, 50))
+    assert key(at(1, 5)) != key(at(2, 0, 10))
 
 
 def test_no_prune_when_the_last_prune_is_newer_than_the_last_backup() -> None:
