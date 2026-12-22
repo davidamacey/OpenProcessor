@@ -13,6 +13,7 @@ use serde_json::{Map, Value};
 const MODELS: &[&str] = &[
     "PhoneConfig",
     "PhoneDevice",
+    "DevicePairingPreview",
     "CheckResult",
     "VerifyOutcome",
     "ImportBatchResult",
