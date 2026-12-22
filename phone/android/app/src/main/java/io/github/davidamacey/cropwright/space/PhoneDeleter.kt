@@ -1,6 +1,12 @@
 package io.github.davidamacey.cropwright.space
 
 import io.github.davidamacey.cropwright.backup.MediaItem
+import io.github.davidamacey.cropwright.backup.toLocalResource
+import io.github.davidamacey.cropwright.core.BackupInterface
+import io.github.davidamacey.cropwright.core.CancelToken
+import io.github.davidamacey.cropwright.core.LocalResource
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 /** The person said no to the system's own question. */
 class DeletionDeclined : Exception("the person declined the system's question")
@@ -31,33 +37,95 @@ data class PhoneDeletion(
   val missing: List<String> = emptyList(),
   /** Named but still there. */
   val kept: List<String> = emptyList(),
+  /** Not named to the system: edited since it was offered, or the server no longer proves that it holds it. */
+  val unproven: List<String> = emptyList(),
   /** The person said no to the system's question; the batches after it were not asked. */
   val declined: Boolean = false,
-)
+) {
+  val gone: List<String> get() = deleted + missing
+
+  operator fun plus(batch: PhoneDeletion) =
+    PhoneDeletion(
+      deleted + batch.deleted,
+      missing + batch.missing,
+      kept + batch.kept,
+      unproven + batch.unproven,
+      declined || batch.declined,
+    )
+}
 
 /** Deletes assets of the phone by their references, a batch of at most [BATCH] per system call. */
 class PhoneDeleter(
+  private val core: BackupInterface,
   private val assets: PhoneAssets,
   private val deleter: LibraryDeleter,
+  private val newCancel: () -> CancelToken,
+  private val io: CoroutineDispatcher,
 ) {
-  suspend fun delete(refs: List<String>): PhoneDeletion {
+  /**
+   * With `proving`, each batch is proved by the server again right before the system is asked for it, and what was
+   * edited since stays. `recorded` hears what each batch did before the next one is asked for: a later batch can fail
+   * and the app can be killed at any time, and a photo that is gone but not recorded would be taken for one the person
+   * deleted. The core keeps the batch the system is asked for (`setFreeing`), so that holds too for an app that is
+   * killed before `recorded` is called.
+   */
+  suspend fun delete(
+    refs: List<String>,
+    proving: Boolean,
+    recorded: suspend (PhoneDeletion) -> Unit,
+  ): PhoneDeletion {
     val items = assets.resolve(refs.toSet())
     val named = refs.filter { it in items }
-    val missing = refs.filter { it !in items }
-    val deleted = ArrayList<String>()
-    val kept = ArrayList<String>()
+    var outcome = PhoneDeletion(missing = refs.filter { it !in items })
+    if (outcome.missing.isNotEmpty()) recorded(outcome)
     for (start in named.indices step BATCH) {
-      val chunk = named.subList(start, minOf(start + BATCH, named.size))
-      try {
-        val gone = deleter.trash(chunk.map { items.getValue(it) })
-        chunk.forEach { if (it in gone) deleted += it else kept += it }
-      } catch (_: DeletionDeclined) {
-        kept += named.subList(start, named.size)
-        return PhoneDeletion(deleted, missing, kept, declined = true)
+      val end = minOf(start + BATCH, named.size)
+      val done = deleteBatch(named.subList(start, end), items, proving)
+      recorded(done)
+      outcome += done
+      if (done.declined) {
+        outcome += PhoneDeletion(kept = named.subList(end, named.size))
+        break
       }
     }
-    return PhoneDeletion(deleted, missing, kept)
+    freeing(emptyList())
+    return outcome
   }
+
+  private suspend fun deleteBatch(
+    batch: List<String>,
+    items: Map<String, MediaItem>,
+    proving: Boolean,
+  ): PhoneDeletion {
+    val going = if (proving) stillProved(batch) else batch
+    val unproven = batch - going.toSet()
+    if (going.isEmpty()) return PhoneDeletion(unproven = unproven)
+    freeing(going)
+    return try {
+      val gone = deleter.trash(going.map { items.getValue(it) })
+      val (deleted, kept) = going.partition { it in gone }
+      PhoneDeletion(deleted = deleted, kept = kept, unproven = unproven)
+    } catch (_: DeletionDeclined) {
+      PhoneDeletion(kept = going, unproven = unproven, declined = true)
+    }
+  }
+
+  private suspend fun freeing(refs: List<String>) = withContext(io) { core.setFreeing(refs) }
+
+  /**
+   * The assets of the batch that the server proves now and that the media store lists the same before and after it was
+   * asked. The core compares the listing before with what it hashed; an edit made during the question shows after it.
+   */
+  private suspend fun stillProved(batch: List<String>): List<String> {
+    val before = listing(batch)
+    val verdict = core.verifyForDeletion(batch, before.values.toList(), newCancel())
+    val after = listing(batch)
+    val proved = verdict.offered.mapTo(HashSet()) { it.localRef }
+    return batch.filter { it in proved && before[it] == after[it] }
+  }
+
+  private suspend fun listing(refs: List<String>): Map<String, LocalResource> =
+    assets.resolve(refs.toSet()).mapValues { it.value.toLocalResource() }
 
   companion object {
     /** The most assets one system call names (one batch of the free-up list). */

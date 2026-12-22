@@ -4,11 +4,13 @@ import io.github.davidamacey.cropwright.backup.AssetRef
 import io.github.davidamacey.cropwright.backup.BackupAccess
 import io.github.davidamacey.cropwright.backup.MediaAccess
 import io.github.davidamacey.cropwright.backup.photo
+import io.github.davidamacey.cropwright.backup.toLocalResource
 import io.github.davidamacey.cropwright.core.BackupInterface
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.DeletionVerdict
 import io.github.davidamacey.cropwright.core.HeldAsset
 import io.github.davidamacey.cropwright.core.HeldPage
+import io.github.davidamacey.cropwright.core.LocalResource
 import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.MemoryStore
@@ -36,6 +38,7 @@ class SpaceModelTest {
   private val items = (1L..6L).map { photo(it) }
   private val refs = items.map { AssetRef.of(it) }
   private val deleter = RecordingDeleter()
+  private lateinit var assets: FakeAssets
   private var access = BackupAccess(MediaAccess.Full, originals = true)
   private var days = 30
 
@@ -46,12 +49,12 @@ class SpaceModelTest {
     store: SpaceStore =
       SpaceStore(MemoryStore()),
   ): SpaceModel {
-    val assets = FakeAssets(items, keepRefs)
+    assets = FakeAssets(items, keepRefs)
     val dispatcher = StandardTestDispatcher(testScheduler)
     return SpaceModel(
       core = core,
       assets = assets,
-      phone = PhoneDeleter(assets, deleter),
+      phone = PhoneDeleter(core, assets, deleter, { token }, dispatcher),
       store = store,
       settings = { DeviceSettingsValues(freeUpDays = days) },
       access = { access },
@@ -66,7 +69,7 @@ class SpaceModelTest {
   fun onlyWhatTheServerProvedIsOfferedAndTheRestIsCountedNotProven() =
     runTest {
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0, 1, 2, 3), null)
-      coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(held(0, 2), 2u, 1u)
+      coEvery { core.verifyForDeletion(any(), any(), any()) } returns DeletionVerdict(held(0, 2), 2u, 1u)
       val model = model()
 
       model.check()
@@ -82,7 +85,7 @@ class SpaceModelTest {
   fun noneIsOfferedWhenTheServerRefusesAll() =
     runTest {
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0), null)
-      coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(emptyList(), 1u, 0u)
+      coEvery { core.verifyForDeletion(any(), any(), any()) } returns DeletionVerdict(emptyList(), 1u, 0u)
       val model = model()
 
       model.check()
@@ -96,14 +99,14 @@ class SpaceModelTest {
     runTest {
       days = 0
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0), null)
-      coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(held(0), 0u, 0u)
+      coEvery { core.verifyForDeletion(any(), any(), any()) } returns DeletionVerdict(held(0), 0u, 0u)
       val model = model()
 
       model.check()
       advanceUntilIdle()
 
       verify(exactly = 0) { core.freeUpCandidates(any(), any(), any()) }
-      coVerify(exactly = 0) { core.verifyForDeletion(any(), any()) }
+      coVerify(exactly = 0) { core.verifyForDeletion(any(), any(), any()) }
       assertEquals(SpacePhase.Off, model.state.value.phase)
     }
 
@@ -124,7 +127,7 @@ class SpaceModelTest {
     runTest {
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0, 1, 2), null)
       val asked = mutableListOf<List<String>>()
-      coEvery { core.verifyForDeletion(capture(asked), any()) } answers
+      coEvery { core.verifyForDeletion(capture(asked), any(), any()) } answers
         { DeletionVerdict(held(1, 2), 0u, 0u) }
       val store =
         SpaceStore(MemoryStore())
@@ -145,7 +148,7 @@ class SpaceModelTest {
     runTest {
       every { core.freeUpCandidates(any(), null, any()) } returns HeldPage(held(0, 1), "page2")
       every { core.freeUpCandidates(any(), "page2", any()) } returns HeldPage(held(2), null)
-      coEvery { core.verifyForDeletion(any(), any()) } answers
+      coEvery { core.verifyForDeletion(any(), any(), any()) } answers
         { DeletionVerdict(firstArg<List<String>>().map { r -> HeldAsset(r, 10UL, 0L) }, 0u, 0u) }
       val model = model()
 
@@ -172,7 +175,7 @@ class SpaceModelTest {
   fun aFailedProofShowsTheServedSentenceAndOffersNothing() =
     runTest {
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0), null)
-      coEvery { core.verifyForDeletion(any(), any()) } throws PhoneException.Offline("no route")
+      coEvery { core.verifyForDeletion(any(), any(), any()) } throws PhoneException.Offline("no route")
       val model = model()
 
       model.check()
@@ -185,7 +188,7 @@ class SpaceModelTest {
   fun deletingTrashesTheOfferInBatchesTellsTheCoreAndCountsTheBytes() =
     runTest {
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0, 1, 2), null)
-      coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(held(0, 1, 2), 0u, 0u)
+      coEvery { core.verifyForDeletion(any(), any(), any()) } returns DeletionVerdict(held(0, 1, 2), 0u, 0u)
       val store =
         SpaceStore(MemoryStore())
       val model = model(store = store)
@@ -205,14 +208,14 @@ class SpaceModelTest {
   fun aNoToTheSystemQuestionDeletesAndForgetsNothing() =
     runTest {
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0), null)
-      coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(held(0), 0u, 0u)
+      coEvery { core.verifyForDeletion(any(), any(), any()) } returns DeletionVerdict(held(0), 0u, 0u)
       val declining = RecordingDeleter { null }
       val assets = FakeAssets(items)
       val dispatcher = StandardTestDispatcher(testScheduler)
       val store =
         SpaceStore(MemoryStore())
       val model =
-        SpaceModel(core, assets, PhoneDeleter(assets, declining), store, {
+        SpaceModel(core, assets, PhoneDeleter(core, assets, declining, { token }, dispatcher), store, {
           DeviceSettingsValues()
         }, { access }, { token }, { NOW }, this, dispatcher)
       model.check()
@@ -224,5 +227,116 @@ class SpaceModelTest {
       assertEquals(SpacePhase.Done(0, 0L, declined = true), model.state.value.phase)
       verify(exactly = 0) { core.forget(any()) }
       assertEquals(FreedLog(), store.freed())
+    }
+
+  /** The server holds the photos as they were listed when they were made: an edited one is refused. */
+  private fun provesUnedited() {
+    every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0, 1), null)
+    val original = items.associate { AssetRef.of(it) to it.toLocalResource() }
+    coEvery { core.verifyForDeletion(any(), any(), any()) } answers {
+      val asked = firstArg<List<String>>()
+      val now = secondArg<List<LocalResource>>().associateBy { it.localRef }
+      val offered = asked.filter { now[it] == original[it] }
+      DeletionVerdict(offered.map { HeldAsset(it, 10UL, 0L) }, (asked.size - offered.size).toUInt(), 0u)
+    }
+  }
+
+  @Test
+  fun aPhotoEditedAfterTheOfferStaysAndTheOthersGo() =
+    runTest {
+      provesUnedited()
+      val model = model()
+      model.check()
+      advanceUntilIdle()
+      assertEquals(2, (model.state.value.phase as SpacePhase.Ready).offer.refs.size)
+      assets.edit(refs[1])
+
+      model.deleteOffered()
+      advanceUntilIdle()
+
+      assertEquals(listOf(listOf(items[0])), deleter.calls)
+      assertEquals(SpacePhase.Done(1, 10L, declined = false, notProven = 1), model.state.value.phase)
+      verify(exactly = 0) { core.forget(match { refs[1] in it }) }
+    }
+
+  @Test
+  fun whenEveryOfferedPhotoWasEditedTheSystemIsNotAsked() =
+    runTest {
+      provesUnedited()
+      val model = model()
+      model.check()
+      advanceUntilIdle()
+      refs.take(2).forEach(assets::edit)
+
+      model.deleteOffered()
+      advanceUntilIdle()
+
+      assertTrue(deleter.calls.isEmpty())
+      assertEquals(SpacePhase.NothingToFree(2), model.state.value.phase)
+    }
+
+  @Test
+  fun comingBackToTheAppDropsTheOfferAndMakesItAgain() =
+    runTest {
+      provesUnedited()
+      val model = model()
+      model.resumed()
+      assertEquals("nothing was offered yet", SpacePhase.Idle, model.state.value.phase)
+      model.check()
+      advanceUntilIdle()
+      assets.edit(refs[1])
+
+      model.resumed()
+      assertEquals(SpacePhase.Idle, model.state.value.phase)
+      advanceUntilIdle()
+
+      assertEquals(listOf(refs[0]), (model.state.value.phase as SpacePhase.Ready).offer.refs)
+    }
+
+  @Test
+  fun aPhotoThePersonDeletedSinceTheLastRunIsNeitherOfferedNorCounted() =
+    runTest {
+      provesUnedited()
+      val model = model()
+      assets.held.remove(refs[1])
+
+      model.check()
+      advanceUntilIdle()
+
+      val offer = (model.state.value.phase as SpacePhase.Ready).offer
+      assertEquals(listOf(refs[0]), offer.refs)
+      assertEquals(0, offer.notProven)
+    }
+
+  @Test
+  fun aBatchThatFailsLeavesTheEarlierOnesForgottenAndLogged() =
+    runTest {
+      val many = (1L..501L).map { photo(it) }
+      val named = many.map { AssetRef.of(it) }
+      every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(named.map { HeldAsset(it, 10UL, 0L) }, null)
+      coEvery { core.verifyForDeletion(any(), any(), any()) } answers
+        { DeletionVerdict(firstArg<List<String>>().map { HeldAsset(it, 10UL, 0L) }, 0u, 0u) }
+      var asked = 0
+      val failing =
+        RecordingDeleter { batch ->
+          if (asked++ > 0) throw PhoneException.Failed("the media store failed")
+          batch.map { AssetRef.of(it) }.toSet()
+        }
+      val dispatcher = StandardTestDispatcher(testScheduler)
+      val library = FakeAssets(many)
+      val store = SpaceStore(MemoryStore())
+      val model =
+        SpaceModel(core, library, PhoneDeleter(core, library, failing, { token }, dispatcher), store, {
+          DeviceSettingsValues()
+        }, { access }, { token }, { NOW }, this, dispatcher)
+      model.check()
+      advanceUntilIdle()
+
+      model.deleteOffered()
+      advanceUntilIdle()
+
+      assertTrue(model.state.value.phase is SpacePhase.Failed)
+      verify { core.forget(named.take(500)) }
+      assertEquals(FreedLog(500, 5_000L, NOW), store.freed())
     }
 }
