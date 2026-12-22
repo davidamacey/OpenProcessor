@@ -96,6 +96,8 @@ TEST_INPUTS: dict[str, tuple[str, ...]] = {
     # gpu_ctx_gate/tests/call_sites.rs walks every crate's sources for raw driver calls
     f'{ENGINE}/crates/*/src/*': ('gpu_ctx_gate',),
     f'{ENGINE}/crates/frame_engine/configs/tracker/*': ('gpu_track',),
+    # yolors/tests/hidden_width.rs reads the shipped pose model's manifest
+    f'{ENGINE}/crates/frame_engine/tests/fixtures/yolo*_small_pose/*': ('yolors',),
     f'{ENGINE}/crates/frame_engine/tests/golden/*': ('op_api', 'op_media'),
     f'{ENGINE}/crates/op_media/tests/goldens/*': ('op_phone_core',),
     f'{ENGINE}/crates/ppocr_rs/benches/support/*': ('vit_rs',),
