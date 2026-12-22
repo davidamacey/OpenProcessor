@@ -1,11 +1,12 @@
-"""Add a detector (Admin, Add a detector) in a real browser against the stub: the file, name and
-purpose go to `/models/upload`, the job is followed to its end, a refusal and a refused auto-load show the
-server's words, and the model list offers Load, Unload and Delete. Every view is taken at 1440 and
-430 px for the UX hand-over. Pending wave run (not run in the lane)."""
+"""Add a detector (Admin, Models, Add a detector) in a real browser against the stub: the button
+opens the form, the file, name and purpose go to `/models/upload`, the job is followed to its end,
+a refusal and a refused auto-load show the server's words, and the finished detector is a row of the
+model list. Every view is taken at 1440 and 430 px for the UX hand-over."""
 
 from __future__ import annotations
 
 import pytest
+from fixtures.model_catalog import UPLOADED, catalog
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_paint
 from playwright.sync_api import expect
@@ -33,16 +34,7 @@ def _task(**over):
 
 
 def _serve(stub, task, uploaded=None):
-    stub.on(
-        'GET',
-        r'/models/$',
-        {
-            'models': [{'name': 'plates', 'status': 'READY', 'num_classes': 2}],
-            'total': 1,
-            'frame_engine_status': 'ready',
-        },
-    )
-    stub.on('GET', r'/models/exports$', [_task()])
+    stub.on('GET', r'/models/catalog$', catalog())
     stub.on('GET', r'/models/export/t1$', task)
     stub.on(
         'POST',
@@ -70,6 +62,7 @@ def _serve(stub, task, uploaded=None):
 
 
 def _add(page, tmp_path):
+    page.get_by_test_id('add-detector-open').click()
     f = tmp_path / 'plates.onnx'
     f.write_bytes(b'x')
     page.get_by_test_id('detector-file').set_input_files(str(f))
@@ -98,10 +91,10 @@ def test_a_detector_is_added_and_listed_with_its_classes(
     page.set_viewport_size(viewport)
     _serve(stub, _task())
     page.goto(f'{app_url}/admin/models')
-    expect(page.get_by_test_id('model-row-plates')).to_contain_text(
-        'car', timeout=ACTION_TIMEOUT_MS
+    expect(page.get_by_test_id(f'model-row-{UPLOADED}')).to_contain_text(
+        'gadget', timeout=ACTION_TIMEOUT_MS
     )
-    shot('add_detector_empty_form')
+    shot('models_list')
     _add(page, tmp_path)
     expect(page.get_by_test_id('detector-done')).to_contain_text(
         'The model is ready.', timeout=ACTION_TIMEOUT_MS
@@ -162,6 +155,7 @@ def test_a_server_that_turns_uploads_off_shows_its_sentence_and_no_form(stub, pa
         },
     )
     page.goto(f'{app_url}/admin/models')
+    page.get_by_test_id('add-detector-open').click()
     expect(page.get_by_test_id('detector-off')).to_contain_text(
         'Adding a detector is off', timeout=ACTION_TIMEOUT_MS
     )

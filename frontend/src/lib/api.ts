@@ -137,7 +137,7 @@ export function globalApi(): string {
 
 /**
  * Builder for the core API routes that live at the origin root, outside the curation prefix:
- * today the `/models` family the Add a detector page calls (`${coreApi()}/models/upload`). It
+ * today the `/models` family the Models screen calls (`${coreApi()}/models/upload`). It
  * is the empty string, so the path is origin-relative (`apiFetch` puts `apiBase` in front for a
  * dev setup with another API origin). The edge (`nginx.conf`) proxies exactly those `/models`
  * paths; any other core namespace answers `not_served_here` there, so a new call site needs its

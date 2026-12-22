@@ -51,9 +51,10 @@ const ADMIN_ITEMS = [
   },
   {
     id: 'admin:models',
-    label: 'Add a detector',
+    label: 'Models',
     href: '/admin/models',
-    keywords: 'models upload yolo onnx pt detector load unload delete',
+    keywords:
+      'add a detector upload yolo onnx pt load unload delete turn off memory card',
   },
 ] as const;
 

@@ -17,9 +17,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.config import get_settings
-from src.config.env import env_optional_str
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.footprint import footprint, value
+from src.config.frame_engine import card_position
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.video_engine import VideoEngineSettings
@@ -344,12 +344,6 @@ def built_models(states: set[tuple[str, str]]) -> frozenset[str]:
     return frozenset(model for model, state in states if state in _BUILT_STATES)
 
 
-def _triton_position() -> int:
-    raw = env_optional_str('FRAME_ENGINE_GPU_ID')
-    first = (raw or '0').split(',')[0].strip()
-    return int(first) if first.isdigit() else 0
-
-
 async def plate_text_status() -> PlateTextStatus:
     """The plate-reading status of this deployment: one read of the serving inventory."""
     async with (
@@ -368,7 +362,7 @@ async def _read_facts() -> Facts:
     ):
         states = await session.run_sync(serving_reports.model_states)
         cards = await session.run_sync(
-            lambda sync: gpu_devices.at_positions(sync, [_triton_position()])
+            lambda sync: gpu_devices.at_positions(sync, [card_position()])
         )
     card = cards[0] if cards else None
     return Facts(

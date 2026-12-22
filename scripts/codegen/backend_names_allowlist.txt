@@ -679,3 +679,5 @@ tests/scripts/test_wheel_example_dry_run.py	-	pending: T1
 tests/services/test_residency.py	-	pending: T1
 tests/services/test_uploads_are_models.py	-	pending: T1
 tests/test_default_detector.py	-	pending: T1
+src/services/models/model_catalog.py	-	pending: T1
+tests/services/test_model_catalog.py	-	pending: T1

@@ -51,6 +51,10 @@ const CASES: [string, string[]][] = [
     keys({ keep_last: true } satisfies Record<keyof T.ExportSettings, true>),
   ],
   [
+    'ModelSettings',
+    keys({ turned_off: true } satisfies Record<keyof T.ModelSettings, true>),
+  ],
+  [
     'IntBounds',
     keys({ minimum: true, maximum: true, default: true } satisfies Record<
       keyof T.IntBounds,
@@ -92,6 +96,7 @@ const CASES: [string, string[]][] = [
       phones: true,
       videos: true,
       exports: true,
+      models: true,
       sections: true,
       settings: true,
       options: true,
@@ -106,6 +111,7 @@ const CASES: [string, string[]][] = [
       phones: true,
       videos: true,
       exports: true,
+      models: true,
     } satisfies Record<keyof T.ServerSettingsPatch, true>),
   ],
 ];

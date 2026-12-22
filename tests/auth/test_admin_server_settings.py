@@ -17,6 +17,7 @@ from _world import PASSWORD, World
 from src.config.env import EnvError
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
+from src.services.models import model_switch
 from src.services.server_settings import service, sign_in_guard
 
 
@@ -126,6 +127,7 @@ def test_get_serves_every_section_with_its_defaults_the_words_and_the_options(
     }
     assert served['videos'] == {'transcode': 'nvenc'}
     assert served['exports'] == {'keep_last': 5}
+    assert served['models'] == {'turned_off': ['plate_detector', 'plate_reader']}
     assert [s['key'] for s in served['sections']] == [
         'sign_in',
         'email',
@@ -433,3 +435,53 @@ def test_password_sign_in_is_not_turned_off_while_the_provider_secret_file_is_mi
     assert answer.status_code == 422, answer.text
     assert 'client secret' in answer.json()['detail'][0]['msg']
     assert row.stored is None
+
+
+@pytest.fixture
+def unloaded(monkeypatch: pytest.MonkeyPatch, row: Row) -> list[list[str]]:
+    """The model checks of a ``models`` change, answered without the catalog; the names handed to the unload."""
+    seen: list[list[str]] = []
+
+    async def check(turned_off: Any) -> list[str]:
+        if 'no_such_model' in turned_off:
+            raise model_switch.UnknownModelError(['no_such_model'])
+        if 'locked_model' in turned_off:
+            raise model_switch.ModelKeptOnError('locked_model', 'A profile runs it.')
+        return list(turned_off)
+
+    async def unload(names: list[str]) -> None:
+        seen.append(names)
+
+    monkeypatch.setattr(model_switch, 'check_turn_off', check)
+    monkeypatch.setattr(model_switch, 'unload', unload)
+    return seen
+
+
+@pytest.mark.real_auth
+@pytest.mark.parametrize(
+    ('name', 'status'), [('no_such_model', 422), ('locked_model', 409), ('my_parts', 200)]
+)
+def test_patch_of_the_models_that_are_off(
+    client: TestClient,
+    world: World,
+    rworld: AdminWorld,
+    row: Row,
+    unloaded: list[list[str]],
+    name: str,
+    status: int,
+) -> None:
+    body = {'expected_revision': 0, 'models': {'turned_off': [name]}}
+    answer = client.patch(URL, json=body, headers=_admin(client, world))
+    assert answer.status_code == status, answer.text
+    if status == 200:
+        assert answer.json()['models'] == {'turned_off': ['my_parts']}
+        assert unloaded == [['my_parts']]
+        return
+    assert row.stored is None, 'a refused change stores nothing'
+    assert unloaded == []
+    if status == 422:
+        (error,) = answer.json()['detail']
+        assert error['loc'] == ['body', 'models', 'turned_off']
+    else:
+        detail = answer.json()['detail']
+        assert (detail['error'], detail['model']) == ('in_use', 'locked_model')

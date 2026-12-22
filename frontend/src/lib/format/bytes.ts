@@ -24,3 +24,12 @@ export function formatBytes(n: number | null | undefined): string {
   }
   return `${v.toFixed(1)} ${UNITS[i]}`;
 }
+
+/**
+ * A size in MiB, as the server words a model's memory: MiB under 1024, else GB (1024 MiB) with one
+ * decimal. `null` (not known) is "not known", never 0.
+ */
+export function formatMib(n: number | null): string {
+  if (n === null) return 'not known';
+  return n < 1024 ? `${n} MiB` : `${(n / 1024).toFixed(1)} GB`;
+}

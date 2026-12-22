@@ -26,7 +26,7 @@ import logging
 from fastapi import APIRouter, File, HTTPException, UploadFile
 
 from src.config.model_repo import model_repo_dir
-from src.routers import models_export, models_lifecycle, models_suppression
+from src.routers import models_catalog, models_export, models_lifecycle, models_suppression
 from src.routers._errors import server_error
 from src.schemas.model_admin import TestInferenceResponse
 from src.services.engine_inference import ImageRejectedError
@@ -40,6 +40,7 @@ router = APIRouter(
     prefix='/models',
     tags=['Model Management'],
 )
+router.include_router(models_catalog.router)
 router.include_router(models_export.router)
 router.include_router(models_lifecycle.router)
 router.include_router(models_suppression.router)

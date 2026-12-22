@@ -30,6 +30,8 @@
     modelError?: string | null;
     /** The served list of models was cut at its bound. */
     moreNotListed?: boolean;
+    /** A detector to have chosen in "Detector to add", named by the screen that sent the person. */
+    preselect?: string | null;
     cost?: IngestProfileCost | null;
     /** The served report's issues, errors first. */
     issues?: ValidationIssue[];
@@ -49,6 +51,7 @@
     modelChoices = [],
     modelError = null,
     moreNotListed = false,
+    preselect = null,
     cost = null,
     issues = [],
     editable = false,
@@ -58,11 +61,20 @@
     onmove,
   }: Props = $props();
 
-  let chosen = $state('');
   let list: HTMLElement | undefined = $state();
 
   const listed = $derived(new Set(detectors.map((d) => d.model)));
   const addable = $derived(modelChoices.filter((c) => !listed.has(c.id)));
+  /** Writable: the person's own pick replaces it. */
+  let chosen = $derived(
+    preselect !== null && addable.some((c) => c.id === preselect) ? preselect : '',
+  );
+  const notOffered = $derived(
+    preselect !== null &&
+      !listed.has(preselect) &&
+      modelChoices.length > 0 &&
+      !modelChoices.some((c) => c.id === preselect),
+  );
   const atCap = $derived(maxDetectors != null && detectors.length >= maxDetectors);
   const capText = $derived(
     atCap
@@ -239,6 +251,11 @@
             </Button>
           </span>
         </div>
+        {#if notOffered}
+          <p class="text-meta text-warn-text" data-testid="detector-not-offered">
+            {preselect} is not offered here.
+          </p>
+        {/if}
         {#if capText}
           <p class="text-meta text-fg-3" data-testid="detector-cap-help">{capText}</p>
         {/if}

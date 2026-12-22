@@ -40,7 +40,7 @@ _TEXT_TOWERS: Final[dict[EncoderFamily, str]] = {
     'pe': TritonModelConfig.PE_TEXT_MODEL,
     'mobileclip': TritonModelConfig.CLIP_TEXT_MODEL,
 }
-_FACE_MODELS: Final = frozenset(
+FACE_MODELS: Final = frozenset(
     {
         FRAME_ENGINE_FACE_DETECTOR,
         FRAME_ENGINE_FACE_RECOGNISER,
@@ -196,7 +196,7 @@ def start_list(*, encoder: EncoderFamily, faces: bool, free_mib: int) -> tuple[s
     return tuple(
         e.name
         for e in catalogue(encoder)
-        if e.model_set == 'library_ingest' and (faces or e.name not in _FACE_MODELS)
+        if e.model_set == 'library_ingest' and (faces or e.name not in FACE_MODELS)
     )
 
 
