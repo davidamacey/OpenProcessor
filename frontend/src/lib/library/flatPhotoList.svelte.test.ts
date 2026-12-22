@@ -65,3 +65,48 @@ describe('FlatPhotoList', () => {
     expect(write).not.toHaveBeenCalled();
   });
 });
+
+describe('FlatPhotoList of a whole list (an album)', () => {
+  const ids = ['p1', 'p2', 'p3', 'p4'];
+  const filter = { ...NO_FILTER, album: 'a1' };
+  let whole: FlatPhotoList;
+  const tile = (image_id: string) => ({ image_id });
+  const chosen = () => ids.filter((id) => whole.has(tile(id)));
+
+  beforeEach(() => {
+    whole = new FlatPhotoList('album', () => filter, refresh, undefined, {
+      ids: () => ids,
+      total: () => 40,
+    });
+  });
+
+  it('a Shift press selects from the last photo chosen to the one pressed', () => {
+    whole.check(tile('p1'));
+    whole.press(tile('p3'), press({ shiftKey: true }));
+    expect(chosen()).toEqual(['p1', 'p2', 'p3']);
+    expect(nav.goto).not.toHaveBeenCalled();
+  });
+
+  it('a Shift press on the check selects the range too', () => {
+    whole.check(tile('p4'));
+    whole.check(tile('p2'), press({ shiftKey: true }));
+    expect(chosen()).toEqual(['p2', 'p3', 'p4']);
+  });
+
+  it('select all chooses every photo of the list, loaded or not, as its filter', () => {
+    whole.selectAll();
+    expect(whole.selection.count).toBe(40);
+    expect(chosen()).toEqual(ids);
+    expect(whole.parts()).toEqual([{ image_ids: null, filter, buckets: null }]);
+  });
+
+  it('turning a photo off after select all keeps the other loaded photos', () => {
+    whole.selectAll();
+    whole.check(tile('p2'));
+    expect(chosen()).toEqual(['p1', 'p3', 'p4']);
+    expect(whole.selection.count).toBe(3);
+    expect(whole.parts()).toEqual([
+      { image_ids: ['p1', 'p3', 'p4'], filter: null, buckets: null },
+    ]);
+  });
+});

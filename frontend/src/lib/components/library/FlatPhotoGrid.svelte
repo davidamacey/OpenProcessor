@@ -68,7 +68,7 @@
       selected={list.has(photo)}
       selecting={!list.selection.empty}
       onpress={(e) => list.press(photo, e)}
-      oncheck={() => list.check(photo)}
+      oncheck={(e) => list.check(photo, e)}
     />
   {/snippet}
 </VirtualList>

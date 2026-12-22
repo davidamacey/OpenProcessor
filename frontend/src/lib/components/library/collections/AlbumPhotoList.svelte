@@ -3,11 +3,14 @@
    * An album whose order the month timeline cannot show (oldest first, the order I set): its
    * photos as the album route serves them, a page at a time, in the library's justified grid and
    * tile. A press opens the viewer on the album's own list, so its arrows walk the same order.
+   * No month headings or date scrubber (the order is not the calendar's), so "Select all" stands
+   * in for a month's Select, with the timeline's Shift range and act keys.
    */
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import Button from '$components/ui/Button.svelte';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -62,9 +65,31 @@
           }) as '/',
         ),
       ),
+    {
+      ids: () => photos.items.map((p) => p.image_id),
+      // A count past the served cap is the album's own.
+      total: () =>
+        photos.totalCapped || photos.totalUnknown ? album.member_count : photos.total,
+    },
   );
   $effect(() => list.listen());
+  const allChosen = $derived(list.selection.months.has(list.scope));
 </script>
+
+{#snippet headerActions()}
+  {@render actions()}
+  {#if photos.loaded && photos.items.length > 0}
+    <Button
+      variant="ghost"
+      icon={allChosen ? 'circle-check' : 'circle'}
+      aria-pressed={allChosen}
+      data-testid="album-select-all"
+      onclick={() => (allChosen ? list.selection.clear() : list.selectAll())}
+    >
+      {allChosen ? 'Deselect all' : 'Select all'}
+    </Button>
+  {/if}
+{/snippet}
 
 <div
   class="flex h-full min-h-0 w-full max-w-page-wide flex-col"
@@ -74,7 +99,7 @@
     <PageHeader
       title={album.title}
       {back}
-      {actions}
+      actions={headerActions}
       description={photos.loaded && photos.total > 0
         ? [pluralTotal(photos.total, photos.totalCapped, 'photo'), album.description]
             .filter(Boolean)
