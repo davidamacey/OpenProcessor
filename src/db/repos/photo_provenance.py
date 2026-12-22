@@ -155,6 +155,7 @@ def provenance_of_photos_statement(
             PhotoProvenance.photo_key,
             PhotoProvenance.kind,
             PhotoProvenance.import_id,
+            PhotoProvenance.combine_job_id,
             PhotoProvenance.origin_project_slug,
             PhotoProvenance.origin_image_id,
             PhotoProvenance.dataset_split,
@@ -190,16 +191,17 @@ def item_wire_provenance_statement(photo_keys: Sequence[int]) -> Select[*tuple[A
 
 async def combined_origins(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
-) -> set[tuple[int, str, str]]:
-    """The ``(photo_key, origin slug, origin image id)`` of every combine row of the photos: what
-    tells a replayed source's photo from a duplicate of another source's (the copy's check)."""
+) -> dict[tuple[int, str, str], uuid.UUID | None]:
+    """The job that wrote each combine row of the photos, by ``(photo_key, origin slug, origin image
+    id)``: what tells a photo this job already copied from one another job copied, and both from a
+    duplicate of another source's (the copy's check)."""
     if not photo_keys:
-        return set()
+        return {}
     rows = await session.execute(
         provenance_of_photos_statement(project_id, photo_keys, kinds=('combine',))
     )
     return {
-        (r.photo_key, r.origin_project_slug, to_wire(r.origin_image_id))
+        (r.photo_key, r.origin_project_slug, to_wire(r.origin_image_id)): r.combine_job_id
         for r in rows
         if r.origin_project_slug is not None and r.origin_image_id is not None
     }

@@ -30,6 +30,7 @@ from src.schemas.curation.library_people import (
 )
 from src.services.classes import registry as class_registry
 from src.services.library import send_to_project as send
+from src.services.projects.combine import record_copy
 from src.tasks.runtime.context import JobResult
 from tests.projects.combine.world import FakeCombineContext, RecordWorld
 
@@ -377,7 +378,37 @@ async def test_two_parts_with_overlapping_photos_land_each_photo_once(world: Rec
     assert two is not None
     assert _held(world, 'cars') == {'photos': 3, 'items': 4}
     assert one['n_photos_copied'] + two['n_photos_copied'] == 3
+    assert one['n_items_copied'] + two['n_items_copied'] == 4
     assert set(world.registry_ids('cars')) == {'car', 'truck'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('when', ['before the page is read', 'between its plan and its write'])
+async def test_a_photo_another_part_stored_first_is_neither_failed_nor_copied_twice(
+    world: RecordWorld, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    await _library(world)
+    await world.project('cars', [])
+    ids = list(world.images('lib'))
+    step = '_read_plan' if when.startswith('before') else 'place_files'
+    real = getattr(record_copy, step)
+    first: list[dict[str, Any] | None] = []
+
+    async def after_the_other_part(*args: Any) -> Any:
+        if not first:
+            first.append(None)
+            _, first[0], _ = await asyncio.create_task(_run_part(world, 'cars', ids[:2]))
+        return await real(*args)
+
+    monkeypatch.setattr(record_copy, step, after_the_other_part)
+
+    _, second, _ = await _run_part(world, 'cars', ids[1:])
+
+    assert first[0] is not None
+    assert second is not None
+    assert (first[0]['n_photos_copied'], second['n_photos_copied']) == (2, 1)
+    assert (second['n_photos_failed'], second['n_items_copied']) == (0, 1)
+    assert _held(world, 'cars') == {'photos': 3, 'items': 4}
 
 
 @pytest.mark.asyncio
