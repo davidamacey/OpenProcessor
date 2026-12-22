@@ -125,10 +125,14 @@ class ResourceReader(
 
   /** Removes a copy and the upload address kept beside it (the file is finished with, or was only needed to read). */
   fun discard(item: MediaItem) {
-    val target = fileOf(item)
-    target.delete()
-    File(folder, "${target.name}.tus").delete()
+    fileOf(item).delete()
+    addressOf(item).delete()
   }
+
+  /** Whether an upload of the item was started: the core keeps its address beside the copy. */
+  fun resumable(item: MediaItem): Boolean = addressOf(item).isFile
+
+  private fun addressOf(item: MediaItem) = File(folder, "${fileOf(item).name}.tus")
 
   /** Where the copy of an item lives. */
   fun fileOf(item: MediaItem) = File(folder, "${AssetRef.of(item)}-${item.kind.name.lowercase()}")

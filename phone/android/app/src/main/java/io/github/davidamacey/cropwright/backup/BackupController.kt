@@ -263,6 +263,11 @@ class BackupController(
         // The copy and its upload address stay: the next run continues from the server's offset.
         report = report.copy(offline = true)
         failure(error)
+      } catch (error: PhoneException.Server) {
+        failure(error)
+        // The server failed, not the file: a later try continues what it holds, from this copy and its address.
+        // With no address nothing is held, and keeping the copy would only fill the phone.
+        if (!reader.resumable(item)) reader.discard(item)
       } catch (error: PhoneException) {
         failure(error)
         reader.discard(item)

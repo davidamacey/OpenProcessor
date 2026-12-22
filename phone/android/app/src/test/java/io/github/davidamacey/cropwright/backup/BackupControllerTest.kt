@@ -68,6 +68,9 @@ class PlannerCore {
   val reports = mutableListOf<DeviceInfo>()
   var checks = 0
   var uploadFails: PhoneException? = null
+
+  /** The server took the upload's creation before it failed, so the core kept its address beside the file. */
+  var addressKept = false
   val resets = mutableListOf<List<UploadKey>>()
   val dropped = mutableListOf<List<String>>()
 
@@ -145,6 +148,7 @@ class PlannerCore {
           killedMidUpload = false
           kotlinx.coroutines.awaitCancellation()
         }
+        if (addressKept) File(thirdArg<String>() + ".tus").writeText("https://server/uploads/1")
         // A refused upload is recorded by the core itself, which backs the resource off: it is no longer due.
         uploadFails?.let {
           due.removeAll { plan -> plan.localRef == ref }
@@ -528,6 +532,32 @@ class BackupControllerTest {
       assertEquals(0, report.uploaded)
       assertTrue(File(tmp.root, "exports").listFiles().orEmpty().isNotEmpty())
       coVerify(exactly = 1) { planner.core.tusUpload(any(), any(), any(), any(), any()) }
+    }
+
+  @Test
+  fun aServerFailureDuringATransferKeepsTheCopyAndItsAddressForTheNextTry() =
+    runTest {
+      addPhotos(1)
+      planner.addressKept = true
+      planner.uploadFails = PhoneException.Server(500.toUShort())
+
+      val report = controller(this).run()
+
+      assertEquals(1, report.failed)
+      assertFalse(report.offline)
+      val kept = File(tmp.root, "exports").list().orEmpty().toSet()
+      assertEquals(setOf("${ref(1)}-image", "${ref(1)}-image.tus"), kept)
+    }
+
+  @Test
+  fun aServerThatRefusesToStartAnUploadLeavesNoCopyBehind() =
+    runTest {
+      addPhotos(1, 2)
+      planner.uploadFails = PhoneException.Server(503.toUShort())
+
+      controller(this).run()
+
+      assertEquals(emptyList<String>(), File(tmp.root, "exports").list().orEmpty().toList())
     }
 
   @Test
