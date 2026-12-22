@@ -66,7 +66,8 @@ _stack_up() {
     [[ $overlays == *compose.real-engine.yml* ]] \
         && residency="residency=\$(scripts/test/lib/card_residency.sh $_GPU_STACK_CARD); eval \"\$residency\"; "
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
-    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $residency rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
+    # A fresh data folder is a new database: the owner key of an earlier stack of this name no longer signs in.
+    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $residency rm -rf \"\$VERIFY_DATA_DIR\" \"$(keys_dir "$name")\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
 }
 
 # `up --wait` of the stack; when it fails, the state of every container (`ps -a`, with the exit codes) and the last
