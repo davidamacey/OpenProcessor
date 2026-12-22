@@ -475,7 +475,8 @@ tier_run() {
         [[ -n $(tier_excluded_reason "$tier") ]] && excluded_collect_ids "$tier"
         return 0
     fi
-    local start
+    local start key
+    key=$(reuse_key "$tier")
     start=$(date -u +%FT%TZ)
     export_tier_inputs "$tier"
     # the acceptance run makes its work folder with mktemp: in the round's folder it is part of the evidence
@@ -492,6 +493,7 @@ tier_run() {
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$tier.log"
     printf '%s\t%s\t%s\t%s\n' "$tier" "$TIER_RC" "$start" "$(date -u +%FT%TZ)" >> "$OUT/status.tsv"
     LAST_TIER=$tier
+    reuse_keep "$tier" "$key"
     ((TIER_RC == 0)) || collect_tier_evidence "$tier"
 }
 

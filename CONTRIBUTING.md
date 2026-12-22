@@ -295,6 +295,11 @@ field the ones that ran any importer of the file, a test helper or a script the 
 shared fixture, a dependency pin or a file it cannot place selects the whole tier. `--json` says which changed file
 chose each test. It narrows the lane's run only; the merged tree always runs the whole tier.
 
+**The fast loop:** `make test-changed` (`DB_BASE=<ref>`) first prints which tiers of the release round the committed
+change can affect, then runs the gate's tracks narrowed to it: the offline test files that import or name a changed file
+plus the guards that walk the tree (`scripts/test/affected_offline_tests.py`), the affected db test files, Rust or the
+frontend only when touched, and the hooks of the changed files. It is never recorded as a green gate.
+
 **The merged tree:** `make gate` (`scripts/test/gate.sh`, `GATE_ARGS="--cores 24"` on a shared host) runs the offline
 suite, the db tier, the Rust checks (engine changes only), the frontend checks (frontend or contract changes only), the
 contracts and docs checks and every other hook at the same time, then prints one table and exits non-zero on any red.
@@ -310,6 +315,13 @@ failed, or skipped a test that the skip list (`scripts/dev/gate_skips.txt`) does
 expression of a pytest tier from `scripts/test/tiers.py` (`python3 scripts/test/tiers.py marker py-offline`), so
 `make test`, `make test-db` and the CI jobs cannot drift from the tier list. `OP_GATE_STRICT=1` (set by the round
 and by the CI test jobs) turns a skip that no list line covers into a failure.
+
+A round runs only what changed: a tier whose last green result is of the same content (the files it reads, its command,
+its inputs outside the repository) is reused, and `status.tsv` says `reused` and the head it was proven on.
+`scripts/test/tier_inputs.toml` says which files each tier does **not** read; everything else is an input. A new folder
+must be put in an area there: until then every tier runs and `tests/scripts/test_tier_inputs.py` fails.
+`make tiers-affected DB_BASE=<ref>` prints the tiers a change reaches and why, without running them. `--no-reuse` runs
+everything, and the final round (`--scan always`) does so by itself.
 
 CI also runs on pushes to the `int/**` integration branches, not only on pull requests and `main`.
 

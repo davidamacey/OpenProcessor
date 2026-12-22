@@ -139,7 +139,7 @@ class Round:
         shutil.copytree(REPO / 'scripts' / 'release', self.root / 'scripts' / 'release')
         (self.root / 'VERSION').write_text('9.9.9\n')
         shutil.copy(REPO / 'pyproject.toml', self.root / 'pyproject.toml')
-        (self.root / '.gitignore').write_text('__pycache__/\n')
+        (self.root / '.gitignore').write_text('__pycache__/\n.claude/cache/\n')
         (self.root / 'secrets').mkdir()
         (self.root / 'scripts' / 'native_parity').mkdir()
         (self.root / 'scripts' / 'native_parity' / 'run_real.py').write_text('')

@@ -29,12 +29,12 @@ _seed_server_env() {
     printf '%s' "make -o postgres-image test-seed-server && export OP_TEST_SEED_SERVER_URL=\"\$(PYTHONPATH=tests $PY -m fixtures.seed_server url)\""
 }
 
-# The hooks the selected tiers do the work of; pre-commit skips them (SKIP, https://pre-commit.com/#temporarily-disabling-hooks).
+# The hooks the selected tiers (a green one of an earlier run too) do the work of; pre-commit skips them (SKIP, https://pre-commit.com/#temporarily-disabling-hooks).
 covered_hooks() {
     local tier
     {
         while IFS= read -r tier; do
-            tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] && tier_get "$tier" covers_hooks
+            { tier_selected "$tier" || [[ -n ${GREEN[$tier]:-} ]]; } && [[ -n $(tier_track "$tier") ]] && tier_get "$tier" covers_hooks
         done < <(tier_names)
     } | sort -u | paste -sd, -
 }

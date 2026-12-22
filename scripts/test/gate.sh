@@ -1,12 +1,15 @@
 #!/bin/bash
 # The merged-tree gate: every check a merge can break, side by side, one table, one exit code.
 #
-#   scripts/test/gate.sh [--base REF] [--cores N] [--only TRACK[,TRACK]] [--print] [--help]
+#   scripts/test/gate.sh [--base REF] [--cores N] [--only TRACK[,TRACK]] [--changed] [--print] [--help]
 #
 #   --base REF    what the frontend and rust tracks compare HEAD with (default: the commit of the last green gate on
 #                 this branch, else the branch's upstream)
 #   --cores N     the CPUs to share out (default: all). Give a smaller number while other work runs on the host.
 #   --only LIST   run these tracks alone; the run then does not count as a green gate
+#   --changed     the fast loop (make test-changed): the offline and db tracks run the test files the change since the
+#                 base can affect (affected_offline_tests.py, affected_db_tests.py) and precommit the hooks of the
+#                 changed files; the run does not count as a green gate
 #   --print       print each track's command and exit
 #
 # Tracks, all started at once, each with its own log:
@@ -24,7 +27,7 @@
 # (scripts/test/round.sh) is the release's: it also builds images and runs the live, GPU and install tiers.
 set -euo pipefail
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
 
 misuse() {
     echo "gate: $1" >&2
@@ -41,6 +44,7 @@ base=''
 cores=$(nproc)
 only=''
 print_only=0
+changed=0
 while [[ $# -gt 0 ]]; do
     case $1 in
         -h | --help)
@@ -51,6 +55,10 @@ while [[ $# -gt 0 ]]; do
             [[ $# -ge 2 ]] || misuse "$1 needs a value"
             declare "${1#--}=$2"
             shift 2
+            ;;
+        --changed)
+            changed=1
+            shift
             ;;
         --print)
             print_only=1
@@ -93,8 +101,24 @@ skipped_hooks=$(
     echo "${CARGO_HOOKS[*]},api-contracts-drift"
 )
 
-track_offline() { make test TEST_WORKERS="$offline_workers"; }
-track_db() { make test-db DB_WORKERS="$db_workers"; }
+track_offline() {
+    [[ $changed -eq 1 ]] || {
+        make test TEST_WORKERS="$offline_workers"; return
+    }
+    local files=$out/offline-files.txt
+    .venv/bin/python scripts/test/affected_offline_tests.py --base "$base" > "$files"
+    [[ $(head -n 1 "$files") != tests/ ]] || {
+        make test TEST_WORKERS="$offline_workers"; return
+    }
+    [[ ! -s $files ]] || make test-files TEST_WORKERS="$offline_workers" TEST_FILES="$files"
+}
+track_db() {
+    if [[ $changed -eq 1 ]]; then
+        make test-db-affected DB_WORKERS="$db_workers" DB_BASE="$base"
+    else
+        make test-db DB_WORKERS="$db_workers"
+    fi
+}
 track_rust() {
     CARGO_BUILD_JOBS=$rest NEXTEST_TEST_THREADS=$rest .venv/bin/prek run "${CARGO_HOOKS[@]}" --files "${engine_files[@]}"
 }
@@ -118,9 +142,14 @@ track_precommit() (
         ln -s "$MAIN/$shared" "$hooks_tree/$shared"
     done
     cd "$hooks_tree"
+    local -a range=(--all-files)
+    # a run over a range of commits leaves deleted files out, so a deletion runs all of them
+    if [[ $changed -eq 1 && -z $(git diff --name-only --no-renames --diff-filter=D "$base...$head") ]]; then
+        range=(--from-ref "$base" --to-ref "$head")
+    fi
     # mypy's cache outlives the throwaway tree (https://mypy.readthedocs.io/en/stable/config_file.html#confval-cache_dir)
     MYPY_CACHE_DIR=$MAIN/.claude/cache/gate/mypy PREK_CONCURRENT_HOOKS=$rest SKIP=$skipped_hooks \
-        .venv/bin/prek run --all-files --show-diff-on-failure
+        .venv/bin/prek run "${range[@]}" --show-diff-on-failure
 )
 
 not_needed() {
@@ -192,5 +221,5 @@ if [[ $red -eq 1 ]]; then
     echo "gate: RED; logs in $out"
     exit 1
 fi
-[[ -n $only ]] || echo "$head" > "$green_file"
+[[ -n $only || $changed -eq 1 ]] || echo "$head" > "$green_file"
 echo "gate: green at $head"

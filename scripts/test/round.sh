@@ -4,7 +4,7 @@
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
 #                         [--set NAME] [--scan always] [--snapshot-from DIR]
-#                         [--resume-green] [--keep NAME] [--final]
+#                         [--resume-green] [--no-reuse] [--keep NAME] [--final]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -23,11 +23,17 @@
 #   --only TIERS      only these tiers (comma list), plus the builds and stacks they need
 #   --set NAME        only the tiers of a named set (the `[sets]` table of scripts/test/tiers.toml); not with --only
 #   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by
-#                     scripts/test/lib/round_build.sh); refused while scripts/test/known_red.tsv has a row
+#                     scripts/test/lib/round_build.sh) and every tier runs, as with --no-reuse; refused while
+#                     scripts/test/known_red.tsv has a row
 #   --snapshot-from DIR  where the round takes the snapshot of the earlier release from (exports ROUND_SNAPSHOT_FROM,
 #                     read by scripts/test/lib/round_install.sh)
 #   --resume-green    on an --out of the same head: a tier whose last status.tsv row is 0 and whose JUnit file exists is
 #                     not run again, and no stack or install is brought up for it alone
+#   --no-reuse        run every selected tier. Without it a tier whose recorded green result is of the same content (its
+#                     files, its command, its inputs outside the repository) is not run: its report is copied into the
+#                     --out and status.tsv says `reused` and the head it was proven on (lib/round_reuse.sh). Which files
+#                     a tier depends on: scripts/test/tier_inputs.toml; which tiers a change reaches:
+#                     `make tiers-affected DB_BASE=<ref>`. An install named by --keep is brought up, so its tiers run
 #   --keep NAME       leave the install NAME (inst-op-r3-inst or inst-op-r3-v070) and its images up after the round;
 #                     repeatable, and remembered in the --out until `--phase cleanup`
 #   --final           the last round on this host: the cleanup also stops the shared seed server when no other project
@@ -103,6 +109,7 @@ TEAM_ID=""
 UI_STAGE=""
 DRY=0
 RESUME_GREEN=0
+REUSE=1
 KEEP=()
 FINAL=0
 FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
@@ -130,7 +137,8 @@ while [[ $# -gt 0 ]]; do
             [[ ${2:-} == always ]] || {
                 echo "round.sh: --scan takes always" >&2; exit 2
             }
-            export ROUND_SCAN=always; shift 2
+            export ROUND_SCAN=always
+            REUSE=0; shift 2
             ;;
         --snapshot-from)
             ROUND_SNAPSHOT_FROM=$(cd "${2:?--snapshot-from needs a folder}" && pwd) || exit 2
@@ -138,6 +146,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --resume-green)
             RESUME_GREEN=1; shift
+            ;;
+        --no-reuse)
+            REUSE=0; shift
             ;;
         --keep)
             [[ ${2:-} =~ ^inst-op-r3-[a-z0-9-]+$ ]] || {
@@ -215,6 +226,8 @@ export OP_SECRETS_DIR
 
 # shellcheck source=lib/round_core.sh
 source "$LIB/round_core.sh"
+# shellcheck source=lib/round_reuse.sh
+source "$LIB/round_reuse.sh"
 # shellcheck source=lib/round_build.sh
 source "$LIB/round_build.sh"
 # shellcheck source=lib/round_host.sh
@@ -296,6 +309,7 @@ record_tiers() {
 if ((RESUME_GREEN == 1)) && [[ -f $OUT/head.txt && $(head -1 "$OUT/head.txt") == "$HEAD_SHA"* ]]; then
     mark_green
 fi
+[[ -n $PHASE && -n ${EXTRA_PHASES[$PHASE]:-} ]] || mark_reused
 
 # -- the scheduler ---------------------------------------------------------------------------------------------
 # A node is a build item or a track. It starts as soon as what it waits for (NODE_AFTER, round_core.sh) has ended; the
@@ -714,6 +728,7 @@ preflight || exit 3
 # a new round first removes the image tags the rounds before it left
 [[ -f $OUT/tiers.txt ]] || remove_round_images earlier
 record_tiers
+restore_reused
 if [[ ! -e $OUT/head.txt ]]; then
     {
         git -C "$ROOT" log -1 --format='%H %s'

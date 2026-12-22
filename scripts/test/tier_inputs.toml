@@ -1,0 +1,501 @@
+# What each tier of tiers.toml reads from the repository, and which of its green results a later round may reuse.
+# Readers: scripts/test/tier_inputs.py (the map), tier_keys.py (the content key), tier_reuse.py (the record, the CLI).
+#
+# FAIL CLOSED. A tier depends on EVERY tracked file except the areas its view lists in `ignores`:
+#   * a tier without a view here depends on everything;
+#   * a tracked path in no area makes every tier run, and tests/scripts/test_tier_inputs.py fails until it is classified;
+#   * what a view ignores is a claim. The same test searches the readers of each view for the names of the ignored
+#     folders; add to an `ignores` list only what that search, or a comment here, supports.
+#
+# [areas]   name -> paths. "x/" is a folder, "*" matches as fnmatch, anything else is one file. The FIRST area that
+#           matches owns the path, so the exceptions stand above the folders they are in.
+# [views]   name -> `ignores`: the areas its tiers do not read.
+# [tiers]   tier -> view, and:
+#             never         the reason its result is never reused (it depends on something no key can name)
+#             max_age_days  how long a result is good for (default 14): the bound on what drifts outside the repository
+
+[areas]
+# Files that a tier reads out of a folder it otherwise ignores. No view may ignore this area.
+cross-read = [
+    "tests/backup/maintenance_cases.json",                           # engine/crates/op_api/tests/maintenance.rs
+    "scripts/research/video/tracker_profiles/",                      # engine/crates/gpu_track/tests/profile.rs
+    "scripts/bench/_share_rows_roles.py",                            # frontend/e2e/stubbed/test_share_comments_escape.py
+    "engine/crates/op_api/src/photo_path/quarantine.rs",             # tests/library/test_quarantine.py
+    "engine/crates/op_media/tests/fixtures/exiftool/hdr_dumps.json", # tests/library/test_capture_hdr.py
+]
+ios = ["phone/ios/", "phone/e2e/ios_gate.py"]
+android = ["phone/android/", "phone/e2e/android_gate.py", "phone/e2e/android_phone.py"]
+phone-e2e = ["phone/e2e/"]
+docs = [
+    "docs/",
+    "frontend/docs/",
+    "frontend/*.md",
+    "CHANGELOG.md",
+    "CLAUDE.md",
+    "CODE_OF_CONDUCT.md",
+    "CODEOWNERS",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+]
+docs-site = ["docs-site/"]
+web-e2e = ["frontend/e2e/"]
+# what the cropwright image is besides the built pages
+web-image = [
+    "frontend/Dockerfile",
+    "frontend/.dockerignore",
+    "frontend/docker-entrypoint.sh",
+    "frontend/nginx*.conf",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/.nvmrc",
+]
+web = ["frontend/"]
+engine = ["engine/"]
+contracts = ["contracts/"]
+backend = ["src/", "alembic.ini"]
+# the settings of the hooks, the linters and CI
+repo-meta = [
+    ".github/",
+    ".gitattributes",
+    ".gitignore",
+    ".gitleaksignore",
+    ".hadolint.yaml",
+    ".markdownlint-cli2.yaml",
+    ".pre-commit-config.yaml",
+    ".taplo.toml",
+    ".test_durations",
+    ".yamllint.yaml",
+]
+# the tier lists themselves: a tier's own row is in its key, so another tier's row does not rerun it
+round-lists = [
+    "scripts/test/tiers.toml",
+    "scripts/test/tier_inputs.toml",
+    "scripts/test/known_red.tsv",
+    "scripts/test/test_inputs.env.example",
+]
+# the round's libraries by the tiers whose commands they hold; what is not named here is round-core, which no view ignores
+round-host = ["scripts/test/lib/round_host.sh"]
+round-stacks = [
+    "scripts/test/lib/round_stacks.sh",
+    "scripts/test/lib/card_residency.sh",
+    "scripts/test/gpu_device_tests.sh",
+    "scripts/test/gpu_device_verdict.py",
+    "scripts/test/profile_test_models.sh",
+    "scripts/test/build_test_engines.sh",
+]
+round-install = [
+    "scripts/test/lib/round_install.sh",
+    "scripts/test/lib/round_seed*.py",
+    "scripts/test/lib/v070_snapshot.sh",
+    "scripts/test/lib/cell_state.sh",
+    "scripts/release/acceptance*",
+    "scripts/release/env_keyset*",
+    "scripts/release/upgrade_seed/",
+]
+round-mac = [
+    "scripts/test/lib/round_mac.sh",
+    "scripts/dev/mac_build.sh",
+    "scripts/dev/compare_screens.py",
+    "scripts/dev/junit_from_xcresult.py",
+]
+# runs after the tiers, or beside the round: it cannot change a tier's result
+round-end = [
+    "scripts/test/lib/round_release.sh",
+    "scripts/test/lib/round_cleanup.sh",
+    "scripts/test/lib/round_evidence.sh",
+    "scripts/test/gate.sh",
+    "scripts/test/affected_*.py",
+    "scripts/test/code_diff.py",
+    "scripts/test/two_host_s3*",
+]
+round-core = ["scripts/test/", "scripts/dev/gate_*"]
+scripts = ["scripts/"]
+tests-live = ["tests/live/"]
+tests-gpu = ["tests/gpu/"]
+tests-export = ["tests/export/"]
+tests-differential = ["tests/differential/"]
+tests-install = ["tests/install/"]
+tests-native = ["tests/native/"]
+tests-parity = ["tests/parity/"]
+# imported from every folder of tests/
+tests-shared = ["tests/conftest.py", "tests/_*.py", "tests/__init__.py", "tests/fixtures/", "tests/fakes/"]
+tests-rest = ["tests/"]
+# what the images, the installer and the engines are made of, by name: a new top-level folder is in no area on purpose
+product = [
+    "config_templates/",
+    "data/",
+    "deploy/",
+    "docker/",
+    "examples/",
+    "export/",
+    "models/",
+    "monitoring/",
+    "requirements/",
+    "cache/",
+    ".dockerignore",
+    "ATTRIBUTION.md",
+    "Dockerfile",
+    "docker-compose.yml",
+    "env.template",
+    "images.lock",
+    "INSTALLATION.md",
+    "LICENSE",
+    "Makefile",
+    "openprocessor",
+    "pyproject.toml",
+    "README.md",
+    "release-manifest.txt",
+    "setup-openprocessor.sh",
+    "VERSION",
+]
+
+# The offline suite holds the guards over the whole tree; the hooks run on all files.
+[views.everything]
+ignores = []
+
+# The pytest tiers that collect tests/ and take their tests by a marker.
+[views.python]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "web-image",
+    "repo-meta",
+    "round-lists",
+    "round-stacks",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-parity",
+]
+
+# The db tests read no engine file either (NO_DB_EFFECT of affected_db_tests.py).
+[views.db]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "web-image",
+    "repo-meta",
+    "engine",
+    "round-lists",
+    "round-stacks",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+]
+
+# The Rust workspace: engine/, the contracts and model configs it embeds, the ICC profiles of tests/fixtures.
+[views.rust]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "web-image",
+    "repo-meta",
+    "backend",
+    "scripts",
+    "round-lists",
+    "round-stacks",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
+# The Rust tests and the pytest tests that need a card, the engines the round built or the stack on them.
+[views.gpu]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "web-image",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
+# The harness stacks. web-e2e stays: tests/live signs in through frontend/e2e/fixtures/live_auth.py. The stacks start no
+# cropwright container.
+[views.live]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "repo-meta",
+    "round-lists",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-gpu",
+    "tests-export",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
+# Reads the built images; it collects all of tests/.
+[views.image]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "repo-meta",
+    "round-lists",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+]
+
+# The installs, driven through the API and the command line. The pages of the web app are in the image but no phase of
+# acceptance_run.sh opens one; its nginx and start script (web-image) can stop an install, so they count.
+[views.install]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-stacks",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
+# The same installs with a browser in front.
+[views.install-web]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "repo-meta",
+    "round-lists",
+    "round-host",
+    "round-stacks",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-native",
+    "tests-parity",
+    "tests-rest",
+]
+
+# frontend/ and the contracts its tests read.
+[views.web]
+ignores = [
+    "ios",
+    "android",
+    "phone-e2e",
+    "docs",
+    "docs-site",
+    "repo-meta",
+    "engine",
+    "backend",
+    "scripts",
+    "product",
+    "round-lists",
+    "round-stacks",
+    "round-install",
+    "round-mac",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-shared",
+    "tests-rest",
+]
+
+# The Mac gets phone/, engine/ and contracts/ and nothing else (SHIP_PATHS of scripts/dev/mac_build.sh).
+[views.ios]
+ignores = [
+    "android",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "web-image",
+    "repo-meta",
+    "backend",
+    "scripts",
+    "product",
+    "round-lists",
+    "round-host",
+    "round-stacks",
+    "round-install",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-shared",
+    "tests-rest",
+]
+[views.android]
+ignores = [
+    "ios",
+    "docs",
+    "docs-site",
+    "web",
+    "web-e2e",
+    "web-image",
+    "repo-meta",
+    "backend",
+    "scripts",
+    "product",
+    "round-lists",
+    "round-host",
+    "round-stacks",
+    "round-install",
+    "round-end",
+    "tests-live",
+    "tests-gpu",
+    "tests-export",
+    "tests-differential",
+    "tests-install",
+    "tests-native",
+    "tests-parity",
+    "tests-shared",
+    "tests-rest",
+]
+
+# -- the tiers ------------------------------------------------------------------------------------------------------
+[tiers]
+py-offline = { view = "everything" }
+precommit = { view = "everything", max_age_days = 7 }
+release-checks = { view = "everything", never = "reads the release tags of git, which no file of the tree names" }
+py-db = { view = "db" }
+py-db-events = { view = "db" }
+db-scale = { view = "live" }
+py-native = { view = "python" }
+py-families = { view = "python" }
+py-host-data = { view = "python" }
+# the advisory database of `cargo deny` moves every day: a week is the bound, and a final round runs it anyway
+rust-host = { view = "rust", max_age_days = 7 }
+rust-host-data = { view = "rust" }
+rust-gpu-device = { view = "gpu" }
+native-parity-real = { view = "gpu" }
+rust-stack = { view = "gpu" }
+vram-table = { view = "gpu" }
+py-gpu = { view = "gpu" }
+py-live-burn = { view = "everything" }
+py-export = { view = "gpu" }
+py-live = { view = "live" }
+py-live-serial = { view = "live" }
+py-live-s3 = { view = "live" }
+py-differential = { view = "live" }
+rust-s3 = { view = "live" }
+py-image = { view = "image" }
+fe-unit = { view = "web" }
+fe-e2e = { view = "web" }
+ios-unit-ui = { view = "ios" }
+ios-screens = { view = "ios" }
+ios-device = { view = "ios", never = "the state of the cabled phone is in no key" }
+android-unit-core-device = { view = "android" }
+android-screens = { view = "android" }
+video-engine-ctest = { view = "everything", never = "built on a base image the round does not key" }
+# An install downloads model files at revisions pinned in the tree (tests/test_hub_downloads_pinned.py) and, for the
+# upgrade, the published 0.7.0 release; a week bounds what a registry could change under those names.
+acceptance = { view = "install", max_age_days = 7 }
+acceptance-small = { view = "install", max_age_days = 7 }
+acceptance-upgrade = { view = "install", max_age_days = 7 }
+example-wheel = { view = "install", max_age_days = 7 }
+fresh-card-24 = { view = "install", max_age_days = 7 }
+upgrade-card-48 = { view = "install", max_age_days = 7 }
+upgrade-card-12 = { view = "install", max_age_days = 7 }
+install-trt = { view = "install", max_age_days = 7 }
+installs-small = { view = "install", max_age_days = 7 }
+vram-budget-small = { view = "install", max_age_days = 7 }
+py-install-cli = { view = "install", max_age_days = 7 }
+fe-live = { view = "install-web", max_age_days = 7 }
+fe-live-writes = { view = "install-web", max_age_days = 7 }
+fe-passkeys = { view = "install-web", max_age_days = 7 }
+# Recorded by its second stage only: the first writes no report. A round folder is of one head, so the labels are of the
+# screens of this content.
+fe-ui-acceptance = { view = "install-web", max_age_days = 7 }
+fe-mutation = { view = "web", never = "no round runs it" }
+speed-image = { view = "everything", never = "a measurement of the host as it is now" }
+speed-video = { view = "everything", never = "a measurement of the host as it is now" }
+leak-check = { view = "everything", never = "a measurement of the host as it is now" }
+leak-check-small = { view = "everything", never = "a measurement of the host as it is now" }
