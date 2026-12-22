@@ -289,10 +289,11 @@ def engine_plan(
 
 
 def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
-    """The Triton models a plan calls, for the on-demand load (``OP_MODEL_ON_DEMAND``)."""
+    """Every model a plan calls, for the load before the call and the reload after an idle unload."""
     names: list[str] = []
     if plan.detector is not None:
         names.append(plan.detector.model)
+    names += [extra.model for extra in plan.more_detectors]
     if plan.embed is not None:
         names.append(plan.embed.model)
     if plan.crop_embed is not None:
@@ -303,6 +304,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.pose.model)
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
+    if plan.expressions is not None:
+        names += [plan.expressions.landmarker, plan.expressions.blendshapes]
     if plan.ocr is not None:
         reader = plan.ocr.line_reader
         names += [reader.model] if reader else [plan.ocr.detector, plan.ocr.recogniser]

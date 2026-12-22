@@ -151,6 +151,11 @@ _.read_vector  # src/db/repos/video_track_vectors.py: the one-track vector read 
 
 _.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)
 
+# Lane v8-models-by-set: the model table's queries, whose first caller is lane S1 (features whose models are off).
+_.model_sets.models_of  # src/domain/model_sets.py: the models of a run's stages; a test keeps it equal to plan_models
+_.model_sets.stages_without  # src/domain/model_sets.py: the stages that cannot run when models are off
+_.model_sets.entry_of  # src/domain/model_sets.py: the set, purpose and stages of one model, an uploaded one too
+
 # Names the second pass of check_vulture reports (nothing in src, scripts, export or docker reads them). Each stays for the reason on its line. A name is `_.name` for any module, `_.module.name` for the one defined in module.py.
 _.FAMILY  # export/trt/sources/*.py; export/trt/build_engines.py builds SOURCES from each family module (m.FAMILY) and reads calibration_input, output_rows and AUTOCAST_EXCLUDE_WHY off the module of the family
 _.calibration_input  # export/trt/sources/*.py; read off the family module by export/trt/build_engines.py (source.calibration_input)

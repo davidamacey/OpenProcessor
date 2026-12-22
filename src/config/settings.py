@@ -29,6 +29,12 @@ def _read_version() -> str:
         return '0.0.0'
 
 
+#: The one default detector of photos and of video (``YOLO_MODEL``; in the engine's start list).
+DEFAULT_DETECTOR_MODEL = 'yolo26_small_trt'
+#: The default before it: still installed, loaded only when a profile or a call names it.
+PREVIOUS_DETECTOR_MODEL = 'yolov11_small_trt_end2end'
+
+
 class TritonModelConfig:
     """Model configurations for visual search pipeline."""
 
