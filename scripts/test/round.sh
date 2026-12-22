@@ -9,8 +9,10 @@
 #
 #   --out DIR         the round's folder (default artifacts_local/rounds/<utc>/): <tier>.xml (JUnit), <tier>.log (its
 #                     steps; the exit code on the last line), build-*.log and stack-*.log, status.tsv, head.txt,
-#                     load.tsv (1-minute load, used RAM, GPU memory, every 60 s), verdict.txt. An --out that
-#                     already holds finished builds (.built/) keeps them: a resumed round does not rebuild.
+#                     load.tsv (1-minute load, used RAM, GPU memory, every 60 s), verdict.txt, tiers.txt (the
+#                     round's own tier list). An --out that already holds finished builds (.built/) keeps them: a
+#                     resumed round does not rebuild. A later call on it with neither --only nor --set
+#                     (--phase 4, --ui-stage apply) takes its tiers from tiers.txt, so it judges what ran.
 #   --expect-head SHA the commit the round must run on (default: HEAD now); the tree must be clean before and after
 #   --inputs FILE     the host's real paths, NAME=value lines (default scripts/test/test_inputs.env of the MAIN checkout,
 #                     git-ignored; scripts/test/test_inputs.env.example names each). Never executed. It must not set
@@ -65,6 +67,7 @@ DEVICE_UDID=""
 TEAM_ID=""
 UI_STAGE=""
 DRY=0
+FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
 
 usage() { sed -n '3,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
@@ -177,6 +180,8 @@ if [[ -n $SET_NAME ]]; then
     ((${#ONLY[@]} == 0)) || die "--set and --only both name the tiers: give one"
     members=$(python3 "$ROOT/scripts/test/tiers.py" set "$SET_NAME") || exit 2
     mapfile -t ONLY <<< "$members"
+elif ((${#ONLY[@]} == 0)) && [[ -f $OUT/tiers.txt ]] && ! grep -qx "$FULL_ROUND" "$OUT/tiers.txt"; then
+    mapfile -t ONLY < "$OUT/tiers.txt"
 fi
 
 if ((${#ONLY[@]} > 0)); then
@@ -187,6 +192,21 @@ if ((${#ONLY[@]} > 0)); then
         }
     done
 fi
+
+# The round's own tier list, <out>/tiers.txt: the tiers of every call on this --out, so a later call that names none
+# judges exactly what ran. A round that ran every tier says so and stays judged as a full one.
+record_tiers() {
+    local list="$OUT/tiers.txt" full=0 names
+    { ((${#ONLY[@]} == 0)) || grep -qsx "$FULL_ROUND" "$list"; } && full=1
+    names=$({
+        [[ -f $list ]] && grep -vx "$FULL_ROUND" "$list"
+        if ((${#ONLY[@]} > 0)); then printf '%s\n' "${ONLY[@]}"; else python3 "$ROOT/scripts/test/tiers.py" list --round; fi
+    } | awk '!seen[$0]++')
+    {
+        ((full == 1)) && printf '%s\n' "$FULL_ROUND"
+        printf '%s\n' "$names"
+    } > "$list"
+}
 
 run_track() {
     local track=$1
@@ -383,6 +403,7 @@ load_inputs
 mkdir -p "$OUT/archives" "$OUT/.built" "$OUT/.up" "$OUT/.down" "$OUT/stacks" "$OUT/inst" "$OUT/keys"
 chmod 700 "$OUT/keys"
 preflight || exit 3
+record_tiers
 if [[ ! -e $OUT/head.txt ]]; then
     {
         git -C "$ROOT" log -1 --format='%H %s'

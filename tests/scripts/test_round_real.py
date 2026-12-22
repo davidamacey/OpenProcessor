@@ -470,3 +470,48 @@ def test_a_real_round_stops_at_the_preflight_before_any_step(rnd: Round) -> None
     done = rnd.run('--only', 'py-image')
     assert done.returncode == 3
     assert not (rnd.out / 'py-image.log').exists()
+
+
+# -- the round's own tier list ------------------------------------------------------------------------------------
+
+
+# What tier native-parity-real runs, in the sandbox: it writes its report and records no test ids, so it can share a
+# round with a pytest tier of the fake runner (whose ids are the same for every tier).
+RUN_REAL = """import sys
+from pathlib import Path
+
+report = '<testsuites><testsuite name="s"><testcase classname="native" name="parity"/></testsuite></testsuites>'
+Path(sys.argv[sys.argv.index('--junit') + 1]).write_text(report)
+"""
+
+
+def commit_in_sandbox(rnd: Round, relative: str, text: str) -> None:
+    (rnd.root / relative).write_text(text)
+    git = ['git', '-C', str(rnd.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+    subprocess.run([*git, 'add', '-A'], check=True)
+    subprocess.run([*git, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', relative], check=True)
+
+
+def script_tier_built(rnd: Round) -> None:
+    commit_in_sandbox(rnd, 'scripts/native_parity/run_real.py', RUN_REAL)
+    (rnd.out / '.built' / 'archive-gpu').write_text('')
+
+
+def test_a_bare_phase_4_judges_exactly_the_tiers_the_round_ran(rnd: Round) -> None:
+    script_tier_built(rnd)
+    first = rnd.run('--only', 'py-image,native-parity-real')
+    assert first.returncode == 0, first.stdout + first.stderr
+    (rnd.out / 'verdict.txt').unlink()
+    done = rnd.run('--phase', '4')
+    assert done.returncode == 0, done.stdout + done.stderr
+    verdict = (rnd.out / 'verdict.txt').read_text()
+    assert 'PASS' in verdict
+    ran = [ln.split()[0] for ln in verdict.splitlines() if ln.startswith(('native-', 'py-'))]
+    assert sorted(ran) == ['native-parity-real', 'py-image']
+
+
+def test_a_later_call_adds_its_tiers_to_the_list_and_never_shrinks_it(rnd: Round) -> None:
+    script_tier_built(rnd)
+    assert rnd.run('--only', 'py-image').returncode == 0
+    assert rnd.run('--only', 'native-parity-real').returncode == 0
+    assert (rnd.out / 'tiers.txt').read_text().split() == ['py-image', 'native-parity-real']
