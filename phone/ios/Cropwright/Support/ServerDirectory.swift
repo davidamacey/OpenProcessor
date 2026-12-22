@@ -55,18 +55,16 @@ struct HTTPServerDirectory: ServerDirectory {
     return found
   }
 
-  func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws {
-    var forget = try request(
-      server, path: "/curation/projects/\(library)/library/phone/devices/\(deviceID)",
-      query: keepKey ? [URLQueryItem(name: "keep_key", value: "true")] : [], secret: secret)
-    forget.httpMethod = "DELETE"
-    _ = try await send(forget)
+  /// The forgetting of this device and the pairing calls are the core's (`Directory`), so the wire names and the
+  /// refusal codes are the Rust client's in one place; the connect code's pinned key, when it carried one, is its
+  /// trust too.
+  private func directory(_ server: URL, secret: String? = nil) throws -> Directory {
+    try Directory.open(serverUrl: server.absoluteString, credential: secret, serverPin: trust.pin?.base64)
   }
 
-  /// The pairing calls are the core's (`Directory`), so the wire names and the refusal codes are the Rust
-  /// client's in one place; the connect code's pinned key, when it carried one, is its trust too.
-  private func directory(_ server: URL) throws -> Directory {
-    try Directory.open(serverUrl: server.absoluteString, credential: nil, serverPin: trust.pin?.base64)
+  func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws {
+    _ = try await directory(server, secret: secret).forgetDevice(
+      library: library, deviceId: deviceID, keepKey: keepKey, cancel: CancelToken())
   }
 
   func pairingPreview(server: URL, code: String) async throws -> PairingPreview {
