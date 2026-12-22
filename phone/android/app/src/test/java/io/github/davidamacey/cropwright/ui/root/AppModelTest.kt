@@ -633,6 +633,23 @@ class AppModelTest {
     }
 
   @Test
+  fun changingTheLibraryRemovesTheUploadCopiesKeptForIt() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val copy = File(folder, "app/cache/family/exports/ref-image")
+      copy.parentFile?.mkdirs()
+      copy.writeText("bytes")
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertFalse(copy.exists())
+    }
+
+  @Test
   fun aChangeOfLibraryThatDidNotHappenKeepsTheQueuedBackup() =
     runTest {
       val model = model()

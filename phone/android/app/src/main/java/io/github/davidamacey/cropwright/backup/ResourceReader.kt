@@ -134,6 +134,23 @@ class ResourceReader(
 
   private fun addressOf(item: MediaItem) = File(folder, "${fileOf(item).name}.tus")
 
+  /** The references that have a file in the export folder. */
+  fun kept(): Set<String> = folder.list().orEmpty().mapTo(HashSet()) { refOf(it) }
+
+  /**
+   * Removes the half copies, and every file of a reference that is not in `queued`. Only the run that holds the gate
+   * writes here, so nothing is in use when a run starts.
+   */
+  fun prune(queued: Set<String>) {
+    folder
+      .listFiles()
+      .orEmpty()
+      .filter { it.name.endsWith(".part") || refOf(it.name) !in queued }
+      .forEach { it.delete() }
+  }
+
+  private fun refOf(name: String) = name.substringBefore('-')
+
   /** Where the copy of an item lives. */
   fun fileOf(item: MediaItem) = File(folder, "${AssetRef.of(item)}-${item.kind.name.lowercase()}")
 
