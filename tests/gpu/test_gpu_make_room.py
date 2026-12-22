@@ -146,8 +146,11 @@ async def _make_room_on_a_full_card() -> None:
     finally:
         for name in await _ready(control) - preloaded:
             await control.unload(name)
-        for name in preloaded - await _ready(control):
-            await control.load(name)
+        for name in preloaded:
+            # the stack loads on demand, so another caller may load one while this puts the others back:
+            # ensure_loaded takes that load for its own, where a second load call is refused
+            if not await model_residency.ensure_loaded(name) and not await control.is_ready(name):
+                await control.load(name)
 
 
 def test_a_full_card_makes_room_by_unloading_one_idle_model(
