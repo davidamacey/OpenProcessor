@@ -43,9 +43,10 @@ v070_key() {
 }
 
 # v070_start INSTALL_DIR URL: the install's own CLI starts it, and /ready answers. The round's OP_SECRETS_DIR is
-# dropped: 0.7.0's CLI would hand it to compose and mount the checkout's secrets.
+# dropped: 0.7.0's CLI would hand it to compose and mount the checkout's secrets. VLM_REASONING_PARSER is set
+# empty, as for the install (round_install.sh, _setup_v070).
 v070_start() {
-    env -u OP_SECRETS_DIR "$1/openprocessor" start || return 1
+    env -u OP_SECRETS_DIR VLM_REASONING_PARSER= "$1/openprocessor" start || return 1
     curl -fsS --max-time 20 --retry "$V070_READY_RETRIES" --retry-delay 20 --retry-connrefused --retry-all-errors \
         "$2/ready" > /dev/null
 }

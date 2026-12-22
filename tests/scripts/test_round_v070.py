@@ -45,11 +45,12 @@ while (($#)); do
     shift
 done
 if ((prepare)); then
+    echo "prepare VLM_REASONING_PARSER=[${VLM_REASONING_PARSER-unset}]" >> "$FAKE_LOG"
     mkdir -p "$dir/.install" "$dir/models"
     printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "triton=2,vlm=2,trainer=2",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
     printf 'MODELS=%s/models\nGPU_PROFILE=standard\n' "$dir" > "$dir/.env"
     printf 'engine\n' > "$dir/models/engine.plan"
-    printf '#!/bin/bash\necho "cli $*" >> "$FAKE_LOG"\n' > "$dir/openprocessor"
+    printf '#!/bin/bash\necho "cli $* VLM_REASONING_PARSER=[${VLM_REASONING_PARSER-unset}]" >> "$FAKE_LOG"\n' > "$dir/openprocessor"
     chmod +x "$dir/openprocessor"
     exit "${FAKE_PREPARE_RC:-0}"
 else
@@ -182,6 +183,8 @@ def test_the_second_round_restores_the_0_7_0_install_and_a_changed_key_installs_
     saved = [p for p in v070.store.iterdir() if (p / 'complete').is_file()]
     assert len(saved) == 1, first.stdout + first.stderr
 
+    assert 'prepare VLM_REASONING_PARSER=[]' in v070.rnd.calls()
+
     second = v070.round('r2', NO_VOLUME='1')
     assert not v070.installed(), second.stdout + second.stderr
     install = v070.rnd.out / 'inst' / 'v070'
@@ -194,6 +197,8 @@ def test_the_second_round_restores_the_0_7_0_install_and_a_changed_key_installs_
     assert 'docker volume create' in calls
     assert 'round_owner_key.py' not in calls, 'the restored install has its owner already'
     assert 'cli start' in calls
+    # 0.7.0 never writes the key and its compose file then asks for the parser of another model family
+    assert 'cli start VLM_REASONING_PARSER=[]' in calls
     assert status_codes(v070.rnd.out)['installs-v070'] == '0'
 
     # no engine container answers in the sandbox: the memory bar is a failed case of its own, never a silent pass
