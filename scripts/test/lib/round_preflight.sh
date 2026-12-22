@@ -42,6 +42,12 @@ pf_tool() {
     command -v "$tool" > /dev/null || pf_fail "$tool is not installed${*:+ (needed by: $*)}"
 }
 
+# The scan (build item `scan`) runs when images are needed, unless a kept --out already holds a passing one.
+pf_scan_can_run() {
+    pf_needed '^images$' || return 1
+    [[ ${ROUND_SCAN:-} == always || ! -e $OUT/.built/scan ]]
+}
+
 pf_tools() {
     local t
     for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
@@ -61,7 +67,7 @@ pf_tools() {
     pf_tool xvfb-run fe-e2e
     pf_tool node fe-unit fe-e2e release-checks
     pf_tool npm fe-unit fe-e2e release-checks
-    pf_needed '^images$' && pf_tool trivy
+    pf_scan_can_run && pf_tool trivy
     pf_tool exiftool rust-host-data py-host-data
     pf_tool setpriv rust-host-data py-host-data
     pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export
@@ -100,7 +106,8 @@ pf_inputs() {
     for name in "${INPUT_NAMES[@]}"; do
         [[ $name == OP_API_KEY ]] \
             && pf_fail "the inputs file sets OP_API_KEY: the round makes the owner key of each install itself (round_owner_key.py)"
-        pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
+        # the scan cache is written by the round: it need not exist yet
+        [[ $name == OP_R3_SCAN_CACHE ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
     done
     local tier need
     while IFS= read -r tier; do
@@ -377,6 +384,15 @@ pf_veth_rule() {
     pf_fail "the udev rule $installed is missing or differs from scripts/test/host/$PF_VETH_RULE; without it every container start fails the browser tiers with ERR_NETWORK_CHANGED. Install: sudo install -m 0644 scripts/test/host/$PF_VETH_RULE /etc/udev/rules.d/ && sudo udevadm control --reload"
 }
 
+# The seed of the fresh install takes its person from the face set; without it a live browser tier finds no person.
+pf_seed_faces() {
+    pf_tier_selected_any "${PF_BROWSER_LIVE_TIERS[@]}" || return 0
+    local dir
+    dir=$(input_value OP_R3_SEED_FACES)
+    [[ -n $dir && -s $dir/labels.jsonl ]] \
+        || pf_fail "input OP_R3_SEED_FACES must name a folder holding a non-empty labels.jsonl (scripts/datasets/fetch_commons_faces.py); $INPUTS_FILE has ${dir:-nothing}"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
@@ -398,6 +414,7 @@ preflight() {
     pf_mac
     pf_release
     pf_veth_rule
+    pf_seed_faces
     if ((PREFLIGHT_FAILS > 0)); then
         printf 'preflight: %s check(s) failed\n' "$PREFLIGHT_FAILS" >&2
         return 3

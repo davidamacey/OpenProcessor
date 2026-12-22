@@ -24,6 +24,7 @@
 #   scripts/release/build_and_publish.sh --push --only api,frame_engine
 #   scripts/release/build_and_publish.sh --third-party-only   (add the third-party keys images.lock lacks)
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
+#   scripts/release/build_and_publish.sh --scan-only   (scan images already built, build nothing)
 #   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
 #
 # Warm cache, fresh OS packages: every Dockerfile that runs an OS package upgrade declares
@@ -93,7 +94,7 @@ THIRD_PARTY_KEYS="$(image_keys third | tr '\n' ' ')"
 
 # ── args ──────────────────────────────────────────────────────────────────
 
-MODE="" # "dry-run" or "push"
+MODE="" # "dry-run", "push", "third-party" or "scan"
 ONLY=""
 VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
@@ -106,7 +107,7 @@ OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
-Usage: build_and_publish.sh (--dry-run|--push|--third-party-only) [--only svc1,svc2] [--version vX.Y.Z]
+Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
                              [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--os-refresh VALUE]
 
@@ -115,6 +116,7 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only) [--only svc1,s
   --third-party-only  add the third-party keys images.lock lacks (pull, resolve the digest) and rewrite
                       images.lock.sha256; every existing line stays as released; builds, scans and pushes
                       nothing. Use it when a key was added to scripts/lib/image_keys.sh after the release push
+  --scan-only         scan the images already built under these tags and namespace; builds and pushes nothing
   --only LIST         comma-separated subset of: api,server,export,ml,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
@@ -147,6 +149,9 @@ while (($# > 0)); do
             ;;
         --third-party-only)
             MODE="third-party"; shift
+            ;;
+        --scan-only)
+            MODE="scan"; shift
             ;;
         --only)
             ONLY="$2"; shift 2
@@ -192,7 +197,7 @@ while (($# > 0)); do
 done
 
 [[ -n "$MODE" ]] || {
-    err "one of --dry-run, --push or --third-party-only is required"; exit "$EXIT_MISUSE"
+    err "one of --dry-run, --push, --third-party-only or --scan-only is required"; exit "$EXIT_MISUSE"
 }
 [[ "$MODE" == third-party && -n "$ONLY" ]] && {
     err "--third-party-only takes no --only: it touches no image of ours"; exit "$EXIT_MISUSE"
@@ -275,21 +280,24 @@ command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
     err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"
 }
 
-EXPORT_DIR="$(mktemp -d)"
-trap 'rm -rf "$EXPORT_DIR"' EXIT
-git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
-    || {
-        err "could not export $BUILD_REV from the repository"; exit "$EXIT_GATE"
-    }
-log "build context: committed tree ${BUILD_COMMIT:0:12} exported to $EXPORT_DIR"
-if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2> /dev/null)" ]]; then
-    warn "worktree has uncommitted or untracked changes; they are NOT in the build context"
+# A scan reads the built images only: no build context.
+if [[ "$MODE" != scan ]]; then
+    EXPORT_DIR="$(mktemp -d)"
+    trap 'rm -rf "$EXPORT_DIR"' EXIT
+    git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
+        || {
+            err "could not export $BUILD_REV from the repository"; exit "$EXIT_GATE"
+        }
+    log "build context: committed tree ${BUILD_COMMIT:0:12} exported to $EXPORT_DIR"
+    if [[ -n "$(git -C "$REPO_ROOT" status --porcelain 2> /dev/null)" ]]; then
+        warn "worktree has uncommitted or untracked changes; they are NOT in the build context"
+    fi
 fi
 
 HAVE_TRIVY=true
 if ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
-    if [[ "$MODE" == "push" ]]; then
-        err "$TRIVY_BIN not found: a push is never made without the scan gate (install trivy)"
+    if [[ "$MODE" == "push" || "$MODE" == scan ]]; then
+        err "$TRIVY_BIN not found: no push and no --scan-only without the scan gate (install trivy)"
         exit "$EXIT_PRECONDITION"
     fi
     warn "$TRIVY_BIN not found -- scan gate skipped (install trivy to enforce it)"
@@ -324,13 +332,21 @@ build_trivy_ignorefile() {
     return 0
 }
 
+# version_tag SVC -> the image's tag of this version
+version_tag() {
+    local image_name
+    IFS='|' read -r _ _ image_name _ <<< "${IMAGE_SPECS[$1]}"
+    echo "${OP_IMAGE_NAMESPACE}/${image_name}:${VERSION}${LOCAL_TAG_SUFFIX}"
+}
+
 # ── build ────────────────────────────────────────────────────────────────────
 
 build_image() {
     local svc="$1"
     IFS='|' read -r dockerfile context image_name target <<< "${IMAGE_SPECS[$svc]}"
     local repo="${OP_IMAGE_NAMESPACE}/${image_name}"
-    local version_tag="${repo}:${VERSION}${LOCAL_TAG_SUFFIX}"
+    local version_tag
+    version_tag="$(version_tag "$svc")"
     local latest_tag="${repo}:latest${LOCAL_TAG_SUFFIX}"
 
     # The frontend Dockerfile names its build args VERSION and REVISION (OCI labels); the
@@ -581,6 +597,23 @@ fi
 declare -A BUILT_TAGS=()
 declare -A DIGESTS=()
 FAILED=false
+
+if [[ "$MODE" == scan ]]; then
+    for svc in "${SERVICES[@]}"; do
+        tag="$(version_tag "$svc")"
+        "$DOCKER_BIN" image inspect "$tag" > /dev/null 2>&1 || {
+            err "$tag is not built; --scan-only builds nothing"
+            FAILED=true; continue
+        }
+        scan_image "$svc" "$tag" || FAILED=true
+        report_image "$svc" "$tag"
+    done
+    $FAILED && {
+        err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"
+    }
+    ok "scanned ${#SERVICES[@]} image(s)"
+    exit 0
+fi
 
 for svc in "${SERVICES[@]}"; do
     tag="$(build_image "$svc")" || {

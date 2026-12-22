@@ -123,7 +123,8 @@ _stack_pytest() {
 tier_rust_gpu_device() {
     ids_nextest gpu gpu-device only "$("$ROOT/scripts/test/gpu_device_tests.sh" --print-filter 2> /dev/null)"
     CUR_DIR=$ROOT
-    step_sh runner 28800 "scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
+    # the timing tables assert answers, not times: a small sample budget is enough
+    step_sh runner 28800 "export OP_PERMODEL_BUDGET_MS=2000; scripts/test/gpu_device_tests.sh --gpu 0 --env-file '$INPUTS_FILE' --archive '$OUT/archives/gpu.tar.zst' --junit '$OUT/$(tier_get rust-gpu-device junit)' --log '$OUT/rust-gpu-device.runner.log'"
 }
 
 # The real-weights writers of every native model and the judges that compare them (plan 20 R-P1): one JUnit case
