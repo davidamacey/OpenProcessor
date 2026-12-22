@@ -23,11 +23,14 @@ def test_the_card_1_engines_are_built_in_the_view_of_the_cards_profile_and_the_s
     done = run_round(sandbox, '--dry-run', '--only', 'py-gpu', check_returncode=True)
     lines = [ln.replace('\\', '') for ln in command_lines(done.stdout)]
     view = '<OP_TRT_TEST_MODELS>-small'
+    weights = next(ln for ln in lines if ln.startswith('[build-engines-1] weights-card-1'))
+    assert '--weights-only ' in weights
+    assert '--models <OP_TRT_TEST_MODELS> ' in weights
     made = next(ln for ln in lines if ln.startswith('[build-engines-1] view-card-1'))
     assert f'--from <OP_TRT_TEST_MODELS> --to {view} --profile small' in made
     engines = next(ln for ln in lines if ln.startswith('[build-engines-1] engines-card-1'))
     assert f'--models {view} ' in engines
-    assert lines.index(made) < lines.index(engines)
+    assert lines.index(weights) < lines.index(made) < lines.index(engines)
     up = next(ln for ln in lines if ln.startswith('[stack-gpu-up] up'))
     assert f'OP_TEST_MODELS={view};' in up
 

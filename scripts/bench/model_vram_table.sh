@@ -11,14 +11,15 @@
 #   --out DIR        receives vram_table.json and vram_table.md
 #   --help           this text
 #
-# Steps: the view (scripts/test/profile_test_models.sh), the engines it lacks (build_test_engines.sh), the frame
-# engine of the test stack alone (compose project op-vram-N, nothing preloaded, the profile's sizes), the
-# measurement (model_vram_table.py), and `down`, also after a failure.
+# Steps: the models the repository lacks (build_test_engines.sh --weights-only), the view
+# (scripts/test/profile_test_models.sh), the engines it lacks (build_test_engines.sh), the frame engine of the test
+# stack alone (compose project op-vram-N, nothing preloaded, the profile's sizes), the measurement
+# (model_vram_table.py), and `down`, also after a failure.
 # Compose merge of the extra overlay: https://docs.docker.com/reference/compose-file/merge/
 # Exit code: model_vram_table.py's (0 measured, 1 the library ingest set was refused, 2 unusable).
 set -euo pipefail
 
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 
 card='' tag='' models='' cache='' profile='' out=''
 while [[ $# -gt 0 ]]; do
@@ -64,6 +65,7 @@ view="$models-$profile"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 
+"$root/scripts/test/build_test_engines.sh" --weights-only --tag "$tag" --models "$models" --cache "$cache" || exit 2
 "$root/scripts/test/profile_test_models.sh" --from "$models" --to "$view" --profile "$profile" || exit 2
 "$root/scripts/test/build_test_engines.sh" --card "$card" --tag "$tag" --models "$view" --cache "$cache" || exit 2
 

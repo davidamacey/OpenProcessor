@@ -641,9 +641,10 @@ def test_on_the_stack_card_the_device_tests_run_alone_and_the_engines_are_built_
     plan = device_plan(sandbox, '1', 'rust-gpu-device,py-gpu,acceptance-small')
     assert 'gpu0' in waits(plan, 'stack-gpu')
     assert 'engines-1' in waits(plan, 'engines-0')
-    builds = [ln for ln in command_lines(plan) if 'build_test_engines.sh' in ln]
-    assert len(builds) == 1
-    assert '--card 1 ' in builds[0].replace('\\', '')
+    calls = [ln.replace('\\', '') for ln in command_lines(plan) if 'build_test_engines.sh' in ln]
+    weights, build = calls  # the repository's missing models once, then the one engine build
+    assert '--weights-only' in weights
+    assert '--card 1 ' in build
     alone = device_plan(sandbox, '1', 'rust-gpu-device')
     assert 'build_test_engines.sh --card 1 ' in alone.replace('\\', '')
 
