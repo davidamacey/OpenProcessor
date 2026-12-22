@@ -14,6 +14,14 @@ class AppAssets:
         self.errors: list[str] = []
 
 
+# The files of a build under this path carry a hash of their content in the name, so one URL is one content
+# (https://svelte.dev/docs/kit/project-structure, `_app/immutable`). Each is read from the server once per
+# process and answered from memory after that: a page loads about 110 of them, and the HTTP round trip of each
+# was a quarter of the CPU time of a page load.
+_IMMUTABLE = '/_app/immutable/'
+_immutable_files: dict[str, dict[str, Any]] = {}
+
+
 # Both are how Node reports `vite preview` closing an idle keep-alive socket.
 _RETRYABLE = ('ECONNRESET', 'socket hang up')
 
@@ -36,6 +44,24 @@ def fetch_app_asset(route: Any, attempts: int = 3) -> Any:
     raise AssertionError('unreachable')  # pragma: no cover
 
 
+def _answer(route: Any) -> dict[str, Any]:
+    """The arguments of `route.fulfill()` for one of the app's own files."""
+    url = route.request.url
+    if url in _immutable_files:
+        return _immutable_files[url]
+    response = fetch_app_asset(route)
+    if _IMMUTABLE not in url or response.status != 200:
+        return {'response': response}
+    # `body()` is decoded and has another length than the encoded one, so those two headers are not passed on.
+    headers = {
+        k: v
+        for k, v in response.headers.items()
+        if k not in {'content-encoding', 'content-length', 'transfer-encoding'}
+    }
+    _immutable_files[url] = {'status': 200, 'headers': headers, 'body': response.body()}
+    return _immutable_files[url]
+
+
 def serve_app_through_harness(page: Any, app_url: str) -> AppAssets:
     """Answer every request for the app's own origin (HTML, JS chunks,
     CSS, static files) with `route.fetch()` + `route.fulfill()` instead of
@@ -53,6 +79,7 @@ def serve_app_through_harness(page: Any, app_url: str) -> AppAssets:
     `route.fetch()` runs in Playwright's own HTTP client, so a fulfilled
     route never touches Chromium's socket pool. The `{api_prefix}` stub,
     registered after this, still answers the API (later routes win).
+    A content-hashed file is fetched once per process (`_answer`).
 
     A fetch error (a down preview server, say) is recorded and the route
     aborted rather than left hanging.
@@ -61,11 +88,11 @@ def serve_app_through_harness(page: Any, app_url: str) -> AppAssets:
 
     def handler(route: Any) -> None:
         try:
-            response = fetch_app_asset(route)
+            answer = _answer(route)
             # Recorded before fulfilling: the browser's `requestfinished`
             # can be dispatched while `fulfill` is still waiting.
             assets.served.append(route.request.url)
-            route.fulfill(response=response)
+            route.fulfill(**answer)
         except Exception as exc:
             assets.errors.append(f'{route.request.method} {route.request.url}: {exc!r}')
             with contextlib.suppress(Exception):

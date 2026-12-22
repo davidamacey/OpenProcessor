@@ -14,9 +14,10 @@ matching, this test fails.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from urllib.parse import urlparse
 
-from harness.assets import fetch_app_asset
+from harness.assets import _answer, fetch_app_asset
 from harness.constants import ACTION_TIMEOUT_MS, API_PREFIX
 from harness.screens import shot
 
@@ -123,3 +124,41 @@ def test_a_persistent_reset_and_other_errors_still_surface():
     with pytest.raises(Exception, match='ECONNREFUSED'):
         fetch_app_asset(refused)
     assert refused.calls == 1
+
+
+class _ServedRoute:
+    """A route whose file is `status` with a body that counts the fetches."""
+
+    def __init__(self, url: str, status: int = 200) -> None:
+        self.request = SimpleNamespace(url=url)
+        self.status, self.calls = status, 0
+
+    def fetch(self, **_kw):
+        self.calls += 1
+        return SimpleNamespace(
+            status=self.status,
+            headers={'content-type': 'text/javascript', 'content-encoding': 'gzip'},
+            body=lambda: b'export {}',
+        )
+
+
+def test_a_content_hashed_file_is_fetched_once_and_nothing_else_is_kept(monkeypatch):
+    """A page (`/p/...`) and a failed fetch must be asked for again: only an answer that can never
+    change may come from memory."""
+    monkeypatch.setattr('harness.assets._immutable_files', {})
+    hashed = _ServedRoute('http://app/_app/immutable/chunks/a1b2.js')
+    first = _answer(hashed)
+    assert _answer(hashed) is first
+    assert hashed.calls == 1
+    assert first == {
+        'status': 200,
+        'headers': {'content-type': 'text/javascript'},
+        'body': b'export {}',
+    }
+
+    page = _ServedRoute('http://app/p/default/models')
+    missing = _ServedRoute('http://app/_app/immutable/chunks/gone.js', status=404)
+    for route in (page, missing):
+        assert _answer(route)['response'].status == route.status
+        _answer(route)
+        assert route.calls == 2
