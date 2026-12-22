@@ -115,6 +115,16 @@ import Testing
     #expect(rig.defaults.string(forKey: "library_slug") == nil)
   }
 
+  @Test func signingOutForgetsWhatWasFreed() async {
+    let rig = ModelRig()
+    await signedIn(rig)
+    await rig.model.choose(FakeDirectory.library)
+    SpaceLog(defaults: rig.defaults).record(count: 2, bytes: 99)
+    await rig.model.signOut()
+    #expect(SpaceLog(defaults: rig.defaults).count == 0)
+    #expect(SpaceLog(defaults: rig.defaults).bytes == 0)
+  }
+
   @Test func signOutThatCannotReachTheServerKeepsTheDeviceUntilForced() async {
     let rig = ModelRig()
     await signedIn(rig)

@@ -112,6 +112,7 @@ final class AppModel {
     environment.secrets.remove(SecretAccount.deviceID)
     for key in [Stored.server, Stored.library, Stored.libraryName] { environment.defaults.removeObject(forKey: key) }
     StatusTracker.forget(in: environment.defaults)
+    SpaceLog.forget(in: environment.defaults)
     environment.trust.forget()
     settings.forget()
     environment.paths.removeAll()

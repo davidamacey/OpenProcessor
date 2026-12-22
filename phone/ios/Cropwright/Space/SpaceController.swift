@@ -29,6 +29,10 @@ struct SpaceLog {
     defaults.set(self.count + count, forKey: Self.countKey)
     defaults.set(Int(self.bytes + bytes), forKey: Self.bytesKey)
   }
+
+  static func forget(in defaults: UserDefaults) {
+    for key in [countKey, bytesKey] { defaults.removeObject(forKey: key) }
+  }
 }
 
 /// What the screen says about an offer of space: counts and sizes come from the core's proof.
