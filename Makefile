@@ -328,6 +328,7 @@ test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL
 	scripts/test/db_tier.sh --workers $(DB_WORKERS)
 
 DB_BASE ?= int/v080
+GATE_ARGS ?=
 DB_AFFECTED := .claude/tmp/db-files.txt
 
 .PHONY: test-db-affected
