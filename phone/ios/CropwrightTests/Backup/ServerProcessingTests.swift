@@ -76,7 +76,7 @@ import Testing
     let key = try #require(rig.uploader.keys.first)
     try rig.acceptNamed(key, imageId: "img-1")
     rig.describeQueue.add(key.localRef)
-    rig.controller.uploadEnded(.accepted)
+    rig.controller.uploadEnded(key, .accepted)
     await rig.controller.eventsDelivered()
     #expect(rig.controller.stage == .idle)
     #expect(rig.describeQueue.pending().isEmpty, "proved, then described, before the completion handler")

@@ -1,7 +1,7 @@
 import Foundation
 import Synchronization
 
-/// The assets whose files the server accepted and whose description waits for the next pass. A file
+/// The assets whose files the server accepted or that changed, and whose description waits to be sent. A file
 /// beside the core's store: the upload session adds to it on its own queue, a pass reads and drains it.
 final class DescribeQueue: Sendable {
   let file: URL

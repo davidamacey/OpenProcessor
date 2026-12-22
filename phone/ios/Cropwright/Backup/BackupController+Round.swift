@@ -19,9 +19,9 @@ extension BackupController {
   /// The counts and the failure list are read again at once, so a refusal shows with the server's sentence; when
   /// an original was accepted the files that wait for it (a Live Photo's clip) are sent now; and when the last
   /// transfer of the round ended after its pass, the round is settled here.
-  func uploadEnded(_ end: UploadEnd) {
+  func uploadEnded(_ key: ResourceKey, _ end: UploadEnd) {
     guard !isShutDown else { return }
-    transfers.end(end)
+    transfers.end(key, end)
     if end == .accepted { libraryTick += 1 }
     refreshStatus()
     if end == .accepted, hasDueUploads {
@@ -117,12 +117,12 @@ extension BackupController {
     try await describe(cancel)
   }
 
-  /// Sends what PhotoKit knows of the assets whose files the server accepted since the last pass and of
-  /// the assets that changed in this one. The core describes only an asset whose original it proved; the
+  /// Sends what PhotoKit knows of the assets whose files the server accepted and of the assets that changed, both
+  /// queued since they were last described. The core describes only an asset whose original it proved; the
   /// others (the server has not finished with them) stay queued for the next pass, and the server keeps
   /// every field the person changed there.
   func describe(_ cancel: CancelToken) async throws {
-    let refs = Array(parts.describeQueue.pending().union(changedThisPass))
+    let refs = Array(parts.describeQueue.pending())
     for start in stride(from: 0, to: refs.count, by: Self.describeBatch) where !cancel.isCancelled() {
       let batch = Array(refs[start..<min(start + Self.describeBatch, refs.count)])
       var assets: [String: String] = [:]

@@ -257,13 +257,25 @@ final class FakeUploader: Uploader {
   let sent = Mutex<[(key: ResourceKey, request: UploadRequest)]>([])
   private let handed = Mutex<[ResourceKey]>([])
   private let cancelHeld = Mutex(false)
+  private let meanwhile = Mutex<(@MainActor @Sendable () -> Void)?>(nil)
   private let refused = Mutex<[ResourceKind]>([])
 
   init(ledger: any UploadLedger) {
     self.ledger = ledger
   }
 
-  func inFlight() async -> Set<ResourceKey> { Set(sent.withLock { $0.map(\.key) }) }
+  func inFlight() async -> Set<ResourceKey> {
+    let held = Set(sent.withLock { $0.map(\.key) })
+    let meanwhile = meanwhile.withLock { act in
+      defer { act = nil }
+      return act
+    }
+    await meanwhile?()
+    return held
+  }
+
+  /// What happens once between the session's look at its tasks and its answer.
+  func answerInFlightAfter(_ act: @escaping @MainActor @Sendable () -> Void) { meanwhile.withLock { $0 = act } }
 
   /// Pause: the session's tasks end, and nobody tells the core.
   func cancelInFlight() async {

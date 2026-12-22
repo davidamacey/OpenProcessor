@@ -47,7 +47,7 @@ import Testing
     _ = try CoreLedger(backup: rig.backup).failed(
       key, now: Int64(Date().timeIntervalSince1970), error: "The connection was lost.")
     rig.uploader.finish(key)
-    rig.controller.uploadEnded(.failed)
+    rig.controller.uploadEnded(key, .failed)
     try await settle()
     let ticks = rig.controller.libraryTick
     try await settle()

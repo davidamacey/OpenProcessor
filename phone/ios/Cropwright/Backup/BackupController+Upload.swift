@@ -51,7 +51,7 @@ extension BackupController {
       }
       let request = try await backup.uploadRequest(localRef: key.localRef, kind: key.kind, cancel: cancel)
       try parts.uploader.enqueue(key, request: request, policy: policy)
-      transfers.hand()
+      transfers.hand(key)
       movedSinceBegin = true
     }
   }

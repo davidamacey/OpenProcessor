@@ -51,8 +51,6 @@ final class BackupController {
   private var libraryRead: Task<[String: String], Never>?
   /// The reads of the photo library under way, which leaving cancels.
   var reads = Set<Task<URL, any Error>>()
-  /// The assets the change history listed in this pass (their description may have changed).
-  var changedThisPass: Set<String> = []
   private var progress: ((Int64) -> Void)?
   var reported: Int64 = 0
   /// The running pass's token, so a pause stops it between steps.
@@ -240,10 +238,9 @@ final class BackupController {
       roundStarted = parts.clock()
     }
     startPulse()
-    transfers.adopt(held: await parts.uploader.inFlight().count)
+    transfers.adopt(held: await parts.uploader.inFlight())
     identifiers = [:]
     libraryRead = nil
-    changedThisPass = []
   }
 
   /// The steps stop between calls too, not only inside the core's, and whichever token it holds a pass stops once
@@ -303,7 +300,9 @@ final class BackupController {
         try await giveWholeScope(cancel)
       } else {
         let listing = await parts.scanner.scan(changes.changed, in: scope)
-        changedThisPass = Set(listing.identifiers.keys)
+        try stopIfCancelled(cancel)
+        // On disk before the token says they were read: a pass that ends early leaves them for the next one.
+        parts.describeQueue.add(contentsOf: Array(listing.identifiers.keys))
         try await give(listing, cancel)
       }
       if access == .full && !changes.deleted.isEmpty {

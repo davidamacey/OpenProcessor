@@ -16,33 +16,41 @@ enum UploadEnd: Equatable, Sendable {
 /// ended and how many of those failed. The session carries them while the app is suspended, so this is what the
 /// status card counts "N of M" from.
 struct Transfers: Equatable, Sendable {
-  private(set) var handed = 0
-  private(set) var ended = 0
-  private(set) var failed = 0
+  private var open: Set<ResourceKey> = []
+  private var done: Set<ResourceKey> = []
+  private var refused: Set<ResourceKey> = []
+  private var cancelled: Set<ResourceKey> = []
 
+  var handed: Int { open.count + done.count }
+  var ended: Int { done.count }
+  var failed: Int { refused.count }
   /// Handed over and not ended yet.
-  var pending: Int { handed - ended }
+  var pending: Int { open.count }
 
   /// A file went to the session. A new pass starts a new round (`Transfers()`) when none is under way; the clips
   /// that wait for their stills are handed over later in the same round, so the count goes on.
-  mutating func hand() {
-    handed += 1
+  mutating func hand(_ key: ResourceKey) {
+    open.insert(key)
+    done.remove(key)
+    refused.remove(key)
+    cancelled.remove(key)
   }
 
-  mutating func end(_ end: UploadEnd) {
+  mutating func end(_ key: ResourceKey, _ end: UploadEnd) {
+    open.remove(key)
     switch end {
-    case .accepted: ended += 1
+    case .accepted: done.insert(key)
     case .failed:
-      ended += 1
-      failed += 1
-    case .cancelled: handed = max(ended, handed - 1)
+      done.insert(key)
+      refused.insert(key)
+    case .cancelled: cancelled.insert(key)
     }
   }
 
-  /// The session still held uploads when the app started again: they belong to the round of an earlier launch.
-  mutating func adopt(held: Int) {
-    guard held > pending else { return }
-    handed = ended + held
+  /// The session still held uploads when the app started again: they belong to the round of an earlier launch. It
+  /// answers after a moment, in which some of them may have ended: those are not waited for.
+  mutating func adopt(held: Set<ResourceKey>) {
+    open.formUnion(held.subtracting(done).subtracting(cancelled))
   }
 }
 

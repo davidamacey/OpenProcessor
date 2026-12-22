@@ -154,6 +154,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
+- **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.
 - **The Android app says why a backup is waiting when the network goes away.** Android stops a running backup and holds it until the network is back; the Backup tab went on saying "Backing up" the whole time. It now says "No network" or "Waiting for Wi-Fi".
 - **A backup the phone's system stops half way loses no favorite and no folder.** Android ends an app without warning when it needs memory; the favorites and folders of the photos sent in that run were kept only in memory and never reached the library. They are now on the phone's disk before the first photo is sent.
 - **An Android phone sees by itself that the server finished its photos.** After a run the app asked the server once and then not again until the next run, so photos stayed at "Processing" for hours and their favorites and folders were not sent. It now asks again after the time the server names, also while the app is closed, and at once when the app is opened.

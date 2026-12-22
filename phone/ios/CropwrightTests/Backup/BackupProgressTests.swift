@@ -47,7 +47,7 @@ import Testing
 
     let first = try #require(rig.uploader.keys.first)
     try answer(rig, first, status: 201)
-    rig.controller.uploadEnded(.accepted)
+    rig.controller.uploadEnded(first, .accepted)
     #expect(rig.controller.activity == .sending(done: 1, total: 2))
     #expect(rig.controller.reason == nil)
   }
@@ -65,7 +65,7 @@ import Testing
     await rig.controller.run(.appOpen)
     let key = try #require(rig.uploader.keys.first)
     try answer(rig, key, status: 409, body: Self.refusal)
-    rig.controller.uploadEnded(.failed)
+    rig.controller.uploadEnded(key, .failed)
 
     #expect(rig.controller.status?.failed == 1, "the count moved without another pass")
     #expect(rig.controller.transfers.failed == 1)
@@ -84,7 +84,7 @@ import Testing
     #expect(rig.uploader.keys.map(\.kind) == [.photo], "the clip waits for its still")
     let still = try #require(rig.uploader.keys.first)
     try answer(rig, still, status: 201)
-    rig.controller.uploadEnded(.accepted)
+    rig.controller.uploadEnded(still, .accepted)
     #expect(await eventually { rig.uploader.keys.map(\.kind) == [.photo, .pairedVideo] })
     #expect(rig.controller.activity == .sending(done: 1, total: 2))
   }
@@ -95,9 +95,23 @@ import Testing
     let before = rig.controller.libraryTick
     let key = try #require(rig.uploader.keys.first)
     try answer(rig, key, status: 201)
-    rig.controller.uploadEnded(.accepted)
+    rig.controller.uploadEnded(key, .accepted)
     #expect(await eventually { rig.controller.libraryTick > before + 1 && rig.controller.activity == nil })
     #expect(rig.controller.tracker.lastReported != nil, "the server heard of the settled round")
+  }
+
+  @Test func anUploadThatEndsWhileTheSessionIsAskedWhatItHoldsIsNotWaitedForForEver() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    await rig.controller.run(.appOpen)
+    let key = try #require(rig.uploader.keys.first)
+    rig.uploader.answerInFlightAfter {
+      try? answer(rig, key, status: 201)
+      rig.uploader.finish(key)
+      rig.controller.uploadEnded(key, .accepted)
+    }
+    await rig.controller.run(.appOpen)
+    #expect(await eventually { rig.controller.activity == nil }, "nothing is in flight any more")
+    #expect(rig.controller.lastFinished != nil)
   }
 
   @Test func theReportCarriesTheLivePassState() async throws {
@@ -110,8 +124,9 @@ import Testing
     #expect((info.inFlight, info.passTotal) == (2, 2))
     #expect(info.passStartedAt != nil)
 
-    try answer(rig, try #require(rig.uploader.keys.first), status: 201)
-    rig.controller.uploadEnded(.accepted)
+    let key = try #require(rig.uploader.keys.first)
+    try answer(rig, key, status: 201)
+    rig.controller.uploadEnded(key, .accepted)
     info = rig.controller.deviceInfo()
     #expect((info.inFlight, info.passTotal) == (1, 2), "N of M is passTotal - inFlight of passTotal")
   }
@@ -138,8 +153,9 @@ import Testing
         return seen.count >= 3
       }, "reports go on while a file is in flight")
 
-    try answer(rig, try #require(rig.uploader.keys.first), status: 201)
-    rig.controller.uploadEnded(.accepted)
+    let key = try #require(rig.uploader.keys.first)
+    try answer(rig, key, status: 201)
+    rig.controller.uploadEnded(key, .accepted)
     #expect(await eventually { rig.controller.activity == nil })
     try await Task.sleep(for: .milliseconds(200))
     let settled = rig.controller.tracker.lastReported
