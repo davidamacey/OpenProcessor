@@ -28,7 +28,7 @@ struct LeftToBackUpList: View {
         .onAppear { if item.rowID == items.last?.rowID { loadMore() } }
       }
       if loaded && items.isEmpty {
-        ContentUnavailableView("Everything is backed up", systemImage: "checkmark.icloud")
+        ContentUnavailableView(BackupWords.emptyQueue(of: controller.status), systemImage: "checkmark.icloud")
           .accessibilityIdentifier("backup.left.empty")
       }
     }
