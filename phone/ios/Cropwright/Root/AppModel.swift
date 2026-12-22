@@ -294,9 +294,10 @@ final class AppModel {
 
   /// Settings, Change library: one library at a time, because the core is bound to one. The sign-in and this
   /// iPhone's pairing stay; the old library forgets this iPhone, its queue and files here are cleared (what
-  /// it already holds stays there), and the person picks another. A server that cannot be reached leaves
-  /// everything as it was and says why, so the old library does not keep listing an iPhone that left. The backup is
-  /// shut down before the old library is told, so that no report of it registers this iPhone there again.
+  /// it already holds stays there), and the person picks another. A server that cannot be reached, or refuses while
+  /// the row stays, leaves everything as it was and says why, so the old library does not keep listing an iPhone that
+  /// left. The backup is shut down before the old library is told, so that no report of it registers this iPhone there
+  /// again.
   func changeLibrary() async {
     guard leaving == nil, let server, let slug = librarySlug,
       let secret = environment.secrets.read(SecretAccount.deviceKey)
@@ -306,9 +307,9 @@ final class AppModel {
     do {
       try await environment.directory.forgetDevice(
         server: server, secret: secret, library: slug, deviceID: deviceID, keepKey: true)
-    } catch PhoneError.Refused {
-      // No row left, or an archived or read-only library that refuses before the forget runs: the phone still leaves.
-      // Its one key covers every library, so it is kept.
+    } catch PhoneError.Refused(let status, _, _) where [401, 404, 409].contains(status) {
+      // The key has ended, no row is left, or the library is being deleted and its rows go with it: the phone leaves.
+      // Any other refusal leaves the row in a library still in use, where a later Forget of it would end the one key.
     } catch {
       changeLibraryIssue = Self.sentence(for: error)
       resumeBackup()

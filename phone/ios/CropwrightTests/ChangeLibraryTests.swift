@@ -173,9 +173,9 @@ import Testing
     await inLibrary(rig)
     let old = rig.model.environment.paths.data(for: "family")
     try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
-    // An archived or read-only library refuses before the forget runs, every time.
+    // A library being deleted refuses the forget; its rows go with it.
     rig.directory.forget = .failure(
-      PhoneError.Refused(status: 409, code: "project_archived", message: "This library is archived."))
+      PhoneError.Refused(status: 409, code: "project_deleting", message: "This library is being deleted."))
 
     await rig.model.changeLibrary()
 
@@ -184,6 +184,41 @@ import Testing
     #expect(rig.secrets.read(SecretAccount.deviceKey) != nil, "one key covers all libraries")
     #expect(rig.directory.revoked.isEmpty)
     #expect(!FileManager.default.fileExists(atPath: old.path), "the queue here is cleared")
+  }
+
+  /// The row would stay in a library that is still used, and a later Forget of it ends the key for every library.
+  @Test(arguments: [
+    PhoneError.Refused(status: 403, code: "scope_missing", message: "This key may not do that."),
+    PhoneError.Refused(status: 429, code: "rate_limited", message: "Too many requests. Try again in a minute."),
+  ])
+  func anyOtherRefusalKeepsTheLibraryAndSaysWhy(refusal: PhoneError) async throws {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    rig.directory.forget = .failure(refusal)
+
+    await rig.model.changeLibrary()
+
+    #expect(rig.model.phase == .ready)
+    #expect(rig.model.libraryText == "Family photos")
+    #expect(rig.model.changeLibraryIssue == AppModel.sentence(for: refusal))
+    #expect(rig.model.leaving == nil)
+    let controller = try #require(rig.center.controller)
+    #expect(await eventually { controller.phase == .finished }, "the backup goes on")
+  }
+
+  @Test(arguments: [
+    PhoneError.Refused(status: 401, code: "credential_refused", message: "This key was revoked."),
+    PhoneError.Refused(status: 404, code: "device_not_found", message: "This phone is not registered."),
+  ])
+  func aRefusalThatLeavesNoUsableRowStillLeaves(refusal: PhoneError) async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    rig.directory.forget = .failure(refusal)
+
+    await rig.model.changeLibrary()
+
+    #expect(rig.model.phase == .chooseLibrary)
+    #expect(rig.model.changeLibraryIssue == nil)
   }
 
   private func sayOfTheOldLibrary(_ rig: ModelRig) {
