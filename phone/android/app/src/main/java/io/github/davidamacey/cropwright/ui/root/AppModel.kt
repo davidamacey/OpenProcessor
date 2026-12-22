@@ -500,22 +500,26 @@ class AppModel(
   }
 
   private suspend fun signOutNow(force: Boolean) {
-    val now = mutableState.value
-    val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
-    if (!force && now.server.isNotEmpty() && secret != null) {
-      try {
-        endKey(now.server, secret, now.librarySlug)
-      } catch (error: PhoneException) {
-        mutableState.update { it.copy(signOutIssue = sentence(error)) }
-        return
+    // Runs and reports end first and none starts until the phone is signed out: one that went on would send with the
+    // key, write into the folders being removed, or register this phone again.
+    env.backups.stopped {
+      val now = mutableState.value
+      val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
+      if (!force && now.server.isNotEmpty() && secret != null) {
+        try {
+          endKey(now.server, secret, now.librarySlug)
+        } catch (error: PhoneException) {
+          mutableState.update { it.copy(signOutIssue = sentence(error)) }
+          return@stopped
+        }
       }
+      core?.setCredential(null)
+      core = null
+      forgetEverything()
+      libraryHint = null
+      lastOffered = null
+      mutableState.value = AppState(phase = Phase.Connect)
     }
-    core?.setCredential(null)
-    core = null
-    forgetEverything()
-    libraryHint = null
-    lastOffered = null
-    mutableState.value = AppState(phase = Phase.Connect)
   }
 
   /**
@@ -601,6 +605,8 @@ class AppModel(
     }
     env.stored.remove(Stored.LIBRARY)
     env.stored.remove(Stored.LIBRARY_NAME)
+    // A "Back up now" still waiting for its network would otherwise run in the next library.
+    env.cancelQueuedBackups()
     return true
   }
 

@@ -549,6 +549,107 @@ class AppModelTest {
     }
 
   @Test
+  fun signingOutEndsTheBackupRunsBeforeThisPhoneIsForgotten() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val order = mutableListOf<String>()
+      var startedWhileLeaving: String? = "not tried"
+      val run =
+        launch {
+          rig.backups.run<Unit> {
+            try {
+              awaitCancellation()
+            } finally {
+              order += "run ended"
+            }
+          }
+        }
+      runCurrent()
+      rig.directory.onForget = {
+        order += "forgotten"
+        startedWhileLeaving = rig.backups.run { "ran" }
+      }
+
+      model.signOut()
+      advanceUntilIdle()
+
+      try {
+        assertEquals(listOf("run ended", "forgotten"), order)
+        assertNull(startedWhileLeaving)
+      } finally {
+        run.cancel()
+      }
+    }
+
+  @Test
+  fun signingOutAnywayEndsTheBackupRunsWhileTheKeyIsStillHeld() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      var keyWhenTheRunEnded: String? = "the run did not end"
+      val run =
+        launch {
+          rig.backups.run<Unit> {
+            try {
+              awaitCancellation()
+            } finally {
+              keyWhenTheRunEnded = rig.secrets.held["device-key"]
+            }
+          }
+        }
+      runCurrent()
+
+      model.signOut(force = true)
+      advanceUntilIdle()
+
+      try {
+        assertEquals("op_secret", keyWhenTheRunEnded)
+        assertNull(rig.secrets.held["device-key"])
+      } finally {
+        run.cancel()
+      }
+    }
+
+  @Test
+  fun changingTheLibraryEndsAQueuedBackupBeforeAnotherCanStart() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val order = mutableListOf<String>()
+      rig.directory.onForget = { order += "forgotten" }
+      rig.onQueuedBackupsCancelled = { order += "queued backup ended" }
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(listOf("forgotten", "queued backup ended"), order)
+    }
+
+  @Test
+  fun aChangeOfLibraryThatDidNotHappenKeepsTheQueuedBackup() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      var cancelled = 0
+      rig.onQueuedBackupsCancelled = { cancelled++ }
+      rig.directory.forget = Result.failure(PhoneException.Offline("No route to host."))
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(0, cancelled)
+    }
+
+  @Test
   fun changingTheLibraryWithTheServerOutOfReachChangesNothingAndSaysWhy() =
     runTest {
       val model = model()

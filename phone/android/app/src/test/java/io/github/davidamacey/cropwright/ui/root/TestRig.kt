@@ -218,6 +218,9 @@ class ModelRig(
   val settings = DeviceSettings(InMemoryPreferences())
   val backups = BackupGate()
 
+  /** Told when the model ends the queued "Back up now". */
+  var onQueuedBackupsCancelled: () -> Unit = {}
+
   /** What the browser step does: the redirect it returns at once (a stub), or null (the real browser). */
   var browser: (ConnectRequest) -> String? = { request ->
     "io.github.davidamacey.cropwright://connect?code=code-1&state=${request.state}"
@@ -262,6 +265,7 @@ class ModelRig(
       },
       newCancel = { cancel },
       backups = backups,
+      cancelQueuedBackups = { onQueuedBackupsCancelled() },
       signIn =
         SignInStarter { request ->
           requests += request
