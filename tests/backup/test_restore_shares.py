@@ -8,6 +8,7 @@ direction, and a send that fails. Against PostgreSQL (``-m db``, pending the wav
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import uuid
 from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
@@ -39,6 +40,7 @@ __all__ = ['pair', 'state_file']
 LINK_ID = uuid.UUID('00000000-0000-7000-8000-0000000000a1')
 GONE_ID = uuid.UUID('00000000-0000-7000-8000-0000000000a2')
 SINCE_ID = uuid.UUID('00000000-0000-7000-8000-0000000000a3')
+RESTORED_AT = dt.datetime(2026, 12, 1, 3, tzinfo=dt.UTC)
 LIVE = 'openprocessor'
 
 
@@ -451,10 +453,17 @@ def test_the_undo_carries_the_current_library_onto_the_kept_one(
     monkeypatch.setattr(accounts, 'copy_live_security_state', copy)
     monkeypatch.setattr(runs_repo, 'copy_targets', lambda *_a: None)
     monkeypatch.setattr(runs_repo, 'insert_restore_running', lambda *_a, **_k: True)
+    requeued: list[tuple[str, dt.datetime]] = []
+    monkeypatch.setattr(finish.swap, 'requeue_drained', lambda s, at: requeued.append((s.name, at)))
     since = {'partner_shares': [str(SINCE_ID)]}
     request = finish.UndoRequest(
         run_id=uuid.uuid4(),
-        kept=finish.Kept(name='op_before', target_id=uuid.uuid4(), since_the_dump=since),
+        kept=finish.Kept(
+            name='op_before',
+            target_id=uuid.uuid4(),
+            restored_at=RESTORED_AT,
+            since_the_dump=since,
+        ),
         live=LIVE,
         stamp=STAMP,
         live_targets=(),
@@ -463,6 +472,8 @@ def test_the_undo_carries_the_current_library_onto_the_kept_one(
     monkeypatch.setattr(live, 'settings', SimpleNamespace(name=LIVE), raising=False)
     live.seed_undo(request)
     assert carried == [(LIVE, 'op_before', since)]
+    # the jobs the restore's drain paused are in the kept library, which comes back
+    assert requeued == [('op_before', RESTORED_AT)]
 
 
 class _Context:
@@ -481,6 +492,7 @@ def test_the_undo_reads_what_the_restore_left_out_of_its_copy(
         return SimpleNamespace(
             kind='restore',
             target_id=target_id,
+            started_at=RESTORED_AT,
             detail={
                 'kept_database': {'name': 'op_before'},
                 'accounts': {'shares_since_the_dump': since},
@@ -491,7 +503,9 @@ def test_the_undo_reads_what_the_restore_left_out_of_its_copy(
     monkeypatch.setattr(finish, '_on_server', lambda *_a: True)
     context: Any = _Context()  # only its session is read
     kept = asyncio.run(finish._kept(context, DatabaseSettings.from_env()))
-    assert kept == finish.Kept(name='op_before', target_id=target_id, since_the_dump=since)
+    assert kept == finish.Kept(
+        name='op_before', target_id=target_id, restored_at=RESTORED_AT, since_the_dump=since
+    )
 
 
 def test_an_undo_whose_send_fails_leaves_the_journal_for_the_tick(state_file: Path) -> None:
@@ -508,7 +522,7 @@ def test_an_undo_whose_send_fails_leaves_the_journal_for_the_tick(state_file: Pa
     )
     request = finish.UndoRequest(
         run_id=uuid.uuid4(),
-        kept=finish.Kept(name='op_before', target_id=uuid.uuid4()),
+        kept=finish.Kept(name='op_before', target_id=uuid.uuid4(), restored_at=RESTORED_AT),
         live=LIVE,
         stamp=STAMP,
         live_targets=(),
@@ -852,7 +866,9 @@ def test_a_password_changed_and_a_key_revoked_after_a_restore_stay_so_after_its_
         live.execute('UPDATE api_keys SET revoked_at = now() WHERE key_key = %s', (key,))
     request = finish.UndoRequest(
         run_id=uuid.uuid4(),
-        kept=finish.Kept(name=pair.restored_name, target_id=TARGET.target_id),
+        kept=finish.Kept(
+            name=pair.restored_name, target_id=TARGET.target_id, restored_at=RESTORED_AT
+        ),
         live=pair.live_name,
         stamp=STAMP,
         live_targets=(restore.target_document(TARGET),),

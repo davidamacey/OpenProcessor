@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import datetime as dt
 import uuid
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -21,11 +22,16 @@ from sqlalchemy.exc import IntegrityError
 from src.db.repos import entities
 from src.db.repos.claims import OperationClaim
 from src.db.repos.records import LabelOperationRow, RecordNotFoundError
-from src.domain import claim_builders_entity as entity, claim_builders_face as face_builders
+from src.domain import (
+    claim_builders_entity as entity,
+    claim_builders_face as face_builders,
+    claim_builders_library_photo as builders,
+)
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import FlagSet
-from src.domain.claims import ClaimDraft, Subject
+from src.domain.claims import Claim, ClaimDraft, Subject, commit
 from src.domain.fold_gallery_state import FaceRef
+from src.services.library import annotations as photo_acts
 from src.services.record import human
 from src.services.record.apply import GalleryOutcome, GalleryScope, gallery_scope
 from src.tasks.runtime.context import JobContext
@@ -67,6 +73,9 @@ class Recorder:
         self.transactions = 0
         self.rolled_back = 0
         self.fail_apply: Exception | None = None
+        self.later: list[Claim] = []
+        self.asked: list[tuple[str, list[int]]] = []
+        monkeypatch.setattr(human, 'changed_since_asked', self.changed_since_asked, raising=False)
         for name in (
             'lock_entities',
             'lock_photos',
@@ -152,6 +161,12 @@ class Recorder:
 
     async def apply(self, *_a: Any, **_k: Any) -> None:
         self.calls.append('apply')
+
+    async def changed_since_asked(
+        self, _s: Any, op_id: str, photo_keys: Any, _kinds: Any
+    ) -> list[Claim]:
+        self.asked.append((op_id, list(photo_keys)))
+        return [c for c in self.later if c.subject.photo_key in photo_keys]
 
     async def open_operation(self, _s: Any, _p: Any, **kwargs: Any) -> uuid.UUID:
         self.calls.append('open_operation')
@@ -677,3 +692,48 @@ def test_an_item_claim_or_an_unkeyed_face_never_enters_a_gallery_write() -> None
     )
     with pytest.raises(ValueError, match='has no key'):
         gallery_scope([face])
+
+
+def _later(draft: ClaimDraft) -> Claim:
+    return commit(draft, claim_id=900, at=dt.datetime(2026, 12, 1, tzinfo=dt.UTC))
+
+
+OTHER_OP = '00000000-0000-4000-8000-0000000000bb'
+
+
+def test_a_queued_act_leaves_what_the_person_changed_after_asking_for_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(monkeypatch)
+    rec.later = [_later(builders.favourite_set(2, value=False, op_id=OTHER_OP))]
+    result = run(
+        human.write_gallery_act(PROJECT, OP, params={}, photo_keys=(1, 2, 3), build_for=_heart_for)
+    )
+    assert [c.subject.photo_key for c in rec.applied[0]['claims']] == [1, 3]
+    assert result.written == 2
+    assert rec.asked == [(str(OP), [1, 2, 3])]
+
+
+def test_a_later_change_of_another_mark_does_not_stop_a_queued_act(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(monkeypatch)
+    rec.later = [_later(builders.pick_set(2, value='reject', op_id=OTHER_OP))]
+    run(human.write_gallery_act(PROJECT, OP, params={}, photo_keys=(2,), build_for=_heart_for))
+    assert [c.subject.photo_key for c in rec.applied[0]['claims']] == [2]
+
+
+def test_a_queued_bulk_act_counts_only_the_photos_it_still_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(monkeypatch)
+    rec.later = [_later(builders.favourite_set(2, value=False, op_id=OTHER_OP))]
+
+    async def marks(*_args: Any) -> dict[int, Any]:
+        return {}
+
+    monkeypatch.setattr(photo_acts, 'lock_photos', rec.lock_photos)
+    monkeypatch.setattr(photo_acts, 'photo_marks', marks)
+    act = photo_acts.annotate_of({'favourite': True})
+    tally = run(photo_acts.write_photo_chunk(fake_session(object()), PROJECT, act, [1, 2], OP))
+    assert (tally.photos, dict(tally.changes)) == (1, {'favourite': 1})

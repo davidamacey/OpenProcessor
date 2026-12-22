@@ -22,6 +22,10 @@
       "was": "removed: the OpenAPI tag of the curation routes is always Curation"
     },
     {
+      "name": "OP_CLUSTER_GPU_DEVICE",
+      "was": "removed: clustering runs on the CPU; the GPU clustering overlay is gone"
+    },
+    {
       "name": "OP_DB_SSLROOTCERT",
       "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
     },

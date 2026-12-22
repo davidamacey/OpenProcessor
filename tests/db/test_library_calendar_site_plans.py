@@ -150,6 +150,12 @@ async def test_the_window_of_one_event_type_still_walks_the_start_index(library)
     conn, project = library
     hi = dt.datetime.now(dt.UTC)
     lo = hi - dt.timedelta(days=30)
+    found = conn.execute(
+        "SELECT count(*) FROM calendar_events WHERE project_id = %s AND event_type = 'birthday' "
+        'AND start_at >= %s AND start_at < %s',
+        (project, lo, hi),
+    ).fetchone()[0]
+    assert found > 0, 'the plan must be of a window that holds birthdays'
     page = library_calendar.window_statement(
         project, lo, hi, lo.date(), hi.date(), None, 100, event_type='birthday'
     )

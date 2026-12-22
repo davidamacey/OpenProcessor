@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from src.domain.title_words import MAX_TITLE_WORDS, title_matches, title_prefix_query
+from src.domain.title_words import (
+    MAX_TITLE_WORDS,
+    title_matches,
+    title_prefix_query,
+    without_excluded,
+)
 
 
 @pytest.mark.parametrize(
@@ -48,3 +53,20 @@ def test_a_title_that_is_not_stored_is_matched_the_same_way(
     typed: str | None, title: str, matches: bool
 ) -> None:
     assert title_matches(typed, title) is matches
+
+
+@pytest.mark.parametrize(
+    ('typed', 'expected'),
+    [
+        ('trip -sintra', 'trip'),
+        ('-sintra trip', 'trip'),
+        ('trip - sintra', 'trip'),
+        ('trip -"old town" beach', 'trip beach'),
+        ('trip --sintra', 'trip'),
+        ('a trip to e-mail', 'a trip to e-mail'),
+        ('-sintra', ''),
+        ('', ''),
+    ],
+)
+def test_the_excluded_words_of_a_typed_search_are_dropped(typed: str, expected: str) -> None:
+    assert without_excluded(typed) == expected

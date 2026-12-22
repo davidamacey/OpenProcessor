@@ -237,6 +237,71 @@ def test_the_core_client_loads_a_model_its_call_found_unloaded() -> None:
     ]
 
 
+def _refusal(name: str) -> InferenceServerException:
+    return InferenceServerException(
+        msg=f"model '{name}' is not ready", status='StatusCode.UNAVAILABLE'
+    )
+
+
+@pytest.mark.parametrize(
+    ('failures', 'runs'),
+    [
+        ([_refusal('pe_text_encoder')], 2),
+        ([_refusal('pe_text_encoder')] * 2, 2),
+        ([InferenceServerException(msg='socket closed', status='StatusCode.UNAVAILABLE')], 1),
+    ],
+    ids=['refused, then ready', 'refused twice', 'another failure of a ready model'],
+)
+def test_a_sync_call_refused_as_not_ready_runs_once_more_when_the_model_is_ready_by_then(
+    failures: list[Exception], runs: int
+) -> None:
+    client = _SyncClient(ready={'pe_text_encoder'})
+    left, ran = list(failures), []
+
+    def call() -> str:
+        ran.append(1)
+        if left:
+            raise left.pop(0)
+        return 'result'
+
+    def reload() -> str:
+        return residency.call_reloading_sync(
+            client, 'pe_text_encoder', call, errors=(InferenceServerException,)
+        )
+
+    if len(failures) < runs:
+        assert reload() == 'result'
+    else:
+        with pytest.raises(InferenceServerException):
+            reload()
+    assert len(ran) == runs
+    assert client.loads == []
+
+
+@pytest.mark.asyncio
+async def test_a_pool_call_refused_as_not_ready_runs_once_more_when_the_model_is_ready_by_then(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = _Engine(monkeypatch, ready={'scrfd_10g_bnkps'})
+    ran: list[int] = []
+
+    async def call() -> str:
+        ran.append(1)
+        if len(ran) == 1:
+            raise _refusal('scrfd_10g_bnkps')
+        return 'result'
+
+    result = await residency.call_reloading(
+        ('scrfd_10g_bnkps',),
+        call,
+        errors=(InferenceServerException,),
+        failed=lambda outcome: isinstance(outcome, Exception),
+    )
+    assert result == 'result'
+    assert len(ran) == 2
+    assert engine.loads == []
+
+
 def test_a_model_that_was_never_built_fails_the_call_instead_of_hanging() -> None:
     client = _SyncClient(fail='mobileclip2_s2_text_encoder')
     with pytest.raises(RuntimeError, match='failed to load mobileclip2_s2_text_encoder'):

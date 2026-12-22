@@ -201,13 +201,6 @@ BUILT = 'docker/test/compose.built.yml'
 MERGED_COMBINATIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     'prod-base': ('docker-compose.yml', ()),
     'prod-dev': ('docker-compose.yml', ('deploy/compose/docker-compose.dev.yml',)),
-    'prod-gpu-clustering': (
-        'docker-compose.yml',
-        (
-            'deploy/compose/docker-compose.dev.yml',
-            'deploy/compose/docker-compose.gpu-clustering.yml',
-        ),
-    ),
     'prod-pgbouncer': ('docker-compose.yml', ('deploy/compose/docker-compose.pgbouncer.yml',)),
     'harness-base': (H, ()),
     'harness-built': (H, (BUILT,)),

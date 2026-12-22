@@ -9,6 +9,7 @@ logic lives in exactly one place per exception type.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from fastapi.responses import JSONResponse
@@ -59,7 +60,7 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
     from src.clients.engine_control import EngineControlError
 
     if isinstance(exc, EngineControlError) and exc.card_full:
-        return _model_memory_full_response(request, exc)
+        return await _model_memory_full_response(request, exc)
     req_id = get_request_id()
     logger.warning(
         'triton_unavailable',
@@ -81,7 +82,20 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
     )
 
 
-def _model_memory_full_response(request: Request, exc: EngineControlError) -> JSONResponse:
+async def _resident_models() -> list[str] | None:
+    """The models the engine holds loaded; ``None`` when it cannot be asked in time."""
+    # Imported here for the reason given in triton_unavailable_response.
+    from src.clients.engine_control import EngineControl, EngineControlError
+
+    try:
+        async with asyncio.timeout(MODELS_PROBE_TIMEOUT_S):
+            rows = await EngineControl().index()
+    except (EngineControlError, TimeoutError):
+        return None
+    return sorted({row['name'] for row in rows if row['state'] == 'READY'})
+
+
+async def _model_memory_full_response(request: Request, exc: EngineControlError) -> JSONResponse:
     """The card cannot hold a model the call needs and no idle one could make room -> 503 with
     ``Retry-After`` and the typed ``model_memory_full`` detail."""
     req_id = get_request_id()
@@ -97,7 +111,7 @@ def _model_memory_full_response(request: Request, exc: EngineControlError) -> JS
         'The GPU does not have room for this model now. Retry shortly.',
         needed_mib=exc.needed_mib,
         free_mib=exc.free_mib,
-        resident=[],
+        resident=await _resident_models(),
     )
     return JSONResponse(
         status_code=503,

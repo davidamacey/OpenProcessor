@@ -1,4 +1,5 @@
-"""The words a person types into a title picker, as a prefix query for ``to_tsquery``.
+"""The words a person types to find something by title: a title picker's prefix query for ``to_tsquery``, and
+the excluded words of a search read by ``websearch_to_tsquery``.
 
 A picker filters as the person types, so the last word is a beginning ("sum" finds "Summer"): every
 word becomes a prefix term and the terms are ANDed. Only letters and digits survive, so no tsquery
@@ -16,6 +17,14 @@ MAX_TITLE_CHARS = 80
 """The longest typed text a route accepts."""
 
 _WORD = re.compile(r'[^\W_]+')
+# ``websearch_to_tsquery``: a dash that does not follow a letter or digit excludes the next word or quoted phrase
+# (https://www.postgresql.org/docs/18/textsearch-controls.html#TEXTSEARCH-PARSING-QUERIES)
+_EXCLUDED = re.compile(r'(?<!\w)-[-\s]*(?:"[^"]*"?|[^\s"]+)')
+
+
+def without_excluded(typed: str) -> str:
+    """``typed`` without the words and quoted phrases it excludes (``-word``)."""
+    return ' '.join(_EXCLUDED.sub(' ', typed).split())
 
 
 def title_prefix_query(typed: str | None) -> str | None:

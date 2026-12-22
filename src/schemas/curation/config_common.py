@@ -636,7 +636,7 @@ class ConfigErrorDetail(BaseModel):
     classes: list[AuditGateClass] | None = None
     promote_min_precision: float | None = None
     # 503 model_memory_full: the MiB the refused load asked for and the MiB left for it (each absent when
-    # the engine does not say), and the models that hold the card.
+    # the engine does not say), and the models the engine holds loaded (absent when it cannot be asked).
     needed_mib: int | None = None
     free_mib: int | None = None
     resident: list[str] | None = None

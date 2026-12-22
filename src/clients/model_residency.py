@@ -6,23 +6,25 @@ channel on the same engine, the KServe v2 protocol the engine speaks).
 
 ``OP_MODEL_PRELOAD`` names the models the frame engine loads at start (compose hands the list to the
 engine as ``OP_FRAME_ENGINE_PRELOAD``; the engine loads only those). Every other model of the repository
-loads when a client is about to call it, so the models an install does not use take no GPU memory. Every
-endpoint still answers: the client first makes sure the model is READY and asks the engine (the model
-control API, ``RepositoryModelLoad``) to load it when it is not. A load that fails fails the call; nothing
-is skipped silently.
+loads when a call needs it, so the models an install does not use take no GPU memory. Every endpoint
+still answers: a client runs its call as it is, and only when the call fails asks the engine whether the
+model is READY, has the engine load it (the model control API, ``RepositoryModelLoad``) when it is not,
+and runs the call once more (:func:`call_reloading`). A call that answers asks the engine nothing about
+its models. A job that knows its models loads them ahead (:func:`load_unloaded`). A load that fails
+fails the call; nothing is skipped silently.
 
 The engine refuses a load of a loaded model (FAILED_PRECONDITION, "unload it first"), so a READY model is
 never asked for again, and a load that errors because another API worker's load won is accepted when the
-model is READY afterwards. Readiness is asked of the engine on every call (no process-local memo), so a
-model unloaded by hand or lost to an engine restart is loaded again; a model the engine is still loading is
-waited for (:func:`_ready_after_failed_load`), so concurrent callers need no lock here.
+model is READY afterwards. There is no process-local memo of what is loaded, so a model unloaded by hand
+or lost to an engine restart is loaded again; a model the engine is still loading is waited for
+(:func:`_ready_after_failed_load`), so concurrent callers need no lock here.
 
 A load the card cannot hold (``RESOURCE_EXHAUSTED``) is tried again after the caller's :class:`MakeRoom`
 policy unloaded an idle model, as long as it unloads one; then the refusal stands.
 
 Idle models are unloaded again by ``op.periodic.model_idle_unload`` (``OP_MODEL_IDLE_UNLOAD_S``,
-``src/services/models/idle_unload.py``). A call that fails because its model went away is run once more
-after the model is loaded again (:func:`call_reloading`); a second failure fails the call.
+``src/services/models/idle_unload.py``). A call refused as not ready whose model another caller loaded
+in the meantime is run once more too; a second failure fails the call.
 """
 
 from __future__ import annotations
@@ -151,29 +153,33 @@ def call_reloading_sync[T](
     make_room: MakeRoomSync | None = None,
 ) -> T:
     """:func:`call_reloading` for one model on the sync path: ``call`` runs as it is, and only when it
-    raises one of ``errors`` is the engine asked; a model that turns out not to be loaded is loaded and
-    ``call`` runs once more. A call that answers costs nothing extra."""
+    raises one of ``errors`` is the engine asked; ``call`` runs once more when the model turns out not to
+    be loaded and is loaded, or when the engine refused it as not ready and the model is ready by now.
+    A call that answers costs nothing extra."""
     try:
         return call()
-    except errors:
-        if not _loaded_after_failure_sync(client, model_name, make_room):
+    except errors as exc:
+        if not _worth_another_run_sync(client, model_name, exc, make_room):
             raise
         return call()
 
 
-def _loaded_after_failure_sync(
-    client: _SyncClient, model_name: str, make_room: MakeRoomSync | None
+def _worth_another_run_sync(
+    client: _SyncClient, model_name: str, failure: Exception, make_room: MakeRoomSync | None
 ) -> bool:
-    """Whether ``model_name`` was not loaded and has been loaded now. An engine that cannot be asked is
-    no evidence of an unload."""
+    """Whether ``model_name`` was not loaded and has been loaded now, or ``failure`` is the engine's "not
+    ready" refusal and the model is ready (another caller loaded it). An engine that cannot be asked is
+    no evidence of either."""
     # Imported here: the Celery app imports this module, and tritonclient must stay out of it.
     from tritonclient.utils import InferenceServerException
+
+    from src.utils.retry import is_not_ready_refusal
 
     if not loads_on_demand(model_name):
         return False
     try:
         if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
-            return False
+            return is_not_ready_refusal(failure)
     except InferenceServerException:
         return False
     ensure_loaded_sync(client, model_name, make_room=make_room)
@@ -285,33 +291,35 @@ async def call_reloading[T](
 ) -> T:
     """Run ``call``; when it fails (raises one of ``errors`` that ``failed`` accepts, or returns a
     result ``failed`` rejects) and one of ``models`` turns out not to be READY, load it and run
-    ``call`` once more.
+    ``call`` once more. It also runs once more when it raised the engine's "not ready" refusal and every
+    model is READY by now: another caller loaded it in between.
 
-    The retry happens only when a model was actually loaded: that is the evidence that an idle
-    unload took the model between the caller's readiness check and the server's use of it, so
-    a photo that fails for any other reason fails once, as before. The second outcome, good or bad, is
-    the call's. A load the engine refuses raises its own error; an engine that cannot be asked is no
-    evidence of an unload, so the call's own outcome stands.
+    Both are evidence that the model was not there when the call used it, so a photo that fails for any
+    other reason fails once. The second outcome, good or bad, is the call's. A load the engine refuses
+    raises its own error; an engine that cannot be asked is no evidence, so the call's own outcome stands.
     """
     wanted = tuple(models)
 
-    async def reloaded() -> bool:
+    async def worth_another_run(failure: object) -> bool:
         # Imported here for the reason given in ensure_loaded.
         from src.clients.engine_control import EngineControlError
+        from src.utils.retry import is_not_ready_refusal
 
         try:
-            return bool(await load_unloaded(wanted, keep=keep, make_room=make_room, url=url))
+            if await load_unloaded(wanted, keep=keep, make_room=make_room, url=url):
+                return True
         except EngineControlError as exc:
             if exc.refused:
                 raise
             return False
+        return isinstance(failure, BaseException) and is_not_ready_refusal(failure)
 
     try:
         result = await call()
     except errors as exc:
-        if not failed(exc) or not await reloaded():
+        if not failed(exc) or not await worth_another_run(exc):
             raise
         return await call()
-    if failed(result) and await reloaded():
+    if failed(result) and await worth_another_run(result):
         return await call()
     return result

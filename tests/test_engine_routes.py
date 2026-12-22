@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import io
 import json
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -219,10 +220,35 @@ class _FullCard:
         return False
 
     async def index(self) -> list[dict[str, str]]:
-        return []
+        return [
+            {'name': 'scrfd_10g_bnkps', 'version': '1', 'state': 'READY', 'reason': ''},
+            {
+                'name': 'pe_text_encoder',
+                'version': '1',
+                'state': 'UNAVAILABLE',
+                'reason': 'unloaded',
+            },
+            {'name': 'arcface_w600k_r50', 'version': '1', 'state': 'READY', 'reason': ''},
+        ]
+
+    async def statistics(self, name: str) -> dict[str, object]:
+        """Every model was used just now, so none is taken off the card to make room."""
+        return {'model_stats': [{'last_inference': int(time.time() * 1000)}]}
 
     async def load(self, name: str) -> None:
         raise _card_full(name)
+
+
+class _FullCardNoIndex(_FullCard):
+    """A call refused by a full card, on an engine that then does not answer the index read."""
+
+    async def is_ready(self, name: str) -> bool:
+        return True
+
+    async def index(self) -> list[dict[str, str]]:
+        raise engine_control.EngineControlError(
+            'engine index: StatusCode.UNAVAILABLE', status='StatusCode.UNAVAILABLE'
+        )
 
 
 def test_analyze_on_a_full_card_is_a_typed_503(
@@ -236,7 +262,22 @@ def test_analyze_on_a_full_card_is_a_typed_503(
     assert resp.headers['Retry-After'] == '30'
     detail = resp.json()['detail']
     assert detail['error'] == 'model_memory_full'
-    assert (detail['needed_mib'], detail['free_mib'], detail['resident']) == (1444, 1212, [])
+    assert (detail['needed_mib'], detail['free_mib']) == (1444, 1212)
+    assert detail['resident'] == ['arcface_w600k_r50', 'scrfd_10g_bnkps']
+
+
+def test_a_full_card_whose_models_cannot_be_read_names_none(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_control, 'EngineControl', _FullCardNoIndex)
+    engine.error = _card_full('a_model')
+
+    resp = client.post('/analyze', files=_image(jpeg))
+
+    assert resp.status_code == 503, resp.text
+    detail = resp.json()['detail']
+    assert detail['error'] == 'model_memory_full'
+    assert 'resident' not in detail  # never an empty list for "unknown"
 
 
 @pytest.mark.parametrize(

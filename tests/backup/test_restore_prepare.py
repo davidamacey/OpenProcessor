@@ -425,7 +425,11 @@ def _undo_request() -> Any:
 
     return finish.UndoRequest(
         run_id=uuid.UUID('6f1e2d3c-4b5a-4968-8776-5a4b3c2d1e0f'),
-        kept=finish.Kept(name=f'{LIVE}_before_{STAMP}', target_id=uuid.uuid4()),
+        kept=finish.Kept(
+            name=f'{LIVE}_before_{STAMP}',
+            target_id=uuid.uuid4(),
+            restored_at=dt.datetime(2026, 12, 1, 3, tzinfo=dt.UTC),
+        ),
         live=LIVE,
         stamp='20261202090000',
         live_targets=(),

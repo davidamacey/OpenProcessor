@@ -33,7 +33,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.config.project_context import current_project_key
 from src.db.params import chunked
-from src.db.repos.claims import live_claims_of_operation
+from src.db.repos.claims import changed_since_asked, live_claims_of_operation
 from src.db.repos.entities import lock_entities
 from src.db.repos.events import insert_events_async
 from src.db.repos.faces import face_keys_by_id, face_refs, lock_faces
@@ -63,6 +63,7 @@ from src.domain.claim_builders import ItemView, withdraw_claim
 from src.domain.claim_kinds import SubjectKind
 from src.domain.fold import fold_item
 from src.domain.fold_class import chosen_detection, present_opinions
+from src.domain.later_changes import CHANGE_KINDS, is_queued_change, without_changed
 from src.domain.library_operations import (
     LIBRARY_BULK_OPS_KEEP,
     LIBRARY_OPERATION_KINDS,
@@ -587,6 +588,8 @@ class GalleryChunkOutcome:
     missing: GallerySubjects = field(default_factory=GallerySubjects)
     applied: GalleryOutcome | None = None
     """``None`` when the builder made nothing."""
+    drafts: tuple[ClaimDraft, ...] = ()
+    """The claims handed to the write: the builder's, less what the person changed since."""
 
 
 @dataclass(frozen=True)
@@ -674,6 +677,19 @@ def require_revision(
         raise RevisionConflictError(kind, key, expected, revisions[key])
 
 
+async def _without_later_changes(
+    session: AsyncSession, drafts: list[ClaimDraft]
+) -> list[ClaimDraft]:
+    """A queued act writes nothing over what the person changed after asking for it
+    (:mod:`src.domain.later_changes`). Read under the photo locks, so no later change slips in."""
+    asked = [d for d in drafts if d.op_id is not None and is_queued_change(d)]
+    if not asked:
+        return drafts
+    photos = sorted({d.subject.photo_key for d in asked if d.subject.photo_key is not None})
+    later = await changed_since_asked(session, str(asked[0].op_id), photos, CHANGE_KINDS)
+    return without_changed(drafts, later)
+
+
 async def write_gallery_chunk(
     session: AsyncSession,
     project: uuid.UUID,
@@ -686,14 +702,16 @@ async def write_gallery_chunk(
         msg = f'a chunk holds at most {CHUNK} photos, got {len(set(subjects.photo_keys))}'
         raise ValueError(msg)
     seen = await lock_gallery(session, project, subjects)
-    drafts = list(build(seen))
+    drafts = await _without_later_changes(session, list(build(seen)))
     if not drafts:
         return GalleryChunkOutcome(missing=seen.missing)
     face_keys = {ref.face_id: key for key, ref in seen.faces.items()}
     applied = await apply_gallery(
         session, project, claims=drafts, scope=gallery_scope(drafts, face_keys=face_keys)
     )
-    return GalleryChunkOutcome(len(drafts), len(applied.appended), seen.missing, applied)
+    return GalleryChunkOutcome(
+        len(drafts), len(applied.appended), seen.missing, applied, tuple(drafts)
+    )
 
 
 def _merged(a: GallerySubjects, b: GallerySubjects) -> GallerySubjects:

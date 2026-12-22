@@ -25,12 +25,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import (
-    event_judge_work,
-    graph_entities,
-    library_events as repo,
-    library_place_reads,
-)
+from src.db.repos import event_judge_work, library_events as repo, library_place_reads
 from src.db.repos.analysers import (
     LedgerEntry,
     get_or_create_analyser,
@@ -43,7 +38,6 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
 from src.domain.country_names import country_name
-from src.domain.graph_places import HOME, PlaceFact, home_model as home_model_of
 from src.domain.library_events import (
     SEGMENTER_PARAMS,
     SEGMENTER_VERSION,
@@ -58,9 +52,8 @@ from src.domain.library_events import (
     shots_of,
 )
 from src.domain.location_policy import serves_places, serves_towns
-from src.domain.place_keys import parse_place_key
 from src.services.jobs.bound import bound_job_project
-from src.services.library import event_places, settings as library_settings
+from src.services.library import event_places
 from src.services.library.calendar import matching as calendar_matching
 from src.services.library.graph import home_cut
 from src.services.library.memories import retitle
@@ -462,47 +455,6 @@ async def build_window(
     }
 
 
-def _home_place_key(setting: str | None, homes: Sequence[PlaceFact]) -> str | None:
-    """The place key home is in: the person's ``home_place``, else the gazetteer place of the residence that
-    started last."""
-    if setting is not None:
-        return setting
-    residences = sorted(
-        (p for p in homes if p.kind == HOME and p.within is not None),
-        key=lambda p: p.active_from or dt.date.min,
-    )
-    return residences[-1].within if residences else None
-
-
-async def _home_country(
-    session: AsyncSession, setting: str | None, homes: Sequence[PlaceFact]
-) -> str | None:
-    """The country of home. A place key of a country or region names it; a town's key does not, so the town's
-    country is read from the data set (``None`` for a town the data set lacks)."""
-    key = _home_place_key(setting, homes)
-    if key is None:
-        return None
-    parsed = parse_place_key(key)
-    if parsed.level != 'locality':
-        return parsed.country
-    return await repo.town_country(session, parsed.geonames_id or 0)
-
-
-async def home_model(session: AsyncSession, project: uuid.UUID, policy: str) -> HomeModel | None:
-    """The home the events are cut with: the residences the graph's places stage stored (a human ``home_place``
-    already won there), the library's time zone and the home country. ``None`` under ``drop``: no position is
-    kept, so no event is away. While the graph holds no residence the model has none, so only the camera's clock
-    can say an event is away; the places stage finds the residences, and the events are cut again when they change
-    (:mod:`~src.services.library.graph.home_cut`)."""
-    if policy == 'drop':
-        return None
-    values = await library_settings.read_values(session, project)
-    homes = [s.fact for s in await graph_entities.frequent_places(session, project)]
-    return home_model_of(
-        homes, values.time_zone, await _home_country(session, values.home_place, homes)
-    )
-
-
 async def _start_graph(ctx: JobContext, project: uuid.UUID) -> None:
     """Build the graph after a run that changed events or trips: the places and holidays stages read them. A graph
     build already in flight is not an error (the nightly build, or the one that asked for this run, reads the result
@@ -543,7 +495,7 @@ async def run_events_job(ctx: JobContext) -> dict[str, Any]:
             cut = await event_places.cut_state(session, project)
             policy = cut.policy
             analyser_id, rule = await current_analyser(session, project)
-            home = await home_model(session, project, policy)
+            home = await home_cut.home_model(session, project, policy)
             cut_with = await home_cut.stored_fingerprint(session, project)
         if scope == 'full':
             counts = await build_window(

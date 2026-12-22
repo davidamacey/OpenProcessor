@@ -109,7 +109,9 @@ ran, as runs of photo keys (`photos_added_since`, small whatever the library's s
 for erased. The requests in flight and running work are drained first
 (`swap.drain_running_work`), here and in the undo: a pausable job is paused, the others are waited for, none is
 canceled, and `jobs_still_running` stops the restore. What the drain paused is resumed when the prepare or undo
-fails, and, from the journal's `paused_jobs`, when the swap is rolled back. For a point
+fails, and, from the journal's `paused_jobs`, when the swap is rolled back. A prepare that was killed and an undo
+have no such list: they queue again the jobs paused since the maintenance began, or since the undone restore started
+(`swap.requeue_drained`); a job a person had paused before stays paused. For a point
 older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
 send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
 before the journal is taken back: the tick sends the executor, which drops the restore database and ends

@@ -791,6 +791,24 @@ def withdraw_pause(session: Session, job_id: uuid.UUID) -> JobRow | None:
     return None if row is None else _to_row(row)
 
 
+_REQUEUE_DRAINED = text(
+    "UPDATE jobs SET status = CASE WHEN status = 'paused' THEN 'queued' ELSE status END, "
+    "queued_at = CASE WHEN status = 'paused' THEN now() ELSE queued_at END, "
+    "last_dispatched_at = CASE WHEN status = 'paused' THEN NULL ELSE last_dispatched_at END, "
+    'pause_requested_at = NULL, pause_reason = NULL, updated_at = now() '
+    "WHERE status IN ('paused', 'running') AND pause_reason = 'user' AND pause_requested_at >= :since "
+    'RETURNING *'
+)
+
+
+def requeue_drained(session: Session, since: dt.datetime) -> list[JobRow]:
+    """Take back what a restore's drain did in this database from ``since`` on, when the maintenance already
+    refused every person's write: a job it paused is queued again (the reaper dispatches it) and a pause it had
+    only asked for is withdrawn. A pause asked for before ``since`` stays. Returns the jobs changed."""
+    found = session.execute(_REQUEUE_DRAINED, {'since': since}).mappings()
+    return [_to_row(r) for r in found]
+
+
 def resume(session: Session, job_id: uuid.UUID) -> JobRow | None:
     """``paused`` or ``interrupted`` back to ``queued``; the caller dispatches after the commit.
 

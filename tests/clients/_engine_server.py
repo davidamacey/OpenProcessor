@@ -100,6 +100,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         #: models with a call in flight, which the registry refuses to unload
         self.leased: set[str] = set()
         self.unload_error: dict[str, tuple[grpc.StatusCode, str]] = {}
+        #: what a call on a model that is not READY answers instead of the engine's own refusal
+        self.unready_infer: dict[str, tuple[grpc.StatusCode, str]] = {}
         self.ready_delay_s = 0.0
         #: a model named here turns READY on the n-th index read from now, just before it is answered
         self.ready_on_index: dict[str, int] = {}
@@ -248,7 +250,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             raise AssertionError('abort raises')
         rows = self._check(request, model, context)
         if self.states.get(request.model_name) != 'READY':
-            context.abort(grpc.StatusCode.UNAVAILABLE, f'model {request.model_name!r} is not ready')
+            refusal = (grpc.StatusCode.UNAVAILABLE, f'model {request.model_name!r} is not ready')
+            context.abort(*self.unready_infer.get(request.model_name, refusal))
         declared = {o['name']: o for o in model['outputs']}
         wanted = [o.name for o in request.outputs] or list(declared)
         for name in wanted:

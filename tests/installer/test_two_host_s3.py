@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 import subprocess
 
+import pytest
 from installer_harness import REPO_ROOT
 
 
@@ -32,9 +33,33 @@ def test_plan_prints_every_step_and_touches_nothing(tmp_path) -> None:
     numbered = [ln for ln in done.stdout.splitlines() if re.match(r'\s*\d+\. ', ln)]
     assert len(numbered) == 10
     text = done.stdout
-    for needle in ('storage move', 'GPU 2', 'GPU 0', 'op-s3-a', 'op-s3-b', '45 minutes'):
+    for needle in ('storage move', 'GPU 2', 'op-s3-a', 'op-s3-b', '45 minutes'):
         assert needle in text
     assert not (tmp_path / 'run').exists()
+
+
+@pytest.mark.parametrize(('env', 'card'), [({}, '2'), ({'OP_S3_GPU': '1'}, '1')])
+def test_both_hosts_stay_on_one_card_and_never_default_to_card_0(
+    tmp_path, env: dict[str, str], card: str
+) -> None:
+    done = subprocess.run(
+        [str(SCRIPT), '--plan'],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={'PATH': '/usr/bin:/bin', 'OP_S3_ROOT': str(tmp_path / 'run'), **env},
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert set(re.findall(r'GPU (\d)', done.stdout)) == {card}
+    # every card the run hands to the installs, the trainer and the preflight is that one card
+    script = SCRIPT.read_text()
+    handed = re.findall(
+        r'(?:FRAME_ENGINE_GPU_ID|API_GPU_ID|OP_TRAIN_GPU_ORDER|--gpu|nvidia-smi -i) +(\S+)', script
+    )
+    assert handed
+    assert set(handed) == {'"$CARD"'}
 
 
 def test_an_unknown_argument_prints_the_usage_and_exits_two() -> None:
@@ -44,6 +69,7 @@ def test_an_unknown_argument_prints_the_usage_and_exits_two() -> None:
 
     assert done.returncode == 2
     assert '--plan' in done.stderr
+    assert 'OP_S3_GPU, OP_API_KEY.' in done.stderr  # the whole header, to its last setting
 
 
 def test_the_workers_of_host_b_are_services_and_the_overlay_covers_each() -> None:
