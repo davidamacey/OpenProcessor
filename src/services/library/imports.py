@@ -15,6 +15,9 @@ and the claims. The claims are the import actor's (:mod:`src.domain.claim_builde
 one operation ``library_import`` that is opened only when there is something to write, so a second identical
 batch writes nothing and leaves no operation behind.
 
+A source id that names another photo than before is refused, except the phone's: an edited photo is uploaded as a
+second photo, so its item moves there and what the phone says is applied to it; the first version keeps what it has.
+
 **A person's edit is never overwritten.** The rule lives in :mod:`src.domain.import_fields`: per field, the
 stored hash of the last import's value tells a source change from a person's change. An album is found by
 ``(source kind, 'album', source_ref)``; its entity has an identity derived from that key, so two batches
@@ -80,6 +83,9 @@ REFUSALS_SHOWN = 50
 _SORT_ID = 'library_imports'
 _PHOTO = 'photo'
 _ALBUM = 'album'
+PHONE: ImportSource = 'phone'
+"""The one source whose id may name another photo later: an edit on the phone keeps the phone's id, and its upload
+is a photo of its own."""
 
 
 @dataclass
@@ -194,8 +200,13 @@ async def _apply(
         [repo.NewItem(_PHOTO, k[1], photo_key=v) for k, v in photo_keys.items()],
     )
     stored.update(await repo.lock_items(session, project, source, sorted(photo_keys)))
-    for key, photo in list(photo_keys.items()):
-        if stored[key].photo_key != photo:  # fail closed: the source id now names another file
+    moved = {k: p for k, p in photo_keys.items() if stored[k].photo_key != p}
+    if source == PHONE:
+        stored |= await repo.repoint_items(
+            session, project, source, [(stored[k], p) for k, p in sorted(moved.items())]
+        )
+    else:
+        for key in moved:  # fail closed: the source id now names another file
             del photo_keys[key]
             tally.refusals[key] = words.REF_REUSED
     album_entities = sorted({s.entity_key for s in stored.values() if s.entity_key is not None})

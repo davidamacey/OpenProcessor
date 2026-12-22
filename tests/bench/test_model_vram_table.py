@@ -61,6 +61,23 @@ class FakeEngine:
         return f'{PID}, {self.used()}\n'
 
 
+async def no_wait(_seconds: float) -> None: ...
+
+
+class TickingEngine(FakeEngine):
+    """Its gauges are set by a health tick, as the engine's are: `/metrics` shows the state at the last tick."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gauges = super().metrics('')
+
+    async def tick(self, _seconds: float) -> None:
+        self.gauges = super().metrics('')
+
+    def metrics(self, _url: str) -> str:
+        return self.gauges
+
+
 def measure(engine: FakeEngine, tmp_path: Path, **kw: Any) -> tuple[int, dict[str, Any]]:
     code = mvt.main(
         [
@@ -71,6 +88,7 @@ def measure(engine: FakeEngine, tmp_path: Path, **kw: Any) -> tuple[int, dict[st
         read_metrics=engine.metrics,
         read_smi=engine.smi,
         read_card=lambda _gpu: f'12288, {82 + engine.used()}\n',
+        sleep=kw.get('sleep', no_wait),
     )
     path = tmp_path / 'vram_table.json'
     return code, json.loads(path.read_text()) if path.exists() else {}
@@ -94,6 +112,42 @@ def test_the_table_has_each_model_the_set_and_the_task_models(tmp_path: Path) ->
     assert '| det | 20 | 300 | 320 | 820 | 500 |' in text
 
 
+def test_a_model_is_not_given_the_gauges_of_the_one_before_it(tmp_path: Path) -> None:
+    """The gauges lag a load by up to a health tick: read at once, the second model showed the first one's
+    figures with a minus sign."""
+    engine = TickingEngine()
+    _, table = measure(engine, tmp_path, sleep=engine.tick)
+    got = {
+        m['model']: (m['weights_mib'], m['working_mib'], m['device_mib']) for m in table['models']
+    }
+    assert got == {n: (w, k, w + k) for n, (w, k) in SIZES.items()}
+    assert not any(m['flagged'] for m in table['models'])
+
+
+def test_an_engine_whose_memory_never_settles_is_unusable_input(tmp_path: Path) -> None:
+    engine = FakeEngine()
+
+    async def grow(_seconds: float) -> None:
+        engine.kept += 1
+
+    code, table = measure(engine, tmp_path, sleep=grow)
+    assert code == 2
+    assert table == {}
+
+
+def test_the_test_repository_gets_every_model_the_table_measures() -> None:
+    """A model the builder leaves out is refused by the engine: `the repository has no <model>/config.pbtxt`."""
+    done = subprocess.run(
+        ['bash', str(ROOT / 'scripts/test/build_test_engines.sh'), '--print-models'],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    table = [*mvt.LIBRARY_SET.split(','), *mvt.TASK_MODELS.split(',')]
+    assert sorted(done.stdout.split()) == sorted(table)
+
+
 def test_the_rule_fails_when_the_set_leaves_less_than_the_margin(tmp_path: Path) -> None:
     engine = FakeEngine()
     code = mvt.main(
@@ -105,6 +159,7 @@ def test_the_rule_fails_when_the_set_leaves_less_than_the_margin(tmp_path: Path)
         read_metrics=engine.metrics,
         read_smi=engine.smi,
         read_card=lambda _gpu: f'3700, {engine.used()}\n',
+        sleep=no_wait,
     )
     assert code == 0
     assert json.loads((tmp_path / 'vram_table.json').read_text())['set']['fits_rule'] is False
@@ -117,6 +172,24 @@ def test_a_refused_task_model_is_recorded_not_raised(tmp_path: Path) -> None:
     assert '100 MiB short' in table['first_refusal']['error']
     assert table['first_refusal']['mib_before'] == 1960
     assert [t['model'] for t in table['task_models']] == ['crop']
+
+
+def test_a_model_that_fails_to_load_is_a_row_and_the_rest_are_measured(tmp_path: Path) -> None:
+    class Broken(FakeEngine):
+        async def load(self, name: str) -> None:
+            if name == 'crop':
+                raise EngineControlError('engine load crop: step 89', status='StatusCode.INTERNAL')
+            await super().load(name)
+
+    code, table = measure(Broken(), tmp_path)
+    assert code == 0
+    assert [m['model'] for m in table['models'] if 'error' in m] == ['crop']
+    assert [f['model'] for f in table['task_models_failed']] == ['crop']
+    assert [t['model'] for t in table['task_models']] == ['big']
+    assert table['first_refusal'] is None
+    assert (
+        '| crop | failed: engine load crop: step 89 |' in (tmp_path / 'vram_table.md').read_text()
+    )
 
 
 def test_a_refused_model_of_the_library_set_exits_1(tmp_path: Path) -> None:
@@ -191,6 +264,12 @@ def test_the_wrapper_builds_the_view_starts_the_engine_alone_and_takes_it_down(
     assert done.returncode == 2, done.stderr
     assert (tmp_path / 'repo-small' / name / 'config.pbtxt').exists()
     log = calls.read_text().splitlines()
+    # the missing models go into the repository, before the view is made from it
+    weights = next(x for x in log if 'install_weights.py' in x)
+    assert f'src={models},dst=/app/models' in weights
+    table = [*mvt.LIBRARY_SET.split(','), *mvt.TASK_MODELS.split(',')]
+    assert sorted(weights.split('--models-dir /app/models ')[1].split()) == sorted(table)
+    assert (tmp_path / 'repo-small/facemesh_v2/config.pbtxt').exists()
     up = next(x for x in log if ' up -d ' in x)
     assert up.startswith('compose -p op-vram-1 -f ')
     for part in ('compose.built.yml', 'compose.real-engine.yml', '--no-build', '--wait'):

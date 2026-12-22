@@ -15,10 +15,10 @@ Plan 32, section 7. A model's name as served is ``served_name``; the frame engin
   ``promote`` jobs, the model list of a ``bakeoff`` job (its backend value ``triton`` is ``frame_engine``) and the
   ``promoted_to`` object of a training run's manifest. Result files of finished bake-offs are not rewritten.
 
-The downgrade reverses every step.
+The downgrade reverses every step. Every step finds the old name before it renames, so a revision that runs again over
+what it made (the installed-database catch-up replays revisions) changes nothing.
 
-Official documentation read: Alembic "Operation Reference", ``alter_column`` with ``new_column_name``
-(https://alembic.sqlalchemy.org/en/latest/ops.html); PostgreSQL 18 ALTER TABLE, ``RENAME COLUMN``, ``ADD CONSTRAINT
+Official documentation read: PostgreSQL 18 ALTER TABLE, ``RENAME COLUMN``, ``ADD CONSTRAINT
 ... NOT VALID`` and ``VALIDATE CONSTRAINT`` (https://www.postgresql.org/docs/18/sql-altertable.html); PostgreSQL 18
 JSON operators ``-``, ``||``, ``?``, ``#>`` and ``jsonb_set``
 (https://www.postgresql.org/docs/18/functions-json.html).
@@ -108,6 +108,17 @@ WHERE kind = 'bakeoff' AND jsonb_typeof(params -> 'models') = 'array'
 """
 
 
+def _rename_column(table: str, old: str, new: str) -> None:
+    """``old`` becomes ``new``, only while the table still has ``old``."""
+    op.execute(
+        'DO $$\nBEGIN\n'  # nosec B608  this revision's own constants, no input
+        '  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() '
+        f"AND table_name = '{table}' AND column_name = '{old}') THEN\n"
+        f'    ALTER TABLE {table} RENAME COLUMN {old} TO {new};\n'
+        '  END IF;\nEND $$'
+    )
+
+
 def _rename_json_key(
     table: str, column: str, kind: str | None, path: tuple[str, ...], old: str, new: str
 ) -> None:
@@ -152,7 +163,7 @@ def _rename_bakeoff_models(old: str, new: str, old_backend: str, new_backend: st
 
 def upgrade() -> None:
     for table, old, new in COLUMNS:
-        op.alter_column(table, old, new_column_name=new)
+        _rename_column(table, old, new)
     _rename_setting(OLD_SETTING, NEW_SETTING)
     for table, column, kind, path, old, new in JSON_KEYS:
         _rename_json_key(table, column, kind, path, old, new)
@@ -161,7 +172,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     for table, old, new in COLUMNS:
-        op.alter_column(table, new, new_column_name=old)
+        _rename_column(table, new, old)
     _rename_setting(NEW_SETTING, OLD_SETTING)
     for table, column, kind, path, old, new in JSON_KEYS:
         _rename_json_key(table, column, kind, path, new, old)

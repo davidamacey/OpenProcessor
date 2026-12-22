@@ -45,3 +45,23 @@ async def test_locking_the_items_reads_them_by_their_unique_key(library) -> None
         indexes=('pk_library_import_items',),
         count=1,
     )
+
+
+async def test_moving_items_to_another_photo_finds_them_by_their_unique_key(library) -> None:
+    conn, project = library
+    photo = some(conn, project, 'photo_key', 'photos', 1)[0]
+    rows = [{'s': 'photo', 'r': f'plan-{n}', 'k': photo} for n in range(50)]
+    st = await captured(
+        lambda s: s.execute(
+            library_imports.REPOINT_SQL, {'project': project, 'source': 'phone', 'rows': rows}
+        ),
+        project,
+    )
+    check(
+        conn,
+        st,
+        project,
+        never_scanned=('library_import_items',),
+        indexes=('pk_library_import_items',),
+        count=1,
+    )

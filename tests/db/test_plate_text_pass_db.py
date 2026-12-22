@@ -28,6 +28,7 @@ from src.db.repos.library_text_box_reads import text_boxes_of_photos, vehicles_o
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import BoxStateSet, BoxTextSet
+from src.services.detection import region_text_read
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.library import plate_pass as passes
 from src.services.record.apply import apply
@@ -95,7 +96,7 @@ def car(
         return False  # the plan asks the frame engine which models it holds: a database test has no frame engine
 
     monkeypatch.setattr(passes, 'RegionDetector', Engine)
-    monkeypatch.setattr(passes, 'model_installed', line_reader_absent)
+    monkeypatch.setattr(region_text_read, 'model_installed', line_reader_absent)
     monkeypatch.setattr(passes, 'photo_file_for_key', photo_file)
     return project, item_key, photo_key
 

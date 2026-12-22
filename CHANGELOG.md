@@ -156,6 +156,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A photo edited on an Android phone keeps its favorite and albums.** The server refused what the phone said about the edited photo ("This id was imported for another photo before"), and the phone showed that as its last error for good. The favorite and the albums now go to the edited photo, which is backed up as a second photo; the first version stays.
 - **A phone's backup no longer stops with "the server failed (500)".** The server read the library's settings for the phone outside the library's own database scope, which worked only while they were cached, so a backup could end with nothing sent, for example right after Change library. An empty review queue filtered by a mistakenness floor failed the same way.
 - **Photos sent by a phone are finished like photos from a folder.** The jobs that follow a folder run (the clip of a motion photo, videos and GPX files, people, similar photos, meanings, plates, the first statistics and health check) now also follow a phone's uploads; before, an Android motion photo had no clip until the nightly work found it.
 - **One photo the server cannot process no longer keeps the photos around it out of the library.** When a phone's upload batch failed three times, every photo in it was marked "could not process" and none was tried again. Each is now tried on its own, so the others are stored, and a photo the server gave up on is tried again every day; the phone keeps its copy and shows it as backed up once it is stored.
@@ -252,7 +253,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 **Upgrading from 0.7.0.** `./openprocessor upgrade` carries the install over: it rewrites `.env` (renamed and retired
 settings; the old file is kept as `.env.pre-0.8.0`), copies the plate model files to their new names, installs the
 new model files, applies the database revisions and keeps the layout of the footprint. Library, settings, profiles,
-paired phones and shares carry over with no step. Every change and what the upgrade does with it is listed in
+paired phones and shares carry over. Every change and what the upgrade does with it is listed in
 [`docs/releases/upgrade_0.7.0_to_0.8.0.md`](docs/releases/upgrade_0.7.0_to_0.8.0.md); the items below are the ones
 that need you.
 
@@ -285,9 +286,10 @@ that need you.
   or for a model whose source file is gone, a line in the install summary that names it. What to do: upload it again
   with `POST /models/upload`, or promote the run again (`POST /curation/projects/{project}/train/promote/{job_id}` with
   `"overwrite": true`); `./setup-openprocessor.sh --repair` retries the conversion.
-- **Upgrade the server before the phone apps.** Who: everyone with a paired phone. A 0.7.0 phone app keeps working with
-  a 0.8.0 server (it does not show the new "uploading N of M"); a 0.8.0 phone app cannot report to a 0.7.0 server,
-  which refuses its new fields.
+- **Update the phone apps right after the server.** Who: everyone with a paired phone. A 0.7.0 phone app cannot use a
+  0.8.0 server: it refuses answers with fields it does not know, so it backs up nothing and cannot connect. A 0.8.0
+  phone app cannot report to a 0.7.0 server either. What to do: upgrade the server, then the app on every phone. The
+  phone stays connected, nothing on the phone or in the library is lost, and the next backup sends what is missing.
 - **Export worker on every install, and a detector list that follows its allowed set.** Every install with the core tier now starts the model-export worker, which is a larger download for a library-only install. A project's detector list (and the video choice) no longer shows models outside the set that project may use.
 - **Moving the local store into a bucket has a command.** `./openprocessor storage move --to s3://<bucket>` (see Added; `--dry-run` first).
 - **Promote refuses a training run that has no `class_remap.json`, and `force` no longer bypasses it.** Who: anyone promoting a run trained before v0.4.0. What you see: 422 `class_remap_missing` with `force_allowed: false`. What to do: retrain the run on 0.8.0; the trainer has written the file for every run since v0.4.0 (commit `749a76894b`), so a recent run is unaffected.
