@@ -67,6 +67,7 @@ from src.schemas.curation.config_common import JobRefWire
 from src.services.backup import (
     dump_restore,
     maintenance_writer as writer,
+    reconcile,
     restore_accounts,
     swap,
     targets,
@@ -74,7 +75,6 @@ from src.services.backup import (
 )
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.backup.manifest import MANIFEST_FILE
-from src.services.backup.runs import MANIFEST_FOLDER
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
 from src.utils import maintenance_state
@@ -210,8 +210,9 @@ def manifest_of(client: ResticClient, point: RunRow, scratch: Path) -> dict[str,
     )
     if not found:
         raise _no_manifest('the backup holds no file copy')
-    last = max(found, key=lambda s: s.time)
-    folders = [p for p in last.paths if PurePosixPath(p).name == MANIFEST_FOLDER]
+    # by its folder, not its time: a clock stepped back inside the run stamps the last pass first
+    last = max(found, key=lambda s: (bool(reconcile.manifest_folders(s)), s.time))
+    folders = reconcile.manifest_folders(last)
     if len(folders) != 1:
         raise _no_manifest('its last file copy holds no manifest folder')
     written = scratch / MANIFEST_FILE

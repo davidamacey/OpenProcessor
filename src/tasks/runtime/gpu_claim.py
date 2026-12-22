@@ -24,6 +24,7 @@ from src.config.env import env_float
 from src.config.footprint import sequencer_enabled
 from src.db.repos import gpu_arbiter as arbiter_repo, gpu_reservations as reservations
 from src.domain import gpu_arbiter_state as state
+from src.domain.job_failure import JobFailedError
 
 
 if TYPE_CHECKING:
@@ -46,10 +47,12 @@ def claims_served() -> bool:
     return bool(get_gpu_arbiter_config().containers) or sequencer_enabled()
 
 
-class GpuBusyError(RuntimeError):
-    """The cards are held by another job or the arbiter did not confirm the claim in time."""
+class GpuBusyError(JobFailedError):
+    """The cards are held by another job or the arbiter did not confirm the claim in time; the job
+    that waited ends ``failed`` with the code ``gpu_busy``."""
 
-    code = 'gpu_busy'
+    def __init__(self, message: str) -> None:
+        super().__init__('gpu_busy', message)
 
 
 async def _poll_until(

@@ -30,6 +30,10 @@ the preloaded ones too, except what the claim needs (the models of a promoted pr
 never touched). When the claims end it loads the preload list again; a model that was not preloaded comes back on
 the next call, as after an idle unload. The caller (``src/services/periodic/home_sequencer.py``) holds the
 queues, records the confirmation and takes the advisory lock; this module only talks to Triton.
+
+**Make room.** When the card refuses a load, :func:`make_room` unloads the least recently used model that has
+been idle for :data:`EVICT_IDLE_FLOOR_S` by the engine's own ``last_inference`` (the last answered call, or the
+load when none was answered since). It reads the engine and nothing else: no marker, no database, no lock.
 """
 
 from __future__ import annotations
@@ -44,10 +48,18 @@ from src.config.faces import (
     FRAME_ENGINE_FACE_RECOGNISER,
 )
 from src.config.settings import TritonModelConfig
+from src.core.logging import get_logger
+from src.core.metrics import OP_MODEL_EVICTIONS_TOTAL
 
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
+
+logger = get_logger(__name__)
+
+#: A model used, or loaded, less than this long ago is never unloaded to make room, so two callers cannot
+#: take each other's fresh load off the card.
+EVICT_IDLE_FLOOR_S = 30.0
 
 #: The base models of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces, ocr, pe, pose and the two
 #: plate groups, ``plate_detector`` and ``plate_text``). A test keeps the two lists equal, less the models a frame-engine
@@ -295,3 +307,54 @@ async def serve_claims(
                 still_off.discard(name)
     report.off = tuple(sorted(still_off))
     return report
+
+
+class RoomControl(Protocol):
+    """What making room asks of the engine: :class:`~src.clients.engine_control.EngineControl`, or
+    :class:`~src.clients.engine_control.SyncEngineControl` on the sync path."""
+
+    async def index(self) -> list[dict[str, str]]: ...
+
+    async def statistics(self, name: str) -> dict[str, Any]: ...
+
+    async def unload(self, name: str) -> None:
+        """Raises :class:`~src.clients.engine_control.EngineControlError` when the engine refuses."""
+        ...
+
+
+async def make_room(
+    control: RoomControl,
+    wanted: str,
+    keep: Collection[str],
+    candidates: Collection[str],
+    *,
+    now: float,
+) -> list[str]:
+    """Unload one model so that ``wanted`` can be loaded: of the ``candidates`` that are READY, not in
+    ``keep`` and idle for :data:`EVICT_IDLE_FLOOR_S`, the least recently used. The names it unloaded, an
+    empty list when none is left to take. A model the engine will not unload because a call holds it
+    (``FAILED_PRECONDITION``) is passed over for the next one.
+
+    Raises:
+        EngineControlError: the engine cannot be asked, or an unload failed for another reason.
+    """
+    from src.clients.engine_control import EngineControlError
+
+    ready = {row['name'] for row in await control.index() if row['state'] == 'READY'}
+    idle: list[tuple[int, str]] = []
+    for name in (ready & set(candidates)) - set(keep) - {wanted}:
+        last_ms = use_from_statistics(await control.statistics(name)).last_inference_ms
+        if now - last_ms / 1000.0 >= EVICT_IDLE_FLOOR_S:
+            idle.append((last_ms, name))
+    for _last_ms, name in sorted(idle):
+        try:
+            await control.unload(name)
+        except EngineControlError as exc:
+            if 'FAILED_PRECONDITION' not in exc.status:
+                raise
+            logger.info('model_in_use_not_evicted', model=name, wanted=wanted)
+            continue
+        OP_MODEL_EVICTIONS_TOTAL.labels(model=name).inc()
+        logger.info('model_evicted', model=name, wanted=wanted)
+        return [name]
+    return []

@@ -57,6 +57,10 @@ RETIRED_REMOVED_ENV=(
     "OP_API_PREFIX|the curation routes are always under /curation"
     "PUBLIC_API_PREFIX|the curation routes are always under /curation"
     "OP_API_TAG|the OpenAPI tag of the curation routes is always Curation"
+    "OP_DB_SSLROOTCERT|the Rust database client and job runner are not part of this release; Celery runs every job"
+    "OP_JOB_DRAIN_S|the Rust database client and job runner are not part of this release; Celery runs every job"
+    "OP_JOB_MAX_RUNNING|the Rust database client and job runner are not part of this release; Celery runs every job"
+    "OP_JOB_POLL_INTERVAL_S|the Rust database client and job runner are not part of this release; Celery runs every job"
 )
 
 # Removed settings that became a constant: each entry is NAME|the constant. The upgrade deletes the line when its value
@@ -123,7 +127,16 @@ RETIRED_STRIPPED_ENV=(
     GPU_ID
     OP_EMBEDDING_DIM
     OP_ENCODER_EMBEDDING_DIM
+    OP_DB_SSLROOTCERT
+    OP_JOB_DRAIN_S
+    OP_JOB_MAX_RUNNING
+    OP_JOB_POLL_INTERVAL_S
 )
+
+# Reset: the name is kept, but a value the installer computed does not carry over: 0.8.0 computes it again. The
+# upgrade deletes the .env line that equals the line of .install/managed.env (a computed value 0.7.0 copied into both
+# files, which would hide the installer's next one); a person's own value differs and stays.
+RETIRED_RESET_ENV=("OP_MODEL_PRELOAD")
 
 # Moved into the app (plan 25 section 4.4): each entry is NAME|where it lives now. The upgrade
 # (migrate_retired_env) copies the uncommented value to .install/settings-import.env, which the installer imports
@@ -302,9 +315,52 @@ _retired_env_move_secret() {
     chmod 600 "$dir/$3"
 }
 
+# _retired_env_repeats_managed FILE COPY NAME ROOT: FILE is the install's .env (not managed.env itself), and its
+# working COPY assigns NAME the same text as ROOT/.install/managed.env does.
+_retired_env_repeats_managed() {
+    local managed="${4}/.install/managed.env" own theirs
+    [[ "$1" != "$managed" && -f "$managed" ]] || return 1
+    own="$(_retired_env_value "$2" "$3")" || return 1
+    theirs="$(_retired_env_value "$managed" "$3")" || return 1
+    [[ "$own" == "$theirs" ]]
+}
+
+# _retired_env_tidy_list FILE NAME: NAME's comma list in FILE without spaces, empty items, repeated names and an
+# unquoted trailing comment. 0.7.0's Triton start script skipped all of those; the engine refuses to start on an
+# empty or a repeated name. 0 when the file changed, 1 when there was nothing to tidy.
+_retired_env_tidy_list() {
+    local file="$1" name="$2"
+    awk -v k="$name" '
+        { i = index($0, "=") }
+        i > 1 && substr($0, 1, i - 1) == k {
+            v = substr($0, i + 1); q = substr(v, 1, 1)
+            if (q == "\"" || q == "\047") {
+                v = substr(v, 2); e = index(v, q)
+                if (e) v = substr(v, 1, e - 1)
+            } else {
+                q = ""; sub(/[[:space:]]+#.*$/, "", v)
+            }
+            n = split(v, tok, ","); out = ""; split("", seen)
+            for (j = 1; j <= n; j++) {
+                t = tok[j]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+                if (t == "" || (t in seen)) continue
+                seen[t] = 1; out = out (out == "" ? "" : ",") t
+            }
+            print k "=" q out q; next
+        }
+        { print }
+    ' "$file" > "${file}.n"
+    if cmp -s "$file" "${file}.n"; then
+        rm -f -- "${file}.n"
+        return 1
+    fi
+    mv -f "${file}.n" "$file"
+}
+
 # _retired_env_migrate_file FILE ROOT DRY: the upgrade of one env file of the install in ROOT: rename the renamed
 # names, delete the stripped ones, move the settings that now live in the app to ROOT/.install/settings-import.env and
-# the secrets to their files under ROOT/secrets/ (values never printed), keep the old file as FILE.pre-0.8.0 (mode 600,
+# the secrets to their files under ROOT/secrets/ (values never printed), drop from .env a reset name that only repeats
+# the computed value, keep the old file as FILE.pre-0.8.0 (mode 600,
 # the first one kept). A value already under the new name wins over the old one. A file that needs nothing is not
 # touched and gets no backup.
 _retired_env_migrate_file() {
@@ -351,6 +407,14 @@ _retired_env_migrate_file() {
         fi
         mv -f "${tmp}.n" "$tmp"
         echo "[INFO] ${file}: ${old} is now ${new}" >&2
+    done
+    if _retired_env_tidy_list "$tmp" OP_MODEL_PRELOAD; then
+        echo "[INFO] ${file}: OP_MODEL_PRELOAD tidied: spaces, empty items and repeated names are gone (the engine refuses them)" >&2
+    fi
+    for name in "${RETIRED_RESET_ENV[@]}"; do
+        _retired_env_repeats_managed "$file" "$tmp" "$name" "$root" || continue
+        _retired_env_drop "$tmp" "$name"
+        echo "[INFO] ${file}: removed ${name}, which only repeats the installer's value: it is computed again" >&2
     done
     for name in "${RETIRED_STRIPPED_ENV[@]}"; do
         _retired_env_has "$tmp" "$name" || continue

@@ -13,7 +13,8 @@
 //! them refuses before anything is read or allocated, and there is no fallback to the host path.
 //!
 //! The governor's lease for the arena is taken by the engine's builder before the session opens
-//! (`frame_engine::models::wired`); the session allocates the arena itself.
+//! (`frame_engine::models::wired`); the session allocates the arena itself and says so
+//! ([`WeightStore::workspace_allocated`]).
 
 mod captured;
 mod from_device;
@@ -150,6 +151,7 @@ impl EagerSet {
             .max()
             .unwrap_or(0);
         let arena = runner.alloc_arena(arena_bytes)?;
+        store.workspace_allocated(owner);
         let input = runner.alloc_input(max_batch * max_input_bytes)?;
         let mut residents = Vec::with_capacity(lowered.len());
         for ((key, program, weights), plans) in lowered.into_iter().zip(&plans) {

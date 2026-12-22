@@ -20,11 +20,17 @@
 #      converted model that was preloaded goes back into OP_MODEL_PRELOAD. A model that cannot be converted stays
 #      out of the list and is named by legacy_models_summary with what to do.
 #
+# legacy_models_preload_trim is the third step: a start list a person wrote is carried from 0.7.0, whose server went on
+# past a model it could not load, so the names with no installed weights leave it before the engine starts.
+#
 # Nothing here is a compatibility shim: it moves data once and is deleted with the other 0.8.0 upgrade code.
 # State file rows: NAME<TAB>held|failed|skipped<TAB>1 if it was in OP_MODEL_PRELOAD<TAB>detail.
 
 [[ -n "${_LEGACY_MODELS_SH_LOADED:-}" ]] && return 0
 _LEGACY_MODELS_SH_LOADED=1
+
+# Set by legacy_models_preload_trim: the names it took out of the start list, comma separated.
+LEGACY_PRELOAD_DROPPED=""
 
 # Set to 1 by legacy_models_convert when it put a model back into OP_MODEL_PRELOAD: the caller restarts the engine.
 # shellcheck disable=SC2034  # read by setup-openprocessor.sh
@@ -35,7 +41,8 @@ _lm_warn() { echo "[WARN] legacy models: $*" >&2; }
 
 _lm_state() { echo "${1}/.install/legacy_models.tsv"; }
 
-# _lm_preload_names ROOT -> the names of the last OP_MODEL_PRELOAD assignment of ROOT/.env, one per line.
+# _lm_preload_names ROOT -> the names of the last OP_MODEL_PRELOAD assignment of ROOT/.env, one per line, without
+# the spaces around them (the engine trims them too).
 _lm_preload_names() {
     [[ -f "${1}/.env" ]] || return 0
     awk '
@@ -44,16 +51,19 @@ _lm_preload_names() {
         END {
             if (!seen) exit
             gsub(/["\047]/, "", v); n = split(v, tok, ",")
-            for (j = 1; j <= n; j++) if (tok[j] != "") print tok[j]
+            for (j = 1; j <= n; j++) {
+                gsub(/^[[:space:]]+|[[:space:]]+$/, "", tok[j])
+                if (tok[j] != "") print tok[j]
+            }
         }
     ' "${1}/.env"
 }
 
-# _lm_edit_preload ROOT drop|add NAME -- rewrite the OP_MODEL_PRELOAD line (the last assignment) of ROOT/.env: drop or
-# add one whole comma-separated name. The first edit keeps .env.pre-0.8.0 (mode 600), the one the other upgrade
-# edits keep.
+# _lm_edit_preload ROOT drop|add|unset [NAME] -- rewrite the OP_MODEL_PRELOAD line (the last assignment) of ROOT/.env:
+# drop or add one whole comma-separated name (add writes the line again when there is none), or remove the line. The
+# first edit keeps .env.pre-0.8.0 (mode 600), the one the other upgrade edits keep.
 _lm_edit_preload() {
-    local root="$1" op="$2" name="$3" file tmp
+    local root="$1" op="$2" name="${3:-}" file tmp
     file="${root}/.env"
     [[ -f "$file" ]] || return 0
     tmp="$(mktemp "${file}.XXXXXX")"
@@ -62,11 +72,13 @@ _lm_edit_preload() {
         END {
             for (r = 1; r <= NR; r++) {
                 if (r != last) { print lines[r]; continue }
+                if (op == "unset") continue
                 i = index(lines[r], "="); v = substr(lines[r], i + 1)
                 q = ""; if (v ~ /^["\047]/) { q = substr(v, 1, 1); v = substr(v, 2) }
                 if (q != "" && v ~ /["\047]$/) v = substr(v, 1, length(v) - 1)
                 m = split(v, tok, ","); out = ""; found = 0
                 for (j = 1; j <= m; j++) {
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", tok[j])
                     if (tok[j] == "") continue
                     if (tok[j] == name) { found = 1; if (op == "drop") continue }
                     out = out (out == "" ? "" : ",") tok[j]
@@ -74,6 +86,8 @@ _lm_edit_preload() {
                 if (op == "add" && !found) out = out (out == "" ? "" : ",") name
                 print substr(lines[r], 1, i) q out q
             }
+            # the trim removed an emptied list; a converted detector still goes back into it
+            if (op == "add" && !last) print "OP_MODEL_PRELOAD=" name
         }
     ' "$file" > "$tmp"
     if cmp -s "$file" "$tmp"; then
@@ -112,6 +126,40 @@ _lm_field() {
     awk -F'\t' -v n="$2" -v f="$3" '$1 == n { print $f }' "$file"
 }
 
+# _lm_top_version DIR -> the highest version folder of a model, the one the engine serves.
+_lm_top_version() {
+    find "$1" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+' -printf '%f\n' | sort -n | tail -n 1
+}
+
+# _lm_loadable ROOT NAME -- 0 when the frame engine can load NAME: its config, and the converted pair in the version
+# it serves.
+_lm_loadable() {
+    local dir="${1}/models/${2}" top
+    [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ && -f "${dir}/config.pbtxt" ]] || return 1
+    top="$(_lm_top_version "$dir")"
+    [[ -n "$top" && -f "${dir}/${top}/model.json" && -f "${dir}/${top}/model.safetensors" ]]
+}
+
+# legacy_models_preload_trim ROOT -- an upgraded start list names only models the engine can load: 0.7.0's server went
+# on past one it could not, this engine does not start. A list with nothing left is removed, so the installer's
+# computed value applies. Run after the model setup and before the engine starts.
+legacy_models_preload_trim() {
+    local root="$1" name list=""
+    local -a gone=()
+    while IFS= read -r name; do
+        [[ -z "$name" ]] || _lm_loadable "$root" "$name" || gone+=("$name")
+    done < <(_lm_preload_names "$root")
+    ((${#gone[@]})) || return 0
+    for name in "${gone[@]}"; do
+        _lm_edit_preload "$root" drop "$name"
+        list+="${list:+, }${name}"
+    done
+    [[ -n "$(_lm_preload_names "$root")" ]] || _lm_edit_preload "$root" unset
+    # shellcheck disable=SC2034  # read by print_summary (install_summary.sh)
+    LEGACY_PRELOAD_DROPPED="$list"
+    _lm_say "OP_MODEL_PRELOAD: took out ${list} (no installed weights, so the engine would not start); each loads on first use once installed"
+}
+
 # legacy_models_find ROOT -> the models whose served (highest) version holds a model.plan and no converted model
 # (model.json and model.safetensors), except the ones a model group installs (the groups convert those).
 legacy_models_find() {
@@ -126,7 +174,7 @@ legacy_models_find() {
         [[ -d "$dir" ]] || continue
         name="$(basename -- "$dir")"
         [[ -z "${own[$name]:-}" ]] || continue
-        top="$(find "$dir" -mindepth 1 -maxdepth 1 -type d -regex '.*/[0-9]+' -printf '%f\n' | sort -n | tail -n 1)"
+        top="$(_lm_top_version "$dir")"
         [[ -n "$top" && -f "${dir}${top}/model.plan" ]] || continue
         [[ -f "${dir}${top}/model.json" && -f "${dir}${top}/model.safetensors" ]] && continue
         echo "$name"

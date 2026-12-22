@@ -1,13 +1,15 @@
 <script lang="ts">
   /**
-   * Calendars: connect Google Calendar or add a calendar file or link, see what is connected and whether
+   * Calendars: connect Google Calendar or a CalDAV calendar or add a calendar file or link, see what is connected and whether
    * it works, switch an account's calendars on and off, make albums from calendar entries, review
    * the matches between calendar entries and events, and disconnect. What is shown, in what state and with which count is the server's.
    */
   import AccountList from '$components/library/calendar/AccountList.svelte';
   import AlbumSuggestions from '$components/library/calendar/AlbumSuggestions.svelte';
   import AddIcsDialog from '$components/library/calendar/AddIcsDialog.svelte';
+  import BirthdayLinks from '$components/library/calendar/BirthdayLinks.svelte';
   import CalendarMatches from '$components/library/calendar/CalendarMatches.svelte';
+  import ConnectCaldavDialog from '$components/library/calendar/ConnectCaldavDialog.svelte';
   import ConnectGoogleDialog from '$components/library/calendar/ConnectGoogleDialog.svelte';
   import DisconnectDialog from '$components/library/calendar/DisconnectDialog.svelte';
   import ReconnectBanner from '$components/library/calendar/ReconnectBanner.svelte';
@@ -26,6 +28,7 @@
 
   type Dialog =
     | { kind: 'google'; account?: CalendarAccount }
+    | { kind: 'caldav'; account?: CalendarAccount }
     | { kind: 'ics' }
     | { kind: 'disconnect'; account: CalendarAccount };
 
@@ -63,6 +66,14 @@
     void load(ctrl.signal);
     return () => ctrl.abort();
   });
+
+  /** The sign-in the account's own kind of calendar uses. */
+  function reconnect(account: CalendarAccount): void {
+    dialog =
+      account.provider === 'caldav'
+        ? { kind: 'caldav', account }
+        : { kind: 'google', account };
+  }
 
   async function sync(account: CalendarAccount): Promise<void> {
     syncing = account.account_id;
@@ -104,6 +115,15 @@
     Connect Google Calendar
   </Button>
   <Button
+    variant="secondary"
+    class="touch:min-h-11"
+    icon="calendar"
+    data-testid="connect-caldav"
+    onclick={() => (dialog = { kind: 'caldav' })}
+  >
+    Connect CalDAV calendar
+  </Button>
+  <Button
     variant={primary && !googleConfigured ? 'primary' : 'secondary'}
     class="touch:min-h-11"
     icon="plus"
@@ -137,7 +157,7 @@
       <Icon name="info" size={16} class="mt-0.5" />
       <span>
         Google sign-in is not set up on this server. Ask whoever runs it to set it up.
-        Calendar files and links work without it.
+        Calendar files and links, and CalDAV calendars, work without it.
       </span>
     </p>
   {/if}
@@ -175,26 +195,30 @@
     </EmptyState>
   {:else}
     {#each needsReconnect as a (a.account_id)}
-      <ReconnectBanner
-        account={a}
-        onreconnect={(acc) => (dialog = { kind: 'google', account: acc })}
-      />
+      <ReconnectBanner account={a} onreconnect={reconnect} />
     {/each}
     <AccountList
       {accounts}
       {syncing}
       onsync={(a) => void sync(a)}
-      onreconnect={(a) => (dialog = { kind: 'google', account: a })}
+      onreconnect={reconnect}
       ondisconnect={(a) => (dialog = { kind: 'disconnect', account: a })}
       onchanged={() => void load(undefined, true)}
     />
     <div class="mt-8"><AlbumSuggestions /></div>
     <div class="mt-2"><CalendarMatches {decidedBy} /></div>
+    <div class="mt-2"><BirthdayLinks /></div>
   {/if}
 </PageShell>
 
 {#if dialog?.kind === 'google'}
   <ConnectGoogleDialog
+    account={dialog.account}
+    onclose={() => (dialog = null)}
+    onconnected={closed}
+  />
+{:else if dialog?.kind === 'caldav'}
+  <ConnectCaldavDialog
     account={dialog.account}
     onclose={() => (dialog = null)}
     onconnected={closed}

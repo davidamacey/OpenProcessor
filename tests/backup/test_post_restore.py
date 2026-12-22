@@ -195,6 +195,17 @@ def test_the_restore_row_is_closed_with_the_kept_database_and_the_size_restored(
     }
 
 
+def test_the_row_of_the_run_the_dump_was_taken_in_is_removed() -> None:
+    """The dump holds its own run as ``running``: left there, the next backup would fail it and the prune drop
+    a good backup. The reconcile lists the run again from the repository."""
+    session = RecordingSession()
+    post_restore.settle(fake_as(Session, session), RUN_ID, KEPT)
+    removed = [sql for sql, _ in session.statements if sql.startswith('DELETE FROM backup_runs')]
+    assert len(removed) == 1
+    assert "status = 'running'" in removed[0]
+    assert "kind = 'backup'" in removed[0]
+
+
 def test_a_restored_database_without_the_restore_row_is_refused() -> None:
     session = RecordingSession(restore_row=False)
     with pytest.raises(post_restore.PostRestoreError, match=str(RUN_ID)):
@@ -330,6 +341,22 @@ def test_the_card_a_restored_job_held_is_released_with_the_job_interrupted(
     with Session(pg_env.engine('super')) as session, session.begin():
         post_restore.settle(session, RUN_ID, KEPT)
     assert conn.execute('SELECT count(*) FROM gpu_reservations').fetchone()[0] == 0
+
+
+@pytest.mark.db
+def test_the_dumps_own_run_is_gone_and_finished_runs_stay(conn: Any, pg_env: PgDatabase) -> None:
+    _restored_library(conn, pg_env)
+    target = conn.execute('SELECT target_key FROM backup_targets LIMIT 1').fetchone()[0]
+    for status in ('running', 'succeeded'):
+        conn.execute(
+            'INSERT INTO backup_runs (run_id, target_key, kind, status) '
+            "VALUES (%s, %s, 'backup', %s)",
+            (uuid.uuid4(), target, status),
+        )
+    with Session(pg_env.engine('super')) as session, session.begin():
+        post_restore.settle(session, RUN_ID, KEPT)
+    left = conn.execute("SELECT status FROM backup_runs WHERE kind = 'backup'").fetchall()
+    assert [r[0] for r in left] == ['succeeded']
 
 
 @pytest.mark.db

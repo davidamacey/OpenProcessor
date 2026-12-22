@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The people faces can move to: the named people, most photos first, read page by page. A press
-   * picks one; the person the faces leave is not offered.
+   * A person to pick: the named people, most photos first, read page by page. A press picks one;
+   * `exceptId` is not offered.
    */
   import { onMount } from 'svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -14,11 +14,17 @@
   import { plural } from '$lib/format/plural';
 
   interface Props {
-    /** The person the faces leave. */
+    /** A person not offered: the one faces leave, or the one already chosen. */
     exceptId: string;
+    /** What it says when there is nobody to offer. */
+    emptyText?: string;
     onpick: (person: PersonCard) => void;
   }
-  let { exceptId, onpick }: Props = $props();
+  let {
+    exceptId,
+    emptyText = 'No other named person yet. Name a person first, then move faces to them.',
+    onpick,
+  }: Props = $props();
 
   const people = new CursorList<PersonCard>((cursor, signal) =>
     getPeople(
@@ -50,7 +56,7 @@
     />
   {:else if others.length === 0}
     <p class="text-body text-fg-2" data-testid="picker-empty">
-      No other named person yet. Name a person first, then move faces to them.
+      {emptyText}
     </p>
   {:else}
     <ul class="flex max-h-72 flex-col gap-1 overflow-y-auto" aria-label="People">

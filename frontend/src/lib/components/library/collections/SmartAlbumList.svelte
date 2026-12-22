@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
    * Smart albums: the albums that fill themselves from a rule, and saved searches, as cards
-   * with their live counts ("10,000+" when the server caps one). New smart album opens the
-   * rule builder.
+   * with their live counts ("10,000+" when the server caps one), or the served reason when
+   * the server cannot run an album's rule. New smart album opens the rule builder.
    */
   import { resolve } from '$app/paths';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -103,9 +103,10 @@
             `/library/smart-albums/${encodeURIComponent(a.smart_album_id)}`,
           )}
           title={a.title}
-          detail={a.kind === 'smart_album'
-            ? count(a)
-            : `${count(a)} · ${wordsOf(ALBUM_KIND_LABELS, a.kind)}`}
+          detail={a.broken_reason ??
+            (a.kind === 'smart_album'
+              ? count(a)
+              : `${count(a)} · ${wordsOf(ALBUM_KIND_LABELS, a.kind)}`)}
           coverUrl={a.cover_url}
           redact={a.redact}
           redactPending={a.redact_pending}

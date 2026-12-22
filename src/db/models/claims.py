@@ -187,6 +187,13 @@ class ErasureJob(Base):
         fk_index('erasure_jobs', 'job_id', partial=True),
         check('subject_kind', in_list('subject_kind', ERASURE_SUBJECT_KINDS)),
         check('state', in_list('state', ERASURE_STATES)),
+        # 0108: the rows the sweep still has something to do for
+        Index(
+            'ix_erasure_jobs_work_left',
+            'project_id',
+            'job_id',
+            postgresql_where=text("state = 'running' OR cardinality(pending_files) > 0"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
@@ -200,3 +207,6 @@ class ErasureJob(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     finished_at: Mapped[dt.datetime | None]
     pending_files: Mapped[list[str]] = mapped_column(ARRAY(Text()), server_default=EMPTY_ARRAY)
+    # revision 0108: what the erasure reached and who asked, so that finishing it reaches no further
+    reach_copies: Mapped[bool | None] = mapped_column(server_default=text('false'))
+    actor_user_key: Mapped[int | None] = user_key_column()

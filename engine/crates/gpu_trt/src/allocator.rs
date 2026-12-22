@@ -125,6 +125,11 @@ impl Allocator {
             .fold(0, u64::saturating_add)
     }
 
+    /// [`EvictingGovernor::settle`] for the model the leases are for.
+    pub(crate) fn workspace_allocated(&self) {
+        self.governor.settle(&self.model);
+    }
+
     /// Allocations TensorRT holds now.
     #[cfg(any(test, feature = "test-support"))]
     pub fn live_allocations(&self) -> usize {

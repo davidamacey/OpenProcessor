@@ -79,6 +79,7 @@ def test_the_entry_is_sorted_with_its_image_id_and_a_path_or_a_dashed_id_is_refu
             files.split_entries([bad], KEY)
 
 
+@pytest.mark.usefixtures('nothing_held')
 def test_the_file_step_removes_the_folder_of_every_copy_of_the_photo_and_clears_the_entry(
     pending: list[str],
 ) -> None:

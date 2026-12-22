@@ -4,7 +4,8 @@
    * place of the chapters and the preview plays the draft. Save, Dismiss and Restore change the
    * memory's state with an Undo; Make video opens the render dialog. A memory still collecting
    * photos can be finished now; a saved one that has new photos is refreshed on request, as a
-   * job. The person's note, the facts, why it was made and what it is about, the reason it is shown
+   * job. Make video is off, with the served sentence, where slideshow videos are not installed.
+   * The person's note, the facts, why it was made and what it is about, the reason it is shown
    * today, titles, times and order are the server's.
    */
   import { untrack } from 'svelte';
@@ -34,6 +35,7 @@
   } from '$lib/api_libraryMemories';
   import { plural } from '$lib/format/plural';
   import { followJob } from '$lib/jobs/followJob';
+  import { capabilitiesStore } from '$stores/capabilities.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import NoteBox from '$components/library/notes/NoteBox.svelte';
   import MemoryAddPhotos from './MemoryAddPhotos.svelte';
@@ -78,6 +80,8 @@
   let refreshing = $state(false);
   let addingPhotos = $state(false);
   let ctrl = new AbortController();
+  const renderOff = $derived(capabilitiesStore.whyOff('slideshow_render'));
+  void capabilitiesStore.ensure();
 
   const photos = $derived(
     new Map<string, MemoryPhoto>(
@@ -364,8 +368,8 @@
           class="touch:min-h-11"
           variant={editing ? 'secondary' : 'primary'}
           icon="video"
-          disabled={dirty}
-          title={dirty ? 'Save the slideshow first' : undefined}
+          disabled={dirty || renderOff !== null}
+          title={renderOff ?? (dirty ? 'Save the slideshow first' : undefined)}
           onclick={() => (rendering = true)}
           data-testid="memory-render"
         >
@@ -383,6 +387,10 @@
       {/if}
     {/snippet}
   </PageHeader>
+
+  {#if renderOff && status === 'ready'}
+    <p class="mb-3 text-meta text-fg-2" data-testid="memory-render-off">{renderOff}</p>
+  {/if}
 
   {#if memory && status === 'ready'}
     <div class="mb-3 empty:hidden">

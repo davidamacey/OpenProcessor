@@ -56,7 +56,7 @@ const PREVIOUS_ARROWS: Record<string, string> = {
   'lib/components/ScrollStrip.svelte': 'scroll the strip',
   'lib/components/sharing/link/LinkViewer.svelte': 'the previous photo of a shared link',
   'lib/components/sharing/recipient/SharedViewer.svelte': 'the previous photo of a share',
-  'lib/components/sharing/recipient/SharedTile.svelte': 'the previous photo in a tile',
+  'lib/components/ui/MoveButtons.svelte': 'move the photo one place earlier',
   'lib/components/ui/Lightbox.svelte': 'the previous image of the lightbox',
   'lib/components/clusters/ClusterScopeHeader.svelte': 'the previous cluster',
 };

@@ -12,16 +12,47 @@ import Testing
     let status = try decode(
       AuthStatus.self,
       """
-      {"setup_needed": false, "methods": [{"label": "Password", "offered": true, "kind": "password", "extra": 1}],
+      {"setup_required": false, "methods": [{"label": "Password", "offered": true, "kind": "password", "extra": 1}],
        "provider_button": "Sign in with Acme", "a_field_from_the_future": {"x": 1}}
       """)
     #expect(status.offersSignIn)
     #expect(status.offerLines == ["Password"])
   }
 
-  @Test func serverStillToBeSetUpOffersNoSignIn() throws {
-    let status = try decode(AuthStatus.self, #"{"setup_needed": true, "methods": []}"#)
+  @Test func serverStillToBeSetUpOffersNoSignInAndSaysWhatToRun() throws {
+    let status = try decode(
+      AuthStatus.self,
+      """
+      {"setup_required": true, "setup_message": "Run the setup command on the server.",
+       "methods": [{"label": "Password", "offered": true}]}
+      """)
     #expect(!status.offersSignIn)
+    #expect(status.offerLines == ["Run the setup command on the server."])
+  }
+
+  /// A name the app reads that the server does not send decodes as nothing and is silently wrong on a person's
+  /// phone, so every name is looked up in the generated contract.
+  @Test func everyWireNameTheAppReadsIsInTheServersContract() throws {
+    var contract = URL(filePath: #filePath)
+    for _ in 0..<4 { contract.deleteLastPathComponent() }  // the file, then CropwrightTests, ios and phone
+    contract.append(path: "contracts/openapi/curation.json")
+    let root = try #require(
+      JSONSerialization.jsonObject(with: Data(contentsOf: contract)) as? [String: Any])
+    let schemas = try #require((root["components"] as? [String: Any])?["schemas"] as? [String: Any])
+    func served(_ model: String) throws -> Set<String> {
+      let schema = try #require(schemas[model] as? [String: Any], "no \(model) in the contract")
+      return Set(try #require(schema["properties"] as? [String: Any]).keys)
+    }
+    let read: [(String, [String])] = [
+      ("AuthStatus", AuthStatus.CodingKeys.allCases.map(\.rawValue)),
+      ("AuthMethodOffer", SignInMethod.CodingKeys.allCases.map(\.rawValue)),
+      ("ProjectSummary", Library.CodingKeys.allCases.map(\.rawValue)),
+      ("ProjectsResponse", LibraryPage.CodingKeys.allCases.map(\.rawValue)),
+    ]
+    for (model, names) in read {
+      let missing = try Set(names).subtracting(served(model))
+      #expect(missing.isEmpty, "\(model) does not serve \(missing.sorted())")
+    }
   }
 
   @Test func methodsAllOffByTheServerOfferNoSignInAndShowTheirReasons() throws {

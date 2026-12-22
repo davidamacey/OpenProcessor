@@ -155,6 +155,7 @@ async def _slices(
     project: ProjectRow,
     row: repo.JobRow,
     stop_if: Callable[[uuid.UUID], Awaitable[bool]] | None,
+    progress: runner.Progress | None,
 ) -> tuple[repo.JobRow, bool]:
     """Run ``chunk`` until none is left; ``(row, stopped)``. ``stop_if`` is asked before every slice."""
     more = True
@@ -162,6 +163,8 @@ async def _slices(
         if stop_if is not None and await stop_if(project.id):
             return row, True
         row, more = await chunk(project, row)
+        if progress is not None:
+            await progress(row.counts.get('faces', 0), None, 'faces')
     return row, False
 
 
@@ -170,6 +173,7 @@ async def erase_all_faces(
     project_id: uuid.UUID,
     *,
     stop_if: Callable[[uuid.UUID], Awaitable[bool]] | None = None,
+    progress: runner.Progress | None = None,
 ) -> dict[str, Any]:
     """Erase every face and person entity of the project; the numbers of the job.
 
@@ -182,14 +186,16 @@ async def erase_all_faces(
     if row.state == repo.RUNNING:
         row = await files.remove_pending(project, row)
         for chunk in (_faces_and_files, _person_chunk, _face_hint_chunk):
-            row, stopped = await _slices(chunk, project, row, stop_if)
+            row, stopped = await _slices(chunk, project, row, stop_if, progress)
             if stopped:
                 return {**await _totals(job_id, FACE_COUNTS), 'stopped': STOPPED_FACES_ON}
         await runner.finish(job_id, 'faces', FACE_COUNTS)
     return await _totals(job_id, FACE_COUNTS)
 
 
-async def erase_all_text(job_id: uuid.UUID, project_id: uuid.UUID) -> dict[str, Any]:
+async def erase_all_text(
+    job_id: uuid.UUID, project_id: uuid.UUID, *, progress: runner.Progress | None = None
+) -> dict[str, Any]:
     """Erase every text line of the project; the numbers of the job."""
     project = await runner.project_of(project_id)
     row = await runner.open_row(job_id, project_id, runner.TEXT_ALL)
@@ -198,5 +204,7 @@ async def erase_all_text(job_id: uuid.UUID, project_id: uuid.UUID) -> dict[str, 
             more = True
             while more:
                 row, more = await chunk(project, row)
+                if progress is not None:
+                    await progress(row.counts.get('text_lines', 0), None, 'text')
         await runner.finish(job_id, 'ocr', TEXT_COUNTS)
     return await _totals(job_id, TEXT_COUNTS)
