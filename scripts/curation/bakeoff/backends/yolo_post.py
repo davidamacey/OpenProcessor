@@ -1,7 +1,7 @@
-"""Shared YOLO pre/post-processing for raw-tensor backends (Triton/ONNX).
+"""Shared YOLO pre/post-processing for raw-tensor backends (frame engine/ONNX).
 
 Ultralytics-loaded models handle their own letterbox + decode; this module
-is only for backends that receive raw tensors (the deployed Triton TRT
+is only for backends that receive raw tensors (the deployed TensorRT
 engine), so the decode must be explicit and match how the model was
 exported. Kept deliberately small and dependency-light (numpy + cv2).
 """

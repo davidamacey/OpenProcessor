@@ -1,4 +1,4 @@
-"""The inference routes answer from the frame engine (fake engine, no picture library, no Triton).
+"""The inference routes answer from the frame engine (fake engine, no picture library, no frame engine).
 
 Each route sends the client's bytes to the engine once and maps the recorded tensors to today's
 response; the plan names the deployment's core encoder (``OP_CORE_ENCODER``).
@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from src.clients import frame_engine
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.suppression import SuppressionSettings
@@ -54,7 +54,7 @@ def jpeg() -> bytes:
 @pytest.fixture
 def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, SuppressionSettings]:
     """The detectors the routes name and the stored suppression settings, in place of the table."""
-    served = {TritonModelConfig.YOLO_MODEL: NMS, 'one_to_one': TOPK}
+    served = {ServedModels.YOLO_MODEL: NMS, 'one_to_one': TOPK}
     return install_store(monkeypatch, tmp_path / 'models', served)
 
 
@@ -71,7 +71,7 @@ def _image(jpeg: bytes) -> dict[str, Any]:
 
 
 def _family(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
 
 
 # --- /detect and the model test route ------------------------------------------------------------
@@ -94,7 +94,7 @@ def test_detect_maps_the_engine_rows_to_normalized_boxes(
     assert photo == jpeg
     assert plan.branches == ('detect',)
     assert plan.detector is not None
-    assert plan.detector.model == TritonModelConfig.YOLO_MODEL
+    assert plan.detector.model == ServedModels.YOLO_MODEL
     assert plan.detector.suppression == SuppressionSettings(0.25, 0.7, True, 300)
 
 
@@ -117,7 +117,7 @@ def test_a_request_value_wins_over_the_stored_one_over_the_models_own(
     jpeg: bytes,
     store: dict[str, SuppressionSettings],
 ) -> None:
-    store[TritonModelConfig.YOLO_MODEL] = SuppressionSettings(conf=0.4, iou=0.5)
+    store[ServedModels.YOLO_MODEL] = SuppressionSettings(conf=0.4, iou=0.5)
     assert client.post('/detect', files=_image(jpeg)).status_code == 200
     assert _asked(engine) == SuppressionSettings(0.4, 0.5, True, 300)
     url = '/detect?confidence=0.6&agnostic=false&max_det=10'

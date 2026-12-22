@@ -1,4 +1,4 @@
-"""Batched Triton inference and the crop-created events of the ingest service."""
+"""Batched model inference and the crop-created events of the ingest service."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 ``GET /curation/projects/{project}/search/similar`` ranks items by similarity to the stored vector
 of one crop (no encoder). ``GET /curation/projects/{project}/search/text``
 (``src.routers.curation.search``) encodes a free-text query through the text tower of the model
-behind the searched space (:class:`src.clients.pe_encoder.PEEncoder`, Triton only).
+behind the searched space (:class:`src.clients.pe_encoder.PEEncoder`, the frame engine only).
 
 Every search runs against one *space* of the bound project's registry: the target's primary
 space unless ``space`` names another live one. ``fuse`` adds more spaces and merges the
@@ -244,7 +244,7 @@ async def semantic_text_search(
 ) -> dict[str, Any]:
     """Run one semantic text search and return ``{items, total, page, page_size, space, fuse}``.
 
-    ``pe_encoder.encode_text`` is a blocking call (a synchronous Triton gRPC request) — it is
+    ``pe_encoder.encode_text`` is a blocking call (a synchronous frame engine gRPC request) — it is
     **never** invoked inline on the event loop; the caller-supplied ``executor`` (the app's
     shared ``ThreadPoolExecutor``) runs it via ``loop.run_in_executor``. The transaction opens
     after the query is encoded.

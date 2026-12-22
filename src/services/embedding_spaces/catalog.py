@@ -173,7 +173,7 @@ def availability(
 ) -> Availability:
     """Can this version back a space now? Fail closed: a missing or different engine says no.
 
-    ``ready_engines`` maps a Triton model name to the ``input_contract`` of its ready engine.
+    ``ready_engines`` maps a served model name to the ``input_contract`` of its ready engine.
     The image part of the version's ``input_spec`` must equal that contract exactly.
     """
     if version.status != 'available':

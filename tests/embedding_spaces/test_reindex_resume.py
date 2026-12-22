@@ -217,7 +217,7 @@ def test_a_missing_model_fails_the_reindex_at_once_with_its_reason(pg, engine, m
             {
                 'name': 'pe_image_encoder',
                 'state': 'MISSING',
-                'reason': 'not in the Triton repository',
+                'reason': 'not in the model repository',
             },
         ),
     )
@@ -230,4 +230,4 @@ def test_a_missing_model_fails_the_reindex_at_once_with_its_reason(pg, engine, m
         pg, 'SELECT status, error_code, error_message FROM jobs WHERE id = %s', job.id
     )
     assert (status, code) == ('failed', 'model_unavailable')
-    assert 'pe_image_encoder (MISSING): not in the Triton repository' in message
+    assert 'pe_image_encoder (MISSING): not in the model repository' in message

@@ -1,6 +1,6 @@
-"""The `promote` job on PostgreSQL: one live promotion per Triton name, the job path, withdrawal.
+"""The `promote` job on PostgreSQL: one live promotion per frame engine name, the job path, withdrawal.
 
-The Triton handoff itself is faked (``execute_promote``); what runs for real is the repository
+The frame engine handoff itself is faked (``execute_promote``); what runs for real is the repository
 (rows, the partial unique index, the advisory lock), ``start_job`` (exclusivity, one message) and
 the task the export image registers (``export/promote_tasks.py``) through the job wrapper. The
 export-worker check of the route is a broker call, answered here as "a worker listens".
@@ -132,7 +132,7 @@ async def test_start_queues_one_job_and_a_second_start_of_the_name_is_busy(
     other, _ = make_plan('cars__other')
     async with async_session_factory()() as session:
         again = await promote_job.start_promote(session, project, other, payload, requested_by='t')
-    assert again.created is True  # exclusivity is per Triton model name
+    assert again.created is True  # exclusivity is per served model name
 
 
 @pytest.fixture
@@ -225,7 +225,7 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
     ):
         await recorder.record(served_name=the_plan.served_name, served_version=1)
         await recorder.withdraw()
-        raise RequestRejectedError(502, 'triton refused the load')
+        raise RequestRejectedError(502, 'The frame engine refused the load')
 
     async def lookup(slug):
         return SimpleNamespace(slug=slug, id=project)
@@ -241,7 +241,7 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
 
     [(status, message)] = sql(pg, 'SELECT status, error_message FROM jobs WHERE id = %s', job_id)
     assert status == 'failed'
-    assert 'triton refused the load' in message
+    assert 'The frame engine refused the load' in message
     assert live_rows(pg, 'cars__bad') == []
 
 

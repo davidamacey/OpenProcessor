@@ -2,7 +2,7 @@
 database; the ``db`` tier runs the real module against PostgreSQL).
 
 Seed it with ``promote(...)``. It keeps the same rules as the repository: one live promotion per
-Triton name, a share is a consumer slug, the sharing revision is ``1 + consumers``.
+frame engine name, a share is a consumer slug, the sharing revision is ``1 + consumers``.
 """
 
 from __future__ import annotations

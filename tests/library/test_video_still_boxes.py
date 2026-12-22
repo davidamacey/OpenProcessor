@@ -311,12 +311,12 @@ async def test_a_detect_off_run_has_no_object_analyser(monkeypatch: pytest.Monke
 def test_the_pose_rows_of_a_still_are_the_rows_the_photo_path_reads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
     from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
     from src.services.curation import ingest_pose_items
 
     monkeypatch.setattr(ingest_pose_items, 'resolve_class_name', lambda _m, _i: 'person')
-    spec = wire.PoseSpec(TritonModelConfig.POSE_MODEL, 320, 114)
+    spec = wire.PoseSpec(ServedModels.POSE_MODEL, 320, 114)
     outputs = {
         engine_out.POSE_BOXES: np.array([[0.25, 0.25, 0.75, 0.5]], np.float32),
         engine_out.POSE_SCORES: np.array([0.8], np.float32),

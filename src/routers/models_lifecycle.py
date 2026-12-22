@@ -44,7 +44,7 @@ _FINISHED = (ExportStatus.COMPLETED, ExportStatus.FAILED, ExportStatus.CANCELLED
 
 router = APIRouter()
 
-TRITON_MODELS_DIR = Path('/app/models')
+ENGINE_MODELS_DIR = Path('/app/models')
 
 
 def _valid_name(model_name: str) -> str:
@@ -75,7 +75,7 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
     has_pytorch = source is not None
     file_size_mb = None
     num_classes = None
-    served_dir = resolve_load_dir(TRITON_MODELS_DIR, model_name)
+    served_dir = resolve_load_dir(ENGINE_MODELS_DIR, model_name)
 
     if source is not None:
         file_size_mb = round(source.stat().st_size / (1024 * 1024), 2)
@@ -134,7 +134,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     own loads the shipped detector `{name}_trt_end2end`, else `{name}_trt`.
     """
     _valid_name(model_name)
-    model_dir = resolve_load_dir(TRITON_MODELS_DIR, model_name)
+    model_dir = resolve_load_dir(ENGINE_MODELS_DIR, model_name)
     if model_dir is None:
         raise HTTPException(
             status_code=404,
@@ -142,8 +142,8 @@ async def load_model(model_name: str) -> ModelLoadResponse:
         )
     model_name = model_dir.name
 
-    triton = ModelControlService()
-    success, message = await triton.load_model(model_name)
+    frame_engine = ModelControlService()
+    success, message = await frame_engine.load_model(model_name)
 
     if not success:
         raise HTTPException(status_code=500, detail=message)
@@ -169,12 +169,12 @@ async def unload_model(
         await check_unload(model_name, force=force)
     except UnloadRefusedError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
-    triton = ModelControlService()
-    success, message = await triton.unload_model(model_name)
+    frame_engine = ModelControlService()
+    success, message = await frame_engine.unload_model(model_name)
 
     if not success:
         raise HTTPException(status_code=500, detail=message)
-    set_explicitly_unloaded(TRITON_MODELS_DIR / model_name, True)
+    set_explicitly_unloaded(ENGINE_MODELS_DIR / model_name, True)
     forget_detector_size(model_name)
 
     return ModelLoadResponse(model_name=model_name, action='unload', success=True, message=message)
@@ -203,9 +203,9 @@ async def delete_model(
     refused. A project-promoted model is a 409 ``project_owned_model``.
     """
     _valid_name(model_name)
-    triton = ModelControlService()
+    frame_engine = ModelControlService()
     deleted_files, unloaded = [], False
-    model_dirs = resolve_model_dirs(TRITON_MODELS_DIR, model_name)
+    model_dirs = resolve_model_dirs(ENGINE_MODELS_DIR, model_name)
     for model_dir in model_dirs:
         owner = await promoted_owner(model_dir.name)
         if owner is not None:
@@ -233,13 +233,13 @@ async def delete_model(
 
     for model_dir in model_dirs:
         # Unload from the frame engine first
-        success, _ = await triton.unload_model(model_dir.name)
+        success, _ = await frame_engine.unload_model(model_dir.name)
         if success:
             unloaded = True
 
         # Collect files for response
         deleted_files.extend(
-            str(f.relative_to(TRITON_MODELS_DIR.parent))
+            str(f.relative_to(ENGINE_MODELS_DIR.parent))
             for f in model_dir.rglob('*')
             if f.is_file()
         )
@@ -276,23 +276,23 @@ async def list_models() -> ModelListResponse:
     - Available versions
     - Class count (if labels.txt exists)
     """
-    triton = ModelControlService()
-    ready = await triton.server_ready()
-    models = await triton.get_repository_index()
+    frame_engine = ModelControlService()
+    ready = await frame_engine.server_ready()
+    models = await frame_engine.get_repository_index()
 
     model_list = []
     for m in models:
         name = m.get('name', '')
         state = m.get('state', 'UNKNOWN')
 
-        labels_path = TRITON_MODELS_DIR / name / 'labels.txt'
+        labels_path = ENGINE_MODELS_DIR / name / 'labels.txt'
         has_labels = labels_path.exists()
         num_classes = None
         if has_labels:
             num_classes = len(labels_path.read_text().strip().split('\n'))
 
         # Get config info if available
-        config = await triton.get_model_config(name)
+        config = await frame_engine.get_model_config(name)
         backend = None
         max_batch_size = None
         input_shape = None

@@ -48,7 +48,7 @@ def _free(monkeypatch: pytest.MonkeyPatch, percent: float) -> None:
 def health_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers import health
 
-    async def up_triton() -> tuple[bool, str]:
+    async def up_frame_engine() -> tuple[bool, str]:
         return True, 'ok'
 
     async def up_models() -> tuple[bool, str, list[dict[str, str]]]:
@@ -56,7 +56,7 @@ def health_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     table: dict[str, Callable[[], None]] = {'database': lambda: None, 'queue': lambda: None}
     monkeypatch.setattr(health, 'startup_probes', lambda: table)
-    monkeypatch.setattr(health, '_probe_triton', up_triton)
+    monkeypatch.setattr(health, '_probe_frame_engine', up_frame_engine)
     monkeypatch.setattr(health, '_probe_required_models', up_models)
     app = FastAPI()
     app.include_router(health.router)

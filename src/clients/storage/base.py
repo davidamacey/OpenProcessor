@@ -23,7 +23,7 @@ class BlobStore(Protocol):
     """Blobs addressed by keys from :mod:`src.domain.storage_keys`.
 
     ``list_prefix`` and ``delete_prefix`` match whole path segments: ``a/b`` covers ``a/b/c``
-    and not ``a/bc``. ``local_path`` is for code that needs a real file (Ultralytics, Triton
+    and not ``a/bc``. ``local_path`` is for code that needs a real file (Ultralytics, the frame engine
     loading, ``faiss.write_index``); a remote backend materialises the object first.
     """
 

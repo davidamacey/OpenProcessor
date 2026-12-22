@@ -1,4 +1,4 @@
-"""Every wait of the Triton pool on the inference path is bounded: the slot wait of ``infer``
+"""Every wait of the model pool on the inference path is bounded: the slot wait of ``infer``
 (``asyncio.timeout``, https://docs.python.org/3/library/asyncio-task.html#asyncio.timeout) and the
 readiness and load calls (tritonclient ``client_timeout``: the longest the call may take)."""
 
@@ -51,7 +51,7 @@ async def test_a_call_that_finds_no_free_slot_gives_up_after_its_own_timeout() -
     await pool._semaphore.acquire()  # the one slot is held by another call
     with pytest.raises(RetryExhaustedError) as caught:
         await asyncio.wait_for(pool.infer('m', [], [], timeout=0.05, retries=0), timeout=5)
-    assert 'stage=triton_pool cause=semaphore' in str(caught.value)
+    assert 'stage=model_pool cause=semaphore' in str(caught.value)
     assert pool.get_stats()['active_requests'] == 0  # the failed wait took no slot
 
 

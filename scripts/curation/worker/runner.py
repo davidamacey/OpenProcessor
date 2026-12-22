@@ -36,7 +36,7 @@ from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_factory import build_uncached_labeler as build_vlm_labeler
 from src.services.models.model_wait import wait_while_models_load
 from src.services.serving_router import open_routed_pool, sync_router
-from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.retry import MODEL_CALL_ERRORS
 
 
 logger = get_logger('curation_worker')
@@ -107,7 +107,7 @@ async def _build_region_embedder() -> Any:
 
         try:
             model_ready = await model_residency.is_ready(PE_CROP_MODEL)
-        except TRITON_CALL_ERRORS as exc:
+        except MODEL_CALL_ERRORS as exc:
             logger.warning('region_embed_readiness_probe_failed', error=str(exc))
             model_ready = False
         if model_ready:
@@ -164,9 +164,11 @@ async def run(args: argparse.Namespace) -> int:
 
     from src.app.resources import AppResources
 
-    pool = await open_routed_pool(pool_size=args.pool_size, max_concurrent=64, url=args.triton)
+    pool = await open_routed_pool(
+        pool_size=args.pool_size, max_concurrent=64, url=args.frame_engine
+    )
     # Sync callers (the OCR service, PE text) route through the same router.
-    AppResources.async_triton_pool = pool
+    AppResources.async_model_pool = pool
     # Derived files and the region detector call the engine through this pool.
     AppResources.frame_engine_pool = await open_engine_pool(
         pool_size=args.pool_size, max_concurrent=64
@@ -314,7 +316,7 @@ async def run(args: argparse.Namespace) -> int:
     # heavy combined call from non-region crops):
     #
     #   in_q             -> Stage A.primary (pending_verification + primary-
-    #                       detector Triton call)
+    #                       detector model call)
     #                       splits into:
     #                         - has candidate         -> combined_q
     #                         - primary miss / secondary-shape -> vlm_visible_q
@@ -444,7 +446,7 @@ async def run(args: argparse.Namespace) -> int:
 
     logger.info(
         'region_worker_start_streaming',
-        triton=args.triton,
+        frame_engine=args.frame_engine,
         segmenter_url=args.segmenter_url,
         batch_size=args.batch_size,
         concurrency=args.concurrency,
@@ -460,7 +462,7 @@ async def run(args: argparse.Namespace) -> int:
     try:
         prod_task = _spawn(producer(ctx, _sync_project_runtime), name='producer')
         # Stage A.primary pool: primary-detector + pending_verification
-        # routing only. Sized to keep the primary-detector Triton
+        # routing only. Sized to keep the primary-detector frame engine
         # instances saturated; secondary-segmenter work has moved to
         # its own pool below.
         stage_a_tasks = [
@@ -585,7 +587,7 @@ async def run(args: argparse.Namespace) -> int:
         await pool.close()
         if AppResources.frame_engine_pool is not None:
             await AppResources.frame_engine_pool.close()
-        AppResources.async_triton_pool = None
+        AppResources.async_model_pool = None
         AppResources.frame_engine_pool = None
 
     elapsed_total = time.monotonic() - started_at

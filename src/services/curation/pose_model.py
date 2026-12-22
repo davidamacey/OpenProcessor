@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 
 from src.config.model_repo import model_repo_dir
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.stage_choice import ChoiceError
 from src.services.curation.processing_store import refused
 from src.services.models.model_folder import existing_versions, is_native_model
@@ -19,7 +19,7 @@ from src.services.models.model_repository import checked_model_name, resolve_loa
 
 def _installed() -> bool:
     try:
-        name = checked_model_name(TritonModelConfig.POSE_MODEL)
+        name = checked_model_name(ServedModels.POSE_MODEL)
     except ValueError:
         return False
     directory = resolve_load_dir(model_repo_dir(), name)

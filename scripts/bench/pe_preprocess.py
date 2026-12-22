@@ -7,7 +7,7 @@ Convention: resize so the shorter edge is 336, center-crop to
 are applied inside the engine (``src/utils/uint8_input.py``), so the
 request carries a quarter of the bytes of the float tensor.
 
-A crop of an object goes to the crop encoder (:data:`~src.config.settings.TritonModelConfig.
+A crop of an object goes to the crop encoder (:data:`~src.config.settings.ServedModels.
 PE_CROP_MODEL`, its own size): the WHOLE box, scaled to fit the square with its aspect kept (Pillow
 ``BILINEAR``: antialiased when the box is larger than the square, plain bilinear when smaller, the
 rule stated beside :func:`~src.domain.image_geometry.letterbox_geometry`) and centred on a square of :data:`~src.domain.image_geometry.CROP_FILL`

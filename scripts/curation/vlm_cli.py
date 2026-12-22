@@ -26,7 +26,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description='Async polling worker that drains uncertain crops to the VLM.',
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument('--api', default=DEFAULT_API, help='triton-api base URL')
+    p.add_argument('--api', default=DEFAULT_API, help='API base URL')
     p.add_argument(
         '--batch-size',
         type=int,

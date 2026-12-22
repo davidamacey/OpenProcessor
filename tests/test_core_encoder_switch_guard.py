@@ -1,5 +1,5 @@
 """A switch of ``OP_CORE_ENCODER`` is refused, before anything changes, while the target encoder's
-Triton engines are not READY (offline: Triton's repository index is a stub)."""
+engines are not READY (offline: the frame engine's repository index is a stub)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services import core_library
 from src.services.models.model_control import ModelControlService
@@ -28,14 +28,14 @@ def _index(monkeypatch: pytest.MonkeyPatch, entries: list[dict[str, str]]) -> No
 
 @pytest.fixture(autouse=True)
 def _mobileclip(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
 
 
 async def test_engines_with_no_loadable_version_refuse_and_name_the_install_command(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Triton lists a model that has a config.pbtxt but no version folder without a state.
+    # the frame engine lists a model that has a config.pbtxt but no version folder without a state.
     _index(monkeypatch, [{'name': n} for n in MOBILECLIP])
     encoder = core_library.install_encoder()
     with pytest.raises(EmbeddingSpaceError) as raised:
@@ -46,12 +46,14 @@ async def test_engines_with_no_loadable_version_refuse_and_name_the_install_comm
     assert raised.value.code == 'embedding_model_unavailable'
 
 
-async def test_an_unreachable_triton_refuses_the_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_unreachable_frame_engine_refuses_the_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def down(_self: ModelControlService) -> Any:
         raise UpstreamError('frame_engine', 'engine_unavailable')
 
     monkeypatch.setattr(ModelControlService, 'get_repository_index', down)
-    with pytest.raises(EmbeddingSpaceError, match='Triton did not answer'):
+    with pytest.raises(EmbeddingSpaceError, match='the frame engine did not answer'):
         await core_library._require_engines_ready(core_library.install_encoder())
 
 

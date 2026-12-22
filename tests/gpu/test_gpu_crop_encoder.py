@@ -58,7 +58,7 @@ def engine() -> Any:
 
 
 @pytest.fixture(scope='module')
-def triton() -> Any:
+def frame_engine() -> Any:
     c = _client('OP_TEST_MODEL_GRPC')
     assert c.is_model_ready(MODEL), f'{MODEL} is not loaded in the model server'
     return c
@@ -96,13 +96,13 @@ def _engine_vectors(
     return np.asarray(r.as_numpy(engine_out.CROP_EMBEDDINGS), np.float32)
 
 
-def _host_vectors(triton: Any, squares: list[np.ndarray]) -> np.ndarray:
+def _host_vectors(frame_engine: Any, squares: list[np.ndarray]) -> np.ndarray:
     from tritonclient.grpc import InferInput
 
     x = np.ascontiguousarray(np.stack(squares).transpose(0, 3, 1, 2))
     inp = InferInput('images', list(x.shape), 'UINT8')
     inp.set_data_from_numpy(x)
-    out = triton.infer(MODEL, [inp], client_timeout=120).as_numpy('image_embeddings')
+    out = frame_engine.infer(MODEL, [inp], client_timeout=120).as_numpy('image_embeddings')
     v = np.asarray(out, np.float32)
     return v / np.linalg.norm(v, axis=1, keepdims=True)
 
@@ -124,7 +124,7 @@ def _rects(w: int, h: int) -> dict[str, tuple[int, int, int, int]]:
 
 
 def test_the_engines_crop_vector_is_the_vector_of_the_hosts_letterbox_square(
-    engine: Any, triton: Any
+    engine: Any, frame_engine: Any
 ) -> None:
     data, img = _frame()
     w, h = img.size
@@ -132,7 +132,7 @@ def test_the_engines_crop_vector_is_the_vector_of_the_hosts_letterbox_square(
     arr = np.asarray(img)
     squares = [letterbox_crop_rgb(arr[y1:y2, x1:x2], SIZE) for x1, y1, x2, y2 in rects.values()]
     got = _engine_vectors(engine, data, list(rects.values()), (w, h))
-    want = _host_vectors(triton, squares)
+    want = _host_vectors(frame_engine, squares)
     cos = _cos(got, want)
     by_box = dict(zip(rects, np.round(cos, 5), strict=True))
     assert cos.min() >= COS_MIN, by_box
@@ -147,7 +147,7 @@ def centre_square_reference(rgb: np.ndarray, target: int) -> np.ndarray:
     return resized[g.top : g.top + target, g.left : g.left + target]
 
 
-def test_a_wide_box_is_not_cut_to_its_centre_square(engine: Any, triton: Any) -> None:
+def test_a_wide_box_is_not_cut_to_its_centre_square(engine: Any, frame_engine: Any) -> None:
     """The retired rule is the negative control: against the engine's vector of a wide box the centre square is
     farther than the letterbox by a clear margin, so a regression to the old rule fails here."""
     data, img = _frame()
@@ -156,6 +156,6 @@ def test_a_wide_box_is_not_cut_to_its_centre_square(engine: Any, triton: Any) ->
     crop = np.asarray(img)[y1:y2, x1:x2]
     got = _engine_vectors(engine, data, [(x1, y1, x2, y2)], (w, h))
     letterbox, centre = _host_vectors(
-        triton, [letterbox_crop_rgb(crop, SIZE), centre_square_reference(crop, SIZE)]
+        frame_engine, [letterbox_crop_rgb(crop, SIZE), centre_square_reference(crop, SIZE)]
     )
     assert _cos(got, letterbox[None])[0] - _cos(got, centre[None])[0] > 0.05

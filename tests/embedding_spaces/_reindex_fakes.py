@@ -1,4 +1,4 @@
-"""An in-memory index and a counting encoder for the re-index job tests (no OpenSearch, no Triton)."""
+"""An in-memory index and a counting encoder for the re-index job tests (no OpenSearch, no frame engine)."""
 
 from __future__ import annotations
 

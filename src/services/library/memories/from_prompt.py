@@ -107,7 +107,7 @@ class TextTowerError(RuntimeError):
 
 @dataclass
 class TextTower:
-    """What the job needs to encode text: the Triton pool, the encoder over it and a thread to run it on."""
+    """What the job needs to encode text: the model pool, the encoder over it and a thread to run it on."""
 
     pool: AsyncModelPool
     pe_encoder: Any
@@ -125,7 +125,7 @@ async def open_text_tower() -> TextTower:
     ``pe_encoder`` holds the PE tower either way.
 
     Raises:
-        TextTowerError: Triton's text model is not ready (the job fails with the sentence).
+        TextTowerError: the frame engine's text model is not ready (the job fails with the sentence).
         EmbeddingSpaceError: the frame space needs a text model this API does not serve.
     """
     from src.clients.pe_encoder import PEEncoder
@@ -136,7 +136,7 @@ async def open_text_tower() -> TextTower:
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     tower = TextTower(
         pool,
-        PEEncoder(triton_pool=pool),
+        PEEncoder(model_pool=pool),
         ThreadPoolExecutor(max_workers=1, thread_name_prefix='prompt-text-'),
     )
     try:

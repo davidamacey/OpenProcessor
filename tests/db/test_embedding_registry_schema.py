@@ -93,7 +93,7 @@ def test_the_parity_is_recorded_once_and_the_status_moves(conn, version) -> None
     )
 
 
-def test_a_model_version_needs_its_triton_models_for_its_modalities(conn) -> None:
+def test_a_model_version_needs_its_served_models_for_its_modalities(conn) -> None:
     with pytest.raises(errors.CheckViolation, match='text_model'):
         conn.execute(
             'INSERT INTO embedding_model_versions (model_key, version, modalities, native_dim, '

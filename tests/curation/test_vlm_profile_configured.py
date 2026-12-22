@@ -11,7 +11,7 @@ from src.services.models.model_control import ModelControlService
 
 
 @pytest.fixture(autouse=True)
-def _no_triton(monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_frame_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     async def listing(_self):
         return []
 

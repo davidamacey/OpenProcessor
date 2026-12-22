@@ -1,4 +1,4 @@
-"""One Triton instance for the plate pair, the PaddleOCR pair and the MobileCLIP text tower.
+"""One frame engine instance for the plate pair, the PaddleOCR pair and the MobileCLIP text tower.
 
 A TensorRT plan holds activation memory for its profile's largest batch once per instance, and a
 second instance of these models measured no gain (docs/design/v080_rust/02_sources.md, finding F1).

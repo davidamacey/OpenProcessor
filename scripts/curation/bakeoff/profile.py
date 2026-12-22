@@ -5,7 +5,7 @@ describing one deployment's parameters, a ``from_env`` classmethod for
 per-field overrides, and a small registry of named profiles. The harness
 code (``run``, ``datasets``, ``bakeoff_runner``) reads everything
 deployment-specific from a profile -- which eval classes to score, the
-context classes a coarse->fine cascade crops on, the Triton model under
+context classes a coarse->fine cascade crops on, the served model under
 test, backend defaults, metric thresholds and plugin modules -- so
 benchmarking a different domain means writing a profile, not editing the
 harness. Every class present in the eval split is scored unless

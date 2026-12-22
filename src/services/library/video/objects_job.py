@@ -29,7 +29,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from src.app.resources import job_frame_engine_pool, job_triton_pool
+from src.app.resources import job_frame_engine_pool, job_model_pool
 from src.config.library_plates import LIBRARY_PLATE_PROFILE
 from src.config.plate_text import PLATE_DETECTOR_MODEL
 from src.db.repos import video_plate_reads as reads, video_track_places as places
@@ -46,7 +46,7 @@ from src.services.jobs.bound import bound_job_project
 from src.services.library.query import library_scope
 from src.services.library.video import track_places, video_plates
 from src.services.library.video.stills import still_reader
-from src.services.models.job_pool import triton_pool_for_job
+from src.services.models.job_pool import model_pool_for_job
 from src.services.periodic.runner import start_job_or_busy
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
@@ -248,7 +248,7 @@ async def _run_plates(
 
     step = _Step(PLATES_STEP, PLATES_STAGE, waiting, work, lambda: plate_counts['videos'])
     engine = await ctx.client(ENGINE_CLIENT)
-    with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_for_job(ctx)):
+    with job_frame_engine_pool(engine), job_model_pool(await model_pool_for_job(ctx)):
         return await _walk(ctx, step, state, checkpoint)
 
 
@@ -283,7 +283,7 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
 
 async def wants_run(project: uuid.UUID) -> bool:
     """Whether a start is worth a job: an analysed video waits on the ledger of either step (step 2 only while the
-    library's ``plates`` stage is on and the detector is installed). An unreachable Triton is "not now": the work list is
+    library's ``plates`` stage is on and the detector is installed). An unreachable frame engine is "not now": the work list is
     the ledger, so the next start finds it again."""
     async with async_session_factory()() as session, project_tx(session, project):
         analyser = await track_places.places_analyser(session)

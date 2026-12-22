@@ -60,7 +60,7 @@ class ImportRowMissingError(RuntimeError):
 
 @dataclass
 class IngestRuntime:
-    """What the ingest service needs that a worker builds for itself: Triton, the frame engine
+    """What the ingest service needs that a worker builds for itself: the frame engine, the frame engine
     and the encoder."""
 
     pool: AsyncModelPool
@@ -79,7 +79,7 @@ async def open_ingest_runtime() -> IngestRuntime:
 
     pool = await open_routed_pool(pool_size=2, max_concurrent=16)
     engine = await open_pool(pool_size=2, max_concurrent=16)
-    return IngestRuntime(pool, engine, PEEncoder(triton_pool=pool))
+    return IngestRuntime(pool, engine, PEEncoder(model_pool=pool))
 
 
 async def _import_service(
@@ -97,7 +97,7 @@ async def _import_service(
     if need_detector and not profile.detector_model:
         raise ImportRunError('this import runs the detector; none is configured')
     return CurationIngestService(
-        triton_pool=runtime.pool,
+        model_pool=runtime.pool,
         frame_engine=runtime.engine,
         registry=await get_class_registry().snapshot(),
         profile=profile,

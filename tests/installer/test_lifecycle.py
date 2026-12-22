@@ -598,11 +598,11 @@ def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
     shimmed.flag(
         'ready_503_body',
         '{"status":"not_ready","services":{"models":{"ok":false,"not_ready":'
-        '[{"name":"yolo","state":"MISSING","reason":"not in the Triton repository"}],"required":7}}}',
+        '[{"name":"yolo","state":"MISSING","reason":"not in the model repository"}],"required":7}}}',
     )
     result = install(shimmed, OP_HEALTH_TIMEOUT='600')
     assert result.returncode == 8, result.stderr[-2000:]
-    assert 'not in the Triton repository' in result.stdout + result.stderr
+    assert 'not in the model repository' in result.stdout + result.stderr
     assert 'a model cannot load' in result.stderr
 
 

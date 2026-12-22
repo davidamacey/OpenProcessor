@@ -19,7 +19,7 @@ from functools import cache
 from typing import TYPE_CHECKING, Literal
 
 from src.config.crop_encoder import CROP_ENCODERS
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError, space_key
 from src.services.embedding_spaces.catalog import load_catalog
 
@@ -56,7 +56,7 @@ class CoreEncoderError(RuntimeError):
 class EncoderUse:
     """One encoder as a plan uses it."""
 
-    model: str  # Triton model name, from the existing setting
+    model: str  # served model name, from the existing setting
     size: int  # side of the square
     recipe: str  # a FRAME_RECIPES or CROP_RECIPES word
     fill: int  # letterbox pad (crops), 0 otherwise
@@ -127,7 +127,7 @@ ENCODER_LABELS: dict[str, str] = {'pe': 'PE-Core L/14-336', 'mobileclip': 'Mobil
 
 def use_of_version(model_key: str, version: int, target: Target) -> EncoderUse:
     """The engine use of the catalogue row ``model_key`` ``version`` for a ``target`` (a frame or a
-    crop cut): its Triton model, input size, recipe, pad, width and space key.
+    crop cut): its served model, input size, recipe, pad, width and space key.
 
     Raises:
         CoreEncoderError: the catalogue has no available row of that version, the row has no image
@@ -175,7 +175,7 @@ def require_frame_space(stored_space: str) -> None:
 def install_encoder() -> CoreEncoder:
     """The encoders of the deployment's ``OP_CORE_ENCODER``: the core routes, the ``core`` library,
     and the default of a library that has not chosen."""
-    return encoder_of(TritonModelConfig.CORE_ENCODER)
+    return encoder_of(ServedModels.CORE_ENCODER)
 
 
 def encoder_of(key: CoreKey) -> CoreEncoder:
@@ -184,7 +184,7 @@ def encoder_of(key: CoreKey) -> CoreEncoder:
     Raises:
         CoreEncoderError: the catalogue has no available row the family needs.
     """
-    models = TritonModelConfig
+    models = ServedModels
     if key == 'pe':
         crop_key, crop_version = CROP_ENCODERS[models.PE_CROP_SIZE]
         return CoreEncoder(
@@ -203,11 +203,11 @@ def encoder_of(key: CoreKey) -> CoreEncoder:
 
 
 def encoder_models(encoder: CoreEncoder) -> tuple[str, ...]:
-    """The Triton models a library on ``encoder`` calls: its frame, crop and text encoders."""
+    """The served models a library on ``encoder`` calls: its frame, crop and text encoders."""
     return tuple(dict.fromkeys((encoder.frame.model, encoder.crop.model, encoder.text_model)))
 
 
 def built_encoders(installed: frozenset[str]) -> list[CoreKey]:
-    """The families whose every model is among ``installed`` (the models Triton lists as serving
+    """The families whose every model is among ``installed`` (the models the frame engine lists as serving
     or loadable, :func:`src.services.models.model_readiness.installed_models`), in a fixed order."""
     return [k for k in ENCODER_KEYS if set(encoder_models(encoder_of(k))) <= installed]

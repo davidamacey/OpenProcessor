@@ -14,7 +14,7 @@ from _embedding_registry_fake import new_space
 
 from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL, served_encoder_for
 from src.config.projects import CORE_SLUG
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import (
     EmbeddingSpaceError,
     EncoderBuild,
@@ -141,7 +141,7 @@ def _bind(
 async def test_core_accepts_the_space_aligned_to_the_served_core_encoder(
     monkeypatch: pytest.MonkeyPatch, key: str, target: Target
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
     _bind(monkeypatch, CORE_SLUG, _core_space(target))
     await require_encoder_for(target)
 
@@ -151,7 +151,7 @@ async def test_core_refuses_a_pe_space_once_the_core_encoder_is_mobileclip(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pe_space = _core_space(Target.ITEM)  # built under pe
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     _bind(monkeypatch, CORE_SLUG, pe_space)
     with pytest.raises(EmbeddingSpaceError):
         await require_encoder_for(Target.ITEM)
@@ -161,7 +161,7 @@ async def test_core_refuses_a_pe_space_once_the_core_encoder_is_mobileclip(
 def test_workspaces_and_face_stay_pe_under_mobileclip(
     monkeypatch: pytest.MonkeyPatch, target: Target
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     mobile = ce.install_encoder()
     assert served_build_for(target, None) == served_encoder_for(target)
     if target is Target.FACE:
@@ -174,5 +174,5 @@ def test_workspaces_and_face_stay_pe_under_mobileclip(
 async def test_a_workspace_keeps_its_pe_spaces_under_mobileclip(  # smoke: a workspace keeps its pe spaces under mobileclip
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     await require_encoder_for(Target.ITEM, Target.BOX, Target.FRAME)

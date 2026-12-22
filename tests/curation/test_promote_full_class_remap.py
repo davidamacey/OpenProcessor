@@ -96,7 +96,7 @@ def _gapped_registry():
 
 
 def _mock_promote(
-    monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any], _triton_name: str
+    monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any], _served_name: str
 ) -> None:
     install_start_fake(monkeypatch, captured)
 

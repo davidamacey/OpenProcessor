@@ -264,6 +264,6 @@ def test_envnames_check_rejects_a_named_variable_nothing_reads(tmp_path: Path) -
     assert 'NOT_A_REAL_SETTING' in bad[0]
 
 
-def test_envnames_check_reads_triton_model_parameters(tmp_path: Path) -> None:
+def test_envnames_check_reads_served_model_parameters(tmp_path: Path) -> None:
     ok = 'Set the variable `MAX_IN_FLIGHT` in the model config.\n'
     assert _check_one(tmp_path, ok, 'envnames') == []

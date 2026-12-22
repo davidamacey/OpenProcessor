@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services import core_encoder, core_search
 from tests._fake_args import fake_as, fake_session
@@ -29,7 +29,7 @@ PE_SPACE = 'pe_core_l14_336_v1'
 @pytest.fixture
 def serve(monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
     def _set(key: str) -> None:
-        monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+        monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
 
     return _set
 

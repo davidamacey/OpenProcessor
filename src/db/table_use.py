@@ -102,7 +102,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
     ),
     'serving_reports': (
         'op.periodic.serving_inventory',
-        'the Triton router of B4 4B (a server whose report lacks the model gets no call)',
+        'the frame engine router of B4 4B (a server whose report lacks the model gets no call)',
         'W2.1',
     ),
     'vlm_usage_hourly': (

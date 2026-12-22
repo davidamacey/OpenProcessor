@@ -9,7 +9,7 @@ unloads with no flag needed.
 We mount just the shared curation router (models.py registers its
 routes onto `src.routers.curation._common.router`) and monkeypatch
 `unload_promoted_model` at the point models.py imported it, so no real
-Triton HTTP call or filesystem mutation happens here — that's covered
+frame engine HTTP call or filesystem mutation happens here — that's covered
 by `tests/curation/model_promote/`'s disposable-tmp_path unit tests instead.
 """
 
@@ -309,8 +309,8 @@ def test_unload_refuses_configured_secondary_classifier_even_with_force(
 
 
 # =============================================================================
-# External-service entries (segmenter, VLM) are never Triton models --
-# DELETE must reject them with a clear 4xx before ever calling Triton, and
+# External-service entries (segmenter, VLM) are never served models --
+# DELETE must reject them with a clear 4xx before ever calling the frame engine, and
 # /models/status must flag them `unloadable: false` (same source of truth).
 # =============================================================================
 

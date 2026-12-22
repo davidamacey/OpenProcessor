@@ -1,4 +1,4 @@
-"""Model-sharing checks and unload of the Triton models a deleted project owns.
+"""Model-sharing checks and unload of the served models a deleted project owns.
 
 Split out of ``delete.py``.
 """
@@ -64,17 +64,17 @@ async def _unload_owned_models(record: ProjectRecord) -> list[str]:
     """M5 step 4 / P3F pass-3 MA2: unload every one of this project's
     own promoted models -- private and shared alike (:func:`owned_model_names`,
     the full ownership enumeration; NOT :func:`_shared_model_users`,
-    which only narrows the ``in_use`` refusal) -- from Triton and remove
+    which only narrows the ``in_use`` refusal) -- from the frame engine and remove
     their model repo directories, reusing P2's own unload primitive
     (``src.services.training.model_promote.unload_promoted_model``, the
     same one ``DELETE /models/{name}`` calls) rather than reimplementing
-    Triton model removal here. A project's own models are ALWAYS cleaned
+    served model removal here. A project's own models are ALWAYS cleaned
     up on delete; ``force`` only bypasses the upfront ``in_use`` 409 for
     the shared subset, never whether this step runs.
 
     Collects (never swallows) failures so the caller can leave the
     record retryable instead of tombstoning a project some of whose
-    models are still live in Triton."""
+    models are still live in the frame engine."""
     from src.services.training.model_promote import unload_promoted_model
     from src.services.training.promote_errors import ModelNotPromotedError
 

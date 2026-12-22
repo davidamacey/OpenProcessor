@@ -2,13 +2,13 @@
 
 * ``/live`` must return 200 with ``status='alive'`` regardless of
   dependency state (kept dependency-free so liveness never flaps on
-  Triton / OpenSearch degradation).
+  the frame engine / OpenSearch degradation).
 * ``/ready`` must return 200 only when *every* dep probe succeeds, and
   503 with per-service detail when at least one fails.
 * ``/health`` is preserved as a backward-compat alias of ``/ready``.
 
 The dep probes are patched out so the tests run without a live
-Triton/OpenSearch stack.
+frame engine/OpenSearch stack.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.integration
 def _build_app() -> FastAPI:
     """Build a minimal FastAPI app that mounts ONLY the health router.
 
-    Avoids pulling in the full src.main lifespan (Triton client pool,
+    Avoids pulling in the full src.main lifespan (model client pool,
     OpenSearch warm-up) which a unit-level probe test must not require.
     """
     from src.routers.health import router as health_router
@@ -55,14 +55,14 @@ def client(app: FastAPI) -> TestClient:
 def _patch_probes(
     monkeypatch: pytest.MonkeyPatch,
     *,
-    triton: tuple[bool, str],
+    frame_engine: tuple[bool, str],
     models: tuple[bool, str, list[dict[str, str]]] = (True, 'all required models READY', []),
 ) -> None:
     """Replace each per-service probe with a deterministic stub."""
     from src.routers import health as health_module
 
-    async def _stub_triton() -> tuple[bool, str]:
-        return triton
+    async def _stub_frame_engine() -> tuple[bool, str]:
+        return frame_engine
 
     async def _stub_models() -> tuple[bool, str, list[dict[str, str]]]:
         return models
@@ -71,7 +71,7 @@ def _patch_probes(
         return True, 'ok'
 
     monkeypatch.setattr(health_module, '_probe_dependency', _stub_dependency)
-    monkeypatch.setattr(health_module, '_probe_triton', _stub_triton)
+    monkeypatch.setattr(health_module, '_probe_frame_engine', _stub_frame_engine)
     monkeypatch.setattr(health_module, '_probe_required_models', _stub_models)
 
 
@@ -81,7 +81,7 @@ def test_live_returns_200_even_when_deps_down(
     """Liveness must NOT be coupled to dependency state."""
     _patch_probes(
         monkeypatch,
-        triton=(False, 'is_server_live timeout after 2.0s'),
+        frame_engine=(False, 'is_server_live timeout after 2.0s'),
     )
     response = client.get('/live')
     assert response.status_code == 200
@@ -93,7 +93,7 @@ def test_ready_returns_200_when_all_deps_up(
 ) -> None:
     _patch_probes(
         monkeypatch,
-        triton=(True, 'is_server_live OK'),
+        frame_engine=(True, 'is_server_live OK'),
     )
     response = client.get('/ready')
     assert response.status_code == 200
@@ -103,18 +103,21 @@ def test_ready_returns_200_when_all_deps_up(
 
 
 @pytest.mark.parametrize(
-    ('triton_ok', 'down_service'),
+    ('frame_engine_ok', 'down_service'),
     [(False, 'frame_engine')],
 )
 def test_ready_returns_503_with_detail_when_a_dep_is_down(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
-    triton_ok: bool,
+    frame_engine_ok: bool,
     down_service: str,
 ) -> None:
     _patch_probes(
         monkeypatch,
-        triton=(triton_ok, 'is_server_live OK' if triton_ok else 'ConnectError: refused'),
+        frame_engine=(
+            frame_engine_ok,
+            'is_server_live OK' if frame_engine_ok else 'ConnectError: refused',
+        ),
     )
     response = client.get('/ready')
     assert response.status_code == 503
@@ -159,7 +162,7 @@ def test_ready_carries_no_cuda_context_of_the_api_process(
     monkeypatch.setattr(torch.cuda, 'is_available', lambda: True)
     monkeypatch.setattr(torch.cuda, 'memory_allocated', lambda: 0)
     monkeypatch.setattr(torch.cuda, 'memory_reserved', lambda: 0)
-    _patch_probes(monkeypatch, triton=(True, 'ok'))
+    _patch_probes(monkeypatch, frame_engine=(True, 'ok'))
     resources = client.get('/ready').json()['resources']
     assert set(resources) == {'memory_mb', 'cpu_percent'}
 
@@ -211,7 +214,7 @@ def test_not_ready_and_names_the_model_when_a_required_model_is_not_ready(
 ) -> None:
     _patch_probes(
         monkeypatch,
-        triton=(True, 'is_server_live OK'),
+        frame_engine=(True, 'is_server_live OK'),
         models=(False, 'not READY: pe_image_encoder', _PE_DOWN),
     )
     response = client.get('/ready')
@@ -234,7 +237,7 @@ def test_ready_counts_the_required_models_so_a_waiter_can_show_n_of_m(
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'a,b,c,d')
     _patch_probes(
         monkeypatch,
-        triton=(True, 'is_server_live OK'),
+        frame_engine=(True, 'is_server_live OK'),
         models=(False, 'not READY: a', [{'name': 'a', 'state': 'LOADING', 'reason': ''}]),
     )
     models = client.get('/ready').json()['services']['models']
@@ -250,7 +253,7 @@ def test_ready_lists_the_models_that_only_have_to_be_loadable(
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'a,b')
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,pe_image_encoder,pe_crop_encoder')
-    _patch_probes(monkeypatch, triton=(True, 'is_server_live OK'))
+    _patch_probes(monkeypatch, frame_engine=(True, 'is_server_live OK'))
     models = client.get('/ready').json()['services']['models']
     assert models['loadable'] == ['b']
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
@@ -262,24 +265,24 @@ def test_live_and_root_stay_200_when_a_model_is_not_ready(
 ) -> None:
     _patch_probes(
         monkeypatch,
-        triton=(True, 'ok'),
+        frame_engine=(True, 'ok'),
         models=(False, 'not READY: pe_image_encoder', _PE_DOWN),
     )
     assert client.get('/live').status_code == 200
     assert client.get('/').status_code == 200
 
 
-def test_models_are_not_checked_when_triton_is_down(
+def test_models_are_not_checked_when_frame_engine_is_down(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Control-plane-only installs have no Triton: the body must still show
+    """Control-plane-only installs have no frame engine: the body must still show
     OpenSearch up, and carry no model verdict the installer could misread."""
     from src.routers import health as health_module
 
-    _patch_probes(monkeypatch, triton=(False, 'ConnectError'))
+    _patch_probes(monkeypatch, frame_engine=(False, 'ConnectError'))
 
     async def _boom() -> tuple[bool, str, list[dict[str, str]]]:
-        raise AssertionError('models must not be probed without Triton')
+        raise AssertionError('models must not be probed without frame engine')
 
     monkeypatch.setattr(health_module, '_probe_required_models', _boom)
     response = client.get('/ready')
@@ -299,7 +302,7 @@ def _stub_face_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(health_module, '_face_data_counts', _stub)
 
 
-def _triton_index_without_face_models(
+def _frame_engine_index_without_face_models(
     monkeypatch: pytest.MonkeyPatch,
     core_models: tuple[str, ...] = ('pe_text_encoder',),
     clip_data_type: str | None = None,
@@ -336,7 +339,7 @@ def _patch_infra_only(monkeypatch: pytest.MonkeyPatch) -> None:
         return True, 'ok'
 
     monkeypatch.setattr(health_module, '_probe_dependency', _dependency)
-    monkeypatch.setattr(health_module, '_probe_triton', _live)
+    monkeypatch.setattr(health_module, '_probe_frame_engine', _live)
 
 
 def test_ready_ignores_face_models_and_reports_stored_data_when_faces_off(
@@ -345,7 +348,7 @@ def test_ready_ignores_face_models_and_reports_stored_data_when_faces_off(
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     _patch_infra_only(monkeypatch)
-    _triton_index_without_face_models(monkeypatch)
+    _frame_engine_index_without_face_models(monkeypatch)
     _stub_face_counts(monkeypatch)
     response = client.get('/ready')
     assert response.status_code == 200
@@ -361,14 +364,14 @@ _MOBILECLIP_MODELS = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encod
 def test_ready_names_an_fp32_mobileclip_build_when_mobileclip_is_the_core_encoder(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     _patch_infra_only(monkeypatch)
     _stub_face_counts(monkeypatch)
-    _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_FP32')
+    _frame_engine_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_FP32')
     response = client.get('/ready')
     assert response.status_code == 503
     detail = response.json()['services']['models']['detail']
@@ -379,14 +382,14 @@ def test_ready_names_an_fp32_mobileclip_build_when_mobileclip_is_the_core_encode
 def test_ready_accepts_a_uint8_mobileclip_build(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     _patch_infra_only(monkeypatch)
     _stub_face_counts(monkeypatch)
-    _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_UINT8')
+    _frame_engine_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_UINT8')
     _stub_face_counts(monkeypatch)
     assert client.get('/ready').status_code == 200
 
@@ -396,14 +399,14 @@ def test_ready_fails_when_the_switched_to_encoders_engines_are_not_in_a_written_
 ) -> None:
     """The installer writes OP_REQUIRED_MODELS for the encoder chosen at install time; after a
     switch to mobileclip whose engines are not built, /ready must still say not ready."""
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'yolov11_small_trt_end2end,pe_image_encoder')
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     _patch_infra_only(monkeypatch)
     _stub_face_counts(monkeypatch)
-    _triton_index_without_face_models(monkeypatch, core_models=())
+    _frame_engine_index_without_face_models(monkeypatch, core_models=())
     response = client.get('/ready')
     assert response.status_code == 503
     models = response.json()['services']['models']
@@ -444,7 +447,7 @@ def test_ready_requires_face_models_when_faces_on(
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
     monkeypatch.delenv('OP_FACES_ENABLED', raising=False)
     _patch_infra_only(monkeypatch)
-    _triton_index_without_face_models(monkeypatch)
+    _frame_engine_index_without_face_models(monkeypatch)
     response = client.get('/ready')
     assert response.status_code == 503
     assert 'scrfd_10g_bnkps' in response.json()['services']['models']['detail']

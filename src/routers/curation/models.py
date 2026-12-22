@@ -4,7 +4,7 @@ Drives the pipeline-model roster off generic config rather than any
 hardcoded, domain-specific model list:
 :class:`~src.config.detection_profile.DetectionProfile` (the configured
 region detector + OCR det/rec models) and
-:class:`~src.config.settings.TritonModelConfig` (CLIP/face-recognition
+:class:`~src.config.settings.ServedModels` (CLIP/face-recognition
 models), plus the PE-Core image encoder. A deployment with a different
 ``DetectionProfile`` gets its own roster and its own "never unload this"
 guard for free.
@@ -23,7 +23,7 @@ from src.routers.curation._api_error import api_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._models_class_mapping import (
     bound_registry,
-    dedupe_triton_rows,
+    dedupe_served_rows,
     discover_foreign_shared_models,
     listing_fields,
 )
@@ -110,7 +110,7 @@ async def models_status(
 
     used_elsewhere = await _models_other_projects_run()
 
-    def _build_triton_entry(
+    def _build_served_entry(
         name: str,
         friendly: str,
         role: str,
@@ -199,9 +199,9 @@ async def models_status(
             # detector is missing (see region_dependency_health's
             # stall_reason) -- so a detector that isn't installed in
             # the frame engine at all is not a red NOT READY here, it's optional.
-            models.append(_build_triton_entry(name, friendly, role, mtype, optional=True))
+            models.append(_build_served_entry(name, friendly, role, mtype, optional=True))
         else:
-            models.append(_build_triton_entry(name, friendly, role, mtype))
+            models.append(_build_served_entry(name, friendly, role, mtype))
     if not segmenter_name:
         # No region profile names a segmenter, but open-vocabulary sets still
         # need one: always say whether it is configured and reachable.
@@ -212,7 +212,7 @@ async def models_status(
     # throwaway/experimental promote is visible (and unloadable) from
     # /models without a shell into the host.
     models.extend(
-        _build_triton_entry(
+        _build_served_entry(
             promoted['name'],
             f'{promoted["name"]} (promoted)',
             'Promoted via /curation/train/promote'
@@ -225,7 +225,7 @@ async def models_status(
     )
     if include_other_projects:
         models.extend(
-            _build_triton_entry(
+            _build_served_entry(
                 shared['name'],
                 f'{shared["name"]} (shared by {shared["project"]})',
                 f'Promoted in project {shared["project"]} and shared with other projects',
@@ -236,7 +236,7 @@ async def models_status(
             for shared in await discover_foreign_shared_models()
         )
 
-    models = dedupe_triton_rows(models)
+    models = dedupe_served_rows(models)
     models.extend(await vlm_status_rows())
 
     await _attach_listing_fields(models)

@@ -1,4 +1,4 @@
-"""Synthetic JPEGs, fused detector outputs and a mocked Triton pool for the region detector tests."""
+"""Synthetic JPEGs, fused detector outputs and a mocked model pool for the region detector tests."""
 
 from __future__ import annotations
 

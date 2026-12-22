@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from src.config import get_settings
 from src.core.auth import current_principal
-from src.core.dependencies import AsyncTritonDep
+from src.core.dependencies import AsyncFrameEngineDep
 from src.routers.curation._event_streams import GlobalSubscriptionDep, StreamGuardDep, to_sse
 from src.routers.curation.health import database_reachable, frame_engine_status, vlm_status
 from src.routers.curation.projects import global_router
@@ -45,9 +45,9 @@ class GlobalHealthResponse(BaseModel):
 
 
 @global_router.get('/health', response_model=GlobalHealthResponse)
-async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
+async def global_health(model_pool: AsyncFrameEngineDep) -> GlobalHealthResponse:
     """Deployment health: the frame engine, VLM, versions; ``down`` when the database does not answer."""
-    frame_engine = await frame_engine_status(triton_pool)
+    frame_engine = await frame_engine_status(model_pool)
     database_up = await database_reachable()
     vlm = await vlm_status(scoped=False)
 

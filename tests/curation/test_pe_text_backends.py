@@ -1,8 +1,8 @@
-"""The PE text encoder is Triton only.
+"""The PE text encoder is the frame engine only.
 
-:class:`src.clients.pe_encoder.PEEncoder` binds Triton's shared ``pe_text_encoder`` at warm-up,
+:class:`src.clients.pe_encoder.PEEncoder` binds the frame engine's shared ``pe_text_encoder`` at warm-up,
 and when that model is not ready it refuses (``PETextModelNotReadyError``) instead of loading an
-in-process backend: no ONNX Runtime session, no PyTorch checkpoint. The tokenizer and the Triton
+in-process backend: no ONNX Runtime session, no PyTorch checkpoint. The tokenizer and the model
 client are fakes, so everything here runs without weights, a GPU or ``perception_models``.
 """
 
@@ -15,7 +15,7 @@ import pytest
 
 from src.clients.pe_encoder import PE_EMBEDDING_DIM, PEEncoder, PETextModelNotReadyError
 from src.clients.pe_text_backends import PE_TEXT_INPUT, PE_TEXT_OUTPUT, trim_text_tokens
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 SOT, EOT = 49406, 49407
@@ -43,7 +43,7 @@ class _FakeInferResult:
         return self._array
 
 
-class _FakeTritonClient:
+class _FakeModelClient:
     def __init__(self, *, ready: bool = True, fail_infer: bool = False) -> None:
         self.ready = ready
         self.fail_infer = fail_infer
@@ -61,11 +61,11 @@ class _FakeTritonClient:
         outputs: list[Any],
         client_timeout: float | None = None,
     ) -> Any:
-        assert client_timeout, 'every sync Triton call carries a deadline'
+        assert client_timeout, 'every sync model call carries a deadline'
         (inp,) = inputs
         self.infer_calls.append((model_name, inp.shape(), inp.datatype()))
         if self.fail_infer:
-            raise ConnectionError('triton went away')
+            raise ConnectionError('The frame engine went away')
         assert inp.name() == PE_TEXT_INPUT
         assert outputs[0].name() == PE_TEXT_OUTPUT
         batch = inp.shape()[0]
@@ -99,18 +99,18 @@ class TestTrimTextTokens:
 
 
 def _encoder(
-    triton: _FakeTritonClient | Exception | None, monkeypatch: pytest.MonkeyPatch
+    frame_engine: _FakeModelClient | Exception | None, monkeypatch: pytest.MonkeyPatch
 ) -> PEEncoder:
-    """A PEEncoder wired to a fake Triton client; the tokenizer never imports ``core``."""
+    """A PEEncoder wired to a fake model client; the tokenizer never imports ``core``."""
 
     def factory() -> Any:
-        if isinstance(triton, Exception):
-            raise triton
-        if triton is None:
-            raise ConnectionError('no triton in this test')
-        return triton
+        if isinstance(frame_engine, Exception):
+            raise frame_engine
+        if frame_engine is None:
+            raise ConnectionError('no frame engine in this test')
+        return frame_engine
 
-    enc = PEEncoder(triton_client_factory=factory)
+    enc = PEEncoder(model_client_factory=factory)
     monkeypatch.setattr(enc, '_load_tokenizer', lambda: _fake_tokenizer)
     return enc
 
@@ -121,53 +121,53 @@ def _encoder(
 
 
 class TestWarmUp:
-    def test_a_ready_text_model_binds_the_triton_backend(self, monkeypatch) -> None:
-        triton = _FakeTritonClient(ready=True)
-        enc = _encoder(triton, monkeypatch)
+    def test_a_ready_text_model_binds_the_frame_engine_backend(self, monkeypatch) -> None:
+        frame_engine = _FakeModelClient(ready=True)
+        enc = _encoder(frame_engine, monkeypatch)
         enc.warm_text_encoder()
         assert enc.text_status()['ready']
-        assert triton.ready_checks == [TritonModelConfig.PE_TEXT_MODEL]
+        assert frame_engine.ready_checks == [ServedModels.PE_TEXT_MODEL]
         out = enc.encode_text(['a white truck'])
         assert out.shape == (1, PE_EMBEDDING_DIM)
-        model, shape, dtype = triton.infer_calls[0]
-        assert (model, dtype) == (TritonModelConfig.PE_TEXT_MODEL, 'INT64')
+        model, shape, dtype = frame_engine.infer_calls[0]
+        assert (model, dtype) == (ServedModels.PE_TEXT_MODEL, 'INT64')
         assert shape == [1, 15]  # SOT, the 13 characters, EOT: trimmed to the longest EOT
 
     def test_a_text_model_that_is_not_ready_refuses_and_names_it(self, monkeypatch) -> None:
-        enc = _encoder(_FakeTritonClient(ready=False), monkeypatch)
-        with pytest.raises(PETextModelNotReadyError, match=TritonModelConfig.PE_TEXT_MODEL):
+        enc = _encoder(_FakeModelClient(ready=False), monkeypatch)
+        with pytest.raises(PETextModelNotReadyError, match=ServedModels.PE_TEXT_MODEL):
             enc.warm_text_encoder()
         assert enc.text_status()['ready'] is False
 
-    def test_an_unreachable_triton_refuses_the_same_way(self, monkeypatch) -> None:
+    def test_an_unreachable_frame_engine_refuses_the_same_way(self, monkeypatch) -> None:
         enc = _encoder(ConnectionError('refused'), monkeypatch)
-        with pytest.raises(PETextModelNotReadyError, match=TritonModelConfig.PE_TEXT_MODEL):
+        with pytest.raises(PETextModelNotReadyError, match=ServedModels.PE_TEXT_MODEL):
             enc.warm_text_encoder()
 
     def test_the_tokenizer_is_not_loaded_while_the_model_is_not_ready(self, monkeypatch) -> None:
-        enc = _encoder(_FakeTritonClient(ready=False), monkeypatch)
+        enc = _encoder(_FakeModelClient(ready=False), monkeypatch)
         loaded: list[bool] = []
         monkeypatch.setattr(enc, '_load_tokenizer', lambda: loaded.append(True))
         with pytest.raises(PETextModelNotReadyError):
             enc.warm_text_encoder()
         assert loaded == []
 
-    def test_ensure_text_ready_retries_once_triton_is_up(self, monkeypatch) -> None:
-        triton = _FakeTritonClient(ready=False)
-        enc = _encoder(triton, monkeypatch)
+    def test_ensure_text_ready_retries_once_frame_engine_is_up(self, monkeypatch) -> None:
+        frame_engine = _FakeModelClient(ready=False)
+        enc = _encoder(frame_engine, monkeypatch)
         assert enc.ensure_text_ready() is False
-        triton.ready = True
+        frame_engine.ready = True
         assert enc.ensure_text_ready() is True
         assert enc.text_status()['ready']
 
     def test_the_model_name_is_the_one_model_config_name(self, monkeypatch) -> None:
         monkeypatch.setenv('OP_PE_TEXT_TRITON_MODEL', 'pe_text_encoder_v2')
-        assert PEEncoder().text_model == TritonModelConfig.PE_TEXT_MODEL
+        assert PEEncoder().text_model == ServedModels.PE_TEXT_MODEL
 
 
-class TestTritonRuntime:
-    def test_a_failed_triton_call_is_not_swallowed(self, monkeypatch) -> None:
-        enc = _encoder(_FakeTritonClient(ready=True, fail_infer=True), monkeypatch)
+class TestFrameEngineRuntime:
+    def test_a_failed_model_call_is_not_swallowed(self, monkeypatch) -> None:
+        enc = _encoder(_FakeModelClient(ready=True, fail_infer=True), monkeypatch)
         enc.warm_text_encoder()
         with pytest.raises(ConnectionError):
             enc.encode_text(['a white truck'])
@@ -194,13 +194,13 @@ class TestHealthEndpoint:
         return TestClient(app)
 
     def test_reports_the_text_model_once_bound(self, monkeypatch) -> None:
-        enc = _encoder(_FakeTritonClient(ready=True), monkeypatch)
+        enc = _encoder(_FakeModelClient(ready=True), monkeypatch)
         enc.warm_text_encoder()
         resp = self._client(enc).get('/health/pe_text')
         assert resp.status_code == 200
         body = resp.json()
         assert body['ready'] is True
-        assert body['served_model'] == TritonModelConfig.PE_TEXT_MODEL
+        assert body['served_model'] == ServedModels.PE_TEXT_MODEL
         assert 'onnx_path' not in body
 
     def test_cold_encoder_is_503(self) -> None:

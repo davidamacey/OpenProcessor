@@ -93,7 +93,7 @@ KINDS: tuple[JobKind, ...] = (
         pausable=True,
         slice_s=600,
     ),
-    # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a Triton
+    # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a frame engine
     # server" (src/tasks/runtime/hooks.py), which this worker is not.
     JobKind(
         name='library_video_transcode',

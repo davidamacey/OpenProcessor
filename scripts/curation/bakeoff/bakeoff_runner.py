@@ -164,8 +164,8 @@ def _run_task(
 
     Forces ``--device cuda`` + ``CUDA_VISIBLE_DEVICES=<gpu>`` so Ultralytics
     can't rewrite the pin to a physical index, letting many tasks run in
-    parallel each owning one GPU from the pool. Triton-backed models ignore the
-    pin (they call the Triton server).
+    parallel each owning one GPU from the pool. engine-backed models ignore the
+    pin (they call the frame engine).
     """
     pinned = {**model, 'device': 'cuda'}
     env = dict(os.environ)

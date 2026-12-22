@@ -32,7 +32,7 @@ def _loading(name: str = 'pe_image_encoder', state: str = 'LOADING', reason: str
 
 READY = ModelsState(7)
 LOADING = ModelsState(7, (_loading(), _loading('pe_crop_encoder')))
-MISSING = ModelsState(7, (_loading('yolo', 'MISSING', 'not in the Triton repository'),))
+MISSING = ModelsState(7, (_loading('yolo', 'MISSING', 'not in the model repository'),))
 
 
 class Reporter:
@@ -139,7 +139,7 @@ async def test_a_missing_model_fails_at_once_with_its_name_and_reason() -> None:
     with pytest.raises(ModelsNotLoadableError) as failed:
         await run(work, States(MISSING), reporter, clock)
     assert failed.value.code == 'model_unavailable'
-    assert 'yolo (MISSING): not in the Triton repository' in str(failed.value)
+    assert 'yolo (MISSING): not in the model repository' in str(failed.value)
     assert (work.calls, clock.slept) == (1, [])
 
 

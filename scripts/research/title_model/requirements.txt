@@ -8,7 +8,7 @@ Pillow==13.0.0
 # Text models on the CPU (llama.cpp commit a956a852c9c8bc1fb07206364838ddef299178c0 is vendored)
 llama-cpp-python==0.3.37
 numpy==2.5.5
-# Arm A: product API, Triton, and the PE tokenizer
+# Arm A: product API, the frame engine, and the PE tokenizer
 requests==2.34.2
 tritonclient[http]==2.75.0
 perception_models @ git+https://github.com/facebookresearch/perception_models.git@3e352cca660658d4b5c90f42a7808b11469e4c66

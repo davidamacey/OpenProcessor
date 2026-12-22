@@ -21,7 +21,7 @@ from _switch_sets import faces_switch
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
 from src.domain.processing_choice import resolve_choice
@@ -56,7 +56,7 @@ def _no_choice(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def mobileclip(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
 
 
 @pytest.fixture
@@ -71,7 +71,7 @@ def library() -> Iterator[None]:
 def _mobile_space(target: Target) -> ResolvedSpace:
     return dataclasses.replace(
         default_space(target, key=MOBILE_SPACE, dim=512),
-        image_model=TritonModelConfig.CLIP_IMAGE_MODEL,
+        image_model=ServedModels.CLIP_IMAGE_MODEL,
         input_size=256,
     )
 
@@ -88,12 +88,12 @@ def test_a_mobileclip_librarys_specs_are_the_mobileclip_ones(
     frame = ingest_gpu_decode.embed_spec(ce.install_encoder())
     crop = ingest_gpu_decode.crop_embed_spec(ce.install_encoder())
     assert (frame.model, frame.size, frame.frame_recipe) == (
-        TritonModelConfig.CLIP_IMAGE_MODEL,
+        ServedModels.CLIP_IMAGE_MODEL,
         256,
         'whole_frame_bilinear',
     )
     assert (crop.model, crop.size, crop.crop_recipe) == (
-        TritonModelConfig.CLIP_IMAGE_MODEL,
+        ServedModels.CLIP_IMAGE_MODEL,
         256,
         'center_crop_bilinear',
     )
@@ -102,21 +102,21 @@ def test_a_mobileclip_librarys_specs_are_the_mobileclip_ones(
 def test_a_workspace_under_mobileclip_keeps_the_pe_specs(mobileclip: None) -> None:
     frame = ingest_gpu_decode.embed_spec(None)
     crop = ingest_gpu_decode.crop_embed_spec(None)
-    assert (frame.model, frame.size) == (TritonModelConfig.PE_IMAGE_MODEL, 336)
+    assert (frame.model, frame.size) == (ServedModels.PE_IMAGE_MODEL, 336)
     assert (crop.model, crop.size) == (
-        TritonModelConfig.PE_CROP_MODEL,
-        TritonModelConfig.PE_CROP_SIZE,
+        ServedModels.PE_CROP_MODEL,
+        ServedModels.PE_CROP_SIZE,
     )
 
 
 def test_a_library_under_pe_plans_the_same_specs_as_before(
     monkeypatch: pytest.MonkeyPatch, library: None
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
     pe = ce.install_encoder()
-    assert ingest_gpu_decode.embed_spec(pe) == wire.EmbedSpec(TritonModelConfig.PE_IMAGE_MODEL, 336)
+    assert ingest_gpu_decode.embed_spec(pe) == wire.EmbedSpec(ServedModels.PE_IMAGE_MODEL, 336)
     assert ingest_gpu_decode.crop_embed_spec(pe) == wire.CropEmbedSpec(
-        TritonModelConfig.PE_CROP_MODEL, TritonModelConfig.PE_CROP_SIZE, 32
+        ServedModels.PE_CROP_MODEL, ServedModels.PE_CROP_SIZE, 32
     )
 
 
@@ -258,7 +258,7 @@ async def test_the_project_record_of_a_library_on_the_other_encoder_names_the_re
 ) -> None:
     from src.services.embedding_spaces.encoder_guard import encoder_mismatch_of
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder)
     embedding_registry.kind = 'library'
     if encoder == 'pe':  # a library made under mobileclip, the install switched back to PE
         for target in (Target.ITEM, Target.BOX):
@@ -289,7 +289,7 @@ async def test_the_project_record_reads_the_projects_kind_once(
     project's row is read once, whatever the install's encoder is."""
     from src.services.embedding_spaces import encoder_guard
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder)
     embedding_registry.kind = kind
     if (
         encoder == 'mobileclip'

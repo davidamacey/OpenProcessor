@@ -1,7 +1,7 @@
 """Tests for the curation router.
 
-Goal: exercise routing + dependency wiring without spinning up Triton or
-the database. We patch the heavy collaborators (triton_pool,
+Goal: exercise routing + dependency wiring without spinning up the frame engine or
+the database. We patch the heavy collaborators (model_pool,
 InMemoryRegistry) and assert the router glues them together correctly.
 
 Covered:
@@ -52,7 +52,7 @@ def app_client(fake_model_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     """Build a minimal FastAPI app with just the curation router + DI overrides."""
     from fastapi.testclient import TestClient
 
-    from src.core.dependencies import get_async_triton
+    from src.core.dependencies import get_async_frame_engine
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
@@ -62,7 +62,7 @@ def app_client(fake_model_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     from _curation_app import shared_curation_app
 
     app = shared_curation_app(curation_router)
-    app.dependency_overrides[get_async_triton] = lambda: fake_model_pool
+    app.dependency_overrides[get_async_frame_engine] = lambda: fake_model_pool
     # The near-duplicate freshness gate is covered in tests/records; these tests are about the
     # freeze route's own refusals.
     app.dependency_overrides[require_near_dup_freezable] = lambda: None
@@ -174,7 +174,7 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
 
 
 def test_health_reports_degraded_when_vlm_down(app_client: Any, fake_model_pool: AsyncMock) -> None:
-    """When the database + Triton are up but the VLM is down -> 'degraded'."""
+    """When the database + frame engine are up but the VLM is down -> 'degraded'."""
     fake_model_pool.health_check = AsyncMock(return_value=True)
 
     fake_vlm = MagicMock()
@@ -189,7 +189,7 @@ def test_health_reports_degraded_when_vlm_down(app_client: Any, fake_model_pool:
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['status'] in ('ok', 'degraded', 'down')
-    # Triton + database up, VLM down -> degraded.
+    # the frame engine + database up, VLM down -> degraded.
     assert body['vlm']['reachable'] is False
 
 

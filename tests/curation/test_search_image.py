@@ -121,7 +121,7 @@ def test_no_core_encoder_setting_changes_the_plan(
     client, monkeypatch: pytest.MonkeyPatch, encoder: str
 ):
     from src.clients import engine_control
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     asked: list[str] = []
 
@@ -133,7 +133,7 @@ def test_no_core_encoder_setting_changes_the_plan(
             return True
 
     monkeypatch.setattr(engine_control, 'EngineControl', _ReadyEngine)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder)
     assert _post(client, _image()).status_code == 200
     ((_, plan, _),) = client.engine.calls
     assert plan.crop_embed == crop_embed_spec(None)

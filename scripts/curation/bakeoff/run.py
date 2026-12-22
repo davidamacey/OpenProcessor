@@ -5,7 +5,7 @@ backends. Every class present in the split is scored (a profile's
 ``class_filter`` narrows it); the model's classes are mapped to the eval
 classes either by the map the job carries (``--class-map-json``) or by
 name. What else is measured -- the context classes a crop-mode cascade
-crops on, the Triton model, backend and metric defaults -- comes from a
+crops on, the served model, backend and metric defaults -- comes from a
 :class:`~scripts.curation.bakeoff.profile.BakeoffProfile` (``--profile``;
 the neutral ``generic`` profile when omitted). Any explicit CLI flag
 overrides the profile's value.
@@ -153,7 +153,7 @@ def build_parser() -> argparse.ArgumentParser:
     # full = detector on the source frame; crop = coarse->crop->detector
     # (a cascade deployment mode). Applies to ANY backend.
     p.add_argument('--mode', choices=['full', 'crop'], default='full')
-    # Triton backend
+    # the frame engine backend
     p.add_argument(
         '--served-model', help='Served model name to score (required for --backend frame_engine)'
     )

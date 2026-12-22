@@ -68,7 +68,7 @@ _ROUTE_RE = re.compile(r'(?<![A-Za-z])(' + '|'.join(_METHODS) + r')[ \t|`*]+(/[A
 _ENV_RE = re.compile(r'\bOP_[A-Z0-9]+(?:_[A-Z0-9]+)*\b(?![_*<{])')
 
 # Docs of side-car services describe those services' own HTTP surface, and the
-# README documents Triton's management API. Neither is an OpenProcessor route.
+# README documents the frame engine's management API. Neither is an OpenProcessor route.
 _EXTERNAL_DOC_PREFIXES = ('docker/',)
 _EXTERNAL_ROUTE_PREFIXES = ('/v2/',)
 
@@ -472,7 +472,7 @@ def check_envfiles() -> list[str]:
 
 _NAME_SPAN_RE = re.compile(r'`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)(?:=[^`\n]*)?`')
 _ENV_CONTEXT_RE = re.compile(r'\benv(?:ironment)?\b|\.env\b|variable|\bexport\b|=', re.I)
-# Roots beyond _CODE_ENV_ROOTS that read variables (the export scripts, the Triton model parameters,
+# Roots beyond _CODE_ENV_ROOTS that read variables (the export scripts, the served model parameters,
 # the monitoring stack, the frontend build config).
 _NAME_EXTRA_ROOTS = ('export', 'models', 'monitoring', 'frontend/src', 'frontend/static')
 # Variables that belong to a tool the code does not read itself.

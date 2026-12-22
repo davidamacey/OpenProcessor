@@ -38,7 +38,7 @@ async def test_promote_restores_previous_version_on_failure(
     """Before the fix: a failed copy happened AFTER the existing model dir
     was already rmtree'd — the model dir would simply be gone. Now: the
     previously-serving version must remain fully intact and servable, and
-    the half-written new version must not linger to confuse Triton."""
+    the half-written new version must not linger to confuse the frame engine."""
     served_name = 'op_smoke_v1'
     model_dir = scratch_models_dir / served_name
     v1 = model_dir / '1'
@@ -173,17 +173,17 @@ async def test_a_failed_load_withdraws_the_recorded_promotion_and_the_new_versio
     scratch_models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A promote that never served must not stay live: Triton refusing the load (4xx) withdraws
+    """A promote that never served must not stay live: the frame engine refusing the load (4xx) withdraws
     the rows and removes the new version directory."""
-    from src.services.training.promote_errors import TritonLoadError
+    from src.services.training.promote_errors import ModelLoadError
 
     monkeypatch.setattr(
-        ModelPromoter, '_trigger_load', AsyncMock(side_effect=TritonLoadError('refused'))
+        ModelPromoter, '_trigger_load', AsyncMock(side_effect=ModelLoadError('refused'))
     )
     promoter = _promoter(scratch_models_dir)
     recorder = FakeRecorder(CLASS_MAP)
 
-    with pytest.raises(TritonLoadError):
+    with pytest.raises(ModelLoadError):
         await promoter.promote(
             status=fake_status,
             served_name='op_smoke_v1',
@@ -203,7 +203,7 @@ async def test_a_fail_soft_load_keeps_the_promotion(
     scratch_models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The rows record what is on disk, not whether Triton has picked it up yet: a load that
+    """The rows record what is on disk, not whether the frame engine has picked it up yet: a load that
     timed out (fail-soft) still leaves the promotion and its files."""
     monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=False))
     promoter = _promoter(scratch_models_dir)

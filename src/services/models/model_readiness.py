@@ -2,7 +2,7 @@
 
 ``/health`` and ``/ready`` use this so an install whose startup model failed to
 load (an empty ``models/<name>/1/``, a missing engine) reports not ready and
-names the model, instead of looking healthy because the Triton process is live. The index it reads is both servers' rows, each
+names the model, instead of looking healthy because the frame engine process is live. The index it reads is both servers' rows, each
 model's from the server that serves it (``src/services/models/model_control.py``).
 """
 
@@ -26,7 +26,7 @@ from src.services.core_encoder import install_encoder
 if TYPE_CHECKING:
     from collections.abc import Collection
 
-#: What the repository index says (``reason``; the engine's rows are put in Triton's words) of a model that is in the repository and not
+#: What the repository index says (``reason``; the engine's rows are put in the frame engine's words) of a model that is in the repository and not
 #: loaded. The model repository extension documents ``state`` and ``reason`` as free text
 #: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
 #: the server writes ``unloaded``, matched here in lower case without its ending.
@@ -56,7 +56,7 @@ def required_model_names() -> list[str]:
 
 
 def active_core_models() -> list[str]:
-    """The Triton models the active core encoder cannot serve without.
+    """The served models the active core encoder cannot serve without.
 
     The image engines always. The text tower only for MobileCLIP: the PE text tower has an
     ONNX Runtime fallback (``src/clients/pe_encoder.py``), the MobileCLIP one has none.
@@ -149,9 +149,9 @@ def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
 
 def on_demand_model_names(required: list[str]) -> list[str]:
     """The required models that only have to be loadable: under ``OP_MODEL_ON_DEMAND=true`` the
-    ones ``OP_MODEL_PRELOAD`` leaves out. Triton loads the preload list at start, every other model
+    ones ``OP_MODEL_PRELOAD`` leaves out. The frame engine loads the preload list at start, every other model
     loads on its first call and may be unloaded again, so it need not be READY for the stack to be
-    ready. Without the switch, or when the preload list is not set (Triton then loads the stock
+    ready. Without the switch, or when the preload list is not set (frame engine then loads the stock
     list, which holds every default required model), every required model must be READY."""
     preload = model_residency.preloaded_models()
     if not model_residency.on_demand() or preload is None:
@@ -163,16 +163,16 @@ def unloaded_ok_model_names(required: list[str]) -> list[str]:
     """The models of ``required`` that only have to be unloaded, not READY: those of the embedding family
     ``OP_CORE_ENCODER`` does not name (``model_residency.inactive_encoder_models``). A default install
     preloads only the active family, so they sit unloaded until a call needs them, on every footprint.
-    Unlike the on-demand models they pass only when Triton holds them unloaded: one that is still loading
+    Unlike the on-demand models they pass only when the frame engine holds them unloaded: one that is still loading
     keeps the stack not ready, so a model on its way up is waited for."""
     inactive = model_residency.inactive_encoder_models()
     return [n for n in required if n in inactive]
 
 
 def _never_loaded(entry: dict[str, str]) -> bool:
-    """A model Triton has not tried to load since it started: with explicit model control the index
+    """A model the frame engine has not tried to load since it started: with explicit model control the index
     lists it by name alone (no version, state or reason), and ``models_not_ready`` reads that as
-    ``UNKNOWN``. It is how every model a ``--load-model`` list leaves out looks after a Triton start."""
+    ``UNKNOWN``. It is how every model a ``--load-model`` list leaves out looks after a frame engine start."""
     return entry['state'] in ('', 'UNKNOWN')
 
 
@@ -210,12 +210,12 @@ def models_not_ready(
     """The required models that fail the rule, as ``{name, state, reason}``.
 
     A model needs a READY version. One of ``on_demand`` only has to be loadable: in the index with
-    state READY, LOADING or UNLOADING, ``UNAVAILABLE`` for the reason Triton gives an unloaded
-    model, or listed by name alone (never loaded since Triton started). One of ``unloaded_ok`` passes
-    only when Triton holds it unloaded in either way. A model Triton does not
+    state READY, LOADING or UNLOADING, ``UNAVAILABLE`` for the reason frame engine gives an unloaded
+    model, or listed by name alone (never loaded since the frame engine started). One of ``unloaded_ok`` passes
+    only when the frame engine holds it unloaded in either way. A model the frame engine does not
     list at all is ``MISSING``, and one that is ``UNAVAILABLE`` for a load error stays not ready. An
     engine that was never built shows as never loaded until a load is tried; the load that a call
-    makes then fails with Triton's error.
+    makes then fails with the frame engine's error.
     """
     ready: set[str] = set()
     seen: dict[str, dict[str, str]] = {}
@@ -233,7 +233,7 @@ def models_not_ready(
     loadable = {n for n in on_demand if n in seen and _is_loadable(seen[n])}
     loadable |= {n for n in unloaded_ok if n in seen and _is_unloaded(seen[n])}
     return [
-        seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the Triton repository'})
+        seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the model repository'})
         for name in required
         if name not in ready and name not in loadable
     ]

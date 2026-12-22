@@ -161,11 +161,11 @@ def _shot(page: Page, path: Path, full_page: bool = False) -> None:
 def capture_models(page: Page, api: str, out: Path, auth: dict[str, str]) -> None:
     models = _get_json(f'{api}/models/', headers=auth).get('models', [])
     # Loaded models first; the rest are in the repository but not loaded
-    # (Triton runs in explicit model-control mode).
+    # (frame engine runs in explicit model-control mode).
     models.sort(key=lambda m: (m.get('status') != 'READY', m.get('name', '')))
     keys = ('name', 'status', 'backend', 'max_batch_size')
     lines = [
-        ('comment', f'# API={api}  (Triton models behind the API, public sample stack)'),
+        ('comment', f'# API={api}  (served models behind the API, public sample stack)'),
         (
             'cmd',
             "curl -s $API/models/ | jq -c '.models[] | {name, status, backend, max_batch_size}'",
@@ -173,7 +173,7 @@ def capture_models(page: Page, api: str, out: Path, auth: dict[str, str]) -> Non
     ]
     lines += [('out', json.dumps({k: m.get(k) for k in keys})) for m in models]
     term = out / '_terminal.html'
-    term.write_text(_terminal_html(lines, title='OpenProcessor API: Triton model status'))
+    term.write_text(_terminal_html(lines, title='OpenProcessor API: served model status'))
     page.goto(term.resolve().as_uri(), wait_until='load')
     _shot(page, out / 'models.png')
     term.unlink(missing_ok=True)
@@ -213,7 +213,7 @@ GRAFANA_LOADING = (
 
 # Per dashboard, the panel title where a 1600x1000 "focus" crop starts:
 # the most informative region for the docs and the hero GIF.
-GRAFANA_FOCUS = {'yolo-triton-unified': 'Model Track Throughput Comparison'}
+GRAFANA_FOCUS = {'engine-unified': 'Model Track Throughput Comparison'}
 
 
 def _wait_for_panels(page: Page, timeout_s: float = 90.0, settle_ms: int = 4000) -> None:

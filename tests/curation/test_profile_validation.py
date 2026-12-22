@@ -45,7 +45,7 @@ async def _always_reachable() -> list[dict[str, Any]]:
 
 
 async def _always_unreachable() -> list[dict[str, Any]]:
-    raise ConnectionError('triton down')
+    raise ConnectionError('The frame engine down')
 
 
 async def _segmenter_ready() -> tuple[str, str | None]:
@@ -363,7 +363,7 @@ def test_detector_config_unreadable_fails_closed_at_activation() -> None:
     assert any(e.code == 'detector_model_unusable' for e in report.errors)
 
 
-def test_triton_unreachable_warns_on_save_errors_on_activation() -> None:
+def test_frame_engine_unreachable_warns_on_save_errors_on_activation() -> None:
     body = _body(detector_model='my_detector')
     report = _run(validate_profile(None, body, get_repository_index=_always_unreachable))
     assert any(w.code == 'frame_engine_unreachable' for w in report.warnings)

@@ -131,19 +131,19 @@ def near_dup_full_build_tick() -> None:
 
 @app.task(name='op.periodic.serving_inventory', **_TICK)
 def serving_inventory_tick() -> None:
-    """Record what each Triton server of the active serving profile reports."""
+    """Record what each frame engine of the active serving profile reports."""
     run_periodic('serving_inventory', serving_inventory.tick())
 
 
 @app.task(name='op.periodic.reload_promoted', **_TICK)
 def reload_promoted_tick() -> None:
-    """Re-load promoted models that Triton lost in a restart."""
+    """Re-load promoted models that frame engine lost in a restart."""
     run_periodic('reload_promoted', reload_promoted.tick())
 
 
 @app.task(name='op.periodic.model_idle_unload', **_TICK)
 def model_idle_unload_tick() -> None:
-    """Unload the base models of Triton that have been idle past the limit."""
+    """Unload the base models of the frame engine that have been idle past the limit."""
     run_periodic('model_idle_unload', model_idle_unload.tick())
 
 

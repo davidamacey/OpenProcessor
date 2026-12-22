@@ -19,7 +19,7 @@ from _region_profile_fixture import reset_registered_profiles
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.class_registry import ClassRegistryFile, RegistryClassEntry
 from src.services.models import detector_catalogue as catalogue_module
 from src.services.models.detector_catalogue import (
@@ -71,7 +71,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
 
     monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setenv('OP_VIDEO_OBJECT_MODEL', DEFAULT)
-    monkeypatch.setattr(TritonModelConfig, 'YOLO_MODEL', 'photo_default')
+    monkeypatch.setattr(ServedModels, 'YOLO_MODEL', 'photo_default')
     clear_class_name_cache()
     reset_config_stores()
     mark_config_store_loaded()

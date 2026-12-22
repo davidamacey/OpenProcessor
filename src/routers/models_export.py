@@ -29,9 +29,9 @@ from src.services.models.model_export import (
     MIN_PT_BYTES,
     SOURCE_SUFFIXES,
     ExportWorkerUnavailableError,
+    check_served_name,
     check_source_structure,
-    check_triton_name,
-    generate_triton_name,
+    generate_served_name,
     stage_uploaded_file,
     stored_source,
 )
@@ -149,7 +149,7 @@ async def upload_model(
     await _require_worker()
 
     try:
-        name = generate_triton_name(file.filename or '', served_name)
+        name = generate_served_name(file.filename or '', served_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     async with async_session_factory()() as session:
@@ -206,7 +206,7 @@ async def export_model(
     for status polling.
     """
     try:
-        check_triton_name(model_name)
+        check_served_name(model_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     await _require_worker()

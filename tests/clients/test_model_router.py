@@ -1,4 +1,4 @@
-"""The Triton router: fewest outstanding among ready servers, fail closed."""
+"""The frame engine router: fewest outstanding among ready servers, fail closed."""
 
 from __future__ import annotations
 

@@ -229,7 +229,7 @@ class Engine:
 
 class PlantedBoxEngine(Engine):
     """An engine whose one detection is ``box``, as fractions of the detector's square canvas (the
-    fake Triton detector's "box of the network input"): the ingest takes the letterbox of the photo
+    fake frame engine detector's "box of the network input"): the ingest takes the letterbox of the photo
     back out, so a non-square photo sees the box shifted and clipped by its padding."""
 
     def __init__(self, box: tuple[float, float, float, float] = (0.1, 0.1, 0.5, 0.5)) -> None:
@@ -244,20 +244,20 @@ class PlantedBoxEngine(Engine):
 
 
 class DetectionsEngine(Engine):
-    """An engine whose detections are the ones a test sets, at any time, on a fake Triton pool
-    (``triton.detections``: fractions of the ``net`` pixel network input)."""
+    """An engine whose detections are the ones a test sets, at any time, on a fake model pool
+    (``frame_engine.detections``: fractions of the ``net`` pixel network input)."""
 
-    def __init__(self, triton: Any, net: int) -> None:
+    def __init__(self, model_server: Any, net: int) -> None:
         super().__init__('ok', {})
         self.read_sizes = True
-        self.triton = triton
+        self.model_server = model_server
         self.net = net
 
     async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> _Result:
         self.detections = np.array(
             [
                 [x1 * self.net, y1 * self.net, x2 * self.net, y2 * self.net, score, cls]
-                for x1, y1, x2, y2, score, cls in self.triton.detections
+                for x1, y1, x2, y2, score, cls in self.model_server.detections
             ],
             np.float32,
         ).reshape(-1, 6)
@@ -265,22 +265,22 @@ class DetectionsEngine(Engine):
 
 
 def engine_service(tmp_path: Any, *, status: str = 'ok', **service_kwargs: Any):
-    """``(service, triton, engine, sizes)``: the ingest service with the engine on."""
-    svc, triton = _make_service(**service_kwargs)
+    """``(service, the frame engine, engine, sizes)``: the ingest service with the engine on."""
+    svc, model_server = _make_service(**service_kwargs)
     sizes: dict[bytes, tuple[int, int]] = {}
     engine = Engine(status, sizes)
     svc.frame_engine = engine
-    triton.loaded = []
+    model_server.loaded = []
 
     async def is_model_ready(model: str) -> bool:
-        return model in triton.loaded
+        return model in model_server.loaded
 
     async def load_model(model: str) -> None:
-        triton.loaded.append(model)
+        model_server.loaded.append(model)
 
-    triton.is_model_ready = is_model_ready
-    triton.load_model = load_model
-    return svc, triton, engine, sizes
+    model_server.is_model_ready = is_model_ready
+    model_server.load_model = load_model
+    return svc, model_server, engine, sizes
 
 
 def register(sizes: dict[bytes, tuple[int, int]], data: bytes, size: tuple[int, int]) -> bytes:

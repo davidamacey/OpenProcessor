@@ -1,7 +1,7 @@
 """The words ``GET /models/status`` serves for each card: what its status says, and the next step.
 
 A status id (``not_configured``, ``unprobed``) is for code; a card shows ``status_label``, and
-``kind_label`` names its ``kind`` (``triton``) in words. A card that is not working also says what
+``kind_label`` names its ``kind`` (``frame_engine``) in words. A card that is not working also says what
 to do about it (``next_step``) and, when the step is a page of this app, which one
 (``next_step_path``, a project path such as ``/settings/models``).
 """

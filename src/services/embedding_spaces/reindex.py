@@ -141,7 +141,7 @@ class ReindexIndex(Protocol):
 
 
 class Encoder(Protocol):
-    """Decode each image once and encode the batch on Triton; a document that cannot be decoded
+    """Decode each image once and encode the batch on the frame engine; a document that cannot be decoded
     or encoded is absent from the answer."""
 
     async def encode(

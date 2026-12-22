@@ -26,8 +26,8 @@ from src.services.training.model_promote import ModelPromoter
 from src.services.training.promote_errors import (
     CheckpointNotFoundError,
     EngineBuildError,
+    ModelLoadError,
     PromoteError,
-    TritonLoadError,
 )
 
 
@@ -82,7 +82,7 @@ def status(tmp_path: Path) -> TrainJobStatus:
 
 
 def _promoter(repo: Path) -> ModelPromoter:
-    return ModelPromoter(triton_models_dir=repo)
+    return ModelPromoter(engine_models_dir=repo)
 
 
 async def _promote(repo: Path, status: TrainJobStatus, converter: FakeConverter, **kw: Any) -> Any:
@@ -171,7 +171,7 @@ async def test_an_engine_that_refuses_the_model_fails_the_promote_and_rolls_it_b
     )
     recorder = FakeRecorder(CLASS_MAP)
 
-    with pytest.raises(TritonLoadError, match='over budget') as err:
+    with pytest.raises(ModelLoadError, match='over budget') as err:
         await _promote(repo, status, FakeConverter(), recorder=recorder)
 
     assert err.value.status_code == 502

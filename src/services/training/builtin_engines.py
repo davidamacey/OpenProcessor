@@ -1,4 +1,4 @@
-"""The shipped Triton models as ready engines in the registry, with their contracts.
+"""The shipped served models as ready engines in the registry, with their contracts.
 
 ``db-migrate`` seeds one ``models`` row (origin ``builtin``, no project) and one ``model_engines``
 row per model the repository ships (research GPU S-1, S-2, S-4), so a consumer reads what an
@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.db.models.training import Model, ModelEngine
 from src.db.repos import models as models_repo
 from src.domain.image_geometry import CROP_FILL
@@ -125,7 +125,7 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         EngineOutputContract(kind='end2end_boxes', shapes=[[300, 6]], dtypes=['fp32']),
     ),
     Shipped(
-        TritonModelConfig.FACE_DETECT_MODEL,
+        ServedModels.FACE_DETECT_MODEL,
         'scrfd',
         'face_detect',
         'fp16',
@@ -157,7 +157,7 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         ),
     ),
     Shipped(
-        TritonModelConfig.ARCFACE_MODEL,
+        ServedModels.ARCFACE_MODEL,
         'arcface',
         'face_embed',
         'fp16',
@@ -174,7 +174,7 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _embedding(512),
     ),
     Shipped(
-        TritonModelConfig.CLIP_IMAGE_MODEL,
+        ServedModels.CLIP_IMAGE_MODEL,
         'mobileclip2',
         'image_embed',
         'fp16',
@@ -191,7 +191,7 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _embedding(512),
     ),
     Shipped(
-        TritonModelConfig.CLIP_TEXT_MODEL,
+        ServedModels.CLIP_TEXT_MODEL,
         'mobileclip2',
         'text_embed',
         'fp16',
@@ -200,7 +200,7 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _embedding(512),
     ),
     Shipped(
-        TritonModelConfig.PE_IMAGE_MODEL,
+        ServedModels.PE_IMAGE_MODEL,
         'pe_core',
         'image_embed',
         'fp16',
@@ -217,15 +217,15 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _embedding(1024),
     ),
     Shipped(
-        TritonModelConfig.PE_CROP_MODEL,
+        ServedModels.PE_CROP_MODEL,
         'pe_core',
         'image_embed',
         'fp16',
-        TritonModelConfig.PE_CROP_SIZE,
+        ServedModels.PE_CROP_SIZE,
         EngineInputContract(
             dtype='uint8',
             layout='NCHW',
-            size=(TritonModelConfig.PE_CROP_SIZE, TritonModelConfig.PE_CROP_SIZE),
+            size=(ServedModels.PE_CROP_SIZE, ServedModels.PE_CROP_SIZE),
             color='RGB',
             normalize='in_graph',
             resize='letterbox',
@@ -235,7 +235,7 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         _embedding(1024),
     ),
     Shipped(
-        TritonModelConfig.PE_TEXT_MODEL,
+        ServedModels.PE_TEXT_MODEL,
         'pe_core',
         'text_embed',
         'fp32',
@@ -276,12 +276,10 @@ _BY_NAME = {shipped.name: shipped for shipped in _FP32_BUILDS}
 SHIPPED: tuple[Shipped, ...] = (
     *_FP32_BUILDS,
     _uint8_build(
-        _BY_NAME[TritonModelConfig.FACE_DETECT_MODEL],
-        f'{TritonModelConfig.FACE_DETECT_MODEL}_uint8',
+        _BY_NAME[ServedModels.FACE_DETECT_MODEL],
+        f'{ServedModels.FACE_DETECT_MODEL}_uint8',
     ),
-    _uint8_build(
-        _BY_NAME[TritonModelConfig.ARCFACE_MODEL], f'{TritonModelConfig.ARCFACE_MODEL}_uint8'
-    ),
+    _uint8_build(_BY_NAME[ServedModels.ARCFACE_MODEL], f'{ServedModels.ARCFACE_MODEL}_uint8'),
     # The OCR models are built only as uint8 (BGR, the normalisation in the graph).
     Shipped(
         'paddleocr_det_trt_uint8',
@@ -367,7 +365,7 @@ def _dump(contract: BaseModel) -> Any:
 
 
 def seed_builtin_engines(session: Session, models_dir: Path = MODELS_DIR) -> list[str]:
-    """Insert the missing builtin model and engine rows; return the Triton names inserted.
+    """Insert the missing builtin model and engine rows; return the frame engine names inserted.
 
     Runs inside the caller's deployment transaction and never commits. Re-running inserts
     nothing; a row is never rewritten, so a measured value survives a later seed. A model whose

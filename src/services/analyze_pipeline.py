@@ -16,7 +16,7 @@ import numpy as np
 from pydantic import ValidationError
 
 from src.config.faces import faces_enabled
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.exceptions import RequestRejectedError
 from src.domain.processing_plan import Branch, PlanError, PlanRequest, RouteKey
 from src.schemas.analyze import (
@@ -31,7 +31,7 @@ from src.schemas.analyze import (
 from src.schemas.detection import ImageMetadata
 from src.services import engine_inference
 from src.services.engine_inference import UnknownClassError
-from src.utils.affine import format_detections_from_triton
+from src.utils.affine import format_detections
 
 
 if TYPE_CHECKING:
@@ -179,7 +179,7 @@ def detections_from_yolo(
     engine row) is attached by each detection's own row."""
     if detection.get('num_dets', 0) == 0:
         return []
-    formatted = format_detections_from_triton(detection, model_name=TritonModelConfig.YOLO_MODEL)
+    formatted = format_detections(detection, model_name=ServedModels.YOLO_MODEL)
     return [
         DetectionResult(
             box=[det['x1'], det['y1'], det['x2'], det['y2']],

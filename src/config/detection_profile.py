@@ -1,4 +1,4 @@
-"""Detection-cascade heuristics and Triton model wiring, as data.
+"""Detection-cascade heuristics and served model wiring, as data.
 
 Replaces hardcoded per-domain constants in the detection cascade and
 verification modules (see ``docs/design/curation_design_rationale.md``
@@ -51,7 +51,7 @@ TEXT_VOTE_BASES: tuple[str, ...] = ('near_dup', 'capture_window')
 
 @dataclass(frozen=True)
 class DetectionProfile:
-    """Aspect/area heuristics and Triton model identity for one region type.
+    """Aspect/area heuristics and served model identity for one region type.
 
     ``text_pattern`` is a plain ``str``, not a compiled ``re.Pattern`` —
     a frozen dataclass holding a compiled pattern is not cleanly

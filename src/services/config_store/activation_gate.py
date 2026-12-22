@@ -88,7 +88,7 @@ async def run_activation_gate(
     project's own config store -- e.g. project clone checking whether
     the SOURCE project's activated pack/profile would still pass
     ``for_activation`` validation in the TARGET project's context
-    (detector-sharing, class registry, Triton reachability all differ
+    (detector-sharing, class registry, the frame engine reachability all differ
     per project) -- ``name``/``revision`` resolve nothing there; the
     caller must already have the body from the source project's own
     store.
@@ -214,9 +214,9 @@ async def _run_ingest_profile_gate(
     name: str, revision: int | None, *, force: bool, body: dict[str, Any] | None
 ) -> ValidationReport:
     """The ``for_activation`` gate of an ingest profile: its body must validate
-    and its models must be servable on Triton. ``force`` bypasses only a Triton
+    and its models must be servable on the frame engine. ``force`` bypasses only a frame engine
     outage; a model that is not ready or lacks the outputs never activates."""
-    from src.app.resources import get_async_triton_pool
+    from src.app.resources import get_async_model_pool
     from src.services.config_store.ingest_profile_validation import (
         BYPASSABLE_CODES,
         validate_ingest_profile,
@@ -234,7 +234,7 @@ async def _run_ingest_profile_gate(
             raise rejection(403, 'read_only', f'{name!r} is a template; clone it first')
         body = record.body
     report = await validate_ingest_profile(
-        name, body, for_activation=True, pool_provider=get_async_triton_pool
+        name, body, for_activation=True, pool_provider=get_async_model_pool
     )
     blocking = [e for e in report.errors if not (force and e.code in BYPASSABLE_CODES)]
     if blocking:

@@ -1,11 +1,11 @@
 """`GET /curation/models/status` must probe the segmenter as its own HTTP
-service, not as a Triton model.
+service, not as a served model.
 
 Bug: the segmenter entry's name comes from
 ``DetectionProfile.segmenter_name`` (e.g. ``sam3``), but it lives at its
-own HTTP service (``OP_SEGMENTER_URL``), never on Triton. The old roster
-builder ran every entry through ``_build_triton_entry`` (looking it up in
-Triton's ``/v2/repository/index``), so a healthy segmenter always
+own HTTP service (``OP_SEGMENTER_URL``), never on the frame engine. The old roster
+builder ran every entry through ``_build_served_entry`` (looking it up in
+the frame engine's ``/v2/repository/index``), so a healthy segmenter always
 reported ``not_ready`` since it never appears in that index.
 
 These tests exercise ``build_segmenter_entry``/``_segmenter_health``
@@ -163,18 +163,18 @@ async def test_no_url_configured_reports_not_configured(monkeypatch: pytest.Monk
 
 
 @pytest.mark.usefixtures('vlm_env_active')
-async def test_models_status_routes_segmenter_to_external_not_triton(
+async def test_models_status_routes_segmenter_to_external_not_frame_engine(
     monkeypatch: pytest.MonkeyPatch,
     reference_region_profile: None,
 ) -> None:
     """Full `models_status()` wiring: the segmenter entry must be built as
-    `kind='external'` via its own `/health`, never as a Triton entry keyed
-    off Triton's `/v2/repository/index` -- even though it's part of the
+    `kind='external'` via its own `/health`, never as a frame engine entry keyed
+    off the frame engine's `/v2/repository/index` -- even though it's part of the
     `_core_models()` roster returned by `DetectionProfile`.
 
     Regression check for the bug: before the fix, the segmenter's name
-    ('sam3', from license_plate.json) was run through `_build_triton_entry`
-    and, since Triton never lists it, always came back `kind='frame_engine'`,
+    ('sam3', from license_plate.json) was run through `_build_served_entry`
+    and, since the frame engine never lists it, always came back `kind='frame_engine'`,
     `status='not_ready'` regardless of the segmenter's real health.
     """
     import src.routers.curation.models as models_mod
@@ -188,10 +188,10 @@ async def test_models_status_routes_segmenter_to_external_not_triton(
         if request.url.host == 'segmenter':
             segmenter_calls.append(request.url.path)
             return httpx.Response(200, json={'status': 'healthy', 'model': 'sam3', 'loaded': True})
-        # Triton's own repository-index / metrics calls -- simulate Triton
+        # the frame engine's own repository-index / metrics calls -- simulate the frame engine
         # unreachable; irrelevant to this test, which only cares that the
         # segmenter entry doesn't come from this path.
-        raise httpx.ConnectError('triton down', request=request)
+        raise httpx.ConnectError('The frame engine down', request=request)
 
     _patch_async_client(monkeypatch, models_mod, handler)
 
@@ -205,12 +205,12 @@ async def test_models_status_routes_segmenter_to_external_not_triton(
     assert segmenter_entry['last_error'] is None
     assert segmenter_entry['unloadable'] is False
     # Exactly one /health probe -- the segmenter is never looked up by name
-    # in Triton's /v2/repository/index (that single call happens for the
+    # in the frame engine's /v2/repository/index (that single call happens for the
     # rest of the roster and never mentions the segmenter at all).
     assert segmenter_calls == ['/health']
 
     # The VLM entry is also `kind='external'` -- exclude it too so the
-    # "everything else is Triton" check below isn't confused by it. With
+    # "everything else is the frame engine" check below isn't confused by it. With
     # no OP_VLM_URL configured its health probe fails fast (no network
     # call), so it's still 'unavailable' regardless.
     vlm_name = 'env'  # the vlm_env_active endpoint's registry name
@@ -218,9 +218,9 @@ async def test_models_status_routes_segmenter_to_external_not_triton(
     assert models_by_name[vlm_name]['unloadable'] is False
 
     # Every other roster entry (region detector, OCR det/rec, CLIP, PE
-    # encoder) is a real Triton entry and, with Triton unreachable here,
+    # encoder) is a real frame engine entry and, with the frame engine unreachable here,
     # reports 'unavailable' -- confirming the mock wiring actually
-    # exercised the Triton path for non-segmenter models.
+    # exercised the frame engine path for non-segmenter models.
     other_entries = [m for m in result['models'] if m['name'] not in ('sam3', vlm_name)]
     assert other_entries
     assert all(m['kind'] == 'frame_engine' for m in other_entries)

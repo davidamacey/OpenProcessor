@@ -162,7 +162,7 @@ async def test_read_manifest_rewrites_eval_and_mlflow_url(monkeypatch: pytest.Mo
     )
 
 
-def test_the_status_serves_a_readable_triton_name(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_status_serves_a_readable_served_name(monkeypatch: pytest.MonkeyPatch) -> None:
     _patch_cfg(monkeypatch, _FakeCurationConfig())
 
     status = to_status(_row())

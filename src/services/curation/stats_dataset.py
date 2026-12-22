@@ -2,7 +2,7 @@
 
 ``build_dataset_stats`` reads the grouped rows of :mod:`src.db.repos.stats_reads` (exact from the
 ``_now`` views, or grouped over the filtered items) and rolls them up into the fixed wire fields
-Cropwright reads plus the pipeline dashboard fields. The Triton repository listing (for the region
+Cropwright reads plus the pipeline dashboard fields. The model repository listing (for the region
 stall reason) is injected by the caller.
 """
 

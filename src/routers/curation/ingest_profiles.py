@@ -206,7 +206,7 @@ async def get_ingest_profile_schema() -> IngestProfileSchema:
 async def validate_ingest_profile_route(
     body: IngestProfileValidateRequest, for_activation: bool = False
 ) -> IngestProfileValidation:
-    from src.app.resources import get_async_triton_pool
+    from src.app.resources import get_async_model_pool
 
     await get_config_store().refresh()
     report = await validate_ingest_profile(
@@ -214,7 +214,7 @@ async def validate_ingest_profile_route(
         body.body.model_dump(),
         existing_names=all_known_names(),
         for_activation=for_activation,
-        pool_provider=get_async_triton_pool,
+        pool_provider=get_async_model_pool,
     )
     return IngestProfileValidation(**report.model_dump(), **ingest_profile_cost(body.body))
 

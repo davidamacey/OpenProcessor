@@ -7,7 +7,7 @@ it needs live elsewhere:
 * the producer side of the queue (``src.clients.task_queue``), used to send a yielded job's
   message again and to keep the ``op:queued:<id>`` marker honest. The API image installs it from
   ``src/tasks/app.py``; an image that does not install it cannot run a kind that yields.
-* the router's choice of Triton server for a ``gpu_affinity = 'any_card'`` kind (GPU research
+* the router's choice of frame engine for a ``gpu_affinity = 'any_card'`` kind (GPU research
   S-11). Until a router installs one, the handler gets ``None`` and uses its configured server.
 """
 

@@ -311,7 +311,7 @@ async def read_plates(
     """Pass B for a page of photos: read the stored plate boxes with both readers and store the readings.
 
     Raises:
-        OcrUnavailableError: the engine or Triton is down; nothing of the page is written.
+        OcrUnavailableError: the engine or the frame engine is down; nothing of the page is written.
         DerivedBusyError: the engine is busy; the page is retried, not judged on a missing picture.
     """
     async with ctx.session() as session:

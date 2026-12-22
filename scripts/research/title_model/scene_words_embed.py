@@ -3,13 +3,13 @@
     python -m scripts.research.title_model.scene_words_embed embed --encoder mobileclip2_s2 \\
         --api-url http://127.0.0.1:4603 --out vectors_mobileclip2_s2.npz
     python -m scripts.research.title_model.scene_words_embed embed --encoder pe_core_l14_336 \\
-        --frame-engine-url 127.0.0.1:4600 --out vectors_pe_core_l14_336.npz
+        --frame-engine-url frame-engine:8001 --out vectors_pe_core_l14_336.npz
     python -m scripts.research.title_model.scene_words_embed score --vectors V.npz --out result.json
     python -m scripts.research.title_model.scene_words_embed timing --vectors V.npz --out timing.json
     python -m scripts.research.title_model.scene_words_embed dryrun --out dryrun.json
 
 MobileCLIP2-S2 vectors come from ``POST /embed/image`` and ``POST /embed/text`` of the product API. The
-``/embed/*`` routes serve MobileCLIP only, so PE-Core-L14-336 is read from the product's Triton models
+``/embed/*`` routes serve MobileCLIP only, so PE-Core-L14-336 is read from the product's served models
 ``pe_image_encoder`` and ``pe_text_encoder`` with the product's whole-frame preprocessing
 (``scripts/bench/pe_preprocess.py``) and the PE tokenizer of the pinned ``perception_models``.
 Run from the repository root.
@@ -28,15 +28,15 @@ import numpy as np
 
 from scripts.lib import api_auth
 from scripts.research.title_model import memories as mem, score
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 HTTP_TIMEOUT_S = 60.0
 PE_TEXT_CONTEXT = 32
 PRECISION = 0.90
 ENCODERS = {
-    'mobileclip2_s2': (TritonModelConfig.CLIP_IMAGE_MODEL, TritonModelConfig.CLIP_TEXT_MODEL),
-    'pe_core_l14_336': (TritonModelConfig.PE_IMAGE_MODEL, TritonModelConfig.PE_TEXT_MODEL),
+    'mobileclip2_s2': (ServedModels.CLIP_IMAGE_MODEL, ServedModels.CLIP_TEXT_MODEL),
+    'pe_core_l14_336': (ServedModels.PE_IMAGE_MODEL, ServedModels.PE_TEXT_MODEL),
 }
 
 
@@ -114,7 +114,7 @@ class MobileClipClient:
 
 
 class PeClient:
-    """PE-Core-L14-336 through Triton's ``pe_image_encoder`` and ``pe_text_encoder``."""
+    """PE-Core-L14-336 through the frame engine's ``pe_image_encoder`` and ``pe_text_encoder``."""
 
     def __init__(self, frame_engine_url: str) -> None:
         import tritonclient.http as httpclient
@@ -135,7 +135,7 @@ class PeClient:
         inp = self.mod.InferInput('images', [1, 3, 336, 336], 'UINT8')
         inp.set_data_from_numpy(chw[None])
         res = self.client.infer(
-            TritonModelConfig.PE_IMAGE_MODEL,
+            ServedModels.PE_IMAGE_MODEL,
             [inp],
             outputs=[self.mod.InferRequestedOutput('image_embeddings')],
         )
@@ -146,7 +146,7 @@ class PeClient:
         inp = self.mod.InferInput('text_tokens', list(tokens.shape), 'INT64')
         inp.set_data_from_numpy(tokens)
         res = self.client.infer(
-            TritonModelConfig.PE_TEXT_MODEL,
+            ServedModels.PE_TEXT_MODEL,
             [inp],
             outputs=[self.mod.InferRequestedOutput('text_embeddings')],
         )

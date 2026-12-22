@@ -81,7 +81,7 @@ def test_every_base_image_is_pinned_by_digest(rel: str) -> None:
         if ref in stage_names or ref == 'scratch':
             pass
         else:
-            # An ARG-built reference is pinned by a sha256 ARG default (hardened triton).
+            # An ARG-built reference is pinned by a sha256 ARG default (hardened the frame engine).
             expanded = ref
             for name, default in re.findall(
                 r'^ARG (\w+)=(\S+)$', (REPO_ROOT / rel).read_text(), re.M

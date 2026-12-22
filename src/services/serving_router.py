@@ -1,4 +1,4 @@
-"""Build the per-process Triton router from the active serving profile and its reports.
+"""Build the per-process the frame engine router from the active serving profile and its reports.
 
 The servers come from the active ``serving_profile`` (``src/services/config_store/research_kinds.py``);
 without one the router is the single default server, exactly the behaviour before routing. Which

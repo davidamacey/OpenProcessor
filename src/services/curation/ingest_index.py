@@ -138,7 +138,7 @@ from src.services.near_duplicates.pending import enqueue_pending
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
 from src.services.source_backfill.capture import capture_analyser
-from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.retry import MODEL_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
 
 
@@ -253,7 +253,7 @@ async def embed_items(
     try:
         for i in wanted:
             items[i].pe_embedding = crops.crop_embedding(items[i])
-    except TRITON_CALL_ERRORS as exc:
+    except MODEL_CALL_ERRORS as exc:
         logger.warning('ingest_embed_crops_failed', path=image_path, error=str(exc))
     for i in wanted:
         items[i].embedding_state = EMBEDDED if items[i].pe_embedding is not None else FAILED
@@ -266,7 +266,7 @@ async def _whole_frame_vector(service: CurationIngestService, ctx: ImageContext)
         return None
     try:
         return ctx.require_frame().whole_embedding
-    except TRITON_CALL_ERRORS as exc:
+    except MODEL_CALL_ERRORS as exc:
         logger.warning('ingest_embed_whole_frame_failed', path=ctx.image_path, error=str(exc))
         return None
 

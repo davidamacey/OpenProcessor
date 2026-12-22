@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 
 def _promoter(models_dir: Path) -> ModelPromoter:
-    return ModelPromoter(triton_models_dir=models_dir)
+    return ModelPromoter(engine_models_dir=models_dir)
 
 
 WEIGHTS_BYTES = b'FAKE-WEIGHTS'

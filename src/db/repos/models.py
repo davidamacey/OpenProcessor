@@ -1,7 +1,7 @@
 """Models, promotions, shares and engines: the model registry in PostgreSQL.
 
 Every function takes the caller's session inside the caller's ``project_tx`` or ``deployment_tx``
-and never commits. A promote is one transaction: the previous live promotion of the Triton model
+and never commits. A promote is one transaction: the previous live promotion of the served model
 name gets ``superseded_at`` and the new one is inserted, so the partial unique index
 ``uq_promotions_live`` never sees two live rows. Two promotes of one name serialise on a
 transaction-scoped advisory lock keyed by the name
@@ -97,7 +97,7 @@ class LiveModel:
 
 
 class LivePromotionConflictError(RuntimeError):
-    """Another project holds the live promotion of this Triton model name."""
+    """Another project holds the live promotion of this served model name."""
 
     def __init__(self, served_name: str) -> None:
         super().__init__(f'a live promotion of {served_name!r} already exists')
@@ -280,7 +280,7 @@ async def get_live(session: AsyncSession, served_name: str) -> LiveModel | None:
 async def list_live(
     session: AsyncSession, *, owner_project_id: uuid.UUID | None = None
 ) -> list[LiveModel]:
-    """Every live promotion (of one owner when given), by Triton name."""
+    """Every live promotion (of one owner when given), by the frame engine name."""
     stmt = _live_select().order_by(Promotion.served_name)
     if owner_project_id is not None:
         stmt = stmt.where(Promotion.project_id == owner_project_id)
@@ -304,7 +304,7 @@ async def list_live_shares(
     session: AsyncSession, owner_project_id: uuid.UUID
 ) -> list[tuple[LiveModel, str]]:
     """One row per share of a live promotion the owner holds: the model and the consumer's slug,
-    by Triton name then slug. Models that are not shared are absent."""
+    by the frame engine name then slug. Models that are not shared are absent."""
     consumer = aliased(Project)
     stmt = (
         _live_select()

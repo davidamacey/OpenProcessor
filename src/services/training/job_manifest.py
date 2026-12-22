@@ -93,7 +93,7 @@ async def stamp_manifest_promotion(
     force_used: bool = False,
     gate_report: dict[str, Any] | None = None,
 ) -> bool:
-    """Set ``manifest.promoted_to`` after a successful Triton handoff.
+    """Set ``manifest.promoted_to`` after a successful frame engine handoff.
 
     ``force_used`` + ``gate_report`` record whether the promote gate was bypassed and what it
     found, so a forced promote is traceable from the manifest alone.

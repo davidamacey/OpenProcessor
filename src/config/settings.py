@@ -29,13 +29,13 @@ def _read_version() -> str:
         return '0.0.0'
 
 
-class TritonModelConfig:
+class ServedModels:
     """Model configurations for visual search pipeline."""
 
     # Object Detection — default detector for endpoints that don't pass an
     # explicit model_name. Override via YOLO_MODEL env to switch families
     # (e.g. YOLO_MODEL=yolo26_small_trt); the output-format adapter is
-    # resolved per model from Triton metadata; every family serves the fused
+    # resolved per model from frame engine metadata; every family serves the fused
     # [300, 6] tensor, so any exported engine works interchangeably.
     YOLO_MODEL = env_str('YOLO_MODEL', 'yolov11_small_trt_end2end')
 
@@ -122,7 +122,7 @@ class Settings(BaseSettings):
     # ==========================================================================
     # Model Configurations (class-level, not from env)
     # ==========================================================================
-    models: TritonModelConfig = TritonModelConfig()
+    models: ServedModels = ServedModels()
 
     # A bare `.env` in the repo root configures a locally-run process;
     # docker-compose's own .env handling is separate and only covers vars

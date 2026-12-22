@@ -332,7 +332,7 @@ async def _build_vlm() -> VlmBlock:
 
 
 async def _build_ocr() -> OcrBlock:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
     from src.services.engine_inference import LINE_READER_MODEL
     from src.services.models.model_control import ModelControlService
 
@@ -352,8 +352,8 @@ async def _build_ocr() -> OcrBlock:
 
     return OcrBlock(
         available=bool(repo),
-        det_models=[_entry(TritonModelConfig.OCR_DET_MODEL)],
-        rec_models=[_entry(TritonModelConfig.OCR_REC_MODEL)],
+        det_models=[_entry(ServedModels.OCR_DET_MODEL)],
+        rec_models=[_entry(ServedModels.OCR_REC_MODEL)],
         line_reader_models=[_entry(LINE_READER_MODEL)],
     )
 

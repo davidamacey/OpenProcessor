@@ -21,7 +21,7 @@ from typing import Any, Literal
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
-from src.core.dependencies import AsyncTritonDep
+from src.core.dependencies import AsyncFrameEngineDep
 from src.core.logging import get_logger
 from src.db.schema_check import ProbeFailedError, database_probe
 from src.routers.curation._common import get_class_registry, router
@@ -65,7 +65,7 @@ async def frame_engine_status(frame_engine: Any) -> dict[str, Any]:
     """``{reachable, detail}`` for the shared model client."""
     status: dict[str, Any] = {'reachable': False, 'detail': ''}
     try:
-        # AsyncTritonDep is a single AsyncInferenceServerClient, not the pool.
+        # AsyncFrameEngineDep is a single AsyncInferenceServerClient, not the pool.
         # Both have is_server_live; fall back to is_server_ready.
         if hasattr(frame_engine, 'is_server_live'):
             ok = await frame_engine.is_server_live()
@@ -75,7 +75,7 @@ async def frame_engine_status(frame_engine: Any) -> dict[str, Any]:
             ok = False
         status['reachable'] = bool(ok)
     except Exception as exc:  # health boundary: an unreachable server is the answer, not a 500
-        logger.warning('triton_status_probe_failed', exc_info=True)
+        logger.warning('frame_engine_status_probe_failed', exc_info=True)
         status['detail'] = str(exc)
     return status
 
@@ -155,12 +155,12 @@ async def _probe_vlm(*, scoped: bool) -> dict[str, Any]:
 
 @router.get('/health', response_model=HealthResponse)
 async def curation_health(
-    triton_pool: AsyncTritonDep,
+    model_pool: AsyncFrameEngineDep,
 ) -> HealthResponse:
     """Aggregated health for the bound project: the frame engine + VLM + the project's registry,
     and the database as the floor of ``status``. See the
     module docstring for which keys are project-bound."""
-    frame_engine = await frame_engine_status(triton_pool)
+    frame_engine = await frame_engine_status(model_pool)
 
     database_up = await database_reachable()
 

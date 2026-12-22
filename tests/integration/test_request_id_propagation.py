@@ -6,7 +6,7 @@ middleware must generate one.
 
 Uses the real application object so the middleware wiring itself is under
 test; TestClient is used without its context manager so the lifespan
-(Triton pool, OpenSearch warm-up) never runs.
+(model pool, OpenSearch warm-up) never runs.
 
 This file extends five pre-existing basenames with three checks for the
 curation async pipeline:

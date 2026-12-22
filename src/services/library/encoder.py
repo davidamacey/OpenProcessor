@@ -4,7 +4,7 @@ which models this install has built, and the re-embed between them.
 A library's frame, item and box vectors follow the encoder it chose (the ``encoder`` library setting,
 :mod:`src.services.library.encoder_choice`; the install's ``OP_CORE_ENCODER`` until it chooses).
 :func:`choose` saves a new choice, refused when the encoder is not built on this install, loads its
-Triton models and starts the switch. A library embedded with the other encoder is refused by its
+served models and starts the switch. A library embedded with the other encoder is refused by its
 writers and answers through its old spaces; :func:`re_embed` queues the builds of the chosen
 encoder's spaces (:mod:`src.services.embedding_spaces.switch`) and the library flips to them when
 they are complete. Only the choice is stored; the rest is derived from the spaces and the runs.
@@ -111,7 +111,7 @@ def _state(snap: Snapshot) -> tuple[EncoderState, list[str]]:
 
 def describe(snap: Snapshot, built: list[str] | None) -> LibraryEncoder:
     """The answer for a snapshot: the state and its sentence, the progress while re-embedding.
-    ``built`` is the encoders this install has built (``None``: Triton could not be asked).
+    ``built`` is the encoders this install has built (``None``: the frame engine could not be asked).
 
     Raises:
         EmbeddingSpaceError: the library has no primary frame space (``embedding_space_not_found``).
@@ -177,8 +177,8 @@ def describe(snap: Snapshot, built: list[str] | None) -> LibraryEncoder:
 
 
 async def built_encoders() -> list[str] | None:
-    """The encoders whose Triton models this install has built (listed serving or loadable in the
-    repository index); ``None`` when Triton cannot be asked, never an empty list for an outage."""
+    """The encoders whose served models this install has built (listed serving or loadable in the
+    repository index); ``None`` when the frame engine cannot be asked, never an empty list for an outage."""
     try:
         index = await ModelControlService().get_repository_index()
     except UpstreamError:
@@ -194,11 +194,11 @@ async def status(session: AsyncSession, project_id: uuid.UUID) -> LibraryEncoder
 
 async def _require_built(encoder: core_encoder.CoreEncoder) -> None:
     """Refuse an encoder whose models this install has not built (409 ``encoder_not_built``), or
-    when Triton cannot be asked (503 ``embedding_model_unavailable``: fail closed)."""
+    when the frame engine cannot be asked (503 ``embedding_model_unavailable``: fail closed)."""
     try:
         index = await ModelControlService().get_repository_index()
     except UpstreamError as exc:
-        msg = f'Triton did not answer ({exc.reason}), so the models of {encoder.key} cannot be checked'
+        msg = f'The frame engine did not answer ({exc.reason}), so the models of {encoder.key} cannot be checked'
         raise EmbeddingSpaceError(
             'embedding_model_unavailable', msg, status=503, retry_after=RETRY_AFTER_S
         ) from exc
@@ -223,7 +223,7 @@ async def choose(
 
     The order is the order of what can refuse without leaving anything behind: the built-in
     library (409 ``encoder_fixed``), an encoder this install has not built (409
-    ``encoder_not_built``), its Triton models not loadable now (503, loaded here under
+    ``encoder_not_built``), its served models not loadable now (503, loaded here under
     ``OP_MODEL_ON_DEMAND``), a stale ``expected_revision`` (409 ``revision_conflict``). Then the
     choice is saved and the switch started (:func:`re_embed`'s builds); the second item is whether a
     build was queued now. A refusal of the switch itself (a wanted space still being cleared)

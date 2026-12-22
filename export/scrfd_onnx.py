@@ -172,7 +172,7 @@ def make_batch_dynamic(
     onnx_path: Path, output_path: Path | None = None, *, reuse: bool = False
 ) -> Path:
     """
-    Fix SCRFD ONNX to support dynamic batch dimension with Triton batching.
+    Fix SCRFD ONNX to support dynamic batch dimension with frame engine batching.
 
     Standard InsightFace SCRFD ONNX has two issues preventing batch support:
     1. Transpose uses perm=[2,3,0,1] (puts spatial dims first, batch gets absorbed)
@@ -185,7 +185,7 @@ def make_batch_dynamic(
     4. Sets dynamic batch dimension on input and output tensor specs
 
     Result: outputs go from [N_anchors, D] to [batch, N_anchors, D], enabling
-    Triton's dynamic_batching scheduler.
+    the frame engine's dynamic_batching scheduler.
 
     Args:
         onnx_path: Input ONNX path

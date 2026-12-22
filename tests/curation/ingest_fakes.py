@@ -1,4 +1,4 @@
-"""Fakes shared by the ingest tests: class registry, Triton pool, PE encoder and the service factory."""
+"""Fakes shared by the ingest tests: class registry, model pool, PE encoder and the service factory."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ class FakeClassRegistry:
         return None
 
 
-class FakeTritonPool:
+class FakeModelPool:
     """The model server of an ingest test. Detection runs in the frame engine, so the pool only
     reports its models loaded; ``detections`` (``(x1, y1, x2, y2, score, class_id)``, box
     coordinates as fractions of the network input square) is what the test's fake engine answers
@@ -88,17 +88,17 @@ def _two_class_registry() -> FakeClassRegistry:
 
 def _attach_engine(
     svc: CurationIngestService,
-    triton: FakeTritonPool,
+    model_server: FakeModelPool,
     detections: list[tuple[float, float, float, float, float, int]] | None,
 ) -> None:
     """Every photo of an ingest goes through the frame engine: the fake one answers ``detections``
-    (fractions of the network square, as ``FakeTritonPool`` takes them) for every photo, and
-    Triton has the encoders loaded."""
+    (fractions of the network square, as ``FakeModelPool`` takes them) for every photo, and
+    the frame engine has the encoders loaded."""
     from curation.engine_fakes import DetectionsEngine
 
     if detections is not None:
-        triton.detections = detections
-    svc.frame_engine = DetectionsEngine(triton, PRIMARY_NET)
+        model_server.detections = detections
+    svc.frame_engine = DetectionsEngine(model_server, PRIMARY_NET)
 
     async def is_model_ready(_model: str) -> bool:
         return True
@@ -106,7 +106,7 @@ def _attach_engine(
     async def load_model(_model: str) -> None:
         return None
 
-    loose = cast('Any', triton)
+    loose = cast('Any', model_server)
     loose.is_model_ready = is_model_ready
     loose.load_model = load_model
 
@@ -120,8 +120,8 @@ def _make_service(
     detector_version: str = '1',
     later_profiles: tuple[DetectionProfile, ...] = (),
     kind: Literal['library', 'workspace'] | None = None,
-) -> tuple[CurationIngestService, FakeTritonPool]:
-    triton = FakeTritonPool(
+) -> tuple[CurationIngestService, FakeModelPool]:
+    model_server = FakeModelPool(
         detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)],
     )
     reg = registry or FakeClassRegistry([_FakeClassEntry(1, 'widget')])
@@ -136,7 +136,7 @@ def _make_service(
         batch_limit=batch_limit,
     )
     svc = CurationIngestService(
-        triton_pool=triton,
+        model_pool=model_server,
         registry=cast('Any', reg),
         profile=profile,
         later_profiles=later_profiles,
@@ -144,8 +144,8 @@ def _make_service(
         config=CurationConfig(),
         recipe=bound_recipe(kind=kind),
     )
-    _attach_engine(svc, triton, detections)
-    return svc, triton
+    _attach_engine(svc, model_server, detections)
+    return svc, model_server
 
 
 def bound_recipe(

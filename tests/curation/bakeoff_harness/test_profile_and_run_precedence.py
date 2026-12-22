@@ -117,7 +117,7 @@ def test_run_v2_flags_parse_json() -> None:
             _resolve('--dataset', '/x', removed, '0')
 
 
-def test_run_triton_requires_a_model() -> None:
+def test_run_frame_engine_requires_a_model() -> None:
     with pytest.raises(SystemExit, match='frame_engine'):
         _resolve('--backend', 'frame_engine', '--dataset', '/x')
     args, _ = _resolve('--backend', 'frame_engine', '--served-model', 'my_det')

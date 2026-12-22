@@ -1,4 +1,4 @@
-"""A promoted (or core-pipeline) Triton model's own class names, and how
+"""A promoted (or core-pipeline) served model's own class names, and how
 they map onto a project's class registry (projects_plan.md §5.5, owner
 D1: cross-project model sharing and class numbering).
 
@@ -53,7 +53,7 @@ class ModelClassMapping:
 
 
 async def owned_model_names(slug: str) -> list[str]:
-    """Every Triton model ``slug`` owns (its live promotions), private and shared alike. The one
+    """Every served model ``slug`` owns (its live promotions), private and shared alike. The one
     ownership enumeration: project delete (unload) and ``/stats`` (``promoted_models``) both
     read it."""
     return await model_registry.owned_names(slug)

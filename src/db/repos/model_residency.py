@@ -1,4 +1,4 @@
-"""The idle-unload markers of Triton's models: ``deployment_settings('model_residency')``.
+"""The idle-unload markers of the frame engine's models: ``deployment_settings('model_residency')``.
 
 One row whose jsonb value maps a model name to ``{since, count}`` (``src/services/models/idle_unload.py``). Every
 function takes the caller's sync ``Session`` inside a deployment transaction and never commits. Only the idle-unload

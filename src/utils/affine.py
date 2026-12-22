@@ -162,7 +162,7 @@ COCO_CLASSES = {
 }
 
 
-def format_detections_from_triton(result: dict, model_name: str | None = None) -> list:
+def format_detections(result: dict, model_name: str | None = None) -> list:
     """
     Format fused-detector detections with original-image-normalized coordinates.
 
@@ -178,7 +178,7 @@ def format_detections_from_triton(result: dict, model_name: str | None = None) -
             - orig_shape: (height, width) optional
             - scale: float optional
             - padding: (pad_x, pad_y) optional
-        model_name: Which Triton model produced ``result`` -- resolves
+        model_name: Which served model produced ``result`` -- resolves
             ``class_name`` from that model's own labels (see
             :mod:`src.utils.class_names`) instead of always assuming the
             stock 80-class COCO vocabulary. ``None`` keeps the historical

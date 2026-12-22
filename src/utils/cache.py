@@ -1,7 +1,7 @@
 """
 Caching Utilities for Performance Optimization
 
-Provides in-memory caching for embeddings to reduce Triton inference calls.
+Provides in-memory caching for embeddings to reduce model inference calls.
 
 Key Features:
 - LRU cache for image embeddings

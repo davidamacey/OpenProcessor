@@ -174,7 +174,7 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     curation_config_mod.base_curation_config.cache_clear()
     monkeypatch.delenv('OP_VLM_EXTERNAL_POLICY', raising=False)
 
-    # A reachable Triton with an empty repository: an unreachable one is a typed UpstreamError
+    # A reachable frame engine with an empty repository: an unreachable one is a typed UpstreamError
     # (an outage is not an empty repository), and the vocabulary routes now let it through.
     async def empty_repository_index(_self: Any) -> list[dict[str, Any]]:
         return []

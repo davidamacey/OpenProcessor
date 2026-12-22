@@ -94,8 +94,8 @@ async def test_model_inference(
     served_name = model_dir.name if model_dir is not None else model_name
 
     # Verify model exists and is loaded
-    triton = ModelControlService()
-    models = await triton.get_repository_index()
+    frame_engine = ModelControlService()
+    models = await frame_engine.get_repository_index()
     model_found = False
     model_ready = False
 

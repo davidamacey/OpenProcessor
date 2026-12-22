@@ -1,4 +1,4 @@
-"""The ``/ingest_profiles*`` config axis: CRUD lifecycle, validation, the Triton
+"""The ``/ingest_profiles*`` config axis: CRUD lifecycle, validation, the frame engine
 activation gate, rollback, clone, schema."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def _reset_caches():
 @pytest.fixture
 def pool(monkeypatch: pytest.MonkeyPatch) -> Pool:
     fake_pool = Pool()
-    monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: fake_pool)
+    monkeypatch.setattr('src.app.resources.get_async_model_pool', lambda: fake_pool)
     return fake_pool
 
 
@@ -157,7 +157,7 @@ def test_a_pool_that_cannot_be_reached_blocks_activation_unless_forced(
         msg = 'no pool'
         raise RuntimeError(msg)
 
-    monkeypatch.setattr('src.app.resources.get_async_triton_pool', _down)
+    monkeypatch.setattr('src.app.resources.get_async_model_pool', _down)
     client.post(PREFIX, json={'name': 'birds', 'body': body()})
     r = client.post(f'{PREFIX}/birds/activate', json={})
     assert r.status_code == 422

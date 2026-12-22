@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from src.config.curation_accessors import get_curation_config
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.config.video_engine import video_object_model
 from src.db.repos import model_uploads
 from src.db.session import async_session_factory, deployment_tx
@@ -110,7 +110,7 @@ async def _candidates(include_shared: bool, default: str) -> list[_Candidate]:
     """Every allowed name with its source, the video default first, then by name."""
     settings_names = (
         default,
-        TritonModelConfig.YOLO_MODEL,
+        ServedModels.YOLO_MODEL,
         *(p.detector_model for p in project_ingest_profiles().detectors if p.detector_model),
     )
     found: dict[str, _Candidate] = {n: _Candidate(n, 'shipped') for n in settings_names}

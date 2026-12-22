@@ -1,4 +1,4 @@
-"""``op.periodic.model_idle_unload``: unload the base models of Triton that nobody has called for a while.
+"""``op.periodic.model_idle_unload``: unload the base models of the frame engine that nobody has called for a while.
 
 Scheduled every 60 s only under ``OP_MODEL_ON_DEMAND=true`` with ``OP_MODEL_IDLE_UNLOAD_S`` above 0
 (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
@@ -10,7 +10,7 @@ A model that any project's active region profile names as its detector is never 
 both a base model and a region detector); a stored profile that no longer decodes stops the pass, as it stops a
 model delete.
 
-``OP_MODEL_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
+``OP_MODEL_PRELOAD`` unset means the frame engine loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
 
 On the home footprints the same tick first runs the home GPU sequencer
@@ -43,8 +43,8 @@ from src.services.periodic.runner import tick_lock
 logger = get_logger(__name__)
 
 
-class _Triton:
-    """Triton's repository index, statistics and model control as the pass asks for them."""
+class _ModelServer:
+    """The frame engine's repository index, statistics and model control as the pass asks for them."""
 
     def __init__(self) -> None:
         self._control = ModelControlService()
@@ -99,10 +99,10 @@ async def tick() -> dict[str, Any]:
     if preloaded is None:
         logger.warning('model_idle_unload_refused', reason='OP_MODEL_PRELOAD is not set')
         return {'skipped': 'OP_MODEL_PRELOAD is not set, so the resident models are not known'}
-    triton = _Triton()
+    frame_engine = _ModelServer()
     result: dict[str, Any] = {}
     if sequencer:
-        served = await home_sequencer.serve(triton, preloaded=preloaded)
+        served = await home_sequencer.serve(frame_engine, preloaded=preloaded)
         result['sequencer'] = served
         if served.get('claims') or served.get('skipped'):
             return result  # a claim holds the card (or the lock): the idle clock waits
@@ -117,7 +117,7 @@ async def tick() -> dict[str, Any]:
         if not held:
             return {**result, 'skipped': 'busy'}
         report = await rules.run_pass(
-            triton,
+            frame_engine,
             _DatabaseMarkers(),
             preloaded=preloaded,
             idle_s=idle_s,

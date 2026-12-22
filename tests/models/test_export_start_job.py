@@ -1,6 +1,6 @@
 """Upload and export start a ``model_export`` job: one row, one message, one job per model name.
 
-The kind is exclusive per Triton model name (02b section 2.1), so a second start of the same name
+The kind is exclusive per served model name (02b section 2.1), so a second start of the same name
 while one is active answers 409 ``job_busy``; a missing ``gpu_export`` consumer answers 503.
 """
 

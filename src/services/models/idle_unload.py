@@ -1,35 +1,35 @@
 """Idle unload: free the GPU memory of a base model nobody has called for a while.
 
-Under ``OP_MODEL_ON_DEMAND=true`` a model Triton did not preload loads when a client is about to call
+Under ``OP_MODEL_ON_DEMAND=true`` a model the frame engine did not preload loads when a client is about to call
 it (``src/clients/model_residency.py``), so a footprint with a small card can keep fewer models resident.
 This is the other half, the one Immich's ``MACHINE_LEARNING_MODEL_TTL`` is for the model server: a model
 that has been idle for ``OP_MODEL_IDLE_UNLOAD_S`` is unloaded through the model control API of the server that serves it
-(Triton ``POST /v2/repository/models/<name>/unload``, "Model Management" in Triton's user guide; the frame engine's
-``RepositoryModelUnload`` for a native family, ``src/clients/model_server.py``), and the next
-call loads it again.
+(``POST /v2/repository/models/<name>/unload``, "Model Management" in the KServe v2 server's user guide;
+``RepositoryModelUnload`` for a native family, ``src/clients/model_server.py``), and the next call loads it
+again.
 
 **It acts only on an explicit allow-list** (:data:`BASE_MODELS`, the models the installer exports), never on
 "every model that is READY and not preloaded". A promoted project model and a region-detector model that a
 person trained are not on it, so they are never unloaded here, whatever their state; the models of
 ``OP_MODEL_PRELOAD`` are never unloaded either.
 
-**Idle has two clocks.** Triton's statistics extension reports ``last_inference`` per model, but a model that
+**Idle has two clocks.** The frame engine's statistics extension reports ``last_inference`` per model, but a model that
 was loaded and never called reports none. So a "loaded since" marker is kept: the first pass that sees an
 allow-list model READY records the time and the model's ``inference_count``, and the idle time of a model is
 ``now - max(last_inference, loaded_since)``. A model is unloaded only when that is past the limit and its
 ``inference_count`` is the one the previous pass recorded (the quiet check: a model that served a call since
 the last pass is kept). The marker is rewritten only when an entry is new, removed or its count changed.
 
-The Triton client and the marker store are injected, so the pass is a function of what they answer. An
+The model client and the marker store are injected, so the pass is a function of what they answer. An
 unload that fails is not hidden: the pass finishes the other models, keeps the marker of the one that failed
 and raises :class:`IdleUnloadError` with every failure.
 
 **Claim actions (the home GPU sequencer).** On ``tiny`` and ``small`` a GPU job (train, probe, bake-off, render)
-shares the one card with Triton, so while a claim runs :func:`serve_claims` takes every allow-list model off it,
+shares the one card with the frame engine, so while a claim runs :func:`serve_claims` takes every allow-list model off it,
 the preloaded ones too, except what the claim needs (the models of a promoted project are not on the list and are
 never touched). When the claims end it loads the preload list again; a model that was not preloaded comes back on
 the next call, as after an idle unload. The caller (``src/services/periodic/home_sequencer.py``) holds the
-queues, records the confirmation and takes the advisory lock; this module only talks to Triton.
+queues, records the confirmation and takes the advisory lock; this module only talks to the frame engine.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ from src.config.faces import (
     FRAME_ENGINE_FACE_LANDMARKER,
     FRAME_ENGINE_FACE_RECOGNISER,
 )
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 if TYPE_CHECKING:
@@ -58,21 +58,21 @@ BASE_MODELS: frozenset[str] = frozenset(
     {
         'plate_detector',
         'plate_reader',
-        TritonModelConfig.POSE_MODEL,
+        ServedModels.POSE_MODEL,
         'yolov11_small_trt_end2end',
-        TritonModelConfig.CLIP_IMAGE_MODEL,
-        TritonModelConfig.CLIP_TEXT_MODEL,
-        TritonModelConfig.FACE_DETECT_MODEL,
-        TritonModelConfig.ARCFACE_MODEL,
+        ServedModels.CLIP_IMAGE_MODEL,
+        ServedModels.CLIP_TEXT_MODEL,
+        ServedModels.FACE_DETECT_MODEL,
+        ServedModels.ARCFACE_MODEL,
         FRAME_ENGINE_FACE_DETECTOR,
         FRAME_ENGINE_FACE_RECOGNISER,
         FRAME_ENGINE_FACE_LANDMARKER,
         FRAME_ENGINE_FACE_BLENDSHAPES,
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
-        TritonModelConfig.PE_IMAGE_MODEL,
-        TritonModelConfig.PE_CROP_MODEL,
-        TritonModelConfig.PE_TEXT_MODEL,
+        ServedModels.PE_IMAGE_MODEL,
+        ServedModels.PE_CROP_MODEL,
+        ServedModels.PE_TEXT_MODEL,
     }
 )
 
@@ -107,7 +107,7 @@ class ClaimActionError(RuntimeError):
 
 @dataclass(frozen=True)
 class ModelUse:
-    """What Triton's statistics say of one model: the count of successful inferences and the time of the
+    """What the frame engine's statistics say of one model: the count of successful inferences and the time of the
     last one in milliseconds since the epoch (0 for a model that never served one)."""
 
     inference_count: int
@@ -149,7 +149,7 @@ def use_from_statistics(payload: Mapping[str, Any]) -> ModelUse:
     return ModelUse(count, last)
 
 
-class ResidencyTriton(Protocol):
+class ResidencyServer(Protocol):
     async def ready_models(self) -> frozenset[str]:
         """The names with a READY version, from the repository index."""
         ...
@@ -177,7 +177,7 @@ class PassReport:
 
 
 async def run_pass(
-    triton: ResidencyTriton,
+    frame_engine: ResidencyServer,
     store: MarkerStore,
     *,
     preloaded: Collection[str],
@@ -191,16 +191,16 @@ async def run_pass(
 
     Raises:
         IdleUnloadError: an unload failed (the others were done and the markers are stored).
-        UpstreamError: Triton cannot be asked; nothing was unloaded and nothing stored.
+        UpstreamError: the frame engine cannot be asked; nothing was unloaded and nothing stored.
     """
     held = set(preloaded) | set(protected)
-    candidates = sorted((await triton.ready_models() & set(allow)) - held)
+    candidates = sorted((await frame_engine.ready_models() & set(allow)) - held)
     marks = await store.read()
     fresh: dict[str, Marker] = {}
     report = PassReport()
     failures: dict[str, str] = {}
     for name in candidates:
-        use = await triton.model_use(name)
+        use = await frame_engine.model_use(name)
         mark = marks.get(name)
         if mark is None:
             fresh[name] = Marker(now, use.inference_count)
@@ -210,7 +210,7 @@ async def run_pass(
             fresh[name] = mark
         else:
             try:
-                await triton.unload(name)
+                await frame_engine.unload(name)
             except ModelUnloadError as exc:
                 failures[name] = str(exc)
                 fresh[name] = mark
@@ -225,7 +225,7 @@ async def run_pass(
     return report
 
 
-class SequencedTriton(ResidencyTriton, Protocol):
+class SequencedServer(ResidencyServer, Protocol):
     async def load(self, name: str) -> None:
         """Raises :class:`ModelLoadError` when the server does not load the model."""
         ...
@@ -250,7 +250,7 @@ class ClaimReport:
 
 
 async def serve_claims(
-    triton: SequencedTriton,
+    frame_engine: SequencedServer,
     *,
     claimed: bool,
     preloaded: Collection[str],
@@ -265,15 +265,15 @@ async def serve_claims(
     for every caller; it is the seam for the first one that does.
 
     Raises:
-        UpstreamError: Triton cannot be asked; nothing was done.
+        UpstreamError: the frame engine cannot be asked; nothing was done.
     """
-    ready = await triton.ready_models()
+    ready = await frame_engine.ready_models()
     report = ClaimReport()
     still_off = set(off)
     if claimed:
         for name in sorted((ready & set(allow)) - set(needed)):
             try:
-                await triton.unload(name)
+                await frame_engine.unload(name)
             except ModelUnloadError as exc:
                 report.failures[name] = str(exc)
                 continue
@@ -287,7 +287,7 @@ async def serve_claims(
                 still_off.discard(name)  # not preloaded: the next call loads it
             else:
                 try:
-                    await triton.load(name)
+                    await frame_engine.load(name)
                 except ModelLoadError as exc:
                     report.failures[name] = str(exc)
                     continue

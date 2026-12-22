@@ -16,7 +16,7 @@ from src.config.faces import (
     FRAME_ENGINE_FACE_DETECTOR,
     FRAME_ENGINE_FACE_RECOGNISER,
 )
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 if TYPE_CHECKING:
@@ -26,23 +26,23 @@ if TYPE_CHECKING:
 _ACRONYMS = frozenset({'vlm', 'ocr', 'id', 'nms', 'iou', 'tv', 'gpu', 'cpu', 'api', 'url', 'gpx'})
 _SEPARATORS = re.compile(r'[_\-.\s]+')
 
-#: The shipped Triton models, by id. A model the settings name is keyed by the settings' name, so a
+#: The shipped served models, by id. A model the settings name is keyed by the settings' name, so a
 #: renamed engine keeps its words.
 MODEL_NAMES: dict[str, str] = {
     'yolov11_small_trt_end2end': 'YOLO11 small',
     'yolo26_small_trt': 'YOLO26 small',
-    TritonModelConfig.POSE_MODEL: 'YOLO26 small pose (key points)',
-    TritonModelConfig.FACE_DETECT_MODEL: 'SCRFD face detector',
+    ServedModels.POSE_MODEL: 'YOLO26 small pose (key points)',
+    ServedModels.FACE_DETECT_MODEL: 'SCRFD face detector',
     FRAME_ENGINE_FACE_DETECTOR: 'SCRFD face detector',
-    TritonModelConfig.ARCFACE_MODEL: 'ArcFace face encoder',
+    ServedModels.ARCFACE_MODEL: 'ArcFace face encoder',
     FRAME_ENGINE_FACE_RECOGNISER: 'ArcFace face encoder',
-    TritonModelConfig.OCR_DET_MODEL: 'PaddleOCR text finder',
-    TritonModelConfig.OCR_REC_MODEL: 'PaddleOCR text reader',
-    TritonModelConfig.PE_IMAGE_MODEL: 'Perception Encoder (photos)',
-    TritonModelConfig.PE_CROP_MODEL: 'Perception Encoder (object crops)',
-    TritonModelConfig.PE_TEXT_MODEL: 'Perception Encoder (text)',
-    TritonModelConfig.CLIP_IMAGE_MODEL: 'MobileCLIP2 S2 (photos)',
-    TritonModelConfig.CLIP_TEXT_MODEL: 'MobileCLIP2 S2 (text)',
+    ServedModels.OCR_DET_MODEL: 'PaddleOCR text finder',
+    ServedModels.OCR_REC_MODEL: 'PaddleOCR text reader',
+    ServedModels.PE_IMAGE_MODEL: 'Perception Encoder (photos)',
+    ServedModels.PE_CROP_MODEL: 'Perception Encoder (object crops)',
+    ServedModels.PE_TEXT_MODEL: 'Perception Encoder (text)',
+    ServedModels.CLIP_IMAGE_MODEL: 'MobileCLIP2 S2 (photos)',
+    ServedModels.CLIP_TEXT_MODEL: 'MobileCLIP2 S2 (text)',
 }
 
 #: The encoders of the embedding catalog, by model key.
@@ -123,7 +123,7 @@ def class_display_name(class_name: str) -> str:
 
 
 def model_display_name(model_id: str) -> str:
-    """The name of a Triton model: a shipped one by its table entry, any other (a promoted or
+    """The name of a served model: a shipped one by its table entry, any other (a promoted or
     shared checkpoint) spelt out from its id."""
     return MODEL_NAMES.get(model_id) or humanize_id(model_id)
 

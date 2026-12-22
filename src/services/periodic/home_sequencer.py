@@ -1,6 +1,6 @@
 """The home GPU sequencer: one heavy user of the one card at a time, without the Docker socket.
 
-On ``tiny`` and ``small`` Triton, a training run, the probe and the video analysis share one card. A GPU job
+On ``tiny`` and ``small`` the frame engine, a training run, the probe and the video analysis share one card. A GPU job
 reserves its card (``gpu_reservations``, :mod:`src.tasks.runtime.gpu_claim`) and waits until this pass has made
 room and recorded the claim as confirmed in ``deployment_settings('vlm_paused_for_training')``, the document the
 Docker-socket arbiter uses (:mod:`src.domain.gpu_arbiter_state`). The pass runs inside ``op.periodic.model_idle_unload``
@@ -9,11 +9,11 @@ lock, so the two cannot act together even by mistake (Postgres, "Explicit Lockin
 https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS: a transaction-level lock ends with its
 transaction and holds across every worker).
 
-Each pass is two short transactions around the Triton calls:
+Each pass is two short transactions around the model calls:
 
 1. intent: release dead holders, read the claims, and with a claim write the sequencer's hold (the bulk queues
-   that reach Triton, ``SEQUENCER_QUEUES``), so no queued job starts and loads a model back while the pass works;
-2. Triton: :func:`src.services.models.idle_unload.serve_claims` unloads the base models, or, once no claim is left,
+   that reach frame engine, ``SEQUENCER_QUEUES``), so no queued job starts and loads a model back while the pass works;
+2. The frame engine: :func:`src.services.models.idle_unload.serve_claims` unloads the base models, or, once no claim is left,
    loads the preload list again;
 3. outcome: write the confirmed claims (a claim is acknowledged only once every model is off the card), the models
    still off, and the release of the hold. A queue that is released starts its jobs' queue wait again, as a person's
@@ -91,12 +91,14 @@ def _record_outcome(session: Any, intent: _Intent, report: rules.ClaimReport) ->
         queue_controls.restart_waits(session, queue)
 
 
-async def serve(triton: rules.SequencedTriton, *, preloaded: frozenset[str]) -> dict[str, Any]:
+async def serve(
+    frame_engine: rules.SequencedServer, *, preloaded: frozenset[str]
+) -> dict[str, Any]:
     """One sequencer pass; what it did for the tick's log line.
 
     Raises:
         ClaimActionError: a model could not be unloaded or loaded (the pass is recorded first).
-        UpstreamError: Triton cannot be asked (the hold stays, the claim stays unconfirmed).
+        UpstreamError: the frame engine cannot be asked (the hold stays, the claim stays unconfirmed).
     """
     async with tick_lock(GPU_ARBITER, 0) as held:
         if not held:
@@ -109,7 +111,7 @@ async def serve(triton: rules.SequencedTriton, *, preloaded: frozenset[str]) -> 
         if not intent.claims and not intent.record.active:
             return {'claims': 0}
         report = await rules.serve_claims(
-            triton,
+            frame_engine,
             claimed=bool(intent.claims),
             preloaded=preloaded,
             off=intent.record.unloaded,

@@ -32,8 +32,8 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.env import env_int, env_str
-from src.config.footprint import triton_on_demand
-from src.config.settings import TritonModelConfig
+from src.config.footprint import frame_engine_on_demand
+from src.config.settings import ServedModels
 
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ class _SyncClient(Protocol):
 
 def on_demand() -> bool:
     """``OP_MODEL_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
-    return triton_on_demand()
+    return frame_engine_on_demand()
 
 
 def inactive_encoder_models() -> frozenset[str]:
@@ -70,7 +70,7 @@ def inactive_encoder_models() -> frozenset[str]:
     demand whatever ``OP_MODEL_ON_DEMAND`` says; every other model keeps the rule of that switch. A model
     that was never installed fails to load and the call fails with the engine's answer, never silently.
     """
-    models = TritonModelConfig
+    models = ServedModels
     if models.CORE_ENCODER == 'pe':
         return frozenset({models.CLIP_IMAGE_MODEL, models.CLIP_TEXT_MODEL})
     return frozenset({models.PE_IMAGE_MODEL, models.PE_CROP_MODEL, models.PE_TEXT_MODEL})
@@ -83,7 +83,7 @@ def opt_in_models() -> frozenset[str]:
     whatever ``OP_MODEL_ON_DEMAND`` says; a model that was never installed fails to load and the call
     fails with the engine's answer, never silently.
     """
-    return frozenset({TritonModelConfig.POSE_MODEL})
+    return frozenset({ServedModels.POSE_MODEL})
 
 
 def loads_on_demand(model_name: str) -> bool:

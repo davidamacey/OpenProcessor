@@ -83,7 +83,7 @@ async def test_a_reprocess_service_is_not_refused_for_a_missing_pose_model(
 ) -> None:
     import src.app.resources as resources_module
 
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', object)
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', object)
 
     class Registry:

@@ -1,6 +1,6 @@
 """The home GPU sequencer (``tiny`` and ``small``): one heavy user of the card at a time, no Docker socket.
 
-Offline part: the claim actions of ``src/services/models/idle_unload.py`` against a fake Triton, the two hold
+Offline part: the claim actions of ``src/services/models/idle_unload.py`` against a fake frame engine, the two hold
 sources the claim and the reaper read, and the gate of the claim helpers. The ``db`` part (pending the wave run:
 needs PostgreSQL 18) runs a person's pause and resume and the sequencer's hold against the real statements, and the
 tick under the ``GPU_ARBITER`` advisory lock.
@@ -40,7 +40,7 @@ PROMOTED = 'cropwright_vehicles_v3'
 PRELOAD = {DETECTOR, FACES}
 
 
-class FakeTriton:
+class FakeModelServer:
     def __init__(self, ready: set[str]) -> None:
         self.ready = set(ready)
         self.unloaded: list[str] = []
@@ -72,68 +72,70 @@ class FakeTriton:
 
 @pytest.mark.asyncio
 async def test_a_claim_unloads_every_base_model_even_a_preloaded_one_and_confirms() -> None:
-    triton = FakeTriton({DETECTOR, FACES, OCR})
+    frame_engine = FakeModelServer({DETECTOR, FACES, OCR})
 
-    report = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=True, preloaded=PRELOAD, off=())
 
-    assert sorted(triton.unloaded) == sorted({DETECTOR, FACES, OCR})
+    assert sorted(frame_engine.unloaded) == sorted({DETECTOR, FACES, OCR})
     assert report.confirmed
     assert set(report.off) == {DETECTOR, FACES, OCR}
 
 
 @pytest.mark.asyncio
 async def test_a_promoted_model_is_never_unloaded() -> None:
-    triton = FakeTriton({OCR, PROMOTED})
+    frame_engine = FakeModelServer({OCR, PROMOTED})
 
-    report = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=True, preloaded=PRELOAD, off=())
 
-    assert triton.unloaded == [OCR]
-    assert PROMOTED in triton.ready
+    assert frame_engine.unloaded == [OCR]
+    assert PROMOTED in frame_engine.ready
     assert PROMOTED not in report.off
 
 
 @pytest.mark.asyncio
 async def test_a_model_the_claim_needs_stays_on_the_card() -> None:
-    triton = FakeTriton({DETECTOR, OCR})
+    frame_engine = FakeModelServer({DETECTOR, OCR})
 
     await rules.serve_claims(
-        triton, claimed=True, preloaded=PRELOAD, off=(), needed=frozenset({DETECTOR})
+        frame_engine, claimed=True, preloaded=PRELOAD, off=(), needed=frozenset({DETECTOR})
     )
 
-    assert triton.unloaded == [OCR]
+    assert frame_engine.unloaded == [OCR]
 
 
 @pytest.mark.asyncio
 async def test_a_failed_unload_confirms_nothing_and_the_other_models_are_still_unloaded() -> None:
-    triton = FakeTriton({DETECTOR, FACES, OCR})
-    triton.refuse_unload = {FACES}
+    frame_engine = FakeModelServer({DETECTOR, FACES, OCR})
+    frame_engine.refuse_unload = {FACES}
 
-    report = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=True, preloaded=PRELOAD, off=())
 
     assert not report.confirmed
     assert set(report.failures) == {FACES}
-    assert sorted(triton.unloaded) == sorted({DETECTOR, OCR})
+    assert sorted(frame_engine.unloaded) == sorted({DETECTOR, OCR})
     assert FACES not in report.off
 
 
 @pytest.mark.asyncio
 async def test_a_second_pass_during_the_claim_unloads_what_came_back_and_keeps_the_record() -> None:
-    triton = FakeTriton({OCR})  # a search call loaded the text model again on demand
-    report = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=(DETECTOR,))
+    frame_engine = FakeModelServer({OCR})  # a search call loaded the text model again on demand
+    report = await rules.serve_claims(
+        frame_engine, claimed=True, preloaded=PRELOAD, off=(DETECTOR,)
+    )
 
-    assert triton.unloaded == [OCR]
+    assert frame_engine.unloaded == [OCR]
     assert set(report.off) == {DETECTOR, OCR}
 
 
 @pytest.mark.asyncio
 async def test_when_the_claims_end_the_preload_list_is_loaded_again_and_the_record_clears() -> None:
-    triton = FakeTriton(set())
+    frame_engine = FakeModelServer(set())
 
     report = await rules.serve_claims(
-        triton, claimed=False, preloaded=PRELOAD, off=(DETECTOR, FACES, OCR)
+        frame_engine, claimed=False, preloaded=PRELOAD, off=(DETECTOR, FACES, OCR)
     )
 
-    assert sorted(triton.loaded) == sorted(
+    assert sorted(frame_engine.loaded) == sorted(
         PRELOAD
     )  # the model that was not preloaded comes back on demand
     assert report.off == ()
@@ -142,35 +144,37 @@ async def test_when_the_claims_end_the_preload_list_is_loaded_again_and_the_reco
 
 @pytest.mark.asyncio
 async def test_a_reload_that_fails_keeps_that_model_on_the_record_for_the_next_pass() -> None:
-    triton = FakeTriton(set())
-    triton.refuse_load = {FACES}
+    frame_engine = FakeModelServer(set())
+    frame_engine.refuse_load = {FACES}
 
     report = await rules.serve_claims(
-        triton, claimed=False, preloaded=PRELOAD, off=(DETECTOR, FACES)
+        frame_engine, claimed=False, preloaded=PRELOAD, off=(DETECTOR, FACES)
     )
 
-    assert triton.loaded == [DETECTOR]
+    assert frame_engine.loaded == [DETECTOR]
     assert report.off == (FACES,)
     assert set(report.failures) == {FACES}
 
 
 @pytest.mark.asyncio
 async def test_a_model_that_is_ready_again_is_not_loaded_a_second_time() -> None:
-    triton = FakeTriton({DETECTOR})
+    frame_engine = FakeModelServer({DETECTOR})
 
-    report = await rules.serve_claims(triton, claimed=False, preloaded=PRELOAD, off=(DETECTOR,))
+    report = await rules.serve_claims(
+        frame_engine, claimed=False, preloaded=PRELOAD, off=(DETECTOR,)
+    )
 
-    assert triton.loaded == []
+    assert frame_engine.loaded == []
     assert report.off == ()
 
 
 @pytest.mark.asyncio
-async def test_without_a_record_the_release_asks_nothing_of_triton() -> None:
-    triton = FakeTriton(set())
+async def test_without_a_record_the_release_asks_nothing_of_frame_engine() -> None:
+    frame_engine = FakeModelServer(set())
 
-    report = await rules.serve_claims(triton, claimed=False, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=False, preloaded=PRELOAD, off=())
 
-    assert triton.loaded == []
+    assert frame_engine.loaded == []
     assert report.off == ()
 
 
@@ -370,9 +374,9 @@ def test_a_job_that_waited_out_the_hold_is_not_failed_for_it(env) -> None:
 
 
 class Tick:
-    """The periodic tick on a real database with a fake Triton and a claim held by a probe job."""
+    """The periodic tick on a real database with a fake frame engine and a claim held by a probe job."""
 
-    triton: FakeTriton
+    frame_engine: FakeModelServer
 
 
 @pytest.fixture
@@ -383,9 +387,9 @@ def world(env, monkeypatch):
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(sorted(PRELOAD)))
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
-    triton = FakeTriton({DETECTOR, FACES, OCR})
-    monkeypatch.setattr(model_idle_unload, '_Triton', lambda: triton)
-    Tick.triton = triton
+    frame_engine = FakeModelServer({DETECTOR, FACES, OCR})
+    monkeypatch.setattr(model_idle_unload, '_ModelServer', lambda: frame_engine)
+    Tick.frame_engine = frame_engine
     return env, make_project(env)
 
 
@@ -425,7 +429,7 @@ def test_the_sequencer_takes_the_gpu_arbiter_lock_and_a_busy_lock_acts_on_nothin
         holder.execute('SELECT pg_advisory_unlock(%s, 0)', (GPU_ARBITER,))
 
     assert result['sequencer'] == {'skipped': 'busy'}
-    assert Tick.triton.unloaded == []
+    assert Tick.frame_engine.unloaded == []
     assert document(pg) == {}
 
 
@@ -436,7 +440,7 @@ def test_a_claim_holds_the_queues_unloads_the_base_models_and_confirms_the_job(w
 
     result = tick()
 
-    assert sorted(Tick.triton.unloaded) == sorted({DETECTOR, FACES, OCR})
+    assert sorted(Tick.frame_engine.unloaded) == sorted({DETECTOR, FACES, OCR})
     assert result['sequencer']['claims'] == 1
     stored = document(pg)
     assert stored[state.ARBITER]['acknowledged'] == [str(job)]
@@ -456,7 +460,7 @@ def test_when_the_job_ends_the_preload_list_is_loaded_the_hold_released_and_the_
 
     result = tick()
 
-    assert sorted(Tick.triton.loaded) == sorted(PRELOAD)
+    assert sorted(Tick.frame_engine.loaded) == sorted(PRELOAD)
     assert result['sequencer']['claims'] == 0
     assert document(pg) == {}
     assert status(pg, waiting) == 'queued'

@@ -79,7 +79,7 @@ def test_the_public_routes_refuse_it_and_remove_nothing(
     _projects_using(monkeypatch, {'alpha': {'birds'}})
     unload = AsyncMock(return_value=(True, ''))
     monkeypatch.setattr(public.ModelControlService, 'unload_model', unload)
-    monkeypatch.setattr(public, 'TRITON_MODELS_DIR', tmp_path / 'models')
+    monkeypatch.setattr(public, 'ENGINE_MODELS_DIR', tmp_path / 'models')
     (tmp_path / 'models' / 'birds').mkdir(parents=True)
     app = full_app()
     resp = TestClient(app).request(method, path, params={'force': str(force).lower()})

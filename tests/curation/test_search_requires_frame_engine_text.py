@@ -1,4 +1,4 @@
-"""Semantic search needs Triton's text model, and nothing else answers for it (ES-C5).
+"""Semantic search needs the frame engine's text model, and nothing else answers for it (ES-C5).
 
 With the text model not ready the route refuses naming it, the refusal never imports ``torch`` or
 the tokenizer's package, and the settings that selected the retired in-process backends fail at
@@ -40,15 +40,15 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import router as curation_router
 
     app = shared_curation_app(curation_router)
-    app.state.pe_encoder = PEEncoder(triton_client_factory=_NotReadyClient)
+    app.state.pe_encoder = PEEncoder(model_client_factory=_NotReadyClient)
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 
 
-def test_search_refuses_naming_the_triton_text_model(client: TestClient) -> None:
+def test_search_refuses_naming_the_text_model(client: TestClient) -> None:
     resp = client.get('/curation/projects/default/search/text', params={'q': 'white pickup truck'})
     assert resp.status_code == 503
-    assert "Triton's text model 'pe_text_encoder'" in resp.json()['detail']
+    assert "the frame engine's text model 'pe_text_encoder'" in resp.json()['detail']
 
 
 def test_the_refusal_imports_no_torch_and_no_tokenizer_package() -> None:
@@ -63,7 +63,7 @@ def test_the_refusal_imports_no_torch_and_no_tokenizer_package() -> None:
             def is_model_ready(self, name):
                 return False
 
-        enc = PEEncoder(triton_client_factory=_Client)
+        enc = PEEncoder(model_client_factory=_Client)
         before = set(sys.modules)
         try:
             enc.warm_text_encoder()

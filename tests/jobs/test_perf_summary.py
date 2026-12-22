@@ -19,7 +19,7 @@ GOOD = {
     'decode_routes': {'gpu': 900, 'cpu_small': 100},
     'stage_seconds': {'decode': 20.0, 'embed': 25.0},
     'pe_calls_per_image': 1.0,
-    'servers': ['triton-a'],
+    'servers': ['engine-a'],
 }
 
 

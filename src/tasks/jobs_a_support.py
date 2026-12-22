@@ -1,7 +1,7 @@
 """What the lane-4A handlers need around a claimed job: the bound project and the clients.
 
 The wrapper opens a database session and hands the handler a ``JobContext``; it binds no project
-and builds no Triton client (the runtime never imports one, review R-2). The
+and builds no model client (the runtime never imports one, review R-2). The
 handlers do it here, inside the task's own event loop, and the context closes what they built.
 """
 
@@ -40,7 +40,7 @@ async def bound_project(ctx: JobContext) -> AsyncIterator[None]:
 class WorkerIngest:
     """Builds the ingest service ``detect`` and ``embed`` need, for a worker with no FastAPI app.
 
-    The Triton pool belongs to the task's event loop, so it is created here and closed with the
+    The model pool belongs to the task's event loop, so it is created here and closed with the
     context; ``AppResources`` points at it for the shared code that reads it from there.
     """
 
@@ -68,7 +68,7 @@ class WorkerIngest:
             self._pool = await open_routed_pool(pool_size=4, max_concurrent=64)
             self._engine = await open_pool(pool_size=4, max_concurrent=64)
             self._executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix='job-ingest-')
-            AppResources.async_triton_pool = self._pool
+            AppResources.async_model_pool = self._pool
             AppResources.shared_executor = self._executor
         await sync_router(self._pool)
         profiles = await refreshed_ingest_profiles()
@@ -78,11 +78,11 @@ class WorkerIngest:
                 'no detector is configured for ingest; activate an ingest profile for this project'
             )
         return CurationIngestService(
-            triton_pool=self._pool,
+            model_pool=self._pool,
             registry=await get_class_registry().snapshot(),
             profile=profile,
             later_profiles=later,
-            pe_encoder=PEEncoder(triton_pool=self._pool),
+            pe_encoder=PEEncoder(model_pool=self._pool),
             policy=await get_ingest_policy(),
             location_policy=get_location_policy,
             class_ensurer=ensure_detector_classes,
@@ -98,7 +98,7 @@ class WorkerIngest:
 
         if self._pool is not None:
             await self._pool.close()
-            AppResources.async_triton_pool = None
+            AppResources.async_model_pool = None
             self._pool = None
         if self._engine is not None:
             await self._engine.close()

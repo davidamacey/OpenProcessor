@@ -76,8 +76,8 @@ def world(pg, monkeypatch):
     )
     use_gpu_arbiter_config(monkeypatch, config)
     vlm = FakeContainer('vlm', 'running')
-    triton = FakeContainer('frame-engine', 'running')
-    client = FakeClient(vlm, triton)
+    frame_engine = FakeContainer('frame-engine', 'running')
+    client = FakeClient(vlm, frame_engine)
     monkeypatch.setattr(docker_control, 'docker_client', lambda: client)
     monkeypatch.setattr(docker_control, 'compose_project', lambda _client: 'op')
     return pg, make_project(pg), client

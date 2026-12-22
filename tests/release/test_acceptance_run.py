@@ -1086,7 +1086,7 @@ def test_confirm_labels_whole_photos_smallest_first(fake, tmp_path):
     assert any('whole photos' in e for e in by_name(data)['confirm_labels']['evidence'])
 
 
-def test_promote_uses_the_namespaced_triton_name(fake, tmp_path):
+def test_promote_uses_the_namespaced_served_name(fake, tmp_path):
     # live API serves the model as <project>__<requested name>
     routes = _happy_routes()
     served = f'{SLUG}__acc_acc_test'

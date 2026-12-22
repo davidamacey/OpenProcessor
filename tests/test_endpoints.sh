@@ -18,7 +18,6 @@
 set -euo pipefail
 
 API_URL="${API_URL:-http://localhost:4603}"
-TRITON_URL="${TRITON_URL:-http://localhost:4600}"
 TEST_IMAGE="${TEST_IMAGE:-test_images/coco/000000011051.jpg}"
 TEST_IMAGE_BUS="${TEST_IMAGE_BUS:-test_images/coco/000000001584.jpg}"
 TEST_IMAGE_OCR="${TEST_IMAGE_OCR:-test_images/ocr-synthetic/caution_sign.jpg}"
@@ -135,19 +134,19 @@ test_health() {
 
 test_models() {
     echo ""
-    echo "=== Triton Model Status ==="
+    echo "=== Served Model Status ==="
 
     local expected_models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50 mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8"
 
     local repo
-    repo=$(curl -s -X POST "$TRITON_URL/v2/repository/index" 2> /dev/null) || {
-        fail "Triton repository unreachable"
+    repo=$(api_curl -sf "$API_URL/models/" 2> /dev/null) || {
+        fail "model list unreachable"
         return
     }
 
     for model in $expected_models; do
         local state
-        state=$(echo "$repo" | jq -r ".[] | select(.name==\"$model\") | .state // \"NOT_FOUND\"" 2> /dev/null)
+        state=$(echo "$repo" | jq -r ".models[] | select(.name==\"$model\") | .status // \"NOT_FOUND\"" 2> /dev/null)
         if [ "$state" = "READY" ]; then
             pass "$model: READY"
         else
@@ -157,7 +156,7 @@ test_models() {
 
     # Verify SCRFD is loaded (face detection)
     local scrfd_state
-    scrfd_state=$(echo "$repo" | jq -r '.[] | select(.name=="scrfd_10g_bnkps") | .state // "NOT_FOUND"' 2> /dev/null)
+    scrfd_state=$(echo "$repo" | jq -r '.models[] | select(.name=="scrfd_10g_bnkps") | .status // "NOT_FOUND"' 2> /dev/null)
     if [ "$scrfd_state" = "READY" ]; then
         pass "scrfd_10g_bnkps: READY"
     else
@@ -344,7 +343,7 @@ test_dual_family() {
     echo ""
     echo "=== Dual YOLO Family (dynamic load/unload) ==="
 
-    # The load attempt itself is the availability check: Triton's
+    # The load attempt itself is the availability check: the frame engine's
     # repository index does not list never-loaded models on all releases.
     local ok
     ok=$(api_curl -s -X POST "$API_URL/models/yolo26_small_trt/load" | jq -r '.success')
@@ -390,12 +389,11 @@ test_dual_family() {
 echo "============================================="
 echo " Visual Search API - Endpoint Tests"
 echo " API: $API_URL"
-echo " Triton: $TRITON_URL"
 echo "============================================="
 
 target="${1:-all}"
 
-if [ "$target" != "health" ] && [ "$target" != "models" ] && [ -z "${OP_API_KEY:-}" ]; then
+if [ "$target" != "health" ] && [ -z "${OP_API_KEY:-}" ]; then
     echo "set OP_API_KEY to your API key (Cropwright, Account, API keys): every route but the probes needs one" >&2
     exit 2
 fi

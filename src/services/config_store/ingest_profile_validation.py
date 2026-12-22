@@ -1,12 +1,12 @@
 """Validation of an ``ingest_profile`` (name, body shape, and for activation the
-Triton models it names).
+served models it names).
 
 Shape is checked on every save; servability only when activating (a saved
 profile may name a model that is not loaded yet, as a region profile can). The
 entries must serve the fused ``[300, 6]`` detection tensor ingest reads (an engine
 exported before that contract is refused with the export command): every detector answers fused rows, with
 the suppression inside the model's own program.
-The list holds 1 to ``OP_INGEST_MAX_DETECTORS`` entries, no served model name twice. ``force`` bypasses only a Triton
+The list holds 1 to ``OP_INGEST_MAX_DETECTORS`` entries, no served model name twice. ``force`` bypasses only a frame engine
 outage (``frame_engine_unreachable``, which may be stale); a model that is loaded but
 not ready or lacks the outputs is never bypassable.
 """
@@ -158,7 +158,7 @@ async def _servable_issues(
             _issue(
                 'frame_engine_unreachable',
                 'error',
-                f'Triton could not be asked about {model!r}: {readiness.error}',
+                f'The frame engine could not be asked about {model!r}: {readiness.error}',
                 field=field,
             )
         ]
@@ -175,7 +175,7 @@ async def _servable_issues(
             _issue(
                 'frame_engine_unreachable',
                 'error',
-                f'Triton could not be asked: {exc}',
+                f'The frame engine could not be asked: {exc}',
                 field=field,
             )
         ]
@@ -184,7 +184,7 @@ async def _servable_issues(
             _issue(
                 'detector_model_not_ready',
                 'error',
-                f'{model!r} is not loaded and ready on Triton',
+                f'{model!r} is not loaded and ready on the frame engine',
                 field=field,
             )
         ]
@@ -220,7 +220,7 @@ async def _activation_issues(spec: IngestProfileBody, pool_provider: Any) -> lis
             _issue(
                 'frame_engine_unreachable',
                 'error',
-                f'Triton is unavailable: {exc}',
+                f'The frame engine is unavailable: {exc}',
                 field='detectors[0].model',
             )
         ]

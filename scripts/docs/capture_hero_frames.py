@@ -67,7 +67,7 @@ def _guard_api(api: str) -> None:
 def _http(
     method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None
 ) -> dict[str, Any]:
-    # Every call here is read-only, so a transient 5xx (e.g. a cold Triton
+    # Every call here is read-only, so a transient 5xx (e.g. a cold frame engine
     # gRPC channel) is safe to retry a few times.
     for attempt in range(5):
         req = urllib.request.Request(url, data=body, method=method, headers=headers or {})

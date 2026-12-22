@@ -1,4 +1,4 @@
-"""Promote a finished training run into the Triton model repo: the validation gates and the
+"""Promote a finished training run into the served model repo: the validation gates and the
 build/load step. The route validates synchronously (every 4xx a caller can fix); the `promote`
 job runs :func:`execute_promote`."""
 
@@ -73,7 +73,7 @@ def _gate_refusal(
     )
 
 
-def _check_triton_name(served_name: str) -> None:
+def _check_served_name(served_name: str) -> None:
     """Project namespacing (``projects_plan.md`` §5.3): the *requested* (unprefixed) name may
     not itself contain ``__`` -- that would collide with, or spoof, the namespacing separator
     once ``model_prefix`` is prepended (a ``default`` request named ``alpha__x`` would resolve
@@ -221,7 +221,7 @@ async def _resolve_class_names(
 
 async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     """Run every gate; raise ``RequestRejectedError`` for the first that refuses."""
-    _check_triton_name(payload.served_name)
+    _check_served_name(payload.served_name)
     served_name = f'{get_curation_config().model_prefix}{payload.served_name}'
     if not REPOSITORY_NAME_RE.fullmatch(served_name):
         raise RequestRejectedError(
@@ -248,16 +248,16 @@ async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     )
 
 
-async def _stamp_lineage(plan: PromotePlan, result_triton_name: str, *, force: bool) -> bool:
+async def _stamp_lineage(plan: PromotePlan, result_served_name: str, *, force: bool) -> bool:
     """Stamp the manifest's ``promoted_to``, including whether the gate was bypassed and the
     (possibly failing) report so a forced promote is traceable later. A run without a manifest
     (older) has nothing to stamp -- not an error. A real write failure is logged loudly and
     reported as ``lineage_stamped: false``; the promote is not failed, because the model is
-    already live in Triton and a 500 would mislead."""
+    already live in the frame engine and a 500 would mislead."""
     try:
         stamped = await job_manifest.stamp_manifest_promotion(
             plan.job_id,
-            served_name=result_triton_name,
+            served_name=result_served_name,
             promoted_at=datetime.now(tz=UTC).isoformat(),
             force_used=force,
             gate_report=plan.gate_report if plan.gate_failures else None,
@@ -287,9 +287,9 @@ async def execute_promote(
     from src.services.training.model_promote import promote_yolo26
     from src.services.training.promote_errors import (
         CheckpointNotFoundError,
+        ModelLoadError,
         ModelNameConflictError,
         PromoteError,
-        TritonLoadError,
     )
 
     try:
@@ -308,7 +308,7 @@ async def execute_promote(
         raise RequestRejectedError(status_code=404, detail=str(exc)) from exc
     except ModelNameConflictError as exc:
         raise RequestRejectedError(status_code=409, detail=str(exc)) from exc
-    except TritonLoadError as exc:
+    except ModelLoadError as exc:
         raise RequestRejectedError(status_code=502, detail=str(exc)) from exc
     except PromoteError as exc:
         raise RequestRejectedError(status_code=exc.status_code, detail=str(exc)) from exc

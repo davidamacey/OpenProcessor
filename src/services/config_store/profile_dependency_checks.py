@@ -1,4 +1,4 @@
-"""Region-profile checks that call out: the Triton repository index (detector and OCR
+"""Region-profile checks that call out: the model repository index (detector and OCR
 models) and the segmenter prompt and health."""
 
 from __future__ import annotations
@@ -30,10 +30,10 @@ if TYPE_CHECKING:
 DETECTOR_OUTPUT = FUSED_OUTPUT
 
 
-async def _triton_state(
+async def _frame_engine_state(
     get_repository_index: RepositoryIndexFn,
 ) -> tuple[bool, dict[str, str], frozenset[str]]:
-    """``(reachable, state by model, installed models)`` of Triton's repository index."""
+    """``(reachable, state by model, installed models)`` of the frame engine's repository index."""
     try:
         index = await get_repository_index()
     except (httpx.HTTPError, OSError, TimeoutError, RuntimeError):
@@ -45,7 +45,7 @@ async def _triton_state(
 async def _check_detector(
     profile: DetectionProfile,
     *,
-    triton_reachable: bool,
+    frame_engine_reachable: bool,
     states: dict[str, str],
     for_activation: bool,
     project_slug: str | None,
@@ -109,16 +109,18 @@ async def _check_detector(
                     )
 
     promoted = await is_promoted(name)
-    if not triton_reachable:
+    if not frame_engine_reachable:
         code = 'frame_engine_unreachable'
         severity = 'error' if for_activation else 'warning'
-        issues.append(_issue(code, severity, 'Triton is unreachable', field='detector_model'))
+        issues.append(
+            _issue(code, severity, 'The frame engine is unreachable', field='detector_model')
+        )
     elif name not in states and not promoted:
         issues.append(
             _issue(
                 'detector_model_not_found',
                 'error',
-                f'{name!r} is not in the Triton repository and not promoted',
+                f'{name!r} is not in the model repository and not promoted',
                 field='detector_model',
                 detail={'available': sorted(states)},
             )
@@ -149,7 +151,7 @@ async def _check_detector_output(
     config = await get_model_config(name)
     severity = 'error' if for_activation else 'warning'
     if config is None:
-        message = f'the configuration of {name!r} could not be read from Triton'
+        message = f'the configuration of {name!r} could not be read from the frame engine'
     else:
         declared = {str(o.get('name', '')): o for o in config.get('output', [])}
         if DETECTOR_OUTPUT not in declared:
@@ -172,7 +174,7 @@ async def _check_detector_output(
 async def _check_ocr_models(
     profile: DetectionProfile,
     *,
-    triton_reachable: bool,
+    frame_engine_reachable: bool,
     states: dict[str, str],
     installed: frozenset[str],
     for_activation: bool,
@@ -183,11 +185,14 @@ async def _check_ocr_models(
     if not _needs_ocr_models(profile):
         return []
     issues: list[ValidationIssue] = []
-    if not triton_reachable:
+    if not frame_engine_reachable:
         severity = 'error' if for_activation else 'warning'
         issues.append(
             _issue(
-                'frame_engine_unreachable', severity, 'Triton is unreachable', field='text_reader'
+                'frame_engine_unreachable',
+                severity,
+                'The frame engine is unreachable',
+                field='text_reader',
             )
         )
         return issues
@@ -232,7 +237,7 @@ async def _check_ocr_models(
                 _issue(
                     'ocr_model_not_found',
                     'error',
-                    f'{name!r} is not in the Triton repository',
+                    f'{name!r} is not in the model repository',
                     field=field,
                     detail={'available': sorted(states)},
                 )

@@ -1,4 +1,4 @@
-"""P2: promoted Triton model names are namespaced per project
+"""P2: promoted served model names are namespaced per project
 (projects_plan.md §5.3).
 
 Covers: a non-default project's promote name is ``{prefix}{requested}``
@@ -75,7 +75,7 @@ def fake_status(fake_checkpoint: Path) -> TrainJobStatus:
 
 @pytest.fixture
 def scratch_models_dir(tmp_path: Path) -> Path:
-    d = tmp_path / 'scratch_triton_models'
+    d = tmp_path / 'scratch_served_models'
     d.mkdir()
     return d
 
@@ -100,7 +100,7 @@ async def test_promote_records_the_namespaced_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
-    promoter = ModelPromoter(triton_models_dir=scratch_models_dir)
+    promoter = ModelPromoter(engine_models_dir=scratch_models_dir)
 
     with bind_project(_record('beta')):
         from src.config.curation_accessors import get_curation_config
@@ -133,7 +133,7 @@ async def test_default_promote_name_is_unprefixed(
     what the caller requested -- no behavior change for the live
     single-project stack."""
     monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
-    promoter = ModelPromoter(triton_models_dir=scratch_models_dir)
+    promoter = ModelPromoter(engine_models_dir=scratch_models_dir)
 
     from src.config.curation_accessors import base_curation_config
     from src.config.projects import new_project_record

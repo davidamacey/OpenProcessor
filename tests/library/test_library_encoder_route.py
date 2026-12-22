@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from fastapi.routing import APIRoute
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import Role, Status, Target
 from src.routers.curation import library_encoder as routes
 from src.routers.curation._common import router
@@ -31,7 +31,7 @@ from tests.embedding_spaces._switch_world import (
 
 @pytest.fixture(autouse=True)
 def _mobileclip(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
 
 
 def _candidates(status: Status = Status.READY) -> list[Any]:

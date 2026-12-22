@@ -103,7 +103,7 @@ from curation.cross_project_leak._store_scope import (
     files_of_project,
     store_files,
 )
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.config.video_engine import video_object_model
 from src.db.repos import embedding_spaces as spaces_repo
 from src.services.models import detector_catalogue
@@ -641,7 +641,7 @@ def test_every_library_route_stays_inside_the_library(
     monkeypatch.setattr(engine_inference, 'detect_faces', no_face_found)
 
     async def every_model_ready(_self: object) -> list[dict[str, str]]:
-        names = [*shipped_engines(), video_object_model(), TritonModelConfig.YOLO_MODEL]
+        names = [*shipped_engines(), video_object_model(), ServedModels.YOLO_MODEL]
         return [{'name': n, 'version': '1', 'state': 'READY'} for n in names]
 
     # the model server is dead in this sweep; choosing the library's encoder asks it which models are built and loaded

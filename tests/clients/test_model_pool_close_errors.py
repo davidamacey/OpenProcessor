@@ -1,4 +1,4 @@
-"""Closing Triton clients logs a transport failure and goes on; an unrelated error is not swallowed."""
+"""Closing model clients logs a transport failure and goes on; an unrelated error is not swallowed."""
 
 from __future__ import annotations
 

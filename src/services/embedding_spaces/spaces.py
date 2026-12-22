@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 #: ``prepare(space)``: the caller makes the space's vector table (idempotent) before it is filled.
 Prepare = Callable[[repo.SpaceRow], Awaitable[None]]
-#: ``ensure_loaded(names)``: raise ``EmbeddingSpaceError`` unless every Triton model is READY now.
+#: ``ensure_loaded(names)``: raise ``EmbeddingSpaceError`` unless every served model is READY now.
 EnsureLoaded = Callable[[Sequence[str]], Awaitable[None]]
 
 _TEXT_TARGETS = frozenset({Target.ITEM_TEXT})

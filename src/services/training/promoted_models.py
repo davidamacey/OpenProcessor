@@ -13,7 +13,7 @@ from typing import Any
 
 from src.clients.pe_encoder import PE_CROP_MODEL, PE_IMAGE_MODEL
 from src.config.curation_accessors import get_curation_config
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.curation.ingest_detector import project_ingest_profiles
 from src.services.training import model_registry
 from src.services.training.model_classes import model_owner_project
@@ -98,7 +98,7 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
         )
     entries.append(
         (
-            TritonModelConfig.CLIP_IMAGE_MODEL,
+            ServedModels.CLIP_IMAGE_MODEL,
             'CLIP Image Encoder',
             'Turns each photo into numbers, so similar photos can be found and grouped.',
             'TensorRT/ONNX encoder',
@@ -169,7 +169,7 @@ async def discover_promoted_models() -> list[dict[str, Any]]:
     """The bound project's live promotions that aren't one of the fixed core models.
 
     Every promote stores a ``promotions`` row; a live row is exactly "this was promoted through
-    `/curation/train/promote`", independent of Triton's own load state. Another project's shared
+    `/curation/train/promote`", independent of the frame engine's own load state. Another project's shared
     models come from ``discover_foreign_shared_models``, on request only.
     """
     return [

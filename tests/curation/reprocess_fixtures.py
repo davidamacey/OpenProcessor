@@ -1,6 +1,6 @@
 """Shared builders for the reprocess tests: a fake OpenSearch holding the
 bound project's items/images indexes, region-shaped item docs, a servable
-image root and an ingest service with fake Triton/PE."""
+image root and an ingest service with fake frame engine/PE."""
 
 from __future__ import annotations
 
@@ -136,7 +136,7 @@ def jpeg_bytes(size: tuple[int, int] = (400, 300), seed: int = 0) -> bytes:
     return buf.getvalue()
 
 
-class FakeTriton:
+class FakeModelServer:
     """The detections the fake frame engine answers (x1, y1, x2, y2, score, class_id), box
     coordinates as fractions of the network input; ``detections`` can be swapped between calls."""
 
@@ -151,15 +151,15 @@ class FakeTriton:
         return None
 
 
-class _TritonEngine(DetectionsEngine):
+class _ServerEngine(DetectionsEngine):
     """The frame engine of the reprocess tests: it answers the detections the test sets on its
-    ``FakeTriton`` and counts each photo as one call."""
+    ``FakeModelServer`` and counts each photo as one call."""
 
-    def __init__(self, triton: FakeTriton) -> None:
-        super().__init__(triton, NET)
+    def __init__(self, model_server: FakeModelServer) -> None:
+        super().__init__(model_server, NET)
 
     async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> Any:
-        self.triton.calls += 1
+        self.model_server.calls += 1
         return await super().infer(model, inputs, outputs, **kw)
 
 
@@ -246,7 +246,7 @@ class FakeRegistry:
         return next((c for c in self.classes if c.class_id == class_id), None)
 
 
-def make_service(triton: FakeTriton, pe: FakePE | None = None) -> CurationIngestService:
+def make_service(model_server: FakeModelServer, pe: FakePE | None = None) -> CurationIngestService:
     profile = DetectionProfile(
         name='primary',
         detector_model='primary_end2end',
@@ -257,22 +257,22 @@ def make_service(triton: FakeTriton, pe: FakePE | None = None) -> CurationIngest
         batch_limit=8,
     )
     svc = CurationIngestService(
-        triton_pool=triton,
+        model_pool=model_server,
         registry=cast('Any', FakeRegistry()),
         profile=profile,
         pe_encoder=pe or FakePE(),
         config=get_curation_config(),
         recipe=bound_recipe(),
     )
-    svc.frame_engine = _TritonEngine(triton)
+    svc.frame_engine = _ServerEngine(model_server)
     return svc
 
 
 __all__ = [
     'IMPORT',
+    'FakeModelServer',
     'FakePE',
     'FakeRegistry',
-    'FakeTriton',
     'RegionStatus',
     'box',
     'item',

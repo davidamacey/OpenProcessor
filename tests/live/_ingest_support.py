@@ -78,7 +78,7 @@ def ingest_project(api: Any, stem: str, *, kind: str | None = None) -> Iterator[
     slug = f'{stem}{uuid.uuid4().hex[:6]}'
     create_project(api, slug, f'{stem} live', kind=kind)
     project = IngestProject(slug=slug, prefix=f'{API_PREFIX}/projects/{slug}')
-    # Ingest answers 503 until the project has a detector; the fake Triton serves this one.
+    # Ingest answers 503 until the project has a detector; the fake frame engine serves this one.
     created = api.post(
         f'{project.prefix}/ingest_profiles',
         json={'name': 'harness_detector', 'body': {'detectors': [{'model': DETECTOR_MODEL}]}},

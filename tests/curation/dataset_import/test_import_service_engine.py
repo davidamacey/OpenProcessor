@@ -1,6 +1,6 @@
-"""The import's ingest service always holds the frame engine and the Triton pool: an import that runs
+"""The import's ingest service always holds the frame engine and the model pool: an import that runs
 no detector still asks the engine for each photo's size and its grid thumbnail (``size_of_file``),
-and the engine is ready only once Triton holds its models (``engine_ready``)."""
+and the engine is ready only once the frame engine holds its models (``engine_ready``)."""
 
 from __future__ import annotations
 
@@ -43,4 +43,4 @@ async def test_the_import_service_holds_the_engine_and_pool_with_or_without_a_de
     service = await import_job._import_service(runtime, need_detector=need_detector)
 
     assert service.frame_engine is runtime.engine
-    assert service.triton_pool is runtime.pool
+    assert service.model_pool is runtime.pool

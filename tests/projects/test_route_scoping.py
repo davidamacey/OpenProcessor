@@ -300,7 +300,7 @@ def test_openapi_documents_only_scoped_or_global_paths() -> None:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.core.dependencies import get_async_triton
+    from src.core.dependencies import get_async_frame_engine
     from src.main import app
     from src.routers.curation import global_status, health
 
@@ -338,13 +338,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(projects_router.projects_listing, 'fetch_page', _empty_page)
     app.dependency_overrides[get_db] = _no_database
-    app.dependency_overrides[get_async_triton] = lambda: (
+    app.dependency_overrides[get_async_frame_engine] = lambda: (
         object()
     )  # FastAPI parses a class here as a dependency with parameters
     try:
         yield TestClient(app)
     finally:
-        app.dependency_overrides.pop(get_async_triton, None)
+        app.dependency_overrides.pop(get_async_frame_engine, None)
         app.dependency_overrides.pop(get_db, None)
 
 

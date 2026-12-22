@@ -1,7 +1,7 @@
 """The wait for the API to be READY (`scripts/lib/api_ready.sh`), shared by `./openprocessor start`
 and the installer.
 
-The container healthcheck only says the process is alive (`/live`); "the Triton models are still
+The container healthcheck only says the process is alive (`/live`); "the served models are still
 loading" is a readiness state the CLI waits for, bounded, with progress. Every case here stubs the
 two seams of the library (`_api_ready_fetch`, `_api_ready_sleep`), so no clock and no network run.
 """
@@ -109,7 +109,7 @@ def test_a_load_slower_than_the_bound_ends_in_still_loading_not_unhealthy(tmp_pa
 def test_models_that_cannot_load_fail_at_once_and_say_why(tmp_path: Path) -> None:
     broken = _body(
         [
-            ('pe_image_encoder', 'MISSING', 'not in the Triton repository'),
+            ('pe_image_encoder', 'MISSING', 'not in the model repository'),
             ('yolo', 'UNAVAILABLE', 'load failed: no model.plan'),
         ]
     )
@@ -123,7 +123,7 @@ def test_models_that_cannot_load_fail_at_once_and_say_why(tmp_path: Path) -> Non
 
 
 def test_one_model_still_loading_keeps_the_wait_going_past_a_broken_one(tmp_path: Path) -> None:
-    mixed = _body([('a', 'MISSING', 'not in the Triton repository'), ('b', 'LOADING', '')])
+    mixed = _body([('a', 'MISSING', 'not in the model repository'), ('b', 'LOADING', '')])
     done = _wait(tmp_path, [('503', mixed)], seconds=10)
     assert done.returncode == 2, done.stdout + done.stderr
 
@@ -173,7 +173,7 @@ def test_start_with_models_that_were_never_built_exits_1_and_names_the_fix(
     shimmed: Shimmed, inst: Path
 ) -> None:
     shimmed.flag('api_not_ready')
-    shimmed.flag('ready_503_body', _body([('yolo', 'MISSING', 'not in the Triton repository')]))
+    shimmed.flag('ready_503_body', _body([('yolo', 'MISSING', 'not in the model repository')]))
     done = _start(shimmed, inst, OP_READY_TIMEOUT='600')
     assert done.returncode == 1, done.stdout + done.stderr
     assert './openprocessor models install' in done.stdout + done.stderr

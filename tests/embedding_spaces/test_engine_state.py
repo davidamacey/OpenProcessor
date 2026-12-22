@@ -1,4 +1,4 @@
-"""A model Triton is still loading is "loading", never "not installed"; the read is fresh."""
+"""A model the frame engine is still loading is "loading", never "not installed"; the read is fresh."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _index(*states: str, reason: str = '') -> list[dict[str, Any]]:
 
 
 def _serve(monkeypatch: pytest.MonkeyPatch, answers: list[Any]) -> list[int]:
-    """Triton answers each call with the next item (an exception is raised); counts the calls."""
+    """The frame engine answers each call with the next item (an exception is raised); counts the calls."""
     calls: list[int] = []
 
     async def index(_self: object) -> list[dict[str, Any]]:
@@ -87,7 +87,7 @@ async def test_a_model_not_in_the_repository_is_unavailable(
 
 
 @pytest.mark.asyncio
-async def test_an_unreachable_triton_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_an_unreachable_frame_engine_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     _serve(monkeypatch, [UpstreamError('frame_engine', 'engine_unavailable')])
     with pytest.raises(EmbeddingSpaceError) as err:
         await engine_state.require_loaded(NAMES)

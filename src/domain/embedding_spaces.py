@@ -127,7 +127,7 @@ def input_spec_sha256(input_spec: dict[str, Any]) -> str:
 
 
 class EncoderBuild(NamedTuple):
-    """One build of an image encoder: its Triton model and the side of the square it takes.
+    """One build of an image encoder: its served model and the side of the square it takes.
 
     The same weights built at two input sizes are two builds whose vectors cannot be compared, so
     the pair is what a space is registered for and what a deployment serves."""

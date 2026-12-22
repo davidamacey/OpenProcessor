@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services.clip_text_encoder import clip_text_encoder
 
@@ -42,14 +42,14 @@ def text_tower_for(space: ResolvedSpace, pe_encoder: TextEncoding | None) -> Tex
             this API does not serve (or PE's, with no PE tower open).
     """
     model = space.text_model
-    if model == TritonModelConfig.CLIP_TEXT_MODEL:
+    if model == ServedModels.CLIP_TEXT_MODEL:
         return clip_text_encoder()
     if pe_encoder is not None and model == pe_encoder.text_model:
         return pe_encoder
-    pe_model = TritonModelConfig.PE_TEXT_MODEL if pe_encoder is None else pe_encoder.text_model
+    pe_model = ServedModels.PE_TEXT_MODEL if pe_encoder is None else pe_encoder.text_model
     raise EmbeddingSpaceError(
         'embedding_model_unavailable',
         f'space {space.space_key} needs the text model {model!r}; this API encodes text with '
-        f'{pe_model!r} and {TritonModelConfig.CLIP_TEXT_MODEL!r}',
+        f'{pe_model!r} and {ServedModels.CLIP_TEXT_MODEL!r}',
         status=422,
     )

@@ -36,7 +36,7 @@ def _region_profile_body() -> dict[str, Any]:
             raw[key] = sorted(value)
         elif isinstance(value, tuple):
             raw[key] = list(value)
-    # Text-free, segmenter-only: the leak sweep's Triton is dead by design
+    # Text-free, segmenter-only: the leak sweep's frame engine is dead by design
     # (network disabled), so a detector leg or an OCR-needing text_reader
     # would always 422 detector_model_not_found/ocr_model_not_found here.
     raw['detector_model'] = ''
@@ -71,7 +71,7 @@ def _running_job(job_dir: str) -> Any:
 
 
 def _promoted_model(env: LeakEnv, slug: str) -> None:
-    """A model ``slug`` promoted into the shared Triton repo (seeded fresh
+    """A model ``slug`` promoted into the shared frame engine repo (seeded fresh
     before each route that acts on it: DELETE removes it)."""
     model_dir = env.root / 'models' / f'{slug}__model'
     (model_dir / '1').mkdir(parents=True, exist_ok=True)

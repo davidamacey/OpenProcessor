@@ -16,7 +16,7 @@ from src.services.library.video import (
     storyboard_job,
     transcode,
 )
-from src.services.models.job_pool import TRITON_CLIENT, open_triton_pool
+from src.services.models.job_pool import MODEL_CLIENT, open_model_pool
 from src.tasks.region_text import frame_engine_client
 from src.tasks.runtime.register import register_job
 
@@ -39,7 +39,7 @@ async def _transcode(ctx: JobContext) -> dict[str, Any]:
 register_job(
     objects_job.JOB_KIND,
     objects_job.run_job,
-    client_factories={ENGINE_CLIENT: frame_engine_client, TRITON_CLIENT: open_triton_pool},
+    client_factories={ENGINE_CLIENT: frame_engine_client, MODEL_CLIENT: open_model_pool},
     after_end=region_chain.after_pass,
 )
 register_job('library_video_remux', remux.run)

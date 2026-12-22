@@ -21,7 +21,7 @@ reason = "Readiness probe: one cheap check hit by the orchestrator, not a screen
 
 [[route]]
 match = "GET /health"
-reason = "Health probe that touches Triton and the pool; polled by the orchestrator and measured by the health bench, not a user path."
+reason = "Health probe that touches frame engine and the pool; polled by the orchestrator and measured by the health bench, not a user path."
 
 [[route]]
 match = "GET /metrics"
@@ -49,7 +49,7 @@ reason = "Needs a GPU model through the frame engine and runs no SQL worth a row
 
 [[route]]
 match = "* /models"
-reason = "Triton model load, unload, export and upload: GPU and model-server administration, measured by the model-control benches."
+reason = "Served model load, unload, export and upload: GPU and model-server administration, measured by the model-control benches."
 
 [[route]]
 match = "* /ingest"

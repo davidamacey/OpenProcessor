@@ -1,6 +1,6 @@
 """Which models may be unloaded or deleted, and when ``force`` is needed.
 
-One guard for every route that removes a model from its server (Triton, or the frame engine for a
+One guard for every route that removes a model from its server (frame engine, or the frame engine for a
 model of a native family, ``src/clients/model_server.py``): the
 project-scoped ``DELETE /models/{name}`` and the public
 ``DELETE /models/{name}`` (which deletes a whole exported model family).
@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.logging import get_logger
 from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
@@ -81,8 +81,8 @@ def region_protected_models(
             secondary.detector_model if secondary is not None else None,
             *region_detector_models(regions),
             *(r.ocr_rec_model for r in regions if r is not None),
-            TritonModelConfig.OCR_DET_MODEL,
-            TritonModelConfig.OCR_REC_MODEL,
+            ServedModels.OCR_DET_MODEL,
+            ServedModels.OCR_REC_MODEL,
         )
         if name
     )
@@ -116,9 +116,9 @@ def core_pipeline_models() -> frozenset[str]:
     (a deliberate re-promote is legitimate, if rare)."""
     return frozenset(
         {
-            TritonModelConfig.CLIP_IMAGE_MODEL,
-            TritonModelConfig.FACE_DETECT_MODEL,
-            TritonModelConfig.ARCFACE_MODEL,
+            ServedModels.CLIP_IMAGE_MODEL,
+            ServedModels.FACE_DETECT_MODEL,
+            ServedModels.ARCFACE_MODEL,
         }
     )
 

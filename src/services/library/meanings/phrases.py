@@ -4,7 +4,7 @@ frame space, before any database session opens.
 The tower is the one library search uses (:func:`src.services.library.search.encode_query_text`), so a
 space whose text model this deployment cannot encode is refused the same way (``EmbeddingSpaceError``),
 and the build then writes nothing. The tower of a PE space is a worker-side
-:class:`~src.clients.pe_encoder.PEEncoder` over a routed Triton pool that lives for the encoding only;
+:class:`~src.clients.pe_encoder.PEEncoder` over a routed model pool that lives for the encoding only;
 that of a MobileCLIP space is the process's :class:`~src.services.clip_text_encoder.ClipTextEncoder`.
 """
 
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 class TextModelNotReadyError(RuntimeError):
-    """Triton's text model does not answer yet: the build waits for the next run."""
+    """The frame engine's text model does not answer yet: the build waits for the next run."""
 
 
 class PhraseShapeError(RuntimeError):
@@ -55,11 +55,11 @@ async def text_encoder(space: ResolvedSpace) -> AsyncIterator[TextEncoding]:
 
     Raises:
         EmbeddingSpaceError: the space needs a text model this deployment cannot encode.
-        TextModelNotReadyError: Triton's text model does not answer yet.
+        TextModelNotReadyError: the frame engine's text model does not answer yet.
     """
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     try:
-        encoder = text_tower_for(space, PEEncoder(triton_pool=pool))
+        encoder = text_tower_for(space, PEEncoder(model_pool=pool))
         if not await asyncio.to_thread(encoder.ensure_text_ready):
             msg = f'the text model {encoder.text_model} is not ready'
             raise TextModelNotReadyError(msg)

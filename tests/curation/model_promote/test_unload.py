@@ -9,7 +9,7 @@ import pytest
 
 from curation.model_promote._helpers import FakeEngineControl, _make_promoted_model_dir, _promoter
 from src.services.training.model_promote import ModelPromoter, UnloadResult
-from src.services.training.promote_errors import ModelNotPromotedError, TritonUnloadError
+from src.services.training.promote_errors import ModelNotPromotedError, ModelUnloadError
 
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ async def test_unload_happy_path_unloads_and_removes_directory(
     scratch_models_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The happy path: Triton confirms unload (mocked — no real HTTP call),
+    """The happy path: the frame engine confirms unload (mocked — no real HTTP call),
     then the model repo directory is actually removed from disk."""
     name = 'op_smoke_unload_v1'
     model_dir = _make_promoted_model_dir(scratch_models_dir, name)
@@ -62,8 +62,8 @@ async def test_unload_refuses_to_delete_when_the_engine_unload_fails(
 ) -> None:
     """Before this method existed there was no code path at all; the
     invariant that matters going forward is that a failed/unreachable
-    Triton unload must NEVER be followed by an rmtree — deleting files out
-    from under a model Triton still thinks is loaded is exactly the kind
+    model unload must NEVER be followed by an rmtree — deleting files out
+    from under a model the frame engine still thinks is loaded is exactly the kind
     of irreversible mistake P1-10 already burned once (promote's old
     rmtree-before-copy bug)."""
     name = 'op_smoke_unload_v1'
@@ -72,10 +72,10 @@ async def test_unload_refuses_to_delete_when_the_engine_unload_fails(
     monkeypatch.setattr(ModelPromoter, '_trigger_unload', AsyncMock(return_value=False))
 
     promoter = _promoter(scratch_models_dir)
-    with pytest.raises(TritonUnloadError):
+    with pytest.raises(ModelUnloadError):
         await promoter.unload(name)
 
-    assert model_dir.is_dir(), 'directory must survive a failed/unconfirmed Triton unload'
+    assert model_dir.is_dir(), 'directory must survive a failed/unconfirmed model unload'
     assert (model_dir / '1' / 'model.onnx').read_bytes() == b'THROWAWAY-SMOKE-WEIGHTS'
 
 

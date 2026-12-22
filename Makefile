@@ -699,7 +699,7 @@ test-endpoints: require-api-key download-test-images ## Run ALL endpoint integra
 	@./tests/test_endpoints.sh all
 
 .PHONY: test-models
-test-models: ## Verify all models are loaded
+test-models: require-api-key ## Verify all models are loaded
 	@./tests/test_endpoints.sh models
 
 # ==================================================================================

@@ -201,7 +201,7 @@ async def test_a_missing_model_fails_the_job_at_once_with_its_reason(
             {
                 'name': 'pe_image_encoder',
                 'state': 'MISSING',
-                'reason': 'not in the Triton repository',
+                'reason': 'not in the model repository',
             },
         ),
     )

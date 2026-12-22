@@ -109,7 +109,7 @@ if TYPE_CHECKING:
 def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The startup gate finds every dependency up and the schema current.
 
-    The lifespan refuses to start without PostgreSQL, the queue and Triton, and the
+    The lifespan refuses to start without PostgreSQL, the queue and the frame engine, and the
     Docker-free suite has none of them. A test about the gate itself replaces these two names
     again with its own probes."""
     from src.app import startup_gate
@@ -233,8 +233,8 @@ def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 @pytest.fixture(autouse=True)
 def _models_ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The Triton models are all READY, so the code that waits for them (the region worker's
-    start, a 503's "n of m" line) finds nothing to wait for; the Docker-free suite has no Triton.
+    """The served models are all READY, so the code that waits for them (the region worker's
+    start, a 503's "n of m" line) finds nothing to wait for; the Docker-free suite has no frame engine.
     A test about the wait passes its own ``read_state`` or replaces this name again; the test
     of the index read itself calls the function it captured at import."""
     from src.services.models import model_wait
@@ -589,7 +589,7 @@ def _no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def _detector_config_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Profile validation reads a loaded detector's output names and an OCR model's input type
-    from Triton (#362); no test reaches a real server, and a stubbed repository lists usable
+    from the frame engine (#362); no test reaches a real server, and a stubbed repository lists usable
     models. A test of the unusable case passes ``get_model_config`` to ``validate_profile``.
     The config carries the ``max_batch_size`` of the committed configs (32, ArcFace): the engine plan's
     batches are cut to it (``engine_inference.fit_batches``)."""

@@ -47,8 +47,8 @@ from src.services.training.promote_errors import (
     EngineBuildError,
     ModelNameConflictError,
     ModelNotPromotedError,
+    ModelUnloadError,
     PromoteError,
-    TritonUnloadError,
 )
 from src.services.training.yolo_labels import DEFAULT_INPUT_SIZE, render_labels_file
 
@@ -147,13 +147,13 @@ class ModelPromoter(ModelLoadControl):
     def __init__(
         self,
         *,
-        triton_models_dir: Path | None = None,
+        engine_models_dir: Path | None = None,
     ) -> None:
         # Resolved from OP_MODEL_REPO at construction time (not import time), so a caller that
         # doesn't pass it explicitly still gets whatever this container's env actually says, and
         # tests can monkeypatch os.environ per-test.
-        self.triton_models_dir = (
-            triton_models_dir if triton_models_dir is not None else model_repo_dir()
+        self.engine_models_dir = (
+            engine_models_dir if engine_models_dir is not None else model_repo_dir()
         )
 
     # ------------------------------------------------------------------
@@ -212,7 +212,7 @@ class ModelPromoter(ModelLoadControl):
             msg = f'job {status.job_id}: {onnx_src.name} cannot be served as YOLO26: {head_problem}'
             raise PromoteError(msg, status_code=422)
 
-        model_dir = self.triton_models_dir / served_name
+        model_dir = self.engine_models_dir / served_name
         existing_versions = model_folder.existing_versions(model_dir)
         # Only a served version is protected by ``overwrite``: a folder with no version is the
         # leftover of a failed promote and is replaced.
@@ -330,7 +330,7 @@ class ModelPromoter(ModelLoadControl):
         from src.services.models.engine_build import EngineBuildFailedError
 
         try:
-            built = await engine_builder(served_name, self.triton_models_dir)
+            built = await engine_builder(served_name, self.engine_models_dir)
         except (EngineBuildFailedError, EngineNeedsUnavailableError) as exc:
             raise EngineBuildError(str(exc), status_code=502) from exc
         if built is None:  # nothing cancels the build here
@@ -387,13 +387,13 @@ class ModelPromoter(ModelLoadControl):
         first place), so we never delete files out from under a model
         the engine still thinks is live.
         """
-        model_dir = self.triton_models_dir / served_name
+        model_dir = self.engine_models_dir / served_name
         if not await asyncio.to_thread(model_dir.is_dir):
             raise ModelNotPromotedError(served_name)
 
         unloaded = await self._trigger_unload(served_name)
         if not unloaded:
-            raise TritonUnloadError(
+            raise ModelUnloadError(
                 f'the engine did not confirm unload for {served_name!r}; refusing to '
                 'delete its model repo directory',
                 status_code=502,

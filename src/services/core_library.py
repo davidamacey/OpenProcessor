@@ -154,21 +154,21 @@ async def _swap_space(
 
 
 async def _require_engines_ready(encoder: CoreEncoder) -> None:
-    """Refuse a switch to an encoder whose engines Triton cannot serve.
+    """Refuse a switch to an encoder whose engines the frame engine cannot serve.
 
     A default install holds only the ``config.pbtxt`` of the MobileCLIP models until
     ``./openprocessor models install --only mobileclip`` builds them; a switch accepted without
-    them leaves every embed and ingest answering 503. Read from Triton's repository index
+    them leaves every embed and ingest answering 503. Read from the frame engine's repository index
     (``POST v2/repository/index``), so an engine that is built but fails to load is refused. With ``OP_MODEL_ON_DEMAND`` an engine
     that is only unloaded passes (the rule of ``/ready``): the first call loads it.
-    An unreachable Triton refuses as well: the switch cannot be shown safe.
+    An unreachable frame engine refuses as well: the switch cannot be shown safe.
     """
     wanted = active_core_models()
     try:
         index = await ModelControlService().get_repository_index()
     except UpstreamError as exc:
         msg = (
-            f'cannot switch core to OP_CORE_ENCODER={encoder.key}: Triton did not answer, so its '
+            f'cannot switch core to OP_CORE_ENCODER={encoder.key}: the frame engine did not answer, so its '
             f'models {", ".join(wanted)} cannot be shown ready ({exc.reason})'
         )
         raise EmbeddingSpaceError('embedding_model_unavailable', msg, status=503) from exc
@@ -177,7 +177,7 @@ async def _require_engines_ready(encoder: CoreEncoder) -> None:
         return
     names = ', '.join(f'{b["name"]} ({b["state"]})' for b in bad)
     msg = (
-        f'cannot switch core to OP_CORE_ENCODER={encoder.key}: its Triton models are not READY: '
+        f'cannot switch core to OP_CORE_ENCODER={encoder.key}: its served models are not READY: '
         f'{names}. Nothing was changed. Build and load them first: '
         f'./openprocessor models install --only {encoder.key}'
     )
@@ -242,7 +242,7 @@ async def ensure_core_library() -> ProjectRecord:
     Raises:
         CoreSlugTakenError: a person's project already has the slug.
         EmbeddingSpaceError: ``core`` holds photos of the other encoder, or a switch targets an
-            encoder whose Triton engines are not READY (``embedding_model_unavailable``), or the
+            encoder whose engines are not READY (``embedding_model_unavailable``), or the
             catalogue lacks the encoder's version.
     """
     encoder = install_encoder()

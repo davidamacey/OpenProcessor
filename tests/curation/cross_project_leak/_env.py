@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from _class_registry_fake import registry_of
 from _content_fake import PhotoFront
-from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
+from integration.ingest_fakes import FakeModelPool, FakePEEncoder
 
 from curation import _ingest_profile_world as ingest_profile_world
 from curation.cross_project_leak._constants import CLASS_NAMES, EMBED_DIM
@@ -22,7 +22,7 @@ from curation.cross_project_leak._seeders import _activate_reference_region_prof
 from curation.derived_fakes import FakeDerivedEngine
 from curation.engine_fakes import Engine
 from src.clients import photo_path
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.curation import derived_files, semantic_search_image
 
 
@@ -53,7 +53,7 @@ class _LeakPEEncoder(FakePEEncoder):
     async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:
         return np.array([_vec(100 + i) for i in range(len(crops))], dtype=np.float32)
 
-    text_model = TritonModelConfig.PE_TEXT_MODEL
+    text_model = ServedModels.PE_TEXT_MODEL
 
     def ensure_text_ready(self) -> bool:
         return True
@@ -82,7 +82,7 @@ def leak_env(
 
     import src.config.curation_accessors as curation_config_mod
     from src.clients import task_queue
-    from src.core.dependencies import get_async_triton
+    from src.core.dependencies import get_async_frame_engine
     from src.services.curation import settings_store
     from src.services.projects import registry as registry_mod
     from src.services.projects.registry import ProjectRegistry
@@ -265,25 +265,25 @@ def leak_env(
     monkeypatch.setattr(asyncio, 'create_subprocess_exec', _no_exec)
     monkeypatch.setattr(asyncio, 'create_subprocess_shell', _no_exec)
 
-    class _DeadTriton:
+    class _DeadModelServer:
         async def is_server_live(self) -> bool:
             return False
 
         def __getattr__(self, name: str) -> Any:
-            raise ConnectionError(f'triton disabled in the leak test ({name})')
+            raise ConnectionError(f'The frame engine disabled in the leak test ({name})')
 
     import src.app.resources as resources_module
     from src.main import app
 
     env.app = app
-    app.dependency_overrides[get_async_triton] = lambda: (
-        _DeadTriton()
+    app.dependency_overrides[get_async_frame_engine] = lambda: (
+        _DeadModelServer()
     )  # FastAPI parses a class here as a dependency with parameters
 
     # Ingest runs end to end: a fake detector pool and PE encoder at the
     # service boundary (the same fakes the ingest integration tests use).
-    class _LeakTritonPool(FakeTritonPool):
-        # The engine stage asks Triton whether the detector and PE encoder are loaded; an
+    class _LeakModelPool(FakeModelPool):
+        # The engine stage asks the frame engine whether the detector and PE encoder are loaded; an
         # ingest-profile activation asks the same, and the sweep's `force` skips it.
         async def is_model_ready(self, _name: str) -> bool:
             return True
@@ -297,7 +297,7 @@ def leak_env(
         async def get_model_output_shape(self, _name: str, _output: str) -> tuple[int, ...]:
             return (-1, 300, 6)
 
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', _LeakTritonPool)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', _LeakModelPool)
     # Every photo goes through the frame engine (a request it cannot take is 503 engine_unavailable,
     # so the ingest routes would never run): the fake engine answers each real file, and the detector
     # and PE encoder read as loaded.
@@ -330,7 +330,7 @@ def leak_env(
     try:
         yield env
     finally:
-        app.dependency_overrides.pop(get_async_triton, None)
+        app.dependency_overrides.pop(get_async_frame_engine, None)
         registry_mod.set_project_registry(None)
         if had_encoder:
             app.state.pe_encoder = previous_encoder

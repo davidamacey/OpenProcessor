@@ -89,7 +89,7 @@ def test_finalize_run_forces_the_end2end_head_for_yolo26_test_split_eval(
     """The trainer's own post-training test-split re-validation must score
     the served (NMS-free, one-to-one) head -- not whichever head
     Ultralytics' .val() defaults to for the reloaded checkpoint -- or the
-    comparison metric silently doesn't match what Triton actually serves.
+    comparison metric silently doesn't match what the frame engine actually serves.
     ``.val()`` has no ``end2end=`` kwarg; the real toggle is the loaded
     model's own ``.end2end`` property."""
     spec = make_spec(dataset_export_dir=str(export_dir), model_size='n', profile='probe')
@@ -242,7 +242,7 @@ def test_a_whole_export_run_reaches_finished(
         'head': 'end2end',  # the stub is a YOLO26 head: the served one-to-one branch was selected
     }
     assert state.class_remap_copy_failed is False
-    # ONNX sibling is what promote actually copies into the Triton repo.
+    # ONNX sibling is what promote actually copies into the frame engine repo.
     assert Path(state.checkpoint_path).with_suffix('.onnx').is_file()
 
     assert manifest is not None

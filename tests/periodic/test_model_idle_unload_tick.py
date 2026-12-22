@@ -1,4 +1,4 @@
-"""``op.periodic.model_idle_unload``: the tick on a real database, with a fake Triton.
+"""``op.periodic.model_idle_unload``: the tick on a real database, with a fake frame engine.
 
 The marker is ``deployment_settings('model_residency')``; the GPU arbiter's document is never touched.
 Pending wave run (needs the database fixture).
@@ -24,22 +24,22 @@ OCR = 'paddleocr_rec_trt_uint8'
 NOW = 2_000_000.0
 
 
-class FakeTriton:
+class FakeModelServer:
     ready: set[str] = set()
     refuse: str | None = None
     unloaded: list[str] = []
 
     async def ready_models(self) -> frozenset[str]:
-        return frozenset(FakeTriton.ready)
+        return frozenset(FakeModelServer.ready)
 
     async def model_use(self, name: str) -> rules.ModelUse:
         return rules.ModelUse(0, 0)
 
     async def unload(self, name: str) -> None:
-        if FakeTriton.refuse == name:
+        if FakeModelServer.refuse == name:
             raise rules.ModelUnloadError('refused')
-        FakeTriton.ready.discard(name)
-        FakeTriton.unloaded.append(name)
+        FakeModelServer.ready.discard(name)
+        FakeModelServer.unloaded.append(name)
 
 
 @pytest.fixture
@@ -48,8 +48,8 @@ def world(pg, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
-    monkeypatch.setattr(model_idle_unload, '_Triton', FakeTriton)
-    FakeTriton.ready, FakeTriton.refuse, FakeTriton.unloaded = {OCR}, None, []
+    monkeypatch.setattr(model_idle_unload, '_ModelServer', FakeModelServer)
+    FakeModelServer.ready, FakeModelServer.refuse, FakeModelServer.unloaded = {OCR}, None, []
     clock = [NOW]
     monkeypatch.setattr(model_idle_unload.time, 'time', lambda: clock[0])
     return pg, clock
@@ -85,7 +85,7 @@ def test_a_model_idle_past_the_limit_is_unloaded_and_its_marker_removed(world) -
     result = tick()
 
     assert result['unloaded'] == [OCR]
-    assert FakeTriton.unloaded == [OCR]
+    assert FakeModelServer.unloaded == [OCR]
     assert document(pg) == {}
 
 
@@ -109,7 +109,7 @@ def test_an_unload_that_fails_fails_the_tick(world) -> None:
     _, clock = world
     tick()
     clock[0] = NOW + 301
-    FakeTriton.refuse = OCR
+    FakeModelServer.refuse = OCR
 
     with pytest.raises(rules.IdleUnloadError):
         tick()

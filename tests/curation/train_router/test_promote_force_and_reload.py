@@ -45,9 +45,9 @@ def test_force_promote_returns_gate_report(
         return PromoteResult(
             job_id='force-report-job',
             served_name='yolo26m_forced_report',
-            onnx_path=str(Path('/triton-models/yolo26m_forced_report/1/model.onnx')),
-            config_path=str(Path('/triton-models/yolo26m_forced_report/config.pbtxt')),
-            labels_path=str(Path('/triton-models/yolo26m_forced_report/labels.txt')),
+            onnx_path=str(Path('/engine-models/yolo26m_forced_report/1/model.onnx')),
+            config_path=str(Path('/engine-models/yolo26m_forced_report/config.pbtxt')),
+            labels_path=str(Path('/engine-models/yolo26m_forced_report/labels.txt')),
             frame_engine_loaded=True,
         )
 
@@ -95,9 +95,9 @@ def test_force_promote_records_force_used_in_manifest(
         return PromoteResult(
             job_id=job_id,
             served_name='yolo26m_forced_manifest',
-            onnx_path=str(Path('/triton-models/yolo26m_forced_manifest/1/model.onnx')),
-            config_path=str(Path('/triton-models/yolo26m_forced_manifest/config.pbtxt')),
-            labels_path=str(Path('/triton-models/yolo26m_forced_manifest/labels.txt')),
+            onnx_path=str(Path('/engine-models/yolo26m_forced_manifest/1/model.onnx')),
+            config_path=str(Path('/engine-models/yolo26m_forced_manifest/config.pbtxt')),
+            labels_path=str(Path('/engine-models/yolo26m_forced_manifest/labels.txt')),
             frame_engine_loaded=True,
         )
 
@@ -168,9 +168,9 @@ def test_stamp_failure_is_not_swallowed(
         return PromoteResult(
             job_id=job_id,
             served_name='yolo26m_stamp_fail',
-            onnx_path=str(Path('/triton-models/yolo26m_stamp_fail/1/model.onnx')),
-            config_path=str(Path('/triton-models/yolo26m_stamp_fail/config.pbtxt')),
-            labels_path=str(Path('/triton-models/yolo26m_stamp_fail/labels.txt')),
+            onnx_path=str(Path('/engine-models/yolo26m_stamp_fail/1/model.onnx')),
+            config_path=str(Path('/engine-models/yolo26m_stamp_fail/config.pbtxt')),
+            labels_path=str(Path('/engine-models/yolo26m_stamp_fail/labels.txt')),
             frame_engine_loaded=True,
         )
 
@@ -192,7 +192,7 @@ def test_stamp_failure_is_not_swallowed(
         assert r.status_code == 202, r.text
         lineage_stamped = run_job(captured).lineage_stamped
 
-    # Promote itself succeeded (the model is already live in Triton by this
+    # Promote itself succeeded (the model is already live in the frame engine by this
     # point) — we don't turn that into a 500, but the response must say
     # lineage was NOT recorded, and the failure must be logged loudly (at
     # error, not the previous silent warning-and-forget).
@@ -213,7 +213,7 @@ def test_reload_promoted_route_returns_the_result_shape(
 ) -> None:
     """Item 3 (fresh-start E2E findings, round 2): make reload-promoted
     hits this route so an operator can force a reload right after
-    bouncing Triton, without a full API restart."""
+    bouncing the frame engine, without a full API restart."""
     fake_reload = AsyncMock(
         return_value={'status': 'ok', 'reloaded': ['op_v2'], 'failed': ['op_v3']}
     )

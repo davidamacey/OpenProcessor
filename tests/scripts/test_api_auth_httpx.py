@@ -1,6 +1,6 @@
 """A script's shared httpx client sends the person's key to the API and to no other address.
 
-Benchmark scripts scrape Triton and the metrics ports with the client they made for the API; a key set as a
+Benchmark scripts scrape the frame engine and the metrics ports with the client they made for the API; a key set as a
 client default would go to those hosts too. ``api_auth_httpx.api_only`` is an httpx auth (httpx docs, "Custom
 authentication schemes") that adds the header to a request of the API's origin only.
 """
@@ -38,7 +38,7 @@ def test_the_key_goes_to_the_api_origin_and_to_nothing_else() -> None:
     with _client('http://localhost:4603', seen) as client:
         client.get('http://localhost:4603/ready')
         client.get('http://localhost:4603/curation/projects')
-        client.get('http://localhost:4600/v2/models/stats')  # Triton
+        client.get('http://localhost:4600/v2/models/stats')  # model
         client.get('http://localhost:4602/metrics')  # its metrics port
         client.get('http://127.0.0.1:4603/ready')  # another name for this machine
         client.get('https://localhost:4603/ready')  # another scheme
@@ -60,12 +60,12 @@ def test_a_key_is_refused_for_a_lan_http_address_as_everywhere() -> None:
         api_auth_httpx.api_only('http://192.168.1.20:4603', args)
 
 
-def test_no_script_sets_the_key_as_a_default_of_a_client_that_also_reads_triton_or_metrics() -> (
+def test_no_script_sets_the_key_as_a_default_of_a_client_that_also_reads_frame_engine_or_metrics() -> (
     None
 ):
     """``httpx.Client(headers=api_auth...)`` is for a client that only calls the API."""
     wide = re.compile(
-        r'frame_engine_url|triton_metrics_url|worker_metrics_url|frame_engine_metrics_url'
+        r'frame_engine_url|frame_engine_metrics_url|worker_metrics_url|frame_engine_metrics_url'
     )
     default_header = re.compile(r'httpx\.(?:Async)?Client\([^)]*?headers=api_auth\.', re.DOTALL)
     offenders = []

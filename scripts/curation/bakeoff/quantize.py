@@ -124,7 +124,7 @@ def select_calibration_images(
 def _make_reader(base_cls: type, images: list[Path], input_name: str, imgsz: int) -> Any:
     """CalibrationDataReader feeding letterboxed/255 NCHW float32 tensors.
 
-    Preprocessing is the ONNX/Triton backends' own (``yolo_post``), so the
+    Preprocessing is the ONNX/frame engine backends' own (``yolo_post``), so the
     calibration distribution matches real inference exactly.
     """
     import cv2

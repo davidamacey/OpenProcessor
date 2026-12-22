@@ -200,9 +200,9 @@ def test_promote_endpoint_force_bypasses_gate(
         return PromoteResult(
             job_id='force-job',
             served_name='yolo26m_forced',
-            onnx_path=str(Path('/triton-models/yolo26m_forced/1/model.onnx')),
-            config_path=str(Path('/triton-models/yolo26m_forced/config.pbtxt')),
-            labels_path=str(Path('/triton-models/yolo26m_forced/labels.txt')),
+            onnx_path=str(Path('/engine-models/yolo26m_forced/1/model.onnx')),
+            config_path=str(Path('/engine-models/yolo26m_forced/config.pbtxt')),
+            labels_path=str(Path('/engine-models/yolo26m_forced/labels.txt')),
             frame_engine_loaded=True,
         )
 

@@ -1,4 +1,4 @@
-"""Every shipped Triton engine has a ready registry row with a contract that matches its config.
+"""Every shipped engine has a ready registry row with a contract that matches its config.
 
 The rows are seeded by `db-migrate` from `src/services/training/builtin_engines.py`; the shipped
 `config.pbtxt` is the source of dtype, dimensions, batch size and outputs, so a drift between the
@@ -15,7 +15,7 @@ import pytest
 from fixtures.job_rows import deployment_session, sql
 
 from src.config.crop_encoder import CROP_ENCODERS
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.db.repos import embedding_spaces as spaces_repo
 from src.domain.display_names import model_display_name
 from src.schemas.models import (
@@ -161,7 +161,7 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
         builtin.seed_builtin_engines(session)
     with deployment_session(pg.engine('app')) as session:
         ready = spaces_repo.ready_engine_contracts(session)
-    served_crop_row = CROP_ENCODERS[TritonModelConfig.PE_CROP_SIZE][0]
+    served_crop_row = CROP_ENCODERS[ServedModels.PE_CROP_SIZE][0]
     other_crop_rows = {key for key, _ in CROP_ENCODERS.values()} - {served_crop_row}
     for entry in load_catalog():
         if entry.status == 'retired':  # a retired version's contract is no longer served

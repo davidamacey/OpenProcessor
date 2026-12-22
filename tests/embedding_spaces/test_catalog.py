@@ -96,7 +96,7 @@ def test_every_supported_size_has_a_catalog_row_of_that_size() -> None:
         assert by_key[key].input_spec['image']['size'] == [size, size]
 
 
-def test_a_row_whose_triton_model_is_missing_is_unavailable() -> None:
+def test_a_row_whose_served_model_is_missing_is_unavailable() -> None:
     engines = shipped_engines()
     del engines['pe_text_encoder']
     state = availability(_version(), engines)

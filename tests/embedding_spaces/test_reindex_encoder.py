@@ -195,9 +195,9 @@ async def test_a_document_without_a_photo_is_absent(wired: dict[str, Any]) -> No
 @pytest.fixture
 def mobileclip_library(wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """A library on a MobileCLIP install, rebuilding a MobileCLIP space (the job binds no project)."""
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     wired['library'] = True
     wired['build'] = EncoderBuild('mobileclip2_s2_image_encoder', 256)
     return wired
@@ -230,9 +230,9 @@ async def test_a_pe_space_of_a_library_under_mobileclip_is_refused_with_the_re_e
 async def test_a_workspace_is_still_built_with_the_pe_specs(
     wired: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(_space(), [_doc(1)])
     (specs,) = wired['specs']
     assert specs.crop.model == served_encoder_for(Target.ITEM).model

@@ -22,7 +22,7 @@ def failing_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
     raised): the embed step marks the items failed."""
 
     def crop_embedding(_self: Any, _item: Any) -> Any:
-        raise InferenceServerException('triton down')
+        raise InferenceServerException('The frame engine down')
 
     monkeypatch.setattr(GpuDecodeFrame, 'crop_embedding', crop_embedding)
 

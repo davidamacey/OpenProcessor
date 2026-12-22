@@ -136,7 +136,7 @@ async def discover_foreign_shared_models() -> list[dict[str, Any]]:
     ]
 
 
-def dedupe_triton_rows(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def dedupe_served_rows(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One row per served model name, first wins (own and core rows are listed
     before other projects' shared ones, so a shared copy never shadows them)."""
     seen: set[str] = set()

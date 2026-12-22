@@ -124,7 +124,7 @@ async def _drive(
         monkeypatch.delenv('OP_VLM_URL', raising=False)
     args = parse_args(
         [
-            '--triton=triton.invalid:8001',
+            '--frame-engine=frame_engine.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
             '--continuous',
             '--poll-interval=0.01',

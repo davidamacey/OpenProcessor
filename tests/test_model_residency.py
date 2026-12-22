@@ -86,7 +86,7 @@ def test_a_missing_model_is_loaded_and_then_not_asked_for_again(
 
 
 def test_a_ready_model_is_not_reloaded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Triton reloads a loaded model on a second load request: never ask for it."""
+    """The frame engine reloads a loaded model on a second load request: never ask for it."""
     monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     client = _SyncClient(ready={'pe_image_encoder'})
     residency.ensure_loaded_sync(client, 'pe_image_encoder')
@@ -125,7 +125,7 @@ def test_a_model_unloaded_after_it_was_ready_is_loaded_again(
     client = _SyncClient(ready={'arcface_w600k_r50'})
     residency.ensure_loaded_sync(client, 'arcface_w600k_r50')
     assert client.loads == []
-    client.ready.clear()  # a manual unload or a Triton restart
+    client.ready.clear()  # a manual unload or a frame engine restart
     residency.ensure_loaded_sync(client, 'arcface_w600k_r50')
     assert client.loads == ['arcface_w600k_r50']
 
@@ -203,18 +203,18 @@ def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.Monk
 
 @pytest.fixture
 def pe_core(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(residency.ServedModels, 'CORE_ENCODER', 'pe')
 
 
 def test_the_inactive_family_is_the_one_the_core_encoder_does_not_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(residency.ServedModels, 'CORE_ENCODER', 'pe')
     assert residency.inactive_encoder_models() == {
         'mobileclip2_s2_image_encoder',
         'mobileclip2_s2_text_encoder',
     }
-    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(residency.ServedModels, 'CORE_ENCODER', 'mobileclip')
     assert residency.inactive_encoder_models() == {
         'pe_image_encoder',
         'pe_crop_encoder',
@@ -270,13 +270,13 @@ async def test_load_unloaded_does_not_ask_the_engine_when_nothing_loads_on_deman
 
 def test_the_pose_model_is_the_one_opt_in_model() -> None:
     """A model outside the preload that a choice may name: ``OP_POSE_MODEL`` (default ``yolo26_small_pose``)."""
-    assert residency.TritonModelConfig.POSE_MODEL == 'yolo26_small_pose'
-    assert residency.opt_in_models() == {residency.TritonModelConfig.POSE_MODEL}
+    assert residency.ServedModels.POSE_MODEL == 'yolo26_small_pose'
+    assert residency.opt_in_models() == {residency.ServedModels.POSE_MODEL}
 
 
 def test_the_pose_model_loads_on_demand_with_the_switch_off() -> None:
     """Nothing preloads it, so the first call that names it loads it whatever ``OP_MODEL_ON_DEMAND`` says."""
-    pose = residency.TritonModelConfig.POSE_MODEL
+    pose = residency.ServedModels.POSE_MODEL
     assert residency.on_demand() is False
     assert residency.loads_on_demand(pose) is True
     client = _SyncClient()
@@ -287,7 +287,7 @@ def test_the_pose_model_loads_on_demand_with_the_switch_off() -> None:
 def test_a_preloaded_model_does_not_load_on_demand_with_the_switch_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(residency.TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(residency.ServedModels, 'CORE_ENCODER', 'pe')
     assert residency.loads_on_demand('yolo26_small_trt') is False
     assert residency.loads_on_demand('pe_image_encoder') is False
 
@@ -295,7 +295,7 @@ def test_a_preloaded_model_does_not_load_on_demand_with_the_switch_off(
 def test_the_pose_model_loads_before_a_call_that_names_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    pose = residency.TritonModelConfig.POSE_MODEL
+    pose = residency.ServedModels.POSE_MODEL
     engine = _Engine(monkeypatch)
     assert asyncio.run(residency.load_unloaded([pose, 'yolo26_small_trt'])) == [pose]
     assert engine.loads == [pose]

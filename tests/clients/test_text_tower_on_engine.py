@@ -15,7 +15,7 @@ from clients._engine_server import CLIP_TEXT, PE_TEXT, Running
 from tritonclient.utils import InferenceServerException
 
 from src.clients.model_client_manager import ModelClientManager
-from src.clients.pe_text_backends import PE_TEXT_INPUT, PE_TEXT_OUTPUT, TritonTextBackend
+from src.clients.pe_text_backends import PE_TEXT_INPUT, PE_TEXT_OUTPUT, FrameEngineTextBackend
 from src.services import sync_model
 
 
@@ -54,8 +54,8 @@ def test_the_pe_text_backend_on_the_engine_meets_the_contract_and_a_wrong_dtype_
     engine.engine.states[PE_TEXT] = 'READY'
     from src.clients.pe_encoder import PEEncoder
 
-    encoder = PEEncoder(text_triton_model=PE_TEXT)
-    backend = TritonTextBackend(encoder._make_triton_client, PE_TEXT)
+    encoder = PEEncoder(text_served_model=PE_TEXT)
+    backend = FrameEngineTextBackend(encoder._make_model_client, PE_TEXT)
     out = backend.encode(np.ones((3, 9), dtype=np.int64))
     assert out.shape == (3, 1024)
     request = engine.engine.infers[-1]
@@ -64,6 +64,4 @@ def test_the_pe_text_backend_on_the_engine_meets_the_contract_and_a_wrong_dtype_
     wrong = grpcclient.InferInput(PE_TEXT_INPUT, [3, 9], 'INT32')
     wrong.set_data_from_numpy(np.ones((3, 9), dtype=np.int32))
     with pytest.raises(InferenceServerException, match="data-type is 'INT32'"):
-        encoder._make_triton_client().infer(
-            PE_TEXT, [wrong]
-        )  # the contract's datatype rule is live
+        encoder._make_model_client().infer(PE_TEXT, [wrong])  # the contract's datatype rule is live

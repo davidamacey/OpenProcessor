@@ -1,6 +1,6 @@
 """The pose model in the engine plan: its spec, its on-demand load and the models a plan calls.
 
-``OP_POSE_MODEL`` (``TritonModelConfig.POSE_MODEL``) is no part of the preload, so the plan that names it
+``OP_POSE_MODEL`` (``ServedModels.POSE_MODEL``) is no part of the preload, so the plan that names it
 must list it in :func:`engine_inference.plan_models` (the photo path loads those before the call, and
 ``call_reloading`` covers an idle unload) and its spec comes from the model's served config like a
 detector's.
@@ -14,14 +14,14 @@ from typing import Any
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_wire as wire
 from src.domain.suppression import SuppressionSettings
 from src.services import engine_inference
 from src.services.models import model_control
 
 
-POSE = TritonModelConfig.POSE_MODEL
+POSE = ServedModels.POSE_MODEL
 
 
 @pytest.fixture

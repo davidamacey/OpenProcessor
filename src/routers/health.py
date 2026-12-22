@@ -112,7 +112,7 @@ async def _probe_core_library() -> tuple[bool, str]:
     return await _bounded_probe('core_library', check)
 
 
-async def _probe_triton() -> tuple[bool, str]:
+async def _probe_frame_engine() -> tuple[bool, str]:
     """Probe the frame engine via a real ``is_server_live()`` gRPC round-trip.
 
     Counting the open pool connections is not a
@@ -283,19 +283,23 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
     settings = get_settings()
     database_ok, database_detail = await _probe_dependency('database')
     queue_ok, queue_detail = await _probe_dependency('queue')
-    triton_ok, triton_detail = await _probe_triton()
+    frame_engine_ok, frame_engine_detail = await _probe_frame_engine()
 
     services: dict[str, Any] = {
         'database': {'ok': database_ok, 'detail': database_detail},
         'queue': {'ok': queue_ok, 'detail': queue_detail},
-        'frame_engine': {'ok': triton_ok, 'detail': triton_detail, 'url': frame_engine_url()},
+        'frame_engine': {
+            'ok': frame_engine_ok,
+            'detail': frame_engine_detail,
+            'url': frame_engine_url(),
+        },
     }
-    all_ok = database_ok and queue_ok and triton_ok
+    all_ok = database_ok and queue_ok and frame_engine_ok
     if database_ok:
         core_ok, core_detail = await _probe_core_library()
         services['core_library'] = {'ok': core_ok, 'detail': core_detail}
         all_ok = all_ok and core_ok
-    if triton_ok:
+    if frame_engine_ok:
         # Without a reachable frame engine the models cannot be judged; the frame engine
         # entry already fails the probe.
         required = required_model_names()

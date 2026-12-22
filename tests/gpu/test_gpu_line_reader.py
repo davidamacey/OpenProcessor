@@ -1,7 +1,7 @@
 """The frame engine's line reader on a real GPU: parity with run R7's script and throughput against
 today's region text path (card T1, "Owed").
 
-Run (GPU tier; needs the frame engine image and its Triton with ``plate_reader``,
+Run (GPU tier; needs the frame engine image and its frame engine with ``plate_reader``,
 ``paddleocr_det_trt_uint8`` and ``paddleocr_rec_trt_uint8`` loaded, see docker/test/README.md
 "GPU tier"; install the reader with ``./openprocessor models install --only plate_reader``):
 

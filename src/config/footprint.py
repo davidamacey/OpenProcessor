@@ -96,17 +96,17 @@ def value(name: str, key: str) -> str:
     return TABLE[key][FOOTPRINTS.index(name)]
 
 
-def triton_on_demand() -> bool:
-    """``OP_MODEL_ON_DEMAND``: Triton loads a model that is not preloaded when a client is about to call it. Unset,
+def frame_engine_on_demand() -> bool:
+    """``OP_MODEL_ON_DEMAND``: the frame engine loads a model that is not preloaded when a client is about to call it. Unset,
     the compose default is ``false``; the installer writes the footprint's cell into ``.env``. A value that is not a boolean raises ``EnvError``."""
     return env_bool('OP_MODEL_ON_DEMAND', False)
 
 
 def sequencer_enabled() -> bool:
-    """Whether the home GPU sequencer serves the GPU claims: a home footprint (``tiny``, ``small``) whose Triton
+    """Whether the home GPU sequencer serves the GPU claims: a home footprint (``tiny``, ``small``) whose the frame engine
     loads on demand, because the models the sequencer takes off the card for a job come back on the next call.
     ``standard`` uses the Docker-socket arbiter when its overlay is on."""
-    return footprint() in HOME_FOOTPRINTS and triton_on_demand()
+    return footprint() in HOME_FOOTPRINTS and frame_engine_on_demand()
 
 
 def staged_ingest() -> bool:

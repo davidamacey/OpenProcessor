@@ -1,8 +1,8 @@
 """The `promote` job: start it, read it, and record what it promoted.
 
-A promote builds the TensorRT engine of the trained ONNX, places the plan in the Triton repo, asks
-Triton to load it and warms it up: minutes, so it is always a job (queue
-``gpu_export``, where the export image carries TensorRT; exclusive per Triton model name, 02b
+A promote builds the TensorRT engine of the trained ONNX, places the plan in the frame engine repo, asks
+the frame engine to load it and warms it up: minutes, so it is always a job (queue
+``gpu_export``, where the export image carries TensorRT; exclusive per served model name, 02b
 section 2.1). The route validates first (every 4xx a caller can fix is synchronous),
 :func:`start_promote` refuses while no export worker consumes the queue and stores the validated
 plan as the job's parameters, and the handler (``src/services/training/promote_handler.py``,
@@ -89,7 +89,7 @@ async def start_promote(
     *,
     requested_by: str,
 ) -> StartResult:
-    """Queue the promote; 409 ``job_busy`` while one of the same Triton name is active.
+    """Queue the promote; 409 ``job_busy`` while one of the same frame engine name is active.
 
     Raises:
         ExportWorkerUnavailableError: no worker consumes ``gpu_export``, so the job would wait
@@ -177,7 +177,7 @@ class DbPromotionRecorder:
 
     ``sessions`` opens a session in the job's project scope that commits on a clean exit
     (``JobContext.session``). ``record`` runs in its own transaction once the version directory exists; the previous live
-    promotion of the Triton name is superseded in the same transaction. ``withdraw`` undoes it
+    promotion of the frame engine name is superseded in the same transaction. ``withdraw`` undoes it
     when a later step fails, so a promote that never served never stays live.
     """
 

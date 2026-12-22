@@ -1,4 +1,4 @@
-"""One retry rule for Triton errors: decided on ``InferenceServerException.status()``."""
+"""One retry rule for frame engine errors: decided on ``InferenceServerException.status()``."""
 
 from __future__ import annotations
 

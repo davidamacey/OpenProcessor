@@ -1,4 +1,4 @@
-"""Shared fixtures for the ingest-profile tests: a fake Triton pool and profile bodies."""
+"""Shared fixtures for the ingest-profile tests: a fake model pool and profile bodies."""
 
 from __future__ import annotations
 

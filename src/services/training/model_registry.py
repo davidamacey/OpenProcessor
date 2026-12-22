@@ -1,7 +1,7 @@
 """Model registry reads and writes outside the bound project's own scope.
 
-A promoted model is owned by one project and may be shared with others, and the Triton repository
-holds every project's models side by side, so the questions asked here ("who owns this Triton
+A promoted model is owned by one project and may be shared with others, and the model repository
+holds every project's models side by side, so the questions asked here ("who owns this frame engine
 name", "which models does this project own", "is it shared with me") cross projects. They run in
 a deployment transaction of their own and return plain values; callers hold no session.
 """
@@ -33,7 +33,7 @@ class SharingRevisionConflictError(Exception):
 
 
 class ModelNotOwnedError(LookupError):
-    """The project has no live promotion of this Triton name."""
+    """The project has no live promotion of this frame engine name."""
 
 
 class ModelShareOtherOwnerError(ValueError):
@@ -75,7 +75,7 @@ async def owned_names(slug: str) -> list[str]:
 
 async def owned_shares(slug: str) -> list[tuple[repo.LiveModel, list[str]]]:
     """The live promotions ``slug`` owns that are shared, each with the slugs it is shared with
-    (one read, by Triton name)."""
+    (one read, by the frame engine name)."""
 
     async def work(session: AsyncSession) -> list[tuple[repo.LiveModel, list[str]]]:
         owner = await projects_repo.get_by_slug(session, slug)

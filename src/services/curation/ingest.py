@@ -133,7 +133,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     def __init__(
         self,
         *,
-        triton_pool: AsyncModelPool | Any,
+        model_pool: AsyncModelPool | Any,
         registry: ClassRegistryFile,
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
@@ -146,7 +146,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         recipe: IngestRecipe,
         suppression: Mapping[str, SuppressionSettings] | None = None,
     ) -> None:
-        self.triton_pool = triton_pool
+        self.model_pool = model_pool
         # Which stages, branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).
         self.recipe = recipe
         # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.

@@ -198,7 +198,7 @@ def test_the_analysis_worker_receives_every_setting_of_the_worker_that_runs_the_
     None
 ):
     """The analysis job calls the photo engine like ingest does, so it needs the same storage, database,
-    queue, encoder and Triton settings: the jobs worker is the one the ingest kinds route to."""
+    queue, encoder and the frame engine settings: the jobs worker is the one the ingest kinds route to."""
     from src.config.job_kinds import KINDS
 
     ingest_queue = KINDS['bulk_ingest_run'].queue

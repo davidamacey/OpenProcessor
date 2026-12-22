@@ -2,7 +2,7 @@
 
 On this tree there is exactly one place the default detector model name
 is hardcoded — ``src/config/settings.py``'s
-``TritonModelConfig.YOLO_MODEL`` default. ``src/routers/detect.py`` and
+``ServedModels.YOLO_MODEL`` default. ``src/routers/detect.py`` and
 ``src/services/inference.py`` both read that single settings default
 rather than hardcoding their own, so the expected hardcode count here is
 1.
@@ -63,7 +63,7 @@ def test_no_module_hardcodes_the_model_name_except_the_settings_default() -> Non
 
     assert len(all_hits) == 1, (
         f'expected exactly one hardcode of {LITERAL!r} — the settings default '
-        f'(src/config/settings.py TritonModelConfig.YOLO_MODEL) — every other '
+        f'(src/config/settings.py ServedModels.YOLO_MODEL) — every other '
         f'call site must read it from there instead. Found:\n' + '\n'.join(all_hits)
     )
     assert 'settings.py' in all_hits[0], (
@@ -80,21 +80,21 @@ def test_settings_default_is_byte_identical_to_the_historical_value() -> None:
     import src.config.settings as settings_mod
 
     # A private copy: reloading the live module would give every later test in
-    # this process a second ``TritonModelConfig`` that the code under test
+    # this process a second ``ServedModels`` that the code under test
     # (which imported the first) never sees.
     spec = importlib.util.spec_from_file_location('_settings_default_probe', settings_mod.__file__)
     assert spec is not None
     assert spec.loader is not None
     fresh = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fresh)
-    assert fresh.TritonModelConfig.YOLO_MODEL == LITERAL
-    assert fresh.TritonModelConfig is not settings_mod.TritonModelConfig
+    assert fresh.ServedModels.YOLO_MODEL == LITERAL
+    assert fresh.ServedModels is not settings_mod.ServedModels
 
 
 def test_downstream_call_sites_read_the_single_settings_pointer() -> None:
     """Non-regression: detect.py and inference.py must keep reading
-    ``TritonModelConfig.YOLO_MODEL`` rather than re-hardcoding."""
+    ``ServedModels.YOLO_MODEL`` rather than re-hardcoding."""
     import src.routers.detect as detect_mod
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
-    assert detect_mod.DEFAULT_MODEL == TritonModelConfig.YOLO_MODEL
+    assert detect_mod.DEFAULT_MODEL == ServedModels.YOLO_MODEL

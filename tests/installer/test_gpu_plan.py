@@ -169,7 +169,7 @@ def test_36gb_has_no_trainer_by_default_and_picks_the_smaller_tested_vlm() -> No
     assert kv['vlm_status'] == 'tested'
 
 
-def test_48gb_single_card_picks_the_tested_vlm_after_triton_and_segmenter() -> None:
+def test_48gb_single_card_picks_the_tested_vlm_after_frame_engine_and_segmenter() -> None:
     rc, kv, warns = plan([(0, 49140, 0)])
     assert rc == 0
     assert kv['VLM_CATALOG_ID'] == 'gemma-4-e4b'
@@ -263,7 +263,7 @@ def test_the_library_only_plan_builds_on_a_12gb_card_without_force() -> None:
 
 
 def test_the_gate_card_builds_ocr_on_the_minimal_profile_without_force() -> None:
-    """12 GB card with 9 GB free, `--profile minimal --gpu-plan triton=1 --encoder mobileclip`: the
+    """12 GB card with 9 GB free, `--profile minimal --gpu-plan frame_engine=1 --encoder mobileclip`: the
     OCR group is still built and the plan is accepted (it was refused for OCR's 10 GB floor)."""
     rc, kv, _ = plan(
         [(1, gb(12), gb(3))],
@@ -312,7 +312,7 @@ def test_a_refused_plan_still_prints_the_profile_and_the_card() -> None:
     assert re.search(r'^  FRAME_ENGINE_GPU_ID +0$', done.stdout, re.MULTILINE), done.stdout
 
 
-def test_explicit_triton_on_a_big_card_is_not_refused() -> None:
+def test_explicit_frame_engine_on_a_big_card_is_not_refused() -> None:
     rc, _kv, _ = plan(
         [(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)], 'core curation', 'gpu_plan=engine=2'
     )
@@ -362,7 +362,7 @@ def test_nvidia_smi_is_queried_without_units() -> None:
 THREE_GPUS = [(0, 49140, 0), (1, 12288, 0), (2, 49140, 0)]
 
 
-def test_triton_plan_may_list_several_gpus_for_the_pe_encoder() -> None:
+def test_frame_engine_plan_may_list_several_gpus_for_the_pe_encoder() -> None:
     rc, kv, _ = plan(THREE_GPUS, 'core curation', 'gpu_plan=engine=2+0')
     assert rc == 0
     assert kv['FRAME_ENGINE_GPU_ID'] == '0,2'
@@ -422,7 +422,7 @@ def _cli_gpu_mib(name: str) -> int:
 
 
 def _engine_mib(region: int, pool: int, lanes: int) -> int:
-    """The frame engine on the Triton card: its context and one lane's buffers
+    """The frame engine on the frame engine card: its context and one lane's buffers
     (scripts/lib/cli_gpu.sh), region, pool cap and the lanes."""
     return (
         _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB')
@@ -436,8 +436,8 @@ def _profile_json(name: str) -> dict:
     return json.loads((REPO_ROOT / 'config_templates' / 'profiles' / f'{name}.json').read_text())
 
 
-def _planned_triton_mib(kv: dict[str, str]) -> int:
-    """Models plus the frame engine at the sizes the plan writes, on the Triton card (#373)."""
+def _planned_frame_engine_mib(kv: dict[str, str]) -> int:
+    """Models plus the frame engine at the sizes the plan writes, on the frame engine card (#373)."""
     profile = kv['GPU_PROFILE']
     models = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}[profile]
     region = int(kv['OP_FRAME_ENGINE_INPUT_MIB'])
@@ -462,12 +462,12 @@ HOSTS = {
 
 
 @pytest.mark.parametrize('host', sorted(HOSTS))
-def test_the_planned_triton_footprint_fits_the_triton_card(host: str) -> None:
+def test_the_planned_frame_engine_footprint_fits_the_frame_engine_card(host: str) -> None:
     rc, kv, _ = plan(HOSTS[host])
     assert rc == 0
     tri = int(kv['FRAME_ENGINE_GPU_ID'])
     free_mib = next(t - u for i, t, u in HOSTS[host] if i == tri)
-    assert _planned_triton_mib(kv) <= free_mib, kv['GPU_PROFILE']
+    assert _planned_frame_engine_mib(kv) <= free_mib, kv['GPU_PROFILE']
 
 
 @pytest.mark.parametrize(
@@ -674,12 +674,12 @@ def _table(call: str) -> str:
 )
 def test_the_planned_memory_lines_equal_the_tables(card_gb: int, tiers: str, profile: str) -> None:
     mem = _mem_lines(printed_plan([(0, gb(card_gb), 0)], tiers, 'force=1'))
-    triton_gb = _table(f'_engine_need_gb {profile}')
+    frame_engine_gb = _table(f'_engine_need_gb {profile}')
     pe_gb = _table('pe_need_gb 224')
     region, pool, _budget, lanes, _workers = _table(
         f'_frame_engine_sizes_for_profile {profile}'
     ).split()
-    assert mem['Engine models'] == f'{triton_gb} GB on GPU 0 (profile {profile})'
+    assert mem['Engine models'] == f'{frame_engine_gb} GB on GPU 0 (profile {profile})'
     assert mem['PE encoders'] == f'{pe_gb} GB on each engine card'
     assert mem['Frame engine'] == (
         f'region {region} MiB, pool {pool} MiB, {lanes} decode lane(s) on GPU 0'
@@ -744,7 +744,7 @@ def test_a_dry_run_prints_the_off_line_and_mutates_nothing(shimmed: Shimmed) -> 
     assert 'curation (tier off)' in done.stdout
 
 
-def test_the_engine_follows_the_triton_card_and_the_larger_card_hosts_triton() -> None:
+def test_the_engine_follows_the_frame_engine_card_and_the_larger_card_hosts_frame_engine() -> None:
     rc, kv, _ = plan([(0, gb(24), 0), (1, 49140, 0)], 'core curation')
     assert rc == 0
     assert kv['FRAME_ENGINE_GPU_ID'] == kv['API_GPU_ID'] == '0'

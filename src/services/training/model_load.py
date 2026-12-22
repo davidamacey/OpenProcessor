@@ -17,7 +17,7 @@ import numpy as np
 
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.core.logging import get_logger
-from src.services.training.promote_errors import TritonLoadError
+from src.services.training.promote_errors import ModelLoadError
 from src.services.training.unload_marker import set_explicitly_unloaded
 
 
@@ -32,7 +32,7 @@ logger = get_logger(__name__)
 class ModelLoadControl:
     """Warm-up, load and unload requests against the engine."""
 
-    triton_models_dir: Path
+    engine_models_dir: Path
 
     async def _warm_up(
         self,
@@ -78,7 +78,7 @@ class ModelLoadControl:
         loaded = await self._load_on_engine(served_name)
         if loaded and clear_marker:
             await asyncio.to_thread(
-                set_explicitly_unloaded, self.triton_models_dir / served_name, False
+                set_explicitly_unloaded, self.engine_models_dir / served_name, False
             )
         return loaded
 
@@ -89,13 +89,13 @@ class ModelLoadControl:
                 await control.unload(name)
             await control.load(name)
             if not await control.is_ready(name):
-                raise TritonLoadError(
+                raise ModelLoadError(
                     f'the engine loaded {name!r} but does not serve it', status_code=502
                 )
         except EngineControlError as exc:
             if exc.refused:
                 logger.error('train_promote_engine_load_refused', served_name=name, error=str(exc))
-                raise TritonLoadError(
+                raise ModelLoadError(
                     f'the engine refused load for {name!r}: {exc}', status_code=502
                 ) from exc
             logger.warning(
@@ -108,7 +108,7 @@ class ModelLoadControl:
         """Unload the model from the engine.
 
         Unlike :meth:`_trigger_load`, a connection failure here returns
-        False (not a soft-pass) — see :class:`TritonUnloadError`'s
+        False (not a soft-pass) — see :class:`ModelUnloadError`'s
         docstring for why the caller must treat that as fatal rather than
         proceeding to delete files anyway.
         """

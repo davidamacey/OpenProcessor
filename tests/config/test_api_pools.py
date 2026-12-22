@@ -8,12 +8,12 @@ import pytest
 
 from src.config.api_pools import (
     EXECUTOR_THREADS_TOTAL,
-    TRITON_CHANNELS_TOTAL,
-    TRITON_INFLIGHT_TOTAL,
+    MODEL_CHANNELS_TOTAL,
+    MODEL_INFLIGHT_TOTAL,
     db_pool_size,
     executor_threads,
-    triton_channels,
-    triton_inflight,
+    model_channels,
+    model_inflight,
 )
 from src.config.database import DatabaseSettings
 
@@ -66,19 +66,19 @@ def test_one_worker_gets_the_totals(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('WEB_CONCURRENCY', '1')
     assert db_pool_size() == 128
     assert executor_threads() == EXECUTOR_THREADS_TOTAL
-    assert triton_channels() == TRITON_CHANNELS_TOTAL
-    assert triton_inflight() == TRITON_INFLIGHT_TOTAL
+    assert model_channels() == MODEL_CHANNELS_TOTAL
+    assert model_inflight() == MODEL_INFLIGHT_TOTAL
 
 
 def test_the_compose_fallback_of_eight_workers(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('WEB_CONCURRENCY', '8')
     assert db_pool_size() == 16
-    assert (executor_threads(), triton_channels(), triton_inflight()) == (256, 16, 256)
+    assert (executor_threads(), model_channels(), model_inflight()) == (256, 16, 256)
 
 
 def test_thirty_two_workers_keep_todays_per_process_sizes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('WEB_CONCURRENCY', '32')
-    assert (executor_threads(), triton_channels(), triton_inflight()) == (64, 4, 64)
+    assert (executor_threads(), model_channels(), model_inflight()) == (64, 4, 64)
 
 
 @pytest.mark.parametrize('workers', [1, 2, 3, 7, 8, 16, 32, 33, 64])
@@ -89,13 +89,13 @@ def test_no_size_times_its_worker_count_exceeds_its_total_beyond_the_floor(
     assert db_pool_size() * workers <= 128 or db_pool_size() == 1
     for size, total, floor in (
         (executor_threads(), EXECUTOR_THREADS_TOTAL, 4),
-        (triton_channels(), TRITON_CHANNELS_TOTAL, 1),
-        (triton_inflight(), TRITON_INFLIGHT_TOTAL, 8),
+        (model_channels(), MODEL_CHANNELS_TOTAL, 1),
+        (model_inflight(), MODEL_INFLIGHT_TOTAL, 8),
     ):
         assert size * workers <= total or size == floor
 
 
-@pytest.mark.parametrize('sizer', [executor_threads, triton_channels, triton_inflight])
+@pytest.mark.parametrize('sizer', [executor_threads, model_channels, model_inflight])
 @pytest.mark.parametrize('value', [None, '', '0', '-1', 'many'])
 def test_the_pool_sizers_fail_closed_without_a_positive_worker_count(
     monkeypatch: pytest.MonkeyPatch, sizer: Callable[[], int], value: str | None

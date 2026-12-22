@@ -103,8 +103,10 @@ def test_core_models_roles_do_not_leak_code_identifiers(
             assert leaky not in role, f'{name!r} role leaks a code identifier: {role!r}'
 
 
-def test_dedupe_triton_rows_keeps_the_first_row_per_name_and_every_non_triton_row() -> None:
-    from src.routers.curation._models_class_mapping import dedupe_triton_rows
+def test_dedupe_frame_engine_rows_keeps_the_first_row_per_name_and_every_non_frame_engine_row() -> (
+    None
+):
+    from src.routers.curation._models_class_mapping import dedupe_served_rows
 
     rows = [
         {'kind': 'frame_engine', 'name': 'm', 'project': 'a'},
@@ -112,4 +114,4 @@ def test_dedupe_triton_rows_keeps_the_first_row_per_name_and_every_non_triton_ro
         {'kind': 'frame_engine', 'name': 'n'},
         {'kind': 'vlm', 'name': 'm'},
     ]
-    assert dedupe_triton_rows(rows) == [rows[0], rows[2], rows[3]]
+    assert dedupe_served_rows(rows) == [rows[0], rows[2], rows[3]]

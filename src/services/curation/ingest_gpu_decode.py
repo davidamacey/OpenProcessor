@@ -93,7 +93,7 @@ from src.services.engine_inference import (
 from src.services.library.people.face_switch import faces_on
 from src.services.models import model_wait
 from src.utils.class_names import normalize_class_name
-from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.retry import MODEL_CALL_ERRORS
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -292,8 +292,8 @@ def engine_failure_kind(failure: EngineFailure) -> str:
     return ERROR_KIND_DECODE_FAILED
 
 
-#: What a readiness probe can raise besides the Triton client errors: a pool not initialized.
-_PROBE_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
+#: What a readiness probe can raise besides the model client errors: a pool not initialized.
+_PROBE_ERRORS: tuple[type[Exception], ...] = (*MODEL_CALL_ERRORS, RuntimeError)
 _READY: dict[tuple[tuple[str, int, int], ...], float] = {}
 
 
@@ -398,7 +398,7 @@ def require_engine_stage(service: CurationIngestService) -> None:
 
 async def engine_ready(service: CurationIngestService) -> bool:
     """Whether the engine can take photos now: it is ready and the detector and PE encoder (for a
-    library with faces on, also the two face models) are loaded in Triton (explicit model control:
+    library with faces on, also the two face models) are loaded in the frame engine (explicit model control:
     they are loaded here when they are not), so a model that is still loading refuses the batch
     (503 with ``Retry-After``) and is never stored as a failed face row. A ready
     verdict is kept per detector shape per process for :data:`READY_TTL_S` seconds; a failed probe
@@ -438,8 +438,8 @@ async def engine_ready(service: CurationIngestService) -> bool:
         return False
     try:
         for model in (*(model for model, _size, _fill in key), *service.recipe.models):
-            if not await service.triton_pool.is_model_ready(model):
-                await service.triton_pool.load_model(model)
+            if not await service.model_pool.is_model_ready(model):
+                await service.model_pool.load_model(model)
     except _PROBE_ERRORS as exc:
         logger.warning('ingest_engine_unavailable', error=str(exc))
         _READY.pop(key, None)
@@ -500,7 +500,9 @@ async def call_engine_decoded(
         return EngineCall(_raw_failure(exc), None)
     try:
         plan = await fit_batches(plan)
-    except UpstreamError as exc:  # sending a batch Triton may refuse would lose the photo's vectors
+    except (
+        UpstreamError
+    ) as exc:  # sending a batch the frame engine may refuse would lose the photo's vectors
         logger.warning('model_batch_limit_unreadable', caller=caller, error=str(exc))
         return EngineCall(EngineFailure(CALL_FAILED, str(exc)), decoded)
     try:
@@ -806,7 +808,7 @@ async def run_engine_stage(
 
 
 async def face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None:
-    """A failed face branch while the models are still loading (or Triton is unreachable) is an
+    """A failed face branch while the models are still loading (or the frame engine is unreachable) is an
     outage, not a verdict on the photo: the photo is refused as ``engine_unavailable`` and
     retried, so no ``failed`` face row is stored for it. A failed branch on a ready server stays
     the branch's own failure."""

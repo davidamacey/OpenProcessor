@@ -397,7 +397,7 @@ def set_policy_raw(api: HttpApi) -> None:
 
 
 def ready_detector(api: HttpApi) -> str:
-    """The name of the stack's ingest detector when Triton reports it ``ready``; refuses when there is none."""
+    """The name of the stack's ingest detector when the frame engine reports it ``ready``; refuses when there is none."""
     ready = [
         str(row['name'])
         for row in api.get('/models/status')['models']

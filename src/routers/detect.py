@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import EngineUnavailableError
 from src.domain.suppression import MAX_DET, SuppressionRefusedError, SuppressionSettings
@@ -40,7 +40,7 @@ router = APIRouter(
 
 # Default model configuration (env-overridable via YOLO_MODEL; both YOLO11
 # `_trt_end2end` and `_trt` fused engines are accepted per-request via model_name)
-DEFAULT_MODEL = TritonModelConfig.YOLO_MODEL
+DEFAULT_MODEL = ServedModels.YOLO_MODEL
 MAX_BATCH_SIZE = 64
 
 Confidence = Annotated[

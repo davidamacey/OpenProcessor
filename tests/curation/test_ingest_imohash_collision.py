@@ -83,7 +83,7 @@ async def test_colliding_files_go_to_the_engine_in_separate_waves_and_a_copy_is_
 ) -> None:
     """The front's content of two files with one ``imohash``: the second file is decided once
     the first is stored, so it is its own image; the copy of the first never reaches the engine."""
-    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
     first = register(sizes, _jpeg_bytes((64, 48), seed=1), (64, 48))
     second = register(sizes, _jpeg_bytes((64, 48), seed=2), (64, 48))
 

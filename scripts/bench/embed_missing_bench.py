@@ -46,7 +46,7 @@ from scripts.bench.suite_probes import (
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.datasets.bench_set import load_pin
 from scripts.lib import api_auth, api_auth_httpx
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 POLL_S = 1.0
@@ -87,7 +87,7 @@ def embed_run(
         'front_cores': cpu[FRONT] / wall,
         'status': (job or {}).get('status', 'inline'),
         'failed': (job or {}).get('images_failed', 0),
-        'pe': delta.get(TritonModelConfig.PE_IMAGE_MODEL, {}),
+        'pe': delta.get(ServedModels.PE_IMAGE_MODEL, {}),
         **gauges.result(),
     }
 
