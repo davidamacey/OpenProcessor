@@ -28,7 +28,7 @@ wider `--tiers` and nothing is ingested again
 ## What travels with a photo
 
 The capture time (your correction and any camera clock shift included), the place, the title and the caption
-arrive as you set them. A project that keeps no location gets no position. Favorite, pick, hidden, archived,
+arrive as you set them, and stay when the project reads the file again. A project that keeps no location gets no position. Favorite, pick, hidden, archived,
 locked and trash marks stay in the library. When the project has a region profile, the copied objects that have
 no region result yet are queued for region detection.
 
@@ -51,8 +51,9 @@ video again replaces the items made from its stills the last time and keeps ever
 - Stills of one video with the very same picture arrive once; the first still carries the boxes.
 - A send that stops (a restart, a lost lease) resumes after the last page of stills it finished.
 - Photos and videos covered by a `hide` or `block` exclusion rule, in the trash or in a locked folder are not sent,
-  also when you moved them there after asking for the send.
+  also when you moved them there after asking for the send. A photo you hide after asking for the send is not
+  sent either; a photo that was already hidden when you chose it is.
 - Canceling a send to a new project before it starts leaves that project `failed`; delete it, or send again
-  to another one.
+  to another one. A failed send cannot be tried again into a `failed` project.
 - The library stays as it is; your source files are not touched.
 - Developer view: [Send to project, for developers](../developer-guide/send-to-project-dev.mdx).

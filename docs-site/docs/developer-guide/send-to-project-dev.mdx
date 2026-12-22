@@ -72,6 +72,16 @@ origin's analyzers and of every `video_objects` analyzer on the still and touche
   `photo_state`; a workspace reads `photo_capture`. The copy writes the effective time, place, title and
   caption into the target's capture row (`src/services/projects/combine/corrections.py`), under the target's
   location policy. No claim is copied, and favorite, pick, hidden, archived, locked and trash marks never are.
+- **A person's value stays.** Each value a person set is also a claim of the combine in the target (carried
+  decider: human). `source_backfill` and a refreshed file keep those columns of the capture row, under the
+  location policy as it is then (`src/services/record/person_capture.py`).
+- **Hidden since the request.** The job's parameters hold the keys that were hidden when the send was asked
+  for; a key hidden since is left out.
+- **Erased during the copy.** The page's write transaction holds the source photos `FOR KEY SHARE`, so a
+  permanent erase waits and then finds the copy; a photo already gone is left out with its placed file
+  (`combine/source_hold.py`). Kept video stills do not take this lock.
+- **Retry.** A retried send gets its own `combine_runs` row; it is refused when the run is gone or the target
+  is neither active nor building.
 - **Region stage.** With an active region profile in the target, each copied item in its parent classes that
   has no region result and no box or verdict of a person is written `pending_detection` in the page's
   transaction (`combine/region_seed.py`).
