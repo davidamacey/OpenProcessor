@@ -71,6 +71,11 @@ _RETIRED_HOMES = (
     'tests/installer/test_env_upgrade_universe.py',
     # The upgrade acceptance seeds an install of the previous release, whose .env names the retired setting.
     'scripts/release/acceptance_phases_upgrade.sh',
+    # The round installs the previous release with that release's own installer flags.
+    'scripts/test/lib/round_install.sh',
+    'tests/scripts/test_round_nodes.py',
+    'tests/scripts/test_round_sh.py',
+    'tests/scripts/test_round_v070.py',
     'scripts/release/acceptance_run.sh',
     'tests/release/test_acceptance_upgrade.py',
 )

@@ -53,7 +53,7 @@ tests/compose/test_frame_engine_service.py	'triton' in [nd]\b|'TRITON' in n\b	as
 *	\btriton==[0-9][0-9.]*	the PyPI GPU kernel compiler of the same name, a torch dependency
 scripts/release/trivy-allowlist.txt	\(triton(, segmenter)?\)	the image an accepted finding was found in; the release scan re-checks each entry
 *	triton-face-recognition	a cited upstream repository
-scripts/test/lib/round_install.sh	`triton`|triton=\$	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
+scripts/test/lib/round_install.sh	`triton`|triton=[$%]	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 .gitignore	benchmarks/triton_bench	the ignore rule of a local build output that keeps its name
 scripts/codegen/check_backend_names.py	-	this guard
 tests/codegen/test_check_backend_names.py	-	the tests of this guard
@@ -64,3 +64,6 @@ ATTRIBUTION.md	-	upstream credits: the reference repositories, the protocol file
 LICENSE	NVIDIA Triton Inference Server	upstream credit: the licence of the vendored protocol files
 *	OP_FRAME_ENGINE_TRITON_(URL|TIMEOUT_SECONDS)	retired settings the engine's settings tests name (7.2)
 *	deepstream:9\.2-triton-multiarch	the published tag of the video engine's base image
+tests/scripts/test_round_nodes.py	triton=\{card\}	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
+tests/scripts/test_round_sh.py	'triton=2,	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
+tests/scripts/test_round_v070.py	"triton=2,	the GPU option of the 0.7.0 installer, the upgrade path (7.2)

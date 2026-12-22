@@ -1030,7 +1030,7 @@ def test_the_upgraded_0_7_0_install_has_a_vlm_and_a_trainer_on_its_own_card(full
     prepare = next(ln for ln in plan_lines(full_plan, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
     assert set(_flag(old, '--tiers').split(',')) >= {'core', 'curation', 'vlm', 'trainer'}
-    assert _flag(old, '--gpu-plan') == 'frame_engine=2,vlm=2,trainer=2'
+    assert _flag(old, '--gpu-plan') == 'triton=2,vlm=2,trainer=2'
     upgrade = next(
         ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln
     )

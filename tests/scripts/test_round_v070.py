@@ -46,7 +46,7 @@ while (($#)); do
 done
 if ((prepare)); then
     mkdir -p "$dir/.install" "$dir/models"
-    printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "frame_engine=2,vlm=2,trainer=2",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
+    printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "triton=2,vlm=2,trainer=2",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
     printf 'MODELS=%s/models\nGPU_PROFILE=standard\n' "$dir" > "$dir/.env"
     printf 'engine\n' > "$dir/models/engine.plan"
     printf '#!/bin/bash\necho "cli $*" >> "$FAKE_LOG"\n' > "$dir/openprocessor"
