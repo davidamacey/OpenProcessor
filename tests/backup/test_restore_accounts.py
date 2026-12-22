@@ -265,18 +265,30 @@ class Pair:
             )
 
     def carry(self) -> accounts.AccountsCarried:
-        live_engine = create_engine(self.pg.url('super'))
-        restored_engine = create_engine(self.pg.url('super').set(database=self.restored_name))
+        """The restore's prepare: the live database onto the restored one."""
+        return self._carry(self.live_name, self.restored_name, None)
+
+    def carry_back(self, since_the_dump: dict[str, Any]) -> accounts.AccountsCarried:
+        """The undo's seed: the restored database (current by now) onto the live one (kept from before)."""
+        return self._carry(self.restored_name, self.live_name, since_the_dump)
+
+    def _carry(
+        self, source: str, onto: str, since_the_dump: dict[str, Any] | None
+    ) -> accounts.AccountsCarried:
+        source_engine = create_engine(self.pg.url('super').set(database=source))
+        onto_engine = create_engine(self.pg.url('super').set(database=onto))
         try:
             with (
-                Session(live_engine) as live,
-                Session(restored_engine) as restored,
+                Session(source_engine) as live,
+                Session(onto_engine) as restored,
                 restored.begin(),
             ):
-                return accounts.copy_live_security_state(live, restored)
+                return accounts.copy_live_security_state(
+                    live, restored, since_the_dump=since_the_dump
+                )
         finally:
-            live_engine.dispose()
-            restored_engine.dispose()
+            source_engine.dispose()
+            onto_engine.dispose()
 
     def end_sessions(self) -> int:
         engine = create_engine(self.pg.url('super').set(database=self.restored_name))

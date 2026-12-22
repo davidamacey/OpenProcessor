@@ -761,6 +761,23 @@ def pause(session: Session, job_id: uuid.UUID, reason: str) -> JobRow | None:
     return None if row is None else _to_row(row)
 
 
+def withdraw_pause(session: Session, job_id: uuid.UUID) -> JobRow | None:
+    """Clear the pause asked of a job that is still ``running``; ``None``: there was none to clear."""
+    row = (
+        session.execute(
+            text(
+                'UPDATE jobs SET pause_requested_at = NULL, pause_reason = NULL, updated_at = now() '
+                "WHERE id = :id AND status = 'running' AND pause_requested_at IS NOT NULL "
+                'RETURNING *'
+            ),
+            {'id': job_id},
+        )
+        .mappings()
+        .first()
+    )
+    return None if row is None else _to_row(row)
+
+
 def resume(session: Session, job_id: uuid.UUID) -> JobRow | None:
     """``paused`` or ``interrupted`` back to ``queued``; the caller dispatches after the commit.
 

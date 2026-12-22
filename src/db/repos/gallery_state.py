@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
     from src.domain.claims import Claim
 
@@ -645,6 +646,13 @@ async def recount_persons_of_photos(session: AsyncSession, photo_keys: Sequence[
     wanted = sorted(set(photo_keys))
     if wanted:
         await session.execute(_RECOUNT_OF_PHOTOS, {'photos': wanted, 'states': list(OWNING)})
+
+
+def recount_persons_of_photos_sync(session: Session, photo_keys: Sequence[int]) -> None:
+    """:func:`recount_persons_of_photos` in a blocking session: the restore's carry of photo marks."""
+    wanted = sorted(set(photo_keys))
+    if wanted:
+        session.execute(_RECOUNT_OF_PHOTOS, {'photos': wanted, 'states': list(OWNING)})
 
 
 async def rebuild_person_counts(session: AsyncSession, project: uuid.UUID) -> int:
