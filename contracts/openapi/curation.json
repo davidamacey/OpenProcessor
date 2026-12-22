@@ -34406,9 +34406,15 @@
             "type": "array"
           },
           "confidence": {
-            "default": 0.0,
-            "title": "Confidence",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
           },
           "crop_area_norm": {
             "anyOf": [
@@ -67404,9 +67410,15 @@
             "type": "array"
           },
           "confidence": {
-            "default": 0.0,
-            "title": "Confidence",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
           },
           "crop_area_norm": {
             "anyOf": [
@@ -73391,9 +73403,15 @@
             "type": "array"
           },
           "confidence": {
-            "default": 0.0,
-            "title": "Confidence",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
           },
           "crop_area_norm": {
             "anyOf": [
@@ -76136,9 +76154,15 @@
             "type": "array"
           },
           "confidence": {
-            "default": 0.0,
-            "title": "Confidence",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
           },
           "crop_area_norm": {
             "anyOf": [

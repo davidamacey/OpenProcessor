@@ -480,6 +480,13 @@ export class WorkspaceController {
     this.pickerOpen = true;
   }
 
+  /** The split of a mixed cluster: the label then reaches only what the detector called `name`.
+   *  The rest of the cluster is still to do, so the next cluster does not open. */
+  narrowToDetectorClass(name: string): void {
+    this.select({ kind: 'matching', detectorClass: name });
+    this.labelThenNext = false;
+  }
+
   /** What a bulk action acts on, in words, for the dialog that confirms it. */
   get actingOn(): string {
     const sel = this.selection;
@@ -488,7 +495,7 @@ export class WorkspaceController {
     if (sel.kind === 'clusters') return `the ${sel.clusterUids.length} selected clusters`;
     if (sel.kind === 'matching')
       return this.#url.scope?.kind === 'cluster'
-        ? 'every item in this cluster'
+        ? `every item in this cluster${sel.detectorClass ? ` detected as ${sel.detectorClass}` : ''}`
         : 'every item matching the filter';
     return 'nothing';
   }

@@ -66,7 +66,8 @@ _stack_up() {
     [[ $overlays == *compose.real-engine.yml* ]] \
         && residency="residency=\$(scripts/test/lib/card_residency.sh $_GPU_STACK_CARD); eval \"\$residency\"; "
     register_down "$name" "$(_stack_down_text "$name" "$base" "$overlays")"
-    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $residency rm -rf \"\$VERIFY_DATA_DIR\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
+    # A fresh data folder is a new database: the owner key of an earlier stack of this name no longer signs in.
+    step_sh up 5400 "set -e; $(_stack_exports "$name" "$base" "$overlays"); $residency rm -rf \"\$VERIFY_DATA_DIR\" \"$(keys_dir "$name")\"; mkdir -p \"\$VERIFY_DATA_DIR\"; $_stack_args; $(_stack_up_text "$name" "$services")${after:+; $after}"
 }
 
 # `up --wait` of the stack; when it fails, the state of every container (`ps -a`, with the exit codes) and the last
@@ -185,14 +186,19 @@ tier_py_live_burn() {
     _stack_pytest op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS" 7200 -p no:xdist
 }
 
-# What each model holds on the 12 GB card (scripts/bench/model_vram_table.py) against the stack's own engine; the
-# log starts with the models whose test-repository config differs from the tracked one (the device tiers of GPU 0
-# keep that repository as it is). Exit 1 when a model of the library ingest set is refused.
+# What each model holds on the 12 GB card (scripts/bench/model_vram_table.sh): an engine of its own, nothing
+# preloaded, after the real-engine stack is down, so no other engine holds the card and no background pass loads
+# a model while it is measured. The log starts with the models whose test-repository config differs from the
+# tracked one (the device tiers of GPU 0 keep that repository as it is). Exit 1 when a model of the library
+# ingest set is refused.
 tier_vram_table() {
-    local models
+    local models cache
     models=$(input_value OP_TRT_TEST_MODELS)
+    cache=$(input_value OP_TRT_TEST_CACHE)
     stepn config-diff 600 scripts/test/profile_test_models.sh --from "${models:-<OP_TRT_TEST_MODELS>}" --diff
-    step_sh measure 3600 "set -e; $_gpu_engine_addr; exec \"$PY\" scripts/bench/model_vram_table.py --container \$(ids frame-engine) --engine-url \$addr --metrics-url http://\$ip:8002/metrics --gpu $_GPU_STACK_CARD --out '$OUT/vram'"
+    stepn measure 3600 scripts/bench/model_vram_table.sh --card "$_GPU_STACK_CARD" --tag "$ROUND_IMAGE_TAG" \
+        --models "${models:-<OP_TRT_TEST_MODELS>}" --cache "${cache:-$MAIN_ROOT/cache}" \
+        --profile "$_GPU_STACK_PROFILE" --out "$OUT/vram"
     junit_steps
 }
 
@@ -241,9 +247,9 @@ track_stack_gpu() {
         tier_run py-gpu
         tier_run rust-stack
         tier_active py-live-burn && tier_run py-live-burn
-        # last: it leaves the engine with nothing loaded
-        tier_run vram-table
         stage_run stack-gpu-down _gpu_stack_down
+        # after the stack is down: it measures an engine of its own on the whole card
+        tier_run vram-table
     fi
     # an excluded tier needs no stack: it is reported NOT RUN with its reason (tier_run)
     tier_active py-live-burn || tier_run py-live-burn

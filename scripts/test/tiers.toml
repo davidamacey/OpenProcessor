@@ -377,10 +377,10 @@ covers_hooks = []
 name = "vram-table"
 kind = "script"
 select = "all"
-paths = ["scripts/bench/model_vram_table.py"]
+paths = ["scripts/bench/model_vram_table.py", "scripts/bench/model_vram_table.sh"]
 round = "stack-gpu"
 ci = "none: needs a card"
-needs = ["images", "engines:1", "harness:op-r3-gpu", "gpu:1", "input:OP_TRT_TEST_MODELS"]
+needs = ["images", "engines:1", "gpu:1", "input:OP_TRT_TEST_MODELS"]
 junit = "vram-table.xml"
 covers_hooks = []
 

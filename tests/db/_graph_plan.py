@@ -213,7 +213,9 @@ def places_library(
         "false, 'v1', %(a)s FROM ph JOIN ev ON ev.g = ph.g GROUP BY ev.k",
         params,
     )
-    vacuum(conn, 'membership_state', 'event_details', 'photo_state', 'photo_places')
+    # entities too: without the events in its statistics the planner expects one event, and the plan under test
+    # depends on whether autovacuum has analysed the table yet
+    vacuum(conn, 'entities', 'membership_state', 'event_details', 'photo_state', 'photo_places')
     return project, events
 
 

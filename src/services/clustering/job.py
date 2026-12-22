@@ -21,7 +21,7 @@ from src.domain.job_failure import JobFailedError
 from src.schemas.curation.research_config import ClusterProfileBody
 from src.services.clustering import activation as activation_service, fill
 from src.services.clustering.partitions import PartitionSpace
-from src.services.clustering.run import RunRefusedError, run_partition
+from src.services.clustering.run import MIN_POOL, RunRefusedError, run_partition
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import start_job
 from src.services.projects.script_binding import resolve_project
@@ -115,6 +115,30 @@ async def start_fill(
     )
 
 
+_NOTHING_TO_CLUSTER = {
+    'item': 'every object here has a confident or checked label already, so none is left to cluster',
+    'region_box': 'no region box here has a vector yet, so none can be clustered',
+}
+_POOL_NOUN = {
+    'item': 'objects with no confident or checked label',
+    'region_box': 'region boxes with a vector',
+}
+
+
+def refuse_small_pool(target: str, n: int) -> None:
+    """Refuse, in words a person reads on the page, a pool too small to fit.
+
+    Raises:
+        RunRefusedError: the pool holds fewer than ``MIN_POOL``.
+    """
+    if n == 0:
+        raise RunRefusedError(_NOTHING_TO_CLUSTER[target])
+    if n < MIN_POOL:
+        raise RunRefusedError(
+            f'clustering needs {_POOL_NOUN[target]}, at least {MIN_POOL}, and there is {n}'
+        )
+
+
 async def _snapshot(ctx: JobContext, target: str) -> tuple[list[int], Any]:
     from src.services.curation.clustering import pool_snapshot
 
@@ -160,6 +184,7 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
         keys, vectors = await _snapshot(ctx, target)
         if ctx.cancelled():
             return {'status': 'cancelled'}
+        refuse_small_pool(target, len(keys))
         await ctx.progress(len(keys), len(keys), 'fit')
         async with ctx.session() as session:
             outcome = await run_partition(

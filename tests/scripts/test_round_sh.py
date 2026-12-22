@@ -392,6 +392,12 @@ def test_a_stack_tier_brings_its_stack_up_and_down(sandbox: Path) -> None:
     ]
 
 
+def test_a_new_stack_drops_the_owner_key_of_the_one_before(sandbox: Path) -> None:
+    out = run_round(sandbox, '--dry-run', '--only', 'py-live-s3', check_returncode=True).stdout
+    up = next(line for line in out.splitlines() if 'up -d --no-build --wait' in line)
+    assert re.search(r'rm -rf "\$VERIFY_DATA_DIR" "[^"]*/keys/op-r3-s3"', up), up
+
+
 def test_the_direct_upload_stack_signs_for_the_address_its_test_host_reaches(sandbox: Path) -> None:
     """RR5 audit C8: with OP_UPLOAD_DIRECT on and no public endpoint the API signs for the store's own
     `http://minio:9000`, which the host's upload tool cannot resolve. The public endpoint is the S3 server's

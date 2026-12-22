@@ -24,6 +24,7 @@
     type SendTarget,
   } from '$lib/library/sendToProject';
   import { listProjectPages } from '$lib/projects/projectPages';
+  import { breaksSlugRule, slugRule } from '$lib/projects/slugRule';
   import type { ProjectSummary } from '$lib/types_projects';
   import { projectsStore } from '$stores/projects.svelte';
   import SendCountsView from './SendCountsView.svelte';
@@ -80,14 +81,8 @@
     if (target !== 'new' || !s || !limits) return null;
     if (limits.reserved_slugs.includes(s))
       return `"${s}" is reserved. Choose another name.`;
-    let re: RegExp | null;
-    try {
-      re = new RegExp(limits.slug_pattern);
-    } catch {
-      re = null;
-    }
-    return s.length < limits.slug_min || s.length > limits.slug_max || (re && !re.test(s))
-      ? `The project name must be ${limits.slug_min} to ${limits.slug_max} characters, matching ${limits.slug_pattern}.`
+    return breaksSlugRule(s, limits)
+      ? `The project name must be ${slugRule(limits)}.`
       : null;
   });
 

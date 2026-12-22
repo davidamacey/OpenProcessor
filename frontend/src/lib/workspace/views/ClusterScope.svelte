@@ -168,7 +168,10 @@
     ondetached={advance}
     split={{
       classes: view.facets?.detector_classes ?? [],
-      onsplit: (value) => view.toggleDetectorClass(value),
+      onsplit: (value) => {
+        view.toggleDetectorClass(value);
+        ws.narrowToDetectorClass(value);
+      },
     }}
   />
   {#if clusterAssist.loadError}

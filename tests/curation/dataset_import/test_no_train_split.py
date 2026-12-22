@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 def _scan(tmp_path: Path, *files: str) -> DatasetScan:
     sources = []
+    (tmp_path / 'a.jpg').write_bytes(b'x')
     for name in files:
         path = tmp_path / name
         path.write_text(

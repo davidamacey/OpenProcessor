@@ -203,22 +203,24 @@ NEIGHBOURS_SQL = text(
 )
 
 # G7: the next events by primary key, each with the count of its shown located photos per gazetteer place; an event
-# with no located photo comes back as one row with a zero count. ``membership_state`` and ``photo_places`` by key.
+# with no located photo comes back as one row with a zero count. The photos are counted in a LATERAL aggregate per event
+# and each photo's place is a LATERAL with a LIMIT, neither of which the planner flattens into a join: it otherwise
+# reads every located photo of the library for one chunk of events, or, on a library it has no statistics for, counts the
+# whole chunk again for each event. ``membership_state``, ``photo_state`` and ``photo_places`` are read by key.
 EVENT_PLACES_SQL = text(
     'WITH ev AS (SELECT d.entity_key, d.start_local, d.end_local, d.centre_lat, d.centre_lon '  # nosec B608  constant fragments; values are bound
     'FROM event_details d JOIN entities en ON en.entity_key = d.entity_key '
     "WHERE d.project_id = :p AND d.entity_key > :after AND en.kind = 'event' "
-    'ORDER BY d.entity_key LIMIT :n), '
-    'there AS (SELECT ev.entity_key AS event_key, pp.geonames_id, pp.admin1, pp.country_code, count(*) AS photos '
-    'FROM ev JOIN membership_state m ON m.entity_key = ev.entity_key '
-    "AND m.subject_kind = 'photo' "
-    'JOIN photo_state s ON s.photo_key = m.subject_key '
-    'LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
-    f'WHERE s.lat IS NOT NULL AND {visibility_clause("default")} '
-    'GROUP BY ev.entity_key, pp.geonames_id, pp.admin1, pp.country_code) '
+    'ORDER BY d.entity_key LIMIT :n) '
     'SELECT ev.entity_key AS event_key, ev.start_local, ev.end_local, ev.centre_lat, ev.centre_lon, '
     't.geonames_id, t.admin1, t.country_code, coalesce(t.photos, 0) AS photos '
-    'FROM ev LEFT JOIN there t ON t.event_key = ev.entity_key '
+    'FROM ev LEFT JOIN LATERAL (SELECT l.geonames_id, l.admin1, l.country_code, count(*) AS photos '
+    'FROM membership_state m '
+    'CROSS JOIN LATERAL (SELECT pp.geonames_id, pp.admin1, pp.country_code FROM photo_state s '
+    'LEFT JOIN photo_places pp ON pp.photo_key = s.photo_key AND pp.project_id = :p '
+    f'WHERE s.photo_key = m.subject_key AND s.lat IS NOT NULL AND {visibility_clause("default")} LIMIT 1) l '
+    "WHERE m.entity_key = ev.entity_key AND m.subject_kind = 'photo' "
+    'GROUP BY l.geonames_id, l.admin1, l.country_code) t ON true '
     'ORDER BY ev.entity_key, t.geonames_id, t.admin1, t.country_code'
 )
 

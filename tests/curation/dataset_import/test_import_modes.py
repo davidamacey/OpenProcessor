@@ -140,7 +140,7 @@ async def test_processing_none_never_calls_the_detector(tmp_path: Path, monkeypa
     root = tmp_path / 'ds'
     write_yolo(root, names=['car'], images={'a': [SAME], 'neg': []})
     await h.run(h.request(root, map_all(h.registry, 'car')))
-    assert h.frame_engine.batch_sizes == []
+    assert h.model_server.batch_sizes == []
     assert not any(c['plan'].runs('detect') for c in h.engine.calls)
 
 
