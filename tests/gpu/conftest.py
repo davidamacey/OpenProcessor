@@ -1,6 +1,9 @@
 """The GPU tier runs only when asked for with ``-m gpu`` (the rule is in ``tests/_tiers.py``): it
 needs a running frame engine, which no offline gate has.
 
+A module names the environment variables it cannot run without in ``REQUIRED_INPUTS``; they are checked before
+the engine is asked for anything, so a missing one is reported by name even when the engine is slow or away.
+
 A module names the models it calls in ``ENGINE_MODELS``. The engine preloads what an install of its card preloads
 (``scripts/test/lib/card_residency.sh``; on a 12 GB card the ``small`` footprint's short list), so the module loads
 the others first, as a client of an ``OP_MODEL_ON_DEMAND`` install does (``src/clients/model_residency.py``). At its
@@ -33,7 +36,14 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
 
 
 @pytest.fixture(scope='module', autouse=True)
-def engine_models(request: pytest.FixtureRequest) -> Iterator[None]:
+def gpu_inputs(request: pytest.FixtureRequest) -> None:
+    for name in getattr(request.module, 'REQUIRED_INPUTS', ()):
+        if not os.environ.get(name):
+            pytest.fail(f'{name} is not set (docstring)')
+
+
+@pytest.fixture(scope='module', autouse=True)
+def engine_models(request: pytest.FixtureRequest, gpu_inputs: None) -> Iterator[None]:
     from tritonclient.grpc import InferenceServerClient
 
     url = os.environ.get('OP_TEST_MODEL_GRPC') or os.environ.get('OP_TEST_FRAME_ENGINE_GRPC')
