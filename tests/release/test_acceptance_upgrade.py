@@ -290,7 +290,16 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     )
     routes[('GET', f'{L}/ingest_profiles/acc-raw-up/revisions')] = (200, revisions)
     routes[('POST', f'{L}/ingest_profiles/acc-raw-up/activate')] = (200, {})
-    routes[('POST', f'{L}/ingest_profiles/deactivate')] = (200, {})
+    active = {'name': 'acc-raw-up', 'revision': 2}
+
+    def deactivate(payload: str):
+        # as the API: turning off names the active profile, or it conflicts
+        if json.loads(payload or '{}').get('expected_active') != active:
+            return 409, {'detail': {'error': 'active_conflict'}}
+        return 200, {}
+
+    routes[('GET', f'{L}/ingest_profiles/active')] = (200, {'active': active})
+    routes[('POST', f'{L}/ingest_profiles/deactivate')] = (200, deactivate)
     routes[('POST', f'{L}/library/shares/links')] = (201, share_create)
     routes[('POST', '/curation/s/open')] = (200, share_open)
     routes[('POST', '/curation/s/link-1/password')] = (200, share_password)

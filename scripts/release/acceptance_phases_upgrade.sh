@@ -402,7 +402,8 @@ carry_ingest_profile() {
     listing="$(collect_images)" || exit 1
     while IFS= read -r name; do ln -s -- "$name" "$held/$(basename -- "$name")"; done < <(tail -n 3 <<< "$listing")
     IMAGES_DIR="$held" IMAGE_COUNT=3 ingest_images_into "$lib_api"
-    api_json POST "${lib_api}/ingest_profiles/deactivate" '{}'
+    _ingest_profile_off "$lib_api" || true
+    expect 200
     ev "profile ${UP_PROFILE} lists as valid, its history has the 0094 note, and it ingested 3 new photos"
 }
 

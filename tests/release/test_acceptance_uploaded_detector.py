@@ -104,6 +104,13 @@ class Server:
             status = 'UNAVAILABLE' if NAME in self.turned_off else 'READY'
             return 200, {'models': [{'name': NAME, 'status': status}]}
 
+        def deactivate(payload: str):
+            # as the API: turning off names the active profile, or it conflicts
+            expected = json.loads(payload or '{}').get('expected_active')
+            if expected != {'name': 'acc-uploaded', 'revision': 1}:
+                return 409, {'detail': {'error': 'active_conflict'}}
+            return 200, {}
+
         def login(_payload: str):
             return 200, {}, {'Set-Cookie': '__Host-op_session=s3ss10n; Path=/; Secure; HttpOnly'}
 
@@ -137,7 +144,11 @@ class Server:
                 ('DELETE', L): (200, delete_library),
                 ('POST', f'{L}/ingest_profiles'): (201, {'name': 'acc-uploaded'}),
                 ('POST', f'{L}/ingest_profiles/acc-uploaded/activate'): (200, {}),
-                ('POST', f'{L}/ingest_profiles/deactivate'): (200, {}),
+                ('GET', f'{L}/ingest_profiles/active'): (
+                    200,
+                    {'active': {'name': 'acc-uploaded', 'revision': 1}},
+                ),
+                ('POST', f'{L}/ingest_profiles/deactivate'): (200, deactivate),
                 ('GET', f'{L}/ingest/status'): (
                     200,
                     lambda _p: (200, {'total': self.ingested}),
