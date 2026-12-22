@@ -138,8 +138,8 @@ _release_bundle() {
 }
 
 # _installer_args GPU: the round's bundle for the upgrade of an install whose services all sit on card GPU. The upgrade
-# is the 24 GB class cell: given a placement, the installer picks the profile from the card (`full` on a 48 GB one), so
-# the profile is named.
+# is the 24 GB class cell, so its profile is named: a 48 GB card would otherwise plan `full` for an install that has
+# recorded none.
 _installer_args() {
     printf -- '--release-dir %s --version v%s --image-tag %s --profile standard --gpu-plan engine=%s,vlm=%s,trainer=%s' "$OUT/release" \
         "$(< "$ROOT/VERSION")" "$ROUND_IMAGE_TAG" "$1" "$1" "$1"

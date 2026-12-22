@@ -3868,7 +3868,8 @@ Usage: setup-openprocessor.sh [options]
   --gpu-plan K=V,...      override placement: engine=1,segmenter=0,vlm=2,trainer=0,video=0
                           (engine=0+2 also runs the PE image encoder on GPU 2)
   --profile NAME          minimal|small|standard|library|full (the engine's model profile; the installer picks
-                          library for an install without the curation tier)
+                          library for an install without the curation tier; a re-run keeps the installed one,
+                          also with --gpu-plan, unless the engine moves to a card too small to hold it)
   --footprint auto|tiny|small|standard
                           how much of the host the install uses: tiny is a laptop (7 GiB RAM for Docker,
                           3.2 GiB free VRAM), small a homelab (14 GiB, 7 GiB), standard a workstation
@@ -5231,15 +5232,40 @@ EOF
         tiers_lack_curation "$(state_get tiers || true)" && installed_lib=1
         [[ "$(plan_get "$plan" GPU_PROFILE)" == library ]] && planned_lib=1
         [[ "$installed_profile" =~ ^(standard|library|full)$ ]] && ((installed_lib != planned_lib)) && profile_flip=1
+        # Otherwise the installed profile and engine sizes stand unless --profile names one, also when --gpu-plan
+        # places the services anew. The exception is a plan that moves the engine to a card too small to hold the
+        # installed profile, judged by the card's total memory, which other processes do not move.
+        local keep_sizes=0 installed_card engine_card card_mib
+        local -A kept_size=()
+        if ((existing && FOOTPRINT_CHANGED == 0 && profile_flip == 0)) && [[ -z "$GPU_PROFILE_FLAG" && -n "$installed_profile" ]]; then
+            keep_sizes=1
+            installed_card="$(read_env_var "$ENV_FILE" FRAME_ENGINE_GPU_ID || true)"
+            engine_card="$(plan_get "$plan" FRAME_ENGINE_GPU_ID)"
+            if [[ -n "$installed_card" && "${installed_card%%,*}" != "${engine_card%%,*}" ]]; then
+                card_mib="$(awk -v id="${engine_card%%,*}" '$1 == id { print $2 }' <<< "$gpus")"
+                (($(_engine_need_gb "$installed_profile") <= $(_engine_need_gb "$(_profile_for_free_mib "$card_mib")"))) || keep_sizes=0
+            fi
+        fi
+        if ((keep_sizes)); then
+            # An install without these sizes (0.7.0) gets the kept profile's, not the planned profile's.
+            read -r "kept_size[OP_FRAME_ENGINE_INPUT_MIB]" "kept_size[OP_FRAME_ENGINE_POOL_MIB]" \
+                "kept_size[OP_FRAME_ENGINE_BUDGET_MIB]" "kept_size[OP_FRAME_ENGINE_LANES]" \
+                "kept_size[OP_FRAME_ENGINE_WORKERS]" <<< "$(_frame_engine_sizes_for_profile "$installed_profile")"
+            [[ "$installed_profile" == "$(plan_get "$plan" GPU_PROFILE)" ]] \
+                || log_info "keeping the installed GPU profile: ${installed_profile} (pass --profile to change it)"
+        fi
         for key in FRAME_ENGINE_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
             OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE VIDEO_ENGINE_0_GPU_ID \
             OP_FRAME_ENGINE_INPUT_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
-            val="$(plan_get "$plan" "$key")"
+            val="${kept_size[$key]:-$(plan_get "$plan" "$key")}"
             # a re-run keeps installed values: free VRAM now includes this install's own services (#411)
-            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]] && { [[ "$KEPT_GPU_PLAN" == 1 && -z "$GPU_PROFILE_FLAG" && ! (("$FOOTPRINT_CHANGED" == 1 || "$profile_flip" == 1) && ("$key" == GPU_PROFILE || "$key" == OP_FRAME_ENGINE_*)) ]] \
-                || [[ "$key" == SEGMENTER_* && "$OP_GPU_PLAN" != *segmenter=* && " $(tiers_close_dependencies "$(plan_get "$plan" tiers)") " != *" segmenter "* ]]; }; then
-                continue
+            if [[ -n "$(read_env_var "$ENV_FILE" "$key" || true)" ]]; then
+                case "$key" in
+                    GPU_PROFILE | OP_FRAME_ENGINE_*) ((keep_sizes == 0)) || continue ;;
+                    *) [[ "$KEPT_GPU_PLAN" != 1 || -n "$GPU_PROFILE_FLAG" ]] || continue ;;
+                esac
+                [[ "$key" != SEGMENTER_* || "$OP_GPU_PLAN" == *segmenter=* || " $(tiers_close_dependencies "$(plan_get "$plan" tiers)") " == *" segmenter "* ]] || continue
             fi
             if [[ -n "$OP_GPU_PLAN" || ("$key" == GPU_PROFILE && -n "$GPU_PROFILE_FLAG") ]]; then
                 env_set "$key" "$val"
