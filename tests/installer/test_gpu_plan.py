@@ -24,7 +24,8 @@ if TYPE_CHECKING:
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'vlm_catalog.sh'
 # the libraries model_setup.sh sources before the installer calls recommend_plan
 EXPORT_LIBS = ' '.join(
-    f'source "{REPO_ROOT / "scripts" / "lib" / name}";' for name in ('model_groups.sh',)
+    f'source "{REPO_ROOT / "scripts" / "lib" / name}";'
+    for name in ('model_groups.sh', 'footprint.sh')
 )
 
 
@@ -98,7 +99,7 @@ def test_10gb_is_minimal_core_without_segmenter_or_local_vlm() -> None:
     [
         (8, 'minimal'),
         (10, 'minimal'),
-        (11, 'minimal'),
+        (11, 'small'),
         (12, 'small'),
         (14, 'small'),
         (15, 'small'),
@@ -109,6 +110,28 @@ def test_the_profile_follows_the_free_vram_of_a_single_card(total_gb: int, profi
     rc, kv, _ = plan([(0, gb(total_gb), 0)], '', 'force=1')
     assert rc == 0
     assert kv['GPU_PROFILE'] == profile
+
+
+@pytest.mark.parametrize('opts', [(), ('footprint=small',)])
+@pytest.mark.parametrize(('used_mib', 'profile'), [(82, 'small'), (1025, 'minimal')])
+def test_the_12gb_class_is_read_in_mib_not_in_whole_gib(
+    used_mib: int, profile: str, opts: tuple[str, ...]
+) -> None:
+    """A display holds 82 MiB of a 12 GB card: 12,206 MiB free is 11 whole GiB and still the 12 GB class
+    (at least 11,264 MiB free); 11,263 MiB free is below it."""
+    rc, kv, _ = plan([(0, gb(12), used_mib)], '', 'force=1', *opts)
+    assert rc == 0
+    assert kv['GPU_PROFILE'] == profile
+
+
+@pytest.mark.parametrize('engine_card', [0, 1])
+def test_the_12gb_class_is_the_same_on_a_two_card_host(engine_card: int) -> None:
+    cards = [(0, gb(12), 82), (1, gb(12), 82)]
+    cards[1 - engine_card] = (1 - engine_card, gb(48), 0)
+    rc, kv, _ = plan(cards)
+    assert rc == 0
+    assert kv['FRAME_ENGINE_GPU_ID'] == str(engine_card)
+    assert kv['GPU_PROFILE'] == 'small'
 
 
 def test_a_12gb_card_with_other_users_gets_the_core_profile() -> None:
@@ -492,13 +515,13 @@ def test_full_needs_the_card_that_holds_the_working_engine(host: str, profile: s
 
 def test_the_full_threshold_is_the_models_plus_the_working_engine() -> None:
     done = subprocess.run(
-        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _profile_min_free_gb full'],
+        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{SCRIPT}"; _profile_min_free_mib full'],
         check=False,
         capture_output=True,
         text=True,
         timeout=30,
     )
-    floor_mib = int(done.stdout.strip()) * 1024
+    floor_mib = int(done.stdout.strip())
     full = _profile_json('full')
     need = 17408 + _engine_mib(
         full['frame_engine_input_mib'],
@@ -725,7 +748,7 @@ def test_the_off_line_says_nothing_only_with_every_tier_on() -> None:
         ([(0, gb(12), 0), (1, 49140, 0)], 'small'),
         ([(0, 49140, 0), (1, 49140, 0)], 'full'),
         ([(0, gb(24), 0), (1, gb(24), 0)], 'standard'),
-        ([(0, 12288, 12288 - 11711)], 'minimal'),
+        ([(0, 12288, 12288 - 11711)], 'small'),
     ],
 )
 def test_the_plan_for_every_card_shape_this_host_can_show(

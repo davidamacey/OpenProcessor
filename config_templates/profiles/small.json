@@ -1,6 +1,6 @@
 {
   "name": "small",
-  "description": "12-15GB VRAM (RTX 3080 Ti, RTX 4070 Ti, RTX 3060 12GB)",
+  "description": "12-15GB VRAM, 11 GiB free or more (RTX 3080 Ti, RTX 4070 Ti, RTX 3060 12GB)",
   "instance_count": 1,
   "max_batch_size": 16,
   "preferred_batch_sizes": [4, 8, 16],

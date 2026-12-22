@@ -1235,10 +1235,11 @@ __op_define() {
         esac
     }
 
-    # Least free VRAM on the engine's card for the full profile: its models (17,408 MiB) plus the frame
-    # engine at its working sizes; 32 GB cards get standard (#373).
-    _profile_min_free_gb() { case "$1" in full) echo 40 ;; *) echo 12 ;; esac; }
-    _profile_for_free_gb() { if (($1 >= $(_profile_min_free_gb full))); then echo full; elif (($1 >= 16)); then echo standard; elif (($1 >= 12)); then echo small; else echo minimal; fi; }
+    # Least free VRAM on the engine's card, in MiB, for a profile. full: its models (17,408 MiB) plus the frame
+    # engine at its working sizes; 32 GB cards get standard (#373). The others: the 12 GB class (footprint.sh).
+    _profile_min_free_mib() { case "$1" in full) echo $((40 * 1024)) ;; *) echo "$SMALL_MIN_FREE_MIB" ;; esac; }
+    # _profile_for_free_mib MIB -> the profile of a card with that much free. Needs footprint.sh sourced.
+    _profile_for_free_mib() { if (($1 >= $(_profile_min_free_mib full))); then echo full; elif (($1 >= 16 * 1024)); then echo standard; elif (($1 >= SMALL_MIN_FREE_MIB)); then echo small; else echo minimal; fi; }
 
     # Frame engine sizes per profile, "REGION POOL BUDGET" in MiB then "LANES WORKERS"; the `library` profile (an install
     # without the curation tier) is lean: its 512 MiB region gives each of its 8 workers the 64 MiB window the largest
@@ -1308,7 +1309,8 @@ __op_define() {
     #                [footprint=tiny|small|standard]
     # footprint=: a home footprint (tiny, small) replaces the 8 GB card floor with its own free-VRAM floor
     # (scripts/lib/footprint.sh, MIN_FREE_VRAM_MIB) and caps the GPU profile at the one its table allows
-    # (footprint_gpu_profile); standard and no footprint leave every rule as it is. Needs footprint.sh sourced.
+    # (footprint_gpu_profile); standard and no footprint leave every rule as it is. Needs footprint.sh sourced
+    # (its card thresholds pick the profile).
     # GPUS: "index total_mib used_mib" lines. TIERS: requested closure
     # (space-separated) or "" to recommend. Pure: reads only the VLM catalog.
     # Prints key=value lines; every key at most once, "warn=" may repeat.
@@ -1335,7 +1337,7 @@ __op_define() {
                 _plan_refuse 0 "PE_CROP_SIZE must be 224 or 336, got '${crop_size}'"; return 1
             }
 
-        local home=0 floor_mib=8192 floor_gb=8
+        local home=0 floor_mib="$MINIMAL_MIN_FREE_MIB" floor_gb=8
         case "$foot" in
             tiny | small)
                 home=1
@@ -1401,10 +1403,9 @@ __op_define() {
             vlm=$tri
             seg=$tri
             trn=$tri
-            local f=${free[tri]}
-            profile=standard
-            ((f < 16)) && profile=small
-            ((f < 12)) && profile=minimal
+            # The one card also holds the other tiers' models, so it never gets the full profile.
+            profile=$(_profile_for_free_mib "${free_mib[tri]}")
+            [[ "$profile" != full ]] || profile=standard
         elif ((k == 2)); then
             a=${usable[0]}
             b=${usable[1]}
@@ -1428,7 +1429,7 @@ __op_define() {
                     trn=$b
                 fi
             fi
-            profile=$(_profile_for_free_gb "${free[tri]}")
+            profile=$(_profile_for_free_mib "${free_mib[tri]}")
         else
             # Engine: the smallest card that is >= 12 GB (fixed, latency-bound).
             tri=""
@@ -1455,7 +1456,7 @@ __op_define() {
                 if [[ -z "$seg" ]] || ((free[i] > free[seg])); then seg=$i; fi
             done
             trn=$seg
-            profile=$(_profile_for_free_gb "${free[tri]}")
+            profile=$(_profile_for_free_mib "${free_mib[tri]}")
         fi
 
         # Explicit --gpu-plan wins over the automatic placement.
@@ -1491,7 +1492,7 @@ __op_define() {
                         tri=${pos[$val]}
                         # The profile follows the card the engine now runs on, not the one the automatic
                         # placement chose (the single-card rule above keeps its own cap).
-                        ((k == 1)) || profile=$(_profile_for_free_gb "${free[tri]}")
+                        ((k == 1)) || profile=$(_profile_for_free_mib "${free_mib[tri]}")
                         pe_extra=()
                         for v in "${listed[@]}"; do
                             ((v == lowest)) || pe_extra+=("${pos[$v]}")
@@ -1512,9 +1513,9 @@ __op_define() {
         if [[ -n "$foot" ]]; then
             # The footprint caps the profile: a bigger card does not raise it, a smaller card lowers it (plan
             # section 4). A footprint with no cap (standard) prints nothing and leaves the card's pick.
-            local fp_gb=$((free_mib[tri] / 1024)) fp_profile
-            ((fp_gb < 8 && free_mib[tri] >= floor_mib)) && [[ "$foot" == small ]] && fp_gb=8
-            if fp_profile="$(footprint_gpu_profile "$foot" "$fp_gb")"; then
+            local fp_mib=${free_mib[tri]} fp_gb=$((free_mib[tri] / 1024)) fp_profile
+            ((fp_mib < MINIMAL_MIN_FREE_MIB && fp_mib >= floor_mib)) && [[ "$foot" == small ]] && fp_mib=$MINIMAL_MIN_FREE_MIB
+            if fp_profile="$(footprint_gpu_profile "$foot" "$fp_mib")"; then
                 [[ -z "$fp_profile" ]] || profile="$fp_profile"
             elif [[ "$force" == 1 ]]; then
                 profile=minimal
@@ -1756,7 +1757,7 @@ __op_define() {
         echo "GPU_PROFILE=${profile}"
         if [[ -n "$foot" ]]; then
             echo "FOOTPRINT=${foot}"
-            echo "footprint_free_gb=$((free_mib[tri] / 1024))"
+            echo "footprint_free_mib=${free_mib[tri]}"
         fi
         local fe_region fe_pool fe_budget fe_lanes fe_workers
         read -r fe_region fe_pool fe_budget fe_lanes fe_workers <<< "$(_frame_engine_sizes_for_profile "$profile")"
@@ -2559,7 +2560,7 @@ __op_define() {
         while IFS= read -r line; do
             key="${line%%=*}"
             [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
-        done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))" "$LAYOUT")
+        done < <(footprint_env_lines "$FOOTPRINT" "$FOOTPRINT_FREE_MIB" "$LAYOUT")
         # An install without the curation tier loads its models on demand whatever the footprint says; with the
         # tier the footprint's cells above stand (which also resets a library install that gained the tier).
         while IFS= read -r line; do
@@ -2586,7 +2587,7 @@ __op_define() {
         if [[ "${LAYOUT:-}" == home ]]; then
             printf '  FOOT %s: bulk worker %s + fast %s, API %s workers, engine preload %s, idle unload %s s\n' \
                 "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
-                "$workers" "$(footprint_preload_summary "$name" "$(plan_get "$plan" footprint_free_gb)")" \
+                "$workers" "$(footprint_preload_summary "$name" "$(plan_get "$plan" footprint_free_mib)")" \
                 "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
         else
             printf '  FOOT %s: API up to %s workers\n' "$name" "$workers"
@@ -2594,10 +2595,10 @@ __op_define() {
         [[ -z "${LAYOUT:-}" ]] || printf '  %s\n' "$(layout_line "$LAYOUT")"
     }
 
-    # footprint_preload_summary FOOTPRINT FREE_GB -> "N models", or "the default list" when the footprint leaves the list alone.
+    # footprint_preload_summary FOOTPRINT FREE_MIB -> "N models", or "the default list" when the footprint leaves the list alone.
     footprint_preload_summary() {
         local n
-        n="$(footprint_preload "$1" "$2" | tr ',' '\n' | grep -c . || true)"
+        n="$(footprint_preload "$1" "$(($2 / 1024))" | tr ',' '\n' | grep -c . || true)"
         if ((n > 0)); then echo "${n} models"; else echo "the default list"; fi
     }
 

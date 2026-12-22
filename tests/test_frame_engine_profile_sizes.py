@@ -48,7 +48,7 @@ SETTING_RANGES = {
 PROFILES = ROOT / 'config_templates' / 'profiles'
 NAMES = ('micro', 'minimal', 'small', 'standard', 'library', 'full')
 #: The profiles whose card floor and model memory the installer already knows (``_engine_need_gb``,
-#: ``_profile_min_free_gb``). ``micro`` is the tiny footprint's profile: its floor is the footprint
+#: ``_profile_min_free_mib``). ``micro`` is the tiny footprint's profile: its floor is the footprint
 #: table's ``MIN_FREE_VRAM_MIB`` (lane 8 reads it into the installer) and its engines' peak on a card
 #: held to 3.2 GiB free is measured in the wave (deployment_profiles_plan sections 6.3 and 11.3).
 FLOOR_NAMES = ('minimal', 'small', 'standard', 'full')
@@ -75,6 +75,10 @@ SMALLEST = (64, 727, 630, 1, 1)
 #: (gpu-sizing): context, region, pool cap and one decode lane's nvJPEG buffers (``_engine_mib``).
 #: The context is a planning figure; the chapter 1 gate measured 730 MiB peak (gpu-sizing).
 MINIMAL_ALLOWANCE_MIB = 2026
+#: The 12 GB class starts 1 GiB under the 12 GiB the small profile's all-models figure was made for: a 12 GB card
+#: with a display on it has about 12,200 MiB free. There the models that do not fit beside the engine load when a
+#: call needs them, and idle ones are unloaded to make room.
+SMALL_ALLOWANCE_MIB = 1024
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 RENDITIONS_GOLDEN = ROOT / 'engine/crates/frame_engine/tests/golden/renditions.json'
 ENGINE_SRC = ROOT / 'engine' / 'crates' / 'frame_engine' / 'src'
@@ -253,8 +257,9 @@ def _resident_mib(name: str) -> int:
 
 
 def _sh(script: str) -> str:
+    libs = f'OP_SOURCE_ONLY=1 source "{ROOT}/setup-openprocessor.sh"; source "{ROOT}/scripts/lib/footprint.sh"'
     done = subprocess.run(
-        ['bash', '-c', f'OP_SOURCE_ONLY=1 source "{ROOT}/setup-openprocessor.sh"; {script}'],
+        ['bash', '-c', f'{libs}; {script}'],
         capture_output=True,
         text=True,
         check=True,
@@ -350,14 +355,18 @@ def test_the_engine_starts_with_the_profile_sizes(name: str) -> None:
 def test_the_engine_at_the_profile_sizes_fits_beside_the_models_on_the_profiles_smallest_card(
     name: str,
 ) -> None:
-    """The least free memory the installer picks the profile for (``_profile_for_free_gb``;
+    """The least free memory the installer picks the profile for (``_profile_for_free_mib``;
     minimal: what its models need, ``_engine_need_gb``) holds the models and the engine, except
-    the documented allowance on minimal."""
-    floor_gb = {'minimal': int(_sh('_engine_need_gb minimal')), 'small': 12, 'standard': 16}
-    floor_gb['full'] = int(_sh('_profile_min_free_gb full'))
-    assert _sh(f'_profile_for_free_gb {floor_gb[name]}') == name
-    allowance = MINIMAL_ALLOWANCE_MIB if name == 'minimal' else 0
-    assert MODELS_MIB[name] + _resident_mib(name) <= floor_gb[name] * 1024 + allowance
+    the documented allowances on minimal and small."""
+    floor_mib = {
+        'minimal': int(_sh('_engine_need_gb minimal')) * 1024,
+        'small': int(_sh('_profile_min_free_mib small')),
+        'standard': 16 * 1024,
+        'full': int(_sh('_profile_min_free_mib full')),
+    }
+    assert _sh(f'_profile_for_free_mib {floor_mib[name]}') == name
+    allowance = {'minimal': MINIMAL_ALLOWANCE_MIB, 'small': SMALL_ALLOWANCE_MIB}.get(name, 0)
+    assert MODELS_MIB[name] + _resident_mib(name) <= floor_mib[name] + allowance
 
 
 def test_micro_is_the_tiny_footprints_profile_and_runs_one_lane_one_worker() -> None:
@@ -398,7 +407,7 @@ def test_each_profiles_lanes_are_what_the_lane_arithmetic_gives(name: str) -> No
     """One lane at the smallest sizes; else what fits on the profile's smallest card beside its
     models (``frame_engine_lane_budget.profile_lanes``), at most the cap."""
     profile = _profile(name)
-    floor_mib = int(_sh(f'_profile_min_free_gb {name}')) * 1024
+    floor_mib = int(_sh(f'_profile_min_free_mib {name}'))
     want = lane_budget.profile_lanes(
         _sizes(name) == WORKING,
         floor_mib,

@@ -41,6 +41,9 @@ _.pytest_sessionfinish  # pytest calls a plugin's hook by name (scripts/bench/sq
 # deletes these two lines.
 _.idle_unload.make_room  # the policy behind the MakeRoom protocol of src/clients/model_residency.py
 _.SyncEngineControl  # the engine control of that policy on the sync path
+# The Python twins of the card thresholds of scripts/lib/footprint.sh, kept equal by tests/test_footprint_tables.py
+_.footprint.SMALL_MIN_FREE_MIB
+_.footprint.MINIMAL_MIN_FREE_MIB
 
 # Looked up by string
 _.preset_none  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id
