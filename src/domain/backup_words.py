@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from src.config.retention import TRASH_RETENTION_DAYS
 from src.domain.backup_policy import QUIESCE_S
 from src.domain.export_words import photos_words, size_words
 from src.domain.library_day import zone
@@ -379,10 +380,11 @@ def photos_kept_in_trash(detail: Mapping[str, object] | None) -> str | None:
     count = accounts.get('photos_in_trash') if isinstance(accounts, dict) else None
     if not isinstance(count, int) or count <= 0:
         return None
-    came = 'photo that had been erased came' if count == 1 else 'photos that had been erased came'
+    photos = 'photo' if count == 1 else 'photos'
     return (
-        f'{count:,} {came} back with the restore. Find them in the Trash, hidden; '
-        'empty the Trash to erase them again.'
+        f'{count:,} {photos} that had been erased came back, in the Trash, hidden and archived. To keep one, '
+        'restore it from the Trash, then unhide and unarchive it. The Trash erases a photo '
+        f'{TRASH_RETENTION_DAYS} days after it went in.'
     )
 
 

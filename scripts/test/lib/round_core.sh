@@ -23,8 +23,8 @@ declare -A TRACK_CORES=(
     ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
 )
 # What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
-# card it takes over. Cards: GPU 0 engines-0, gpu0; GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2
-# fresh-setup, inst-fresh, then inst-v070 (round.sh, OP_ROUND_UPGRADE_CARD). A node with no entry waits for nothing; one that is not part of a run passes its waits
+# card it takes over. Cards: GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2 engines-0 and gpu0
+# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then inst-v070 (OP_ROUND_UPGRADE_CARD). A node with no entry waits for nothing; one that is not part of a run passes its waits
 # on to the nodes behind it (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup`
 # is the fresh install and its key, which the 0.7.0 track's key-set check reads. Every node that runs the images waits
 # for `scan`, the vulnerability scan of the images: a scan that fails leaves them NOT RUN.

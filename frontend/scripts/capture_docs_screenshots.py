@@ -29,6 +29,11 @@ Usage:
 The capture is read-only: every non-GET/HEAD request is aborted, so a
 screenshot pass can never write to the backend it points at.
 
+Against an install that requires sign-in, set OP_LIVE_OWNER_EMAIL and OP_LIVE_OWNER_PASSWORD_FILE
+(a path; or OP_LIVE_SESSION_FILE), as for every live tool (frontend/e2e/fixtures/live_auth.py): the
+pages open signed in and the script's own calls are signed in. SSL_CERT_FILE names the authority of an
+install that serves https with its own.
+
 Besides the routes it captures a set of STATE slots (a dialog opened, a crop
 selected, a pack test run) with scripted navigation — see STATES in
 docs_screenshots/registry.py. A
@@ -51,9 +56,10 @@ import argparse
 import json
 import os
 import sys
+import urllib.error
 from pathlib import Path
 
-from docs_screenshots import public_data, seed
+from docs_screenshots import public_data, seed, signin
 from docs_screenshots.ctx import MAIN_PROJECT, SEEDED_PROJECTS, Ctx, _settle, api_get
 from docs_screenshots.guard import _read_only
 from docs_screenshots.registry import SEEDED_STATES, STATE_HEIGHT, STATES
@@ -153,6 +159,22 @@ def main() -> int:
             seed.seed(args.base_url, args.container, args.ml_container)
         except seed.SeedError as e:
             sys.exit(str(e))
+    base = args.base_url.rstrip('/')
+    try:
+        cookies = signin.live_auth.session_cookies(base)
+    except signin.live_auth.LiveAuthError as e:
+        sys.exit(str(e))
+    if not cookies and os.environ.get('OP_API_KEY'):
+        sys.exit(signin.LOGIN_NEEDED)
+
+    def new_page(browser, width: int, height: int):
+        page = browser.new_page(
+            viewport={'width': width, 'height': height},
+            storage_state={'cookies': cookies, 'origins': []},
+        )
+        page.route('**/*', _read_only)
+        return page
+
     try:
         allowed = public_data.parse_allowlist(args.public_projects)
         public_data.require_allowlisted_project(args.project, allowed)
@@ -169,7 +191,12 @@ def main() -> int:
         if not routes and not states:
             sys.exit(f'no matching routes or states for --only {args.only}')
 
-    listing = api_get(args.base_url, '/curation/projects?include_archived=true')
+    try:
+        listing = api_get(args.base_url, '/curation/projects?include_archived=true')
+    except urllib.error.HTTPError as e:
+        if e.code != 401:
+            raise
+        sys.exit(signin.LOGIN_NEEDED)
     refused = public_data.listing_pages_to_refuse(
         [r['name'] for r in routes if r['route'].startswith('/projects')]
         + [r['name'] for r in routes]
@@ -202,12 +229,13 @@ def main() -> int:
 
     failed: list[str] = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=['--disable-gpu'])
+        browser = p.chromium.launch(
+            args=['--disable-gpu', *signin.ca_trust.chromium_trust_args(os.environ, base)]
+        )
         try:
             for route in routes:
                 for width in args.widths:
-                    page = browser.new_page(viewport={'width': width, 'height': VIEWPORT_HEIGHT})
-                    page.route('**/*', _read_only)
+                    page = new_page(browser, width, VIEWPORT_HEIGHT)
                     url = args.base_url.rstrip('/') + scoped_route(route['route'], args.project)
                     page.goto(url, wait_until='domcontentloaded', timeout=30_000)
                     wait_for = route.get('wait_for')
@@ -223,10 +251,7 @@ def main() -> int:
                     page.close()
             ctx = Ctx(args.base_url, args.project or '')
             for name, fn in states.items():
-                page = browser.new_page(
-                    viewport={'width': 1600, 'height': STATE_HEIGHT.get(name, VIEWPORT_HEIGHT)}
-                )
-                page.route('**/*', _read_only)
+                page = new_page(browser, 1600, STATE_HEIGHT.get(name, VIEWPORT_HEIGHT))
                 try:
                     finish(page, name, 1600, fn(page, ctx))
                 except Exception as e:  # keep going; a failed state is reported, not faked

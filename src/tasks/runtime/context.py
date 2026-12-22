@@ -162,7 +162,7 @@ class JobContext:
         if not stored:
             self._beat.lost.set()
             return
-        self._beat.pause_requested.set()
+        self._beat.own_pause()
 
     # --- fenced writes ---------------------------------------------------------------------
 

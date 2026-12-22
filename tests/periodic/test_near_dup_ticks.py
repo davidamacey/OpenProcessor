@@ -149,7 +149,16 @@ def test_the_weekly_full_build_is_asked_each_day_until_the_week_has_one(pg) -> N
     assert jobs(pg, built) == [('near_dup_score', 'image')] * 2
 
     sql(
-        pg, "UPDATE jobs SET status = 'completed', finished_at = now() WHERE project_id = %s", built
+        pg,
+        "UPDATE jobs SET status = 'running', owner = 'w:1', "
+        "lease_expires_at = now() + interval '2 minutes' WHERE project_id = %s AND status = 'queued'",
+        built,
+    )
+    sql(
+        pg,
+        "UPDATE jobs SET status = 'completed', finished_at = now() "
+        "WHERE project_id = %s AND status = 'running'",
+        built,
     )
     sql(pg, "UPDATE near_dup_runs SET started_at = '2026-11-10' WHERE project_id = %s", built)
     build(monday + dt.timedelta(days=2))

@@ -8,7 +8,8 @@ being replaced holds now; where that database has no row, the copy's stays:
 - A mark that differs is written with the claim that makes it, so a later fold of the photo keeps it, and the
   month and people counts move with it.
 - A photo erased since comes back trashed, hidden and archived (its library is still there, and it was not added
-  after the dump: the restore's record names those), so no share serves it.
+  after the dump: the restore records, as runs of photo keys, the photos the copy does not hold), so no share
+  serves it.
 - A photo moved since takes the position it has now; the copy's own claims of another position are withdrawn, and
   its place words go until the place job computes them again.
 - A release the copy holds and the current database does not (undone since) is dropped, with its claim.
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
@@ -58,7 +60,9 @@ if TYPE_CHECKING:
 ALBUM_MEMBERS: Final = 'shared_album_members'
 """The key of ``[album id, image id]`` pairs in the restore's ``since_the_dump`` record."""
 PHOTOS_ADDED: Final = 'photos_added_since'
-"""The key of ``[project id, image id]`` pairs in that record: the photos the copy does not hold."""
+"""The key of that record's ``[first, last]`` runs of photo keys: the photos the copy does not hold, added after
+the dump or while it ran. Runs, because the record sits in the restore's own row, which every list of backup runs
+reads."""
 _ALBUM_RULE: Final = 'album'
 _RULE_COLUMNS: Final = (
     'project_id',
@@ -163,11 +167,17 @@ def _erased(was: Mapping[str, Any], at: dt.datetime) -> dict[str, Any]:
     return {**was, 'hidden': True, 'archived': True, 'trashed_at': was['trashed_at'] or at}
 
 
+def _in_runs(key: int, runs: Sequence[Sequence[int]]) -> bool:
+    """Whether one of the ascending ``[first, last]`` runs holds ``key``."""
+    at = bisect_right(runs, key, key=lambda run: run[0]) - 1
+    return at >= 0 and key <= runs[at][1]
+
+
 def _targets(
     live: Session,
     page: Sequence[Mapping[str, Any]],
     libraries: set[uuid.UUID],
-    added: set[tuple[str, str]],
+    added: Sequence[Sequence[int]],
 ) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], int]:
     """``(the copy's photo, the marks it takes)`` of the page's photos that differ, and how many were erased."""
     current = _named_in(live, page)
@@ -178,7 +188,7 @@ def _targets(
         project, image = was['project_id'], was['image_id']
         now = current.get((project, image))
         if now is None:
-            if project not in libraries or (str(project), str(image)) in added:
+            if project not in libraries or _in_runs(was['photo_key'], added):
                 continue
             now = _erased(was, at)
             erased += 1
@@ -195,7 +205,7 @@ def _placed(restored: Session, keys: Sequence[int]) -> defaultdict[int, list[Map
 
 
 def _carry_photos(
-    live: Session, restored: Session, libraries: set[uuid.UUID], added: set[tuple[str, str]]
+    live: Session, restored: Session, libraries: set[uuid.UUID], added: Sequence[Sequence[int]]
 ) -> int:
     """The marks and positions of ``live`` onto the copy's photos; how many erased photos were kept back."""
     kept_back = 0
@@ -229,16 +239,23 @@ def _carry_photos(
     return kept_back
 
 
-def _photos_left_out(live: Session, restored: Session) -> list[list[str]]:
-    missing: list[list[str]] = []
+def _photos_added(live: Session, restored: Session) -> list[list[int]]:
+    """The photos ``live`` holds and the copy does not, as ``[first, last]`` runs of ``live``'s photo keys in key
+    order. Few: photos added after the dump have the highest keys, and one added while it ran stands alone. A run
+    is of ``live``'s own photos in order, so it never takes in one the copy holds."""
+    runs: list[list[int]] = []
+    joined = False
     for page in repo.photo_pages(live):
         held = _named_in(restored, page)
-        missing += [
-            [str(r['project_id']), str(r['image_id'])]
-            for r in page
-            if (r['project_id'], r['image_id']) not in held
-        ]
-    return missing
+        for row in page:
+            if (row['project_id'], row['image_id']) in held:
+                joined = False
+            elif joined:
+                runs[-1][1] = row['photo_key']
+            else:
+                runs.append([row['photo_key'], row['photo_key']])
+                joined = True
+    return runs
 
 
 # --- the policies -------------------------------------------------------------------------------------------
@@ -510,16 +527,14 @@ def carry_visibility(
     since = since_the_dump or {}
     projects = repo.project_ids(restored)
     out = Carried()
-    added = {(project, image) for project, image in since.get(PHOTOS_ADDED, ())}
-    out.kept_in_trash = _carry_photos(live, restored, repo.project_ids(live), added)
+    libraries = repo.project_ids(live)
+    out.kept_in_trash = _carry_photos(live, restored, libraries, since.get(PHOTOS_ADDED, ()))
     _carry_policies(live, restored, projects, key_map)
     _carry_coverage(live, restored, _carry_rules(live, restored, projects))
     _drop_releases(live, restored)
     _narrow_members(live, restored, {(a, i) for a, i in since.get(ALBUM_MEMBERS, ())})
-    for name, missing in (
-        (ALBUM_MEMBERS, _members_left_out(live, restored)),
-        (PHOTOS_ADDED, _photos_left_out(live, restored)),
-    ):
-        if missing:
-            out.record[name] = missing
+    if missing := _members_left_out(live, restored):
+        out.record[ALBUM_MEMBERS] = missing
+    if added := _photos_added(live, restored):
+        out.record[PHOTOS_ADDED] = added
     return out

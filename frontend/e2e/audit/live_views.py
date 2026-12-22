@@ -137,21 +137,8 @@ def guard_live_page(page: Any, app_url: str, log: Any) -> None:
     the guard fails closed. The session cookie is bound to the app's own address."""
     patterns = guard_patterns()
     beacons = telemetry_patterns()
-    token = live_auth.session_cookie(app_url)
-    if token is not None:
-        page.context.add_cookies(
-            [
-                {
-                    'name': live_auth.SESSION_COOKIE,
-                    'value': token,
-                    'domain': urlsplit(app_url).hostname or 'localhost',
-                    'path': '/',
-                    'secure': True,
-                    'httpOnly': True,
-                    'sameSite': 'Lax',
-                }
-            ]
-        )
+    if cookies := live_auth.session_cookies(app_url):
+        page.context.add_cookies(cookies)
     cdp = page.context.new_cdp_session(page)
 
     def judge(event: dict[str, Any]) -> None:

@@ -455,6 +455,30 @@ def test_the_preflight_refuses_an_owner_key_in_the_inputs(rnd: Round) -> None:
     assert 'whatever' not in done.stderr
 
 
+NO_VLM_ID = 'vlm_switch and vlm_live'
+
+
+@pytest.mark.parametrize(
+    ('selection', 'vlm_id', 'refused'),
+    [
+        (('--set', 'release-0.8.0'), '', True),
+        (('--set', 'release-0.8.0'), 'a-catalog-id', False),
+        (('--only', 'acceptance'), '', False),
+    ],
+    ids=['release-set-without', 'release-set-with', 'a-tier-run-without'],
+)
+def test_the_release_set_is_refused_without_the_vlm_of_the_acceptance_run(
+    rnd: Round, selection: tuple[str, str], vlm_id: str, refused: bool
+) -> None:
+    """Without OP_R3_VLM_ID the acceptance run leaves out two phases the release names as required."""
+    rnd.inputs.write_text(f'OP_R3_VLM_ID={vlm_id}\n')
+    done = rnd.run('--preflight', *selection)
+    assert (NO_VLM_ID in done.stderr) is refused, done.stderr
+    if refused:
+        assert done.returncode == 3, done.stdout + done.stderr
+        assert 'OP_R3_VLM_ID' in done.stderr
+
+
 def test_db_scale_needs_no_input_the_round_starts_its_own_database(rnd: Round) -> None:
     done = rnd.run('--preflight', '--only', 'db-scale')
     assert done.returncode == 0, done.stdout + done.stderr
@@ -491,7 +515,7 @@ def test_the_preflight_stops_on_a_scale_database_the_round_did_not_start(rnd: Ro
 
 def test_the_preflight_finds_a_card_with_the_query_form(rnd: Round) -> None:
     done = rnd.run('--preflight', '--only', 'native-parity-real')
-    assert 'GPU 0 is not there' not in done.stderr, done.stderr
+    assert 'is not there' not in done.stderr, done.stderr
 
 
 def test_a_gpu_need_is_met_by_a_card_the_query_form_finds(rnd: Round) -> None:

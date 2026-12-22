@@ -104,8 +104,9 @@ copy; unless the accounts came from the backup, narrow the copy's shares and gra
 live share shows (`restore_visibility.py`: photo marks and positions, keep-out rules and undone releases,
 shared-album members, location and privacy policies) to what the live database holds, and revoke the person keys it
 does not hold. A photo of a live library that only the copy holds was erased since: it comes back trashed, hidden and
-archived (`accounts.photos_in_trash`); the restore records the photos the copy lacks (`photos_added_since`) so the
-undo does not take those for erased. The requests in flight and running work are drained first
+archived (`accounts.photos_in_trash`); the restore records the photos the copy does not hold, added after the dump or while it
+ran, as runs of photo keys (`photos_added_since`, small whatever the library's size) so the undo does not take them
+for erased. The requests in flight and running work are drained first
 (`swap.drain_running_work`), here and in the undo: a pausable job is paused, the others are waited for, none is
 canceled, and `jobs_still_running` stops the restore. What the drain paused is resumed when the prepare or undo
 fails, and, from the journal's `paused_jobs`, when the swap is rolled back. For a point

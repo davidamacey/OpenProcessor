@@ -225,6 +225,8 @@ def test_the_restore_says_which_settings_and_originals_did_not_come_over() -> No
     trashed = backup_words.restore_left_out({'accounts': {'photos_in_trash': 2}})
     assert trashed is not None
     assert '2 photos that had been erased' in trashed
+    assert 'unhide and unarchive' in trashed
+    assert '30 days' in trashed
 
 
 def test_server_sections_the_copy_holds_are_kept_and_the_others_added() -> None:

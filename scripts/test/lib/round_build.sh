@@ -148,7 +148,7 @@ build_test_images() {
 # only the engines that are not current for the card, so a repeat is cheap). The engine record has a schema
 # (plan 29: schema 2); an engine of an older schema fails the tests that read it as stale, so the round builds them
 # first, after the images it runs (the frame-engine image names the engines needed, the export image builds them).
-# Cards: DEVICE_CARD (0 by default) for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
+# Cards: DEVICE_CARD (2 by default) for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
 # marker `.built/engines-N`, and a tier that names `engines:N` is then NOT RUN (check_needs), never run on stale engines.
 # OP_TRT_TEST_CACHE holds pytorch_models/ and tensorrt_timing/ (default: the main checkout's cache/).
 ENGINE_BUILD_TIMEOUT_S=7200

@@ -211,6 +211,11 @@ def test_the_shots_phase_runs_the_three_captures_and_checks_the_hero(tmp_path: P
         == 1
     )
     assert count(lines, 'render_detect_hero.py --check', f'{tmp_path}/round/shots/hero') == 1
+    # the kept install requires sign-in: the Cropwright docs pages are opened as the round's owner
+    (docs,) = [line for line in lines if 'capture_docs_screenshots.py' in line]
+    assert 'OP_LIVE_OWNER_EMAIL=' in docs
+    assert 'keys/op-r3-inst/owner.password' in docs
+    assert 'SSL_CERT_FILE=' in docs
     # the demo account, never the owner: capture_user_screenshots.py refuses an owner session
     (user,) = [line for line in lines if 'capture_user_screenshots.py' in line]
     assert 'keys/op-r3-inst/demo.password' in user
