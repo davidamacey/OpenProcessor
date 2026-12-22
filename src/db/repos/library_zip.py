@@ -13,13 +13,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
+
+from src.db.models.jobs import Job
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable
+    from typing import Any
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 # ix_photos_project_photo on (project, photo key), photo_state_pkey on the photo keys.
@@ -90,3 +94,13 @@ async def photo_files(
     """The file facts of the photos, by photo key."""
     rows = await session.execute(_FILES, {'project': project, 'keys': sorted(set(photo_keys))})
     return {r.photo_key: PhotoFile(**r._mapping) for r in rows}
+
+
+def library_zip_jobs_stmt(project: uuid.UUID) -> Select[*tuple[Any, ...]]:
+    """The export zip jobs of a library (``ix_jobs_project_recent`` by library and kind)."""
+    return select(Job.id).where(Job.project_id == project, Job.kind == 'library_zip')
+
+
+async def library_zip_jobs(session: AsyncSession, project: uuid.UUID) -> list[uuid.UUID]:
+    """The ids of the library's export zip jobs (their files are named by the id)."""
+    return list((await session.execute(library_zip_jobs_stmt(project))).scalars())

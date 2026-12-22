@@ -147,6 +147,8 @@ async def location_policy_in(session: AsyncSession, project_id: uuid.UUID) -> st
 _HOLD_POLICY = text(
     f'SELECT pg_advisory_xact_lock_shared({LIBRARY_LOCATION_POLICY}, hashtext(CAST(:project AS text)))'  # nosec B608  an int constant
 )
+# a change waits for the writes under way, longer than a request's 2 s; under the role's 30 s statement_timeout
+_CHANGE_LOCK_WAIT = text("SET LOCAL lock_timeout = '20s'")
 _HOLD_POLICY_CHANGE = text(
     f'SELECT pg_advisory_xact_lock({LIBRARY_LOCATION_POLICY}, hashtext(CAST(:project AS text)))'  # nosec B608  an int constant
 )
@@ -162,6 +164,7 @@ async def location_policy_for_write(session: AsyncSession, project_id: uuid.UUID
 async def lock_location_policy_change(session: AsyncSession, project_id: uuid.UUID) -> None:
     """Wait for every write made under the current policy to commit, and hold new ones back, until the
     caller's transaction ends."""
+    await session.execute(_CHANGE_LOCK_WAIT)
     await session.execute(_HOLD_POLICY_CHANGE, {'project': project_id})
 
 

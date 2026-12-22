@@ -20,6 +20,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
+from src.db.repos.projects import get_by_id
 from src.services.curation.location_policy_store import get_location_policy, read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.source_backfill.capture import (
@@ -30,7 +31,12 @@ from src.services.source_backfill.capture import (
     read_captures,
     store_captures,
 )
-from src.services.source_backfill.location_purge import purge_page, record_purged, settle
+from src.services.source_backfill.location_purge import (
+    delete_zips,
+    purge_page,
+    record_purged,
+    settle,
+)
 from src.services.source_backfill.source_version import (
     START,
     VersionCounts,
@@ -193,6 +199,11 @@ async def _purge(
         async with ctx.session() as session:
             done = await purge_page(session, project_id, await _stored_policy(), state.purge_after)
         if done.last_photo_key is None:
+            async with ctx.session() as session:
+                project = await get_by_id(session, project_id)
+            if project is None:
+                raise LookupError(f'project {project_id} is gone')
+            await delete_zips(project_id, project.lock_key)
             async with ctx.session() as session:
                 await record_purged(session, project_id, state.purge_policy, state.purge_revision)
             return None

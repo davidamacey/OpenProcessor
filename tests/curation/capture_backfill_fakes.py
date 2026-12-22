@@ -168,6 +168,15 @@ def bind_backfill(monkeypatch: pytest.MonkeyPatch, policy: str) -> CaptureRecord
     monkeypatch.setattr(job, 'read_location_policy', stored_policy)
     monkeypatch.setattr(job, 'settle', no_wait)
     monkeypatch.setattr(job, 'record_purged', recorded)
+
+    async def project_record(*_args: Any) -> Any:
+        return SimpleNamespace(lock_key=1)
+
+    async def no_zips(*_args: Any) -> None:
+        return None
+
+    monkeypatch.setattr(job, 'get_by_id', project_record)
+    monkeypatch.setattr(job, 'delete_zips', no_zips)
     record = CaptureRecord()
     record.install(monkeypatch)
     return record

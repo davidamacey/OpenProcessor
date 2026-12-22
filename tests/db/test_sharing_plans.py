@@ -45,6 +45,7 @@ from src.db.models.sharing import ShareActivity
 from src.db.queries.library_filter import LibraryScope, summary_buckets_sql
 from src.db.repos import (
     album_shares,
+    library_zip,
     notifications,
     partner_shares,
     people_directory,
@@ -1312,6 +1313,15 @@ def test_the_share_zip_files_of_a_library_read_the_library_kind_and_time_index(j
         )
         assert 'ix_jobs_project_recent' in found, found
         _no_scan(found, 'jobs')
+
+
+def test_the_export_zip_jobs_of_a_library_read_the_library_and_kind_index(jobs_world) -> None:
+    lib: Library = jobs_world['lib']
+    found = plan_of(
+        jobs_world['conn'], library_zip.library_zip_jobs_stmt(lib.project), project=lib.project
+    )
+    assert 'ix_jobs_project_recent' in found, found
+    _no_scan(found, 'jobs')
 
 
 def test_s4_s5_the_album_share_of_an_album_and_its_grants_read_their_indexes(read_world) -> None:
