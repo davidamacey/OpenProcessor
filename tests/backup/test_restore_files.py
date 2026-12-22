@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 class FakeRestic:
     held: dict[str, dict[str, bytes]]
     times: dict[str, dt.datetime] = field(default_factory=dict)
+    paths: dict[str, tuple[str, ...]] = field(default_factory=dict)
     calls: list[dict[str, Any]] = field(default_factory=list)
 
     def snapshots(
@@ -41,7 +42,13 @@ class FakeRestic:
     ) -> list[Snapshot]:
         self.calls.append({'snapshots': list(tags)})
         return [
-            Snapshot(id=s, time=self.times[s], tags=tuple(tags), paths=(), hostname='openprocessor')
+            Snapshot(
+                id=s,
+                time=self.times[s],
+                tags=tuple(tags),
+                paths=self.paths.get(s, ()),
+                hostname='openprocessor',
+            )
             for s in self.held
         ]
 
@@ -156,6 +163,19 @@ def test_the_newest_snapshot_of_the_point_wins(tmp_path: Path) -> None:
     want = restore_files.wanted([KEY_LOST], store, [])
     assert restore_files.put_back(fake_as(ResticClient, client), order, want, scratch) == []
     assert Path(lost_path).read_bytes() == b'pass B'
+
+
+def test_the_last_pass_comes_first_when_the_clock_stepped_back(tmp_path: Path) -> None:
+    first, last = 'aaaaaaaa', 'cccccccc'
+    client = FakeRestic(
+        held={first: {}, last: {}},
+        times={
+            first: dt.datetime(2026, 11, 30, 3, 40, tzinfo=dt.UTC),
+            last: dt.datetime(2026, 11, 30, 3, 0, tzinfo=dt.UTC),
+        },
+        paths={last: ('/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest',)},
+    )
+    assert restore_files.newest_first(fake_as(ResticClient, client), 'point-run') == [last, first]
 
 
 def test_nothing_to_restore_calls_no_restore(tmp_path: Path) -> None:

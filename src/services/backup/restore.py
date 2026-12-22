@@ -162,15 +162,6 @@ def pooler_in_path(settings: DatabaseSettings) -> bool:
     return settings.pooler != 'none' or settings.host != settings.direct_host
 
 
-def restore_held() -> bool:
-    """Whether a restore holds the install (an unreadable maintenance file counts as held: fail closed)."""
-    try:
-        held = maintenance_state.load(maintenance_state.state_path())
-    except maintenance_state.MaintenanceUnreadableError:
-        return True
-    return held is not None and (held.state.level != 'off' or held.journal is not None)
-
-
 def confirm_phrase(point: RunRow, target: TargetRow) -> str:
     """The phrase the screen serves for the point (one definition: the restore point's wire)."""
     return targets.restore_point_wire(point, target, estimate=None, now_counts=None).confirm_phrase
@@ -483,7 +474,7 @@ class LiveDeps:
 
 
 async def _refusal(ctx: JobContext, settings: DatabaseSettings) -> str | None:
-    if restore_held():
+    if maintenance_state.restore_held():
         return 'restore_running'
     async with ctx.session() as session:
         paused = await session.run_sync(

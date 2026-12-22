@@ -36,7 +36,7 @@ def _run(run: uuid.UUID, db_at: int, last_files_at: int | None, *, first_files_a
     if first_files_at is not None:
         out.append(_snap('a', first_files_at, 'op', f'run:{run}', 'files'))
     if last_files_at is not None:
-        manifest = ('/scratch/jobs/0b2c/manifest',)
+        manifest = ('/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest',)
         out.append(_snap('b', last_files_at, 'op', f'run:{run}', 'files', paths=manifest))
     return out
 
@@ -68,6 +68,13 @@ def test_the_last_pass_is_known_by_its_manifest_folder_when_the_clock_stepped_ba
 
 def test_a_run_whose_only_file_pass_holds_no_manifest_is_no_point() -> None:
     assert reconcile.points_of(_run(RUN_A, db_at=0, last_files_at=None, first_files_at=5))[0] == []
+
+
+def test_a_source_folder_named_manifest_is_no_last_pass() -> None:
+    """A first pass over a person's own folder of that name, and no last pass: the run stopped after its dump."""
+    snapshots = _run(RUN_A, db_at=5, last_files_at=None)
+    snapshots[1] = _snap('a', 8, 'op', f'run:{RUN_A}', 'files', paths=('/photos/manifest',))
+    assert reconcile.points_of(snapshots)[0] == []
 
 
 def test_a_run_without_a_dump_is_no_point() -> None:

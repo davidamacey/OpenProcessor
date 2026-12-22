@@ -39,7 +39,9 @@ def _run_snapshots(run: uuid.UUID, tag: str, minute: int = 0) -> list[Snapshot]:
             id=(tag + kind) * 8 + '0' * 40,
             time=T0 + dt.timedelta(minutes=minute + at),
             tags=('op', f'run:{run}', kind),
-            paths=('/scratch/jobs/0b2c/manifest',) if minute == 8 else (),
+            paths=('/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest',)
+            if minute == 8
+            else (),
             hostname='openprocessor',
         )
 
