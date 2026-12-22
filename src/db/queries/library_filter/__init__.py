@@ -48,7 +48,7 @@ from src.db.queries.library_filter import (
 )
 from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of
 from src.db.queries.library_filter.meanings import utility_clause
-from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope
+from src.db.queries.library_filter.objects import CalendarAlbumScope, LibraryScope, negated
 from src.domain.library_filter import set_fields
 from src.domain.library_rules import (
     MEANING_FIELD,
@@ -353,7 +353,8 @@ def compile_rule(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
         ValueError: a field no family serves or a malformed value (a stored rule the schema no longer
             accepts fails closed).
     """
-    parts = [_rule_item(item, scope, b) for item in rule['rules']]
+    inner = negated(scope) if rule['match'] == 'none' else scope
+    parts = [_rule_item(item, inner, b) for item in rule['rules']]
     if rule['match'] == 'all':
         return '(' + ' AND '.join(parts) + ')'
     joined = '(' + ' OR '.join(parts) + ')'

@@ -38,6 +38,7 @@ from src.db.repos.upserts import any_of, upsert_returning
 from src.domain import camera_clock, tallies
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoFileFacts
 from src.domain.fold_photo import fold_photo
+from src.domain.location_policy import COARSE_DECIMALS
 
 
 if TYPE_CHECKING:
@@ -73,6 +74,21 @@ _RETURNING = {
     **{f'o_{c}': f'old.{c}' for c in _KEY_COLUMNS},
     **{f'n_{c}': f'new.{c}' for c in _KEY_COLUMNS},
 }
+# half a step of the coarse grid, and the width of a float: the most a rounding moves a coordinate
+_HALF_STEP = 0.5 * 10**-COARSE_DECIMALS + 1e-9
+_ONLY_ROUNDED = ' AND '.join(f'abs(new.{c} - old.{c}) < {_HALF_STEP!r}' for c in ('lat', 'lon'))
+
+
+def _returning(policy: str) -> dict[str, str]:
+    """:data:`_RETURNING` under ``policy``. Under ``store_coarse`` a position that was only rounded is no
+    move: the places computed from the exact point stay (named again from the rounded one they could fall in a
+    neighbouring region, and a rule that hides the first region would let the photo back)."""
+    if policy != 'store_coarse':
+        return _RETURNING
+    moved = f'({_RETURNING["moved"]}) AND NOT COALESCE({_ONLY_ROUNDED}, false)'
+    return {**_RETURNING, 'moved': moved}
+
+
 _FOLDED = tuple(f.name for f in dataclasses.fields(PhotoCaptureView))
 
 
@@ -223,7 +239,7 @@ async def store_photo_states(
         PhotoState,
         rows,
         key=('photo_key',),
-        returning=_RETURNING,
+        returning=_returning(policy),
         no_compare=('updated_at',),
     )
     await _insert_timeline(

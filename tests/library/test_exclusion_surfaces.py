@@ -67,6 +67,7 @@ from src.services.library.people import edits as people_edits, faces, listing
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
 from src.services.record import human
+from tests._fake_args import present
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -366,6 +367,16 @@ async def test_a_town_rule_still_hides_after_the_towns_are_stripped(
             changes={'location_policy': 'store_coarse'},
         )
         await library_places.strip_towns(session, keys)
+    assert await _library_total(project) == PHOTOS - 1
+    # set back to store: the rows stay without a town, so the rule still covers the region
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = await settings_repo.get_settings(session, project)
+        await settings_repo.put_settings(
+            session,
+            project,
+            expected_revision=present(row).revision,
+            changes={'location_policy': 'store'},
+        )
     assert await _library_total(project) == PHOTOS - 1
 
 

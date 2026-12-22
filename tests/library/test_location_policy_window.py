@@ -14,11 +14,10 @@ import pytest
 from _video_fakes import IMAGE_ID, World, install, point_rows, track_row
 
 from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter import exclusions, place
+from src.db.queries.library_filter import place
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import library_track_reads, phone_hints
 from src.domain.geo_box import GeoBox
-from src.domain.library_visibility import ActiveRule
 from src.schemas.curation.library_browse import FacetsQuery, PlacesQuery
 from src.schemas.curation.library_metadata import TrackQuery, TracksQuery
 from src.schemas.curation.map import LibraryMapRoutesQuery
@@ -142,22 +141,6 @@ def test_the_place_filter_still_finds_a_country_under_store_coarse() -> None:
     assert 'pp.country_code' in sql
     assert 'geonames_id' not in sql
     assert list(b.params.values()) == ['PT']
-
-
-TOWN_RULE = ActiveRule(1, 'place', 'hide', {'country_code': 'PT', 'locality': TOWN})
-
-
-@pytest.mark.parametrize(('policy', 'by_town'), [('store', True), ('store_coarse', False)])
-def test_a_rule_that_hides_a_town_hides_its_region_once_no_town_is_kept(
-    policy: str, by_town: bool
-) -> None:
-    """The purge strips every town, so a town rule that still asked for one would show the photos
-    it hid."""
-    tested = exclusions.predicate(TOWN_RULE, _scope(policy), Binder())
-    hidden = exclusions.hidden_keys_sql([TOWN_RULE], _scope(policy), Binder())
-    for sql in (tested, hidden):
-        assert 'xg.admin1_code' in sql or by_town
-        assert ('pp.geonames_id = ' in sql or 'xp.geonames_id = xg.geonames_id' in sql) == by_town
 
 
 # --- the tracks: list, detail, video and map -------------------------------------------------------

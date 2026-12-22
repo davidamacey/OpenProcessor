@@ -144,11 +144,17 @@ def _filter_where(project: Any) -> Statement:
     return 'SELECT s.photo_key FROM photo_state s WHERE ' + ' AND '.join(where), binder.params
 
 
-def _town_rule_with_no_town_kept(project: Any) -> Statement:
-    binder = Binder()
-    scope = LibraryScope(project_id=project, location_policy='store_coarse')
-    rule = ActiveRule(1, 'place', 'hide', {'locality': 1})
-    return exclusions.hidden_keys_sql([rule], scope, binder), binder.params
+def _town_rule(policy: str) -> Callable[[Any], Statement]:
+    """The photos a town rule may hide: under ``store`` the town's rows and the region's rows that keep no
+    town, under ``store_coarse`` the region's rows."""
+
+    def make(project: Any) -> Statement:
+        binder = Binder()
+        scope = LibraryScope(project_id=project, location_policy=policy)
+        rule = ActiveRule(1, 'place', 'hide', {'locality': 1})
+        return exclusions.hidden_keys_sql([rule], scope, binder), binder.params
+
+    return make
 
 
 # (case, index the plan must use (``a|b``: either), statement of the bound project)
@@ -160,7 +166,8 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('regions of a country', 'ix_photo_places_filter|ix_photo_state_favourite', _places('admin1', 'country', favourite=True)),
     ('towns of a region', 'ix_photo_places_filter', _places('locality', 'admin1')),
     ('the place filter', 'ix_photo_places_filter', _filter_where),
-    ('a town rule under store_coarse', 'ix_photo_places_filter', _town_rule_with_no_town_kept),
+    ('a town rule under store', 'ix_photo_places_filter', _town_rule('store')),
+    ('a town rule under store_coarse', 'ix_photo_places_filter', _town_rule('store_coarse')),
     ('map cells of a viewport', 'ix_photo_state_location', _map),
     ('word search', 'ix_photo_search_doc', _words),
 )  # fmt: skip
