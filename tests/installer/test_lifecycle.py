@@ -604,6 +604,20 @@ def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
     assert result.returncode == 8, result.stderr[-2000:]
     assert 'not in the Triton repository' in result.stdout + result.stderr
     assert 'a model cannot load' in result.stderr
+    assert './openprocessor models repair' in result.stderr
+    assert 'models install' not in result.stderr
+
+
+def test_an_engine_that_never_answers_fails_the_install_naming_its_log_not_a_load(
+    shimmed: Shimmed,
+) -> None:
+    shimmed.flag('api_not_ready')
+    shimmed.flag('ready_503_body', '{"status":"not_ready","services":{"triton":{"ok":false}}}')
+    result = install(shimmed)
+    assert result.returncode == 8, result.stderr[-2000:]
+    assert 'the frame engine did not answer within the wait' in result.stderr
+    assert './openprocessor logs frame-engine' in result.stderr
+    assert 'it keeps loading' not in result.stderr
 
 
 def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
