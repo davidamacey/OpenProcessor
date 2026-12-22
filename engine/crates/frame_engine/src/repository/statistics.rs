@@ -1,5 +1,5 @@
 //! The `ModelStatistics` subset (plan 6.4): what the runtime's own series count per model, in the
-//! shape of Triton's statistics extension
+//! shape of the KServe v2 statistics extension
 //! (<https://github.com/triton-inference-server/server/blob/main/docs/protocol/extension_statistics.md>).
 //! The counts are those of `op_frame_engine_model_*` (plan 6.5); one source, two readers.
 //!

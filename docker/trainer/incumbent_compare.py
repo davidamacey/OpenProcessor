@@ -1,8 +1,8 @@
 """Side-by-side comparison of a freshly trained run against the incumbent.
 
 After a run finishes, the trainer can evaluate whichever model is *currently*
-served (by the frame engine for a native family, by Triton for any other) on the same frozen test split the candidate was scored on, and
-emit a per-class delta. The frontend renders that as a "does this beat what we
+served by the frame engine on the same frozen test split the candidate was
+scored on, and emit a per-class delta. The frontend renders that as a "does this beat what we
 serve today?" panel.
 
 This is **informational, not a promote gate** -- the real gate lives in
@@ -57,7 +57,7 @@ def _env_models() -> tuple[str, ...]:
     return tuple(tok.strip() for tok in raw.split(',') if tok.strip())
 
 
-TRITON_MODEL_REPO = Path(os.environ.get('OP_MODEL_REPO', '/models'))
+MODEL_REPO = Path(os.environ.get('OP_MODEL_REPO', '/models'))
 COMPARE_MAX_IMAGES = int(os.environ.get('OP_TRAIN_COMPARE_MAX_IMAGES', '200'))
 COMPARE_INPUT_SIZE = int(os.environ.get('OP_TRAIN_COMPARE_INPUT_SIZE', '640'))
 
@@ -251,8 +251,8 @@ def resolve_incumbent_model_name() -> str | None:
 
 
 def fetch_incumbent_class_names(
-    triton_model: str,
-    model_repo: Path = TRITON_MODEL_REPO,
+    served_name: str,
+    model_repo: Path = MODEL_REPO,
 ) -> dict[int, str]:
     """Read the incumbent's ``labels.txt`` from the model repository.
 
@@ -261,13 +261,13 @@ def fetch_incumbent_class_names(
     Returns ``{}`` when it isn't -- per-class rows then carry numeric ids, which
     is a cosmetic degradation, not an error.
     """
-    labels_path = model_repo / triton_model / 'labels.txt'
+    labels_path = model_repo / served_name / 'labels.txt'
     if not labels_path.is_file():
         return {}
     try:
         lines = labels_path.read_text(encoding='utf-8').splitlines()
     except OSError as exc:
-        log.warning('compare: labels.txt read failed for %s: %s', triton_model, exc)
+        log.warning('compare: labels.txt read failed for %s: %s', served_name, exc)
         return {}
     return {i: line.strip() for i, line in enumerate(lines) if line.strip()}
 
@@ -354,7 +354,7 @@ class _EngineIncumbent:
 
 def run_incumbent_inference(
     image_paths: list[Path],
-    triton_model: str,
+    served_name: str,
     max_images: int = COMPARE_MAX_IMAGES,
 ) -> list[list[Detection]]:
     """Run the incumbent over a sample of the test images.
@@ -372,7 +372,7 @@ def run_incumbent_inference(
     except ImportError as exc:
         raise IncumbentInferenceError(f'missing deps for incumbent inference: {exc}') from exc
 
-    incumbent = _EngineIncumbent(triton_model)
+    incumbent = _EngineIncumbent(served_name)
     out: list[list[Detection]] = []
     sample = image_paths[:max_images]
 
@@ -609,7 +609,7 @@ def build_compare_block(
         'compare: evaluating incumbent=%s on %d test image(s)', incumbent_name, len(image_paths)
     )
     incumbent_names = fetch_incumbent_class_names(incumbent_name)
-    predictions = run_incumbent_inference(image_paths=image_paths, triton_model=incumbent_name)
+    predictions = run_incumbent_inference(image_paths=image_paths, served_name=incumbent_name)
     incumbent_per_class = per_class_from_predictions(
         image_paths=image_paths,
         label_paths=label_paths,

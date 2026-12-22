@@ -166,7 +166,7 @@ fn a_default_valued_field_is_not_set_and_costs_nothing() {
 }
 
 #[test]
-fn a_message_list_without_its_colon_reads_as_triton_writes_it_and_strings_and_comments_are_left_alone()
+fn a_message_list_without_its_colon_reads_as_the_shipped_configs_write_it_and_strings_and_comments_are_left_alone()
  {
     let text = "name: \"a [ b\" # input [ not a field\nplatform: 'c\\' [ d'\ninput [ { name: \"x\" data_type: TYPE_FP32 dims: [ 2 ] } ]\n";
     let c = parse(text).expect("parses");

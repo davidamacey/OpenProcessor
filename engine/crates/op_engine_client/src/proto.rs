@@ -14,7 +14,7 @@
     doc,
     expect(
         rustdoc::invalid_html_tags,
-        reason = "the comments of the generated messages are Triton's, with bare angle brackets"
+        reason = "the comments of the generated messages are upstream's, with bare angle brackets"
     )
 )]
 

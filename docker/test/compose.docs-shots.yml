@@ -3,7 +3,7 @@
 # the Cropwright frontend and a public-image mount at the documented
 # /data/source, so frontend/scripts/capture_docs_screenshots.py can run against
 # a stack that holds only the public sample data it seeds itself. No GPU, no
-# Triton, no host data.
+# frame engine, no host data.
 #
 #   export VERIFY_COMPOSE_PROJECT=shots VERIFY_CONTAINER_PREFIX=shots-verify
 #   docker compose -p shots -f docker/test/compose.yml -f docker/test/compose.docs-shots.yml up -d --build --wait

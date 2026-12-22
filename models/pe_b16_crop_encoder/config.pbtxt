@@ -35,7 +35,7 @@ dynamic_batching {
   max_queue_delay_microseconds: 2000
 }
 
-# No `gpus` list: Triton places `count` instances on every GPU the container
+# No `gpus` list: `count` instances on every GPU the container
 # sees, so FRAME_ENGINE_GPU_ID in .env decides how many cards encode in parallel
 # (see pe_crop_encoder).
 instance_group [

@@ -2,7 +2,7 @@
 // 748d2d78e (AGPL-3.0-or-later, same owner).
 // Changes: the config is plain fields with typed validation (no config crate, no pending rows);
 // the live gate, the shrinking class cap, the continuous-executor room and the cost are gone;
-// a submission may carry a deadline and an expired one is dropped before dispatch (Triton's
+// a submission may carry a deadline and an expired one is dropped before dispatch (the
 // `timeout_action = REJECT`); the poll returns the expired items with the next step.
 
 //! `BatcherCore<T, K>`: the per-model dynamic batcher (plan 6.2), a pure state machine over the
@@ -10,12 +10,12 @@
 //!
 //! **Order is not decided here.** Items wait in a [`ClassQueue`], which orders them (strict class
 //! priority, round-robin over [`FairnessKey`], FIFO inside a key); this type decides *when* a batch
-//! leaves and *how big* it is, with the semantics of Triton's dynamic batcher
-//! (`docs/user_guide/batcher.md` and `model_config.proto`, `ModelDynamicBatching` and
+//! leaves and *how big* it is, with the semantics of the documented dynamic batcher
+//! (<https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md> and `model_config.proto`, `ModelDynamicBatching` and
 //! `ModelQueuePolicy`):
 //!
 //! - **Rows, not jobs.** An item carries the rows it adds to a batch (the batch dimension of its
-//!   call; Triton counts a request's batch dimension toward the batch). `preferred_batch_sizes`
+//!   call, as that page counts it). `preferred_batch_sizes`
 //!   and `max_batch` are in rows. An item with more rows than `max_batch` can never run and is
 //!   refused at submit ([`TooManyRows`]). A batch is filled in queue order with the items of its
 //!   key that still fit, so it may hold fewer rows than the size that made it due.
@@ -45,7 +45,7 @@ use crate::admission::MAX_RETRY;
 use crate::class::{Class, FairnessKey};
 use crate::queue::{ClassQueue, DEFAULT_TURN_AFTER, Queued};
 
-/// A batcher's settings (Triton's `max_batch_size`, `preferred_batch_size`,
+/// A batcher's settings (`model_config.proto`'s `max_batch_size`, `preferred_batch_size`,
 /// `max_queue_delay_microseconds` and `max_queue_size`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatcherConfig {
