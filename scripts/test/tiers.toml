@@ -20,6 +20,32 @@
 #   junit         the file the tier writes into the round folder
 #   covers_hooks  pre-commit hooks the round skips because this tier does their work
 #
+# [sets]: names for lists of tiers run together (`scripts/test/round.sh --set NAME`); each tier in one must run in
+# the round.
+#
+
+[sets]
+# The eighteen tiers of the targeted round of 20 Dec 2026, for the record.
+rr14 = [
+    "py-offline",
+    "py-db",
+    "precommit",
+    "release-checks",
+    "rust-host",
+    "rust-gpu-device",
+    "py-gpu",
+    "rust-stack",
+    "py-export",
+    "py-live",
+    "py-live-serial",
+    "acceptance",
+    "acceptance-upgrade",
+    "example-wheel",
+    "fe-live",
+    "fe-live-writes",
+    "fe-passkeys",
+    "fe-ui-acceptance",
+]
 
 
 # Phase 0: its own docker build (docker/video-engine/Dockerfile, target test-results); the file is ctest's own JUnit.

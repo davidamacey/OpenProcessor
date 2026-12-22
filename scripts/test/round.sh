@@ -3,6 +3,7 @@
 # The test round: every tier of scripts/test/tiers.toml run once on the merged tree, then one verdict.
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
+#                         [--set NAME]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -16,6 +17,7 @@
 #                     OP_API_KEY: the round makes the owner key of each install and stack itself. Optional inputs of the
 #                     acceptance run: OP_R3_VIDEO_DIR, OP_R3_VLM_ID, OP_R3_METRICS_URL (each turns one phase on).
 #   --only TIERS      only these tiers (comma list), plus the builds and stacks they need
+#   --set NAME        only the tiers of a named set (the `[sets]` table of scripts/test/tiers.toml); not with --only
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
 #                     (default: all, in that order)
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
@@ -56,6 +58,7 @@ MAIN_ROOT="$(dirname "$(git -C "$ROOT" rev-parse --path-format=absolute --git-co
 INPUTS_FILE="$MAIN_ROOT/scripts/test/test_inputs.env"
 PREFLIGHT_ONLY=0
 ONLY=()
+SET_NAME=""
 PHASE=""
 MAC_HOST=macstudio
 DEVICE_UDID=""
@@ -78,6 +81,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --only)
             IFS=, read -r -a ONLY <<< "${2:?--only needs tier names}"; shift 2
+            ;;
+        --set)
+            SET_NAME=${2:?--set needs a set name}; shift 2
             ;;
         --phase)
             PHASE=${2:?--phase needs 0 to 4}; shift 2
@@ -166,6 +172,12 @@ declare -A PHASE_TRACKS=(
     [2]="stack-gpu stack-live image"
     [3]="inst"
 )
+
+if [[ -n $SET_NAME ]]; then
+    ((${#ONLY[@]} == 0)) || die "--set and --only both name the tiers: give one"
+    members=$(python3 "$ROOT/scripts/test/tiers.py" set "$SET_NAME") || exit 2
+    mapfile -t ONLY <<< "$members"
+fi
 
 if ((${#ONLY[@]} > 0)); then
     mapfile -t known < <(python3 "$ROOT/scripts/test/tiers.py" list --round)
