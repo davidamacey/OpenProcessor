@@ -78,7 +78,6 @@ LAST_PASS_TIMEOUT_S: Final = 3600.0
 MARKER_TIMEOUT_S: Final = 300.0
 """The calls of one run add up to under the job kind's soft limit (``config/job_kinds/backup.py``)."""
 DUMP_FILENAME: Final = 'openprocessor.dump'
-MANIFEST_FOLDER: Final = 'manifest'
 _SNAPSHOT_ID: Final = re.compile(r'[0-9A-Fa-f]{1,16}(-[0-9A-Fa-f]{1,16}){1,2}')
 
 
@@ -410,7 +409,7 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
             unreadable=unreadable,
             bytes_total=dump.total_bytes_processed,
         )
-        folder = setup.scratch / MANIFEST_FOLDER
+        folder = setup.scratch / manifest_mod.MANIFEST_FOLDER
         folder.mkdir()
         (folder / manifest_mod.MANIFEST_FILE).write_bytes(manifest_mod.manifest_bytes(document))
         last = await _pinging(

@@ -52,7 +52,7 @@ class Repository:
                         id=f'{night:02d}{kind[0]}{minute}'.ljust(64, '0'),
                         time=when + dt.timedelta(minutes=minute),
                         tags=('op', f'run:{run}', kind),
-                        paths=(),
+                        paths=('/scratch/jobs/0b2c/manifest',) if minute == 8 else (),
                         hostname='openprocessor',
                     )
                 )

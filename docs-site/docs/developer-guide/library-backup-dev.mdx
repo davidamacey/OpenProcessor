@@ -55,7 +55,8 @@ manifest does not name or one erased inside the run, otherwise `failed` with `so
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
 (`retention.py`, below) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and a later file pass, and no `failed` marker.
+index; a run is a restore point when it holds a dump and its last file pass (known by the manifest folder among its
+paths, not by its time), and no `failed` marker.
 
 A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
 `failed` (restic cannot add a tag to the run's own snapshots from this client). The next prune removes the run,
@@ -98,7 +99,8 @@ does only what is not done, then advances it, so the executor can be sent again 
 drain requests and stop running work (`jobs_still_running` stops the restore); `ALLOW_CONNECTIONS false` and
 terminate other sessions; **one transaction on the cluster's `postgres` database that renames live to
 `<before>` and the restored database to the live name**; check; the **post-restore transaction**
-(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
+(`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks, remove the `running`
+backup row the dump holds, which the reconcile lists again from the repository); `read_only`; reconcile;
 restore missing files from the point (never overwriting); `off`; the health report of every library. Before
 the rename a failure is taken back; after it the executor only goes forward (an undo goes on past a reconcile it
 cannot do, because it needs nothing from the repository; the next prune reconciles) and the beat tick

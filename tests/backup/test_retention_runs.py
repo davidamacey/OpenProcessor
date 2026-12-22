@@ -138,6 +138,15 @@ def test_a_run_its_row_says_succeeded_is_never_removed_as_no_restore_point(
     assert repo.ids() == of(only)
 
 
+def test_a_run_with_no_row_whose_clock_stepped_back_is_kept(tmp_path: Path) -> None:
+    """A new install, or a restored database older than the run, has no row to say it succeeded."""
+    repo = Repo(tmp_path)
+    only = repo.run(1)
+    repo.step_clock_back(only)
+    prune(repo)
+    assert repo.ids() == of(only)
+
+
 def test_a_killed_run_its_row_says_failed_does_not_take_the_days_good_backups_place(
     tmp_path: Path,
 ) -> None:

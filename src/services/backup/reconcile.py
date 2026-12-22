@@ -2,8 +2,8 @@
 
 ``restic snapshots --json --tag op`` is read after every prune and after every restore (a restored database does
 not know the runs made after its dump). The snapshots are grouped by their ``run:<id>`` tag. A run is a restore
-point when it holds a dump (``db``) and a file pass made after it (the last pass, which carries the manifest); a
-run that stopped between the two is not, and neither is a run marked ``failed`` (:mod:`runs` writes the marker when a
+point when it holds a dump (``db``) and its last file pass, known by the manifest folder among its paths and not
+by its time (a host's clock can step back inside a run); a run without that pass is not, and neither is a run marked ``failed`` (:mod:`runs` writes the marker when a
 run fails after its last pass started: its own row may not be in this database). A point the index lacks is added by the unique ``(target_key,
 db_snapshot)`` (statement R4, ``ON CONFLICT DO NOTHING``); a run row whose dump is no longer in the repository gets
 ``forgotten_at`` (retention removed it). A row that already exists keeps its status: a failed run's snapshots are
@@ -21,12 +21,14 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from src.clients.restic import DUMP_TAG
 from src.db.repos import backup_runs as runs_repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.wire_ids import parse_dashed
+from src.services.backup.manifest import MANIFEST_FOLDER
 
 
 if TYPE_CHECKING:
@@ -72,6 +74,11 @@ def run_id_of(snapshot: Snapshot) -> uuid.UUID | None:
     return None
 
 
+def manifest_folders(snapshot: Snapshot) -> list[str]:
+    """The manifest folders among a snapshot's paths: a run's last file pass has one, its first none."""
+    return [p for p in snapshot.paths if PurePosixPath(p).name == MANIFEST_FOLDER]
+
+
 def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set[str]]:
     """The complete runs among ``snapshots`` that are not marked failed (oldest first), and the id of every dump
     the repository holds."""
@@ -87,8 +94,11 @@ def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set
         if not dumps or any(FAILED_TAG in s.tags for s in group):
             continue
         dump = dumps[0]
-        files = sorted((s for s in group if 'files' in s.tags), key=lambda s: s.time)
-        if not files or files[-1].time < dump.time:
+        files = sorted(
+            (s for s in group if 'files' in s.tags),
+            key=lambda s: (bool(manifest_folders(s)), s.time),  # the last pass last
+        )
+        if not files or not manifest_folders(files[-1]):
             continue
         times = [s.time for s in group]
         points.append(
