@@ -4,6 +4,7 @@
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
 #                         [--set NAME] [--scan always] [--snapshot-from DIR]
+#                         [--resume-green]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -24,6 +25,8 @@
 #                     scripts/test/lib/round_build.sh); refused while scripts/test/known_red.tsv has a row
 #   --snapshot-from DIR  where the round takes the snapshot of the earlier release from (exports ROUND_SNAPSHOT_FROM,
 #                     read by scripts/test/lib/round_install.sh)
+#   --resume-green    on an --out of the same head: a tier whose last status.tsv row is 0 and whose JUnit file exists is
+#                     not run again, and no stack or install is brought up for it alone
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
 #                     (default: all, in that order)
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
@@ -72,6 +75,7 @@ DEVICE_UDID=""
 TEAM_ID=""
 UI_STAGE=""
 DRY=0
+RESUME_GREEN=0
 FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
 
 usage() { sed -n '3,/^set -uo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
@@ -102,6 +106,9 @@ while [[ $# -gt 0 ]]; do
         --snapshot-from)
             ROUND_SNAPSHOT_FROM=$(cd "${2:?--snapshot-from needs a folder}" && pwd) || exit 2
             export ROUND_SNAPSHOT_FROM; shift 2
+            ;;
+        --resume-green)
+            RESUME_GREEN=1; shift
             ;;
         --phase)
             PHASE=${2:?--phase needs 0 to 4}; shift 2
@@ -225,6 +232,11 @@ record_tiers() {
         printf '%s\n' "$names"
     } > "$list"
 }
+
+# The rows of status.tsv are of the head in head.txt: a folder of another head has nothing green for this one.
+if ((RESUME_GREEN == 1)) && [[ -f $OUT/head.txt && $(head -1 "$OUT/head.txt") == "$HEAD_SHA"* ]]; then
+    mark_green
+fi
 
 run_track() {
     local track=$1

@@ -27,7 +27,7 @@ DETACHED_TRACKS=(scale mac)
 # every Rust tier has its own profile, so tiers running side by side never share a file.
 NEXTEST_STORE="$ROOT/engine/target/nextest"
 
-declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=()
+declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=() GREEN=()
 PLAN_ERRORS=0
 INPUT_NAMES=()
 TRACK_PIDS=()
@@ -83,10 +83,27 @@ tier_track() {
 }
 
 tier_selected() {
+    [[ -z ${GREEN[$1]:-} ]] || return 1
     ((${#ONLY[@]} == 0)) && return 0
     local t
     for t in "${ONLY[@]}"; do [[ $t == "$1" ]] && return 0; done
     return 1
+}
+
+# -- tiers this --out already passed (--resume-green) -----------------------------------------------------------
+
+# A selected tier whose last status.tsv row is 0 and whose JUnit file exists is done: it is not run again and nothing is
+# brought up for it. The verdict still judges it, on that file.
+mark_green() {
+    [[ -f $OUT/status.tsv ]] || return 0
+    local tier rc
+    while IFS= read -r tier; do
+        tier_selected "$tier" || continue
+        rc=$(awk -F'\t' -v tier="$tier" '$1 == tier {rc = $2} END {print rc}' "$OUT/status.tsv")
+        [[ $rc == 0 && -f $OUT/$(tier_get "$tier" junit) ]] && GREEN[$tier]=1
+    done < <(tier_names)
+    ((${#GREEN[@]} == 0)) \
+        || say "resume-green: already green in this --out, not run again: $(printf '%s\n' "${!GREEN[@]}" | sort | paste -sd' ' -)"
 }
 
 # -- known reds (scripts/test/known_red.tsv: tier, reason, lane) -------------------------------------------------

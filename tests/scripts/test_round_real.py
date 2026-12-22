@@ -540,3 +540,40 @@ def test_a_known_red_tier_is_not_run_and_the_verdict_names_it_red(rnd: Round) ->
     assert (rnd.out / 'ids_py-image.txt').is_file()
     assert not (rnd.out / 'py-image.xml').exists()
     assert status_codes(rnd.out)['native-parity-real'] == '0'
+
+
+# -- --resume-green -----------------------------------------------------------------------------------------------
+
+
+def pytest_runs(rnd: Round, junit: str) -> int:
+    return sum(
+        1 for ln in rnd.calls().splitlines() if ln.startswith('py -m pytest') and junit in ln
+    )
+
+
+def test_resume_green_runs_only_what_is_not_green_yet(rnd: Round) -> None:
+    script_tier_built(rnd)
+    assert rnd.run('--only', 'py-image').returncode == 0
+    done = rnd.run('--only', 'py-image,native-parity-real', '--resume-green')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'resume-green: py-image' in done.stdout
+    assert pytest_runs(rnd, 'py-image.xml') == 1
+    assert 'native-parity-real' in (rnd.out / 'status.tsv').read_text()
+    verdict = (rnd.out / 'verdict.txt').read_text()
+    assert 'PASS' in verdict
+    assert (rnd.out / 'py-image.xml').is_file()
+
+
+def test_resume_green_brings_up_no_stack_for_green_tiers(rnd: Round) -> None:
+    assert rnd.run('--only', 'py-live').returncode == 0
+    rnd.log.write_text('')
+    done = rnd.run('--only', 'py-live', '--resume-green')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'docker compose -p op-r3-live' not in rnd.calls()
+
+
+def test_resume_green_runs_a_red_tier_again(rnd: Round) -> None:
+    assert rnd.run('--only', 'py-image', FAKE_MODE='fail').returncode == 1
+    done = rnd.run('--only', 'py-image', '--resume-green')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert pytest_runs(rnd, 'py-image.xml') == 2
