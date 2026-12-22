@@ -90,6 +90,7 @@ def test_a_real_training_run_completes_end_to_end(
     import trainer_kwargs
     from dataset_prep import read_class_remap
     from job_manifest import build_manifest
+    from ultralytics.utils import torch_utils
 
     from curation.trainer_runs._helpers import make_spec
 
@@ -97,6 +98,9 @@ def test_a_real_training_run_completes_end_to_end(
     monkeypatch.setattr(job_spec, 'TMP_ROOT', tmp_path / 'scratch')
     # Keep Ultralytics' settings/cache inside tmp_path.
     monkeypatch.setenv('YOLO_CONFIG_DIR', str(tmp_path / 'ultralytics'))
+    # For a CPU run Ultralytics (`select_device`) sets torch to 8 threads whatever OMP_NUM_THREADS says; on a
+    # busy host those threads wait for each other and one forward pass of this tiny model takes seconds.
+    monkeypatch.setattr(torch_utils, 'NUM_THREADS', 1)
     # No incumbent -> no model call from the comparison leg.
     monkeypatch.delenv('OP_TRAIN_INCUMBENT_MODELS', raising=False)
     # File-backed MLflow store: exercises the tracking path with no server.
