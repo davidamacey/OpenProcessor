@@ -10,6 +10,75 @@ after the lasting knowledge moves to the reference docs ([`v070_rebuild/referenc
 "Plan lifecycle"). Only `curation_api_contract.md`, `curation_design_rationale.md` and
 `engineering_standards.md` stay as living reference.
 
+## Features: in 0.8.0 and after
+
+The one list of what 0.8.0 ships and what comes after it. The public roadmap page is generated from this table
+(`scripts/docs/build_roadmap.py`; `--check` runs with the docs check), so edit a row here, then regenerate.
+Status is one of `shipped in 0.8.0`, `next`, `later`, `research` or `parked (failed its bar)`. A future feature
+gets a row here, not a new issue; an issue number is listed only where the issue already exists.
+
+| Feature | Status | Theme | Plan | Issue |
+|---|---|---|---|---|
+| One native engine for photos, with TensorRT engines built on your card | shipped in 0.8.0 | One native engine | [plan](v080_rust/09_tensorrt_executor_plan.md) | n/a |
+| FP16 precision for every model family that passes its accuracy bar | shipped in 0.8.0 | One native engine | [plan](v080_rust/09_tensorrt_executor_plan.md) | n/a |
+| Served accuracy of each model shown on the Models page | shipped in 0.8.0 | One native engine | no plan yet | n/a |
+| Your own YOLO detector: upload or promote it, and use it in projects, the library and video | shipped in 0.8.0 | One native engine | [plan](v080_rust/22_plugin_detectors_plan.md) | n/a |
+| Original YOLOv5 and other Ultralytics checkpoints | shipped in 0.8.0 | One native engine | no plan yet | n/a |
+| Per-model detection thresholds and suppression settings | shipped in 0.8.0 | One native engine | no plan yet | n/a |
+| Stage choice per project, per request and per video file | shipped in 0.8.0 | One native engine | [plan](v080_rust/10_selectable_pipeline_plan.md) | n/a |
+| Video tasks chosen per library, re-analysis, and stills kept for labeling | shipped in 0.8.0 | One native engine | [plan](v080_rust/13_video_stage_choice_plan.md) | n/a |
+| Plate readings in photos and video, and a page for one vehicle | shipped in 0.8.0 | One native engine | [plan](v080_rust/15_plates_vehicles_privacy_plan.md) | n/a |
+| Poses as items with key points | shipped in 0.8.0 | One native engine | no plan yet | n/a |
+| Segmenter prompts as a stage of photos and video stills | shipped in 0.8.0 | One native engine | no plan yet | n/a |
+| Face filters in a labeling project | shipped in 0.8.0 | One native engine | [plan](v080_rust/17_culling_and_photo_quality_plan.md) | n/a |
+| Short machine captions in the photo info | shipped in 0.8.0 | One native engine | no plan yet | n/a |
+| Full camera RAW decode | shipped in 0.8.0 | One native engine | [plan](v080_rust/08_raw_and_formats_plan.md) | n/a |
+| Server settings in the app and one environment reference | shipped in 0.8.0 | One native engine | [plan](v080_rust/25_env_minimal_plan.md) | n/a |
+| Home and scale deployment layouts | shipped in 0.8.0 | One native engine | [plan](v080_rust/07_deployment_layouts_plan.md) | n/a |
+| Move a local store into a bucket | shipped in 0.8.0 | Storage and scale | no plan yet | n/a |
+| Auto-label loop review queues, measured rates and review screen | shipped in 0.8.0 | The labeling loop learns from the reviewer | [plan](auto_label_loop_plan.md) | #512 |
+| Cluster-sampled VLM auto-labeling loop | shipped in 0.8.0 | The labeling loop learns from the reviewer | [plan](auto_label_loop_plan.md) | n/a |
+| Selectable VLM and segmenter assist | shipped in 0.8.0 | The labeling loop learns from the reviewer | [plan](selectable_assist_plan.md) | n/a |
+| Generic detector, store every detection, choose what to embed | shipped in 0.8.0 | The labeling loop learns from the reviewer | [plan](generic_detector_and_selective_embedding_plan.md) | n/a |
+| Each library chooses its image encoder | shipped in 0.8.0 | One native engine | [plan](per_library_encoder_plan.md) | n/a |
+| Phone uploads answered at once and analyzed as job work | shipped in 0.8.0 | Processing on the Mac and the phone | [plan](phone_async_ingest_plan.md) | n/a |
+| The small GPU profile on a 12 GB card | shipped in 0.8.0 | One native engine | [plan](v080_rust/32_release_completion_plan.md) | #510 |
+| A live check of a catalog VLM on the release images | shipped in 0.8.0 | The labeling loop learns from the reviewer | no plan yet | #498 |
+| Audit evidence: pager memory and a deterministic fairness test | shipped in 0.8.0 | One native engine | no plan yet | #513 |
+| Config revisions record who saved them | shipped in 0.8.0 | One native engine | no plan yet | #497 |
+| Model sharing names its consumer projects | shipped in 0.8.0 | One native engine | no plan yet | #490 |
+| Request-driven processing plans | shipped in 0.8.0 | One native engine | [plan](v080_rust/10_selectable_pipeline_plan.md) | #509 |
+| Car wheel example: label, train, promote, compare | shipped in 0.8.0 | One native engine | no plan yet | #84 |
+| S3-compatible object storage | shipped in 0.8.0 | Storage and scale | no plan yet | #483 |
+| Faster detector training through the data feed | next | The labeling loop learns from the reviewer | [plan](training_data_feed_plan.md) | n/a |
+| Video gate against DeepStream, then removal of the DeepStream path | next | The labeling loop learns from the reviewer | [plan](v080_rust/05_video_and_detector_speed_plan.md) | n/a |
+| Default video tracker decision | next | The labeling loop learns from the reviewer | [plan](v080_rust/14_tracker_reid_plan.md) | n/a |
+| Following a vehicle across photos and video | next | The labeling loop learns from the reviewer | no plan yet | n/a |
+| Make a memory from selected photos or an album | later | One native engine | [plan](memory_from_selection_plan.md) | #534 |
+| Mac desktop app with on-device processing | later | Processing on the Mac and the phone | [plan](mac_desktop_processing_plan.md) | n/a |
+| Phone on-device processing | later | Processing on the Mac and the phone | [plan](phone_on_device_hints_plan.md) | n/a |
+| iPhone and Android apps | later | Processing on the Mac and the phone | no plan yet | n/a |
+| Storage layout and cleanup of the development machine | later | Storage and scale | [plan](storage_layout_plan.md) | n/a |
+| Public benchmark ladders up to one million images | later | Storage and scale | no plan yet | #506 |
+| Soak tests and the full published benchmark | later | Storage and scale | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| More model families to train | later | One native engine | no plan yet | #514 |
+| A second segmenter backend | later | One native engine | no plan yet | #367 |
+| Uploading models other than YOLO detectors | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| The segmenter loads on first use and unloads when idle | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| One engine for both PE image encoders, and an FP16 text tower | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| The old default detector left out of a fresh install | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| Faster upgrades and builds: weight streaming, side-by-side image builds | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| Uploads written to disk as they arrive | later | Storage and scale | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| Kernel runs on newer GPU generations | later | One native engine | no plan yet | n/a |
+| Weighted box fusion for the face tile merge | later | One native engine | [plan](v080_rust/12_native_fusion_plan.md) | n/a |
+| Contact-sheet judge layout calibration | research | The labeling loop learns from the reviewer | [plan](cluster_search_makemodel_plan.md) | #406 |
+| Attribute signals for clustering | research | The labeling loop learns from the reviewer | [plan](cluster_search_makemodel_plan.md) | #400 |
+| Detector-class roots for the auto-label loop | research | The labeling loop learns from the reviewer | no plan yet | #398 |
+| Embedding model swap with a dual-field migration | research | One native engine | no plan yet | #365 |
+| Scene discovery and photogrammetry from a photo library | research | Storage and scale | no plan yet | #348 |
+| A second text-embedding model for similarity and text search | research | One native engine | no plan yet | #347 |
+| Clustering research program and real-world dataset tests | research | The labeling loop learns from the reviewer | [plan](cluster_search_makemodel_plan.md) | #346 |
+
 ## v0.7.0 rebuild plans (shipped): `v070_rebuild/`
 
 The plans for the v0.7.0 backend rebuild, in [`v070_rebuild/`](v070_rebuild/00_master_plan.md). v0.7.0 is
