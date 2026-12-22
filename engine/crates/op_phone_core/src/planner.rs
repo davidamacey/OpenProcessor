@@ -17,6 +17,8 @@
 //!    bytes and has not finished with them) keeps the state too, so it is neither sent again nor
 //!    offered for deletion, and is asked about again later.
 
+use std::collections::HashMap;
+
 use crate::content_key::FileHashes;
 use crate::store::assets::{
     self, AssetKey, AssetRow, AssetState, LocalAsset, ResourceKind, SyncSummary,
@@ -98,13 +100,22 @@ pub fn check_batch(store: &Store) -> Result<Vec<CheckItem>, StoreError> {
         .collect())
 }
 
-/// Apply the library's answer: `present` is remembered (never planned for upload), `absent` queues
-/// the upload. A result for a resource that changed since (no longer `hashed`) is ignored.
+/// Apply the library's answer to `sent`: `present` is remembered (never planned for upload), `absent`
+/// queues the upload. A result for a resource that changed since (no longer `hashed`, or hashed again
+/// to another id) is ignored.
 ///
 /// # Errors
 ///
 /// A store error.
-pub fn apply_check(store: &mut Store, results: &[CheckResult]) -> Result<(), StoreError> {
+pub fn apply_check(
+    store: &mut Store,
+    sent: &[CheckItem],
+    results: &[CheckResult],
+) -> Result<(), StoreError> {
+    let asked: HashMap<&str, &str> = sent
+        .iter()
+        .map(|item| (item.item_ref.as_str(), item.image_id.as_str()))
+        .collect();
     store.write(|tx| {
         for result in results {
             let Some(key) = parse_item_ref(&result.item_ref) else {
@@ -113,7 +124,9 @@ pub fn apply_check(store: &mut Store, results: &[CheckResult]) -> Result<(), Sto
             let Some(row) = assets::get(tx, &key)? else {
                 continue;
             };
-            if row.state != AssetState::Hashed {
+            if row.state != AssetState::Hashed
+                || !matches(row.image_id.as_deref(), &asked, &result.item_ref)
+            {
                 continue;
             }
             match result.state {
@@ -169,8 +182,10 @@ pub fn drop_outside_scope(store: &mut Store, in_scope_refs: &[String]) -> Result
     store.write(|tx| assets::drop_outside_scope(tx, in_scope_refs))
 }
 
-/// The server accepted the file. `server_image_id` is the `OP-Image-Id` of its answer; when the
-/// server filed it under another id (a collision), that id is what verify is asked about.
+/// The server accepted the file whose SHA-256 is `sha256`. `server_image_id` is the `OP-Image-Id` of its
+/// answer; when the server filed it under another id (a collision), that id is what verify is asked about.
+/// Returns whether it was recorded: a resource that was listed as changed while its old file was on the
+/// way no longer holds that hash, keeps its state and is read, checked and sent again.
 ///
 /// # Errors
 ///
@@ -178,9 +193,18 @@ pub fn drop_outside_scope(store: &mut Store, in_scope_refs: &[String]) -> Result
 pub fn record_uploaded(
     store: &mut Store,
     key: &AssetKey,
+    sha256: &str,
     server_image_id: &str,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     store.write(|tx| {
+        let recorded = tx.execute(
+            "UPDATE local_assets SET image_id = ?3, state = 'uploaded', last_error = NULL
+             WHERE local_ref = ?1 AND resource_kind = ?2 AND sha256 = ?4",
+            rusqlite::params![key.local_ref, key.kind.as_str(), server_image_id, sha256],
+        )?;
+        if recorded == 0 {
+            return Ok(false);
+        }
         uploads::set_state(tx, key, UploadState::Done)?;
         // Its failures are over: a done upload is not in the failure list.
         tx.execute(
@@ -188,12 +212,7 @@ pub fn record_uploaded(
              WHERE local_ref = ?1 AND resource_kind = ?2",
             rusqlite::params![key.local_ref, key.kind.as_str()],
         )?;
-        tx.execute(
-            "UPDATE local_assets SET image_id = ?3, state = 'uploaded', last_error = NULL
-             WHERE local_ref = ?1 AND resource_kind = ?2",
-            rusqlite::params![key.local_ref, key.kind.as_str(), server_image_id],
-        )?;
-        Ok(())
+        Ok(true)
     })
 }
 
@@ -301,23 +320,41 @@ pub fn verify_batch(store: &Store) -> Result<Vec<VerifyItem>, StoreError> {
         .collect())
 }
 
-/// Apply the library's verdicts (the backup practice the coordinator decided on 1 December 2026):
+/// Apply the library's verdicts on `sent` (the backup practice the coordinator decided on 1 December 2026):
 /// `kept` is `verified`; `different` (other bytes under the id) and `missing` (the server lost its
 /// copy) queue the upload again through the normal path; `not_stored` (the server declined the file
 /// on purpose) leaves the resource where it is with the reason recorded, so it is neither
 /// uploaded in a loop nor offered for deletion; `processing` (the server holds the bytes safely and
 /// has not finished with them) does the same and replaces the resource's note with the served
-/// reason, or with none when the work is moving.
+/// reason, or with none when the work is moving. A verdict says something of the file that was asked
+/// about only: it is ignored for a resource that holds other bytes by now (edited meanwhile), and for one
+/// the person erased on the server meanwhile, which must not go up again.
 ///
 /// # Errors
 ///
 /// A store error.
-pub fn apply_verify(store: &mut Store, results: &[VerifyOutcome]) -> Result<(), StoreError> {
+pub fn apply_verify(
+    store: &mut Store,
+    sent: &[VerifyItem],
+    results: &[VerifyOutcome],
+) -> Result<(), StoreError> {
+    let asked: HashMap<&str, &str> = sent
+        .iter()
+        .map(|item| (item.item_ref.as_str(), item.sha256.as_str()))
+        .collect();
     store.write(|tx| {
         for result in results {
             let Some(key) = parse_item_ref(&result.item_ref) else {
                 continue;
             };
+            let Some(row) = assets::get(tx, &key)? else {
+                continue;
+            };
+            if row.state == AssetState::ServerDeleted
+                || !matches(row.sha256.as_deref(), &asked, &result.item_ref)
+            {
+                continue;
+            }
             match result.result {
                 VerifyResult::Kept => assets::set_state(tx, &key, AssetState::Verified, None)?,
                 VerifyResult::Different => {
@@ -331,27 +368,23 @@ pub fn apply_verify(store: &mut Store, results: &[VerifyOutcome]) -> Result<(), 
                         .reason
                         .as_deref()
                         .unwrap_or("the library has not stored its file");
-                    keep_state(tx, &key, Some(reason))?;
+                    assets::set_state(tx, &key, row.state, Some(reason))?;
                 }
-                VerifyResult::Processing => keep_state(tx, &key, result.reason.as_deref())?,
+                VerifyResult::Processing => {
+                    assets::set_state(tx, &key, row.state, result.reason.as_deref())?;
+                }
             }
         }
         Ok(())
     })
 }
 
+/// Whether the row still holds what `item_ref` was asked with; an item nobody asked about never does.
+fn matches(held: Option<&str>, asked: &HashMap<&str, &str>, item_ref: &str) -> bool {
+    held.is_some() && held == asked.get(item_ref).copied()
+}
+
 fn requeue(conn: &rusqlite::Connection, key: &AssetKey, reason: &str) -> Result<(), StoreError> {
     assets::set_state(conn, key, AssetState::Absent, Some(reason))?;
     uploads::enqueue(conn, key)
-}
-
-fn keep_state(
-    conn: &rusqlite::Connection,
-    key: &AssetKey,
-    reason: Option<&str>,
-) -> Result<(), StoreError> {
-    if let Some(row) = assets::get(conn, key)? {
-        assets::set_state(conn, key, row.state, reason)?;
-    }
-    Ok(())
 }

@@ -7,7 +7,9 @@
 )]
 
 use op_phone_core::content_key::FileHashes;
-use op_phone_core::planner::{apply_check, apply_verify, list_assets, record_hashes};
+use op_phone_core::planner::{
+    apply_check, apply_verify, check_batch, list_assets, record_hashes, verify_batch,
+};
 use op_phone_core::store::assets::{AssetKey, LocalAsset, ResourceKind};
 use op_phone_core::store::counts::backup_counts;
 use op_phone_core::store::waiting::{WAITING_FIRST_SQL, waiting, waiting_totals};
@@ -44,13 +46,15 @@ fn verified(store: &mut Store, local_ref: &str) {
         item_ref: format!("photo:{local_ref}"),
         state: BackupPresence::Present,
     }];
-    apply_check(store, &present).unwrap();
+    let asked = check_batch(store).unwrap();
+    apply_check(store, &asked, &present).unwrap();
     let kept = [VerifyOutcome {
         item_ref: format!("photo:{local_ref}"),
         result: VerifyResult::Kept,
         reason: None,
     }];
-    apply_verify(store, &kept).unwrap();
+    let asked = verify_batch(store).unwrap();
+    apply_verify(store, &asked, &kept).unwrap();
 }
 
 #[test]

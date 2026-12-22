@@ -9,13 +9,13 @@ use op_phone_core::store::assets::AssetKey;
 use op_phone_core::upload_answer::RawAnswer;
 use op_phone_core::wire::DeviceReport;
 
-use crate::browse_records::HttpHeader;
 use crate::device_records::{DeviceInfo, DeviceStatus};
 use crate::hints::UploadedPage;
 use crate::records::{
     AssetDescription, BackupStatus, CheckSummary, DeletedPage, DeletionVerdict, DescribeSummary,
-    FailurePage, FileHashes, HeldPage, ListSummary, LocalResource, ResourceKind, UploadAnswer,
-    UploadKey, UploadPlan, UploadRequest, UploadResult, VerifySummary, WaitingPage, WaitingTotals,
+    FailurePage, FileHashes, HeldPage, ListSummary, LocalResource, ResourceKind, ServerReply,
+    UploadAnswer, UploadKey, UploadPlan, UploadRequest, UploadResult, VerifySummary, WaitingPage,
+    WaitingTotals,
 };
 use crate::{CancelToken, PhoneError, Shared};
 
@@ -145,17 +145,17 @@ impl Backup {
             .into())
     }
 
-    /// The shell's session finished: hand over the answer's status, headers and body as they came
-    /// and the core decides: `Accepted` (the resource is uploaded under the server's id), `Refused`
-    /// (the served code and sentence and when to try again; a `digest_mismatch` sends the resource
-    /// back to be exported again) or `Retry`.
+    /// The shell's session finished: hand over the SHA-256 of the file it sent (`UploadRequest.sha256`)
+    /// and the server's reply as it came, and the core decides: `Accepted` (the resource is uploaded
+    /// under the server's id), `Refused` (the served code and sentence and when to try again; a
+    /// `digest_mismatch` sends the resource back to be exported again), `Retry`, or `Outdated` (the
+    /// resource holds another file by now: nothing is recorded).
     pub fn upload_answered(
         &self,
         local_ref: String,
         kind: ResourceKind,
-        status: u16,
-        headers: Vec<HttpHeader>,
-        body: Vec<u8>,
+        sha256: String,
+        reply: ServerReply,
         now: i64,
     ) -> Result<UploadAnswer, PhoneError> {
         let refusals = self
@@ -163,18 +163,19 @@ impl Backup {
             .config_held()
             .as_ref()
             .map_or_default(|config| config.refusals.clone());
-        let headers: Vec<(String, String)> = headers
+        let headers: Vec<(String, String)> = reply
+            .headers
             .into_iter()
             .map(|header| (header.name, header.value))
             .collect();
         let answer = RawAnswer {
-            status,
+            status: reply.status,
             headers: &headers,
-            body: &body,
+            body: &reply.body,
         };
         Ok(self
             .inner
-            .upload_answered(&refusals, &key_of(local_ref, kind), &answer, now)?
+            .upload_answered(&refusals, &key_of(local_ref, kind), &sha256, &answer, now)?
             .into())
     }
 
@@ -289,6 +290,14 @@ impl Backup {
         Ok(self.inner.local_ref_for_image(&image_id)?)
     }
 
+    /// The assets the shell is about to remove from the phone itself, to free space: the list replaces
+    /// the one of the call before, and an empty one says it is done. Call it before the system is asked
+    /// to delete a batch and `forget` after. Should the app be killed in between, an asset on the list
+    /// that is gone is forgotten instead of being offered as deleted by the person.
+    pub fn set_freeing(&self, local_refs: Vec<String>) -> Result<(), PhoneError> {
+        Ok(self.inner.set_freeing(&local_refs)?)
+    }
+
     /// Forget these assets after the shell acted on them (it removed the server's copy, or the
     /// person chose to keep it). Returns how many resources.
     pub fn forget(&self, local_refs: Vec<String>) -> Result<u64, PhoneError> {
@@ -313,17 +322,22 @@ impl Backup {
 
     /// Prove right now, for up to 500 assets (one batch of the list), that the server holds every
     /// resource of each byte for byte; the answer's `offered` are the only assets that may be
-    /// deleted from the phone. A resource the server holds with other bytes, or lost, is queued for
-    /// upload again; one it declined keeps its state; its asset is not offered.
+    /// deleted from the phone. `current` is every resource of these assets as the photo library lists
+    /// them right now: an asset edited since it was hashed (another date or size, a resource the core
+    /// does not know) or not listed any more is not offered. A resource the server holds with other
+    /// bytes, or lost, is queued for upload again; one it declined keeps its state; its asset is not
+    /// offered.
     pub async fn verify_for_deletion(
         &self,
         local_refs: Vec<String>,
+        current: Vec<LocalResource>,
         cancel: Arc<CancelToken>,
     ) -> Result<DeletionVerdict, PhoneError> {
+        let current: Vec<_> = current.into_iter().map(Into::into).collect();
         let config = self.shared.config(&cancel.inner).await?;
         Ok(self
             .inner
-            .verify_for_deletion(&config, &local_refs, &cancel.inner)
+            .verify_for_deletion(&config, &local_refs, &current, &cancel.inner)
             .await?
             .into())
     }
