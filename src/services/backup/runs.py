@@ -452,18 +452,20 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
             _code(exc, stage), db_snapshot=db_snapshot, files_snapshots=files
         ) from exc
     finally:
-        if snapshot is not None:
-            await asyncio.to_thread(snapshot.close)
-        if stage == 'last' and not judged:
-            await _mark_failed(setup, deps)
+        try:
+            if stage == 'last' and not judged:
+                await _mark_failed(setup, deps)
+        finally:
+            # closing a dead connection raises, which must not cost the marker
+            if snapshot is not None:
+                await asyncio.to_thread(snapshot.close)
 
 
 async def _mark_failed(setup: RunSetup, deps: Deps) -> None:
     """Tell the repository this run failed: it may hold the run's dump and last file pass.
 
-    The marker's path carries the run id, so it is a group of its own under ``forget --group-by host,paths``, and
-    a ``--keep-*`` rule never removes the only snapshot of a group: it lasts as long as the dump it marks. A marker
-    that cannot be written is logged; the run keeps its own failure.
+    The next prune removes a marked run's snapshots, the marker with them (:mod:`retention`); until then the
+    reconcile leaves the run out. A marker that cannot be written is logged; the run keeps its own failure.
     """
     try:
         path = setup.scratch / f'failed-{setup.run_id}'

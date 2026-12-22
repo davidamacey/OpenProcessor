@@ -690,6 +690,20 @@ def test_a_run_that_fails_while_it_judges_its_unreadable_files_is_no_restore_poi
     assert _points(client.held_snapshots) == []
 
 
+def test_a_snapshot_that_will_not_close_does_not_cost_the_failed_marker(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    class Dead(FakeSnapshot):
+        def close(self) -> None:
+            raise OSError('the connection is gone')
+
+    log: list[str] = []
+    client = Keeping(log, pass_b=_bad_pass_b(cut=True))
+    with pytest.raises((BackupFailedError, OSError)):
+        _run(_setup(tmp_path, settings), _deps(client, Dead(log)))
+    assert _points(client.held_snapshots) == []
+
+
 def test_a_good_run_and_a_partial_one_are_restore_points(
     tmp_path: Path, settings: DatabaseSettings
 ) -> None:
