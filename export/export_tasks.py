@@ -21,25 +21,33 @@ Celery: https://docs.celeryq.dev/en/stable/userguide/workers.html (``-c 1`` with
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import functools
 import logging
+import socket
 import sys
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 
 from celery.signals import worker_init
+from sqlalchemy.exc import SQLAlchemyError
 
+from src.config.footprint import sequencer_enabled
 from src.config.model_repo import model_repo_dir
 from src.config.retired_env import reject_retired_env
-from src.db.repos import jobs as jobs_repo, model_uploads
+from src.db.repos import gpu_devices, jobs as jobs_repo, model_uploads
 from src.services.models import engine_build
 from src.services.models.model_control import ModelControlService
 from src.tasks.runtime.gpu_app import make_app
+from src.tasks.runtime.gpu_claim import claim_cards, release_cards
 from src.tasks.runtime.log_context import install_log_context
 from src.tasks.runtime.register import register_job
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from src.services.models.native_export import ConvertedModel
     from src.tasks.runtime.context import JobContext
 
@@ -80,6 +88,31 @@ def _on_worker_init(**_: Any) -> None:
 async def _stage(ctx: JobContext, stage: str, **counters: Any) -> None:
     await ctx.progress(
         _PROGRESS[stage], 100, stage, {'step': _STEPS[stage], **counters}, force=True
+    )
+
+
+@contextlib.asynccontextmanager
+async def _card_held(ctx: JobContext) -> AsyncIterator[None]:
+    """This worker's card, held around one engine build on a home footprint: the sequencer takes the served models
+    off it and they come back on their next call. The build runs in this process's child, which no eviction reaches.
+    Elsewhere nothing is claimed: the Docker arbiter would stop every service it lists for a claim naming no card."""
+    if not sequencer_enabled():
+        yield
+        return
+    try:
+        await claim_cards(ctx, lambda session: gpu_devices.on_host(session, socket.gethostname()))
+        yield
+    finally:
+        try:
+            await release_cards(ctx)
+        except SQLAlchemyError as exc:
+            logger.error('[%s] could not release the card: %s', ctx.job_id, exc)
+
+
+def engine_builder(ctx: JobContext) -> engine_build.EngineBuilder:
+    """The product's engine builder, holding the card of the export worker."""
+    return functools.partial(
+        engine_build.build_model_engines, card=functools.partial(_card_held, ctx)
     )
 
 
@@ -154,7 +187,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
             models_dir,
             cancelled=ctx.cancelled,
             on_stage=on_stage,
-            build_engines=engine_build.build_model_engines,
+            build_engines=engine_builder(ctx),
         )
     except BaseException:
         await asyncio.shield(_drop_unbuilt_version(ctx))

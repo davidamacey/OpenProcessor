@@ -248,7 +248,8 @@ def test_the_export_job_builds_with_this_builder_and_reports_what_was_not_built(
     monkeypatch.setattr(export_tasks, '_set_model_facts', nothing)
     result = asyncio.run(export_tasks.export_model(fake_job_context(_Ctx())))
 
-    assert seen['build_engines'] is engine_build.build_model_engines
+    assert seen['build_engines'].func is engine_build.build_model_engines
+    assert set(seen['build_engines'].keywords) == {'card'}
     assert result['engines'] == [failed]
     assert 'serves the model on rust' in result['engine_message']
 

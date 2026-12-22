@@ -20,6 +20,7 @@ serves that model on ``rust``. The caller turns the first into a refusal and sho
 
 from __future__ import annotations
 
+import contextlib
 import json
 import sys
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from src.services.models import convert_run
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from contextlib import AbstractAsyncContextManager
     from pathlib import Path
 
 BUILD_SCRIPT = convert_run.EXPORT_DIR / 'trt' / 'build_engines.py'
@@ -91,9 +93,15 @@ def build_command(models_dir: Path) -> list[str]:
 
 
 async def build_model_engines(
-    name: str, models_dir: Path, *, cancelled: Callable[[], bool] | None = None
+    name: str,
+    models_dir: Path,
+    *,
+    cancelled: Callable[[], bool] | None = None,
+    card: Callable[[], AbstractAsyncContextManager[object]] = contextlib.nullcontext,
 ) -> EngineBuild | None:
     """Build the engines the frame engine needs for the model ``name`` placed in ``models_dir``.
+
+    ``card`` is held around the build, and only when there is an engine to build.
 
     Returns:
         The status line of each engine (none when the settings need none), or ``None`` when cancelled.
@@ -105,9 +113,13 @@ async def build_model_engines(
     lines = await engine_needs.needed_lines(name)
     if not lines:
         return EngineBuild()
-    result = await convert_run.run_convert(
-        build_command(models_dir), cancelled=cancelled, stdin='\n'.join(lines) + '\n'
-    )
+    async with card():
+        # a wait for the card ends on a cancel, before the card was confirmed free
+        if cancelled is not None and cancelled():
+            return None
+        result = await convert_run.run_convert(
+            build_command(models_dir), cancelled=cancelled, stdin='\n'.join(lines) + '\n'
+        )
     if result.cancelled:
         return None
     statuses = status_lines(result.tail)
