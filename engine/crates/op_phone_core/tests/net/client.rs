@@ -13,6 +13,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, put};
 use op_phone_core::client::{CancelToken, ClientError, Route};
 use op_phone_core::wire::{DeviceTokenRequest, PhoneConfig};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::common::{SECRET, client_for, route, serve};
 
@@ -116,10 +117,38 @@ async fn a_server_that_cannot_be_reached_is_offline_after_the_attempts() {
         .config(&CancelToken::new())
         .await
         .unwrap_err();
-    assert!(matches!(error, ClientError::Offline(_)), "{error:?}");
+    assert_eq!(
+        error,
+        ClientError::Offline("The server could not be reached.".into()),
+        "the app shows this sentence as it is"
+    );
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "back-off is capped"
+    );
+}
+
+#[tokio::test]
+async fn an_answer_that_breaks_off_says_the_connection_was_lost() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = [0; 4096];
+            let _ = stream.read(&mut request).await;
+            let _ = stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{")
+                .await;
+        }
+    });
+    let error = client_for(&url)
+        .config(&CancelToken::new())
+        .await
+        .unwrap_err();
+    server.abort();
+    assert_eq!(
+        error,
+        ClientError::Offline("The connection to the server was lost.".into())
     );
 }
 

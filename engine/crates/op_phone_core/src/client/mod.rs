@@ -378,7 +378,7 @@ impl ByteStream {
                 .chunk()
                 .await
                 .map(|chunk| chunk.map(|bytes| bytes.to_vec()))
-                .map_err(|e| TransportError(e.without_url().to_string())),
+                .map_err(|e| http::failed(&e)),
             Self::Stub(chunks) => Ok(chunks.pop_front()),
         }
     }
