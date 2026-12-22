@@ -118,6 +118,7 @@
       source,
       identifierPrefix,
       skipLookup,
+      photoWords: !internals,
       stages: skipsOf(skippedStages),
     });
     showRows();

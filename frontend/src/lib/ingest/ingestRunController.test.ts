@@ -8,6 +8,7 @@ import type {
 import type { IngestFile } from './fileSource';
 import { resolveIngestConfig } from './ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
+import { toastStore } from '$stores/toast.svelte';
 import { createIngestRun, type IngestRunDeps } from './ingestRunController.svelte';
 
 function mkFile(id: string, size = 10): IngestFile {
@@ -924,5 +925,41 @@ describe('createIngestRun - progress inside a batch', () => {
     const run = createIngestRun(baseDeps({ upload }));
     await run.start([mkFile('a.jpg', 100)], RUN_OPTS);
     expect(run.totals.uploaded_bytes).toBe(0);
+  });
+});
+
+describe('createIngestRun - the toasts of a library upload', () => {
+  async function toasts(
+    photoWords: boolean,
+    known: Record<string, string> = {},
+  ): Promise<string> {
+    const info = vi.spyOn(toastStore, 'info');
+    const run = createIngestRun(
+      baseDeps({ lookup: vi.fn(async () => ({ known_paths: known })) }),
+    );
+    await run.start([mkFile('a.jpg')], {
+      source: 'src',
+      identifierPrefix: 'src/',
+      skipLookup: false,
+      photoWords,
+    });
+    const said = info.mock.calls.map((c) => c[0]).join(' | ');
+    info.mockRestore();
+    return said;
+  }
+
+  it('says how many photos were started', async () => {
+    expect(await toasts(true)).toBe('Upload started (1 photo)');
+    expect(await toasts(false)).toBe('Upload started (1 image queued)');
+  });
+
+  it('says they are already in the library, and names the tab that lists them', async () => {
+    const known = { 'src/a.jpg': 'img-1' };
+    expect(await toasts(true, known)).toBe(
+      'Nothing to upload: 1 already in your library (see the Already there tab)',
+    );
+    expect(await toasts(false, known)).toBe(
+      'Nothing to upload: 1 already indexed (see the Skipped tab)',
+    );
   });
 });

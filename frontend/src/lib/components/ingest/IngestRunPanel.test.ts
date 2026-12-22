@@ -10,6 +10,7 @@ import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 import { getProcessing } from '$lib/api_processing';
 import { ApiError } from '$lib/api_errors';
 import { projectsStore } from '$stores/projects.svelte';
+import { toastStore } from '$stores/toast.svelte';
 import { testProject } from '$lib/test/fixtures/projects';
 import { processingView } from '$lib/test/fixtures/processing';
 
@@ -587,12 +588,14 @@ describe('IngestRunPanel, a run that did not send everything', () => {
         },
       ],
     } as unknown as CurationBatchIngestResponse);
+    const info = vi.spyOn(toastStore, 'info');
     start([mkFile('a.jpg')]);
 
     await vi.waitFor(() => {
       flushSync();
       expect(target.querySelector('[data-testid="ingest-see-photos"]')).not.toBeNull();
     });
+    expect(info).toHaveBeenCalledWith('Upload started (1 photo)');
     expect(
       target.querySelector('[data-testid="ingest-see-photos"]')!.getAttribute('href'),
     ).toBe('/p/holiday/library');

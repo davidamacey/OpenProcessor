@@ -75,6 +75,8 @@ export interface IngestRunStartOpts {
   source: string;
   identifierPrefix: string;
   skipLookup: boolean;
+  /** A library upload: the toasts speak of photos. */
+  photoWords?: boolean;
 }
 
 export interface IngestRunDeps {
@@ -468,6 +470,23 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     abortController = new AbortController();
   }
 
+  function announceStart(photoWords: boolean): void {
+    const { queued, skipped_known, failed } = totals;
+    if (queued === 0 && skipped_known > 0 && failed === 0) {
+      // a re-upload of already-indexed files used to toast
+      // "Upload started (0 images queued)" and then show nothing.
+      const where = photoWords
+        ? 'already in your library (see the Already there tab)'
+        : 'already indexed (see the Skipped tab)';
+      toastStore.info(`Nothing to upload: ${skipped_known} ${where}`);
+    } else {
+      const what = photoWords
+        ? plural(queued, 'photo')
+        : `${plural(queued, 'image')} queued`;
+      toastStore.info(`Upload started (${what})`);
+    }
+  }
+
   return {
     get state() {
       return state;
@@ -500,15 +519,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
         return;
       }
       enqueue(remaining);
-      if (totals.queued === 0 && totals.skipped_known > 0 && totals.failed === 0) {
-        // a re-upload of already-indexed files used to toast
-        // "Upload started (0 images queued)" and then show nothing.
-        toastStore.info(
-          `Nothing to upload: ${totals.skipped_known} already indexed (see the Skipped tab)`,
-        );
-      } else {
-        toastStore.info(`Upload started (${plural(totals.queued, 'image')} queued)`);
-      }
+      announceStart(opts.photoWords ?? false);
       await dispatch();
     },
 
