@@ -32,7 +32,8 @@ Sharing, source folders, model shares and calendar secrets follow the same rule 
 sign-in rules of the server settings replace the copy's. Neither happens on a fresh install, which has decided
 nothing yet.
 
-Of a person's library rows only those that grant access are read or written.
+A person's key the live database does not hold is revoked, and what a share that stays live shows is narrowed to
+what it shows now (``restore_visibility``). Of a person's library rows only those are read or written.
 """
 
 from __future__ import annotations
@@ -43,7 +44,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import backup_accounts as repo, server_settings as settings_repo
-from src.services.backup import restore_shares
+from src.services.backup import restore_shares, restore_visibility
 
 
 if TYPE_CHECKING:
@@ -247,6 +248,20 @@ def _carry_keys(
     out.service_keys_revoked = repo.revoke_services_not_in(restored, service_ids)
 
 
+def _revoke_keys_live_lacks(live: Session, restored: Session) -> int:
+    """A person's key the database being replaced does not hold was deleted there, or never carried into it: it
+    ends, so no restore and no undo brings it back."""
+    ended = 0
+    now = dt.datetime.now(dt.UTC)
+    for page in repo.keys_made_for_people_and_services(restored):
+        ids = [k['id'] for k in page if k['kind'] == 'person' and k['revoked_at'] is None]
+        held = repo.keys_present(live, ids)
+        gone = [{'b_id': key, 'at': now} for key in ids if key not in held]
+        repo.revoke_keys(restored, gone)
+        ended += len(gone)
+    return ended
+
+
 def _carry_audit(live: Session, restored: Session, key_map: Mapping[int, int]) -> int:
     newest = repo.newest_audit_at(restored)
     lower = None if newest is None else newest - AUDIT_MARGIN
@@ -305,11 +320,10 @@ def _carry_sign_in(live: Session, restored: Session) -> None:
     """The sign-in rules the library has now replace the copy's. The other sections are the copy's own, or the
     upgrade's imported ones (``restore_settings``)."""
     current = settings_repo.read_sync(live)
-    if current is None:
-        return
     held = settings_repo.read_sync(restored)
     value = {} if held is None else held.value
-    sign_in = current.value.get('sign_in', {})
+    # no row on a used install: it runs on the defaults
+    sign_in = {} if current is None else current.value.get('sign_in', {})
     if value.get('sign_in', {}) == sign_in:
         return
     revision = settings_repo.NO_ROW if held is None else held.revision
@@ -332,7 +346,11 @@ def copy_live_security_state(
     key_map = _carry_people(live, restored, out)
     _carry_keys(live, restored, key_map, out)
     if not out.from_backup:
+        out.keys_revoked += _revoke_keys_live_lacks(live, restored)
         out.shares = restore_shares.carry_shares(live, restored, key_map, since_the_dump)
+        out.shares.since_the_dump.update(
+            restore_visibility.carry_visibility(live, restored, key_map, since_the_dump)
+        )
         _carry_sign_in(live, restored)
     repo.clear_auth_flows(restored)
     repo.clear_connect_codes(restored)

@@ -1,0 +1,445 @@
+"""A share that stays live never shows more after a restore or its undo (``restore_visibility``), with no
+database: the rules run over two in-memory libraries behind the repository's functions. The end-to-end read through
+the share path is ``tests/sharing/test_share_restore.py`` (database tier)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from collections import Counter
+from typing import Any
+
+import pytest
+
+from src.domain import tallies
+from src.services.backup import restore_visibility as visibility
+
+
+T0 = dt.datetime(2026, 12, 1, 8, 0, tzinfo=dt.UTC)
+PROJECT, OTHER = uuid.UUID(int=1), uuid.UUID(int=2)
+A, B, C, D, E, F = (uuid.UUID(int=n) for n in range(10, 16))
+ALBUM, PERSON, NEW_PERSON = (uuid.UUID(int=n) for n in (20, 21, 22))
+PERSON_RULE, NEW_RULE, ALBUM_RULE, DATE_RULE = (uuid.UUID(int=n) for n in (30, 31, 32, 33))
+_SHOWN: dict[str, Any] = {
+    'hidden': False,
+    'archived': False,
+    'trashed_at': None,
+    'locked': False,
+    'locked_at': None,
+    'lat': None,
+    'lon': None,
+    'location_source': None,
+}
+_HOME = {'lat': 38.7, 'lon': -9.1, 'location_source': 'exif'}
+_AWAY = {'lat': 41.1, 'lon': -8.6, 'location_source': 'user'}
+
+
+@pytest.mark.parametrize(
+    ('was', 'now', 'kinds'),
+    [
+        ({}, {}, []),
+        ({}, {'hidden': True}, [('hidden_set', True)]),
+        ({'hidden': True}, {}, [('hidden_set', False)]),
+        ({}, {'archived': True}, [('archived_set', True)]),
+        ({}, {'trashed_at': T0}, [('trashed', None)]),
+        ({'trashed_at': T0}, {}, [('untrashed', None)]),
+        ({}, {'locked': True, 'hidden': True, 'locked_at': T0}, [('locked_set', True)]),
+        ({'locked': True, 'hidden': True}, {}, [('locked_set', False), ('hidden_set', False)]),
+        (_HOME, _AWAY, [('capture_corrected', None)]),
+        # the file's own position, or none: there is no person's claim to restate
+        (_AWAY, _HOME, []),
+        (_AWAY, {}, []),
+    ],
+    ids=[
+        'same',
+        'hidden',
+        'shown again',
+        'archived',
+        'trashed',
+        'untrashed',
+        'locked',
+        'unlocked',
+        'moved by a person',
+        'back to the file',
+        'no position now',
+    ],
+)
+def test_a_flag_that_differs_is_written_as_the_claim_that_makes_it(
+    was: dict[str, Any], now: dict[str, Any], kinds: list[Any]
+) -> None:
+    found = visibility.flag_claims({'photo_key': 1, **_SHOWN, **was}, {**_SHOWN, **now})
+    assert [(d.kind.value, getattr(d.payload, 'value', None)) for d, _at in found] == kinds
+    assert [at for d, at in found if d.kind.value == 'trashed'] == [now.get('trashed_at')] * (
+        1 if now.get('trashed_at') else 0
+    )
+
+
+class Library:
+    """One database, as far as the carry reads and writes it."""
+
+    def __init__(self) -> None:
+        self.photos: dict[uuid.UUID, dict[str, Any]] = {}
+        self.claims: list[dict[str, Any]] = []
+        self.policies: dict[uuid.UUID, dict[str, Any]] = {}
+        self.locations: dict[uuid.UUID, str] = {}
+        self.rules: dict[uuid.UUID, dict[str, Any]] = {}
+        self.entities: dict[uuid.UUID, int] = {}
+        self.faces: dict[int, list[uuid.UUID]] = {}
+        self.decisions: dict[tuple[int, int], str] = {}
+        self.candidates: set[tuple[int, int]] = set()
+        self.members: set[tuple[uuid.UUID, uuid.UUID]] = set()
+        """``(album id, image id)`` of the albums that are shared."""
+        self.counts: Counter[Any] = Counter()
+        self.recounted: set[int] = set()
+        self.places_forgotten: set[int] = set()
+
+    def photo(self, image: uuid.UUID, key: int, **flags: Any) -> None:
+        self.photos[image] = {
+            'project_id': PROJECT,
+            'image_id': image,
+            'photo_key': key,
+            'taken_local': None,
+            **_SHOWN,
+            **flags,
+        }
+
+    def rule(self, rule: uuid.UUID, key: int, kind: str, **over: Any) -> None:
+        self.rules[rule] = {
+            'rule_key': key,
+            'project_id': PROJECT,
+            'rule_id': rule,
+            'subject_kind': kind,
+            'subject': {},
+            'level': 'block',
+            'enabled': True,
+            'note': None,
+            'revision': 1,
+            'created_at': T0,
+            'updated_at': T0,
+            'entity_id': None,
+            **over,
+        }
+
+    def image_of(self, photo_key: int) -> uuid.UUID:
+        return next(i for i, p in self.photos.items() if p['photo_key'] == photo_key)
+
+
+class Repo:
+    """``src.db.repos.backup_visibility`` over :class:`Library`."""
+
+    CARRIED = tuple(_SHOWN)
+
+    @staticmethod
+    def project_ids(_db: Library) -> set[uuid.UUID]:
+        return {PROJECT, OTHER}
+
+    @staticmethod
+    def photo_pages(db: Library) -> list[Any]:
+        return [[dict(p) for p in db.photos.values()]]
+
+    @staticmethod
+    def photos_named(db: Library, _projects: Any, images: Any) -> list[Any]:
+        return [dict(p) for i, p in db.photos.items() if i in set(images)]
+
+    @staticmethod
+    def set_state(db: Library, rows: Any) -> None:
+        for row in rows:
+            db.photos[db.image_of(row['b_key'])].update({f: row[f] for f in Repo.CARRIED})
+
+    @staticmethod
+    def insert_timeline_sync(db: Library, _project: uuid.UUID, deltas: Any) -> None:
+        for delta in deltas:
+            db.counts[delta.key] += delta.n
+
+    @staticmethod
+    def recount_persons_of_photos_sync(db: Library, keys: Any) -> None:
+        db.recounted |= set(keys)
+
+    @staticmethod
+    def forget_places(db: Library, keys: Any) -> None:
+        db.places_forgotten |= set(keys)
+
+    @staticmethod
+    def append_claims(db: Library, rows: Any) -> None:
+        db.claims += rows
+
+    @staticmethod
+    def policy_rows(db: Library) -> list[Any]:
+        return [dict(r) for r in db.policies.values()]
+
+    @staticmethod
+    def put_policies(db: Library, rows: Any) -> None:
+        db.policies.update({r['project_id']: dict(r) for r in rows})
+
+    @staticmethod
+    def location_rows(db: Library) -> list[Any]:
+        return [{'project_id': p, 'location_policy': v} for p, v in db.locations.items()]
+
+    @staticmethod
+    def put_locations(db: Library, rows: Any) -> None:
+        db.locations.update({r['project_id']: r['location_policy'] for r in rows})
+
+    @staticmethod
+    def rule_rows(db: Library) -> list[Any]:
+        return [dict(r) for r in db.rules.values()]
+
+    @staticmethod
+    def entity_keys(db: Library, _projects: Any, ids: Any) -> dict[Any, int]:
+        return {(PROJECT, i): db.entities[i] for i in ids if i in db.entities}
+
+    @staticmethod
+    def put_rules(db: Library, rows: Any) -> None:
+        for row in rows:
+            held = db.rules.get(row['rule_id'])
+            key = held['rule_key'] if held else 100 + len(db.rules)
+            named = row['subject'].get('entity_key')
+            entity = next((i for i, k in db.entities.items() if k == named), None)
+            db.rules[row['rule_id']] = {**row, 'rule_key': key, 'entity_id': entity}
+
+    @staticmethod
+    def rule_keys(db: Library) -> dict[Any, int]:
+        return {(r['project_id'], i): r['rule_key'] for i, r in db.rules.items()}
+
+    @staticmethod
+    def album_photo_pages(db: Library, _project: uuid.UUID, album: uuid.UUID) -> list[Any]:
+        return [[{'image_id': i} for a, i in sorted(db.members) if a == album]]
+
+    @staticmethod
+    def person_photo_pages(db: Library, person_key: int) -> list[Any]:
+        return [[{'image_id': i} for i in db.faces.get(person_key, [])]]
+
+    @staticmethod
+    def merged_persons(_db: Library) -> dict[int, int]:
+        return {}
+
+    @staticmethod
+    def decision_pages(db: Library) -> list[Any]:
+        by_key = {r['rule_key']: r for r in db.rules.values()}
+        return [
+            [
+                {
+                    'project_id': PROJECT,
+                    'image_id': db.image_of(photo),
+                    'rule_id': by_key[rule]['rule_id'],
+                    'decision': decision,
+                }
+                for (photo, rule), decision in db.decisions.items()
+            ]
+        ]
+
+    @staticmethod
+    def decisions_of(db: Library, keys: Any) -> dict[Any, str]:
+        return {k: v for k, v in db.decisions.items() if k[0] in set(keys)}
+
+    @staticmethod
+    def put_decisions(db: Library, rows: Any) -> None:
+        db.decisions.update({(r['photo_key'], r['rule_key']): r['decision'] for r in rows})
+
+    @staticmethod
+    def candidate_pages(db: Library) -> list[Any]:
+        by_key = {r['rule_key']: r for r in db.rules.values()}
+        return [
+            [
+                {
+                    'project_id': PROJECT,
+                    'image_id': db.image_of(photo),
+                    'rule_id': by_key[rule]['rule_id'],
+                    'evidence': 'face',
+                    'score': 0.5,
+                }
+                for rule, photo in sorted(db.candidates)
+            ]
+        ]
+
+    @staticmethod
+    def candidates_held(db: Library, rules: Any, photos: Any) -> set[tuple[int, int]]:
+        return db.candidates & {(r, p) for r in rules for p in photos}
+
+    @staticmethod
+    def add_candidates(db: Library, rows: Any) -> None:
+        db.candidates |= {(r['rule_key'], r['photo_key']) for r in rows}
+
+    @staticmethod
+    def shared_member_pages(db: Library) -> list[Any]:
+        return [
+            [
+                {
+                    'project_id': PROJECT,
+                    'album_id': album,
+                    'image_id': image,
+                    'entity_key': db.entities[album],
+                    'photo_key': db.photos[image]['photo_key'],
+                }
+                for album, image in sorted(db.members)
+            ]
+        ]
+
+    @staticmethod
+    def members_held(db: Library, _projects: Any, albums: Any, images: Any) -> set[Any]:
+        return {(a, i) for a, i in db.members if a in set(albums) and i in set(images)}
+
+    @staticmethod
+    def remove_members(db: Library, rows: Any) -> None:
+        albums = {key: album for album, key in db.entities.items()}
+        db.members -= {(albums[r['b_entity']], db.image_of(r['b_photo'])) for r in rows}
+
+
+def _pair() -> tuple[Library, Library]:
+    """What the library holds now, and the copy of another day. Person keys differ on the two sides."""
+    live, copy = Library(), Library()
+    now: dict[uuid.UUID, dict[str, Any]]
+    now = {A: {'hidden': True}, B: {'trashed_at': T0}, C: {'locked': True, 'hidden': True}}
+    now |= {D: {'archived': True}, E: {}}
+    for key, (image, flags) in enumerate(now.items(), start=1):
+        live.photo(image, key, **flags)
+        copy.photo(image, key, **({'hidden': True} if image == E else {}))
+    copy.photo(F, 6, hidden=True)
+    live.entities = {ALBUM: 7, PERSON: 8, NEW_PERSON: 9}
+    copy.entities = {ALBUM: 7, PERSON: 3}
+    live.members = {(ALBUM, A), (ALBUM, E)}
+    copy.members = {(ALBUM, A), (ALBUM, B), (ALBUM, F)}
+    live.policies = {
+        PROJECT: {'project_id': PROJECT, 'plate_shares': 'hide', 'updated_by_user_key': 5}
+    }
+    copy.policies = {
+        PROJECT: {'project_id': PROJECT, 'plate_shares': 'show', 'updated_by_user_key': None},
+        OTHER: {'project_id': OTHER, 'plate_shares': 'hide', 'updated_by_user_key': None},
+    }
+    live.locations = {PROJECT: 'drop'}
+    copy.locations = {PROJECT: 'store', OTHER: 'drop'}
+    live.rule(PERSON_RULE, 1, 'person', subject={'entity_key': 8}, entity_id=PERSON)
+    live.rule(NEW_RULE, 2, 'person', subject={'entity_key': 9}, entity_id=NEW_PERSON)
+    live.rule(ALBUM_RULE, 3, 'album', subject={'entity_key': 7}, entity_id=ALBUM)
+    live.rule(DATE_RULE, 4, 'date_range', enabled=False)
+    copy.rule(DATE_RULE, 4, 'date_range')
+    live.faces = {9: [D]}
+    live.decisions = {(2, 3): 'released'}
+    live.candidates = {(1, 3)}
+    return live, copy
+
+
+def _carry(monkeypatch: pytest.MonkeyPatch, source: Any, onto: Any, since: Any = None) -> Any:
+    # the repository, and the two modules that keep the counts
+    for name in ('repo', 'photo_state', 'gallery_state'):
+        monkeypatch.setattr(visibility, name, Repo)
+    return visibility.carry_visibility(source, onto, {5: 2}, since)
+
+
+def test_the_restored_copy_hides_what_the_library_hides_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+
+    _carry(monkeypatch, live, copy)
+
+    flags = {i: {f: p[f] for f in _SHOWN if p[f]} for i, p in copy.photos.items()}
+    assert flags == {
+        A: {'hidden': True},
+        B: {'trashed_at': T0},
+        C: {'hidden': True, 'locked': True},
+        D: {'archived': True},
+        E: {},
+        F: {'hidden': True},  # the library holds no row for it: the copy's stays
+    }
+    kinds = {(c['photo_key'], c['kind']) for c in copy.claims}
+    assert {(1, 'hidden_set'), (2, 'trashed'), (3, 'locked_set'), (4, 'archived_set')} <= kinds
+    assert [c['at'] for c in copy.claims if c['kind'] == 'trashed'] == [T0]
+
+
+def _counted(photo: dict[str, Any]) -> Any:
+    marks = (photo['taken_local'], photo['trashed_at'], photo['hidden'], photo['archived'])
+    bucket, vis = tallies.timeline_key(*marks, photo['locked'])
+    return (('bucket', bucket), ('vis', vis))
+
+
+def test_the_marks_written_move_the_counts_with_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    live, copy = _pair()
+    before = Counter(_counted(p) for p in copy.photos.values())
+
+    _carry(monkeypatch, live, copy)
+
+    moved = Counter(_counted(p) for p in copy.photos.values())
+    moved.subtract(before)
+    assert {k: n for k, n in copy.counts.items() if n} == {k: n for k, n in moved.items() if n}
+    assert copy.counts
+    # the photos a person sees or no longer sees (the archived one is still seen)
+    assert copy.recounted == {1, 2, 3, 5}
+
+
+def test_a_photo_moved_since_the_dump_shows_where_it_is_now_and_no_old_place_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+    live.photos[A].update(_AWAY)
+    copy.photos[A].update(_HOME)
+    live.photos[D].update(_HOME)
+    copy.photos[D].update(_HOME)
+
+    _carry(monkeypatch, live, copy)
+
+    assert {f: copy.photos[A][f] for f in _AWAY} == _AWAY
+    assert copy.places_forgotten == {1}
+    assert 'capture_corrected' in {c['kind'] for c in copy.claims if c['photo_key'] == 1}
+
+
+def test_the_restored_copy_takes_the_current_privacy_and_location_policies(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+
+    _carry(monkeypatch, live, copy)
+
+    assert copy.policies[PROJECT] == {
+        'project_id': PROJECT,
+        'plate_shares': 'hide',
+        'updated_by_user_key': 2,
+    }
+    assert copy.policies[OTHER]['plate_shares'] == 'hide'
+    assert copy.locations == {PROJECT: 'drop', OTHER: 'drop'}
+
+
+def test_the_restored_copy_keeps_out_what_the_rules_keep_out_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+
+    _carry(monkeypatch, live, copy)
+
+    keys = {i: r['rule_key'] for i, r in copy.rules.items()}
+    assert copy.rules[DATE_RULE]['enabled'] is False
+    assert copy.rules[PERSON_RULE]['subject'] == {'entity_key': 3}
+    # the copy does not know the person: the rule names nobody and covers by its candidates alone
+    assert copy.rules[NEW_RULE]['subject'] == {'entity_key': 0}
+    assert (keys[NEW_RULE], 4) in copy.candidates
+    assert (keys[PERSON_RULE], 3) in copy.candidates
+    # the album rule covers what joined the album since (the copy's own photos it covers by itself, so that
+    # taking one out still frees it); the person's release still wins
+    assert copy.decisions == {
+        (5, keys[ALBUM_RULE]): 'forced',
+        (2, keys[ALBUM_RULE]): 'released',
+    }
+    assert {c['kind'] for c in copy.claims} >= {'exclusion_forced', 'exclusion_released'}
+
+
+def test_a_photo_taken_out_of_a_shared_album_stays_out_and_the_undo_keeps_the_later_adds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+
+    record = _carry(monkeypatch, live, copy)
+
+    # B was taken out since the dump; F the library no longer holds, so the copy's row stays
+    assert copy.members == {(ALBUM, A), (ALBUM, F)}
+    assert [
+        (c['photo_key'], c['subject_entity_key'])
+        for c in copy.claims
+        if c['kind'] == 'member_removed'
+    ] == [(2, 7)]
+    assert record == {visibility.ALBUM_MEMBERS: [[str(ALBUM), str(E)]]}
+
+    copy.members = {(ALBUM, F)}  # A taken out after the restore
+    _carry(monkeypatch, copy, live, record)
+
+    assert live.members == {(ALBUM, E)}
+    # the copy never knew the person: the undo leaves the kept database's rule naming them
+    assert live.rules[NEW_RULE]['subject'] == {'entity_key': 9}

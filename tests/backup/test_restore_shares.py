@@ -22,7 +22,7 @@ from backup.test_restore_accounts import Pair, _as, pair
 from backup.test_restore_prepare import STAMP, TARGET, state_file
 from src.clients import task_queue
 from src.config.database import DatabaseSettings
-from src.db.repos import backup_runs as runs_repo
+from src.db.repos import backup_runs as runs_repo, backup_shares
 from src.services.backup import finish, restore, restore_accounts as accounts, restore_shares
 from src.utils import maintenance_state
 
@@ -95,6 +95,8 @@ def test_shares_are_narrowed_unless_the_accounts_came_from_the_backup(
     monkeypatch.setattr(accounts.repo, 'clear_connect_codes', cleared.append, raising=False)
     rules: list[Any] = []
     monkeypatch.setattr(accounts, '_carry_sign_in', lambda *a: rules.append(a), raising=False)
+    monkeypatch.setattr(accounts, '_revoke_keys_live_lacks', lambda *a: 0)
+    monkeypatch.setattr(accounts.restore_visibility, 'carry_visibility', lambda *a: {})
     monkeypatch.setattr(restore_shares, 'carry_shares', shares)
     since = {'share_links': [str(SINCE_ID)]}
     unused: Any = object()  # the carried steps are replaced
@@ -228,7 +230,9 @@ def test_removed_source_folders_model_shares_and_calendar_passwords_stay_removed
         (({'sign_in': 'off', 'phones': 'new'}, 4), None, [({'sign_in': 'off'}, 0)]),
         (({'phones': 'new'}, 4), None, []),
         (({'sign_in': 'off', 'phones': 'new'}, 4), ({'sign_in': 'off', 'phones': 'old'}, 2), []),
-        (None, ({'sign_in': 'off'}, 2), []),
+        # the library has no settings row, so it runs on the defaults: the copy's old provider does not return
+        (None, ({'sign_in': {'oidc_issuer': 'https://old.example'}}, 2), [({'sign_in': {}}, 2)]),
+        (None, None, []),
     ],
     ids=[
         'only the sign-in section',
@@ -236,6 +240,7 @@ def test_removed_source_folders_model_shares_and_calendar_passwords_stay_removed
         'nobody chose sign-in rules',
         'already the same',
         'live has no row',
+        'neither has a row',
     ],
 )
 def test_the_live_sign_in_rules_replace_the_copys(
@@ -262,6 +267,148 @@ def test_the_live_sign_in_rules_replace_the_copys(
     accounts._carry_sign_in(*databases)
 
     assert sent == written
+
+
+def test_a_persons_key_the_library_no_longer_holds_is_revoked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    held, deleted, revoked, service = (uuid.UUID(int=n) for n in (1, 2, 3, 4))
+    ended: list[Any] = []
+
+    class _Keys:
+        @staticmethod
+        def keys_made_for_people_and_services(db: str) -> list[Any]:
+            assert db == 'copy'
+            live = {'kind': 'person', 'revoked_at': None}
+            return [
+                [
+                    {**live, 'id': held},
+                    {**live, 'id': deleted},
+                    {'kind': 'person', 'revoked_at': 'then', 'id': revoked},
+                    {'kind': 'service', 'revoked_at': None, 'id': service},
+                ]
+            ]
+
+        @staticmethod
+        def keys_present(db: str, ids: list[uuid.UUID]) -> dict[uuid.UUID, None]:
+            assert db == 'live'
+            return {i: None for i in ids if i == held}
+
+        @staticmethod
+        def revoke_keys(_db: str, rows: list[Any]) -> None:
+            ended.extend(r['b_id'] for r in rows)
+
+    monkeypatch.setattr(accounts, 'repo', _Keys)
+    databases: tuple[Any, Any] = ('live', 'copy')
+
+    assert accounts._revoke_keys_live_lacks(*databases) == 1
+    assert ended == [deleted]
+
+
+@pytest.mark.parametrize('from_backup', [False, True])
+def test_keys_the_library_lacks_are_revoked_on_a_used_install_only(
+    monkeypatch: pytest.MonkeyPatch, from_backup: bool
+) -> None:
+    def people(live: Any, restored: Any, out: Any) -> dict[int, int]:
+        out.from_backup = from_backup
+        return {}
+
+    asked: list[str] = []
+
+    def narrow(*_args: Any) -> dict[str, list[Any]]:
+        asked.append('visibility')
+        return {}
+
+    def revoke(*_args: Any) -> int:
+        asked.append('keys')
+        return 2
+
+    monkeypatch.setattr(accounts, '_carry_people', people)
+    for name in ('_carry_keys', '_carry_sign_in', '_carry_audit'):
+        monkeypatch.setattr(accounts, name, lambda *a: 0)
+    for name in ('advance_sequences', 'clear_auth_flows', 'clear_connect_codes'):
+        monkeypatch.setattr(accounts.repo, name, lambda _s: 0)
+    monkeypatch.setattr(restore_shares, 'carry_shares', lambda *a: restore_shares.SharesCarried())
+    monkeypatch.setattr(accounts.restore_visibility, 'carry_visibility', narrow)
+    monkeypatch.setattr(accounts, '_revoke_keys_live_lacks', revoke)
+    unused: Any = object()
+
+    out = accounts.copy_live_security_state(unused, unused)
+
+    assert asked == ([] if from_backup else ['keys', 'visibility'])
+    assert out.keys_revoked == (0 if from_backup else 2)
+
+
+class _Sharing:
+    """The sharing statements over dicts: one table of shares, the exit rows and the opt-outs."""
+
+    SHARED = (SimpleNamespace(table=SimpleNamespace(name='album_shares')),)
+    USER_GROUPS = SimpleNamespace(table=SimpleNamespace(name='user_groups'))
+
+    @classmethod
+    def row_pages(cls, db: Any, shared: Any) -> list[Any]:
+        if shared is cls.USER_GROUPS:
+            return []
+        return [[{'key': k, 'wire': w} for w, k in db.shares.items()]]
+
+    @staticmethod
+    def live_rows(db: Any, _shared: Any, wires: Any) -> dict[Any, dict[str, Any]]:
+        return {w: {} for w in wires if w in db.shares}
+
+    @staticmethod
+    def wires_present(db: Any, _shared: Any, wires: Any) -> set[Any]:
+        return {w for w in wires if w in db.shares}
+
+    @staticmethod
+    def delete_rows(db: Any, _shared: Any, keys: Any) -> None:
+        db.shares = {w: k for w, k in db.shares.items() if k not in keys}
+
+    @staticmethod
+    def set_limits(_db: Any, _shared: Any, rows: Any) -> None:
+        assert rows == []
+
+    @staticmethod
+    def exit_pages(db: Any) -> list[Any]:
+        return [[{'share_id': s, 'user_key': u} for s, u in sorted(db.exits)]]
+
+    @staticmethod
+    def add_exits(db: Any, rows: Any) -> None:
+        db.exits |= {(r['share_id'], r['user_key']) for r in rows}
+
+    @staticmethod
+    def optout_pages(db: Any) -> list[Any]:
+        return [[dict(r) for r in db.optouts]]
+
+    @staticmethod
+    def add_optouts(db: Any, rows: Any) -> None:
+        db.optouts += [r for r in rows if r not in db.optouts]
+
+    @staticmethod
+    def source_grant_pages(_db: Any) -> list[Any]:
+        return []
+
+    model_share_pages = calendar_secret_pages = source_grant_pages
+
+
+def test_an_ended_share_is_deleted_and_exits_and_opt_outs_are_added(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(restore_shares, 'repo', _Sharing)
+    kept, ended = uuid.UUID(int=1), uuid.UUID(int=2)
+    optout = {'project_id': uuid.UUID(int=3), 'entity_id': uuid.UUID(int=4)}
+    live: Any = SimpleNamespace(shares={kept: 1}, exits={(kept, 7)}, optouts=[optout])
+    copy: Any = SimpleNamespace(shares={kept: 1, ended: 2}, exits=set(), optouts=[])
+
+    done = restore_shares.carry_shares(live, copy, {7: 3}, None)
+
+    assert copy.shares == {kept: 1}
+    assert done.ended == 1
+    assert copy.exits == {(kept, 3)}
+    assert copy.optouts == [optout]
+
+
+def test_comments_and_likes_are_narrowed_like_the_other_shared_rows() -> None:
+    assert 'share_activity' in {shared.table.name for shared in backup_shares.SHARED}
 
 
 class _Session:
@@ -348,6 +495,7 @@ def test_an_undo_whose_send_fails_leaves_the_journal_for_the_tick(state_file: Pa
         raise task_queue.QueueUnavailableError('the broker refused')
 
     deps = finish.FinishDeps(
+        drain=lambda: None,
         open_kept=lambda _n: None,
         seed_undo=lambda _r: None,
         send_swap=send,

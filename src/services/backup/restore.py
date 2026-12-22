@@ -153,6 +153,9 @@ class PrepareDeps:
     """``restic dump`` to scratch, then ``pg_restore`` and the migrations into the restore database."""
     copy_database_settings: Callable[[PrepareRequest], None]
     count: Callable[[PrepareRequest], dict[str, int]]
+    drain: Callable[[], None]
+    """Wait for the requests in flight and stop running work (``swap.drain_running_work``), just before ``seed``
+    reads the live database."""
     seed: Callable[[PrepareRequest], None]
     drop: Callable[[str], None]
     send_swap: Callable[[str], None]
@@ -337,6 +340,7 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
             for table, found, recorded in differing[:5]
         )
         raise PrepareError('verify_mismatch', f'the restored copy differs: {named}')
+    deps.drain()
     deps.seed(request)
     journal = RestoreJournal(
         run_id=str(request.run_id),
@@ -532,6 +536,7 @@ class LiveDeps:
             restore=self.restore,
             copy_database_settings=self.copy_database_settings,
             count=self.count,
+            drain=swap.drain_running_work,
             seed=self.seed,
             drop=self.drop,
             send_swap=self.send_swap,

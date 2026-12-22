@@ -143,7 +143,7 @@ def run_wire(run: RunRow) -> BackupRun:
             run.error_code,
             photos=_photos(run),
             left_out=_left_out(run),
-            not_put_back=words.originals_not_put_back(run.detail),
+            not_put_back=words.restore_left_out(run.detail),
         ),
         verified_at=_iso(run.verified_at),
         verify=verify,

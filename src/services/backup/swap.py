@@ -84,7 +84,8 @@ from src.core.logging import get_logger
 from src.db.engine import run_with_engine, server_engine
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
-from src.domain import backup_policy as policy
+from src.domain import backup_policy as policy, backup_words as words
+from src.domain.job_failure import JobFailedError
 from src.domain.maintenance import REASON_RESTORE, REASON_RESTORE_STOPPED, STEPS_TOTAL
 from src.services.backup import (
     maintenance_writer as writer,
@@ -494,6 +495,23 @@ def _check_swapped(deps: SwapDeps, journal: RestoreJournal) -> None:
 
 
 # --- the real collaborators --------------------------------------------------------------------------------
+
+
+def drain_running_work(
+    *, sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic
+) -> None:
+    """Before a prepare or an undo reads the live database's security state: the requests in flight finish
+    (``DRAIN_S``, the front's grace) and running work stops, so no change of theirs is missed.
+
+    Raises:
+        JobFailedError: ``restore_failed`` when work still runs after ``QUIESCE_S``.
+    """
+    sleep(policy.DRAIN_S)
+    deadline = clock() + policy.QUIESCE_S
+    while stop_work() > 0:
+        if clock() >= deadline:
+            raise JobFailedError('restore_failed', words.RESTORE_FAILED)
+        sleep(QUIESCE_POLL_S)
 
 
 def super_engine(settings: DatabaseSettings, database: str, *, autocommit: bool) -> Engine:

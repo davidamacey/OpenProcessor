@@ -116,6 +116,7 @@ class Fake:
             restore=lambda r: self.step(f'restore:{r.restore_db}'),
             copy_database_settings=lambda r: self.step('settings'),
             count=lambda r: self.step('count', dict(self.counts)),
+            drain=lambda: self.step('drain'),
             seed=lambda r: self.step('seed'),
             drop=lambda name: self.step(f'drop:{name}'),
             send_swap=lambda run_id: self.step(f'swap:{run_id}'),
@@ -143,6 +144,7 @@ def test_a_prepared_restore_leaves_the_journal_at_step_0_and_sends_the_swap(
         f'restore:{restore_db}',
         'settings',
         'count',
+        'drain',
         'seed',
         f'swap:{REQUEST.run_id}',
     ]
@@ -222,7 +224,7 @@ def test_a_count_that_differs_from_the_manifest_drops_the_copy_and_leaves_mainte
 
 
 @pytest.mark.parametrize(
-    'failing', ['leftovers', f'restore:{LIVE}_restore_{STAMP}', 'settings', 'seed']
+    'failing', ['leftovers', f'restore:{LIVE}_restore_{STAMP}', 'settings', 'drain', 'seed']
 )
 def test_any_failure_after_read_only_drops_the_restore_database_and_sends_no_swap(
     state_file: Path, failing: str
@@ -384,6 +386,7 @@ class FinishFake:
 
         return finish.FinishDeps(
             open_kept=lambda name: self.done.append(f'open:{name}'),
+            drain=lambda: self.done.append('drain'),
             seed_undo=seed,
             send_swap=lambda run_id: self.done.append(f'swap:{run_id}'),
             drop_kept=lambda name: self.done.append(f'drop:{name}'),
@@ -413,6 +416,7 @@ def test_an_undo_swaps_the_names_in_its_journal_and_sends_the_executor(state_fil
     assert swap.is_undo(journal, LIVE)
     assert fake.done == [
         f'open:{request.kept.name}',
+        'drain',
         f'seed:{request.kept.name}',
         f'swap:{request.run_id}',
     ]
@@ -424,6 +428,31 @@ def test_an_undo_swaps_the_names_in_its_journal_and_sends_the_executor(state_fil
         journal.restore_db,
         journal.before_db,
     )
+
+
+@pytest.mark.parametrize(('running', 'stops'), [([2, 1, 0], True), ([1] * 10_000, False)])
+def test_the_drain_waits_for_requests_then_for_running_work(
+    monkeypatch: pytest.MonkeyPatch, running: list[int], stops: bool
+) -> None:
+    from src.domain import backup_policy as policy
+    from src.domain.job_failure import JobFailedError
+
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    left = iter(running)
+    monkeypatch.setattr(swap, 'stop_work', lambda: next(left))
+
+    if stops:
+        swap.drain_running_work(sleep=sleep, clock=lambda: now[0])
+        assert slept == [policy.DRAIN_S, swap.QUIESCE_POLL_S, swap.QUIESCE_POLL_S]
+    else:
+        with pytest.raises(JobFailedError):
+            swap.drain_running_work(sleep=sleep, clock=lambda: now[0])
 
 
 def test_an_undo_refuses_while_a_restore_holds_the_install(state_file: Path) -> None:

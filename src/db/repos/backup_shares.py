@@ -22,6 +22,7 @@ from src.db.models.sharing import (
     AlbumShare,
     PartnerShare,
     PersonShareOptout,
+    ShareActivity,
     ShareGrant,
     ShareGrantExit,
     ShareLink,
@@ -45,6 +46,7 @@ _LINKS: Final = cast('Table', ShareLink.__table__)
 _PARTNERS: Final = cast('Table', PartnerShare.__table__)
 _GROUPS: Final = cast('Table', UserGroup.__table__)
 _MEMBERS: Final = cast('Table', UserGroupMember.__table__)
+_ACTIVITY: Final = cast('Table', ShareActivity.__table__)
 _EXITS: Final = cast('Table', ShareGrantExit.__table__)
 _OPTOUTS: Final = cast('Table', PersonShareOptout.__table__)
 _ENTITIES: Final = cast('Table', Entity.__table__)
@@ -102,7 +104,16 @@ PARTNER_SHARES: Final = Shared(
     _PARTNERS, 'partner_key', 'partner_id', ('details', 'allow_download', 'include_plate_text')
 )
 USER_GROUPS: Final = Shared(_GROUPS, 'group_key', 'group_id')
-SHARED: Final = (ALBUM_SHARES, SHARE_GRANTS, SHARE_LINKS, PARTNER_SHARES, USER_GROUPS)
+SHARE_ACTIVITY: Final = Shared(_ACTIVITY, 'activity_key', 'activity_id')
+"""Comments and likes: one deleted since the dump is not shown again."""
+SHARED: Final = (
+    ALBUM_SHARES,
+    SHARE_GRANTS,
+    SHARE_LINKS,
+    PARTNER_SHARES,
+    USER_GROUPS,
+    SHARE_ACTIVITY,
+)
 """Album shares first: ending one takes its grants and links with it (the foreign keys cascade)."""
 
 _ADD_EXITS_SQL: Final = text(
@@ -117,7 +128,7 @@ _ADD_OPTOUTS_SQL: Final = text(
 )
 
 
-def _pages(
+def keyset_pages(
     session: Session, statement: Select[*tuple[Any, ...]], major: Column[Any], *minor: Column[Any]
 ) -> Iterator[list[dict[str, Any]]]:
     """Keyset pages of ``statement`` over one or two columns it selects under their own names."""
@@ -146,7 +157,7 @@ def row_pages(session: Session, shared: Shared) -> Iterator[list[dict[str, Any]]
     """Every row as ``{key, wire}``, with the integer key also under its own name (the keyset)."""
     key, wire = shared.table.c[shared.key], shared.table.c[shared.wire]
     statement = select(key, key.label('key'), wire.label('wire'))
-    return _pages(session, statement, key)
+    return keyset_pages(session, statement, key)
 
 
 def _live_rows_stmt(shared: Shared, wires: Sequence[uuid.UUID]) -> Select[*tuple[Any, ...]]:
@@ -216,7 +227,7 @@ def exit_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
     statement = select(_EXITS.c.share_key, _EXITS.c.user_key, _ALBUMS.c.share_id).join(
         _ALBUMS, _ALBUMS.c.share_key == _EXITS.c.share_key
     )
-    return _pages(session, statement, _EXITS.c.share_key, _EXITS.c.user_key)
+    return keyset_pages(session, statement, _EXITS.c.share_key, _EXITS.c.user_key)
 
 
 def add_exits(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -230,7 +241,7 @@ def optout_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
     statement = select(
         _OPTOUTS.c.project_id, _OPTOUTS.c.person_entity_key, _ENTITIES.c.entity_id
     ).join(_ENTITIES, _ENTITIES.c.entity_key == _OPTOUTS.c.person_entity_key)
-    return _pages(session, statement, _OPTOUTS.c.project_id, _OPTOUTS.c.person_entity_key)
+    return keyset_pages(session, statement, _OPTOUTS.c.project_id, _OPTOUTS.c.person_entity_key)
 
 
 def add_optouts(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -245,7 +256,7 @@ def add_optouts(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
 def source_grant_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
     """The source folders each person may import from (``pk_user_source_roots``)."""
     statement = select(_ROOTS.c.user_key, _ROOTS.c.root_name)
-    return _pages(session, statement, _ROOTS.c.user_key, _ROOTS.c.root_name)
+    return keyset_pages(session, statement, _ROOTS.c.user_key, _ROOTS.c.root_name)
 
 
 def remove_source_grants(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -260,7 +271,9 @@ def remove_source_grants(session: Session, rows: Sequence[Mapping[str, Any]]) ->
 def model_share_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
     """The libraries each model is shared with (``pk_model_shares``)."""
     statement = select(_MODEL_SHARES.c.model_id, _MODEL_SHARES.c.consumer_project_id)
-    return _pages(session, statement, _MODEL_SHARES.c.model_id, _MODEL_SHARES.c.consumer_project_id)
+    return keyset_pages(
+        session, statement, _MODEL_SHARES.c.model_id, _MODEL_SHARES.c.consumer_project_id
+    )
 
 
 def remove_model_shares(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -279,7 +292,7 @@ def calendar_secret_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
     statement = select(
         c.account_key, c.account_id, c.secret_ciphertext, c.secret_key_id, c.scopes, c.status
     ).where(c.secret_ciphertext.is_not(None))
-    return _pages(session, statement, c.account_key)
+    return keyset_pages(session, statement, c.account_key)
 
 
 def set_calendar_secrets(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:

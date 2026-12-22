@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class _NoDeps:
     send_swap: Any
+    drain: Any = None
 
 
 @pytest.fixture

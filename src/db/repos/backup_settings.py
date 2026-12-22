@@ -75,6 +75,16 @@ def features_by(session: Session, by: str) -> dict[uuid.UUID, dict[str, Any]]:
     return {row.project_id: dict(row.features) for row in found}
 
 
+def features_edited(session: Session, by: str) -> set[uuid.UUID]:
+    """The projects that have features and whose settings row ``by`` did not write last."""
+    found = session.execute(
+        select(ProjectSettings.project_id).where(
+            ProjectSettings.updated_by != by, ProjectSettings.features.is_not(None)
+        )
+    )
+    return set(found.scalars())
+
+
 def activations_by(session: Session, by: str, axes: Sequence[str]) -> list[dict[str, Any]]:
     """The newest activation ``by`` made on each project's axis, from the event log (a later change by a person
     leaves it there)."""

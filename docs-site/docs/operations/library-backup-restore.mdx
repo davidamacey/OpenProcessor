@@ -82,10 +82,24 @@ back**. Uploaded originals come back from the backup when the place copies them.
 put back, the finished restore says how many and names the first few, and the library health report
 lists them.
 
+A restore, and its undo, **never gives back access or shows more in a share than just before it**. On an
+install that has been used, these stay as they are now: accounts, passwords, passkeys, keys, people and
+sign-in rules. A share, link, group membership, folder grant or comment that was ended or removed stays
+ended. A photo you hid, archived, locked, moved to the trash or took out of a shared album stays that way, a
+photo you moved stays where you put it (its place name returns once places are worked out again), and
+keep-out rules and the location and privacy settings keep their current values. Phones and other devices whose
+key the current library does not hold must sign in again. A restore onto a new install brings the backup's
+accounts and sharing with it.
+
+One limit: a keep-out rule about a class, a text, a date or a place reads the restored photos. A photo that such
+a rule covered only through something added after the restore point (a label, a text line, a corrected date) can
+show in a share again. Check your shares after a restore.
+
 A restore point taken before the upgrade to 0.8.0 holds none of the settings the upgrade moved from
 `.env` into the app. Restoring it keeps the values the upgrade imported: server settings (sign-in,
 email and the rest) and project features, unless someone saved them again since, and region profiles
-and prompt packs. The original values stay in `.env.pre-0.8.0`.
+and prompt packs. When a project's features were saved again, the finished restore says so: check them in the
+project's settings. The original values stay in `.env.pre-0.8.0`.
 
 ## Limits
 

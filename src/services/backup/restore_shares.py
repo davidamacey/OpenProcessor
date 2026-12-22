@@ -9,6 +9,7 @@ the one about to replace it (``restored``): the restore database at the prepare,
   upload switches, the revocation of a link). An album the live library deleted is shared with nobody.
 - A group member live no longer lists is removed. A person who left a shared album, and a person marked never to
   be proposed, stay so.
+- A comment or like deleted since stays deleted.
 - A source folder an admin took from a person, and a model share ended between libraries, stay gone.
 - A calendar account the live database holds no secret for loses the restored copy's (the account and its entries
   stay, ``disabled``); one it does hold a secret for takes the live one.
@@ -49,7 +50,7 @@ _NO_SECRET: Final[dict[str, Any]] = {
 class SharesCarried:
     ended: int = 0
     """Rights removed from the restored copy: shares, grants, links, partner shares, groups, source folders,
-    model shares and calendar secrets."""
+    model shares, calendar secrets, comments and likes."""
     members_removed: int = 0
     since_the_dump: dict[str, list[Any]] = field(default_factory=dict)
     """What the restored copy lacks, by table: public ids, and for a row without one the pair that names it

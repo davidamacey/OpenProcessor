@@ -110,6 +110,8 @@ class FinishDeps:
 
     open_kept: Callable[[str], None]
     """``ALLOW_CONNECTIONS true`` on the kept database (the restore's step 3 closed it)."""
+    drain: Callable[[], None]
+    """Wait for the requests in flight and stop running work (``swap.drain_running_work``)."""
     seed_undo: Callable[[UndoRequest], None]
     send_swap: Callable[[str], None]
     drop_kept: Callable[[str], None]
@@ -128,6 +130,7 @@ def undo(request: UndoRequest, deps: FinishDeps) -> RestoreJournal:
         raise JobFailedError('restore_running', words.ERROR_WORDS['restore_running']) from exc
     try:
         deps.open_kept(request.kept.name)
+        deps.drain()
         deps.seed_undo(request)
         journal = RestoreJournal(
             run_id=str(request.run_id),
@@ -204,6 +207,7 @@ class _LiveDeps:
     def deps(self) -> FinishDeps:
         return FinishDeps(
             open_kept=self.open_kept,
+            drain=swap.drain_running_work,
             seed_undo=self.seed_undo,
             send_swap=self.send_swap,
             drop_kept=self.drop_kept,

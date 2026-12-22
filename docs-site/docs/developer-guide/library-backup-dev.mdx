@@ -80,7 +80,11 @@ are removed at the end, on a failure too.
 `<live>_restore_<stamp>` with the live database's owner, encoding and collation, then migrate to head (a dump
 this build cannot read is `schema_too_new`); copy the live access list and role settings; compare exact counts
 (`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
-(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; for a point
+(`restore_accounts.py`: passwords, revoked keys, passkeys, people, sign-in rules, audit rows) over the restored
+copy; unless the accounts came from the backup, narrow the copy's shares and grants (`restore_shares.py`) and what a
+live share shows (`restore_visibility.py`: photo marks and positions, keep-out rules, shared-album members, location and privacy
+policies) to what the live database holds, and revoke the person keys it does not hold; the requests in flight and
+running work are drained first (`swap.drain_running_work`), here and in the undo; for a point
 older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
 send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
 before the journal is taken back: the tick sends the executor, which drops the restore database and ends

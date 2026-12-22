@@ -164,8 +164,12 @@ def run(args: argparse.Namespace) -> swap.Outcome:
         client = targets.restic_client_for(chosen.target)
         request = restore.with_manifest(request, client, scratch.path)
         live = restore.LiveDeps(settings, chosen.target, scratch.path)
-        # The executor runs here, below: nothing is sent to the stopped backup-worker.
-        restore.prepare(request, replace(live.deps(), send_swap=lambda _run_id: None))
+        # The executor runs here, below: nothing is sent to the stopped backup-worker, and with the app
+        # stopped there is no request or job to drain.
+        restore.prepare(
+            request,
+            replace(live.deps(), drain=lambda: None, send_swap=lambda _run_id: None),
+        )
     outcome = swap.run(swap.swap_deps(settings))
     if outcome == 'done':
         _say_what_is_missing(chosen.target.target_id, run_id)
@@ -187,7 +191,7 @@ def _say_what_is_missing(target_id: uuid.UUID, run_id: uuid.UUID) -> None:
             'see the Backup page\n'
         )
         return
-    missing = words.originals_not_put_back(detail)
+    missing = words.restore_left_out(detail)
     if missing is not None:
         sys.stdout.write(f'{missing}\n')
 

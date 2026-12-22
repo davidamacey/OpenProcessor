@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from src.db.repos.server_settings import Stored
 from src.db.session import sync_deployment_tx, sync_session_factory
+from src.domain import backup_words
 from src.services.backup import restore, restore_settings as settings
 
 
@@ -206,6 +207,23 @@ def test_a_project_the_copy_lacks_takes_nothing() -> None:
     assert (writes.documents, writes.activations, writes.features) == ([], [], {})
 
 
+def test_features_a_person_saved_since_the_copy_are_counted_as_not_carried() -> None:
+    writes = settings.plan(_imported(features_edited={PROJECT, GONE_PROJECT}), _held())
+
+    assert writes.features_not_carried == 1
+
+
+def test_the_restore_says_which_settings_and_originals_did_not_come_over() -> None:
+    said = backup_words.restore_left_out(
+        {'originals_not_in_copy': 1, 'settings': {'features_not_carried': 2}}
+    )
+
+    assert said is not None
+    assert '1 original file could not be put back' in said
+    assert 'The features of 2 projects' in said
+    assert backup_words.restore_left_out({'settings': {'features_not_carried': 0}}) is None
+
+
 def test_server_sections_the_copy_holds_are_kept_and_the_others_added() -> None:
     writes = settings.plan(
         _imported(server={'email': {'host': 'live'}, 'sign_in': {'oidc_issuer': 'live'}}),
@@ -351,4 +369,10 @@ def test_what_the_importer_wrote_lands_on_a_copy_made_before_it(
     first = _carry(pg, copy_name)
     assert [_rows(pg, copy_name, statement) for statement in IMPORTED_STATE] == live
     assert first['documents'] >= 1
-    assert _carry(pg, copy_name) == {'server': 0, 'features': 0, 'documents': 0, 'activations': 0}
+    assert _carry(pg, copy_name) == {
+        'server': 0,
+        'features': 0,
+        'documents': 0,
+        'activations': 0,
+        'features_not_carried': 0,
+    }

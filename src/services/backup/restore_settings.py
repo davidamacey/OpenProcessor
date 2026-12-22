@@ -34,7 +34,7 @@ from src.services.settings_import.project_documents import PACK_KIND, PROFILE_KI
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
@@ -67,6 +67,8 @@ class Imported:
     revisions: Sequence[Mapping[str, Any]]
     importer_revisions: set[tuple[uuid.UUID, int]]
     activations: Sequence[Mapping[str, Any]]
+    features_edited: Collection[uuid.UUID] = ()
+    """Projects whose features a person saved after the import: they are not carried."""
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,7 @@ class Writes:
     revisions: list[dict[str, Any]]
     current_revisions: dict[uuid.UUID, int]
     activations: list[dict[str, Any]]
+    features_not_carried: int = 0
 
 
 def _server(imported: Imported, held: Held) -> dict[str, Any] | None:
@@ -173,6 +176,7 @@ def plan(imported: Imported, held: Held) -> Writes:
         revisions=revisions,
         current_revisions=current,
         activations=_activations(imported, held, added),
+        features_not_carried=len(set(imported.features_edited) & held.projects),
     )
 
 
@@ -183,6 +187,7 @@ def _imported(live: Session) -> Imported:
     return Imported(
         server=repo.server_value_by(live, IMPORTED_BY),
         features=repo.features_by(live, IMPORTED_BY),
+        features_edited=repo.features_edited(live, IMPORTED_BY),
         documents=repo.documents(live, ids),
         revisions=repo.revisions(live, ids),
         importer_revisions=importer_revisions,
@@ -230,4 +235,5 @@ def copy_imported_settings(live: Session, restored: Session) -> dict[str, int]:
         'features': features,
         'documents': len(writes.documents),
         'activations': len(writes.activations),
+        'features_not_carried': writes.features_not_carried,
     }

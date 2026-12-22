@@ -355,6 +355,26 @@ def originals_not_put_back(detail: Mapping[str, object] | None) -> str | None:
     )
 
 
+def features_not_carried(detail: Mapping[str, object] | None) -> str | None:
+    """What a restore of a copy from before the upgrade could not set, from its row's detail
+    (``settings.features_not_carried``), or ``None``."""
+    settings = (detail or {}).get('settings')
+    count = settings.get('features_not_carried') if isinstance(settings, dict) else None
+    if not isinstance(count, int) or count <= 0:
+        return None
+    projects = 'project' if count == 1 else 'projects'
+    return (
+        f'The features of {count:,} {projects} were not carried over from before the restore: '
+        "check them in each project's settings."
+    )
+
+
+def restore_left_out(detail: Mapping[str, object] | None) -> str | None:
+    """Everything a restore's row says did not come over, or ``None``."""
+    said = [s for s in (originals_not_put_back(detail), features_not_carried(detail)) if s]
+    return ' '.join(said) or None
+
+
 def point_summary(photos: int | None, models: int) -> str:
     """What a restore point holds, from its manifest."""
     parts = []
@@ -433,7 +453,7 @@ def run_message(
     not_put_back: str | None = None,
 ) -> str:
     """The served sentence of a run: its result, or why it failed. ``not_put_back`` is a restore's
-    :func:`originals_not_put_back`."""
+    :func:`restore_left_out`."""
     if kind == 'backup':
         if status == 'succeeded':
             return (
