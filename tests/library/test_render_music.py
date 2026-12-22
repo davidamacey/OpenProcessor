@@ -9,6 +9,7 @@ import json
 import re
 import shutil
 import subprocess
+import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -306,6 +307,10 @@ def job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
         return state.stored_ok
 
     state.stored_ok = True
+    state.attempted = []
+
+    async def mark_analysis_attempted(session: Any, project: Any, track_id: Any) -> None:
+        state.attempted.append(track_id)
 
     def analyse(path: Any, tracker: Any) -> Any:
         if state.error is not None:
@@ -318,6 +323,9 @@ def job(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
 
     monkeypatch.setattr(music_tracks, 'file_of', file_of)
     monkeypatch.setattr(music_tracks, 'set_analysis', set_analysis)
+    monkeypatch.setattr(
+        music_tracks, 'mark_analysis_attempted', mark_analysis_attempted, raising=False
+    )
     monkeypatch.setattr(music_job, 'build_rooted_store', lambda paths: state.store)
     monkeypatch.setattr(music_job, 'storage_root_paths', lambda: None)
     monkeypatch.setattr(beats, 'analyse', analyse)
@@ -341,6 +349,17 @@ def test_an_uploaded_track_is_analysed_and_its_beats_file_is_stored(job: SimpleN
     assert json.loads(job.store.files[key])['beats'] == [0.5, 1.0]
     assert job.stored == [(7, {'bpm': 120.0, 'duration_s': 2.0, 'beats_key': key})]
     assert out['bpm'] == 120.0
+
+
+def test_running_the_analysis_marks_the_track_attempted_even_when_the_file_is_broken(
+    job: SimpleNamespace,
+) -> None:
+    job.track = music_tracks.TrackFile(7, 'projects/home/library/music/gone.mp3')
+    job.store.exists = lambda key: False
+    job.store.local_path_for = lambda key: job.store.root / 'gone'
+    with pytest.raises(JobFailedError):
+        _run(job)
+    assert job.attempted == [uuid.UUID(TRACK)]
 
 
 def test_a_deleted_track_ends_quietly(job: SimpleNamespace) -> None:
