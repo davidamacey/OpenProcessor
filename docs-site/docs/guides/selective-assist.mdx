@@ -21,9 +21,9 @@ overwrites a label a human or an import set. Routes and fields:
 
 1. **Ingest** with the VLM off. A project calls no VLM until it activates one or a run names
    one ([Pipeline modes](./pipeline-modes.mdx)).
-2. **Cluster:** `POST $API/pipeline/auto_label/start?train_clusters=true`. If a cluster mixes
-   things, run a finer cluster profile (`POST $API/clusters/runs`) and activate the new
-   partition. List a cluster's members with `GET $API/crops?cluster_uid=<cluster uid>`.
+2. **Cluster:** `POST $API/clusters/runs` with `{"target": "item"}`, and activate the new
+   partition (`PUT $API/clusters/activation`) unless the cluster profile does so itself. If a
+   cluster mixes things, run a finer cluster profile. List a cluster's members with `GET $API/crops?cluster_uid=<cluster uid>`.
 3. **Name some clusters by hand** in Cropwright or with `PUT $API/crops/batch_label`. Those
    labels are human-validated; no automated writer overwrites them.
 4. **Assist** on a cluster, selection, crop or box: pick what the VLM sees, what to do and

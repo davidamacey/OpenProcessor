@@ -110,11 +110,11 @@ goes through the same external-images consent as any run.
 ## While it runs
 
 The loop works on the member ids it snapshotted. While it is `queued` or `running` the
-project's cluster retrain is held: the refresh tick neither retrains nor auto-promotes, and
-`POST $API/pipeline/auto_label/start` with `train_clusters=true` answers
-`409 assist_loop_running`. Cancel the loop first to recluster. Ingest keeps assigning new
-items to the nearest centroid; items ingested after the snapshot are outside the loop. A node
-whose members moved clusters turns `stale` and nothing is written to a member that left.
+project's cluster refresh is held: the refresh tick starts no `cluster_run`. Cancel the loop
+before you recluster yourself (`POST $API/clusters/runs`). A loop cannot start while a
+clustering run is live (`409 clustering_running`). Ingest keeps assigning new items to the
+serving partition; items ingested after the snapshot are outside the loop. A node whose
+members moved clusters turns `stale` and nothing is written to a member that left.
 
 The loop's whole record is in PostgreSQL (the `assist_loop_*` tables). The service is
 `curation-assist-loop-worker` (profile `curation`); see

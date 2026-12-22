@@ -59,11 +59,13 @@ curl -s -X PUT $API/curation/projects/cars/processing \
 
 Then ingest ([Ingest a large folder](./ingest-large-folder.mdx)).
 
-**Embed and cluster later.** One auto-label job does both; `embed_missing` embeds the
-deferred items first, and an explicit job ignores `clustering.automatic`:
+**Embed and cluster later.** An auto-label job with `embed_missing` embeds the deferred
+items; a cluster run then groups them (an explicit run works with the `clustering` stage off):
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/pipeline/auto_label/start?embed_missing=true&train_clusters=true"
+curl -s -X POST "$API/curation/projects/cars/pipeline/auto_label/start?embed_missing=true"
+curl -s -X POST "$API/curation/projects/cars/clusters/runs" \
+  -H 'content-type: application/json' -d '{"target": "item"}'
 ```
 
 The `embed` scope of [Reprocess](./reprocess.mdx) embeds without clustering. A policy
@@ -123,8 +125,8 @@ within the last minute. The run writes a new partition; the profile's `activatio
 not an environment variable.
 
 A project whose processing choice has `clustering` off is skipped by the refresh and by
-ingest-time placement (read at each tick). Explicit clustering (`POST .../clusters/runs`, an
-auto-label job) always runs. Neither calls the VLM unless a job asks for it.
+ingest-time placement (read at each tick). Explicit clustering (`POST .../clusters/runs`)
+always runs. Clustering never calls the VLM.
 
 ## (c) VLM-assisted labeling of a large batch
 
@@ -208,16 +210,16 @@ curl -s -X PUT $API/ingest/policy -H 'content-type: application/json' \
 curl -s -X POST $API/ingest/upload -F images=@a.jpg -F images=@b.jpg
 ```
 
-**3. Cluster with no VLM stage** (`run_vlm` defaults to false):
+**3. Cluster** (a cluster run calls no VLM):
 
 ```bash
-curl -s -X POST "$API/pipeline/auto_label/start?train_clusters=true&run_vlm=false"
-curl -s $API/pipeline/auto_label/status
+curl -s -X POST $API/clusters/runs -H 'content-type: application/json' -d '{"target":"item"}'
+curl -s $API/clusters/partitions
 curl -s "$API/clusters?limit=20"
 ```
 
-If clusters are too coarse, save a finer cluster profile, run `POST $API/clusters/runs`
-(`{"target":"item"}`) and activate the new partition.
+Activate the new partition (`PUT $API/clusters/activation`) unless the cluster profile does so
+itself. If clusters are too coarse, save a finer cluster profile and run again.
 
 **4. Name a cluster by hand.** Create the class, list a cluster's crops, label them:
 
@@ -290,5 +292,5 @@ when the answers agree, and splits the cluster otherwise. It runs in
 
 - **A worker is up but nothing happens:** [Health and stall reasons](../operations/health-and-stalls.mdx), [Workers and heartbeats](../operations/workers.mdx).
 - **`409 vlm_not_configured`:** the project's VLM is off or no endpoint exists; activate one.
-- **The VLM worker labels nothing:** items have no `pe_embedding` (policy `lazy`), the VLM policy scope excludes them, or the daily budget is used.
-- **Clusters stopped refreshing:** check `clustering.automatic`, that a `cluster-worker` is up, and the profile's `refresh` rule.
+- **The VLM worker labels nothing:** items have no `pe_embedding` (the `embed_crops` stage was off), the VLM policy scope excludes them, or the daily budget is used.
+- **Clusters stopped refreshing:** check the `clustering` stage of the processing choice, that a `cluster-worker` is up, and the profile's `refresh` rule.

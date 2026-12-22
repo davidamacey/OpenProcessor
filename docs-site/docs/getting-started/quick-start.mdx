@@ -61,7 +61,7 @@ both `database` and `triton` (the model server, now the frame engine) report `"o
 ```json
 {
     "status": "ready",
-    "version": "0.6.0",
+    "version": "0.8.0",
     "api_version": "v1",
     "services": {
         "database": {"ok": true, ...},
@@ -270,19 +270,21 @@ To ingest a large folder from a NAS, see
 
 #### Step 6 (optional): cluster and label
 
-The `curation` profile is already up. Start an auto-label run:
+The `curation` profile is already up. Cluster the items, then start an auto-label run:
 
 ```bash
-curl -s -X POST "$API/curation/projects/$P/pipeline/auto_label/start?run_vlm=true&train_clusters=true"
+curl -s -X POST "$API/curation/projects/$P/clusters/runs" \
+  -H 'content-type: application/json' -d '{"target": "item"}'
+curl -s -X POST "$API/curation/projects/$P/pipeline/auto_label/start?run_vlm=true"
 curl -s "$API/curation/projects/$P/pipeline/auto_label/status"
 ```
 
-Expected: a job id, then `status` moving to `completed`. `auto_label`
-clusters only by default (`run_vlm=false`). The VLM labels nothing unless you
+Expected: a job id from each, then the auto-label `status` moving to `completed`.
+`auto_label` calls no VLM by default (`run_vlm=false`). The VLM labels nothing unless you
 pass `run_vlm=true` **and** the project has activated a VLM endpoint, or you name one
 with `vlm=<name>` (see [VLM selection](../guides/vlm-selection.mdx)). A new project has
 none, so the request above is refused with `409 vlm_not_configured` until you activate
-one; drop `run_vlm=true` to cluster without a VLM.
+one; clustering needs no VLM.
 
 ### Things that trip people up
 
