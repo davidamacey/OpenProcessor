@@ -125,6 +125,41 @@ def test_a_video_added_by_someone_shows_its_length_above_their_name(stub, page, 
     assert length['y'] + length['height'] <= name['y']
 
 
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_device_photos_go_one_at_a_time_and_a_full_album_keeps_the_rest_chosen(
+    stub, page, app_url, tmp_path, viewport
+):
+    serve_recipient(stub)
+    sent: list[int] = []
+
+    def upload(_request, _m):
+        sent.append(len(sent))
+        if len(sent) > 1:
+            return 413, {'detail': 'This album takes no more photos.'}
+        return {
+            'status': 'success',
+            'summary': {},
+            'results': [{'status': 'success', 'error': None}],
+        }
+
+    stub.on('POST', rf'/shared/albums/{SHARE_ID}/upload$', upload)
+    _open(page, app_url, ALBUM, 'add-photos', viewport)
+    page.get_by_test_id('add-photos').click()
+    page.get_by_test_id('contribute-device').click()
+    files = [tmp_path / f'beach{i}.jpg' for i in range(3)]
+    for f in files:
+        f.write_bytes(b'x')
+    page.get_by_test_id('contribute-input').set_input_files([str(f) for f in files])
+    page.get_by_test_id('contribute-upload').click()
+    expect(page.get_by_test_id('contribute-result')).to_have_text('1 of 3 added, 2 not sent.')
+    expect(page.get_by_test_id('contribute-error')).to_have_text('This album takes no more photos.')
+    expect(page.get_by_test_id('contribute-upload')).to_contain_text('Upload 2 photos')
+    assert len(sent) == 2
+    _no_sideways_scroll(page)
+    page.get_by_role('button', name='Close').click()
+    expect(page.get_by_text('1 photo sent to this album')).to_be_visible()
+
+
 def test_an_editor_arranges_edits_and_leaves(stub, page, app_url):
     s = serve_recipient(stub, role='editor')
     _open(page, app_url, ALBUM, 'arrange-photos')
