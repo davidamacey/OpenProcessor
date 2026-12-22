@@ -2,8 +2,8 @@
 # shellcheck disable=SC2034  # the globals are read by round.sh and the other libraries
 # Phase 3 of scripts/test/round.sh: the installs (plan 20 section 5.2, plan 32 section 5.4). Three installs on their
 # own compose projects and port blocks (the installer's --port-base shifts the 46xx block and puts Cropwright at
-# base + 584, see `setup-openprocessor.sh --help`), each on its own track: op-r3-v070, the 0.7.0 release installed
-# for the upgrade run (GPU 0); op-r3-inst, a fresh install of the round's own images from a release bundle
+# base + 584, see `setup-openprocessor.sh --help`), each on its own track: op-r3-v070, the 0.7.0 release restored or
+# installed for the upgrade run (GPU 0); op-r3-inst, a fresh install of the round's own images from a release bundle
 # built from the tree (GPU 2); and op-r3-small, the same fresh install left to pick its footprint on the 12 GB card
 # (GPU 1). Each install gets an owner key made through its own CLI and routes (keys/<project>/, round_owner_key.py),
 # never taken from the inputs file. Every card size is proven twice, fresh and upgraded (tier_card_cell and the small
@@ -143,11 +143,36 @@ _installer_args() {
 # _words WORD...: the words quoted for a step's script text.
 _words() { printf '%q ' "$@"; }
 
+# A call of a function of lib/v070_snapshot.sh as a step's script text (no `set -e`: its exit 3 is an answer).
+_v070_call() { printf 'source scripts/test/lib/v070_snapshot.sh && %s' "$(_words "$@")"; }
+
+_v070_old_args() {
+    printf -- '--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base %s --gpu-plan triton=%s,vlm=%s,trainer=%s' \
+        "$V070_BASE" "$V070_GPU" "$V070_GPU" "$V070_GPU"
+}
+
+# How this invocation came by the 0.7.0 install: installed, restored, adopted, or kept (it was up already). Only an
+# install made here is saved: a kept one may be upgraded by now.
+V070_FROM=kept
+
 _setup_v070() {
+    local store
     register_down inst-op-r3-v070 "$(_inst_down_text op-r3-v070 "$(INST_DIR v070)")"
+    V070_FROM=kept
     if install_alive op-r3-v070 "$(v070_url)"; then
         echo "op-r3-v070 is up already: kept" >> "$OUT/$CUR_TIER.log"
         return 0
+    fi
+    V070_FROM=installed
+    store=$(input_value OP_R3_V070_SNAPSHOT)
+    if [[ -n $store ]]; then
+        step_sh restore 5400 "$(_v070_call v070_fill "$store" "$OUT/v070" "$(INST_DIR v070)" "$(keys_dir op-r3-v070)" \
+            op-r3-v070 "$(round_image postgres)" "$(v070_url)" "$V070_GPU" "$V070_BASE" "$(_v070_old_args)" "${ROUND_SNAPSHOT_FROM:-}")"
+        ((LAST_RC == 0)) || return 0
+        if [[ $DRY != 1 && -s $OUT/v070/from ]]; then
+            V070_FROM=$(< "$OUT/v070/from")
+            return 0
+        fi
     fi
     # These arguments go to the 0.7.0 installer, which names the inference GPU `triton`; 0.8.0 calls it `engine`.
     # Its standard footprint (what its auto picks here) with the standard GPU profile: 0.7.0's tiny and small
@@ -162,7 +187,7 @@ _setup_v070() {
     # labels with the VLM and trains (vlm_label, train, promote). Every service on the 0.7.0 card, before and after the upgrade.
     stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
-        --old-install-args "--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base $V070_BASE --gpu-plan triton=$V070_GPU,vlm=$V070_GPU,trainer=$V070_GPU" \
+        --old-install-args "$(_v070_old_args)" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
 }
 
@@ -193,7 +218,20 @@ _owner_key() {
         --setup-cmd "$@" "$dir/openprocessor" user setup-link
 }
 
-_key_v070() { _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)" env -u OP_SECRETS_DIR; }
+_key_v070() {
+    local store
+    if [[ $V070_FROM == restored ]]; then
+        echo "the restored install has its owner and keys already" >> "$OUT/$CUR_TIER.log"
+        return 0
+    fi
+    _owner_key op-r3-v070 "$(INST_DIR v070)" "$(v070_url)" env -u OP_SECRETS_DIR
+    store=$(input_value OP_R3_V070_SNAPSHOT)
+    [[ -n $store && $V070_FROM != kept ]] || return 0
+    ((LAST_RC == 0)) || return 0
+    # the key of the snapshot is the one the restore step made (<out>/v070/key), read when the step runs
+    step_sh snapshot 5400 "source scripts/test/lib/v070_snapshot.sh && v070_save $(_words "$store")\"\$(< $(_words "$OUT/v070/key"))\" $(_words \
+        "$(INST_DIR v070)" "$(keys_dir op-r3-v070)" op-r3-v070 "$(round_image postgres)" "$(v070_url)")"
+}
 
 _key_fresh() {
     _owner_key op-r3-inst "$(INST_DIR fresh)" "$(inst_url)"
@@ -613,15 +651,36 @@ track_inst_fresh() {
     tier_run py-install-cli
 }
 
+# The prepared graphs and engines of the round's model cache go into the 0.7.0 install's ./cache before the upgrade,
+# and what the upgrade built comes back (no product setting: the upgrade still proves that ./pytorch_models moves).
+_v070_cache_in() {
+    local from to
+    from="$(input_value OP_R3_MODEL_CACHE)/fresh" to="$(INST_DIR v070)/cache"
+    step_sh engine-cache 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
+}
+
+_v070_cache_out() {
+    local from to
+    from="$(INST_DIR v070)/cache" to="$(input_value OP_R3_MODEL_CACHE)/fresh"
+    step_sh engine-cache-back 1800 "mkdir -p $(_words "$to")&& $(_v070_call cache_copy "$from" "$to" "$(round_image postgres)")"
+}
+
+_v070_cache_back() {
+    [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache-back _v070_cache_out
+}
+
 track_inst_v070() {
     stage_run installs-v070 _setup_v070 op-r3-v070
     stage_run installs-v070-key _key_v070
+    [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache _v070_cache_in
     tier_run acceptance-upgrade
     tier_run upgrade-card-48
+    [[ -n ${NODE_ACTIVE['inst-v070-card12']:-} ]] || _v070_cache_back
 }
 
 track_inst_v070_card12() {
     tier_run upgrade-card-12
+    _v070_cache_back
 }
 
 track_inst_small() {
