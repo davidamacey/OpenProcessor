@@ -53,8 +53,14 @@ class MediaScanner(
   private val core: BackupInterface,
   private val io: CoroutineDispatcher,
 ) {
-  suspend fun scan(scope: FolderScope): ScanReport =
+  suspend fun scan(
+    scope: FolderScope,
+    access: MediaAccess,
+  ): ScanReport =
     withContext(io) {
+      // A store that knows nothing is a new one (signed in again): a mark left for another store would hide photos.
+      val known = core.status()
+      if (known.backedUp + known.onServer + known.waiting + known.failed == 0UL) generations.forget()
       var report = ScanReport(full = false, listed = 0, added = 0UL, changed = 0UL)
       val seen = ArrayList<MediaItem>()
       for (volume in library.volumes()) {
@@ -62,7 +68,13 @@ class MediaScanner(
         // Read before the query: a change made while it runs is seen again by the next scan.
         val generation = library.generation(volume)
         val last = generations.mark(volume)
-        val full = last == null || last.version != version || last.scope != scope.fingerprint()
+        // Under "selected photos" the person can pick an older photo at any time, which changes no row either.
+        val full =
+          access == MediaAccess.Partial ||
+            last == null ||
+            last.version != version ||
+            last.scope != scope.fingerprint() ||
+            last.access != access
         val from = if (full) null else last.generation
         report = report.copy(full = report.full || full)
         for (kind in MediaKind.entries) {
@@ -70,6 +82,8 @@ class MediaScanner(
             while (true) {
               currentCoroutineContext().ensureActive()
               val rowsRead = rows.next(CHUNK)
+              // A read can block past a cancel; nothing is written after it.
+              currentCoroutineContext().ensureActive()
               if (rowsRead.isEmpty()) break
               val chunk = rowsRead.filter(scope::contains)
               if (chunk.isEmpty()) continue
@@ -84,39 +98,55 @@ class MediaScanner(
             }
           }
         }
-        generations.record(volume, VolumeMark(version, generation, scope.fingerprint()))
+        generations.record(volume, VolumeMark(version, generation, scope.fingerprint(), access))
       }
       report.copy(items = seen)
     }
 
   /**
-   * Tells the core which assets are gone from the phone. MediaStore never lists deletions, so this reads the whole
-   * library (every folder, not only the chosen ones: an unchosen folder is not a deleted one) and gives the core
-   * every reference; the core marks what it knows that is not among them. Returns how many resources were marked.
+   * Tells the core which assets are gone from the phone, and which wait outside the chosen folders. MediaStore never
+   * lists deletions, so this reads the whole library (every folder, not only the chosen ones: an unchosen folder is
+   * not a deleted one) and gives the core every reference; the core marks what it knows that is not among them. With a
+   * narrowed choice the core also drops what waits for upload outside it. Returns how many resources were marked.
    *
-   * It does nothing when the answer could be wrong: a volume that was scanned before is not mounted now (an SD card
-   * taken out), or the library answered nothing at all. The caller calls it only with full access: under "selected
-   * photos" an unseen asset is not a deleted one.
+   * It does nothing when the answer could be wrong: a volume that was scanned before is not mounted (an SD card
+   * taken out), a volume came, went or changed while it was read, or the library answered nothing at all. The caller
+   * calls it only with full access: under "selected photos" an unseen asset is neither deleted nor out of scope.
    */
-  suspend fun markDeleted(nowMs: Long): ULong =
+  suspend fun reconcile(
+    scope: FolderScope,
+    nowMs: Long,
+  ): ULong =
     withContext(io) {
-      val mounted = library.volumes().toSet()
-      if (!mounted.containsAll(generations.volumes())) return@withContext 0UL
+      val mounted = mountedVersions()
+      if (!mounted.keys.containsAll(generations.volumes())) return@withContext 0UL
       val present = HashSet<String>()
-      for (volume in mounted) {
+      val chosen = ArrayList<String>()
+      for (volume in mounted.keys) {
         for (kind in MediaKind.entries) {
           library.items(volume, kind, null).use { rows ->
             while (true) {
               currentCoroutineContext().ensureActive()
               val chunk = rows.next(CHUNK)
               if (chunk.isEmpty()) break
-              chunk.mapTo(present) { AssetRef.of(it) }
+              for (item in chunk) {
+                val ref = AssetRef.of(item)
+                present += ref
+                if (scope.contains(item)) chosen += ref
+              }
             }
           }
         }
       }
-      if (present.isEmpty()) 0UL else core.reconcilePresent(present.toList(), nowMs)
+      // A card pulled out while it was read answers with fewer rows, not with an error.
+      if (mountedVersions() != mounted) return@withContext 0UL
+      currentCoroutineContext().ensureActive()
+      if (present.isEmpty()) return@withContext 0UL
+      if (scope.folders.isNotEmpty() && chosen.isNotEmpty()) core.dropOutsideScope(chosen)
+      core.reconcilePresent(present.toList(), nowMs)
     }
+
+  private fun mountedVersions(): Map<String, String?> = library.volumes().associateWith(library::version)
 
   private fun resource(item: MediaItem) =
     LocalResource(
