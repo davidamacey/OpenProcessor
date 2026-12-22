@@ -19,7 +19,7 @@ never repaired.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import erasure_purges, settings as settings_repo
@@ -129,18 +129,21 @@ def _read(
     return StoredProcessing(choice, revision, row)
 
 
-async def read(session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind) -> StoredProcessing:
-    """The project's choice (``full`` when it never stored one), in its own project transaction.
+async def read(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, *, as_stored: bool = False
+) -> StoredProcessing:
+    """The project's choice (``full`` when it never stored one), in its own project transaction. ``as_stored``
+    keeps the stages of a model that is off, for a reader that copies the choice rather than runs it.
 
     Raises:
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
     async with project_tx(session, project_id):
-        return await read_in_tx(session, project_id, kind)
+        return await read_in_tx(session, project_id, kind, as_stored=as_stored)
 
 
 async def read_in_tx(
-    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, *, as_stored: bool = False
 ) -> StoredProcessing:
     """:func:`read` inside the caller's project transaction.
 
@@ -148,7 +151,10 @@ async def read_in_tx(
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
     row = await settings_repo.get_settings(session, project_id)
-    return _read(kind, row, await _switches(session, project_id, kind, row))
+    switches = await _switches(session, project_id, kind, row)
+    if as_stored:
+        switches = replace(switches, off=frozenset())
+    return _read(kind, row, switches)
 
 
 async def runs_stage(

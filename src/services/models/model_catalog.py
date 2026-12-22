@@ -124,6 +124,8 @@ class _Folder:
     built: bool
     disk_mib: int | None
     record_mib: int | None
+    card_unknown: bool
+    """A model needs an engine built for the card, and no worker has reported the card."""
 
 
 async def _read_records() -> _Records:
@@ -241,9 +243,9 @@ def _folders(names: Sequence[str], card: gpu_devices.Card | None) -> dict[str, _
             if latest is not None and card is not None
             else None
         )
-        if engine_required and record is None:
+        if engine_required and card is not None and record is None:
             built = False
-        out[name] = _Folder(built, _tree_mib(model_dir), record)
+        out[name] = _Folder(built, _tree_mib(model_dir), record, engine_required and card is None)
     return out
 
 
@@ -296,9 +298,11 @@ def _users(name: str, records: _Records) -> tuple[list[CatalogUser], int]:
     return out, more
 
 
-def _state_words(state: str | None, reason: str | None, *, built: bool) -> str:
-    if not built:
+def _state_words(state: str | None, reason: str | None, *, folder: _Folder) -> str:
+    if not folder.built:
         return words.NOT_BUILT_WORDS
+    if folder.card_unknown and state not in ('READY', 'LOADING', 'UNLOADING'):
+        return words.CARD_UNKNOWN_STATE
     if reason is not None:
         return words.LOAD_FAILED
     return words.STATE_WORDS.get(state, words.STATE_WORDS[None])
@@ -352,7 +356,7 @@ def _row(
         built=folder.built,
         state=state,
         state_reason=reason,
-        state_words=_state_words(state, reason, built=folder.built),
+        state_words=_state_words(state, reason, folder=folder),
         disk_mib=folder.disk_mib,
         vram_mib=vram,
         vram_source=source,

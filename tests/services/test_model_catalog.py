@@ -216,6 +216,44 @@ async def test_a_region_profile_that_reads_text_keeps_the_text_models_on(world: 
 
 
 @pytest.mark.asyncio
+async def test_a_region_profile_that_reads_with_a_pair_keeps_the_line_reader_on(
+    world: World,
+) -> None:
+    world.regions = {
+        'signs': DetectionProfile(
+            name='signs',
+            detector_model=UPLOADED,
+            text_recognizer='pair',
+            text_line_reader_model='plate_reader',
+        )
+    }
+    world.settings = {'models': {'turned_off': []}}
+
+    rows = _by_name(await model_catalog.catalog())
+
+    reader = world.regions['signs'].text_line_reader_model
+    assert rows[reader].locked_reason == 'An active region profile of the project signs runs it.'
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_card_is_not_called_not_installed(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.add_model(UPLOADED)
+    monkeypatch.setenv('OP_FRAME_ENGINE_EXECUTOR', 'tensorrt')
+
+    async def records() -> Any:
+        uploaded = [UploadedModel(UPLOADED, 'detect', ['bolt', 'nut'], 'finds parts')]
+        return model_catalog._Records(None, uploaded, {})
+
+    monkeypatch.setattr(model_catalog, '_read_records', records)
+
+    row = _by_name(await model_catalog.catalog())[UPLOADED]
+
+    assert (row.built, row.state_words) == (True, 'Not known: the card is not known yet')
+
+
+@pytest.mark.asyncio
 async def test_faces_off_holds_the_face_models_off(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:

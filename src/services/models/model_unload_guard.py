@@ -84,7 +84,11 @@ def profile_run_models(regions: Iterable[DetectionProfile | None]) -> frozenset[
     models of a profile that reads text."""
     present = [r for r in regions if r is not None]
     readers = [r for r in present if r.reads_text]
-    text_models = (TritonModelConfig.OCR_DET_MODEL, *(r.ocr_rec_model for r in readers))
+    text_models = (
+        TritonModelConfig.OCR_DET_MODEL,
+        *(r.ocr_rec_model for r in readers),
+        *(r.text_line_reader_model for r in readers if r.text_recognizer == 'pair'),
+    )
     return (
         deployment_detectors()
         | region_detector_models(present)

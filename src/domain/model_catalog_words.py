@@ -43,6 +43,8 @@ STATE_WORDS: Final[dict[str | None, str]] = {
 }
 LOAD_FAILED: Final = 'The last load failed'
 NOT_BUILT_WORDS: Final = 'Not installed'
+#: Which engine a model needs depends on the card, which no worker has reported yet.
+CARD_UNKNOWN_STATE: Final = 'Not known: the card is not known yet'
 
 MEMORY_UNKNOWN: Final = 'not measured yet'
 
