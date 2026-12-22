@@ -154,7 +154,11 @@ def test_q3_the_claim_and_the_due_probe_walk_the_due_index_in_order(uploads_seed
         conn, str(repo.CLAIM_SQL), {'project': project, 'job': DRAIN, 'n': 4}, project=project
     )
     _uses(claim, 'ix_phone_uploads_due')
-    assert 'Sort' not in claim, claim
+    walk = claim[
+        claim.index('CTE due') : claim.index('Nested Loop')
+    ]  # past it only the claimed rows
+    assert 'LockRows' in walk, claim
+    assert 'Sort' not in walk, claim
     _uses(
         plan_of(conn, str(repo.HAS_DUE_SQL), {'project': project}, project=project),
         'ix_phone_uploads_due',
@@ -177,7 +181,7 @@ def test_q4_the_members_of_an_original_are_found_by_the_waiting_index(uploads_se
 
 
 def test_q5_a_page_of_devices_is_two_reads_on_the_device_index(uploads_seed) -> None:
-    conn, project, devices, _shas, _ids = uploads_seed
+    conn, project, devices, _shas, ids = uploads_seed
     _uses(
         plan_of(
             conn,
@@ -207,6 +211,29 @@ def test_q5_a_page_of_devices_is_two_reads_on_the_device_index(uploads_seed) -> 
             conn,
             str(repo.DELETE_FAILED_ORPHANS_SQL),
             {'project': project, 'before': dt.datetime.now(dt.UTC)},
+            project=project,
+        ),
+        'ix_phone_uploads_device',
+    )
+    _uses(
+        plan_of(
+            conn,
+            str(repo.RETRY_GIVEN_UP_SQL),
+            {
+                'project': project,
+                'before': dt.datetime.now(dt.UTC),
+                'code': 'processing_failed',
+                'crashes': 2,
+            },
+            project=project,
+        ),
+        'ix_phone_uploads_device',
+    )
+    _uses(
+        plan_of(
+            conn,
+            str(repo.MEMBERS_WAIT_AGAIN_SQL),
+            {'project': project, 'ids': ids, 'code': 'upload_original_not_stored'},
             project=project,
         ),
         'ix_phone_uploads_device',

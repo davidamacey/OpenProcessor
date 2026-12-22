@@ -92,7 +92,7 @@ class WorkerIngest:
             class_ensurer=ensure_detector_classes,
             frame_engine=self._engine,
             recipe=await project_recipe(),
-            suppression=await model_suppression.stored_for(
+            suppression=await model_suppression.for_plan(
                 [p.detector_model for p in profiles.detectors]
             ),
         )

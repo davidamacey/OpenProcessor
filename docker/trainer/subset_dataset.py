@@ -18,7 +18,7 @@ Outputs:
 * ``out_dir/class_remap.json`` -- original -> new mapping, consumed by
   ``POST {api_prefix}/train/promote/{job_id}`` (see
   ``src/services/training/class_remap.py::resolve_class_remap``) to write
-  the right ``labels.txt`` for the promoted Triton model. Its payload shape is
+  the right ``labels.txt`` for the promoted model. Its payload shape is
   a contract with that parser: ``{original_to_new, new_to_original, single_cls,
   names, include_classes}``.
 
@@ -304,7 +304,7 @@ def build_subset_view(
     with data_yaml_path.open('w', encoding='utf-8') as fh:
         yaml.safe_dump(dst_yaml, fh, sort_keys=False)
 
-    # Persist class_remap for promote-to-Triton. Shape is a contract with
+    # Persist class_remap for the promote job. Shape is a contract with
     # src/services/training/class_remap.py::_parse_class_remap_payload.
     remap_path = out_dir / 'class_remap.json'
     remap_payload = {

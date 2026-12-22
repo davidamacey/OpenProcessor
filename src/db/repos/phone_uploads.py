@@ -13,7 +13,8 @@ application role) explains the very text the code sends. The statements and the 
 * Q4 :data:`RELEASE_MEMBERS_SQL` and :data:`FAIL_MEMBERS_SQL`: the ``waiting`` members of an original,
   ``ix_phone_uploads_waiting``.
 * Q5 :data:`DEVICE_COUNTS_SQL`, :data:`DEVICE_NOTES_SQL` and :data:`DELETE_FAILED_OF_DEVICE_SQL`: a page of devices,
-  ``ix_phone_uploads_device``.
+  ``ix_phone_uploads_device``; also :data:`RETRY_GIVEN_UP_SQL` and :data:`MEMBERS_WAIT_AGAIN_SQL`, the library's few
+  ``failed`` rows.
 * Q6 :data:`LIVE_COUNT_SQL`: the library's live count up to a cap, ``ix_phone_uploads_device``.
 * Q7 :data:`BY_CONTENT_SQL`: verify by SHA-256, ``uq_phone_uploads_content``.
 * Q8 :data:`RESET_DEAD_SQL` and :data:`HAS_OPEN_SQL`: the ``processing`` rows of a drain that died,
@@ -37,7 +38,12 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import IntegrityError
 
 from src.db.rowcount import rows_affected
-from src.domain.phone_processing import MAX_CRASHES, PROCESSING_FAILED, PROCESSING_FAILED_WORDS
+from src.domain.phone_processing import (
+    MAX_CRASHES,
+    ORIGINAL_NOT_STORED,
+    PROCESSING_FAILED,
+    PROCESSING_FAILED_WORDS,
+)
 
 
 if TYPE_CHECKING:
@@ -109,16 +115,35 @@ WHERE project_id = :project AND state = 'processing'
 RETURNING state, role, image_id"""
 )
 
+RETRY_GIVEN_UP_SQL = text(
+    """UPDATE phone_uploads
+SET state = 'queued', due_at = now(), crashes = :crashes, last_error_code = NULL,
+    last_error_message = NULL, updated_at = now()
+WHERE project_id = :project AND state = 'failed' AND last_error_code = :code AND updated_at < :before
+RETURNING image_id"""
+)
+
+MEMBERS_WAIT_AGAIN_SQL = text(
+    """UPDATE phone_uploads
+SET state = 'waiting', last_error_code = NULL, last_error_message = NULL, updated_at = now()
+WHERE project_id = :project AND state = 'failed' AND last_error_code = :code
+  AND of_image_id = ANY(CAST(:ids AS uuid[]))"""
+).bindparams(bindparam('ids', type_=_UUIDS))
+
 CLAIM_SQL = text(
-    f"""UPDATE phone_uploads
-SET state = 'processing', job_id = :job, last_error_code = NULL, last_error_message = NULL,
-    updated_at = now()
-WHERE upload_key IN (
-  SELECT upload_key FROM phone_uploads
+    f"""WITH due AS (
+  SELECT upload_key, crashes, due_at FROM phone_uploads
   WHERE project_id = :project AND state = 'queued' AND due_at <= now()
   ORDER BY due_at, upload_key
   LIMIT :n
-  FOR UPDATE SKIP LOCKED)
+  FOR UPDATE SKIP LOCKED),
+ranked AS (
+  SELECT upload_key, row_number() OVER oldest AS place, count(*) FILTER (WHERE crashes > 0) OVER oldest AS crashed
+  FROM due WINDOW oldest AS (ORDER BY due_at, upload_key))
+UPDATE phone_uploads
+SET state = 'processing', job_id = :job, last_error_code = NULL, last_error_message = NULL,
+    updated_at = now()
+WHERE upload_key IN (SELECT upload_key FROM ranked WHERE crashed = 0 OR place = 1)
 RETURNING {_COLUMNS}"""  # nosec B608
 )
 
@@ -403,9 +428,37 @@ async def claim_due(
     session: AsyncSession, project: uuid.UUID, job_id: uuid.UUID, limit: int
 ) -> list[UploadRow]:
     """Claim up to ``limit`` due ``queued`` rows for ``job_id``, oldest first. ``SKIP LOCKED`` passes a row another
-    transaction holds (two drains never get the same row); the claim stamps the job, which fences every later write."""
+    transaction holds (two drains never get the same row); the claim stamps the job, which fences every later write.
+
+    A row that was in a batch that died is claimed alone: which photo of the batch was at fault is not known, so the
+    next crash must be charged to one photo and not to its neighbours. The claim is the oldest due row when that one
+    was in a crash, else the clean rows before the first that was."""
     rows = await session.execute(CLAIM_SQL, {'project': project, 'job': job_id, 'n': limit})
     return sorted((_row(r) for r in rows), key=lambda u: (u.due_at, u.upload_key))
+
+
+async def retry_given_up(session: AsyncSession, project: uuid.UUID, before: dt.datetime) -> int:
+    """Queue the ``processing_failed`` rows last changed before ``before`` again, with one claim left (so each runs
+    alone and one more crash gives it up until the next time), and let their members wait for them; the number
+    queued. The server holds the bytes and a phone does not send them again, so nothing else would try."""
+    again = (
+        await session.execute(
+            RETRY_GIVEN_UP_SQL,
+            {
+                'project': project,
+                'before': before,
+                'code': PROCESSING_FAILED,
+                'crashes': MAX_CRASHES - 1,
+            },
+        )
+    ).all()
+    originals = sorted({r.image_id for r in again if r.image_id is not None})
+    if originals:
+        await session.execute(
+            MEMBERS_WAIT_AGAIN_SQL,
+            {'project': project, 'ids': originals, 'code': ORIGINAL_NOT_STORED},
+        )
+    return len(again)
 
 
 async def finish_stored(

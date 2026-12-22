@@ -3,7 +3,7 @@
 //! front holds one and knows nothing of the card, and [`super::NativeRepository`] is the
 //! implementation over the model registry.
 //!
-//! The semantics are Triton's explicit model control
+//! The semantics are the documented explicit model control
 //! (<https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_management.md>):
 //! nothing loads unless asked; a loaded model is unloaded before it is loaded again; an unload of
 //! a model that is not loaded is accepted (the Python callers send it before every reload).
@@ -23,7 +23,7 @@ pub struct IndexEntry {
     /// The version directory this row is about; empty for a model with none.
     pub version: String,
     /// `READY`, `LOADING`, `UNLOADING` or `UNAVAILABLE` (a model never asked to load is
-    /// `UNAVAILABLE` with the reason `unloaded`, as in Triton's explicit mode); empty only for a
+    /// `UNAVAILABLE` with the reason `unloaded`, as in the documented explicit mode); empty only for a
     /// version that is on disk and not the one served.
     pub state: &'static str,
     /// Why the model is in that state, when the engine knows.

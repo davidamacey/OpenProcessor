@@ -1,5 +1,5 @@
-"""``head_of`` parses a version's ``model.json`` once and still sees a model that was replaced or removed; stored
-settings are held against the head when a plan is built."""
+"""``head_of`` parses a version's ``model.json`` once and still sees a model that was replaced or removed; the
+settings of a plan are held against the head and carry its floor."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from src.config.projects import PROJECT_SLUG_MAX_LEN, new_project_names
-from src.domain.suppression import SuppressionRefusedError, SuppressionSettings
+from src.domain.suppression import TOPK_DEFAULT_CONF, SuppressionRefusedError, SuppressionSettings
 from src.services.models import suppression as service
 from src.services.models.model_repository import checked_model_name
 from tests._suppression_fake import NMS, TOPK, write_model
@@ -112,24 +112,56 @@ async def test_a_stored_iou_on_a_model_that_became_a_top_k_head_is_refused_namin
     write_model(repo, 'was_nms', TOPK)
     write_model(repo, 'still_nms', NMS)
     with pytest.raises(SuppressionRefusedError, match='iou') as refused:
-        await service.refuse_stored_unusable(
+        await service.over_heads(
+            ['still_nms', 'was_nms'],
             {
                 'still_nms': SuppressionSettings(iou=0.4, agnostic=True),
                 'was_nms': SuppressionSettings(conf=0.3, iou=0.4),
-            }
+            },
         )
     assert refused.value.field == 'iou'
     assert 'was_nms' in str(refused.value)
 
 
 @pytest.mark.asyncio
-async def test_the_settings_a_head_can_take_and_a_model_not_served_pass(
+async def test_a_plan_for_a_top_k_head_carries_the_floor_detect_uses_when_nothing_is_stored(
     repo: Path,
-) -> None:  # smoke: the settings a head can take and a model not served pass
+) -> None:
+    """A fresh install stores nothing, and a top-k head answers its best 300 rows whatever their score: with
+    no floor in the plan an ingest stored about 200 objects per photo."""
     write_model(repo, 'top_k', TOPK)
-    await service.refuse_stored_unusable(
-        {
-            'top_k': SuppressionSettings(conf=0.3, max_det=10),
-            'nowhere': SuppressionSettings(iou=0.4),
-        }
-    )
+    write_model(repo, 'nms', NMS)
+    found = await service.over_heads(['top_k', 'nms', 'top_k'], {})
+    assert found['top_k'] == (await service.head_of('top_k')).defaults
+    assert found['top_k'].conf == TOPK_DEFAULT_CONF
+    assert found['nms'] == (await service.head_of('nms')).defaults
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('conf', [0.01, 0.0, 0.8])
+async def test_a_stored_floor_wins_over_the_default_however_low(repo: Path, conf: float) -> None:
+    write_model(repo, 'top_k', TOPK)
+    mine = SuppressionSettings(conf=conf)
+    found = await service.over_heads(['top_k'], {'top_k': mine})
+    assert found['top_k'] == SuppressionSettings(conf=conf, max_det=300)
+    mine = SuppressionSettings(conf=conf, max_det=10)
+    assert (await service.over_heads(['top_k'], {'top_k': mine}))['top_k'] == mine
+
+
+@pytest.mark.asyncio
+async def test_the_callers_own_floor_takes_the_place_of_the_top_k_default_only(repo: Path) -> None:
+    """A region profile has a floor of its own: one set low must not be raised to the default."""
+    write_model(repo, 'top_k', TOPK)
+    write_model(repo, 'nms', NMS)
+    found = await service.over_heads(['top_k', 'nms'], {}, floor=0.1)
+    assert found['top_k'].conf == 0.1
+    assert found['nms'].conf == NMS['conf']
+    mine = {'top_k': SuppressionSettings(conf=0.6)}
+    assert (await service.over_heads(['top_k'], mine, floor=0.1))['top_k'].conf == 0.6
+
+
+@pytest.mark.asyncio
+async def test_a_model_not_served_keeps_what_is_stored_and_adds_nothing(repo: Path) -> None:
+    mine = SuppressionSettings(iou=0.4)
+    found = await service.over_heads(['nowhere', 'nor_here', ''], {'nowhere': mine})
+    assert found == {'nowhere': mine}

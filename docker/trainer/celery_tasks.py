@@ -150,7 +150,7 @@ async def _reserve_cards(ctx: JobContext, spec: JobSpec) -> list[str]:
     The run names host card numbers; ``OP_TRAIN_GPU_ORDER`` maps each to its position in this
     container, and NVML, asked here, maps the position to the card's UUID, so a CUDA/NVML
     numbering that differs from the host's never names another card. The ``gpu_devices`` row is
-    not the source: the trainer shares its cards with the API, Triton and the jobs worker, and
+    not the source: the trainer shares its cards with the API, the frame engine and the jobs worker, and
     the row carries the host and index of whichever of them wrote it last. ``reserve`` upserts
     the rows from what this container saw.
     """

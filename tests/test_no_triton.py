@@ -54,6 +54,8 @@ _RETIRED_HOMES = (
     'scripts/lib/retired_env.sh',
     'scripts/codegen/retired_env_contract.py',
     'contracts/json/retired_env.json',
+    # The allow list of the name guard spells what it allows.
+    'scripts/codegen/backend_names_allowlist.txt',
     'tests/test_no_triton.py',
     'tests/test_env_surface.py',
     'tests/config/test_retired_env.py',

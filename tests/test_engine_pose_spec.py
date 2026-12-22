@@ -16,7 +16,7 @@ import pytest
 
 from src.config.settings import ServedModels
 from src.domain import frame_engine_wire as wire
-from src.domain.suppression import SuppressionSettings
+from src.domain.suppression import TOPK_DEFAULT_CONF, SuppressionSettings
 from src.services import engine_inference
 from src.services.models import model_control
 
@@ -52,7 +52,8 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
 
 def test_the_pose_spec_names_the_model_and_the_input_size_it_serves(served: dict[str, Any]) -> None:
     spec = asyncio.run(engine_inference.pose_spec())
-    assert spec == wire.PoseSpec(POSE, 320, engine_inference.DETECTOR_FILL, SuppressionSettings())
+    floor = SuppressionSettings(conf=TOPK_DEFAULT_CONF)
+    assert spec == wire.PoseSpec(POSE, 320, engine_inference.DETECTOR_FILL, floor)
     assert served['loaded'] == [POSE], 'the model is loaded before its config is read'
 
 

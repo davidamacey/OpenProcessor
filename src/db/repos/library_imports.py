@@ -21,7 +21,7 @@ constant so the plan test reads the very text the code sends.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
@@ -62,6 +62,14 @@ SAVE_SQL = text(
     """UPDATE library_import_items i
 SET fields = t.f, op_id = t.op, imported_at = now()
 FROM jsonb_to_recordset(:rows) AS t(s text, r text, f jsonb, op uuid)
+WHERE i.project_id = :project AND i.source_kind = :source
+  AND i.subject_kind = t.s AND i.source_ref = t.r"""
+).bindparams(bindparam('rows', type_=JSONB))
+
+REPOINT_SQL = text(
+    """UPDATE library_import_items i
+SET photo_key = t.k, fields = '{}'::jsonb, op_id = NULL
+FROM jsonb_to_recordset(:rows) AS t(s text, r text, k bigint)
 WHERE i.project_id = :project AND i.source_kind = :source
   AND i.subject_kind = t.s AND i.source_ref = t.r"""
 ).bindparams(bindparam('rows', type_=JSONB))
@@ -171,6 +179,23 @@ async def lock_items(
             r.subject_kind, r.source_ref, r.photo_key, r.entity_key, dict(r.fields or {}), r.op_id
         )
         for r in found
+    }
+
+
+async def repoint_items(
+    session: AsyncSession,
+    project: uuid.UUID,
+    source: str,
+    moved: Sequence[tuple[StoredItem, int]],
+) -> dict[Key, StoredItem]:
+    """Make the locked items name another photo, with nothing of the source applied to it yet."""
+    if not moved:
+        return {}
+    rows = [{'s': i.subject_kind, 'r': i.source_ref, 'k': photo} for i, photo in moved]
+    await session.execute(REPOINT_SQL, {'project': project, 'source': source, 'rows': rows})
+    return {
+        (i.subject_kind, i.source_ref): replace(i, photo_key=photo, fields={}, op_id=None)
+        for i, photo in moved
     }
 
 

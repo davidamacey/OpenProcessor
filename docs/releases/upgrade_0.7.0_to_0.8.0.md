@@ -597,7 +597,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | The plate policy becomes the privacy row, every display action `show` | A | revision `0082_privacy_and_video_reads`. `tests/db/test_migration_0082.py` | None |
 | The word search reads every text of a photo, plate lines included | A | revision `0086_copy_text_searchable` remakes the affected search documents. `tests/db/test_migration_0086.py` | Optional: lines a 0.7.0 plate purge deleted come back only when the photo's text is read again (reprocess the `ocr` scope) |
 | Jobs that were queued or paused at the upgrade | A | their rows keep their kind (renamed by `0076` where needed) and resume (`auto_resume`) | Let long jobs finish first, as for any upgrade |
-| The columns and the settings key that held the old server name are renamed (`served_name`, `served_version`, `image_model`, `text_model`, `model_residency`), with the same keys in stored job records | A | revision `0108_served_names`. `tests/db/test_migration_0108_served_names.py` (pending the wave run) | None |
+| The columns and the settings key that held the old server name are renamed (`served_name`, `served_version`, `image_model`, `text_model`, `model_residency`), with the same keys in stored job records | A | revision `0110_served_names`. `tests/db/test_migration_0110_served_names.py` (pending the wave run) | None |
 | Models gain the columns `purpose` and `source_sha256` | A | revision `0107_model_purpose`; the upgrade moves the data | None |
 | A restore point taken by 0.7.0 | A by design | the restore checks the dump's revision is in the chain, restores it and runs the revisions up to the head (`src/services/backup/dump_restore.py`); no test restores a 0.7.0 dump yet (proposed) | None |
 | Revisions `0098_drop_unused_schema` and `0099_drop_unbuilt_research` drop `upgrade_runs`, unused columns and the research tables and columns no feature was built on (calibrations, backend validations, evaluation runs, cluster naming and loop preset columns, `cluster_memberships.state`) | A | applied by `db-migrate`; the downgrade adds the columns back empty | None |
@@ -610,6 +610,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | Names that carried the old model server's name: request fields `triton_name` and `triton_model` are `served_name` and `served_model`; response fields `triton_status`, `triton_loaded`, `triton_unloaded`, `unloaded_from_triton` are `frame_engine_status`, `frame_engine_loaded`, `frame_engine_unloaded`, `unloaded_from_frame_engine`; the health key and the backend value `triton` are `frame_engine` | C | an old request field or backend value answers 422 naming the new one (`tests/test_renamed_request_fields.py`) | A script or monitor of your own uses the new names |
 | Error codes `triton_name_invalid`, `triton_name_reserved_separator`, `triton_unreachable`, `triton_deadline_exceeded`, `triton_unavailable` are `served_name_invalid`, `served_name_reserved_separator`, `frame_engine_unreachable`, `frame_engine_deadline_exceeded`, `engine_unavailable` | C | | A client that branches on a code uses the new one |
 | The bake-off flag `--triton-model` is `--served-model`; a profile key `triton_model` is `served_model` | C | | Rename it in your own commands and profiles |
+| The engine metric `op_frame_engine_triton_call_errors_total` is `op_frame_engine_model_call_errors_total` (same labels) | C | | A dashboard or alert of your own reads the new name |
 | Identity text is plate text on the wire: routes under `/plate_text/` and `/library/photos/{image_id}/plate_text`, fields `plate_text*`, error codes `plate_text_*`, export option `include_plate_text`, job kinds `library_plates` and `plate_text_purge` | C | the old routes answer 404 and the old fields 422 | A script or client of your own uses the new names |
 | Request fields that are gone answer 422: `formats` of model upload and export, `embedded_nms` of a model test, `fp16` of promote, `output` of an ingest detector, `clustering` of the ingest policy, `run_on_ingest` of an open-vocabulary set, `embedding.mode` `lazy` and `none` | C | refused with the field named | Drop the field (the processing choice replaces the policy switches) |
 | `GET /models/status` loses `triton_trt` and `triton_trt_end2end` and gains `served` | C | — | A monitor that read the old fields reads `served` |
@@ -624,7 +625,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 
 | Change | Class | Step and test | Your action |
 |---|---|---|---|
-| A phone app of 0.7.0 against a 0.8.0 server | A | every route the 0.7.0 phone app calls is served by 0.8.0 and the fields it reads are kept (checked against `contracts/openapi/`); its device report lacks the new pass fields, which default to an idle pass (revision `0083_phone_pass_progress`) | None. The "uploading N of M" status needs the 0.8.0 app |
+| A phone app of 0.7.0 against a 0.8.0 server | C | the 0.7.0 app refuses an answer with a field it does not know, and 0.8.0 adds fields to three answers it reads: the phone config (`hint_kinds`), the verify answer (`reason`, `recheck_after_s`, the result `processing`) and the answer to its device report. It cannot connect and it backs up nothing; what it stored on the phone and in the library stays | Update the app on every phone after the server; the phone stays connected |
 | A phone app of 0.8.0 against a 0.7.0 server | C | 0.7.0 refuses the new fields of the device report (unknown fields are refused) and the app cannot read the server's phone list | Upgrade the server first, then the phone apps |
 | Paired phones and their tokens | A | the device rows are kept; `0083` adds columns with defaults | None |
 
@@ -652,8 +653,8 @@ What you may have to do:
 - **Detectors you uploaded or promoted in 0.7.0** are converted by the upgrade. Only a model whose source file is gone
   is named in the install summary: upload it again, or promote the run again with `"overwrite": true`;
   `./setup-openprocessor.sh --repair` retries.
-- **Upgrade the server before the phone apps.** A 0.7.0 phone app keeps working with a 0.8.0 server; a 0.8.0 phone
-  app cannot report to a 0.7.0 server.
+- **Update the phone apps right after the server.** A 0.7.0 phone app backs up nothing to a 0.8.0 server, and a 0.8.0
+  phone app cannot report to a 0.7.0 server. The phones stay connected and the next backup sends what is missing.
 - **Models.** The default detector is YOLO26, every model loads when a task needs it (a small card pauses a few
   seconds when tasks alternate), plate reading is off unless your install already holds a plate detector, and the
   upgrade builds every engine once for your card: about an hour for the full set, and a later repair or reinstall

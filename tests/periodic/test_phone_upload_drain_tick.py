@@ -33,6 +33,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         'started': [],
         'deleted': [],
         'asked': [],
+        'retried': [],
+        'given_up': set(),
     }
 
     @asynccontextmanager
@@ -53,6 +55,13 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state['deleted'].append((project_id, before))
         return 0
 
+    async def retry_given_up(_session: Any, project_id: uuid.UUID, before: dt.datetime) -> int:
+        state['retried'].append((project_id, before))
+        if project_id not in state['given_up']:
+            return 0
+        state['open'].add(project_id)
+        return 1
+
     async def start(project_id: uuid.UUID, kind: str, key: str, **_kw: Any) -> bool:
         if project_id in state['busy']:
             return False
@@ -69,6 +78,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(tick, 'project_tx', scope)
     monkeypatch.setattr(tick.uploads, 'has_open', has_open)
     monkeypatch.setattr(tick.uploads, 'delete_failed_orphans', delete_failed_orphans)
+    monkeypatch.setattr(tick.uploads, 'retry_given_up', retry_given_up)
     monkeypatch.setattr(tick, 'start_job_or_busy', start)
     monkeypatch.setattr(tick, 'for_each_project', each)
     return state
@@ -131,3 +141,18 @@ async def test_the_refusals_of_no_device_older_than_thirty_days_are_deleted_in_e
     await tick.tick(now=NOW)
     cutoff = dt.datetime.fromtimestamp(NOW, dt.UTC) - dt.timedelta(days=30)
     assert world['deleted'] == [(one.id, cutoff), (two.id, cutoff)]
+
+
+@pytest.mark.asyncio
+async def test_a_photo_the_server_gave_up_on_is_tried_again_after_a_day_with_no_phone_asking(
+    world: dict[str, Any],
+) -> None:
+    one = project(1)
+    world['projects'].append(one)
+    world['given_up'].add(one.id)
+    await tick.tick(now=NOW)
+    day = dt.datetime.fromtimestamp(NOW, dt.UTC) - dt.timedelta(days=1)
+    assert world['retried'] == [(one.id, day)]
+    assert [project_id for project_id, _, _ in world['started']] == [one.id], (
+        'the same tick starts the drain'
+    )

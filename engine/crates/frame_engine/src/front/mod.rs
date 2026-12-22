@@ -1,6 +1,6 @@
 //! The KServe v2 gRPC front of protocol version 1 (`frame_engine/front.py`), on tonic.
 //!
-//! It answers the five calls the API's Triton client makes: `ModelInfer` (unary, one image) and
+//! It answers the five calls the API's KServe v2 client makes: `ModelInfer` (unary, one image) and
 //! `ServerLive`, `ServerReady`, `ModelReady` and `ModelMetadata` for the model `frame_engine`;
 //! every other call is `UNIMPLEMENTED` (`build.rs` leaves the rest out of the router).
 //!

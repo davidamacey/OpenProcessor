@@ -78,7 +78,7 @@ async def get_ingest_service(
         class_ensurer=ensure_detector_classes,
         frame_engine=get_frame_engine_pool(),
         recipe=recipe,
-        suppression=await model_suppression.stored_for(
+        suppression=await model_suppression.for_plan(
             [p.detector_model for p in profiles.detectors]
         ),
     )

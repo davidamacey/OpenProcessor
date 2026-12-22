@@ -133,10 +133,9 @@ def _train_with_oom_backoff(
 def _export_onnx(spec: JobSpec, model: Any, best_pt: Path) -> None:
     """Export ``best.onnx`` next to ``best.pt`` for the promote path.
 
-    ``POST {api_prefix}/train/promote/{job_id}`` copies this ONNX into the
-    Triton model repo and lets Triton's TensorRT execution accelerator JIT the
-    engine (rather than shipping a pre-built plan), so ``dynamic=True`` +
-    ``simplify=True`` is the right shape. The head comes from the checkpoint:
+    ``POST {api_prefix}/train/promote/{job_id}`` reads the head from this ONNX
+    before it converts ``best.pt`` for the frame engine
+    (``src/services/training/model_promote.py``). The head comes from the checkpoint:
     :func:`src.domain.model_families.export_kwargs` selects the NMS-free
     one-to-one head, or embeds NMS for any other head, so the ONNX ends in the
     ``[batch, 300, 6]`` tensor promote requires. No ``half``: FP32 is the

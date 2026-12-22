@@ -1,7 +1,7 @@
 //! The repository calls of the front (plan 6.4), as methods of [`Front`] the service trait
 //! delegates to: each asks the [`ModelRepository`](crate::repository::ModelRepository) the front
-//! was built with and answers `UNIMPLEMENTED` when it has none. Triton's explicit model control
-//! (<https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_management.md>).
+//! was built with and answers `UNIMPLEMENTED` when it has none. The semantics are explicit model
+//! control (<https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_management.md>).
 
 use std::sync::Arc;
 

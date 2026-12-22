@@ -1,6 +1,6 @@
-//! Rows-aware batching and the per-call delay (plan 06 L1, plan 05 L-a; Triton `batcher.md`:
+//! Rows-aware batching and the per-call delay (plan 06 L1, plan 05 L-a):
 //! a request's batch dimension counts toward the batch, and the delay timer starts at the oldest
-//! request).
+//! request.
 //!
 //! The fairness cases at the end are the starvation proof: photos and videos share the ingest class
 //! and take turns by fairness key whichever of them floods the model.

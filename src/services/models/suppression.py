@@ -12,26 +12,22 @@ import asyncio
 import json
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
 from src.config.model_repo import model_repo_dir
 from src.db.repos import model_suppression as repo
 from src.db.session import async_session_factory, deployment_tx
-from src.domain.suppression import MAX_DET, SuppressionSettings, refuse_unusable
+from src.domain.suppression import MAX_DET, TOPK_DEFAULT_CONF, SuppressionSettings, refuse_unusable
 from src.schemas.model_suppression import ModelSuppression, SuppressionValues
 from src.services.models.model_folder import MANIFEST_FILE, existing_versions
 from src.services.models.model_repository import checked_model_name, resolve_load_dir
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
-
-TOPK_DEFAULT_CONF: Final = 0.25
-"""The floor of a head with no suppression when nothing says another: Ultralytics' predict default. Its rows
-come with near-zero scores that no caller wants."""
 
 
 class ModelHeadError(LookupError):
@@ -178,33 +174,55 @@ async def replace(
 
 
 async def stored_for(models: Sequence[str]) -> dict[str, SuppressionSettings]:
-    """:func:`stored` on a session of its own, for a job that has none: the settings an ingest plan carries.
-
-    Each model's stored settings are held against its head here, when the plan is built: a model that was
-    replaced by one with no suppression (a YOLO26 where a YOLO11 was) must not send its old ``iou`` to an engine
-    that refuses it on every photo.
-
-    Raises:
-        SuppressionRefusedError: stored ``iou`` or ``agnostic`` for a model whose head has no suppression.
-    """
+    """:func:`stored` on a session of its own, for a job that has none."""
     async with async_session_factory()() as session:
-        found = await stored(session, models)
-    await refuse_stored_unusable(found)
-    return found
+        return await stored(session, models)
 
 
-async def refuse_stored_unusable(found: dict[str, SuppressionSettings]) -> None:
-    """Hold each model's stored settings against its head.
+async def for_plan(
+    models: Sequence[str], *, floor: float | None = None
+) -> dict[str, SuppressionSettings]:
+    """What the plan of a job (an ingest, a dataset import, the region stage) asks the engine for, per model:
+    :func:`over_heads` of the stored settings, the same values ``/detect`` runs with.
+
+    Raises:
+        SuppressionRefusedError: see :func:`over_heads`.
+    """
+    return await over_heads(models, await stored_for(models), floor=floor)
+
+
+async def over_heads(
+    models: Sequence[str],
+    found: Mapping[str, SuppressionSettings],
+    *,
+    floor: float | None = None,
+) -> dict[str, SuppressionSettings]:
+    """The settings ``found`` holds for each of ``models``, over the model's own (:attr:`ModelHead.defaults`: a
+    head with no suppression has a default floor, so its near-zero rows are not all stored). ``floor`` is the
+    floor of the caller's own profile, which such a head takes in place of the default. A model with no
+    manifest keeps what is stored: a model that is not served is the engine's refusal to name, not this one's.
+
+    The stored settings are held against the head here, when the plan is built: a model that was replaced by one
+    with no suppression (a YOLO26 where a YOLO11 was) must not send its old ``iou`` to an engine that refuses
+    it on every photo.
 
     Raises:
         SuppressionRefusedError: stored ``iou`` or ``agnostic`` for a model whose head has no suppression.
     """
-    for model, settings in found.items():
+    out: dict[str, SuppressionSettings] = {}
+    for model in dict.fromkeys(models):
+        mine = found.get(model)
         try:
             head = await head_of(model)
         except ModelHeadError:
-            continue  # a model that is not served is the engine's refusal to name, not this check's
-        refuse_unusable(settings, model=model, has_nms=head.has_nms)
+            if mine is not None:
+                out[model] = mine
+            continue
+        mine = mine or SuppressionSettings()
+        refuse_unusable(mine, model=model, has_nms=head.has_nms)
+        own = SuppressionSettings(conf=None if head.has_nms else floor).over(head.defaults)
+        out[model] = mine.over(own)
+    return out
 
 
 async def for_request(
