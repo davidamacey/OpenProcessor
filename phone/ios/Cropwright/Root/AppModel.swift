@@ -263,13 +263,10 @@ final class AppModel {
     guard leaving == nil else { return }
     leaving = .signingOut
     defer { leaving = nil }
-    if !force { await center.shutDown() }
-    if let server, let slug = librarySlug, let secret = environment.secrets.read(SecretAccount.deviceKey), !force {
+    if !force {
+      await center.shutDown()
       do {
-        try await environment.directory.forgetDevice(
-          server: server, secret: secret, library: slug, deviceID: deviceID, keepKey: false)
-      } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
-        // The server already forgot this device or the key: nothing left to forget there.
+        try await endKey(library: librarySlug)
       } catch {
         signOutIssue = Self.sentence(for: error)
         resumeBackup()
@@ -310,8 +307,9 @@ final class AppModel {
     do {
       try await environment.directory.forgetDevice(
         server: server, secret: secret, library: slug, deviceID: deviceID, keepKey: true)
-    } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
-      // The server already forgot this device: nothing left to forget there.
+    } catch PhoneError.Refused {
+      // No row left, or an archived or read-only library that refuses before the forget runs: the phone still leaves.
+      // Its one key covers every library, so it is kept.
     } catch {
       changeLibraryIssue = Self.sentence(for: error)
       resumeBackup()

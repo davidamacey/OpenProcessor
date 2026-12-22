@@ -52,10 +52,11 @@ struct LibraryChoiceView: View {
     .navigationTitle("Library")
     .toolbar {
       ToolbarItem(placement: .topBarTrailing) {
-        Button("Sign out", role: .destructive) { Task { await model.signOut(force: true) } }
+        Button("Sign out", role: .destructive) { Task { await model.signOut() } }
           .accessibilityIdentifier("library.signout")
       }
     }
+    .signOutFailedAlert(model)
     .leavingProgress(model.leaving)
   }
 }

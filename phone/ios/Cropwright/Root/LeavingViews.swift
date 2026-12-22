@@ -10,7 +10,7 @@ extension View {
       Button("Sign out anyway", role: .destructive) { Task { await model.signOut(force: true) } }
       Button("Stay signed in", role: .cancel) { model.signOutIssue = nil }
     } message: {
-      Text(verbatim: model.signOutIssue ?? "")
+      Text(verbatim: model.signOutMessage ?? "")
     }
   }
 

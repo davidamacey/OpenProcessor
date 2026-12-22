@@ -91,6 +91,101 @@ import Testing
     #expect(await eventually { controller.phase == .finished && uploader.keys.count >= 2 }, "it goes on by itself")
   }
 
+  @Test func signingOutFromTheLibraryPickerEndsTheKey() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    await rig.model.changeLibrary()
+
+    await rig.model.signOut()
+
+    #expect(rig.directory.revoked == [StubLaunch.seededSecret], "no device row is left, the key still is")
+    #expect(rig.model.phase == .connect)
+  }
+
+  @Test func signingOutAfterALostAnswerStillEndsTheKey() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    // The library forgot this iPhone and kept the key, but the answer never arrived: the next ask finds no row.
+    rig.directory.forget = .failure(
+      PhoneError.Refused(status: 404, code: "device_not_found", message: "This phone is not registered."))
+
+    await rig.model.signOut()
+
+    #expect(rig.directory.revoked == [StubLaunch.seededSecret])
+    #expect(rig.model.phase == .connect)
+  }
+
+  @Test func aKeyThatCouldNotBeEndedIsSaidBeforeSigningOut() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    await rig.model.changeLibrary()
+    rig.directory.revoke = .failure(PhoneError.Offline(message: "No route to host."))
+
+    await rig.model.signOut()
+
+    #expect(rig.model.phase == .chooseLibrary)
+    #expect(rig.model.signOutIssue == "No route to host.")
+    #expect(rig.secrets.read(SecretAccount.deviceKey) != nil)
+
+    await rig.model.signOut(force: true)
+    #expect(rig.model.phase == .connect)
+  }
+
+  @Test func aKeyTheServerAlreadyEndedSignsOut() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    await rig.model.changeLibrary()
+    rig.directory.revoke = .failure(
+      PhoneError.Refused(status: 401, code: "credential_refused", message: "This key was revoked."))
+
+    await rig.model.signOut()
+
+    #expect(rig.model.phase == .connect)
+    #expect(rig.model.signOutIssue == nil)
+  }
+
+  @Test func aLibraryThatRefusesTheForgetStillEndsTheKey() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    // An archived or read-only library refuses before the forget runs, so the key is still live.
+    rig.directory.forget = .failure(
+      PhoneError.Refused(status: 409, code: "project_read_only", message: "This library is read only."))
+
+    await rig.model.signOut()
+
+    #expect(rig.directory.revoked == [StubLaunch.seededSecret])
+    #expect(rig.model.phase == .connect)
+  }
+
+  @Test func aSignOutThatFailedSaysTheKeyStaysActive() async {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    rig.directory.forget = .failure(PhoneError.Offline(message: "No route to host."))
+
+    await rig.model.signOut()
+
+    #expect(rig.model.signOutMessage?.hasPrefix("No route to host.") == true)
+    #expect(rig.model.signOutMessage?.contains("API keys") == true, "where the key can be removed")
+  }
+
+  @Test func aLibraryThatRefusesTheForgetIsStillLeftWithTheKey() async throws {
+    let rig = ModelRig()
+    await inLibrary(rig)
+    let old = rig.model.environment.paths.data(for: "family")
+    try FileManager.default.createDirectory(at: old, withIntermediateDirectories: true)
+    // An archived or read-only library refuses before the forget runs, every time.
+    rig.directory.forget = .failure(
+      PhoneError.Refused(status: 409, code: "project_archived", message: "This library is archived."))
+
+    await rig.model.changeLibrary()
+
+    #expect(rig.model.phase == .chooseLibrary)
+    #expect(rig.model.changeLibraryIssue == nil)
+    #expect(rig.secrets.read(SecretAccount.deviceKey) != nil, "one key covers all libraries")
+    #expect(rig.directory.revoked.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: old.path), "the queue here is cleared")
+  }
+
   private func sayOfTheOldLibrary(_ rig: ModelRig) {
     let tracker = StatusTracker(defaults: rig.defaults)
     tracker.finished(at: Date())

@@ -11,6 +11,8 @@ protocol ServerDirectory {
   /// The library forgets this iPhone, and the server ends its key unless `keepKey` (the phone moves to another
   /// library; only the phone's own key may ask to keep it).
   func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws
+  /// The device key ends itself, for a phone that has no row left to forget in any library.
+  func revokeOwnKey(server: URL, secret: String) async throws
   /// Whose account and which library the scanned pairing code joins.
   func pairingPreview(server: URL, code: String) async throws -> PairingPreview
   /// Ask to join under `deviceName`; `challenge` is the S256 challenge of the verifier kept for `pairingToken`.
@@ -65,6 +67,10 @@ struct HTTPServerDirectory: ServerDirectory {
   func forgetDevice(server: URL, secret: String, library: String, deviceID: String, keepKey: Bool) async throws {
     _ = try await directory(server, secret: secret).forgetDevice(
       library: library, deviceId: deviceID, keepKey: keepKey, cancel: CancelToken())
+  }
+
+  func revokeOwnKey(server: URL, secret: String) async throws {
+    try await directory(server, secret: secret).revokeOwnKey(cancel: CancelToken())
   }
 
   func pairingPreview(server: URL, code: String) async throws -> PairingPreview {

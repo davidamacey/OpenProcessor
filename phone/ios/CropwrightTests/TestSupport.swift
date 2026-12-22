@@ -22,6 +22,8 @@ final class FakeDirectory: ServerDirectory {
     AuthStatus(setupNeeded: false, methods: [.init(label: "Password", offered: true, reason: nil)]))
   var libraries: Result<[Library], Error> = .success([FakeDirectory.library])
   var forget: Result<Void, Error> = .success(())
+  /// What ending the phone's own key, with no device row to forget, answers.
+  var revoke: Result<Void, Error> = .success(())
   private(set) var forgotten: [String] = []
   /// The secrets the server ended: a forget revokes the phone's own key, as the server does.
   private(set) var revoked: Set<String> = []
@@ -63,6 +65,12 @@ final class FakeDirectory: ServerDirectory {
     forgotten.append(deviceID)
     try forget.get()
     if !keepKey { revoked.insert(secret) }
+  }
+
+  func revokeOwnKey(server: URL, secret: String) async throws {
+    try refuseRevoked(secret)
+    try revoke.get()
+    revoked.insert(secret)
   }
 
   private func refuseRevoked(_ secret: String) throws {

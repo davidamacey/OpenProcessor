@@ -15,6 +15,39 @@ extension AppModel {
     return made
   }
 
+  /// What the alert of a failed sign-out says: why, and what signing out anyway leaves behind.
+  var signOutMessage: String? {
+    signOutIssue.map {
+      let left = String(
+        localized: """
+          If you sign out anyway, this iPhone's key stays active. You can remove it on your server's Account page \
+          under API keys.
+          """)
+      return $0 + "\n\n" + left
+    }
+  }
+
+  /// Ends this iPhone's key: by having `library` forget it and, when there is no row to forget (no library chosen,
+  /// or it was forgotten already), by the key ending itself. A refusal of the key (401) means it has ended.
+  func endKey(library: String?) async throws {
+    guard let server, let secret = environment.secrets.read(SecretAccount.deviceKey) else { return }
+    do {
+      if let library {
+        do {
+          try await environment.directory.forgetDevice(
+            server: server, secret: secret, library: library, deviceID: deviceID, keepKey: false)
+          return
+        } catch PhoneError.Refused(let status, _, _) where status != 401 {
+          // Refused before it ran, or no row here (404; an archived or read-only library answers 409): the key is
+          // still to be ended.
+        }
+      }
+      try await environment.directory.revokeOwnKey(server: server, secret: secret)
+    } catch PhoneError.Refused(let status, _, _) where status == 401 {
+      // Ended already.
+    }
+  }
+
   func seedStubStart() {
     guard let stub = environment.stub, stub.start != .connect,
       environment.secrets.read(SecretAccount.deviceKey) == nil

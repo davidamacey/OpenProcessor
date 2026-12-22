@@ -48,6 +48,10 @@ final class StubServerDirectory: ServerDirectory {
     try await step(.register)
   }
 
+  func revokeOwnKey(server: URL, secret: String) async throws {
+    try await step(.register)
+  }
+
   func pairingPreview(server: URL, code: String) async throws -> PairingPreview {
     try await step(.status)
     return PairingPreview(account: "Anna", library: "Family photos", project: StubLaunch.seededLibrary)
