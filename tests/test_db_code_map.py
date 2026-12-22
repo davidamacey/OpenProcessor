@@ -21,6 +21,11 @@ pytest_plugins = ['pytester']
         ('', False),
         ('not live and not db', False),
         ('db or native', False),
+        # true for a test with some of the other marks: neither none of them nor all of them
+        ('live and not live_serial', False),
+        ('live and live_serial and not live_s3 and not live_burn', False),
+        ('db or (live and not live_serial)', False),
+        ('db and not native', True),
     ],
 )
 def test_only_an_expression_that_needs_the_marker_leaves_files_out(

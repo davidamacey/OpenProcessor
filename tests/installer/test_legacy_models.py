@@ -204,7 +204,7 @@ def test_the_converted_models_get_their_tensorrt_engines_from_the_engines_step(
 
     assert done.returncode == 0, done.stderr
     calls = (tmp_path / 'dc.args').read_text().splitlines()
-    assert calls[1] == 'run --rm --no-deps -T frame-engine engines needed --all --model-dir /models'
+    assert calls[1] == 'run --rm -T frame-engine engines needed --all --model-dir /models'
     assert calls[2].startswith(
         'run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py'
     )

@@ -265,7 +265,9 @@ _ms_install_weights() { _ms_export python /app/export/install_weights.py --model
 # `--all` and not the start list: the start list is the library ingest set alone (model_start_list), and every other
 # installed model needs its engines for its first use; the engine leaves out a model whose weights are not installed
 # (the repository holds its config only).
-_ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models; }
+# With its dependency: a fresh install reaches this first, and only `volumes-init` makes the folder the
+# engine's volume mount reads.
+_ms_engines_needed() { dc run --rm -T frame-engine engines needed --all --model-dir /models; }
 
 # _ms_engines_build_from FILE: build the engines FILE lists (request lines of `engines needed`) on the engine's card;
 # the builder writes each engine next to its model (plan 09 section 4.3). MODEL_SETUP_ENGINES_REBUILD=1 builds even
