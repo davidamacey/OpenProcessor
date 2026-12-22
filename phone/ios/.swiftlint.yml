@@ -3,6 +3,7 @@ included:
   - Cropwright
   - CropwrightTests
   - CropwrightUITests
+  - CropwrightGate
 excluded:
   - Generated
 line_length:

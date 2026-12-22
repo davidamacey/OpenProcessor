@@ -60,6 +60,22 @@ ensure_core() {
     fi
 }
 
+# name_failures <results dir>: one line per failed test: its class, its name and what it said.
+name_failures() {
+    python3 -I - "$1" << 'PY'
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+
+for file in sorted(pathlib.Path(sys.argv[1]).glob("*.xml")):
+    for case in ET.parse(file).iter("testcase"):
+        for bad in [*case.findall("failure"), *case.findall("error")]:
+            lines = (bad.text or bad.get("message") or "").strip().splitlines()
+            own = [line.strip() for line in lines if f"{case.get('classname')}." in line][:1]
+            print(f"  FAILED {case.get('classname')}.{case.get('name')}: {' '.join(lines[:1] + own)[:400]}")
+PY
+}
+
 # summarise <label> <results dir>: counts from the JUnit XML files; fails unless something ran, nothing failed
 # and nothing was skipped (a skipped test is a test that did not prove anything).
 summarise() {
@@ -76,6 +92,7 @@ summarise() {
         skipped=$((skipped + ${s:-0}))
     done
     echo "$label: total $total, failed $failed, skipped $skipped" | tee -a "$OP_RESULTS_DIR/summary.txt"
+    [[ $failed -eq 0 ]] || name_failures "$dir" | tee -a "$OP_RESULTS_DIR/summary.txt"
     [[ $total -gt 0 && $failed -eq 0 && $skipped -eq 0 ]]
 }
 

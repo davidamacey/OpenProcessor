@@ -143,6 +143,32 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID).uitests
         GENERATE_INFOPLIST_FILE: YES
+  # The live gate against a real server (scripts/gate_e2e.sh): the pairing inside the app, the walk outside it. In a
+  # scheme of their own, because without a server they have nothing to prove.
+  CropwrightGateHosted:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - CropwrightGate/Hosted
+    dependencies:
+      - target: Cropwright
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID).gatehosted
+        GENERATE_INFOPLIST_FILE: YES
+  CropwrightGateWalk:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - CropwrightGate/Walk
+    dependencies:
+      - target: Cropwright
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(CROPWRIGHT_BUNDLE_ID).gatewalk
+        GENERATE_INFOPLIST_FILE: YES
+        # The walk deletes, edits and favorites photos as the Photos app would.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: The gate changes the simulator's photos.
 schemes:
   # The app's scheme runs the unit tests (fast); the UI tests have a scheme of their own.
   Cropwright:
@@ -161,4 +187,15 @@ schemes:
     test:
       targets:
         - CropwrightUITests
+      gatherCoverageData: false
+  CropwrightGate:
+    build:
+      targets:
+        Cropwright: all
+        CropwrightGateHosted: [test]
+        CropwrightGateWalk: [test]
+    test:
+      targets:
+        - CropwrightGateHosted
+        - CropwrightGateWalk
       gatherCoverageData: false

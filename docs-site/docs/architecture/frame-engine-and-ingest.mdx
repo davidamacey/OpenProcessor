@@ -253,7 +253,7 @@ an attempt**; a `Retry-After` can lengthen the wait.
 
 ```bash
 # Offline: geometry, budget, transport, settings, branches (no GPU, no Docker)
-cd native && cargo test -p frame_engine
+cd engine && cargo test -p frame_engine
 # Ingest flow: tests/curation/ (unit); database tier: make test-db
 # GPU parity against a running engine (docker/test/README.md): -m gpu
 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
