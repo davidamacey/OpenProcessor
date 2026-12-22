@@ -88,7 +88,8 @@ def _calendar(conn: Any, project: uuid.UUID) -> None:
     conn.execute(
         'INSERT INTO calendar_events (project_id, source_key, external_id, summary, time_zone, event_type, '
         'status, visibility, updated_at, start_at, end_at, start_date, recurrence, description) '
-        "SELECT %(p)s, s.source_key, 'e' || g, 'entry ' || g, 'UTC', 'default', 'confirmed', 'default', now(), "
+        "SELECT %(p)s, s.source_key, 'e' || g, 'entry ' || g, 'UTC', "
+        "CASE WHEN g %% 100 = 0 THEN 'birthday' ELSE 'default' END, 'confirmed', 'default', now(), "
         "now() - g * interval '1 hour', now() - g * interval '1 hour' + interval '30 minutes', "
         "(now() - g * interval '1 hour')::date, CASE WHEN g %% 500 = 0 THEN ARRAY['RRULE:FREQ=DAILY'] END, CASE WHEN g %% 50 = 0 THEN 'described' END "
         'FROM (SELECT source_key FROM calendar_sources WHERE project_id = %(p)s ORDER BY 1 LIMIT 1) s, '
