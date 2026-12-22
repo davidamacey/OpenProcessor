@@ -29,6 +29,7 @@ from src.services.curation.dataset_import.prepare import (
     mapping_from_dict,
     mapping_to_dict,
 )
+from src.services.curation.dataset_import.report import ImportReport
 from src.services.curation.dataset_import.scan import ScanEntry, scan_dataset, source_sha
 from src.services.curation.dataset_import.status import BACKPRESSURE_STAGE
 from src.services.models.model_wait import (
@@ -46,7 +47,6 @@ if TYPE_CHECKING:
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.options import DatasetImportRequest
     from src.services.curation.dataset_import.paths import PathGuard
-    from src.services.curation.dataset_import.report import ImportReport
 
 logger = get_logger(__name__)
 
@@ -236,13 +236,21 @@ async def run_import_job(
     last = -1
     started = asyncio.get_running_loop().time()
     start_done = done
-    await job.progress(
-        done,
-        total,
-        'running',
-        _counters(report, chunks=chunks_done, total=total, rate=0.0),
-        force=True,
-    )
+
+    async def show(so_far: ImportReport, reached: int, *, force: bool = False) -> None:
+        elapsed = max(asyncio.get_running_loop().time() - started, 1e-6)
+        rate = round((reached - start_done) / elapsed, 3)
+        counters = _counters(so_far, chunks=chunks_done, total=total, rate=rate)
+        await job.progress(reached, total, 'running', counters, force=force)
+
+    async def after_image(chunk_so_far: ImportReport, finished: int) -> None:
+        # called per photo: the job context writes at most once per PROGRESS_MIN_INTERVAL_S
+        so_far = ImportReport()
+        so_far.add(report)
+        so_far.add(chunk_so_far)
+        await show(so_far, done + finished)
+
+    await show(report, done, force=True)
     while True:
         if job.cancelled():
             outcome.cancelled = True
@@ -263,6 +271,7 @@ async def run_import_job(
                     ctx,
                     [by_key[c.key] for c in batch],
                     {c.key: c.prior for c in batch},
+                    after_image=after_image,
                 ),
                 job,
                 done=done,
@@ -306,15 +315,8 @@ async def run_import_job(
         report.add(chunk_report)
         done += len(batch)
         chunks_done += 1
-        elapsed = max(asyncio.get_running_loop().time() - started, 1e-6)
-        rate = round((done - start_done) / elapsed, 3)
         await ledger.save_report(report, issues=outcome.issues)
-        await job.progress(
-            done,
-            total,
-            'running',
-            _counters(report, chunks=chunks_done, total=total, rate=rate),
-        )
+        await show(report, done)
         if ctx.after_chunk is not None:
             await ctx.after_chunk(number)
 

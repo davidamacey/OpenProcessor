@@ -19,7 +19,7 @@ timeline", "Music and slideshow renders", "Events and trips".
 | Calendar matches | `GET {L}/calendar/events`, `GET {L}/calendar/matches`, `POST .../matches/{match_id}/accept`, `.../reject`, `PUT {L}/calendar/events/{calendar_event_id}/person` |
 | Holidays | `GET {L}/holidays` |
 | Memories | `GET {L}/memories`; `POST {L}/memories/build`; `POST {L}/memories/from_prompt`; `GET`/`PATCH {L}/memories/{memory_id}`; `POST {L}/memories/{memory_id}/photos/remove`; `POST {L}/memories/{memory_id}/ready`; `POST {L}/memories/{memory_id}/refresh`; `GET {L}/featured` |
-| Slideshow | `GET`/`PUT {L}/memories/{memory_id}/timeline`; `GET {L}/memories/{memory_id}/music/suggested`; `POST {L}/memories/{memory_id}/renders`; `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` |
+| Slideshow | `GET`/`PUT {L}/memories/{memory_id}/timeline`; `GET {L}/memories/{memory_id}/music/suggested`; `GET`/`POST {L}/memories/{memory_id}/renders`; `GET {L}/renders/{render_id}`, `GET {L}/renders/{render_id}/file` |
 | Today | `GET {L}/today`; `POST {L}/memories/{memory_id}/opened` (204); `POST {L}/photos/viewed` (1 to 200 ids, 204) |
 | Calendar albums | `GET`/`POST {L}/calendar/albums`; `POST {L}/calendar/albums/{smart_album_id}/save`, `.../dismiss`; photos by hand: `POST {L}/smart_albums/{smart_album_id}/photos`, `.../photos/remove`, `GET .../candidates`, `PATCH .../mode` (`sync` or `add_only`) |
 | Memory photos | `POST {L}/memories/{memory_id}/photos` (add), `GET {L}/memories/{memory_id}/candidates` |

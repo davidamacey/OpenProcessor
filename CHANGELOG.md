@@ -156,6 +156,10 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A video with no picture says why on its tile.** A video's picture is chosen by video analysis, so with analysis off its tile showed only a faint mark. The reason now stands on the tile ("No preview: not analyzed", "Waiting to be analyzed"), where a touch screen shows it too.
+- **A refused CalDAV server says why.** A server on the home network was refused with "this address cannot be used" and nothing more. The answer now gives the reason (a private network, plain http, a name that does not resolve) and the rule: a CalDAV server needs a public https address.
+- **A dataset import shows its progress photo by photo.** The bar moved only when a whole chunk was done, so an import looked stuck at 0 for minutes. It now moves about once a second.
+- **A finished memory video is found from any device.** Only the browser tab that started a video could show it again. The memory's page now asks the server (`GET {L}/memories/{memory_id}/renders`) and offers Watch video when one is finished, also where new videos are switched off.
 - **The Models screen and the capabilities page name the right card on a host with several.** The frame engine reports the card it opened (`op_frame_engine_card_memory_bytes`, by NVML UUID); the host's card number was compared with each container's own numbering, so an engine off card 0 read "not known" for ever or named another card.
 - **The Android app says why a backup is waiting when the network goes away.** Android stops a running backup and holds it until the network is back; the Backup tab went on saying "Backing up" the whole time. It now says "No network" or "Waiting for Wi-Fi".
 - **A backup the phone's system stops half way loses no favorite and no folder.** Android ends an app without warning when it needs memory; the favorites and folders of the photos sent in that run were kept only in memory and never reached the library. They are now on the phone's disk before the first photo is sent.

@@ -16,6 +16,7 @@ const api = {
   refreshMemory: vi.fn(),
   removeMemoryPhotos: vi.fn(),
   addMemoryPhotos: vi.fn(),
+  listMemoryRenders: vi.fn(),
 };
 vi.mock('$lib/api_libraryMemories', () => ({
   getMemory: (...a: unknown[]) => api.getMemory(...a),
@@ -27,6 +28,7 @@ vi.mock('$lib/api_libraryMemories', () => ({
   refreshMemory: (...a: unknown[]) => api.refreshMemory(...a),
   removeMemoryPhotos: (...a: unknown[]) => api.removeMemoryPhotos(...a),
   addMemoryPhotos: (...a: unknown[]) => api.addMemoryPhotos(...a),
+  listMemoryRenders: (...a: unknown[]) => api.listMemoryRenders(...a),
   getCandidates: vi.fn(),
 }));
 const getCapabilities = vi.fn();
@@ -100,11 +102,12 @@ const timeline = () => ({
 const byId = (el: HTMLElement, id: string) =>
   el.querySelector<HTMLButtonElement>(`[data-testid="${id}"]`);
 
-function open(over: Record<string, unknown> = {}) {
+function open(over: Record<string, unknown> = {}, renders: object[] = []) {
   api.getMemory.mockResolvedValue(memory(over));
   api.getTimeline.mockResolvedValue(timeline());
   api.listMusic.mockResolvedValue({ tracks: [] });
   api.getSuggestedMusic.mockResolvedValue({ track: null });
+  api.listMemoryRenders.mockResolvedValue({ renders });
   return mountUi(MemoryPage, { memoryId: 'm1' });
 }
 
@@ -137,6 +140,32 @@ describe('the memory page', () => {
     expect(
       el.querySelector('[data-testid="memory-render-off"]')!.textContent!.trim(),
     ).toBe(words);
+  });
+
+  it('offers a finished video the server holds, also where new ones cannot be made', async () => {
+    getCapabilities.mockResolvedValue(
+      testCapabilities({
+        features: [
+          feature({
+            name: 'slideshow_render',
+            available: false,
+            reason: 'tier_off',
+            words: 'Off',
+          }),
+        ],
+      }),
+    );
+    const el = open({}, [{ status: 'failed' }, { status: 'done' }]);
+    await settle();
+    expect(api.listMemoryRenders.mock.calls[0]![0]).toBe('m1');
+    expect(byId(el, 'memory-render')!.textContent).toContain('Watch video');
+    expect(byId(el, 'memory-render')!.disabled).toBe(false);
+  });
+
+  it('offers to make a video when none is finished', async () => {
+    const el = open({}, [{ status: 'stale' }]);
+    await settle();
+    expect(byId(el, 'memory-render')!.textContent).toContain('Make video');
   });
 
   it('goes back to the list by the same back link an album page has', async () => {

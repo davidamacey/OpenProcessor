@@ -46,11 +46,13 @@ FetchCode = Literal['calendar_url_denied', 'ics_unreachable', 'ics_too_large']
 
 
 class FetchError(Exception):
-    """The link cannot be fetched; ``code`` is the word the answer or ``last_error`` carries."""
+    """The link cannot be fetched; ``code`` is the word the answer or ``last_error`` carries, ``why`` the
+    reason alone when :func:`check_url` refused the address."""
 
-    def __init__(self, code: FetchCode, message: str) -> None:
+    def __init__(self, code: FetchCode, message: str, why: str = '') -> None:
         super().__init__(message)
         self.code = code
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ for _name in ('httpx', 'httpcore'):
 
 
 def _denied(why: str) -> FetchError:
-    return FetchError('calendar_url_denied', f'this link cannot be used: {why}')
+    return FetchError('calendar_url_denied', f'this link cannot be used: {why}', why)
 
 
 def _all_public(probe: str, addresses: tuple[str, ...] | None) -> bool:
@@ -111,7 +113,7 @@ def check_url(url: str) -> Checked:
         raise _denied('it is not a plain web address')
     parts = urlsplit(text)
     if parts.scheme != 'https':
-        raise _denied('it must be an https address (a secret link is not sent over plain http)')
+        raise _denied('it must be an https address (nothing secret is sent over plain http)')
     if '@' in parts.netloc:
         raise _denied('it must not carry a user name or password')
     probe = strip_userinfo(text)
@@ -123,7 +125,8 @@ def check_url(url: str) -> Checked:
     if url_denial(probe, addresses=addresses) is not None:
         raise _denied('it points at a service of this deployment or a reserved address')
     if addresses is not None and not addresses:
-        raise FetchError('ics_unreachable', 'the name in this link does not resolve')
+        why = 'its name does not resolve'
+        raise FetchError('ics_unreachable', 'the name in this link does not resolve', why)
     if not _all_public(probe, addresses):
         raise _denied('it points at this machine or a private network')
     return Checked(text, addresses)

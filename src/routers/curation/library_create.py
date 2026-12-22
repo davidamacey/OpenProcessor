@@ -31,6 +31,7 @@ from src.schemas.curation.library_create import (
     MemoryFromPromptRequest,
     MemoryPatch,
     MemoryPhotosRemoveRequest,
+    MemoryRenders,
     MusicSuggested,
     MusicTrack,
     MusicTracks,
@@ -337,6 +338,19 @@ async def start_render(
     404 for a memory the library does not hold, 422 when none of its photos may be shown now, 409
     `feature_off` (the message says what to install) when slideshow videos are off on this server."""
     return await renders.start(session, current_project_id(), memory_id, body)
+
+
+@router.get(
+    '/library/memories/{memory_id}/renders',
+    response_model=MemoryRenders,
+    tags=[MUSIC_TAG],
+    dependencies=LIBRARY,
+)
+async def list_memory_renders(session: DbSessionDep, memory_id: str) -> MemoryRenders:
+    """The videos made of the memory, newest first (at most 20), so a finished one is found from any
+    device. Each reads as `GET {L}/renders/{render_id}` serves it now, with its `preset` and the `job_id`
+    that made it. 404 for a memory the library does not hold."""
+    return await renders.of_memory(session, current_project_id(), memory_id)
 
 
 @router.get(

@@ -21,6 +21,7 @@ import type {
   MusicTrack,
   MusicTrackUpload,
   MusicTracks,
+  MemoryRenders,
   Render,
   RenderRequest,
   RenderStarted,
@@ -219,6 +220,18 @@ export function startRender(
     headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
+}
+
+/** `GET {L}/memories/{memory_id}/renders`: the videos made of a memory, newest first. */
+export function listMemoryRenders(
+  memoryId: string,
+  signal?: AbortSignal,
+): Promise<MemoryRenders> {
+  return apiFetch<MemoryRenders>(
+    `${scoped()}/library/memories/${id(memoryId)}/renders`,
+    {},
+    signal,
+  );
 }
 
 /** `GET {L}/renders/{render_id}` */

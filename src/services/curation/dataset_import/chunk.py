@@ -39,6 +39,8 @@ from src.services.curation.proposal_merge import count_disagreements
 
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.item_labels import ItemPlan
@@ -422,16 +424,23 @@ async def _skipped(
 
 
 async def import_chunk(
-    ctx: ImportContext, entries: list[ScanEntry], priors: dict[str, dict[str, Any] | None]
+    ctx: ImportContext,
+    entries: list[ScanEntry],
+    priors: dict[str, dict[str, Any] | None],
+    *,
+    after_image: Callable[[ImportReport, int], Awaitable[None]] | None = None,
 ) -> ImportReport:
     """Import one chunk of claimed images; returns its report. ``priors`` maps an image's
-    ``rel_path`` to the write-ahead row an earlier attempt left on it."""
+    ``rel_path`` to the write-ahead row an earlier attempt left on it; ``after_image`` is awaited after
+    each image with the chunk's report so far and how many of its images are done."""
     total = ImportReport()
     if ctx.source_format == 'openprocessor_export':
         ctx.stem_resolutions = await resolve_stems(entries)
     ctx.added_to_existing.clear()
-    for entry in entries:
+    for finished, entry in enumerate(entries, start=1):
         total.add(await _import_one(ctx, entry, priors.get(entry.rel_path)))
+        if after_image is not None:
+            await after_image(total, finished)
     if ctx.enqueue_pending is not None and ctx.added_to_existing:
         await ctx.enqueue_pending(sorted(ctx.added_to_existing))
     return total

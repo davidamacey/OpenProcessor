@@ -160,7 +160,7 @@ async def test_an_import_refused_by_the_space_stops_at_once_and_fails_with_the_w
 ) -> None:
     attempts: list[str] = []
 
-    async def refuse(_ctx: Any, entries: list[Any], _prior: Any) -> Any:
+    async def refuse(_ctx: Any, entries: list[Any], _prior: Any, **_: Any) -> Any:
         attempts.append(entries[0].rel_path)
         raise _refusal()
 

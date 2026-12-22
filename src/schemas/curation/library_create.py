@@ -857,6 +857,23 @@ class Render(LibraryResponse):
     created_at: str
 
 
+class MemoryRender(Render):
+    """One render in ``GET {L}/memories/{memory_id}/renders``."""
+
+    model_config = example(**sample(Render), preset='landscape_1080p', job_id=JOB_ID)
+
+    preset: RenderPreset
+    job_id: str | None = Field(description='The job that made it; null once the job is gone.')
+
+
+class MemoryRenders(LibraryResponse):
+    """``GET {L}/memories/{memory_id}/renders``."""
+
+    model_config = example(renders=[sample(MemoryRender)])
+
+    renders: list[MemoryRender] = Field(description='Newest first, at most 20.')
+
+
 class RenderStaleDetail(LibraryResponse):
     """The `detail` of `410 render_stale` on the render file route."""
 

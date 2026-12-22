@@ -81,7 +81,7 @@ async def test_a_chunk_met_while_the_models_load_is_imported_again_and_no_chunk_
 ) -> None:
     calls: list[int] = []
 
-    async def import_chunk(_ctx: Any, entries: list[Any], _prior: Any) -> ImportReport:
+    async def import_chunk(_ctx: Any, entries: list[Any], _prior: Any, **_: Any) -> ImportReport:
         calls.append(len(entries))
         if len(calls) <= 2:
             raise EngineUnavailableError('the image engine is not ready; retry later')
@@ -102,7 +102,7 @@ async def test_a_chunk_met_while_the_models_load_is_imported_again_and_no_chunk_
 async def test_a_missing_model_ends_the_import_at_once_with_its_stable_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def import_chunk(*_a: Any) -> ImportReport:
+    async def import_chunk(*_a: Any, **_: Any) -> ImportReport:
         raise EngineUnavailableError('the image engine is not ready; retry later')
 
     monkeypatch.setattr(runner, 'import_chunk', import_chunk)
@@ -121,7 +121,7 @@ async def test_a_chunk_with_a_real_error_still_fails_as_a_chunk(
 ) -> None:
     calls = 0
 
-    async def import_chunk(*_a: Any) -> ImportReport:
+    async def import_chunk(*_a: Any, **_: Any) -> ImportReport:
         nonlocal calls
         calls += 1
         raise RuntimeError('boom')

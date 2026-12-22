@@ -186,7 +186,7 @@ def format_duration(seconds: float) -> str:
 
 
 ANALYSIS_TILE_WORDS: Final[dict[str, str]] = {
-    'off': 'Not analyzed',
+    'off': 'No preview: not analyzed',
     'waiting': 'Waiting to be analyzed',
     'analysing': 'Analyzing',
     'refused': 'Could not be analyzed',

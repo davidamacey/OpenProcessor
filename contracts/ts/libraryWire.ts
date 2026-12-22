@@ -2787,6 +2787,22 @@ export interface MemoryPhotosRemoveRequest {
   image_ids: string[];
 }
 
+export interface MemoryRender {
+  render_id: string;
+  status: string;
+  duration_s: number | null;
+  size_bytes: number | null;
+  file_url: string | null;
+  encoder: string | null;
+  created_at: string;
+  preset: string;
+  job_id: string | null;
+}
+
+export interface MemoryRenders {
+  renders: MemoryRender[];
+}
+
 export interface MemoryTimeline {
   timeline: TimelineDocument;
   beats: number[];
