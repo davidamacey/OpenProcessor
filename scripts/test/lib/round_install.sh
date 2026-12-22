@@ -198,7 +198,10 @@ done"
     # compose up failed on the checkout's missing secrets/tls). 0.8.0 drops it itself (setup-openprocessor.sh).
     # The workspace tiers with a VLM and the trainer: the upgrade keeps an install's tiers, and the acceptance run after it
     # labels with the VLM and trains (vlm_label, train, promote). Every service on the 0.7.0 card, before and after the upgrade.
-    stepn prepare 10800 env -u OP_SECRETS_DIR scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
+    # The 0.7.0 installer leaves VLM_REASONING_PARSER unset, and its compose default is a parser the Qwen catalog
+    # model cannot load, so that install's VLM never serves. Set empty (documented in its env.template) it does;
+    # the upgrade then writes the key from the 0.8.0 catalog.
+    stepn prepare 10800 env -u OP_SECRETS_DIR VLM_REASONING_PARSER= scripts/release/acceptance_run.sh --upgrade-from v0.7.0 --prepare-only \
         --install-dir "$(INST_DIR v070)" --project-name op-r3-v070 --models-dir "$(INST_DIR v070)/models" \
         --old-install-args "$(_v070_old_args)" \
         --base-url "$(v070_url)" --project r3-up --images-dir data/samples/coco_va --report "$OUT/acceptance-v070-prepare.json"
