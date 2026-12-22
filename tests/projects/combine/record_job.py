@@ -15,7 +15,7 @@ from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role
 from src.services.curation.dataset_import.mapping import MapTarget
-from src.services.projects.combine import record_copy, source, vector_copy
+from src.services.projects.combine import record_copy, region_seed, source, vector_copy
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.record.human import open_operation
 
@@ -126,7 +126,12 @@ class Job:
             dedup_iou=0.9,
             holdout=self.holdout,
             texts_admitted=True,
+            region_parents=await self._region_parents(),
         )
+
+    async def _region_parents(self) -> tuple[str, ...] | None:
+        with self.world.bound(self.target_slug):
+            return await region_seed.region_parents()
 
     async def _vector_plan(self) -> Any:
         """The plan the switch builds: the target's live primary space of each source kind."""

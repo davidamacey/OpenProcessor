@@ -30,7 +30,7 @@ from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.next_steps import recluster_items
 from src.services.curation.plate_text_gate import texts_admitted
-from src.services.projects.combine import holdout, record_copy
+from src.services.projects.combine import holdout, record_copy, region_seed
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.projects.combine.models import CombineRequest
 from src.services.projects.combine.source import read_page
@@ -227,6 +227,7 @@ async def _run(
         dedup_iou=plan.request.dedup_iou,
         holdout=plan.request.holdout,
         texts_admitted=await _target_admits_texts(target),
+        region_parents=await region_seed.region_parents(),
     )
     plans = [await plan_space_copy(s, target) for s in sources]
     cancelled, counts = await _copy_all(ctx, plan, page_ctx, plans)

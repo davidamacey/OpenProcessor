@@ -39,7 +39,14 @@ from src.domain.item_geometry import crop_revision
 from src.services.curation.ingest_index import store_new_photos
 from src.services.events.publish import apublish_crops_created
 from src.services.near_duplicates.pending import enqueue_pending
-from src.services.projects.combine import item_copy, merge_copy, page_plan, region_copy, vector_copy
+from src.services.projects.combine import (
+    item_copy,
+    merge_copy,
+    page_plan,
+    region_copy,
+    region_seed,
+    vector_copy,
+)
 from src.services.projects.combine.storage import place_files, target_key
 from src.services.record.apply import apply
 from src.services.record.attach import FoundObject, attach
@@ -105,6 +112,8 @@ class PageContext:
     holdout: HoldoutMode
     texts_admitted: bool
     """Whether the target may store readings of plate text (its mode, read once per job)."""
+    region_parents: tuple[str, ...] | None
+    """:func:`~.region_seed.region_parents` of the target, read once per job."""
     containment: float = region_copy.DEFAULT_CONTAINMENT
 
 
@@ -251,6 +260,13 @@ class _Writer:
         await self._attach()
         await self._claims()
         await self._holdout_pass()
+        await region_seed.seed_copied(
+            self.session,
+            self.tid,
+            {self.keys[c.item.keys.crop_id]: c.item for c in self.copies},
+            parents=self.ctx.region_parents,
+            context=self.context,
+        )
         await self._rows()
         return PageResult(self.counts, self.claims)
 
