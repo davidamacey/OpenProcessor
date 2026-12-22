@@ -50,8 +50,9 @@ name through the ingest policy), and its `class_source` prefix stays `item` /
 ## Saving and activating
 
 Saving checks the shape only, so a profile may name a model that is not loaded yet.
-Activating checks the frame engine: the model must be loaded and ready and serve the outputs ingest
-reads (422 `validation_failed` with the reasons otherwise). `force` bypasses only a model server
+Activating checks the frame engine: the model must be installed and serve the outputs ingest
+reads (422 `validation_failed` with the reasons otherwise). A model that is not loaded passes; it
+loads with the first photo. `force` bypasses only a model server
 outage (`frame_engine_unreachable`).
 
 `GET .../ingest_profiles/active` names the active revision; `POST .../deactivate` returns

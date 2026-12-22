@@ -7,8 +7,9 @@ entries must serve the fused ``[300, 6]`` detection tensor ingest reads (an engi
 exported before that contract is refused with the export command): every detector answers fused rows, with
 the suppression inside the model's own program.
 The list holds 1 to ``OP_INGEST_MAX_DETECTORS`` entries, no served model name twice. ``force`` bypasses only a frame engine
-outage (``frame_engine_unreachable``, which may be stale); a model that is loaded but
-not ready or lacks the outputs is never bypassable.
+outage (``frame_engine_unreachable``, which may be stale); a model that cannot be loaded
+or lacks the outputs is never bypassable. A model that is installed and not loaded
+is servable: it loads on its first use, and the check itself loads nothing.
 """
 
 from __future__ import annotations
@@ -24,7 +25,10 @@ from src.config import get_curation_config
 from src.schemas.curation.config_common import ValidationReport
 from src.schemas.curation.ingest_profile import IngestProfileBody
 from src.services.config_store.pack_validation import NAME_RE, RESERVED_NAMES
+from src.services.config_store.profile_dependency_checks import declared_outputs
 from src.services.config_store.profile_issues import issue_builder
+from src.services.models.model_control import ModelControlService
+from src.services.models.model_readiness import installed_models
 
 
 if TYPE_CHECKING:
@@ -148,6 +152,32 @@ def _list_issues(body: IngestProfileBody) -> list[ValidationIssue]:
     return issues
 
 
+async def _output_shapes(pool: Any, model: str) -> dict[str, tuple[int, ...]]:
+    """The outputs a loaded model declares; the shape is read for :data:`FUSED_OUTPUT` only."""
+    names = await pool.get_model_output_names(model)
+    return {
+        name: await pool.get_model_output_shape(model, name) if name == FUSED_OUTPUT else ()
+        for name in names
+    }
+
+
+async def _unloaded_output_shapes(model: str) -> dict[str, tuple[int, ...]] | str:
+    """The outputs in the configuration of a model that is not loaded, or why it cannot be loaded.
+
+    A metadata call would load it, so the repository's own answers are read instead.
+
+    Raises:
+        UpstreamError: the engine cannot list its models.
+    """
+    control = ModelControlService()
+    index = await control.get_repository_index()
+    if model not in installed_models(index):
+        rows = [row for row in index if row.get('name') == model and row.get('version')]
+        return str(rows[-1].get('reason') or rows[-1].get('state')) if rows else 'not installed'
+    config = await control.get_model_config(model)
+    return 'its configuration cannot be read' if config is None else declared_outputs(config)
+
+
 async def _servable_issues(
     pool: Any, model: str, required: Sequence[str], field: str
 ) -> list[ValidationIssue]:
@@ -162,13 +192,11 @@ async def _servable_issues(
                 field=field,
             )
         ]
-    ready = readiness.ready
     try:
-        outputs = set(await pool.get_model_output_names(model)) if ready else set()
-        shape = (
-            await pool.get_model_output_shape(model, FUSED_OUTPUT)
-            if FUSED_OUTPUT in outputs
-            else None
+        outputs = (
+            await _output_shapes(pool, model)
+            if readiness.ready
+            else await _unloaded_output_shapes(model)
         )
     except (InferenceServerException, OSError, TimeoutError, RuntimeError) as exc:
         return [
@@ -179,12 +207,12 @@ async def _servable_issues(
                 field=field,
             )
         ]
-    if not ready:
+    if isinstance(outputs, str):
         return [
             _issue(
                 'detector_model_not_ready',
                 'error',
-                f'{model!r} is not loaded and ready on the frame engine',
+                f'{model!r} is not loaded and cannot be loaded: {outputs}',
                 field=field,
             )
         ]
@@ -198,6 +226,7 @@ async def _servable_issues(
                 field=field,
             )
         ]
+    shape = outputs.get(FUSED_OUTPUT)
     if shape is not None and not is_fused_shape(shape):
         return [
             _issue(

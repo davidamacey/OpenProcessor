@@ -86,6 +86,7 @@ async def validate_profile(
             profile,
             frame_engine_reachable=frame_engine_reachable,
             states=states,
+            installed=installed,
             for_activation=for_activation,
             project_slug=project_slug,
             get_model_config=get_model_config or control.get_model_config,

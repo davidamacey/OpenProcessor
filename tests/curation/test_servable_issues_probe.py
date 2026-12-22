@@ -14,6 +14,8 @@ from curation._ingest_profile_world import Pool
 from src.clients import frame_engine
 from src.clients.model_adapters import FUSED_OUTPUT
 from src.services.config_store.ingest_profile_validation import _servable_issues
+from src.services.models.model_control import ModelControlService
+from src.utils.upstream_errors import UpstreamError
 
 
 class _Flaky(Pool):
@@ -47,6 +49,14 @@ def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', instant)
 
 
+@pytest.fixture
+def control(monkeypatch: pytest.MonkeyPatch) -> Pool:
+    """The engine's repository answers of the unloaded-model path."""
+    world = Pool()
+    world.serve_control(monkeypatch)
+    return world
+
+
 async def _issues(pool: Any) -> list[str]:
     found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
     return [i.code for i in found]
@@ -69,10 +79,39 @@ async def test_a_probe_never_delivered_is_frame_engine_unreachable_not_not_ready
 
 
 @pytest.mark.asyncio
-async def test_an_answer_of_not_ready_is_reported_and_not_retried() -> None:
+async def test_an_answer_of_not_ready_is_reported_and_not_retried(
+    control: Pool,
+) -> None:
     pool = _Flaky(failures=0, answer=False)
-    assert await _issues(pool) == ['detector_model_not_ready']
+    control.ready['birds'] = False
+    found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
+    assert [i.code for i in found] == ['detector_model_not_ready']
+    assert 'failed to load: bad plan' in found[0].message
     assert pool.channels == [0]
+
+
+@pytest.mark.asyncio
+async def test_a_model_the_engine_does_not_list_is_not_ready(control: Pool) -> None:
+    del control
+    assert await _issues(_Flaky(failures=0, answer=False)) == ['detector_model_not_ready']
+
+
+@pytest.mark.asyncio
+async def test_an_unloaded_model_is_servable(control: Pool) -> None:
+    control.ready['birds'] = False
+    control.reasons['birds'] = 'unloaded'
+    assert await _issues(_Flaky(failures=0, answer=False)) == []
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_cannot_list_its_models_is_frame_engine_unreachable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def down(_self: object) -> list[dict[str, str]]:
+        raise UpstreamError('frame_engine', 'engine_unavailable')
+
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', down)
+    assert await _issues(_Flaky(failures=0, answer=False)) == ['frame_engine_unreachable']
 
 
 @pytest.mark.asyncio

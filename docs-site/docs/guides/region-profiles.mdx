@@ -113,7 +113,7 @@ unreachable or not-ready dependencies are errors instead of warnings. The respon
 | `segmenter_prompt_empty` | error if sole leg, else warning | Empty prompt |
 | `segmenter_prompt_too_long`, `..._too_many_phrases`, `..._multiline` | error | Over the prompt limits |
 | `detector_model_not_found` | error | Model not in the model repository |
-| `detector_model_not_ready` | warning, error for activation; bypassable | Model not READY |
+| `detector_model_not_ready` | warning, error for activation; bypassable | The model cannot be loaded (its last load failed). A model that is only unloaded passes and loads on first use |
 | `detector_model_unusable` | warning on save, error for activation | The model has no `output0` tensor (for example a YOLO end-to-end model), so every item would end `no_region_box` |
 | `detector_model_not_shared`, `detector_model_other_project`, `detector_model_classes_unmapped` | error, warning | Model belongs to another project and is not shared / is shared / has classes with no name match here |
 | `frame_engine_unreachable`, `segmenter_unreachable`, `ocr_model_not_ready` | warning, error for activation; bypassable | Dependency down |

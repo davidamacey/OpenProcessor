@@ -33,6 +33,7 @@ from src.config.env import env_str
 from src.config.project_context import current_project_id
 from src.db.repos.records import get_project_state, modify_project_state
 from src.db.session import project_tx
+from src.services.models.model_readiness import installed_models
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -174,7 +175,8 @@ async def check_region_dependencies(
         else:
             states = _model_state_map(repo_index)
             frame_engine_state = states.get(model)
-            ready = frame_engine_state == 'READY'
+            # a model that is not loaded loads on the worker's next call: only one that cannot load stalls it
+            ready = frame_engine_state == 'READY' or model in installed_models(repo_index)
             if ready:
                 tracked.pop(model, None)
                 results.append(
@@ -183,7 +185,9 @@ async def check_region_dependencies(
                         model=model,
                         ready=True,
                         unavailable_since=None,
-                        detail='READY',
+                        detail='READY'
+                        if frame_engine_state == 'READY'
+                        else 'loads on its next use',
                     )
                 )
             else:
