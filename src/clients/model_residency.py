@@ -157,15 +157,14 @@ def ensure_loaded_sync(
 async def _ready_after_failed_load(control: EngineControl, model_name: str) -> bool:
     """Whether a load the engine refused left the model READY: another caller's load won, or is still
     LOADING (the registry refuses a second load of a model that is loading), which is waited for
-    until ``LOAD_WAIT_S`` has passed in all."""
+    until ``LOAD_WAIT_S`` has passed in all. One index read per turn answers both questions, so a model
+    cannot turn READY between two reads and be taken for neither."""
     deadline = time.monotonic() + LOAD_WAIT_S
     while True:
-        if await control.is_ready(model_name):
+        states = {row['state'] for row in await control.index() if row['name'] == model_name}
+        if 'READY' in states:
             return True
-        loading = any(
-            row['name'] == model_name and row['state'] == 'LOADING' for row in await control.index()
-        )
-        if not loading or time.monotonic() >= deadline:
+        if 'LOADING' not in states or time.monotonic() >= deadline:
             return False
         await asyncio.sleep(LOADING_POLL_S)
 

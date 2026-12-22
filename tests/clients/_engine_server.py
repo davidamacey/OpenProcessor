@@ -85,6 +85,8 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self.load_error: dict[str, tuple[grpc.StatusCode, str]] = {}
         self.load_takes_s = 0.0
         self.ready_delay_s = 0.0
+        #: a model named here turns READY on the n-th index read from now, just before it is answered
+        self.ready_on_index: dict[str, int] = {}
         self.infers: list[service_pb2.ModelInferRequest] = []
         #: rows returned for a model's first output, ``[rows, *shape]`` or ``[*shape]`` repeated per row
         self.results: dict[str, np.ndarray] = {}
@@ -107,6 +109,12 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
     @override
     def RepositoryIndex(self, request: Any, context: Any) -> Any:
         self._note('index', '')
+        with self.lock:
+            for name in list(self.ready_on_index):
+                self.ready_on_index[name] -= 1
+                if self.ready_on_index[name] <= 0:
+                    del self.ready_on_index[name]
+                    self.states[name] = 'READY'
         rows = [
             service_pb2.RepositoryIndexResponse.ModelIndex(
                 name=name,
