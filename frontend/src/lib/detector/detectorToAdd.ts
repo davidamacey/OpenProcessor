@@ -13,3 +13,10 @@ const query = (detector: string | null | undefined): '' | `?${string}` =>
 export function ingestPolicyHref(detector: string, slug: string): string {
   return projectHref(`/settings/ingest-policy${query(detector)}`, slug);
 }
+
+/** One ingest profile's editor under the active project. */
+export function ingestProfileHref(name: string, detector?: string | null): string {
+  return projectHref(
+    `/settings/ingest-profiles/${encodeURIComponent(name)}${query(detector)}`,
+  );
+}

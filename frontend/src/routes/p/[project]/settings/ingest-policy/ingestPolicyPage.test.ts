@@ -8,6 +8,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import IngestPolicyPage from './+page.svelte';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
+import { visit } from '$lib/test/pageState.svelte';
+import { goto } from '$app/navigation';
+
+vi.mock('$app/state', () => import('$lib/test/pageState.svelte'));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -47,7 +52,12 @@ let instance: ReturnType<typeof mount> | null = null;
 
 const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
+let profiles: Record<string, unknown>[];
+
 beforeEach(() => {
+  profiles = [];
+  visit('/p/default/settings/ingest-policy');
+  vi.mocked(goto).mockReset();
   requests = [];
   previewGate = null;
   putResponse = () => json({ ...POLICY, revision: 5, unknown_names: [] });
@@ -67,6 +77,13 @@ beforeEach(() => {
       }
       if (u.endsWith('/ingest/policy') && method === 'PUT') return putResponse();
       if (u.endsWith('/ingest/policy')) return json(POLICY);
+      if (u.endsWith('/ingest_profiles')) {
+        return json({
+          profiles,
+          active: { name: 'yolo-primary', revision: 3 },
+          config_revision: 9,
+        });
+      }
       if (u.endsWith('/ingest_profiles/active')) {
         return json({
           axis: 'ingest_profile',
@@ -282,5 +299,53 @@ describe('ingest policy page', () => {
       problem,
       'input size must be 640',
     ]);
+  });
+});
+
+describe('ingest policy page opened with a detector to add', () => {
+  const profile = (over: Record<string, unknown> = {}) => ({
+    name: 'yolo-primary',
+    source: 'stored',
+    read_only: false,
+    revision: 3,
+    etag: 'a',
+    models: ['yolo'],
+    models_heading: 'Detector',
+    active: true,
+    ...over,
+  });
+
+  it('goes on to the editor of the active profile with the detector', async () => {
+    profiles = [profile()];
+    visit('/p/default/settings/ingest-policy?detector=widgets_v1');
+    await mountPage();
+    await vi.waitFor(() =>
+      expect(goto).toHaveBeenCalledWith(
+        '/p/default/settings/ingest-profiles/yolo-primary?detector=widgets_v1',
+        { replaceState: true },
+      ),
+    );
+  });
+
+  it('stays, with the hint, when the active profile cannot be edited', async () => {
+    profiles = [profile({ read_only: true })];
+    visit('/p/default/settings/ingest-policy?detector=widgets_v1');
+    await mountPage();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q('ingest-profile-detector-hint')).not.toBeNull();
+    });
+    expect(goto).not.toHaveBeenCalled();
+  });
+
+  it('without a detector nothing moves', async () => {
+    profiles = [profile()];
+    await mountPage();
+    await vi.waitFor(() => {
+      flushSync();
+      expect(q('ingest-profile-list')).not.toBeNull();
+    });
+    expect(goto).not.toHaveBeenCalled();
+    expect(q('ingest-profile-detector-hint')).toBeNull();
   });
 });
