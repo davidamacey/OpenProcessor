@@ -53,6 +53,19 @@ def test_three_pause_and_resume_cycles_then_the_fourth_claim_runs(pg, engine) ->
     assert outcomes == [('paused',)] * 3 + [(None,)]
 
 
+def test_a_pause_that_was_taken_back_is_not_written(pg, engine) -> None:
+    project = make_project(pg)
+    job = start(engine, project)
+    running = claim(engine, project, job.id)
+    with project_session(engine, project) as session:
+        repo.request_pause(session, job.id, running.job.fencing_token, 'user')
+        assert repo.withdraw_pause(session, job.id) is not None
+        assert repo.pause_running(session, job.id, running.job.fencing_token) is None
+        kept = repo.pause_running(session, job.id, running.job.fencing_token, 'audit')
+    assert kept is not None
+    assert (kept.status, kept.pause_reason) == ('paused', 'audit')
+
+
 def test_yields_never_spend_an_attempt(pg, engine) -> None:
     project = make_project(pg)
     job = start(engine, project)
