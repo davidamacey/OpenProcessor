@@ -75,6 +75,11 @@ final class PhoneGateSteps: PhoneGateCase {
     reveal(resume, in: app)
     resume.tap()
     expect(element(app, "backup.pause").waitForExistence(timeout: 30), "Pause backup")
+    putThePhoneAway()
+    app = open("Backup")
+    expect(element(app, "backup.left").waitForExistence(timeout: 60), "the counts")
+    expect(!element(app, "backup.paused").exists, "still resumed after a launch")
+    reveal(element(app, "backup.pause"), in: app)
   }
 
   // MARK: Browsing
@@ -284,7 +289,13 @@ final class PhoneGateSteps: PhoneGateCase {
     reveal(row, in: app)
     row.tap()
     expect(app.tabBars.buttons["Backup"].waitForExistence(timeout: 60), "the tabs")
-    // The person puts the phone away. Killed in the first second or two, the app asks for the library again.
+    putThePhoneAway()
+  }
+
+  /// The next act ends the app. iOS writes a setting to disk a moment after the app sets it, so an act that ends on a
+  /// changed setting goes to the Home Screen first, as a person does.
+  /// https://developer.apple.com/documentation/foundation/userdefaults
+  private func putThePhoneAway() {
     XCUIDevice.shared.press(.home)
     expect(springboard.wait(for: .runningForeground, timeout: 20), "the Home Screen")
     sleep(5)

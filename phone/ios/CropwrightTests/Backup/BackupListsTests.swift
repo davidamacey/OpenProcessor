@@ -60,6 +60,8 @@ import Testing
     #expect(BackupWords.left(left, of: none) == nil, "photos that were not listed are not called backed up")
     let held = BackupStatus(backedUp: 2, onServer: 0, waiting: 0, failed: 0)
     #expect(BackupWords.left(left, of: held) == "Everything is backed up")
+    #expect(BackupWords.emptyQueue(of: none) == "Nothing to back up yet", "the list behind Waiting")
+    #expect(BackupWords.emptyQueue(of: held) == "Everything is backed up")
   }
 
   @Test func aFailedFileSaysWhenItIsTriedAgainOnlyWhileThatIsAhead() {
