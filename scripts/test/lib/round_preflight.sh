@@ -42,6 +42,12 @@ pf_tool() {
     command -v "$tool" > /dev/null || pf_fail "$tool is not installed${*:+ (needed by: $*)}"
 }
 
+# The scan (build item `scan`) runs when images are needed, unless a kept --out already holds a passing one.
+pf_scan_can_run() {
+    pf_needed '^images$' || return 1
+    [[ ${ROUND_SCAN:-} == always || ! -e $OUT/.built/scan ]]
+}
+
 pf_tools() {
     local t
     for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
@@ -61,7 +67,7 @@ pf_tools() {
     pf_tool xvfb-run fe-e2e
     pf_tool node fe-unit fe-e2e release-checks
     pf_tool npm fe-unit fe-e2e release-checks
-    pf_needed '^images$' && pf_tool trivy
+    pf_scan_can_run && pf_tool trivy
     pf_tool exiftool rust-host-data py-host-data
     pf_tool setpriv rust-host-data py-host-data
     pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export
@@ -100,7 +106,8 @@ pf_inputs() {
     for name in "${INPUT_NAMES[@]}"; do
         [[ $name == OP_API_KEY ]] \
             && pf_fail "the inputs file sets OP_API_KEY: the round makes the owner key of each install itself (round_owner_key.py)"
-        pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
+        # the scan cache is written by the round: it need not exist yet
+        [[ $name == OP_R3_SCAN_CACHE ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
     done
     local tier need
     while IFS= read -r tier; do
