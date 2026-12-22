@@ -18,7 +18,12 @@ def test_engine_build_is_the_export_image_on_the_engines_card_with_a_writable_re
     assert not build.get('ports')
     volumes = [str(v) for v in build['volumes']]
     assert './models:/app/models' in volumes
-    assert any(v.endswith('/tensorrt_timing:/app/cache/tensorrt_timing') for v in volumes)
+    for service in ('engine-build', 'model-export-worker'):
+        mounts = [str(v) for v in services[service]['volumes']]
+        # what the builder keeps between runs: without a mount it goes with the container
+        for cache in ('tensorrt_timing', 'prepared', 'engines'):
+            want = f'${{OP_MODEL_CACHE_DIR:-./cache}}/{cache}:/app/cache/{cache}'
+            assert want in mounts, (service, cache)
     device = build['deploy']['resources']['reservations']['devices'][0]
     assert (
         device['device_ids']
