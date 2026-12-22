@@ -4,8 +4,8 @@
         [--gpu UUID_OR_INDEX] [--profile-json PROFILE.json] \\
         [--forbid-models pe_text_encoder,mobileclip2_s2_text_encoder]
 
-Reads three things: the engine's ``/metrics`` text, the engine process's host PID (``docker inspect -f
-'{{.State.Pid}}' NAME``, or ``--pid``), and ``nvidia-smi --query-compute-apps=pid,used_memory
+Reads three things: the engine's ``/metrics`` text, the engine process's host PID (the process of
+``docker top NAME`` that holds memory on the card, or ``--pid``), and ``nvidia-smi --query-compute-apps=pid,used_memory
 --format=csv,noheader,nounits [--id=GPU]``. The row holds the engine's own MiB, the card's MiB over all
 processes, the other processes by PID, every unlabelled ``op_frame_engine_*`` gauge (the frame pool's
 reserved and peak bytes among them), the ledger bytes by kind, the device bytes by model and the loaded
@@ -112,15 +112,27 @@ def _read_smi(gpu: str | None) -> str:
     ).stdout
 
 
-def _container_pid(name: str) -> int:
+def _container_pids(name: str) -> list[int]:
+    """Host PIDs of the container's processes. ``docker inspect``'s ``State.Pid`` is the init process of a
+    container with ``init: true`` (the frame engine's), not the engine."""
     out = subprocess.run(  # nosec B603 B607  argv list, docker from PATH
-        ['docker', 'inspect', '-f', '{{.State.Pid}}', name],
+        ['docker', 'top', name, '-eo', 'pid'],
         check=True,
         capture_output=True,
         text=True,
         timeout=_TIMEOUT_S,
     ).stdout
-    return int(out.strip())
+    return [int(line) for line in out.split()[1:]]
+
+
+def engine_pid(container: str, smi: dict[int, int]) -> int:
+    """The one process of the container that holds memory on the card."""
+    on_card = [pid for pid in _container_pids(container) if pid in smi]
+    if len(on_card) != 1:
+        raise ValueError(
+            f'{len(on_card)} processes of {container} hold memory on the card, not one'
+        )
+    return on_card[0]
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -129,7 +141,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     who = p.add_mutually_exclusive_group(required=True)
     who.add_argument(
-        '--container', help='engine container name (its host PID is read with docker inspect)'
+        '--container', help='engine container name (its host PID is read with docker top)'
     )
     who.add_argument('--pid', type=int, help='host PID of the engine process')
     p.add_argument('--metrics-url', required=True, help="the engine's /metrics URL")
@@ -149,10 +161,9 @@ def main(
 ) -> int:
     args = _parser().parse_args(argv)
     try:
-        pid = args.pid if args.pid is not None else _container_pid(args.container)
-        row = build_row(
-            parse_metrics(read_metrics(args.metrics_url)), parse_smi(read_smi(args.gpu)), pid
-        )
+        smi = parse_smi(read_smi(args.gpu))
+        pid = args.pid if args.pid is not None else engine_pid(args.container, smi)
+        row = build_row(parse_metrics(read_metrics(args.metrics_url)), smi, pid)
     except KeyError as e:
         print(f'engine process {e.args[0]} is not on the card in nvidia-smi', file=sys.stderr)
         return EXIT_UNUSABLE
