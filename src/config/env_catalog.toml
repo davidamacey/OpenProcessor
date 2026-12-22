@@ -5065,20 +5065,6 @@ image; unset, About reports the VERSION file and no build time.
 service = "api"
 
 [[setting]]
-name = "OP_CLUSTER_GPU_DEVICE"
-class = "B"
-group = "Developer, test and build"
-kind = "developer"
-default = "0"
-summary = "Host GPU index of the auto-label worker under make cluster-gpu."
-detail = """
-Host GPU index the auto-label worker gets under `make cluster-gpu`
-(deploy/compose/docker-compose.gpu-clustering.yml). cuML clustering needs a worker image with cuml + cupy;
-see docs/research/gpu_clustering.md.
-"""
-service = "compose"
-
-[[setting]]
 name = "OP_CURATION_PROJECT"
 class = "B"
 group = "Developer, test and build"

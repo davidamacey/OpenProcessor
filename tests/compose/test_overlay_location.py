@@ -16,16 +16,16 @@ if TYPE_CHECKING:
 
 
 OVERLAYS = {
-    'backup-nas', 'data-dir', 'dev', 'docs', 'gpu-arbiter', 'gpu-clustering', 'home-dev', 'home',
+    'backup-nas', 'data-dir', 'dev', 'docs', 'gpu-arbiter', 'home-dev', 'home',
     'pgbouncer', 'quarantine',
 }  # fmt: skip
 
 
-def test_compose_files_lists_the_base_and_all_ten_overlays() -> None:
+def test_compose_files_lists_the_base_and_every_overlay() -> None:
     found = compose_files()
     assert found[0] == REPO_ROOT / 'docker-compose.yml'
     assert {p.name for p in found[1:]} == {f'docker-compose.{n}.yml' for n in OVERLAYS}
-    assert len(found) == 11
+    assert len(found) == 1 + len(OVERLAYS)
     assert all(p.is_file() for p in found)
 
 

@@ -110,6 +110,7 @@ RETIRED_ENV: dict[str, str] = {
     ),
     # Settings that nothing read, or that only relabelled a number on screen: the one place that decides
     # each is code (the per-service GPU ids; the encoders' vector widths).
+    'OP_CLUSTER_GPU_DEVICE': f'{_REMOVED} clustering runs on the CPU; the GPU clustering overlay is gone',
     'GPU_ID': f'{_REMOVED} nothing read it; the per-service GPU ids (FRAME_ENGINE_GPU_ID and the others) place each service',
     **dict.fromkeys(
         ('OP_EMBEDDING_DIM', 'OP_ENCODER_EMBEDDING_DIM'),

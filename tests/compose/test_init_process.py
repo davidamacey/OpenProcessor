@@ -37,7 +37,6 @@ FILE_LISTS = (
         'deploy/compose/docker-compose.home-dev.yml',
     ),
     (BASE, 'deploy/compose/docker-compose.gpu-arbiter.yml'),
-    (BASE, 'deploy/compose/docker-compose.gpu-clustering.yml'),
     (BASE, 'deploy/compose/docker-compose.pgbouncer.yml'),
     (BASE, 'deploy/compose/docker-compose.docs.yml'),
 )

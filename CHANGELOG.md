@@ -190,6 +190,9 @@ This release moves the GPU work from NVIDIA Triton to a native Rust engine, whic
 
 ### Fixed
 
+- **Breaking: the GPU clustering overlay is gone.** `deploy/compose/docker-compose.gpu-clustering.yml`, `make
+  cluster-gpu`, `make cluster-cpu` and `OP_CLUSTER_GPU_DEVICE` configured a GPU path the clustering code no longer
+  has. The upgrade deletes the line from `.env`; a line left by hand is refused at start.
 - **The `model_memory_full` error names the models on the card.** Its `resident` list was always empty.
 - **Jobs a restore paused no longer stay paused** after its preparation was killed, or after the restore was
   undone.

@@ -18,16 +18,11 @@ BASE = ['docker-compose.yml']
 DEV = [*BASE, 'deploy/compose/docker-compose.dev.yml']
 ALL_PROFILES = ['curation', 'segmenter', 'vlm', 'training', 'monitoring']
 
-# (files, profiles): the Makefile's COMPOSE, cluster-gpu, cluster-cpu and
+# (files, profiles): the Makefile's COMPOSE and
 # DEV_COMPOSE variables and the CLI's DC_FILES, each with the profiles it enables.
 COMBINATIONS = {
     'base': (BASE, ALL_PROFILES),
     'dev': (DEV, ALL_PROFILES),
-    'cluster-gpu': ([*DEV, 'deploy/compose/docker-compose.gpu-clustering.yml'], ['curation']),
-    'cluster-gpu-all-profiles': (
-        [*DEV, 'deploy/compose/docker-compose.gpu-clustering.yml'],
-        ALL_PROFILES,
-    ),
     'dev-compose-arbiter': (
         [*DEV, 'deploy/compose/docker-compose.gpu-arbiter.yml'],
         ['curation', 'segmenter', 'vlm', 'training'],

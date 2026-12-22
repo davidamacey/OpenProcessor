@@ -1479,7 +1479,6 @@ Pin a real vLLM release tag; confirm it supports your model's multimodal (image)
 | `OP_BUILD_DATE` | unset | developer | api | Build time baked into the API image, shown by About. |
 | `OP_BUILD_SHA` | unset | developer | api | Commit baked into the API, trainer and evaluator images at build time. |
 | `OP_BUILD_VERSION` | unset | developer | api | Release baked into the API image; unset reports the VERSION file. |
-| `OP_CLUSTER_GPU_DEVICE` | `0` | developer | compose | Host GPU index of the auto-label worker under make cluster-gpu. |
 | `OP_CURATION_PROJECT` | `default` | developer | api | Project a worker or script binds; its --project default. |
 | `OP_DOCS_IMAGE` | `openprocessor-docs:local` | developer | compose | Image of the documentation site overlay. |
 | `OP_EVENT_API_URL` | unset | developer | workers | Where the detection worker posts region verification events; unset falls back to OP_API_BASE_URL. |
@@ -1537,10 +1536,6 @@ Baked into api / curation-trainer / curation-evaluator at BUILD time (docker-com
 **`OP_BUILD_VERSION`**
 
 The release and the build time About shows (`GET /curation/about`). The release script bakes both into the api image; unset, About reports the VERSION file and no build time.
-
-**`OP_CLUSTER_GPU_DEVICE`**
-
-Host GPU index the auto-label worker gets under `make cluster-gpu` (deploy/compose/docker-compose.gpu-clustering.yml). cuML clustering needs a worker image with cuml + cupy; see docs/research/gpu_clustering.md.
 
 **`OP_CURATION_PROJECT`**
 

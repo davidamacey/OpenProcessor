@@ -82,8 +82,6 @@ the `cluster_run` job body, `carry_over.py` keeps cluster identities across runs
 a partition to search, `assign.py` places a new item). The periodic task `op.periodic.cluster_refresh`
 starts a run when a project's pool has grown (`refresh_schedule.py` decides, under the `CLUSTER_REFRESH`
 advisory lock) and only if a `cluster` consumer refreshed its `worker_capabilities` row within a minute.
-The backend (UMAP and kNN on CPU, or cuML on GPU when VRAM allows) is probed per run in
-`src/services/curation/clustering/backend.py`; the GPU overlay is `deploy/compose/docker-compose.gpu-clustering.yml`.
 The **cluster-sampled auto-label loop** (`src/services/curation/assist_loop/`, worker
 `curation-assist-loop-worker`, queue `assist_loop`) labels cluster samples with the VLM, propagates,
 audits and can roll back; the older **auto-label run** is `src/services/curation/autolabel/` on queue

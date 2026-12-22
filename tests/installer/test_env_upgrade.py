@@ -190,6 +190,15 @@ def test_the_migrated_env_passes_the_python_guard(tmp_path: Path) -> None:
     assert 'clean' in done.stdout
 
 
+def test_the_gpu_clustering_setting_of_v070_is_deleted_by_the_upgrade(tmp_path: Path) -> None:
+    """0.7.0 passed it to the GPU clustering overlay, which is gone with the clustering code that used a GPU."""
+    env = tmp_path / '.env'
+    env.write_text('OP_CLUSTER_GPU_DEVICE=1\n')
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 2
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert _keys(env) == {}
+
+
 def test_the_old_env_is_kept_as_a_private_backup(tmp_path: Path) -> None:
     env = tmp_path / '.env'
     env.write_text(V070_ENV)

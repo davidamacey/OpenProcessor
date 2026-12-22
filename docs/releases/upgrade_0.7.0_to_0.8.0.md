@@ -133,7 +133,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | `OP_BUILD_DATE` | keep | unchanged |
 | `OP_BUILD_SHA` | keep | unchanged |
 | `OP_BUILD_VERSION` | keep | unchanged |
-| `OP_CLUSTER_GPU_DEVICE` | keep | unchanged |
+| `OP_CLUSTER_GPU_DEVICE` | drop | the line is deleted |
 | `OP_CLUSTER_REFRESH_INTERVAL_S` | keep | unchanged |
 | `OP_COMBINE_PAGE_SIZE` | keep | unchanged |
 | `OP_CONFIG_POLL_S` | keep | unchanged |
