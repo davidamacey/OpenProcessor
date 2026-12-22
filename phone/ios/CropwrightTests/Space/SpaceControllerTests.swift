@@ -232,4 +232,28 @@ import Testing
     let asked = try rig.rig.backup.deletedOnPhone(after: nil, limit: 10).items
     #expect(asked.map(\.localRef) == refs(["mine"]), "only what the person deleted")
   }
+
+  @Test func aDeletionTheAppWasKilledInIsSettledBeforeTheNextOne() async throws {
+    let rig = try await SpaceRig(["freed", "failed", "next", "mine"].map { .still($0, daysAgo: 35) })
+    let backup = rig.rig.backup
+    let phone = PhoneDeleter(backup: backup, scanner: rig.rig.controller.parts.scanner, deleter: rig.deleter)
+    let delete = { (identifier: String) in
+      try await phone.delete(refs([identifier]), proving: false) { _ = try backup.forget(localRefs: $0.gone) }
+    }
+    rig.deleter.fail(from: 0, deleting: true)
+    await #expect(throws: FakeDeleter.Failure.self) { try await delete("freed") }
+    rig.deleter.fail(from: 1)
+    await #expect(throws: FakeDeleter.Failure.self) { try await delete("failed") }
+    #expect(try backup.freeing() == refs(["failed"]), "the one that is gone is settled, with no backup pass between")
+    rig.deleter.fail(from: .max)
+    #expect(try await delete("next").deleted == refs(["next"]))
+    #expect(try backup.freeing().isEmpty)
+    rig.rig.library.remove("mine")
+    rig.rig.library.remove("failed")
+
+    await rig.pass()
+
+    let asked = try backup.deletedOnPhone(after: nil, limit: 10).items
+    #expect(Set(asked.map(\.localRef)) == Set(refs(["mine", "failed"])), "only what the person deleted")
+  }
 }

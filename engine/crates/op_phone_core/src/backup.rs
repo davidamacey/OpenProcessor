@@ -769,18 +769,40 @@ impl Backup {
         Ok(assets::deleted_on_phone(self.store().conn(), after, limit)?)
     }
 
-    /// The assets the shell is about to remove from the phone itself, to free space: `local_refs` replaces
-    /// the list of the call before, and an empty one says that it is done. An asset on the list that is
-    /// found gone is forgotten, not marked as deleted by the person, so an app that is killed before it
-    /// calls [`Self::forget`] never has the library's copy offered for the trash.
+    /// The assets the shell is about to remove from the phone itself, to free space; call it before the
+    /// system is asked. An asset on the list that is found gone is forgotten, not marked as deleted by the
+    /// person, so an app that is killed before it calls [`Self::forget`] never has the library's copy
+    /// offered for the trash.
     ///
     /// # Errors
     ///
     /// [`BackupError::Store`].
-    pub fn set_freeing(&self, local_refs: &[String]) -> Result<(), BackupError> {
+    pub fn start_freeing(&self, local_refs: &[String]) -> Result<(), BackupError> {
         Ok(self
             .store()
-            .write(|tx| assets::set_freeing(tx, local_refs))?)
+            .write(|tx| assets::start_freeing(tx, local_refs))?)
+    }
+
+    /// The assets the shell set out to remove whose end the core has not heard of: from the deletion under
+    /// way, or from one the app was killed in.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn freeing(&self) -> Result<Vec<String>, BackupError> {
+        Ok(assets::freeing(self.store().conn())?)
+    }
+
+    /// `still_here` is every asset of [`Self::freeing`] that the phone still lists: the others are
+    /// forgotten and the list is empty again.
+    ///
+    /// # Errors
+    ///
+    /// [`BackupError::Store`].
+    pub fn settle_freeing(&self, still_here: &[String]) -> Result<(), BackupError> {
+        Ok(self
+            .store()
+            .write(|tx| assets::settle_freeing(tx, still_here))?)
     }
 
     /// Forget assets the shell has acted on; returns how many resources.

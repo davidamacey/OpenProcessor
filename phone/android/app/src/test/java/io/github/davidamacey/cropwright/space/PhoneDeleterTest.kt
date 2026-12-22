@@ -22,7 +22,7 @@ import org.junit.Test
 class PhoneDeleterTest {
   private val items = (1L..1201L).map { photo(it) }
   private val refs = items.map { AssetRef.of(it) }
-  private val core: BackupInterface = mockk(relaxed = true)
+  private val core: BackupInterface = mockk(relaxed = true) { every { freeing() } returns emptyList() }
   private val batches = mutableListOf<PhoneDeletion>()
 
   private suspend fun TestScope.delete(
@@ -106,19 +106,38 @@ class PhoneDeleterTest {
   @Test
   fun theCoreKeepsTheBatchTheSystemIsAskedForAndLetsItGoAtTheEnd() =
     runTest {
-      var kept = emptyList<String>()
-      every { core.setFreeing(any()) } answers { kept = firstArg() }
-      val keptAtEachCall = mutableListOf<List<String>>()
+      val started = mutableListOf<List<String>>()
+      val settled = mutableListOf<List<String>>()
+      every { core.startFreeing(any()) } answers { started += firstArg<List<String>>() }
+      every { core.settleFreeing(any()) } answers { settled += firstArg<List<String>>() }
+      val startedAtEachCall = mutableListOf<List<String>>()
       val deleter =
         RecordingDeleter { batch ->
-          keptAtEachCall += kept
-          batch.map { AssetRef.of(it) }.toSet()
+          startedAtEachCall += started.last()
+          batch.map { AssetRef.of(it) }.toSet() - refs[3]
         }
 
       delete(FakeAssets(items), deleter, refs)
 
-      assertEquals(listOf(refs.subList(0, 500), refs.subList(500, 1000), refs.subList(1000, 1201)), keptAtEachCall)
-      assertEquals(emptyList<String>(), kept)
+      assertEquals(listOf(refs.subList(0, 500), refs.subList(500, 1000), refs.subList(1000, 1201)), startedAtEachCall)
+      assertEquals("the photo the system left in place", listOf(listOf(refs[3])), settled)
+    }
+
+  @Test
+  fun aDeletionTheAppWasKilledInIsSettledBeforeTheNextOne() =
+    runTest {
+      val order = mutableListOf<String>()
+      val freed = AssetRef.of(photo(9_998))
+      every { core.freeing() } returns listOf(freed, refs[1])
+      every { core.settleFreeing(any()) } answers { order += "settle ${firstArg<List<String>>()}" }
+      every { core.startFreeing(any()) } answers { order += "start ${firstArg<List<String>>()}" }
+
+      delete(FakeAssets(items.take(3)), RecordingDeleter(), refs.take(1))
+
+      assertEquals(
+        listOf("settle ${listOf(refs[1])}", "start ${refs.take(1)}", "settle ${emptyList<String>()}"),
+        order,
+      )
     }
 
   @Test

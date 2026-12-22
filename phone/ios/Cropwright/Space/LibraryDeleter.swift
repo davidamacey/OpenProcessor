@@ -98,12 +98,13 @@ struct PhoneDeleter: Sendable {
   /// With `proving`, each batch is proved by the server again right before the system is asked for it, and what was
   /// edited since stays. `recorded` hears what each batch did before the next one is asked for: a later batch can
   /// fail and the app can be killed at any time, and a photo that is gone but not recorded would be taken for one
-  /// the person deleted. The core keeps the batch the system is asked for (`setFreeing`), so that holds too for an
-  /// app that is killed before `recorded` is called.
+  /// the person deleted. The core keeps the batch the system is asked for (`startFreeing`), so that holds too for an
+  /// app that is killed before `recorded` is called; the next deletion settles what such an app left.
   func delete(_ refs: [String], proving: Bool, recorded: @MainActor (PhoneDeletion) throws -> Void) async throws
     -> PhoneDeletion
   {
     let identifiers = await scanner.allReferences()
+    try backup.settleFreeing(stillHere: backup.freeing().filter { identifiers[$0] != nil })
     var outcome = PhoneDeletion()
     var named: [Named] = []
     for ref in refs {
@@ -123,7 +124,7 @@ struct PhoneDeleter: Sendable {
         break
       }
     }
-    try backup.setFreeing(localRefs: [])
+    try backup.settleFreeing(stillHere: outcome.kept)
     return outcome
   }
 
@@ -133,7 +134,7 @@ struct PhoneDeleter: Sendable {
     let goingRefs = Set(going.map(\.ref))
     done.unproven = batch.map(\.ref).filter { !goingRefs.contains($0) }
     guard !going.isEmpty else { return done }
-    try backup.setFreeing(localRefs: going.map(\.ref))
+    try backup.startFreeing(localRefs: going.map(\.ref))
     do {
       let gone = try await deleter.delete(going.map(\.identifier))
       for item in going {

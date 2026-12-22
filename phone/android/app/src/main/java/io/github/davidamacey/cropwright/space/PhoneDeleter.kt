@@ -66,14 +66,15 @@ class PhoneDeleter(
    * With `proving`, each batch is proved by the server again right before the system is asked for it, and what was
    * edited since stays. `recorded` hears what each batch did before the next one is asked for: a later batch can fail
    * and the app can be killed at any time, and a photo that is gone but not recorded would be taken for one the person
-   * deleted. The core keeps the batch the system is asked for (`setFreeing`), so that holds too for an app that is
-   * killed before `recorded` is called.
+   * deleted. The core keeps the batch the system is asked for (`startFreeing`), so that holds too for an app that is
+   * killed before `recorded` is called; the next deletion settles what such an app left.
    */
   suspend fun delete(
     refs: List<String>,
     proving: Boolean,
     recorded: suspend (PhoneDeletion) -> Unit,
   ): PhoneDeletion {
+    settleLeftovers()
     val items = assets.resolve(refs.toSet())
     val named = refs.filter { it in items }
     var outcome = PhoneDeletion(missing = refs.filter { it !in items })
@@ -88,7 +89,7 @@ class PhoneDeleter(
         break
       }
     }
-    freeing(emptyList())
+    withContext(io) { core.settleFreeing(outcome.kept) }
     return outcome
   }
 
@@ -100,7 +101,7 @@ class PhoneDeleter(
     val going = if (proving) stillProved(batch) else batch
     val unproven = batch - going.toSet()
     if (going.isEmpty()) return PhoneDeletion(unproven = unproven)
-    freeing(going)
+    withContext(io) { core.startFreeing(going) }
     return try {
       val gone = deleter.trash(going.map { items.getValue(it) })
       val (deleted, kept) = going.partition { it in gone }
@@ -110,7 +111,13 @@ class PhoneDeleter(
     }
   }
 
-  private suspend fun freeing(refs: List<String>) = withContext(io) { core.setFreeing(refs) }
+  /** What an app that was killed in a deletion left on the core's list: only what is still on the phone stays known. */
+  private suspend fun settleLeftovers() {
+    val leftovers = withContext(io) { core.freeing() }
+    if (leftovers.isEmpty()) return
+    val stillHere = assets.resolve(leftovers.toSet()).keys.toList()
+    withContext(io) { core.settleFreeing(stillHere) }
+  }
 
   /**
    * The assets of the batch that the server proves now and that the media store lists the same before and after it was
