@@ -172,8 +172,14 @@ def default_collections(lib: Library) -> Collections:
     return Collections(
         lib=lib,
         albums=[
-            album(FAVOURITES_ID, 'Favorites', lib.total // 9, kind='favourites'),
-            album(PORTUGAL_ID, 'Portugal 2019', 120, description='Two weeks in June'),
+            album(FAVOURITES_ID, 'Favorites', lib.total // 9, kind='favourites', sort='taken_desc'),
+            album(
+                PORTUGAL_ID,
+                'Portugal 2019',
+                120,
+                sort='taken_desc',
+                description='Two weeks in June',
+            ),
             album('a-family', 'Family', 48, sort='taken_desc'),
             album('a-empty', 'Road trip', 0),
         ],
@@ -358,11 +364,11 @@ def serve_collections(
         write('REORDER', _id(m), body)
         return row
 
-    stub.on(
-        'GET',
-        r'/library/albums/([^/]+)/photos$',
-        lambda _r, _m: {**page_of(photos=c.ordered), 'bucket': ''},
-    )
+    def ordered_photos(_request: Any, m: Any) -> Any:
+        held = c.ordered if _find(c.albums, 'album_id', _id(m))['member_count'] else []
+        return {**page_of(photos=held), 'bucket': ''}
+
+    stub.on('GET', r'/library/albums/([^/]+)/photos$', ordered_photos)
     stub.on('POST', r'/library/albums/([^/]+)/photos/reorder$', reorder)
 
     # Smart albums and their rules

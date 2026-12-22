@@ -90,7 +90,7 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
             'title': 'Lisbon trip',
             'description': 'Two weeks in June',
             'cover_image_id': None,
-            'sort': 'position',
+            'sort': 'taken_desc',
             'expected_revision': 1,
         },
     )
@@ -109,6 +109,7 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
 @pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
 def test_an_album_in_the_order_i_set_is_arranged_photo_by_photo(stub, page, app_url, viewport):
     c = serve_collections(stub)
+    c.albums[1]['sort'] = 'position'
     ids = [p['image_id'] for p in c.ordered]
     _open(page, app_url, f'{ALBUMS}/{PORTUGAL_ID}', 'arrange-album', viewport)
     page.get_by_test_id('arrange-album').click()
@@ -132,6 +133,23 @@ def test_an_album_in_the_order_i_set_is_arranged_photo_by_photo(stub, page, app_
     )
     page.get_by_test_id('arrange-done').click()
     expect(page.get_by_test_id('arrange-album')).to_be_visible()
+
+
+@pytest.mark.parametrize('sort', ['position', 'taken_asc'])
+def test_an_album_page_shows_its_photos_in_the_albums_order(stub, page, app_url, sort):
+    c = serve_collections(stub)
+    c.albums[1]['sort'] = sort
+    c.ordered = c.ordered[::-1]
+    ids = [p['image_id'] for p in c.ordered]
+    _open(page, app_url, f'{ALBUMS}/{PORTUGAL_ID}', 'photo-tile')
+    tiles = page.get_by_test_id('photo-tile')
+    expect(tiles).to_have_count(len(ids))
+    shown = [t.get_attribute('data-image-id') for t in tiles.all()]
+    assert shown == ids
+    _no_sideways_scroll(page)
+    page.get_by_test_id('photo-check').first.click()
+    page.get_by_test_id('remove-from-album').click()
+    wait_for_write(page, c.writes, lambda w: w[:2] == ('REMOVE', PORTUGAL_ID))
 
 
 def test_a_stale_edit_shows_the_served_refusal(stub, page, app_url):

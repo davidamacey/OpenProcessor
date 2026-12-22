@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
+import { goto } from '$app/navigation';
 import { ApiError } from '$lib/api_errors';
 import { photoTile } from '$lib/test/fixtures/libraryWire';
 import { laidOut } from '$lib/test/layout';
@@ -22,7 +23,7 @@ vi.mock('$lib/api_libraryCollections', () => ({
   reorderAlbum: (...a: unknown[]) => api.reorderAlbum(...a),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
-vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), afterNavigate: vi.fn() }));
 vi.mock('$components/library/LibraryPhotoList.svelte', async () => ({
   default: (await import('$lib/test/ListActionsProbe.svelte')).default,
 }));
@@ -170,15 +171,15 @@ describe('AlbumPage: the order I set', () => {
     api.getAlbum
       .mockResolvedValueOnce(byHand())
       .mockResolvedValue(byHand({ revision: 9 }));
-    api.getAlbumPhotos
-      .mockResolvedValueOnce(inOrder(['p1', 'p2', 'p3']))
-      .mockResolvedValue(inOrder(['p3', 'p1', 'p2']));
+    api.getAlbumPhotos.mockResolvedValue(inOrder(['p1', 'p2', 'p3']));
     api.reorderAlbum.mockRejectedValueOnce(
       new ApiError(409, '/x', {
         detail: 'This album changed while you were editing it.',
       }),
     );
     await openArrange();
+    // What the server holds now: the page and Arrange have both read the old order.
+    api.getAlbumPhotos.mockResolvedValue(inOrder(['p3', 'p1', 'p2']));
 
     later()[0]!.click();
     await vi.waitFor(() => expect(shownOrder()).toEqual(['p3', 'p1', 'p2']));
@@ -190,5 +191,33 @@ describe('AlbumPage: the order I set', () => {
     later()[0]!.click();
     await vi.waitFor(() => expect(api.reorderAlbum).toHaveBeenCalledTimes(2));
     expect(api.reorderAlbum.mock.calls[1]![1].expected_revision).toBe(9);
+  });
+});
+
+describe('AlbumPage: the album in its own order', () => {
+  const tiles = () =>
+    [...document.querySelectorAll('[data-testid="photo-tile"]')].map((t) =>
+      t.getAttribute('data-image-id'),
+    );
+
+  for (const sort of ['position', 'taken_asc']) {
+    it(`shows the photos of a "${sort}" album as the album serves them`, async () => {
+      api.getAlbum.mockResolvedValue(byHand({ sort }));
+      api.getAlbumPhotos.mockResolvedValue(inOrder(['p3', 'p1', 'p2']));
+      mountUi(AlbumPage, { albumId: 'a1' });
+      await vi.waitFor(() => expect(tiles()).toEqual(['p3', 'p1', 'p2']));
+      expect(api.getAlbumPhotos.mock.calls[0]!.slice(0, 2)).toEqual(['a1', null]);
+    });
+  }
+
+  it('opens a photo with the album as the list the viewer walks', async () => {
+    api.getAlbum.mockResolvedValue(byHand({ sort: 'taken_asc' }));
+    api.getAlbumPhotos.mockResolvedValue(inOrder(['p3', 'p1']));
+    mountUi(AlbumPage, { albumId: 'a1' });
+    await vi.waitFor(() => expect(tiles().length).toBe(2));
+    document.querySelector<HTMLElement>('[data-testid="photo-tile"]')!.click();
+    const to = String(vi.mocked(goto).mock.calls.at(-1)![0]);
+    expect(to).toContain('/library/photo/p3');
+    expect(to).toContain('context=album%3Aa1');
   });
 });

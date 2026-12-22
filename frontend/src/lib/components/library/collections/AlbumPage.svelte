@@ -3,8 +3,9 @@
    * One album: its photos in the grid, and for a hand-made album Edit and Delete beside the
    * title and, while photos are selected, Remove from album. Favourites is the served album
    * that holds every heart: its page is `albums/favourites`, it reads the favourite photos
-   * and cannot be edited or deleted. A hand-made album in "The order I set" also has Arrange,
-   * which swaps the grid for the album in that order (`AlbumArrange`).
+   * and cannot be edited or deleted. A newest-first album is the month timeline; "Oldest first"
+   * and "The order I set" show the album as served (`AlbumPhotoList`), and the latter also has
+   * Arrange (`AlbumArrange`).
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -26,16 +27,20 @@
   import { toastStore } from '$stores/toast.svelte';
   import AlbumArrange from './AlbumArrange.svelte';
   import AlbumDialog from './AlbumDialog.svelte';
+  import AlbumPhotoList from './AlbumPhotoList.svelte';
   import {
     MAKE_PRINT_LABEL,
     openPrintCreate,
     printSource,
   } from '$components/library/prints/openPrintCreate';
   import { removeFromAlbumAct } from './collectionActs';
+  import type { Act } from '$lib/library/libraryActs';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
   import { backTo } from '$lib/projectPaths';
 
   let { albumId }: { albumId: string } = $props();
+
+  type ListActs = { run: (act: Act) => Promise<void>; busy: boolean };
 
   const back = backTo('/library/albums');
   const isFavourites = $derived(albumId === 'favourites');
@@ -122,77 +127,86 @@
   />
 {:else}
   {@const current = album}
-  <LibraryPhotoList
-    title={current.title}
-    {back}
-    help={current.kind === 'favourites'
-      ? 'Every photo you marked with the heart.'
-      : (current.description ?? undefined)}
-    {filter}
-    failedTitle={current.kind === 'favourites'
-      ? 'Your favorites did not load'
-      : 'The photos of this album did not load'}
-  >
-    {#snippet actions()}
-      {#if current.member_count > 0}
-        <Button
-          icon="prints"
-          onclick={() =>
-            openPrintCreate(printSource({ album_id: current.album_id }), current.title)}
-          data-testid="album-print"
-        >
-          {MAKE_PRINT_LABEL}
-        </Button>
-      {/if}
-      {#if current.kind === 'manual'}
-        {#if current.member_count > 0}
-          <Button icon="share" onclick={() => (sharing = true)} data-testid="share-album">
-            Share
-          </Button>
-        {/if}
-        {#if current.sort === 'position' && current.member_count > 1}
-          <Button onclick={() => (arranging = true)} data-testid="arrange-album">
-            Arrange
-          </Button>
-        {/if}
-        <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
-          Edit album
-        </Button>
-        <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album">
-          Delete album
-        </Button>
-      {/if}
-    {/snippet}
-    {#snippet empty()}
-      <EmptyState
-        icon={current.kind === 'favourites' ? 'favourite' : 'album'}
-        title={current.kind === 'favourites' ? 'No favorites yet' : 'This album is empty'}
-        description={current.kind === 'favourites'
-          ? 'Press the heart on a photo, or select photos and choose Favorite, and they appear here.'
-          : 'Select photos in Photos and add them to this album.'}
+  {#snippet actions()}
+    {#if current.member_count > 0}
+      <Button
+        icon="prints"
+        onclick={() =>
+          openPrintCreate(printSource({ album_id: current.album_id }), current.title)}
+        data-testid="album-print"
       >
-        {#snippet action()}
-          <LibraryHomeLink
-            label={current.kind === 'favourites'
-              ? 'Back to the library'
-              : 'Choose photos to add'}
-          />
-        {/snippet}
-      </EmptyState>
-    {/snippet}
-    {#snippet selectionActs({ run, busy: running })}
-      {#if current.kind === 'manual'}
-        <Button
-          icon="image-minus"
-          disabled={running}
-          onclick={() => void run(removeFromAlbumAct(current.album_id))}
-          data-testid="remove-from-album"
-        >
-          Remove from album
+        {MAKE_PRINT_LABEL}
+      </Button>
+    {/if}
+    {#if current.kind === 'manual'}
+      {#if current.member_count > 0}
+        <Button icon="share" onclick={() => (sharing = true)} data-testid="share-album">
+          Share
         </Button>
       {/if}
-    {/snippet}
-  </LibraryPhotoList>
+      {#if current.sort === 'position' && current.member_count > 1}
+        <Button onclick={() => (arranging = true)} data-testid="arrange-album">
+          Arrange
+        </Button>
+      {/if}
+      <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
+        Edit album
+      </Button>
+      <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album">
+        Delete album
+      </Button>
+    {/if}
+  {/snippet}
+  {#snippet empty()}
+    <EmptyState
+      icon={current.kind === 'favourites' ? 'favourite' : 'album'}
+      title={current.kind === 'favourites' ? 'No favorites yet' : 'This album is empty'}
+      description={current.kind === 'favourites'
+        ? 'Press the heart on a photo, or select photos and choose Favorite, and they appear here.'
+        : 'Select photos in Photos and add them to this album.'}
+    >
+      {#snippet action()}
+        <LibraryHomeLink
+          label={current.kind === 'favourites'
+            ? 'Back to the library'
+            : 'Choose photos to add'}
+        />
+      {/snippet}
+    </EmptyState>
+  {/snippet}
+  {#snippet selectionActs({ run, busy: running }: ListActs)}
+    {#if current.kind === 'manual'}
+      <Button
+        icon="image-minus"
+        disabled={running}
+        onclick={() => void run(removeFromAlbumAct(current.album_id))}
+        data-testid="remove-from-album"
+      >
+        Remove from album
+      </Button>
+    {/if}
+  {/snippet}
+  <!-- The timeline is newest first; any other order is the album's own list. -->
+  {#if current.sort === 'position' || current.sort === 'taken_asc'}
+    {#key current.sort}
+      <AlbumPhotoList album={current} {back} {filter} {actions} {empty} {selectionActs} />
+    {/key}
+  {:else}
+    <LibraryPhotoList
+      title={current.title}
+      {back}
+      help={current.kind === 'favourites'
+        ? 'Every photo you marked with the heart.'
+        : (current.description ?? undefined)}
+      {filter}
+      failedTitle={current.kind === 'favourites'
+        ? 'Your favorites did not load'
+        : 'The photos of this album did not load'}
+      {actions}
+      {empty}
+      {selectionActs}
+    />
+  {/if}
 
   {#if editing}
     <AlbumDialog
