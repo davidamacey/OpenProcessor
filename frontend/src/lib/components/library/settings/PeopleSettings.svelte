@@ -3,7 +3,7 @@
    * The people sections of the library settings: whether faces are found in this library at all,
    * and whether the names of people are read from and written into photo files. The settings and
    * the writer come from the page (`SettingsSectionProps`), so a write carries the page's
-   * revision and a refusal shows on the page's own error line.
+   * revision and a refusal shows beside the control.
    */
   import SettingSwitch from '$components/library/calendar/SettingSwitch.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -35,6 +35,7 @@
     checked={recognitionOn}
     disabled={busy || !settings.faces_available}
     testid="setting-faces-enabled"
+    field="faces_enabled"
     onchange={toggle('faces_enabled', 'Face recognition')}
   />
   {#if !recognitionOn}
@@ -63,6 +64,7 @@
     checked={settings.face_regions_import}
     disabled={busy}
     testid="setting-face-regions-import"
+    field="face_regions_import"
     onchange={toggle('face_regions_import', 'Reading face names from files')}
   />
   <SettingSwitch
@@ -71,6 +73,7 @@
     checked={settings.face_regions_export}
     disabled={busy}
     testid="setting-face-regions-export"
+    field="face_regions_export"
     onchange={toggle('face_regions_export', 'Writing face names into files')}
   />
 </Section>

@@ -256,6 +256,13 @@ describe('CropCard — W10 label lock badge', () => {
     );
   });
 
+  it('gives the badge a role that takes its accessible name', () => {
+    // WAI-ARIA 1.2 prohibits aria-label on a generic element (axe aria-prohibited-attr)
+    const locked = renderCard({ crop: baseCrop({ label_locked: true }) });
+    expect(badge(locked)?.getAttribute('role')).toBe('img');
+    expect(badge(locked)?.getAttribute('aria-label')).toBe('Label locked');
+  });
+
   it('shows no lock for false or absent', () => {
     const el = renderCard({ crop: baseCrop({ label_locked: false }) });
     expect(badge(el)).toBeNull();

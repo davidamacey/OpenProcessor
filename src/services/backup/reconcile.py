@@ -2,8 +2,9 @@
 
 ``restic snapshots --json --tag op`` is read after every prune and after every restore (a restored database does
 not know the runs made after its dump). The snapshots are grouped by their ``run:<id>`` tag. A run is a restore
-point when it holds a dump (``db``) and a file pass made after it (the last pass, which carries the manifest); a
-run that stopped between the two is not. A point the index lacks is added by the unique ``(target_key,
+point when it holds a dump (``db``) and its last file pass, known by the manifest folder among its paths and not
+by its time (a host's clock can step back inside a run); a run without that pass is not, and neither is a run marked ``failed`` (:mod:`runs` writes the marker when a
+run fails after its last pass started: its own row may not be in this database). A point the index lacks is added by the unique ``(target_key,
 db_snapshot)`` (statement R4, ``ON CONFLICT DO NOTHING``); a run row whose dump is no longer in the repository gets
 ``forgotten_at`` (retention removed it). A row that already exists keeps its status: a failed run's snapshots are
 recorded on its failed row, so they never become a point. The one exception is a row still ``running`` with no
@@ -20,11 +21,14 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from src.clients.restic import DUMP_TAG
 from src.db.repos import backup_runs as runs_repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.wire_ids import parse_dashed
+from src.services.backup.manifest import MANIFEST_FOLDER
 
 
 if TYPE_CHECKING:
@@ -35,6 +39,8 @@ if TYPE_CHECKING:
 
 SNAPSHOTS_TIMEOUT_S: Final = 600.0
 RUN_TAG: Final = 'run:'
+FAILED_TAG: Final = 'failed'
+"""The tag of the marker snapshot of a failed run."""
 _REASON = 'backup reconcile: the repository decides which restore points exist'
 
 
@@ -61,29 +67,38 @@ class Reconciled:
     forgotten: int
 
 
-def _run_id(snapshot: Snapshot) -> uuid.UUID | None:
+def run_id_of(snapshot: Snapshot) -> uuid.UUID | None:
     for tag in snapshot.tags:
         if tag.startswith(RUN_TAG):
             return parse_dashed(tag.removeprefix(RUN_TAG))
     return None
 
 
+def manifest_folders(snapshot: Snapshot) -> list[str]:
+    """The manifest folders among a snapshot's paths: a run's last file pass has one, its first none."""
+    return [p for p in snapshot.paths if PurePosixPath(p).name == MANIFEST_FOLDER]
+
+
 def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set[str]]:
-    """The complete runs among ``snapshots`` (oldest first), and the id of every dump the repository holds."""
+    """The complete runs among ``snapshots`` that are not marked failed (oldest first), and the id of every dump
+    the repository holds."""
     runs: dict[uuid.UUID, list[Snapshot]] = {}
     for snapshot in snapshots:
-        run = _run_id(snapshot)
+        run = run_id_of(snapshot)
         if run is not None:
             runs.setdefault(run, []).append(snapshot)
-    present = {s.id for group in runs.values() for s in group if 'db' in s.tags}
+    present = {s.id for group in runs.values() for s in group if DUMP_TAG in s.tags}
     points = []
     for run, group in runs.items():
-        dumps = [s for s in group if 'db' in s.tags]
-        if not dumps:
+        dumps = [s for s in group if DUMP_TAG in s.tags]
+        if not dumps or any(FAILED_TAG in s.tags for s in group):
             continue
         dump = dumps[0]
-        files = sorted((s for s in group if 'files' in s.tags), key=lambda s: s.time)
-        if not files or files[-1].time < dump.time:
+        files = sorted(
+            (s for s in group if 'files' in s.tags),
+            key=lambda s: (bool(manifest_folders(s)), s.time),  # the last pass last
+        )
+        if not files or not manifest_folders(files[-1]):
             continue
         times = [s.time for s in group]
         points.append(

@@ -60,16 +60,17 @@ use gpu_nn::net::cuda::{
     Bindings, ContextKey, DeviceSource, ReadMode, ShapeProfile, ShapeSpec, SharedSizes, Trunk,
     TrunkError, TrunkLayout, TrunkOutput,
 };
-use gpu_runtime::Fault;
+use gpu_runtime::{Fault, LoadError};
 use gpu_trt::{Context, Engine, TrtError};
 use ppocr_rs::buckets::{MAX_LAZY, MAX_LAZY_DET, Shape, ShapeSlots};
 
 use super::detect::{TrunkRun, finite_best, finite_rows};
 use super::embed::{Rows, Serving, tail_of};
 use super::engine_json::{EngineRecord, ShapeRange};
-use super::trunk::CHANNELS;
+use super::trunk::{CHANNELS, bind_error};
 use crate::models::non_finite::NonFinite;
 use crate::models::rows::{BestRows, RowsRun};
+use crate::models::wired::fault;
 
 /// Device bytes one execution context of a range engine holds with the CUDA graph captured from
 /// it and its session's own small buffers, outside TensorRT's allocator (whose allocations, the
@@ -289,12 +290,14 @@ pub struct RangeProbe {
 
 impl RangeProbe {
     /// A probe of `engine` on the profile of `plan`, switched on `stream` (the raw `CUstream` the
-    /// sessions run on).
+    /// sessions run on, that of the range's buffers: they are allocated before the probe is made).
     ///
     /// # Errors
     ///
-    /// TensorRT made no context or refused the profile.
-    pub fn new(engine: &Engine, plan: &RangePlan, stream: u64) -> Result<Self, TrtError> {
+    /// [`LoadError::Vram`] when the governor refused the context's memory; otherwise TensorRT made
+    /// no context or refused the profile.
+    pub fn new(engine: &Engine, plan: &RangePlan, stream: u64) -> Result<Self, LoadError> {
+        engine.workspace_allocated();
         let mut context = Context::new_user_managed(engine)?;
         context.set_profile(plan.profile, stream)?;
         Ok(Self { context })
@@ -452,38 +455,29 @@ impl RangeTrunk {
         (self.shape[0].outputs[0].bytes_per_image / 4) as usize / self.plan.channels
     }
 
-    fn context(&self, batch: usize, stream: u64, at: &Bindings) -> Result<Context, String> {
+    fn context(&self, batch: usize, stream: u64, at: &Bindings) -> Result<Context, LoadError> {
         let engine = self
             .engine
             .as_ref()
-            .ok_or("a planned trunk has no engine")?;
+            .ok_or_else(|| LoadError::Failed("a planned trunk has no engine".to_owned()))?;
         let [output] = at.outputs[..] else {
-            return Err(format!(
+            return Err(LoadError::Failed(format!(
                 "{} output addresses, the engine has one output",
                 at.outputs.len()
-            ));
+            )));
         };
-        let refused = |e: TrtError| e.to_string();
-        let mut context = self
-            .pool
-            .take(engine, &self.plan, stream)
-            .map_err(refused)?;
-        let rows = resolve_rows(&mut context, &self.plan, self.hw, batch)?;
+        let mut context = self.pool.take(engine, &self.plan, stream)?;
+        let rows =
+            resolve_rows(&mut context, &self.plan, self.hw, batch).map_err(LoadError::Failed)?;
         if rows != self.rows() {
-            return Err(format!(
+            return Err(LoadError::Failed(format!(
                 "the output has {rows} rows at a batch of {batch} and {} at a batch of 1",
                 self.rows()
-            ));
+            )));
         }
-        context
-            .set_tensor_address(&self.plan.input, at.input)
-            .map_err(refused)?;
-        context
-            .set_tensor_address(&self.plan.output, output)
-            .map_err(refused)?;
-        context
-            .set_device_memory(at.scratch, self.plan.scratch)
-            .map_err(refused)?;
+        context.set_tensor_address(&self.plan.input, at.input)?;
+        context.set_tensor_address(&self.plan.output, output)?;
+        context.set_device_memory(at.scratch, self.plan.scratch)?;
         Ok(context)
     }
 }
@@ -510,9 +504,11 @@ impl Trunk for RangeTrunk {
         let bound = if key.shape == 0 {
             self.context(key.batch, stream, at)
         } else {
-            Err("a range trunk serves one shape".to_owned())
+            Err(LoadError::Failed(
+                "a range trunk serves one shape".to_owned(),
+            ))
         };
-        let context = bound.map_err(|reason| TrunkError::Bind { key, reason })?;
+        let context = bound.map_err(|e| bind_error(key, e))?;
         self.contexts.insert(key.batch, context);
         Ok(())
     }
@@ -536,12 +532,13 @@ pub trait MakeShape: Send {
     ///
     /// # Errors
     ///
-    /// The engine's or the session's refusal.
+    /// [`LoadError::Vram`] when the governor refused the engine memory; otherwise the engine's or
+    /// the session's refusal.
     fn make(
         &mut self,
         hw: (usize, usize),
         only_batch: Option<usize>,
-    ) -> Result<Box<dyn TrunkRun>, Fault>;
+    ) -> Result<Box<dyn TrunkRun>, LoadError>;
 }
 
 /// A range engine's sessions as the family's rows run reads them (module docs).
@@ -565,10 +562,10 @@ impl RangeRows {
         mut maker: Box<dyn MakeShape>,
         plan: Arc<RangePlan>,
         non_finite: NonFinite,
-    ) -> Result<Self, Fault> {
+    ) -> Result<Self, LoadError> {
         let mut warm = Vec::with_capacity(plan.warm.len());
         for &hw in &plan.warm {
-            let shape = plan.shape_of(hw).map_err(Fault::Failed)?;
+            let shape = plan.shape_of(hw).map_err(LoadError::Failed)?;
             warm.push((shape, maker.make(hw, None)?));
         }
         Ok(Self {
@@ -617,8 +614,9 @@ impl RangeRows {
             return Ok(&mut self.warm[at].1);
         }
         let maker = &mut self.maker;
-        self.lazy
-            .get_or_make((shape, batch), || maker.make(hw, Some(batch)))
+        self.lazy.get_or_make((shape, batch), || {
+            maker.make(hw, Some(batch)).map_err(|e| fault(&e))
+        })
     }
 }
 
@@ -649,4 +647,4 @@ impl RowsRun for RangeRows {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

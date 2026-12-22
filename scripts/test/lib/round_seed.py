@@ -6,7 +6,7 @@ tool does the three parts of the seed that are not another tool's: the folder of
 the documents a person makes by hand, and the check of what the tests will find. Everything goes through the
 product's own routes (`contracts/openapi/curation.json`); nothing reads the database.
 
-    round_seed.py folder --out DIR --photos DIR [--count N] [--clip FILE ...] [--faces DIR]
+    round_seed.py folder --out DIR --photos DIR [--count N] [--clip FILE ...] [--faces DIR] [--require-faces]
     round_seed.py documents --api URL --library SLUG --workspace SLUG [--people FILE] [--timeout SECONDS]
     round_seed.py check --api URL --library SLUG --workspace SLUG [--wait SECONDS]
 
@@ -14,8 +14,10 @@ product's own routes (`contracts/openapi/curation.json`); nothing reads the data
 Never a private set:
 - the last N photos of a public set (COCO, `data/samples/coco_va/images`): the acceptance run fills the seed
   workspace with the set's first 100 (`IMAGE_COUNT` of `scripts/release/acceptance_run.sh`), and a library photo
-  sent there must be new to it to carry its place (a duplicate keeps the workspace's own copy without one,
-  `src/services/projects/combine/record_copy.py`);
+  sent there must be new to it (a duplicate keeps the workspace's own copy,
+  `src/services/projects/combine/record_copy.py`). Each copy carries the seed's place and day in its Exif (the
+  picture is not re-encoded): a send copies what the file holds, not a place set in the library, and COCO photos
+  carry none;
 - the COCO photo whose plate the seed reads (`PLATE_FILE`), a truck whose plate is legible;
 - with `--faces DIR` (the Wikimedia Commons face set, `scripts/datasets/fetch_commons_faces.py`: `labels.jsonl` names
   each file's person and licence) the public-domain photos of the one person with the most of them, in
@@ -27,15 +29,16 @@ Never a private set:
 
 `documents` works as the owner (`OP_API_KEY`). In the workspace it makes the config documents the settings screens
 open by name and serves a region profile (`round_seed_workspace.py`). In the library it places its first photos
-(`POST .../library/media/location`) and gives each a time (`.../media/capture_time`), since COCO photos carry
-neither: one long evening over midnight of 36 photos five minutes apart and four short days of four, so the
-evening is an event that stands out (`src/domain/event_standout.py`: many more photos than a usual day and two
-calendar days) and is big enough for an event memory (`minimums.event_photos`), and the photos, more than two
-years old, also make a "rediscover" memory. It makes an album, a stack, an exclusion rule, a smart album and a
+(`POST .../library/media/location`) and gives each a time (`.../media/capture_time`): one long evening over
+midnight of 36 photos five minutes apart and four short days of four, so the evening is an event that stands out
+(`src/domain/event_standout.py`: many more photos than a usual day and two calendar days) and is big enough for an
+event memory (`minimums.event_photos`), and the photos, more than two years old, also make a "rediscover" memory.
+It makes an album, a stack, an exclusion rule, a smart album and a
 share link with a custom address (the bodies of `frontend/e2e/fixtures/live_seeds.py`), reads the plate of
 `PLATE_FILE` as a person would (`POST .../photos/{id}/plate_text`, which makes the vehicle: the plate detector is not
-published, `export/model_sources.py`), sends the placed photos to the workspace, starts the events, meanings and
-memories builds and lays out a contact sheet of the album (a print), waiting for each job. With `--people FILE`
+published, `export/model_sources.py`), sends the placed photos to the workspace (which must have a map after it),
+runs the region stage there until a region reads rejected, starts the events, meanings and memories builds and
+lays out a contact sheet of the album (a print), waiting for each job. With `--people FILE`
 (the state file of the accounts kit, `scripts/bench/accounts_eval.py --row bootstrap`: its second person, that
 person's key and library) the second person shares an album with the owner and makes the owner a partner, the
 two screens under `/shared`. Each step is tried; the report on stdout is `{"steps": {name: "ok" | reason}}`.
@@ -43,7 +46,9 @@ two screens under `/shared`. Each step is tried; the report on stdout is `{"step
 `check` reads what the read-only sweep and the data tests of `frontend/e2e/live` will ask for: every route of the
 sweep with a real id (`frontend/e2e/fixtures/live_routes.py`, the same resolver) and the data the other tests skip
 without (a video, a map of the library and of the workspace, clusters, images, a region profile, a region the
-verifier rejected). Derived lists fill after their jobs, so the check is repeated until `--wait` seconds passed.
+verifier rejected). Derived lists fill after their jobs, so the check is repeated while a job of the library or
+the workspace is active, at most `--wait` seconds. A gap no wait can fill (a route whose id read is refused, a
+project that is not served, no region profile) ends it at once.
 The report is `{"missing_routes": [...], "missing_data": [...]}`: under the round's strict mode each line is a test
 that will fail, named here in seconds and not after the sweep.
 
@@ -74,7 +79,10 @@ import round_seed_workspace as workspace  # a sibling script, not a package
 from ch4_live_api import ApiError, LiveApi  # same
 from ch4_load_library import first_photo_ids  # same
 
+from scripts.datasets._common import FetchError
+from scripts.datasets.fetch_library_base import restore_exif
 from scripts.lib import api_auth
+from src.domain.person_identity import MIN_PERSON_FACES
 
 
 API_PREFIX: Final = '/curation'
@@ -83,6 +91,10 @@ DEFAULT_COUNT: Final = 60
 TERMINAL: Final = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled'})
 EVENT_WAIT_S: Final = 10.0
 CHECK_GAP_S: Final = 15.0
+# What no wait can fill: a route line that says one of these, or the data line of the region profile (the
+# `documents` step activates it; no job does).
+NO_WAIT_ROUTES: Final = ('reading its id failed: HTTP Error', 'no id source is defined')
+NO_REGION_PROFILE: Final = 'the workspace serves no region profile'
 # Where the seeded photos are placed: the example of the contract's own LocationRequest (Lisbon). Neutral values,
 # nothing of a real library.
 PLACE: Final = {'lat': 38.7223, 'lon': -9.1393}
@@ -106,6 +118,10 @@ PLATE_TEXT: Final = '77-6921'
 PRINT_TITLE: Final = 'gate contact sheet'
 FACE_PHOTOS: Final = 8
 FACE_LICENCES: Final = frozenset({'Public domain', 'CC0'})
+NO_FACES: Final = (
+    'OP_R3_SEED_FACES is unset, or its labels.jsonl lists no public-domain photo of a person with three '
+    'or more photos'
+)
 TRACK_FILE: Final = 'seed-walk.gpx'
 TRACK_POINTS: Final = 20
 TRACK_START: Final = dt.datetime(2024, 6, 1, 18, 0, tzinfo=dt.UTC)
@@ -166,16 +182,30 @@ def track_gpx() -> str:
     )
 
 
-def _copy(files: list[Path], folder: Path) -> None:
+def _placed(src: Path, dest: Path) -> None:
+    """`src` (a JPEG) with the seed's place and day in its Exif; the picture is not re-encoded."""
+    fields = {'capture_time': EVENING_START.isoformat(), **PLACE}
+    dest.write_bytes(restore_exif(src.read_bytes(), fields))
+
+
+def _copy(
+    files: list[Path], folder: Path, write: Callable[[Path, Path], object] = shutil.copyfile
+) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for src in files:
         dest = folder / src.name
         if not dest.exists():
-            shutil.copyfile(src, dest)
+            write(src, dest)
 
 
 def build_folder(
-    out: Path, photos: Path, count: int, clips: list[Path], faces: Path | None = None
+    out: Path,
+    photos: Path,
+    count: int,
+    clips: list[Path],
+    faces: Path | None = None,
+    *,
+    require_faces: bool = False,
 ) -> dict[str, int]:
     """Write the seed folder (see the module text); the count of each kind of file."""
     every = sorted(p for p in photos.iterdir() if p.suffix.lower() in PHOTO_SUFFIXES)
@@ -187,7 +217,9 @@ def build_folder(
     if missing:
         raise SeedError(f'no such clip: {", ".join(missing)}')
     people = face_photos(faces) if faces else []
-    _copy(found, out / 'library')
+    if require_faces and len(people) < MIN_PERSON_FACES:
+        raise SeedError(NO_FACES)
+    _copy(found, out / 'library', _placed)
     _copy(clips, out / 'clips')
     _copy(people, out / 'library' / 'people')
     (out / 'library' / 'tracks').mkdir(parents=True, exist_ok=True)
@@ -219,21 +251,43 @@ def moment_times(count: int) -> list[str]:
     return [t.isoformat(timespec='seconds') for t in times[:count]]
 
 
+def wait_until(
+    api: LiveApi, prefix: str, pending: Callable[[], str | None], timeout_s: float
+) -> None:
+    """Return when `pending()` returns None (until then it says what is still going on), woken by the
+    project's event stream; SeedError after `timeout_s`."""
+    deadline = time.monotonic() + timeout_s
+    while (state := pending()) is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SeedError(f'{state} after {timeout_s:.0f} s')
+        api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
+
+
 def wait_job(api: LiveApi, prefix: str, job_id: str | None, timeout_s: float) -> None:
     """Wait for the job an act started (None: the act was done at once) and require that it completed."""
     if not job_id:
         return
-    deadline = time.monotonic() + timeout_s
-    while True:
+
+    def pending() -> str | None:
         status = api.get(f'{prefix}/jobs/{job_id}')['status']
-        if status in TERMINAL:
-            if status != 'completed':
-                raise SeedError(f'job {job_id} ended {status}')
-            return
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise SeedError(f'job {job_id} is still {status} after {timeout_s:.0f} s')
-        api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
+        if status not in TERMINAL:
+            return f'job {job_id} is still {status}'
+        if status != 'completed':
+            raise SeedError(f'job {job_id} ended {status}')
+        return None
+
+    wait_until(api, prefix, pending, timeout_s)
+
+
+def wait_region(api: LiveApi, prefix: str, timeout_s: float) -> None:
+    """Wait until the region worker has nothing left in the project (`GET .../ingest/region_drain`)."""
+
+    def pending() -> str | None:
+        drained = api.get(f'{prefix}/ingest/region_drain')['drained']
+        return None if drained else 'the region stage is still working'
+
+    wait_until(api, prefix, pending, timeout_s)
 
 
 def album_titled(api: LiveApi, prefix: str, title: str) -> str | None:
@@ -409,7 +463,8 @@ def document_steps(
     owner: LiveApi, library: str, workspace_slug: str, ids: list[str], timeout_s: float
 ) -> list[tuple[str, Callable[[], None]]]:
     """Every step of the owner, in order: the workspace's documents first (its region profile must be served
-    before the photos arrive), the owner's acts in the library, the send, then the builds."""
+    before the region stage runs), the owner's acts in the library, the send, the region stage over what
+    arrived, then the builds."""
     lib, ws = prefix_of(library), prefix_of(workspace_slug)
 
     def wait(job_id: str | None) -> None:
@@ -418,7 +473,8 @@ def document_steps(
     return [
         *workspace.workspace_steps(owner, ws, live_seeds),
         *owner_steps(owner, lib, ids, timeout_s),
-        workspace.send_step(owner, lib, workspace_slug, ids, wait),
+        workspace.send_step(owner, lib, ws, workspace_slug, ids, wait),
+        workspace.region_step(owner, ws, lambda: wait_region(owner, ws, timeout_s)),
         *build_steps(owner, lib, timeout_s),
     ]
 
@@ -474,10 +530,7 @@ def missing_data(api: LiveApi, library: str, workspace: str) -> list[str]:
             lambda: (stats.get('clusters') or {}).get('cluster_count'),
         ),
         ('the workspace has no images', lambda: api.get(f'{ws}/images?limit=1').get('total')),
-        (
-            'the workspace serves no region profile',
-            lambda: api.get(f'{ws}/health').get('region_profile'),
-        ),
+        (NO_REGION_PROFILE, lambda: api.get(f'{ws}/health').get('region_profile')),
         (
             'the workspace has no region the verifier rejected',
             lambda: api.get(f'{ws}/review/regions?region_status=verify_rejected&limit=1').get(
@@ -488,8 +541,29 @@ def missing_data(api: LiveApi, library: str, workspace: str) -> list[str]:
     return [text for text, probe in probes if not probe()]
 
 
+def job_active(api: LiveApi, *slugs: str) -> bool:
+    """Whether one of the projects has a job queued or running, so a list may still fill."""
+    for slug in slugs:
+        try:
+            page = api.get(f'{prefix_of(slug)}/jobs?status=queued&status=running&limit=1')
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+            continue  # the project is not served: the reading of its routes names it
+        if page.get('items'):
+            return True
+    return False
+
+
+def fillable(report: dict[str, list[str]]) -> bool:
+    """Whether the report names only gaps a running job can still fill."""
+    refused = any(mark in line for line in report['missing_routes'] for mark in NO_WAIT_ROUTES)
+    return any(report.values()) and not refused and NO_REGION_PROFILE not in report['missing_data']
+
+
 def check(args: argparse.Namespace) -> dict[str, list[str]]:
-    """Read until nothing is missing or `--wait` passed; the last reading is the report."""
+    """Read until nothing is missing, no job can fill what is, or `--wait` passed; the last reading is the
+    report."""
     live_routes = load_live_routes()
     key = api_auth.api_key(args).reveal()
     environ = {
@@ -500,11 +574,15 @@ def check(args: argparse.Namespace) -> dict[str, list[str]]:
     api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
     deadline = time.monotonic() + args.wait
     while True:
-        report = {
-            'missing_routes': missing_routes(live_routes, args.api, environ),
-            'missing_data': missing_data(api, args.library, args.workspace),
-        }
-        if not any(report.values()) or time.monotonic() >= deadline:
+        # asked before the lists are read: a job that ends between the two cannot hide what it filled
+        busy = job_active(api, args.library, args.workspace)
+        try:
+            routes = missing_routes(live_routes, args.api, environ)
+        except live_routes.LiveRoutesError as exc:  # a named project is not served
+            return {'missing_routes': [str(exc)], 'missing_data': []}
+        data = missing_data(api, args.library, args.workspace)
+        report = {'missing_routes': routes, 'missing_data': data}
+        if not (busy and fillable(report)) or time.monotonic() >= deadline:
             return report
         time.sleep(min(CHECK_GAP_S, max(0.0, deadline - time.monotonic())))
 
@@ -523,6 +601,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     folder.add_argument('--count', type=int, default=DEFAULT_COUNT)
     folder.add_argument('--clip', type=Path, action='append', default=[])
     folder.add_argument('--faces', type=Path, help='the Commons face set (its labels.jsonl)')
+    folder.add_argument(
+        '--require-faces',
+        action='store_true',
+        help='fail when the face set gives no person grouping can make (the browser tiers need one)',
+    )
     documents = sub.add_parser('documents', help='make the documents of the library and workspace')
     documents.add_argument('--people', type=Path, help='the state file of the accounts kit')
     documents.add_argument('--timeout', type=float, default=900.0)
@@ -541,7 +624,12 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == 'folder':
             report: dict[str, Any] = build_folder(
-                args.out, args.photos, args.count, args.clip, args.faces
+                args.out,
+                args.photos,
+                args.count,
+                args.clip,
+                args.faces,
+                require_faces=args.require_faces,
             )
             failed = False
         elif args.command == 'documents':
@@ -550,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report = check(args)
             failed = any(report.values())
-    except (ApiError, SeedError, api_auth.ApiKeyError, OSError) as exc:
+    except (ApiError, SeedError, FetchError, api_auth.ApiKeyError, OSError) as exc:
         sys.stderr.write(f'round_seed: {exc}\n')
         return 2
     sys.stdout.write(json.dumps(report, indent=2) + '\n')

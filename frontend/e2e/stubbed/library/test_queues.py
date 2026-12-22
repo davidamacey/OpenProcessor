@@ -116,7 +116,24 @@ def test_running_a_stage_starts_its_job_without_a_scope(stub, page, app_url):
     page.get_by_test_id('stage-run-places').click()
     page.get_by_test_id('stage-dialog').get_by_test_id('stage-confirm').click()
     expect(page.get_by_text('Places started')).to_be_visible()
+    expect(page.get_by_test_id('followed-job')).to_contain_text('Places finished')
     assert ('stage', ('places', None)) in data.writes
+    stub.assert_fail_closed()
+
+
+@VIEWPORTS
+def test_a_started_job_shows_its_state_and_then_why_it_failed(stub, page, app_url, viewport):
+    data = serve_running(stub)
+    data.job_status = 'running'
+    _open(page, app_url, viewport)
+    page.get_by_test_id('failed-retry').first.click()
+    line = page.get_by_test_id('followed-job')
+    expect(line).to_contain_text('Running 40 of 120')
+    data.job_status, data.job_error = 'failed', 'The places index is missing.'
+    expect(line.get_by_role('alert')).to_contain_text(
+        'The places index is missing.', timeout=ACTION_TIMEOUT_MS
+    )
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     stub.assert_fail_closed()
 
 

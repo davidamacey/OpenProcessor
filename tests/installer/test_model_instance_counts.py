@@ -13,7 +13,7 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
-from installer_harness import REPO_ROOT
+from installer_harness import REPO_ROOT, run_bash
 
 
 if TYPE_CHECKING:
@@ -109,3 +109,21 @@ def test_a_model_without_a_cap_still_follows_the_profile(
     )
     assert result.returncode == 0, result.stderr
     assert _counts(cfg.read_text()) == [expected]
+
+
+@pytest.mark.parametrize(
+    'writer', ['update_config_profile_settings', 'update_config_instance_settings']
+)
+def test_a_rewritten_model_config_keeps_its_mode(tmp_path: Path, writer: str) -> None:
+    """Triton runs as another user: a config rewritten to 0600 (a bare `mktemp`) is one it cannot read."""
+    cfg = tmp_path / 'config.pbtxt'
+    cfg.write_text('max_batch_size: 1\ninstance_group [\n  { count: 1 gpus: [ 0 ] }\n]\n')
+    cfg.chmod(0o644)
+    done = run_bash(
+        f'set -euo pipefail; source scripts/lib/config.sh; load_profile small; '
+        f'{writer} "{cfg}" small 1'
+    )
+    assert done.returncode == 0, done.stderr
+    assert cfg.stat().st_mode & 0o777 == 0o644
+    assert 'gpus: [ 1 ]' in cfg.read_text()
+    assert list(tmp_path.iterdir()) == [cfg]

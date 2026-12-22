@@ -187,16 +187,21 @@ class Fake:
                 fake.auth.append(self.headers.get('Authorization'))
                 fake.query = parse_qs(urlsplit(self.path).query)
                 code, body = fake.routes.get((self.command, path), (404, {'detail': 'nf'}))
-                if callable(body):  # (payload) or (payload, query)
-                    wants_query = cast('Any', body).__code__.co_argcount == 2
-                    code, body = body(payload, fake.query) if wants_query else body(payload)
+                extra: dict[str, str] = {}
+                if callable(body):  # (payload), (payload, query) or (payload, query, headers)
+                    args = (payload, fake.query, self.headers)
+                    answer = body(*args[: cast('Any', body).__code__.co_argcount])
+                    code, body = answer[:2]
+                    extra = answer[2] if len(answer) == 3 else {}
                 raw = body if isinstance(body, str) else json.dumps(body)
                 self.send_response(code)
+                for name, value in extra.items():
+                    self.send_header(name, value)
                 self.send_header('Content-Length', str(len(raw.encode())))
                 self.end_headers()
                 self.wfile.write(raw.encode())
 
-            do_GET = do_POST = do_PUT = do_DELETE = _do  # noqa: N815  # http.server dispatches on these exact method names
+            do_GET = do_POST = do_PUT = do_PATCH = do_DELETE = _do  # noqa: N815  # http.server dispatches on these exact method names
 
             def log_message(self, *a: object) -> None:
                 pass
@@ -1414,3 +1419,19 @@ def test_vlm_live_cancels_a_loop_that_never_ends(fake, tmp_path):
     assert ph['status'] == 'fail'
     assert 'not finished' in ph['message']
     assert ('POST', f'{P}/assist/loops/L1/cancel') in f.requests
+
+
+def test_a_failed_upgrade_seed_ends_the_run_at_once_with_its_message(fake, tmp_path):
+    """An upgrade of an install the seed did not finish proves nothing: it would run for hours on a wrong start."""
+    inst = _upgrade_install(tmp_path)  # it records v1.2.3, so the seed of a v0.7.0 upgrade fails
+    proc, data = run(
+        fake(), tmp_path, '--only', 'upgrade_seed,upgrade_layout,health', '--upgrade-from', 'v0.7.0',
+        '--project-name', 'p', '--install-dir', str(inst),
+    )  # fmt: skip
+    ph = by_name(data)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert ph['upgrade_seed']['status'] == 'fail', ph['upgrade_seed']
+    for later in ('upgrade_layout', 'health'):
+        assert ph[later]['status'] == 'skip', ph[later]
+        assert ph[later]['message'].startswith('not run: upgrade_seed failed: ')
+        assert 'v1.2.3' in ph[later]['message']

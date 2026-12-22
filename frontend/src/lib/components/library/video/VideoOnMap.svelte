@@ -6,7 +6,8 @@
    * own time and joins the two: the player's time moves the dot, and the dot (dragged, or stepped with the
    * keyboard) moves the player. Every sentence about preparing, failing, a missing route or a
    * missing map, and the words for where the route comes from, are the server's; this screen only
-   * places them.
+   * places them. While the video is analyzed it is read again, so the progress moves and the
+   * people and plates appear when the run ends.
    */
   import { onMount } from 'svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -16,7 +17,9 @@
   import { getVideoTrack } from '$lib/api_libraryVideo';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { formatUtc } from '$lib/library/trackTime';
+  import { createAnalysisFollow } from './analysisFollow.svelte';
   import AnalysisNote from './AnalysisNote.svelte';
+  import AnalysisRunLines from './AnalysisRunLines.svelte';
   import VideoPeoplePanel from './VideoPeoplePanel.svelte';
   import VideoPlatesPanel from './VideoPlatesPanel.svelte';
   import VideoPlayerPane from './VideoPlayerPane.svelte';
@@ -36,6 +39,16 @@
   let { video, imageId, source = $bindable(null) }: Props = $props();
 
   let pane = $state<VideoPlayerPane>();
+  let newer = $state.raw<VideoDetail | null>(null);
+  const analysis = $derived(
+    newer?.image_id === imageId ? newer.analysis : video.analysis,
+  );
+  const follow = createAnalysisFollow({
+    imageId: () => imageId,
+    analysis: () => analysis,
+    onvideo: (got) => (newer = got),
+    onend: () => pane?.rereadCover(),
+  });
   let clampTo = $state<number | null>(null);
   const mapMeta = new MapMetaStore();
 
@@ -125,9 +138,12 @@
       onmetadata={(m) =>
         (loadedDuration = Number.isFinite(m.duration) ? m.duration : null)}
     />
-    <AnalysisNote analysis={video.analysis} />
-    <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />
-    <VideoPlatesPanel {imageId} onseek={(t) => void pane?.seek(t)} />
+    <AnalysisNote {analysis} />
+    <AnalysisRunLines {follow} />
+    {#key follow.ends}
+      <VideoPeoplePanel {imageId} onseek={(t) => void pane?.seek(t)} />
+      <VideoPlatesPanel {imageId} onseek={(t) => void pane?.seek(t)} />
+    {/key}
   </section>
 
   <section class="flex min-w-0 flex-col gap-3" aria-label="Route">

@@ -22,6 +22,10 @@
       "was": "removed: the OpenAPI tag of the curation routes is always Curation"
     },
     {
+      "name": "OP_DB_SSLROOTCERT",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
       "name": "OP_EMBEDDING_DIM",
       "was": "removed: the vector width is a property of the model and cannot be set"
     },
@@ -116,6 +120,18 @@
     {
       "name": "OP_ITEM_TEXT_MIN_CONFIDENCE",
       "was": "removed: it is a setting of each project now: Region profiles > Item text; the upgrade imported your value"
+    },
+    {
+      "name": "OP_JOB_DRAIN_S",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
+      "name": "OP_JOB_MAX_RUNNING",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
+    },
+    {
+      "name": "OP_JOB_POLL_INTERVAL_S",
+      "was": "removed: the Rust database client and job runner are not part of this release; Celery runs every job"
     },
     {
       "name": "OP_MEDIA_TRANSCODE",

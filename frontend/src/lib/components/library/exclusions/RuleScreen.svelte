@@ -4,6 +4,7 @@
    * what waits for review, what is not processed yet) and the way into the review. A change is
    * written against the revision on screen. "Remove rule" applies at once and offers Undo.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -15,7 +16,11 @@
   import Section from '$components/ui/Section.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { ExclusionCoverage, ExclusionRule } from '$contracts/ts/libraryWire';
+  import type {
+    ExclusionCoverage,
+    ExclusionRule,
+    JobRefWire,
+  } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getExclusion,
@@ -53,6 +58,7 @@
   let note = $state('');
   let busy = $state(false);
   let sweeping = $state(false);
+  let search = $state.raw<JobRefWire | null>(null);
 
   async function load(): Promise<void> {
     status = 'loading';
@@ -110,14 +116,14 @@
   }
 
   async function sweep(): Promise<void> {
+    if (sweeping) return;
     sweeping = true;
     try {
-      const job = await startExclusionSweep(ruleId);
-      toastStore.success(`${job.kind_label} started`);
+      search = await startExclusionSweep(ruleId);
+      toastStore.success(`${search.kind_label} started`);
     } catch (e) {
-      toastStore.error(apiErrorText(e));
-    } finally {
       sweeping = false;
+      toastStore.error(apiErrorText(e));
     }
   }
 
@@ -255,6 +261,16 @@
           </Button>
         {/if}
       {/snippet}
+      {#if search}
+        {#key search}
+          <FollowedJob
+            jobId={search.id}
+            label={search.kind_label}
+            bind:busy={sweeping}
+            onended={reread}
+          />
+        {/key}
+      {/if}
       {#if coverage}
         <CoveragePanel {coverage} />
       {:else if coverageError}

@@ -13,14 +13,15 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from src.config.project_context import project_api_base
-from src.db.queries.library_filter import ORDERS
+from src.db.queries.library_filter import ORDERS, LibraryScope
 from src.db.repos.photo_reads import PictureRef
 from src.domain import colours as palette
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.list_totals import Total
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import MAX_REACH, NeighboursQuery
 from src.schemas.curation.privacy_display import RedactBox
-from src.services.library import neighbours, search, timeline
+from src.services.library import albums, neighbours, search, timeline
 from src.services.privacy.redact_boxes import PhotoRedaction
 from tests._fake_args import fake_session
 
@@ -35,6 +36,7 @@ ENCODER = search.TextEncoder(lambda _space: None, None)
 UUIDS = {key: uuid.UUID(int=key) for key in (10, 20, 30, 40)}
 WIRE = {key: to_wire(u) for key, u in UUIDS.items()}
 KINDS = {30: 'video'}
+ALBUM = str(uuid.UUID(int=7))
 KEY = {key: f'{key:012x}' for key in UUIDS}
 IMOHASH = {key: bytes([key]) * 16 for key in UUIDS}
 
@@ -369,7 +371,7 @@ class _RecordingSession:
 def _built() -> Any:
     sort = ORDERS['taken'].sort
     return SimpleNamespace(
-        where=('s.project_id = :p',), params={'p': 1}, sort=sort, segments=('v', 'n')
+        where=('s.project_id = :p',), params={'p': 1}, sort=sort, segments=('v', 'n'), joins=''
     )
 
 
@@ -399,6 +401,105 @@ async def test_a_full_undated_read_stops_before_the_dated_segment() -> None:
     got = await timeline._before(fake_session(session), _built(), [None, 99], 3)
     assert got == [9, 8, 7]
     assert len(session.sql) == 1
+
+
+class _Statements:
+    """Records every statement the walk of a list sends."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.sql: list[str] = []
+
+        async def first_mapping(_s: Any, sql: str, _p: Any) -> dict[str, Any]:
+            self.sql.append(sql)
+            return {'photo_key': 20, 'k0': 2.0, 'k1': 20}
+
+        async def mapping_rows(_s: Any, sql: str, _p: Any) -> list[dict[str, Any]]:
+            self.sql.append(sql)
+            return []
+
+        async def all_rows(_s: Any, sql: str, _p: Any) -> list[tuple[int]]:
+            self.sql.append(sql)
+            return []
+
+        async def capped_count(_s: Any, sql: str, _p: Any, _ms: int) -> int:
+            self.sql.append(sql)
+            return 1
+
+        async def scope_for(*_a: Any) -> Any:
+            return LibraryScope(project_id=PROJECT, location_policy='store')
+
+        async def count(*_a: Any) -> Total:
+            return Total(3)
+
+        async def photo_key(*_a: Any) -> int:
+            return 20
+
+        async def nothing(*_a: Any) -> dict[int, Any]:
+            return {}
+
+        for name, fake in (
+            ('first_mapping', first_mapping),
+            ('all_rows', all_rows),
+            ('capped_count', capped_count),
+            ('scope_for', scope_for),
+            ('photo_key', photo_key),
+            ('pin_pictures', nothing),
+            ('pin_media_kinds', nothing),
+            ('covers_by_key', nothing),
+            ('project_tx', _tx),
+        ):
+            monkeypatch.setattr(timeline, name, fake)
+        monkeypatch.setattr(timeline.query, 'mapping_rows', mapping_rows)
+        monkeypatch.setattr(timeline.query, 'count', count)
+
+
+def _album(monkeypatch: pytest.MonkeyPatch, sort: str) -> None:
+    async def album_row(*_a: Any) -> Any:
+        return SimpleNamespace(sort=sort, entity_key=42)
+
+    monkeypatch.setattr(albums, 'album_row', album_row)
+    monkeypatch.setattr(albums, 'project_tx', _tx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('context', 'join'),
+    [(f'album:{ALBUM}', 'JOIN membership_state m'), ('colour:red', 'JOIN photo_colours pc')],
+)
+async def test_every_read_of_a_list_in_an_order_over_another_table_joins_it(
+    monkeypatch: pytest.MonkeyPatch, context: str, join: str
+) -> None:
+    _album(monkeypatch, 'position')
+    sent = _Statements(monkeypatch)
+    await neighbours.neighbours(
+        SESSION, PROJECT, WIRE[20], NeighboursQuery(context=context), ENCODER
+    )
+    assert len(sent.sql) >= 4  # the photo's own row, after, before, position
+    assert [sql for sql in sent.sql if join not in sql] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('sort', 'order_by'),
+    [
+        ('position', 'ORDER BY m.position ASC'),
+        ('taken_asc', 'ORDER BY s.taken_local ASC'),
+        ('taken_desc', 'ORDER BY s.taken_local DESC'),
+    ],
+)
+async def test_an_album_context_walks_the_album_in_its_own_order_whatever_the_grid_order(
+    monkeypatch: pytest.MonkeyPatch, sort: str, order_by: str
+) -> None:
+    _album(monkeypatch, sort)
+    sent = _Statements(monkeypatch)
+    await neighbours.neighbours(
+        SESSION,
+        PROJECT,
+        WIRE[20],
+        NeighboursQuery(context=f'album:{ALBUM}', order='added'),
+        ENCODER,
+    )
+    assert any(order_by in sql for sql in sent.sql)
 
 
 FACE = RedactBox(kind='face', style='blur', box=[0.1, 0.1, 0.3, 0.3])

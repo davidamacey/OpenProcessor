@@ -33,7 +33,14 @@ for _dir in (ROOT / 'export', ROOT, Path(__file__).resolve().parent):
 
 import face_tiny as tiny
 from test_build_engines import FakeBackend
-from trt import backend as bk, build_engines as be, engine_key as ek, onnx_cut, uint8_input
+from trt import (
+    backend as bk,
+    build_engines as be,
+    engine_cache as ecache,
+    engine_key as ek,
+    onnx_cut,
+    uint8_input,
+)
 from trt.sources import faces as faces_source
 from weights import arcface, common, public_images, scrfd
 
@@ -360,7 +367,7 @@ def test_the_detector_engine_is_baked_on_its_own_input_domain_prefixed_and_recor
 ) -> None:
     backend = _RowsBackend()
     needed = _need(DETECTOR, ((64, 64), (64, 96)))
-    folder = be.build_one(needed, install, backend)
+    folder = be.build_one(needed, install, backend).folder
     # the calibration is in the source graph's domain, at the manifest's own side
     (bake,) = backend.bakes
     (data,) = bake['calibration'].values()
@@ -384,7 +391,7 @@ def test_the_detector_engine_is_baked_on_its_own_input_domain_prefixed_and_recor
 
 def test_the_recogniser_engine_is_one_row_per_image(install: be.Context) -> None:
     backend = _RowsBackend()
-    folder = be.build_one(_need(RECOGNISER, ((32, 32),)), install, backend)
+    folder = be.build_one(_need(RECOGNISER, ((32, 32),)), install, backend).folder
     (out,) = ek.read_engine_json(folder).io.outputs
     assert (out.name, out.role, out.levels, out.shape) == (
         'embedding',
@@ -402,5 +409,8 @@ def test_the_recogniser_engine_is_one_row_per_image(install: be.Context) -> None
         def resolved(_graph: Any, profiles: Sequence[bk.Profile]) -> list[bk.Resolved]:
             return [_everywhere({'embedding': [p.max_batch, 2, 12]}) for p in profiles]
 
+    rebuild = ecache.PreparedCache(
+        install.cache_dir / ecache.PREPARED_DIR, fresh=True
+    )  # not the kept engine
     with pytest.raises(be.BuildError, match='expected'):
-        be.build_one(_need(RECOGNISER, ((32, 32),)), install, _Wrong(), None)
+        be.build_one(_need(RECOGNISER, ((32, 32),)), install, _Wrong(), rebuild)

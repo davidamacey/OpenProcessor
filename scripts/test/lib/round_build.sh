@@ -49,11 +49,19 @@ build_test_images() {
 # OP_TRT_TEST_CACHE holds pytorch_models/ and tensorrt_timing/ (default: the main checkout's cache/).
 ENGINE_BUILD_TIMEOUT_S=7200
 _build_engines() {
-    local card=$1 models cache
+    local card=$1 models view cache
     models=$(input_value OP_TRT_TEST_MODELS)
+    models=${models:-<OP_TRT_TEST_MODELS>}
     cache=$(input_value OP_TRT_TEST_CACHE)
+    # the card of the real-engine stack runs the engines of its profile's view of the repository
+    if [[ $card == "$_GPU_STACK_CARD" ]]; then
+        view=$(_card_models)
+        stepn "view-card-$card" 1800 scripts/test/profile_test_models.sh --from "$models" --to "$view" \
+            --profile "$_GPU_STACK_PROFILE"
+        models=$view
+    fi
     stepn "engines-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --card "$card" \
-        --tag "$ROUND_IMAGE_TAG" --models "${models:-<OP_TRT_TEST_MODELS>}" --cache "${cache:-$MAIN_ROOT/cache}"
+        --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}"
 }
 build_engines_0() { _build_engines 0; }
 build_engines_1() { _build_engines 1; }

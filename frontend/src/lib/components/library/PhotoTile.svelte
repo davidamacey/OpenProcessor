@@ -15,8 +15,9 @@
    * small LIVE badge. The clip is fetched only once the hover has rested; a finger's long press
    * selects, and the viewer plays the clip on a press. A Live Photo plays the address its served
    * playback plan gives (`motion/playback`), asked at the first hover, and plays nothing when the
-   * plan has no clip a browser can open as it is; the viewer says why. A video found by what is in it (a search hit, a class, a person, a rule) says the time and the reason of its moment. A video shows its served length in words at the bottom right; until
-   * its poster exists the tile shows a video mark in place of a broken picture. The served blur
+   * plan has no clip a browser can open as it is; the viewer says why. A video found by what is in it (a search hit, a class, a person, a rule) says the time and the reason of its moment. A video shows its served length in words at the bottom right. While
+   * the server serves `analysis_words` (there is no poster) the tile asks for no picture and shows a
+   * video mark titled with those words; a picture that fails to load gives the same mark. The served blur
    * and cover boxes of the faces and plates are drawn over the picture (`RedactLayer`), and a tile
    * still waiting for them is covered.
    */
@@ -72,6 +73,8 @@
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
   const fillers = SLOTS['tile.badge'];
   const isVideo = $derived(photo.media_kind === 'video');
+  // The served words of a video with no poster: a picture request could only fail.
+  const noPoster = $derived(isVideo ? (photo.analysis_words ?? null) : null);
   // A moving preview has no served boxes for its later frames: a tile that carries a blur or a
   // cover, or waits for one, plays nothing.
   const covered = $derived(photo.redact.length > 0 || photo.redact_pending);
@@ -127,31 +130,34 @@
     onpointerleave={clip ? () => hover.leave() : undefined}
     use:longPress={{ onlongpress: (e) => oncheck(e) }}
   >
-    <img
-      src={picture.src}
-      srcset={picture.srcset}
-      sizes={picture.sizes}
-      alt=""
-      loading="lazy"
-      decoding="async"
-      draggable="false"
-      {@attach firstScreen}
-      {@attach abortUnfinished}
-      class="size-full object-cover transition duration-200 ease-out {loaded
-        ? 'opacity-100'
-        : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"
-      onload={() => {
-        loaded = true;
-        pending = false;
-      }}
-      onerror={() => (pending = isVideo)}
-    />
+    {#if noPoster === null}
+      <img
+        src={picture.src}
+        srcset={picture.srcset}
+        sizes={picture.sizes}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable="false"
+        {@attach firstScreen}
+        {@attach abortUnfinished}
+        class="size-full object-cover transition duration-200 ease-out {loaded
+          ? 'opacity-100'
+          : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"
+        onload={() => {
+          loaded = true;
+          pending = false;
+        }}
+        onerror={() => (pending = isVideo)}
+      />
+    {/if}
     {#if moment?.frame}
       <FrameTileView frame={moment.frame} class="absolute inset-0" />
     {/if}
-    {#if pending}
+    {#if pending || noPoster !== null}
       <span
-        class="pointer-events-none absolute inset-0 flex items-center justify-center text-fg-3"
+        class="absolute inset-0 flex items-center justify-center text-fg-3"
+        title={noPoster}
         data-testid="tile-pending"
       >
         <Icon name="video" size={28} />

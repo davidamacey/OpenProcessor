@@ -291,6 +291,18 @@ needs = ["archive:cpu", "engines:1", "harness:op-r3-gpu", "input:OP_R1E_LIST"]
 junit = "rust-stack.xml"
 covers_hooks = []
 
+# What each model holds on the 12 GB card, against the stack's real engine; last on that stack (it unloads every model).
+[[tier]]
+name = "vram-table"
+kind = "script"
+select = "all"
+paths = ["scripts/bench/model_vram_table.py"]
+round = "stack-gpu"
+ci = "none: needs a card"
+needs = ["images", "engines:1", "harness:op-r3-gpu", "gpu:1", "input:OP_TRT_TEST_MODELS"]
+junit = "vram-table.xml"
+covers_hooks = []
+
 # The video burn-in (tests/live/test_video_burn_*.py): ffmpeg in media-transcode-worker on the GPU stack's card
 # (docker/test/compose.media-gpu.yml), video set V as VIDEO_SET_V_ROOT; after py-gpu and rust-stack on the same stack.
 # Parked while OUTBOUND_COVERS_ENABLED is False (the burn is part of the covers feature); open quality misses in

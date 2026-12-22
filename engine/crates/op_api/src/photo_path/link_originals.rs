@@ -5,15 +5,17 @@
 //! kept original ([`std::fs::hard_link`], <https://doc.rust-lang.org/std/fs/fn.hard_link.html>; Linux
 //! `link(2)`, <https://man7.org/linux/man-pages/man2/link.2.html>, refuses a link across file
 //! systems with `EXDEV`). `remove` deletes link files by path and the folders they leave empty.
-//! `remove_tree: true` deletes the project's whole tree (a project delete); a missing tree, or a
-//! bucket store with no tree at all, answers `removed: false`, not an error.
+//! `remove_tree: true` deletes the project's whole tree (a project delete); a missing tree answers
+//! `removed: false`, not an error. A store with no local folder (a bucket) has no tree at all, so
+//! both removals answer `removed: false`: an erasure or a project delete after a move to a bucket
+//! finds nothing left to remove.
 //!
 //! A link is the original's own inode, so the call never renames or moves an original and never
 //! writes through a link. A link that already exists with the same inode is a no-op; any other file
 //! at the path is refused, never overwritten. The shared inode is set read-only (mode 0444) so an
 //! editor that writes in place through the tree fails instead of changing the content-addressed
-//! original. A store with no local folder (a bucket), or a `readable/` folder on another file
-//! system than `projects/`, refuses the whole call.
+//! original. Making links in a store with no local folder, or in a `readable/` folder on another
+//! file system than `projects/`, refuses the whole call.
 
 use std::collections::HashMap;
 use std::fs;
@@ -90,19 +92,24 @@ async fn link_originals(
     if request.remove_tree == Some(true) && request.links.is_none() && request.remove.is_none() {
         return remove_tree(&state, &request.slug).await;
     }
-    let Some(root) = state.durable.local_root().map(Path::to_path_buf) else {
-        return refuse(ApiError::coded(
-            StatusCode::CONFLICT,
-            "store_not_local",
-            "the readable tree needs a store in a local folder, not a bucket",
-        ));
-    };
     if let Err(detail) = check_segment(&request.slug) {
         return refuse(body_field_refusal("slug", None, detail, "value_error"));
     }
-    let tree = root.join(READABLE).join(&request.slug);
+    let root = state.durable.local_root().map(Path::to_path_buf);
+    let tree = root
+        .as_ref()
+        .map(|root| root.join(READABLE).join(&request.slug));
     match (request.links, request.remove, request.remove_tree) {
-        (Some(links), None, None) => link(&state, request.project_key, root, tree, links).await,
+        (Some(links), None, None) => {
+            let (Some(root), Some(tree)) = (root, tree) else {
+                return refuse(ApiError::coded(
+                    StatusCode::CONFLICT,
+                    "store_not_local",
+                    "the readable tree needs a store in a local folder, not a bucket",
+                ));
+            };
+            link(&state, request.project_key, root, tree, links).await
+        }
         (None, Some(paths), None) => remove(&state, tree, paths).await,
         _ => refuse(body_field_refusal(
             "links",
@@ -221,9 +228,10 @@ async fn link(
     .await
 }
 
+/// Delete link files; `tree` is `None` for a store with no local folder, which holds no link.
 async fn remove(
     state: &AppState,
-    tree: PathBuf,
+    tree: Option<PathBuf>,
     paths: Vec<String>,
 ) -> Result<Json<ItemResults>, ApiError> {
     if paths.len() > MAX_ITEMS {
@@ -238,9 +246,14 @@ async fn remove(
     let results = on_blocking(move || {
         paths
             .iter()
-            .map(|path| match remove_one(&tree, path) {
-                Ok(removed) => json!({"path": path, "removed": removed}),
-                Err(error) => json!({"path": path, "error": error}),
+            .map(|path| {
+                match tree
+                    .as_deref()
+                    .map_or(Ok(false), |tree| remove_one(tree, path))
+                {
+                    Ok(removed) => json!({"path": path, "removed": removed}),
+                    Err(error) => json!({"path": path, "error": error}),
+                }
             })
             .collect::<Vec<Value>>()
     })

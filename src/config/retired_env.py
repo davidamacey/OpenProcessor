@@ -122,6 +122,12 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the curation routes are always under /curation',
     ),
     'OP_API_TAG': f'{_REMOVED} the OpenAPI tag of the curation routes is always Curation',
+    # 0.7.0's Rust database client and job runner are not shipped; Celery runs every job on the Python client.
+    **dict.fromkeys(
+        ('OP_DB_SSLROOTCERT', 'OP_JOB_DRAIN_S', 'OP_JOB_MAX_RUNNING', 'OP_JOB_POLL_INTERVAL_S'),
+        f'{_REMOVED} the Rust database client and job runner are not part of this release; Celery runs '
+        'every job',
+    ),
     # No TensorRT engine is built: a model is converted natively into verified weights.
     **dict.fromkeys(
         ('OP_TRT_BUILD_TARGET', 'OP_TRT_WORKSPACE_GB'),

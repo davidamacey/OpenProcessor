@@ -399,6 +399,8 @@ services:
       # ONE worker — see the header comment.
       - --workers=1
       - --log-level=info
+      # As in production: the Rust front reuses idle connections for 30 s, so uvicorn must keep them longer.
+      - --timeout-keep-alive=75
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/live || exit 1"]
       interval: 5s

@@ -12,7 +12,10 @@ export type ProjectPanel =
   | 'open-vocab-test'
   | 'dataset-import'
   | 'clustering'
-  | 'dashboard';
+  | 'dashboard'
+  /** An upload's curation detail: the source tag, identifier prefix, crop and vector counts.
+   *  A library's owner reads photos, not crops. */
+  | 'ingest-internals';
 
 const WORKSPACE_ONLY_PANELS: ReadonlySet<ProjectPanel> = new Set([
   'pack-test',
@@ -23,6 +26,7 @@ const WORKSPACE_ONLY_PANELS: ReadonlySet<ProjectPanel> = new Set([
   // The dashboard section is not a library's (`$lib/projectPaths`), but a switch to a library moves
   // the active project before the dashboard that was open is gone: its reads must stop then.
   'dashboard',
+  'ingest-internals',
 ]);
 
 /** Whether a project of `kind` has `panel`. */

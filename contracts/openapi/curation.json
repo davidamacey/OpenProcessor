@@ -10754,6 +10754,97 @@
         "title": "CalendarDisconnect",
         "type": "object"
       },
+      "CalendarEntryRow": {
+        "additionalProperties": false,
+        "description": "One entry of ``GET {L}/calendar/events``, with the person a birthday entry is linked to.",
+        "examples": [
+          {
+            "all_day": true,
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "end": "2026-06-14",
+            "event_type": "birthday",
+            "source_title": "Family",
+            "start": "2026-06-13",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The linked person; null when none is linked.",
+            "title": "Person Id"
+          },
+          "person_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when none is linked or the person is unnamed.",
+            "title": "Person Name"
+          },
+          "source_title": {
+            "title": "Source Title",
+            "type": "string"
+          },
+          "start": {
+            "description": "A date for an all-day entry, else a local date-time.",
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "summary",
+          "start",
+          "end",
+          "all_day",
+          "event_type",
+          "source_title",
+          "person_id",
+          "person_name"
+        ],
+        "title": "CalendarEntryRow",
+        "type": "object"
+      },
       "CalendarEventRow": {
         "additionalProperties": false,
         "examples": [
@@ -10841,7 +10932,7 @@
         "properties": {
           "events": {
             "items": {
-              "$ref": "#/components/schemas/CalendarEventRow"
+              "$ref": "#/components/schemas/CalendarEntryRow"
             },
             "title": "Events",
             "type": "array"
@@ -17046,7 +17137,8 @@
               "sign_in_busy",
               "photo_locked",
               "user_not_found",
-              "model_share_other_owner"
+              "model_share_other_owner",
+              "purpose_invalid"
             ],
             "title": "Error",
             "type": "string"
@@ -82114,6 +82206,18 @@
           }
         ],
         "properties": {
+          "broken_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the stored rule cannot be run now; null for an album that works.",
+            "title": "Broken Reason"
+          },
           "calendar_event": {
             "anyOf": [
               {
@@ -82136,7 +82240,7 @@
           },
           "count_unknown": {
             "default": false,
-            "description": "The count timed out; `count` means nothing.",
+            "description": "The count timed out or the album is broken; `count` means nothing.",
             "title": "Count Unknown",
             "type": "boolean"
           },
@@ -82240,6 +82344,7 @@
           "count",
           "count_capped",
           "count_unknown",
+          "broken_reason",
           "cover_url",
           "revision",
           "state",
@@ -123698,6 +123803,25 @@
               "title": "To",
               "type": "string"
             }
+          },
+          {
+            "description": "`birthday`: only the entries a person can be linked to.",
+            "in": "query",
+            "name": "event_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "birthday",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`birthday`: only the entries a person can be linked to.",
+              "title": "Event Type"
+            }
           }
         ],
         "responses": {
@@ -138893,13 +139017,13 @@
             }
           },
           {
-            "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
+            "description": "`timeline` (the list the library filter describes: a person, a place, Hidden and every other filter-defined list), `album:<id>` (an album in its own sort, whatever `order` says), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
             "in": "query",
             "name": "context",
             "required": false,
             "schema": {
               "default": "timeline",
-              "description": "`timeline` (the list the library filter describes: an album, a person, a place, Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
+              "description": "`timeline` (the list the library filter describes: a person, a place, Hidden and every other filter-defined list), `album:<id>` (an album in its own sort, whatever `order` says), `smart_album:<id>`, `colour:<name>` (the photos of one color, strongest first), `search` (the ranked list of `q` or `example_image_id` inside the filter) or `track:<id>` (the photos taken along a track, oldest first).",
               "title": "Context",
               "type": "string"
             }

@@ -23,6 +23,12 @@ print_summary() {
         echo "                OP_INGEST_PRIMARY_DETECTOR_MODEL to it in .env to keep using it)"
     fi
     echo "  health      : ${HEALTH_RESULT}"
+    # A line in .env is a person's: the installer keeps its own computed list in .install/managed.env.
+    local own_list
+    own_list="$(_read_env_file "$ENV_FILE" OP_MODEL_PRELOAD || true)"
+    [[ -z "$own_list" ]] || echo "  start list  : ${own_list} (your line in .env); every other model loads on first use"
+    [[ -z "${LEGACY_PRELOAD_DROPPED:-}" ]] \
+        || echo "  not loaded at start: ${LEGACY_PRELOAD_DROPPED} (no installed weights); each loads on first use once installed"
     local export_ref
     export_ref="$(read_env_var "$ENV_FILE" OP_EXPORT_IMAGE || true)"
     [[ -n "$export_ref" ]] || export_ref="${OP_IMAGE_REPO}/openprocessor-export:${OP_IMAGE_TAG}"

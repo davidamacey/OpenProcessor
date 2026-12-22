@@ -434,3 +434,89 @@ def test_the_python_guard_refuses_the_prefix_and_tag_names(monkeypatch: pytest.M
         with pytest.raises(RuntimeError, match=name):
             reject_retired_env()
         monkeypatch.delenv(name)
+
+
+UPGRADE_PHASES = REPO_ROOT / 'scripts' / 'release' / 'acceptance_phases_upgrade.sh'
+
+
+def _managed(tmp_path: Path, text: str) -> Path:
+    managed = tmp_path / '.install' / 'managed.env'
+    managed.parent.mkdir(exist_ok=True)
+    managed.write_text(text)
+    return managed
+
+
+def _lines_of(path: Path, name: str) -> list[str]:
+    return [ln for ln in path.read_text().splitlines() if ln.startswith(f'{name}=')]
+
+
+def test_a_persons_start_list_is_kept_on_upgrade(tmp_path: Path) -> None:
+    """The upgrade seed's own lines: a person added the legacy models to the list in ``.env``, while
+    ``.install/managed.env`` holds the list 0.7.0 computed."""
+    env = tmp_path / '.env'
+    env.write_text('OP_FOOTPRINT=standard\n')
+    computed = subprocess.run(
+        [
+            'bash', '-c',
+            ('INSTALL_DIR="$1"; source "$2"; '
+             'env_list_add OP_TRITON_PRELOAD "$UP_PRELOAD_DEFAULT" "${UP_LEGACY_MODELS[@]}"; '
+             'printf %s "$UP_PRELOAD_DEFAULT"'),
+            'x', str(tmp_path), str(UPGRADE_PHASES),
+        ],
+        capture_output=True, text=True, check=True, timeout=30,
+    ).stdout  # fmt: skip
+    managed = _managed(tmp_path, f'OP_TRITON_PRELOAD={computed}\n')
+    seeded = _lines_of(env, 'OP_TRITON_PRELOAD')[0].split('=', 1)[1]
+    assert seeded != computed
+    assert _sh('migrate_retired_env "$1"', str(env)).returncode == 0
+    assert _lines_of(env, 'OP_MODEL_PRELOAD') == [f'OP_MODEL_PRELOAD={seeded}']
+    assert _lines_of(managed, 'OP_MODEL_PRELOAD') == [f'OP_MODEL_PRELOAD={computed}']
+    assert _sh('refuse_retired_env "$1"', str(env)).returncode == 0
+
+
+def test_a_computed_start_list_is_replaced_not_kept(tmp_path: Path) -> None:
+    """0.7.0 wrote a computed list into both files. In ``.env`` it would win over the next computed one."""
+    env = tmp_path / '.env'
+    env.write_text(
+        'OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder\nSEGMENTER_GPU_ID=0\n'
+    )
+    managed = _managed(tmp_path, 'OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder\n')
+    done = _sh('migrate_retired_env "$1"', str(env))
+    assert done.returncode == 0, done.stderr
+    assert env.read_text() == 'SEGMENTER_GPU_ID=0\n'
+    assert _lines_of(managed, 'OP_MODEL_PRELOAD') == [
+        'OP_MODEL_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder'
+    ]
+    assert 'is computed again' in done.stderr
+
+
+def test_the_installer_rerun_computes_a_computed_start_list_again(shimmed: Shimmed) -> None:
+    shimmed.gpus('0, NVIDIA Test Card, 4096, 600, 8.6\n')
+    host = {'OP_HOST_MEM_MB': '15900', 'OP_NPROC': '8', 'OP_LAYOUT': ''}
+    first = configure(shimmed, '--footprint', 'tiny', '--encoder', 'mobileclip', tiers=None, **host)
+    assert first.returncode == 0, first.stdout + first.stderr
+    env = shimmed.root / 'inst' / '.env'
+    managed = shimmed.root / 'inst' / '.install' / 'managed.env'
+    current = _lines_of(managed, 'OP_MODEL_PRELOAD')
+    assert current, 'the tiny footprint computes a start list'
+    old = 'OP_TRITON_PRELOAD=old_computed_model\n'
+    env.write_text(env.read_text() + old)
+    kept = [ln for ln in managed.read_text().splitlines() if not ln.startswith('OP_MODEL_PRELOAD=')]
+    managed.write_text('\n'.join(kept) + '\n' + old)
+    done = configure(shimmed, '--encoder', 'mobileclip', tiers=None, OP_FOOTPRINT='', **host)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert _lines_of(env, 'OP_MODEL_PRELOAD') == []
+    assert _lines_of(managed, 'OP_MODEL_PRELOAD') == current
+    assert 'start list' not in done.stdout
+
+
+def test_the_install_summary_prints_a_persons_start_list(shimmed: Shimmed) -> None:
+    assert configure(shimmed).returncode == 0
+    env = shimmed.root / 'inst' / '.env'
+    env.write_text(env.read_text() + 'OP_TRITON_PRELOAD=pe_image_encoder,my_detector\n')
+    done = configure(shimmed)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (
+        'start list  : pe_image_encoder,my_detector (your line in .env); '
+        'every other model loads on first use'
+    ) in done.stdout

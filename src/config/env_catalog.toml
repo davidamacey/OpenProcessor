@@ -1495,6 +1495,21 @@ import and upload starts refuse with 507 insufficient_storage.
 service = "api"
 
 [[setting]]
+name = "OP_READY_STALL_S"
+class = "B"
+group = "Monitoring and health"
+kind = "tuning"
+default = "600"
+summary = "Seconds with no model loading and no change after which the readiness wait stops."
+detail = """
+Read by the installer's and `./openprocessor start`'s wait for the API to be ready, from the environment of the
+shell that runs them only: a line in `.env` has no effect. When the frame engine answers, no model it holds back is loading and nothing has changed for this long,
+the wait stops and names each model with its state, the engine's reason and the command that repairs it.
+A model that is still loading, or an engine that does not answer yet, never ends the wait this way.
+"""
+service = "installer"
+
+[[setting]]
 name = "OP_GRAFANA_URL"
 class = "B"
 group = "Monitoring and health"
@@ -1609,9 +1624,9 @@ class = "B"
 group = "Phone upload"
 kind = "tuning"
 default = "72"
-summary = "Hours an unfinished phone upload may sit before the daily sweep removes it."
+summary = "Hours an unfinished phone upload may sit before the hourly sweep removes it."
 detail = """
-Hours an unfinished upload may sit untouched before the daily sweep removes it (1 to 8760).
+Hours an unfinished upload may sit untouched before the hourly sweep removes it (1 to 8760).
 """
 service = "api"
 

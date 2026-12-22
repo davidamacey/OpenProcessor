@@ -33,28 +33,22 @@ that finds none is one key-ordered walk, so ten minutes keeps the cost low and t
 JOB_STATS_INTERVAL_S = 30
 UPLOAD_SWEEP_INTERVAL_S = 60 * 60
 DIRECT_UPLOAD_SWEEP_INTERVAL_S = 60 * 60
-PHONE_UPLOAD_SWEEP_INTERVAL_S = 24 * 60 * 60
 PHONE_UPLOAD_DRAIN_INTERVAL_S = DRAIN_TICK_S
 NEAR_DUP_RESCORE_INTERVAL_S = 30
 RELOAD_PROMOTED_INTERVAL_S = 15
 MODEL_IDLE_UNLOAD_INTERVAL_S = 60
 SERVING_INVENTORY_INTERVAL_S = 60
-NEAR_DUP_FULL_BUILD_INTERVAL_S = 7 * 24 * 60 * 60
 GPU_ARBITER_INTERVAL_S = 15
 HOME_SEQUENCER_INTERVAL_S = GPU_ARBITER_INTERVAL_S
 """A GPU job waits for the sequencer's confirmation, so the pass runs as often as the arbiter's does."""
 RESOURCE_REACHABILITY_INTERVAL_S = 30
 SUM_COMPACT_INTERVAL_S = 5
-SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
-ACCOUNTS_PRUNE_INTERVAL_S = 24 * 60 * 60
-ACCOUNTS_DELETE_INTERVAL_S = 24 * 60 * 60
 SHARE_NOTIFY_INTERVAL_S = 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
 VIDEO_DISPATCH_INTERVAL_S = 60
 VIDEO_PREPARE_INTERVAL_S = 10 * 60
 VIDEO_TRANSCRIPT_INTERVAL_S = 120
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
-LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
 LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 LIBRARY_RENDER_SWEEP_INTERVAL_S = 10 * 60
 LIBRARY_PRINT_SWEEP_INTERVAL_S = 10 * 60
@@ -63,8 +57,6 @@ LIBRARY_MEANINGS_INCREMENTAL_INTERVAL_S = 10 * 60
 the service stack)."""
 PROJECT_SIZE_RECONCILE_INTERVAL_S = 6 * 60 * 60
 PROJECT_DELETE_SWEEP_INTERVAL_S = 60
-OUTBOUND_SWEEP_AT = (4, 10)
-"""The daily sweep of the burned copies of what leaves the account runs at this hour and minute (server time)."""
 REGION_TEXT_VOTE_INTERVAL_S = 60
 PLATE_TEXT_PURGE_INTERVAL_S = 10 * 60
 """A flip of the deployment ceiling to ``off`` has no request, so the purge of a library follows within this
@@ -80,18 +72,28 @@ LIBRARY_AUTOMATION_INTERVAL_S = 300
 LIBRARY_ZIP_EXPIRE_MINUTE = 45
 SHARE_SWEEP_MINUTE = 20
 LIBRARY_HEALTH_MINUTE = 45
-VIDEO_TRANSCRIPT_REFRESH_AT = (3, 40)
-PLATE_TEXT_RETENTION_AT = (2, 50)
-"""The daily sweep that reads transcripts again runs at this hour and minute (server time)."""
-"""The three library ticks run every hour at these minutes. Each tick starts a library's job once its
-local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
-exclusion check come before the memories build, which reads their results, in every time zone."""
+NEAR_DUP_FULL_BUILD_MINUTE = 5
+OUTBOUND_SWEEP_MINUTE = 8
+SUM_DRIFT_CHECK_MINUTE = 12
+PHONE_UPLOAD_SWEEP_MINUTE = 18
+PHONE_SYNC_PRUNE_MINUTE = 22
+PHONE_MARKS_RECONCILE_MINUTE = 28
+LIBRARY_TRASH_EXPIRE_MINUTE = 35
+ACCOUNTS_PRUNE_MINUTE = 38
+VIDEO_TRANSCRIPT_REFRESH_MINUTE = 40
+PLATE_TEXT_RETENTION_MINUTE = 50
+ACCOUNTS_DELETE_MINUTE = 52
+"""Daily and weekly work is asked for at these minutes of every hour: a host that restarts daily keeps no beat
+file and catches up no missed time. Each body does its work once a day or week whatever the number of ticks
+(a job key that carries the day or week), or finds nothing left to do."""
+"""The library ticks among these run every hour at these minutes. A nightly tick (memories, meanings, exclusion
+check and the like) starts a library's job once its local hour has been reached (meanings 1, exclusion check 2,
+memories build 3), so the meanings and the exclusion check come before the memories build, which reads their
+results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
 BACKUP_TICK_S = 10 * 60
 BACKUP_MAINTENANCE_TICK_S = 60
 """The restore's stall tick: a stalled executor is sent again within a minute of ``EXECUTOR_STALL_S``."""
-PHONE_SYNC_PRUNE_INTERVAL_S = 24 * 60 * 60
-PHONE_MARKS_RECONCILE_INTERVAL_S = 24 * 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -105,16 +107,6 @@ def _hourly_at(task: str, minute: int) -> dict[str, Any]:
     return {
         'task': task,
         'schedule': crontab(minute=minute),
-        'options': {'expires': HOURLY_EXPIRES_S},
-    }
-
-
-def _daily_at(task: str, hour: int, minute: int) -> dict[str, Any]:
-    """A task once a day at ``hour``:``minute`` (Celery's ``crontab``); dropped like an hourly one when no consumer
-    takes it within :data:`HOURLY_EXPIRES_S`."""
-    return {
-        'task': task,
-        'schedule': crontab(hour=hour, minute=minute),
         'options': {'expires': HOURLY_EXPIRES_S},
     }
 
@@ -135,8 +127,8 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['direct_upload_sweep'] = _every(
         'op.periodic.direct_upload_sweep', DIRECT_UPLOAD_SWEEP_INTERVAL_S
     )
-    schedule['phone_upload_sweep'] = _every(
-        'op.periodic.phone_upload_sweep', PHONE_UPLOAD_SWEEP_INTERVAL_S
+    schedule['phone_upload_sweep'] = _hourly_at(
+        'op.periodic.phone_upload_sweep', PHONE_UPLOAD_SWEEP_MINUTE
     )
     schedule['phone_upload_drain'] = _every(
         'op.periodic.phone_upload_drain', PHONE_UPLOAD_DRAIN_INTERVAL_S
@@ -170,24 +162,24 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['near_dup_rescore'] = _every(
         'op.periodic.near_dup_rescore', NEAR_DUP_RESCORE_INTERVAL_S
     )
-    schedule['near_dup_full_build'] = _every(
-        'op.periodic.near_dup_full_build', NEAR_DUP_FULL_BUILD_INTERVAL_S
+    schedule['near_dup_full_build'] = _hourly_at(
+        'op.periodic.near_dup_full_build', NEAR_DUP_FULL_BUILD_MINUTE
     )
     schedule['sum_compact'] = _every('op.periodic.sum_compact', SUM_COMPACT_INTERVAL_S)
-    schedule['sum_drift_check'] = _every('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_INTERVAL_S)
+    schedule['sum_drift_check'] = _hourly_at('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_MINUTE)
     schedule['video_cache'] = _every('op.periodic.video_cache', VIDEO_CACHE_INTERVAL_S)
     schedule['video_dispatch'] = _every('op.periodic.video_dispatch', VIDEO_DISPATCH_INTERVAL_S)
     schedule['video_prepare'] = _every('op.periodic.video_prepare', VIDEO_PREPARE_INTERVAL_S)
     schedule['video_transcript'] = _every(
         'op.periodic.video_transcript', VIDEO_TRANSCRIPT_INTERVAL_S
     )
-    schedule['video_transcript_refresh'] = _daily_at(
-        'op.periodic.video_transcript_refresh', *VIDEO_TRANSCRIPT_REFRESH_AT
+    schedule['video_transcript_refresh'] = _hourly_at(
+        'op.periodic.video_transcript_refresh', VIDEO_TRANSCRIPT_REFRESH_MINUTE
     )
     schedule['keyword_import'] = _every('op.periodic.keyword_import', KEYWORD_IMPORT_INTERVAL_S)
     schedule['library_person_assign'] = _every('op.periodic.library_person_assign', 15)
-    schedule['library_trash_expire'] = _every(
-        'op.periodic.library_trash_expire', LIBRARY_TRASH_EXPIRE_INTERVAL_S
+    schedule['library_trash_expire'] = _hourly_at(
+        'op.periodic.library_trash_expire', LIBRARY_TRASH_EXPIRE_MINUTE
     )
     schedule['library_source_scan'] = _every(
         'op.periodic.library_source_scan', LIBRARY_SOURCE_SCAN_INTERVAL_S
@@ -240,18 +232,18 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['plate_text_purge'] = _every(
         'op.periodic.plate_text_purge', PLATE_TEXT_PURGE_INTERVAL_S
     )
-    schedule['plate_text_retention'] = _daily_at(
-        'op.periodic.plate_text_retention', *PLATE_TEXT_RETENTION_AT
+    schedule['plate_text_retention'] = _hourly_at(
+        'op.periodic.plate_text_retention', PLATE_TEXT_RETENTION_MINUTE
     )
-    schedule['outbound_sweep'] = _daily_at('op.periodic.outbound_sweep', *OUTBOUND_SWEEP_AT)
-    schedule['phone_sync_prune'] = _every(
-        'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_INTERVAL_S
+    schedule['outbound_sweep'] = _hourly_at('op.periodic.outbound_sweep', OUTBOUND_SWEEP_MINUTE)
+    schedule['phone_sync_prune'] = _hourly_at(
+        'op.periodic.phone_sync_prune', PHONE_SYNC_PRUNE_MINUTE
     )
-    schedule['phone_marks_reconcile'] = _every(
-        'op.periodic.phone_marks_reconcile', PHONE_MARKS_RECONCILE_INTERVAL_S
+    schedule['phone_marks_reconcile'] = _hourly_at(
+        'op.periodic.phone_marks_reconcile', PHONE_MARKS_RECONCILE_MINUTE
     )
-    schedule['accounts_prune'] = _every('op.periodic.accounts_prune', ACCOUNTS_PRUNE_INTERVAL_S)
-    schedule['accounts_delete'] = _every('op.periodic.accounts_delete', ACCOUNTS_DELETE_INTERVAL_S)
+    schedule['accounts_prune'] = _hourly_at('op.periodic.accounts_prune', ACCOUNTS_PRUNE_MINUTE)
+    schedule['accounts_delete'] = _hourly_at('op.periodic.accounts_delete', ACCOUNTS_DELETE_MINUTE)
     schedule['share_notify'] = _every('op.periodic.share_notify', SHARE_NOTIFY_INTERVAL_S)
     schedule['share_sweep'] = _hourly_at('op.periodic.share_sweep', SHARE_SWEEP_MINUTE)
     return schedule

@@ -136,8 +136,61 @@ __op_define() {
     log_error() { echo "[ERROR] $*" >&2; }
     log_success() { echo "[OK] $*"; }
     log_step() {
+        _op_step_close
         echo ""
         echo "=== $* ==="
+        _OP_STEP="$*"
+        _OP_STEP_RESULT=ok
+        op_now_us _OP_STEP_T0
+        # A dry run of adopt, rollback or uninstall works on the real folder, and writes nothing there.
+        if [[ -z "$_OP_TIMINGS_FILE" && -d "${OP_DIR:-}/.install" ]] \
+            && [[ "${OP_DRY_RUN:-0}" != 1 || "$OP_DIR" != "${OP_REAL_DIR:-}" ]]; then
+            local stamp
+            TZ=UTC0 printf -v stamp '%(%Y%m%dT%H%M%S)T' "$((_OP_STEP_T0 / 1000000))"
+            _OP_TIMINGS_FILE="${OP_DIR}/.install/timings-${stamp}.${_OP_STEP_T0: -6}Z.tsv"
+        fi
+    }
+
+    # --- Step timings: one row (step, start_utc, seconds, result) per `=== step ===`, and one per model step
+    # and engine (scripts/lib/model_setup.sh), appended to .install/timings-<start>.tsv. Builtins only.
+    _OP_STEP="" _OP_STEP_T0="" _OP_STEP_RESULT=ok _OP_TIMINGS_FILE=""
+
+    # op_now_us VAR -- the time now in microseconds (EPOCHREALTIME's decimal mark follows the locale)
+    op_now_us() {
+        local t="${EPOCHREALTIME:-$(date +%s).000000}" # bash before 5: whole seconds
+        printf -v "$1" '%s' "${t//[!0-9]/}"
+    }
+
+    # op_timing_row NAME START_US RESULT
+    op_timing_row() {
+        [[ -n "$_OP_TIMINGS_FILE" ]] || return 0
+        local now took start
+        op_now_us now
+        took=$((now - $2))
+        TZ=UTC0 printf -v start '%(%Y-%m-%dT%H:%M:%SZ)T' "$(($2 / 1000000))"
+        (
+            umask 077
+            printf '%s\t%s\t%d.%d\t%s\n' "$1" "$start" "$((took / 1000000))" "$((took % 1000000 / 100000))" "$3" \
+                >> "$_OP_TIMINGS_FILE"
+        )
+    }
+
+    _op_step_close() {
+        [[ -n "$_OP_STEP" ]] || return 0
+        op_timing_row "$_OP_STEP" "$_OP_STEP_T0" "$_OP_STEP_RESULT"
+        _OP_STEP=""
+    }
+
+    # The table of this run's timings, slowest first.
+    _op_print_timings() {
+        _op_step_close
+        [[ -s "$_OP_TIMINGS_FILE" ]] || return 0
+        local name start secs result
+        echo ""
+        echo "  Step timings, slowest first (${OP_REAL_DIR}/.install/${_OP_TIMINGS_FILE##*/}):"
+        while IFS=$'\t' read -r name start secs result; do
+            printf '  %9ss  %s  %s\n' "$secs" "$result" "$name"
+        done < <(LC_ALL=C sort -t $'\t' -k3,3nr "$_OP_TIMINGS_FILE")
     }
 
     die() {
@@ -562,6 +615,8 @@ __op_define() {
 
     _op_cleanup() {
         local rc=$?
+        ((rc == 0)) || _OP_STEP_RESULT=failed
+        _op_step_close
         [[ -n "${_OP_BOOT_TMP:-}" ]] && rm -rf -- "$_OP_BOOT_TMP"
         [[ -n "${_OP_SCRATCH:-}" ]] && rm -rf -- "$_OP_SCRATCH"
         ((rc != 0)) && [[ -n "${_OP_UNDO_DIR:-}" ]] && undo_changed_install
@@ -3436,8 +3491,8 @@ sys.exit(1)
         if _has_tier vlm; then
             vp="$(read_env_var "$ENV_FILE" VLM_PORT)"
             vlm_repo="$(read_env_var "$ENV_FILE" VLM_MODEL)"
-            if wait_http "http://${h}:${vp}/health" 1200 \
-                && wait_http "http://${h}:${vp}/v1/models" 60 '"id":"local-vlm"' \
+            if wait_http "http://${h}:${vp}/health" 1200 '' -fsS '' vlm \
+                && wait_http "http://${h}:${vp}/v1/models" 60 '"id":"local-vlm"' -fsS '' vlm \
                 && wait_http "http://${h}:${vp}/v1/models" 5 "\"root\":\"${vlm_repo}\""; then
                 :
             else
@@ -3449,10 +3504,12 @@ sys.exit(1)
             wait_http "http://${h}:${p}/ready" 240 '"database":{"ok":true' -sS \
                 && log_warn "API is up but not ready (expected without the model weights: --skip-models)" \
                 || fails+=("API /ready not ready: ./openprocessor logs api-py")
+        elif ((api_rc == 2 && ${_API_READY_ENGINE_DOWN:-0})); then
+            fails+=("the frame engine did not answer within the wait (OP_READY_TIMEOUT): ./openprocessor logs frame-engine, then ./openprocessor start")
         elif ((api_rc == 2)); then
             fails+=("API still loading its models after the wait (OP_READY_TIMEOUT): ./openprocessor status; it keeps loading, run ./openprocessor start to wait again")
         elif ((api_rc != 0)); then
-            fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
+            fails+=("API not ready, a model cannot load or nothing is loading it: ./openprocessor models repair; ./openprocessor logs frame-engine")
         else
             if ! dc_py_exec "$OP_DIR" python -c "$_API_PROBE_PY" "http://api:8000"; then
                 fails+=("the API is not ready from inside the docker network: ./openprocessor logs api-py")
@@ -3460,11 +3517,11 @@ sys.exit(1)
         fi
         if _has_tier segmenter; then
             p="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"
-            wait_http "http://${h}:${p}/health" 600 '"loaded":true' || fails+=("segmenter not loaded: ./openprocessor logs segmenter")
+            wait_http "http://${h}:${p}/health" 600 '"loaded":true' -fsS '' segmenter || fails+=("segmenter not loaded: ./openprocessor logs segmenter")
         fi
         if _has_tier trainer; then
             p="$(read_env_var "$ENV_FILE" MLFLOW_PORT)"
-            wait_http "http://${h}:${p}/health" 180 || fails+=("mlflow not healthy: ./openprocessor logs curation-mlflow")
+            wait_http "http://${h}:${p}/health" 180 '' -fsS '' curation-mlflow || fails+=("mlflow not healthy: ./openprocessor logs curation-mlflow")
         fi
         if _has_tier cropwright; then
             verify_cropwright "$h"
@@ -3494,6 +3551,7 @@ sys.exit(1)
         fi
         if ((${#fails[@]} > 0)); then
             HEALTH_RESULT="failed"
+            _OP_STEP_RESULT=failed
             for m in "${fails[@]}"; do log_error "health: ${m}"; done
             return 1
         fi
@@ -3576,8 +3634,7 @@ sys.exit(1)
         if _tree_has_foreign_files "$p"; then
             # Files owned by the container user: delete them the way they were
             # created, from a container, scoped to this one directory.
-            img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
-            [[ -n "$img" ]] || img="$(read_env_var "$ENV_FILE" OP_IMAGE_REPO || echo "$OP_IMAGE_NAMESPACE")/openprocessor:$(read_env_var "$ENV_FILE" OP_IMAGE_TAG || true)"
+            img="$(installed_api_image)"
             docker run --rm --user 0 --entrypoint rm -v "$(dirname "$p"):/purge" "$img" \
                 -rf --one-file-system -- "/purge/$(basename "$p")" \
                 || die "could not delete ${p} (it holds files owned by the container user)"
@@ -3619,6 +3676,30 @@ sys.exit(1)
         die "${what} needs confirmation, and there is no terminal: re-run with --yes (or --unattended)" "$EXIT_CONSENT"
     }
 
+    # hand_back_model_cache -- the `vlm` service writes its hub cache as root, and the others as uid 1000:
+    # give the cache folders to the installing user through a container, so removing them needs no sudo.
+    hand_back_model_cache() {
+        local root img d
+        local -a dirs=()
+        root="$(model_cache_resolved)"
+        [[ -n "$root" ]] || root="${OP_REAL_DIR}/cache"
+        for d in huggingface vllm pytorch_models tensorrt_timing sam3; do
+            [[ -d "${root}/${d}" && ! -L "${root}/${d}" ]] && dirs+=("/d/${d}")
+        done
+        ((${#dirs[@]})) || return 0
+        img="$(installed_api_image)"
+        docker_mut run --rm --user 0 -v "${root}:/d" --entrypoint chown "$img" -R "$(id -u):$(id -g)" "${dirs[@]}" \
+            || log_warn "could not hand ${root} back to you; removing it may need root"
+    }
+
+    # installed_api_image -- the API image this install runs
+    installed_api_image() {
+        local img
+        img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
+        [[ -n "$img" ]] || img="$(read_env_var "$ENV_FILE" OP_IMAGE_REPO || echo "$OP_IMAGE_NAMESPACE")/openprocessor:$(read_env_var "$ENV_FILE" OP_IMAGE_TAG || true)"
+        echo "$img"
+    }
+
     do_uninstall() {
         [[ -d "$OP_DIR" ]] || die "no install at ${OP_DIR}"
         require_owned_install
@@ -3656,6 +3737,7 @@ sys.exit(1)
         else
             dc --profile '*' down --remove-orphans || die "compose down failed"
         fi
+        hand_back_model_cache
 
         local p
         for p in "${paths[@]}"; do
@@ -5431,6 +5513,7 @@ EOF
             HEALTH_RESULT="not-started"
             state_write
             print_summary "$(_health_host)"
+            _op_print_timings
             return 0
         fi
 
@@ -5456,6 +5539,11 @@ EOF
             model_setup_run_groups "$SELECTED_TIERS" || group_rc=1
             state_write
         fi
+
+        # A start list carried from 0.7.0 may name a model this install has no weights for: the engine would not
+        # start. (Without a model setup there is nothing to judge by: `models install` does it then.)
+        [[ "$OP_DRY_RUN" == 1 || "$OP_SKIP_MODELS" == 1 || -z "${UPGRADE_BACKUP:-}" ]] \
+            || legacy_models_preload_trim "$OP_DIR"
 
         # --- up + health ----------------------------------------------------------
         log_step "Start"
@@ -5517,6 +5605,7 @@ EOF
             state_write
         fi
         print_summary "$(_health_host)"
+        _op_print_timings
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
             print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
         fi

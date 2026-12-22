@@ -13,6 +13,17 @@
 
 # The card of the stack on real engines: the 12 GB GPU 1, so it runs the small footprint an install picks there (#510).
 _GPU_STACK_CARD=1
+# The GPU profile an install of that card gets: its engines and configs are the view of this profile.
+_GPU_STACK_PROFILE=small
+
+# _card_models: the model repository of the real-engine stack, the view of its card's profile beside the test
+# repository (scripts/test/profile_test_models.sh), so it outlives the round.
+_card_models() {
+    local models
+    models=$(input_value OP_TRT_TEST_MODELS)
+    models=${models:-<OP_TRT_TEST_MODELS>}
+    printf '%s-%s' "${models%/}" "$_GPU_STACK_PROFILE"
+}
 
 # _stack_exports NAME BASE OVERLAYS: the variables of one harness stack, as shell text for a step.
 _stack_exports() {
@@ -31,7 +42,7 @@ _stack_exports() {
     # compose.real-engine.yml refuses to parse without the model folder, so up, exec and down all need these; the card
     # is also the one compose.media-gpu.yml gives the media worker
     [[ $overlays == *compose.real-engine.yml* || $overlays == *compose.media-gpu.yml* ]] && printf ' OP_TEST_GPU_ID=%s' "$_GPU_STACK_CARD"
-    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(input_value OP_TRT_TEST_MODELS)"
+    [[ $overlays == *compose.real-engine.yml* ]] && printf ' OP_TEST_MODELS=%q' "$(_card_models)"
     [[ $overlays == *compose.scale-db.yml* ]] && printf ' VERIFY_POSTGRES_PORT=%s' "$SCALE_PG_PORT"
     # the Python API beside the front, for the differential runner (compose.py-api.yml, tier py-differential)
     [[ $overlays == *compose.py-api.yml* ]] && printf ' VERIFY_PY_API_PORT=%s' "$((base + 3))"
@@ -173,6 +184,17 @@ tier_py_live_burn() {
     _stack_pytest op-r3-gpu 14780 "$_GPU_STACK_OVERLAYS" 7200 -p no:xdist
 }
 
+# What each model holds on the 12 GB card (scripts/bench/model_vram_table.py) against the stack's own engine; the
+# log starts with the models whose test-repository config differs from the tracked one (the device tiers of GPU 0
+# keep that repository as it is). Exit 1 when a model of the library ingest set is refused.
+tier_vram_table() {
+    local models
+    models=$(input_value OP_TRT_TEST_MODELS)
+    stepn config-diff 600 scripts/test/profile_test_models.sh --from "${models:-<OP_TRT_TEST_MODELS>}" --diff
+    step_sh measure 3600 "set -e; $_gpu_engine_addr; exec \"$PY\" scripts/bench/model_vram_table.py --container \$(ids frame-engine) --engine-url \$addr --metrics-url http://\$ip:8002/metrics --gpu $_GPU_STACK_CARD --out '$OUT/vram'"
+    junit_steps
+}
+
 # The converters and exports run inside the export image, which pins the packages they need (Dockerfile target
 # `export`), through its test twin that adds only pytest (export_test_image, built by the item `test-images`); the repo is mounted read-only, and each part of an input that is an absolute path is mounted read-only at
 # the same path. An input can be a `:` list of paths (OP_TEST_ICC_CORPUS=DIR:RECORD), so each part gets its own
@@ -212,12 +234,14 @@ tier_py_export() {
 
 track_stack_gpu() {
     # no stack on engines the round could not build: its tiers are NOT RUN with the reason (check_needs)
-    if { tier_selected py-gpu || tier_selected rust-stack || tier_active py-live-burn; } && [[ $DRY == 1 || -e $OUT/.built/engines-1 ]]; then
+    if { tier_selected py-gpu || tier_selected rust-stack || tier_selected vram-table || tier_active py-live-burn; } && [[ $DRY == 1 || -e $OUT/.built/engines-1 ]]; then
         stage_run stack-gpu-up _gpu_stack_up op-r3-gpu
         stage_run stack-gpu-key _gpu_stack_key
         tier_run py-gpu
         tier_run rust-stack
         tier_active py-live-burn && tier_run py-live-burn
+        # last: it leaves the engine with nothing loaded
+        tier_run vram-table
         stage_run stack-gpu-down _gpu_stack_down
     fi
     # an excluded tier needs no stack: it is reported NOT RUN with its reason (tier_run)

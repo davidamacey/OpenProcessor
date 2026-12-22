@@ -1,4 +1,4 @@
-"""Deleting a person: the grace, the cancel and the daily tick that carries it out (chapter 13).
+"""Deleting a person: the grace, the cancel and the hourly tick that carries it out (chapter 13).
 
 An administrator schedules a deletion: the person's state becomes ``deleting`` with ``delete_after`` seven
 days on, their sessions and keys end at once, and the grace can be cancelled (back to ``active``, or

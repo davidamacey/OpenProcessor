@@ -30,6 +30,7 @@ from src.core.maintenance import MaintenanceMiddleware
 from src.core.request_origin import RequestOriginMiddleware
 from src.core.request_path import current_scope, logged_path
 from src.core.share_paths import is_share_path
+from src.core.stream_disconnect import StreamDisconnectMiddleware
 from src.core.upload_limits import (
     UploadTooLargeError,
     enforce_file_cap,
@@ -100,6 +101,9 @@ def create_app() -> FastAPI:
     application.exception_handler(UploadTooLargeError)(upload_too_large_handler)
     install_api_docs(application)
 
+    # Added first, so innermost: it must see the error group of an event stream's teardown as raised,
+    # before a BaseHTTPMiddleware collapses it.
+    application.add_middleware(StreamDisconnectMiddleware)
     application.add_middleware(RequestOriginMiddleware)
     application.add_middleware(
         MaintenanceMiddleware

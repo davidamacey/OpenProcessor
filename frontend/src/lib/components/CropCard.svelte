@@ -439,6 +439,7 @@
     {#if crop.label_locked}
       <span
         class="shrink-0 text-fg-2"
+        role="img"
         title={reprocessVocabularyStore.lockText()}
         aria-label="Label locked"
         data-testid="label-locked-badge"
