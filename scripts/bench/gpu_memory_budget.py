@@ -1,7 +1,7 @@
 """Print the frame engine's GPU memory as one JSON row and check it against a budget.
 
     gpu_memory_budget.py --container NAME --metrics-url http://127.0.0.1:4613/metrics \\
-        [--gpu UUID_OR_INDEX] [--profile-json PROFILE.json] \\
+        [--gpu UUID_OR_INDEX] [--profile-json PROFILE.json | --budget-mib N] \\
         [--forbid-models pe_text_encoder,mobileclip2_s2_text_encoder]
 
 Reads three things: the engine's ``/metrics`` text, the engine process's host PID (the process of
@@ -12,7 +12,7 @@ reserved and peak bytes among them), the ledger bytes by kind, the device bytes 
 models with their executor.
 
 Exit codes: 0 within budget; 2 unusable input (engine process not on the card, no budget in the profile,
-no metrics); 3 own MiB over ``vram_budget_mib`` of ``--profile-json``; 4 a ``--forbid-models`` model is loaded.
+no metrics); 3 own MiB over ``--budget-mib`` or ``vram_budget_mib`` of ``--profile-json``; 4 a ``--forbid-models`` model is loaded.
 Over budget wins when both hold (3).
 """
 
@@ -146,9 +146,11 @@ def _parser() -> argparse.ArgumentParser:
     who.add_argument('--pid', type=int, help='host PID of the engine process')
     p.add_argument('--metrics-url', required=True, help="the engine's /metrics URL")
     p.add_argument('--gpu', help='nvidia-smi --id value (index or UUID) of the engine card')
-    p.add_argument(
+    bar = p.add_mutually_exclusive_group()
+    bar.add_argument(
         '--profile-json', help='profile file whose vram_budget_mib is the bar for own MiB'
     )
+    bar.add_argument('--budget-mib', type=int, help='the bar for own MiB')
     p.add_argument('--forbid-models', default='', help='comma list; exit 4 when one is loaded')
     return p
 
@@ -170,7 +172,7 @@ def main(
     except (OSError, ValueError, subprocess.SubprocessError, httpx.HTTPError) as e:
         print(f'cannot read the engine memory: {e}', file=sys.stderr)
         return EXIT_UNUSABLE
-    over = False
+    budget = args.budget_mib
     if args.profile_json:
         budget = json.loads(Path(args.profile_json).read_text(encoding='utf-8')).get(
             'vram_budget_mib'
@@ -178,6 +180,8 @@ def main(
         if not isinstance(budget, int):
             print(f'{args.profile_json} has no vram_budget_mib', file=sys.stderr)
             return EXIT_UNUSABLE
+    over = False
+    if budget is not None:
         over = int(row['own_mib']) > budget
         row['budget_mib'] = budget
         row['over_budget'] = over

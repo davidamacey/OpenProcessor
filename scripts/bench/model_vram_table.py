@@ -1,7 +1,7 @@
 """Measure what each model holds on the card, on a running frame engine, and write the table.
 
     model_vram_table.py --container NAME --engine-url HOST:PORT --metrics-url URL --gpu N \\
-        --set MODEL,... --task-models MODEL,... --out DIR
+        [--set MODEL,...] [--task-models MODEL,...] --out DIR
 
 Through the engine's model control (``src/clients/engine_control.py``): every model is unloaded and the engine
 process read (``unnamed``); each model is loaded alone, read and unloaded again; then the library ingest set
@@ -45,6 +45,15 @@ KEPT_MIB: Final = 64
 _MIB: Final = 1024 * 1024
 _UNLOAD_READS: Final = 40
 _UNLOAD_READ_S: Final = 0.5
+#: The library ingest set (plan 32 section 4.7.2, M3) and what loads by task beside it.
+LIBRARY_SET: Final = (
+    'yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,'
+    'paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder'
+)
+TASK_MODELS: Final = (
+    'pe_crop_encoder,yolov11_small_trt_end2end,yolo26_small_pose,mobileclip2_s2_image_encoder,'
+    'mobileclip2_s2_text_encoder,plate_detector,plate_reader'
+)
 
 
 class Control(Protocol):
@@ -247,8 +256,10 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument('--engine-url', help="the engine's gRPC host:port (default OP_FRAME_ENGINE_URL)")
     p.add_argument('--metrics-url', required=True, help="the engine's /metrics URL")
     p.add_argument('--gpu', help='nvidia-smi --id value of the engine card')
-    p.add_argument('--set', required=True, type=_names, help='the library ingest set')
-    p.add_argument('--task-models', default=[], type=_names, help='models added on top of the set')
+    p.add_argument('--set', default=LIBRARY_SET, type=_names, help='the library ingest set')
+    p.add_argument(
+        '--task-models', default=TASK_MODELS, type=_names, help='models added on top of the set'
+    )
     p.add_argument('--reserve-mib', type=int, default=1024, help="the engine's VRAM reserve")
     p.add_argument('--out', required=True, type=Path, help='folder of vram_table.json and .md')
     return p

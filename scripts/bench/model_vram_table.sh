@@ -20,10 +20,6 @@ set -euo pipefail
 
 usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 
-# The library ingest set (plan 32 section 4.7.2, M3) and what loads by task.
-LIBRARY_SET=yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder
-TASK_MODELS=pe_crop_encoder,yolov11_small_trt_end2end,yolo26_small_pose,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,plate_detector,plate_reader
-
 card='' tag='' models='' cache='' profile='' out=''
 while [[ $# -gt 0 ]]; do
     case $1 in
@@ -107,4 +103,4 @@ ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}
 # gRPC 8001 and metrics 8002 are the engine's own ports; neither is published by the test stack
 timeout 3600 "${PY:-$root/.venv/bin/python}" "$root/scripts/bench/model_vram_table.py" \
     --container "$container" --engine-url "$ip:8001" --metrics-url "http://$ip:8002/metrics" --gpu "$card" \
-    --set "$LIBRARY_SET" --task-models "$TASK_MODELS" --out "$out"
+    --out "$out"
