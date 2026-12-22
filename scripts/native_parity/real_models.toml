@@ -115,7 +115,9 @@ writer = "a_real_model_on_the_card_writes_its_rows"
 model = "yolo26_small_pose/1"
 input = "letterbox640"
 source = "yolo26s-pose.pt"
-env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+# FP16 too: `auto` serves it, and its 85-channel keypoint trunk is the one shipped width the lowering pads. The writer
+# fails on a load or a value that is not finite; the judge reads the FP32 rows.
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}", OP_REAL_FP16 = "1" }
 oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-pose.pt", "--input", "{input_base}", "--out", "{ref}"]
 judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "pose"]]
 
