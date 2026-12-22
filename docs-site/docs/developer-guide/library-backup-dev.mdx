@@ -42,7 +42,8 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 
 A run is refused (`restore_running`) while a restore holds the install, the command line's `backup now --direct`
 included. Before it fails the rows a stopped run left `running`, it unlocks and reconciles the repository (below),
-so a run that finished its last file pass is closed as a point instead; if the repository cannot be listed the rows
+so a run that finished its last file pass is closed as a `partial` point instead (restorable and never pruned, but
+its unreadable-file check never ran); if the repository cannot be listed the rows
 stay `running`.
 
 1. `restic cat config`: a missing repository is `target_missing` (never initialized by a run), a wrong password

@@ -524,7 +524,9 @@ def restore_point_wire(
         ),
         while_running=words.RESTORE_WHILE_RUNNING,
         summary=words.point_summary(_photos(run), len(models) if isinstance(models, list) else 0),
-        note=words.partial_message(_left_out(run)) if run.status == 'partial' else '',
+        note=words.partial_message(_left_out(run), run.error_code)
+        if run.status == 'partial'
+        else '',
     )
 
 
