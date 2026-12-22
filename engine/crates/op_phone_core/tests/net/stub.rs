@@ -75,6 +75,7 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::AuthStatus
         | Route::ListProjects(_)
         | Route::ForgetDevice { .. }
+        | Route::EndOwnKey
         | Route::Hints
         | Route::PhotoCovers
         | Route::TitleRequests { .. }
@@ -388,6 +389,7 @@ async fn the_directory_calls_answer_in_every_scenario() {
         1,
         "the stub holds a workspace and a read-only library too, and the filter drops them"
     );
+    full.revoke_own_key(&none).await.unwrap();
     let gone = full
         .forget_device(LIBRARY, DEVICE, false, &none)
         .await

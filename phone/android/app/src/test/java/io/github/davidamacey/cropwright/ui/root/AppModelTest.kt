@@ -394,6 +394,65 @@ class AppModelTest {
     }
 
   @Test
+  fun signingOutAtTheLibraryChoiceEndsTheKey() =
+    runTest {
+      val model = model { signedInBefore() }
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals("no library, so no device to forget", 0, rig.directory.forgotten.size)
+      assertEquals(1, rig.directory.revokes)
+      assertEquals(Phase.Connect, model.state.value.phase)
+      assertNull(rig.secrets.held["device-key"])
+    }
+
+  @Test
+  fun signingOutAfterLeavingALibraryEndsTheKeptKey() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      model.changeLibrary()
+      advanceUntilIdle()
+      assertEquals("leaving keeps the key", false, rig.directory.keyEnded)
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(true, rig.directory.keyEnded)
+      assertEquals(Phase.Connect, model.state.value.phase)
+    }
+
+  @Test
+  fun signingOutWithNoDeviceRowStillEndsTheKey() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      rig.directory.forget = Result.failure(refused(404, "No such device."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(1, rig.directory.revokes)
+      assertEquals(Phase.Connect, model.state.value.phase)
+    }
+
+  @Test
+  fun signOutAtTheLibraryChoiceThatCannotEndTheKeyStaysAndSaysWhy() =
+    runTest {
+      val model = model { signedInBefore() }
+      rig.directory.revoke = Result.failure(PhoneException.Offline("No route to host."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertEquals(UiText.Served("No route to host."), model.state.value.signOutIssue)
+      assertEquals("op_secret", rig.secrets.held["device-key"])
+
+      rig.directory.revoke = Result.failure(refused(401, "The key is revoked."))
+      model.signOut()
+      advanceUntilIdle()
+      assertEquals("a key that ended already is done", Phase.Connect, model.state.value.phase)
+    }
+
+  @Test
   fun changingTheLibraryKeepsTheKeyForgetsThisPhoneInTheOldLibraryAndClearsItsQueue() =
     runTest {
       val model = model()

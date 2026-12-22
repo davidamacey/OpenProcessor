@@ -186,7 +186,7 @@ impl StubTransport {
             retry_after: None,
         };
         Ok(match request.route {
-            Route::SyncAck | Route::SyncReset => no_content,
+            Route::SyncAck | Route::SyncReset | Route::EndOwnKey => no_content,
             Route::Config => Self::json(200, &self.example("PhoneConfig")),
             Route::PutDevice | Route::ForgetDevice { .. } => {
                 Self::json(200, &self.example("PhoneDevice"))

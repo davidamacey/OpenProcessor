@@ -103,6 +103,11 @@ class FakeDirectory : DirectoryInterface {
   /** Like the server: a forget that does not ask to keep the key ends it, and the key answers 401 after. */
   var keyEnded = false
   var onForget: suspend () -> Unit = {}
+
+  var revoke: Result<Unit> = Result.success(Unit)
+
+  /** How often the phone asked to end the key it holds. */
+  var revokes = 0
   var heldCredential: String? = null
   var preview: Result<PairingPreview> = Result.success(PAIRING_PREVIEW)
   var claim: Result<Unit> = Result.success(Unit)
@@ -159,6 +164,12 @@ class FakeDirectory : DirectoryInterface {
     kept += keepKey
     onForget()
     return forget.getOrThrow().also { if (!keepKey) keyEnded = true }
+  }
+
+  override suspend fun revokeOwnKey(cancel: CancelToken) {
+    revokes += 1
+    revoke.getOrThrow()
+    keyEnded = true
   }
 
   override fun setCredential(secret: String?) {
