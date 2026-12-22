@@ -156,6 +156,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **The Models screen and the capabilities page name the right card on a host with several.** The frame engine reports the card it opened (`op_frame_engine_card_memory_bytes`, by NVML UUID); the host's card number was compared with each container's own numbering, so an engine off card 0 read "not known" for ever or named another card.
 - **A photo edited on an Android phone keeps its favorite and albums.** The server refused what the phone said about the edited photo ("This id was imported for another photo before"), and the phone showed that as its last error for good. The favorite and the albums now go to the edited photo, which is backed up as a second photo; the first version stays.
 - **A phone's backup no longer stops with "the server failed (500)".** The server read the library's settings for the phone outside the library's own database scope, which worked only while they were cached, so a backup could end with nothing sent, for example right after Change library. An empty review queue filtered by a mistakenness floor failed the same way.
 - **Photos sent by a phone are finished like photos from a folder.** The jobs that follow a folder run (the clip of a motion photo, videos and GPX files, people, similar photos, meanings, plates, the first statistics and health check) now also follow a phone's uploads; before, an Android motion photo had no clip until the nightly work found it.

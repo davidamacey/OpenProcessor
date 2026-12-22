@@ -194,6 +194,10 @@ card. Besides the process series, `/metrics` has two gauges for the decode lanes
 `op_frame_engine_nvjpeg_in_use_bytes` and `op_frame_engine_nvjpeg_peak_bytes`. It exposes counters in
 OpenMetrics text and writes no `_created` series.
 
+`op_frame_engine_card_memory_bytes{uuid,name,compute_capability}` is the installed memory of the card the engine
+opened. The Models screen and the capabilities page name the card from it: a card's number differs between the host
+and each container, its UUID does not.
+
 ### The video decode-ahead arm
 
 `OP_VIDEO_DECODE_AHEAD` (0 to 4, default 0; a value outside it stops the start, naming the variable) sets how

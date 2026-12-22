@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_nn::kernels::{Options, open_runtime};
-use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
+use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, GpuIdentity, MemoryProbe};
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
 use crate::metrics::Metrics;
@@ -45,6 +45,10 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
     let selected = DeviceSelection::new(0)
         .resolve_system()
         .map_err(|e| format!("card 0: {e}"))?;
+    match GpuIdentity::of_system(&selected.card().uuid) {
+        Ok(card) => metrics.set_card(&card),
+        Err(why) => tracing::warn!("the card is not reported on /metrics: {why}"),
+    }
     // The first runtime: the weight store shares its context (`CudaDevice::open_on`), and the
     // sessions open a runtime of their own each (`CudaSessions::session_runtime`), so a graph
     // capture pauses cudarc's event tracking on that session's context only.
