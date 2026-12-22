@@ -40,25 +40,28 @@ def test_the_revision_follows_0107() -> None:
 
 def test_the_upgrade_adds_the_columns_the_index_and_fills_the_rows_with_work_left() -> None:
     up = _render('upgrade')
-    assert 'ALTER TABLE erasure_jobs ADD COLUMN reach_copies BOOLEAN DEFAULT false;' in up
+    assert (
+        'ALTER TABLE erasure_jobs ADD COLUMN IF NOT EXISTS reach_copies BOOLEAN DEFAULT false;'
+        in up
+    )
     assert 'SET reach_copies = NULL' in up
     assert 'NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = e.job_id)' in up
     assert (
-        'ALTER TABLE erasure_jobs ADD COLUMN actor_user_key bigint NULL DEFAULT op_scope_user()'
-        in up
+        'ALTER TABLE erasure_jobs ADD COLUMN IF NOT EXISTS actor_user_key bigint NULL '
+        'DEFAULT op_scope_user()' in up
     )
     assert 'fk_erasure_jobs_actor_user_key_users' in up
     assert (
-        'CREATE INDEX ix_erasure_jobs_work_left ON erasure_jobs (project_id, job_id) '
+        'CREATE INDEX IF NOT EXISTS ix_erasure_jobs_work_left ON erasure_jobs (project_id, job_id) '
         "WHERE state = 'running' OR cardinality(pending_files) > 0" in up
     )
     assert "p.kind = 'library'" in up
     built = 'CREATE INDEX CONCURRENTLY ix_photo_files_storage_key ON photo_files (project_id, storage_key)'
     assert built in up
-    assert up.index(built) < up.index('ADD COLUMN reach_copies'), (
+    assert up.index(built) < up.index('ADD COLUMN IF NOT EXISTS reach_copies'), (
         'a failed build leaves nothing else'
     )
-    assert up.index('UPDATE erasure_jobs') > up.index('ADD COLUMN actor_user_key')
+    assert up.index('UPDATE erasure_jobs') > up.index('ADD COLUMN IF NOT EXISTS actor_user_key')
 
 
 def test_the_downgrade_drops_the_index_and_the_columns() -> None:

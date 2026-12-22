@@ -72,12 +72,21 @@ def upgrade() -> None:
         FILES_INDEX,
         f'CREATE INDEX CONCURRENTLY {FILES_INDEX} ON photo_files (project_id, storage_key)',
     )
+    # a rerun (the version set back over a database already at head) leaves what is there
     op.add_column(
         'erasure_jobs',
         sa.Column('reach_copies', sa.Boolean(), nullable=True, server_default=sa.text('false')),
+        if_not_exists=True,
     )
     op.execute(
-        'ALTER TABLE erasure_jobs ADD COLUMN actor_user_key bigint NULL DEFAULT op_scope_user()'
+        'ALTER TABLE erasure_jobs ADD COLUMN IF NOT EXISTS actor_user_key bigint NULL '
+        'DEFAULT op_scope_user()'
+    )
+    op.drop_constraint(
+        op.f('fk_erasure_jobs_actor_user_key_users'),
+        'erasure_jobs',
+        type_='foreignkey',
+        if_exists=True,
     )
     op.create_foreign_key(
         op.f('fk_erasure_jobs_actor_user_key_users'),
@@ -89,7 +98,11 @@ def upgrade() -> None:
     op.execute(BACKFILL)
     op.execute(UNKNOWN_REACH)
     op.create_index(
-        INDEX, 'erasure_jobs', ['project_id', 'job_id'], postgresql_where=sa.text(WORK_LEFT)
+        INDEX,
+        'erasure_jobs',
+        ['project_id', 'job_id'],
+        postgresql_where=sa.text(WORK_LEFT),
+        if_not_exists=True,
     )
 
 

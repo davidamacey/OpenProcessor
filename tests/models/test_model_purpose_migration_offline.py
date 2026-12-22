@@ -26,13 +26,20 @@ class _Op:
     def __init__(self) -> None:
         self.columns: list[tuple[str, str, bool]] = []
         self.checks: list[tuple[str, str, str]] = []
+        self.replaced: list[tuple[str, str, str]] = []
         self.dropped: list[tuple[str, str]] = []
 
     def f(self, name: str) -> str:
         return name
 
-    def add_column(self, table: str, column: Any) -> None:
+    def add_column(self, table: str, column: Any, *, if_not_exists: bool = False) -> None:
+        assert if_not_exists, 'a rerun over a database at head must not fail'
         self.columns.append((table, column.name, column.nullable))
+
+    def drop_constraint(self, name: str, table: str, *, type_: str, if_exists: bool) -> None:
+        assert if_exists, 'dropped only if there'
+        assert not self.checks, 'dropped before it is made again'
+        self.replaced.append((name, table, type_))
 
     def create_check_constraint(self, name: str, table: str, condition: str) -> None:
         self.checks.append((name, table, condition))
@@ -59,6 +66,7 @@ def test_up_adds_two_nullable_columns_and_the_length_check_and_down_drops_them(
     module.downgrade()
 
     assert op.columns == [('models', 'purpose', True), ('models', 'source_sha256', True)]
+    assert op.replaced == [('ck_models_purpose', 'models', 'check')]
     limit = model_families.PURPOSE_MAX_CHARS
     assert op.checks == [('ck_models_purpose', 'models', f'char_length(purpose) <= {limit}')]
     assert sorted(op.dropped) == [('models', 'purpose'), ('models', 'source_sha256')]

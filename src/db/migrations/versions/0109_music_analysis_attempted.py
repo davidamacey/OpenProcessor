@@ -29,6 +29,7 @@ def upgrade() -> None:
     op.add_column(
         'music_tracks',
         sa.Column('analysis_attempted_at', sa.DateTime(timezone=True), nullable=True),
+        if_not_exists=True,  # a rerun over a database already at head changes nothing
     )
 
 

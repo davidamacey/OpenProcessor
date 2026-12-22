@@ -218,7 +218,7 @@ def test_an_act_of_a_dead_job_is_interrupted_and_its_undo_keeps_a_later_change(
     assert undo.job_id is not None, 'how much was written may not be recorded: the job walks it'
     asyncio.run(undo_gallery_operation(world.project, uuid.UUID(act.op_id)))
     assert world.state(world.keys[0])[1] == 'reject', 'the later change stays'
-    assert world.state(world.keys[1])[1] is None
+    assert world.state(world.keys[1])[1] == 'none', 'the act is undone: no pick again'
     assert world.live_claims(act.op_id) == 0
 
 

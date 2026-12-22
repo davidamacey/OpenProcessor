@@ -1,9 +1,10 @@
-"""After a restore the backup that made the dump has a restore point again (chapter 11 gate, C11-5).
+"""A run the repository holds completely while its row still says ``running`` is a restore point (chapter 11 gate,
+C11-5).
 
-The dump is taken while its own run is ``running``: the restored database holds that run's row with no snapshot and
-no manifest, while the repository holds the run's ``db`` and ``files`` snapshots under its ``run:<id>`` tag. The
+Its worker stopped, or the database dropped, between the last file pass and the row's end: the row has no snapshot
+and no manifest, while the repository holds the run's ``db`` and ``files`` snapshots under its ``run:<id>`` tag. The
 reconcile adopts such a row (matched by the run's tag, which is the row's ``run_id``) and closes it, so
-``backup_runs`` equals the repository's snapshots and the restored library offers the point it came from.
+``backup_runs`` equals the repository's snapshots and the library offers the point.
 """
 
 from __future__ import annotations
@@ -44,7 +45,10 @@ def _snapshots(run: uuid.UUID, tag: str, *, dump: bool = True) -> list[Snapshot]
             id=(tag + kind) * 8 + '0' * 40,
             time=T0 + dt.timedelta(minutes=at),
             tags=('op', f'run:{run}', kind),
-            paths=(),
+            # the last file pass is known by its job's manifest folder
+            paths=('/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest',)
+            if at == 8
+            else (),
             hostname='openprocessor',
         )
 
@@ -92,12 +96,16 @@ async def test_the_run_the_dump_was_taken_in_is_adopted_and_closed_as_a_restore_
     first = await reconcile.reconcile(repository, target)
     second = await reconcile.reconcile(repository, target)
     status, db_snapshot, files, finished, forgotten = _row(conn, run)
-    assert (status, finished, forgotten) == ('succeeded', True, False)
+    # partial, not succeeded: the check of unreadable files never ran
+    assert (status, finished, forgotten) == ('partial', True, False)
+    assert conn.execute(
+        'SELECT error_code FROM backup_runs WHERE run_id = %s', (run,)
+    ).fetchone() == ('backup_interrupted',)
     assert db_snapshot.startswith('ad')
     assert len(files) == 2
     assert (first.added, second.added) == (1, 0)
     listed = conn.execute(
-        "SELECT count(*) FROM backup_runs WHERE target_key = %s AND status = 'succeeded' "
+        "SELECT count(*) FROM backup_runs WHERE target_key = %s AND status = 'partial' "
         'AND db_snapshot IS NOT NULL AND forgotten_at IS NULL',
         (target,),
     ).fetchone()[0]

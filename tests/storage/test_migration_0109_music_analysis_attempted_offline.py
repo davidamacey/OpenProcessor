@@ -34,8 +34,8 @@ def test_the_revision_follows_0108() -> None:
 
 def test_the_upgrade_adds_the_column_and_the_downgrade_drops_it() -> None:
     assert (
-        'ALTER TABLE music_tracks ADD COLUMN analysis_attempted_at TIMESTAMP WITH TIME ZONE;'
-        in _render('upgrade')
+        'ALTER TABLE music_tracks ADD COLUMN IF NOT EXISTS analysis_attempted_at '
+        'TIMESTAMP WITH TIME ZONE;' in _render('upgrade')
     )
     assert 'ALTER TABLE music_tracks DROP COLUMN analysis_attempted_at;' in _render('downgrade')
 

@@ -40,7 +40,8 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('open rows of photos', 'ix_analysis_ledger_open', ('analysis_ledger',), str(repo._OPEN_OF_PHOTOS)),
     ('persons', 'ix_entity_state_list', ('entity_state',), str(repo._PERSONS)),
     ('any person', 'ix_entity_state_list', ('entity_state',), str(repo._ANY_PERSON)),
-    ('persons under a forget', 'ix_erasure_jobs_project_id', ('erasure_jobs',), str(repo._UNDER_FORGET)),
+    # the partial index of 0108 holds only the rows with work left, a subset of the project's rows
+    ('persons under a forget', 'ix_erasure_jobs_work_left', ('erasure_jobs',), str(repo._UNDER_FORGET)),
     ('person counts', 'ix_face_state_person_entity_key', ('face_state', 'faces'), str(repo._PERSON_FACES)),
 )  # fmt: skip
 

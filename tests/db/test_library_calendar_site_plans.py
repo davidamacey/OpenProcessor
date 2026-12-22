@@ -174,12 +174,16 @@ async def test_the_people_of_entry_links_are_read_by_key(library) -> None:
     conn, project = library
     keys = some(conn, project, 'entity_key', 'entity_state', 50)
     st = await captured(lambda s: library_people_reads.persons_of_keys(s, project, keys), project)
+    # This library holds 350 entities (keywords and albums), where a scan is the right plan for the merge
+    # chains. Both statements are planned with the planner's defaults over 2,000 persons in
+    # test_library_people_plans ('merge chains', 'person cards'); here: the calls read by the primary key.
     check(
         conn,
         st,
         project,
         never_scanned=('entity_state',),
         indexes=('pk_entity_state',),
+        small=True,
         count=2,
     )
 
