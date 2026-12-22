@@ -48,7 +48,9 @@ final class BackupController {
   let parts: BackupParts
   /// Which asset each reference stands for, from this pass's listings (the core keeps only references).
   private var identifiers: [String: String] = [:]
-  private var wholeLibraryRead = false
+  private var libraryRead: Task<[String: String], Never>?
+  /// The reads of the photo library under way, which leaving cancels.
+  var reads = Set<Task<URL, any Error>>()
   /// The assets the change history listed in this pass (their description may have changed).
   var changedThisPass: Set<String> = []
   private var progress: ((Int64) -> Void)?
@@ -159,7 +161,8 @@ final class BackupController {
     isPaused = false
   }
 
-  /// A run: a pass, and further passes while the export budget left files behind and the last one got somewhere. A run
+  /// A run: a pass, and further passes while the export budget left files behind and the last one got somewhere, or
+  /// when sending became possible while one ran. A run
   /// that is already under way is not started twice; `cancel` stops it between steps and ends the core's calls, and
   /// whatever the core recorded stays for the next run. `progress` hears the run's share done, 0 to 100, never going
   /// back.
@@ -177,7 +180,7 @@ final class BackupController {
     var next: BackupTrigger? = trigger
     while let current = next {
       await pass(current, cancel: cancel)
-      next = phase == .finished && transfers.pending == 0 && anotherPassHelps(cancel) ? current.continuation : nil
+      next = mayBeFollowed && anotherPassHelps(cancel) ? current.continuation : nil
     }
     advance(to: 100)
     self.progress = nil
@@ -205,7 +208,7 @@ final class BackupController {
       try stopIfCancelled(cancel)
       advance(to: 90)
       phase = .finished
-      if !waitsForExport { markFinished() }
+      concluded()
     } catch {
       noteRefusedKey(error)
       phase = cancel.isCancelled() ? .stopped : .failed(AppModel.sentence(for: error))
@@ -237,7 +240,7 @@ final class BackupController {
     startPulse()
     transfers.adopt(held: await parts.uploader.inFlight().count)
     identifiers = [:]
-    wholeLibraryRead = false
+    libraryRead = nil
     changedThisPass = []
   }
 
@@ -323,12 +326,14 @@ final class BackupController {
     try await Self.offMain { _ = try backup.list(resources: resources) }
   }
 
-  /// The asset of a reference: from this pass's listings, else from one read of the whole library.
+  /// The asset of a reference: from this pass's listings, else from one read of the whole library, which the callers
+  /// that ask while it runs share.
   func identifier(of localRef: String) async -> String? {
     if let known = identifiers[localRef] { return known }
-    guard !wholeLibraryRead else { return nil }
-    wholeLibraryRead = true
-    identifiers.merge(await parts.scanner.allReferences()) { known, _ in known }
+    let scanner = parts.scanner
+    let read = libraryRead ?? Task { await scanner.allReferences() }
+    libraryRead = read
+    identifiers.merge(await read.value) { known, _ in known }
     return identifiers[localRef]
   }
 

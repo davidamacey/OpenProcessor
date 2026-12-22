@@ -23,7 +23,7 @@ enum BackupTrigger: Equatable, Sendable {
 @MainActor
 final class Underway {
   private var count = 0
-  private var waiters: [CheckedContinuation<Void, Never>] = []
+  private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
   func begin() {
     count += 1
@@ -32,15 +32,23 @@ final class Underway {
   func end() {
     count -= 1
     guard count == 0 else { return }
-    let ended = waiters
-    waiters = []
-    for waiter in ended { waiter.resume() }
+    for waiter in Array(waiters.keys) { resume(waiter) }
   }
 
-  /// Returns once nothing is under way.
-  func wait() async {
+  /// Returns once nothing is under way, or after `limit`.
+  func wait(atMost limit: Duration) async {
     guard count > 0 else { return }
-    await withCheckedContinuation { waiters.append($0) }
+    let waiter = UUID()
+    let bound = Task {
+      try? await Task.sleep(for: limit)
+      resume(waiter)
+    }
+    await withCheckedContinuation { waiters[waiter] = $0 }
+    bound.cancel()
+  }
+
+  private func resume(_ waiter: UUID) {
+    waiters.removeValue(forKey: waiter)?.resume()
   }
 }
 
@@ -91,4 +99,8 @@ struct BackupParts {
   /// Asks the system for an app-refresh run after this many seconds, so the files the server is still processing
   /// are looked at again while the app is in the background.
   var scheduleRefresh: @MainActor @Sendable (TimeInterval) -> Void = { _ in }
+  /// The longest that leaving a library waits, each, for the report on its way and for what else runs. Cancelling ends
+  /// the reads and the core's calls at once; this covers what takes no cancel (a library listing, a report to a server
+  /// that does not answer).
+  var leaveBound: Duration = .seconds(5)
 }

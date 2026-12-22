@@ -47,6 +47,7 @@ import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.UiText
 import io.github.davidamacey.cropwright.ui.connect.ButtonIcon
 import io.github.davidamacey.cropwright.ui.root.AppModel
+import io.github.davidamacey.cropwright.ui.root.SignOutIssueDialog
 import kotlinx.coroutines.launch
 
 /** What the person sets for this phone, the way out, and what this app is. */
@@ -127,19 +128,7 @@ fun SettingsScreen(
     )
   }
   state.signOutIssue?.let { issue ->
-    AlertDialog(
-      onDismissRequest = model::dismissSignOutIssue,
-      title = { Text(stringResource(R.string.sign_out_failed_title)) },
-      text = { Text(issue.resolve()) },
-      confirmButton = {
-        TextButton(onClick = { model.signOut(force = true) }) {
-          Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)
-        }
-      },
-      dismissButton = {
-        TextButton(onClick = model::dismissSignOutIssue) { Text(stringResource(R.string.stay_signed_in)) }
-      },
-    )
+    SignOutIssueDialog(issue, onSignOutAnyway = { model.signOut(force = true) }, onStay = model::dismissSignOutIssue)
   }
 }
 

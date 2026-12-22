@@ -36,6 +36,10 @@ final class AppModel {
     case failed(String)
   }
 
+  /// A sign-out or a change of library under way (waiting for the backup can take a few seconds): the screens say so
+  /// and take no further taps.
+  private(set) var leaving: Leaving?
+
   enum Stored {
     static let server = "server_url"
     static let library = "library_slug"
@@ -66,8 +70,6 @@ final class AppModel {
   var pairingTask: Task<Void, Never>?
   private let cancel = CancelToken()
   private let center: BackupCenter
-  /// A sign-out or a change of library is under way; the backup is waited for, which can take a while.
-  private var leaving = false
 
   init(environment: AppEnvironment, center: BackupCenter = .shared) {
     self.environment = environment
@@ -109,6 +111,7 @@ final class AppModel {
     environment.secrets.remove(SecretAccount.deviceKey)
     environment.secrets.remove(SecretAccount.deviceID)
     for key in [Stored.server, Stored.library, Stored.libraryName] { environment.defaults.removeObject(forKey: key) }
+    StatusTracker.forget(in: environment.defaults)
     environment.trust.forget()
     settings.forget()
     environment.paths.removeAll()
@@ -252,20 +255,18 @@ final class AppModel {
 
   // MARK: Sign out
 
-  /// Forget this device at the server, then here. A refusal of the key (already revoked) or an unknown
-  /// device means the server has forgotten it; any other failure leaves the person signed in and says why
-  /// (`force` signs out anyway). The backup is shut down first, so nothing of it reaches the server afterwards.
+  /// Ends this iPhone's key at the server (with its row in the library, when it has one), then forgets it here. A
+  /// failure leaves the person signed in and says why, because the key would live on. `force` asks nothing of the
+  /// server and waits for nothing: the key was refused, or the person signs out anyway. Otherwise the backup is shut
+  /// down first, so nothing of it reaches the server afterwards.
   func signOut(force: Bool = false) async {
-    guard !leaving else { return }
-    leaving = true
-    defer { leaving = false }
-    await center.shutDown()
-    if let server, let slug = librarySlug, let secret = environment.secrets.read(SecretAccount.deviceKey), !force {
+    guard leaving == nil else { return }
+    leaving = .signingOut
+    defer { leaving = nil }
+    if !force {
+      await center.shutDown()
       do {
-        try await environment.directory.forgetDevice(
-          server: server, secret: secret, library: slug, deviceID: deviceID, keepKey: false)
-      } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
-        // The server already forgot this device or the key: nothing left to forget there.
+        try await endKey(library: librarySlug)
       } catch {
         signOutIssue = Self.sentence(for: error)
         resumeBackup()
@@ -297,20 +298,21 @@ final class AppModel {
   /// everything as it was and says why, so the old library does not keep listing an iPhone that left. The backup is
   /// shut down before the old library is told, so that no report of it registers this iPhone there again.
   func changeLibrary() async {
-    guard !leaving, let server, let slug = librarySlug,
+    guard leaving == nil, let server, let slug = librarySlug,
       let secret = environment.secrets.read(SecretAccount.deviceKey)
     else { return }
-    leaving = true
-    defer { leaving = false }
+    leaving = .changingLibrary
     await center.shutDown()
     do {
       try await environment.directory.forgetDevice(
         server: server, secret: secret, library: slug, deviceID: deviceID, keepKey: true)
-    } catch PhoneError.Refused(let status, _, _) where status == 401 || status == 404 {
-      // The server already forgot this device: nothing left to forget there.
+    } catch PhoneError.Refused {
+      // No row left, or an archived or read-only library that refuses before the forget runs: the phone still leaves.
+      // Its one key covers every library, so it is kept.
     } catch {
       changeLibraryIssue = Self.sentence(for: error)
       resumeBackup()
+      leaving = nil
       return
     }
     changeLibraryIssue = nil
@@ -321,11 +323,13 @@ final class AppModel {
     try? FileManager.default.removeItem(at: environment.paths.export(for: slug))
     environment.defaults.removeObject(forKey: Stored.library)
     environment.defaults.removeObject(forKey: Stored.libraryName)
+    StatusTracker.forget(in: environment.defaults)
     librarySlug = nil
     libraryName = nil
     libraryHint = nil
     phase = .chooseLibrary
     libraries = .loading
+    leaving = nil
     await loadLibraries()
   }
 

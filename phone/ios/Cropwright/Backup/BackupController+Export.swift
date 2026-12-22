@@ -19,7 +19,7 @@ extension BackupController {
       seen.formUnion(batch)
       var exported: [ResourceKey] = []
       for key in batch where !cancel.isCancelled() {
-        if try await export(key, network: network) {
+        if try await export(key, network: network, cancel: cancel) {
           exported.append(key)
           movedSinceBegin = true
         }
@@ -36,7 +36,7 @@ extension BackupController {
 
   /// Exports one resource and has the core hash it; a failure is recorded in the core (which waits
   /// before handing the resource out again) and the pass goes on.
-  private func export(_ key: ResourceKey, network: Bool) async throws -> Bool {
+  private func export(_ key: ResourceKey, network: Bool, cancel: CancelToken) async throws -> Bool {
     let backup = parts.backup
     guard let identifier = await identifier(of: key.localRef) else {
       if access == .full {
@@ -47,16 +47,33 @@ extension BackupController {
       return false
     }
     do {
-      let file = try await parts.exporter.export(key, identifier: identifier, network: network)
+      let file = try await readFile(key, identifier: identifier, network: network)
       _ = try await backup.hash(localRef: key.localRef, kind: key.kind, filePath: file.path)
       return true
-    } catch let failure as ExportFailure {
-      try record(failure, for: key)
     } catch {
-      parts.exporter.remove(key)
-      try record(.failed, for: key)
+      // A read that leaving or cancelling the pass ended is no failure of the file.
+      guard !isShutDown, !cancel.isCancelled() else {
+        parts.exporter.remove(key)
+        return false
+      }
+      if let failure = error as? ExportFailure {
+        try record(failure, for: key)
+      } else {
+        parts.exporter.remove(key)
+        try record(.failed, for: key)
+      }
     }
     return false
+  }
+
+  /// Writes one resource to its file, as a task that leaving the library cancels.
+  func readFile(_ key: ResourceKey, identifier: String, network: Bool) async throws -> URL {
+    guard !isShutDown else { throw CancellationError() }
+    let exporter = parts.exporter
+    let read = Task { try await exporter.export(key, identifier: identifier, network: network) }
+    reads.insert(read)
+    defer { reads.remove(read) }
+    return try await read.value
   }
 
   private func record(_ failure: ExportFailure, for key: ResourceKey) throws {

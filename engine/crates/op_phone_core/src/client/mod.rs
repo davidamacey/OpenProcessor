@@ -148,6 +148,8 @@ pub enum Route<'a> {
         /// Ask the server to drop the device but leave this phone's key working.
         keep_key: bool,
     },
+    /// `DELETE /curation/auth/device/key` (outside the library): the key that signs the call ends.
+    EndOwnKey,
     /// `POST {L}/phone/hints`.
     Hints,
     /// `POST {L}/phone/photos/redaction`: what to draw over the thumbnails of a grid.
@@ -166,7 +168,7 @@ pub enum Route<'a> {
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
     #[cfg(any(test, feature = "test-support"))]
-    pub const FIXED: [Route<'static>; 21] = [
+    pub const FIXED: [Route<'static>; 22] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -182,6 +184,7 @@ impl Route<'_> {
         Route::AuthStatus,
         Route::ListProjects(None),
         Route::ForgetDevice { keep_key: false },
+        Route::EndOwnKey,
         Route::Hints,
         Route::PhotoCovers,
         Route::TitleDrafts,
@@ -209,7 +212,7 @@ impl Route<'_> {
             | Self::PairingPreview
             | Self::PairingClaim
             | Self::PairingToken => "POST",
-            Self::SyncReset | Self::ForgetDevice { .. } => "DELETE",
+            Self::SyncReset | Self::ForgetDevice { .. } | Self::EndOwnKey => "DELETE",
             Self::PutDevice => "PUT",
             Self::Config
             | Self::Thumbnail(_)
@@ -291,6 +294,7 @@ impl Route<'_> {
             Self::PairingClaim => "/curation/auth/device/pairing/claim".to_owned(),
             Self::PairingToken => "/curation/auth/device/pairing/token".to_owned(),
             Self::AuthStatus => "/curation/auth/status".to_owned(),
+            Self::EndOwnKey => "/curation/auth/device/key".to_owned(),
             Self::ListProjects(_) => "/curation/projects".to_owned(),
         }
     }

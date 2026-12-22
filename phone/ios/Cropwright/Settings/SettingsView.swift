@@ -6,6 +6,7 @@ struct SettingsView: View {
 
   var body: some View {
     SettingsForm(model: model)
+      .leavingProgress(model.leaving)
       .navigationTitle("Settings")
       .alert(
         "Could not change library",
@@ -16,15 +17,7 @@ struct SettingsView: View {
       } message: {
         Text(verbatim: model.changeLibraryIssue ?? "")
       }
-      .alert(
-        "Could not sign out",
-        isPresented: Binding(get: { model.signOutIssue != nil }, set: { if !$0 { model.signOutIssue = nil } })
-      ) {
-        Button("Sign out anyway", role: .destructive) { Task { await model.signOut(force: true) } }
-        Button("Stay signed in", role: .cancel) { model.signOutIssue = nil }
-      } message: {
-        Text(verbatim: model.signOutIssue ?? "")
-      }
+      .signOutFailedAlert(model)
   }
 }
 

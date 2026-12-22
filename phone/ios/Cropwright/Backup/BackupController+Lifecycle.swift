@@ -26,6 +26,16 @@ extension BackupController {
     !((try? parts.backup.toExport(now: nowSeconds, limit: 1)) ?? []).isEmpty
   }
 
+  /// Whether the pass that ended leaves room for another: a finished one once nothing is in flight (the settling of
+  /// the round follows it otherwise), a failed one only when sending became possible while it ran.
+  var mayBeFollowed: Bool {
+    switch phase {
+    case .finished: transfers.pending == 0
+    case .failed: resumeWanted
+    default: false
+    }
+  }
+
   /// Whether a pass is to follow the one that ended: sending is allowed, and either it became so while the pass ran
   /// or the export budget left files behind and the last pass exported or sent something. A pass that moved nothing
   /// (iCloud-only originals, a full disk, files in back-off) is not repeated.
@@ -43,13 +53,13 @@ extension BackupController {
 
   /// Ends the backup for good, before its library is left: nothing new starts, the report on its way is let through
   /// (it has to land before the server forgets this iPhone), what runs is cancelled with the session's uploads, and
-  /// the call returns once nothing here writes to the store or calls the server any more.
+  /// the call returns once nothing here writes to the store or calls the server any more, or after the bound.
   func shutDown() async {
     isShutDown = true
     pulse?.cancel()
-    await reports.wait()
+    await reports.wait(atMost: parts.leaveBound)
     end()
-    await work.wait()
+    await work.wait(atMost: parts.leaveBound)
     await parts.uploader.cancelInFlight()
   }
 
@@ -59,6 +69,7 @@ extension BackupController {
     pulse?.cancel()
     running?.cancel()
     ending.cancel()
+    for read in reads { read.cancel() }
     stopRecheck()
     settlement?.cancel()
   }
