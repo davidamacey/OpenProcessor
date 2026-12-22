@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import grpc
 import numpy as np
 import pytest
 from clients._engine_server import PE_IMAGE, YOLO, Running
@@ -40,9 +41,10 @@ def test_a_detector_is_scored_on_the_engine_with_uint8_pixels(
     assert found[0].class_id == 2
 
 
-def test_a_detector_the_engine_has_not_loaded_is_refused_with_the_address(
+def test_a_detector_the_engine_cannot_load_is_refused_with_the_address(
     engine: Running,
 ) -> None:
+    engine.engine.load_error[YOLO] = (grpc.StatusCode.RESOURCE_EXHAUSTED, 'the card is full')
     with pytest.raises(ModelNotServedError, match=engine.url):
         EngineYoloDetector(model=YOLO)
 
