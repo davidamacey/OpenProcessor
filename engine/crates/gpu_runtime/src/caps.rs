@@ -7,8 +7,8 @@
 //! Two things lower it, and both share one [`ClassCap`] per model through the governor: a unit
 //! that ran out of device memory (the runner) and an external allocator that overran its
 //! declaration ([`crate::ExternalLease`]). It only goes down during a process's life: a size that
-//! did not fit once is not retried on a guess. Triton has no equivalent (its `max_batch_size` is
-//! static); halving is the smallest rule that converges in `log2(max_batch)` steps.
+//! did not fit once is not retried on a guess. A config's `max_batch_size` is
+//! static; halving is the smallest rule that converges in `log2(max_batch)` steps.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

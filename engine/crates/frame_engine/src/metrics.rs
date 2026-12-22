@@ -156,7 +156,7 @@ pub struct Metrics {
     /// Photos the host route refused in admission or decode, by container and reason.
     pub host_refusals: Family<ByRefusal, Counter>,
     /// Failed model-server calls, by model, gRPC status and reason.
-    pub triton_errors: Family<ByModelCall, Counter>,
+    pub model_call_errors: Family<ByModelCall, Counter>,
     /// Requests answered `DEADLINE_EXCEEDED`, by the stage they were last in.
     pub deadlines: Family<ByStage, Counter>,
     /// Images answered, by status and decode route.
@@ -282,11 +282,11 @@ fn register_work_series(registry: &mut Registry, m: &Metrics) {
 fn register_request_series(registry: &mut Registry, m: &Metrics) {
     register(
         registry,
-        "op_frame_engine_triton_call_errors",
+        "op_frame_engine_model_call_errors",
         "Failed model-server calls, by model, gRPC status and reason (deadline: no answer \
              in time; unavailable: the channel or server went away; client: the client library \
              failed the call; rejected: the server answered an error).",
-        m.triton_errors.clone(),
+        m.model_call_errors.clone(),
     );
     register(
         registry,
@@ -384,7 +384,7 @@ impl Metrics {
             host_decode_in_use: Gauge::default(),
             reduced_decodes: Family::default(),
             host_refusals: host_refusals().clone(),
-            triton_errors: Family::default(),
+            model_call_errors: Family::default(),
             deadlines: Family::default(),
             outcomes: Family::default(),
             context_lost: Family::default(),
@@ -787,7 +787,7 @@ mod tests {
                 outcome: "admitted".into(),
             })
             .inc();
-        m.triton_errors
+        m.model_call_errors
             .get_or_create(&ByModelCall {
                 model: "det".into(),
                 code: "UNAVAILABLE".into(),

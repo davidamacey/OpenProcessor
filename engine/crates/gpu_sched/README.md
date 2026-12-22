@@ -6,18 +6,18 @@ no `cudarc`, `cudakit`, `tonic` or `axum` crate (the layering check enforces thi
 | Module | What it is |
 |---|---|
 | `class`, `queue` | Three request classes (`Interactive > Ingest > Background`), strict priority, round-robin over fairness keys inside a class, FIFO inside a key, a bound per class that refuses with the item returned. |
-| `batcher` | `BatcherCore`: Triton's dynamic batcher over that queue. Preferred sizes go at once, the delay timer belongs to the oldest queued item and is never extended, a batch forms only among items with an equal compatibility key (the input shape), an expired deadline is dropped before dispatch. A pure state machine over the time its caller passes in. |
+| `batcher` | `BatcherCore`: the dynamic batcher over that queue. Preferred sizes go at once, the delay timer belongs to the oldest queued item and is never extended, a batch forms only among items with an equal compatibility key (the input shape), an expired deadline is dropped before dispatch. A pure state machine over the time its caller passes in. |
 | `admission` | A work-unit budget plus device bytes; over it the caller gets a `Rejection` (the engine answers `RESOURCE_EXHAUSTED`) with a retry hint from the completion-rate EWMA. A deferred release keeps units charged until an uninterruptible GPU unit returns. |
 | `residency` | `Absent -> Loading -> Ready -> Draining -> Unloaded`, leases as a refcount, a bounded drain. |
 | `clock` | `Clock`, `SystemClock`, `ManualClock` for tests on a fake clock. |
 
-## Triton semantics taken, and not taken
+## Batcher semantics taken, and not taken
 
-Taken from the Triton `batcher.md` page and `model_config.proto` (`ModelDynamicBatching`,
+Taken from the [dynamic batcher page](https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md) and `model_config.proto` (`ModelDynamicBatching`,
 `ModelQueuePolicy`): `max_batch_size`, `preferred_batch_size`, `max_queue_delay_microseconds`,
 priority levels (strict across classes, in order inside one), `max_queue_size` (rejected at once) and
 `timeout_action = REJECT`. Not built: `DELAY`, `preserve_ordering`, ragged batches, ensembles, the
-sequence batcher. Unlike Triton, a queue is always bounded (`max_queue_size` of 0 is refused).
+sequence batcher. Unlike there, a queue is always bounded (`max_queue_size` of 0 is refused).
 
 ## Origin
 

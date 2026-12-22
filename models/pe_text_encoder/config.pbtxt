@@ -1,6 +1,6 @@
 # PE-Core-L14-336 text encoder — semantic-search query embeddings.
 #
-# src/clients/pe_encoder.py encodes every query through this Triton model
+# src/clients/pe_encoder.py encodes every query through this model
 # (PE_TEXT_MODEL names it). The tensor names below are a contract
 # with that client.
 #
@@ -9,9 +9,7 @@
 #         which trims the padding after the batch's last EOT, hence dims -1)
 # Output: text_embeddings [B, 1024] FP32, L2-normalized
 #
-# Model file: 1/model.plan from export/export_pe_text_encoder.py
-# (--install-triton builds the TensorRT FP16 plan and writes it). Load it explicitly:
-#   --load-model=pe_text_encoder
+# Weights: 1/model.json and 1/model.safetensors, converted by export/weights/pe_text.py.
 
 name: "pe_text_encoder"
 platform: "tensorrt_plan"

@@ -25,6 +25,10 @@ docs/releases/upgrade_0.7.0_to_0.8.0.md	-	the upgrade notes map every old name t
 docs/releases/v0.[1-7]*	-	notes of released versions (7.2)
 docs/design/*	-	dated design documents (7.2)
 docs/benchmarks/*	-	dated measurement records (7.2)
+docs/research/*	-	dated research notes, snapshots of the server they were measured on, and the index that lists them by file name (7.2)
+docs/reviews/*	-	dated review records of the 0.7.0 work, with commit subjects (7.2)
+docs/PERFORMANCE.md	-	the measurement record of 0.4 to 0.7, marked as history at its top (7.2)
+docs/WHITEPAPER.md	-	the whitepaper of the 0.6 and 0.7 architecture, marked as history at its top (7.2)
 tests/parity/ledger/*	-	the ledger records the old ids of deleted and renamed tests
 docker/bench/three_stacks/*	-	the bed of the dated three-stack comparison: stacks A and B run the old server
 scripts/research/bench3/*	-	the bed of the dated three-stack comparison: stacks A and B run the old server
@@ -55,107 +59,8 @@ scripts/codegen/check_backend_names.py	-	this guard
 tests/codegen/test_check_backend_names.py	-	the tests of this guard
 frontend/CHANGELOG.md	@released-before-0.8.0	released sections of the frontend changelog (7.2)
 frontend/docs/releases/v0.[1-7]*	-	notes of released frontend versions (7.2)
-
-# --- pending (one entry per file; each commit removes the ones it fixes) ---
-ATTRIBUTION.md	-	pending: D1
-Dockerfile	-	pending: T3
-LICENSE	-	pending: D1
-contracts/json/frame_engine_v1.json	-	pending: T3
-docker/test/compose.docs-shots.yml	-	pending: T3
-docker/trainer/celery_tasks.py	-	pending: T3
-docker/trainer/incumbent_compare.py	-	pending: T3
-docker/trainer/subset_dataset.py	-	pending: T3
-docker/trainer/trainer.py	-	pending: T3
-docker/trainer/trainer_eval.py	-	pending: T3
-docker/trainer/trainer_fit.py	-	pending: T3
-docker/video-engine/Dockerfile	-	pending: T3
-docs/PERFORMANCE.md	-	pending: D1
-docs/WHITEPAPER.md	-	pending: D1
-docs/market/01-landscape-overview.md	-	pending: D1
-docs/releases/RELEASE_CHECKLIST.md	-	pending: D1
-docs/research/OpenProcessor_Spatial_Memory_Photogrammetry_Research_README.md	-	pending: D1
-docs/research/README.md	-	pending: D1
-docs/research/accounts_asvs_l2.md	-	pending: D1
-docs/research/audits/phase_a1_audit.md	-	pending: D1
-docs/research/cluster_config_baseline.md	-	pending: D1
-docs/research/cluster_config_fresh_set.md	-	pending: D1
-docs/research/cluster_config_loop_cost.md	-	pending: D1
-docs/research/cluster_config_z4.md	-	pending: D1
-docs/research/cluster_research_9oct.md	-	pending: D1
-docs/research/clustering_research_consolidated.md	-	pending: D1
-docs/research/cropwright_health_2026-10-29.md	-	pending: D1
-docs/research/dali_gpu_decode_lessons.md	-	pending: D1
-docs/research/detector_quantization_results.md	-	pending: D1
-docs/research/embedding_model_eval_plan.md	-	pending: D1
-docs/research/fine_grained_benchmark_plan.md	-	pending: D1
-docs/research/fine_grained_benchmark_results.md	-	pending: D1
-docs/research/gpu_pipeline_prototypes.md	-	pending: D1
-docs/research/image_slim_note.md	-	pending: D1
-docs/research/ingest_concurrency_tuning.md	-	pending: D1
-docs/research/ingest_write_path_investigation.md	-	pending: D1
-docs/research/installer_drive_log.md	-	pending: D1
-docs/research/near_duplicate_detection.md	-	pending: D1
-docs/research/pe_encoder_batching_benchmark.md	-	pending: D1
-docs/research/photo_quality_eval.md	-	pending: D1
-docs/research/question_model_eval.md	-	pending: D1
-docs/research/title_model_eval.md	-	pending: D1
-docs/research/triton_deep_research_2026-09.md	-	pending: D1
-docs/research/triton_perf_crossvalidation.md	-	pending: D1
-docs/research/v060_serving_backend_trade_study.md	-	pending: D1
-docs/research/v070_measurement_log.md	-	pending: D1
-docs/research/video_engine.md	-	pending: D1
-docs/research/vlm_serving_sizing.md	-	pending: D1
-docs/reviews/sp0_review.md	-	pending: D1
-docs/reviews/sp_fixes_review.md	-	pending: D1
-engine/crates/frame_engine/build.rs	-	pending: T3
-engine/crates/frame_engine/src/branches/mod.rs	-	pending: T3
-engine/crates/frame_engine/src/front/mod.rs	-	pending: T3
-engine/crates/frame_engine/src/front/repository.rs	-	pending: T3
-engine/crates/frame_engine/src/metrics.rs	-	pending: T3
-engine/crates/frame_engine/src/models/config.rs	-	pending: T3
-engine/crates/frame_engine/src/models/in_process.rs	-	pending: T3
-engine/crates/frame_engine/src/models/metrics.rs	-	pending: T3
-engine/crates/frame_engine/src/photo/calls.rs	-	pending: T3
-engine/crates/frame_engine/src/proto.rs	-	pending: T3
-engine/crates/frame_engine/src/repository/config.rs	-	pending: T3
-engine/crates/frame_engine/src/repository/config_tests.rs	-	pending: T3
-engine/crates/frame_engine/src/repository/native.rs	-	pending: T3
-engine/crates/frame_engine/src/repository/service.rs	-	pending: T3
-engine/crates/frame_engine/src/repository/statistics.rs	-	pending: T3
-engine/crates/frame_engine/src/repository/tests.rs	-	pending: T3
-engine/crates/frame_engine/src/settings.rs	-	pending: T3
-engine/crates/frame_engine/src/wire/contract.rs	-	pending: T3
-engine/crates/frame_engine/tests/golden/metrics_families.json	-	pending: T3
-engine/crates/frame_engine/tests/golden/settings_cases.json	-	pending: T3
-engine/crates/frame_engine/tests/parity_metrics.rs	-	pending: T3
-engine/crates/frame_engine_loadgen/build.rs	-	pending: T3
-engine/crates/frame_engine_loadgen/src/proto.rs	-	pending: T3
-engine/crates/gpu_runtime/src/caps.rs	-	pending: T3
-engine/crates/gpu_runtime/src/governor.rs	-	pending: T3
-engine/crates/gpu_runtime/src/model.rs	-	pending: T3
-engine/crates/gpu_sched/Cargo.toml	-	pending: T3
-engine/crates/gpu_sched/README.md	-	pending: T3
-engine/crates/gpu_sched/src/batcher.rs	-	pending: T3
-engine/crates/gpu_sched/src/lib.rs	-	pending: T3
-engine/crates/gpu_sched/src/queue.rs	-	pending: T3
-engine/crates/gpu_sched/tests/batcher.rs	-	pending: T3
-engine/crates/gpu_sched/tests/rows.rs	-	pending: T3
-engine/crates/op_engine_client/build.rs	-	pending: T3
-engine/crates/op_engine_client/src/channel.rs	-	pending: T3
-engine/crates/op_engine_client/src/codec.rs	-	pending: T3
-engine/crates/op_engine_client/src/proto.rs	-	pending: T3
-engine/crates/op_engine_client/tests/codec_goldens.rs	-	pending: T3
-engine/video_engine/src/server/server.cpp	-	pending: T3
-models/pe_b16_crop_encoder/config.pbtxt	-	pending: T3
-models/pe_b16_text_encoder/config.pbtxt	-	pending: T3
-models/pe_crop_encoder/config.pbtxt	-	pending: T3
-models/pe_crop_encoder_112/config.pbtxt	-	pending: T3
-models/pe_crop_encoder_168/config.pbtxt	-	pending: T3
-models/pe_image_encoder/config.pbtxt	-	pending: T3
-models/pe_s16_crop_encoder/config.pbtxt	-	pending: T3
-models/pe_t16_crop_encoder/config.pbtxt	-	pending: T3
-models/pe_text_encoder/config.pbtxt	-	pending: T3
-models/scrfd_10g_bnkps/config.pbtxt	-	pending: T3
-models/scrfd_10g_bnkps_uint8/config.pbtxt	-	pending: T3
-scripts/bench/immich_compare/op_cmp.py	-	pending: T3
-scripts/codegen/frame_engine_contract.py	-	pending: T3
+docs/market/01-landscape-overview.md	NVIDIA Triton	a product of the market survey
+ATTRIBUTION.md	-	upstream credits: the reference repositories, the protocol files and the base image, by their own names
+LICENSE	NVIDIA Triton Inference Server	upstream credit: the licence of the vendored protocol files
+*	OP_FRAME_ENGINE_TRITON_(URL|TIMEOUT_SECONDS)	retired settings the engine's settings tests name (7.2)
+*	deepstream:9\.2-triton-multiarch	the published tag of the video engine's base image

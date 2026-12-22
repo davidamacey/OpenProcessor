@@ -6,10 +6,8 @@
 //!   <https://docs.rs/tonic/0.14.9/tonic/transport/channel/struct.Endpoint.html>). A server
 //!   disconnects a client that pings more often than its policy allows ("too many pings",
 //!   gRPC's keepalive guide, <https://grpc.io/docs/guides/keepalive/>); the engine's front
-//!   answers every ping and Triton runs with `--grpc-http2-min-recv-ping-interval-without-data=20000`
-//!   and idle pings permitted (`docker-compose.yml`), both under 30 s, so this client stays inside
-//!   them; `tests/keepalive_policy.rs` pins the two to the contract's `ping_policy` and the compose
-//!   file.
+//!   answers every ping, idle ones too, so this client stays inside its policy;
+//!   `tests/engine/contract_client.rs` pins the interval to the contract's `ping_policy`.
 //! * Windows: 1 MiB per stream, 2 MiB per connection, no adaptive window
 //!   (`initial_stream_window_size`, `initial_connection_window_size`, `http2_adaptive_window`),
 //!   as the engine's front sizes its own.

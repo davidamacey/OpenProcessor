@@ -1,6 +1,6 @@
 [package]
 name = "gpu_sched"
-description = "CUDA-free scheduling for GPU model runners: the class queue, Triton-style dynamic batcher, admission with a retry hint, and the model residency state machine."
+description = "CUDA-free scheduling for GPU model runners: the class queue, the dynamic batcher, admission with a retry hint, and the model residency state machine."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

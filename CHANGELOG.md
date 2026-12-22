@@ -41,7 +41,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   `triton_name_reserved_separator`, `triton_unreachable`, `triton_deadline_exceeded` and `triton_unavailable` are
   `served_name_invalid`, `served_name_reserved_separator`, `frame_engine_unreachable`,
   `frame_engine_deadline_exceeded` and `engine_unavailable`. The bake-off flag `--triton-model` is
-  `--served-model`. The upgrade renames the stored values (database revision `0108_served_names`).
+  `--served-model`. The engine metric `op_frame_engine_triton_call_errors_total` is
+  `op_frame_engine_model_call_errors_total`. The upgrade renames the stored values (database revision
+  `0110_served_names`).
 - The frame engine is the only model server. `/health` and `/ready` report it under `frame_engine` (was `triton`).
 - `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`), and the
   `engines` group then builds the TensorRT engines the frame engine's settings need on its card (none with `--executor rust`);
