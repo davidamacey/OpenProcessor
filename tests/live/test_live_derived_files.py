@@ -14,6 +14,7 @@ with both S3 overlays, the store bucket (``_bucket``): the same checks read eith
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from typing import TYPE_CHECKING, Any
@@ -77,11 +78,13 @@ class _ProjectFiles:
         folder = STORE / self.prefix / under
         if not folder.is_dir():
             return {}
-        return {
-            p.relative_to(folder).as_posix(): str(p.stat().st_mtime_ns)
-            for p in folder.rglob('*')
-            if p.is_file()
-        }
+        found: dict[str, str] = {}
+        for p in folder.rglob('*'):
+            # the engine may remove a file between the listing and the stat: it is not there any more
+            with contextlib.suppress(FileNotFoundError):
+                if p.is_file():
+                    found[p.relative_to(folder).as_posix()] = str(p.stat().st_mtime_ns)
+        return found
 
     def remove(self, under: str) -> None:
         """Delete every file under ``under``, as the store's owner would."""

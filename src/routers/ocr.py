@@ -20,6 +20,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.routers._errors import server_error
 from src.schemas.detection import ImageMetadata
 from src.services import engine_inference
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -219,7 +220,7 @@ async def ocr_predict(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, UpstreamError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError):
         raise
     except Exception as e:
         logger.error(f'OCR failed for {filename}: {e}')

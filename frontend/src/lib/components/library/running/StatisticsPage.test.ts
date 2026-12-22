@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
 import { mountUi } from '$lib/test/mountUi';
@@ -12,6 +12,21 @@ vi.mock('$lib/api_libraryRunning', () => ({
   refreshStatistics: (...a: unknown[]) => refreshStatistics(...a),
 }));
 
+const getJob = vi.fn();
+vi.mock('$lib/api_jobs', () => ({ getJob: (...a: unknown[]) => getJob(...a) }));
+
+const jobView = (status: string, over: Record<string, unknown> = {}) => ({
+  id: 'job-1',
+  status,
+  progress: {},
+  error_message: null,
+  pause_reason: null,
+  ...over,
+});
+const elapse = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  flushSync();
+};
 const settle = async () => {
   await new Promise((r) => setTimeout(r, 0));
   flushSync();
@@ -37,6 +52,10 @@ const stats = (over: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   setScopedPrefix('/curation/projects/p');
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('StatisticsPage', () => {
@@ -89,6 +108,47 @@ describe('StatisticsPage', () => {
       started_at: null,
     });
     await settle();
+  });
+
+  const refresh = async (el: HTMLElement) => {
+    el.querySelector<HTMLButtonElement>('[data-testid="stats-refresh"]')!.click();
+    await elapse(0);
+  };
+
+  it('follows the job it started and shows the new figures when it ends', async () => {
+    vi.useFakeTimers();
+    getStatistics
+      .mockResolvedValueOnce(stats({ computed_at: null, days: [] }))
+      .mockResolvedValue(stats());
+    refreshStatistics.mockResolvedValue({ id: 'job-1', label: 'Statistics' });
+    getJob
+      .mockResolvedValueOnce(jobView('running'))
+      .mockResolvedValue(jobView('completed'));
+    const el = mountUi(StatisticsPage);
+    await elapse(0);
+    await refresh(el);
+    const line = () => el.querySelector('[data-testid="followed-job"]')!.textContent;
+    expect(line()).toContain('Running');
+    expect(getStatistics).toHaveBeenCalledTimes(1);
+    await elapse(5_000);
+    expect(line()).toContain('Statistics finished');
+    expect(el.textContent).toContain('48,000');
+  });
+
+  it('shows the message of a job that failed and keeps the old figures', async () => {
+    vi.useFakeTimers();
+    getStatistics.mockResolvedValue(stats());
+    refreshStatistics.mockResolvedValue({ id: 'job-1', label: 'Statistics' });
+    getJob.mockResolvedValue(
+      jobView('failed', { error_message: 'The count ran out of time.' }),
+    );
+    const el = mountUi(StatisticsPage);
+    await elapse(0);
+    await refresh(el);
+    const alert = el.querySelector('[data-testid="followed-job"] [role="alert"]')!;
+    expect(alert.textContent).toContain('The count ran out of time.');
+    expect(el.textContent).toContain('48,000');
+    expect(getStatistics).toHaveBeenCalledTimes(1);
   });
 });
 

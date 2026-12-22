@@ -63,7 +63,7 @@ a frame or in a caption match exactly; a meaning list ranks every video near the
 three lists (the words, the meaning and the picture) adds 3/61. At weight 4 a video at rank 10 of an exact arm
 (4/70) is above that, and the one video that says "barley" is on the first page, not the 27th (ch14 gate)."""
 WORDS_DEPTH: Final = 2_000
-"""How many frames or cues the index may answer to the text and the caption arm."""
+"""How many videos the text and the caption arm list, and how many frames or cues of one video its moments read."""
 WORDS_ARMS: Final = ('text', 'caption')
 """The arms that read the request's own words: a span of these says where the words are."""
 OBJECT_DEPTH: Final = 500
@@ -173,9 +173,11 @@ async def text_arm(
 ) -> Arm:
     """The videos with a sampled frame whose read text matches ``words``, newest first (every frame counts the
     same, so the arm has no order of its own beyond the key); the span is the earliest run."""
-    frames = await reads.frames_matching(session, project_id, words, where, params, cap=WORDS_DEPTH)
-    rows = [(f.photo_key, f.t_s, 1.0, f.step_s) for f in frames]
-    arm = _arm_of_frames('text', rows, bounded=len(frames) >= WORDS_DEPTH)
+    videos, bounded = await reads.frames_matching(
+        session, project_id, words, where, params, cap=WORDS_DEPTH
+    )
+    rows = [(v.photo_key, t_s, 1.0, v.step_s) for v in videos for t_s in v.times]
+    arm = _arm_of_frames('text', rows, bounded=bounded)
     arm.weight = EXACT_WORD_WEIGHT
     return arm
 
@@ -186,11 +188,8 @@ def _cue_span(cue: reads.CueAt) -> Span:
 
 
 def _arm_of_cues(cues: Sequence[reads.CueAt], *, bounded: bool) -> Arm:
-    best: dict[int, Span] = {}
-    for cue in cues:
-        have = best.get(cue.photo_key)
-        if have is None or cue.rank > have.strength:
-            best[cue.photo_key] = _cue_span(cue)
+    """The arm of the best cue of each video."""
+    best = {cue.photo_key: _cue_span(cue) for cue in cues}
     keys = sorted(best, key=lambda k: (-best[k].strength, -k))
     return Arm('caption', keys, best, bounded=bounded, weight=EXACT_WORD_WEIGHT)
 
@@ -203,8 +202,10 @@ async def caption_arm(
     params: Mapping[str, object],
 ) -> Arm:
     """The videos whose caption tracks hold ``words`` in a cue, the best cue of each."""
-    cues = await reads.cues_matching(session, project_id, words, where, params, cap=WORDS_DEPTH)
-    return _arm_of_cues(cues, bounded=len(cues) >= WORDS_DEPTH)
+    cues, bounded = await reads.cues_matching(
+        session, project_id, words, where, params, cap=WORDS_DEPTH
+    )
+    return _arm_of_cues(cues, bounded=bounded)
 
 
 async def object_arm(

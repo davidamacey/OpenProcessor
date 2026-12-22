@@ -4,6 +4,7 @@ state."""
 
 from __future__ import annotations
 
+import pytest
 from collections_stub import FAVOURITES_ID, PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_write
@@ -89,7 +90,7 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
             'title': 'Lisbon trip',
             'description': 'Two weeks in June',
             'cover_image_id': None,
-            'sort': 'position',
+            'sort': 'taken_desc',
             'expected_revision': 1,
         },
     )
@@ -103,6 +104,52 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
     confirm.get_by_role('button', name='Delete album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Albums', timeout=ACTION_TIMEOUT_MS)
     wait_for_write(page, c.writes, lambda w: w == ('DELETE', PORTUGAL_ID, None))
+
+
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_an_album_in_the_order_i_set_is_arranged_photo_by_photo(stub, page, app_url, viewport):
+    c = serve_collections(stub)
+    c.albums[1]['sort'] = 'position'
+    ids = [p['image_id'] for p in c.ordered]
+    _open(page, app_url, f'{ALBUMS}/{PORTUGAL_ID}', 'arrange-album', viewport)
+    page.get_by_test_id('arrange-album').click()
+    tiles = page.get_by_test_id('arrange-tile')
+    expect(tiles.first).to_have_attribute('data-image-id', ids[0], timeout=ACTION_TIMEOUT_MS)
+    _no_sideways_scroll(page)
+    # Each tile's two buttons lie inside it: a narrow tile would cut one off.
+    for tile in tiles.all():
+        box = tile.bounding_box()
+        for name in ('Move earlier', 'Move later'):
+            button = tile.get_by_role('button', name=name).bounding_box()
+            assert box['x'] <= button['x']
+            assert button['x'] + button['width'] <= box['x'] + box['width']
+    tiles.first.get_by_role('button', name='Move later').click()
+    expect(tiles.first).to_have_attribute('data-image-id', ids[1])
+    expect(tiles.nth(1)).to_have_attribute('data-image-id', ids[0])
+    assert wait_for_write(page, c.writes, lambda w: w[0] == 'REORDER') == (
+        'REORDER',
+        PORTUGAL_ID,
+        {'image_ids': [ids[0]], 'after_image_id': ids[1], 'expected_revision': 1},
+    )
+    page.get_by_test_id('arrange-done').click()
+    expect(page.get_by_test_id('arrange-album')).to_be_visible()
+
+
+@pytest.mark.parametrize('sort', ['position', 'taken_asc'])
+def test_an_album_page_shows_its_photos_in_the_albums_order(stub, page, app_url, sort):
+    c = serve_collections(stub)
+    c.albums[1]['sort'] = sort
+    c.ordered = c.ordered[::-1]
+    ids = [p['image_id'] for p in c.ordered]
+    _open(page, app_url, f'{ALBUMS}/{PORTUGAL_ID}', 'photo-tile')
+    tiles = page.get_by_test_id('photo-tile')
+    expect(tiles).to_have_count(len(ids))
+    shown = [t.get_attribute('data-image-id') for t in tiles.all()]
+    assert shown == ids
+    _no_sideways_scroll(page)
+    page.get_by_test_id('photo-check').first.click()
+    page.get_by_test_id('remove-from-album').click()
+    wait_for_write(page, c.writes, lambda w: w[:2] == ('REMOVE', PORTUGAL_ID))
 
 
 def test_a_stale_edit_shows_the_served_refusal(stub, page, app_url):

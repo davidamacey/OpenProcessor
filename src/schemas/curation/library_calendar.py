@@ -270,6 +270,9 @@ class CalendarEventsQuery(PageQuery):
 
     from_: str = Field(alias='from', description='ISO date, inclusive.')
     to: str = Field(description='ISO date, inclusive.')
+    event_type: Literal['birthday'] | None = Field(
+        default=None, description='`birthday`: only the entries a person can be linked to.'
+    )
 
 
 class CalendarEventRow(LibraryResponse):
@@ -292,10 +295,23 @@ class CalendarEventRow(LibraryResponse):
     source_title: str
 
 
-class CalendarEvents(CountedPage):
-    model_config = page_example(events=[sample(CalendarEventRow)])
+class CalendarEntryRow(CalendarEventRow):
+    """One entry of ``GET {L}/calendar/events``, with the person a birthday entry is linked to."""
 
-    events: list[CalendarEventRow]
+    model_config = example(**sample(CalendarEventRow), person_id=None, person_name=None)
+
+    person_id: str | None = Field(
+        default=None, description='The linked person; null when none is linked.'
+    )
+    person_name: str | None = Field(
+        default=None, description='Null when none is linked or the person is unnamed.'
+    )
+
+
+class CalendarEvents(CountedPage):
+    model_config = page_example(events=[sample(CalendarEntryRow)])
+
+    events: list[CalendarEntryRow]
 
 
 class CalendarMatchesQuery(PageQuery):

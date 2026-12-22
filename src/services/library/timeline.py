@@ -216,7 +216,13 @@ def bucket_key(taken_local: dt.datetime | None, granularity: str) -> str:
 async def _own_row(
     session: AsyncSession, built: query.BuiltList, photo_key: int
 ) -> Mapping[str, Any] | None:
-    sql = row_sql([*built.where, 's.photo_key = :own'], built.sort, reverse=False, ordered=False)
+    sql = row_sql(
+        [*built.where, 's.photo_key = :own'],
+        built.sort,
+        reverse=False,
+        ordered=False,
+        joins=built.joins,
+    )
     return await first_mapping(session, sql, {**built.params, 'own': photo_key})
 
 
@@ -296,7 +302,13 @@ async def _before(
     for seg, keyset in before_segments(built.sort, values):
         if seg not in built.segments:
             continue
-        sql = row_sql([*built.where, keyset.sql], built.sort, reverse=True, limit_param='reach')
+        sql = row_sql(
+            [*built.where, keyset.sql],
+            built.sort,
+            reverse=True,
+            limit_param='reach',
+            joins=built.joins,
+        )
         params = {**built.params, **keyset.params, 'reach': reach - len(keys)}
         keys.extend(int(r[0]) for r in await all_rows(session, sql, params))
         if len(keys) >= reach:
@@ -308,7 +320,7 @@ async def _position(
     session: AsyncSession, built: query.BuiltList, values: Sequence[Any]
 ) -> int | None:
     before = before_clause(built.sort, values)
-    counted = capped_count_sql([*built.where, before.sql], cap_param='cap_plus')
+    counted = capped_count_sql([*built.where, before.sql], cap_param='cap_plus', joins=built.joins)
     n = await capped_count(
         session,
         counted,
@@ -319,19 +331,24 @@ async def _position(
 
 
 async def neighbours(
-    session: AsyncSession, project_id: uuid.UUID, image_id: str, q: NeighboursQuery
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_id: str,
+    q: NeighboursQuery,
+    listed: query.ListSpec | None = None,
 ) -> PhotoNeighbours:
     """The ``q.reach`` photos before and after ``image_id`` in its context (nearest first), its
     position (counted before it to ``TOTAL_CAP`` inside the budget; null when the count ran over) and
     the context's total by the totals rule. A photo of the library that the context leaves out has
-    no position and no neighbours.
+    no position and no neighbours. ``listed`` is the list of a context that had to be read first
+    (an album's); any other is named by ``q.context``.
 
     Raises:
         PhotoNotInLibraryError: the photo is not in the library (404).
         ValueError, FilterNotMovedError: an unknown context or a pending field (400).
     """
     f = filter_of(q)
-    spec = context_spec(q.context, f, q.order)
+    spec = listed or context_spec(q.context, f, q.order)
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, spec.filter)
         if q.context.partition(':')[0] in ('timeline', 'colour'):

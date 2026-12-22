@@ -12,6 +12,8 @@ routes start a ``model_export`` job for it and answer 503 when no worker consume
 the same model is being built. See ``src.services.models.model_export_jobs``.
 """
 
+import asyncio
+import hashlib
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +24,8 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from src.core.disk_space import DISK_GUARD
 from src.core.upload_limits import UploadTooLargeError
 from src.db.session import async_session_factory
+from src.domain.model_families import PURPOSE_MAX_CHARS
+from src.routers.curation._api_error import api_error
 from src.schemas.model_admin import ExportRequest
 from src.schemas.models import ExportStatus, ExportTaskResponse, ExportTaskStatus
 from src.services.models.model_export import (
@@ -89,6 +93,12 @@ async def upload_model(
     file: UploadFile = File(
         ..., description='YOLO detection model: a .pt checkpoint or an .onnx export'
     ),
+    # A default although the upload needs one: FastAPI reads an empty form value as a missing field, and
+    # both are to be answered ``purpose_invalid`` by the handler.
+    purpose: str = Form(
+        default='',
+        description=f'Required: what the model is for, in 1 to {PURPOSE_MAX_CHARS} characters',
+    ),
     triton_name: str | None = Form(default=None, description='Custom model name'),
     max_batch: int = Form(default=32, ge=1, le=128, description='Max batch size'),
     auto_load: bool = Form(default=True),
@@ -98,12 +108,14 @@ async def upload_model(
 
     The conversion runs in the model-export worker. Use /models/export/{task_id} to check status.
     Answers 503 when that worker service is not running and 409 while this model is being
-    converted or when the name belongs to a model no upload created.
+    converted or when the name belongs to a model no upload created. A ``purpose`` that is empty,
+    too long or holds a NUL is 422 ``purpose_invalid``. The form has no field for the task: the job reads it
+    from the model's head and refuses one this release does not serve (``task_not_served``).
 
     **File Requirements:**
     - A .pt file (Ultralytics checkpoint) or an .onnx file (an Ultralytics export)
     - Maximum size: 500MB
-    - Must be a YOLO detection model (not segmentation, pose, etc.)
+    - A YOLO detection model (segmentation, pose, classification are refused)
 
     **Export Process:**
     1. The file's structure is checked (a .pt is a zip archive with one data.pkl)
@@ -117,6 +129,15 @@ async def upload_model(
 
     Returns task_id for status polling.
     """
+    purpose = purpose.strip()
+    # PostgreSQL text holds no NUL, so one is refused here and not by the database
+    if not 0 < len(purpose) <= PURPOSE_MAX_CHARS or '\x00' in purpose:
+        raise api_error(
+            422,
+            'purpose_invalid',
+            f'say what the model is for, in 1 to {PURPOSE_MAX_CHARS} characters',
+        )
+
     # Validate file extension
     suffix = Path(file.filename).suffix.lower() if file.filename else ''
     if suffix not in SOURCE_SUFFIXES:
@@ -159,6 +180,7 @@ async def upload_model(
         raise HTTPException(status_code=400, detail=str(e)) from e
 
     try:
+        digest = await asyncio.to_thread(hashlib.sha256, content)
         started = await start_export(
             triton_name=name,
             source_file=staged.final_path,
@@ -166,6 +188,8 @@ async def upload_model(
             auto_load=auto_load,
             new_version=True,
             staged=staged,
+            purpose=purpose,
+            source_sha256=digest.hexdigest(),
         )
     except BaseException:
         staged.discard()

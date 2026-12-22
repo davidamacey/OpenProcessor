@@ -8,7 +8,7 @@ plugins {
 // never go out with a code that is not above the last: major * 1_000_000 + minor * 10_000 + patch * 100 + build.
 // `build` (0..99) is for a second upload of the same version: pass -PbuildNumber=N (a CI run, or Fastlane's
 // build_number option). https://developer.android.com/studio/publish/versioning
-val appVersionName = "0.1.0"
+val appVersionName = "0.8.0"
 val appBuildNumber = (findProperty("buildNumber") as String?)?.toInt() ?: 0
 val appVersionCode: Int =
   appVersionName.split(".").map(String::toInt).let { (major, minor, patch) ->

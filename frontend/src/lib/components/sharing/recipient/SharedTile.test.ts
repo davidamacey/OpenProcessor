@@ -34,4 +34,17 @@ describe('SharedTile', () => {
     expect(q('video-badge')!.textContent).toContain('1m 05s');
     expect(q('shared-photo')!.getAttribute('aria-label')).toContain('Video');
   });
+
+  it('stacks the video length above the name of who added it, so neither covers the other', () => {
+    tile({
+      media_kind: 'video',
+      duration_s: 65,
+      added_by: { kind: 'guest', name: 'Gran' },
+    });
+    const length = q('video-badge')!;
+    const name = q('added-by')!;
+    expect(length.parentElement).toBe(name.parentElement);
+    expect(length.parentElement!.className).toContain('flex-col');
+    expect(length.compareDocumentPosition(name)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
 });

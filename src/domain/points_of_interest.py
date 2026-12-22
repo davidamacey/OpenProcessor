@@ -118,6 +118,13 @@ POINT_NOT_LOADED: Final = (
     'place: the landmark {key!r} is not in the places of interest now loaded (a newer data set may have '
     'dropped it); choose the landmark again.'
 )
+
+
+class LandmarkNotLoadedError(ValueError):
+    """A place condition names a landmark the loaded set lacks: refused (400), and a list of saved rules
+    shows the one rule as broken instead of failing."""
+
+
 UNKNOWN_POINT: Final = 'A place of the previous data set'
 """Said of a place-list entry whose landmark is no longer in the loaded data set (until the place job runs again)."""
 

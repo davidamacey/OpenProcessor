@@ -18,9 +18,14 @@ from src.db.queries.library_filter import LibraryScope
 from src.db.session import async_session_factory
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.library_browse import AlbumCreate, AlbumPatch
-from src.schemas.curation.library_organise import AnnotationSet, LibrarySelection, TrashRequest
+from src.schemas.curation.library_organise import (
+    AnnotationSet,
+    LibrarySelection,
+    NeighboursQuery,
+    TrashRequest,
+)
 from src.services.curation.list_cursor import CursorError, decode_cursor_state, encode_cursor
-from src.services.library import album_members, albums, operations, query, tiles
+from src.services.library import album_members, albums, operations, query, tiles, timeline
 from src.services.library.annotations import annotate_act, run_photo_act
 from src.services.record.human import RevisionConflictError
 
@@ -374,6 +379,34 @@ def test_the_sort_decides_the_order_of_the_albums_photos(world: OrganiseWorld) -
         listed = _photos(world, album.album_id)
         assert sorted(listed) == sorted(by_hand)
     assert len(by_hand) == 3
+
+
+@db
+@pytest.mark.parametrize('sort', ['position', 'taken_asc'])
+def test_the_viewer_walks_an_album_in_the_order_its_photos_are_listed(
+    world: OrganiseWorld, sort: str
+) -> None:
+    album = _make(world, sort=sort)
+    _add(world, album.album_id, 4, 2, 7)
+    if sort == 'position':
+        revision = _get(world, album.album_id).revision
+        _run(albums.reorder(world.project, album.album_id, world.image_ids(7), None, revision))
+    listed = _photos(world, album.album_id)
+
+    async def walk() -> Any:
+        query_ = NeighboursQuery(context=f'album:{album.album_id}', reach=5)
+        async with async_session_factory()() as session:
+            return await timeline.neighbours(
+                session,
+                world.project,
+                listed[1],
+                query_,
+                await albums.neighbour_list(session, world.project, album.album_id),
+            )
+
+    found = _run(walk())
+    assert (found.before, found.after) == ([listed[0]], [listed[2]])
+    assert (found.position, found.total) == (1, 3)
 
 
 @db

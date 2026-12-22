@@ -3,20 +3,27 @@
 gRPC's reconnect delay grows towards 120 s after repeated failed connects
 (https://grpc.github.io/grpc/core/md_doc_connection-backoff.html). The pool's channel
 options cap it (``grpc.max_reconnect_backoff_ms``); this runs a real ``grpc.aio`` dummy
-server on a loopback port, stops it long enough for the backoff to grow, restarts it and
-times the first successful call.
+server on a Unix domain socket, stops it long enough for the backoff to grow, restarts it on
+the same path and times the first successful call. A socket in the test's own directory cannot
+be taken by another process while the server is down, as a freed loopback port can
+(https://grpc.github.io/grpc/core/md_doc_naming.html, ``unix:path``).
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
+from typing import TYPE_CHECKING
 
 import grpc
 import pytest
 from tritonclient.grpc import service_pb2, service_pb2_grpc
 
 from src.clients.model_pool import GRPC_CHANNEL_OPTIONS, RECONNECT_MAX_BACKOFF_MS, AsyncModelPool
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 class _Live(service_pb2_grpc.GRPCInferenceServiceServicer):
@@ -26,12 +33,12 @@ class _Live(service_pb2_grpc.GRPCInferenceServiceServicer):
     ServerLive = _live  # the generated RPC name
 
 
-async def _serve(port: int) -> tuple[grpc.aio.Server, int]:
+async def _serve(address: str) -> grpc.aio.Server:
     server = grpc.aio.server()
     service_pb2_grpc.add_GRPCInferenceServiceServicer_to_server(_Live(), server)
-    bound = server.add_insecure_port(f'127.0.0.1:{port}')
+    server.add_insecure_port(address)
     await server.start()
-    return server, bound
+    return server
 
 
 def test_reconnect_backoff_options_are_bounded() -> None:
@@ -53,10 +60,12 @@ def test_reconnect_backoff_options_are_bounded() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pool_reaches_restarted_server_within_bound() -> None:
+async def test_pool_reaches_restarted_server_within_bound(tmp_path: Path) -> None:
+    address = f'unix:{tmp_path / "m.sock"}'
+
     async def scenario() -> float:
-        server, port = await _serve(0)
-        pool = AsyncModelPool(f'127.0.0.1:{port}', pool_size=1)
+        server = await _serve(address)
+        pool = AsyncModelPool(address, pool_size=1)
         await pool.initialize()
         try:
             assert await pool.health_check()
@@ -66,7 +75,7 @@ async def test_pool_reaches_restarted_server_within_bound() -> None:
             while time.monotonic() < down_until:
                 assert not await pool.health_check()
                 await asyncio.sleep(0.2)
-            server, _ = await _serve(port)
+            server = await _serve(address)
             listening = time.monotonic()
             while not await pool.health_check():
                 await asyncio.sleep(0.1)
