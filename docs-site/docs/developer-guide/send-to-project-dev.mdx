@@ -88,6 +88,10 @@ origin's analyzers and of every `video_objects` analyzer on the still and touche
   way. A video already gone is named all the same and its copies are erased again by the send job
   (`runner.erase_copies_of`). The checkpoint keeps the page being landed, so a resumed job does this for a page
   it was killed in.
+- **A job that stops mid-page.** A page's photos are named in the job's checkpoint before their files are placed
+  (and a page of stills before it lands). A resumed job first removes what was placed and no row names, under the
+  originals' hash lock; a job that failed or was canceled gets the same from the project sweep
+  (`periodic/copy_leftovers.py`), which leaves it while another copy into the target is live.
 - **Retry.** A retried send gets its own `combine_runs` row; it is refused when the run is gone or the target
   is neither active nor building.
 - **Region stage.** With an active region profile in the target, each copied item in its parent classes that

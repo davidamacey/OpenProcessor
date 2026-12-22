@@ -71,7 +71,7 @@ from src.services.curation.item_doc import DetectedItem
 from src.services.curation.reprocess_pose import REPROCESS_SOURCE
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.erasure.runner import erase_copies_of
-from src.services.projects.combine import runs
+from src.services.projects.combine import runs, source_hold
 from src.services.projects.combine.execute import check_lease
 from src.utils.class_names import normalize_class_name
 
@@ -250,7 +250,7 @@ def _key_of(project: ProjectRecord) -> int:
 
 
 async def _write_provenance(
-    ctx: JobContext,
+    job_id: uuid.UUID,
     library: ProjectRecord,
     target: ProjectRecord,
     rows: Sequence[tuple[StillRow | _Landing, int]],
@@ -264,7 +264,7 @@ async def _write_provenance(
         NewProvenance(
             photo_key=photo_key,
             kind='combine',
-            combine_job_id=ctx.job_id,
+            combine_job_id=job_id,
             origin_project_slug=library.slug,
             origin_image_id=to_wire(row.video_image_id),
             origin_t_s=row.t_s,
@@ -279,7 +279,7 @@ async def _write_provenance(
 
 
 async def _name_held(
-    ctx: JobContext,
+    job_id: uuid.UUID,
     library: ProjectRecord,
     target: ProjectRecord,
     rows: Sequence[StillRow | _Landing],
@@ -290,11 +290,11 @@ async def _name_held(
     named = [(r, now[r.still_sha256][0]) for r in rows if r.still_sha256 in now]
     if not named:
         return now, set()
-    present = await _write_provenance(ctx, library, target, named)
+    present = await _write_provenance(job_id, library, target, named)
     gone = [r for r, _ in named if r.photo_key not in present]
     if gone:
         assert library.id is not None
-        await erase_copies_of(ctx.job_id, library.id, sorted({r.video_image_id for r in gone}))
+        await erase_copies_of(job_id, library.id, sorted({r.video_image_id for r in gone}))
     erased = {r.still_sha256 for r in gone}
     return {sha: v for sha, v in now.items() if sha not in erased}, {r.photo_key for r in gone}
 
@@ -402,6 +402,19 @@ def _once_per_content(rows: Sequence[StillRow]) -> tuple[list[StillRow], list[St
     return list(first.values()), repeats
 
 
+async def settle_landing(
+    job_id: uuid.UUID, library: ProjectRecord, target: ProjectRecord, saved: Sequence[Sequence[Any]]
+) -> set[int]:
+    """The page a job that stopped was landing (its checkpoint's rows): name the stills the target holds, erase
+    the copies of a video erased meanwhile and remove what was kept for a still with no row. The erased videos'
+    keys."""
+    rows = [_Landing.read(v) for v in saved]
+    with bind_project(target):
+        _, gone = await _name_held(job_id, library, target, rows)
+        await source_hold.settle_stills(target, [r.still_sha256 for r in rows])
+    return gone
+
+
 async def _land_and_name(
     ctx: JobContext,
     library: ProjectRecord,
@@ -415,7 +428,7 @@ async def _land_and_name(
     try:
         await _land_and_ingest(ctx, target, [r for r in rows if r.still_sha256 not in held])
     finally:
-        now, gone = await _name_held(ctx, library, target, rows)
+        now, gone = await _name_held(ctx.job_id, library, target, rows)
     return now, gone
 
 
@@ -504,9 +517,7 @@ async def send_stills(
     after = (0, -1.0) if saved is None else (int(saved['after'][0]), float(saved['after'][1]))
     if saved is not None and (killed := saved.get('landing')):  # the page a killed job was landing
         check_lease(ctx)
-        with bind_project(target):
-            _, gone = await _name_held(ctx, library, target, [_Landing.read(v) for v in killed])
-        counts.left_out |= gone
+        counts.left_out |= await settle_landing(ctx.job_id, library, target, killed)
     await ctx.checkpoint({**(carry or {}), 'stills': counts.saved(after)})
     while True:
         check_lease(ctx)
@@ -519,6 +530,7 @@ async def send_stills(
         landing, _ = _once_per_content([r for r in sendable if _still_belongs(r, _key_of(library))])
         state = {**counts.saved(after), 'landing': [_landing(r) for r in landing]}
         await ctx.checkpoint({**(carry or {}), 'stills': state})
+        check_lease(ctx)  # nothing is landed that the job's row does not name
         with bind_project(target):
             await _copy_page(ctx, library, target, send, sendable, counts)
         after = cursor

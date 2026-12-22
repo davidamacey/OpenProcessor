@@ -204,7 +204,8 @@ async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResul
             )
             left_out += dropped
             if gone:  # removed and committed before the write, holding only the hash locks
-                await source_hold.unplace(session, ctx.target, gone, keys, placed)
+                shas = {p.storage_key: p.content_sha256.hex() for p in gone}
+                await source_hold.unplace(session, ctx.target, shas, keys, placed)
                 continue
             writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
             result = await writer.run()

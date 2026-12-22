@@ -509,6 +509,18 @@ def checkpoint(
     return _control(row)
 
 
+_DROP_BEGUN_COPY = text(
+    "UPDATE jobs SET checkpoint = (checkpoint - 'placing') #- '{stills,landing}' "
+    'WHERE id = :id AND (status = ANY(:over) '
+    "OR (status = 'interrupted' AND NOT auto_resume))"
+)
+
+
+def drop_begun_copy(session: Session, job_id: uuid.UUID) -> None:
+    """Forget what a stopped copy job had begun, once it is settled. A job that runs again keeps it."""
+    session.execute(_DROP_BEGUN_COPY, {'id': job_id, 'over': sorted(js.TERMINAL)})
+
+
 # The totals of a run that settles several batches at once: each statement adds its delta to what the
 # row holds when it runs (one count per key; ``decode_routes`` one per route, the routes of both sides
 # kept), so no settlement overwrites another's. A key the checkpoint holds and the delta does not name

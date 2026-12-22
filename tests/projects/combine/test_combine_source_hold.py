@@ -134,7 +134,11 @@ def test_only_what_no_row_names_is_removed_and_under_the_hash_lock(
 
     asyncio.run(
         source_hold.unplace(
-            fake_session(), TARGET, [_photo(n) for n in (1, 2, 3, 4)], plans, placed
+            fake_session(),
+            TARGET,
+            {f'key-{n}': _photo(n).content_sha256.hex() for n in (1, 2, 3, 4)},
+            plans,
+            placed,
         )
     )
 
@@ -175,7 +179,7 @@ def test_the_removal_commits_before_the_page_is_written_and_the_drop_is_counted(
         return kept, gone, len(gone)
 
     async def unplace(_s: Any, _t: Any, gone: Any, *_a: Any) -> None:
-        steps.append(f'remove {[p.photo_key for p in gone]}')
+        steps.append(f'remove {sorted(gone)}')
 
     class _Writer:
         def __init__(self, _s: Any, _c: Any, _i: int, _p: Any, seen: Any, _placed: Any) -> None:
@@ -199,7 +203,7 @@ def test_the_removal_commits_before_the_page_is_written_and_the_drop_is_counted(
     result = asyncio.run(record_copy.copy_page(ctx, 0, page))
 
     assert steps == [
-        'begin', 'hold [1, 2]', 'remove [2]', 'commit',
+        'begin', 'hold [1, 2]', "remove ['key-2']", 'commit',
         'begin', 'hold [1]', 'write [1]', 'commit',
     ]  # fmt: skip
     assert result.counts == Counter(images_copied=1, images_left_out_by_rules=1)

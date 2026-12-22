@@ -71,6 +71,8 @@ def test_a_building_project_with_no_live_copy_job_is_settled_failed(
         combine_runs, 'has_live_build_job', lambda _s, project: project in live, raising=False
     )
     monkeypatch.setattr(lifecycle, 'finish_building', finish)
+    # the sweep of what stopped copy jobs had begun: tests/projects/combine/test_combine_leftovers.py
+    monkeypatch.setattr(sweep.copy_leftovers, 'dead_copies', list)
     monkeypatch.setattr(sweep, 'record_from_row', lambda row: row, raising=False)
 
     report = asyncio.run(sweep.tick(NOW.timestamp()))

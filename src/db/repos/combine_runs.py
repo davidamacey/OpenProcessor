@@ -47,11 +47,14 @@ async def source_slugs(session: AsyncSession, job_id: uuid.UUID) -> list[str]:
     )
 
 
-def has_live_build_job(session: Session, target_project_id: uuid.UUID) -> bool:
+def has_live_build_job(
+    session: Session, target_project_id: uuid.UUID, *, waiting_too: bool = False
+) -> bool:
     """Whether a job that can still settle the ``building`` target is live: a combine into it, or
     the part of a send that claimed it (a later part only waits). The live statuses are named as
     literals, the predicates of ``ix_jobs_active`` and ``ix_jobs_interrupted``; the run is read by
-    its key ``job_id``. Deployment scope: a send's job is the library's, its run the target's."""
+    its key ``job_id``. ``waiting_too``: any live copy job into the target, a part that only waits
+    included. Deployment scope: a send's job is the library's, its run the target's."""
     live = or_(
         Job.status.in_(
             bindparam('active', sorted(job_states.ACTIVE), expanding=True, literal_execute=True)
@@ -59,12 +62,33 @@ def has_live_build_job(session: Session, target_project_id: uuid.UUID) -> bool:
         and_(Job.status == literal_column(f"'{job_states.INTERRUPTED}'"), Job.auto_resume),
     )
     waits = func.coalesce(Job.params[('send', 'existing_target')].astext, 'false') == 'true'
-    found = select(
-        exists().where(
-            CombineRun.job_id == Job.id,
-            CombineRun.target_project_id == target_project_id,
-            live,
-            ~waits,
-        )
+    wanted = [CombineRun.job_id == Job.id, CombineRun.target_project_id == target_project_id, live]
+    if not waiting_too:
+        wanted.append(~waits)
+    return bool(session.execute(select(exists().where(*wanted))).scalar_one())
+
+
+def stopped_copies(session: Session, limit: int) -> list[Any]:
+    """The copy jobs that will not run again on their own and whose checkpoint still names files or
+    stills they had begun (``job_id``, ``project_id``, ``target_project_id``, ``checkpoint``).
+    Driven by ``combine_runs``, one row per copy job. Deployment scope."""
+    stopped = or_(
+        Job.status.in_(
+            bindparam('over', sorted(job_states.TERMINAL), expanding=True, literal_execute=True)
+        ),
+        and_(Job.status == literal_column(f"'{job_states.INTERRUPTED}'"), ~Job.auto_resume),
     )
-    return bool(session.execute(found).scalar_one())
+    begun = or_(Job.checkpoint.has_key('placing'), Job.checkpoint['stills'].has_key('landing'))
+    found = (
+        select(
+            Job.id.label('job_id'),
+            Job.project_id,
+            CombineRun.target_project_id,
+            Job.checkpoint,
+        )
+        .select_from(CombineRun)
+        .join(Job, Job.id == CombineRun.job_id)
+        .where(stopped, begun)
+        .limit(limit)
+    )
+    return list(session.execute(found).all())

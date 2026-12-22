@@ -9,6 +9,8 @@ started as the system and forced: a person already confirmed the delete, so the 
 carries the time slot, so a message delivered twice starts one job and a finish that keeps
 failing is tried once per slot.
 
+A copy job that stopped for good leaves what it had begun to :mod:`src.services.periodic.copy_leftovers`.
+
 A combine or a send to a new project claims the row ``building`` and its job settles it. A job that
 ended before it ran (canceled while queued, waited too long) settles nothing, so a project
 ``building`` for longer than :data:`GRACE_S` with no such job live is settled ``failed``.
@@ -29,6 +31,7 @@ from src.core.logging import get_logger
 from src.db.engine import get_sync_engine
 from src.db.repos import combine_runs, projects as projects_repo
 from src.db.session import sync_deployment_tx, system_actor
+from src.services.periodic import copy_leftovers
 from src.services.periodic.runner import PeriodicTickError, TickReport, start_job_or_busy
 from src.services.projects import lifecycle
 from src.services.projects.combine.target import SEND_ORIGIN
@@ -100,6 +103,7 @@ async def tick(now: float | None = None) -> TickReport:
     report = TickReport()
     moment = dt.datetime.fromtimestamp(at, dt.UTC)
     await _settle_abandoned(moment, report)
+    await copy_leftovers.settle_dead_copies(report)
     slugs = await asyncio.to_thread(stale_deleting_slugs, moment)
     for slug in slugs:
         try:

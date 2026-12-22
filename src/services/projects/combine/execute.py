@@ -30,7 +30,7 @@ from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.next_steps import recluster_items
 from src.services.curation.plate_text_gate import texts_admitted
-from src.services.projects.combine import holdout, record_copy, region_seed
+from src.services.projects.combine import holdout, record_copy, region_seed, source_hold
 from src.services.projects.combine.mapping import CombineMapping
 from src.services.projects.combine.models import CombineRequest
 from src.services.projects.combine.source import LEFT_OUT_BY_RULES, read_page
@@ -267,6 +267,9 @@ async def _copy_all(
     last = _ints(cursor.get('last'))
     written = _ints(cursor.get('claims'))
     chunk = int(cursor.get('chunk', 0))
+    if placing := cursor.get('placing'):  # the page a job that stopped was copying
+        of = next(r for r in page_ctx.sources if r.slug == placing['source'])
+        await source_hold.settle_placed(page_ctx.target, of, placing['photos'])
     report: Counter[str] = Counter(
         {k: v for k, v in (cursor.get('counts') or {}).items() if isinstance(v, int)}
     )
@@ -289,9 +292,19 @@ async def _copy_all(
                 selection=plan.selection,
             )
             after = page.last_key
+            before = {
+                'chunk': chunk,
+                'last': {str(k): v for k, v in last.items()},
+                'claims': {str(k): v for k, v in written.items()},
+                'counts': dict(report),
+            }
             if page.n_left_out_by_rules:
                 report[LEFT_OUT_BY_RULES] += page.n_left_out_by_rules
             if page.photos:
+                photos = [[p.storage_key, p.content_sha256.hex()] for p in page.photos]
+                placing = {'source': record.slug, 'photos': photos}
+                await ctx.checkpoint({**before, 'placing': placing})
+                check_lease(ctx)  # nothing is placed that the job's row does not name
                 result = await record_copy.copy_page(source_ctx, index, page)
                 report.update(result.counts)
                 written[index] = written.get(index, 0) + result.claims

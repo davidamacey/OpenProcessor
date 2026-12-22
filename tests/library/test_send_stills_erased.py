@@ -46,6 +46,7 @@ class _World:
         self.named: list[uuid.UUID] = []
         self.erased: list[tuple[uuid.UUID, str, list[uuid.UUID]]] = []
         self.finished: list[tuple[uuid.UUID, str]] = []
+        self.forgot: list[list[str]] = []
         self.pages = [(list(ROWS), list(ROWS), (7, 2.0))]
         self.ingest_fails = False
 
@@ -98,6 +99,11 @@ class _World:
         monkeypatch.setattr(runner, 'project_of', project_of)
         monkeypatch.setattr(runner, 'finish', finish)
         monkeypatch.setattr(copies, 'erase_copies', erase)
+
+        async def forget(_target: Any, shas: Sequence[str]) -> None:
+            self.forgot.append(list(shas))
+
+        monkeypatch.setattr(stills.source_hold, 'settle_stills', forget)
 
     async def send(self, ctx: FakeJobContext) -> stills.StillCounts:
         return await stills.send_stills(
@@ -172,3 +178,5 @@ async def test_a_job_killed_while_landing_settles_that_page_when_it_resumes(
 
     assert world.named == [KEPT, ERASED]
     assert world.erased == [(first.job_id, 'lib', [ERASED])]
+    # what the ingest kept for a still with no row goes too (the removal asks the rows itself)
+    assert world.forgot == [[r.still_sha256 for r in ROWS]]

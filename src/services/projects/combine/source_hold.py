@@ -18,7 +18,9 @@ from src.clients.photo_path import get_photo_path_client
 from src.db.repos.erasure import count_rows_naming_original
 from src.db.repos.library_files import stored_at_keys
 from src.db.repos.photos import lock_original_hashes
+from src.db.session import async_session_factory, project_tx
 from src.services.projects.combine import runs
+from src.services.projects.combine.storage import original_key, target_key
 
 
 if TYPE_CHECKING:
@@ -58,27 +60,39 @@ def _unlink(paths: Sequence[Path]) -> None:
         path.unlink(missing_ok=True)
 
 
+async def _forget_unnamed(
+    session: AsyncSession, target: ProjectRecord, originals: Mapping[str, str]
+) -> None:
+    """Remove the kept originals (key to SHA-256) that no row of the target names. The lock order of
+    the erasure's own removal of originals: hash lock, count, remove."""
+    if not originals:
+        return
+    assert target.id is not None
+    assert target.lock_key is not None
+    hexes = sorted(originals.values())
+    await lock_original_hashes(session, target.lock_key, hexes)
+    named = await count_rows_naming_original(session, target.id, hexes)
+    if unnamed := [key for key, sha in originals.items() if not named.get(sha)]:
+        await get_photo_path_client().forget_originals(target.lock_key, unnamed)
+
+
 async def unplace(
     session: AsyncSession,
     target: ProjectRecord,
-    gone: Sequence[SourcePhoto],
+    shas: Mapping[str, str],
     plans: Sequence[KeyPlan],
     placed: Mapping[str, str],
 ) -> None:
     """In the target's transaction, which must hold no other lock of the target: remove the files
-    placed for the photos of ``gone`` that no row of the target names (a shared key was never the
-    target's). The lock order of the erasure's own removal of originals: hash lock, count, remove."""
+    placed for the source keys of ``shas`` (key to SHA-256) that no row of the target names (a
+    shared key was never the target's)."""
     assert target.id is not None
-    assert target.lock_key is not None
-    shas = {p.storage_key: p.content_sha256.hex() for p in gone}
     ours = [p for p in plans if p.source_key in shas]
-    originals = {placed[p.source_key]: shas[p.source_key] for p in ours if p.kind == 'kept'}
-    if originals:
-        hexes = sorted(originals.values())
-        await lock_original_hashes(session, target.lock_key, hexes)
-        named = await count_rows_naming_original(session, target.id, hexes)
-        if unnamed := [key for key, sha in originals.items() if not named.get(sha)]:
-            await get_photo_path_client().forget_originals(target.lock_key, unnamed)
+    await _forget_unnamed(
+        session,
+        target,
+        {placed[p.source_key]: shas[p.source_key] for p in ours if p.kind == 'kept'},
+    )
     copied = {
         p.target_key: p.dest
         for p in ours
@@ -89,4 +103,27 @@ async def unplace(
         await asyncio.to_thread(_unlink, [d for key, d in copied.items() if key not in held])
 
 
-__all__ = ['hold_sources', 'unplace']
+async def settle_placed(
+    target: ProjectRecord, source: ProjectRecord, photos: Sequence[Sequence[str]]
+) -> None:
+    """Remove what a job placed for ``photos`` (``[source key, SHA-256]``, as its checkpoint named
+    them) and no row of the target names. A job that copies them again places them again."""
+    assert target.id is not None
+    shas = {named[0]: named[1] for named in photos}
+    plans = [target_key(key, source=source, target=target) for key in shas]
+    placed = {
+        p.source_key: original_key(target, shas[p.source_key]) for p in plans if p.kind == 'kept'
+    }
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        await unplace(session, target, shas, plans, placed)
+
+
+async def settle_stills(target: ProjectRecord, shas: Sequence[str]) -> None:
+    """Remove the originals the ingest of landed stills kept in the target and wrote no row for."""
+    assert target.id is not None
+    originals = {original_key(target, sha): sha for sha in shas}
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        await _forget_unnamed(session, target, originals)
+
+
+__all__ = ['hold_sources', 'settle_placed', 'settle_stills', 'unplace']

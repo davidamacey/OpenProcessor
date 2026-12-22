@@ -28,7 +28,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.clients.photo_path_keys import file_key, key_path
 from src.config.project_context import ProjectHasNoKeyError
 from src.config.storage import PROJECT_STATE_ROOT
-from src.domain.storage_keys import STORE_ROOT, parse_key
+from src.domain.storage_keys import STORE_ROOT, make_key, parse_key
 
 
 if TYPE_CHECKING:
@@ -121,6 +121,15 @@ def target_key(source_key: str, *, source: ProjectRecord, target: ProjectRecord)
     return KeyPlan('shared', source_key, source_key)
 
 
+def original_key(target: ProjectRecord, sha256: str) -> str:
+    """The key ``keep`` gives an original of ``target``: named by its content, so it is known before
+    and after the file is placed."""
+    if target.lock_key is None:
+        msg = f"project '{target.slug}' has no lock_key"
+        raise ProjectHasNoKeyError(msg)
+    return make_key(STORE_ROOT, 'projects', str(target.lock_key), _ORIGINALS, sha256[:2], sha256)
+
+
 async def place_files(
     target: ProjectRecord, plans: Sequence[KeyPlan]
 ) -> tuple[dict[str, str], Counter[str]]:
@@ -163,6 +172,7 @@ __all__ = [
     'LinkResult',
     'byte_cost',
     'link_or_copy',
+    'original_key',
     'place_files',
     'target_key',
 ]
