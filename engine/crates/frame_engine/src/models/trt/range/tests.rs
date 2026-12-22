@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use gpu_nn::net::cuda::{BestRead, TrunkRead, bind_batches, bind_contexts};
 use gpu_runtime::fake::FakeProbe;
-use gpu_runtime::{EvictingGovernor, GpuError, ModelId, VramBudget};
+use gpu_runtime::{EvictingGovernor, GpuError, LoadError, ModelId};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeRows, FakeTensor, FakeTrt};
 use gpu_trt::{
     Allocator, DataType, DeviceBlock, DeviceMemory, IoMode, ProfileShape, Runtime, TensorFormat,
@@ -19,13 +19,15 @@ use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
 };
 use crate::models::trt::ocr;
+use crate::models::trt::trunk::load_error;
+use crate::models::wired::test_support::{governor, governor_over};
 
 const SCRATCH: i64 = 8192;
 const CLASSES: usize = 10;
 
 /// The record a build of an OCR network writes: one range profile, the output resolved at the
 /// range's largest shape and batch.
-fn record(detector: bool, max_batch: usize) -> EngineRecord {
+pub(crate) fn record(detector: bool, max_batch: usize) -> EngineRecord {
     let range = ocr::range(detector);
     let (role, rows, c) = if detector {
         ("map", range.max.0 * range.max.1, 1)
@@ -99,7 +101,7 @@ fn det_plan(warm: &[(usize, usize)]) -> Arc<RangePlan> {
     Arc::new(RangePlan::of(&record(true, 1), &serving(true, warm), 1).expect("a plan"))
 }
 
-fn rec_plan() -> Arc<RangePlan> {
+pub(crate) fn rec_plan() -> Arc<RangePlan> {
     Arc::new(RangePlan::of(&record(false, 16), &serving(false, &[(48, 320)]), 16).expect("a plan"))
 }
 
@@ -254,7 +256,7 @@ impl MakeShape for FakeMaker {
         &mut self,
         hw: (usize, usize),
         only_batch: Option<usize>,
-    ) -> Result<Box<dyn TrunkRun>, Fault> {
+    ) -> Result<Box<dyn TrunkRun>, LoadError> {
         self.0.lock().expect("lock").made.push((hw, only_batch));
         Ok(Box::new(FakeSession {
             hw,
@@ -447,7 +449,16 @@ impl DeviceMemory for Memory {
 }
 
 /// The fake engine of `record`, its output's rows resolved by `rule`.
-fn fake_engine(record: &EngineRecord, rule: FakeRows) -> (FakeTrt, Engine) {
+pub(crate) fn fake_engine(record: &EngineRecord, rule: FakeRows) -> (FakeTrt, Engine) {
+    fake_engine_on(record, rule, governor(1 << 34))
+}
+
+/// [`fake_engine`] whose memory is leased from `governor`, as the model `ocr`.
+fn fake_engine_on(
+    record: &EngineRecord,
+    rule: FakeRows,
+    governor: Arc<EvictingGovernor>,
+) -> (FakeTrt, Engine) {
     let fake = FakeTrt::new();
     let tensor = |name: &str, mode, dtype, shape: &[i64]| FakeTensor {
         name: name.to_owned(),
@@ -480,17 +491,6 @@ fn fake_engine(record: &EngineRecord, rule: FakeRows) -> (FakeTrt, Engine) {
         },
     );
     fake.resolve_rows(&output.name, rule);
-    let governor = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: 1 << 34,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            Arc::new(FakeProbe::new(1 << 34, 1 << 34)),
-        )
-        .expect("a governor"),
-    );
     let memory = Arc::new(Memory(Mutex::new(1 << 30)));
     let allocator = Allocator::new(governor, ModelId::new("ocr"), memory);
     let runtime = Runtime::new(&fake, allocator).expect("a runtime");
@@ -498,7 +498,7 @@ fn fake_engine(record: &EngineRecord, rule: FakeRows) -> (FakeTrt, Engine) {
     (fake, engine)
 }
 
-const STREAM: u64 = 0x77;
+pub(crate) const STREAM: u64 = 0x77;
 
 #[test]
 fn the_range_engine_is_its_record_and_the_probe_reads_the_rows_of_any_shape_in_the_range() {
@@ -607,6 +607,50 @@ fn a_context_whose_rows_differ_from_the_probes_and_a_planned_trunk_are_refused_a
     let mut planned = RangeTrunk::planned(&plan, plan.max_rows);
     let why = planned.bind(key, &at, STREAM).expect_err("no engine");
     assert!(why.to_string().contains("no engine"), "{why}");
+}
+
+#[test]
+fn a_context_the_governor_refuses_fails_the_probe_and_the_binding_as_its_refusal() {
+    let record = record(false, 16);
+    let (fake, engine) = fake_engine(&record, FakeRows::WidthOver(8));
+    // more than the card of `fake_engine` holds: the allocator refuses every context's memory
+    fake.context_memory(1 << 40);
+    let plan = rec_plan();
+    let Err(refused) = RangeProbe::new(&engine, &plan, STREAM) else {
+        panic!("the probe's context does not fit");
+    };
+    assert!(matches!(refused, LoadError::Vram(_)), "{refused:?}");
+    // a session's context, refused at binding, as `TrunkSession::load` reports it
+    let mut trunk = RangeTrunk::at((engine, &ContextPool::default()), &plan, (48, 440), 55);
+    let at = Bindings {
+        input: 0x8000_0000,
+        outputs: vec![0x4000_0000],
+        scratch: 0x5000_0000,
+    };
+    let why = trunk
+        .bind(ContextKey { shape: 0, batch: 2 }, &at, STREAM)
+        .expect_err("no room");
+    let failed = load_error(why.into());
+    assert!(matches!(failed, LoadError::Vram(_)), "{failed:?}");
+}
+
+/// The probe runs on the stream of the range's buffers, so by then the arena is on the card: its
+/// lease no longer counts against the free memory that already shows it.
+#[test]
+fn the_probe_is_not_refused_for_an_arena_that_is_already_on_the_card() {
+    const CARD: u64 = 16 << 20;
+    const ARENA: u64 = 12 << 20;
+    let record = record(false, 16);
+    let probe = Arc::new(FakeProbe::new(CARD, CARD));
+    let ledger = governor_over(Arc::clone(&probe), CARD);
+    let (fake, engine) = fake_engine_on(&record, FakeRows::WidthOver(8), Arc::clone(&ledger));
+    fake.context_memory(2048);
+    let _arena = ledger
+        .lease_workspace(&ModelId::new("ocr"), ARENA)
+        .expect("the arena fits");
+    // allocated: the card shows it, after the engine's 1 MiB of weights
+    probe.set_free(CARD - (1 << 20) - ARENA);
+    RangeProbe::new(&engine, &rec_plan(), STREAM).expect("the probe's context fits");
 }
 
 #[test]

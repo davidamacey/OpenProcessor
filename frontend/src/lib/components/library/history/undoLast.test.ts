@@ -15,6 +15,8 @@ const op = (id: string, undone: boolean) => ({
   created_at: '2026-12-01T10:00:00Z',
   n_media: 1,
   undone,
+  state: null as string | null,
+  state_label: null as string | null,
 });
 const page = (operations: unknown[], next: string | null) => ({
   operations,
@@ -40,6 +42,21 @@ describe('undoLast', () => {
     expect(api.getLibraryOperations.mock.calls[0]![0]).toMatchObject({ mine: true });
     expect(api.undoLibraryOperation).toHaveBeenCalledWith('b');
     expect(done!.operation.op_id).toBe('b');
+  });
+
+  it('passes over an operation still being written and takes an interrupted one', async () => {
+    api.getLibraryOperations.mockResolvedValue(
+      page(
+        [
+          { ...op('a', false), state: 'writing', state_label: 'In progress' },
+          { ...op('b', false), state: 'interrupted', state_label: 'Interrupted' },
+        ],
+        null,
+      ),
+    );
+    api.undoLibraryOperation.mockResolvedValue({ n_media: 1 });
+    await undoLast();
+    expect(api.undoLibraryOperation).toHaveBeenCalledWith('b');
   });
 
   it('walks to the next page when a whole page is undone', async () => {

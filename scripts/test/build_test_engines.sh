@@ -6,7 +6,7 @@
 #   --card N          the card, by PCI bus order (CUDA_DEVICE_ORDER=PCI_BUS_ID); engines are tied to the card's name
 #   --tag TAG         the tag of the local images op-local/openprocessor-frame-engine and op-local/openprocessor-export
 #   --models DIR      the model repository of the tests (<model>/<version>/model.json + model.safetensors, config.pbtxt)
-#   --cache DIR       holds pytorch_models/ (the source checkpoints) and tensorrt_timing/ (the timing cache)
+#   --cache DIR       holds pytorch_models/ (the source checkpoints); receives tensorrt_timing/, prepared/, engines/
 #   --print-needed    print the request lines and stop (no build)
 #   --help            this text
 #
@@ -84,11 +84,13 @@ if [[ $print_needed -eq 1 ]]; then
     exit 0
 fi
 cache=$(cd "$cache" && pwd)
-mkdir -p "$cache/tensorrt_timing"
+mkdir -p "$cache/tensorrt_timing" "$cache/prepared" "$cache/engines"
 printf '%s\n' "$lines" | docker run --rm -i --memory 96g --memory-swap 96g --gpus "device=$card" \
     --shm-size 8g --ulimit memlock=-1 --ulimit stack=67108864 --user "$(id -u):$(id -g)" \
     -e CUDA_DEVICE_ORDER=PCI_BUS_ID \
     --mount "type=bind,src=$models,dst=/app/models" \
     --mount "type=bind,src=$cache/tensorrt_timing,dst=/app/cache/tensorrt_timing" \
+    --mount "type=bind,src=$cache/prepared,dst=/app/cache/prepared" \
+    --mount "type=bind,src=$cache/engines,dst=/app/cache/engines" \
     --mount "type=bind,src=$cache/pytorch_models,dst=/app/pytorch_models" \
     "op-local/openprocessor-export:$tag" python /app/export/trt/build_engines.py --needed - --models-dir /app/models

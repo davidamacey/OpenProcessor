@@ -1,12 +1,13 @@
 //! The weights allocator TensorRT gets (plan 09 section 3.3, "Weights"): a governor lease per
-//! allocation, released with it; a refused lease fails the deserialization as `LoadError::Vram`.
+//! allocation, released with it; a refused lease fails the deserialization, or the context that
+//! asked for it, as `LoadError::Vram`.
 
 mod common;
 
 use common::{MIB, Mode, PLAN, fake, runtime};
 use gpu_runtime::{LeaseKind, LoadError};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeTrt};
-use gpu_trt::{AllocError, Engine, MAX_ALIGNMENT, TrtError};
+use gpu_trt::{AllocError, Context, Engine, MAX_ALIGNMENT, TrtError};
 
 #[test]
 fn each_weight_allocation_is_a_lease_released_with_the_engine() {
@@ -57,6 +58,51 @@ fn a_refused_lease_fails_deserialization_as_the_governors_vram_error() {
     // What was granted before the refusal is given back.
     assert_eq!(governor.snapshot().leased_bytes(), 0);
     assert_eq!(memory.live_bytes(), 0);
+}
+
+#[test]
+fn a_contexts_persistent_memory_is_a_lease_released_with_the_context() {
+    let fake = fake();
+    fake.context_memory(2048);
+    let memory = common::Memory::new(Mode::Aligned);
+    let (rt, governor) = runtime(&fake, &memory, 64 * MIB);
+    let engine = Engine::deserialize(&rt, PLAN).unwrap();
+    let context = Context::new_user_managed(&engine).unwrap();
+    assert_eq!(governor.snapshot().leased_weights_bytes, 5 * MIB + 2048);
+    drop(context);
+    assert_eq!(governor.snapshot().leased_weights_bytes, 5 * MIB);
+}
+
+#[test]
+fn a_refused_context_allocation_is_the_governors_vram_error_not_a_call_error() {
+    let fake = fake();
+    fake.context_memory(2048);
+    let memory = common::Memory::new(Mode::Aligned);
+    // Room for the engine's 5 MiB of weights and not for a context's persistent memory.
+    let (rt, governor) = runtime(&fake, &memory, 5 * MIB);
+    let engine = Engine::deserialize(&rt, PLAN).unwrap();
+    let err = Context::new_user_managed(&engine).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            TrtError::Allocation {
+                call: "createExecutionContext(kUSER_MANAGED)",
+                source: AllocError::Vram(_)
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(matches!(LoadError::from(err), LoadError::Vram(_)));
+    // The refused context leased nothing.
+    assert_eq!(governor.snapshot().leased_bytes(), 5 * MIB);
+    drop(engine);
+    assert_eq!(governor.snapshot().leased_bytes(), 0);
+    assert!(
+        !fake
+            .events()
+            .iter()
+            .any(|e| matches!(e, FakeEvent::Violation(_)))
+    );
 }
 
 #[test]

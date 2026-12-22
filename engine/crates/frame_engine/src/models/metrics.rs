@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use gpu_runtime::{
     DeviceBackend, Fault, Launched, LoadContext, LoadError, Model, ModelBuilder, ModelId,
@@ -116,6 +116,9 @@ pub struct ModelMetrics {
     pub executor: Family<ByExecutor, Gauge>,
     /// The measured accuracy of what each loaded model was placed on.
     pub accuracy: AccuracyMetrics,
+    /// Not a series (never registered): when each model was last used ([`Self::used`]), in
+    /// milliseconds since the epoch.
+    last_used_ms: Family<ByModel, Gauge>,
     executors: Arc<Mutex<Executors>>,
 }
 
@@ -138,6 +141,7 @@ impl Default for ModelMetrics {
             weight_store_bytes: Gauge::default(),
             executor: Family::default(),
             accuracy: AccuracyMetrics::default(),
+            last_used_ms: Family::default(),
             executors: Arc::default(),
         }
     }
@@ -156,6 +160,23 @@ impl ModelMetrics {
             .unwrap_or_else(PoisonError::into_inner)
             .loading
             .insert(model.to_owned(), labels);
+    }
+
+    /// `model` answered a call, or finished loading, at `at`.
+    pub(crate) fn used(&self, model: &str, at: SystemTime) {
+        let ms = at.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        self.last_used_ms
+            .get_or_create(&ByModel::of(model))
+            .set(i64::try_from(ms).unwrap_or(i64::MAX));
+    }
+
+    /// When `model` was last used ([`Self::used`]), in milliseconds since the epoch; 0 for a model
+    /// never loaded.
+    #[must_use]
+    pub(crate) fn last_used_ms(&self, model: &str) -> u64 {
+        self.last_used_ms
+            .get(&ByModel::of(model))
+            .map_or(0, |ms| u64::try_from(ms.get()).unwrap_or(0))
     }
 
     /// `model` was made ready (`loaded`) or unloaded: its executor's series is shown or removed.
@@ -354,6 +375,7 @@ impl<M> MeteredModel<M> {
             m.queue_seconds
                 .get_or_create(&self.model)
                 .inc_by(batch.items.iter().map(|i| i.queued.as_secs_f64()).sum());
+            m.used(&self.model.model, SystemTime::now());
         }
     }
 }

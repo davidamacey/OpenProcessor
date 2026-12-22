@@ -55,6 +55,20 @@ class _SyncClient:
             raise RuntimeError(f'failed to load {name}')
         self.ready.add(name)
 
+    def get_model_repository_index(self, *, as_json: bool, client_timeout: float) -> Any:
+        assert client_timeout, 'every sync control call carries a deadline'
+        return {'models': [{'name': name, 'state': 'READY'} for name in self.ready]}
+
+    # the calls only a make-room policy uses (tests/clients/test_model_residency_make_room.py)
+
+    def get_inference_statistics(
+        self, model_name: str, *, as_json: bool, client_timeout: float
+    ) -> Any:
+        raise AssertionError('no make_room was given')
+
+    def unload_model(self, model_name: str, *, client_timeout: float) -> None:
+        raise AssertionError('no make_room was given')
+
 
 @pytest.fixture(autouse=True)
 def _profile(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -194,6 +208,7 @@ def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.Monk
     tc = object.__new__(ModelClient)
     tc.client = _InferringClient()
     tc.max_retries, tc.retry_base_delay, tc.retry_max_delay = 0, 0.0, 0.0
+    tc.make_room = None
     assert tc._infer_with_retry('mobileclip2_s2_image_encoder', [], []) == 'result'
     assert tc.client.calls == [
         'load mobileclip2_s2_image_encoder',

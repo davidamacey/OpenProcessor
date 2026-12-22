@@ -4,6 +4,7 @@
    * count under the group heading the server gave it. A card opens that thing's photos. The
    * names, headings, counts and the sentence that says why things are off are all served.
    */
+  import { resolve } from '$app/paths';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import EncoderMismatchNotice from '$components/library/encoder/EncoderMismatchNotice.svelte';
@@ -98,6 +99,16 @@
   }
 </script>
 
+{#snippet jobsLink()}
+  <a
+    class="btn btn-primary touch:min-h-11"
+    href={resolve(libraryHref('/library/jobs') as '/')}
+    data-testid="things-jobs-link"
+  >
+    Open Jobs
+  </a>
+{/snippet}
+
 <PageShell width="full" data-testid="things-page">
   <PageHeader title="Things" />
 
@@ -112,11 +123,19 @@
       onretry={() => void load()}
     />
   {:else if phase === 'off'}
-    <EmptyState icon="things" title="Things are off" description={status?.reason}
-    ></EmptyState>
+    <EmptyState
+      icon="things"
+      title="Things are off"
+      description={status?.reason}
+      action={jobsLink}
+    />
   {:else if things.items.length === 0}
-    <EmptyState icon="things" title="No things found yet" description={status?.reason}
-    ></EmptyState>
+    <EmptyState
+      icon="things"
+      title="No things found yet"
+      description={status?.reason}
+      action={jobsLink}
+    />
   {:else}
     <TileSizeBar family="collections" />
     <VirtualList

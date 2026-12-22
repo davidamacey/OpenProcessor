@@ -174,7 +174,7 @@ def test_a_restore_already_holding_maintenance_is_refused_before_anything_is_mad
         restore.prepare(REQUEST, fake.deps())
     assert refused.value.code == 'restore_running'
     assert fake.done == ['kept']
-    assert restore.restore_held()
+    assert maintenance_state.restore_held()
 
 
 def test_too_little_room_on_the_database_disk_refuses_and_leaves_maintenance(
@@ -241,7 +241,7 @@ def test_an_unreadable_maintenance_file_counts_as_a_restore_under_way(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(maintenance_state, 'state_path', lambda: tmp_path / 'gone' / 'state.json')
-    assert restore.restore_held()
+    assert maintenance_state.restore_held()
 
 
 def test_the_confirmation_is_the_phrase_the_screen_serves() -> None:
@@ -463,7 +463,7 @@ def _snapshot(snapshot_id: str, minute: int, paths: tuple[str, ...]) -> Any:
     )
 
 
-MANIFEST_DIR = '/var/lib/openprocessor/scratch/jobs/0b2c/manifest'
+MANIFEST_DIR = '/var/lib/openprocessor/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest'
 COMPLETE = {'database_size_bytes': 1000, 'row_counts': {'photos': 3}, 'excluded_table_data': []}
 
 
@@ -487,6 +487,19 @@ def test_a_reconciled_point_reads_the_manifest_of_its_last_file_copy(tmp_path: P
     assert client.calls[0] == f'snapshots:op,run:{POINT.run_id},files'
     assert client.calls[1] == f'dump:{"b" * 8}:{MANIFEST_DIR}/manifest.json'
     assert list(tmp_path.iterdir()) == []
+
+
+def test_the_manifest_is_found_when_the_clock_stepped_back_inside_the_run(tmp_path: Path) -> None:
+    import json
+
+    first = _snapshot('a' * 8, 40, ('/store/projects',))
+    last = _snapshot('b' * 8, 0, ('/store/projects', MANIFEST_DIR))
+    client = ManifestRestic(
+        held=[first, last],
+        content={f'{"b" * 8}:{MANIFEST_DIR}/manifest.json': json.dumps(COMPLETE).encode()},
+    )
+    point = replace(POINT, manifest=None)
+    assert restore.manifest_of(fake_as(ResticClient, client), point, tmp_path) == COMPLETE
 
 
 @pytest.mark.parametrize(

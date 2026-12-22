@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy.exc import DBAPIError
 
 from src.config.job_kinds import KINDS
+from src.config.job_kinds.kind import NIGHT_WAIT_S
 from src.config.task_routes import ROUTES
 from src.domain.graph_model import StageResult
 from src.domain.job_failure import JobFailedError
@@ -255,7 +256,7 @@ def test_the_job_kind_is_one_build_a_project_under_the_graph_lease() -> None:
     assert (kind.soft_limit_s, kind.hard_limit_s, kind.max_queue_wait_s) == (
         30 * 60,
         35 * 60,
-        3600,
+        NIGHT_WAIT_S,
     )
     assert ROUTES[kind.task_name] == kind.queue
 

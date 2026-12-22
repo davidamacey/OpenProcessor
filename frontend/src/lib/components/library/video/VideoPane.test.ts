@@ -3,8 +3,8 @@
  * tracks, the analysis words, the moments only when a search opened it, the people, and the map
  * link only for a video with a track.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { VideoDetail } from '$contracts/ts/libraryWire';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { VideoAnalysis, VideoDetail } from '$contracts/ts/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
 import VideoPane from './VideoPane.svelte';
 
@@ -24,6 +24,8 @@ const api = vi.hoisted(() => ({
   getVideoRedaction: vi.fn(),
 }));
 vi.mock('$lib/api_libraryVideo', () => api);
+const jobs = vi.hoisted(() => ({ getJob: vi.fn() }));
+vi.mock('$lib/api_jobs', () => jobs);
 
 const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
   image_id: 'i1',
@@ -56,8 +58,31 @@ const detail = (over: Partial<VideoDetail> = {}): VideoDetail => ({
 });
 const q = (el: HTMLElement, id: string) => el.querySelector(`[data-testid="${id}"]`);
 
+const analysis = (
+  state: string,
+  progress: number | null = null,
+  words = `Served: ${state}.`,
+): VideoAnalysis => ({
+  state,
+  words,
+  progress,
+  windows_done: 0,
+  windows_total: null,
+  refusal: null,
+  analysed_at: null,
+  eta_words: null,
+  poster_t_s: null,
+});
+const job = (status: string, error_message: string | null = null) => ({
+  id: 'j1',
+  status,
+  error_message,
+});
+const started = { id: 'j1', kind_label: 'Video analysis', videos: 1 };
+
 beforeEach(() => {
   opened.mockReset();
+  jobs.getJob.mockReset();
   for (const fn of Object.values(api)) fn.mockReset();
   api.getPlayback.mockResolvedValue({
     mode: 'none',
@@ -217,6 +242,7 @@ describe('VideoPane', () => {
 
   it('opens Analyze again with on this video and reads it again once a run started', async () => {
     api.getVideo.mockResolvedValue(detail());
+    jobs.getJob.mockResolvedValue(job('running'));
     const el = mountUi(VideoPane, { imageId: 'i1' });
     await vi.waitFor(() => expect(q(el, 'video-analyse-with')).not.toBeNull());
     (q(el, 'video-analyse-with') as HTMLElement).click();
@@ -224,23 +250,117 @@ describe('VideoPane', () => {
       { image_ids: ['i1'], filter: null, buckets: null },
       expect.any(Function),
     );
-    api.getVideo.mockResolvedValue(
-      detail({
-        analysis: {
-          state: 'waiting',
-          words: 'Served: waiting.',
-          progress: null,
-          windows_done: 0,
-          windows_total: null,
-          refusal: null,
-          analysed_at: null,
-          eta_words: null,
-          poster_t_s: null,
-        },
-      }),
-    );
-    opened.mock.calls[0]![1]();
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('waiting') }));
+    opened.mock.calls[0]![1](started);
     await vi.waitFor(() => expect(q(el, 'video-analysis')).not.toBeNull());
     expect(q(el, 'video-player')).not.toBeNull();
+  });
+});
+
+describe('VideoPane while the video is analyzed', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const tick = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+  const bar = (el: HTMLElement) =>
+    q(el, 'video-analysis-progress')?.getAttribute('aria-valuenow');
+
+  it('moves the bar, then reads the panels again without remounting the player', async () => {
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('analysing', 0.12) }));
+    api.getVideoRedaction.mockResolvedValue({
+      interval_s: 2,
+      spans: [],
+      pending: true,
+      next_from_s: null,
+    });
+    const el = mountUi(VideoPane, { imageId: 'i1', q: 'kids' });
+    await tick(100);
+    expect(bar(el)).toBe('12');
+    const player = q(el, 'video-player');
+    expect(q(el, 'redaction-pending')).not.toBeNull();
+
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('analysing', 0.6) }));
+    await tick(5000);
+    expect(bar(el)).toBe('60');
+    expect(api.getVideoPeople).toHaveBeenCalledTimes(1);
+
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('done', 1) }));
+    api.getVideoPeople.mockResolvedValue({
+      image_id: 'i1',
+      people: [],
+      note: 'Served: no one.',
+    });
+    api.getVideoRedaction.mockResolvedValue({
+      interval_s: 2,
+      spans: [],
+      pending: false,
+      next_from_s: null,
+    });
+    await tick(5000);
+    expect(q(el, 'video-analysis')).toBeNull();
+    expect(api.getVideoPeople).toHaveBeenCalledTimes(2);
+    expect(api.getVideoPlates).toHaveBeenCalledTimes(2);
+    expect(api.getVideoMoments).toHaveBeenCalledTimes(2);
+    expect(el.textContent).toContain('Served: no one.');
+    expect(q(el, 'redaction-pending')).toBeNull();
+    expect(q(el, 'video-player')).toBe(player);
+    expect(api.getPlayback).toHaveBeenCalledTimes(1);
+
+    const reads = api.getVideo.mock.calls.length;
+    await tick(60_000);
+    expect(api.getVideo).toHaveBeenCalledTimes(reads);
+  });
+
+  it('follows the job of Analyze again while the old result still reads as done', async () => {
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('done', 1) }));
+    jobs.getJob.mockResolvedValue(job('queued'));
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await tick(100);
+    (q(el, 'video-analyse-with') as HTMLElement).click();
+    opened.mock.calls[0]![1](started);
+    await tick(100);
+    expect(jobs.getJob.mock.calls[0]![0]).toBe('j1');
+    expect(q(el, 'video-analysis-run')!.textContent).toContain(
+      'Video analysis: waiting to start',
+    );
+    jobs.getJob.mockResolvedValue(job('running'));
+    await tick(5000);
+    expect(q(el, 'video-analysis-run')!.textContent).toContain('Video analysis: running');
+    expect(api.getVideoPeople).toHaveBeenCalledTimes(1);
+
+    jobs.getJob.mockResolvedValue(job('completed'));
+    await tick(5000);
+    expect(q(el, 'video-analysis-run')).toBeNull();
+    expect(api.getVideoPeople).toHaveBeenCalledTimes(2);
+  });
+
+  it('says why a run of Analyze again failed', async () => {
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('done', 1) }));
+    jobs.getJob.mockResolvedValue(job('failed', 'Served: the engine stopped.'));
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await tick(100);
+    (q(el, 'video-analyse-with') as HTMLElement).click();
+    opened.mock.calls[0]![1](started);
+    await tick(100);
+    expect(q(el, 'video-analysis-problem')!.textContent).toContain(
+      'Served: the engine stopped.',
+    );
+    expect(q(el, 'video-analysis-run')).toBeNull();
+  });
+
+  it('says that the progress could not be read, and reads again on Retry', async () => {
+    api.getVideo.mockResolvedValueOnce(detail({ analysis: analysis('analysing', 0.12) }));
+    api.getVideo.mockRejectedValue(new Error('boom'));
+    const el = mountUi(VideoPane, { imageId: 'i1' });
+    await tick(30_000);
+    expect(q(el, 'video-analysis-problem')!.textContent).toContain(
+      'progress could not be read',
+    );
+    expect(q(el, 'video-player')).not.toBeNull();
+    api.getVideo.mockResolvedValue(detail({ analysis: analysis('analysing', 0.7) }));
+    q(el, 'video-analysis-problem')!.querySelector('button')!.click();
+    await tick(100);
+    expect(q(el, 'video-analysis-problem')).toBeNull();
+    expect(bar(el)).toBe('70');
   });
 });

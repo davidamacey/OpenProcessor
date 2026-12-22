@@ -12,7 +12,7 @@ import datetime as dt
 import pytest
 from _site_plan import LIBRARY_SEED, captured, check, library, some
 
-from src.db.repos import library_calendar
+from src.db.repos import library_calendar, library_people_reads
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -143,6 +143,44 @@ async def test_the_window_reads_walk_the_start_index(library) -> None:
         never_scanned=('calendar_events',),
         indexes=('pk_calendar_events', 'pk_calendar_sources'),
         count=1,
+    )
+
+
+async def test_the_window_of_one_event_type_still_walks_the_start_index(library) -> None:
+    conn, project = library
+    hi = dt.datetime.now(dt.UTC)
+    lo = hi - dt.timedelta(days=30)
+    page = library_calendar.window_statement(
+        project, lo, hi, lo.date(), hi.date(), None, 100, event_type='birthday'
+    )
+    for call in (
+        lambda s: s.execute(page),
+        lambda s: library_calendar.window_total(
+            s, project, lo, hi, lo.date(), hi.date(), event_type='birthday'
+        ),
+    ):
+        st = await captured(call, project)
+        check(
+            conn,
+            st,
+            project,
+            never_scanned=('calendar_events',),
+            indexes=('ix_calendar_events_start',),
+            count=1,
+        )
+
+
+async def test_the_people_of_entry_links_are_read_by_key(library) -> None:
+    conn, project = library
+    keys = some(conn, project, 'entity_key', 'entity_state', 50)
+    st = await captured(lambda s: library_people_reads.persons_of_keys(s, project, keys), project)
+    check(
+        conn,
+        st,
+        project,
+        never_scanned=('entity_state',),
+        indexes=('pk_entity_state',),
+        count=2,
     )
 
 

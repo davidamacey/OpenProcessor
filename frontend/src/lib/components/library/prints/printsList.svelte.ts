@@ -64,6 +64,11 @@ export class PrintsList {
     }
   }
 
+  /** Takes a deleted document's card away. */
+  remove(printId: string): void {
+    this.cards = this.cards.filter((c) => c.print_id !== printId);
+  }
+
   close(): void {
     this.#ctrl.abort();
   }

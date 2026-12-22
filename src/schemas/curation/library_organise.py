@@ -583,8 +583,9 @@ class NeighboursQuery(LibraryFilter, SearchTerms):
     context: str = Field(
         default='timeline',
         description=(
-            '`timeline` (the list the library filter describes: an album, a person, a place, '
-            'Hidden and every other filter-defined list), `smart_album:<id>`, `colour:<name>` '
+            '`timeline` (the list the library filter describes: a person, a place, Hidden and '
+            'every other filter-defined list), `album:<id>` (an album in its own sort, whatever '
+            '`order` says), `smart_album:<id>`, `colour:<name>` '
             '(the photos of one color, strongest first), `search` (the ranked list of `q` or '
             '`example_image_id` inside the filter) or `track:<id>` (the photos taken along a '
             'track, oldest first).'

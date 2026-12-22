@@ -143,8 +143,13 @@ pub enum Route<'a> {
     /// `GET /curation/projects?selectable=true&limit=200[&cursor=..]` (outside the library): the
     /// projects the credential may open, one page after the cursor.
     ListProjects(Option<&'a str>),
-    /// `DELETE {L}/phone/devices/{device_id}`.
-    ForgetDevice,
+    /// `DELETE {L}/phone/devices/{device_id}[?keep_key=true]`.
+    ForgetDevice {
+        /// Ask the server to drop the device but leave this phone's key working.
+        keep_key: bool,
+    },
+    /// `DELETE /curation/auth/device/key` (outside the library): the key that signs the call ends.
+    EndOwnKey,
     /// `POST {L}/phone/hints`.
     Hints,
     /// `POST {L}/phone/photos/redaction`: what to draw over the thumbnails of a grid.
@@ -163,7 +168,7 @@ pub enum Route<'a> {
 impl Route<'_> {
     /// Every route without a parameter, for the stub's coverage test.
     #[cfg(any(test, feature = "test-support"))]
-    pub const FIXED: [Route<'static>; 21] = [
+    pub const FIXED: [Route<'static>; 22] = [
         Route::SyncStream,
         Route::SyncAck,
         Route::SyncReset,
@@ -178,7 +183,8 @@ impl Route<'_> {
         Route::PairingToken,
         Route::AuthStatus,
         Route::ListProjects(None),
-        Route::ForgetDevice,
+        Route::ForgetDevice { keep_key: false },
+        Route::EndOwnKey,
         Route::Hints,
         Route::PhotoCovers,
         Route::TitleDrafts,
@@ -206,7 +212,7 @@ impl Route<'_> {
             | Self::PairingPreview
             | Self::PairingClaim
             | Self::PairingToken => "POST",
-            Self::SyncReset | Self::ForgetDevice => "DELETE",
+            Self::SyncReset | Self::ForgetDevice { .. } | Self::EndOwnKey => "DELETE",
             Self::PutDevice => "PUT",
             Self::Config
             | Self::Thumbnail(_)
@@ -236,6 +242,7 @@ impl Route<'_> {
                 pairs.extend(cursor.map(|c| ("cursor", c)));
                 pairs
             }
+            Self::ForgetDevice { keep_key: true } => vec![("keep_key", "true")],
             _ => Vec::new(),
         }
     }
@@ -258,7 +265,9 @@ impl Route<'_> {
             Self::SyncStream => format!("{base}/phone/sync/stream"),
             Self::SyncAck | Self::SyncReset => format!("{base}/phone/sync/ack"),
             Self::Config => format!("{base}/phone/config"),
-            Self::PutDevice | Self::ForgetDevice => format!("{base}/phone/devices/{device_id}"),
+            Self::PutDevice | Self::ForgetDevice { .. } => {
+                format!("{base}/phone/devices/{device_id}")
+            }
             Self::BackupCheck => format!("{base}/phone/backup/check"),
             Self::BackupVerify => format!("{base}/phone/backup/verify"),
             Self::ImportBatch => format!("{base}/imports/phone/batch"),
@@ -285,6 +294,7 @@ impl Route<'_> {
             Self::PairingClaim => "/curation/auth/device/pairing/claim".to_owned(),
             Self::PairingToken => "/curation/auth/device/pairing/token".to_owned(),
             Self::AuthStatus => "/curation/auth/status".to_owned(),
+            Self::EndOwnKey => "/curation/auth/device/key".to_owned(),
             Self::ListProjects(_) => "/curation/projects".to_owned(),
         }
     }

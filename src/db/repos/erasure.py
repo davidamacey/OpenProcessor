@@ -94,6 +94,7 @@ async def open_job(
     *,
     photo_keys: Sequence[int] | None = None,
     entity_key: int | None = None,
+    reach_copies: bool = False,
 ) -> JobRow:
     """The job's row in ``project_id``, created ``running`` when the job has none there yet (a
     resumed job finds the row of its first attempt, with its numbers and pending files).
@@ -116,6 +117,7 @@ async def open_job(
                 job_id=job_id,
                 photo_keys=None if photo_keys is None else sorted(photo_keys),
                 entity_key=entity_key,
+                reach_copies=reach_copies,
             )
             .returning(*_JOB_COLUMNS)
         )

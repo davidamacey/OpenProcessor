@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { toastStore } from '$stores/toast.svelte';
+import { capabilitiesStore } from '$stores/capabilities.svelte';
+import { feature, testCapabilities } from '$lib/test/fixtures/capabilities';
 import MemoryPage from './MemoryPage.svelte';
 
 const api = {
@@ -26,6 +28,10 @@ vi.mock('$lib/api_libraryMemories', () => ({
   removeMemoryPhotos: (...a: unknown[]) => api.removeMemoryPhotos(...a),
   addMemoryPhotos: (...a: unknown[]) => api.addMemoryPhotos(...a),
   getCandidates: vi.fn(),
+}));
+const getCapabilities = vi.fn();
+vi.mock('$lib/api_capabilities', () => ({
+  getCapabilities: (...a: unknown[]) => getCapabilities(...a),
 }));
 const followJob = vi.fn();
 vi.mock('$lib/jobs/followJob', () => ({
@@ -105,9 +111,34 @@ function open(over: Record<string, unknown> = {}) {
 beforeEach(() => {
   for (const f of [...Object.values(api), followJob]) f.mockReset();
   toastStore.toasts = [];
+  capabilitiesStore.reset();
+  getCapabilities.mockReset().mockResolvedValue(testCapabilities());
 });
 
 describe('the memory page', () => {
+  it('turns Make video off with the served sentence when slideshow videos are off', async () => {
+    const words = 'Slideshow videos are not installed: run the installer again.';
+    getCapabilities.mockResolvedValue(
+      testCapabilities({
+        features: [
+          feature({
+            name: 'slideshow_render',
+            available: false,
+            reason: 'tier_off',
+            words,
+          }),
+        ],
+      }),
+    );
+    const el = open();
+    await settle();
+    expect(byId(el, 'memory-render')!.disabled).toBe(true);
+    expect(byId(el, 'memory-render')!.title).toBe(words);
+    expect(
+      el.querySelector('[data-testid="memory-render-off"]')!.textContent!.trim(),
+    ).toBe(words);
+  });
+
   it('goes back to the list by the same back link an album page has', async () => {
     const el = open();
     await settle();

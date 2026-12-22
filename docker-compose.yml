@@ -1119,8 +1119,9 @@ services:
     networks:
       - op_net
 
-  # Label operations a person waits on (single label, cluster label, undo) have their own queue and
-  # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
+  # Label operations a person waits on (single label, cluster label, undo) and the library's large acts
+  # and their undo have their own queue and worker, so bulk jobs on the `jobs` and `library` queues
+  # cannot hold every slot in front of them.
   interactive-worker:
     init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
@@ -1145,6 +1146,7 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -2131,7 +2133,8 @@ services:
   # `op-frame-engine engines needed | build_engines.py --needed /dev/stdin` with
   # `docker compose run --rm --no-deps -T engine-build ...`; `up` never starts it (profile
   # `setup`). The repository is read-write (an engine is written to
-  # models/<name>/<version>/trt/<key>/); the builder's timing caches live in the model cache.
+  # models/<name>/<version>/trt/<key>/); the builder's timing caches, prepared graphs and built
+  # engines live in the model cache.
   # ===================================================================
   engine-build:
     init: true
@@ -2146,6 +2149,8 @@ services:
     volumes:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
+      - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
     shm_size: 8g
     ulimits:
@@ -2205,8 +2210,10 @@ services:
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
-      # the engine builds' timing caches, shared with engine-build
+      # the engine builds' timing caches, prepared graphs and built engines, shared with engine-build
       - ${OP_MODEL_CACHE_DIR:-./cache}/tensorrt_timing:/app/cache/tensorrt_timing
+      - ${OP_MODEL_CACHE_DIR:-./cache}/prepared:/app/cache/prepared
+      - ${OP_MODEL_CACHE_DIR:-./cache}/engines:/app/cache/engines
       # A promote reads the run's best.onnx at the `checkpoint_path` the trainer recorded, so the
       # run outputs are mounted at the trainer's path (read-only: the build works on a copy).
       - openprocessor-state:/var/lib/openprocessor:ro

@@ -11,7 +11,7 @@ Active text model: ``mobileclip2_s2_text_encoder`` (``TritonModelConfig.CLIP_TEX
 """
 
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from tritonclient.grpc import InferInput, InferRequestedOutput
@@ -21,6 +21,10 @@ from src.clients.model_deadline import infer_with_deadline
 from src.clients.model_residency import ensure_loaded_sync
 from src.config.settings import TritonModelConfig
 from src.utils.retry import retry_sync
+
+
+if TYPE_CHECKING:
+    from src.clients.model_residency import MakeRoomSync
 
 
 logger = logging.getLogger(__name__)
@@ -40,17 +44,20 @@ class ModelClient:
         max_retries: int = 3,
         retry_base_delay: float = 0.1,
         retry_max_delay: float = 5.0,
+        make_room: 'MakeRoomSync | None' = None,
     ):
         self.triton_url = triton_url
         self.client = ModelClientManager.get_sync_client(triton_url)
         self.max_retries = max_retries
         self.retry_base_delay = retry_base_delay
         self.retry_max_delay = retry_max_delay
+        #: Frees the card when a model this client loads does not fit (``ensure_loaded_sync``).
+        self.make_room = make_room
         logger.info(f'Triton client initialized (sync, retries={max_retries})')
 
     def _infer_with_retry(self, model_name: str, inputs: list, outputs: list) -> Any:
         """Execute Triton inference with automatic retry on transient failures."""
-        ensure_loaded_sync(self.client, model_name)
+        ensure_loaded_sync(self.client, model_name, make_room=self.make_room)
         return retry_sync(
             infer_with_deadline,
             self.client,

@@ -2,7 +2,8 @@
   /**
    * The `/ingest` drop zone: a drag-drop target plus "Choose files" /
    * "Choose folder" file pickers. Emits the collected `IngestFile[]` —
-   * owns no upload logic (Ingest UI plan §A.2).
+   * owns no upload logic (Ingest UI plan §A.2). Files of a type the upload does not take are
+   * left out of the selection, and the zone says how many.
    */
   import {
     collectFromDrop,
@@ -10,6 +11,7 @@
     isAcceptedFile,
   } from '$lib/ingest/fileSource';
   import type { IngestFile } from '$lib/ingest/fileSource';
+  import { plural } from '$lib/format/plural';
 
   interface Props {
     acceptedExtensions: string[];
@@ -22,14 +24,38 @@
   let filesInput: HTMLInputElement | undefined = $state();
   let folderInput: HTMLInputElement | undefined = $state();
 
-  function filterAccepted(files: IngestFile[]): IngestFile[] {
-    return files.filter((f) => isAcceptedFile(f.relPath, acceptedExtensions));
+  /** How many types of left-out files the message names before it stops. */
+  const NAMED_TYPES = 5;
+  let leftOut = $state<{ count: number; types: string } | null>(null);
+
+  function typeOf(path: string): string {
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(dot).toLowerCase() : 'no extension';
+  }
+
+  function select(files: IngestFile[]): void {
+    const accepted: IngestFile[] = [];
+    const refused: IngestFile[] = [];
+    for (const f of files) {
+      (isAcceptedFile(f.relPath, acceptedExtensions) ? accepted : refused).push(f);
+    }
+    const types = [...new Set(refused.map((f) => typeOf(f.relPath)))];
+    leftOut = refused.length
+      ? {
+          count: refused.length,
+          types:
+            types.slice(0, NAMED_TYPES).join(', ') +
+            (types.length > NAMED_TYPES ? ', …' : ''),
+        }
+      : null;
+    onselect(accepted);
   }
 
   function onFilesChange(e: Event): void {
     const input = e.currentTarget as HTMLInputElement;
     if (!input.files) return;
-    onselect(filterAccepted(collectFromInput(input.files)));
+    select(collectFromInput(input.files));
     input.value = '';
   }
 
@@ -43,7 +69,7 @@
     for await (const f of collectFromDrop(items)) {
       collected.push(f);
     }
-    onselect(filterAccepted(collected));
+    select(collected);
   }
 
   function onDragOver(e: DragEvent): void {
@@ -74,6 +100,14 @@
     <button class="btn" type="button" {disabled} onclick={() => folderInput?.click()}>
       Choose folder
     </button>
+  </div>
+  <div role="status">
+    {#if leftOut}
+      <p class="mt-3 text-meta text-warn-text" data-testid="ingest-left-out">
+        {plural(leftOut.count, 'file')} left out ({leftOut.types}): not a type this upload
+        takes.
+      </p>
+    {/if}
   </div>
   <input
     bind:this={filesInput}

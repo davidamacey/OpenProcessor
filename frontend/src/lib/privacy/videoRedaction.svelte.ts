@@ -55,12 +55,15 @@ export function createVideoRedaction(
       return error;
     },
 
-    /** Read every page; read again after a failure or while pending. */
+    /**
+     * Read every page; read again after a failure, while pending, or once an analysis has ended.
+     * A cover that is in place stays in place (and the player keeps its source) while it is read.
+     */
     async load(): Promise<void> {
       abort?.abort();
       abort = new AbortController();
       const mine = abort;
-      status = 'loading';
+      if (status !== 'ready') status = 'loading';
       error = null;
       try {
         const got = await read(mine.signal);

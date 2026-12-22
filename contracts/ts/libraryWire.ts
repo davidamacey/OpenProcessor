@@ -639,6 +639,18 @@ export interface CalendarDisconnectQuery {
   dry_run: boolean;
 }
 
+export interface CalendarEntryRow {
+  calendar_event_id: string;
+  summary: string;
+  start: string;
+  end: string | null;
+  all_day: boolean;
+  event_type: string;
+  source_title: string;
+  person_id: string | null;
+  person_name: string | null;
+}
+
 export interface CalendarEventRow {
   calendar_event_id: string;
   summary: string;
@@ -654,7 +666,7 @@ export interface CalendarEvents {
   total: number;
   total_capped: boolean;
   total_unknown: boolean;
-  events: CalendarEventRow[];
+  events: CalendarEntryRow[];
 }
 
 export interface CalendarEventsQuery {
@@ -662,6 +674,7 @@ export interface CalendarEventsQuery {
   limit: number;
   from: string;
   to: string;
+  event_type: string | null;
 }
 
 export interface CalendarLabels {
@@ -2863,6 +2876,7 @@ export interface MusicTrack {
   bpm: number | null;
   analysed: boolean;
   mood: string | null;
+  analysis_off: string | null;
 }
 
 export interface MusicTrackUpload {
@@ -2998,6 +3012,8 @@ export interface OperationDetail {
   created_at: string;
   n_media: number;
   undone: boolean;
+  state: string | null;
+  state_label: string | null;
   photos: PhotoTile[];
   next_cursor: string | null;
 }
@@ -3009,6 +3025,8 @@ export interface OperationRow {
   created_at: string;
   n_media: number;
   undone: boolean;
+  state: string | null;
+  state_label: string | null;
 }
 
 export interface OperationsQuery {
@@ -4985,6 +5003,7 @@ export interface SmartAlbum {
   count: number;
   count_capped: boolean;
   count_unknown: boolean;
+  broken_reason: string | null;
   cover_url: string | null;
   revision: number;
   state: string;

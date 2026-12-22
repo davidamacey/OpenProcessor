@@ -7,10 +7,15 @@ import PrintsList from './PrintsList.svelte';
 
 const sentinels = stubSentinels();
 
-const api = { listPrints: vi.fn(), getPrintProfiles: vi.fn() };
+const api = {
+  listPrints: vi.fn(),
+  getPrintProfiles: vi.fn(),
+  deletePrint: vi.fn(),
+};
 vi.mock('$lib/api_libraryPrints', () => ({
   listPrints: (...a: unknown[]) => api.listPrints(...a),
   getPrintProfiles: (...a: unknown[]) => api.getPrintProfiles(...a),
+  deletePrint: (...a: unknown[]) => api.deletePrint(...a),
 }));
 vi.mock('$app/paths', () => ({ resolve: (p: string) => p }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -57,6 +62,7 @@ const card = (over: Partial<PrintCard> = {}): PrintCard => ({
 beforeEach(() => {
   api.listPrints.mockReset();
   api.getPrintProfiles.mockReset();
+  api.deletePrint.mockReset();
   api.getPrintProfiles.mockResolvedValue(profiles);
 });
 
@@ -147,5 +153,28 @@ describe('PrintsList', () => {
       .click();
     flushSync();
     expect(q('print-create-dialog')).toBeNull();
+  });
+});
+
+describe('PrintsList, deleting a document', () => {
+  it('asks first, and takes the card away only once the server deleted it', async () => {
+    api.listPrints.mockResolvedValue({ prints: [card()], next_cursor: null });
+    api.deletePrint.mockRejectedValueOnce(new Error('the server is busy'));
+    mountUi(PrintsList);
+    await settle();
+    q<HTMLButtonElement>('print-delete')!.click();
+    await settle();
+    expect(q('print-delete-dialog')!.textContent).toContain('Lisbon 2026');
+    expect(api.deletePrint).not.toHaveBeenCalled();
+    q<HTMLButtonElement>('print-delete-confirm')!.click();
+    await settle();
+    expect(q('print-delete-error')!.textContent).toContain('the server is busy');
+    expect(all('print-card')).toHaveLength(1);
+    api.deletePrint.mockResolvedValue(undefined);
+    q<HTMLButtonElement>('print-delete-confirm')!.click();
+    await settle();
+    expect(api.deletePrint).toHaveBeenLastCalledWith('p1');
+    expect(all('print-card')).toHaveLength(0);
+    expect(q('print-delete-dialog')).toBeNull();
   });
 });

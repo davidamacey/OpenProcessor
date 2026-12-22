@@ -39,7 +39,9 @@ def _run_snapshots(run: uuid.UUID, tag: str, minute: int = 0) -> list[Snapshot]:
             id=(tag + kind) * 8 + '0' * 40,
             time=T0 + dt.timedelta(minutes=minute + at),
             tags=('op', f'run:{run}', kind),
-            paths=(),
+            paths=('/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest',)
+            if minute == 8
+            else (),
             hostname='openprocessor',
         )
 
@@ -100,6 +102,23 @@ async def test_a_row_that_exists_keeps_its_status_and_a_failed_runs_snapshots_ar
     result = await reconcile.reconcile(Repository(_run_snapshots(failed, 'b')), target)
     assert result.added == 0
     assert _rows(conn, target)[failed][0] == 'failed'
+
+
+async def test_a_failed_run_the_index_lacks_is_not_added(
+    bound_async_engine: AsyncEngine, conn: Any, target: int
+) -> None:
+    run = uuid.uuid4()
+    snapshots = _run_snapshots(run, 'e')
+    marker = Snapshot(
+        id='f' * 64,
+        time=T0 + dt.timedelta(minutes=9),
+        tags=('op', f'run:{run}', 'failed'),
+        paths=(),
+        hostname='openprocessor',
+    )
+    result = await reconcile.reconcile(Repository([*snapshots, marker]), target)
+    assert result.added == 0
+    assert run not in _rows(conn, target)
 
 
 async def test_a_run_whose_dump_is_gone_is_marked_forgotten_and_one_that_is_there_is_not(

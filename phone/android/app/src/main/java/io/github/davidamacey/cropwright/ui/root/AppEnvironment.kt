@@ -1,5 +1,6 @@
 package io.github.davidamacey.cropwright.ui.root
 
+import io.github.davidamacey.cropwright.backup.BackupGate
 import io.github.davidamacey.cropwright.core.CancelToken
 import io.github.davidamacey.cropwright.core.CoreConfig
 import io.github.davidamacey.cropwright.core.CoreInterface
@@ -38,6 +39,8 @@ data class AppEnvironment(
   val openCore: (CoreConfig) -> CoreInterface,
   val newCancel: () -> CancelToken,
   val signIn: SignInStarter,
+  /** The process's backup runs and reports; leaving a library stops them. */
+  val backups: BackupGate = BackupGate(),
   /** Runs once before the model reads what is stored (stub mode seeds its start state here). */
   val beforeStart: suspend () -> Unit = {},
   /** Holds the next step of a stubbed flow so its loading state can be looked at. */

@@ -74,7 +74,8 @@ fn every_route_is_known(route: Route<'_>) -> bool {
         | Route::PairingToken
         | Route::AuthStatus
         | Route::ListProjects(_)
-        | Route::ForgetDevice
+        | Route::ForgetDevice { .. }
+        | Route::EndOwnKey
         | Route::Hints
         | Route::PhotoCovers
         | Route::TitleRequests { .. }
@@ -388,7 +389,11 @@ async fn the_directory_calls_answer_in_every_scenario() {
         1,
         "the stub holds a workspace and a read-only library too, and the filter drops them"
     );
-    let gone = full.forget_device(LIBRARY, DEVICE, &none).await.unwrap();
+    full.revoke_own_key(&none).await.unwrap();
+    let gone = full
+        .forget_device(LIBRARY, DEVICE, false, &none)
+        .await
+        .unwrap();
     assert_eq!(serde_json::to_value(&gone).unwrap(), example("PhoneDevice"));
 
     let empty = stub(Scenario::Empty);
@@ -401,7 +406,7 @@ async fn the_directory_calls_answer_in_every_scenario() {
         refusing.auth_status(&none).await.unwrap_err(),
         refusing.list_libraries(&none).await.unwrap_err(),
         refusing
-            .forget_device(LIBRARY, DEVICE, &none)
+            .forget_device(LIBRARY, DEVICE, false, &none)
             .await
             .unwrap_err(),
     ] {
@@ -421,7 +426,7 @@ async fn the_directory_calls_answer_in_every_scenario() {
         Err(ClientError::Offline(_))
     ));
     assert!(matches!(
-        offline.forget_device(LIBRARY, DEVICE, &none).await,
+        offline.forget_device(LIBRARY, DEVICE, false, &none).await,
         Err(ClientError::Offline(_))
     ));
 }

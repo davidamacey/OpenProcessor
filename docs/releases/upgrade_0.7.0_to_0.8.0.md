@@ -38,6 +38,8 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | Region profile (`OP_REGION_PROFILE_PATH`, `OP_REGION_DETECTION_<FIELD>`), item text (`OP_ITEM_TEXT_ENABLED`, `OP_ITEM_TEXT_MIN_CONFIDENCE`) and prompt packs (`OP_PROMPT_PACK_PATH`, `OP_PROMPT_PACK_PATHS`) | A | The `db-migrate` step runs `python -m src.services.settings_import` over the moved values; every project is read first and nothing is written if any value is refused. The profile becomes a region profile document under the name 0.7.0 stamped its results with (the file's name, `OP_REGION_DETECTION_NAME`, or `region`; `deployment-default` when that is no name a document can take or another document of that name holds other values), activated in each project that never activated a profile, so the region results made in 0.7.0 are not marked stale. A project with its own active profile gets the item text values in a new revision of it (a profile that already has the keys is never changed), and a project that activated the environment profile by name gets the imported body. A project whose profile axis was switched off stays off. Each pack file becomes a pack document, and the `OP_PROMPT_PACK_PATH` pack is activated where no pack is active (0.7.0 read "off" like "never activated"). An existing document or activation is never overwritten and a rerun writes nothing. Refused, with the variable named and no value printed: `OP_REGION_PROFILE` by name alone (only startup code registered such a profile), a value a profile document refuses (out of range), a file that cannot be read where the import runs (`db-migrate` mounts `./data` and has `/app/examples`), a pack whose name a document cannot take (a built-in or reserved name), item text that differs from the default when no project has a profile to hold it, and a document of the chosen name that holds other contents. `tests/profile_documents/`, `tests/db/test_profile_import_write.py`, `tests/curation/test_region_impact.py`, `tests/config/test_retired_env.py` | None |
 | `OP_REGION_DETECTION_IDENTITY_TEXT`, `OP_REGION_DETECTION_DETECTOR_OUTPUT` | B, fixed | Read by 0.7.0 through the region detection settings, then silently ignored by 0.8.0. The upgrade now renames the first to `OP_REGION_DETECTION_PLATE_TEXT` (which then moves into the region profile, see the region profile row) and removes the second, and the app refuses both if left. `tests/installer/test_env_upgrade.py::test_the_region_detection_settings_of_v070_are_carried_not_dropped`, `tests/config/test_retired_env_model_names.py` | None |
 | The local VLM's serving arguments (`VLM_REASONING_PARSER`, `VLM_CHAT_TEMPLATE`, `VLM_EXTRA_ARGS`) | B, fixed | 0.7.0 never wrote them, so a card that picked `qwen3-vl-4b` (about 21 GB free) started vLLM with the compose default parser, which belongs to another catalog row, and the VLM never served ("could not locate think start/end tokens"). The 0.8.0 installer writes the picked catalog row's values, so the upgrade serves that VLM. `tests/installer/test_setup_env_and_flags.py` | None |
+| `OP_DB_SSLROOTCERT`, `OP_JOB_DRAIN_S`, `OP_JOB_MAX_RUNNING`, `OP_JOB_POLL_INTERVAL_S` | A | They configured the Rust database client and job runner of 0.7.0, which 0.8.0 does not ship (Celery runs every job). The upgrade deletes the lines and the app refuses each if left. `tests/installer/test_env_upgrade_universe.py`, `tests/installer/test_env_upgrade.py` | None |
+| The model start list (`OP_TRITON_PRELOAD`, now `OP_MODEL_PRELOAD`) | A | A list the installer computed (the same line in `.env` and `.install/managed.env`, or only in `managed.env`) is computed again. A list a person wrote is kept under the new name and the install summary prints it: it says only what is warm at start. The upgrade removes spaces, empty items and repeated names, and takes out every name with no installed weights (for example a model of the other embedding family, or a plate detector you never supplied), which 0.7.0 skipped and the new engine refuses to start on; the summary names them. `tests/installer/test_env_upgrade.py`, `tests/installer/test_env_upgrade_start_list.py` | None, unless the summary names a model you want: install it and it loads on first use. Your original line stays in `.env.pre-0.8.0` |
 | A setting the installer cannot carry | A | `refuse_retired_env` stops the upgrade before anything is changed and names the replacement | Edit the line it names, run the upgrade again |
 | Layout: 0.8.0 adds `OP_LAYOUT` | A | the installer derives it from the footprint (`tiny`, `small`: `home`; `standard`: `scale`) and writes `OP_HOME_APP_MEM_LIMIT`. `tests/installer/test_env_upgrade.py::test_the_installer_rerun_gives_a_v070_home_install_its_layout_and_its_new_limits`, acceptance phase `upgrade_layout` | None |
 | GPU placement key `triton` of `--gpu-plan` is `engine` | A for the install (the kept placement is read from `FRAME_ENGINE_GPU_ID`), C for a script | the installer refuses `--gpu-plan triton=N` naming the keys it takes | A script that passes `--gpu-plan triton=N` must pass `engine=N` |
@@ -45,6 +47,505 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | Sign-in and single sign-on, email, phone hints and title drafts, video transcode, export retention, curation feature switches and labelling words, the default region profile, prompt packs and ingest detectors moved into the app (Settings, Server settings; Settings, Features; the config documents) | A | the database step imports the old values by itself (`python -m src.services.settings_import`, `.install/settings-import.env`); a value the app refuses stops the upgrade naming it. The mail account keeps the rule 0.7.0 checked at start (a host needs `OP_SMTP_FROM`, the other mail settings need a host), so only an account 0.7.0 itself refused to start with stops the import, which names the variable to add (`tests/server_settings/test_import.py`). In a checkout run the import once and delete the moved lines | Check Settings after the upgrade |
 | `GPU_ID`, `OP_PE_TEXT_TRITON_MODEL` (use `PE_TEXT_MODEL`), `OP_EMBEDDING_DIM`, `OP_ENCODER_EMBEDDING_DIM`, `OP_API_PREFIX`, `OP_API_TAG`, `PUBLIC_API_PREFIX` | A, C for a non-default prefix | the upgrade removes a line holding the default (`/curation`, `Curation`); a different `OP_API_PREFIX` stops the upgrade, because that install served its API elsewhere | Remove the line; the prefix is `/curation` |
 | The Grafana admin password, the Hugging Face token, the OpenTranscribe password and the built-in VLM key are files under `secrets/` | A | each value moves from `.env` into its file (mode 600, never printed) and the line is removed; a name left behind is refused at start with the file to use | None |
+
+### Every 0.7.0 setting
+
+One rule for each name of the 0.7.0 `env.template`, from the env catalog and the lists of
+`scripts/lib/retired_env.sh`. Generated by `scripts/release/env_keyset_diff.py --table`;
+`tests/installer/test_env_upgrade_universe.py` fails when it is stale or a name has no rule.
+
+<!-- settings-table:begin -->
+| Setting | Class | Where it goes |
+|---|---|---|
+| `ALLOY_IMAGE` | keep | unchanged |
+| `API_GPU_ID` | keep | unchanged |
+| `API_PORT` | keep | unchanged |
+| `API_UPSTREAM` | keep | unchanged |
+| `API_WORKERS` | keep | unchanged |
+| `ARCFACE_MODEL` | keep | unchanged |
+| `CARGO_CACHE_SCOPE` | keep | unchanged |
+| `CLIP_IMAGE_MODEL` | keep | unchanged |
+| `CLIP_TEXT_MODEL` | keep | unchanged |
+| `COMPOSE_PROJECT_NAME` | keep | unchanged |
+| `DCGM_EXPORTER_IMAGE` | keep | unchanged |
+| `DCGM_PORT` | keep | unchanged |
+| `DEBUG` | keep | unchanged |
+| `DOCS_PORT` | keep | unchanged |
+| `DOCS_UPSTREAM` | keep | unchanged |
+| `EVALUATOR_GPU_ID` | keep | unchanged |
+| `FACE_DETECT_MODEL` | keep | unchanged |
+| `FLOWER_PORT` | keep | unchanged |
+| `FRAME_ENGINE_GPU_ID` | keep | unchanged |
+| `FRAME_ENGINE_METRICS_PORT` | keep | unchanged |
+| `GF_SECURITY_ADMIN_PASSWORD` | move into a secret file | `secrets/grafana/admin_password` |
+| `GPU_ID` | drop | the line is deleted |
+| `GPU_PROFILE` | keep | unchanged |
+| `GRAFANA_IMAGE` | keep | unchanged |
+| `GRAFANA_PORT` | keep | unchanged |
+| `HF_HUB_OFFLINE` | keep | unchanged |
+| `HF_TOKEN` | move into a secret file | `secrets/huggingface/token` |
+| `LOKI_IMAGE` | keep | unchanged |
+| `LOKI_PORT` | keep | unchanged |
+| `MAX_FILE_SIZE_MB` | keep | unchanged |
+| `MEDIA_GPU_ID` | keep | unchanged |
+| `MKL_NUM_THREADS` | keep | unchanged |
+| `MLFLOW_ALLOWED_HOSTS` | keep | unchanged |
+| `MLFLOW_EXPERIMENT_NAME` | keep | unchanged |
+| `MLFLOW_IMAGE` | keep | unchanged |
+| `MLFLOW_PORT` | keep | unchanged |
+| `MLFLOW_TRACKING_URI` | keep | unchanged |
+| `NODE_EXPORTER_IMAGE` | keep | unchanged |
+| `OCR_DET_MODEL` | keep | unchanged |
+| `OCR_REC_MODEL` | keep | unchanged |
+| `OMP_NUM_THREADS` | keep | unchanged |
+| `OP_API` | keep | unchanged |
+| `OP_API_BASE_URL` | keep | unchanged |
+| `OP_API_CONCURRENCY_LIMIT` | keep | unchanged |
+| `OP_API_IMAGE` | keep | unchanged |
+| `OP_API_INTERNAL_LISTEN` | keep | unchanged |
+| `OP_API_KEEP_ALIVE_S` | keep | unchanged |
+| `OP_API_KEY` | keep | unchanged |
+| `OP_API_LISTEN` | keep | unchanged |
+| `OP_API_LOOPBACK_URL` | keep | unchanged |
+| `OP_API_MAX_CONNECTIONS` | keep | unchanged |
+| `OP_API_METRICS_URL` | keep | unchanged |
+| `OP_API_PREFIX` | refuse | deleted when it is `/curation`, else the upgrade stops |
+| `OP_API_REPLICAS` | keep | unchanged |
+| `OP_API_SHUTDOWN_GRACE_S` | keep | unchanged |
+| `OP_API_TAG` | refuse | deleted when it is `Curation`, else the upgrade stops |
+| `OP_API_TRUSTED_FRONTS` | keep | unchanged |
+| `OP_API_UPSTREAM_CONNECT_TIMEOUT_S` | keep | unchanged |
+| `OP_BACKUP_DIR` | keep | unchanged |
+| `OP_BACKUP_NAS_DIR` | keep | unchanged |
+| `OP_BAKEOFF_BASELINES_PATH` | keep | unchanged |
+| `OP_BAKEOFF_CONCURRENCY` | keep | unchanged |
+| `OP_BAKEOFF_GPUS` | keep | unchanged |
+| `OP_BAKEOFF_HOST_GPUS` | keep | unchanged |
+| `OP_BAKEOFF_PROFILE` | keep | unchanged |
+| `OP_BAKEOFF_PROFILE_CLASS_FILTER` | keep | unchanged |
+| `OP_BAKEOFF_PROFILE_CONTEXT_CLASS_IDS` | keep | unchanged |
+| `OP_BATCH_MAX_ITEMS_PER_REQUEST` | keep | unchanged |
+| `OP_BATCH_SYNC_MAX` | keep | unchanged |
+| `OP_BEAT_MEM_LIMIT` | keep | unchanged |
+| `OP_BIND_ADDRESS` | keep | unchanged |
+| `OP_BUILD_DATE` | keep | unchanged |
+| `OP_BUILD_SHA` | keep | unchanged |
+| `OP_BUILD_VERSION` | keep | unchanged |
+| `OP_CLUSTER_GPU_DEVICE` | keep | unchanged |
+| `OP_CLUSTER_REFRESH_INTERVAL_S` | keep | unchanged |
+| `OP_COMBINE_PAGE_SIZE` | keep | unchanged |
+| `OP_CONFIG_POLL_S` | keep | unchanged |
+| `OP_CORE_ENCODER` | keep | unchanged |
+| `OP_CPU_POOL_THREADS` | keep | unchanged |
+| `OP_CROP_MAX_SIDE` | keep | unchanged |
+| `OP_CROPWRIGHT_BIND_ADDRESS` | keep | unchanged |
+| `OP_CROPWRIGHT_DATASET_UPLOAD_MAX_MB` | keep | unchanged |
+| `OP_CROPWRIGHT_IMAGE` | keep | unchanged |
+| `OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB` | keep | unchanged |
+| `OP_CROPWRIGHT_PORT` | keep | unchanged |
+| `OP_CURATION_PROJECT` | keep | unchanged |
+| `OP_DATA_DIR` | keep | unchanged |
+| `OP_DATASET_IMPORT_CHUNK` | keep | unchanged |
+| `OP_DATASET_IMPORT_MAX_FAILED_CHUNKS` | keep | unchanged |
+| `OP_DATASET_IMPORT_MAX_PENDING` | keep | unchanged |
+| `OP_DATASET_PREVIEW_MAX_FILES` | keep | unchanged |
+| `OP_DATASET_UPLOAD_MAX_BYTES` | keep | unchanged |
+| `OP_DATASET_UPLOAD_MAX_FILES` | keep | unchanged |
+| `OP_DATASET_UPLOAD_TTL_H` | keep | unchanged |
+| `OP_DB_API_CONNECTIONS_TOTAL` | keep | unchanged |
+| `OP_DB_APP_PASSWORD_FILE` | keep | unchanged |
+| `OP_DB_APP_USER` | keep | unchanged |
+| `OP_DB_DIRECT_HOST` | keep | unchanged |
+| `OP_DB_HOST` | keep | unchanged |
+| `OP_DB_NAME` | keep | unchanged |
+| `OP_DB_OWNER_PASSWORD_FILE` | keep | unchanged |
+| `OP_DB_OWNER_USER` | keep | unchanged |
+| `OP_DB_POOLER` | keep | unchanged |
+| `OP_DB_PORT` | keep | unchanged |
+| `OP_DB_SSLMODE` | keep | unchanged |
+| `OP_DB_SSLROOTCERT` | drop | the line is deleted |
+| `OP_DB_SUPER_PASSWORD_FILE` | keep | unchanged |
+| `OP_DB_VECTOR_PASSWORD_FILE` | keep | unchanged |
+| `OP_DISK_CRITICAL_PCT` | keep | unchanged |
+| `OP_DISK_LOW_PCT` | keep | unchanged |
+| `OP_DOCKER_GID` | keep | unchanged |
+| `OP_DOCS_IMAGE` | keep | unchanged |
+| `OP_E2E_GATE` | not a setting | a test harness variable that was in the 0.7.0 template by mistake |
+| `OP_EMBEDDING_BACKFILL_S` | keep | unchanged |
+| `OP_EMBEDDING_DIM` | drop | the line is deleted |
+| `OPENBLAS_NUM_THREADS` | keep | unchanged |
+| `OP_ENCODER_EMBEDDING_DIM` | drop | the line is deleted |
+| `OP_EVENT_API_URL` | keep | unchanged |
+| `OP_EXIFTOOL_BIN` | keep | unchanged |
+| `OP_EXIFTOOL_MAX_WAITING` | keep | unchanged |
+| `OP_EXIFTOOL_POOL_SIZE` | keep | unchanged |
+| `OP_EXIFTOOL_QUEUE_WAIT_S` | keep | unchanged |
+| `OP_EXIFTOOL_READ_TIMEOUT_S` | keep | unchanged |
+| `OP_EXIFTOOL_TRACKS_POOL_SIZE` | keep | unchanged |
+| `OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S` | keep | unchanged |
+| `OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S` | keep | unchanged |
+| `OP_EXPORT_IMAGE` | keep | unchanged |
+| `OP_EXPORT_KEEP_LAST` | move into the app | Settings > Server settings > Exports |
+| `OP_EXTRA_ORIGINS` | keep | unchanged |
+| `OP_FACES_ENABLED` | keep | unchanged |
+| `OP_FOOTPRINT` | keep | unchanged |
+| `OP_FRAME_ENGINE_BUDGET_MIB` | keep | unchanged |
+| `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` | keep | unchanged |
+| `OP_FRAME_ENGINE_COLOUR_TABLES` | keep | unchanged |
+| `OP_FRAME_ENGINE_CROP_MAX_SIDE` | keep | unchanged |
+| `OP_FRAME_ENGINE_DRAIN_SECONDS` | keep | unchanged |
+| `OP_FRAME_ENGINE_ENCODE_THREADS` | keep | unchanged |
+| `OP_FRAME_ENGINE_EXPECT_BUS_ID` | keep | unchanged |
+| `OP_FRAME_ENGINE_HEALTH_SECONDS` | keep | unchanged |
+| `OP_FRAME_ENGINE_HOST_DECODE_MIB` | keep | unchanged |
+| `OP_FRAME_ENGINE_IMAGE` | keep | unchanged |
+| `OP_FRAME_ENGINE_INSTANCE` | drop | the line is deleted |
+| `OP_FRAME_ENGINE_JPEG_QUALITY` | keep | unchanged |
+| `OP_FRAME_ENGINE_LANDING_ROOT` | keep | unchanged |
+| `OP_FRAME_ENGINE_LANES` | keep | unchanged |
+| `OP_FRAME_ENGINE_MAX_IN_FLIGHT` | keep | unchanged |
+| `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | keep | unchanged |
+| `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` | keep | unchanged |
+| `OP_FRAME_ENGINE_METRICS_PORT` | keep | unchanged |
+| `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | keep | unchanged |
+| `OP_FRAME_ENGINE_POOL_MIB` | keep | unchanged |
+| `OP_FRAME_ENGINE_PORT` | keep | unchanged |
+| `OP_FRAME_ENGINE_REGION_MIB` | rename | `OP_FRAME_ENGINE_INPUT_MIB` |
+| `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | keep | unchanged |
+| `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS` | keep | unchanged |
+| `OP_FRAME_ENGINE_SOURCE_ROOT` | keep | unchanged |
+| `OP_FRAME_ENGINE_STAGE_SYNC` | keep | unchanged |
+| `OP_FRAME_ENGINE_TRANSPORT` | drop | the line is deleted |
+| `OP_FRAME_ENGINE_TRITON_CHANNELS` | drop | the line is deleted |
+| `OP_FRAME_ENGINE_TRITON_DEVICE_ID` | drop | the line is deleted |
+| `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` | rename | `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` |
+| `OP_FRAME_ENGINE_TRITON_URL` | drop | the line is deleted |
+| `OP_FRAME_ENGINE_URL` | keep | unchanged |
+| `OP_FRAME_ENGINE_WORKERS` | keep | unchanged |
+| `OP_GATEWAY_SUBPATHS` | keep | unchanged |
+| `OP_GID` | keep | unchanged |
+| `OP_GPU_ALLOWED_IDS` | keep | unchanged |
+| `OP_GPU_ARBITER_CONTAINERS` | keep | unchanged |
+| `OP_GPU_CLAIM_WAIT_S` | keep | unchanged |
+| `OP_GPU_LABELS` | keep | unchanged |
+| `OP_GRAFANA_PORT` | keep | unchanged |
+| `OP_GRAFANA_URL` | keep | unchanged |
+| `OP_HEARTBEAT_DIR` | keep | unchanged |
+| `OP_HOME_API_MEM_LIMIT` | drop | the line is deleted |
+| `OP_HOME_BULK_CONCURRENCY` | keep | unchanged |
+| `OP_HOME_BULK_MEM_LIMIT` | drop | the line is deleted |
+| `OP_HOME_CURATION_QUEUES` | drop | the line is deleted |
+| `OP_HOME_FAST_CONCURRENCY` | keep | unchanged |
+| `OP_HOME_FAST_MEM_LIMIT` | drop | the line is deleted |
+| `OP_HOME_MAX_MEMORY_PER_CHILD_KB` | keep | unchanged |
+| `OP_HOME_TRITON_MEM_RESERVATION` | rename | `OP_HOME_ENGINE_MEM_RESERVATION` |
+| `OP_IDENTITY_TEXT_MAX_MODE` | rename | `OP_PLATE_TEXT_MAX_MODE` |
+| `OP_IMAGE_REPO` | keep | unchanged |
+| `OP_IMAGE_TAG` | keep | unchanged |
+| `OP_INGEST_DISPATCH_S` | keep | unchanged |
+| `OP_INGEST_MAX_DETECTORS` | keep | unchanged |
+| `OP_INGEST_PRIMARY_ASSIGNS_CLASS` | keep | unchanged |
+| `OP_INGEST_PRIMARY_CONFIDENCE_FLOOR` | keep | unchanged |
+| `OP_INGEST_PRIMARY_DETECTOR_MODEL` | keep | unchanged |
+| `OP_INGEST_PRIMARY_INPUT_SIZE` | keep | unchanged |
+| `OP_INGEST_PRIMARY_LABELS_PATH` | keep | unchanged |
+| `OP_INGEST_PRIMARY_NAME` | keep | unchanged |
+| `OP_INGEST_SECONDARY_CONFIDENCE_FLOOR` | keep | unchanged |
+| `OP_INGEST_SECONDARY_DETECTOR_MODEL` | keep | unchanged |
+| `OP_INGEST_SECONDARY_DETECTOR_VERSION` | keep | unchanged |
+| `OP_INGEST_SECONDARY_INPUT_SIZE` | keep | unchanged |
+| `OP_INGEST_SECONDARY_NAME` | keep | unchanged |
+| `OP_INTERACTIVE_CONCURRENCY` | keep | unchanged |
+| `OP_INTERACTIVE_MEM_LIMIT` | keep | unchanged |
+| `OP_ITEM_TEXT_ENABLED` | move into the app | Region profiles > Item text |
+| `OP_ITEM_TEXT_MIN_CONFIDENCE` | move into the app | Region profiles > Item text |
+| `OP_JOB_DRAIN_S` | drop | the line is deleted |
+| `OP_JOB_FENCE_MARGIN_S` | keep | unchanged |
+| `OP_JOB_HEARTBEAT_TICK_S` | keep | unchanged |
+| `OP_JOB_LEASE_TTL_S` | keep | unchanged |
+| `OP_JOB_MAX_RUNNING` | drop | the line is deleted |
+| `OP_JOB_POLL_INTERVAL_S` | drop | the line is deleted |
+| `OP_JOBS_CONCURRENCY` | keep | unchanged |
+| `OP_JOBS_MAX_MEMORY_PER_CHILD_KB` | keep | unchanged |
+| `OP_JOBS_MEM_LIMIT` | keep | unchanged |
+| `OP_JOBS_REPLICAS` | keep | unchanged |
+| `OP_KNN_BACKEND` | keep | unchanged |
+| `OP_LANDING_ROOT` | keep | unchanged |
+| `OP_LIBRARY_RENDER_IMAGE` | keep | unchanged |
+| `OP_LIBRARY_SECRETS_DIR` | keep | unchanged |
+| `OP_LOCAL_VLM_ENDPOINT` | keep | unchanged |
+| `OP_LOOPBACK_PORTS` | keep | unchanged |
+| `OP_MAINTENANCE_FILE` | keep | unchanged |
+| `OP_MAP_TILE_ATTRIBUTION` | keep | unchanged |
+| `OP_MAP_TILE_URL` | keep | unchanged |
+| `OP_MAX_INGEST_CONCURRENCY` | keep | unchanged |
+| `OP_MEDIA_ANALYSE_CONCURRENCY` | keep | unchanged |
+| `OP_MEDIA_CACHE_MAX_GB` | keep | unchanged |
+| `OP_MEDIA_REMUX_CONCURRENCY` | keep | unchanged |
+| `OP_MEDIA_TRANSCODE` | move into the app | Settings > Server settings > Videos |
+| `OP_MEDIA_TRANSCODE_CONCURRENCY` | keep | unchanged |
+| `OP_METRICS_MAX_PROJECT_LABELS` | keep | unchanged |
+| `OP_METRICS_REFRESH_INTERVAL_S` | keep | unchanged |
+| `OP_MLFLOW_CONFUSION_MATRIX_EVERY` | keep | unchanged |
+| `OP_MLFLOW_MODEL_NAME` | keep | unchanged |
+| `OP_MLFLOW_PORT` | keep | unchanged |
+| `OP_MLFLOW_PUBLIC_URL` | keep | unchanged |
+| `OP_ML_IMAGE` | keep | unchanged |
+| `OP_MODEL_CACHE_DIR` | keep | unchanged |
+| `OP_NEW_CLASS_GENERIC_TERMS` | move into the app | Project settings > Features > Too-general class names |
+| `OP_NEW_CLASS_NON_OBJECT_TERMS` | move into the app | Project settings > Features > Names that are not an object |
+| `OP_NVML_INDEX` | keep | unchanged |
+| `OP_OIDC_ADMIN_GROUP` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_ALLOW_HTTP` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_AUTO_CREATE` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_BUTTON_TEXT` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_CLIENT_ID` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_CLIENT_SECRET_FILE` | keep | unchanged |
+| `OP_OIDC_ISSUER` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_QUOTA_CLAIM` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_ROLE_CLAIM` | move into the app | Settings > Server settings > Sign-in |
+| `OP_OIDC_SCOPES` | move into the app | Settings > Server settings > Sign-in |
+| `OP_ONNX_ASSET_SOURCE` | drop | the line is deleted |
+| `OP_OPEN_VOCAB_CONCURRENCY` | keep | unchanged |
+| `OP_OPEN_VOCAB_SWEEP_S` | keep | unchanged |
+| `OP_OUTLIER_CACHE_TTL_S` | keep | unchanged |
+| `OP_OUTLIER_MAX_MEMBERS` | keep | unchanged |
+| `OP_PASSWORD_MIN_LENGTH` | move into the app | Settings > Server settings > Sign-in |
+| `OP_PASSWORD_SIGN_IN` | move into the app | Settings > Server settings > Sign-in |
+| `OP_PERIODIC_MEM_LIMIT` | keep | unchanged |
+| `OP_PE_TEXT_TRITON_MODEL` | rename | `PE_TEXT_MODEL` |
+| `OP_PGBOUNCER_IMAGE` | keep | unchanged |
+| `OP_PGBOUNCER_MAX_CLIENT_CONN` | keep | unchanged |
+| `OP_PGBOUNCER_MAX_PREPARED` | keep | unchanged |
+| `OP_PGBOUNCER_POOL_SIZE` | keep | unchanged |
+| `OP_PG_EFFECTIVE_CACHE_SIZE` | keep | unchanged |
+| `OP_PG_MAINTENANCE_WORK_MEM` | keep | unchanged |
+| `OP_PG_MAX_CONNECTIONS` | keep | unchanged |
+| `OP_PG_MEM_LIMIT` | keep | unchanged |
+| `OP_PG_SHARED_BUFFERS` | keep | unchanged |
+| `OP_PG_WORK_MEM` | keep | unchanged |
+| `OP_PHONE_HINTS` | move into the app | Settings > Server settings > Phones |
+| `OP_PHONE_SYNC_PAGE` | keep | unchanged |
+| `OP_PHONE_TITLE_DRAFTS` | move into the app | Settings > Server settings > Phones |
+| `OP_PHONE_TOMBSTONE_DAYS` | keep | unchanged |
+| `OP_PHONE_UPLOAD_EXPIRE_H` | keep | unchanged |
+| `OP_PHONE_UPLOAD_MAX_BYTES` | keep | unchanged |
+| `OP_PHONE_UPLOAD_PUBLIC_URL` | keep | unchanged |
+| `OP_PHONE_UPLOAD_ROOT` | keep | unchanged |
+| `OP_PHOTO_PATH_BLOCKING` | keep | unchanged |
+| `OP_PHOTO_PATH_URL` | keep | unchanged |
+| `OP_POSTGRES_IMAGE` | keep | unchanged |
+| `OP_PREFLIGHT_SCAN_CAP` | keep | unchanged |
+| `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` | move into the app | Project settings > Features > Confidence to offer the model class |
+| `OP_PROJECTS_DATA_ROOT` | keep | unchanged |
+| `OP_PROMETHEUS_PORT` | keep | unchanged |
+| `OP_PROMETHEUS_URL` | keep | unchanged |
+| `OP_PROMPT_PACK_PATH` | move into the app | the Prompt packs screen |
+| `OP_PROMPT_PACK_PATHS` | move into the app | the Prompt packs screen |
+| `OP_PUBLIC_URL` | keep | unchanged |
+| `OP_PY_API_URL` | keep | unchanged |
+| `OP_QUARANTINE_OVERLAY` | keep | unchanged |
+| `OP_QUARANTINE_SOURCE_HOST` | keep | unchanged |
+| `OP_QUARANTINE_SOURCE_TARGET` | keep | unchanged |
+| `OP_QUEUE_PASSWORD_FILE` | keep | unchanged |
+| `OP_QUEUE_URL` | keep | unchanged |
+| `OP_REAPER_INTERVAL_S` | keep | unchanged |
+| `OP_REGION_DETECTION_DETECTOR_MODEL` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_NAME` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_SECONDARY_SHAPE_GROUPS` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_SEGMENTER_TEXT_PROMPT` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_BORDER_MARGIN` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_CHARSET` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_CONFUSABLES` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_FORMAT` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_MIN_HEIGHT_RATIO` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_PLACEHOLDERS` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_READER` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_REJECT_SEQUENCES` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DETECTION_TEXT_STOPWORDS` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_DRAIN_POLL_INTERVAL_S` | keep | unchanged |
+| `OP_REGION_DRAIN_STABLE_POLLS` | keep | unchanged |
+| `OP_REGION_EMBED_ENABLED` | keep | unchanged |
+| `OP_REGION_MAX_BOXES_PER_WRITE` | keep | unchanged |
+| `OP_REGION_PROFILE` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_PROFILE_PATH` | move into the app | the Region profiles screen, where the upgrade made your profile a document |
+| `OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS` | keep | unchanged |
+| `OP_REGION_WORKER_METRICS_PORT` | keep | unchanged |
+| `OP_REGION_WORKER_VLM_CONCURRENCY` | keep | unchanged |
+| `OP_REGION_WORKER_VLM_VISIBLE_CONCURRENCY` | keep | unchanged |
+| `OP_REPROCESS_SYNC_MAX` | keep | unchanged |
+| `OP_REQUIRED_MODELS` | keep | unchanged |
+| `OP_S3_ALLOWED` | keep | unchanged |
+| `OP_S3_ENDPOINT_URL` | keep | unchanged |
+| `OP_S3_FETCH_WORKERS` | keep | unchanged |
+| `OP_S3_INFLIGHT_MB` | keep | unchanged |
+| `OP_S3_LIST_WORKERS` | keep | unchanged |
+| `OP_S3_MAX_OBJECT_MB` | keep | unchanged |
+| `OP_S3_PATH_STYLE` | keep | unchanged |
+| `OP_S3_REGION` | keep | unchanged |
+| `OP_SCORES_ENABLED` | move into the app | Project settings > Features > Item scores |
+| `OP_SCORES_KNN_K` | keep | unchanged |
+| `OP_SCORES_NPROBE` | keep | unchanged |
+| `OP_SCORES_SHADOW` | move into the app | Project settings > Features > Item scores |
+| `OP_SEARCH_IMAGE_MAX_BYTES` | keep | unchanged |
+| `OP_SECRETS_DIR` | keep | unchanged |
+| `OP_SEGMENTER_HTTPX_KEEPALIVE` | keep | unchanged |
+| `OP_SEGMENTER_HTTPX_MAX_CONNECTIONS` | keep | unchanged |
+| `OP_SEGMENTER_IMAGE` | keep | unchanged |
+| `OP_SEGMENTER_SKIP_VERIFY_SCORE` | keep | unchanged |
+| `OP_SEGMENTER_URL` | keep | unchanged |
+| `OP_SEGMENTER_URLS` | keep | unchanged |
+| `OP_SELECT_CACHE_TTL_S` | keep | unchanged |
+| `OP_SELECT_DIVERSE_ENABLED` | move into the app | Project settings > Features > Diverse selection |
+| `OP_SELECT_JOB_MAX_N` | keep | unchanged |
+| `OP_SELECT_MAX_N` | keep | unchanged |
+| `OP_SELECT_SYNC_MAX_OPS` | keep | unchanged |
+| `OP_SEMANTIC_SEARCH_ENABLED` | move into the app | Project settings > Features > Search by meaning |
+| `OP_SERVER_IMAGE` | keep | unchanged |
+| `OP_SMTP_FROM` | move into the app | Settings > Server settings > Email |
+| `OP_SMTP_HOST` | move into the app | Settings > Server settings > Email |
+| `OP_SMTP_PASSWORD_FILE` | keep | unchanged |
+| `OP_SMTP_PORT` | move into the app | Settings > Server settings > Email |
+| `OP_SMTP_SECURITY` | move into the app | Settings > Server settings > Email |
+| `OP_SMTP_USERNAME` | move into the app | Settings > Server settings > Email |
+| `OP_SOURCE_EXTRA_ROOTS` | keep | unchanged |
+| `OP_SOURCE_PATH_ALIASES` | keep | unchanged |
+| `OP_SOURCE_ROOT` | keep | unchanged |
+| `OP_SOURCE_ROOT_HOST` | keep | unchanged |
+| `OP_STAGED_INGEST` | keep | unchanged |
+| `OP_STATE_DIR` | keep | unchanged |
+| `OP_STOP_GRACE_ASSIST_LOOP` | keep | unchanged |
+| `OP_STOP_GRACE_AUTOLABEL` | keep | unchanged |
+| `OP_STOP_GRACE_EVAL` | keep | unchanged |
+| `OP_STOP_GRACE_EXPORT` | keep | unchanged |
+| `OP_STOP_GRACE_HOME` | drop | the line is deleted |
+| `OP_STOP_GRACE_JOBS` | keep | unchanged |
+| `OP_STOP_GRACE_TRAIN` | keep | unchanged |
+| `OP_STORAGE_CACHE_MAX_AGE_S` | keep | unchanged |
+| `OP_STORAGE_CACHE_MAX_BYTES` | keep | unchanged |
+| `OP_STORAGE_CACHE_ROOT` | keep | unchanged |
+| `OP_STORAGE_S3_ACCESS_KEY_ID_FILE` | keep | unchanged |
+| `OP_STORAGE_S3_ALLOW_HTTP` | keep | unchanged |
+| `OP_STORAGE_S3_ENDPOINT` | keep | unchanged |
+| `OP_STORAGE_S3_PUBLIC_ENDPOINT` | keep | unchanged |
+| `OP_STORAGE_S3_REGION` | keep | unchanged |
+| `OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE` | keep | unchanged |
+| `OP_STORAGE_SCRATCH_ROOT` | keep | unchanged |
+| `OP_STORAGE_URL` | keep | unchanged |
+| `OP_TIERS` | keep | unchanged |
+| `OP_TLS_HSTS` | keep | unchanged |
+| `OP_TLS_LOCAL_CA` | keep | unchanged |
+| `OP_TLS_PIN_SHA256` | keep | unchanged |
+| `OP_TRAIN_COMPARE_INPUT_SIZE` | keep | unchanged |
+| `OP_TRAIN_COMPARE_MAX_IMAGES` | keep | unchanged |
+| `OP_TRAIN_DEFAULT_GPUS` | keep | unchanged |
+| `OP_TRAINER_IMAGE` | keep | unchanged |
+| `OP_TRAIN_GPU_ORDER` | keep | unchanged |
+| `OP_TRAIN_INCUMBENT_MODELS` | keep | unchanged |
+| `OP_TRAIN_PRESETS_PATH` | keep | unchanged |
+| `OP_TRAIN_RUNS_ROOT` | keep | unchanged |
+| `OP_TRAIN_STAGING` | keep | unchanged |
+| `OP_TRAIN_TEXT_CLASS_NAMES` | keep | unchanged |
+| `OP_TRAIN_TMP_ROOT` | keep | unchanged |
+| `OP_TRANSCRIBE_PASSWORD` | move into a secret file | `secrets/transcribe/password` |
+| `OP_TRANSCRIBE_TOKEN_FILE` | keep | unchanged |
+| `OP_TRANSCRIBE_URL` | keep | unchanged |
+| `OP_TRANSCRIBE_USERNAME` | keep | unchanged |
+| `OP_TRITON_HTTP_URL` | drop | the line is deleted |
+| `OP_TRITON_IDLE_UNLOAD_S` | rename | `OP_MODEL_IDLE_UNLOAD_S` |
+| `OP_TRITON_IMAGE` | drop | the line is deleted |
+| `OP_TRITON_MODEL_REPO` | rename | `OP_MODEL_REPO` |
+| `OP_TRITON_ON_DEMAND` | rename | `OP_MODEL_ON_DEMAND` |
+| `OP_TRITON_PRELOAD` | rename + reset | `OP_MODEL_PRELOAD`; a value the installer computed is computed again |
+| `OP_TRT_BUILD_TARGET` | drop | the line is deleted |
+| `OP_TRT_WORKSPACE_GB` | drop | the line is deleted |
+| `OP_TRUSTED_PROXIES` | keep | unchanged |
+| `OP_UI_BIND_ADDRESS` | keep | unchanged |
+| `OP_UID` | keep | unchanged |
+| `OP_UPLOAD_ACCEPTED_EXTENSIONS` | keep | unchanged |
+| `OP_UPLOAD_ADMISSION_WAIT_S` | keep | unchanged |
+| `OP_UPLOAD_BODY_IDLE_TIMEOUT_S` | keep | unchanged |
+| `OP_UPLOAD_BYTES_IN_FLIGHT` | keep | unchanged |
+| `OP_UPLOAD_COMMIT_TIMEOUT_S` | keep | unchanged |
+| `OP_UPLOAD_DIRECT` | keep | unchanged |
+| `OP_UPLOAD_HANDOFF_QUEUE` | keep | unchanged |
+| `OP_UPLOAD_MAX_BYTES_PER_REQUEST` | keep | unchanged |
+| `OP_UPLOAD_MAX_IMAGES_PER_REQUEST` | keep | unchanged |
+| `OP_UPLOAD_PHOTOS_IN_WORK` | keep | unchanged |
+| `OP_VALKEY_MAXMEMORY` | keep | unchanged |
+| `OP_VALKEY_MEM_LIMIT` | keep | unchanged |
+| `OP_VECTOR_PROBES_PERCENT` | keep | unchanged |
+| `OP_VIDEO_ANALYSE` | keep | unchanged |
+| `OP_VIDEO_DETECTOR_PRECISION` | keep | unchanged |
+| `OP_VIDEO_ENGINE_FRESH_SLOTS` | keep | unchanged |
+| `OP_VIDEO_ENGINE_IMAGE` | keep | unchanged |
+| `OP_VIDEO_ENGINE_SLOTS` | keep | unchanged |
+| `OP_VIDEO_ENGINE_URLS` | keep | unchanged |
+| `OP_VIZ_MAX_N` | keep | unchanged |
+| `OP_VIZ_PROJECTION_ENABLED` | move into the app | Project settings > Features > Map of the vectors |
+| `OP_VLM_API_KEY` | move into a secret file | `secrets/vlm/env_endpoint` |
+| `OP_VLM_CROP_MAX_SIDE` | keep | unchanged |
+| `OP_VLM_EXTERNAL_POLICY` | keep | unchanged |
+| `OP_VLM_HTTPX_KEEPALIVE` | keep | unchanged |
+| `OP_VLM_HTTPX_MAX_CONNECTIONS` | keep | unchanged |
+| `OP_VLM_JSON_MODE` | keep | unchanged |
+| `OP_VLM_MAX_IMAGES_PER_CALL` | keep | unchanged |
+| `OP_VLM_MODEL` | keep | unchanged |
+| `OP_VLM_OPEN_IMAGES_PER_CALL` | keep | unchanged |
+| `OP_VLM_POLL_S` | keep | unchanged |
+| `OP_VLM_PROVIDER` | keep | unchanged |
+| `OP_VLM_SECRETS_DIR` | keep | unchanged |
+| `OP_VLM_TEMPERATURE` | keep | unchanged |
+| `OP_VLM_URL` | keep | unchanged |
+| `OP_VLM_WAIT_S` | keep | unchanged |
+| `OP_VLM_WORKER_METRICS_PORT` | keep | unchanged |
+| `OP_WORKER_METRICS_PORT` | keep | unchanged |
+| `PE_CROP_MODEL` | keep | unchanged |
+| `PE_CROP_SIZE` | keep | unchanged |
+| `PE_IMAGE_MODEL` | keep | unchanged |
+| `PE_TEXT_MODEL` | keep | unchanged |
+| `PHONE_UPLOAD_PORT` | keep | unchanged |
+| `PROMETHEUS_IMAGE` | keep | unchanged |
+| `PROMETHEUS_PORT` | keep | unchanged |
+| `PUBLIC_API_PREFIX` | refuse | deleted when it is `/curation`, else the upgrade stops |
+| `PUBLIC_TRITON_API_URL` | rename | `PUBLIC_API_URL` |
+| `S3_LOCAL_IMAGE` | keep | unchanged |
+| `S3_LOCAL_PORT` | keep | unchanged |
+| `SEGMENTER_COMPILE` | drop | the line is deleted |
+| `SEGMENTER_DEVICE` | drop | the line is deleted |
+| `SEGMENTER_ENABLE_MASKS` | drop | the line is deleted |
+| `SEGMENTER_GPU_ID` | keep | unchanged |
+| `SEGMENTER_INSTANCES` | drop | the line is deleted |
+| `SEGMENTER_PORT` | keep | unchanged |
+| `SEGMENTER_SHARED_WEIGHTS` | drop | the line is deleted |
+| `TRITON_GPU_ID` | rename | `FRAME_ENGINE_GPU_ID` |
+| `TRITON_GRPC_PORT` | drop | the line is deleted |
+| `TRITON_HTTP_PORT` | drop | the line is deleted |
+| `TRITON_METRICS_PORT` | drop | the line is deleted |
+| `TUSD_IMAGE` | keep | unchanged |
+| `VALKEY_EXPORTER_IMAGE` | keep | unchanged |
+| `VALKEY_IMAGE` | keep | unchanged |
+| `VIDEO_ENGINE_0_GPU_ID` | keep | unchanged |
+| `VIDEO_ENGINE_0_METRICS_PORT` | keep | unchanged |
+| `VIDEO_ENGINE_1_GPU_ID` | keep | unchanged |
+| `VIDEO_ENGINE_1_METRICS_PORT` | keep | unchanged |
+| `VLM_CATALOG_ID` | keep | unchanged |
+| `VLM_CHAT_TEMPLATE` | keep | unchanged |
+| `VLM_DTYPE` | keep | unchanged |
+| `VLM_EXTRA_ARGS` | keep | unchanged |
+| `VLM_GPU_ID` | keep | unchanged |
+| `VLM_GPU_MEMORY_UTILIZATION` | keep | unchanged |
+| `VLM_GPU_TOTAL_MIB` | keep | unchanged |
+| `VLM_IMAGE` | keep | unchanged |
+| `VLM_LIMIT_MM_IMAGES` | keep | unchanged |
+| `VLM_MAX_MODEL_LEN` | keep | unchanged |
+| `VLM_MODEL` | keep | unchanged |
+| `VLM_PORT` | keep | unchanged |
+| `VLM_REASONING_PARSER` | keep | unchanged |
+| `VLM_REVISION` | keep | unchanged |
+| `VLM_SERVED_MODEL_NAME` | keep | unchanged |
+| `YOLO_MODEL` | keep | unchanged |
+<!-- settings-table:end -->
 
 ## Services and images
 

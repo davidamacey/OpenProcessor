@@ -140,6 +140,8 @@ async def test_a_missing_model_fails_at_once_with_its_name_and_reason() -> None:
         await run(work, States(MISSING), reporter, clock)
     assert failed.value.code == 'model_unavailable'
     assert 'yolo (MISSING): not in the Triton repository' in str(failed.value)
+    # the same words the CLI's wait ends with (scripts/lib/api_ready.sh)
+    assert str(failed.value).endswith('. Repair them with ./openprocessor models repair')
     assert (work.calls, clock.slept) == (1, [])
 
 

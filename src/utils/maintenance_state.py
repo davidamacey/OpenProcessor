@@ -157,3 +157,12 @@ def tick_held(name: str) -> bool:
     """Whether the beat tick ``name`` (``ingest_dispatch``, not ``op.periodic.ingest_dispatch``) must
     not run now: maintenance is on and it is not the tick that nudges the stalled restore."""
     return name != BACKUP_MAINTENANCE_TICK and read_state().state.level != 'off'
+
+
+def restore_held() -> bool:
+    """Whether a restore holds the install, read now (an unreadable file counts as held: fail closed)."""
+    try:
+        held = load(state_path())
+    except MaintenanceUnreadableError:
+        return True
+    return held is not None and (held.state.level != 'off' or held.journal is not None)

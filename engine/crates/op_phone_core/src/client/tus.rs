@@ -27,6 +27,7 @@ use tus_uploader::{
 };
 
 use super::{ApiClient, CancelToken, ClientError, Response, Transport as ApiTransport, refusal};
+use crate::cancel::Cancelled;
 use crate::store::assets::UploadRole;
 use crate::upload_answer::{RawAnswer, Verdict, parse};
 
@@ -64,6 +65,86 @@ pub struct UploadJob {
 
 /// Bytes the server holds of the upload, told as they advance.
 pub type OnProgress = Arc<dyn Fn(u64) + Send + Sync>;
+
+/// An answer of the upload service that is not the protocol's success, in the shape the session
+/// path reads ([`RawAnswer`]).
+#[derive(Debug)]
+pub(crate) struct Answered {
+    pub(crate) status: u16,
+    /// Only `Retry-After`, the one header of such an answer that is read.
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+}
+
+impl Answered {
+    /// The served code and sentence of a 4xx; a failure of the server otherwise.
+    fn error(&self) -> ClientError {
+        if !(400..500).contains(&self.status) {
+            return ClientError::Server {
+                status: self.status,
+            };
+        }
+        refusal(&Response {
+            status: self.status,
+            body: self.body.clone(),
+            retry_after: None,
+        })
+    }
+}
+
+/// Why an upload did not finish.
+#[derive(Debug)]
+pub(crate) enum UploadFailure {
+    /// The server answered: the caller records what the answer says.
+    Answered(Answered),
+    /// There is no answer to read.
+    Client(ClientError),
+}
+
+impl From<ClientError> for UploadFailure {
+    fn from(error: ClientError) -> Self {
+        Self::Client(error)
+    }
+}
+
+impl From<Cancelled> for UploadFailure {
+    fn from(cancelled: Cancelled) -> Self {
+        Self::Client(cancelled.into())
+    }
+}
+
+impl From<UploadFailure> for ClientError {
+    fn from(failure: UploadFailure) -> Self {
+        match failure {
+            UploadFailure::Answered(answer) => answer.error(),
+            UploadFailure::Client(error) => error,
+        }
+    }
+}
+
+/// Only a connection or a file that failed is [`ClientError::Offline`]; an answer of the server
+/// keeps its status, body and `Retry-After`.
+fn failed(error: &tus_uploader::Error) -> UploadFailure {
+    match error {
+        tus_uploader::Error::UnexpectedResponse {
+            status,
+            body,
+            retry_after,
+            ..
+        } if !status.is_success() => UploadFailure::Answered(Answered {
+            status: status.as_u16(),
+            headers: retry_after
+                .map(|wait| ("retry-after".to_owned(), wait.as_secs().to_string()))
+                .into_iter()
+                .collect(),
+            body: body.clone().into_bytes(),
+        }),
+        tus_uploader::Error::Transport { .. } | tus_uploader::Error::Io(_) => {
+            ClientError::Offline(error.to_string()).into()
+        }
+        other => ClientError::Protocol(other.to_string()).into(),
+    }
+}
 
 /// Our transport: `tus-uploader`'s `reqwest` transport, remembering the headers of the last
 /// answer, which carry `OP-Image-Id` and `OP-Result` after the last byte.
@@ -135,22 +216,6 @@ pub fn upload_fields(
     fields
 }
 
-fn failed(error: &tus_uploader::Error) -> ClientError {
-    match error {
-        tus_uploader::Error::UnexpectedResponse { status, body, .. }
-            if status.is_client_error() =>
-        {
-            let response = Response {
-                status: status.as_u16(),
-                body: body.clone().into_bytes(),
-                retry_after: None,
-            };
-            refusal(&response)
-        }
-        other => ClientError::Offline(other.to_string()),
-    }
-}
-
 fn gone(error: &tus_uploader::Error) -> bool {
     matches!(error, tus_uploader::Error::UnexpectedResponse { status, .. }
         if matches!(status.as_u16(), 404 | 410))
@@ -164,7 +229,8 @@ impl ApiClient {
     /// # Errors
     ///
     /// [`ClientError`]: [`ClientError::Offline`] for a connection that failed (call again to
-    /// continue), [`ClientError::Cancelled`], or the refusal of the server's pre-create hook.
+    /// continue), [`ClientError::Cancelled`], [`ClientError::Server`] for a server that failed or
+    /// asked the phone to wait, or the refusal of the server's hooks.
     pub async fn tus_upload(
         &self,
         upload_base_url: &str,
@@ -172,6 +238,20 @@ impl ApiClient {
         on_progress: Option<OnProgress>,
         cancel: &CancelToken,
     ) -> Result<UploadOutcome, ClientError> {
+        Ok(self
+            .tus_send(upload_base_url, job, on_progress, cancel)
+            .await?)
+    }
+
+    /// [`Self::tus_upload`], handing the server's answer on as it came. The kept address of an
+    /// upload the server refused by code is dropped: continuing it would report a success.
+    pub(crate) async fn tus_send(
+        &self,
+        upload_base_url: &str,
+        job: &UploadJob,
+        on_progress: Option<OnProgress>,
+        cancel: &CancelToken,
+    ) -> Result<UploadOutcome, UploadFailure> {
         let ApiTransport::Http(http) = self.transport() else {
             // The stub has no upload service: the file counts as taken under its own id.
             return Ok(UploadOutcome {
@@ -203,7 +283,14 @@ impl ApiClient {
             .with_max_chunk_size(CHUNK_BYTES)
             .with_max_retries(0);
         let work = self.upload_file(&client, job, on_progress);
-        cancel.run(work).await??;
+        if let Err(failure) = cancel.run(work).await? {
+            if let UploadFailure::Answered(answer) = &failure
+                && matches!(answer.error(), ClientError::Refused { code, .. } if !code.is_empty())
+            {
+                let _ = tokio::fs::remove_file(sidecar(&job.file)).await;
+            }
+            return Err(failure);
+        }
         let _ = tokio::fs::remove_file(sidecar(&job.file)).await;
         let held: Vec<(String, String)> = last
             .lock()
@@ -235,7 +322,7 @@ impl ApiClient {
         client: &Client<Recording>,
         job: &UploadJob,
         on_progress: Option<OnProgress>,
-    ) -> Result<(), ClientError> {
+    ) -> Result<(), UploadFailure> {
         let io = |e: std::io::Error| ClientError::Offline(e.to_string());
         let mut progress = move |offset: u64, _total: u64| {
             if let Some(tell) = &on_progress {

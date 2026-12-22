@@ -9,6 +9,7 @@ from __future__ import annotations
 import pytest
 from celery.schedules import crontab
 
+from src.config.job_kinds import KINDS
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.tasks.beat_schedule import HOURLY_EXPIRES_S, build_schedule
@@ -85,7 +86,18 @@ EVERY_HOUR = {
     'plate_text_retention',
     'outbound_sweep',
     'video_transcript_refresh',
+    'near_dup_full_build',
+    'sum_drift_check',
+    'library_trash_expire',
+    'phone_upload_sweep',
+    'phone_sync_prune',
+    'phone_marks_reconcile',
+    'accounts_prune',
+    'accounts_delete',
 }
+LONGEST_INTERVAL_S = 6 * 60 * 60
+"""A new beat process counts an interval from its own start (the schedule file is on a tmpfs), and a crontab time
+missed while the host was off is not caught up: a longer wait never ends on a host that restarts daily."""
 
 
 @pytest.fixture
@@ -105,7 +117,7 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
         task = worker_app.tasks[entry['task']]
         expected_queue = TaskQueues.ARBITER if name == 'gpu_arbiter' else TaskQueues.PERIODIC
         assert ROUTES[entry['task']] == expected_queue, name
-        limits = (3300, 3600) if name == 'sum_drift_check' else (120, 150)
+        limits = (120, 150)
         assert (task.soft_time_limit, task.time_limit) == limits, name
         expires = HOURLY_EXPIRES_S if name in EVERY_HOUR else entry['schedule']
         assert entry['options'] == {'expires': expires}, name
@@ -127,10 +139,17 @@ def test_the_plate_text_purge_tick_runs_every_ten_minutes() -> None:
     assert build_schedule()['plate_text_purge']['schedule'] == 600.0
 
 
-def test_the_plate_text_retention_tick_runs_daily_at_night() -> None:
-    entry = build_schedule()['plate_text_retention']
-    assert entry['schedule'] == crontab(hour=2, minute=50)
-    assert entry['task'] == 'op.periodic.plate_text_retention'
+def test_no_entry_waits_longer_than_a_host_that_restarts_daily_stays_up() -> None:
+    late = []
+    for name, entry in build_schedule().items():
+        when = entry['schedule']
+        if isinstance(when, crontab):
+            hourly = (len(when.hour), len(when.day_of_week), len(when.day_of_month)) == (24, 7, 31)
+            if not hourly:
+                late.append(name)
+        elif when > LONGEST_INTERVAL_S:
+            late.append(name)
+    assert late == []
 
 
 def test_the_video_prepare_tick_runs_every_ten_minutes() -> None:
@@ -145,16 +164,14 @@ def test_the_restore_stall_tick_runs_every_minute() -> None:
     assert build_schedule()['backup_maintenance']['schedule'] == 60.0
 
 
-def test_the_phone_upload_sweep_runs_daily_and_its_tick_is_registered(worker_app) -> None:
-    entry = build_schedule()['phone_upload_sweep']
-    assert entry['schedule'] == 24 * 60 * 60.0
-    assert entry['task'] in worker_app.tasks
-
-
-def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:
+def test_the_daily_and_weekly_work_is_asked_for_every_hour() -> None:
     schedule = build_schedule()
-    assert schedule['sum_compact']['schedule'] == 5.0
-    assert schedule['sum_drift_check']['schedule'] == 24 * 60 * 60.0
+    for name in EVERY_HOUR:
+        assert len(schedule[name]['schedule'].hour) == 24, name
+
+
+def test_the_compactor_tick_runs_every_five_seconds() -> None:
+    assert build_schedule()['sum_compact']['schedule'] == 5.0
 
 
 def test_the_ingest_dispatch_interval_is_the_env_value_and_zero_turns_it_off(
@@ -188,6 +205,21 @@ def test_the_library_ticks_run_every_hour_and_each_job_waits_for_its_local_hour(
         assert schedule[name]['task'] == f'op.periodic.{name}'
 
 
+@pytest.mark.parametrize(
+    'kind',
+    [
+        'library_meanings_build',
+        'library_graph_build',
+        'library_memories_build',
+        'library_statistics',
+        'library_exclusion_sweep',
+    ],
+)
+def test_a_nightly_job_waits_a_day_in_the_queue(kind: str) -> None:
+    """Its idempotency key carries the day, so a job that failed waiting is not started again."""
+    assert KINDS[kind].max_queue_wait_s == 24 * 3600
+
+
 def test_the_incremental_meanings_tick_runs_every_slot_of_the_job_key() -> None:
     from src.services.periodic.library_meanings import INCREMENTAL_SLOT_S
 
@@ -196,11 +228,11 @@ def test_the_incremental_meanings_tick_runs_every_slot_of_the_job_key() -> None:
     assert entry['task'] == 'op.periodic.library_meanings_incremental'
 
 
-def test_the_transcript_sweep_ticks_every_two_minutes_and_once_a_day_at_twenty_to_four() -> None:
+def test_the_transcript_sweep_ticks_every_two_minutes_and_its_refresh_every_hour() -> None:
     schedule = build_schedule()
     assert schedule['video_transcript']['schedule'] == 120.0
     assert schedule['video_transcript']['task'] == 'op.periodic.video_transcript'
-    assert schedule['video_transcript_refresh']['schedule'] == crontab(hour=3, minute=40)
+    assert schedule['video_transcript_refresh']['schedule'] == crontab(minute=40)
     assert schedule['video_transcript_refresh']['task'] == 'op.periodic.video_transcript_refresh'
 
 

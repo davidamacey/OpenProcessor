@@ -124,6 +124,10 @@ sweep, `cluster_refresh`, the near-duplicate rescore, summary compaction (every 
 `reload_promoted` (every 15 s, so a promoted model reaches every frame engine), the GPU arbiter or home sequencer
 (15 s), the upload sweeps, library nightly work, share and account sweeps, and the backup schedule.
 
+A home server may be switched off every day, and the beat keeps its "last run" times on a tmpfs, so no entry waits
+more than 6 hours. Daily and weekly work is asked for every hour; a job key that carries the day or the week, or a
+body that finds nothing left to do, keeps it to once.
+
 ## Events
 
 `GET /curation/events` and the project events route are Server-Sent Events from the `events` rows. A writer
