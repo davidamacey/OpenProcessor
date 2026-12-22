@@ -577,3 +577,167 @@ def test_resume_green_runs_a_red_tier_again(rnd: Round) -> None:
     done = rnd.run('--only', 'py-image', '--resume-green')
     assert done.returncode == 0, done.stdout + done.stderr
     assert pytest_runs(rnd, 'py-image.xml') == 2
+
+
+# -- the evidence of a stack and of an install ----------------------------------------------------------------------
+
+# A docker that knows one compose project's containers, images and labels, and a curl that records what it was asked.
+FAKE_DOCKER_PROJECT = """#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$1 $2" in
+    "compose version") echo "Docker Compose version v5.0.0" ;;
+    "compose -p")
+        case " $* " in
+            *" ps -a --format json "*) echo '{"Service":"api"}' ;;
+            *" logs "*) echo "the log of ${*: -1}" ;;
+        esac
+        ;;
+    "ps -a")
+        case "$*" in
+            *working_dir*) printf '%s\\n' ${FAKE_WORKDIRS:-} ;;
+            *" -q "*service=front* | *" -q "*service=frame-engine*) echo cid-1 ;;
+            *'{{.Label "com.docker.compose.service"}}'*) printf '%s\\n' api postgres ;;
+            *'{{.Ports}}'*) echo "127.0.0.1:14761->8000/tcp" ;;
+        esac
+        ;;
+    "ps --format")
+        case $3 in
+            '{{.Image}}') echo "${FAKE_RUNNING:-}" ;;
+            *Ports*) ;;
+            *) echo "${FAKE_PROJECTS:-}" ;;
+        esac
+        ;;
+    "ps --filter")
+        case "$*" in
+            *project=op-test-seed*) echo "${FAKE_SEED_IMAGE:-}" ;;
+            *ancestor=*) printf '%s\\n' op-test-seed ${FAKE_SEED_USERS:-} ;;
+        esac
+        ;;
+    "inspect -f") echo 192.0.2.7 ;;
+    "image ls") cat "${FAKE_IMAGES:-/dev/null}" ;;
+esac
+exit 0
+"""
+FAKE_CURL = """#!/bin/bash
+out=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[i]} in
+        -o) out=${args[i + 1]} ;;
+        -H) [[ ${args[i + 1]} == @* ]] && cat "${args[i + 1]:1}" >> "$FAKE_LOG.headers" ;;
+    esac
+done
+echo "curl ${*: -1}" >> "$FAKE_LOG"
+[[ -n $out ]] && echo "the body of ${*: -1}" > "$out"
+printf '503'
+exit 0
+"""
+OWNER_KEY = 'op_abcdefgh_' + 'k' * 24
+
+
+def project_stubs(rnd: Round) -> None:
+    make_executable(rnd.bin / 'docker', FAKE_DOCKER_PROJECT)
+    make_executable(rnd.bin / 'curl', FAKE_CURL)
+
+
+def texts_under(folder: Path) -> str:
+    return ''.join(p.read_text(errors='replace') for p in sorted(folder.rglob('*')) if p.is_file())
+
+
+def test_a_red_tier_on_a_stack_leaves_its_evidence(rnd: Round) -> None:
+    project_stubs(rnd)
+    rnd.run('--only', 'py-live', FAKE_MODE='fail')
+    saved = rnd.out / 'evidence' / 'op-r3-live' / 'py-live'
+    assert '"Service":"api"' in (saved / 'ps.json').read_text()
+    assert 'HTTP 503' in (saved / 'ready.txt').read_text()
+    assert 'the body of' in (saved / 'ready.txt').read_text(), 'a non-200 answer is kept as it is'
+    assert '/models/' in (saved / 'models.txt').read_text()
+    assert '/models/catalog' in (saved / 'models_catalog.txt').read_text()
+    assert ':8001/metrics/front' in (saved / 'front_metrics.txt').read_text()
+    assert ':8002/metrics' in (saved / 'engine_metrics.txt').read_text()
+    assert (saved / 'gpu.txt').is_file()
+    assert (saved / 'logs' / 'api.log').read_text().strip() == 'the log of api'
+    assert (saved / 'logs' / 'postgres.log').is_file()
+    calls = rnd.calls()
+    assert 'compose -p op-r3-live logs --no-color --timestamps api' in calls
+    assert 'compose -p op-r3-live logs --no-color --timestamps --tail 20000 postgres' in calls
+    assert f'Bearer {OWNER_KEY}' in Path(f'{rnd.log}.headers').read_text()
+    assert OWNER_KEY not in texts_under(rnd.out / 'evidence')
+    assert OWNER_KEY not in calls
+
+
+def test_a_green_teardown_leaves_the_evidence_of_the_stack_too(rnd: Round) -> None:
+    project_stubs(rnd)
+    done = rnd.run('--only', 'py-live')
+    assert done.returncode == 0, done.stdout + done.stderr
+    stack = rnd.out / 'evidence' / 'op-r3-live'
+    assert (stack / 'stack-live-down' / 'logs' / 'api.log').is_file()
+    assert not (stack / 'py-live').exists(), 'a green tier is not collected on its own'
+    calls = rnd.calls()
+    assert calls.index('logs --no-color --timestamps api') < calls.index('down -v --remove-orphans')
+
+
+def test_an_interrupted_round_saves_the_evidence_before_the_teardown(rnd: Round) -> None:
+    project_stubs(rnd)
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-live'),
+        env=rnd.env(FAKE_MODE='sleep'),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 300
+        while not rnd.started.exists():
+            assert proc.poll() is None, proc.communicate()
+            assert time.monotonic() < deadline, 'the test step never started'
+            time.sleep(0.5)
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=300)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
+    assert (rnd.out / 'evidence' / 'op-r3-live' / 'teardown' / 'logs' / 'api.log').is_file()
+
+
+def test_the_evidence_of_an_install_names_settings_and_holds_no_value(rnd: Round) -> None:
+    project_stubs(rnd)
+    install = rnd.out / 'inst' / 'fresh'
+    meta = install / '.install'
+    (meta / 'logs').mkdir(parents=True)
+    (install / '.env').write_text('# a comment\nSOME_PASSWORD=s3cr3t-value\n')
+    (meta / 'managed.env').write_text('OP_IMAGE_TAG=1\n')
+    (meta / 'state.json').write_text(
+        '{"version": "v1", "starter_values": {"SOME_PASSWORD": "pw-value"}}'
+    )
+    (meta / 'install.log').write_text('the installer log\n')
+    (meta / 'logs' / 'model.log').write_text('a model step\n')
+    (meta / 'timings-20260101.tsv').write_text('old\n')
+    (meta / 'timings-20260102.tsv').write_text('newest\n')
+    work = rnd.out / 'tmp' / 'acceptance' / 'tmp.abc'
+    work.mkdir(parents=True)
+    (work / 'phase.layout.out').write_text('the phase output\n')
+    (work / 'env.layout.bak').write_text('SOME_PASSWORD=s3cr3t-value\n')
+    script = f"""
+set -u
+ROOT={rnd.root}; OUT={rnd.out}; DRY=0
+source "$ROOT/scripts/test/lib/round_core.sh"
+register_down inst-op-r3-inst "[[ -d {install} ]] || exit 0; cd {install}; docker compose -p op-r3-inst down -v"
+register_evidence inst-op-r3-inst 'echo more > "$EVIDENCE_DIR/extra.txt"'
+evidence_collect inst-op-r3-inst acceptance
+"""
+    subprocess.run(['bash', '-c', script], env=rnd.env(), check=True, timeout=300)
+    saved = rnd.out / 'evidence' / 'inst-op-r3-inst' / 'acceptance'
+    copied = saved / 'install' / 'fresh'
+    assert (copied / 'env.keys').read_text() == 'SOME_PASSWORD\n'
+    assert (copied / 'managed.env.keys').read_text() == 'OP_IMAGE_TAG\n'
+    assert (copied / 'install.log').is_file()
+    assert (copied / 'logs' / 'model.log').is_file()
+    assert [p.name for p in copied.glob('timings-*')] == ['timings-20260102.tsv']
+    assert 'SOME_PASSWORD' in (copied / 'state.json').read_text()
+    assert (saved / 'acceptance' / 'tmp.abc' / 'phase.layout.out').is_file()
+    assert (saved / 'extra.txt').read_text() == 'more\n'
+    everything = texts_under(saved)
+    assert 's3cr3t-value' not in everything
+    assert 'pw-value' not in everything

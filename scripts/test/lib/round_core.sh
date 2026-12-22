@@ -34,6 +34,8 @@ TRACK_PIDS=()
 DETACHED_PIDS=()
 LAST_RC=0
 LAST_TIER=""
+# The teardown recipes this track registered, the latest last (each track is its own subshell).
+TRACK_RECIPES=()
 CUR_TIER=""
 CUR_CORES=""
 CUR_DIR=""
@@ -200,6 +202,8 @@ step_sh_pinned() {
 
 # shellcheck source=expand_value.sh
 source "$ROOT/scripts/test/lib/expand_value.sh"
+# shellcheck source=round_evidence.sh
+source "$ROOT/scripts/test/lib/round_evidence.sh"
 
 # round_image KEY: the round's local image of a release image key, named by the one table every script reads
 # (scripts/lib/image_keys.sh: namespace op-local, the key's image name, the round's tag).
@@ -404,12 +408,30 @@ tier_run() {
     local start
     start=$(date -u +%FT%TZ)
     export_tier_inputs "$tier"
-    "$fn"
+    # the acceptance run makes its work folder with mktemp: in the round's folder it is part of the evidence
+    if tier_get "$tier" paths | grep -qx scripts/release/acceptance_run.sh; then
+        mkdir -p "$OUT/tmp/$tier"
+        TMPDIR="$OUT/tmp/$tier" "$fn"
+    else
+        "$fn"
+    fi
     unset_tier_inputs
     rm -rf -- "$(nextest_extract_dir "$tier")"
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$tier.log"
     printf '%s\t%s\t%s\t%s\n' "$tier" "$TIER_RC" "$start" "$(date -u +%FT%TZ)" >> "$OUT/status.tsv"
     LAST_TIER=$tier
+    ((TIER_RC == 0)) || collect_tier_evidence "$tier"
+}
+
+# collect_tier_evidence TIER: the stacks and installs a red tier needed, saved while they still hold what happened.
+collect_tier_evidence() {
+    local tier=$1 need
+    while IFS= read -r need; do
+        case $need in
+            harness:*) evidence_collect "${need#*:}" "$tier" ;;
+            install:*) evidence_collect "inst-${need#*:}" "$tier" ;;
+        esac
+    done < <(tier_get "$tier" needs)
 }
 
 # Phase 0 builds are not tiers (they have no JUnit); they keep a log, `build-<item>.log`, and a marker
@@ -452,7 +474,14 @@ stage_run() {
         return 0
     fi
     : > "$OUT/$stage.log"
+    # a stage that takes the latest stack down, or one that failed, is the last chance to read it
+    local latest=""
+    ((${#TRACK_RECIPES[@]} == 0)) || latest=${TRACK_RECIPES[-1]}
+    [[ -n $latest && $stage == *-down ]] && evidence_collect "$latest" "$stage"
     "$fn"
+    if ((TIER_RC != 0)) && [[ $stage != *-down ]] && ((${#TRACK_RECIPES[@]} > 0)); then
+        evidence_collect "${TRACK_RECIPES[-1]}" "$stage"
+    fi
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$stage.log"
     printf '%s\t%s\n' "$stage" "$TIER_RC" >> "$OUT/status.tsv"
     LAST_TIER=$stage
@@ -476,15 +505,18 @@ register_down() {
     [[ $DRY == 1 ]] && return 0
     mkdir -p "$OUT/.down"
     printf '#!/bin/bash\nset -e\ncd %q\n%s\n' "$ROOT" "$2" > "$OUT/.down/$1.sh"
+    TRACK_RECIPES+=("$1")
 }
 
-# teardown_all: run every recipe; installs are kept while a UI stage is pending (<out>/.keep-installs).
+# teardown_all: run every recipe, its evidence saved first (green or red); installs are kept while a UI stage is
+# pending (<out>/.keep-installs).
 teardown_all() {
     local file name rc=0
     for file in "$OUT"/.down/*.sh; do
         [[ -f $file ]] || continue
         name=$(basename "$file" .sh)
         [[ $name == inst-* && -e $OUT/.keep-installs ]] && continue
+        evidence_collect "$name" teardown
         if timeout --kill-after=30 900 bash "$file" >> "$OUT/cleanup.log" 2>&1; then
             rm -f "$file" "$OUT/.up/${name#inst-}" "$OUT/.up/$name"
         else
