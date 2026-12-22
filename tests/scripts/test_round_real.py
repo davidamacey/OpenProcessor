@@ -13,6 +13,8 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
+import threading
 import time
 from pathlib import Path
 
@@ -240,7 +242,10 @@ def test_a_tier_that_cannot_start_leaves_no_old_report_either(rnd: Round) -> Non
     assert rnd.run('--only', 'py-image').returncode == 0
     (rnd.out / '.built' / 'images').unlink()
     done = rnd.run('--only', 'py-image')
-    assert done.returncode == 4, done.stdout + done.stderr
+    # the images it needs fail to build again (the sandbox has nothing to build from): a failed build is red
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert 'build-images: the build exited 1' in done.stdout
+    assert 'py-image: NOT RUN' in done.stdout
     assert not (rnd.out / 'py-image.xml').exists()
     assert not (rnd.out / 'ids_py-image.txt').exists()
 
@@ -470,3 +475,487 @@ def test_a_real_round_stops_at_the_preflight_before_any_step(rnd: Round) -> None
     done = rnd.run('--only', 'py-image')
     assert done.returncode == 3
     assert not (rnd.out / 'py-image.log').exists()
+
+
+# -- the round's own tier list ------------------------------------------------------------------------------------
+
+
+# What tier native-parity-real runs, in the sandbox: it writes its report and records no test ids, so it can share a
+# round with a pytest tier of the fake runner (whose ids are the same for every tier).
+RUN_REAL = """import sys
+from pathlib import Path
+
+report = '<testsuites><testsuite name="s"><testcase classname="native" name="parity"/></testsuite></testsuites>'
+Path(sys.argv[sys.argv.index('--junit') + 1]).write_text(report)
+"""
+
+
+def commit_in_sandbox(rnd: Round, relative: str, text: str) -> None:
+    (rnd.root / relative).write_text(text)
+    git = ['git', '-C', str(rnd.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+    subprocess.run([*git, 'add', '-A'], check=True)
+    subprocess.run([*git, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', relative], check=True)
+
+
+def script_tier_built(rnd: Round) -> None:
+    commit_in_sandbox(rnd, 'scripts/native_parity/run_real.py', RUN_REAL)
+    (rnd.out / '.built' / 'archive-gpu').write_text('')
+
+
+def test_a_bare_phase_4_judges_exactly_the_tiers_the_round_ran(rnd: Round) -> None:
+    script_tier_built(rnd)
+    first = rnd.run('--only', 'py-image,native-parity-real')
+    assert first.returncode == 0, first.stdout + first.stderr
+    (rnd.out / 'verdict.txt').unlink()
+    done = rnd.run('--phase', '4')
+    assert done.returncode == 0, done.stdout + done.stderr
+    verdict = (rnd.out / 'verdict.txt').read_text()
+    assert 'PASS' in verdict
+    ran = [ln.split()[0] for ln in verdict.splitlines() if ln.startswith(('native-', 'py-'))]
+    assert sorted(ran) == ['native-parity-real', 'py-image']
+
+
+def test_a_later_call_adds_its_tiers_to_the_list_and_never_shrinks_it(rnd: Round) -> None:
+    script_tier_built(rnd)
+    assert rnd.run('--only', 'py-image').returncode == 0
+    (rnd.out / '.built' / 'archive-gpu').write_text('')  # the cleanup of that call removed it
+    assert rnd.run('--only', 'native-parity-real').returncode == 0
+    assert (rnd.out / 'tiers.txt').read_text().split() == ['py-image', 'native-parity-real']
+
+
+# -- known reds ---------------------------------------------------------------------------------------------------
+
+
+def commit_known_red(rnd: Round, row: str) -> None:
+    table = 'scripts/test/known_red.tsv'
+    commit_in_sandbox(rnd, table, (rnd.root / table).read_text() + row + '\n')
+
+
+def test_a_known_red_tier_is_not_run_and_the_verdict_names_it_red(rnd: Round) -> None:
+    script_tier_built(rnd)
+    commit_known_red(rnd, 'py-image\tthe image test is broken\tfix-images')
+    done = rnd.run('--only', 'py-image,native-parity-real')
+    assert done.returncode == 1, done.stdout + done.stderr
+    verdict = (rnd.out / 'verdict.txt').read_text()
+    assert 'KNOWN RED py-image: the image test is broken' in verdict
+    assert 'FAIL' in verdict
+    assert 'py-image: NOT RUN' not in verdict
+    assert status_codes(rnd.out)['py-image'] == '5'
+    assert 'NOT RUN: known red: the image test is broken' in (rnd.out / 'py-image.log').read_text()
+    # its ids are still recorded, for the partition proof; its tests are not run
+    assert (rnd.out / 'ids_py-image.txt').is_file()
+    assert not (rnd.out / 'py-image.xml').exists()
+    assert status_codes(rnd.out)['native-parity-real'] == '0'
+
+
+# -- --resume-green -----------------------------------------------------------------------------------------------
+
+
+def pytest_runs(rnd: Round, junit: str) -> int:
+    return sum(
+        1 for ln in rnd.calls().splitlines() if ln.startswith('py -m pytest') and junit in ln
+    )
+
+
+def test_resume_green_runs_only_what_is_not_green_yet(rnd: Round) -> None:
+    script_tier_built(rnd)
+    assert rnd.run('--only', 'py-image').returncode == 0
+    (rnd.out / '.built' / 'archive-gpu').write_text('')  # the cleanup of that call removed it
+    done = rnd.run('--only', 'py-image,native-parity-real', '--resume-green')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'not run again: py-image\n' in done.stdout
+    assert pytest_runs(rnd, 'py-image.xml') == 1
+    assert 'native-parity-real' in (rnd.out / 'status.tsv').read_text()
+    verdict = (rnd.out / 'verdict.txt').read_text()
+    assert 'PASS' in verdict
+    assert (rnd.out / 'py-image.xml').is_file()
+
+
+def test_resume_green_brings_up_no_stack_for_green_tiers(rnd: Round) -> None:
+    assert rnd.run('--only', 'py-live').returncode == 0
+    rnd.log.write_text('')
+    done = rnd.run('--only', 'py-live', '--resume-green')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 'docker compose -p op-r3-live' not in rnd.calls()
+
+
+def test_resume_green_runs_a_red_tier_again(rnd: Round) -> None:
+    assert rnd.run('--only', 'py-image', FAKE_MODE='fail').returncode == 1
+    done = rnd.run('--only', 'py-image', '--resume-green')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert pytest_runs(rnd, 'py-image.xml') == 2
+
+
+# -- the evidence of a stack and of an install ----------------------------------------------------------------------
+
+# A docker that knows one compose project's containers, images and labels, and a curl that records what it was asked.
+FAKE_DOCKER_PROJECT = """#!/bin/bash
+echo "docker $*" >> "$FAKE_LOG"
+case "$1 $2" in
+    "compose version") echo "Docker Compose version v5.0.0" ;;
+    "compose -p")
+        case " $* " in
+            *" ps -a --format json "*) echo '{"Service":"api"}' ;;
+            *" logs "*) echo "the log of ${*: -1}" ;;
+        esac
+        ;;
+    "ps -a")
+        case "$*" in
+            *working_dir*) printf '%s\\n' ${FAKE_WORKDIRS:-} ;;
+            *" -q "*service=front* | *" -q "*service=frame-engine*) echo cid-1 ;;
+            *'{{.Label "com.docker.compose.service"}}'*) printf '%s\\n' api postgres ;;
+            *'{{.Ports}}'*) echo "127.0.0.1:14761->8000/tcp" ;;
+        esac
+        ;;
+    "ps --format")
+        case $3 in
+            '{{.Image}}') echo "${FAKE_RUNNING:-}" ;;
+            *Ports*) ;;
+            *) echo "${FAKE_PROJECTS:-}" ;;
+        esac
+        ;;
+    "ps --filter")
+        case "$*" in
+            *project=op-test-seed*) echo "${FAKE_SEED_IMAGE:-}" ;;
+            *ancestor=*) printf '%s\\n' op-test-seed ${FAKE_SEED_USERS:-} ;;
+        esac
+        ;;
+    "inspect -f") echo 192.0.2.7 ;;
+    "image ls") cat "${FAKE_IMAGES:-/dev/null}" ;;
+esac
+exit 0
+"""
+FAKE_CURL = """#!/bin/bash
+out=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    case ${args[i]} in
+        -o) out=${args[i + 1]} ;;
+        -H) [[ ${args[i + 1]} == @* ]] && cat "${args[i + 1]:1}" >> "$FAKE_LOG.headers" ;;
+    esac
+done
+echo "curl ${*: -1}" >> "$FAKE_LOG"
+[[ -n $out ]] && echo "the body of ${*: -1}" > "$out"
+printf '503'
+exit 0
+"""
+OWNER_KEY = 'op_abcdefgh_' + 'k' * 24
+
+
+def project_stubs(rnd: Round) -> None:
+    make_executable(rnd.bin / 'docker', FAKE_DOCKER_PROJECT)
+    make_executable(rnd.bin / 'curl', FAKE_CURL)
+
+
+def texts_under(folder: Path) -> str:
+    return ''.join(p.read_text(errors='replace') for p in sorted(folder.rglob('*')) if p.is_file())
+
+
+def test_a_red_tier_on_a_stack_leaves_its_evidence(rnd: Round) -> None:
+    project_stubs(rnd)
+    rnd.run('--only', 'py-live', FAKE_MODE='fail')
+    saved = rnd.out / 'evidence' / 'op-r3-live' / 'py-live'
+    assert '"Service":"api"' in (saved / 'ps.json').read_text()
+    assert 'HTTP 503' in (saved / 'ready.txt').read_text()
+    assert 'the body of' in (saved / 'ready.txt').read_text(), 'a non-200 answer is kept as it is'
+    assert '/models/' in (saved / 'models.txt').read_text()
+    assert '/models/catalog' in (saved / 'models_catalog.txt').read_text()
+    assert ':8001/metrics/front' in (saved / 'front_metrics.txt').read_text()
+    assert ':8002/metrics' in (saved / 'engine_metrics.txt').read_text()
+    assert (saved / 'gpu.txt').is_file()
+    assert (saved / 'logs' / 'api.log').read_text().strip() == 'the log of api'
+    assert (saved / 'logs' / 'postgres.log').is_file()
+    calls = rnd.calls()
+    assert 'compose -p op-r3-live logs --no-color --timestamps api' in calls
+    assert 'compose -p op-r3-live logs --no-color --timestamps --tail 20000 postgres' in calls
+    assert f'Bearer {OWNER_KEY}' in Path(f'{rnd.log}.headers').read_text()
+    assert OWNER_KEY not in texts_under(rnd.out / 'evidence')
+    assert OWNER_KEY not in calls
+
+
+def test_a_green_teardown_leaves_the_evidence_of_the_stack_too(rnd: Round) -> None:
+    project_stubs(rnd)
+    done = rnd.run('--only', 'py-live')
+    assert done.returncode == 0, done.stdout + done.stderr
+    stack = rnd.out / 'evidence' / 'op-r3-live'
+    assert (stack / 'stack-live-down' / 'logs' / 'api.log').is_file()
+    assert not (stack / 'py-live').exists(), 'a green tier is not collected on its own'
+    calls = rnd.calls()
+    assert calls.index('logs --no-color --timestamps api') < calls.index('down -v --remove-orphans')
+
+
+def test_an_interrupted_round_saves_the_evidence_before_the_teardown(rnd: Round) -> None:
+    project_stubs(rnd)
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-live'),
+        env=rnd.env(FAKE_MODE='sleep'),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 300
+        while not rnd.started.exists():
+            assert proc.poll() is None, proc.communicate()
+            assert time.monotonic() < deadline, 'the test step never started'
+            time.sleep(0.5)
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=300)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
+    assert (rnd.out / 'evidence' / 'op-r3-live' / 'teardown' / 'logs' / 'api.log').is_file()
+
+
+def test_the_evidence_of_an_install_names_settings_and_holds_no_value(rnd: Round) -> None:
+    project_stubs(rnd)
+    install = rnd.out / 'inst' / 'fresh'
+    meta = install / '.install'
+    (meta / 'logs').mkdir(parents=True)
+    (install / '.env').write_text('# a comment\nSOME_PASSWORD=s3cr3t-value\n')
+    (meta / 'managed.env').write_text('OP_IMAGE_TAG=1\n')
+    (meta / 'state.json').write_text(
+        '{"version": "v1", "starter_values": {"SOME_PASSWORD": "pw-value"}}'
+    )
+    (meta / 'install.log').write_text('the installer log\n')
+    (meta / 'logs' / 'model.log').write_text('a model step\n')
+    (meta / 'timings-20260101.tsv').write_text('old\n')
+    (meta / 'timings-20260102.tsv').write_text('newest\n')
+    work = rnd.out / 'tmp' / 'acceptance' / 'tmp.abc'
+    work.mkdir(parents=True)
+    (work / 'phase.layout.out').write_text('the phase output\n')
+    (work / 'env.layout.bak').write_text('SOME_PASSWORD=s3cr3t-value\n')
+    script = f"""
+set -u
+ROOT={rnd.root}; OUT={rnd.out}; DRY=0
+source "$ROOT/scripts/test/lib/round_core.sh"
+register_down inst-op-r3-inst "[[ -d {install} ]] || exit 0; cd {install}; docker compose -p op-r3-inst down -v"
+register_evidence inst-op-r3-inst 'echo more > "$EVIDENCE_DIR/extra.txt"'
+evidence_collect inst-op-r3-inst acceptance
+"""
+    subprocess.run(['bash', '-c', script], env=rnd.env(), check=True, timeout=300)
+    saved = rnd.out / 'evidence' / 'inst-op-r3-inst' / 'acceptance'
+    copied = saved / 'install' / 'fresh'
+    assert (copied / 'env.keys').read_text() == 'SOME_PASSWORD\n'
+    assert (copied / 'managed.env.keys').read_text() == 'OP_IMAGE_TAG\n'
+    assert (copied / 'install.log').is_file()
+    assert (copied / 'logs' / 'model.log').is_file()
+    assert [p.name for p in copied.glob('timings-*')] == ['timings-20260102.tsv']
+    assert 'SOME_PASSWORD' in (copied / 'state.json').read_text()
+    assert (saved / 'acceptance' / 'tmp.abc' / 'phase.layout.out').is_file()
+    assert (saved / 'extra.txt').read_text() == 'more\n'
+    everything = texts_under(saved)
+    assert 's3cr3t-value' not in everything
+    assert 'pw-value' not in everything
+
+
+# -- cleanup is part of the round ---------------------------------------------------------------------------------
+
+
+def this_tag(rnd: Round) -> str:
+    sha = subprocess.run(
+        ['git', '-C', str(rnd.root), 'rev-parse', 'HEAD'],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    return f'9.9.9-r3-{sha[:8]}'
+
+
+def image(tag: str) -> str:
+    return f'op-local/openprocessor:{tag}'
+
+
+def removed_images(rnd: Round) -> list[str]:
+    return [ln.split()[-1] for ln in rnd.calls().splitlines() if ln.startswith('docker image rm ')]
+
+
+def plant_images(rnd: Round, *tags: str) -> str:
+    """The list `docker image ls` answers with: the value of FAKE_IMAGES."""
+    listing = rnd.root.parent / 'images.txt'
+    listing.write_text(''.join(f'{image(t)}\n' for t in tags))
+    return str(listing)
+
+
+def plant_install(folder: Path, tag: str) -> Path:
+    (folder / '.install').mkdir(parents=True)
+    (folder / '.install' / 'state.json').write_text(f'{{"image_tag": "{tag}"}}')
+    return folder
+
+
+def test_a_round_removes_earlier_tags_at_its_start_and_its_own_at_its_end(
+    rnd: Round, tmp_path: Path
+) -> None:
+    project_stubs(rnd)
+    kept = plant_install(tmp_path / 'elsewhere', '9.9.9-r3-11111111')
+    images = plant_images(
+        rnd, '9.9.9-r3-00000000', '9.9.9-r3-11111111', '9.9.9-r3-22222222', this_tag(rnd), '9.9.9'
+    )
+    done = rnd.run(
+        '--only',
+        'py-image',
+        FAKE_WORKDIRS=str(kept),
+        FAKE_RUNNING=image('9.9.9-r3-22222222'),
+        FAKE_IMAGES=images,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert removed_images(rnd) == [image('9.9.9-r3-00000000'), image(this_tag(rnd))]
+    calls = rnd.calls()
+    assert calls.index(f'image rm {image("9.9.9-r3-00000000")}') < calls.index('py -m pytest')
+    assert calls.index(f'image rm {image(this_tag(rnd))}') > calls.index('py -m pytest')
+    assert f'kept {image("9.9.9-r3-11111111")}' in done.stdout
+    assert f'kept {image("9.9.9-r3-22222222")}' in done.stdout
+    assert not (rnd.out / '.built' / 'images').exists(), 'a resumed round must build them again'
+
+
+def test_a_kept_install_survives_the_round_and_goes_in_the_cleanup_phase(rnd: Round) -> None:
+    project_stubs(rnd)
+    install = plant_install(rnd.out / 'inst' / 'fresh', this_tag(rnd))
+    (rnd.out / '.down').mkdir()
+    went = rnd.out / 'went-down'
+    (rnd.out / '.down' / 'inst-op-r3-inst.sh').write_text(f'cd {install}; touch {went}\n')
+    images = plant_images(rnd, this_tag(rnd))
+    for extra in (['--keep', 'inst-op-r3-inst'], []):  # the second call remembers the keep
+        done = rnd.run('--only', 'py-image', *extra, FAKE_IMAGES=images)
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert not went.exists()
+        assert install.is_dir()
+        assert removed_images(rnd) == []
+    assert (rnd.out / '.built' / 'images').exists()
+    done = rnd.run('--phase', 'cleanup', FAKE_IMAGES=images)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert went.exists()
+    assert not install.exists()
+    assert removed_images(rnd) == [image(this_tag(rnd))]
+    calls = rnd.calls()
+    handed = f'docker run --rm --pull=never --user 0 -v {install}:/d --entrypoint chown '
+    assert handed in calls
+    assert calls.index(handed) < calls.index('docker image rm ')
+
+
+def test_the_round_archives_the_small_evidence_and_no_key(rnd: Round, tmp_path: Path) -> None:
+    project_stubs(rnd)
+    history = tmp_path / 'history'
+    history.mkdir()
+    rnd.inputs.write_text(f'OP_R3_HISTORY_DIR={history}\n')
+    rnd.run('--only', 'py-live', FAKE_MODE='fail')
+    kept = history / rnd.out.name
+    for name in (
+        'status.tsv',
+        'head.txt',
+        'verdict.txt',
+        'tiers.txt',
+        'py-live.log',
+        'py-live.xml',
+    ):
+        assert (kept / name).is_file(), name
+    with tarfile.open(kept / 'evidence.tar.gz') as tar:
+        names = tar.getnames()
+        assert any(n.endswith('op-r3-live/py-live/logs/api.log') for n in names)
+        assert not any('owner.key' in n or n.startswith('keys') for n in names)
+    assert not (kept / 'keys').exists()
+
+
+def test_a_round_without_a_history_folder_says_it_did_not_archive(rnd: Round) -> None:
+    done = rnd.run('--only', 'py-image')
+    assert 'not archived: OP_R3_HISTORY_DIR is not set' in done.stdout
+
+
+@pytest.mark.parametrize(
+    ('flags', 'users', 'stopped'),
+    [([], '', False), (['--final'], '', True), (['--final'], 'another-project', False)],
+)
+def test_the_seed_server_stops_only_for_a_final_round_nobody_else_uses(
+    rnd: Round, flags: list[str], users: str, stopped: bool
+) -> None:
+    project_stubs(rnd)
+    done = rnd.run('--only', 'py-image', *flags, FAKE_SEED_IMAGE='pg:test', FAKE_SEED_USERS=users)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ('docker compose -p op-test-seed stop' in rnd.calls()) is stopped
+    assert 'seed server' in done.stdout
+
+
+def test_the_cleanup_phase_needs_the_folder_of_a_round(rnd: Round) -> None:
+    done = rnd.run('--phase', 'cleanup')
+    assert done.returncode == 3
+    assert 'head.txt' in done.stderr
+
+
+@pytest.mark.parametrize('containers', [True, False])
+def test_the_images_of_the_owner_stack_are_never_removed(rnd: Round, containers: bool) -> None:
+    """The stack left for the release owner runs this round's local images, up or stopped (`compose down`)."""
+    project_stubs(rnd)
+    stack = plant_install(rnd.out / 'owner-stack', this_tag(rnd))
+    images = plant_images(rnd, this_tag(rnd))
+    workdirs = str(stack) if containers else ''
+    done = rnd.run('--only', 'py-image', FAKE_WORKDIRS=workdirs, FAKE_IMAGES=images)
+    assert done.returncode == 0, done.stdout + done.stderr
+    again = rnd.run('--phase', 'cleanup', FAKE_WORKDIRS=workdirs, FAKE_IMAGES=images)
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert removed_images(rnd) == []
+    assert f'kept {image(this_tag(rnd))}' in again.stdout
+    assert stack.is_dir()
+
+
+# -- the round's own output ---------------------------------------------------------------------------------------
+
+
+def test_a_finished_round_leaves_nothing_holding_its_output(rnd: Round) -> None:
+    """The load sampler sleeps between samples: a caller reading a round's output must see its end when it exits."""
+    read_end, write_end = os.pipe()
+
+    def drain() -> None:
+        while os.read(read_end, 65536):
+            pass
+
+    reader = threading.Thread(target=drain, daemon=True)
+    with subprocess.Popen(
+        rnd.command('--only', 'py-image'), env=rnd.env(), stdout=write_end, stderr=write_end
+    ) as proc:
+        os.close(write_end)
+        reader.start()
+        assert proc.wait(timeout=100) == 0
+    reader.join(timeout=15)
+    assert not reader.is_alive(), 'something still holds the output of the finished round open'
+    os.close(read_end)
+
+
+def test_a_stack_that_fails_to_come_up_leaves_its_evidence(rnd: Round) -> None:
+    project_stubs(rnd)
+    failing_up = FAKE_DOCKER_PROJECT.replace(
+        '*" ps -a --format json "*)',
+        '*" up -d "*) exit 1 ;;\n            *" ps -a --format json "*)',
+    )
+    make_executable(rnd.bin / 'docker', failing_up)
+    rnd.run('--only', 'py-live')
+    assert status_codes(rnd.out)['stack-live-up'] != '0'
+    saved = rnd.out / 'evidence' / 'op-r3-live' / 'stack-live-up'
+    assert (saved / 'logs' / 'api.log').is_file()
+
+
+def test_a_red_acceptance_run_leaves_the_evidence_of_its_install_and_its_work_folder(
+    rnd: Round,
+) -> None:
+    project_stubs(rnd)
+    (rnd.out / '.up').mkdir()
+    (rnd.out / '.up' / 'op-r3-inst').write_text('')
+    key = rnd.out / 'keys' / 'op-r3-inst' / 'owner.key'
+    key.parent.mkdir(parents=True)
+    key.write_text(OWNER_KEY + '\n')
+    script = f"""
+set -u
+ROOT={rnd.root}; OUT={rnd.out}; DRY=0; ONLY=(); UI_STAGE=; INPUTS_FILE={rnd.inputs}
+source "$ROOT/scripts/test/lib/round_core.sh"
+load_tiers
+register_down inst-op-r3-inst 'docker compose -p op-r3-inst down -v'
+tier_acceptance() {{
+    mktemp -d > "$OUT/work.txt"
+    TIER_RC=1
+}}
+tier_run acceptance
+"""
+    subprocess.run(['bash', '-c', script], env=rnd.env(), check=True, timeout=100)
+    work = Path((rnd.out / 'work.txt').read_text().strip())
+    assert work.parent == rnd.out / 'tmp' / 'acceptance'
+    assert (rnd.out / 'evidence' / 'inst-op-r3-inst' / 'acceptance' / 'logs' / 'api.log').is_file()

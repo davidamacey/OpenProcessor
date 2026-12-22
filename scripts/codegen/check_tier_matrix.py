@@ -6,6 +6,7 @@ Static mode (the pre-commit hook; no test is collected, under a second):
 * the tier list loads (``scripts/test/tiers.py``), ``junit`` names are unique, every ``needs`` entry is a known
   kind (``images``, ``archive:<name>``, ``engines:<card>``, ``harness:<project>``, ``install:<project>``, ``owner-key:<project>``,
   ``gpu:<n>``, ``input:<NAME>``, ``mac``), every ``covers_hooks`` entry is a hook id of ``.pre-commit-config.yaml``;
+* every tier of a named set (``[sets]``) is a tier that a round track runs;
 * every ``round`` track is a track of ``scripts/test/round.sh`` (``PHASE_TRACKS``) and every ``ci`` job
   (``workflow.yml#job``) exists in its workflow under ``.github/workflows``;
 * every pytest marker (``markers`` of ``pyproject.toml`` and ``frontend/e2e/pytest.ini``, ``addinivalue_line``
@@ -162,6 +163,18 @@ def check_tier_fields(root: Path, tiers: list[tier_list.Tier]) -> list[str]:
                 )
             elif job not in jobs:
                 errors.append(f'tier {tier.name}: ci job {job!r} is not a job of {workflow}')
+    return errors
+
+
+def check_sets(tiers: list[tier_list.Tier], tiers_path: Path) -> list[str]:
+    errors: list[str] = []
+    in_round = {t.name: t.in_round for t in tiers}
+    for name, members in tier_list.load_sets(tiers_path).items():
+        for member in members:
+            if member not in in_round:
+                errors.append(f'tier set {name}: names an unknown tier {member!r}')
+            elif not in_round[member]:
+                errors.append(f'tier set {name}: {member!r} runs in no round track')
     return errors
 
 
@@ -341,11 +354,12 @@ def check_ios_targets(root: Path, tiers: list[tier_list.Tier]) -> list[str]:
 
 
 def static_errors(root: Path, tiers_path: Path | None = None) -> list[str]:
+    path = tiers_path or root / 'scripts' / 'test' / 'tiers.toml'
     try:
-        tiers = tier_list.load(tiers_path or root / 'scripts' / 'test' / 'tiers.toml')
+        tiers = tier_list.load(path)
+        errors = check_sets(tiers, path)
     except (OSError, tier_list.TiersError, tomllib.TOMLDecodeError) as exc:
         return [f'scripts/test/tiers.toml: {exc}']
-    errors: list[str] = []
     for check in (
         check_tier_fields,
         check_markers,

@@ -7,6 +7,9 @@
 # Globals set by round.sh before use: ROOT, MAIN_ROOT, OUT, DRY, ONLY (array), PY, MAC_HOST, INPUTS_FILE, UI_STAGE.
 # Globals kept here: CUR_TIER, CUR_CORES, CUR_DIR, STEP_RESULTS, TIER_RC, LAST_RC, SEEN, RAN, PLAN_ERRORS.
 
+# The phases --phase takes besides 0 to 4: a name and the function that runs it, on the folder of a round.
+declare -A EXTRA_PHASES=([cleanup]=phase_cleanup)
+
 declare -A TRACK_PHASE=(
     [build]=0
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
@@ -27,13 +30,15 @@ DETACHED_TRACKS=(scale mac)
 # every Rust tier has its own profile, so tiers running side by side never share a file.
 NEXTEST_STORE="$ROOT/engine/target/nextest"
 
-declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=()
+declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=() GREEN=()
 PLAN_ERRORS=0
 INPUT_NAMES=()
 TRACK_PIDS=()
 DETACHED_PIDS=()
 LAST_RC=0
 LAST_TIER=""
+# The teardown recipes this track registered, the latest last (each track is its own subshell).
+TRACK_RECIPES=()
 CUR_TIER=""
 CUR_CORES=""
 CUR_DIR=""
@@ -83,10 +88,65 @@ tier_track() {
 }
 
 tier_selected() {
+    [[ -z ${GREEN[$1]:-} ]] || return 1
     ((${#ONLY[@]} == 0)) && return 0
     local t
     for t in "${ONLY[@]}"; do [[ $t == "$1" ]] && return 0; done
     return 1
+}
+
+# -- tiers this --out already passed (--resume-green) -----------------------------------------------------------
+
+# A selected tier whose last status.tsv row is 0 and whose JUnit file exists is done: it is not run again and nothing is
+# brought up for it. The verdict still judges it, on that file.
+mark_green() {
+    [[ -f $OUT/status.tsv ]] || return 0
+    local tier rc
+    while IFS= read -r tier; do
+        tier_selected "$tier" || continue
+        rc=$(awk -F'\t' -v tier="$tier" '$1 == tier {rc = $2} END {print rc}' "$OUT/status.tsv")
+        [[ $rc == 0 && -f $OUT/$(tier_get "$tier" junit) ]] && GREEN[$tier]=1
+    done < <(tier_names)
+    ((${#GREEN[@]} == 0)) \
+        || say "resume-green: already green in this --out, not run again: $(printf '%s\n' "${!GREEN[@]}" | sort | paste -sd' ' -)"
+}
+
+# -- known reds (scripts/test/known_red.tsv: tier, reason, lane) -------------------------------------------------
+
+KNOWN_RED="$ROOT/scripts/test/known_red.tsv"
+
+known_red_rows() { grep -v -e '^#' -e '^$' "$KNOWN_RED"; }
+
+# known_red_reason TIER: why the tier is not run, or nothing.
+known_red_reason() { awk -F'\t' -v tier="$1" '$1 == tier {print $2; exit}' "$KNOWN_RED"; }
+
+# Every row has its three fields and names a tier the round runs; a list that cannot be read is not taken as empty.
+check_known_red() {
+    [[ -r $KNOWN_RED ]] || die "$KNOWN_RED cannot be read" 3
+    local bad known name
+    bad=$(awk -F'\t' '!/^(#|$)/ && (NF != 3 || $1 == "" || $2 == "" || $3 == "")' "$KNOWN_RED")
+    [[ -z $bad ]] || die "$KNOWN_RED: a row is not tier<TAB>reason<TAB>lane: $bad" 3
+    known=$(python3 "$ROOT/scripts/test/tiers.py" list --round) || die "reading the tier list failed" 3
+    while IFS=$'\t' read -r name _; do
+        [[ -z $name ]] || grep -qx -- "$name" <<< "$known" || die "$KNOWN_RED names an unknown tier: $name" 3
+    done < <(known_red_rows)
+}
+
+# A known red tier is recorded and not run (status 5). A pytest tier still records the ids it selects, so the partition
+# proof of the verdict holds.
+known_red_skip() {
+    local tier=$1 reason=$2 kind
+    kind=$(tier_get "$tier" kind)
+    if [[ $DRY == 1 ]]; then
+        printf '== tier %s NOT RUN: known red: %s\n' "$tier" "$reason"
+        [[ $kind != pytest ]] || excluded_collect_ids "$tier"
+        return 0
+    fi
+    tier_clean "$tier"
+    : > "$OUT/$tier.log"
+    [[ $kind != pytest ]] || excluded_collect_ids "$tier"
+    printf 'NOT RUN: known red: %s\nrc=5\n' "$reason" >> "$OUT/$tier.log"
+    printf '%s\t5\tNOT RUN: known red: %s\n' "$tier" "$reason" >> "$OUT/status.tsv"
 }
 
 # -- steps ----------------------------------------------------------------------------------------------
@@ -145,6 +205,8 @@ step_sh_pinned() {
 
 # shellcheck source=expand_value.sh
 source "$ROOT/scripts/test/lib/expand_value.sh"
+# shellcheck source=round_evidence.sh
+source "$ROOT/scripts/test/lib/round_evidence.sh"
 
 # round_image KEY: the round's local image of a release image key, named by the one table every script reads
 # (scripts/lib/image_keys.sh: namespace op-local, the key's image name, the round's tag).
@@ -318,6 +380,11 @@ tier_run() {
     CUR_DIR=$ROOT
     STEP_RESULTS=()
     TIER_RC=0
+    reason=$(known_red_reason "$tier")
+    if [[ -n $reason ]]; then
+        known_red_skip "$tier" "$reason"
+        return 0
+    fi
     if [[ $DRY == 1 ]]; then
         local needs
         reason=$(tier_excluded_reason "$tier")
@@ -344,12 +411,30 @@ tier_run() {
     local start
     start=$(date -u +%FT%TZ)
     export_tier_inputs "$tier"
-    "$fn"
+    # the acceptance run makes its work folder with mktemp: in the round's folder it is part of the evidence
+    if tier_get "$tier" paths | grep -qx scripts/release/acceptance_run.sh; then
+        mkdir -p "$OUT/tmp/$tier"
+        TMPDIR="$OUT/tmp/$tier" "$fn"
+    else
+        "$fn"
+    fi
     unset_tier_inputs
     rm -rf -- "$(nextest_extract_dir "$tier")"
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$tier.log"
     printf '%s\t%s\t%s\t%s\n' "$tier" "$TIER_RC" "$start" "$(date -u +%FT%TZ)" >> "$OUT/status.tsv"
     LAST_TIER=$tier
+    ((TIER_RC == 0)) || collect_tier_evidence "$tier"
+}
+
+# collect_tier_evidence TIER: the stacks and installs a red tier needed, saved while they still hold what happened.
+collect_tier_evidence() {
+    local tier=$1 need
+    while IFS= read -r need; do
+        case $need in
+            harness:*) evidence_collect "${need#*:}" "$tier" ;;
+            install:*) evidence_collect "inst-${need#*:}" "$tier" ;;
+        esac
+    done < <(tier_get "$tier" needs)
 }
 
 # Phase 0 builds are not tiers (they have no JUnit); they keep a log, `build-<item>.log`, and a marker
@@ -392,7 +477,14 @@ stage_run() {
         return 0
     fi
     : > "$OUT/$stage.log"
+    # a stage that takes the latest stack down, or one that failed, is the last chance to read it
+    local latest=""
+    ((${#TRACK_RECIPES[@]} == 0)) || latest=${TRACK_RECIPES[-1]}
+    [[ -n $latest && $stage == *-down ]] && evidence_collect "$latest" "$stage"
     "$fn"
+    if ((TIER_RC != 0)) && [[ $stage != *-down ]] && ((${#TRACK_RECIPES[@]} > 0)); then
+        evidence_collect "${TRACK_RECIPES[-1]}" "$stage"
+    fi
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$stage.log"
     printf '%s\t%s\n' "$stage" "$TIER_RC" >> "$OUT/status.tsv"
     LAST_TIER=$stage
@@ -416,15 +508,19 @@ register_down() {
     [[ $DRY == 1 ]] && return 0
     mkdir -p "$OUT/.down"
     printf '#!/bin/bash\nset -e\ncd %q\n%s\n' "$ROOT" "$2" > "$OUT/.down/$1.sh"
+    TRACK_RECIPES+=("$1")
 }
 
-# teardown_all: run every recipe; installs are kept while a UI stage is pending (<out>/.keep-installs).
+# teardown_all: run every recipe, its evidence saved first (green or red); installs are kept while a UI stage is
+# pending (<out>/.keep-installs), and an install named by --keep stays (<out>/.keep).
 teardown_all() {
     local file name rc=0
     for file in "$OUT"/.down/*.sh; do
         [[ -f $file ]] || continue
         name=$(basename "$file" .sh)
         [[ $name == inst-* && -e $OUT/.keep-installs ]] && continue
+        [[ -e $OUT/.keep/$name ]] && continue
+        evidence_collect "$name" teardown
         if timeout --kill-after=30 900 bash "$file" >> "$OUT/cleanup.log" 2>&1; then
             rm -f "$file" "$OUT/.up/${name#inst-}" "$OUT/.up/$name"
         else
