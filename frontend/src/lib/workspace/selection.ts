@@ -2,7 +2,8 @@
  * What the Workspace has selected, and the exact `ItemSelection` it sends
  * for a bulk write. No selection ever carries an exclusion list: a gallery
  * selection is the filter plus `image_ids`, a Clusters selection the filter
- * plus `cluster_uids`, "all matching" the filter alone.
+ * plus `cluster_uids`, "all matching" the filter alone, or with the one detector class a mixed
+ * cluster was split to.
  */
 import type { ItemFilter, ItemSelection } from '$lib/types_itemFilter';
 import type { TableRows, ViewId } from './workspaceUrl';
@@ -12,7 +13,7 @@ export type WorkspaceSelection =
   | { kind: 'items'; cropIds: string[] }
   | { kind: 'images'; imageIds: string[] }
   | { kind: 'clusters'; clusterUids: string[] }
-  | { kind: 'matching' };
+  | { kind: 'matching'; detectorClass?: string };
 
 export type SelectionKind = 'items' | 'images' | 'clusters';
 
@@ -36,7 +37,11 @@ export function toItemSelection(
     case 'clusters':
       return withFilter({ ...filter, cluster_uids: [...sel.clusterUids] });
     case 'matching':
-      return withFilter({ ...filter });
+      return withFilter(
+        sel.detectorClass === undefined
+          ? { ...filter }
+          : { ...filter, detector_class_names: [sel.detectorClass] },
+      );
   }
 }
 
