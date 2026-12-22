@@ -127,10 +127,10 @@ ROUTES: list[tuple[str, str]] = [
     (MAP_PATH, '[data-testid="map-canvas"]'),
 ]
 
-# The one global (non-project-scoped) page this tier also sweeps —
-# `/projects`, never `/p/<slug>/...`.
+# The global (non-project-scoped) pages this tier also sweeps, never under `/p/<slug>/...`.
 GLOBAL_ROUTES: list[tuple[str, str]] = [
     ('/projects', 'h1:has-text("Projects")'),
+    ('/admin/models', '[data-testid="model-catalog"]'),
 ]
 
 
@@ -277,8 +277,7 @@ def test_global_route_mounts_cleanly(
     ready_selector: str,
     screenshot_run_dir: Path,
 ) -> None:
-    """`/projects` is global, not project-scoped — navigated to directly,
-    never under `/p/<slug>/...`."""
+    """A global page is navigated to directly, never under `/p/<slug>/...`."""
     gp = guarded_page
     page = gp.page
 

@@ -235,3 +235,27 @@ describe('IngestDetectorList', () => {
     expect(target.querySelector('[data-testid="more-detectors-note"]')).toBeNull();
   });
 });
+
+describe('IngestDetectorList with a detector to add', () => {
+  const choice = () => q('[data-testid="detector-choice"]') as HTMLSelectElement;
+
+  it('has it chosen already, and adds it on Add detector only', () => {
+    const c = render({ preselect: 'text_det' });
+    expect(choice().value).toBe('text_det');
+    expect(c.onadd).not.toHaveBeenCalled();
+    q('[data-testid="detector-add-button"]')!.click();
+    expect(c.onadd).toHaveBeenCalledWith('text_det');
+  });
+
+  it('chooses nothing when the list already has it', () => {
+    render({ preselect: 'face_det' });
+    expect(choice().value).toBe('');
+    expect(q('[data-testid="detector-not-offered"]')).toBeNull();
+  });
+
+  it('says so when this project is not offered it', () => {
+    render({ preselect: 'gone_det' });
+    expect(choice().value).toBe('');
+    expect(q('[data-testid="detector-not-offered"]')!.textContent).toContain('gone_det');
+  });
+});

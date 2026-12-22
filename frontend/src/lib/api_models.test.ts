@@ -7,8 +7,6 @@ import { ApiError, apiErrorText } from '$lib/api_errors';
 import {
   deleteServedModel,
   getExportTask,
-  listExportTasks,
-  listServedModels,
   loadServedModel,
   unloadServedModel,
   uploadDetector,
@@ -70,15 +68,6 @@ describe('the model calls', () => {
     const sent = capture({ task_id: 'a/b' });
     await getExportTask('a/b');
     expect(sent().url).toBe('/models/export/a%2Fb');
-  });
-
-  it('lists the tasks and the models', async () => {
-    const sent = capture([]);
-    await listExportTasks();
-    expect(sent().url).toBe('/models/exports');
-    const sent2 = capture({ models: [] });
-    await listServedModels();
-    expect(sent2().url).toBe('/models/');
   });
 
   it('loads, unloads and deletes by name', async () => {

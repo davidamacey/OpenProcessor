@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Models** (Settings, Administration; it replaces the "Add a detector" page) lists every model of the server with what it is for, the stages that use it, its state and card memory, and a switch that turns it on or off, beside a bar of the card's memory. A model that cannot be turned off says why. **Add a detector** is a button on the same screen, and an uploaded or trained detector has **Use in processing**, which opens the ingest profile of the chosen library or project with that detector picked.
 - Albums in your own order can select all, select a Shift range and use the favorite, trash and flag keys.
 - Reconnecting a CalDAV calendar fills in the server and user name, and the person picker can be searched.
 - The Jobs page shows how many videos are waiting to be analyzed and about how long is left.

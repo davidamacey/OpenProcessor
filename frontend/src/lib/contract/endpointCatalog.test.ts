@@ -159,11 +159,11 @@ const PROJECT_PREFIX_SCANNED_FILES = [
 ] as const;
 
 /** Every file that composes a backend URL through `${coreApi()}`: the core routes at the origin
- *  root, outside the curation prefix (the `/models` family of the Add a detector page). They are
+ *  root, outside the curation prefix (the `/models` family of the Models screen). They are
  *  resolved against `contracts/openapi/core.json`, and the edge must proxy them
  *  (`nginxEdge.test.ts`, `tests/test_nginx_not_served_namespaces.py`). */
 const CORE_MARKER = '${coreApi()}';
-const CORE_SCANNED_FILES = ['lib/api_models.ts'] as const;
+const CORE_SCANNED_FILES = ['lib/api_models.ts', 'lib/models/modelCatalog.ts'] as const;
 
 type Scope = 'scoped' | 'global' | 'core';
 

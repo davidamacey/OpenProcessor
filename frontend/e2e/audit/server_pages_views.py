@@ -1,5 +1,5 @@
 """Views of the pages the administrator and a project's owner open from the settings area and from an
-email: Add a detector (`/admin/models`), Server settings, Remote access, a project's Features, and
+email: Models (`/admin/models`), Server settings, Remote access, a project's Features, and
 the page of an email's "stop these emails" link. Each runs on the stub of the test that checks it
 (`stubbed/test_admin_add_detector.py`, `test_admin_server_settings.py`,
 `test_account_sharing_screens.py`) or on a served answer built here from the contract's shape.
@@ -77,14 +77,14 @@ def build() -> list[Any]:
             State('failed', held(serve, reads, fail=True), failed, expects_failures=True),
         )
 
-    # -- Add a detector --------------------------------------------------------------------
+    # -- Models ----------------------------------------------------------------------------
 
     def detectors(stub: Any) -> None:
         detector._serve(stub, detector._task())
 
     def models_unreadable(stub: Any) -> None:
         detector._serve(stub, detector._task())
-        stub.on('GET', r'/models/$', (500, {'detail': 'The models could not be read.'}))
+        stub.on('GET', r'/models/catalog$', (500, {'detail': 'The models could not be read.'}))
 
     def uploads_off(stub: Any) -> None:
         detector._serve(stub, detector._task())
@@ -106,9 +106,9 @@ def build() -> list[Any]:
             ),
         )
 
-    detector_states = (
-        State('full', detectors, '[data-testid=model-row-plates]'),
-        State('uploads-off', uploads_off, '[data-testid=detector-off]'),
+    model_states = (
+        State('full', detectors, '[data-testid=model-catalog]'),
+        State('uploads-off', uploads_off, '[data-testid=add-detector-open]'),
         State('failed', models_unreadable, ERROR, expects_failures=True),
     )
 
@@ -169,7 +169,7 @@ def build() -> list[Any]:
     )
 
     return [
-        View('admin-models', '/admin/models', detector_states),
+        View('admin-models', '/admin/models', model_states),
         View('admin-settings', '/admin/settings', settings_states),
         View('admin-remote-access', '/admin/remote-access', remote_states),
         View('project-features', '/p/default/settings/features', features_states),

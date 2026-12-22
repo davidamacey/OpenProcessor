@@ -12,20 +12,22 @@ room it needs, is on [Models and GPU memory](./models.mdx).
 
 ## Add it
 
-1. Open **Settings, Administration, Add a detector**.
-2. Pick the `.pt` file (or the `.onnx` of an Ultralytics export), type a name, keep the batch size default
+1. Open **Settings, Administration, Models** and press **Add a detector**.
+2. Pick the `.pt` file (or the `.onnx` of an Ultralytics export), type a name and what the detector is for,
    and upload.
 3. The page follows the job through checking, converting and loading, and shows each refusal in the server's
    words. A refused file leaves nothing behind.
-4. The finished model is listed with its class names, with Load, Unload and Delete.
+4. The finished model is listed under **Your detectors** with its class names, a switch to turn it off,
+   Load or Unload, Delete and **Use in processing**.
 
 The upload needs the `model-export-worker` service, which runs on every install. If it is stopped the page says
 so and names the start command. A file over 500 MB is refused with a 413 before it is read.
 
 ## Use it in a project or in the library
 
-- **Photos, in a project:** open the project's **Settings, Ingest policy**, edit an ingest profile and add the
-  detector to its list. Activate the profile; the next ingest proposes the detector's classes by name. See
+- **Photos, in a project:** press **Use in processing** on the model's row and pick the project (or open the
+  project's **Settings, Ingest policy** and edit an ingest profile). Add the detector to the profile's list,
+  save and activate it; the next ingest proposes the detector's classes by name. See
   [Ingest profiles](./ingest-profiles.mdx).
 - **Photos, in the library:** the same page in the library's own settings (**Settings, Ingest policy**). The
   info panel then lists the classes, the search class filter finds photos by a class name, and Show objects opens

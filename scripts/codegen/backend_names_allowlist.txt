@@ -206,8 +206,7 @@ frontend/src/lib/components/PromoteModal.test.ts	-	pending: T2
 frontend/src/lib/components/bakeoff/ModelPicker.svelte	-	pending: T2
 frontend/src/lib/components/detector/IngestDetectorList.test.ts	-	pending: T2
 frontend/src/lib/components/detector/IngestProfilePicker.test.ts	-	pending: T2
-frontend/src/lib/components/models/AddDetectorPage.svelte	-	pending: T2
-frontend/src/lib/components/models/AddDetectorPage.test.ts	-	pending: T2
+frontend/src/lib/components/models/AddDetectorForm.test.ts	-	pending: T2
 frontend/src/lib/components/settings/SystemStatus.test.ts	-	pending: T2
 frontend/src/lib/components/shell/TopNav.test.ts	-	pending: T2
 frontend/src/lib/components/train/PastRunsTable.svelte	-	pending: T2
@@ -236,6 +235,7 @@ frontend/src/lib/types_models.ts	-	pending: T2
 frontend/src/lib/types_profiles.ts	-	pending: T2
 frontend/src/lib/types_projects.ts	-	pending: T2
 frontend/src/lib/types_train.ts	-	pending: T2
+frontend/src/routes/admin/models/modelsPage.test.ts	-	pending: T2
 frontend/src/routes/p/[project]/models/+page.svelte	-	pending: T2
 frontend/src/routes/p/[project]/models/modelStatus.test.ts	-	pending: T2
 frontend/src/routes/p/[project]/models/modelsSharing.test.ts	-	pending: T2

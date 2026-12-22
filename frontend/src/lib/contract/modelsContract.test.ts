@@ -162,7 +162,7 @@ describe('types_models.ts matches the vendored OpenAPI', () => {
   });
 });
 
-// -- the detector upload and model list types, pinned to the core contract ----------------------
+// -- the detector upload, load and delete types, pinned to the core contract -------------------
 
 const coreSchemas = (coreSpec as { components: { schemas: Record<string, Schema> } })
   .components.schemas;
@@ -202,29 +202,6 @@ const CORE_CASES: [string, string[]][] = [
       export_duration_seconds: true,
       step_times: true,
     } satisfies Record<keyof M.ExportTaskStatus, true>),
-  ],
-  [
-    'ModelInfo',
-    keys({
-      name: true,
-      status: true,
-      backend: true,
-      has_labels: true,
-      input_shape: true,
-      max_batch_size: true,
-      num_classes: true,
-      versions: true,
-    } satisfies Record<keyof M.ModelListEntry, true>),
-  ],
-  [
-    'ModelListResponse',
-    keys({
-      models: true,
-      total: true,
-      triton_status: true,
-      notes: true,
-      usage_instructions: true,
-    } satisfies Record<keyof M.ModelListResponse, true>),
   ],
   [
     'ModelLoadResponse',
