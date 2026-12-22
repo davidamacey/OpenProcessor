@@ -186,8 +186,8 @@ the source weights) are large and the same for every install. Name one folder on
 one copy: the hub cache goes to `DIR/huggingface`, the vLLM cache to `DIR/vllm` and the weights to
 `DIR/pytorch_models`. The engine builds keep their work there too: `DIR/tensorrt_timing` (TensorRT timing
 caches), `DIR/prepared` (the prepared ONNX graphs and their FP16 copies) and `DIR/engines` (the built engines, which a
-later repair or reinstall on the same card and toolchain checks and reuses instead of building; nothing prunes
-them, so delete the folder to get the disk back). With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
+later repair or reinstall on the same card and toolchain checks and reuses instead of building). Nothing prunes
+`DIR/prepared` or `DIR/engines`: delete them while no engine build is running to get the disk back. With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
 What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model, with the engines the install serves) and the data (`./data`). Every downloaded model has a pinned revision (a
 commit, never a branch; the VLM catalog column is `revision`), so two installs get the same bytes. When
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
