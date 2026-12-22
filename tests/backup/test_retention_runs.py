@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from src.clients.restic import ResticClient, ResticRepo
+from src.db.repos.backup_run_rows import RunRows
 from src.db.repos.backup_targets import TargetRow
 from src.services.backup import retention
 from tests._fake_args import fake_as
@@ -25,6 +26,7 @@ class Repo:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.snapshots: list[dict[str, Any]] = []
+        self.run_ids: dict[str, uuid.UUID] = {}
         (root / 'password').write_text('pw\n', encoding='utf-8')
         self.client = ResticClient(
             ResticRepo(str(root), root / 'password', root / 'cache'), binary=str(FAKE)
@@ -61,7 +63,16 @@ class Repo:
             made['marker'] = self._add(
                 run_id, start + dt.timedelta(minutes=3), 'failed', f'/scratch/failed-{run_id}'
             )
+        self.run_ids[made['db']] = run_id
         return made
+
+    def id_of(self, made: dict[str, Any]) -> uuid.UUID:
+        return self.run_ids[made['db']]
+
+    def step_clock_back(self, made: dict[str, Any]) -> None:
+        """The last pass of a run stamped before its dump, as when the host's clock is set back inside it."""
+        [last] = [s for s in self.snapshots if s['id'] == made['last']]
+        last['time'] = '2026-11-30T00:00:00+00:00'
 
     def save(self) -> None:
         state = {
@@ -77,14 +88,21 @@ class Repo:
         return {s['id'] for s in self.state()['snapshots']}
 
 
-def prune(repo: Repo, *, keep_daily: int = 2, **over: Any) -> None:
+def prune(
+    repo: Repo,
+    *,
+    keep_daily: int = 2,
+    good: set[uuid.UUID] | None = None,
+    failed: set[uuid.UUID] | None = None,
+) -> None:
     async def reconcile(_client: Any, _target_key: int) -> Any:
         return SimpleNamespace(added=0, forgotten=0)
 
     target = SimpleNamespace(target_key=1, keep_daily=keep_daily, keep_weekly=0, keep_monthly=0)
     repo.save()
+    rows = RunRows(frozenset(good or ()), frozenset(failed or ()))
     asyncio.run(
-        retention.prune(fake_as(TargetRow, target), repo.client, reconcile=reconcile, **over)
+        retention.prune(fake_as(TargetRow, target), repo.client, rows=rows, reconcile=reconcile)
     )
 
 
@@ -100,13 +118,33 @@ def test_a_later_failed_run_does_not_push_the_days_good_backup_out(tmp_path: Pat
     assert repo.ids() == of(good)
 
 
-def test_a_failed_run_without_a_marker_is_removed_by_the_dump_its_row_records(
+def test_a_failed_run_without_a_marker_is_removed_because_its_row_says_so(
     tmp_path: Path,
 ) -> None:
     repo = Repo(tmp_path)
     good = repo.run(1, 3)
     unmarked = repo.run(1, 10)
-    prune(repo, failed_dumps=frozenset({unmarked['db'][:8]}))
+    prune(repo, failed={repo.id_of(unmarked)})
+    assert repo.ids() == of(good)
+
+
+def test_a_run_its_row_says_succeeded_is_never_removed_as_no_restore_point(
+    tmp_path: Path,
+) -> None:
+    repo = Repo(tmp_path)
+    only = repo.run(1)
+    repo.step_clock_back(only)
+    prune(repo, good={repo.id_of(only)})
+    assert repo.ids() == of(only)
+
+
+def test_a_killed_run_its_row_says_failed_does_not_take_the_days_good_backups_place(
+    tmp_path: Path,
+) -> None:
+    repo = Repo(tmp_path)
+    good = repo.run(1, 3)
+    killed = repo.run(1, 10)
+    prune(repo, failed={repo.id_of(killed)})
     assert repo.ids() == of(good)
 
 

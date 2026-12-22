@@ -12,7 +12,7 @@ start 40 minutes later every night.
 The tick (``services/periodic/backup.py``) starts, per enabled target and in this order: the check of a backup
 nobody checked, the periodic restore check, the prune of a backup that is not yet thinned, and a due backup. A
 follow-up is started by the tick, never by the job before it: a job that starts another kind of its own
-exclusive group gets ``job_busy`` (``src/services/jobs/service.py``). Each key carries the slot, or the run id (and for a check the day), so
+exclusive group gets ``job_busy`` (``src/services/jobs/service.py``). Each key carries the slot, or the run id and the day (so a failed follow-up is started again), so
 a tick delivered twice starts one job.
 
 Everything here but :func:`read_plan` is pure: no database, no clock (``now`` is an argument).
@@ -173,7 +173,11 @@ def plan_starts(targets: list[TargetRow], facts: Facts, now: dt.datetime) -> lis
             and (prune is None or success.finished_at > prune.started_at)
         ):
             follow_ups.append(
-                Start(KIND_PRUNE, f'{KIND_PRUNE}:{target.name}:{success.run_id}', wire)
+                Start(
+                    KIND_PRUNE,
+                    f'{KIND_PRUNE}:{target.name}:{success.run_id}:{now.date().isoformat()}',
+                    wire,
+                )
             )
         slot = due_slot(target, success, now)
         if slot is not None:

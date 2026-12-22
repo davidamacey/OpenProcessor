@@ -228,6 +228,18 @@ def test_a_check_that_could_not_run_is_started_again_the_next_day() -> None:
     assert key(at(1, 5)) != key(at(2, 0, 10))
 
 
+def test_a_prune_that_failed_is_started_again_the_next_day() -> None:
+    done = run(at(1, 3, 5), verified=at(1, 4))
+
+    def key(now: dt.datetime) -> str:
+        starts = schedule.plan_starts([target()], facts(success={1: done}, verified={1: done}), now)
+        (found,) = [s.key for s in starts if s.kind == 'backup_prune']
+        return found
+
+    assert key(at(1, 5)) == key(at(1, 23, 50))
+    assert key(at(1, 5)) != key(at(2, 0, 10))
+
+
 def test_no_prune_when_the_last_prune_is_newer_than_the_last_backup() -> None:
     done = run(at(1, 3, 5), verified=at(1, 4))
     pruned = run(at(1, 4, 30))

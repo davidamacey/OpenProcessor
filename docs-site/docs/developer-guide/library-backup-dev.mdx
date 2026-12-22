@@ -65,7 +65,8 @@ killed has no marker.
 
 Retention thins whole runs, because a run's file passes have paths of their own and grouping by paths never
 thins them. The prune removes, in order: the snapshots of runs that are no restore point (marked `failed`,
-stopped before their last pass, or recorded on a failed row), so they never take a good run's place; then
+stopped before their last pass, or failed by their row), never a run whose row says succeeded or partial, so a
+failed run never takes a good run's place; then
 `restic forget --tag db --group-by host --keep-*` picks the dumps to keep; then every other snapshot of a removed
 dump's run goes by id; then `restic prune --max-unused 0` deletes the data, so erased files do not stay in the
 repository's unused space (restic [Removing backup snapshots](https://restic.readthedocs.io/en/stable/060_forget.html)).

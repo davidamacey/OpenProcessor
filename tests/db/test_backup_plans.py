@@ -20,7 +20,7 @@ from _library9_frame import named, planner_frame, seed_planner, seeded_registry
 from _site_plan import explain_sql
 from fixtures.seed_cache import Seed
 
-from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
+from src.db.repos import backup_run_rows, backup_runs as runs_repo, backup_targets as targets_repo
 
 
 pytestmark = pytest.mark.db
@@ -246,10 +246,10 @@ def test_r15_the_newest_prune_of_each_target_uses_the_target_index(planner) -> N
     assert 'Seq Scan on backup_runs' not in plan, plan
 
 
-def test_r16_the_dumps_of_failed_runs_are_found_through_the_target_index(planner) -> None:
+def test_r16_how_a_targets_runs_ended_is_read_through_the_target_index(planner) -> None:
     conn, _params = planner
     plan = explain_sql(
-        conn, runs_repo.R16_FAILED_DUMPS_SQL.text, {'target_key': _first_target_key(conn)}
+        conn, backup_run_rows.R16_RUN_ROWS_SQL.text, {'target_key': _first_target_key(conn)}
     )
     assert 'ix_backup_runs_target' in plan, plan
     assert 'Seq Scan on backup_runs' not in plan, plan

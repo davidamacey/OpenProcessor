@@ -396,20 +396,6 @@ async def last_prunes(session: AsyncSession) -> dict[int, RunRow]:
     return await _per_target(session, R15_LAST_PRUNE_SQL)
 
 
-R16_FAILED_DUMPS_SQL: Final = text(
-    "SELECT db_snapshot FROM backup_runs WHERE target_key = :target_key AND kind = 'backup' "
-    "AND status = 'failed' AND db_snapshot IS NOT NULL AND forgotten_at IS NULL"
-)
-"""R16, the dumps that rows of a target's failed runs record and the repository may still hold
-(``ix_backup_runs_target``): the prune removes them."""
-
-
-async def failed_dumps(session: AsyncSession, target_key: int) -> frozenset[str]:
-    """R16."""
-    rows = await session.execute(R16_FAILED_DUMPS_SQL, {'target_key': target_key})
-    return frozenset(rows.scalars())
-
-
 async def insert_prune_running(
     session: AsyncSession, run_id: uuid.UUID, target_key: int, job_id: uuid.UUID | None
 ) -> None:
