@@ -162,7 +162,7 @@
     {/if}
     {#if pending || noPoster !== null}
       <span
-        class="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-fg-2"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-1 px-1 pt-1 pb-7 text-fg-2"
         data-testid="tile-pending"
       >
         <Icon name="video" size={28} class="shrink-0" />

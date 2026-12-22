@@ -155,7 +155,7 @@
             />
           {:else}
             <span
-              class="absolute inset-0 flex flex-col items-center justify-center gap-1 p-2 text-fg-2"
+              class="absolute inset-0 flex flex-col items-center justify-center gap-1 px-1 pt-1 pb-7 text-fg-2"
               role="img"
               aria-label="{photo.alt}. {photo.analysis_words}"
             >

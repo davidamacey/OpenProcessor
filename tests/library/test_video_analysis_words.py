@@ -137,7 +137,7 @@ def test_a_video_tile_says_why_it_has_no_poster_and_a_photo_or_an_analysed_video
     assert (
         _analysis_words(tile(analysis_state='failed'), analysing_on=True) == 'Could not be analyzed'
     )
-    assert _analysis_words(tile(), analysing_on=False) == 'No preview: videos are not analyzed'
+    assert _analysis_words(tile(), analysing_on=False) == 'No preview: not analyzed'
     analysed = {'analysed': True, 'analysis_state': 'done'}
     assert _analysis_words(tile(**analysed, has_poster=True), analysing_on=True) is None
     assert _analysis_words(tile(media_kind='photo'), analysing_on=True) is None
