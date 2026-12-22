@@ -9,6 +9,7 @@ captured and explained as the application role (``_site_plan``), and no plan may
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -209,7 +210,10 @@ async def test_who_uses_a_model_is_one_statement_that_never_scans_the_documents(
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        plan = plan_of_call(conn, lambda s: model_usage.model_users(s, limit_per_model=20))
+        # plan_of_call runs an event loop of its own
+        plan = await asyncio.to_thread(
+            plan_of_call, conn, lambda s: model_usage.model_users(s, limit_per_model=20)
+        )
     assert_plan(
         plan,
         ('pk_config_revisions',),
