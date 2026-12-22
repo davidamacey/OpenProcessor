@@ -90,7 +90,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return w.installed
 
     async def make_plan(_s: Any) -> passes.Plan:
-        return passes.Plan(passes.LIBRARY_PLATE_PROFILE, fake_region_text_rules(object()), 1, 2)
+        return passes.Plan(
+            passes.LIBRARY_PLATE_PROFILE, fake_region_text_rules(object()), 1, 2, frozenset()
+        )
 
     async def stage_on(_s: Any, _p: Any, kind: str, stage: str) -> bool:
         assert (kind, stage) == ('library', 'plates')

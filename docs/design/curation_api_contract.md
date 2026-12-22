@@ -2595,6 +2595,12 @@ Deployment-wide, administrators only. Wire models: `src/schemas/model_catalog.py
   `model_name`, `POST /models/{model_name}/load`, `POST /models/{model_name}/test`, and the activation of an
   ingest or region profile that runs it (`force` does not bypass it). The promoted-model reload, and what a
   GPU claim puts back, skip a model that is off.
+- So is a call whose work needs one: `/faces/*`, `/ocr/*`, `/embed/*`, `/analyze`, the picture, face,
+  object, text and library searches, and a reprocess scope (`embed`, `faces`, `expressions`, `ocr`, `pose`)
+  whose stage is off, both when the run is planned (the auto-label embed stage with it) and when its job
+  starts. A scan or a video job leaves the stage out instead.
+- The video default detector (`OP_VIDEO_OBJECT_MODEL`) is locked on like the photo default; any other
+  detector that is off is not offered for video.
 - `503 model_memory_full` carries `needed_mib` and `free_mib` (each absent when the engine does not say) and
   `resident[]` (absent when the engine cannot be asked): each loaded model with `name`, `mib` (`null` when
   unknown), `model_set`, `evictable` and `held_by`, which is `in_callers_list` (a model of the refused call

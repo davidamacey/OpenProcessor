@@ -59,6 +59,7 @@ from src.services.curation.semantic_search_run import (
 )
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.embedding_spaces.text_towers import text_tower_for
+from src.services.models import residency
 from src.services.rejections import rejection
 from src.utils.search_timing import search_span
 
@@ -189,6 +190,8 @@ async def text_vectors(
     for space in spaces:
         tower = text_tower_for(space, pe_encoder)
         by_model.setdefault(tower.text_model, (tower, []))[1].append(space)
+
+    residency.refuse_off(by_model, await residency.turned_off())
 
     loop = asyncio.get_running_loop()
     vectors: dict[str, QueryVector] = {}

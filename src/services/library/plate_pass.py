@@ -107,7 +107,7 @@ class Plan:
     rules: RegionTextRules
     boxes_analyser: int
     read_analyser: int
-    off: frozenset[str] = frozenset()
+    off: frozenset[str]
     """The models turned off when the job began."""
 
 

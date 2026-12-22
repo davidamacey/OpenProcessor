@@ -103,7 +103,7 @@ class ReadPlan:
     profile: DetectionProfile
     rules: RegionTextRules
     analyser: int
-    off: frozenset[str] = frozenset()
+    off: frozenset[str]
     """The models turned off when the job began."""
 
 

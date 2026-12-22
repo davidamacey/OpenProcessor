@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.model_sets import EncoderFamily
     from src.domain.processing_choice import ChoiceKind, ProcessingStage
     from src.domain.stage_choice import Switch
     from src.services.library.settings import LibraryValues
@@ -97,10 +98,14 @@ async def switches(
     return Switches(allowed, frozenset(on), off)
 
 
+async def vector_encoder() -> EncoderFamily:
+    """The encoder the bound project's vectors are made with; opens its own session."""
+    encoder = await project_encoder()
+    return install_encoder().key if encoder is None else encoder.key
+
+
 async def stages_turned_off() -> frozenset[ProcessingStage]:
     """The stages a turned-off model takes away from the bound project, under the encoder of its vectors. For a
     reader that holds no library settings; reads the server settings and opens its own session for the encoder."""
     settings = await server_settings_store.current()
-    encoder = await project_encoder()
-    key = install_encoder().key if encoder is None else encoder.key
-    return model_sets.stages_off(settings.models.turned_off, encoder=key)
+    return model_sets.stages_off(settings.models.turned_off, encoder=await vector_encoder())

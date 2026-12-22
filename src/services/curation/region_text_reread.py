@@ -64,6 +64,7 @@ from src.services.detection.region_text_read import (
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 from src.services.jobs.bound import bound_job_project
+from src.services.models import residency
 from src.services.models.job_pool import triton_pool_for_job
 from src.services.record.apply import apply
 from src.services.record.context import active_region_profile, fold_context
@@ -111,7 +112,7 @@ class _Plan:
     where: FilterSql
     reader: str
     version: str
-    off: frozenset[str] = frozenset()
+    off: frozenset[str]
     """The models turned off when the job began."""
 
 
@@ -146,7 +147,14 @@ async def _plan_of(ctx: JobContext, project: uuid.UUID, item_filter: ItemFilter)
             return None
         where = await filter_where(session, project, item_filter)
     reader = ocr_reader(profile)
-    return _Plan(profile, region_text_rules(profile), where, reader.name, reader.version)
+    return _Plan(
+        profile,
+        region_text_rules(profile),
+        where,
+        reader.name,
+        reader.version,
+        off=await residency.turned_off(),
+    )
 
 
 async def _open_or_resume(

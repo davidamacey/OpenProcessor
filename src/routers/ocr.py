@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
-from src.core.exceptions import EngineUnavailableError
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.routers._errors import server_error
 from src.schemas.detection import ImageMetadata
 from src.services import engine_inference
@@ -220,7 +220,7 @@ async def ocr_predict(
 
     except HTTPException:
         raise
-    except (EngineUnavailableError, RetryExhaustedError, UpstreamError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'OCR failed for {filename}: {e}')

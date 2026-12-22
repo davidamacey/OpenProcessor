@@ -27,7 +27,7 @@ from src.schemas.embed import (
     TextEmbeddingResponse,
 )
 from src.services import engine_inference
-from src.services.inference import InferenceService
+from src.services.inference import InferenceService, refuse_text_model_off
 from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
@@ -121,6 +121,7 @@ async def embed_text(
         raise HTTPException(status_code=400, detail='Text cannot be empty')
 
     try:
+        await refuse_text_model_off()
         embedding = await run_in_threadpool(service.encode_text, text, use_cache=use_cache)
         embedding_norm = float(np.linalg.norm(embedding))
 

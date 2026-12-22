@@ -14,6 +14,7 @@ import numpy as np
 
 from src.config import get_settings
 from src.config.frame_engine import frame_engine_url
+from src.config.settings import TritonModelConfig
 from src.services.clip_text_encoder import clip_text_encoder
 from src.services.core_encoder import install_encoder
 from src.services.models import residency
@@ -77,3 +78,17 @@ class InferenceService:
             cache.set(cache_key, embedding)
         result: np.ndarray = embedding
         return result
+
+
+async def refuse_text_model_off() -> None:
+    """Before :meth:`InferenceService.encode_text` is called for a person.
+
+    Raises:
+        RequestRejectedError: 409 ``model_disabled``, the core encoder's text tower is turned off.
+    """
+    model = (
+        TritonModelConfig.PE_TEXT_MODEL
+        if install_encoder().key == 'pe'
+        else TritonModelConfig.CLIP_TEXT_MODEL
+    )
+    residency.refuse_off([model], await residency.turned_off())

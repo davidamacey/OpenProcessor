@@ -57,7 +57,7 @@ async def text_encoder(space: ResolvedSpace) -> AsyncIterator[TextEncoding]:
 
     Raises:
         EmbeddingSpaceError: the space needs a text model this deployment cannot encode.
-        TextModelNotReadyError: Triton's text model does not answer yet.
+        TextModelNotReadyError: the text model is turned off or does not answer yet.
     """
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     try:
@@ -65,6 +65,9 @@ async def text_encoder(space: ResolvedSpace) -> AsyncIterator[TextEncoding]:
             space,
             PEEncoder(triton_pool=pool, make_room=residency.make_room_sync(frame_engine_url())),
         )
+        if encoder.text_model in await residency.turned_off():
+            msg = f'the text model {encoder.text_model} is turned off'
+            raise TextModelNotReadyError(msg)
         if not await asyncio.to_thread(encoder.ensure_text_ready):
             msg = f'the text model {encoder.text_model} is not ready'
             raise TextModelNotReadyError(msg)

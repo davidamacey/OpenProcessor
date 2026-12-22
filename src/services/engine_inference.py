@@ -67,13 +67,12 @@ from src.services.curation.raw_preview import (
     full_decode,
     is_raw_candidate_file,
 )
+from src.services.engine_conditions import condition_ids
 from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
 from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
-from src.utils import class_names
 from src.utils.affine import format_detections_from_triton, inverse_letterbox_coords
-from src.utils.class_names import normalize_class_name
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -254,7 +253,7 @@ def engine_plan(
     the core routes' when ``None``; ``crop_embed`` overrides the crop spec (the search by picture
     passes the bound project's); ``pose`` is the key-point model of the ``pose`` branch
     (:func:`pose_spec`); ``if_detected`` maps a conditional branch to the detector class ids it waits
-    for (:func:`condition_ids`).
+    for (:func:`~src.services.engine_conditions.condition_ids`).
 
     Raises:
         ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
@@ -555,6 +554,15 @@ async def run(
     return Engine(answer, width, height)
 
 
+async def run_for_person(
+    photo: Photo, plan: wire.EnginePlan, boxes: np.ndarray | None = None
+) -> Engine:
+    """A :func:`run` a person waits on: refused (409 ``model_disabled``) before anything loads when a model of
+    ``plan`` is turned off. A worker's calls are gated by its job's stages instead."""
+    residency.refuse_off(plan_models(plan), await residency.turned_off())
+    return await run(photo, plan, boxes, deadline_s=REQUEST_DEADLINE_S)
+
+
 # --- the products ------------------------------------------------------------------------------
 
 
@@ -707,7 +715,7 @@ async def detect(
     own). The engine applies them; the rows that come back are the answer."""
     model = model_name or TritonModelConfig.YOLO_MODEL
     plan = engine_plan(['detect'], detector=await detector_spec(model, suppression))
-    eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
+    eng = await run_for_person(data, plan)
     return build_response(detections(eng, model), (eng.height, eng.width), model)
 
 
@@ -732,7 +740,7 @@ async def detect_faces(
     branches: list[Branch] = ['faces', 'face_embed'] if embed else ['faces']
     try:
         plan = engine_plan(branches, face_confidence=confidence, face_regions=regions)
-        eng = await run(data, plan, deadline_s=REQUEST_DEADLINE_S)
+        eng = await run_for_person(data, plan)
     except ImageRejectedError as exc:
         raise RequestRejectedError(400, 'Failed to decode image') from exc
     result = face_result(eng, embedded=embed, regions=len(regions))
@@ -770,7 +778,7 @@ async def encode_image(data: Photo, *, use_cache: bool = True) -> np.ndarray:
         cached = cache.get(key)
         if cached is not None:
             return cached
-    eng = await run(data, engine_plan(['embed_frame']), deadline_s=REQUEST_DEADLINE_S)
+    eng = await run_for_person(data, engine_plan(['embed_frame']))
     vector = frame_vector(eng)
     if key is not None:
         cache.set(key, vector)
@@ -780,9 +788,7 @@ async def encode_image(data: Photo, *, use_cache: bool = True) -> np.ndarray:
 async def embed_boxes(data: Photo, boxes: Sequence[Sequence[float]]) -> np.ndarray:
     """``/embed/boxes``: one crop vector per normalized box, in order."""
     rows = np.asarray(boxes, np.float64).reshape(-1, 4)
-    eng = await run(
-        data, engine_plan(['embed_crops'], has_boxes=True), rows, deadline_s=REQUEST_DEADLINE_S
-    )
+    eng = await run_for_person(data, engine_plan(['embed_crops'], has_boxes=True), rows)
     vectors = crop_vectors(eng)
     if len(vectors) != len(rows):
         raise UpstreamError('frame_engine', 'embed_crops_failed')
@@ -800,7 +806,7 @@ async def extract_text(
     ``error`` result of kind ``input`` (the route's 422), a failed text branch one of kind
     ``inference`` (502); an engine that cannot be reached raises (503)."""
     try:
-        eng = await run(data, engine_plan(['ocr']), deadline_s=REQUEST_DEADLINE_S)
+        eng = await run_for_person(data, engine_plan(['ocr']))
         return ocr_result(
             eng,
             filter_by_score=filter_by_score,
@@ -811,37 +817,6 @@ async def extract_text(
         return ocr_failure_result(str(exc), 'input')
     except UpstreamError:
         return ocr_failure_result('OCR inference failed', 'inference')
-
-
-class UnknownClassError(ValueError):
-    """An ``if_detected`` class name the detector has no label for (a 422 ``unknown_class``)."""
-
-    def __init__(self, name: str) -> None:
-        self.name = name
-        super().__init__(f'unknown_class: {name}')
-
-
-def condition_ids(
-    model: str, if_detected: Mapping[Branch, tuple[str, ...]]
-) -> dict[str, tuple[int, ...]]:
-    """The class ids of ``model`` that each ``if_detected`` condition names: class identity is the
-    name (:func:`normalize_class_name`), every id carrying a name counts.
-
-    Raises:
-        UnknownClassError: a name the detector has no label for.
-    """
-    ids_of: dict[str, list[int]] = {}
-    for class_id, label in class_names.get_class_names(model).items():
-        ids_of.setdefault(normalize_class_name(label), []).append(class_id)
-    out: dict[str, tuple[int, ...]] = {}
-    for branch, names in if_detected.items():
-        ids: set[int] = set()
-        for name in names:
-            if name not in ids_of:
-                raise UnknownClassError(name)
-            ids.update(ids_of[name])
-        out[branch] = tuple(sorted(ids))
-    return out
 
 
 async def check_plan(route: RouteKey, requested: PlanRequest | None) -> ResolvedPlan:
@@ -941,7 +916,7 @@ async def core_products(
         else None,
     )
     started = time.perf_counter()
-    eng = await run(photo, plan, deadline_s=REQUEST_DEADLINE_S)
+    eng = await run_for_person(photo, plan)
     engine_ms = (time.perf_counter() - started) * 1000
     failed: dict[str, str] = {}
     skipped = {branch for branch in resolved.branches if eng.not_run(branch)}

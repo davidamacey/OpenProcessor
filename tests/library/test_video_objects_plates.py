@@ -180,7 +180,9 @@ def _counts() -> dict[str, int]:
 def _plan() -> plates.ReadPlan:
     from src.config.library_plates import LIBRARY_PLATE_PROFILE
 
-    return plates.ReadPlan(LIBRARY_PLATE_PROFILE, fake_region_text_rules(object()), ANALYSER)
+    return plates.ReadPlan(
+        LIBRARY_PLATE_PROFILE, fake_region_text_rules(object()), ANALYSER, frozenset()
+    )
 
 
 async def _run(

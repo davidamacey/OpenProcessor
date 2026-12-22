@@ -28,6 +28,7 @@ from src.services.detection.region_text_read import PairReading
 from src.services.models.job_pool import TRITON_CLIENT
 from src.tasks.runtime.context import JobResult, Paused, Yield
 from tests._fake_args import fake_job_context, fake_session
+from tests._server_settings_fake import serve_models_off
 
 
 PROJECT = uuid.uuid4()
@@ -132,6 +133,7 @@ class _World:
     finished: list[dict[str, int]] = field(default_factory=list)
     pool_seen: list[object] = field(default_factory=list)
     triton_seen: list[object] = field(default_factory=list)
+    off_seen: list[frozenset[str]] = field(default_factory=list)
     locked: list[list[int]] = field(default_factory=list)
     mode: str = 'any'
     profile: Any = field(
@@ -198,8 +200,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return 7
 
     async def read(
-        ocr: object, cuts: Any, region: tuple[float, ...], profile_: Any, **_: Any
+        ocr: object, cuts: Any, region: tuple[float, ...], profile_: Any, *, off: frozenset[str]
     ) -> Any:
+        w.off_seen.append(off)
         w.pool_seen.append(AppResources.frame_engine_pool)
         w.triton_seen.append(AppResources.async_triton_pool)
         w.reads.append(region)
@@ -517,3 +520,16 @@ async def test_a_single_reader_profile_still_stores_one_ocr_row(world: _World) -
     await job.run_reread_job(fake_job_context(_Ctx()))
 
     assert [r['reader'] for r in _rows(world)] == ['ocr']
+
+
+@pytest.mark.asyncio
+async def test_the_job_reads_with_the_models_that_were_off_when_it_began(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve_models_off(monkeypatch, 'plate_reader')
+    world.profile = PAIR_PROFILE
+    world.pages = [_page(_item(_box()))]
+
+    await job.run_reread_job(fake_job_context(_Ctx()))
+
+    assert world.off_seen == [frozenset({'plate_reader'})]

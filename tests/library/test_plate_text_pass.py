@@ -206,7 +206,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     return w
 
 
-PLAN = passes.Plan(PROFILE, fake_region_text_rules(object()), 11, 12)
+PLAN = passes.Plan(PROFILE, fake_region_text_rules(object()), 11, 12, frozenset())
 
 
 def _counts() -> dict[str, int]:

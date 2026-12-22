@@ -30,7 +30,7 @@ from src.schemas.analyze import (
 )
 from src.schemas.detection import ImageMetadata
 from src.services import engine_inference
-from src.services.engine_inference import UnknownClassError
+from src.services.engine_conditions import UnknownClassError
 from src.utils.affine import format_detections_from_triton
 
 
