@@ -181,6 +181,30 @@ async fn forget_device_deletes_the_device_row_of_the_named_library() {
 }
 
 #[tokio::test]
+async fn revoking_the_own_key_is_one_delete_signed_with_that_key() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    async fn end(State(seen): State<Arc<Mutex<Vec<String>>>>, headers: HeaderMap) -> StatusCode {
+        seen.lock()
+            .unwrap()
+            .push(headers["authorization"].to_str().unwrap().to_owned());
+        StatusCode::NO_CONTENT
+    }
+    let server = serve(
+        Router::new()
+            .route("/curation/auth/device/key", delete(end))
+            .with_state(Arc::clone(&seen)),
+    )
+    .await;
+
+    client_for(&server.url)
+        .revoke_own_key(&CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(*seen.lock().unwrap(), [format!("Bearer {SECRET}")]);
+}
+
+#[tokio::test]
 async fn the_server_is_asked_to_keep_the_key_only_when_the_caller_says_so() {
     let seen: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
     async fn forget(

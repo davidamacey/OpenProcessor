@@ -492,9 +492,8 @@ class AppModel(
   // region sign out
 
   /**
-   * Forget this device at the server, then here. A refusal of the key (already revoked) or an unknown device
-   * means the server has forgotten it; any other failure leaves the person signed in and says why (`force` signs
-   * out anyway).
+   * End this phone's key at the server, then forget everything here. A key the server refuses as ended is done;
+   * any other failure leaves the person signed in and says why (`force` signs out anyway).
    */
   fun signOut(force: Boolean = false) {
     scope.launch { signOutNow(force) }
@@ -503,15 +502,9 @@ class AppModel(
   private suspend fun signOutNow(force: Boolean) {
     val now = mutableState.value
     val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
-    if (!force && now.server.isNotEmpty() && now.librarySlug != null && secret != null) {
+    if (!force && now.server.isNotEmpty() && secret != null) {
       try {
-        env.directory(now.server, secret, serverPin).forgetDevice(now.librarySlug, deviceId(), false, env.newCancel())
-      } catch (error: PhoneException.Refused) {
-        // 401 and 404: the server already forgot this device or the key; anything else stays signed in
-        if (error.status.toInt() !in FORGOTTEN_STATUSES) {
-          mutableState.update { it.copy(signOutIssue = sentence(error)) }
-          return
-        }
+        endKey(now.server, secret, now.librarySlug)
       } catch (error: PhoneException) {
         mutableState.update { it.copy(signOutIssue = sentence(error)) }
         return
@@ -523,6 +516,32 @@ class AppModel(
     libraryHint = null
     lastOffered = null
     mutableState.value = AppState(phase = Phase.Connect)
+  }
+
+  /**
+   * Forgetting the phone's device row ends the key with it. With no row, or a forget the server refuses (an
+   * archived or read-only library answers before the row), the key is still live and ends itself. A 401 says the
+   * server ended it already.
+   */
+  private suspend fun endKey(
+    server: String,
+    secret: String,
+    slug: String?,
+  ) {
+    try {
+      val directory = env.directory(server, secret, serverPin)
+      if (slug != null) {
+        try {
+          directory.forgetDevice(slug, deviceId(), false, env.newCancel())
+          return
+        } catch (error: PhoneException.Refused) {
+          if (error.status.toInt() == KEY_ENDED) return
+        }
+      }
+      directory.revokeOwnKey(env.newCancel())
+    } catch (error: PhoneException.Refused) {
+      if (error.status.toInt() != KEY_ENDED) throw error
+    }
   }
 
   /**
@@ -623,7 +642,9 @@ class AppModel(
   }
 
   companion object {
-    private val FORGOTTEN_STATUSES = setOf(401, 404)
+    private const val KEY_ENDED = 401
+    private const val NO_DEVICE_ROW = 404
+    private val FORGOTTEN_STATUSES = setOf(KEY_ENDED, NO_DEVICE_ROW)
 
     /** The sentence to show for a failure: the server's own for a refusal, the core's for the rest. */
     fun sentence(error: PhoneException): UiText =

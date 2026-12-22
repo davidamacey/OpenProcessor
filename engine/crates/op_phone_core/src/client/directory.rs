@@ -128,6 +128,17 @@ impl ApiClient {
         )))
     }
 
+    /// `DELETE /curation/auth/device/key`: the key this client signs with ends itself, for a sign-out
+    /// with no device row to forget. A key that ended already is a 401 [`ClientError::Refused`].
+    ///
+    /// # Errors
+    ///
+    /// [`ClientError`].
+    pub async fn revoke_own_key(&self, cancel: &CancelToken) -> Result<(), ClientError> {
+        let none: Option<&()> = None;
+        self.call_empty(Route::EndOwnKey, none, cancel).await
+    }
+
     /// `DELETE {L}/phone/devices/{device_id}` in `library`: the server drops the device's row and
     /// checkpoints and revokes its key. With `keep_key` (`?keep_key=true`, honoured only for the
     /// device's own key) the key stays, so the phone can register in another library. Answers the

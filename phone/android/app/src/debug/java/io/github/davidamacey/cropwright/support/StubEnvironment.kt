@@ -98,6 +98,8 @@ private class StubDirectory(
     cancel: CancelToken,
   ) = at(StubLaunch.Stage.Register).forgetDevice(library, deviceId, keepKey, cancel)
 
+  override suspend fun revokeOwnKey(cancel: CancelToken) = at(StubLaunch.Stage.Register).revokeOwnKey(cancel)
+
   override suspend fun pairingPreview(
     code: String,
     cancel: CancelToken,
