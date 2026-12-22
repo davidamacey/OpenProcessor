@@ -1,7 +1,7 @@
 """``op.periodic.plate_text_retention``: enforce a project's "keep for N days" setting for plate text.
 
 The policy row of a project (:mod:`src.db.repos.privacy_policies`) may carry ``raw_retention_days``; with none
-a reading lives as long as its photo. Once a day this tick starts the ``plate_text_purge`` job with the parameter
+a reading lives as long as its photo. This hourly tick starts the ``plate_text_purge`` job with the parameter
 ``retention_days`` for each project that has a retention and a reading run older than it
 (:func:`src.db.repos.plate_text_purge.has_run_before`, one index probe) or, in a library, a video reading or a text
 alert older than it (:func:`src.db.repos.plate_text_purge.video_before`, one index probe); the job removes the readings
@@ -12,7 +12,8 @@ purges at once is the same job without the parameter. At most :data:`MAX_STARTS_
 workspace whose active region profile marks no plate text is skipped (its purge has no scope).
 
 The job is the singleton of its project (the exclusive group ``region_text_write``); the idempotency key carries the
-project and the day, so a message delivered twice starts one job and a failed run is tried again the next day.
+project, the setting and the day, so the later ticks of a day start nothing more (a changed setting starts one job
+of its own) and a failed run is tried again the next day.
 """
 
 from __future__ import annotations
@@ -74,7 +75,7 @@ async def tick(*, now: float | None = None) -> TickReport:
         if days is not None and await start_job_or_busy(
             project.id,
             KIND,
-            f'{KIND}:{project.slug}:retention:{slot}',
+            f'{KIND}:{project.slug}:retention:{days}:{slot}',
             params={'retention_days': days},
         ):
             started += 1
