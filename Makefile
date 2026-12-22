@@ -317,10 +317,6 @@ test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --
 postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start
 	$(V)/python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
 
-# The db tier. pytest-xdist workers: DB_WORKERS (default 12); the plugin in tests/fixtures/db_xdist_grouping.py
-# picks the distribution mode (an explicit --dist is kept). With the seed server healthy, the run takes its
-# URL from tests/fixtures/seed_server.py so seeded modules copy cached seeds; an OP_TEST_SEED_SERVER_URL set
-# by the caller wins; with neither, each run builds its seeds in its own server (the CI path).
 DB_WORKERS ?= 12
 SEED_COMPOSE = docker compose -p op-test-seed -f docker/test/compose.seed.yml
 # The main checkout's cache folder, shared by every worktree (git-common-dir is the main checkout's .git).
@@ -328,15 +324,19 @@ SEED_DATA_DIR := $(abspath $(shell git rev-parse --git-common-dir)/../.claude/ca
 SEED_SERVER_CONTAINER := op-test-seed-seed-pg-1
 
 .PHONY: test-db
-test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU): tier py-db under xdist, then tier py-db-events in one process; uses the seed server when it is up
-	@seed_url="$${OP_TEST_SEED_SERVER_URL:-}"; \
-	if [ -z "$$seed_url" ] && [ "$$(docker inspect --format '{{.State.Health.Status}}' $(SEED_SERVER_CONTAINER) 2>/dev/null)" = healthy ]; then \
-	  seed_url="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)"; \
-	fi; \
-	if [ -n "$$seed_url" ]; then export OP_TEST_SEED_SERVER_URL="$$seed_url"; fi; \
-	$(V)/python -m pytest tests/ -q -n $(DB_WORKERS) --durations-path .test_durations_db -m "$$($(V)/python scripts/test/tiers.py marker py-db)" --no-cov; rc=$$?; \
-	$(V)/python -m pytest tests/ -q -p no:xdist -m "$$($(V)/python scripts/test/tiers.py marker py-db-events)" --no-cov || rc=$$?; \
-	exit $$rc
+test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU): tiers py-db and py-db-events side by side; uses the seed server when it is up (scripts/test/db_tier.sh)
+	scripts/test/db_tier.sh --workers $(DB_WORKERS)
+
+DB_BASE ?= int/v080
+DB_AFFECTED := .claude/tmp/db-files.txt
+
+.PHONY: test-db-affected
+test-db-affected: postgres-image ## Run the db test files a change since DB_BASE (default int/v080) can affect: what a lane runs before it reports done (scripts/test/affected_db_tests.py says how they are chosen)
+	@mkdir -p $(dir $(DB_AFFECTED))
+	@$(V)/python scripts/test/affected_db_tests.py --base $(DB_BASE) > $(DB_AFFECTED)
+	@if [ ! -s $(DB_AFFECTED) ]; then echo "no db test can be affected"; \
+	elif [ "$$(cat $(DB_AFFECTED))" = tests/ ]; then scripts/test/db_tier.sh --workers $(DB_WORKERS); \
+	else scripts/test/db_tier.sh --workers $(DB_WORKERS) --files $(DB_AFFECTED); fi
 
 .PHONY: test-seed-server
 test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620); a data folder whose server stopped without finishing its shutdown is cleared first; then prunes by age (by cap too when no run is live)
@@ -366,11 +366,9 @@ contracts: ## Regenerate the committed API contracts under contracts/
 contracts-check: ## Fail if any committed API contract under contracts/ is stale
 	$(PYTHON) scripts/codegen/generate_contracts.py --check
 
-GATE_TIERS ?= py-offline,fe-unit,fe-e2e
-
 .PHONY: gate
-gate: ## Run the quick tiers of the round (GATE_TIERS) through scripts/test/round.sh, with the verdict
-	scripts/test/round.sh --only $(GATE_TIERS)
+gate: ## Check the merged tree: the offline suite, the db tier, Rust, the frontend, the contracts and the hooks side by side (scripts/test/gate.sh --help; GATE_ARGS="--cores 24")
+	scripts/test/gate.sh $(GATE_ARGS)
 
 # ==================================================================================
 # Release (local, not CI -- see installer plan §11.1 item 2)
