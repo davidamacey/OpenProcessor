@@ -16,6 +16,7 @@ Hook: https://docs.pytest.org/en/stable/reference/reference.html#pytest.hookspec
 from __future__ import annotations
 
 import re
+from itertools import combinations
 from pathlib import Path
 
 import pytest
@@ -27,19 +28,34 @@ _TIER_MARKS = frozenset({'db', 'events_server'})
 _LISTED = pytest.StashKey[frozenset[Path] | None]()
 
 
+#: A marker name in a ``-m`` expression; the operators are words of the same shape.
+_MARKER_NAME = re.compile(r'[A-Za-z_]\w*')
+_EXPRESSION_WORDS = frozenset({'and', 'or', 'not'})
+#: Above this many names the combinations are not tried and no file is left out.
+_MAX_OTHER_MARKS = 12
+
+
 def needs_db_mark(markexpr: str) -> bool:
-    """Whether ``-m`` selects no test that carries neither the ``db`` nor the ``events_server`` marker."""
+    """Whether ``-m`` selects no test that carries neither the ``db`` nor the ``events_server`` marker.
+
+    Every combination of the other markers the expression names is tried: ``live and not live_serial``
+    is true for a test with ``live`` alone, which neither none nor all of the markers would show.
+    """
     if not markexpr:
         return False
     expression = Expression.compile(markexpr)
-
-    def every_other(name: str, /, **_kwargs: object) -> bool:
-        return name not in _TIER_MARKS
-
-    def none(_name: str, /, **_kwargs: object) -> bool:
+    others = sorted(set(_MARKER_NAME.findall(markexpr)) - _EXPRESSION_WORDS - set(_TIER_MARKS))
+    if len(others) > _MAX_OTHER_MARKS:
         return False
 
-    return not expression.evaluate(every_other) and not expression.evaluate(none)
+    def selects(marked: frozenset[str]) -> bool:
+        return bool(expression.evaluate(lambda name, /, **_kwargs: name in marked))
+
+    return not any(
+        selects(frozenset(chosen))
+        for count in range(len(others) + 1)
+        for chosen in combinations(others, count)
+    )
 
 
 def has_db_mark(path: Path) -> bool:

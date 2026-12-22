@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 from _setup_dry_run_helpers import configure, dry, env_file
 from installer_harness import REPO_ROOT
 
@@ -93,9 +94,7 @@ def test_the_dry_run_plans_the_needed_list_then_the_build_after_the_weights(
     assert steps[-1] == 'DRY: step engines_build:'
     assert steps[-2] != steps[-1]
     tail = lines[lines.index('DRY: step engines_build:') + 1 :]
-    assert (
-        tail[0] == 'dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models'
-    )
+    assert tail[0] == 'dc run --rm -T frame-engine engines needed --all --model-dir /models'
     assert tail[1].startswith(
         'dc run --rm --no-deps -T engine-build python /app/export/trt/build_engines.py'
     )
@@ -129,7 +128,7 @@ def test_the_list_and_the_check_cover_every_installed_model_not_the_start_list(
     assert bash(script).returncode == 0
     calls = (tmp_path / 'calls').read_text().splitlines()
     assert calls == [
-        'dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models',
+        'dc run --rm -T frame-engine engines needed --all --model-dir /models',
         'dc run --rm --no-deps -T frame-engine engines check --all --model-dir /models',
     ]
 
@@ -355,3 +354,17 @@ def test_the_executor_is_written_to_env(shimmed: Shimmed) -> None:
     done = configure(shimmed, '--executor', 'tensorrt')
     assert done.returncode == 0, done.stderr[-1500:]
     assert env_file(shimmed)['OP_FRAME_ENGINE_EXECUTOR'] == 'tensorrt'
+
+
+def test_the_first_engine_call_makes_the_folder_it_mounts() -> None:
+    """A fresh install reaches the engines step with an empty state volume: the engine's mount of its `projects`
+    folder fails unless `volumes-init` has run, so this call must not skip the engine's one dependency."""
+    compose = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
+    engine = compose['services']['frame-engine']
+    assert list(engine['depends_on']) == ['volumes-init']
+    assert any(
+        isinstance(v, dict) and v.get('volume', {}).get('subpath') for v in engine['volumes']
+    )
+    setup = MODEL_SETUP.read_text(encoding='utf-8')
+    needed = next(ln for ln in setup.splitlines() if ln.startswith('_ms_engines_needed()'))
+    assert '--no-deps' not in needed
