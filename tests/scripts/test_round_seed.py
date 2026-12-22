@@ -373,6 +373,109 @@ def test_a_job_wait_over_a_dead_event_stream_does_not_spin(
     assert len(reads) <= 10 / 2 + 1
 
 
+class Sweep:
+    """The route resolver as `check` uses it: one route, unresolved for `reason` while `filled` is false."""
+
+    VIDEO_PAGE_ROUTE = '/video'
+    LIBRARY_ENV = 'LIB_ENV'
+    WORKSPACE_ENV = 'WS_ENV'
+
+    class LiveRoutesError(Exception):
+        pass
+
+    def __init__(self, reason: str = '', unlisted: str = '') -> None:
+        self.reason, self.unlisted = reason, unlisted
+        self.filled: Any = lambda: not reason
+
+    def sweep_routes(self) -> list[str]:
+        return ['/a']
+
+    def resolve_live(self, _url: str, _routes: list[str], _env: dict[str, str]) -> list[Any]:
+        if self.unlisted:
+            raise self.LiveRoutesError(self.unlisted)
+        return [SimpleNamespace(pattern='/a', resolved=self.filled(), reason=self.reason)]
+
+
+class CheckApi(FakeApi):
+    """A seeded install: every data probe answers, and `busy` reads of the jobs list show a running job."""
+
+    def __init__(self, *, busy: int = 0, profile: bool = True) -> None:
+        super().__init__()
+        self.busy, self.profile, self.job_reads = busy, profile, 0
+
+    def get(self, path: str) -> Any:
+        if '/jobs?' in path:
+            assert 'status=queued' in path
+            assert 'status=running' in path
+            self.job_reads += 1
+            return {'items': [{'id': 'j'}] if self.job_reads <= self.busy else []}
+        if path.endswith('/health'):
+            return {'region_profile': {'region_class_name': 'wheel'} if self.profile else None}
+        full = {'videos': [1], 'available': True, 'total': 1, 'items': [1]}
+        return {**full, 'clusters': {'cluster_count': 1}}
+
+
+def run_check(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], sweep: Sweep, api: CheckApi
+) -> tuple[int, dict[str, Any], list[float]]:
+    """`round_seed.py check --wait 600` on a fake clock: its exit code, report and the pauses it made."""
+    now, pauses = [0.0], []
+
+    def sleep(seconds: float) -> None:
+        pauses.append(seconds)
+        now[0] += seconds
+
+    monkeypatch.setattr(seed, 'time', SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    monkeypatch.setattr(seed, 'load_live_routes', lambda: sweep)
+    monkeypatch.setattr(seed, 'LiveApi', lambda *_args, **_kwargs: api)
+    monkeypatch.setenv('OP_API_KEY', 'op_abcdefgh_' + 'a1' * 32)
+    code = seed.main(
+        ['check', '--api', 'http://127.0.0.1:1', '--library', 'lib', '--workspace', 'ws']
+    )
+    return code, json.loads(capsys.readouterr().out), pauses
+
+
+@pytest.mark.parametrize(
+    ('sweep', 'api', 'line'),
+    [
+        (Sweep('reading its id failed: HTTP Error 502: Bad Gateway (lib)'), CheckApi(busy=99),
+         '502'),
+        (Sweep('no id source is defined for /x/[y]'), CheckApi(busy=99), 'no id source'),
+        (Sweep(unlisted="project 'lib' is not in GET /curation/projects"), CheckApi(busy=99),
+         'is not in GET'),
+        (Sweep(), CheckApi(busy=99, profile=False), 'serves no region profile'),
+    ],
+)  # fmt: skip
+def test_the_check_ends_at_once_on_a_gap_no_wait_can_fill(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sweep: Sweep,
+    api: CheckApi,
+    line: str,
+) -> None:
+    code, report, pauses = run_check(monkeypatch, capsys, sweep, api)
+    assert code == 1
+    assert line in json.dumps(report)
+    assert pauses == []
+
+
+def test_the_check_waits_for_an_empty_list_only_while_a_job_is_active(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sweep = Sweep('the list the screen reads is empty')
+    idle = CheckApi()
+    code, report, pauses = run_check(monkeypatch, capsys, sweep, idle)
+    assert (code, pauses) == (1, [])
+    assert idle.job_reads == 2  # the library and the workspace were both asked
+    assert report['missing_routes'] == ['/a: the list the screen reads is empty']
+
+    api = CheckApi(busy=4)
+    sweep.filled = lambda: api.job_reads > 2  # the list fills while the job still runs
+    code, report, pauses = run_check(monkeypatch, capsys, sweep, api)
+    assert (code, len(pauses)) == (0, 2)
+    assert report == {'missing_routes': [], 'missing_data': []}
+
+
 def test_the_second_person_shares_an_album_and_a_partner_view_with_the_owner(
     tmp_path: Path,
 ) -> None:

@@ -43,7 +43,9 @@ two screens under `/shared`. Each step is tried; the report on stdout is `{"step
 `check` reads what the read-only sweep and the data tests of `frontend/e2e/live` will ask for: every route of the
 sweep with a real id (`frontend/e2e/fixtures/live_routes.py`, the same resolver) and the data the other tests skip
 without (a video, a map of the library and of the workspace, clusters, images, a region profile, a region the
-verifier rejected). Derived lists fill after their jobs, so the check is repeated until `--wait` seconds passed.
+verifier rejected). Derived lists fill after their jobs, so the check is repeated while a job of the library or
+the workspace is active, at most `--wait` seconds. A gap no wait can fill (a route whose id read is refused, a
+project that is not served, no region profile) ends it at once.
 The report is `{"missing_routes": [...], "missing_data": [...]}`: under the round's strict mode each line is a test
 that will fail, named here in seconds and not after the sweep.
 
@@ -83,6 +85,10 @@ DEFAULT_COUNT: Final = 60
 TERMINAL: Final = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled'})
 EVENT_WAIT_S: Final = 10.0
 CHECK_GAP_S: Final = 15.0
+# What no wait can fill: a route line that says one of these, or the data line of the region profile (the
+# `documents` step activates it; no job does).
+NO_WAIT_ROUTES: Final = ('reading its id failed: HTTP Error', 'no id source is defined')
+NO_REGION_PROFILE: Final = 'the workspace serves no region profile'
 # Where the seeded photos are placed: the example of the contract's own LocationRequest (Lisbon). Neutral values,
 # nothing of a real library.
 PLACE: Final = {'lat': 38.7223, 'lon': -9.1393}
@@ -474,10 +480,7 @@ def missing_data(api: LiveApi, library: str, workspace: str) -> list[str]:
             lambda: (stats.get('clusters') or {}).get('cluster_count'),
         ),
         ('the workspace has no images', lambda: api.get(f'{ws}/images?limit=1').get('total')),
-        (
-            'the workspace serves no region profile',
-            lambda: api.get(f'{ws}/health').get('region_profile'),
-        ),
+        (NO_REGION_PROFILE, lambda: api.get(f'{ws}/health').get('region_profile')),
         (
             'the workspace has no region the verifier rejected',
             lambda: api.get(f'{ws}/review/regions?region_status=verify_rejected&limit=1').get(
@@ -488,8 +491,29 @@ def missing_data(api: LiveApi, library: str, workspace: str) -> list[str]:
     return [text for text, probe in probes if not probe()]
 
 
+def job_active(api: LiveApi, *slugs: str) -> bool:
+    """Whether one of the projects has a job queued or running, so a list may still fill."""
+    for slug in slugs:
+        try:
+            page = api.get(f'{prefix_of(slug)}/jobs?status=queued&status=running&limit=1')
+        except ApiError as exc:
+            if exc.status != 404:
+                raise
+            continue  # the project is not served: the reading of its routes names it
+        if page.get('items'):
+            return True
+    return False
+
+
+def fillable(report: dict[str, list[str]]) -> bool:
+    """Whether the report names only gaps a running job can still fill."""
+    refused = any(mark in line for line in report['missing_routes'] for mark in NO_WAIT_ROUTES)
+    return any(report.values()) and not refused and NO_REGION_PROFILE not in report['missing_data']
+
+
 def check(args: argparse.Namespace) -> dict[str, list[str]]:
-    """Read until nothing is missing or `--wait` passed; the last reading is the report."""
+    """Read until nothing is missing, no job can fill what is, or `--wait` passed; the last reading is the
+    report."""
     live_routes = load_live_routes()
     key = api_auth.api_key(args).reveal()
     environ = {
@@ -500,11 +524,15 @@ def check(args: argparse.Namespace) -> dict[str, list[str]]:
     api = LiveApi(args.api, headers=api_auth.headers_for(args.api, args))
     deadline = time.monotonic() + args.wait
     while True:
-        report = {
-            'missing_routes': missing_routes(live_routes, args.api, environ),
-            'missing_data': missing_data(api, args.library, args.workspace),
-        }
-        if not any(report.values()) or time.monotonic() >= deadline:
+        # asked before the lists are read: a job that ends between the two cannot hide what it filled
+        busy = job_active(api, args.library, args.workspace)
+        try:
+            routes = missing_routes(live_routes, args.api, environ)
+        except live_routes.LiveRoutesError as exc:  # a named project is not served
+            return {'missing_routes': [str(exc)], 'missing_data': []}
+        data = missing_data(api, args.library, args.workspace)
+        report = {'missing_routes': routes, 'missing_data': data}
+        if not (busy and fillable(report)) or time.monotonic() >= deadline:
             return report
         time.sleep(min(CHECK_GAP_S, max(0.0, deadline - time.monotonic())))
 
