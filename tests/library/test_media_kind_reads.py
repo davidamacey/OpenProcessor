@@ -775,8 +775,10 @@ _put(
     'both',
     'locks the rows of the keys given, whatever they are',
     'lock_photos',
+    'hold_photos',
 )
 _put(_repo('core_ingest_reads'), 'both', _BY_KEY, 'PHOTOS_BY_ID', 'PHOTOS_BY_KEY')
+_put(_repo('combine_reads'), 'both', _BY_KEY, 'effective_statement')
 _put(
     _repo('combine_reads'),
     'both',

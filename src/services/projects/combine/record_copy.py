@@ -45,6 +45,7 @@ from src.services.projects.combine import (
     page_plan,
     region_copy,
     region_seed,
+    source_hold,
     vector_copy,
 )
 from src.services.projects.combine.storage import place_files, target_key
@@ -188,8 +189,10 @@ async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResul
     placed, files = await place_files(ctx.target, keys)
     tid, _ = _ids(ctx.target)
     async with async_session_factory()() as session, project_tx(session, tid):
-        writer = _Writer(session, ctx, index, page, seen, placed)
+        plan, gone = await source_hold.hold_sources(session, source, seen.plan)
+        writer = _Writer(session, ctx, index, page, replace(seen, plan=plan), placed)
         result = await writer.run()
+    await source_hold.unplace(ctx.target, gone, keys, placed)
     result.counts.update(files)
     return result
 

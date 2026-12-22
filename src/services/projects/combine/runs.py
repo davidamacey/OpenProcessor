@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.models.datasets import CombineRun, CombineSource
 from src.db.repos import combine_runs
+from src.db.repos.photo_locks import hold_photos
 from src.db.session import deployment_tx, rebound_project
 
 
@@ -72,6 +73,15 @@ async def insert_rows(
             for position, r in enumerate(sources)
         )
         await session.flush()
+
+
+async def hold_source_photos(
+    session: AsyncSession, source_id: uuid.UUID, photo_keys: list[int]
+) -> set[int]:
+    """Inside the target's transaction, hold the source project's photos until it ends
+    (:func:`~src.db.repos.photo_locks.hold_photos`, under the source's binding)."""
+    async with rebound_project(session, source_id):
+        return await hold_photos(session, photo_keys)
 
 
 async def find(session: AsyncSession, wanted: uuid.UUID) -> CombineRunRow | None:

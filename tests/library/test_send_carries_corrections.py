@@ -21,7 +21,7 @@ from src.db.repos.photo_state import store_photo_states
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_library_meta import place_corrected, text_set, time_corrected
 from src.services.periodic import project_delete_sweep
-from src.services.projects.combine import job
+from src.services.projects.combine import job, runs
 from tests.library.test_send_to_project import _id, _library, _run_part, world
 from tests.projects.combine.record_seed import region_profile
 
@@ -82,6 +82,19 @@ def _captures(world: RecordWorld, slug: str) -> dict[str, tuple[Any, ...]]:
         _id(world, slug),
     )
     return {r[0]: r[1:] for r in rows}
+
+
+@pytest.mark.asyncio
+async def test_an_erased_source_photo_is_not_held(world: RecordWorld) -> None:
+    await _library(world)
+    library = _id(world, 'lib')
+    keys = [
+        r[0] for r in sql(world.pg, 'SELECT photo_key FROM photos WHERE project_id = %s', library)
+    ]
+    await world.project('cars', [])
+    async with async_session_factory()() as session, project_tx(session, _id(world, 'cars')):
+        held = await runs.hold_source_photos(session, library, [*keys, max(keys) + 1000])
+    assert held == set(keys)
 
 
 @pytest.mark.asyncio
