@@ -13,8 +13,8 @@ use op_phone_core::engine::SyncEngine;
 use op_phone_core::store::{Store, albums, checkpoints, photos, shared};
 use op_phone_core::stub::{Scenario, StubTransport};
 use op_phone_core::wire::{
-    APP_KINDS, CheckItem, DeviceReport, DeviceTokenRequest, ImportBatchRequest, ImportItem,
-    PassState, Platform, VerifyItem,
+    APP_KINDS, CheckItem, DevicePairingCode, DeviceReport, DeviceTokenRequest, ImportBatchRequest,
+    ImportItem, PassState, Platform, VerifyItem,
 };
 use serde_json::Value;
 use tempfile::TempDir;
@@ -115,6 +115,15 @@ async fn every_route_the_app_calls_answers_with_its_contract_example() {
     assert_eq!(
         serde_json::to_value(&device).unwrap(),
         example("PhoneDevice")
+    );
+
+    let code = DevicePairingCode {
+        code: "stub-pairing-code".into(),
+    };
+    let preview = client.pairing_preview(&code, &none).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&preview).unwrap(),
+        example("DevicePairingPreview")
     );
 
     let asked = [CheckItem {
