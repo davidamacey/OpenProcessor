@@ -7,7 +7,9 @@ the text a person can read, never the identifiers around it:
 * Svelte markup text and the quoted values of text-bearing attributes,
 * string literals in TypeScript, JavaScript and Python that read as prose
   (they contain a space, or start with a capital letter),
-* Markdown prose outside code spans, fenced blocks and link targets.
+* Markdown prose outside code spans, fenced blocks and link targets,
+* the phone apps' string catalogs (the iPhone's ``.xcstrings``, the text of each
+  Android ``strings.xml`` element).
 
 A bare lowercase string such as ``'colour'`` is a wire value or key and is never
 touched; neither are names joined by ``_``, ``-``, ``.``, ``/`` or ``:``
@@ -53,6 +55,8 @@ PATHS = (
     'scripts/lib',
     'Makefile',
     'env.template',
+    'phone/ios/Cropwright/Localizable.xcstrings',
+    'phone/android/app/src/main/res/values/strings.xml',
 )
 SKIP_PREFIXES = (
     'src/db/',
@@ -61,8 +65,8 @@ SKIP_PREFIXES = (
     'src/clients/_video_engine_pb/',
     'docs-site/docs/api/',
 )
-SUFFIXES = {'.svelte', '.ts', '.js', '.py', '.md', '.mdx', '.json', '.sh'}
-NAMED = {'openprocessor', 'Makefile', 'env.template'}
+SUFFIXES = {'.svelte', '.ts', '.js', '.py', '.md', '.mdx', '.json', '.sh', '.xcstrings'}
+NAMED = {'openprocessor', 'Makefile', 'env.template', 'strings.xml'}
 # This file and its test spell the words they search for.
 SELF = {'scripts/codegen/check_us_spelling.py', 'tests/test_us_spelling.py'}
 
@@ -460,6 +464,15 @@ def _sh_spans(text: str) -> Iterator[Span]:
         pos += len(line)
 
 
+_ANDROID_TEXT = re.compile(r'<(string|item)\b[^>]*>(.*?)</\1>', re.DOTALL)
+
+
+def _android_spans(text: str) -> Iterator[Span]:
+    """The text of Android string resources; names are identifiers and comments are not read by a person."""
+    for m in _ANDROID_TEXT.finditer(text):
+        yield (m.start(2), m.end(2), TEXT)
+
+
 def _commented_spans(text: str, marker: str) -> Iterator[Span]:
     """Text after `marker` on a line (env.template comments, Makefile help)."""
     pos = 0
@@ -481,8 +494,10 @@ def _spans(path: str, text: str) -> Iterator[Span]:
         yield from _commented_spans(text, '## ')
     elif suffix == '.svelte':
         yield from _svelte_spans(text)
-    elif suffix in {'.ts', '.js', '.json'}:
+    elif suffix in {'.ts', '.js', '.json', '.xcstrings'}:
         yield from _js_strings(text)
+    elif name == 'strings.xml':
+        yield from _android_spans(text)
     elif suffix == '.py':
         doc = path.startswith(('src/schemas/', 'src/routers/'))
         yield from _py_spans(text, docstrings=doc)

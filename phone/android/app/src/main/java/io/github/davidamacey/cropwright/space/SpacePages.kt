@@ -86,10 +86,13 @@ private fun FreeUp(
   val state by model.state.collectAsStateWithLifecycle()
   var picking by rememberSaveable { mutableStateOf(false) }
   var choices by remember { mutableStateOf<List<FolderChoice>?>(null) }
-  // A recreated screen finds the model where it was: only a first visit, or a check that was cut off, starts one.
+  // A recreated screen finds the model where it was: only a first visit, a check that was cut off, or a setting
+  // that was Never (it may not be any more) starts one.
   LaunchedEffect(Unit) {
     model.load()
-    if (state.phase is SpacePhase.Idle || state.phase is SpacePhase.Checking) model.check()
+    if (state.phase is SpacePhase.Idle || state.phase is SpacePhase.Checking || state.phase is SpacePhase.Off) {
+      model.check()
+    }
   }
   LaunchedEffect(picking) { if (picking) choices = folders() }
   FreeUpSpaceContent(

@@ -223,9 +223,10 @@ final class HubHolder {
     let environment = model.environment
     let tiles = StubLaunch.value(of: "-stub-tiles", in: arguments).flatMap(Int.init)
     let synthetic = tiles.map { SyntheticLibrary(photoCount: $0) }
+    let failing = environment.stub != nil && arguments.contains("-stub-shared-failing")
     let hub = LibraryHub(
       core: core, reader: synthetic, pictures: synthetic.map { _ in SyntheticPictures() },
-      pause: { await environment.pause() })
+      shared: failing ? FailingOnceShared(core.sharedAlbums()) : nil, pause: { await environment.pause() })
     made = hub
     if let seconds = StubLaunch.value(of: "-stub-withdraw-after", in: arguments).flatMap(Double.init) {
       Task {

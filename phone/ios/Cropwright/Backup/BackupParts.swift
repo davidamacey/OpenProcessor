@@ -14,6 +14,59 @@ enum BackupTrigger: Equatable, Sendable {
 
   /// Started by the system rather than by the person: in Low Power Mode it uploads nothing.
   var isAutomatic: Bool { self == .refresh || self == .fullScan }
+
+  /// What a pass that follows one of this kind is: it reads the change history, not the whole library again.
+  var continuation: BackupTrigger { isAutomatic ? .refresh : .appOpen }
+}
+
+/// Counts the calls under way, so that shutting a backup down can wait for them to end.
+@MainActor
+final class Underway {
+  private var count = 0
+  private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+  func begin() {
+    count += 1
+  }
+
+  func end() {
+    count -= 1
+    guard count == 0 else { return }
+    for waiter in Array(waiters.keys) { resume(waiter) }
+  }
+
+  /// Returns once nothing is under way, or after `limit`.
+  func wait(atMost limit: Duration) async {
+    guard count > 0 else { return }
+    let waiter = UUID()
+    let bound = Task {
+      try? await Task.sleep(for: limit)
+      resume(waiter)
+    }
+    await withCheckedContinuation { waiters[waiter] = $0 }
+    bound.cancel()
+  }
+
+  private func resume(_ waiter: UUID) {
+    waiters.removeValue(forKey: waiter)?.resume()
+  }
+}
+
+/// Calls `handler` each time a setting is written in this process (the switches are written by `@AppStorage`), for as
+/// long as it is held.
+/// https://developer.apple.com/documentation/foundation/userdefaults/didchangenotification
+final class SettingsWatch {
+  private let token: any NSObjectProtocol
+
+  init(_ handler: @escaping @Sendable () -> Void) {
+    token = NotificationCenter.default.addObserver(
+      forName: UserDefaults.didChangeNotification, object: nil, queue: nil
+    ) { _ in handler() }
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(token)
+  }
 }
 
 /// What the device report says about this iPhone besides the core's counts.
@@ -46,4 +99,8 @@ struct BackupParts {
   /// Asks the system for an app-refresh run after this many seconds, so the files the server is still processing
   /// are looked at again while the app is in the background.
   var scheduleRefresh: @MainActor @Sendable (TimeInterval) -> Void = { _ in }
+  /// The longest that leaving a library waits, each, for the report on its way and for what else runs. Cancelling ends
+  /// the reads and the core's calls at once; this covers what takes no cancel (a library listing, a report to a server
+  /// that does not answer).
+  var leaveBound: Duration = .seconds(5)
 }

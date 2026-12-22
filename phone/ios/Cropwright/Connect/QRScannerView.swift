@@ -1,35 +1,75 @@
 import AVFoundation
 import SwiftUI
 
+/// Whether the sheet can show the camera
+/// (https://developer.apple.com/documentation/avfoundation/requesting-authorization-to-capture-and-save-media).
+private enum CameraAccess {
+  case missing, refused, allowed
+
+  /// Asks the person the first time. In stub mode `-stub-camera denied` stands for a refusal.
+  static func request(arguments: [String] = ProcessInfo.processInfo.arguments) async -> CameraAccess {
+    if StubLaunch(arguments: arguments) != nil,
+      StubLaunch.value(of: "-stub-camera", in: arguments) == "denied"
+    {
+      return .refused
+    }
+    guard AVCaptureDevice.default(for: .video) != nil else { return .missing }
+    return await AVCaptureDevice.requestAccess(for: .video) ? .allowed : .refused
+  }
+}
+
 /// The camera sheet that reads the QR code on the server's Phones page (`AVCaptureMetadataOutput`,
 /// https://developer.apple.com/documentation/avfoundation/avcapturemetadataoutput).
 struct QRScannerSheet: View {
   let onCode: (String) -> Void
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.openURL) private var openURL
+  @State private var camera: CameraAccess?
 
   var body: some View {
     NavigationStack {
-      Group {
-        if AVCaptureDevice.default(for: .video) == nil {
-          ContentUnavailableView {
-            Label("No camera", systemImage: "camera.slash")
-          } description: {
-            Text("This device has no camera to read the code with. Type the server's address instead.")
+      content
+        .navigationTitle("Scan QR code")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("Cancel") { dismiss() }
+              .accessibilityIdentifier("scan.cancel")
           }
-        } else {
-          QRCameraView(onCode: onCode)
-            .ignoresSafeArea()
-            .accessibilityLabel("Camera view for the QR code")
         }
+    }
+    .task { camera = await CameraAccess.request() }
+  }
+
+  @ViewBuilder private var content: some View {
+    switch camera {
+    case nil:
+      ProgressView()
+    case .missing:
+      ContentUnavailableView {
+        Label("No camera", systemImage: "camera.slash")
+      } description: {
+        Text("This device has no camera to read the code with. Type the server's address instead.")
       }
-      .navigationTitle("Scan QR code")
-      .navigationBarTitleDisplayMode(.inline)
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { dismiss() }
-            .accessibilityIdentifier("scan.cancel")
+    case .refused:
+      ContentUnavailableView {
+        Label("Camera access is off", systemImage: "camera.slash")
+      } description: {
+        Text("Allow the camera for Cropwright in Settings to read the code, or type your server's address.")
+          .accessibilityIdentifier("scan.denied")
+      } actions: {
+        Button("Open Settings") {
+          if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
         }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("scan.settings")
+        Button("Type the address") { dismiss() }
+          .accessibilityIdentifier("scan.type")
       }
+    case .allowed:
+      QRCameraView(onCode: onCode)
+        .ignoresSafeArea()
+        .accessibilityLabel("Camera view for the QR code")
     }
   }
 }

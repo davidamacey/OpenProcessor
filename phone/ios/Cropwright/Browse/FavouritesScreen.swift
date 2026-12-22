@@ -6,7 +6,7 @@ struct FavouritesScreen: View {
 
   var body: some View {
     GridScreen(
-      source: FavouritesSource(reader: hub.reader), title: Text("Favourites"), emptyTitle: "No favourites yet",
+      source: FavouritesSource(reader: hub.reader), title: Text("Favorites"), emptyTitle: "No favorites yet",
       emptyMessage: "Mark a photo with the heart and it appears here.")
   }
 }

@@ -132,6 +132,16 @@ struct LibraryScanner: Sendable {
     return references
   }
 
+  /// When each of these assets (reference to identifier) was taken, by reference.
+  @concurrent func takenDates(of assets: [String: String]) async -> [String: Date] {
+    let references = Dictionary(assets.map { ($0.value, $0.key) }) { first, _ in first }
+    var taken: [String: Date] = [:]
+    for details in reader.details(of: Array(references.keys)) {
+      if let reference = references[details.identifier], let created = details.created { taken[reference] = created }
+    }
+    return taken
+  }
+
   /// The core's descriptions of these assets (identifier to reference).
   @concurrent func describe(_ assets: [String: String]) async -> [AssetDescription] {
     guard !assets.isEmpty else { return [] }

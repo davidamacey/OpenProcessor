@@ -15,6 +15,9 @@ private final class FakeAssets: HintAssets, @unchecked Sendable {
   private var waiting: [UploadedAsset]
   private var marks: [String] = []
   private(set) var limits: [UInt32] = []
+  var unreadable = false
+
+  struct Unreadable: Error {}
 
   init(_ count: Int) { waiting = (0..<count).map(asset) }
 
@@ -23,7 +26,8 @@ private final class FakeAssets: HintAssets, @unchecked Sendable {
   /// Keyset paging like the core's: the cursor is the last asset's number, never a position in a list that
   /// shrinks as assets are marked.
   func uploadedAssets(after: String?, limit: UInt32) throws -> UploadedPage {
-    lock.withLock {
+    if unreadable { throw Unreadable() }
+    return lock.withLock {
       limits.append(limit)
       let floor = after.flatMap { Int($0) } ?? -1
       let unread = waiting.filter { !marks.contains($0.localRef) && Int($0.localRef.dropFirst(3)) ?? 0 > floor }
@@ -88,11 +92,46 @@ private struct FakeHintReader: PictureReading {
 
 @Suite struct HintRunTests {
   private func run(
-    _ assets: FakeAssets, _ queue: FakeQueue, pictures: FakeHintPictures = FakeHintPictures(), perRun: Int = 100
+    _ assets: FakeAssets, _ queue: FakeQueue, pictures: FakeHintPictures = FakeHintPictures(), perRun: Int = 100,
+    defaults: UserDefaults? = nil
   ) async throws -> HintRunSummary {
+    let fresh = makeDefaults()
+    defer { fresh.defaults.removePersistentDomain(forName: fresh.suite) }
     let hint = HintRun(
-      assets: assets, queue: queue, pictures: pictures, reader: FakeHintReader(), photosPerRun: perRun)
+      assets: assets, queue: queue, pictures: pictures, reader: FakeHintReader(),
+      cursor: HintCursor(defaults: defaults ?? fresh.defaults), photosPerRun: perRun)
     return try await hint.run(cancel: CancelToken())
+  }
+
+  @Test func aPhotoWithNoPictureDoesNotUseUpTheRunsBound() async throws {
+    let assets = FakeAssets(10)
+    let missing = FakeHintPictures(missing: Set((0..<5).map { "ref\($0)" }))
+    let summary = try await run(assets, FakeQueue(), pictures: missing, perRun: 4)
+    #expect(summary.read == 4)
+    #expect(summary.unavailable == 5)
+    #expect(assets.marked == ["ref5", "ref6", "ref7", "ref8"])
+  }
+
+  @Test func aLongStretchWithNoPictureIsPassedByLaterRunsAndTheListStartsAgainAtItsEnd() async throws {
+    let (defaults, suite) = makeDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let assets = FakeAssets(30)
+    let queue = FakeQueue()
+    let missing = FakeHintPictures(missing: Set((0..<25).map { "ref\($0)" }))
+
+    // Two readings a run, so at most twenty photos looked at in one.
+    let first = try await run(assets, queue, pictures: missing, perRun: 2, defaults: defaults)
+    #expect(first.read == 0 && first.unavailable == 20)
+    var read = 0
+    for _ in 0..<3 {
+      read += try await run(assets, queue, pictures: missing, perRun: 2, defaults: defaults).read
+    }
+    #expect(read == 5, "the stretch is passed and the five behind it are read")
+
+    // The end of the list was reached, so the next run starts from the oldest again.
+    let back = try await run(assets, queue, perRun: 2, defaults: defaults)
+    #expect(back.read == 2)
+    #expect(assets.marked.suffix(2) == ["ref0", "ref1"])
   }
 
   @Test func eachBackedUpPhotoIsReadOnceItsReadingsQueuedAndTheQueueFlushed() async throws {
@@ -135,6 +174,18 @@ private struct FakeHintReader: PictureReading {
     let summary = try await run(assets, queue)
     #expect(summary.refused == 1 && summary.queued == 1)
     #expect(assets.marked == ["ref0", "ref1"])
+  }
+
+  @Test func aCursorThatCannotBeReadIsForgottenSoTheNextRunStartsAgain() async throws {
+    let (defaults, suite) = makeDefaults()
+    defer { defaults.removePersistentDomain(forName: suite) }
+    HintCursor(defaults: defaults).save("7")
+    let assets = FakeAssets(3)
+    assets.unreadable = true
+    await #expect(throws: FakeAssets.Unreadable.self) {
+      try await run(assets, FakeQueue(), defaults: defaults)
+    }
+    #expect(HintCursor(defaults: defaults).after == nil)
   }
 
   @Test func theCoreIsAskedForNoMoreThanThePagesizeAtATime() async throws {

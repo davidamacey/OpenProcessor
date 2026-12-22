@@ -21,7 +21,7 @@ import Testing
     await rig.controller.run(.appOpen)
     let reported = try #require(rig.controller.tracker.lastReported)
     #expect(rig.controller.tracker.stateLabel != nil, "the server's own words for this iPhone")
-    #expect(rig.controller.lastFinished != nil)
+    #expect(rig.controller.lastFinished == nil, "the file is still on its way")
 
     let clock = Clock(reported)
     let heartbeat = Heartbeat(controller: rig.controller, clock: { clock.now() })
@@ -50,6 +50,8 @@ import Testing
   @Test func theStatusLogKeepsTheLastBackupAndTheServedWordsForTheNextLaunch() async throws {
     let rig = try BackupRig([.still("A/L0/001")])
     await rig.controller.run(.appOpen)
+    try rig.acceptAll()
+    #expect(await eventually { rig.controller.lastFinished != nil })
     let next = StatusTracker(defaults: rig.defaults)
     #expect(next.lastBackup != nil && next.lastReported != nil)
     #expect(next.stateLabel == rig.controller.tracker.stateLabel)

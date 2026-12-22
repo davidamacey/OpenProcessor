@@ -5,6 +5,7 @@ import XCTest
 ///
 ///     -stub-tiles <n>            the grid reads n photos made in memory (the scroll check)
 ///     -stub-withdraw-after <s>   s seconds after the tabs open, the core forgets the library (a withdrawal)
+///     -stub-shared-failing       the first read of the shared albums, and of one album's photos, fails
 extension CropwrightUITestCase {
   func stubTabs(_ scenario: String, _ extra: [String] = []) -> [String] {
     ["-stub", scenario, "-stub-stage", "register", "-stub-start", "tabs"] + extra

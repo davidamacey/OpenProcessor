@@ -13,6 +13,7 @@ import io.github.davidamacey.cropwright.core.PhoneException
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.github.davidamacey.cropwright.support.MemoryStore
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -78,9 +79,8 @@ class SpaceModelTest {
     }
 
   @Test
-  fun theCoreIsAskedForPhotosOlderThanTheSettingAndNoneIsOfferedWhenTheServerRefusesAll() =
+  fun noneIsOfferedWhenTheServerRefusesAll() =
     runTest {
-      days = 0
       every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0), null)
       coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(emptyList(), 1u, 0u)
       val model = model()
@@ -88,8 +88,23 @@ class SpaceModelTest {
       model.check()
       advanceUntilIdle()
 
-      verify { core.freeUpCandidates(NOW, null, 500u) }
       assertEquals(SpacePhase.NothingToFree(1), model.state.value.phase)
+    }
+
+  @Test
+  fun withTheSettingOnNeverNeitherTheCoreNorTheServerIsAsked() =
+    runTest {
+      days = 0
+      every { core.freeUpCandidates(any(), any(), any()) } returns HeldPage(held(0), null)
+      coEvery { core.verifyForDeletion(any(), any()) } returns DeletionVerdict(held(0), 0u, 0u)
+      val model = model()
+
+      model.check()
+      advanceUntilIdle()
+
+      verify(exactly = 0) { core.freeUpCandidates(any(), any(), any()) }
+      coVerify(exactly = 0) { core.verifyForDeletion(any(), any()) }
+      assertEquals(SpacePhase.Off, model.state.value.phase)
     }
 
   @Test

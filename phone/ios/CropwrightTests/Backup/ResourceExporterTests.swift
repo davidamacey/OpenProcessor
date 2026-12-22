@@ -79,3 +79,58 @@ import Testing
     #expect(try rig.toExport().isEmpty)
   }
 }
+
+/// A PhotoKit data request written to a file: cancelling the task cancels the request.
+@MainActor
+@Suite struct DataRequestFileTests {
+  private let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+  @Test func theChunksAreWrittenInTheOrderTheyCome() async throws {
+    defer { try? FileManager.default.removeItem(at: file) }
+    try await DataRequestFile.write(
+      to: file,
+      start: { receive, done in
+        receive(Data("ab".utf8))
+        receive(Data("cd".utf8))
+        done(nil)
+        return 1
+      }, cancel: { _ in })
+    #expect(try Data(contentsOf: file) == Data("abcd".utf8))
+  }
+
+  @Test func theErrorOfTheRequestIsThrown() async {
+    defer { try? FileManager.default.removeItem(at: file) }
+    await #expect(throws: ExportFailure.needsNetwork) {
+      try await DataRequestFile.write(
+        to: file,
+        start: { _, done in
+          done(ExportFailure.needsNetwork)
+          return 1
+        }, cancel: { _ in })
+    }
+  }
+
+  @Test func cancellingTheTaskCancelsTheRequest() async {
+    defer { try? FileManager.default.removeItem(at: file) }
+    let started = Flag()
+    let cancelled = Tally()
+    var failure: (any Error)?
+    let read = Task {
+      do {
+        try await DataRequestFile.write(
+          to: file,
+          start: { _, _ in
+            started.set(true)
+            return 7
+          }, cancel: { if $0 == 7 { cancelled.add() } })
+      } catch {
+        failure = error
+      }
+    }
+    #expect(await eventually { started.isOn })
+    read.cancel()
+    #expect(await eventually { failure != nil }, "the read ends although the request never answers")
+    #expect(failure is CancellationError)
+    #expect(cancelled.count == 1)
+  }
+}

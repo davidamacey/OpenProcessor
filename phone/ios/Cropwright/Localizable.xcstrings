@@ -2,6 +2,17 @@
   "sourceLanguage": "en",
   "version": "1.0",
   "strings": {
+    "\"Free up space after\" is set to Never. Choose a number of days in Settings to use it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "\"Free up space after\" is set to Never. Choose a number of days in Settings to use it."
+          }
+        }
+      }
+    },
     "about %@": {
       "extractionState": "manual",
       "localizations": {
@@ -9,6 +20,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "about %@"
+          }
+        }
+      }
+    },
+    "Allow the camera for Cropwright in Settings to read the code, or type your server's address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow the camera for Cropwright in Settings to read the code, or type your server's address."
           }
         }
       }
@@ -277,17 +299,6 @@
         }
       }
     },
-    "Back up this iPhone's photos here once backup is switched on.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back up this iPhone's photos here once backup is switched on."
-          }
-        }
-      }
-    },
     "Both are off until you switch them on.": {
       "extractionState": "manual",
       "localizations": {
@@ -295,6 +306,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Both are off until you switch them on."
+          }
+        }
+      }
+    },
+    "Camera access is off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Camera access is off"
           }
         }
       }
@@ -321,13 +343,13 @@
         }
       }
     },
-    "Cancelled.": {
+    "Canceled.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancelled."
+            "value": "Canceled."
           }
         }
       }
@@ -416,6 +438,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Connect"
+          }
+        }
+      }
+    },
+    "Connect again": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connect again"
           }
         }
       }
@@ -563,6 +596,17 @@
         }
       }
     },
+    "Freeing up space is off": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Freeing up space is off"
+          }
+        }
+      }
+    },
     "HDR": {
       "extractionState": "manual",
       "localizations": {
@@ -574,6 +618,17 @@
         }
       }
     },
+    "If you sign out anyway, this iPhone's key stays active. You can remove it on your server's Account page under API keys.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If you sign out anyway, this iPhone's key stays active. You can remove it on your server's Account page under API keys."
+          }
+        }
+      }
+    },
     "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once.": {
       "extractionState": "manual",
       "localizations": {
@@ -581,6 +636,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "iOS decides when backup runs in the background. Open the app or press Back up now to back up at once."
+          }
+        }
+      }
+    },
+    "Leaving the library": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leaving the library"
           }
         }
       }
@@ -615,6 +681,17 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Never": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Never"
           }
         }
       }
@@ -784,6 +861,17 @@
         }
       }
     },
+    "Read on your phones": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read on your phones"
+          }
+        }
+      }
+    },
     "Reading this iPhone's photos": {
       "extractionState": "manual",
       "localizations": {
@@ -791,6 +879,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reading this iPhone's photos"
+          }
+        }
+      }
+    },
+    "Restored %u photos in the library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restored %u photos in the library."
           }
         }
       }
@@ -938,6 +1037,17 @@
         }
       }
     },
+    "Signing out": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing out"
+          }
+        }
+      }
+    },
     "size unknown": {
       "extractionState": "manual",
       "localizations": {
@@ -1059,13 +1169,13 @@
         }
       }
     },
-    "The server failed (%lld). Try again.": {
+    "The server failed (%u). Try again.": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The server failed (%lld). Try again."
+            "value": "The server failed (%u). Try again."
           }
         }
       }
@@ -1154,6 +1264,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay."
+          }
+        }
+      }
+    },
+    "This iPhone's backup list could not be read.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This iPhone's backup list could not be read."
           }
         }
       }
@@ -1268,6 +1389,17 @@
         }
       }
     },
+    "Tries again at %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tries again at %@"
+          }
+        }
+      }
+    },
     "Try again": {
       "extractionState": "manual",
       "localizations": {
@@ -1275,6 +1407,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Try again"
+          }
+        }
+      }
+    },
+    "Type the address": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type the address"
           }
         }
       }
@@ -1378,13 +1521,13 @@
         }
       }
     },
-    "Favourites": {
+    "Favorites": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Favourites"
+            "value": "Favorites"
           }
         }
       }
@@ -1411,13 +1554,13 @@
         }
       }
     },
-    "No favourites yet": {
+    "No favorites yet": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No favourites yet"
+            "value": "No favorites yet"
           }
         }
       }
@@ -1544,13 +1687,13 @@
         }
       }
     },
-    "Add to favourites": {
+    "Add to favorites": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add to favourites"
+            "value": "Add to favorites"
           }
         }
       }
@@ -1577,13 +1720,13 @@
         }
       }
     },
-    "Colour": {
+    "Color": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Colour"
+            "value": "Color"
           }
         }
       }
@@ -1808,13 +1951,13 @@
         }
       }
     },
-    "Remove from favourites": {
+    "Remove from favorites": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Remove from favourites"
+            "value": "Remove from favorites"
           }
         }
       }
@@ -2463,29 +2606,6 @@
         }
       }
     },
-    "Restored %lld photos in the library.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Restored %lld photo in the library."
-                }
-              },
-              "other": {
-                "stringUnit": {
-                  "state": "translated",
-                  "value": "Restored %lld photos in the library."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "Deleted %lld photos from this iPhone.": {
       "extractionState": "manual",
       "localizations": {
@@ -3049,6 +3169,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "The code ran out before this iPhone was approved. Show a new code on your computer and scan it."
+          }
+        }
+      }
+    },
+    "Your server no longer accepts this iPhone. Connect again to go on backing up.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your server no longer accepts this iPhone. Connect again to go on backing up."
           }
         }
       }

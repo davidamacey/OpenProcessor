@@ -14,7 +14,7 @@ import Testing
     #expect(!settings.deleteSyncDown)
     #expect(settings.cacheGB == 2)
     #expect(settings.freeUpDays == 30)
-    #expect(DeviceSettings.freeUpChoices.first == 0, "the setting goes down to 0 days")
+    #expect(DeviceSettings.freeUpChoices.first == DeviceSettings.freeUpNever, "Never is the first choice")
   }
 
   @Test func storedValuesAreReadUnderTheirStableNames() {
@@ -45,8 +45,10 @@ import Testing
     defer { defaults.removePersistentDomain(forName: suite) }
     defaults.set(false, forKey: "wifi_only")
     defaults.set(5, forKey: "cache_gb")
+    HintCursor(defaults: defaults).save("a cursor of the old library")
     let settings = DeviceSettings(defaults: defaults)
     settings.forget()
+    #expect(HintCursor(defaults: defaults).after == nil)
     #expect(settings.wifiOnly)
     #expect(settings.cacheGB == 2)
   }

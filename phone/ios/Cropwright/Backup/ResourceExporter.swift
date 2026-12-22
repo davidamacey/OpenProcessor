@@ -80,17 +80,19 @@ protocol ResourceWriter: Sendable {
 /// one pass and the upload sends the same file. The folder is in Caches and never holds more than the
 /// budget of files waiting for their upload.
 struct ResourceExporter: Sendable {
-  static let batch: UInt32 = 50
   /// How far into the upload queue a batch looks for its own resources after the check.
   static let queueWindow: UInt32 = 10_000
   let writer: any ResourceWriter
   let folder: URL
   let budgetBytes: Int64
+  /// The resources asked of the core at once; the budget is looked at between batches.
+  let batch: UInt32
 
-  init(writer: any ResourceWriter, folder: URL, budgetBytes: Int64 = 1_000_000_000) {
+  init(writer: any ResourceWriter, folder: URL, budgetBytes: Int64 = 1_000_000_000, batch: UInt32 = 50) {
     self.writer = writer
     self.folder = folder
     self.budgetBytes = budgetBytes
+    self.batch = batch
   }
 
   func file(for key: ResourceKey) -> URL {
@@ -140,9 +142,8 @@ struct ResourceExporter: Sendable {
 }
 
 extension PhotoKitLibrary: ResourceWriter {
-  /// `PHAssetResourceManager.writeData(for:toFile:options:)` writes the resource progressively into the
-  /// file, so a large video is never held whole in memory.
-  /// https://developer.apple.com/documentation/photos/phassetresourcemanager/writedata(for:tofile:options:completionhandler:)
+  /// The resource's data arrives in chunks that go straight into the file (`DataRequestFile`), so a large video is
+  /// never held whole in memory, and cancelling the task ends the read.
   func write(_ kind: ResourceKind, of identifier: String, to file: URL, network: Bool) async throws {
     let options = Self.backupFetchOptions()
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: options).firstObject else {
@@ -155,7 +156,13 @@ extension PhotoKitLibrary: ResourceWriter {
     let request = PHAssetResourceRequestOptions()
     request.isNetworkAccessAllowed = network
     do {
-      try await PHAssetResourceManager.default().writeData(for: resource, toFile: file, options: request)
+      try await DataRequestFile.write(
+        to: file,
+        start: { received, ended in
+          PHAssetResourceManager.default().requestData(
+            for: resource, options: request, dataReceivedHandler: received, completionHandler: ended)
+        },
+        cancel: { PHAssetResourceManager.default().cancelDataRequest($0) })
     } catch let error as PHPhotosError where error.code == .networkAccessRequired {
       throw ExportFailure.needsNetwork
     }

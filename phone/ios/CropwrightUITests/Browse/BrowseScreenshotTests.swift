@@ -54,7 +54,7 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
       Shot(name: "favourites-empty", scenario: "full") { test, app in
         app.tabBars.buttons["Albums"].tap()
         app.buttons["albums.favourites"].tap()
-        return test.element(app, "No favourites yet")
+        return test.element(app, "No favorites yet")
       },
       Shot(name: "album-full", scenario: "full") { test, app in
         app.tabBars.buttons["Albums"].tap()
@@ -80,7 +80,7 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
       },
       Shot(name: "viewer-failed", scenario: "offline", afterFill: true) { test, app in
         test.openViewer(app)
-        return test.element(app, "viewer.failure")
+        return test.element(app, "viewer.cover.failure")
       },
       Shot(name: "info-full", scenario: "full") { test, app in
         test.openViewer(app)

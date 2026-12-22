@@ -36,6 +36,21 @@ final class SharedAlbumsUITests: CropwrightUITestCase {
     XCTAssertTrue(app.buttons["album.row.0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"].exists, "the person's own album stays")
   }
 
+  func testSharedAlbumsThatCannotBeReadSaySoAndOfferTryAgain() {
+    let app = launch(stubTabs("full", ["-stub-shared-failing"]))
+    XCTAssertTrue(firstTile(app).waitForExistence(timeout: 30), "the library is read")
+    app.tabBars.buttons["Albums"].tap()
+    XCTAssertTrue(element(app, "shared.failure").waitForExistence(timeout: 30), "not a missing section")
+    app.buttons["shared.retry"].tap()
+    let row = sharedRow(app)
+    XCTAssertTrue(row.waitForExistence(timeout: 15), "the shared album after a second read")
+    row.tap()
+    XCTAssertTrue(element(app, "shared.album.failure").waitForExistence(timeout: 15))
+    app.buttons["shared.album.retry"].tap()
+    let tile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'shared.tile.'")).firstMatch
+    XCTAssertTrue(tile.waitForExistence(timeout: 15), "the album's photo after a second read")
+  }
+
   func testNoSharedHeadingWhenNothingIsShared() {
     let app = launch(stubTabs("empty"))
     app.tabBars.buttons["Albums"].tap()
