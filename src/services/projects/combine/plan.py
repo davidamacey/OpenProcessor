@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -103,6 +104,7 @@ class Analysis:
     duplicates: dict[tuple[int, str], tuple[int, str]]
     holdout_images: int
     merged_items: int
+    dropped: Counter[str | None]
     conflicts: int
     conflict_samples: list[dict[str, Any]]
     to_link_bytes: int
@@ -410,22 +412,28 @@ def _dedup_stats(
     records: list[ProjectRecord],
     mapping: CombineMapping,
     pairs: list[_Pair],
-) -> tuple[int, int, list[dict[str, Any]]]:
-    """``(merged_items, conflicts, samples)`` of the boxes of duplicate photos, decided by the
-    same rules the copy applies."""
+) -> tuple[int, int, Counter[str | None], list[dict[str, Any]]]:
+    """``(merged_items, conflicts, dropped, samples)`` of the boxes of duplicate photos, decided by the
+    same rules the copy applies. ``dropped`` counts the boxes the target will not hold, by the target
+    class of the label that is not kept (``None``: no class)."""
     merged = conflicts = 0
+    dropped: Counter[str | None] = Counter()
     samples: list[dict[str, Any]] = []
     for pair in sorted(pairs, key=lambda p: (p.source, p.image_id)):
         mine, theirs = records[pair.source].slug, records[pair.priority].slug
         existing = probes_of(pair.existing, mapping, theirs)
         incoming = probes_of(pair.incoming, mapping, mine)
         for decision in decide_merges(existing, incoming, iou_min=request.dedup_iou):
+            if decision.kind == 'union':
+                continue
+            other = existing[decision.existing or 0]
+            lost = other if decision.take_incoming_label else incoming[decision.incoming]
+            dropped[lost.target_class] += 1
             if decision.kind == 'merge':
                 merged += 1
             elif decision.kind == 'conflict':
                 conflicts += 1
                 if len(samples) < _CONFLICT_SAMPLES:
-                    other = existing[decision.existing or 0]
                     samples.append(
                         {
                             'image_id': pair.priority_image_id,
@@ -436,7 +444,7 @@ def _dedup_stats(
                             },
                         }
                     )
-    return merged, conflicts, samples
+    return merged, conflicts, dropped, samples
 
 
 async def analyze(
@@ -459,9 +467,9 @@ async def analyze(
     }
     mapping = resolve_combine_mapping(request, class_counts, registry_names)
     if walk.pairs and not mapping.errors:
-        merged, conflicts, samples = _dedup_stats(request, records, mapping, walk.pairs)
+        merged, conflicts, dropped, samples = _dedup_stats(request, records, mapping, walk.pairs)
     else:
-        merged, conflicts, samples = 0, 0, []
+        merged, conflicts, dropped, samples = 0, 0, Counter[str | None](), []
     union = set(walk.holdout)
     for member, priority in walk.duplicates.items():
         if member in walk.holdout:
@@ -496,6 +504,7 @@ async def analyze(
         duplicates=walk.duplicates,
         holdout_images=len(union),
         merged_items=merged,
+        dropped=dropped,
         conflicts=conflicts,
         conflict_samples=samples,
         to_link_bytes=walk.to_link,
@@ -554,10 +563,12 @@ def _target_wire(analysis: Analysis, slug_available: bool) -> dict[str, Any]:
     # A combine target is always new, so there is no "before": these are the
     # counts the finished target will have. An item with no class is copied
     # unclassed (class_target), so it counts even though no mapping names it.
-    unclassed_raw = sum(st.items - sum(st.classes.values()) for st in analysis.stats)
-    unclassed = unclassed_raw - analysis.merged_items
+    unclassed = sum(st.items - sum(st.classes.values()) for st in analysis.stats)
+    unclassed -= analysis.dropped[None]
+    for name in counts:
+        counts[name] -= analysis.dropped[name]
     images = sum(s.images for s in analysis.stats) - len(analysis.duplicates)
-    items = sum(counts.values()) + unclassed - analysis.conflicts
+    items = sum(counts.values()) + unclassed
     return {
         'slug': analysis.request.target.slug,
         'slug_available': slug_available,

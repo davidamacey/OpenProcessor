@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 FIELDS = frozenset({'favourite', 'pick', 'visibility'})
 PICKS = ('pick', 'reject', 'none')
 RULE_FIELDS = (
-    RuleFieldSpecRow('favourite', 'Favourite', 'bool', ('is',)),
+    RuleFieldSpecRow('favourite', 'Favorite', 'bool', ('is',)),
     RuleFieldSpecRow('archived', 'Archived', 'bool', ('is',)),
     RuleFieldSpecRow('pick', 'Pick', 'string_list', ('in',), choices=PICKS),
 )
