@@ -8,7 +8,7 @@ being replaced holds now; where that database has no row, the copy's stays:
 - A mark that differs is written with the claim that makes it, so a later fold of the photo keeps it, and the
   month and people counts move with it.
 - A photo erased since comes back trashed, hidden and archived (its library is still there, and it was not added
-  after the dump: the restore's record names those), so no share serves it.
+  after the dump: the restore records the copy's highest photo key, and keys only rise), so no share serves it.
 - A photo moved since takes the position it has now; the copy's own claims of another position are withdrawn, and
   its place words go until the place job computes them again.
 - A release the copy holds and the current database does not (undone since) is dropped, with its claim.
@@ -57,8 +57,9 @@ if TYPE_CHECKING:
 
 ALBUM_MEMBERS: Final = 'shared_album_members'
 """The key of ``[album id, image id]`` pairs in the restore's ``since_the_dump`` record."""
-PHOTOS_ADDED: Final = 'photos_added_since'
-"""The key of ``[project id, image id]`` pairs in that record: the photos the copy does not hold."""
+COPY_PHOTO_KEY_MAX: Final = 'copy_photo_key_max'
+"""The key of that record's one number, the copy's highest photo key: a photo above it was added after the dump.
+One number, because the record sits in the restore's own row, which every list of backup runs reads."""
 _ALBUM_RULE: Final = 'album'
 _RULE_COLUMNS: Final = (
     'project_id',
@@ -167,7 +168,7 @@ def _targets(
     live: Session,
     page: Sequence[Mapping[str, Any]],
     libraries: set[uuid.UUID],
-    added: set[tuple[str, str]],
+    added_above: int | None,
 ) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], int]:
     """``(the copy's photo, the marks it takes)`` of the page's photos that differ, and how many were erased."""
     current = _named_in(live, page)
@@ -178,7 +179,8 @@ def _targets(
         project, image = was['project_id'], was['image_id']
         now = current.get((project, image))
         if now is None:
-            if project not in libraries or (str(project), str(image)) in added:
+            added = added_above is not None and was['photo_key'] > added_above
+            if project not in libraries or added:
                 continue
             now = _erased(was, at)
             erased += 1
@@ -195,12 +197,12 @@ def _placed(restored: Session, keys: Sequence[int]) -> defaultdict[int, list[Map
 
 
 def _carry_photos(
-    live: Session, restored: Session, libraries: set[uuid.UUID], added: set[tuple[str, str]]
+    live: Session, restored: Session, libraries: set[uuid.UUID], added_above: int | None
 ) -> int:
     """The marks and positions of ``live`` onto the copy's photos; how many erased photos were kept back."""
     kept_back = 0
     for page in repo.photo_pages(restored):
-        changes, erased = _targets(live, page, libraries, added)
+        changes, erased = _targets(live, page, libraries, added_above)
         kept_back += erased
         moved = [
             w['photo_key'] for w, now in changes if (now['lat'], now['lon']) != (w['lat'], w['lon'])
@@ -227,18 +229,6 @@ def _carry_photos(
         gallery_state.recount_persons_of_photos_sync(restored, recount)
         repo.forget_places(restored, moved)
     return kept_back
-
-
-def _photos_left_out(live: Session, restored: Session) -> list[list[str]]:
-    missing: list[list[str]] = []
-    for page in repo.photo_pages(live):
-        held = _named_in(restored, page)
-        missing += [
-            [str(r['project_id']), str(r['image_id'])]
-            for r in page
-            if (r['project_id'], r['image_id']) not in held
-        ]
-    return missing
 
 
 # --- the policies -------------------------------------------------------------------------------------------
@@ -510,16 +500,14 @@ def carry_visibility(
     since = since_the_dump or {}
     projects = repo.project_ids(restored)
     out = Carried()
-    added = {(project, image) for project, image in since.get(PHOTOS_ADDED, ())}
-    out.kept_in_trash = _carry_photos(live, restored, repo.project_ids(live), added)
+    if since_the_dump is None:  # the restore: the copy is as the dump left it
+        out.record[COPY_PHOTO_KEY_MAX] = [repo.max_photo_key(restored)]
+    added_above = next(iter(since.get(COPY_PHOTO_KEY_MAX, ())), None)
+    out.kept_in_trash = _carry_photos(live, restored, repo.project_ids(live), added_above)
     _carry_policies(live, restored, projects, key_map)
     _carry_coverage(live, restored, _carry_rules(live, restored, projects))
     _drop_releases(live, restored)
     _narrow_members(live, restored, {(a, i) for a, i in since.get(ALBUM_MEMBERS, ())})
-    for name, missing in (
-        (ALBUM_MEMBERS, _members_left_out(live, restored)),
-        (PHOTOS_ADDED, _photos_left_out(live, restored)),
-    ):
-        if missing:
-            out.record[name] = missing
+    if missing := _members_left_out(live, restored):
+        out.record[ALBUM_MEMBERS] = missing
     return out

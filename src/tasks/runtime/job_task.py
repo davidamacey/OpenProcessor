@@ -497,7 +497,10 @@ def _write_returned(
     if isinstance(value, Paused) or (isinstance(value, Yield) and beat.pause_requested.is_set()):
         if kind.pausable:
             reason = value.reason if isinstance(value, Paused) else None
-            return repo.pause_running(session, job.id, token, reason), False
+            moved = repo.pause_running(session, job.id, token, reason)
+            if moved is None and reason is None:  # taken back after the handler saw it: run again
+                return repo.queue_yield(session, job.id, token), True
+            return moved, False
         return _fail(session, job, 'job_not_pausable', f'{kind.name} cannot pause', 'failed'), False
     if isinstance(value, Yield):
         if kind.slice_s is None:

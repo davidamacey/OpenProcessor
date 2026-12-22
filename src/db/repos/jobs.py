@@ -613,7 +613,8 @@ _INTERRUPT = text(
 _PAUSE_RUNNING = text(
     "UPDATE jobs SET status = 'paused', pause_reason = coalesce(pause_reason, :reason, 'user'), "
     'owner = NULL, lease_expires_at = NULL, updated_at = now(), retry_count = retry_count + :bump '
-    "WHERE id = :id AND fencing_token = :token AND status = 'running' RETURNING *"
+    "WHERE id = :id AND fencing_token = :token AND status = 'running' "
+    'AND (pause_requested_at IS NOT NULL OR CAST(:reason AS varchar) IS NOT NULL) RETURNING *'
 )
 _QUEUE_YIELD = text(
     "UPDATE jobs SET status = 'queued', queued_at = now(), last_dispatched_at = NULL, "

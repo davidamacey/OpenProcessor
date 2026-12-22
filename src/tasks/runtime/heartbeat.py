@@ -63,6 +63,7 @@ class JobHeartbeat:
         self.lost = threading.Event()
         self.cancel_requested = threading.Event()
         self.pause_requested = threading.Event()
+        self._own_pause = False
         self._last_good = time.monotonic()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -88,11 +89,19 @@ class JobHeartbeat:
         return time.monotonic() - self._last_good < self._ttl_s - self._margin_s
 
     def note_control(self, cancel_requested: bool, pause_requested: bool) -> None:
-        """A fenced progress or checkpoint write learned of a request before the next beat."""
+        """What a beat, or a fenced progress or checkpoint write, read of the row's requests. A cancel stays; a
+        pause asked from outside can be taken back (``repo.withdraw_pause``), the handler's own cannot."""
         if cancel_requested:
             self.cancel_requested.set()
         if pause_requested:
             self.pause_requested.set()
+        elif not self._own_pause:
+            self.pause_requested.clear()
+
+    def own_pause(self) -> None:
+        """The handler asked for its pause: no later read takes it back."""
+        self._own_pause = True
+        self.pause_requested.set()
 
     def _run(self) -> None:
         while not self._stop.wait(self._tick_s):
