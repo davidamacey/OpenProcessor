@@ -107,19 +107,19 @@ async def test_promote_records_the_namespaced_name(
 
         cfg = get_curation_config()
         requested = 'detector_v3'
-        triton_name = f'{cfg.model_prefix}{requested}'
-        assert triton_name == 'beta__detector_v3'
+        served_name = f'{cfg.model_prefix}{requested}'
+        assert served_name == 'beta__detector_v3'
 
         recorder = FakeRecorder({0: 'car'})
         result = await promoter.promote(
             status=fake_status,
-            triton_name=triton_name,
+            served_name=served_name,
             recorder=recorder,
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
         )
 
-    assert result.triton_name == 'beta__detector_v3'
+    assert result.served_name == 'beta__detector_v3'
     assert recorder.recorded == [('beta__detector_v3', 1)]
 
 
@@ -143,17 +143,17 @@ async def test_default_promote_name_is_unprefixed(
 
         cfg = get_curation_config()
         assert cfg.model_prefix == ''
-        triton_name = f'{cfg.model_prefix}detector_v3'
+        served_name = f'{cfg.model_prefix}detector_v3'
 
     with bind_project(new_project_record('default', base_curation_config())):
         result = await promoter.promote(
             status=fake_status,
-            triton_name=triton_name,
+            served_name=served_name,
             recorder=FakeRecorder({0: 'car'}),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
         )
-    assert result.triton_name == 'detector_v3'
+    assert result.served_name == 'detector_v3'
 
 
 def test_requested_name_with_reserved_separator_is_rejected(
@@ -178,10 +178,10 @@ def test_requested_name_with_reserved_separator_is_rejected(
     with TestClient(app) as client:
         resp = client.post(
             f'{SCOPED}/train/promote/nonexistent-job',
-            json={'triton_name': 'alpha__x'},
+            json={'served_name': 'alpha__x'},
         )
     assert resp.status_code == 422
-    assert resp.json()['detail']['code'] == 'triton_name_reserved_separator'
+    assert resp.json()['detail']['code'] == 'served_name_reserved_separator'
 
 
 @pytest.mark.parametrize('name', ['Detector', 'det.v1', 'dét'])
@@ -201,9 +201,9 @@ def test_a_requested_name_no_repository_lookup_accepts_is_rejected_before_the_jo
     app = shared_curation_app(curation_train_router)
 
     with TestClient(app) as client:
-        resp = client.post(f'{SCOPED}/train/promote/nonexistent-job', json={'triton_name': name})
+        resp = client.post(f'{SCOPED}/train/promote/nonexistent-job', json={'served_name': name})
     assert resp.status_code == 422
-    assert resp.json()['detail']['code'] == 'triton_name_invalid'
+    assert resp.json()['detail']['code'] == 'served_name_invalid'
 
 
 @pytest.mark.asyncio

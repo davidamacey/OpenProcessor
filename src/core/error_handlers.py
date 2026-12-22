@@ -51,7 +51,7 @@ async def triton_unavailable_response(request: Request, exc: RetryExhaustedError
     """
     req_id = get_request_id()
     logger.warning(
-        'triton_unavailable',
+        'engine_unavailable',
         request_id=req_id,
         method=request.method,
         path=logged_path(request),
@@ -114,7 +114,7 @@ async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -
     """Triton accepted the call but did not answer within the client deadline -> 504."""
     req_id = get_request_id()
     logger.warning(
-        'triton_deadline_exceeded',
+        'frame_engine_deadline_exceeded',
         request_id=req_id,
         method=request.method,
         path=logged_path(request),

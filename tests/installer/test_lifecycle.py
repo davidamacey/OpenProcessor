@@ -623,7 +623,7 @@ def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> 
     shimmed.flag('api_not_ready')
     shimmed.flag(
         'ready_503_body',
-        '{"status":"not_ready","services":{"triton":{"ok":false},"database":{"ok":false}}}',
+        '{"status":"not_ready","services":{"frame_engine":{"ok":false},"database":{"ok":false}}}',
     )
     result = install(shimmed, '--skip-models')
     assert result.returncode == 8

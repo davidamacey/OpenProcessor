@@ -316,7 +316,7 @@ def leak_env(
     monkeypatch.setattr(derived_files, 'call_engine', FakeDerivedEngine(store_root))
 
     # The repository index is the server's own list of models; with no server the control
-    # service fails closed (503 triton_unavailable), so the sweep serves an empty repository.
+    # service fails closed (503 engine_unavailable), so the sweep serves an empty repository.
     async def _empty_repository(_self: Any) -> list[dict[str, Any]]:
         return []
 

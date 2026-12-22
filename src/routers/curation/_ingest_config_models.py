@@ -89,7 +89,7 @@ class IngestConfigResponse(BaseModel):
 
 
 class RegionDependencyStatusResponse(BaseModel):
-    """One Triton model the active region profile depends on (V-1)."""
+    """One served model the active region profile depends on (V-1)."""
 
     role: str
     model: str
@@ -110,7 +110,7 @@ class IngestRegionDrainResponse(BaseModel):
     drained: bool
     stable_for_s: float
     observed_at: str
-    # V-1: which of the active region profile's Triton models (detector /
+    # V-1: which of the active region profile's served models (detector /
     # segmenter) aren't READY right now, and since when. Empty when no
     # region profile is configured at all (the neutral/off case) -- not
     # populated as a false "stall".

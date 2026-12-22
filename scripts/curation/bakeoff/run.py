@@ -92,7 +92,7 @@ def _run_inference(
 PROFILE_BACKED_ARGS: dict[str, str] = {
     'backend': 'default_backend',
     'imgsz': 'imgsz',
-    'triton_model': 'triton_model',
+    'served_model': 'served_model',
     'primary_weights': 'context_weights',
     'primary_imgsz': 'context_imgsz',
     'primary_conf': 'context_conf',
@@ -155,7 +155,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--mode', choices=['full', 'crop'], default='full')
     # Triton backend
     p.add_argument(
-        '--triton-model', help='Triton model name to score (required for --backend triton)'
+        '--served-model', help='Served model name to score (required for --backend frame_engine)'
     )
     # ONNX Runtime / CoreML backends (the quantized portable artifacts).
     p.add_argument(
@@ -183,7 +183,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument('--primary-imgsz', type=int, default=None)
     p.add_argument('--primary-conf', type=float, default=None)
-    p.add_argument('--secondary-backend', choices=['ultralytics', 'triton'], default='ultralytics')
+    p.add_argument(
+        '--secondary-backend', choices=['ultralytics', 'frame_engine'], default='ultralytics'
+    )
     p.add_argument(
         '--secondary-imgsz', type=int, default=640, help='Crop input size (two-stage fine stage)'
     )
@@ -248,7 +250,7 @@ def resolve_args(args: argparse.Namespace) -> tuple[argparse.Namespace, BakeoffP
 
     Imports the profile's ``backend_modules`` / ``converter_modules`` first.
     Raises ``SystemExit`` for an unknown profile or backend, malformed JSON
-    flags, or a triton backend with no model (the profile's ``triton_model``
+    flags, or a frame_engine backend with no model (the profile's ``served_model``
     is empty by design).
     """
     try:
@@ -271,12 +273,18 @@ def resolve_args(args: argparse.Namespace) -> tuple[argparse.Namespace, BakeoffP
     args.name = args.name or args.display_name
     args.profile_name = profile.name
     get_backend(args.backend)  # SystemExit naming the registered backends if unknown
-    if not args.triton_model:
-        args.triton_model = None
-    if args.backend == 'triton' and not args.triton_model:
-        raise SystemExit("--triton-model (or the profile's triton_model) is required for triton")
-    if args.backend == 'two-stage' and args.secondary_backend == 'triton' and not args.triton_model:
-        raise SystemExit('--triton-model is required when --secondary-backend triton')
+    if not args.served_model:
+        args.served_model = None
+    if args.backend == 'frame_engine' and not args.served_model:
+        raise SystemExit(
+            "--served-model (or the profile's served_model) is required for frame_engine"
+        )
+    if (
+        args.backend == 'two-stage'
+        and args.secondary_backend == 'frame_engine'
+        and not args.served_model
+    ):
+        raise SystemExit('--served-model is required when --secondary-backend frame_engine')
     return args, profile
 
 

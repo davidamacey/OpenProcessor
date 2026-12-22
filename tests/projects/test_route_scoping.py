@@ -307,8 +307,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def _down(*_a: Any, **_k: Any) -> dict[str, Any]:
         return {'reachable': False}
 
-    monkeypatch.setattr(health, 'triton_status', _down)
-    monkeypatch.setattr(global_status, 'triton_status', _down)
+    monkeypatch.setattr(health, 'frame_engine_status', _down)
+    monkeypatch.setattr(global_status, 'frame_engine_status', _down)
     monkeypatch.setattr(health, 'vlm_status', _down)
     monkeypatch.setattr(global_status, 'vlm_status', _down)
 
@@ -352,7 +352,7 @@ def test_global_health_is_deployment_only(client: TestClient) -> None:
     body = client.get(f'{API}/health').json()
     assert set(body) == {
         'status',
-        'triton',
+        'frame_engine',
         'vlm',
         'mlflow_public_url',
         'version',

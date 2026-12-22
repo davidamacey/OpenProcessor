@@ -273,7 +273,7 @@ def _triton(monkeypatch: pytest.MonkeyPatch, index: list[dict[str, str]] | None)
     class Control:
         async def get_repository_index(self) -> list[dict[str, str]]:
             if index is None:
-                raise UpstreamError('triton', 'unreachable')
+                raise UpstreamError('frame_engine', 'unreachable')
             return index
 
     monkeypatch.setattr(encoder, 'ModelControlService', Control)

@@ -82,7 +82,7 @@ async def bound_registry() -> ClassRegistryFile:
 
 async def listing_fields(model_name: str, registry: ClassRegistryFile) -> dict[str, Any]:
     """``project``, ``shared``, ``class_mapping``, ``owned`` and
-    ``sharing_revision`` for one Triton model list entry. ``class_mapping``
+    ``sharing_revision`` for one served model list entry. ``class_mapping``
     is null for a model with no class list (an encoder, an OCR model).
 
     Cropwright BA-P2-1/BA-P2-2/BA-P2-7: ``owned`` is this route's own
@@ -137,12 +137,12 @@ async def discover_foreign_shared_models() -> list[dict[str, Any]]:
 
 
 def dedupe_triton_rows(models: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """One row per Triton model name, first wins (own and core rows are listed
+    """One row per served model name, first wins (own and core rows are listed
     before other projects' shared ones, so a shared copy never shadows them)."""
     seen: set[str] = set()
     out: list[dict[str, Any]] = []
     for row in models:
-        if row.get('kind') == 'triton':
+        if row.get('kind') == 'frame_engine':
             if row['name'] in seen:
                 continue
             seen.add(row['name'])

@@ -263,7 +263,7 @@ class StagedUpload:
         self.path.unlink(missing_ok=True)
 
 
-async def stage_uploaded_file(content: bytes, triton_name: str, suffix: str) -> StagedUpload:
+async def stage_uploaded_file(content: bytes, served_name: str, suffix: str) -> StagedUpload:
     """
     Check an uploaded file's structure and keep it next to its final path without replacing anything.
 
@@ -296,4 +296,4 @@ async def stage_uploaded_file(content: bytes, triton_name: str, suffix: str) -> 
     except Exception as e:
         tmp_path.unlink(missing_ok=True)
         raise ValueError(f'Failed to save file: {e}') from e
-    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{triton_name}{suffix}')
+    return StagedUpload(tmp_path, PYTORCH_MODELS_DIR / f'{served_name}{suffix}')

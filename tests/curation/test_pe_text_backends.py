@@ -200,7 +200,7 @@ class TestHealthEndpoint:
         assert resp.status_code == 200
         body = resp.json()
         assert body['ready'] is True
-        assert body['triton_model'] == TritonModelConfig.PE_TEXT_MODEL
+        assert body['served_model'] == TritonModelConfig.PE_TEXT_MODEL
         assert 'onnx_path' not in body
 
     def test_cold_encoder_is_503(self) -> None:

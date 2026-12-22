@@ -107,9 +107,9 @@ def test_dedupe_triton_rows_keeps_the_first_row_per_name_and_every_non_triton_ro
     from src.routers.curation._models_class_mapping import dedupe_triton_rows
 
     rows = [
-        {'kind': 'triton', 'name': 'm', 'project': 'a'},
-        {'kind': 'triton', 'name': 'm', 'project': 'b'},
-        {'kind': 'triton', 'name': 'n'},
+        {'kind': 'frame_engine', 'name': 'm', 'project': 'a'},
+        {'kind': 'frame_engine', 'name': 'm', 'project': 'b'},
+        {'kind': 'frame_engine', 'name': 'n'},
         {'kind': 'vlm', 'name': 'm'},
     ]
     assert dedupe_triton_rows(rows) == [rows[0], rows[2], rows[3]]

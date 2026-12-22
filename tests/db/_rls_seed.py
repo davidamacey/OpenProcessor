@@ -83,8 +83,8 @@ def statements() -> list[tuple[str, str]]:
         ('jobs', "INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by) VALUES (%(job2)s, %(p)s, 'train', 'gpu_train', 'queued', interval '1 hour', 'test')"),
         ('training_runs', "INSERT INTO training_runs (id, project_id, job_id, spec, class_names, family, base_model, artifact_prefix) VALUES (%(run)s, %(p)s, %(job2)s, '{}', '{car}', 'yolo', 'b', 'a')"),
         ('models', "INSERT INTO models (id, project_id, name, version, origin, family, task, labels, artifact_storage_key, created_by) VALUES (%(model)s, %(p)s, 'm', 1, 'trained', 'yolo', 'detect', '{car}', 'k', 'test')"),
-        ('model_engines', "INSERT INTO model_engines (model_id, triton_model_name, precision, input_size, input_contract, output_contract, build_settings, build_stamp, max_batch, trt_version, gpu_arch, status) VALUES (%(model)s, %(triton_name)s, 'fp16', 640, '{}', '{}', '{}', 's', 8, '10', 'sm_86', 'ready')"),
-        ('promotions', "INSERT INTO promotions (project_id, model_id, triton_model_name, triton_version, promoted_by) VALUES (%(p)s, %(model)s, %(triton_name)s, 1, 'test')"),
+        ('model_engines', "INSERT INTO model_engines (model_id, triton_model_name, precision, input_size, input_contract, output_contract, build_settings, build_stamp, max_batch, trt_version, gpu_arch, status) VALUES (%(model)s, %(served_name)s, 'fp16', 640, '{}', '{}', '{}', 's', 8, '10', 'sm_86', 'ready')"),
+        ('promotions', "INSERT INTO promotions (project_id, model_id, triton_model_name, triton_version, promoted_by) VALUES (%(p)s, %(model)s, %(served_name)s, 1, 'test')"),
         ('jobs', "INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by) VALUES (%(job3)s, %(p)s, 'bakeoff', 'gpu_eval', 'queued', interval '1 hour', 'test')"),
         ('bakeoff_runs', "INSERT INTO bakeoff_runs (job_id, project_id, eval_dataset_key, models) VALUES (%(job3)s, %(p)s, 'k', '[]')"),
     ]  # fmt: skip
@@ -102,7 +102,7 @@ def seed_project(conn: Any, slug: str, tag: str = 'a') -> uuid.UUID:
     params = ids(project, tag)
     params.update(
         upload_key=f'up/{params["k"]}',
-        triton_name=f'm-{params["k"]}',
+        served_name=f'm-{params["k"]}',
     )
     for _table, statement in statements():
         conn.execute(statement, params)

@@ -44,11 +44,11 @@ def test_force_promote_returns_gate_report(
 
         return PromoteResult(
             job_id='force-report-job',
-            triton_name='yolo26m_forced_report',
+            served_name='yolo26m_forced_report',
             onnx_path=str(Path('/triton-models/yolo26m_forced_report/1/model.onnx')),
             config_path=str(Path('/triton-models/yolo26m_forced_report/config.pbtxt')),
             labels_path=str(Path('/triton-models/yolo26m_forced_report/labels.txt')),
-            triton_loaded=True,
+            frame_engine_loaded=True,
         )
 
     monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
@@ -58,7 +58,7 @@ def test_force_promote_returns_gate_report(
     install_start_fake(monkeypatch, captured)
     r = app_client.post(
         '/curation/projects/default/train/promote/force-report-job',
-        json={'triton_name': 'yolo26m_forced_report', 'force': True},
+        json={'served_name': 'yolo26m_forced_report', 'force': True},
     )
     assert r.status_code == 202, r.text
     out = run_job(captured).model_dump()
@@ -94,11 +94,11 @@ def test_force_promote_records_force_used_in_manifest(
 
         return PromoteResult(
             job_id=job_id,
-            triton_name='yolo26m_forced_manifest',
+            served_name='yolo26m_forced_manifest',
             onnx_path=str(Path('/triton-models/yolo26m_forced_manifest/1/model.onnx')),
             config_path=str(Path('/triton-models/yolo26m_forced_manifest/config.pbtxt')),
             labels_path=str(Path('/triton-models/yolo26m_forced_manifest/labels.txt')),
-            triton_loaded=True,
+            frame_engine_loaded=True,
         )
 
     monkeypatch.setattr('src.services.training.jobs.read_status', _fake_read_status)
@@ -108,7 +108,7 @@ def test_force_promote_records_force_used_in_manifest(
     install_start_fake(monkeypatch, captured)
     r = app_client.post(
         f'/curation/projects/default/train/promote/{job_id}',
-        json={'triton_name': 'yolo26m_forced_manifest', 'force': True},
+        json={'served_name': 'yolo26m_forced_manifest', 'force': True},
     )
     assert r.status_code == 202, r.text
     assert run_job(captured).lineage_stamped is True
@@ -167,11 +167,11 @@ def test_stamp_failure_is_not_swallowed(
 
         return PromoteResult(
             job_id=job_id,
-            triton_name='yolo26m_stamp_fail',
+            served_name='yolo26m_stamp_fail',
             onnx_path=str(Path('/triton-models/yolo26m_stamp_fail/1/model.onnx')),
             config_path=str(Path('/triton-models/yolo26m_stamp_fail/config.pbtxt')),
             labels_path=str(Path('/triton-models/yolo26m_stamp_fail/labels.txt')),
-            triton_loaded=True,
+            frame_engine_loaded=True,
         )
 
     async def _fake_stamp(*_args: Any, **_kwargs: Any) -> bool:
@@ -187,7 +187,7 @@ def test_stamp_failure_is_not_swallowed(
     with capture_logs() as cap:
         r = app_client.post(
             f'/curation/projects/default/train/promote/{job_id}',
-            json={'triton_name': 'yolo26m_stamp_fail'},
+            json={'served_name': 'yolo26m_stamp_fail'},
         )
         assert r.status_code == 202, r.text
         lineage_stamped = run_job(captured).lineage_stamped
@@ -250,7 +250,7 @@ def test_promote_answers_503_while_no_export_worker_builds_engines(
     from src.services.models.model_export import ExportWorkerUnavailableError
 
     async def plan(*_a: Any, **_k: Any) -> Any:
-        return SimpleNamespace(triton_name='det')
+        return SimpleNamespace(served_name='det')
 
     async def no_worker(*_a: Any, **_k: Any) -> Any:
         raise ExportWorkerUnavailableError('no consumer listens on gpu_export')
@@ -260,7 +260,7 @@ def test_promote_answers_503_while_no_export_worker_builds_engines(
     monkeypatch.setattr('src.routers.curation.train.promote.current_project_id', uuid.uuid4)
 
     r = app_client.post(
-        '/curation/projects/default/train/promote/some-run', json={'triton_name': 'det'}
+        '/curation/projects/default/train/promote/some-run', json={'served_name': 'det'}
     )
     assert r.status_code == 503, r.text
     assert 'gpu_export' in r.text

@@ -10,7 +10,7 @@ TRITON_NAME_MAX = 64
 _UNSAFE = re.compile(r'[^A-Za-z0-9_-]+')
 
 
-def suggested_triton_name(project_slug: str, when: dt.datetime) -> str:
+def suggested_served_name(project_slug: str, when: dt.datetime) -> str:
     """``<project>_<YYYYMMDD>_<HHMM>`` (UTC): who it is for and which run, within the 64
     characters of ``[A-Za-z0-9_-]`` the promote route accepts."""
     stamp = when.astimezone(dt.UTC).strftime('%Y%m%d_%H%M')

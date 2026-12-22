@@ -38,7 +38,7 @@ class ModelMetadata(BaseModel):
     """Model and inference metadata."""
 
     name: str = Field(..., description='Model name used for inference')
-    backend: str = Field(..., description='Inference backend (pytorch, triton)')
+    backend: str = Field(..., description='Inference backend (pytorch, frame_engine)')
     device: str = Field(default='gpu', description='Execution device (gpu, cpu)')
 
 

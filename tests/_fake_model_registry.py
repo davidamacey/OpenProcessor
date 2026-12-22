@@ -32,7 +32,7 @@ class FakeModelRegistry:
 
     def promote(
         self,
-        triton_name: str,
+        served_name: str,
         *,
         owner: str = 'default',
         labels: Sequence[str] = (),
@@ -43,14 +43,14 @@ class FakeModelRegistry:
         model = repo.ModelRow(
             id=uuid.uuid4(),
             project_id=uuid.uuid4(),
-            name=triton_name,
+            name=served_name,
             version=version,
             origin='trained',
             training_run_id=None,
             family='yolo26',
             task='detect',
             labels=tuple(labels),
-            artifact_storage_key=f'models/{triton_name}/{version}/model.onnx',
+            artifact_storage_key=f'models/{served_name}/{version}/model.onnx',
             created_at=_NOW,
             created_by='test',
             sharing_revision=2 if shared_with else 1,
@@ -59,7 +59,7 @@ class FakeModelRegistry:
             id=uuid.uuid4(),
             project_id=model.project_id or uuid.uuid4(),
             model_id=model.id,
-            triton_model_name=triton_name,
+            triton_model_name=served_name,
             triton_version=version,
             class_remap=None,
             job_id=None,
@@ -67,14 +67,14 @@ class FakeModelRegistry:
             promoted_by='test',
             superseded_at=None,
         )
-        self.live[triton_name] = repo.LiveModel(promotion, model, owner, run_job_id)
-        self.shares[triton_name] = set(shared_with)
+        self.live[served_name] = repo.LiveModel(promotion, model, owner, run_job_id)
+        self.shares[served_name] = set(shared_with)
 
-    async def live_model(self, triton_name: str) -> repo.LiveModel | None:
-        return self.live.get(triton_name)
+    async def live_model(self, served_name: str) -> repo.LiveModel | None:
+        return self.live.get(served_name)
 
-    async def owner_slug(self, triton_name: str) -> str | None:
-        found = self.live.get(triton_name)
+    async def owner_slug(self, served_name: str) -> str | None:
+        found = self.live.get(served_name)
         return None if found is None else found.owner_slug
 
     async def owned_live(self, slug: str) -> list[repo.LiveModel]:
@@ -89,33 +89,33 @@ class FakeModelRegistry:
     async def shared_with(self, slug: str) -> list[repo.LiveModel]:
         return [m for name, m in sorted(self.live.items()) if slug in self.shares.get(name, ())]
 
-    async def consumers(self, triton_name: str) -> list[str]:
-        return sorted(self.shares.get(triton_name, ()))
+    async def consumers(self, served_name: str) -> list[str]:
+        return sorted(self.shares.get(served_name, ()))
 
-    async def retire(self, triton_name: str) -> bool:
-        self.retired.append(triton_name)
-        self.shares.pop(triton_name, None)
-        return self.live.pop(triton_name, None) is not None
+    async def retire(self, served_name: str) -> bool:
+        self.retired.append(served_name)
+        self.shares.pop(served_name, None)
+        return self.live.pop(served_name, None) is not None
 
     async def set_sharing(
         self,
         _owner_project_id: uuid.UUID,
-        triton_name: str,
+        served_name: str,
         *,
         shared: bool,
         expected_revision: int,
         consumers: Collection[uuid.UUID],
         requested_by: str,
     ) -> int:
-        if triton_name not in self.live:
-            raise model_registry.ModelNotOwnedError(triton_name)
-        live = self.live[triton_name]
+        if served_name not in self.live:
+            raise model_registry.ModelNotOwnedError(served_name)
+        live = self.live[served_name]
         current = live.model.sharing_revision
         if expected_revision != current:
             raise model_registry.SharingRevisionConflictError(current)
-        self.shares[triton_name] = {str(c) for c in consumers} if shared else set()
+        self.shares[served_name] = {str(c) for c in consumers} if shared else set()
         moved = replace(live.model, sharing_revision=current + 1)
-        self.live[triton_name] = replace(live, model=moved)
+        self.live[served_name] = replace(live, model=moved)
         return moved.sharing_revision
 
 

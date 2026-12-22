@@ -30,7 +30,7 @@ def _pt(name: str = 'car.pt') -> dict[str, tuple[str, bytes, str]]:
 def test_upload_refuses_a_triton_name_that_is_not_a_slug(
     client: TestClient, tmp_path: Path, bad: str
 ) -> None:
-    resp = client.post('/models/upload', files=_pt(), data={'triton_name': bad})
+    resp = client.post('/models/upload', files=_pt(), data={'served_name': bad})
     assert resp.status_code == 400, resp.text
     assert 'name' in resp.json()['detail']
     assert not (tmp_path / 'pytorch_models').exists()

@@ -11,7 +11,7 @@ from tests.release.test_acceptance_run import P, _happy_routes, by_name, run
 
 
 def _health(models=None, triton_ok=True):
-    services = {'triton': {'ok': triton_ok}}
+    services = {'frame_engine': {'ok': triton_ok}}
     if models is not None:
         services['models'] = models
     return (200, {'status': 'ready', 'version': '1', 'services': services})

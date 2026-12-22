@@ -105,19 +105,19 @@ def test_upload_validates_queues_and_completes_through_the_worker(
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', tiny_checkpoint)},
-        data={'triton_name': name, 'auto_load': 'false'},
+        data={'served_name': name, 'auto_load': 'false'},
     )
     assert resp.status_code == 200, resp.text
     started = resp.json()
-    assert started['triton_name'] == name
+    assert started['served_name'] == name
     assert started['status'] == 'pending'
 
     task = _export(api, started['task_id'])
     assert task['status'] == 'completed', task
-    assert task['triton_name'] == name
+    assert task['served_name'] == name
     # The validator read the checkpoint: the class names of the architecture's default dataset.
     assert task['num_classes'] == 80, task
-    assert task['triton_loaded'] is False
+    assert task['frame_engine_loaded'] is False
     assert started['task_id'] in {t['task_id'] for t in api.get('/models/exports').json()}
     # The job ran once, on the `gpu_export` consumer and no other worker.
     owners = psql(f"SELECT owner FROM job_attempts WHERE job_id = '{started['task_id']}'::uuid")
@@ -138,7 +138,7 @@ def test_a_checkpoint_whose_class_names_fold_together_is_refused_and_places_noth
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', folding_checkpoint)},
-        data={'triton_name': name, 'auto_load': 'false'},
+        data={'served_name': name, 'auto_load': 'false'},
     )
     assert resp.status_code == 200, resp.text
 
@@ -158,14 +158,14 @@ def test_a_finished_upload_serves_the_engines_sentence_when_the_load_was_refused
     resp = api.post(
         '/models/upload',
         files={'file': (f'{name}.pt', tiny_checkpoint)},
-        data={'triton_name': name, 'auto_load': 'true'},
+        data={'served_name': name, 'auto_load': 'true'},
     )
     assert resp.status_code == 200, resp.text
 
     task = _export(api, resp.json()['task_id'])
 
     assert task['status'] == 'completed', task
-    if task['triton_loaded']:
+    if task['frame_engine_loaded']:
         assert task['load_message'] is None, task
     else:
         assert task['load_message'], 'a refused load must say why'
@@ -204,7 +204,7 @@ def finished_run(api: Any) -> str:
 def test_promote_is_gated_below_the_score_bar(api: Any) -> None:
     job_id = finished_run(api)
     base = f'{API_PREFIX}/projects/default/train'
-    body = {'triton_name': f'promoted_{uuid.uuid4().hex[:6]}'}
+    body = {'served_name': f'promoted_{uuid.uuid4().hex[:6]}'}
 
     gated = api.post(f'{base}/promote/{job_id}', json=body)
     assert gated.status_code == 422, gated.text

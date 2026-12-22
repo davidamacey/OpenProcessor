@@ -51,7 +51,7 @@ def plan_to_params(plan: PromotePlan, payload: PromoteRequest) -> dict[str, Any]
     """The job parameters: the validated plan and the request, both JSON-able."""
     return {
         'run_job_id': plan.job_id,
-        'triton_name': plan.triton_name,
+        'served_name': plan.served_name,
         'request': payload.model_dump(),
         'job_status': plan.job_status.model_dump(mode='json'),
         'class_id_to_name': {str(i): n for i, n in plan.class_id_to_name.items()},
@@ -65,7 +65,7 @@ def plan_from_params(params: Mapping[str, Any]) -> tuple[PromotePlan, PromoteReq
     remap = params['class_remap']
     plan = PromotePlan(
         job_id=str(params['run_job_id']),
-        triton_name=str(params['triton_name']),
+        served_name=str(params['served_name']),
         job_status=TrainJobStatus.model_validate(params['job_status']),
         class_id_to_name={int(i): str(n) for i, n in params['class_id_to_name'].items()},
         class_remap=ClassRemapResult(
@@ -121,7 +121,7 @@ def wire(view: JobView) -> PromoteJobStatus:
     return PromoteJobStatus(
         promote_id=view.id,
         job_id=str(params.get('run_job_id', '')),
-        triton_name=str(params.get('triton_name', '')),
+        served_name=str(params.get('served_name', '')),
         status=status,
         error=error,
         result=PromoteResponse.model_validate(view.result) if status == 'done' else None,
@@ -199,22 +199,22 @@ class DbPromotionRecorder:
         self._remap = plan.class_remap
         self._promotion_id: uuid.UUID | None = None
 
-    async def record(self, *, triton_name: str, triton_version: int) -> Recorded:
+    async def record(self, *, served_name: str, triton_version: int) -> Recorded:
         new = repo.NewModel(
             project_id=self._project_id,
-            name=triton_name,
+            name=served_name,
             origin='trained',
             family='yolo26',
             task='detect',
             labels=self._labels,
-            artifact_storage_key=f'models/{triton_name}/{triton_version}/{model_folder.WEIGHTS_FILE}',
+            artifact_storage_key=f'models/{served_name}/{triton_version}/{model_folder.WEIGHTS_FILE}',
             created_by=self._requested_by,
         )
         async with self._sessions() as session:
             model, promotion = await repo.record_promotion(
                 session,
                 model=new,
-                triton_model_name=triton_name,
+                triton_model_name=served_name,
                 triton_version=triton_version,
                 class_remap=remap_document(self._remap, self._run_job_id),
                 job_id=self._job_id,

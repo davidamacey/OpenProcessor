@@ -1,6 +1,6 @@
 """Do the cards agree? PE embeddings of the same crops, captured on one GPU at a time.
 
-    pe_gpu_parity.py capture --triton-url frame-engine:8001 --images DIR --label gpu1 \\
+    pe_gpu_parity.py capture --frame-engine-url frame-engine:8001 --images DIR --label gpu1 \\
         --out artifacts_local/bench/pe_gpu/gpu1.npz [--count 256]
     pe_gpu_parity.py compare A.npz B.npz [C.npz ...]
 
@@ -62,7 +62,7 @@ def capture(args: argparse.Namespace) -> None:
         p for p in args.images.iterdir() if p.suffix.lower() in {'.jpg', '.jpeg', '.png'}
     )
     crops = [c for c in (whole_frame_chw(str(p)) for p in files[: args.count]) if c is not None]
-    client = grpc.InferenceServerClient(args.triton_url)
+    client = grpc.InferenceServerClient(args.frame_engine_url)
     vectors = []
     for start in range(0, len(crops), BATCH):
         batch = np.stack(crops[start : start + BATCH])
@@ -90,7 +90,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     sub = p.add_subparsers(dest='cmd', required=True)
     c = sub.add_parser('capture')
-    c.add_argument('--triton-url', required=True, help='gRPC host:port')
+    c.add_argument('--frame-engine-url', required=True, help='gRPC host:port')
     c.add_argument('--images', type=Path, required=True)
     c.add_argument('--label', required=True)
     c.add_argument('--out', type=Path, required=True)

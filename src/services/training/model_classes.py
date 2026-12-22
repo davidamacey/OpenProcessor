@@ -59,27 +59,27 @@ async def owned_model_names(slug: str) -> list[str]:
     return await model_registry.owned_names(slug)
 
 
-async def is_model_shared(triton_name: str, consumer: str | None = None) -> bool:
+async def is_model_shared(served_name: str, consumer: str | None = None) -> bool:
     """Whether the owner shared the model, with ``consumer`` when given, with anyone otherwise.
     ``False`` for anything no project promoted, e.g. every core-pipeline / base model."""
-    consumers = await model_registry.consumers(triton_name)
+    consumers = await model_registry.consumers(served_name)
     return bool(consumers) if consumer is None else consumer in consumers
 
 
-async def model_owner_project(triton_name: str) -> str | None:
+async def model_owner_project(served_name: str) -> str | None:
     """The owning project's slug -- ``None`` for a model no project promoted (a core-pipeline /
     base model belongs to no project)."""
-    return await model_registry.owner_slug(triton_name)
+    return await model_registry.owner_slug(served_name)
 
 
-async def model_sharing_revision(triton_name: str) -> int | None:
+async def model_sharing_revision(served_name: str) -> int | None:
     """The revision the sharing PUT is conditioned on (Cropwright BA-P2-1) -- ``None`` for a
     model no project promoted."""
-    live = await model_registry.live_model(triton_name)
+    live = await model_registry.live_model(served_name)
     return None if live is None else live.model.sharing_revision
 
 
-async def model_classes(triton_name: str) -> list[ModelClass]:
+async def model_classes(served_name: str) -> list[ModelClass]:
     """This model's own classes, in model-output order.
 
     Resolution order:
@@ -96,10 +96,10 @@ async def model_classes(triton_name: str) -> list[ModelClass]:
     """
     from src.utils.class_names import get_class_names
 
-    live = await model_registry.live_model(triton_name)
+    live = await model_registry.live_model(served_name)
     if live is not None:
         return [ModelClass(model_id=i, name=n) for i, n in enumerate(live.model.labels)]
-    names = get_class_names(triton_name)
+    names = get_class_names(served_name)
     return [ModelClass(model_id=i, name=names[i]) for i in sorted(names)]
 
 
@@ -118,7 +118,7 @@ def _match_name(model_name: str, registry_by_name: dict[str, tuple[int, str]]) -
 
 
 async def model_class_mapping(
-    triton_name: str,
+    served_name: str,
     classes: Sequence[RegistryClassEntry],
     *,
     project: str,
@@ -132,7 +132,7 @@ async def model_class_mapping(
         c.class_name: (c.class_id, c.class_name) for c in classes if not c.deprecated
     }
     entries: list[MappingEntry] = []
-    for mc in await model_classes(triton_name):
+    for mc in await model_classes(served_name):
         matched = _match_name(mc.name, registry_by_name)
         entries.append(
             MappingEntry(mc.model_id, mc.name, matched.class_id, matched.class_name, matched.match)
@@ -143,10 +143,10 @@ async def model_class_mapping(
         c.class_name for c in classes if not c.deprecated and c.class_name not in mapped_class_names
     )
     return ModelClassMapping(
-        model=triton_name,
+        model=served_name,
         model_project=model_project
         if model_project is not None
-        else await model_owner_project(triton_name),
+        else await model_owner_project(served_name),
         project=project,
         entries=tuple(entries),
         unmapped=unmapped,

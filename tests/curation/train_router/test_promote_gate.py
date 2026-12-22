@@ -106,7 +106,7 @@ def test_promote_endpoint_returns_422_when_gate_fails(
     install_start_fake(monkeypatch, captured)
     r = app_client.post(
         '/curation/projects/default/train/promote/gate-fail-job',
-        json={'triton_name': 'yolo26m_fail'},
+        json={'served_name': 'yolo26m_fail'},
     )
     assert r.status_code == 422, r.text
     detail = r.json()['detail']
@@ -142,7 +142,7 @@ def test_promote_endpoint_job_not_ready_422_is_structured_and_force_disallowed(
     install_start_fake(monkeypatch, captured)
     r = app_client.post(
         '/curation/projects/default/train/promote/still-running-job',
-        json={'triton_name': 'yolo26m_running', 'force': True},
+        json={'served_name': 'yolo26m_running', 'force': True},
     )
     assert r.status_code == 422, r.text
     detail = r.json()['detail']
@@ -199,11 +199,11 @@ def test_promote_endpoint_force_bypasses_gate(
 
         return PromoteResult(
             job_id='force-job',
-            triton_name='yolo26m_forced',
+            served_name='yolo26m_forced',
             onnx_path=str(Path('/triton-models/yolo26m_forced/1/model.onnx')),
             config_path=str(Path('/triton-models/yolo26m_forced/config.pbtxt')),
             labels_path=str(Path('/triton-models/yolo26m_forced/labels.txt')),
-            triton_loaded=True,
+            frame_engine_loaded=True,
         )
 
     monkeypatch.setattr(
@@ -219,12 +219,12 @@ def test_promote_endpoint_force_bypasses_gate(
     install_start_fake(monkeypatch, captured)
     r = app_client.post(
         '/curation/projects/default/train/promote/force-job',
-        json={'triton_name': 'yolo26m_forced', 'force': True},
+        json={'served_name': 'yolo26m_forced', 'force': True},
     )
     assert r.status_code == 202, r.text
     out = run_job(captured).model_dump()
-    assert out['triton_name'] == 'yolo26m_forced'
-    assert out['triton_loaded'] is True
+    assert out['served_name'] == 'yolo26m_forced'
+    assert out['frame_engine_loaded'] is True
     # Final E2E run 2026-09-26: first inference after promote took ~85s
     # (TensorRT JIT engine build on first request, not on /load). The
     # promote response must surface this so a caller doesn't mistake it

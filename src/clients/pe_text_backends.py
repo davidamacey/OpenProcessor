@@ -54,7 +54,7 @@ class TritonTextBackend:
     in an executor thread (see ``semantic_search.semantic_text_search``).
     """
 
-    name = 'triton'
+    name = 'frame_engine'
 
     def __init__(
         self, client_source: Callable[[], Any], model_name: str = TritonModelConfig.PE_TEXT_MODEL

@@ -21,7 +21,7 @@ from src.services.models.model_export import StagedUpload
 
 async def start(name: str, *, new_version: bool = True):
     return await jobs.start_export(
-        triton_name=name,
+        served_name=name,
         source_file=Path(f'/app/pytorch_models/{name}.pt'),
         max_batch=16,
         auto_load=False,
@@ -62,7 +62,7 @@ class TestStartInTheDatabase:
         staged_path.write_bytes(b'x')
         final = tmp_path / 'anuploadstaged.pt'
         started = await jobs.start_export(
-            triton_name='anuploadstaged',
+            served_name='anuploadstaged',
             source_file=final,
             max_batch=16,
             auto_load=False,
@@ -142,7 +142,7 @@ class TestStartInTheDatabase:
         started = await start('thestatusreadsthe')
         task = await jobs.get_export_task(str(started.job.id))
         assert task is not None
-        assert (task.status.value, task.triton_name, task.num_classes) == (
+        assert (task.status.value, task.served_name, task.num_classes) == (
             'pending',
             'thestatusreadsthe',
             None,

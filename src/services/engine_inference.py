@@ -689,7 +689,7 @@ def build_response(
         'num_detections': len(detections_),
         'status': 'success',
         'image': {'height': image_shape[0], 'width': image_shape[1]},
-        'model': {'name': model_name, 'backend': 'triton'},
+        'model': {'name': model_name, 'backend': 'frame_engine'},
     }
 
 

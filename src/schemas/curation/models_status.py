@@ -31,7 +31,7 @@ class ModelAccuracy(BaseModel):
 
 
 class ModelStatusEntry(BaseModel):
-    """A Triton model, the segmenter or a VLM endpoint.
+    """A served model, the segmenter or a VLM endpoint.
 
     The fields after ``unloadable`` belong to one kind only; the route sets
     ``response_model_exclude_unset`` so a row never gains a key it did not have.
@@ -60,7 +60,7 @@ class ModelStatusEntry(BaseModel):
     unloadable: bool | None = None
     optional: bool | None = None
     accuracy: ModelAccuracy | None = None
-    # triton rows
+    # the frame engine rows
     is_region_protected: bool | None = None
     requires_force_to_unload: bool | None = None
     job_id: str | None = None

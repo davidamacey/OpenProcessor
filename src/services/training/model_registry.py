@@ -46,14 +46,14 @@ async def _read[T](reason: str, work: Callable[[AsyncSession], Awaitable[T]]) ->
         return await work(session)
 
 
-async def live_model(triton_name: str) -> repo.LiveModel | None:
-    """The live promotion of ``triton_name`` with its model and owner slug."""
-    return await _read('model registry read', lambda s: repo.get_live(s, triton_name))
+async def live_model(served_name: str) -> repo.LiveModel | None:
+    """The live promotion of ``served_name`` with its model and owner slug."""
+    return await _read('model registry read', lambda s: repo.get_live(s, served_name))
 
 
-async def owner_slug(triton_name: str) -> str | None:
-    """The project that promoted ``triton_name``; ``None`` for a model no project promoted."""
-    live = await live_model(triton_name)
+async def owner_slug(served_name: str) -> str | None:
+    """The project that promoted ``served_name``; ``None`` for a model no project promoted."""
+    live = await live_model(served_name)
     return None if live is None else live.owner_slug
 
 
@@ -98,15 +98,15 @@ class PromotedSource(NamedTuple):
     run_job_id: str | None
 
 
-async def promoted_source(triton_name: str) -> PromotedSource | None:
-    """The live promotion of ``triton_name`` with the checkpoint path its run recorded.
+async def promoted_source(served_name: str) -> PromotedSource | None:
+    """The live promotion of ``served_name`` with the checkpoint path its run recorded.
 
     ``None`` when no project holds a live promotion of the name. ``checkpoint_path`` is ``None``
     when the run or its record is gone (the 0.8.0 upgrade then cannot convert the model again).
     """
 
     async def work(session: AsyncSession) -> PromotedSource | None:
-        live = await repo.get_live(session, triton_name)
+        live = await repo.get_live(session, served_name)
         if live is None:
             return None
         run_id = None if live.run_job_id is None else parse_dashed(live.run_job_id)
@@ -141,11 +141,11 @@ async def shared_with(slug: str) -> list[repo.LiveModel]:
     return await _read('models shared with a project', work)
 
 
-async def consumers(triton_name: str) -> list[str]:
-    """The slugs of the projects ``triton_name`` is shared with (empty when private)."""
+async def consumers(served_name: str) -> list[str]:
+    """The slugs of the projects ``served_name`` is shared with (empty when private)."""
 
     async def work(session: AsyncSession) -> list[str]:
-        live = await repo.get_live(session, triton_name)
+        live = await repo.get_live(session, served_name)
         if live is None:
             return []
         slugs = []
@@ -158,24 +158,24 @@ async def consumers(triton_name: str) -> list[str]:
     return await _read('who a model is shared with', work)
 
 
-async def retire(triton_name: str) -> bool:
+async def retire(served_name: str) -> bool:
     """The model was unloaded and its directory deleted: end its live promotion."""
-    return await _read('retire a deleted model', lambda s: repo.supersede_live(s, triton_name))
+    return await _read('retire a deleted model', lambda s: repo.supersede_live(s, served_name))
 
 
 async def require_consumers_owned(
-    triton_name: str, consumers: Collection[uuid.UUID], owner_project_id: uuid.UUID
+    served_name: str, consumers: Collection[uuid.UUID], owner_project_id: uuid.UUID
 ) -> None:
     """Raise :class:`ModelShareOtherOwnerError` when the acting person does not own every consumer. The
     system, which acts for no person, names its consumers itself."""
     owned = await membership.owned_by_actor()
     if owned is not None and any(c not in owned for c in consumers if c != owner_project_id):
-        raise ModelShareOtherOwnerError(triton_name)
+        raise ModelShareOtherOwnerError(served_name)
 
 
 async def set_sharing(
     owner_project_id: uuid.UUID,
-    triton_name: str,
+    served_name: str,
     *,
     shared: bool,
     expected_revision: int,
@@ -190,11 +190,11 @@ async def set_sharing(
     :class:`ModelShareOtherOwnerError` before anything is written. The system, which acts for no person,
     names its consumers itself."""
     if shared:
-        await require_consumers_owned(triton_name, consumers, owner_project_id)
+        await require_consumers_owned(served_name, consumers, owner_project_id)
     async with async_session_factory()() as session, project_tx(session, owner_project_id):
-        live = await repo.get_live(session, triton_name)
+        live = await repo.get_live(session, served_name)
         if live is None or live.promotion.project_id != owner_project_id:
-            raise ModelNotOwnedError(triton_name)
+            raise ModelNotOwnedError(served_name)
         current = await repo.lock_model(session, live.model.id)
         if expected_revision != current:
             raise SharingRevisionConflictError(current)

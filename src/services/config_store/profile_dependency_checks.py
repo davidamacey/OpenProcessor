@@ -110,7 +110,7 @@ async def _check_detector(
 
     promoted = await is_promoted(name)
     if not triton_reachable:
-        code = 'triton_unreachable'
+        code = 'frame_engine_unreachable'
         severity = 'error' if for_activation else 'warning'
         issues.append(_issue(code, severity, 'Triton is unreachable', field='detector_model'))
     elif name not in states and not promoted:
@@ -186,7 +186,9 @@ async def _check_ocr_models(
     if not triton_reachable:
         severity = 'error' if for_activation else 'warning'
         issues.append(
-            _issue('triton_unreachable', severity, 'Triton is unreachable', field='text_reader')
+            _issue(
+                'frame_engine_unreachable', severity, 'Triton is unreachable', field='text_reader'
+            )
         )
         return issues
     from src.services.engine_inference import OCR_DETECTOR

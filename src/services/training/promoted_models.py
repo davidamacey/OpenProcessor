@@ -130,8 +130,8 @@ def is_core_model(model_name: str) -> bool:
 
 
 async def project_owns_model(model_name: str) -> bool:
-    """True if ``model_name`` (a ``triton_name``) belongs to the bound
-    project's namespace (projects_plan.md §5.3/§5.5: ``triton_name =
+    """True if ``model_name`` (a ``served_name``) belongs to the bound
+    project's namespace (projects_plan.md §5.3/§5.5: ``served_name =
     model_prefix + requested``).
 
     ``default``'s ``model_prefix`` stays the empty string (the one
@@ -184,9 +184,9 @@ async def discover_promoted_models() -> list[dict[str, Any]]:
     ]
 
 
-async def is_promoted(triton_name: str) -> bool:
-    """A live promotion exists for ``triton_name`` at all."""
-    return await model_registry.live_model(triton_name) is not None
+async def is_promoted(served_name: str) -> bool:
+    """A live promotion exists for ``served_name`` at all."""
+    return await model_registry.live_model(served_name) is not None
 
 
 __all__ = [

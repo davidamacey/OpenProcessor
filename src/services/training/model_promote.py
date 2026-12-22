@@ -96,7 +96,7 @@ class PromotionRecorder(Protocol):
     in PostgreSQL are the source and the files their rendering.
     """
 
-    async def record(self, *, triton_name: str, triton_version: int) -> RecordedPromotion: ...
+    async def record(self, *, served_name: str, triton_version: int) -> RecordedPromotion: ...
 
     async def withdraw(self) -> None: ...
 
@@ -106,11 +106,11 @@ class PromoteResult:
     """Returned to the API caller."""
 
     job_id: str
-    triton_name: str
+    served_name: str
     onnx_path: str
     config_path: str
     labels_path: str
-    triton_loaded: bool
+    frame_engine_loaded: bool
     version: str = '1'
     class_remap_source: str = 'none'
     # promote() runs a warm-up inference at batch 1 and at max_batch_size once the model is
@@ -125,8 +125,8 @@ class PromoteResult:
 class UnloadResult:
     """Returned to the API caller by :meth:`ModelPromoter.unload`."""
 
-    triton_name: str
-    triton_unloaded: bool
+    served_name: str
+    frame_engine_unloaded: bool
     directory_removed: bool
 
 
@@ -164,7 +164,7 @@ class ModelPromoter(ModelLoadControl):
         self,
         *,
         status: TrainJobStatus,
-        triton_name: str,
+        served_name: str,
         recorder: PromotionRecorder,
         native_converter: NativeConverter,
         engine_builder: EngineBuilder,
@@ -182,7 +182,7 @@ class ModelPromoter(ModelLoadControl):
 
         Args:
             status: The trained run's TrainJobStatus; ``checkpoint_path`` locates the ONNX.
-            triton_name: Model name (alphanumeric with ``_`` or ``-``).
+            served_name: Model name (alphanumeric with ``_`` or ``-``).
             recorder: Stores the promotion rows once the version directory is placed;
                 ``labels.txt`` is rendered from the stored labels, and the rows are withdrawn if
                 a later step fails.
@@ -200,8 +200,8 @@ class ModelPromoter(ModelLoadControl):
         Returns:
             :class:`PromoteResult` with the on-disk paths and load status.
         """
-        if not REPOSITORY_NAME_RE.fullmatch(triton_name):
-            msg = f'invalid triton_name {triton_name!r}: must be lowercase letters and digits with optional _ or -'
+        if not REPOSITORY_NAME_RE.fullmatch(served_name):
+            msg = f'invalid served_name {served_name!r}: must be lowercase letters and digits with optional _ or -'
             raise PromoteError(msg, status_code=400)
 
         if on_phase:
@@ -212,16 +212,16 @@ class ModelPromoter(ModelLoadControl):
             msg = f'job {status.job_id}: {onnx_src.name} cannot be served as YOLO26: {head_problem}'
             raise PromoteError(msg, status_code=422)
 
-        model_dir = self.triton_models_dir / triton_name
+        model_dir = self.triton_models_dir / served_name
         existing_versions = model_folder.existing_versions(model_dir)
         # Only a served version is protected by ``overwrite``: a folder with no version is the
         # leftover of a failed promote and is replaced.
         if existing_versions and not overwrite:
-            raise ModelNameConflictError(triton_name)
+            raise ModelNameConflictError(served_name)
         if existing_versions:
             logger.warning(
                 'train_promote_overwrite',
-                triton_name=triton_name,
+                served_name=served_name,
                 existing_versions=[str(v) for v in existing_versions],
             )
         # The engine serves the highest numbered version, so a
@@ -236,7 +236,7 @@ class ModelPromoter(ModelLoadControl):
             await native_converter(
                 self._locate_checkpoint(status, onnx_src),
                 built,
-                name=triton_name,
+                name=served_name,
                 version=next_version,
             )
             if not await asyncio.to_thread(model_folder.is_native_model, built):
@@ -251,10 +251,10 @@ class ModelPromoter(ModelLoadControl):
         # so the registry, not a side file, says what the model's outputs mean (class identity is
         # the name). Any failure from here withdraws the rows and puts the repository back.
         try:
-            recorded = await recorder.record(triton_name=triton_name, triton_version=next_version)
+            recorded = await recorder.record(served_name=served_name, triton_version=next_version)
             config_path = model_dir / 'config.pbtxt'
             labels_path = model_dir / 'labels.txt'
-            config = render_fused_config(triton_name, max_batch_size, input_size=input_size)
+            config = render_fused_config(served_name, max_batch_size, input_size=input_size)
             await asyncio.to_thread(config_path.write_text, config, encoding='utf-8')
             await asyncio.to_thread(
                 labels_path.write_text,
@@ -270,17 +270,17 @@ class ModelPromoter(ModelLoadControl):
                     json.dumps({**remap, 'version': str(next_version)}, indent=2, sort_keys=True),
                     encoding='utf-8',
                 )
-            engines = await self._build_engines(engine_builder, triton_name)
+            engines = await self._build_engines(engine_builder, served_name)
             if on_phase:
                 await on_phase('loading')
-            loaded = await self._trigger_load(triton_name)
+            loaded = await self._trigger_load(served_name)
             warmed = loaded and await self._warm_up(
-                triton_name, input_size, max_batch_size, on_phase=on_phase
+                served_name, input_size, max_batch_size, on_phase=on_phase
             )
         except BaseException:
             logger.error(
                 'train_promote_failed_rolling_back',
-                triton_name=triton_name,
+                served_name=served_name,
                 version=str(next_version),
             )
             await recorder.withdraw()
@@ -296,7 +296,7 @@ class ModelPromoter(ModelLoadControl):
         logger.info(
             'train_promote_ok',
             job_id=status.job_id,
-            triton_name=triton_name,
+            served_name=served_name,
             onnx=str(onnx_src),
             version=str(next_version),
             loaded=loaded,
@@ -304,11 +304,11 @@ class ModelPromoter(ModelLoadControl):
 
         return PromoteResult(
             job_id=status.job_id,
-            triton_name=triton_name,
+            served_name=served_name,
             onnx_path=str(onnx_src),
             config_path=str(config_path),
             labels_path=str(labels_path),
-            triton_loaded=loaded,
+            frame_engine_loaded=loaded,
             version=str(next_version),
             class_remap_source=str(remap['source']) if remap is not None else 'none',
             cold_start_expected_on_first_inference=not warmed,
@@ -319,7 +319,7 @@ class ModelPromoter(ModelLoadControl):
     # Helpers
     # ------------------------------------------------------------------
 
-    async def _build_engines(self, engine_builder: EngineBuilder, triton_name: str) -> EngineBuild:
+    async def _build_engines(self, engine_builder: EngineBuilder, served_name: str) -> EngineBuild:
         """The model's TensorRT engines (none when the settings need none).
 
         Raises:
@@ -330,14 +330,14 @@ class ModelPromoter(ModelLoadControl):
         from src.services.models.engine_build import EngineBuildFailedError
 
         try:
-            built = await engine_builder(triton_name, self.triton_models_dir)
+            built = await engine_builder(served_name, self.triton_models_dir)
         except (EngineBuildFailedError, EngineNeedsUnavailableError) as exc:
             raise EngineBuildError(str(exc), status_code=502) from exc
         if built is None:  # nothing cancels the build here
-            raise EngineBuildError(f'the TensorRT engine build of {triton_name} was stopped')
+            raise EngineBuildError(f'the TensorRT engine build of {served_name} was stopped')
         if built.message:
             logger.warning(
-                'train_promote_engine_not_built', triton_name=triton_name, why=built.message
+                'train_promote_engine_not_built', served_name=served_name, why=built.message
             )
         return built
 
@@ -376,8 +376,8 @@ class ModelPromoter(ModelLoadControl):
     # operation is implemented.
     # ------------------------------------------------------------------
 
-    async def unload(self, triton_name: str) -> UnloadResult:
-        """Unload ``triton_name`` from the engine and remove its repo directory.
+    async def unload(self, served_name: str) -> UnloadResult:
+        """Unload ``served_name`` from the engine and remove its repo directory.
 
         Caller-side guardrails (active-model pointer, protected-model
         checks) are the router's job, not this method's — this is the
@@ -387,24 +387,24 @@ class ModelPromoter(ModelLoadControl):
         first place), so we never delete files out from under a model
         the engine still thinks is live.
         """
-        model_dir = self.triton_models_dir / triton_name
+        model_dir = self.triton_models_dir / served_name
         if not await asyncio.to_thread(model_dir.is_dir):
-            raise ModelNotPromotedError(triton_name)
+            raise ModelNotPromotedError(served_name)
 
-        unloaded = await self._trigger_unload(triton_name)
+        unloaded = await self._trigger_unload(served_name)
         if not unloaded:
             raise TritonUnloadError(
-                f'the engine did not confirm unload for {triton_name!r}; refusing to '
+                f'the engine did not confirm unload for {served_name!r}; refusing to '
                 'delete its model repo directory',
                 status_code=502,
             )
 
         await asyncio.to_thread(shutil.rmtree, model_dir, ignore_errors=False)
-        logger.info('train_unload_ok', triton_name=triton_name, model_dir=str(model_dir))
+        logger.info('train_unload_ok', served_name=served_name, model_dir=str(model_dir))
 
         return UnloadResult(
-            triton_name=triton_name,
-            triton_unloaded=True,
+            served_name=served_name,
+            frame_engine_unloaded=True,
             directory_removed=True,
         )
 
@@ -417,7 +417,7 @@ class ModelPromoter(ModelLoadControl):
 async def promote_yolo26(
     *,
     status: TrainJobStatus,
-    triton_name: str,
+    served_name: str,
     recorder: PromotionRecorder,
     native_converter: NativeConverter,
     engine_builder: EngineBuilder,
@@ -431,7 +431,7 @@ async def promote_yolo26(
     p = promoter or ModelPromoter()
     return await p.promote(
         status=status,
-        triton_name=triton_name,
+        served_name=served_name,
         recorder=recorder,
         native_converter=native_converter,
         engine_builder=engine_builder,
@@ -443,7 +443,7 @@ async def promote_yolo26(
 
 
 async def unload_promoted_model(
-    triton_name: str,
+    served_name: str,
     *,
     promoter: ModelPromoter | None = None,
 ) -> UnloadResult:
@@ -453,7 +453,7 @@ async def unload_promoted_model(
     belong in the router, not here — see :meth:`ModelPromoter.unload`.
     """
     p = promoter or ModelPromoter()
-    result = await p.unload(triton_name)
+    result = await p.unload(served_name)
     # The directory is gone, so the model no longer serves: its live promotion ends.
-    await model_registry.retire(triton_name)
+    await model_registry.retire(served_name)
     return result

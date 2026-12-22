@@ -174,7 +174,7 @@ async def test_models_status_routes_segmenter_to_external_not_triton(
 
     Regression check for the bug: before the fix, the segmenter's name
     ('sam3', from license_plate.json) was run through `_build_triton_entry`
-    and, since Triton never lists it, always came back `kind='triton'`,
+    and, since Triton never lists it, always came back `kind='frame_engine'`,
     `status='not_ready'` regardless of the segmenter's real health.
     """
     import src.routers.curation.models as models_mod
@@ -223,6 +223,6 @@ async def test_models_status_routes_segmenter_to_external_not_triton(
     # exercised the Triton path for non-segmenter models.
     other_entries = [m for m in result['models'] if m['name'] not in ('sam3', vlm_name)]
     assert other_entries
-    assert all(m['kind'] == 'triton' for m in other_entries)
+    assert all(m['kind'] == 'frame_engine' for m in other_entries)
     assert all(m['status'] == 'unavailable' for m in other_entries)
     assert all(m['unloadable'] is True for m in other_entries)

@@ -42,8 +42,8 @@ async def test_unload_happy_path_unloads_and_removes_directory(
     result: UnloadResult = await promoter.unload(name)
 
     trigger.assert_awaited_once_with(name)
-    assert result.triton_name == name
-    assert result.triton_unloaded is True
+    assert result.served_name == name
+    assert result.frame_engine_unloaded is True
     assert result.directory_removed is True
     assert not model_dir.exists(), 'model repo directory must be gone after a successful unload'
 

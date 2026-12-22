@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from src.schemas.renamed_fields import refuse_renamed_fields
 
 
 MODEL_NAME_PATTERN = r'^[A-Za-z0-9_.\-]{1,64}$'
@@ -82,7 +84,7 @@ class BakeoffProfileRow(BaseModel):
     op_iou: float
     rank_metric: str
     default_backend: str
-    triton_model: str
+    served_model: str
     context_class_ids: list[int]
     context_class_names: list[str] = Field(
         description='Registry names for context_class_ids, same order/length, resolved by '
@@ -113,7 +115,12 @@ class BaselineModel(BaseModel):
     )
     backend_options: dict[str, Any] = Field(default_factory=dict)
     training_data: str | None = None
-    triton_model: str | None = None
+    served_model: str | None = None
+
+    @model_validator(mode='before')
+    @classmethod
+    def _a_renamed_field_names_its_replacement(cls, data: Any) -> Any:
+        return refuse_renamed_fields(data)
 
 
 class BaselineModelList(BaseModel):

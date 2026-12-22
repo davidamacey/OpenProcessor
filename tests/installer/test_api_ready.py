@@ -34,7 +34,7 @@ def _body(
     names = ','.join(f'"{n}"' for n in loadable)
     return (
         '{"status":"not_ready","version":"x","api_version":"v1","services":{'
-        '"database":{"ok":true,"detail":"ok"},"triton":{"ok":true,"detail":"ok","url":"t:8001"},'
+        '"database":{"ok":true,"detail":"ok"},"frame_engine":{"ok":true,"detail":"ok","url":"t:8001"},'
         f'"models":{{"ok":false,"detail":"d","not_ready":[{rows}],"required":{required},"loadable":[{names}]}}}}}}'
     )
 
@@ -137,7 +137,7 @@ def test_the_installers_health_cap_also_bounds_this_wait(tmp_path: Path) -> None
 
 def test_a_body_without_a_model_list_keeps_waiting(tmp_path: Path) -> None:
     done = _wait(
-        tmp_path, [('503', '{"status":"not_ready","services":{"triton":{"ok":false}}}')], 10
+        tmp_path, [('503', '{"status":"not_ready","services":{"frame_engine":{"ok":false}}}')], 10
     )
     assert done.returncode == 2, done.stdout + done.stderr
     assert 'waiting for the frame engine' in done.stdout

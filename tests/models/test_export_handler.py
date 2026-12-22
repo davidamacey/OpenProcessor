@@ -29,7 +29,7 @@ def stages(pg, job) -> list[str]:
 
 
 def _labels(pg, job) -> list[tuple[object, ...]]:
-    return sql(pg, 'SELECT labels FROM models WHERE name = %s', job.params['triton_name'])
+    return sql(pg, 'SELECT labels FROM models WHERE name = %s', job.params['served_name'])
 
 
 def test_a_conversion_completes_in_the_phases_in_order(pg, export_env) -> None:
@@ -38,10 +38,10 @@ def test_a_conversion_completes_in_the_phases_in_order(pg, export_env) -> None:
     status, code, _msg, result = export_env.job_row(pg, job)
     assert (status, code) == ('completed', None)
     assert stages(pg, job) == ['validating', 'exporting', 'loading']
-    assert result['triton_loaded'] is True
+    assert result['frame_engine_loaded'] is True
     assert result['version'] == 1
     assert set(result['step_times']) >= {'convert', 'engine_load'}
-    assert export_env.loads == [job.params['triton_name']]
+    assert export_env.loads == [job.params['served_name']]
 
 
 def test_the_class_names_of_the_converted_weights_are_stored_and_returned(pg, export_env) -> None:
@@ -60,7 +60,7 @@ def test_auto_load_off_places_the_model_and_does_not_touch_the_engine(pg, export
     assert export_env.loads == []
     status, _code, _msg, result = export_env.job_row(pg, job)
     assert status == 'completed'
-    assert result['triton_loaded'] is False
+    assert result['frame_engine_loaded'] is False
     assert stages(pg, job) == ['validating', 'exporting']
 
 
@@ -72,7 +72,7 @@ def test_an_engine_that_refuses_the_load_leaves_the_job_completed_and_not_loaded
     export_env.run(job)
     status, _code, _msg, result = export_env.job_row(pg, job)
     assert status == 'completed'
-    assert result['triton_loaded'] is False
+    assert result['frame_engine_loaded'] is False
     assert result['load_message'] == export_env.load_message
 
 
@@ -80,7 +80,7 @@ def test_a_loaded_model_keeps_no_load_message(pg, export_env) -> None:
     job = export_env.start_job()
     export_env.run(job)
     _status, _code, _msg, result = export_env.job_row(pg, job)
-    assert result['triton_loaded'] is True
+    assert result['frame_engine_loaded'] is True
     assert result['load_message'] is None
 
 
@@ -112,7 +112,7 @@ def test_a_refused_re_export_keeps_the_row_that_has_labels(pg, export_env) -> No
     export_env.run(job)
     assert _labels(pg, job) == [(['car', 'bus'],)]
     export_env.refuse = 'no'
-    again = export_env.start_job(name=job.params['triton_name'])
+    again = export_env.start_job(name=job.params['served_name'])
     export_env.run(again)
     assert export_env.job_row(pg, again)[:2] == ('failed', 'model_refused')
     assert (['car', 'bus'],) in _labels(pg, job)

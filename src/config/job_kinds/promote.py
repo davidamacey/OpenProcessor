@@ -20,6 +20,6 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=3 * 3600 + 900,
         max_queue_wait_s=24 * 3600,
         exclusive_group='promote',
-        exclusive_scope='triton_name',
+        exclusive_scope='served_name',
     ),
 )

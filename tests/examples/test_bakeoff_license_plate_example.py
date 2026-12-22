@@ -56,7 +56,7 @@ def test_profile_loads_by_path_only() -> None:
     assert lp.class_names == ('license_plate',)
     assert lp.context_class_ids == (2, 3, 5, 7)
     assert lp.imgsz == 1280
-    assert lp.triton_model == ''
+    assert lp.served_model == ''
     assert lp.converter_modules == ('examples.bakeoff.license_plate.converters',)
     assert lp.backend_modules == ('examples.bakeoff.license_plate.backends',)
     assert resolve_profile(None).name == 'generic'
@@ -164,7 +164,7 @@ def test_baselines_file_validates() -> None:
     assert len(names) == len(set(names))
     allowed = {
         'name', 'backend', 'weights', 'imgsz', 'mode', 'class_map',
-        'backend_options', 'training_data', 'triton_model',
+        'backend_options', 'training_data', 'served_model',
     }  # fmt: skip
     from src.schemas.bakeoff.models import BaselineModel
 

@@ -262,8 +262,8 @@ def test_run_custom_model_explicit_and_name_mapping(
                 {
                     'source': 'custom',
                     'name': 'served',
-                    'backend': 'triton',
-                    'triton_model': 'my_detector',
+                    'backend': 'frame_engine',
+                    'served_model': 'my_detector',
                     'class_map': {'0': 'miata', '1': 'VW'},
                 },
                 {'source': 'custom', 'name': 'coco', 'backend': 'ultralytics', 'weights': 'w.pt'},
@@ -282,7 +282,7 @@ def test_run_custom_model_explicit_and_name_mapping(
     coco = next(m for m in spec['models'] if m['model'] == 'custom:coco')
     assert coco['class_map_by_dataset'] == {'export:20260924T233203Z': None}
     served = next(m for m in spec['models'] if m['model'] == 'custom:served')
-    assert served['triton_model'] == 'my_detector'
+    assert served['served_model'] == 'my_detector'
 
 
 def test_run_quantize_block_filled_from_run(env: dict[str, Any], client: TestClient) -> None:

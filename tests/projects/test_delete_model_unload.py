@@ -87,10 +87,10 @@ def test_real_delete_unloads_owned_promoted_model(tmp_path, monkeypatch) -> None
 
     unload_calls: list[str] = []
 
-    async def _fake_unload(triton_name: str, *, promoter=None):
-        unload_calls.append(triton_name)
+    async def _fake_unload(served_name: str, *, promoter=None):
+        unload_calls.append(served_name)
         return model_promote.UnloadResult(
-            triton_name=triton_name, triton_unloaded=True, directory_removed=True
+            served_name=served_name, frame_engine_unloaded=True, directory_removed=True
         )
 
     # _unload_owned_models does `from ...model_promote import
@@ -127,10 +127,10 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
 
     unload_calls: list[str] = []
 
-    async def _fake_unload(triton_name: str, *, promoter=None):
-        unload_calls.append(triton_name)
+    async def _fake_unload(served_name: str, *, promoter=None):
+        unload_calls.append(served_name)
         return model_promote.UnloadResult(
-            triton_name=triton_name, triton_unloaded=True, directory_removed=True
+            served_name=served_name, frame_engine_unloaded=True, directory_removed=True
         )
 
     monkeypatch.setattr(model_promote, 'unload_promoted_model', AsyncMock(side_effect=_fake_unload))

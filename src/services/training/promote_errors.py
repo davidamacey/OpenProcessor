@@ -39,9 +39,9 @@ class CheckpointNotFoundError(PromoteError):
 class ModelNameConflictError(PromoteError):
     """A model with this Triton name already exists; refuse to overwrite."""
 
-    def __init__(self, triton_name: str) -> None:
+    def __init__(self, served_name: str) -> None:
         super().__init__(
-            f'a Triton model named {triton_name!r} already exists; rename '
+            f'a Triton model named {served_name!r} already exists; rename '
             'and retry, or delete the existing model first',
             status_code=409,
         )
@@ -64,9 +64,9 @@ class ModelNotPromotedError(PromoteError):
     name that was never promoted through this service.
     """
 
-    def __init__(self, triton_name: str) -> None:
+    def __init__(self, served_name: str) -> None:
         super().__init__(
-            f'no promoted model directory found for {triton_name!r} under the Triton model repo',
+            f'no promoted model directory found for {served_name!r} under the Triton model repo',
             status_code=404,
         )
 

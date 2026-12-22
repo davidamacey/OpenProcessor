@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from src.clients.model_pool import AsyncModelPool
     from src.tasks.runtime.context import JobContext
 
-TRITON_CLIENT: Final = 'triton'
+TRITON_CLIENT: Final = 'model_pool'
 
 
 async def open_triton_pool() -> AsyncModelPool:

@@ -43,7 +43,7 @@ async def test_ingest_profile_triton_outage_is_marked_bypassable() -> None:
         'coco-small', body('birds'), for_activation=True, pool_provider=lambda: pool
     )
 
-    assert [e.code for e in report.errors] == ['triton_unreachable']
+    assert [e.code for e in report.errors] == ['frame_engine_unreachable']
     assert report.force_allowed is True
     assert report.errors[0].bypassable is True
 

@@ -39,8 +39,8 @@ async def test_promote_restores_previous_version_on_failure(
     was already rmtree'd — the model dir would simply be gone. Now: the
     previously-serving version must remain fully intact and servable, and
     the half-written new version must not linger to confuse Triton."""
-    triton_name = 'op_smoke_v1'
-    model_dir = scratch_models_dir / triton_name
+    served_name = 'op_smoke_v1'
+    model_dir = scratch_models_dir / served_name
     v1 = model_dir / '1'
     v1.mkdir(parents=True)
     (v1 / 'model.onnx').write_bytes(b'ORIGINAL-V1-WEIGHTS')
@@ -57,7 +57,7 @@ async def test_promote_restores_previous_version_on_failure(
     with pytest.raises(OSError, match='simulated disk failure'):
         await promoter.promote(
             status=fake_status,
-            triton_name=triton_name,
+            served_name=served_name,
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
@@ -80,7 +80,7 @@ async def test_promote_config_write_failure_also_rolls_back_new_version(
 ) -> None:
     """A failure writing config.pbtxt (after the plan was placed) rolls back the new version
     dir and, with no earlier version, the whole model folder."""
-    triton_name = 'op_smoke_v1'
+    served_name = 'op_smoke_v1'
     monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
 
     def _boom(*_args: Any, **_kwargs: Any) -> str:
@@ -94,12 +94,12 @@ async def test_promote_config_write_failure_also_rolls_back_new_version(
     with pytest.raises(RuntimeError, match='simulated config render failure'):
         await promoter.promote(
             status=fake_status,
-            triton_name=triton_name,
+            served_name=served_name,
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
         )
-    assert not (scratch_models_dir / triton_name).exists()
+    assert not (scratch_models_dir / served_name).exists()
 
 
 # =============================================================================
@@ -117,24 +117,24 @@ async def test_promote_records_the_version_and_writes_labels_from_the_recorded_r
     model directory says, and renders labels.txt from what was stored, not from its input."""
     monkeypatch.setattr(ModelPromoter, '_trigger_load', AsyncMock(return_value=True))
     promoter = _promoter(scratch_models_dir)
-    triton_name = 'op_smoke_v1'
+    served_name = 'op_smoke_v1'
     recorder = FakeRecorder({0: 'ignored', 1: 'ignored'})
     recorder.class_id_to_name = {0: 'stored_a', 1: 'stored_b'}
 
     result: PromoteResult = await promoter.promote(
         status=fake_status,
-        triton_name=triton_name,
+        served_name=served_name,
         recorder=recorder,
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
     )
 
-    assert recorder.recorded == [(triton_name, 1)]
-    assert (scratch_models_dir / triton_name / 'labels.txt').read_text().split() == [
+    assert recorder.recorded == [(served_name, 1)]
+    assert (scratch_models_dir / served_name / 'labels.txt').read_text().split() == [
         'stored_a',
         'stored_b',
     ]
-    assert not (scratch_models_dir / triton_name / 'promote.json').exists()
+    assert not (scratch_models_dir / served_name / 'promote.json').exists()
     assert result.version == '1'
 
 
@@ -149,14 +149,14 @@ async def test_a_re_promote_records_the_next_version(
     recorder = FakeRecorder(CLASS_MAP)
     await promoter.promote(
         status=fake_status,
-        triton_name='op_smoke_v1',
+        served_name='op_smoke_v1',
         recorder=recorder,
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
     )
     await promoter.promote(
         status=fake_status,
-        triton_name='op_smoke_v1',
+        served_name='op_smoke_v1',
         recorder=recorder,
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
@@ -186,7 +186,7 @@ async def test_a_failed_load_withdraws_the_recorded_promotion_and_the_new_versio
     with pytest.raises(TritonLoadError):
         await promoter.promote(
             status=fake_status,
-            triton_name='op_smoke_v1',
+            served_name='op_smoke_v1',
             recorder=recorder,
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
@@ -211,12 +211,12 @@ async def test_a_fail_soft_load_keeps_the_promotion(
 
     result = await promoter.promote(
         status=fake_status,
-        triton_name='op_smoke_v1',
+        served_name='op_smoke_v1',
         recorder=recorder,
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
     )
-    assert result.triton_loaded is False
+    assert result.frame_engine_loaded is False
     assert recorder.withdrawn == 0
     assert (scratch_models_dir / 'op_smoke_v1' / 'labels.txt').is_file()
 
@@ -362,7 +362,7 @@ async def test_promote_copies_the_stored_class_remap_into_model_dir(
     }
     result = await promoter.promote(
         status=fake_status,
-        triton_name='op_smoke_remap',
+        served_name='op_smoke_remap',
         recorder=FakeRecorder({0: 'pickup', 1: 'license_plate'}, class_remap=stored),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),

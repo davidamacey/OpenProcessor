@@ -36,13 +36,13 @@ class ModelClient:
 
     def __init__(
         self,
-        triton_url: str,
+        frame_engine_url: str,
         max_retries: int = 3,
         retry_base_delay: float = 0.1,
         retry_max_delay: float = 5.0,
     ):
-        self.triton_url = triton_url
-        self.client = ModelClientManager.get_sync_client(triton_url)
+        self.frame_engine_url = frame_engine_url
+        self.client = ModelClientManager.get_sync_client(frame_engine_url)
         self.max_retries = max_retries
         self.retry_base_delay = retry_base_delay
         self.retry_max_delay = retry_max_delay

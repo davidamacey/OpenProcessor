@@ -401,7 +401,7 @@ def ready_detector(api: HttpApi) -> str:
     ready = [
         str(row['name'])
         for row in api.get('/models/status')['models']
-        if row.get('kind') == 'triton'
+        if row.get('kind') == 'frame_engine'
         and row.get('status') == 'ready'
         and row.get('friendly_name') == DETECTOR_FRIENDLY_NAME
         and row.get('model_type') == DETECTOR_MODEL_TYPE

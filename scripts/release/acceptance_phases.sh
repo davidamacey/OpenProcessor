@@ -521,7 +521,7 @@ ph_bakeoff() {
 promote_once() { # promote_once FORCE(true|false): leaves final status in BODY/HTTP_CODE
     local force="$1" job="$2" name="$3" pid
     api_json POST "${PROJECT_API}/train/promote/${job}?wait=false" \
-        "$(jq -nc --arg n "$name" --argjson f "$force" '{triton_name:$n, force:$f, overwrite:true}')"
+        "$(jq -nc --arg n "$name" --argjson f "$force" '{served_name:$n, force:$f, overwrite:true}')"
     case "$HTTP_CODE" in
         200) return 0 ;;
         202) ;;
@@ -558,7 +558,7 @@ ph_promote() {
         ev "promoted ${name} with force=true"
     fi
     # the API namespaces the Triton model as <project>__<name>; use what it reports
-    final="$(jq -r '.triton_name // .result.triton_name // empty' "$BODY" 2> /dev/null)"
+    final="$(jq -r '.served_name // .result.served_name // empty' "$BODY" 2> /dev/null)"
     if [[ -n "$final" && "$final" != "$name" ]]; then
         ev "API served the model as ${final} (requested ${name})"
         name="$final"

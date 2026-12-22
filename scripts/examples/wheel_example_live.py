@@ -388,7 +388,7 @@ def step_promote(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
         'POST',
         f'{scoped}/train/promote/{job_id}',
         params={'wait': 'false'},
-        json={'triton_name': cfg.model_name, 'force': True, 'overwrite': True},
+        json={'served_name': cfg.model_name, 'force': True, 'overwrite': True},
     )
     promote_id = accepted['promote_id']
 
@@ -432,8 +432,8 @@ def step_compare(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
                 {
                     'source': 'custom',
                     'name': cfg.model_name,
-                    'backend': 'triton',
-                    'triton_model': cfg.model_name,
+                    'backend': 'frame_engine',
+                    'served_model': cfg.model_name,
                 }
             ],
             'datasets': [{'id': dataset_id}],

@@ -167,6 +167,6 @@ def test_the_status_serves_a_readable_triton_name(monkeypatch: pytest.MonkeyPatc
 
     status = to_status(_row())
 
-    assert status.suggested_triton_name is not None
-    assert status.suggested_triton_name.startswith('default_')
-    assert str(_row().job_id)[:8] not in status.suggested_triton_name
+    assert status.suggested_served_name is not None
+    assert status.suggested_served_name.startswith('default_')
+    assert str(_row().job_id)[:8] not in status.suggested_served_name

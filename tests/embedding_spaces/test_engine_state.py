@@ -88,7 +88,7 @@ async def test_a_model_not_in_the_repository_is_unavailable(
 
 @pytest.mark.asyncio
 async def test_an_unreachable_triton_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
-    _serve(monkeypatch, [UpstreamError('triton', 'triton_unavailable')])
+    _serve(monkeypatch, [UpstreamError('frame_engine', 'engine_unavailable')])
     with pytest.raises(EmbeddingSpaceError) as err:
         await engine_state.require_loaded(NAMES)
     assert (err.value.code, err.value.status) == ('embedding_model_unavailable', 503)

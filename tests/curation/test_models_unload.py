@@ -74,8 +74,8 @@ def _no_ingest_detector(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _mock_unload(monkeypatch: pytest.MonkeyPatch, **overrides) -> AsyncMock:
     result = UnloadResult(
-        triton_name=overrides.get('triton_name', 'op_smoke_v1'),
-        triton_unloaded=True,
+        served_name=overrides.get('served_name', 'op_smoke_v1'),
+        frame_engine_unloaded=True,
         directory_removed=True,
     )
     mock = AsyncMock(return_value=result)
@@ -154,7 +154,7 @@ def test_unload_refuses_core_pipeline_model_without_force(app_client, monkeypatc
 
 
 def test_unload_allows_core_pipeline_model_with_force(app_client, monkeypatch):
-    mock = _mock_unload(monkeypatch, triton_name='mobileclip2_s2_image_encoder')
+    mock = _mock_unload(monkeypatch, served_name='mobileclip2_s2_image_encoder')
     resp = app_client.delete(
         '/curation/projects/default/models/mobileclip2_s2_image_encoder', params={'force': 'true'}
     )
@@ -171,13 +171,13 @@ def test_unload_allows_core_pipeline_model_with_force(app_client, monkeypatch):
 
 
 def test_unload_happy_path_no_force_needed_for_throwaway_model(app_client, monkeypatch):
-    mock = _mock_unload(monkeypatch, triton_name='op_vehicle_smoke_v1')
+    mock = _mock_unload(monkeypatch, served_name='op_vehicle_smoke_v1')
     resp = app_client.delete('/curation/projects/default/models/op_vehicle_smoke_v1')
     assert resp.status_code == 200
     body = resp.json()
     assert body == {
-        'triton_name': 'op_vehicle_smoke_v1',
-        'triton_unloaded': True,
+        'served_name': 'op_vehicle_smoke_v1',
+        'frame_engine_unloaded': True,
         'directory_removed': True,
         'forced': False,
         'warning': None,

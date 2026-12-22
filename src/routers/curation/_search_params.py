@@ -95,7 +95,7 @@ def ready_text_encoder(request: Request, what: str) -> Any:
         raise HTTPException(
             status_code=503,
             detail=(
-                f"{what} needs Triton's text model '{model}' and it is not ready: "
+                f"{what} needs the frame engine's text model '{model}' and it is not ready: "
                 'install it with ./openprocessor models install and check GET /health/pe_text'
             ),
         )
@@ -118,7 +118,7 @@ def ready_text_tower(request: Request, what: str, space: ResolvedSpace) -> Any:
             raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     if tower is not None and tower.ensure_text_ready():
         return tower
-    detail = f"{what} needs Triton's text model '{model}' and it is not ready: " + (
+    detail = f"{what} needs the frame engine's text model '{model}' and it is not ready: " + (
         'install it with ./openprocessor models install and check GET /health/pe_text'
         if model == TritonModelConfig.PE_TEXT_MODEL
         else 'install it with ./openprocessor models install'

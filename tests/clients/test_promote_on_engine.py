@@ -88,7 +88,7 @@ def _promoter(repo: Path) -> ModelPromoter:
 async def _promote(repo: Path, status: TrainJobStatus, converter: FakeConverter, **kw: Any) -> Any:
     return await _promoter(repo).promote(
         status=status,
-        triton_name=NAME,
+        served_name=NAME,
         recorder=kw.pop('recorder', FakeRecorder(CLASS_MAP)),
         native_converter=converter,
         engine_builder=FakeEngines(),
@@ -124,7 +124,7 @@ async def test_a_native_promote_converts_places_loads_and_warms_on_the_engine(
         (NAME, [1, 3, 640, 640], 'UINT8'),
         (NAME, [4, 3, 640, 640], 'UINT8'),
     ]
-    assert result.triton_loaded is True
+    assert result.frame_engine_loaded is True
     assert result.cold_start_expected_on_first_inference is False
 
 
@@ -187,7 +187,7 @@ async def test_an_engine_that_cannot_be_reached_leaves_the_promote_done_but_not_
 
     result = await _promote(repo, status, FakeConverter())
 
-    assert result.triton_loaded is False
+    assert result.frame_engine_loaded is False
     assert result.cold_start_expected_on_first_inference is True
     assert (repo / NAME / '1' / 'model.json').is_file()
 
@@ -200,7 +200,7 @@ async def test_a_warm_up_the_engine_cannot_serve_is_a_cold_start_not_a_failed_pr
 
     result = await _promote(repo, status, FakeConverter())
 
-    assert result.triton_loaded is True
+    assert result.frame_engine_loaded is True
     assert result.cold_start_expected_on_first_inference is True
 
 
@@ -226,7 +226,7 @@ async def test_unloading_a_native_promoted_model_goes_to_the_engine_and_removes_
 
     result = await _promoter(repo).unload(NAME)
 
-    assert result.triton_unloaded
+    assert result.frame_engine_unloaded
     assert result.directory_removed
     assert ('unload', NAME) in engine.engine.calls
     assert not (repo / NAME).exists()

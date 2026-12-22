@@ -88,7 +88,7 @@ async def read_job_spec(job_id: str) -> dict[str, Any] | None:
 async def stamp_manifest_promotion(
     job_id: str,
     *,
-    triton_name: str,
+    served_name: str,
     promoted_at: str,
     force_used: bool = False,
     gate_report: dict[str, Any] | None = None,
@@ -103,7 +103,7 @@ async def stamp_manifest_promotion(
     """
     run_id = parse_run_id(job_id)
     promoted_to = {
-        'triton_model_name': triton_name,
+        'served_name': served_name,
         'promoted_at': promoted_at,
         'force_used': force_used,
         'gate_report': gate_report,

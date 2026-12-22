@@ -134,7 +134,7 @@ def test_labels_txt_uses_pinned_registry_not_live(
 
     r = app_client.post(
         f'/curation/projects/default/train/promote/{job_id}',
-        json={'triton_name': 'yolo26m_pin_test'},
+        json={'served_name': 'yolo26m_pin_test'},
     )
     assert r.status_code == 202, r.text
 
@@ -179,7 +179,7 @@ def test_labels_txt_falls_back_to_live_registry_without_a_pin(
 
     r = app_client.post(
         f'/curation/projects/default/train/promote/{job_id}',
-        json={'triton_name': 'yolo26m_no_pin'},
+        json={'served_name': 'yolo26m_no_pin'},
     )
     assert r.status_code == 202, r.text
     assert captured['class_id_to_name'] == {0: 'suv_renamed'}

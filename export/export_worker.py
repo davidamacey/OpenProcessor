@@ -172,7 +172,7 @@ async def build_model(
         JobFailedError: ``model_refused``; ``engine_build_failed`` (an engine the settings require could
             not be built); ``engine_unavailable`` (the frame engine did not say which engines it needs).
     """
-    name = str(job['triton_name'])
+    name = str(job['served_name'])
     stored = Path(job['source_file'])
     staged = job.get('staged_file')
     upload = StagedUpload(Path(staged), stored) if staged else None

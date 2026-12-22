@@ -99,12 +99,12 @@ def test_ready_returns_200_when_all_deps_up(
     assert response.status_code == 200
     payload = response.json()
     assert payload['status'] == 'ready'
-    assert payload['services']['triton']['ok'] is True
+    assert payload['services']['frame_engine']['ok'] is True
 
 
 @pytest.mark.parametrize(
     ('triton_ok', 'down_service'),
-    [(False, 'triton')],
+    [(False, 'frame_engine')],
 )
 def test_ready_returns_503_with_detail_when_a_dep_is_down(
     client: TestClient,
@@ -218,7 +218,7 @@ def test_not_ready_and_names_the_model_when_a_required_model_is_not_ready(
     assert response.status_code == 503
     payload = response.json()
     assert payload['status'] == 'not_ready'
-    assert payload['services']['triton']['ok'] is True
+    assert payload['services']['frame_engine']['ok'] is True
     assert payload['services']['models']['ok'] is False
     assert payload['services']['models']['not_ready'] == _PE_DOWN
     assert 'pe_image_encoder' in payload['services']['models']['detail']
@@ -430,7 +430,7 @@ def test_ready_is_not_ready_when_the_repository_index_is_unreachable(
     _patch_infra_only(monkeypatch)
 
     async def _down(_self: object) -> list[dict[str, str]]:
-        raise UpstreamError('triton', 'triton_unavailable')
+        raise UpstreamError('frame_engine', 'engine_unavailable')
 
     monkeypatch.setattr(model_control.ModelControlService, 'get_repository_index', _down)
     response = client.get('/ready')

@@ -256,7 +256,7 @@ async def test_the_state_comes_from_the_repository_index(monkeypatch: pytest.Mon
 @pytest.mark.asyncio
 async def test_an_unreachable_index_is_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_wait, 'required_model_names', lambda: ['a'])
-    down = _Index(None, UpstreamError('triton', 'triton_unavailable'))
+    down = _Index(None, UpstreamError('frame_engine', 'engine_unavailable'))
     monkeypatch.setattr(model_wait, 'ModelControlService', lambda: down)
     state = await read_models_state()
     assert not state.all_ready
@@ -335,7 +335,7 @@ async def test_an_unloaded_on_demand_model_is_loaded_not_waited_for() -> None:
 
 @pytest.mark.asyncio
 async def test_a_load_that_fails_fails_the_job_it_is_not_swallowed() -> None:
-    loader = Loader(error=UpstreamError('triton', 'triton_unavailable'))
+    loader = Loader(error=UpstreamError('frame_engine', 'engine_unavailable'))
     with pytest.raises(UpstreamError):
         await run(Work(failures=1), States(UNLOADED), Reporter(), Clock(), load=loader)
 

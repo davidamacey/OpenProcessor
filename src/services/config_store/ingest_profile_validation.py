@@ -7,7 +7,7 @@ entries must serve the fused ``[300, 6]`` detection tensor ingest reads (an engi
 exported before that contract is refused with the export command): every detector answers fused rows, with
 the suppression inside the model's own program.
 The list holds 1 to ``OP_INGEST_MAX_DETECTORS`` entries, no served model name twice. ``force`` bypasses only a Triton
-outage (``triton_unreachable``, which may be stale); a model that is loaded but
+outage (``frame_engine_unreachable``, which may be stale); a model that is loaded but
 not ready or lacks the outputs is never bypassable.
 """
 
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 #: Errors ``force: true`` bypasses on activation.
-BYPASSABLE_CODES: frozenset[str] = frozenset({'triton_unreachable'})
+BYPASSABLE_CODES: frozenset[str] = frozenset({'frame_engine_unreachable'})
 _issue = issue_builder(BYPASSABLE_CODES)
 
 
@@ -156,7 +156,7 @@ async def _servable_issues(
     if readiness.outcome == PROBE_UNDELIVERED:
         return [
             _issue(
-                'triton_unreachable',
+                'frame_engine_unreachable',
                 'error',
                 f'Triton could not be asked about {model!r}: {readiness.error}',
                 field=field,
@@ -172,7 +172,12 @@ async def _servable_issues(
         )
     except (InferenceServerException, OSError, TimeoutError, RuntimeError) as exc:
         return [
-            _issue('triton_unreachable', 'error', f'Triton could not be asked: {exc}', field=field)
+            _issue(
+                'frame_engine_unreachable',
+                'error',
+                f'Triton could not be asked: {exc}',
+                field=field,
+            )
         ]
     if not ready:
         return [
@@ -213,7 +218,7 @@ async def _activation_issues(spec: IngestProfileBody, pool_provider: Any) -> lis
     except RuntimeError as exc:
         return [
             _issue(
-                'triton_unreachable',
+                'frame_engine_unreachable',
                 'error',
                 f'Triton is unavailable: {exc}',
                 field='detectors[0].model',

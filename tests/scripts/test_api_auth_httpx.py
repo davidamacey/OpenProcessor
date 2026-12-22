@@ -64,7 +64,9 @@ def test_no_script_sets_the_key_as_a_default_of_a_client_that_also_reads_triton_
     None
 ):
     """``httpx.Client(headers=api_auth...)`` is for a client that only calls the API."""
-    wide = re.compile(r'triton_url|triton_metrics_url|worker_metrics_url|frame_engine_metrics_url')
+    wide = re.compile(
+        r'frame_engine_url|triton_metrics_url|worker_metrics_url|frame_engine_metrics_url'
+    )
     default_header = re.compile(r'httpx\.(?:Async)?Client\([^)]*?headers=api_auth\.', re.DOTALL)
     offenders = []
     for path in sorted((REPO / 'scripts').rglob('*.py')):

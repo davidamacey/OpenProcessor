@@ -41,7 +41,7 @@ Job spec v2 (written by the API)::
                 'imgsz': 640,
                 'mode': 'full',  # full | crop | both
                 'backend_options': {},
-                'triton_model': None,
+                'served_model': None,
                 'training_data': None,
                 'class_map_by_dataset': {'export:...': {'0': 37}},  # null = match names
                 'train_test_overlap_by_dataset': {
@@ -102,7 +102,7 @@ _OPT_FLAGS = {
     'imgsz': '--imgsz',
     'device': '--device',
     'mode': '--mode',
-    'triton_model': '--triton-model',
+    'served_model': '--served-model',
     'training_data': '--training-data',
 }
 

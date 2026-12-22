@@ -58,7 +58,7 @@ async def search_by_image(
         HTTPException 400: Empty or invalid image file
         409 encoder_mismatch: the vectors of ``core`` are of another encoder than this API serves
         503: the image engine cannot take the photo now (with ``Retry-After``)
-        504: Triton missed its deadline for the image encoder
+        504: the frame engine missed its deadline for the image encoder
     """
     image_bytes = await image.read()
     if not image_bytes:
@@ -130,7 +130,7 @@ async def search_by_text(
     Raises:
         HTTPException 400: Empty or invalid query text
         409 encoder_mismatch: the vectors of ``core`` are of another encoder than this API serves
-        504: Triton missed its deadline for the text encoder
+        504: the frame engine missed its deadline for the text encoder
     """
     if not text.strip():
         raise HTTPException(

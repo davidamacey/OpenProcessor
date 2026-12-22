@@ -63,7 +63,7 @@ async def test_an_undelivered_probe_is_asked_again_on_another_channel() -> None:
 async def test_a_probe_never_delivered_is_triton_unreachable_not_not_ready() -> None:
     pool = _Flaky(failures=99)
     found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
-    assert [i.code for i in found] == ['triton_unreachable']
+    assert [i.code for i in found] == ['frame_engine_unreachable']
     assert 'Too many pings' in found[0].message
     assert len(pool.channels) == frame_engine.PROBE_ATTEMPTS
 

@@ -24,7 +24,7 @@ SERVICE_STATUS_LABELS: dict[str, str] = {
 
 #: What a card's ``kind`` says to a person.
 KIND_LABELS: dict[str, str] = {
-    'triton': 'Model server',
+    'frame_engine': 'Model server',
     'vlm': 'Vision-language model',
     'external': 'Separate service',
 }
@@ -60,7 +60,7 @@ def _next_step(entry: dict[str, Any]) -> tuple[str | None, str | None]:
             return SEGMENTER_DOWN, None
     if kind == 'vlm' and status in {'unreachable', 'probe_failed', 'unavailable'}:
         return VLM_DOWN, SETTINGS_MODELS_PATH
-    if kind == 'triton' and status == 'not_ready':
+    if kind == 'frame_engine' and status == 'not_ready':
         return MODEL_LOADING, None
     return None, None
 

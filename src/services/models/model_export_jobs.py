@@ -72,17 +72,17 @@ async def require_export_consumer() -> None:
 # --- start ---------------------------------------------------------------------------------
 
 
-async def ensure_not_building(session: AsyncSession, triton_name: str) -> None:
+async def ensure_not_building(session: AsyncSession, served_name: str) -> None:
     """Answer the 409 before a route replaces the weights a running build is reading."""
     async with deployment_tx(session, 'model export: is this model being built'):
         active = await session.run_sync(
-            lambda sync: jobs_repo.active_job_id(sync, None, KIND, triton_name)
+            lambda sync: jobs_repo.active_job_id(sync, None, KIND, served_name)
         )
     if active is not None:
         raise rejection(
             409,
             'job_busy',
-            f'another {KIND} job is already active for {triton_name}',
+            f'another {KIND} job is already active for {served_name}',
             active_job_id=str(active),
         )
 
@@ -103,7 +103,7 @@ async def name_is_taken(session: AsyncSession, name: str) -> bool:
 
 async def start_export(
     *,
-    triton_name: str,
+    served_name: str,
     source_file: Path,
     max_batch: int,
     auto_load: bool,
@@ -113,7 +113,7 @@ async def start_export(
 ) -> StartResult:
     """Queue one export: the job and, in its transaction, the ``models`` version it builds.
 
-    ``new_version`` is an upload (a new version of ``triton_name``); a re-export reuses the
+    ``new_version`` is an upload (a new version of ``served_name``); a re-export reuses the
     latest version. 409 ``job_busy`` while another export of the same name is active.
     ``staged`` (an upload) stays under its ``.upload-*`` name: the job places it as the stored
     weights after the conversion was verified, so a refused upload replaces nothing. The job
@@ -121,7 +121,7 @@ async def start_export(
     """
     params: dict[str, Any] = {
         'source_file': str(source_file),
-        'triton_name': triton_name,
+        'served_name': served_name,
         'model_name': source_file.stem,
         'max_batch': max_batch,
         'auto_load': auto_load,
@@ -132,12 +132,12 @@ async def start_export(
     async def model_row(session: AsyncSession, _job: jobs_repo.JobRow) -> None:
         def write(sync: Any) -> None:
             existing = (
-                None if new_version else model_uploads.latest_model_version(sync, triton_name)
+                None if new_version else model_uploads.latest_model_version(sync, served_name)
             )
             if existing is None:
                 model_uploads.add_model_version(
                     sync,
-                    name=triton_name,
+                    name=served_name,
                     labels=[],
                     family=_FAMILY,
                     artifact_storage_key=make_key('models', 'pytorch_models', source_file.name),
@@ -188,15 +188,15 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
     elif status is ExportStatus.CANCELLED:
         message = 'Export canceled'
     elif status is ExportStatus.COMPLETED:
-        message = f'Model {params.get("triton_name")} exported successfully'
+        message = f'Model {params.get("served_name")} exported successfully'
         if result.get('engine_message'):
             message += f'; {result["engine_message"]}'
     else:
         message = step
     return ExportTaskStatus(
         task_id=str(row.id),
-        model_name=str(params.get('model_name') or params.get('triton_name')),
-        triton_name=str(params.get('triton_name')),
+        model_name=str(params.get('model_name') or params.get('served_name')),
+        served_name=str(params.get('served_name')),
         status=status,
         progress=progress_pct,
         current_step=step,
@@ -208,7 +208,7 @@ def task_status(row: jobs_repo.JobRow) -> ExportTaskStatus:
         error_code=row.error_code,
         num_classes=result.get('num_classes'),
         class_names=result.get('class_names') or None,
-        triton_loaded=bool(result.get('triton_loaded', False)),
+        frame_engine_loaded=bool(result.get('frame_engine_loaded', False)),
         load_message=result.get('load_message'),
         export_duration_seconds=result.get('export_duration_seconds'),
         step_times=result.get('step_times') or counters.get('step_times'),

@@ -17,13 +17,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 
 from src.core.disk_space import DISK_GUARD
 from src.core.upload_limits import UploadTooLargeError
 from src.db.session import async_session_factory
 from src.schemas.model_admin import ExportRequest
 from src.schemas.models import ExportStatus, ExportTaskResponse, ExportTaskStatus
+from src.schemas.renamed_fields import renamed_field_message
 from src.services.models.model_export import (
     MIN_PT_BYTES,
     SOURCE_SUFFIXES,
@@ -70,7 +71,7 @@ def _started(job_id: uuid.UUID, params: dict[str, Any], created_at: datetime) ->
     return ExportTaskResponse(
         task_id=str(job_id),
         model_name=params['model_name'],
-        triton_name=params['triton_name'],
+        served_name=params['served_name'],
         status=ExportStatus.PENDING,
         message='Export started',
         created_at=created_at,
@@ -82,14 +83,23 @@ def _started(job_id: uuid.UUID, params: dict[str, Any], created_at: datetime) ->
 # =============================================================================
 
 
+async def _refuse_renamed_form_fields(request: Request) -> None:
+    """422 for a form field under its old name: FastAPI would drop it and name the model itself."""
+    if message := renamed_field_message((await request.form()).keys()):
+        raise HTTPException(status_code=422, detail=message)
+
+
 @router.post(
-    '/upload', dependencies=[DISK_GUARD], response_model=ExportTaskResponse, responses=_REFUSED
+    '/upload',
+    dependencies=[DISK_GUARD, Depends(_refuse_renamed_form_fields)],
+    response_model=ExportTaskResponse,
+    responses=_REFUSED,
 )
 async def upload_model(
     file: UploadFile = File(
         ..., description='YOLO detection model: a .pt checkpoint or an .onnx export'
     ),
-    triton_name: str | None = Form(default=None, description='Custom model name'),
+    served_name: str | None = Form(default=None, description='Custom model name'),
     max_batch: int = Form(default=32, ge=1, le=128, description='Max batch size'),
     auto_load: bool = Form(default=True),
 ) -> ExportTaskResponse:
@@ -139,7 +149,7 @@ async def upload_model(
     await _require_worker()
 
     try:
-        name = generate_triton_name(file.filename or '', triton_name)
+        name = generate_triton_name(file.filename or '', served_name)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     async with async_session_factory()() as session:
@@ -160,7 +170,7 @@ async def upload_model(
 
     try:
         started = await start_export(
-            triton_name=name,
+            served_name=name,
             source_file=staged.final_path,
             max_batch=max_batch,
             auto_load=auto_load,
@@ -213,7 +223,7 @@ async def export_model(
         raise HTTPException(status_code=400, detail=structure_error)
 
     started = await start_export(
-        triton_name=model_name,
+        served_name=model_name,
         source_file=source,
         max_batch=request.max_batch,
         auto_load=request.auto_load,

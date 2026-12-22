@@ -48,7 +48,7 @@ async def test_engines_with_no_loadable_version_refuse_and_name_the_install_comm
 
 async def test_an_unreachable_triton_refuses_the_switch(monkeypatch: pytest.MonkeyPatch) -> None:
     async def down(_self: ModelControlService) -> Any:
-        raise UpstreamError('triton', 'triton_unavailable')
+        raise UpstreamError('frame_engine', 'engine_unavailable')
 
     monkeypatch.setattr(ModelControlService, 'get_repository_index', down)
     with pytest.raises(EmbeddingSpaceError, match='Triton did not answer'):

@@ -161,7 +161,7 @@ def test_a_pool_that_cannot_be_reached_blocks_activation_unless_forced(
     client.post(PREFIX, json={'name': 'birds', 'body': body()})
     r = client.post(f'{PREFIX}/birds/activate', json={})
     assert r.status_code == 422
-    assert _codes(r) == ['triton_unreachable']
+    assert _codes(r) == ['frame_engine_unreachable']
     assert r.json()['detail']['report']['force_allowed'] is True
     # an outage may be stale: force bypasses it, and only it
     assert client.post(f'{PREFIX}/birds/activate', json={'force': True}).status_code == 200

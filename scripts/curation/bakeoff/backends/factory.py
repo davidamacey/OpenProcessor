@@ -38,7 +38,7 @@ def _triton(args: argparse.Namespace) -> Detector:
     from .engine_model import EngineYoloDetector
 
     return EngineYoloDetector(
-        model=args.triton_model,
+        model=args.served_model,
         name=args.name,
         input_size=args.imgsz,
         conf=args.conf_floor,
@@ -110,11 +110,11 @@ def _two_stage(args: argparse.Namespace) -> Detector:
     from .ultralytics_pt import UltralyticsDetector
 
     primary = _primary_detector(args)
-    if args.secondary_backend == 'triton':
+    if args.secondary_backend == 'frame_engine':
         from .engine_model import EngineYoloDetector
 
         secondary: Detector = EngineYoloDetector(
-            model=args.triton_model,
+            model=args.served_model,
             input_size=640,
             conf=args.conf_floor,
             iou=args.nms_iou,
@@ -132,7 +132,7 @@ def _two_stage(args: argparse.Namespace) -> Detector:
 
 
 register_backend('ultralytics', _ultralytics)
-register_backend('triton', _triton)
+register_backend('frame_engine', _triton)
 register_backend('two-stage', _two_stage)
 register_backend('onnxruntime', _onnxruntime)
 register_backend('coreml', _coreml)

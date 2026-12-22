@@ -1,5 +1,5 @@
 """
-Object Detection Router - the frame engine decodes the picture, Triton runs the detector.
+Object Detection Router - the frame engine decodes the picture, the frame engine runs the detector.
 
 Provides YOLO object detection:
 - the engine decodes the client's bytes once and letterboxes them on the GPU
@@ -92,14 +92,14 @@ async def _asked(
 async def detect_single(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
     session: DbSessionDep,
-    model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
+    model_name: Annotated[str, Query(description='Served model name')] = DEFAULT_MODEL,
     confidence: Confidence = None,
     iou: Iou = None,
     agnostic: Agnostic = None,
     max_det: MaxDet = None,
 ) -> dict[str, Any]:
     """
-    Single image object detection (frame engine + Triton TRT).
+    Single image object detection (frame engine + TensorRT).
 
     Pipeline:
     - GPU decode and letterbox in the frame engine
@@ -108,7 +108,7 @@ async def detect_single(
 
     Args:
         image: Image file (JPEG, PNG)
-        model_name: Triton model name (default: settings YOLO_MODEL)
+        model_name: served model name (default: settings YOLO_MODEL)
         confidence, iou, agnostic, max_det: this request's suppression, each over the model's own
 
     Returns:
@@ -142,21 +142,21 @@ async def detect_single(
 async def detect_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 64')],
     session: DbSessionDep,
-    model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
+    model_name: Annotated[str, Query(description='Served model name')] = DEFAULT_MODEL,
     confidence: Confidence = None,
     iou: Iou = None,
     agnostic: Agnostic = None,
     max_det: MaxDet = None,
 ) -> BatchInferenceResult:
     """
-    Batch object detection (frame engine + Triton TRT).
+    Batch object detection (frame engine + TensorRT).
 
     Processes up to 64 images in a single request for improved throughput.
-    Uses batched Triton calls for efficiency.
+    Uses batched model calls for efficiency.
 
     Args:
         images: List of image files (max 64)
-        model_name: Triton model name (default: settings YOLO_MODEL)
+        model_name: served model name (default: settings YOLO_MODEL)
         confidence, iou, agnostic, max_det: this request's suppression, each over the model's own
 
     Returns:

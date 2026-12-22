@@ -99,7 +99,7 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
     export_status = None
     export_task_id = None
     for task in await list_export_tasks():
-        if task.triton_name == model_name and task.status not in _FINISHED:
+        if task.served_name == model_name and task.status not in _FINISHED:
             export_status = task.status
             export_task_id = task.task_id
             break
@@ -109,7 +109,7 @@ async def get_model_status(model_name: str) -> ModelStatusResponse:
         exists=has_pytorch or served,
         pytorch_model=has_pytorch,
         served=served,
-        triton_status=engine_state,
+        frame_engine_status=engine_state,
         export_status=export_status,
         export_task_id=export_task_id,
         num_classes=num_classes,
@@ -138,7 +138,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     if model_dir is None:
         raise HTTPException(
             status_code=404,
-            detail=f'Model {model_name} not found in Triton repository',
+            detail=f'Model {model_name} not found in model repository',
         )
     model_name = model_dir.name
 
@@ -232,7 +232,7 @@ async def delete_model(
             logger.info(f'Deleted stored weights: {pt_file}')
 
     for model_dir in model_dirs:
-        # Unload from Triton first
+        # Unload from the frame engine first
         success, _ = await triton.unload_model(model_dir.name)
         if success:
             unloaded = True
@@ -254,7 +254,7 @@ async def delete_model(
     return ModelDeleteResponse(
         model_name=model_name,
         deleted_files=deleted_files,
-        unloaded_from_triton=unloaded,
+        unloaded_from_frame_engine=unloaded,
         message=f'Model {model_name} deleted successfully',
     )
 
@@ -321,5 +321,5 @@ async def list_models() -> ModelListResponse:
     return ModelListResponse(
         models=model_list,
         total=len(model_list),
-        triton_status='READY' if ready else 'UNAVAILABLE',
+        frame_engine_status='READY' if ready else 'UNAVAILABLE',
     )

@@ -146,9 +146,9 @@ def _schema_rows() -> list[IngestProfileFieldSchema]:
                 IngestProfileFieldSchema(
                     scope=scope,
                     field='model',
-                    label='Triton model',
+                    label='Served model',
                     type='string',
-                    help='A model loaded on Triton. Its boxes are added to the photo; '
+                    help='A model loaded on the frame engine. Its boxes are added to the photo; '
                     'a model appears once in the list.',
                 ),
                 IngestProfileFieldSchema(

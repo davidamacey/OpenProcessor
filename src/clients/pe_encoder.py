@@ -200,7 +200,7 @@ class PEEncoder:
             'cache_scope': 'process',
             'pid': os.getpid(),
             'ready': self._text_ready,
-            'triton_model': self._text_triton_model,
+            'served_model': self._text_triton_model,
             'cache': info._asdict(),
         }
 

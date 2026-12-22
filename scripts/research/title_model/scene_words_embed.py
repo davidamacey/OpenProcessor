@@ -3,7 +3,7 @@
     python -m scripts.research.title_model.scene_words_embed embed --encoder mobileclip2_s2 \\
         --api-url http://127.0.0.1:4603 --out vectors_mobileclip2_s2.npz
     python -m scripts.research.title_model.scene_words_embed embed --encoder pe_core_l14_336 \\
-        --triton-url 127.0.0.1:4600 --out vectors_pe_core_l14_336.npz
+        --frame-engine-url 127.0.0.1:4600 --out vectors_pe_core_l14_336.npz
     python -m scripts.research.title_model.scene_words_embed score --vectors V.npz --out result.json
     python -m scripts.research.title_model.scene_words_embed timing --vectors V.npz --out timing.json
     python -m scripts.research.title_model.scene_words_embed dryrun --out dryrun.json
@@ -116,13 +116,13 @@ class MobileClipClient:
 class PeClient:
     """PE-Core-L14-336 through Triton's ``pe_image_encoder`` and ``pe_text_encoder``."""
 
-    def __init__(self, triton_url: str) -> None:
+    def __init__(self, frame_engine_url: str) -> None:
         import tritonclient.http as httpclient
         from core.vision_encoder.tokenizer import SimpleTokenizer
 
         self.mod = httpclient
         self.client = httpclient.InferenceServerClient(
-            triton_url, connection_timeout=HTTP_TIMEOUT_S, network_timeout=HTTP_TIMEOUT_S
+            frame_engine_url, connection_timeout=HTTP_TIMEOUT_S, network_timeout=HTTP_TIMEOUT_S
         )
         self.tokenizer = SimpleTokenizer(context_length=PE_TEXT_CONTEXT)
 
@@ -171,7 +171,7 @@ def embed(args: argparse.Namespace) -> None:
     client: Any = (
         MobileClipClient(args.api_url, api_auth.headers_for(args.api_url, args))
         if args.encoder == 'mobileclip2_s2'
-        else PeClient(args.triton_url)
+        else PeClient(args.frame_engine_url)
     )
     vocab = mem.load_vocabulary()
     phrases, _ = phrase_table(vocab)
@@ -286,7 +286,7 @@ def main() -> None:
     e.add_argument('--encoder', choices=sorted(ENCODERS), required=True)
     e.add_argument('--api-url')
     api_auth.add_api_key_argument(e)
-    e.add_argument('--triton-url')
+    e.add_argument('--frame-engine-url')
     e.add_argument('--out', required=True)
     e.set_defaults(func=embed)
     s = sub.add_parser('score')

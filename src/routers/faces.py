@@ -2,7 +2,7 @@
 Face Detection and Recognition Router.
 
 Provides face-related endpoints using SCRFD-10G for detection.
-The frame engine decodes each picture once; Triton runs the face models.
+The frame engine decodes each picture once; the frame engine runs the face models.
 
 Endpoints:
 - POST /faces/detect - Face detection only (SCRFD)

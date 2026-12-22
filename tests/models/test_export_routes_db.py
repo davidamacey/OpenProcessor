@@ -67,7 +67,7 @@ def _staged(directory: Path) -> list[Path]:
 
 def test_upload_stages_the_weights_and_starts_the_job(client, weights, pg, producer) -> None:
     content = _checkpoint(b'a')
-    resp = client.post('/models/upload', files=_pt(content), data={'triton_name': 'uproute'})
+    resp = client.post('/models/upload', files=_pt(content), data={'served_name': 'uproute'})
     assert resp.status_code == 200, resp.text
     task_id = resp.json()['task_id']
     [staged] = _staged(weights)
@@ -85,7 +85,7 @@ def test_upload_stages_the_weights_and_starts_the_job(client, weights, pg, produ
 def test_a_text_file_renamed_to_pt_is_a_400_and_leaves_nothing(
     client, weights, pg, producer
 ) -> None:
-    resp = client.post('/models/upload', files=_pt(b'hello ' * 400), data={'triton_name': 'text'})
+    resp = client.post('/models/upload', files=_pt(b'hello ' * 400), data={'served_name': 'text'})
     assert resp.status_code == 400
     assert 'zip archive' in resp.json()['detail']
     assert list(weights.iterdir()) == []
@@ -120,7 +120,7 @@ def test_a_refused_upload_does_not_replace_the_weights_a_running_build_reads(
 ) -> None:
     (weights / 'racename.pt').write_bytes(_checkpoint(b'o'))
     first = client.post(
-        '/models/upload', files=_pt(_checkpoint(b'a')), data={'triton_name': 'racename'}
+        '/models/upload', files=_pt(_checkpoint(b'a')), data={'served_name': 'racename'}
     )
     assert first.status_code == 200, first.text
     [first_staged] = _staged(weights)
@@ -130,7 +130,7 @@ def test_a_refused_upload_does_not_replace_the_weights_a_running_build_reads(
 
     monkeypatch.setattr(models_export, 'ensure_not_building', passes)
     second = client.post(
-        '/models/upload', files=_pt(_checkpoint(b'b')), data={'triton_name': 'racename'}
+        '/models/upload', files=_pt(_checkpoint(b'b')), data={'served_name': 'racename'}
     )
     assert second.status_code == 409
     assert second.json()['detail']['error'] == 'job_busy'
@@ -146,7 +146,7 @@ def test_an_onnx_upload_is_staged_with_its_own_type_and_starts_the_job(
     resp = client.post(
         '/models/upload',
         files={'file': ('van.onnx', content, 'application/octet-stream')},
-        data={'triton_name': 'upvan'},
+        data={'served_name': 'upvan'},
     )
     assert resp.status_code == 200, resp.text
     [staged] = sorted(weights.glob('.upload-*.onnx'))
@@ -163,7 +163,7 @@ def test_a_name_that_is_a_model_no_upload_created_is_a_409_and_stages_nothing(
     (repository / 'shipped_model' / '1').mkdir(parents=True)
     monkeypatch.setenv('OP_MODEL_REPO', str(repository))
     resp = client.post(
-        '/models/upload', files=_pt(_checkpoint(b'a')), data={'triton_name': 'shipped_model'}
+        '/models/upload', files=_pt(_checkpoint(b'a')), data={'served_name': 'shipped_model'}
     )
     assert resp.status_code == 409, resp.text
     assert 'no upload created' in resp.json()['detail']
@@ -188,6 +188,6 @@ def test_an_uploaded_model_may_be_uploaded_again_over_its_own_folder(
             created_by='test',
         )
     resp = client.post(
-        '/models/upload', files=_pt(_checkpoint(b'a')), data={'triton_name': 'again'}
+        '/models/upload', files=_pt(_checkpoint(b'a')), data={'served_name': 'again'}
     )
     assert resp.status_code == 200, resp.text

@@ -344,7 +344,7 @@ async def _build_ocr() -> OcrBlock:
         return OcrModelEntry(
             name=name,
             choice=VocabularyChoice(id=name, label=model_display_name(name)),
-            source='triton',
+            source='frame_engine',
             state=state.get('state'),
             ready=state.get('state') == 'READY',
             configured=True,
@@ -412,7 +412,7 @@ def _build_prompt_pack_calls() -> list[PromptPackCallEntry]:
 
 def _detects_classes(entry: DetectorEntry) -> bool:
     """True for a model with a class list; an encoder, a face model or an OCR model in the same
-    Triton index has none (``class_mapping`` is null) and is no detector choice."""
+    model index has none (``class_mapping`` is null) and is no detector choice."""
     return (entry.model_extra or {}).get('class_mapping') is not None
 
 

@@ -39,7 +39,7 @@ async def test_promote_places_the_converted_model_with_a_fused_detector_config(
 
     result = await _promoter(scratch_models_dir).promote(
         status=fake_status,
-        triton_name='op_plan',
+        served_name='op_plan',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=builder,
         engine_builder=FakeEngines(),
@@ -63,7 +63,7 @@ async def test_promote_places_the_converted_model_with_a_fused_detector_config(
     assert (call['name'], call['version']) == ('op_plan', 1)
     # The conversion ran before anything was placed in the model repository.
     assert builder.repo_during_build == []
-    assert result.triton_loaded is True
+    assert result.frame_engine_loaded is True
     assert result.version == '1'
 
 
@@ -83,7 +83,7 @@ async def test_the_engines_are_built_from_the_kept_checkpoint_after_the_config_a
     monkeypatch.setattr(ModelPromoter, '_trigger_load', load)
     await _promoter(scratch_models_dir).promote(
         status=fake_status,
-        triton_name='op_engines',
+        served_name='op_engines',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=engines,
@@ -112,7 +112,7 @@ async def test_an_engine_the_settings_require_that_fails_fails_the_promote_and_p
     with pytest.raises(EngineBuildError, match='fp16: BuildError: no plan') as refused:
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='op_engine_fails',
+            served_name='op_engine_fails',
             recorder=recorder,
             native_converter=FakeConverter(),
             engine_builder=failing,
@@ -137,7 +137,7 @@ async def test_an_engine_auto_only_prefers_that_was_not_built_is_said_in_the_res
     }
     result = await _promoter(scratch_models_dir).promote(
         status=fake_status,
-        triton_name='op_rust',
+        served_name='op_rust',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(built=EngineBuild((status,))),
@@ -159,7 +159,7 @@ async def test_a_failed_conversion_leaves_no_model_folder_and_records_nothing(
     with pytest.raises(EngineBuildError):
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='op_build_fails',
+            served_name='op_build_fails',
             recorder=recorder,
             native_converter=FakeConverter(fail=EngineBuildError('conversion failed')),
             engine_builder=FakeEngines(),
@@ -182,7 +182,7 @@ async def test_a_conversion_that_writes_no_model_fails_closed(
     with pytest.raises(EngineBuildError, match=r'no model\.json'):
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='op_no_plan',
+            served_name='op_no_plan',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=silent,
             engine_builder=FakeEngines(),
@@ -204,7 +204,7 @@ async def test_a_refused_load_of_a_new_model_removes_the_whole_model_folder(
     with pytest.raises(TritonLoadError):
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='op_refused',
+            served_name='op_refused',
             recorder=recorder,
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
@@ -229,7 +229,7 @@ async def test_a_leftover_config_only_folder_is_replaced_and_removed_on_failure(
     with pytest.raises(TritonLoadError):
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='op_leftover',
+            served_name='op_leftover',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
@@ -254,7 +254,7 @@ async def test_a_failed_re_promote_restores_the_served_versions_files(
     with pytest.raises(TritonLoadError):
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='op_served',
+            served_name='op_served',
             recorder=FakeRecorder(CLASS_MAP, class_remap=stored),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
@@ -280,7 +280,7 @@ async def test_phases_run_in_the_order_the_work_happens(
 
     await _promoter(scratch_models_dir).promote(
         status=fake_status,
-        triton_name='op_phases',
+        served_name='op_phases',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),

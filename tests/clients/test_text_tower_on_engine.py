@@ -35,7 +35,7 @@ def test_a_text_tower_is_called_on_the_engine_and_the_request_meets_the_contract
     engine: Running, sync_clients: None
 ) -> None:
     engine.engine.states[CLIP_TEXT] = 'READY'
-    assert sync_model.engine_client().triton_url == engine.url
+    assert sync_model.engine_client().frame_engine_url == engine.url
     tokens = np.arange(77, dtype=np.int64).reshape(1, 77)
     vector = sync_model.engine_client().encode_text(tokens)
     assert vector.shape == (512,)
