@@ -81,7 +81,7 @@ from src.tasks.runtime.context import TIME_LIMIT_CANCEL, JobResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -433,6 +433,15 @@ async def erase_copy_chunk(
         row, _ = await _photo_chunk(project, row, PhotoKeys(keys), after_lock)
         row = await files.remove_pending(project, row)
     return row
+
+
+async def erase_copies_of(
+    job_id: uuid.UUID, library_id: uuid.UUID, image_ids: Sequence[uuid.UUID]
+) -> None:
+    """Erase the copies of erased library photos that job ``job_id`` was still writing when their
+    erasure walked the copies (a send's stills): the same walk again, then the audit row."""
+    await copies.erase_copies(job_id, await project_of(library_id), image_ids, erase_copy_chunk)
+    await finish(job_id, 'photos')
 
 
 async def _settle(

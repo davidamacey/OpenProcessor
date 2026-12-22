@@ -215,7 +215,12 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
             crop_ids=[f'c{i}' for i in range(len(items))],
         )
 
+    async def hold_source_photos(_s: Any, _library: uuid.UUID, keys: Sequence[int]) -> set[int]:
+        w.record('hold', sorted(keys))
+        return set(keys)
+
     ns = send_stills
+    monkeypatch.setattr(ns, 'runs', SimpleNamespace(hold_source_photos=hold_source_photos))
     monkeypatch.setattr(ns, 'bind_project', bind_project)
     monkeypatch.setattr(ns, 'async_session_factory', lambda: _Sess)
     monkeypatch.setattr(ns, 'project_tx', project_tx)
@@ -464,8 +469,17 @@ async def test_the_cursor_and_the_counts_are_saved_after_each_page_and_progress_
     world.stills = [_still(1, VIDEO_A, 2.0, 'a'), _still(1, VIDEO_A, 6.0, 'b')]
     ctx = _Ctx(world)
     await _send(world, ctx=ctx)
-    cursors = [c['stills']['after'] for c in ctx.checkpoints]
-    assert cursors == [[0, -1.0], [1, 2.0], [1, 6.0]]
+    saved = [
+        (c['stills']['after'], [row[2] for row in c['stills'].get('landing', [])])
+        for c in ctx.checkpoints
+    ]
+    assert saved == [
+        ([0, -1.0], []),
+        ([0, -1.0], [2.0]),  # the page being landed, kept until its provenance is written
+        ([1, 2.0], []),
+        ([1, 2.0], [6.0]),
+        ([1, 6.0], []),
+    ]
     last = ctx.checkpoints[-1]
     assert last['combined'] == {
         'images_copied': 3
