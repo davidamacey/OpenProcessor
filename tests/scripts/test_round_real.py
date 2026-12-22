@@ -115,6 +115,8 @@ class Round:
         self.log.write_text('')
         self.bin = tmp / 'bin'
         self.bin.mkdir()
+        self.home = tmp / 'home'
+        self.home.mkdir()
         self.inputs = tmp / 'inputs.env'
         self.inputs.write_text('OP_SOMETHING=1\n')
         self.started = tmp / 'started'
@@ -163,6 +165,8 @@ class Round:
     def env(self, **extra: str) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith(('OP_', 'ROUND_', 'FAKE_'))}
         env.update(
+            # round.sh puts $HOME/.cargo/bin in front of PATH: the caller's home would hide the stub cargo
+            HOME=str(self.home),
             PATH=f'{self.bin}:{os.environ["PATH"]}',
             ROUND_PY=str(self.bin / 'fakepy'),
             ROUND_CARGO_ROOT=str(self.root.parent / 'cargo'),
@@ -197,6 +201,29 @@ class Round:
 @pytest.fixture
 def rnd(tmp_path: Path) -> Round:
     return Round(tmp_path)
+
+
+def test_the_stub_cargo_wins_over_a_cargo_in_the_callers_home(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """round.sh puts `$HOME/.cargo/bin` in front of PATH, so a host with rustup would run its own cargo."""
+    host_cargo = tmp_path / 'host_home' / '.cargo' / 'bin' / 'cargo'
+    host_cargo.parent.mkdir(parents=True)
+    make_executable(host_cargo, FAKE_NOOP)
+    monkeypatch.setenv('HOME', str(tmp_path / 'host_home'))
+    rnd = Round(tmp_path)
+    # the round's Python runs after round.sh has rewritten PATH, as every step does
+    probe = (
+        'import shutil\n'
+        "Path(os.environ['FAKE_LOG']).open('a').write(f\"cargo-is {shutil.which('cargo')}\\n\")\n"
+        'args = sys.argv[1:]\n'
+    )
+    fake = FAKE_PY.replace('__PYTHON__', sys.executable)
+    make_executable(rnd.bin / 'fakepy', fake.replace('args = sys.argv[1:]\n', probe, 1))
+    done = rnd.run('--only', 'py-offline')
+    assert done.returncode == 0, done.stdout + done.stderr
+    seen = {ln for ln in rnd.calls().splitlines() if ln.startswith('cargo-is ')}
+    assert seen == {f'cargo-is {rnd.bin / "cargo"}'}
 
 
 def status_codes(out: Path) -> dict[str, str]:
