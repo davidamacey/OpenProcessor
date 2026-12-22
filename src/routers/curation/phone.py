@@ -262,7 +262,8 @@ async def delete_phone_device(
 
     `keep_key=true` (change library) does the same but leaves the key working, so the phone can register in
     another library. Only the phone's own key may ask for it; a browser session or another key is answered
-    404 `device_not_found` and nothing is deleted."""
+    404 `device_not_found` and nothing is deleted. It is the one write an archived or read-only library
+    takes (every other is 409), so leaving such a library never leaves a row behind."""
     return await devices.forget_device(
         session,
         current_project_id(),

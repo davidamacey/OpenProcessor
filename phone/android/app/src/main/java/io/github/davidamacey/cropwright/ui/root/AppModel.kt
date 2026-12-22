@@ -575,8 +575,8 @@ class AppModel(
   }
 
   /**
-   * The old library forgets this phone (its key stays), then what is here of it goes. An archived or read-only
-   * library refuses the forget (409) and keeps its row; the phone still leaves. False: nothing changed.
+   * The old library forgets this phone (its key stays), then what is here of it goes. A library being deleted
+   * refuses the forget (409); its rows go with it, so the phone still leaves. False: nothing changed.
    */
   private suspend fun leaveLibrary(
     server: String,
