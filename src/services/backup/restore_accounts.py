@@ -1,11 +1,13 @@
 """Accounts across a restore (chapter 13, lane L-BR; ``INTERFACE.md`` sections 4 and 14).
 
-Restoring yesterday's library must not bring back yesterday's passwords and keys. Two moments:
+Restoring yesterday's library must not bring back yesterday's passwords, keys or shares. Three moments:
 
 - **Prepare** (:func:`copy_live_security_state`, called by ``LiveDeps.seed`` in the restore database's own
   transaction, after the targets copy): the live database's security state is written over the restored copy.
   The restore database is already migrated to head (``dump_restore.restore_into``), so a dump from before
   chapter 13 holds the migration's owner row and its memberships by now, and the live state lands on that row.
+- **Undo** (the same function, called by ``finish``'s seed): the library that is current is written over the one
+  kept from before the restore.
 - **After the swap** (:func:`end_sessions`, called by ``post_restore.settle``): every session ends (reason
   ``restore``), every job key is revoked, and one ``session_revoked`` audit row says how many.
 
@@ -25,7 +27,9 @@ What the live database wins, and how people are matched:
   a service key the live database lacks is revoked. Job keys are not carried. Sign-in flows are emptied.
 - Audit rows: a live row whose ``id`` the backup lacks is appended with a new ``event_key`` and its own ``at``.
 
-Nothing of a person's library rows is read or written: only the account tables.
+Sharing follows the same rule (``restore_shares``), except on a fresh install, which has granted nothing.
+
+Of a person's library rows only those of sharing are read or written.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import backup_accounts as repo
+from src.services.backup import restore_shares
 
 
 if TYPE_CHECKING:
@@ -66,7 +71,7 @@ AUDIT_MARGIN: Final = dt.timedelta(days=1)
 start, so one that committed after the dump can be older than the newest row the dump holds."""
 FROM_BACKUP_WORDS: Final = 'accounts taken from the backup'
 KEPT_LIVE_WORDS: Final = (
-    'accounts kept as they are now: passwords, keys, passkeys, people and audit rows'
+    'accounts kept as they are now: passwords, keys, passkeys, people, sharing and audit rows'
 )
 
 
@@ -109,6 +114,7 @@ class AccountsCarried:
     keys_dropped: int = 0
     service_keys_revoked: int = 0
     audit_rows: int = 0
+    shares: restore_shares.SharesCarried = field(default_factory=restore_shares.SharesCarried)
 
     def as_detail(self) -> dict[str, Any]:
         return {
@@ -123,6 +129,9 @@ class AccountsCarried:
             'keys_dropped': self.keys_dropped,
             'service_keys_revoked': self.service_keys_revoked,
             'audit_rows': self.audit_rows,
+            'shares_ended': self.shares.ended,
+            'members_removed': self.shares.members_removed,
+            'shares_since_the_dump': self.shares.since_the_dump,
         }
 
 
@@ -291,13 +300,21 @@ def _carry_people(live: Session, restored: Session, out: AccountsCarried) -> dic
     return key_map
 
 
-def copy_live_security_state(live: Session, restored: Session) -> AccountsCarried:
+def copy_live_security_state(
+    live: Session,
+    restored: Session,
+    *,
+    since_the_dump: Mapping[str, Sequence[Any]] | None = None,
+) -> AccountsCarried:
     """Write the live database's security state over the restored copy (``live`` read only, ``restored`` in its
-    own transaction, which the caller commits)."""
+    own transaction, which the caller commits). ``since_the_dump``: an undo passes the record its restore made
+    (``restore_shares``)."""
     out = AccountsCarried()
     repo.advance_sequences(restored)
     key_map = _carry_people(live, restored, out)
     _carry_keys(live, restored, key_map, out)
+    if not out.from_backup:
+        out.shares = restore_shares.carry_shares(live, restored, key_map, since_the_dump)
     repo.clear_auth_flows(restored)
     out.audit_rows = _carry_audit(live, restored, key_map)
     return out

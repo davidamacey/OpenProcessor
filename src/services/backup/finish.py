@@ -9,7 +9,9 @@ exists, the newest restore can be taken back or its kept library freed; both ref
   connections (step 3 of the restore closed it), copies today's backup places into it by name and writes the undo's
   own row there, which the executor's step 6 closes, and its own job row as finished (the live database's row goes
   with the restored database the undo drops, and a client polling the job must still find it), in one transaction,
-  exactly as the prepare does for a restore.
+  exactly as the prepare does for a restore. The accounts and the sharing of the library that is current are
+  written over the kept one too (``restore_accounts``): what was changed, revoked or ended since the restore stays
+  so. When the executor's message cannot be sent the journal stays and the maintenance tick sends it.
 - **Discard** closes the kept database to new connections and drops it ``WITH (FORCE)`` (PostgreSQL 18, DROP
   DATABASE), then records the discard in the live database. The product never drops it on its own.
 """
@@ -19,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy.orm import Session
@@ -38,7 +40,13 @@ from src.domain import backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.domain.maintenance import REASON_RESTORE, RestoreJournal
 from src.schemas.curation.config_common import JobRefWire
-from src.services.backup import dump_restore, maintenance_writer as writer, restore, swap
+from src.services.backup import (
+    dump_restore,
+    maintenance_writer as writer,
+    restore,
+    restore_accounts,
+    swap,
+)
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
@@ -71,6 +79,8 @@ class Kept:
 
     name: str
     target_id: uuid.UUID
+    since_the_dump: Mapping[str, Any] = field(default_factory=dict)
+    """The restore's record of what the live database held and its copy did not (``restore_shares``)."""
 
 
 @dataclass(frozen=True)
@@ -132,7 +142,10 @@ def undo(request: UndoRequest, deps: FinishDeps) -> RestoreJournal:
     except Exception:
         writer.leave()
         raise
-    deps.send_swap(str(request.run_id))
+    try:
+        deps.send_swap(str(request.run_id))
+    except task_queue.QueueUnavailableError as exc:
+        logger.warning('restore_undo_send_failed', run_id=journal.run_id, error=str(exc))
     return journal
 
 
@@ -150,16 +163,26 @@ class _LiveDeps:
         self.cluster.set_allow_connections(name, allow=True)
 
     def seed_undo(self, request: UndoRequest) -> None:
+        live_engine = swap.super_engine(self.settings, self.settings.name, autocommit=False)
         engine = swap.super_engine(self.settings, request.kept.name, autocommit=False)
         try:
-            with Session(engine) as session, session.begin():
+            with Session(live_engine) as live, Session(engine) as session, session.begin():
+                live.connection(
+                    execution_options={
+                        'isolation_level': 'REPEATABLE READ',
+                        'postgresql_readonly': True,
+                    }
+                )
                 runs_repo.copy_targets(session, request.live_targets)
+                carried = restore_accounts.copy_live_security_state(
+                    live, session, since_the_dump=request.kept.since_the_dump
+                )
                 written = runs_repo.insert_restore_running(
                     session,
                     run_id=request.run_id,
                     target_id=request.kept.target_id,
                     started_at=swap.started_at(request.stamp),
-                    detail={},
+                    detail={'accounts': carried.as_detail()},
                     kind=swap.UNDO_KIND,
                 )
                 if not written:
@@ -168,6 +191,7 @@ class _LiveDeps:
                     jobs_repo.insert_finished_copy(session, request.job, undo_result(request))
         finally:
             engine.dispose()
+            live_engine.dispose()
 
     @staticmethod
     def send_swap(run_id: str) -> None:
@@ -195,13 +219,18 @@ def _on_server(settings: DatabaseSettings, name: str) -> bool:
 async def _kept(ctx: JobContext, settings: DatabaseSettings) -> Kept:
     async with ctx.session() as session:
         newest = await runs_repo.newest_restore_step(session)
-    kept = (newest.detail or {}).get('kept_database') if newest is not None else None
+    detail = (newest.detail or {}) if newest is not None else {}
+    kept = detail.get('kept_database')
     name = kept.get('name') if isinstance(kept, dict) else None
     if newest is None or newest.kind != swap.RESTORE_KIND or not isinstance(name, str):
         raise JobFailedError('not_found', words.NOTHING_KEPT)
     if not await asyncio.to_thread(_on_server, settings, name):
         raise JobFailedError('not_found', words.NOTHING_KEPT)
-    return Kept(name=name, target_id=newest.target_id)
+    return Kept(
+        name=name,
+        target_id=newest.target_id,
+        since_the_dump=(detail.get('accounts') or {}).get('shares_since_the_dump') or {},
+    )
 
 
 async def _discard(ctx: JobContext, live: _LiveDeps, kept: Kept) -> dict[str, Any]:
