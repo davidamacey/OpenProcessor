@@ -427,12 +427,19 @@ record() { # record NAME REQUIRED STATUS SECONDS MESSAGE
 }
 
 n_pass=0 n_fail=0 n_skip=0 req_failed=0
+STOPPED="" # why the run ended early: every later phase is recorded as skipped with it
 for entry in "${PHASES[@]}"; do
     name="${entry%%:*}"
     required="${entry##*:}"
     EV_FILE="$WORKDIR/ev.${name}"
     : > "$EV_FILE"
     rm -f "${EV_FILE}.failed"
+    if [[ -n "$STOPPED" ]]; then
+        echo "SKIP: ${STOPPED}" > "$EV_FILE"
+        record "$name" "$required" skip 0 "$STOPPED"
+        n_skip=$((n_skip + 1))
+        continue
+    fi
     if ! is_selected "$name"; then
         echo "SKIP: not selected" > "$EV_FILE"
         record "$name" "$required" skip 0 "not selected (--only)"
@@ -487,6 +494,11 @@ for entry in "${PHASES[@]}"; do
     esac
     record "$name" "$required" "$status" "$secs" "$last"
     printf '%-4s %-18s %6ss  %s\n' "$(echo "$status" | tr '[:lower:]' '[:upper:]')" "$name" "$secs" "$last"
+    # An upgrade of an install the seed did not finish proves nothing, and takes hours to say so.
+    if [[ "$name" == upgrade_seed && "$status" == fail && -n "$UPGRADE_FROM" ]]; then
+        STOPPED="not run: upgrade_seed failed: ${last}"
+        echo "acceptance_run.sh: the run ends here: ${STOPPED}" >&2
+    fi
 done
 
 # the trap deletes anything teardown did not (and is idempotent)
