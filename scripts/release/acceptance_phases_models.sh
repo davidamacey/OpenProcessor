@@ -272,9 +272,20 @@ _set_turned_off() {
     [[ "$HTTP_CODE" == 200 ]]
 }
 
+# _ingest_profile_off PROJECT_API: turn off the project's active ingest profile, naming the one that is
+# active now (the API refuses a change that does not); sets HTTP_CODE.
+_ingest_profile_off() {
+    local lib="$1" current
+    api GET "${lib}/ingest_profiles/active"
+    [[ "$HTTP_CODE" == 200 ]] || return 1
+    current="$(jqb '{name: .active.name, revision: .active.revision}')"
+    api_json POST "${lib}/ingest_profiles/deactivate" "$(jq -nc --argjson c "$current" '{expected_active: $c}')"
+    [[ "$HTTP_CODE" == 200 ]]
+}
+
 _uploaded_undo() {
     if ((! KEEP_DATA)); then
-        [[ -z "$_UP_LIB_API" ]] || api_json POST "${_UP_LIB_API}/ingest_profiles/deactivate" '{}'
+        [[ -z "$_UP_LIB_API" ]] || _ingest_profile_off "$_UP_LIB_API" || true
         [[ -z "$_UP_TURNED_OFF" ]] || _set_turned_off "$_UP_TURNED_OFF" || true
         [[ -z "$_UP_MODEL" ]] || api DELETE "/models/${_UP_MODEL}?force=true"
     fi
@@ -366,7 +377,7 @@ ph_uploaded_detector() {
     ev "/detect?model_name=${name} answers with named classes"
 
     # a model an active profile runs cannot be turned off
-    api_json POST "${_UP_LIB_API}/ingest_profiles/deactivate" '{}'
+    _ingest_profile_off "$_UP_LIB_API" || true
     expect 200
     api GET "${API_PREFIX}/admin/settings"
     expect 200
