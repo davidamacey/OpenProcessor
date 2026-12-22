@@ -513,6 +513,23 @@ class BackupControllerTest {
     }
 
   @Test
+  fun aRunTheSystemKillsLosesNoFavouriteOrFolderOfWhatItSent() =
+    runTest {
+      addPhotos(1, 2)
+      val file = File(tmp.root, "describe_backlog.json")
+      var atTheKill: String? = null
+      planner.onSent = { if (atTheKill == null) atTheKill = if (file.isFile) file.readText() else "" }
+      controller(this).run()
+
+      // A killed process cleans nothing up: the next one has only what was on disk, and sees no change in the library.
+      file.writeText(checkNotNull(atTheKill))
+      planner.described.clear()
+      controller(this).run()
+
+      assertEquals(setOf(ref(1), ref(2)), planner.described.map { it.localRef }.toSet())
+    }
+
+  @Test
   fun aRunThatLeavesFilesTheServerIsStillWorkingOnSaysWhenToAskAgain() =
     runTest {
       addPhotos(1)
@@ -842,7 +859,15 @@ class BackupControllerTest {
       val run = launch { gate.run { controller.run() } }
       advanceUntilIdle()
       var left = false
-      val stop = launch { gate.stopped { left = true } }
+      // Leaving removes the library's folder, the backlog in it; the run must not write it again.
+      val backlog = File(tmp.root, "describe_backlog.json")
+      val stop =
+        launch {
+          gate.stopped {
+            backlog.delete()
+            left = true
+          }
+        }
       advanceUntilIdle()
       val leftWhileStuck = left
 
@@ -851,6 +876,6 @@ class BackupControllerTest {
       stop.join()
 
       assertTrue(leftWhileStuck)
-      assertEquals(emptyList<MediaItem>(), DescribeBacklog(File(tmp.root, "describe_backlog.json")).items())
+      assertFalse(backlog.exists())
     }
 }

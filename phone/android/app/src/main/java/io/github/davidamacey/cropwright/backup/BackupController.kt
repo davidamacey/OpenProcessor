@@ -123,7 +123,7 @@ class BackupController(
     private var report = RunReport()
     private val describe = LinkedHashMap<String, MediaItem>()
 
-    /** The refs of photos this run or an earlier one uploaded: only those wait in the backlog when skipped. */
+    /** The refs this run uploaded or an earlier one left: only those wait in the backlog when skipped. */
     private val uploaded = HashSet<String>()
     private var described = false
 
@@ -185,8 +185,12 @@ class BackupController(
     private suspend fun scan(state: BackupAccess) {
       onProgress(RunProgress(Stage.Scanning, 0, 0))
       chosen = folders()
-      val scanned = scanner.scan(chosen, state.media)
-      scanned.items.forEach { describe[AssetRef.of(it)] = it }
+      // On disk before anything is sent: a killed process runs no cleanup, and the next scan lists none of it again.
+      val scanned =
+        scanner.scan(chosen, state.media) { found ->
+          found.forEach { describe[AssetRef.of(it)] = it }
+          backlog.save(describe.values.toList())
+        }
       report = report.copy(scanned = scanned.listed)
       reconcile(state)
     }
