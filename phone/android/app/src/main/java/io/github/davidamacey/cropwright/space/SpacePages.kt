@@ -118,6 +118,8 @@ private fun FreeUp(
       },
       title = R.string.space_keep_title,
       help = R.string.space_keep_help,
+      confirm = R.string.backup_folders_done,
+      confirmUnchanged = true,
     )
   }
 }

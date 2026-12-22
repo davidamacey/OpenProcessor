@@ -229,11 +229,25 @@
         <item quantity="other">%1$d folders</item>
     </plurals>
     <string name="backup_folders_title">Folders to back up</string>
-    <string name="backup_folders_help">Choose none to back up every folder.</string>
+    <string name="backup_folders_help">Choose none to back up every folder. Nothing is sent until you start the backup.</string>
     <string name="backup_folders_count">%1$d</string>
     <string name="backup_folders_none">No photos or videos found.</string>
     <string name="backup_folders_done">Done</string>
     <string name="backup_folders_clear">Back up every folder</string>
+    <string name="backup_folders_review">Review and start</string>
+    <string name="backup_review_title">Back up this choice?</string>
+    <plurals name="backup_review_items">
+        <item quantity="one">%1$d item</item>
+        <item quantity="other">%1$d items</item>
+    </plurals>
+    <string name="backup_review_summary">%1$s · %2$s</string>
+    <string name="backup_review_size_about">about %1$s</string>
+    <string name="backup_review_size_at_least">at least %1$s, size unknown for some</string>
+    <string name="backup_review_size_unknown">size unknown</string>
+    <string name="backup_review_nothing">Nothing to back up in this choice</string>
+    <string name="backup_review_wifi">Photos and videos already on your server are skipped. They are sent over Wi-Fi only.</string>
+    <string name="backup_review_networks">Photos and videos already on your server are skipped. They are sent over the networks you allowed.</string>
+    <string name="backup_review_start">Start backup</string>
 
     <string name="backup_failed_title">Did not back up</string>
     <string name="backup_failed_more">And more. Shown: the first %1$d.</string>
