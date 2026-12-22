@@ -4,6 +4,9 @@ A model that is not loaded is loaded (:mod:`src.clients.model_residency`). When 
 least recently used idle model the engine holds is unloaded and the load tried again
 (:func:`src.services.models.idle_unload.make_room`): every model loads again on its next use, so any of them
 may go, an uploaded or promoted one too, but never one of the caller's own list (``keep``).
+
+A call that names a model the server settings turned off is refused ``model_disabled`` (:func:`refuse_off`)
+before anything is loaded; a job already running reads the setting once, at its start.
 """
 
 from __future__ import annotations
@@ -13,7 +16,10 @@ import time
 from typing import TYPE_CHECKING
 
 from src.clients import engine_control, model_residency
+from src.core.exceptions import RequestRejectedError
+from src.schemas.curation.config_common import error_body
 from src.services.models import idle_unload as rules
+from src.services.server_settings import store as server_settings_store
 
 
 if TYPE_CHECKING:
@@ -45,7 +51,27 @@ def make_room_sync(url: str) -> model_residency.MakeRoomSync:
     return policy
 
 
-async def prepare(models: Iterable[str], *, keep: Collection[str] = ()) -> list[str]:
+async def turned_off() -> frozenset[str]:
+    """The models the server settings turn off, read once per call."""
+    return frozenset((await server_settings_store.current()).models.turned_off)
+
+
+def refuse_off(models: Iterable[str], off: Collection[str]) -> None:
+    """Raises:
+    RequestRejectedError: 409 ``model_disabled``, naming the first of ``models`` that is in ``off``.
+    """
+    named = next((name for name in models if name in off), None)
+    if named is not None:
+        message = f'The model {named} is turned off. Turn it on under Models.'
+        raise RequestRejectedError(409, error_body('model_disabled', message, model=named))
+
+
+async def prepare(
+    models: Iterable[str], *, keep: Collection[str] = (), off: Collection[str] = ()
+) -> list[str]:
     """Each of ``models`` READY on the engine; the names that were loaded. None of them, and none of ``keep``,
-    is unloaded to make room for another. A load that fails raises."""
-    return await model_residency.load_unloaded(models, keep=keep, make_room=make_room)
+    is unloaded to make room for another. A load that fails raises. A caller that names a model for a person
+    passes ``off`` (:func:`turned_off`): one of those is refused and nothing is loaded."""
+    wanted = tuple(models)
+    refuse_off(wanted, off)
+    return await model_residency.load_unloaded(wanted, keep=keep, make_room=make_room)

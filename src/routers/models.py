@@ -30,6 +30,7 @@ from src.routers import models_catalog, models_export, models_lifecycle, models_
 from src.routers._errors import server_error
 from src.schemas.model_admin import TestInferenceResponse
 from src.services.engine_inference import ImageRejectedError
+from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_repository import resolve_load_dir
 
@@ -93,6 +94,7 @@ async def test_model_inference(
 
     model_dir = resolve_load_dir(model_repo_dir(), model_name)
     triton_model_name = model_dir.name if model_dir is not None else model_name
+    residency.refuse_off([triton_model_name], await residency.turned_off())
 
     # Verify model exists and is loaded
     triton = ModelControlService()

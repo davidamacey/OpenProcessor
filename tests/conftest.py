@@ -232,6 +232,21 @@ def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
 
 
 @pytest.fixture(autouse=True)
+def _no_model_turned_off(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Docker-free suite has no stored server settings: a call that names a model finds none turned off. A
+    test about the switch serves its own settings (``serve_models_off``, which gives the real reader back). A
+    `db` test reads the real row."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+    from src.services.models import residency
+
+    async def none() -> frozenset[str]:
+        return frozenset()
+
+    monkeypatch.setattr(residency, 'turned_off', none)
+
+
+@pytest.fixture(autouse=True)
 def _models_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Triton models are all READY, so the code that waits for them (the region worker's
     start, a 503's "n of m" line) finds nothing to wait for; the Docker-free suite has no Triton.

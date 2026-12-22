@@ -16875,6 +16875,7 @@
               "target_not_empty",
               "preview_stale",
               "in_use",
+              "model_disabled",
               "processing_invalid",
               "too_many_stage_sets",
               "model_manifest_unreadable",

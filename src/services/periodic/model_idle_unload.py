@@ -33,7 +33,7 @@ from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
     active_region_profiles,
 )
-from src.services.models import idle_unload as rules
+from src.services.models import idle_unload as rules, residency
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_unload_guard import region_detector_models
 from src.services.periodic import home_sequencer
@@ -99,7 +99,10 @@ async def tick() -> dict[str, Any]:
     triton = _Triton()
     result: dict[str, Any] = {}
     if sequencer:
-        served = await home_sequencer.serve(triton, preloaded=preloaded)
+        # a model turned off is not put back when a claim gives the card up
+        served = await home_sequencer.serve(
+            triton, preloaded=preloaded - await residency.turned_off()
+        )
         result['sequencer'] = served
         if served.get('claims') or served.get('skipped'):
             return result  # a claim holds the card (or the lock): the idle clock waits

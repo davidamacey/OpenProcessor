@@ -46,6 +46,8 @@ ErrorCode = Literal[
     'target_not_empty',
     'preview_stale',
     'in_use',
+    # a call that names a model the server settings turned off
+    'model_disabled',
     # a processing choice (preset or stage set) the server cannot run exactly as written
     'processing_invalid',
     # an upload that names more different task sets for its files than one request may carry
