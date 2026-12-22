@@ -47,6 +47,61 @@ rr14 = [
     "fe-ui-acceptance",
 ]
 
+# The round that gates the 0.8.0 release (plan 32 section 11.4, which gives the reason for each tier left out).
+"release-0.8.0" = [
+    "py-offline",
+    "py-db",
+    "py-db-events",
+    "precommit",
+    "release-checks",
+    "rust-host",
+    "py-native",
+    "fe-unit",
+    "fe-e2e",
+    "rust-gpu-device",
+    "native-parity-real",
+    "py-gpu",
+    "vram-table",
+    "rust-stack",
+    "py-export",
+    "py-live",
+    "py-live-serial",
+    "py-differential",
+    "py-image",
+    "py-live-s3",
+    "rust-s3",
+    "acceptance",
+    "acceptance-upgrade",
+    "upgrade-card-48",
+    "upgrade-card-12",
+    "example-wheel",
+    "fresh-card-24",
+    "install-trt",
+    "py-install-cli",
+    "fe-live",
+    "fe-live-writes",
+    "fe-passkeys",
+    "fe-ui-acceptance",
+    "installs-small",
+    "acceptance-small",
+    "vram-budget-small",
+]
+
+# Its first slice: what no earlier run could show (plan 32 section 11.3); the rest follows on the same --out.
+first-run-paths = [
+    "py-gpu",
+    "vram-table",
+    "installs-small",
+    "acceptance-small",
+    "vram-budget-small",
+    "acceptance-upgrade",
+    "upgrade-card-48",
+    "upgrade-card-12",
+    "acceptance",
+    "fe-live-writes",
+    "fe-live",
+]
+
 
 # Phase 0: its own docker build (docker/video-engine/Dockerfile, target test-results); the file is ctest's own JUnit.
 [[tier]]
@@ -591,7 +646,7 @@ select = "all"
 paths = ["setup-openprocessor.sh"]
 round = "inst-v070"
 ci = "none: needs an upgraded install on a card"
-needs = ["install:op-r3-v070", "owner-key:op-r3-v070", "gpu:0"]
+needs = ["install:op-r3-v070", "owner-key:op-r3-v070", "gpu:2"]
 junit = "upgrade-card-48.xml"
 covers_hooks = []
 
@@ -615,4 +670,53 @@ round = "none: a mutation score is a trend, not a pass/fail tier"
 ci = "frontend-mutation.yml#mutation (weekly)"
 needs = []
 junit = "fe-mutation.xml"
+covers_hooks = []
+
+# Release measurements on the kept installs: no full round runs them, `round.sh --phase speed` does.
+[[tier]]
+name = "speed-image"
+kind = "script"
+select = "all"
+paths = ["scripts/bench/immich_compare/op_cmp.py", "scripts/bench/stage_cost.py"]
+round = "speed"
+on_request = true
+ci = "none: times a shared host in an agreed quiet window"
+needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+junit = "speed-image.xml"
+covers_hooks = []
+
+[[tier]]
+name = "speed-video"
+kind = "script"
+select = "all"
+paths = ["scripts/research/bench3"]
+round = "speed"
+on_request = true
+ci = "none: times a shared host in an agreed quiet window"
+needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+junit = "speed-video.xml"
+covers_hooks = []
+
+[[tier]]
+name = "leak-check"
+kind = "script"
+select = "all"
+paths = ["scripts/bench/leak_check.py"]
+round = "speed"
+on_request = true
+ci = "none: times a shared host in an agreed quiet window"
+needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+junit = "leak-check.xml"
+covers_hooks = []
+
+[[tier]]
+name = "leak-check-small"
+kind = "script"
+select = "all"
+paths = ["scripts/bench/leak_check.py"]
+round = "speed"
+on_request = true
+ci = "none: times a shared host in an agreed quiet window"
+needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-small", "owner-key:op-r3-small", "gpu:1"]
+junit = "leak-check-small.xml"
 covers_hooks = []

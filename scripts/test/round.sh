@@ -32,7 +32,9 @@
 #   --final           the last round on this host: the cleanup also stops the shared seed server when no other project
 #                     uses its image
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
-#                     (default: all), or `cleanup`: on the --out of a round, take down what was kept and clean up.
+#                     (default: all), or a named one on the --out of a round: `cleanup` takes down what was kept and
+#                     cleans up; `speed`, `shots` and `owner-stack` are the release steps (lib/round_release.sh), on a
+#                     round run with `--keep inst-op-r3-inst` (speed and shots read the fresh install).
 #                     A phase is a group of nodes, not a barrier: a full round starts each node as soon as what it
 #                     waits for has ended
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
@@ -50,14 +52,17 @@
 # archives, the release binary, the video engine's ctest); 1 the CPU tracks (A cores 0-15, B 16-25, C 26-37, D 38-47,
 # each pinned with taskset), GPU 0 and the two long tracks, db-scale and the Mac, which nothing waits for before the
 # verdict; 2 the stacks (each its own compose project op-r3-*, its own 147xx ports, its own owner key); 3 the three
-# install tracks (a fresh one on GPU 2, the 0.7.0 upgrade on GPU 0, a fresh small one on GPU 1; ports chosen free by the
-# preflight; owner keys made through each install's own CLI); 4 the verdict (scripts/dev/gate_verdict.py: results, exit
+# install tracks (a fresh one on GPU 2, the 0.7.0 upgrade on OP_ROUND_UPGRADE_CARD, a fresh small one on GPU 1; ports
+# chosen free by the preflight; owner keys made through each install's own CLI); 4 the verdict (scripts/dev/gate_verdict.py: results, exit
 # codes, the partition of tests into tiers) and the cleanup (stacks and installs down, cargo clean). An interrupt or a
 # failure runs the same teardown. The fresh install stays up while fe-ui-acceptance waits for its second stage; after it,
 # `--only fe-ui-acceptance --ui-stage apply` and then `--phase 4` judge the whole round.
 # OP_ROUND_DEVICE_CARD=N (environment, default 0) is the card of the device tests: their TensorRT engines, the
 # tiers rust-gpu-device and native-parity-real and their `gpu:0` need. Where N is a card another node uses (1: the
 # stacks and the small install, 2: the fresh install), that node waits for the device tests.
+# OP_ROUND_UPGRADE_CARD=N (environment, 2 or 0, default 2) is the card of the 0.7.0 install and of the upgrade tiers.
+# On 2 it takes turns with the fresh install: the upgrade waits for the fresh install's tiers, stops it, and starts it
+# again where something still needs it (a pending UI stage, --keep). The 48 GB cell needs a 48 GB card.
 # Environment set for every tier: OP_GATE_STRICT=1 (an unlisted skip fails), CARGO_TARGET_DIR (the round's own
 # folder: <cargo cache folder>/round3, the folder is ROUND_CARGO_ROOT or git config op.cargoScratch), OP_SECRETS_DIR (the main checkout's secrets). Every step has a timeout.
 # A red is never retried into green: it goes to the fix lane and the next round runs what it touched. A tier with a
@@ -84,6 +89,11 @@ MAC_HOST=macstudio
 DEVICE_CARD=${OP_ROUND_DEVICE_CARD:-0}
 [[ $DEVICE_CARD =~ ^[0-9]+$ ]] || {
     echo "round.sh: OP_ROUND_DEVICE_CARD is a card number, not '$DEVICE_CARD'" >&2
+    exit 2
+}
+UPGRADE_CARD=${OP_ROUND_UPGRADE_CARD:-2}
+[[ $UPGRADE_CARD == [02] ]] || {
+    echo "round.sh: OP_ROUND_UPGRADE_CARD is 2 or 0 (a 48 GB card), not '$UPGRADE_CARD'" >&2
     exit 2
 }
 DEVICE_UDID=""
@@ -217,6 +227,8 @@ source "$LIB/round_install.sh"
 source "$LIB/round_preflight.sh"
 # shellcheck source=lib/round_cleanup.sh
 source "$LIB/round_cleanup.sh"
+# shellcheck source=lib/round_release.sh
+source "$LIB/round_release.sh"
 
 [[ -z $PHASE || $PHASE =~ ^[0-4]$ || -n ${EXTRA_PHASES[$PHASE]:-} ]] || die "--phase takes 0 to 4 or one of: ${!EXTRA_PHASES[*]}"
 
@@ -233,12 +245,15 @@ case $DEVICE_CARD in
         ;;
     2) NODE_AFTER['fresh-setup']+=" gpu0" ;;
 esac
+# round_core.sh has the 0.7.0 install on the fresh install's card; on card 0 it follows the device tests instead
+((UPGRADE_CARD != 0)) || NODE_AFTER['inst-v070']="images scan bundle gpu0 fresh-setup"
 
 declare -A PHASE_TRACKS=(
     [0]="build"
     [1]="cpu-a cpu-b cpu-c cpu-d gpu0 scale mac"
     [2]="stack-gpu stack-live image"
     [3]="bundle fresh-setup inst-fresh inst-v070 inst-small inst-v070-card12"
+    [speed]="speed" # no full round walks it: `--phase speed` (lib/round_release.sh)
 )
 
 if [[ -n $SET_NAME ]]; then
@@ -563,7 +578,7 @@ phase4() {
     CUR_TIER=cleanup
     if [[ $DRY == 1 ]]; then
         local p
-        for p in op-r3-live op-r3-s3 op-r3-gpu op-r3-scale inst-op-r3-v070 inst-op-r3-inst; do
+        for p in op-r3-live op-r3-s3 op-r3-gpu op-r3-scale inst-op-r3-v070 inst-op-r3-inst inst-op-r3-small; do
             stepn "down-$p" 900 bash "$OUT/.down/$p.sh"
         done
     elif ! teardown_all; then
@@ -637,9 +652,9 @@ if [[ -n $PHASE && -n ${EXTRA_PHASES[$PHASE]:-} ]]; then
         [[ -f $OUT/head.txt ]] || die "--phase $PHASE works on the folder of a round: $OUT has no head.txt (give --out)" 3
         ROUND_SUFFIX="-r3-$(head -c 8 "$OUT/head.txt")"
         ROUND_IMAGE_TAG="$(< "$ROOT/VERSION")$ROUND_SUFFIX"
-        load_inputs
         arm_teardown
     fi
+    load_inputs
     "${EXTRA_PHASES[$PHASE]}"
     exit $?
 fi

@@ -8,10 +8,10 @@
 # Globals kept here: CUR_TIER, CUR_CORES, CUR_DIR, STEP_RESULTS, TIER_RC, LAST_RC, SEEN, RAN, PLAN_ERRORS.
 
 # The phases --phase takes besides 0 to 4: a name and the function that runs it, on the folder of a round.
-declare -A EXTRA_PHASES=([cleanup]=phase_cleanup)
+declare -A EXTRA_PHASES=([cleanup]=phase_cleanup [speed]=release_speed [shots]=release_shots ['owner-stack']=release_owner_stack)
 
 declare -A TRACK_PHASE=(
-    [build]=0
+    [build]=0 [speed]=speed
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
     ['stack-gpu']=2 ['stack-live']=2 [image]=2
     [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
@@ -23,8 +23,8 @@ declare -A TRACK_CORES=(
     ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
 )
 # What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
-# card it takes over. Cards: GPU 0 engines-0, gpu0, inst-v070; GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12;
-# GPU 2 fresh-setup, inst-fresh. A node with no entry waits for nothing; one that is not part of a run passes its waits
+# card it takes over. Cards: GPU 0 engines-0, gpu0; GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2
+# fresh-setup, inst-fresh, then inst-v070 (round.sh, OP_ROUND_UPGRADE_CARD). A node with no entry waits for nothing; one that is not part of a run passes its waits
 # on to the nodes behind it (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup`
 # is the fresh install and its key, which the 0.7.0 track's key-set check reads. Every node that runs the images waits
 # for `scan`, the vulnerability scan of the images: a scan that fails leaves them NOT RUN.
@@ -39,7 +39,7 @@ declare -A NODE_AFTER=(
     [image]="images scan test-images cpu-c cpu-d stack-live"
     ['fresh-setup']="images scan bundle"
     ['inst-fresh']="images scan bundle fresh-setup"
-    ['inst-v070']="images scan bundle gpu0 fresh-setup"
+    ['inst-v070']="images scan bundle fresh-setup inst-fresh"
     ['inst-small']="images scan bundle stack-gpu"
     ['inst-v070-card12']="images scan bundle inst-v070 inst-small"
 )
@@ -69,6 +69,7 @@ DETACHED_TRACKS=(scale mac)
 # every Rust tier has its own profile, so tiers running side by side never share a file.
 NEXTEST_STORE="$ROOT/engine/target/nextest"
 
+declare -A ON_REQUEST=()
 declare -A SEEN=() RAN=() INPUT_VALUES=() INPUT_RAW=() GREEN=()
 PLAN_ERRORS=0
 INPUT_NAMES=()
@@ -112,6 +113,10 @@ for t in tiers.load():
         row["select"] = tiers.marker_expression(t)
     rows.append(row)
 print(json.dumps(rows))' "$ROOT/scripts/test") || die "reading scripts/test/tiers.toml through tiers.py failed" 3
+    local name
+    while IFS= read -r name; do
+        [[ -z $name ]] || ON_REQUEST[$name]=1
+    done < <(tiers_json | jq -r '.[] | select(.on_request) | .name')
 }
 
 tiers_json() { printf '%s' "$TIERS_JSON"; }
@@ -132,7 +137,11 @@ tier_track() {
 
 tier_selected() {
     [[ -z ${GREEN[$1]:-} ]] || return 1
-    ((${#ONLY[@]} == 0)) && return 0
+    # with no list every tier of a full round: one on request runs only where it is named (release_speed)
+    if ((${#ONLY[@]} == 0)); then
+        [[ -z ${ON_REQUEST[$1]:-} ]]
+        return
+    fi
     local t
     for t in "${ONLY[@]}"; do [[ $t == "$1" ]] && return 0; done
     return 1
@@ -335,9 +344,14 @@ excluded_collect_ids() {
 tier_active() { tier_selected "$1" && [[ -z $(tier_excluded_reason "$1") ]]; }
 
 # need_card TIER N: the card a `gpu:N` need of the tier stands for. tiers.toml names card 0 for the device tests (the
-# gpu0 track); the round runs them on DEVICE_CARD. Every other tier's need is the card it names.
+# gpu0 track) and card 2 for the 0.7.0 install (inst-v070); the round runs them on DEVICE_CARD and UPGRADE_CARD. Every
+# other tier's need is the card it names.
 need_card() {
-    if [[ $2 == 0 && $(tier_get "$1" round) == gpu0 ]]; then printf '%s\n' "$DEVICE_CARD"; else printf '%s\n' "$2"; fi
+    case "$2:$(tier_get "$1" round)" in
+        0:gpu0) printf '%s\n' "$DEVICE_CARD" ;;
+        2:inst-v070) printf '%s\n' "$UPGRADE_CARD" ;;
+        *) printf '%s\n' "$2" ;;
+    esac
 }
 
 check_needs() {

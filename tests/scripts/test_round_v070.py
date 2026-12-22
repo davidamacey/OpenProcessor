@@ -46,7 +46,7 @@ while (($#)); do
 done
 if ((prepare)); then
     mkdir -p "$dir/.install" "$dir/models"
-    printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "triton=0,vlm=0,trainer=0",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
+    printf '{\n  "version": "v0.7.0",\n  "project": "op-r3-v070",\n  "install_dir": "%s",\n  "footprint": "standard",\n  "tiers": "core curation cropwright vlm trainer",\n  "gpu_plan": "triton=2,vlm=2,trainer=2",\n  "ports": "API_PORT=4903"\n}\n' "$dir" > "$dir/.install/state.json"
     printf 'MODELS=%s/models\nGPU_PROFILE=standard\n' "$dir" > "$dir/.env"
     printf 'engine\n' > "$dir/models/engine.plan"
     printf '#!/bin/bash\necho "cli $*" >> "$FAKE_LOG"\n' > "$dir/openprocessor"
@@ -54,6 +54,8 @@ if ((prepare)); then
     exit "${FAKE_PREPARE_RC:-0}"
 else
     printf '{"phases": [{"name": "health", "status": "pass"}]}\n' > "$report"
+    # a finished round removes its installs: the upgrade run leaves the test a copy of the one it read
+    if [[ -n $dir && -n ${FAKE_SAVED:-} ]]; then rm -rf -- "$FAKE_SAVED"; cp -a "$dir" "$FAKE_SAVED"; fi
 fi
 """
 FAKE_BUNDLE = r"""#!/bin/bash
@@ -119,6 +121,8 @@ class V070Round:
         self.rnd = rnd
         base = rnd.root.parent
         self.store, self.volumes = base / 'store', base / 'volumes'
+        # the install as the last upgrade run saw it
+        self.saved = base / 'saved-install'
         self.store.mkdir()
         self.volumes.mkdir()
         rnd.inputs.write_text(f'OP_R3_V070_SNAPSHOT={self.store}\n')
@@ -154,7 +158,7 @@ class V070Round:
             (self.volumes / 'op-r3-v070_openprocessor-pg' / 'row').write_text(name)
         return subprocess.run(
             rnd.command('--only', 'acceptance-upgrade'),
-            env=rnd.env(FAKE_VOLUMES=str(self.volumes), **env),
+            env=rnd.env(FAKE_VOLUMES=str(self.volumes), FAKE_SAVED=str(self.saved), **env),
             check=False,
             capture_output=True,
             text=True,
@@ -181,8 +185,10 @@ def test_the_second_round_restores_the_0_7_0_install_and_a_changed_key_installs_
     second = v070.round('r2', NO_VOLUME='1')
     assert not v070.installed(), second.stdout + second.stderr
     install = v070.rnd.out / 'inst' / 'v070'
-    assert (install / 'models' / 'engine.plan').is_file()
-    assert f'MODELS={install}/models\n' in (install / '.env').read_text(), 'paths follow the folder'
+    assert (v070.saved / 'models' / 'engine.plan').is_file()
+    assert f'MODELS={install}/models\n' in (v070.saved / '.env').read_text(), (
+        'paths follow the folder'
+    )
     assert (v070.rnd.out / 'keys' / 'op-r3-v070' / 'owner.key').is_file()
     calls = v070.rnd.calls()
     assert 'docker volume create' in calls
@@ -206,14 +212,13 @@ def test_an_existing_0_7_0_install_is_adopted_once_when_it_matches_the_key(v070:
     first = v070.round('r1')
     assert v070.installed(), first.stdout + first.stderr
     existing = v070.rnd.root.parent / 'existing'
-    shutil.copytree(v070.rnd.out / 'inst' / 'v070', existing)
+    shutil.copytree(v070.saved, existing)
     shutil.rmtree(v070.store)
     v070.store.mkdir()
 
     second = v070.round('r2', NO_VOLUME='1', ROUND_SNAPSHOT_FROM=str(existing))
     assert not v070.installed(), second.stdout + second.stderr
-    install = v070.rnd.out / 'inst' / 'v070'
-    assert (install / 'models' / 'engine.plan').is_file()
+    assert (v070.saved / 'models' / 'engine.plan').is_file()
     assert 'round_owner_key.py' in v070.rnd.calls()
     assert [p for p in v070.store.iterdir() if (p / 'complete').is_file()]
 
@@ -222,9 +227,9 @@ def test_an_install_that_does_not_match_the_key_is_not_adopted(v070: V070Round) 
     first = v070.round('r1')
     assert v070.installed(), first.stdout + first.stderr
     existing = v070.rnd.root.parent / 'existing'
-    shutil.copytree(v070.rnd.out / 'inst' / 'v070', existing)
+    shutil.copytree(v070.saved, existing)
     state = existing / '.install' / 'state.json'
-    state.write_text(state.read_text().replace('trainer=0', 'trainer=2'))
+    state.write_text(state.read_text().replace('trainer=2', 'trainer=0'))
     shutil.rmtree(v070.store)
     v070.store.mkdir()
 
@@ -253,7 +258,7 @@ def existing_install(v070: V070Round) -> Path:
     first = v070.round('r1')
     assert v070.installed(), first.stdout + first.stderr
     existing = v070.rnd.root.parent / 'existing'
-    shutil.copytree(v070.rnd.out / 'inst' / 'v070', existing)
+    shutil.copytree(v070.saved, existing)
     shutil.rmtree(v070.store)
     v070.store.mkdir()
     return existing

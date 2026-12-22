@@ -3,7 +3,7 @@
 # Phase 3 of scripts/test/round.sh: the installs (plan 20 section 5.2, plan 32 section 5.4). Three installs on their
 # own compose projects and port blocks (the installer's --port-base shifts the 46xx block and puts Cropwright at
 # base + 584, see `setup-openprocessor.sh --help`), each on its own track: op-r3-v070, the 0.7.0 release restored or
-# installed for the upgrade run (GPU 0); op-r3-inst, a fresh install of the round's own images from a release bundle
+# installed for the upgrade run (OP_ROUND_UPGRADE_CARD); op-r3-inst, a fresh install of the round's own images from a release bundle
 # built from the tree (GPU 2); and op-r3-small, the same fresh install left to pick its footprint on the 12 GB card
 # (GPU 1). Each install gets an owner key made through its own CLI and routes (keys/<project>/, round_owner_key.py),
 # never taken from the inputs file. Every card size is proven twice, fresh and upgraded (tier_card_cell and the small
@@ -25,9 +25,10 @@ INST_DIR() { printf '%s/inst/%s' "$OUT" "$1"; }
 # trust it as a device would: Python's ssl reads SSL_CERT_FILE, the Node driver of Playwright reads NODE_EXTRA_CA_CERTS.
 inst_ca() { printf '%s/secrets/tls-ca/ca.pem' "$(INST_DIR fresh)"; }
 inst_ca_env() { printf '%s\n' "SSL_CERT_FILE=$(inst_ca)" "NODE_EXTRA_CA_CERTS=$(inst_ca)"; }
-# Where the 0.7.0 install, the fresh one and the small one put the engine: GPU 0, GPU 2 and the 12 GB GPU 1 (plan 20
-# section 5.2), by --gpu-plan (setup-openprocessor.sh --help; the installer places the services itself without it).
-V070_GPU=0
+# Where the 0.7.0 install, the fresh one and the small one put the engine: round.sh's UPGRADE_CARD (GPU 2 unless told),
+# GPU 2 and the 12 GB GPU 1 (plan 20 section 5.2), by --gpu-plan (setup-openprocessor.sh --help; the installer places
+# the services itself without it).
+V070_GPU=${UPGRADE_CARD:-2}
 INST_GPU=2
 SMALL_GPU=1
 SMALL_GPU_PLAN="engine=$SMALL_GPU,segmenter=$SMALL_GPU,vlm=$SMALL_GPU,trainer=$SMALL_GPU"
@@ -162,6 +163,10 @@ V070_FROM=kept
 _setup_v070() {
     local store
     register_down inst-op-r3-v070 "$(_inst_down_text op-r3-v070 "$(INST_DIR v070)")"
+    # where the install came from and the card it was made on; never $OUT/v070/key, the snapshot's API key
+    register_evidence inst-op-r3-v070 "for f in $(_words "$OUT/v070/from" "$(INST_DIR v070)/.install/round-card"); do
+    [[ ! -f \$f ]] || cp -- \"\$f\" \"\$EVIDENCE_DIR/\"
+done"
     V070_FROM=kept
     if install_alive op-r3-v070 "$(v070_url)"; then
         echo "op-r3-v070 is up already: kept" >> "$OUT/$CUR_TIER.log"
@@ -437,6 +442,7 @@ _setup_small() {
     fi
     local -a extra=()
     mapfile -t extra < <(_model_cache_args small)
+    extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
     stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
         --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$INST_TIERS" \
         "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
@@ -703,18 +709,44 @@ _v070_cache_back() {
     [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache-back _v070_cache_out
 }
 
+# -- one card for two installs (V070_GPU on INST_GPU) -------------------------------------------------------------
+# The 0.7.0 nodes start after the fresh install's tiers (round.sh); the fresh install is still up, so it is stopped
+# (`openprocessor stop` keeps its volumes) and started again only where something still needs it.
+_shares_card() {
+    ((V070_GPU == INST_GPU)) || return 1
+    if [[ $DRY == 1 ]]; then needs_install op-r3-inst; else [[ -e $OUT/.up/op-r3-inst ]]; fi
+}
+_fresh_wanted() {
+    if [[ $DRY == 1 ]]; then tier_selected fe-ui-acceptance; else [[ -e $OUT/.keep-installs || -e $OUT/.keep/inst-op-r3-inst ]]; fi
+}
+_fresh_stop() { stepn stop 900 "$(INST_DIR fresh)/openprocessor" stop; }
+_v070_stop() { stepn stop 900 env -u OP_SECRETS_DIR "$(INST_DIR v070)/openprocessor" stop; }
+_fresh_start() {
+    step_sh start 1800 "$(_words "$(INST_DIR fresh)/openprocessor" start)&& curl -fsS --max-time 20 --retry 30 --retry-delay 20 --retry-connrefused --retry-all-errors -o /dev/null $(_words "$(inst_url)/ready")"
+}
+# The end of the 0.7.0 chain: the fresh install gets the card back when it is still wanted.
+_fresh_back() {
+    _shares_card && _fresh_wanted || return 0
+    stage_run installs-v070-stop _v070_stop
+    stage_run installs-fresh-start _fresh_start
+}
+
 track_inst_v070() {
+    ! _shares_card || stage_run installs-fresh-stop _fresh_stop
     stage_run installs-v070 _setup_v070 op-r3-v070
     stage_run installs-v070-key _key_v070
     [[ -z $(input_value OP_R3_MODEL_CACHE) ]] || stage_run installs-v070-cache _v070_cache_in
     tier_run acceptance-upgrade
     tier_run upgrade-card-48
-    [[ -n ${NODE_ACTIVE['inst-v070-card12']:-} ]] || _v070_cache_back
+    [[ -n ${NODE_ACTIVE['inst-v070-card12']:-} ]] && return 0
+    _v070_cache_back
+    _fresh_back
 }
 
 track_inst_v070_card12() {
     tier_run upgrade-card-12
     _v070_cache_back
+    _fresh_back
 }
 
 track_inst_small() {

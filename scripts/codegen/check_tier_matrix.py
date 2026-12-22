@@ -168,13 +168,15 @@ def check_tier_fields(root: Path, tiers: list[tier_list.Tier]) -> list[str]:
 
 def check_sets(tiers: list[tier_list.Tier], tiers_path: Path) -> list[str]:
     errors: list[str] = []
-    in_round = {t.name: t.in_round for t in tiers}
+    by_name = {t.name: t for t in tiers}
     for name, members in tier_list.load_sets(tiers_path).items():
         for member in members:
-            if member not in in_round:
+            if member not in by_name:
                 errors.append(f'tier set {name}: names an unknown tier {member!r}')
-            elif not in_round[member]:
+            elif not by_name[member].in_round:
                 errors.append(f'tier set {name}: {member!r} runs in no round track')
+            elif by_name[member].on_request:
+                errors.append(f'tier set {name}: {member!r} runs on request only')
     return errors
 
 

@@ -81,9 +81,9 @@ def test_pinned_cores_of_nodes_that_can_run_together_never_overlap() -> None:
 
 # the host's cards and the nodes that use each (round_install.sh V070_GPU, INST_GPU, SMALL_GPU)
 CARD_NODES = {
-    0: ['engines-0', 'gpu0', 'inst-v070'],
+    0: ['engines-0', 'gpu0'],
     1: ['engines-1', 'stack-gpu', 'inst-small', 'inst-v070-card12'],
-    2: ['fresh-setup', 'inst-fresh'],
+    2: ['fresh-setup', 'inst-fresh', 'inst-v070'],
 }
 
 
@@ -94,6 +94,106 @@ def test_two_nodes_of_one_card_never_run_together() -> None:
             for two in nodes:
                 if one < two:
                     assert one in before(after, two) or two in before(after, one), (card, one, two)
+
+
+# -- the card of the 0.7.0 install (OP_ROUND_UPGRADE_CARD) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(('chosen', 'card'), [('', '2'), ('0', '0')])
+def test_the_upgrade_install_follows_the_card_it_is_given(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, chosen: str, card: str
+) -> None:
+    monkeypatch.setenv('OP_ROUND_UPGRADE_CARD', chosen)
+    out = run_round(
+        sandbox,
+        '--dry-run',
+        '--only',
+        'rust-gpu-device,acceptance-upgrade,upgrade-card-48',
+        check_returncode=True,
+    ).stdout
+    prepare = next(ln for ln in plan_lines(out, 'installs-v070') if '] prepare:' in ln)
+    old = prepare.replace('\\', '').split('--old-install-args ')[1]
+    assert _flag(old, '--gpu-plan') == f'triton={card},vlm={card},trainer={card}'
+    upgrade = next(ln for ln in plan_lines(out, 'acceptance-upgrade') if '] acceptance:' in ln)
+    assert _flag(upgrade, '--train-gpu') == card
+    budget = next(ln for ln in plan_lines(out, 'upgrade-card-48') if '] budget:' in ln)
+    assert _flag(budget, '--gpu') == card
+    waits = node_lines(out)['inst-v070']
+    assert ('gpu0' in waits) == (card == '0'), waits
+
+
+@pytest.mark.parametrize('chosen', ['1', '3', 'two'])
+def test_an_upgrade_card_without_room_for_the_48_gb_cell_is_refused(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch, chosen: str
+) -> None:
+    monkeypatch.setenv('OP_ROUND_UPGRADE_CARD', chosen)
+    done = run_round(sandbox, '--dry-run')
+    assert done.returncode == 2
+    assert 'OP_ROUND_UPGRADE_CARD' in done.stderr
+
+
+def test_the_two_installs_of_one_card_take_turns_in_the_plan(full_plan: str) -> None:
+    lines = [line.replace('\\', '') for line in command_lines(full_plan)]
+
+    def at(prefix: str) -> int:
+        (found,) = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+        return found
+
+    assert at('[installs-fresh-stop] stop:') < at('[installs-v070] prepare:')
+    assert at('[installs-v070-stop] stop:') < at('[installs-fresh-start] start:')
+    assert 'env -u OP_SECRETS_DIR' in lines[at('[installs-v070-stop] stop:')]
+
+
+def v070_track(
+    tmp_path: Path, track: str, card: int, *marks: str, card12: bool = False
+) -> list[str]:
+    """The stages and tiers a 0.7.0 track reaches, in order, with the given files in its out folder."""
+    for mark in marks:
+        (tmp_path / mark).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / mark).write_text('')
+    active = "NODE_ACTIVE['inst-v070-card12']=1;" if card12 else ''
+    done = lib_shell(
+        'ROOT=$PWD; declare -A NODE_ACTIVE=(); source scripts/test/lib/round_core.sh;'
+        f' UPGRADE_CARD={card}; source scripts/test/lib/round_install.sh; OUT={tmp_path}; DRY=0; {active}'
+        ' stage_run() { echo "$1"; }; tier_run() { echo "$1"; }; input_value() { :; };'
+        f' {track}'
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.split()
+
+
+@pytest.mark.parametrize('mark', ['.keep-installs', '.keep/inst-op-r3-inst'])
+def test_a_fresh_install_that_is_still_wanted_comes_back_after_the_upgrade(
+    tmp_path: Path, mark: str
+) -> None:
+    ran = v070_track(tmp_path, 'track_inst_v070', 2, '.up/op-r3-inst', mark)
+    assert ran[0] == 'installs-fresh-stop'
+    assert ran[-2:] == ['installs-v070-stop', 'installs-fresh-start']
+
+
+def test_the_12_gb_cell_ends_the_upgrade_before_the_fresh_install_comes_back(
+    tmp_path: Path,
+) -> None:
+    marks = ('.up/op-r3-inst', '.keep-installs')
+    first = v070_track(tmp_path, 'track_inst_v070', 2, *marks, card12=True)
+    assert first[0] == 'installs-fresh-stop'
+    assert 'installs-fresh-start' not in first
+    last = v070_track(tmp_path, 'track_inst_v070_card12', 2, *marks, card12=True)
+    assert last[-2:] == ['installs-v070-stop', 'installs-fresh-start']
+
+
+def test_a_fresh_install_nobody_waits_for_stays_stopped(tmp_path: Path) -> None:
+    ran = v070_track(tmp_path, 'track_inst_v070', 2, '.up/op-r3-inst')
+    assert ran[0] == 'installs-fresh-stop'
+    assert 'installs-fresh-start' not in ran
+
+
+@pytest.mark.parametrize(('card', 'marks'), [(0, ('.up/op-r3-inst', '.keep-installs')), (2, ())])
+def test_an_upgrade_that_shares_no_card_stops_nothing(
+    tmp_path: Path, card: int, marks: tuple[str, ...]
+) -> None:
+    ran = v070_track(tmp_path, 'track_inst_v070', card, *marks)
+    assert not [stage for stage in ran if stage.endswith(('-stop', '-start'))], ran
 
 
 def test_every_hard_need_of_a_node_is_one_of_its_waits() -> None:
@@ -162,9 +262,11 @@ def test_the_dry_run_prints_what_each_node_waits_for(full_plan: str) -> None:
     nodes = node_lines(full_plan)
     assert nodes['images'].endswith('(phase 0, unpinned, after: nothing)')
     assert nodes['stack-gpu'].endswith(
-        '(phase 2, cores 0-15, after: images, test-images, engines-1, archive-cpu, cpu-a)'
+        '(phase 2, cores 0-15, after: images, scan, test-images, engines-1, archive-cpu, cpu-a)'
     )
-    assert nodes['inst-small'].endswith('(phase 3, unpinned, after: images, bundle, stack-gpu)')
+    assert nodes['inst-small'].endswith(
+        '(phase 3, unpinned, after: images, scan, bundle, stack-gpu)'
+    )
     plain = {'partition', 'gpu0', 'scale', 'mac', 'image', 'bundle'}
     tracks = {'cpu-a', 'cpu-b', 'cpu-c', 'cpu-d', 'stack-live', 'fresh-setup'}
     installs = {'inst-fresh', 'inst-v070', 'inst-v070-card12'}
@@ -177,8 +279,8 @@ def test_a_node_that_is_not_part_of_the_run_passes_its_waits_on(sandbox: Path) -
         sandbox, '--dry-run', '--only', 'acceptance-small', check_returncode=True
     ).stdout
     nodes = node_lines(out)
-    assert list(nodes) == ['images', 'bundle', 'inst-small']
-    assert nodes['inst-small'].endswith('after: images, bundle)')
+    assert list(nodes) == ['images', 'scan', 'bundle', 'inst-small']
+    assert nodes['inst-small'].endswith('after: images, scan, bundle)')
 
 
 def test_a_phase_runs_the_nodes_of_that_phase_alone(sandbox: Path) -> None:
@@ -224,10 +326,13 @@ def test_each_install_track_sets_up_and_keys_its_install_in_order(full_plan: str
         'installs-fresh',
         'installs-fresh-key',
         'installs-fresh-seed',
+        'installs-fresh-stop',
         'installs-v070',
         'installs-v070-key',
         'installs-small-key',
         'installs-small-down',
+        'installs-v070-stop',
+        'installs-fresh-start',
     ]
 
 
@@ -276,6 +381,20 @@ def test_the_kept_key_set_of_the_fresh_install_holds_names_and_no_value(tmp_path
     assert (kept / '.install' / 'managed.env').read_text() == 'OP_EXECUTOR=\n'
 
 
+def test_the_0_7_0_track_registers_what_its_install_alone_records(tmp_path: Path) -> None:
+    """Where the install came from and the card it was made on, saved before the teardown can take them."""
+    done = lib_shell(
+        'ROOT=$PWD; source scripts/test/lib/round_core.sh; source scripts/test/lib/round_install.sh;'
+        f' OUT={tmp_path}; DRY=0; CUR_TIER=installs-v070; mkdir -p "$OUT/v070" "$(INST_DIR v070)/.install";'
+        ' install_alive() { return 0; }; _setup_v070; echo adopted > "$OUT/v070/from";'
+        ' echo "Card A" > "$(INST_DIR v070)/.install/round-card"; echo secret > "$OUT/v070/key";'
+        ' mkdir "$OUT/dest"; EVIDENCE_DIR="$OUT/dest" bash "$OUT/.evidence/inst-op-r3-v070.sh"'
+    )
+    assert done.returncode == 0, done.stderr
+    kept = {p.name for p in (tmp_path / 'dest').iterdir()}
+    assert kept == {'from', 'round-card'}, 'the key of the snapshot is never evidence'
+
+
 def test_an_install_tier_chosen_alone_still_gets_its_install(sandbox: Path) -> None:
     out = run_round(
         sandbox, '--dry-run', '--only', 'acceptance-small', check_returncode=True
@@ -287,7 +406,7 @@ def test_an_install_tier_chosen_alone_still_gets_its_install(sandbox: Path) -> N
 # tier: (installer flags the re-run carries, engine card, memory bar of the budget step)
 CARD_CELLS = {
     'fresh-card-24': ({'--footprint': 'standard', '--profile': 'standard'}, '2', '--budget-mib 23040'),
-    'upgrade-card-48': ({'--profile': 'full'}, '0', '--budget-mib 46000'),
+    'upgrade-card-48': ({'--profile': 'full'}, '2', '--budget-mib 46000'),
     'upgrade-card-12': (
         {'--footprint': 'auto'},
         '1',

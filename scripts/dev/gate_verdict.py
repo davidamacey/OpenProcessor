@@ -373,12 +373,12 @@ def exclusion_lines(tiers: list[Tier]) -> list[str]:
 def round_tiers(
     round_dir: Path, tiers_file: Path | None, only: list[str], root: Path = ROOT
 ) -> tuple[list[Tier], dict[str, list[str]], dict[str, str]]:
-    """The tiers a round track runs, read from `<round>/<tier.junit>`, and the ids each selected."""
+    """The tiers a full round runs, read from `<round>/<tier.junit>`, and the ids each selected."""
     tiers_module = _load_by_path('tiers', ROOT / 'scripts' / 'test' / 'tiers.py')
     chosen = [
         t
         for t in tiers_module.load(tiers_file or tiers_module.DEFAULT_TIERS)
-        if t.in_round and (not only or t.name in only)
+        if t.in_full_round and (not only or t.name in only)
     ]
     unknown = sorted(set(only) - {t.name for t in chosen})
     if unknown:

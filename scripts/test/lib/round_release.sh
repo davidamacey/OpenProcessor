@@ -4,9 +4,10 @@
 # installs, the screenshots, and the release owner's own stack. Sourced after round_core.sh and round_install.sh;
 # defines functions only, and every one honours DRY=1.
 #
-#   release_speed        tiers speed-image, speed-video, leak-check, leak-check-small, one after another. They time a
-#                        shared host, so they need the input OP_R3_QUIET_ACK: the message in which the other users of
-#                        the host agreed to the quiet window. There is no wait for it.
+#   release_speed        tiers speed-image, speed-video, leak-check on the fresh install, then leak-check-small on a
+#                        12 GB install it makes and takes down. They time a shared host, so they need the input
+#                        OP_R3_QUIET_ACK: the message in which the other users of the host agreed to the quiet window.
+#                        There is no wait for it. Status 1 when one of them is not green.
 #   release_shots        the three screenshot scripts and the checked landing image, into <out>/shots.
 #   release_owner_stack  scripts/release/owner_stack.sh with the round's release bundle; the stack stays up.
 #
@@ -23,9 +24,7 @@ SPEED_VIDEO_OVERLAY=docker/test/compose.video-service.yml
 LEAK_ON_DEMAND=${LEAK_ON_DEMAND:-yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder}
 # The 12 GB install of the round (its own card and port block).
 SMALL_PROJECT=${SMALL_PROJECT:-op-r3-small}
-SMALL_BASE=${SMALL_BASE:-5100}
-SMALL_GPU=${SMALL_GPU:-1}
-OWNER_GPU=${OWNER_GPU:-0}
+OWNER_GPU=${OWNER_GPU:-2}
 OWNER_PROJECT=${OWNER_PROJECT:-openprocessor-owner}
 
 # The port blocks the preflight of the round chose (round_preflight.sh).
@@ -43,8 +42,29 @@ release_speed() {
     _release_bases
     SPEED_STAMP=$(date -u +%m%d%H%M%S)
     SPEED_REPORTS="$ROOT/artifacts_local/reports/speed_prelim_$(date -u +%F)"
-    local tier
-    for tier in "${RELEASE_SPEED_TIERS[@]}"; do tier_run "$tier"; done
+    # these tiers whatever list the round on this folder ran with (round.sh reads it into ONLY)
+    local ONLY=("${RELEASE_SPEED_TIERS[@]}") failed=0
+    _speed_tier speed-image
+    _speed_tier speed-video
+    _speed_tier leak-check
+    stage_run installs-small-up _setup_speed_small op-r3-small
+    stage_run installs-small-key _key_small
+    _speed_tier leak-check-small
+    stage_run installs-small-down _small_down
+    return "$failed"
+}
+
+# _speed_tier TIER: run it; `failed` (release_speed's) is set when its log does not end green.
+_speed_tier() {
+    tier_run "$1"
+    [[ $DRY == 1 || $(tail -n 1 "$OUT/$1.log") == rc=0 ]] || failed=1
+}
+
+# The round took its 12 GB install down: the same one again, with the speed photos mounted as the fresh install has them.
+_setup_speed_small() {
+    local SMALL_EXTRA_ARGS=(--extra-source-root "seed=$(seed_root)")
+    stepn seed-root 60 mkdir -p "$(seed_root)"
+    _setup_small
 }
 
 release_shots() {
@@ -172,7 +192,7 @@ _release_shots_steps() {
     stepn cropwright 3600 env "${ca[@]}" "$python" frontend/scripts/capture_docs_screenshots.py --base-url "$(inst_cw_url)" \
         --project "$SEED_WORKSPACE" --public-projects "$SEED_LIBRARY,$SEED_WORKSPACE" --out "$shots/cropwright"
     step_sh app 3600 "set -eu; umask 077; jq -er .people.b.password $(printf '%q' "$state") > $(printf '%q' "$password"); exec $python frontend/scripts/capture_user_screenshots.py --base-url $(printf '%q' "$(inst_cw_url)") --email \"\$(jq -er .people.b.email $(printf '%q' "$state"))\" --password-file $(printf '%q' "$password") --library $SEED_LIBRARY --workspace $SEED_WORKSPACE --out $(printf '%q' "$shots/app") --insecure"
-    step_sh backend 3600 "$(with_key op-r3-inst "$python" scripts/docs/capture_backend_screens.py capture --api "$(inst_url)" --out "$shots/backend")"
+    step_sh backend 3600 "$(with_key op-r3-inst "$python" scripts/docs/capture_backend_screens.py capture --api "$(inst_url)" --round-install-base "$INST_BASE" --out "$shots/backend")"
     step_sh hero 900 "$(with_key op-r3-inst "$PY" scripts/docs/render_detect_hero.py --api "$(inst_url)" --out "$shots/hero")"
     stepn hero-check 600 "$PY" scripts/docs/render_detect_hero.py --check "$shots/hero"
 }
@@ -180,7 +200,7 @@ _release_shots_steps() {
 # No teardown recipe: the release owner tries this stack.
 _release_owner_stack_steps() {
     local -a cache=()
-    mapfile -t cache < <(_model_cache_args)
+    mapfile -t cache < <(_model_cache_args fresh)
     stepn install 14400 scripts/release/owner_stack.sh --bundle "$OUT/release" --gpu "$OWNER_GPU" \
         --project-name "$OWNER_PROJECT" --image-tag "$ROUND_IMAGE_TAG" "${cache[@]}"
 }

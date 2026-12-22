@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.scripts.test_round_sh import make_sandbox, run_round
+
 
 REPO = Path(__file__).resolve().parents[2]
 OWNER_STACK = REPO / 'scripts' / 'release' / 'owner_stack.sh'
@@ -24,14 +26,8 @@ SPEED_INPUTS = {
 }
 
 
-SPEED_ROWS = [
-    {'name': t, 'round': 'speed', 'needs': ['input:OP_R3_QUIET_ACK'], 'junit': f'{t}.xml'}
-    for t in SPEED_TIERS
-]
-
-
 def release_shell(
-    tmp_path: Path, call: str, inputs: dict[str, str], dry: int = 1
+    tmp_path: Path, call: str, inputs: dict[str, str], dry: int = 1, before: str = ''
 ) -> subprocess.CompletedProcess[str]:
     """Source the round's libraries as round.sh does and call one release function as a dry run."""
     inputs_file = tmp_path / 'inputs.env'
@@ -43,9 +39,7 @@ PY={sys.executable} DRY={dry} ONLY=() UI_STAGE= ROUND_IMAGE_TAG=9.9.9-r3-deadbee
 for lib in round_core round_install round_release; do source "$ROOT/scripts/test/lib/$lib.sh"; done
 load_tiers
 load_inputs
-# the speed tiers have no rows in tiers.toml until the round has their track: the rows they will have
-TIERS_JSON=$(jq -c --argjson rows '{json.dumps(SPEED_ROWS)}' '. + $rows' <<< "$TIERS_JSON")
-tier_excluded_reason() {{ :; }}
+{before}
 {call}
 rc=$?
 echo "plan errors: $PLAN_ERRORS"
@@ -139,6 +133,60 @@ def test_the_video_service_is_added_to_the_install_by_the_overlay(speed_plan: st
     assert engine['volumes'] == ['${OP_SPEED_VIDEO_DIR:?set OP_SPEED_VIDEO_DIR}:/bench-data:ro']
 
 
+def test_the_12_gb_leak_check_installs_its_own_small_install_and_takes_it_down(
+    speed_plan: str,
+) -> None:
+    heads = [
+        ln.split()[2] for ln in speed_plan.splitlines() if ln.startswith(('== tier ', '== stage '))
+    ]
+    assert heads[-4:] == [
+        'installs-small-up',
+        'installs-small-key',
+        'leak-check-small',
+        'installs-small-down',
+    ]
+    (install,) = [
+        ln for ln in command_lines(speed_plan) if ln.startswith('[installs-small-up] install:')
+    ]
+    # the leak check ingests the speed photos, which the small install sees only through this mount
+    assert '--extra-source-root seed=' in install
+
+
+def test_the_speed_runs_ignore_the_tier_list_of_the_round_on_this_folder(tmp_path: Path) -> None:
+    done = release_shell(tmp_path, 'release_speed', SPEED_INPUTS, before='ONLY=(py-offline)')
+    assert done.returncode == 0, done.stderr
+    tiers = [ln.split()[2] for ln in done.stdout.splitlines() if ln.startswith('== tier ')]
+    assert tiers == SPEED_TIERS
+
+
+@pytest.mark.parametrize(('red', 'code'), [('', 0), ('leak-check', 1)])
+def test_the_speed_phase_fails_when_a_speed_tier_does(tmp_path: Path, red: str, code: int) -> None:
+    (tmp_path / 'round').mkdir()
+    stubs = (
+        f'tier_run() {{ local rc=0; [[ $1 != "{red}" ]] || rc=1; echo "rc=$rc" > "$OUT/$1.log"; }};'
+        ' stage_run() { :; }'
+    )
+    done = release_shell(tmp_path, 'release_speed', SPEED_INPUTS, dry=0, before=stubs)
+    assert done.returncode == code, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(
+    ('phase', 'expected'),
+    [
+        ('speed', '== tier leak-check '),
+        ('shots', 'capture_backend_screens.py capture'),
+        ('owner-stack', 'scripts/release/owner_stack.sh'),
+    ],
+)
+def test_round_sh_runs_each_release_step_as_a_phase(
+    tmp_path: Path, phase: str, expected: str
+) -> None:
+    root = make_sandbox(tmp_path / 'repo')
+    done = run_round(root, '--dry-run', '--phase', phase)
+    assert done.returncode == 0, done.stderr
+    assert expected in done.stdout.replace('\\', '')
+
+
 def test_a_missing_quiet_input_refuses_the_speed_runs(tmp_path: Path) -> None:
     inputs = {k: v for k, v in SPEED_INPUTS.items() if k != 'OP_R3_QUIET_ACK'}
     done = release_shell(tmp_path, 'release_speed', inputs, dry=0)
@@ -153,7 +201,15 @@ def test_the_shots_phase_runs_the_three_captures_and_checks_the_hero(tmp_path: P
     lines = command_lines(done.stdout)
     for tool in ('capture_docs_screenshots.py', 'capture_user_screenshots.py'):
         assert count(lines, tool, f'{tmp_path}/round/shots/') == 1, tool
-    assert count(lines, 'capture_backend_screens.py capture', f'{tmp_path}/round/shots/') == 1
+    assert (
+        count(
+            lines,
+            'capture_backend_screens.py capture',
+            '--round-install-base 4700',
+            f'{tmp_path}/round/shots/',
+        )
+        == 1
+    )
     assert count(lines, 'render_detect_hero.py --check', f'{tmp_path}/round/shots/hero') == 1
     # the demo account, never the owner: capture_user_screenshots.py refuses an owner session
     (user,) = [line for line in lines if 'capture_user_screenshots.py' in line]
@@ -168,7 +224,7 @@ def test_the_owner_stack_phase_installs_from_the_rounds_bundle(tmp_path: Path) -
     (line,) = command_lines(done.stdout)
     assert 'scripts/release/owner_stack.sh' in line
     assert f'--bundle {tmp_path}/round/release' in line
-    assert '--gpu 0 ' in line
+    assert '--gpu 2 ' in line
     assert '--project-name openprocessor-owner' in line
     assert '--image-tag 9.9.9-r3-deadbeef' in line
     assert '--model-cache /public/models/fresh' in line
@@ -196,7 +252,21 @@ def stubbed_run(tmp_path: Path, call: str, inputs: dict[str, str]) -> list[str]:
         path.chmod(0o755)
     (root / 'scripts').mkdir()
     (root / 'scripts/lib').symlink_to(REPO / 'scripts/lib')
-    for folder in (out / 'inst/fresh', out / 'keys/op-r3-inst', out / 'keys/op-r3-small'):
+    (root / 'scripts/test').symlink_to(REPO / 'scripts/test')
+    (root / 'VERSION').write_text('9.9.9\n')
+    # what a finished round leaves: its release bundle, the kept fresh install and no 12 GB install
+    (out / 'release').mkdir(parents=True)
+    (out / 'release' / 'setup-openprocessor.sh').write_text(STUB)
+    (out / 'release' / 'setup-openprocessor.sh').chmod(0o755)
+    (out / '.up').mkdir()
+    (out / '.up' / 'op-r3-inst').write_text('')
+    # inst/small: the folder the installer (a recorder here) would have made; its teardown works in it
+    for folder in (
+        out / 'inst/fresh',
+        out / 'inst/small',
+        out / 'keys/op-r3-inst',
+        out / 'keys/op-r3-small',
+    ):
         folder.mkdir(parents=True)
         (folder / 'docker-compose.yml').write_text('services: {}\n')
     (out / 'keys/op-r3-inst/owner.key').write_text('key-inst')
@@ -226,7 +296,13 @@ def test_the_speed_steps_run_as_written(tmp_path: Path) -> None:
         line.split('\t')[0]: line.split('\t')[1]
         for line in (out / 'status.tsv').read_text().splitlines()
     }
-    assert status == dict.fromkeys(SPEED_TIERS, '0'), (out / 'speed-image.log').read_text()[-3000:]
+    stages = ['installs-small-up', 'installs-small-key', 'installs-small-down']
+    assert status == dict.fromkeys(SPEED_TIERS + stages, '0'), (
+        out / 'speed-image.log'
+    ).read_text()[-3000:]
+    (install,) = [c for c in calls if c.startswith('setup-openprocessor.sh ')]
+    assert f'--extra-source-root seed={out}/seed-source ' in install
+    assert any(c.startswith('docker compose -p op-r3-small down -v') for c in calls)
     manifest = (out / 'seed-source/speed-s1.manifest').read_text().splitlines()
     assert len(manifest) == SPEED_PHOTO_COUNT
     assert manifest[0] == '/data/seed/speed-s1/000000000000.jpg'

@@ -142,12 +142,15 @@ Record each report with the go/no-go record.
 
 ## Speed runs, screenshots and the owner's stack
 
-Not part of the full round. Each runs on the kept installs of a green round, into that round's folder (`<out>`), with
-the functions of `scripts/test/lib/round_release.sh`.
+Not part of the full round. Each runs on the folder (`<out>`) of a green round that was run with
+`--keep inst-op-r3-inst`, with the functions of `scripts/test/lib/round_release.sh`. The speed tiers are marked
+`on_request` in `scripts/test/tiers.toml`: no full round and no set runs or judges them; the phase's own status is
+their result. The `shots` phase needs `render_detect_hero.py` and the `--round-install-base` flag of
+`capture_backend_screens.py` on the tree.
 
 | Command | What it does |
 |---|---|
-| `scripts/test/round.sh --phase speed --out <out>` | tiers `speed-image`, `speed-video`, `leak-check`, `leak-check-small`: the image cells on both executors with their per-stage tables, the video passes at 1, 6 and 16 slots, the repeated-load memory check on both installs. Results in `artifacts_local/reports/speed_prelim_<date>/`, never committed |
+| `scripts/test/round.sh --phase speed --out <out>` | tiers `speed-image`, `speed-video`, `leak-check`, `leak-check-small`: the image cells on both executors with their per-stage tables, the video passes at 1, 6 and 16 slots, the repeated-load memory check on the fresh install and on a 12 GB install the phase makes and takes down. Results in `artifacts_local/reports/speed_prelim_<date>/`, never committed |
 | `scripts/test/round.sh --phase shots --out <out>` | the three screenshot scripts and `render_detect_hero.py --check`, into `<out>/shots/`; look at every image before one is committed |
 | `scripts/test/round.sh --phase owner-stack --out <out>` | `scripts/release/owner_stack.sh` with the round's release bundle and images, one card, its own project and ports; the stack stays up |
 
@@ -155,6 +158,10 @@ The speed runs time a shared host, so they refuse to start until `OP_R3_QUIET_AC
 message in which the other users of the host agreed to the quiet window. They also read `OP_CMP_DATA_ROOT` (the public
 comparison sets) and `OP_R3_SPEED_CLIPS` (public clips with their `clips.json`, paths under `/bench-data`). A dry run
 of any command (`--dry-run`) prints its steps and runs nothing.
+
+The 0.7.0 upgrade install of a round runs on card `OP_ROUND_UPGRADE_CARD` (2 by default, or 0). On card 2 it takes
+turns with the fresh install: the round stops the fresh one for the upgrade and starts it again where it is still
+wanted. The owner's stack takes card `OWNER_GPU` (2 by default).
 
 ## CI parity: every gate, run locally before the release PR
 
