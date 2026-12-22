@@ -132569,7 +132569,7 @@
     },
     "/curation/projects/{project}/library/memories/{memory_id}/renders": {
       "post": {
-        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicense asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now.",
+        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicense asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now, 409\n`feature_off` (the message says what to install) when slideshow videos are off on this server.",
         "operationId": "start_render_curation_projects__project__library_memories__memory_id__renders_post",
         "parameters": [
           {

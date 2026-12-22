@@ -330,7 +330,8 @@ async def start_render(
     serves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it
     uses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose
     license asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.
-    404 for a memory the library does not hold, 422 when none of its photos may be shown now."""
+    404 for a memory the library does not hold, 422 when none of its photos may be shown now, 409
+    `feature_off` (the message says what to install) when slideshow videos are off on this server."""
     return await renders.start(session, current_project_id(), memory_id, body)
 
 
