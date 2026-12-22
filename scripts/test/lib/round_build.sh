@@ -32,7 +32,7 @@ build_images() {
 
 # -- the vulnerability scan ------------------------------------------------------------------------------------
 # One Trivy scan per image (https://trivy.dev/latest/docs/target/container_image/: it reads the image's OS packages
-# and the language lock files in it). An image whose scan inputs did not change since its last passing scan is not
+# and the language lock files in it), all in one call of the release script, which runs them side by side. An image whose scan inputs did not change since its last passing scan is not
 # scanned again: OP_R3_SCAN_CACHE names the file, one `key <TAB> files-hash <TAB> packages-hash <TAB> date` line each.
 # ROUND_SCAN=always scans every image. A dry run runs no container, so it compares the files hash only.
 
@@ -100,25 +100,43 @@ scan_reopen() {
 }
 
 build_scan() {
-    local mode=${ROUND_SCAN:-changed} cache key static packages since failed=0
+    local mode=${ROUND_SCAN:-changed} cache key since failed=0 results="$OUT/trivy/results.tsv"
+    local -a todo=()
+    local -A static=() packages=()
     [[ $mode == changed || $mode == always ]] || die "ROUND_SCAN is '$mode': 'always', or unset" 2
     cache=$(input_value OP_R3_SCAN_CACHE)
     for key in $(image_keys build); do
-        static="" packages="" since=""
+        static[$key]="" packages[$key]=""
         if [[ -n $cache ]]; then
-            static=$(scan_static_hash "$key")
-            [[ $DRY == 1 ]] || packages=$(scan_packages_hash "$key")
+            static[$key]=$(scan_static_hash "$key")
+            [[ $DRY == 1 ]] || packages[$key]=$(scan_packages_hash "$key")
         fi
-        if [[ $mode == changed ]] && since=$(scan_unchanged_since "$key" "$static" "$packages" "$cache"); then
+        if [[ $mode == changed ]] && since=$(scan_unchanged_since "$key" "${static[$key]}" "${packages[$key]}" "$cache"); then
             local note="$key: scan skipped: inputs unchanged since $since"
             if [[ $DRY == 1 ]]; then say "$note"; else say "$note" | tee -a "$OUT/$CUR_TIER.log"; fi
             continue
         fi
-        stepn "scan-$key" 3600 scripts/release/build_and_publish.sh --scan-only --only "$key" --allow-dirty \
-            --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" --report-dir "$OUT/trivy"
-        [[ $DRY == 1 ]] && continue
-        if ((LAST_RC == 0)); then
-            scan_record "$key" "$static" "$packages" "$cache"
+        todo+=("$key")
+    done
+    ((${#todo[@]} > 0)) || return 0
+    if [[ $DRY != 1 ]]; then
+        rm -f "$results"
+        mkdir -p "$OUT/trivy/tmp"
+    fi
+    # Trivy unpacks the images under TMPDIR: the round's disk, not the root disk
+    stepn scan-images 7200 env "TMPDIR=$OUT/trivy/tmp" scripts/release/build_and_publish.sh --scan-only \
+        --only "$(
+            IFS=,
+            echo "${todo[*]}"
+        )" --allow-dirty --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" \
+        --report-dir "$OUT/trivy" --scan-results "$results"
+    [[ $DRY != 1 ]] || return 0
+    rm -rf "$OUT/trivy/tmp"
+    ((LAST_RC == 0)) || failed=1
+    for key in "${todo[@]}"; do
+        # an image without its own pass (a scan that was stopped wrote no row) is not recorded and fails the item
+        if [[ -f $results ]] && grep -qx -- "$key"$'\t0' "$results"; then
+            scan_record "$key" "${static[$key]}" "${packages[$key]}" "$cache"
         else
             failed=1
         fi

@@ -66,6 +66,9 @@ OP_IMAGE_NAMESPACE="${OP_IMAGE_NAMESPACE:-davidamacey}"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
 TRIVY_BIN="${TRIVY_BIN:-trivy}"
 TRIVY_TIMEOUT="${TRIVY_TIMEOUT:-30m}"
+# Trivy's own default cache folder (https://trivy.dev/docs/latest/guide/configuration/cache/)
+TRIVY_CACHE="${TRIVY_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/trivy}"
+RELEASE_JOBS="${RELEASE_JOBS:-5}" # images worked on at a time
 ALLOWLIST_FILE="${TRIVY_ALLOWLIST_FILE:-$SCRIPT_DIR/trivy-allowlist.txt}"
 LOCK_FILE="${IMAGES_LOCK_FILE:-$REPO_ROOT/images.lock}"
 BUDGETS_FILE="${IMAGE_BUDGETS_FILE:-$SCRIPT_DIR/image_budgets.tsv}"
@@ -105,13 +108,15 @@ BUILD_REV="HEAD"
 SCAN_SEVERITY="CRITICAL,HIGH" # the gate: the same severity as the CI image scan (security-scan.yml)
 NO_SCAN=false                 # --no-scan: dry-run only, the acceptance wave builds once and scans once at the end
 REPORT_DIR=""
+SCAN_RESULTS=""
 OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
 Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
-                             [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--os-refresh VALUE]
+                             [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--scan-results FILE]
+                             [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
@@ -130,6 +135,10 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [-
                       re-runs the OS package upgrade in every image despite a warm build cache
   --no-scan           skip the Trivy gate and reports (only with --dry-run: a push always scans)
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
+  --scan-results FILE also write `image key<TAB>0` (passed) or a non-zero number per scanned image
+
+Images are scanned side by side, RELEASE_JOBS (environment, default 5) at a time. Trivy unpacks each image it
+has not seen under TMPDIR: name a folder with about 60 GB free.
 
 A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
 (scripts/release/image_footprint.py --budgets) and reports an image that has grown past its bar; it never stops
@@ -181,6 +190,9 @@ while (($# > 0)); do
             ;;
         --report-dir)
             REPORT_DIR="$2"; shift 2
+            ;;
+        --scan-results)
+            SCAN_RESULTS="$2"; shift 2
             ;;
         --os-refresh)
             OS_REFRESH="${2-}"
@@ -432,30 +444,16 @@ smoke_cropwright() {
 
 # ── scan ─────────────────────────────────────────────────────────────────────
 
+# scan_image SVC TAG CACHE_DIR IGNOREFILE: the gate of one image.
 scan_image() {
-    local svc="$1" tag="$2"
-    if [[ "$NO_SCAN" == true ]]; then
-        warn "Trivy scan skipped for $svc ($tag): --no-scan (dry-run only)"
-        return 0
-    fi
-    if [[ "$HAVE_TRIVY" != true ]]; then
-        warn "skipping Trivy scan for $svc ($tag): trivy not installed"
-        return 0
-    fi
-    local ignorefile
-    ignorefile="$(mktemp)"
-    trap 'rm -f "$ignorefile"' RETURN
-    build_trivy_ignorefile "$ignorefile" || return 1
-
-    # --exit-code 10 is reserved for "findings": any other non-zero exit
-    # (timeout, DB download failure, ...) is a scanner error, not a finding.
-    # Vuln scanner only: the secret scanner walks the baked model seed.
+    local svc="$1" tag="$2" cache="$3" ignorefile="$4" rc=0
+    # --exit-code 10 is reserved for "findings": any other non-zero exit (timeout, ...) is a
+    # scanner error, not a finding. Vuln scanner only: the secret scanner walks the baked model seed.
     log "scanning $svc ($tag) -- fail on a fixable $SCAN_SEVERITY (timeout $TRIVY_TIMEOUT)"
-    local rc=0
     # --ignore-unfixed, as in the CI scan: the gate blocks what a rebuild or a pin can fix. A
     # finding with no upstream fix yet cannot be acted on here; the report below still lists it.
-    "$TRIVY_BIN" image --scanners vuln --severity "$SCAN_SEVERITY" --ignore-unfixed --exit-code 10 \
-        --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" "$tag" || rc=$?
+    "$TRIVY_BIN" image --cache-dir "$cache" --skip-db-update --scanners vuln --severity "$SCAN_SEVERITY" \
+        --ignore-unfixed --exit-code 10 --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" "$tag" || rc=$?
     case "$rc" in
         0)
             ok "$tag -- no fixable un-allowlisted $SCAN_SEVERITY findings"; return 0
@@ -464,28 +462,91 @@ scan_image() {
             err "$tag has a fixable $SCAN_SEVERITY finding not in $ALLOWLIST_FILE"; return 1
             ;;
         *)
-            err "$tag: Trivy scan ERROR (exit $rc, e.g. timeout or DB failure) -- the image was NOT assessed; raise TRIVY_TIMEOUT or fix the scanner"; return 1
+            err "$tag: Trivy scan ERROR (exit $rc, e.g. timeout) -- the image was NOT assessed; raise TRIVY_TIMEOUT or fix the scanner"; return 1
             ;;
     esac
 }
 
-# report_image SVC TAG: CRITICAL+HIGH JSON report (fixed and unfixed) for the record; never gates.
+# report_image SVC TAG CACHE_DIR IGNOREFILE: CRITICAL+HIGH JSON report (fixed and unfixed) for the
+# record; never gates. It reads the analysis the gate left in the cache folder.
 report_image() {
-    local svc="$1" tag="$2" image_name
-    [[ -n "$REPORT_DIR" && "$HAVE_TRIVY" == true && "$NO_SCAN" != true ]] || return 0
-    IFS='|' read -r _ _ image_name _ <<< "${IMAGE_SPECS[$svc]}"
+    local svc="$1" tag="$2" cache="$3" ignorefile="$4" report
+    [[ -n "$REPORT_DIR" ]] || return 0
+    report="$REPORT_DIR/$(image_key_field "$svc" image).json"
     mkdir -p "$REPORT_DIR"
-    local ignorefile
-    ignorefile="$(mktemp)"
-    trap 'rm -f "$ignorefile"' RETURN
-    build_trivy_ignorefile "$ignorefile" || {
-        warn "no report for $svc: the allowlist did not parse"; return 0
-    }
-    log "writing the CRITICAL,HIGH report for $svc -> $REPORT_DIR/${image_name}.json"
-    "$TRIVY_BIN" image --scanners vuln --severity CRITICAL,HIGH \
-        --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" --format json \
-        -o "$REPORT_DIR/${image_name}.json" "$tag" \
+    log "writing the CRITICAL,HIGH report for $svc -> $report"
+    "$TRIVY_BIN" image --cache-dir "$cache" --skip-db-update --scanners vuln --severity CRITICAL,HIGH \
+        --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" --format json -o "$report" "$tag" \
         || warn "report for $svc failed (the gate is unaffected)"
+}
+
+# scan_service SVC: gate and report of one image, in a Trivy cache folder of its own that links to the
+# one vulnerability database. Trivy's scan cache is a BoltDB file that one process holds at a time;
+# a cache folder per process is the documented way to run several and keep the cache
+# (https://trivy.dev/docs/latest/guide/references/troubleshooting/, "Running in parallel takes same lock").
+scan_service() {
+    local svc="$1" tag cache rc=0
+    tag="$(version_tag "$svc")"
+    "$DOCKER_BIN" image inspect "$tag" > /dev/null 2>&1 || {
+        err "$tag is not built: nothing to scan"; return 1
+    }
+    cache="$TRIVY_CACHE/images/$(image_key_field "$svc" image)"
+    mkdir -p "$cache" && ln -sfn "$TRIVY_CACHE/db" "$cache/db" || return 1
+    scan_image "$svc" "$tag" "$cache" "$SCAN_IGNOREFILE" || rc=1
+    report_image "$svc" "$tag" "$cache" "$SCAN_IGNOREFILE"
+    return "$rc"
+}
+
+# side_by_side FUNC: `FUNC SVC` for every selected image, RELEASE_JOBS at a time. What one prints is
+# shown whole when it ends. RESULT[SVC] is its exit status; one that failed sets FAILED.
+declare -A RESULT=()
+side_by_side() {
+    local func="$1" logs svc pid rc
+    local -a queue=("${SERVICES[@]}")
+    local -A svc_of=()
+    logs="$(mktemp -d)"
+    while ((${#queue[@]} + ${#svc_of[@]} > 0)); do
+        if ((${#queue[@]} > 0 && ${#svc_of[@]} < RELEASE_JOBS)); then
+            svc="${queue[0]}"
+            queue=("${queue[@]:1}")
+            "$func" "$svc" > "$logs/$svc" 2>&1 &
+            svc_of[$!]="$svc"
+            continue
+        fi
+        rc=0
+        wait -n -p pid "${!svc_of[@]}" || rc=$?
+        svc="${svc_of[$pid]}"
+        unset "svc_of[$pid]"
+        cat "$logs/$svc" >&2
+        RESULT[$svc]=$rc
+        ((rc == 0)) || FAILED=true
+    done
+    rm -rf "$logs"
+}
+
+# scan_images: every selected image through the gate and the report; a failure sets FAILED.
+scan_images() {
+    local svc skipped=""
+    [[ "$HAVE_TRIVY" == true ]] || skipped="trivy not installed"
+    [[ "$NO_SCAN" != true ]] || skipped="--no-scan (dry-run only)"
+    if [[ -n "$skipped" ]]; then
+        warn "Trivy scan skipped for ${SERVICES[*]}: $skipped"
+        return 0
+    fi
+    SCAN_IGNOREFILE="$(mktemp)"
+    # one update before the scans, which then all read the same database
+    if ! build_trivy_ignorefile "$SCAN_IGNOREFILE"; then
+        FAILED=true
+    elif ! "$TRIVY_BIN" image --cache-dir "$TRIVY_CACHE" --download-db-only --timeout "$TRIVY_TIMEOUT" >&2; then
+        err "Trivy scan ERROR: the vulnerability database could not be updated -- no image was assessed"
+        FAILED=true
+    else
+        side_by_side scan_service
+    fi
+    rm -f "$SCAN_IGNOREFILE"
+    [[ -z "$SCAN_RESULTS" ]] || for svc in "${SERVICES[@]}"; do
+        printf '%s\t%s\n' "$svc" "${RESULT[$svc]:-1}"
+    done > "$SCAN_RESULTS"
 }
 
 # ── push + digest capture ───────────────────────────────────────────────────
@@ -601,15 +662,7 @@ declare -A DIGESTS=()
 FAILED=false
 
 if [[ "$MODE" == scan ]]; then
-    for svc in "${SERVICES[@]}"; do
-        tag="$(version_tag "$svc")"
-        "$DOCKER_BIN" image inspect "$tag" > /dev/null 2>&1 || {
-            err "$tag is not built; --scan-only builds nothing"
-            FAILED=true; continue
-        }
-        scan_image "$svc" "$tag" || FAILED=true
-        report_image "$svc" "$tag"
-    done
+    scan_images
     $FAILED && {
         err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"
     }
@@ -647,10 +700,7 @@ check_size_budgets() {
 }
 [[ -z "$ONLY" ]] && check_size_budgets
 
-for svc in "${SERVICES[@]}"; do
-    scan_image "$svc" "${BUILT_TAGS[$svc]}" || FAILED=true
-    report_image "$svc" "${BUILT_TAGS[$svc]}"
-done
+scan_images
 
 $FAILED && {
     err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"

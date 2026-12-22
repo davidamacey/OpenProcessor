@@ -137,6 +137,11 @@ exit 0
     return bindir
 
 
+def _trivy_shim(fake_bin: Path, body: str) -> None:
+    """A trivy whose database update works and whose scans do `body`."""
+    _write_shim(fake_bin / 'trivy', f'[[ "$*" == *--download-db-only* ]] && exit 0\n{body}')
+
+
 def _run(sandbox: Path, fake_bin: Path, args: list[str], env_extra: dict[str, str] | None = None):
     env = os.environ.copy()
     env['PATH'] = f'{fake_bin}:{env["PATH"]}'
@@ -306,7 +311,7 @@ def test_segmenter_builds_from_its_own_dockerfile_with_the_wire_contract(
 
 
 def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) -> None:
-    _write_shim(fake_bin / 'trivy', 'exit 10')
+    _trivy_shim(fake_bin, 'exit 10')
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
     assert 'CRITICAL,HIGH finding' in result.stderr
@@ -316,7 +321,7 @@ def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) ->
 def test_trivy_scanner_error_is_reported_as_error_not_a_finding(
     sandbox: Path, fake_bin: Path
 ) -> None:
-    _write_shim(fake_bin / 'trivy', 'echo "context deadline exceeded" >&2; exit 1')
+    _trivy_shim(fake_bin, 'echo "context deadline exceeded" >&2; exit 1')
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
     assert 'scan ERROR' in result.stderr
@@ -872,7 +877,7 @@ def test_scan_only_scans_the_built_image_and_builds_nothing(
 
 
 def test_scan_only_fails_on_a_finding(sandbox: Path, fake_bin: Path) -> None:
-    _write_shim(fake_bin / 'trivy', 'exit 10')
+    _trivy_shim(fake_bin, 'exit 10')
     result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api'])
     assert result.returncode == 1, result.stderr
 
@@ -882,6 +887,67 @@ def test_scan_only_fails_on_an_image_that_was_not_built(sandbox: Path, fake_bin:
     result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api'])
     assert result.returncode == 1, result.stderr
     assert 'not built' in result.stderr
+
+
+def test_the_database_is_updated_once_and_each_scan_reads_it_from_a_cache_of_its_own(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    log = tmp_path / 'trivy.calls'
+    # a scan sees the database through its own folder, and never updates it
+    _write_shim(
+        fake_bin / 'trivy',
+        f"""echo "$@" >> {log}
+while (($# > 0)); do [[ $1 != --cache-dir ]] || cache=$2; [[ $1 != --download-db-only ]] || update=1; shift; done
+if [[ -n ${{update:-}} ]]; then mkdir -p "$cache/db"; echo new > "$cache/db/metadata.json"; exit 0; fi
+grep -q new $cache/db/metadata.json""",
+    )
+    result = _run(sandbox, fake_bin, ['--scan-only', '--report-dir', str(tmp_path / 'reports')])
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    assert '--download-db-only' in calls[0]
+    assert not any('--download-db-only' in c for c in calls[1:])
+    assert all('--skip-db-update' in c for c in calls[1:])
+    caches = set(re.findall(r'--cache-dir (\S+)', ' '.join(calls[1:])))
+    assert len(caches) == 10
+    assert len(calls) == 1 + 2 * 10
+
+
+def test_a_failed_database_update_fails_the_gate_and_every_image(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    results = tmp_path / 'results.tsv'
+    _write_shim(fake_bin / 'trivy', '[[ "$*" != *--download-db-only* ]]')
+    args = ['--scan-only', '--only', 'api,server', '--scan-results', str(results)]
+    result = _run(sandbox, fake_bin, args)
+    assert result.returncode == 1, result.stderr
+    assert 'scan ERROR' in result.stderr
+    assert results.read_text() == 'api\t1\nserver\t1\n'
+
+
+def test_scans_run_side_by_side_within_the_limit_and_each_result_is_its_own(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    results, running = tmp_path / 'results.tsv', tmp_path / 'running'
+    running.mkdir()
+    # the first two scans meet: each waits until it has seen the other (bounded), then leaves
+    _trivy_shim(
+        fake_bin,
+        f"""touch {running}/$$; ls {running} | wc -l >> {tmp_path}/seen
+for _ in $(seq 100); do [[ $(cat {tmp_path}/seen) == *2* ]] && break; sleep 0.05; done
+echo "analysis of ${{@: -1}}"; sleep 0.1; rm {running}/$$
+[[ "$*" != *openprocessor-server:* ]] || exit 10""",
+    )
+    args = ['--scan-only', '--only', 'api,server,ml,postgres', '--scan-results', str(results)]
+    result = _run(sandbox, fake_bin, args, {'RELEASE_JOBS': '2'})
+    assert result.returncode == 1, result.stderr
+    assert results.read_text() == 'api\t0\nserver\t1\nml\t0\npostgres\t0\n'
+    seen = [int(n) for n in (tmp_path / 'seen').read_text().split()]
+    assert max(seen) == 2
+    # the output of an image stands together: its start, its analysis, its outcome
+    lines = [ln for ln in result.stderr.splitlines() if 'mode=scan' not in ln]
+    for name in ('openprocessor:', 'openprocessor-server:', 'openprocessor-ml:'):
+        at = [i for i, ln in enumerate(lines) if f'/{name}' in ln]
+        assert at == list(range(at[0], at[0] + 3)), lines
 
 
 def test_scan_only_without_trivy_is_refused(sandbox: Path, fake_bin: Path) -> None:

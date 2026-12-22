@@ -52,10 +52,12 @@ def _static_hash(root: Path, key: str) -> str:
 
 
 def _scan_lines(stdout: str) -> dict[str, str]:
+    """{image key: the command line that scans it}."""
+    lines = [ln for ln in command_lines(stdout) if ln.startswith('[build-scan] ')]
     return {
-        ln.split()[1].removesuffix(':').removeprefix('scan-'): ln
-        for ln in command_lines(stdout)
-        if ln.startswith('[build-scan] ')
+        k: ln
+        for ln in lines
+        for k in ln.replace('\\', '').split(' --only ')[1].split()[0].split(',')
     }
 
 
@@ -65,8 +67,9 @@ def test_the_image_build_never_scans_and_the_scan_is_listed_once(full_plan: str)
     assert full_plan.splitlines().count('== build item scan') == 1
     scans = _scan_lines(full_plan)
     assert {'api', 'cropwright', 'postgres'} <= set(scans)
+    assert len(set(scans.values())) == 1  # one call: the release script runs the scans side by side
     for line in scans.values():
-        assert '--scan-only --only ' in line
+        assert '--scan-only ' in line
         assert '--local-tag-suffix -r3-' in line
 
 
@@ -130,7 +133,7 @@ def test_the_scan_compares_the_package_list_and_records_only_a_pass(
         f'source {sandbox}/scripts/test/lib/round_build.sh\n'
         'round_image() { echo "img-$1"; }\n'
         f'input_value() {{ [[ $1 == OP_R3_SCAN_CACHE ]] && echo {cache}; }}\n'
-        'stepn() { echo "STEP $1"; LAST_RC=0; [[ $1 != scan-api ]] || LAST_RC=$FAKE_RC; }\n'
+        'stepn() { echo "STEP $1 $*"; LAST_RC=$FAKE_RC; printf "api\\t$FAKE_RC\\n" > "$OUT/trivy/results.tsv"; }\n'
         'image_keys() { echo api; }\n'
         'build_scan\n',
         PATH=f'{bindir}:{os.environ["PATH"]}',
@@ -138,7 +141,7 @@ def test_the_scan_compares_the_package_list_and_records_only_a_pass(
         FAKE_RC=str(scan_rc),
     )
     assert done.returncode == 0, done.stderr
-    assert ('STEP scan-api' not in done.stdout) == skipped
+    assert ('--only api ' not in done.stdout) == skipped
     assert (out / '.built' / 'images').exists() == kept
     if skipped or scan_rc != 0:
         assert cache.read_text() == before
@@ -146,6 +149,40 @@ def test_the_scan_compares_the_package_list_and_records_only_a_pass(
         new_os = hashlib.sha256(b'pkg 2\n').hexdigest()
         assert cache.read_text().split('\t')[2] == new_os
         assert len(cache.read_text().splitlines()) == 1
+
+
+@pytest.mark.parametrize(
+    ('rows', 'rc', 'recorded', 'kept'),
+    [
+        ('api\\t0\\nserver\\t0\\n', 0, ['api', 'server'], True),
+        ('api\\t0\\nserver\\t1\\n', 1, ['api'], False),
+        ('api\\t0\\n', 0, ['api'], False),
+        ('', 124, [], False),
+    ],
+    ids=['both pass', 'one has a finding', 'one has no result', 'the scan was stopped'],
+)
+def test_each_image_is_recorded_by_its_own_scan_result(
+    sandbox: Path, tmp_path: Path, rows: str, rc: int, recorded: list[str], kept: bool
+) -> None:
+    cache, out = tmp_path / 'cache.tsv', tmp_path / 'out'
+    (out / '.built').mkdir(parents=True)
+    (out / '.built' / 'images').touch()
+    (out / 'trivy').mkdir()
+    (out / 'trivy' / 'results.tsv').write_text('api\t0\nserver\t0\n')  # of an earlier attempt
+    done = _bash(
+        f'ROOT={sandbox}; OUT={out}; DRY=0; ROUND_SUFFIX=-x\n'
+        f'source {sandbox}/scripts/lib/image_keys.sh\n'
+        f'source {sandbox}/scripts/test/lib/round_build.sh\n'
+        'scan_static_hash() { echo s; }\nscan_packages_hash() { echo p; }\n'
+        f'input_value() {{ echo {cache}; }}\n'
+        f'stepn() {{ LAST_RC={rc}; [[ -z "{rows}" ]] || printf "{rows}" > "$OUT/trivy/results.tsv"; }}\n'
+        'image_keys() { echo api server; }\n'
+        'build_scan\n'
+    )
+    assert done.returncode == 0, done.stderr
+    lines = cache.read_text().splitlines() if cache.exists() else []
+    assert [ln.split('\t')[0] for ln in lines] == recorded
+    assert (out / '.built' / 'images').exists() == kept
 
 
 @pytest.mark.parametrize(('mode', 'kept'), [('', True), ('always', False)])
