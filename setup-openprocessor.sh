@@ -3429,8 +3429,8 @@ sys.exit(1)
         if _has_tier vlm; then
             vp="$(read_env_var "$ENV_FILE" VLM_PORT)"
             vlm_repo="$(read_env_var "$ENV_FILE" VLM_MODEL)"
-            if wait_http "http://${h}:${vp}/health" 1200 \
-                && wait_http "http://${h}:${vp}/v1/models" 60 '"id":"local-vlm"' \
+            if wait_http "http://${h}:${vp}/health" 1200 '' -fsS '' vlm \
+                && wait_http "http://${h}:${vp}/v1/models" 60 '"id":"local-vlm"' -fsS '' vlm \
                 && wait_http "http://${h}:${vp}/v1/models" 5 "\"root\":\"${vlm_repo}\""; then
                 :
             else
@@ -3453,11 +3453,11 @@ sys.exit(1)
         fi
         if _has_tier segmenter; then
             p="$(read_env_var "$ENV_FILE" SEGMENTER_PORT)"
-            wait_http "http://${h}:${p}/health" 600 '"loaded":true' || fails+=("segmenter not loaded: ./openprocessor logs segmenter")
+            wait_http "http://${h}:${p}/health" 600 '"loaded":true' -fsS '' segmenter || fails+=("segmenter not loaded: ./openprocessor logs segmenter")
         fi
         if _has_tier trainer; then
             p="$(read_env_var "$ENV_FILE" MLFLOW_PORT)"
-            wait_http "http://${h}:${p}/health" 180 || fails+=("mlflow not healthy: ./openprocessor logs curation-mlflow")
+            wait_http "http://${h}:${p}/health" 180 '' -fsS '' curation-mlflow || fails+=("mlflow not healthy: ./openprocessor logs curation-mlflow")
         fi
         if _has_tier cropwright; then
             verify_cropwright "$h"
