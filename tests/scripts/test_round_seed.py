@@ -19,6 +19,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -75,11 +76,14 @@ def problems(value: Any, schema: dict[str, Any], where: str = 'body') -> list[st
 class FakeApi:
     """A loaded install: lists that start empty, acts that answer as the contract says."""
 
-    def __init__(self, *, fail: str = '', shared: bool = False, active: str | None = None) -> None:
+    def __init__(
+        self, *, fail: str = '', shared: bool = False, active: str | None = None, held: bool = False
+    ) -> None:
         self.posts: list[tuple[str, dict[str, Any]]] = []
         self.fail = fail
         self.shared = shared
         self.active = active
+        self.held = held  # the workspace holds every photo a send names already
         self.albums: list[dict[str, str]] = []
 
     def get(self, path: str) -> Any:
@@ -90,11 +94,16 @@ class FakeApi:
             return {'photos': [{'image_id': i} for i in IDS[:limit]]}
         if '/jobs/' in path:
             return {'status': 'completed'}
+        if path == f'{WS}/map' and self.sent():
+            return {'available': not self.held}
         if path == '/curation/shared':
             return {'albums': [{'share_id': 's'}] if self.shared else []}
         if path == '/curation/shared/partners':
             return {'partners': [{'partner_id': 'p'}] if self.shared else []}
         return self.documents(path)
+
+    def sent(self) -> bool:
+        return any(path.endswith('/send_to_project') for path, _body in self.posts)
 
     def documents(self, path: str) -> Any:
         if '/library/albums?' in path:
@@ -121,7 +130,9 @@ class FakeApi:
         if path.endswith('/library/prints'):
             return {'print_id': 'prn-1', 'job_id': 'job-2'}
         if path.endswith('/send_to_project'):
-            return {'job_id': 'job-3', 'n_photos': 24}
+            sent = 0 if self.held else 24
+            left_out = {'n_left_out_by_rules': 0, 'n_left_out_trashed': 0}
+            return {'job_id': 'job-3' if sent else None, 'n_photos': sent, **left_out}
         return {'job_id': None}
 
     def wait_event(self, _path: str, _wait_s: float) -> bool:
@@ -140,7 +151,7 @@ def assert_contract_bodies(api: FakeApi) -> None:
 def write_photos(folder: Path, names: list[str]) -> None:
     folder.mkdir(parents=True)
     for name in names:
-        (folder / name).write_bytes(name.encode())
+        (folder / name).write_bytes(b'\xff\xd8' + name.encode())
 
 
 def test_the_folder_takes_the_last_photos_of_the_set_the_plate_photo_and_a_track(
@@ -164,6 +175,21 @@ def test_the_folder_takes_the_last_photos_of_the_set_the_plate_photo_and_a_track
         seed.build_folder(out, tmp_path, 2, [])
     with pytest.raises(seed.SeedError, match='no such clip'):
         seed.build_folder(out, photos, 2, [tmp_path / 'missing.mp4'])
+
+
+def test_each_library_photo_carries_the_seed_place_in_its_file(tmp_path: Path) -> None:
+    """A send copies what a photo's file holds, not a place set in the library: without this the workspace
+    gets no map (COCO photos carry no position). The picture itself is not re-encoded."""
+    photos, out = tmp_path / 'coco', tmp_path / 'seed'
+    photos.mkdir()
+    Image.new('RGB', (32, 24), (10, 200, 30)).save(photos / 'a.jpg')
+    seed.build_folder(out, photos, 1, [])
+    with Image.open(out / 'library' / 'a.jpg') as copy, Image.open(photos / 'a.jpg') as original:
+        gps = copy.getexif().get_ifd(0x8825)
+        assert copy.tobytes() == original.tobytes()
+    degrees = [d + m / 60 + sec / 3600 for d, m, sec in (gps[2], gps[4])]
+    assert (gps[1], gps[3]) == ('N', 'W')
+    assert degrees == pytest.approx([seed.PLACE['lat'], -seed.PLACE['lon']], abs=1e-5)
 
 
 def test_the_track_is_a_gpx_file_the_product_reads_as_one_segment() -> None:
@@ -279,6 +305,13 @@ def test_the_workspace_gets_its_documents_and_a_served_region_profile_before_the
     send = next(b for p, b in api.posts if p.endswith('/send_to_project'))
     assert send == {'selection': {'image_ids': IDS}, 'target': {'slug': 'ws'}}
     assert_contract_bodies(api)
+
+
+def test_a_send_that_leaves_the_workspace_without_a_map_fails_naming_the_duplicates() -> None:
+    api = FakeApi(held=True)
+    report = seed.run_steps(seed.document_steps(api, 'lib', 'ws', IDS, 5.0))
+    assert report['send_to_workspace'].startswith('RuntimeError: the workspace serves no map')
+    assert '24 of the 24 photos' in report['send_to_workspace']
 
 
 def test_a_workspace_that_serves_a_region_profile_keeps_it() -> None:

@@ -14,8 +14,10 @@ product's own routes (`contracts/openapi/curation.json`); nothing reads the data
 Never a private set:
 - the last N photos of a public set (COCO, `data/samples/coco_va/images`): the acceptance run fills the seed
   workspace with the set's first 100 (`IMAGE_COUNT` of `scripts/release/acceptance_run.sh`), and a library photo
-  sent there must be new to it to carry its place (a duplicate keeps the workspace's own copy without one,
-  `src/services/projects/combine/record_copy.py`);
+  sent there must be new to it (a duplicate keeps the workspace's own copy,
+  `src/services/projects/combine/record_copy.py`). Each copy carries the seed's place and day in its Exif (the
+  picture is not re-encoded): a send copies what the file holds, not a place set in the library, and COCO photos
+  carry none;
 - the COCO photo whose plate the seed reads (`PLATE_FILE`), a truck whose plate is legible;
 - with `--faces DIR` (the Wikimedia Commons face set, `scripts/datasets/fetch_commons_faces.py`: `labels.jsonl` names
   each file's person and licence) the public-domain photos of the one person with the most of them, in
@@ -27,15 +29,16 @@ Never a private set:
 
 `documents` works as the owner (`OP_API_KEY`). In the workspace it makes the config documents the settings screens
 open by name and serves a region profile (`round_seed_workspace.py`). In the library it places its first photos
-(`POST .../library/media/location`) and gives each a time (`.../media/capture_time`), since COCO photos carry
-neither: one long evening over midnight of 36 photos five minutes apart and four short days of four, so the
-evening is an event that stands out (`src/domain/event_standout.py`: many more photos than a usual day and two
-calendar days) and is big enough for an event memory (`minimums.event_photos`), and the photos, more than two
-years old, also make a "rediscover" memory. It makes an album, a stack, an exclusion rule, a smart album and a
+(`POST .../library/media/location`) and gives each a time (`.../media/capture_time`): one long evening over
+midnight of 36 photos five minutes apart and four short days of four, so the evening is an event that stands out
+(`src/domain/event_standout.py`: many more photos than a usual day and two calendar days) and is big enough for an
+event memory (`minimums.event_photos`), and the photos, more than two years old, also make a "rediscover" memory.
+It makes an album, a stack, an exclusion rule, a smart album and a
 share link with a custom address (the bodies of `frontend/e2e/fixtures/live_seeds.py`), reads the plate of
 `PLATE_FILE` as a person would (`POST .../photos/{id}/plate_text`, which makes the vehicle: the plate detector is not
-published, `export/model_sources.py`), sends the placed photos to the workspace, starts the events, meanings and
-memories builds and lays out a contact sheet of the album (a print), waiting for each job. With `--people FILE`
+published, `export/model_sources.py`), sends the placed photos to the workspace (which must have a map after it),
+starts the events, meanings and memories builds and lays out a contact sheet of the album (a print), waiting for
+each job. With `--people FILE`
 (the state file of the accounts kit, `scripts/bench/accounts_eval.py --row bootstrap`: its second person, that
 person's key and library) the second person shares an album with the owner and makes the owner a partner, the
 two screens under `/shared`. Each step is tried; the report on stdout is `{"steps": {name: "ok" | reason}}`.
@@ -76,6 +79,8 @@ import round_seed_workspace as workspace  # a sibling script, not a package
 from ch4_live_api import ApiError, LiveApi  # same
 from ch4_load_library import first_photo_ids  # same
 
+from scripts.datasets._common import FetchError
+from scripts.datasets.fetch_library_base import restore_exif
 from scripts.lib import api_auth
 from src.domain.person_identity import MIN_PERSON_FACES
 
@@ -177,12 +182,20 @@ def track_gpx() -> str:
     )
 
 
-def _copy(files: list[Path], folder: Path) -> None:
+def _placed(src: Path, dest: Path) -> None:
+    """`src` (a JPEG) with the seed's place and day in its Exif; the picture is not re-encoded."""
+    fields = {'capture_time': EVENING_START.isoformat(), **PLACE}
+    dest.write_bytes(restore_exif(src.read_bytes(), fields))
+
+
+def _copy(
+    files: list[Path], folder: Path, write: Callable[[Path, Path], object] = shutil.copyfile
+) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for src in files:
         dest = folder / src.name
         if not dest.exists():
-            shutil.copyfile(src, dest)
+            write(src, dest)
 
 
 def build_folder(
@@ -206,7 +219,7 @@ def build_folder(
     people = face_photos(faces) if faces else []
     if require_faces and len(people) < MIN_PERSON_FACES:
         raise SeedError(NO_FACES)
-    _copy(found, out / 'library')
+    _copy(found, out / 'library', _placed)
     _copy(clips, out / 'clips')
     _copy(people, out / 'library' / 'people')
     (out / 'library' / 'tracks').mkdir(parents=True, exist_ok=True)
@@ -437,7 +450,7 @@ def document_steps(
     return [
         *workspace.workspace_steps(owner, ws, live_seeds),
         *owner_steps(owner, lib, ids, timeout_s),
-        workspace.send_step(owner, lib, workspace_slug, ids, wait),
+        workspace.send_step(owner, lib, ws, workspace_slug, ids, wait),
         *build_steps(owner, lib, timeout_s),
     ]
 
@@ -601,7 +614,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             report = check(args)
             failed = any(report.values())
-    except (ApiError, SeedError, api_auth.ApiKeyError, OSError) as exc:
+    except (ApiError, SeedError, FetchError, api_auth.ApiKeyError, OSError) as exc:
         sys.stderr.write(f'round_seed: {exc}\n')
         return 2
     sys.stdout.write(json.dumps(report, indent=2) + '\n')
