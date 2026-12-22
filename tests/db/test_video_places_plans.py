@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 import test_video_plans as video_plans
 from _library9_frame import named
-from _site_plan import assert_statement_plan, explain
+from _site_plan import assert_plan, assert_statement_plan, explain, plan_of_call
 from _video_world import VIDEO_WORLD_SEED
 
 from src.db.repos import analysers, video_track_places as places
@@ -124,3 +124,20 @@ def test_the_ledger_rows_a_reset_forgets_are_deleted_by_their_primary_key(world)
         'analysis_ledger_pkey|pk_analysis_ledger',
     )
     assert analysers.forget_ledger_kinds is not None
+
+
+@pytest.mark.parametrize('policy', ['drop', 'store_coarse'])
+def test_the_positions_of_a_page_of_videos_are_limited_by_the_photo_key(world, policy: str) -> None:
+    """``places.limit_positions`` (the location purge): one ``UPDATE`` of the tracks of a page's videos by the
+    primary key's first column; the table is not scanned."""
+    conn, params = world
+    plan = plan_of_call(
+        conn,
+        lambda s: places.limit_positions(s, params['videos'], policy),
+        project=params['p'],
+    )
+    assert_plan(
+        plan,
+        ('video_object_tracks_pkey|pk_video_object_tracks',),
+        never_scanned=('video_object_tracks',),
+    )

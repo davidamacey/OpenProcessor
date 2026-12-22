@@ -399,7 +399,7 @@ async def read_library(session: AsyncSession, project: uuid.UUID) -> tuple[Libra
     elig = await eligibility(session, project)
     async with project_tx(session, project):
         body_link = (await read_values(session, project)).body_link
-        scope = await query.library_scope(session, project, positions=False)
+        scope = await query.library_scope(session, project)
         b = Binder(prefix='xk')
         persons = [
             r

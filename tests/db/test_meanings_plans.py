@@ -158,7 +158,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                 'pk_membership_state',
                 reads.utility_photo_page(session, project, page.next_cursor, 200),
             )
-            scope = await query.library_scope(session, project, positions=False)
+            scope = await query.library_scope(session, project)
             built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
             kinds = ['theme', 'setting']
             some = await session.execute(

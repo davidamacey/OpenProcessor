@@ -42,6 +42,37 @@ def apply_location_policy(meta: CaptureMetadata, policy: str) -> CaptureMetadata
     return replace(meta, location=coarse_location(meta.location))
 
 
+def serves_places(policy: str | None) -> bool:
+    """Whether any name of where a photo was taken (a country, a region) may be stored or served: every
+    policy but ``drop``. No policy, or one this build does not know, names nothing."""
+    return policy in ('store', 'store_coarse')
+
+
+def serves_towns(policy: str | None) -> bool:
+    """Whether a town or a landmark may be stored or served. They are finer than the rounded position, so
+    under ``store`` only."""
+    return policy == 'store'
+
+
+def position_within(
+    lat: float | None, lon: float | None, policy: str | None
+) -> tuple[float, float] | None:
+    """``(lat, lon)`` as ``policy`` lets it be stored or served; ``None`` for no position, one the policy
+    keeps none of (no policy and an unknown one included) or one that rounds to (0, 0)."""
+    if lat is None or lon is None or not serves_places(policy):
+        return None
+    if policy == 'store':
+        return lat, lon
+    kept = coarse_location(CaptureLocation(latitude=lat, longitude=lon))
+    return None if kept is None else (kept.latitude, kept.longitude)
+
+
+def purge_due(policy: str, purged: str | None) -> bool:
+    """Whether what a project stores may be finer than ``policy``: a tightened policy with no purge
+    recorded for it (``purged`` is the machine setting ``location_purged_policy``)."""
+    return policy not in ('store', purged)
+
+
 def _check_policy(policy: str) -> None:
     if policy not in LOCATION_POLICIES:
         msg = f'location_policy must be one of {LOCATION_POLICIES}, not {policy!r}'
@@ -89,6 +120,10 @@ __all__ = [
     'LOCATION_POLICIES',
     'apply_location_policy',
     'coarse_location',
+    'position_within',
+    'purge_due',
+    'serves_places',
+    'serves_towns',
     'snap_box',
     'snap_polygon',
 ]

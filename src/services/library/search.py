@@ -42,6 +42,7 @@ from src.db.repos import (
     library_smart_albums as smart_album_repo,
     library_video_reads,
     meaning_reads,
+    settings as settings_repo,
     vector_search,
     video_object_reads as object_reads,
 )
@@ -53,6 +54,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_rules import MEANING_LIKE, holds_meaning, split_meaning
 from src.domain.list_totals import Total
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.neighbour_window import around
 from src.domain.place_keys import admin1_key, country_key, locality_key
 from src.domain.search_floor import floor_key, search_floor
@@ -831,17 +833,27 @@ async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery)
     words themselves as a text search; people are the named, visible ones with a photo. Each item
     carries the filter to apply; a camera is not suggested. Under a hide rule nothing it names is
     offered: a person, a class, its words as a text search, nor a place, album or keyword no photo in
-    view holds."""
+    view holds. Places are offered only as the location policy names them: no town but under ``store``,
+    none at all under ``drop``."""
     prefix = q.q.strip()
     if not prefix:
         return SearchSuggest(items=[])
     async with project_tx(session, project_id):
-        countries = _suggest_names(prefix)
+        policy = await settings_repo.location_policy_in(session, project_id)
+        countries = _suggest_names(prefix) if serves_places(policy) else []
         found = await view_filter(session, project_id)
         view = reads.SuggestView(sorted(found.hidden_persons), found.where, found.params)
         held = await reads.countries_held(session, project_id, [c for c, _n in countries], view)
-        regions = await reads.suggest_regions(session, project_id, prefix, view)
-        towns = await reads.suggest_towns(session, project_id, prefix, view)
+        regions = (
+            await reads.suggest_regions(session, project_id, prefix, view)
+            if serves_places(policy)
+            else []
+        )
+        towns = (
+            await reads.suggest_towns(session, project_id, prefix, view)
+            if serves_towns(policy)
+            else []
+        )
         people = await reads.suggest_people(session, project_id, prefix, view)
         keywords = await reads.suggest_keywords(session, project_id, prefix, view)
         albums = await reads.suggest_albums(session, project_id, prefix, view)

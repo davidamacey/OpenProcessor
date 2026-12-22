@@ -74,7 +74,12 @@ def _written(key: int, old: tuple[Any, ...] | None, new: tuple[Any, ...]) -> Row
 
 def _store(*written: Row) -> FakeSession:
     session = FakeSession(
-        FakeResult(), FakeResult(), FakeResult(), FakeResult(), FakeResult(list(written))
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(list(written)),
     )
     asyncio.run(photo_state.store_photo_states(session, PROJECT, [r.k for r in written]))
     return session

@@ -501,15 +501,19 @@ def job_world(monkeypatch: pytest.MonkeyPatch) -> _JobWorld:
         counts['videos'] += 1
         return True
 
-    async def scope(_s: Any, _p: Any) -> Any:
-        return SimpleNamespace(location_policy='store')
+    async def policy(_s: Any, _p: Any) -> str:
+        return 'store'
+
+    async def lock(_s: Any, _keys: Any) -> None:
+        return None
 
     async def pool_for_job(_ctx: object) -> object:
         return object()
 
     monkeypatch.setattr(job, 'bound_job_project', bound)
     monkeypatch.setattr(job, '_plates_skip', skip)
-    monkeypatch.setattr(job, 'library_scope', scope)
+    monkeypatch.setattr(job.settings_repo, 'location_policy_in', policy)
+    monkeypatch.setattr(job, 'lock_photos', lock)
     monkeypatch.setattr(job.track_places, 'places_analyser', places_analyser)
     monkeypatch.setattr(job.track_places, 'place_video', place_video)
     monkeypatch.setattr(job.places, 'videos_needing_places', needing_places)

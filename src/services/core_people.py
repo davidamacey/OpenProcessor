@@ -261,7 +261,7 @@ async def delete_person(person_id: str, *, delete_faces: bool) -> DeleteOutcome:
     project = current_project_id()
     (person,) = await edits.live_people(project, [person_id])
     async with async_session_factory()() as session, project_tx(session, project):
-        scope = await library_scope(session, project, positions=False)
+        scope = await library_scope(session, project)
     if any(
         r.subject_kind == PERSON_RULE and r.person_key == person.entity_key
         for r in scope.exclusion_rules

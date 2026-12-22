@@ -3,7 +3,8 @@
 Every function takes a session inside ``project_tx`` and never commits. :func:`store_photo_states`
 folds each photo's capture row, file facts and live claims (:func:`src.domain.fold_photo.fold_photo`; the
 file facts decide ``utility_by_metadata``, so a write of a photo's name, size, camera or software must be
-followed by this writer; the library's camera clocks move the time the file said, read once per call), writes
+followed by this writer; the library's camera clocks move the time the file said and its location policy bounds the
+position, each read once per call), writes
 the rows that differ and emits the kind-11 deltas of each change of month or visibility, so
 ``sum_timeline_now`` always equals a ``GROUP BY`` of this table. :func:`delete_photo_states` is the
 erasure path: it removes the rows and emits the reversing deltas. Both are called from
@@ -25,6 +26,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from src.db.models.gallery import PhotoState
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.projects import Project
+from src.db.repos import settings as settings_repo
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.camera_clocks import clocks_of_library
 from src.db.repos.claims import load_photo_claims
@@ -197,6 +199,7 @@ async def store_photo_states(
     captures, files, bodies = await _inputs(session, keys)
     claims = await load_photo_claims(session, keys)
     clocks = await clocks_of_library(session, project)
+    policy = await settings_repo.location_policy_in(session, project)
     now = datetime.now(UTC)
     rows = [
         {
@@ -208,6 +211,7 @@ async def store_photo_states(
                     claims[k],
                     files.get(k),
                     _clock_of(clocks, bodies.get(k), captures.get(k)),
+                    location_policy=policy,
                 )
             ),
             'updated_at': now,

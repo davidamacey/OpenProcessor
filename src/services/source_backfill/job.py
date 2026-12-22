@@ -30,7 +30,7 @@ from src.services.source_backfill.capture import (
     read_captures,
     store_captures,
 )
-from src.services.source_backfill.location_purge import purge_page, settle
+from src.services.source_backfill.location_purge import purge_page, record_purged, settle
 from src.services.source_backfill.source_version import (
     START,
     VersionCounts,
@@ -74,6 +74,8 @@ class _State:
     scanned: int = 0
     purge_after: int = 0
     purged: int = 0
+    purge_policy: str = ''
+    purge_revision: int = 0
     settled: bool = False
     walked: bool = False
     version_source: str = str(START[0])
@@ -89,6 +91,8 @@ class _State:
             scanned=int(saved.get('scanned', 0)),
             purge_after=int(saved.get('purge_after', 0)),
             purged=int(saved.get('purged', 0)),
+            purge_policy=str(saved.get('purge_policy', '')),
+            purge_revision=int(saved.get('purge_revision', 0)),
             settled=bool(saved.get('settled', False)),
             walked=bool(saved.get('walked', False)),
             version_source=str(saved.get('version_source', START[0])),
@@ -104,6 +108,8 @@ class _State:
             'scanned': self.scanned,
             'purge_after': self.purge_after,
             'purged': self.purged,
+            'purge_policy': self.purge_policy,
+            'purge_revision': self.purge_revision,
             'settled': self.settled,
             'walked': self.walked,
             'version_source': self.version_source,
@@ -173,9 +179,11 @@ async def _purge(
     ctx: JobContext, state: _State, project_id: uuid.UUID
 ) -> JobResult | Yield | Paused | None:
     """The location-purge walk; ``None`` once every photo of the project was seen."""
-    policy = await _stored_policy()
+    policy, revision = await read_location_policy(fresh=True)
     if policy == 'store':
         return None
+    if not state.purge_policy:
+        state.purge_policy, state.purge_revision = policy, revision
     if not state.settled:
         await settle()
         state.settled = True
@@ -185,6 +193,8 @@ async def _purge(
         async with ctx.session() as session:
             done = await purge_page(session, project_id, await _stored_policy(), state.purge_after)
         if done.last_photo_key is None:
+            async with ctx.session() as session:
+                await record_purged(session, project_id, state.purge_policy, state.purge_revision)
             return None
         state.purge_after = done.last_photo_key
         state.purged += done.updated

@@ -7,7 +7,9 @@
   updates that row) waits for the step's transaction or is seen as it is: a video whose analysis was rewound is not
   placed, and the ledger row this step writes can never outlive the tracks it describes;
 - one video's tracks by the primary key ``(photo_key, track_no)``;
-- the write: one ``UPDATE ... FROM unnest`` by that key, touching only rows whose values differ.
+- the write: one ``UPDATE ... FROM unnest`` by that key, touching only rows whose values differ;
+- the location purge's limit on the positions already written, one ``UPDATE`` over a page of videos by the primary
+  key: none, or rounded.
 
 Every function takes a session inside ``project_tx``; every statement is bounded.
 """
@@ -17,10 +19,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import ARRAY, REAL, DateTime, Integer, bindparam, text
+from sqlalchemy import ARRAY, REAL, BigInteger, DateTime, Integer, bindparam, text
 from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION
 
 from src.db.repos.analysers import VIDEO_PLACES_KIND
+from src.domain.location_policy import COARSE_DECIMALS, serves_places, serves_towns
 from src.domain.track_place import TrackSpan
 
 
@@ -169,11 +172,43 @@ async def store_places(session: AsyncSession, photo_key: int, places: Sequence[T
     )
 
 
+_POSITIONS = ('start_lat', 'start_lon', 'end_lat', 'end_lon', 'best_lat', 'best_lon')
+_ROUNDED = tuple(f'round({c}::numeric, :decimals)::float8' for c in _POSITIONS)
+_KEYS = bindparam('keys', type_=ARRAY(BigInteger()))
+# the path length comes from the exact points: it goes with the positions under ``drop``, and stays when rounding
+_DROP_POSITIONS = text(
+    'UPDATE video_object_tracks SET '  # nosec B608  constant column names; keys are bound
+    + ', '.join(f'{c} = NULL' for c in (*_POSITIONS, 'path_m'))
+    + ' WHERE photo_key = ANY(:keys) AND num_nonnulls('
+    + ', '.join((*_POSITIONS, 'path_m'))
+    + ') > 0'
+).bindparams(_KEYS)
+_ROUND_POSITIONS = text(
+    'UPDATE video_object_tracks SET '  # nosec B608  constant column names; keys and decimals are bound
+    + ', '.join(f'{c} = {r}' for c, r in zip(_POSITIONS, _ROUNDED, strict=True))
+    + f' WHERE photo_key = ANY(:keys) AND ({", ".join(_POSITIONS)}) '
+    + f'IS DISTINCT FROM ({", ".join(_ROUNDED)})'
+).bindparams(_KEYS)
+
+
+async def limit_positions(session: AsyncSession, photo_keys: Sequence[int], policy: str) -> None:
+    """The stored positions of the tracks of the videos among ``photo_keys`` as ``policy`` allows: none under
+    ``drop``, rounded under ``store_coarse``, untouched under ``store``."""
+    if serves_towns(policy) or not photo_keys:
+        return
+    params: dict[str, Any] = {'keys': sorted(set(photo_keys))}
+    if serves_places(policy):
+        await session.execute(_ROUND_POSITIONS, {**params, 'decimals': COARSE_DECIMALS})
+    else:
+        await session.execute(_DROP_POSITIONS, params)
+
+
 __all__ = [
     'KIND',
     'TRACKS_MAX',
     'VideoClock',
     'WaitingVideo',
+    'limit_positions',
     'lock_analysed_video',
     'store_places',
     'track_spans',

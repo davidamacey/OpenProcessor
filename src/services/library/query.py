@@ -70,7 +70,7 @@ from src.domain.library_filter import (
     set_fields,
 )
 from src.domain.library_rules import FORGOTTEN, values_of
-from src.domain.library_visibility import PLACE_RULE, has_view, view_clauses
+from src.domain.library_visibility import has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.place_keys import parse_point_key
@@ -204,7 +204,6 @@ async def library_scope(
     session: AsyncSession,
     project_id: uuid.UUID,
     *,
-    positions: bool = True,
     class_names: Sequence[str] = (),
     smart_albums: Sequence[str] = (),
     rules: Sequence[Mapping[str, Any]] = (),
@@ -214,8 +213,8 @@ async def library_scope(
     reading_check: bool = False,
     expressions: bool = False,
 ) -> LibraryScope:
-    """The scope of the bound library's statements: its id; when ``positions`` (a location field,
-    a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
+    """The scope of the bound library's statements: its id and its ``location_policy`` (every surface
+    that serves a position, a place or a tile needs it; a box is widened as it rounds positions); the stored rule of each of ``smart_albums`` (one read
     for all; ``None`` for an id the library does not hold); and the family of each class name that
     ``class_names``, those stored rules and ``rules`` ask, resolved by the item filter's own rule
     (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name; and the live person of
@@ -229,10 +228,7 @@ async def library_scope(
     (:mod:`src.services.library.plate_readings_filter`; 400 for a refusal), and ``reading_check`` (the filter
     asks for the plates to check): refused while plate reading is off. ``expressions`` (the filter names
     ``smiling``): refused with 409 ``faces_off`` while faces are off or covered in the app.
-    The location policy is
-    also read whenever a rule names a place, so every surface applies a place rule under the policy
-    the library really has (a box is widened as the policy rounds positions). The session is inside
-    ``project_tx``."""
+    The session is inside ``project_tx``."""
     if reading_check:
         await plate_text_filter.require_reading_on(session, project_id)
     if expressions:
@@ -241,9 +237,7 @@ async def library_scope(
             raise rejection(409, 'faces_off', sentence)
     exclusion_rows = await exclusions_repo.enabled_rules(session, project_id)
     row = await settings_repo.get_settings(session, project_id)
-    policy = None
-    if positions or any(r['subject_kind'] == PLACE_RULE for r in exclusion_rows):
-        policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
+    policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
     values = await library_settings.read_values(session, project_id)
     stored, calendar_rows = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)

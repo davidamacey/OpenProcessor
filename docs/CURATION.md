@@ -1037,10 +1037,15 @@ position (default `store`; a project upgraded from 0.6.0 starts at `drop`):
 
 A change to a policy that keeps less (or the same again) starts the `source_backfill` job with its
 `location_purge` step alone and answers its `purge_job_id`; the step removes or rounds every stored
-coordinate, one page of photos at a time, and records counts only. If a source backfill is already running the
-change is saved and the call answers `409 job_busy`; start the purge with `POST
-/source_backfill/runs` and `{"steps": ["location_purge"]}` when it ends. Loosening a policy restores
-nothing: a cleared coordinate is read again only by re-ingesting the file. A `drop` project's exports
+coordinate, one page of photos at a time, and records counts only. That covers the file's position, one a
+person, an import or a GPS track gave a photo, the places computed from them and the positions of objects seen
+in videos. If a source backfill is already running the change is saved and the call answers `409 job_busy`;
+the purge then starts by itself after that backfill ends. A library's photo page, tile alternative text, search
+suggestions and typed-sentence chips follow the new policy before the purge has run. Loosening a policy restores
+nothing read from a file: a cleared coordinate is read again only by re-ingesting it. A position a person or an
+import set stays in the library's edit history, so after `store` is set again it can come back the next time the
+photo is updated. Files made before the change (slideshow videos, saved print layouts, `.xmp` files and zips
+that have not expired) keep the place they were made with. A `drop` project's exports
 strip the GPS tags from the copied image files losslessly (ExifTool); the stored originals keep their
 bytes. `store` and `store_coarse` projects export the files as they are, embedded GPS included. A
 combine keeps a copied photo's position only as far as the target project's policy allows.

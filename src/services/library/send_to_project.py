@@ -179,7 +179,7 @@ async def still_sendable(
     not in the trash and were not hidden since the send was asked for (``named_hidden``: hidden then,
     and sent). The caller holds ``project_tx``. A rule enabled, or a photo trashed or hidden, between
     the request and the copy is applied when the page is copied (INTERFACE section 7, audit L6)."""
-    scope = await query.library_scope(session, project, positions=False)
+    scope = await query.library_scope(session, project)
     kept = await created_photo_keys(session, scope, keys)
     gone = await _trashed(session, project, kept)
     gone |= (await _hidden(session, project, kept)).difference(named_hidden)

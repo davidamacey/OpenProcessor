@@ -19,8 +19,10 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos import library_metadata as repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.location_policy import position_within
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_metadata import MediaSelection, MetadataOpResponse, OpSample
+from src.services.curation.location_policy_store import read_location_policy
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
 from src.services.library import query
@@ -82,6 +84,17 @@ def _time_show(
     return show
 
 
+def _location_show(
+    lat: float, lon: float, policy: str
+) -> Callable[[Mapping[str, Any], list[str]], tuple[dict[str, Any], dict[str, Any]]]:
+    def show(row: Mapping[str, Any], _paths: list[str]) -> tuple[dict[str, Any], dict[str, Any]]:
+        # the old position may still be stored finer than the policy serves
+        was = position_within(row['lat'], row['lon'], policy) or (None, None)
+        return {'lat': was[0], 'lon': was[1]}, {'lat': lat, 'lon': lon}
+
+    return show
+
+
 def _paths_after(paths: list[str], add: Sequence[str], remove: Sequence[str]) -> list[str]:
     kept = [p for p in paths if p not in set(remove)]
     return sorted({*kept, *add})
@@ -105,13 +118,14 @@ async def plan_of(project: uuid.UUID, edit: str, body: Mapping[str, Any]) -> Edi
         lat, lon, alt = await edits.policy_position(
             body['lat'], body['lon'], body.get('altitude_m')
         )
+        policy, _revision = await read_location_policy(fresh=True)
         return EditPlan(
             'location_edit',
             {'lat': lat, 'lon': lon},
             lambda keys, op: edits.edit_location(
                 project, keys, lat=lat, lon=lon, altitude_m=alt, op_id=op
             ),
-            lambda row, _p: ({'lat': row['lat'], 'lon': row['lon']}, {'lat': lat, 'lon': lon}),
+            _location_show(lat, lon, policy),
         )
     if edit == 'text':
         title, caption = body.get('title'), body.get('caption')
