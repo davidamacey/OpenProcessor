@@ -148,7 +148,7 @@ build_test_images() {
 # only the engines that are not current for the card, so a repeat is cheap). The engine record has a schema
 # (plan 29: schema 2); an engine of an older schema fails the tests that read it as stale, so the round builds them
 # first, after the images it runs (the frame-engine image names the engines needed, the export image builds them).
-# Cards: 0 for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
+# Cards: DEVICE_CARD (0 by default) for the Rust device tests (gpu0), 1 for the real-engine stack and the export tier. A build that fails leaves no
 # marker `.built/engines-N`, and a tier that names `engines:N` is then NOT RUN (check_needs), never run on stale engines.
 # OP_TRT_TEST_CACHE holds pytorch_models/ and tensorrt_timing/ (default: the main checkout's cache/).
 ENGINE_BUILD_TIMEOUT_S=7200
@@ -167,7 +167,15 @@ _build_engines() {
     stepn "engines-card-$card" "$ENGINE_BUILD_TIMEOUT_S" scripts/test/build_test_engines.sh --card "$card" \
         --tag "$ROUND_IMAGE_TAG" --models "$models" --cache "${cache:-$MAIN_ROOT/cache}"
 }
-build_engines_0() { _build_engines 0; }
+# The item keeps the name of the default card. On the stack's own card it runs after engines-1 (round.sh) and builds
+# nothing of its own: one command builds a card's engines once.
+build_engines_0() {
+    if [[ $DEVICE_CARD == 1 ]] && grep -qx engines-1 <<< "$NODE_ITEMS"; then
+        [[ $DRY == 1 || -e $OUT/.built/engines-1 ]] || TIER_RC=1
+        return 0
+    fi
+    _build_engines "$DEVICE_CARD"
+}
 build_engines_1() { _build_engines 1; }
 
 # The image tier py-export runs in (build_test_images).
@@ -254,13 +262,5 @@ tier_video_engine_ctest() {
     fi
 }
 
-track_build() {
-    local item needed
-    needed=$(needed_items)
-    for item in "${BUILD_ITEMS[@]}"; do
-        grep -qx "$item" <<< "$needed" || continue
-        [[ $item != scan ]] || scan_reopen
-        item_run "$item"
-    done
-    tier_run video-engine-ctest
-}
+# The build items are nodes of their own (round.sh, the scheduler); this track is the one tier among them.
+track_build() { tier_run video-engine-ctest; }

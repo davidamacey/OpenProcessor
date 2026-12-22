@@ -14,13 +14,52 @@ declare -A TRACK_PHASE=(
     [build]=0
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
     ['stack-gpu']=2 ['stack-live']=2 [image]=2
-    [inst]=3
+    [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
 )
-# Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned.
+# Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned. Two nodes whose
+# sets overlap never run together: one waits for the other (NODE_AFTER).
 declare -A TRACK_CORES=(
     ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-37 ['cpu-d']=38-47 [scale]=16-25
-    ['stack-gpu']=0-23 ['stack-live']=24-47
+    ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
 )
+# What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
+# card it takes over. Cards: GPU 0 engines-0, gpu0, inst-v070; GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12;
+# GPU 2 fresh-setup, inst-fresh. A node with no entry waits for nothing; one that is not part of a run passes its waits
+# on to the nodes behind it (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup`
+# is the fresh install and its key, which the 0.7.0 track's key-set check reads. Every node that runs the images waits
+# for `scan`, the vulnerability scan of the images: a scan that fails leaves them NOT RUN.
+declare -A NODE_AFTER=(
+    [scan]="images"
+    ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
+    [partition]="archive-cpu" [build]="images"
+    ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin"
+    [gpu0]="archive-gpu engines-0" [scale]="images scan test-images cpu-b"
+    ['stack-gpu']="images scan test-images engines-1 archive-cpu cpu-a"
+    ['stack-live']="images scan test-images archive-cpu cpu-c cpu-d"
+    [image]="images scan test-images cpu-c cpu-d stack-live"
+    ['fresh-setup']="images scan bundle"
+    ['inst-fresh']="images scan bundle fresh-setup"
+    ['inst-v070']="images scan bundle gpu0 fresh-setup"
+    ['inst-small']="images scan bundle stack-gpu"
+    ['inst-v070-card12']="images scan bundle inst-v070 inst-small"
+)
+# The waits whose failure makes the node NOT RUN (the other waits only order it: a red tier frees its cores and card).
+# What one tier alone needs (an archive, an engine set) is its own check (check_needs).
+declare -A NODE_NEEDS=(
+    [scan]="images"
+    ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
+    [partition]="archive-cpu" [scale]="images scan"
+    ['stack-gpu']="images scan test-images" ['stack-live']="images scan test-images" [image]="images scan"
+    ['fresh-setup']="images scan bundle" ['inst-fresh']="images scan bundle" ['inst-v070']="images scan bundle"
+    ['inst-small']="images scan bundle" ['inst-v070-card12']="images scan bundle"
+)
+# A node that takes a card over from a stack or an install does not run while that one is still up: its recipe stays in
+# <out>/.down until a teardown succeeded. GPU 1 goes stack-gpu, inst-small, inst-v070-card12.
+declare -A NODE_TAKES_OVER=(
+    ['inst-small']="op-r3-gpu" ['inst-v070-card12']="op-r3-gpu inst-op-r3-small"
+)
+# Set by the scheduler in the shell of a node whose hard need failed: its tiers and stages are NOT RUN with this reason.
+NODE_BLOCKED=""
 # Tracks that phase 1 starts and phase 4 waits for: db-scale runs for hours and the Mac is another machine, and
 # neither may hold phase 2 and 3 back (plan 20 section 5.2: "runs on through phases 2-3 within its own bounds").
 DETACHED_TRACKS=(scale mac)
@@ -35,6 +74,10 @@ PLAN_ERRORS=0
 INPUT_NAMES=()
 TRACK_PIDS=()
 DETACHED_PIDS=()
+# the start time of each process the round may signal (start_of)
+declare -A PID_START=()
+# how long a stopped step gets before its process group is killed: timeout(1)'s own --kill-after=60 and a margin
+STOP_WAIT_S=90
 LAST_RC=0
 LAST_TIER=""
 # The teardown recipes this track registered, the latest last (each track is its own subshell).
@@ -182,7 +225,7 @@ _step() {
     mkdir -p "$OUT/.pids"
     (cd "$dir" && exec "${full[@]}") >> "$log" 2>&1 &
     pid=$!
-    printf '%s\n' "$pid" > "$OUT/.pids/$BASHPID"
+    printf '%s %s\n' "$pid" "$(start_of "$pid")" > "$OUT/.pids/$BASHPID"
     wait "$pid"
     rc=$?
     rm -f "$OUT/.pids/$BASHPID"
@@ -291,8 +334,18 @@ excluded_collect_ids() {
 # tier_active TIER: selected and not excluded (what a stack is brought up for).
 tier_active() { tier_selected "$1" && [[ -z $(tier_excluded_reason "$1") ]]; }
 
+# need_card TIER N: the card a `gpu:N` need of the tier stands for. tiers.toml names card 0 for the device tests (the
+# gpu0 track); the round runs them on DEVICE_CARD. Every other tier's need is the card it names.
+need_card() {
+    if [[ $2 == 0 && $(tier_get "$1" round) == gpu0 ]]; then printf '%s\n' "$DEVICE_CARD"; else printf '%s\n' "$2"; fi
+}
+
 check_needs() {
     local tier=$1 need name
+    [[ -z $NODE_BLOCKED ]] || {
+        printf '%s\n' "$NODE_BLOCKED"
+        return 0
+    }
     while IFS= read -r need; do
         [[ -z $need ]] && continue
         case "$need" in
@@ -336,7 +389,7 @@ check_needs() {
                 fi
                 ;;
             gpu:*)
-                name=${need#gpu:}
+                name=$(need_card "$tier" "${need#gpu:}")
                 nvidia-smi -i "$name" --query-gpu=index --format=csv,noheader > /dev/null 2>&1 || {
                     echo "GPU $name is not there"; return 0
                 }
@@ -481,8 +534,13 @@ stage_run() {
     local latest=""
     ((${#TRACK_RECIPES[@]} == 0)) || latest=${TRACK_RECIPES[-1]}
     [[ -n $latest && $stage == *-down ]] && evidence_collect "$latest" "$stage"
-    "$fn"
-    if ((TIER_RC != 0)) && [[ $stage != *-down ]] && ((${#TRACK_RECIPES[@]} > 0)); then
+    if [[ -n $NODE_BLOCKED ]]; then
+        printf 'NOT RUN: %s\n' "$NODE_BLOCKED" >> "$OUT/$stage.log"
+        TIER_RC=4
+    else
+        "$fn"
+    fi
+    if ((TIER_RC != 0)) && [[ -z $NODE_BLOCKED && $stage != *-down ]] && ((${#TRACK_RECIPES[@]} > 0)); then
         evidence_collect "${TRACK_RECIPES[-1]}" "$stage"
     fi
     printf 'rc=%s\n' "$TIER_RC" >> "$OUT/$stage.log"
@@ -531,16 +589,49 @@ teardown_all() {
     return "$rc"
 }
 
-# kill_tracks: stop the tracks (they would go on to the next step) and every running step, then wait a bounded time.
+# start_of PID: the start time of the process, field 22 of /proc/PID/stat (proc_pid_stat(5); the command name, field 2,
+# may hold spaces, so the fields are counted from its closing bracket). Non-zero when there is no such process. A pid
+# number is used again; a pid with its start time is not.
+start_of() {
+    local stat
+    local -a field
+    { stat=$(< "/proc/$1/stat"); } 2> /dev/null || return 1
+    read -r -a field <<< "${stat##*) }"
+    printf '%s' "${field[19]}"
+}
+
+# still_is PID START: is PID still the process that was recorded?
+still_is() { [[ -n $2 && $(start_of "$1") == "$2" ]]; }
+
+# kill_tracks: stop the tracks (they would go on to the next step) and every running step, then wait for both, so that
+# nothing is taken down while an installer or a `compose up` still creates it. A step is a timeout(1), which leads a
+# process group of its own and passes the signal to it; a group that is still there after STOP_WAIT_S is killed. A pid
+# file that does not name a process with its recorded start time is left alone: that number is someone else's now.
 kill_tracks() {
-    local pid file
-    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do kill -TERM "$pid" 2> /dev/null; done
+    local pid start file end
+    local -a tracks=() groups=()
+    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do
+        still_is "$pid" "${PID_START[$pid]:-}" || continue
+        kill -TERM "$pid" 2> /dev/null
+        tracks+=("$pid")
+    done
     for file in "$OUT"/.pids/*; do
         [[ -f $file ]] || continue
-        kill -TERM "$(< "$file")" 2> /dev/null
+        read -r pid start < "$file"
+        still_is "$pid" "$start" || continue
+        kill -TERM "$pid" 2> /dev/null
+        groups+=("$pid")
     done
-    for pid in "${TRACK_PIDS[@]}" "${DETACHED_PIDS[@]}"; do
-        timeout 120 tail --pid="$pid" -f /dev/null 2> /dev/null
+    for pid in "${tracks[@]}"; do timeout 120 tail --pid="$pid" -f /dev/null 2> /dev/null; done
+    end=$((SECONDS + STOP_WAIT_S))
+    for pid in "${groups[@]}"; do
+        while kill -0 -- "-$pid" 2> /dev/null; do
+            ((SECONDS < end)) || {
+                kill -KILL -- "-$pid" 2> /dev/null
+                break
+            }
+            sleep 0.2
+        done
     done
 }
 

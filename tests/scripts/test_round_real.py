@@ -290,6 +290,94 @@ def test_an_interrupt_stops_the_step_and_takes_the_stack_down(rnd: Round) -> Non
     assert not list((rnd.out / '.down').glob('*.sh')), 'a recipe that ran is dropped'
 
 
+# a step whose own child is slow to stop: it ignores the signal and finishes later, as an installer's compose call can
+SLOW_TO_STOP = r"""
+eval "$(declare -f track_cpu_a | sed '1s/^track_cpu_a /_real_cpu_a /')"
+track_cpu_a() {
+    if [[ $DRY == 1 ]]; then
+        _real_cpu_a
+        return 0
+    fi
+    CUR_TIER=node-cpu-a
+    register_down op-r3-slow "echo teardown >> $FAKE_NODE_LOG"
+    stepn slow 600 bash -c "(trap '' TERM; echo started >> $FAKE_NODE_LOG; sleep 6; echo stopped >> $FAKE_NODE_LOG) & wait"
+}
+"""
+
+
+def test_an_interrupt_waits_for_the_step_processes_before_it_takes_anything_down(
+    rnd: Round,
+) -> None:
+    log = fake_nodes(rnd, extra=SLOW_TO_STOP)
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-offline'),
+        env=rnd.env(FAKE_NODE_LOG=str(log)),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 100
+        while not (log.is_file() and 'started' in log.read_text()):
+            assert proc.poll() is None
+            assert time.monotonic() < deadline, 'the slow step never started'
+            time.sleep(0.2)
+        proc.send_signal(signal.SIGTERM)
+        proc.wait(timeout=100)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
+    assert log.read_text().split() == ['started', 'stopped', 'teardown']
+
+
+def test_a_resumed_round_leaves_a_process_that_took_an_old_step_pid_alone(rnd: Round) -> None:
+    """A round killed hard leaves its pid files behind; a later process may hold the same number."""
+    stranger = subprocess.Popen(['sleep', '120'])
+    try:
+        (rnd.out / '.pids').mkdir()
+        (rnd.out / '.pids' / '12345').write_text(f'{stranger.pid}\n')
+        done = rnd.run('--only', 'py-image')
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert stranger.poll() is None, 'the round stopped a process that is not its own'
+    finally:
+        stranger.kill()
+        stranger.wait()
+
+
+def test_a_step_is_stopped_only_when_its_pid_still_has_its_start_time(tmp_path: Path) -> None:
+    script = r"""
+ROOT=$PWD
+source scripts/test/lib/round_core.sh
+mkdir -p "$OUT/.pids"
+setsid sleep 60 &
+mine=$!
+sleep 60 &
+other=$!
+sleep 60 &
+old=$!
+sleep 0.5
+printf '%s %s\n' "$mine" "$(start_of "$mine")" > "$OUT/.pids/1"
+printf '%s 1\n' "$other" > "$OUT/.pids/2"
+printf '%s\n' "$old" > "$OUT/.pids/3"
+kill_tracks
+kill -0 "$mine" 2> /dev/null && echo mine-alive
+kill -0 "$other" 2> /dev/null && echo other-alive
+kill -0 "$old" 2> /dev/null && echo old-alive
+kill "$mine" "$other" "$old" 2> /dev/null
+true
+"""
+    done = subprocess.run(
+        ['bash', '-c', script],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, 'OUT': str(tmp_path)},
+        cwd=REPO,
+    )
+    assert done.stdout.split() == ['other-alive', 'old-alive'], done.stderr
+
+
 def test_the_owner_key_of_a_stack_is_made_before_its_tiers_and_kept_private(rnd: Round) -> None:
     rnd.run('--only', 'py-live', FAKE_MODE='fail')
     key = rnd.out / 'keys' / 'op-r3-live' / 'owner.key'
@@ -410,6 +498,18 @@ def test_a_gpu_need_is_met_by_a_card_the_query_form_finds(rnd: Round) -> None:
     (rnd.out / '.built' / 'archive-gpu').write_text('')
     done = rnd.run('--only', 'native-parity-real')
     assert done.returncode != 3, done.stdout + done.stderr
+
+
+def test_the_gpu_need_of_a_device_tier_is_the_device_card(rnd: Round) -> None:
+    """Card 0 holds other work on the host: neither the preflight nor the tier may ask for it."""
+    only_card_2 = '#!/bin/bash\n[[ $1 == -i && $2 == 2 ]] && echo 2 && exit 0\n[[ $1 == -i ]] && exit 6\nexit 0\n'
+    make_executable(rnd.bin / 'nvidia-smi', only_card_2)
+    (rnd.out / '.built' / 'archive-gpu').write_text('')
+    done = rnd.run('--only', 'native-parity-real', OP_ROUND_DEVICE_CARD='2')
+    assert done.returncode != 3, done.stdout + done.stderr
+    assert 'run_real.py --gpu 2 ' in (rnd.out / 'native-parity-real.log').read_text().replace(
+        '\\', ''
+    )
     assert 'NOT RUN' not in (rnd.out / 'native-parity-real.log').read_text(), (
         done.stdout + done.stderr
     )
@@ -551,7 +651,7 @@ def test_a_known_red_tier_is_not_run_and_the_verdict_names_it_red(rnd: Round) ->
 # -- --resume-green -----------------------------------------------------------------------------------------------
 
 
-def pytest_runs(rnd: Round, junit: str) -> int:
+def count_test_runs(rnd: Round, junit: str) -> int:
     return sum(
         1 for ln in rnd.calls().splitlines() if ln.startswith('py -m pytest') and junit in ln
     )
@@ -564,7 +664,7 @@ def test_resume_green_runs_only_what_is_not_green_yet(rnd: Round) -> None:
     done = rnd.run('--only', 'py-image,native-parity-real', '--resume-green')
     assert done.returncode == 0, done.stdout + done.stderr
     assert 'not run again: py-image\n' in done.stdout
-    assert pytest_runs(rnd, 'py-image.xml') == 1
+    assert count_test_runs(rnd, 'py-image.xml') == 1
     assert 'native-parity-real' in (rnd.out / 'status.tsv').read_text()
     verdict = (rnd.out / 'verdict.txt').read_text()
     assert 'PASS' in verdict
@@ -583,7 +683,7 @@ def test_resume_green_runs_a_red_tier_again(rnd: Round) -> None:
     assert rnd.run('--only', 'py-image', FAKE_MODE='fail').returncode == 1
     done = rnd.run('--only', 'py-image', '--resume-green')
     assert done.returncode == 0, done.stdout + done.stderr
-    assert pytest_runs(rnd, 'py-image.xml') == 2
+    assert count_test_runs(rnd, 'py-image.xml') == 2
 
 
 # -- the evidence of a stack and of an install ----------------------------------------------------------------------
@@ -959,3 +1059,205 @@ tier_run acceptance
     work = Path((rnd.out / 'work.txt').read_text().strip())
     assert work.parent == rnd.out / 'tmp' / 'acceptance'
     assert (rnd.out / 'evidence' / 'inst-op-r3-inst' / 'acceptance' / 'logs' / 'api.log').is_file()
+
+
+# -- the scheduler with fake nodes of known lengths (plan 32 section 5.4 item 1) ---------------------------------------
+
+# Appended to the sandbox's last-sourced library: every node of the selection does nothing but record its start and end.
+FAKE_NODES = r"""
+fake_node() {
+    CUR_TIER="node-$1"
+    printf '%s start %s\n' "$1" "$EPOCHREALTIME" >> "$FAKE_NODE_LOG"
+    stepn sleep 600 sleep "$2"
+    printf '%s end %s\n' "$1" "$EPOCHREALTIME" >> "$FAKE_NODE_LOG"
+}
+# fake FUNCTION NODE SECONDS: the plan (dry) keeps the real function, a real run sleeps
+fake() {
+    eval "$(declare -f "$1" | sed "1s/^$1 /_real_$1 /")"
+    eval "$1() { if [[ \$DRY == 1 ]]; then _real_$1; else fake_node $2 $3; fi; }"
+}
+preflight() { echo 'preflight: ok'; }
+"""
+
+
+def fake_nodes(rnd: Round, *fakes: str, extra: str = '') -> Path:
+    """Replace node functions of the sandbox (`fake fn node seconds` lines) and commit; returns the nodes' log."""
+    lib = rnd.root / 'scripts' / 'test' / 'lib' / 'round_preflight.sh'
+    lib.write_text(lib.read_text() + FAKE_NODES + ''.join(f'fake {f}\n' for f in fakes) + extra)
+    git = ['git', '-C', str(rnd.root), '-c', 'user.name=t', '-c', 'user.email=t@t']
+    subprocess.run([*git, '-c', 'commit.gpgsign=false', 'commit', '-qam', 'fakes'], check=True)
+    (rnd.out / '.built' / 'images').unlink()
+    return rnd.root.parent / 'nodes.log'
+
+
+def node_times(log: Path) -> dict[str, dict[str, float]]:
+    found: dict[str, dict[str, float]] = {}
+    for line in log.read_text().splitlines():
+        node, event, at = line.split()
+        found.setdefault(node, {})[event] = float(at)
+    return found
+
+
+NODE_FAKES = (
+    'build_images images 3',
+    'build_test_images test-images 1',
+    'build_engines_1 engines-1 1',
+    'build_archive_cpu archive-cpu 1',
+    'build_archive_native_bin archive-native-bin 2',
+    'track_cpu_a cpu-a 1',
+    'track_cpu_c cpu-c 2',
+    'track_cpu_d cpu-d 1',
+    'track_stack_gpu stack-gpu 1',
+    'track_stack_live stack-live 1',
+)
+NODE_TIERS = 'py-offline,rust-host,py-native,fe-unit,py-gpu,py-live'
+
+
+def test_each_node_starts_when_its_waits_have_ended_and_no_later_phase_holds_it(rnd: Round) -> None:
+    log = fake_nodes(rnd, *NODE_FAKES)
+    done = rnd.run('--only', NODE_TIERS, FAKE_NODE_LOG=str(rnd.root.parent / 'nodes.log'))
+    assert log.is_file(), done.stdout + done.stderr
+    times = node_times(log)
+    waits = {
+        'images': [],
+        'test-images': ['images'],
+        'engines-1': ['images'],
+        'archive-cpu': [],
+        'archive-native-bin': [],
+        'cpu-a': [],
+        'cpu-c': ['archive-cpu', 'archive-native-bin'],
+        'cpu-d': [],
+        'stack-gpu': ['images', 'test-images', 'engines-1', 'archive-cpu', 'cpu-a'],
+        'stack-live': ['images', 'test-images', 'archive-cpu', 'cpu-c', 'cpu-d'],
+    }
+    assert sorted(times) == sorted(waits), done.stdout + done.stderr
+    for node, needed in waits.items():
+        for other in needed:
+            assert times[node]['start'] >= times[other]['end'], (node, other)
+    # no barrier: a CPU track and an archive run while the images are still building
+    assert times['cpu-a']['start'] < times['images']['end']
+    assert times['archive-cpu']['start'] < times['images']['end']
+
+
+def test_the_output_of_a_finished_round_closes_with_it(rnd: Round) -> None:
+    """The load sampler sleeps between samples; its sleep must not hold the pipe of whoever reads the round."""
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-image'),
+        env=rnd.env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    try:
+        assert proc.wait(timeout=110) == 0
+        assert (rnd.out / 'load.tsv').is_file(), 'the sampler ran'
+        proc.communicate(timeout=15)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
+# what round_build.sh declares once the scan is an item of its own, with a scan that finds something
+FAILING_SCAN = r"""BUILD_ITEMS=(images scan test-images)
+needed_items() { printf '%s\n' "${BUILD_ITEMS[@]}"; }
+scan_reopen() { echo "reopen $EPOCHREALTIME" >> "$FAKE_NODE_LOG.scan"; }
+build_scan() {
+    sleep 2
+    rm -f "$OUT/.built/images"
+    TIER_RC=1
+}
+"""
+
+
+def test_nothing_that_runs_the_images_starts_beside_a_scan_that_fails(rnd: Round) -> None:
+    log = fake_nodes(
+        rnd, 'build_images images 0', 'build_test_images test-images 0', extra=FAILING_SCAN
+    )
+    done = rnd.run('--only', 'py-live,fe-unit', FAKE_NODE_LOG=str(log))
+    codes = status_codes(rnd.out)
+    assert codes['py-live'] == '4', done.stdout + done.stderr
+    assert 'the node scan failed' in (rnd.out / 'py-live.log').read_text()
+    assert codes['stack-live-up'] == '4'
+    assert 'docker compose -p op-r3-live up' not in rnd.calls()
+    assert 'fe-unit' in codes, 'a node that does not run the images still runs'
+    assert Path(f'{log}.scan').read_text().startswith('reopen '), 'R1 opens a finished scan again'
+    assert done.returncode != 0
+
+
+def test_a_later_phase_knows_that_an_earlier_one_did_not_build_what_it_needs(rnd: Round) -> None:
+    """`--phase 2` on an --out whose scan failed: the node table alone has no record of that run."""
+    log = fake_nodes(rnd, extra=FAILING_SCAN)
+    (rnd.out / '.built' / 'images').write_text('')
+    (rnd.out / '.built' / 'test-images').write_text('')
+    done = rnd.run('--only', 'py-live', '--phase', '2', FAKE_NODE_LOG=str(log))
+    assert status_codes(rnd.out)['py-live'] == '4', done.stdout + done.stderr
+    assert 'scan is not built' in (rnd.out / 'py-live.log').read_text()
+    assert 'docker compose -p op-r3-live up' not in rnd.calls()
+
+
+# the live track of the GPU stack leaves its stack up: the recipe that takes it down stays
+STACK_STAYS_UP = r"""
+BUILD_ITEMS=(images test-images engines-1 archive-cpu)
+needed_items() { printf '%s\n' "${BUILD_ITEMS[@]}"; }
+for fn in track_stack_gpu track_bundle build_images build_test_images build_engines_1 build_archive_cpu; do
+    eval "$(declare -f "$fn" | sed "1s/^$fn /_real_$fn /")"
+done
+build_images() { if [[ $DRY == 1 ]]; then _real_build_images; fi; }
+build_test_images() { if [[ $DRY == 1 ]]; then _real_build_test_images; fi; }
+build_engines_1() { if [[ $DRY == 1 ]]; then _real_build_engines_1; fi; }
+build_archive_cpu() { if [[ $DRY == 1 ]]; then _real_build_archive_cpu; fi; }
+track_bundle() { if [[ $DRY == 1 ]]; then _real_track_bundle; fi; }
+track_stack_gpu() { if [[ $DRY == 1 ]]; then _real_track_stack_gpu; else register_down op-r3-gpu false; fi; }
+"""
+
+
+def test_a_card_is_not_handed_on_while_the_stack_on_it_could_not_be_taken_down(rnd: Round) -> None:
+    log = fake_nodes(rnd, extra=STACK_STAYS_UP)
+    done = rnd.run('--only', 'py-gpu,acceptance-small', FAKE_NODE_LOG=str(log))
+    codes = status_codes(rnd.out)
+    assert codes['installs-small-up'] == '4', 'no install on the card the stack still holds'
+    assert codes['acceptance-small'] == '4', done.stdout + done.stderr
+    assert 'op-r3-gpu' in (rnd.out / 'acceptance-small.log').read_text()
+    assert done.returncode != 0
+
+
+def test_a_failed_need_leaves_the_tiers_behind_it_not_run_with_the_reason(rnd: Round) -> None:
+    fake_nodes(rnd, 'build_test_images test-images 0', extra='build_images() { TIER_RC=1; }\n')
+    done = rnd.run('--only', 'py-live,fe-unit', FAKE_NODE_LOG=str(rnd.root.parent / 'nodes.log'))
+    codes = status_codes(rnd.out)
+    assert codes['build-images'] == '0' or codes['build-images'] == '1', done.stdout
+    assert codes['py-live'] == '4', done.stdout + done.stderr
+    assert 'the node test-images failed' in (rnd.out / 'py-live.log').read_text() or (
+        'the node images failed' in (rnd.out / 'py-live.log').read_text()
+    )
+    assert codes['stack-live-up'] == '4'
+    assert 'docker compose -p op-r3-live up' not in rnd.calls()
+    assert 'fe-unit' in codes, 'a node that does not wait for the images still runs'
+    assert done.returncode != 0
+
+
+def test_an_interrupt_stops_every_node_that_is_running(rnd: Round) -> None:
+    log = fake_nodes(rnd, 'track_cpu_a cpu-a 300', 'track_cpu_d cpu-d 300')
+    proc = subprocess.Popen(
+        rnd.command('--only', 'py-offline,fe-unit'),
+        env=rnd.env(FAKE_NODE_LOG=str(log)),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        deadline = time.monotonic() + 120
+        while not (log.is_file() and len(log.read_text().splitlines()) == 2):
+            assert proc.poll() is None, proc.communicate()
+            assert time.monotonic() < deadline, 'the two nodes never ran together'
+            time.sleep(0.5)
+        steps = [int(p.read_text().split()[0]) for p in (rnd.out / '.pids').iterdir()]
+        assert len(steps) == 2
+        proc.send_signal(signal.SIGTERM)
+        proc.communicate(timeout=120)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == 143
+    for pid in steps:
+        with pytest.raises(ProcessLookupError):
+            os.kill(pid, 0)

@@ -70,7 +70,8 @@ pf_tools() {
     pf_scan_can_run && pf_tool trivy
     pf_tool exiftool rust-host-data py-host-data
     pf_tool setpriv rust-host-data py-host-data
-    pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export
+    pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export installs-small acceptance-small \
+        vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12 install-trt acceptance-upgrade
     pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
     if pf_tier_selected_any acceptance-upgrade; then
         pf_tool gh acceptance-upgrade
@@ -182,11 +183,12 @@ pf_ports() {
     done
 }
 
-# The first candidate base whose block (base..base+19 and Cropwright at base+584) is free; empty when none is.
+# The first candidate base whose block (base..base+19 and Cropwright at base+584) is free and is none of the words
+# given; empty when none is.
 pf_pick_base() {
-    local avoid=${1:-} base port ok
+    local avoid=" $* " base port ok
     for base in 4700 4900 5100 5300 5500 5700; do
-        [[ $base == "$avoid" ]] && continue
+        [[ $avoid == *" $base "* ]] && continue
         ok=1
         for port in $(seq "$base" $((base + 19))) $((base + 584)); do
             pf_port_free "$port" || {
@@ -200,27 +202,31 @@ pf_pick_base() {
     return 1
 }
 
-# The two install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
+# The three install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
 # each), so a resumed round (--phase 3) uses the same ones.
 pf_base_kept() { [[ -f $OUT/.bases ]] && grep -q "^$1=" "$OUT/.bases"; }
 
 pf_install_bases() {
-    pf_needed '^install:' || return 0
+    pf_needed '^install:' || pf_tier_selected_any installs-small || return 0
     if pf_base_kept INST_BASE; then
         # shellcheck source=/dev/null
         source "$OUT/.bases"
         return 0
     fi
-    local inst v070
+    local inst v070 small
     inst=$(pf_pick_base) || {
         pf_fail "no free block of 20 ports (and base+584) for the fresh install among 4700 4900 5100 5300 5500 5700"; return 0
     }
     v070=$(pf_pick_base "$inst") || {
         pf_fail "no free block of 20 ports for the 0.7.0 install"; return 0
     }
+    small=$(pf_pick_base "$inst" "$v070") || {
+        pf_fail "no free block of 20 ports for the small install"; return 0
+    }
     INST_BASE=$inst
     V070_BASE=$v070
-    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\n' "$inst" "$v070" >> "$OUT/.bases"
+    SMALL_BASE=$small
+    [[ -d $OUT ]] && printf 'INST_BASE=%s\nV070_BASE=%s\nSMALL_BASE=%s\n' "$inst" "$v070" "$small" >> "$OUT/.bases"
     return 0
 }
 
@@ -282,7 +288,7 @@ pf_link_shared() {
         'frontend/node_modules:fe-unit fe-e2e'
         'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
         'docs-site/node_modules:release-checks'
-        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance'
+        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance acceptance-small vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12'
         'test_images/coco:fe-live-writes'
     )
     # how the main checkout gets a folder that is not an install of its own
@@ -340,7 +346,7 @@ EOF
     command -v cargo > /dev/null || return 0
     have=$(cd "$ROOT/engine" && cargo metadata --no-deps --format-version 1 --locked 2> /dev/null | jq -r '.packages[] | .name as $n | .features | keys[] | "\($n)/\(.)"')
     for feature in $(cpu_features | tr ',' ' '); do
-        printf '%s\n' "$have" | grep -qx -- "$feature" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
+        grep -qx -- "$feature" <<< "$have" || pf_fail "the cargo feature $feature (tiers.toml) does not exist"
     done
 }
 
@@ -351,7 +357,8 @@ pf_gpus() {
     done < <(
         {
             for tier in $(tier_names); do
-                tier_selected "$tier" && tier_get "$tier" needs | sed -n 's/^gpu://p'
+                tier_selected "$tier" || continue
+                for n in $(tier_get "$tier" needs | sed -n 's/^gpu://p'); do need_card "$tier" "$n"; done
             done
         } | sort -u
     )

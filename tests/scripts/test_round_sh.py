@@ -716,15 +716,6 @@ def test_each_install_and_stack_gets_an_owner_key_from_a_stage_not_from_the_inpu
             for need in needs:
                 if need.startswith('install:'):
                     assert f'owner-key:{need.removeprefix("install:")}' in needs, tier['name']
-    order = [ln for ln in full_plan.splitlines() if ln.startswith('== stage installs-')]
-    assert order == [
-        '== stage installs-prepare',
-        '== stage installs-v070',
-        '== stage installs-v070-key',
-        '== stage installs-fresh',
-        '== stage installs-fresh-key',
-        '== stage installs-fresh-seed',
-    ]
     assert 'round_owner_key.py --base-url http://127.0.0.1:' in full_plan
     assert 'OP_API_KEY=' not in re.sub(r'OP_API_KEY="\\?\$', '', full_plan.replace('\\', ''))
 
