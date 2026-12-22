@@ -97,11 +97,12 @@ async def build_model_engines(
     models_dir: Path,
     *,
     cancelled: Callable[[], bool] | None = None,
-    card: Callable[[], AbstractAsyncContextManager[object]] = contextlib.nullcontext,
+    card: Callable[[], AbstractAsyncContextManager[bool | None]] = contextlib.nullcontext,
 ) -> EngineBuild | None:
     """Build the engines the frame engine needs for the model ``name`` placed in ``models_dir``.
 
-    ``card`` is held around the build, and only when there is an engine to build.
+    ``card`` is held around the build, and only when there is an engine to build; it yields True when
+    the job was cancelled while waiting for the card.
 
     Returns:
         The status line of each engine (none when the settings need none), or ``None`` when cancelled.
@@ -113,9 +114,8 @@ async def build_model_engines(
     lines = await engine_needs.needed_lines(name)
     if not lines:
         return EngineBuild()
-    async with card():
-        # a wait for the card ends on a cancel, before the card was confirmed free
-        if cancelled is not None and cancelled():
+    async with card() as cancelled_waiting:
+        if cancelled_waiting or (cancelled is not None and cancelled()):
             return None
         result = await convert_run.run_convert(
             build_command(models_dir), cancelled=cancelled, stdin='\n'.join(lines) + '\n'

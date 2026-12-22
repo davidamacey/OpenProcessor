@@ -14,7 +14,7 @@ import json
 import sys
 import textwrap
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -258,4 +258,31 @@ def test_the_promote_job_builds_with_this_builder() -> None:
     """``export/promote_tasks.py`` registers the handler at import (it needs the worker's Celery app), so the
     wiring is read from its text."""
     promote_tasks = (REPO / 'export' / 'promote_tasks.py').read_text()
-    assert 'make_promote_handler(convert_native, engine_build.build_model_engines)' in promote_tasks
+    assert 'from src.services.models.engine_card import engine_builder' in promote_tasks
+    assert 'make_promote_handler(convert_native, engine_builder)' in promote_tasks
+
+
+def test_the_promote_handler_builds_with_the_builder_of_its_own_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.training import promote_handler
+    from tests._fake_args import fake_job_context
+
+    ran: list[Any] = []
+
+    async def run_promote(_ctx: Any, _convert: Any, builder: Any) -> dict[str, Any]:
+        ran.append(builder)
+        return {}
+
+    monkeypatch.setattr(promote_handler, 'run_promote', run_promote)
+    ctx = fake_job_context(_Ctx())
+    handler = promote_handler.make_promote_handler(
+        cast('Any', None), cast('Any', lambda job: ('builder of', job))
+    )
+
+    async def run() -> None:
+        await handler(ctx)
+
+    asyncio.run(run())
+
+    assert ran == [('builder of', ctx)]
