@@ -309,6 +309,18 @@ def test_a_group_of_another_name_does_not_run_the_engines_check(bash, tmp_path: 
     assert 'engines check' not in (tmp_path / 'calls').read_text()
 
 
+@pytest.mark.parametrize('call', ['cmd_models install', 'cmd_models engines'])
+def test_a_models_command_makes_the_cache_folders_before_docker_can(
+    bash, tmp_path: Path, call: str
+) -> None:
+    """A folder Docker makes for a mount is owned by root; an update brings mounts an install has no folder for."""
+    seen = f'model_setup_run_groups() {{ ls "{tmp_path}/cache" > "{tmp_path}/folders"; }}'
+    out = _cli(bash, tmp_path, '', f'{seen}; {call}')
+    assert 'rc=0' in out
+    folders = (tmp_path / 'folders').read_text().split()
+    assert {'prepared', 'engines', 'tensorrt_timing'} <= set(folders)
+
+
 # ---- the installer -----------------------------------------------------------------------------
 
 
