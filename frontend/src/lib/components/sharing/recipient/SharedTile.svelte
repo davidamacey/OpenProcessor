@@ -4,8 +4,8 @@
    * name as text), and what the screen's mode adds: a check (select to remove), or two buttons
    * that move the photo one place earlier or later. The picture address is the served one.
    */
-  import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import MoveButtons from '$components/ui/MoveButtons.svelte';
   import type { SharedPhoto } from '$contracts/ts/libraryWire';
   import { formatDuration } from '$lib/format/duration';
   import { photoLabel } from '$lib/sharing/recipient';
@@ -96,23 +96,6 @@
     {/if}
   </button>
   {#if mode === 'arrange'}
-    <div class="absolute top-1 right-1 flex gap-1">
-      <Button
-        size="sm"
-        icon="chevron-left"
-        aria-label="Move earlier"
-        disabled={first}
-        onclick={() => onmove?.(-1)}
-        data-testid="move-earlier"
-      />
-      <Button
-        size="sm"
-        icon="chevron-right"
-        aria-label="Move later"
-        disabled={last}
-        onclick={() => onmove?.(1)}
-        data-testid="move-later"
-      />
-    </div>
+    <MoveButtons {first} {last} onmove={(step) => onmove?.(step)} />
   {/if}
 </div>

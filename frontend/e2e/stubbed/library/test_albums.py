@@ -4,6 +4,7 @@ state."""
 
 from __future__ import annotations
 
+import pytest
 from collections_stub import FAVOURITES_ID, PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_write
@@ -103,6 +104,27 @@ def test_an_album_is_renamed_against_its_revision_and_deleted_after_asking(stub,
     confirm.get_by_role('button', name='Delete album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Albums', timeout=ACTION_TIMEOUT_MS)
     wait_for_write(page, c.writes, lambda w: w == ('DELETE', PORTUGAL_ID, None))
+
+
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_an_album_in_the_order_i_set_is_arranged_photo_by_photo(stub, page, app_url, viewport):
+    c = serve_collections(stub)
+    ids = [p['image_id'] for p in c.ordered]
+    _open(page, app_url, f'{ALBUMS}/{PORTUGAL_ID}', 'arrange-album', viewport)
+    page.get_by_test_id('arrange-album').click()
+    tiles = page.get_by_test_id('arrange-tile')
+    expect(tiles.first).to_have_attribute('data-image-id', ids[0], timeout=ACTION_TIMEOUT_MS)
+    _no_sideways_scroll(page)
+    tiles.first.get_by_role('button', name='Move later').click()
+    expect(tiles.first).to_have_attribute('data-image-id', ids[1])
+    expect(tiles.nth(1)).to_have_attribute('data-image-id', ids[0])
+    assert wait_for_write(page, c.writes, lambda w: w[0] == 'REORDER') == (
+        'REORDER',
+        PORTUGAL_ID,
+        {'image_ids': [ids[0]], 'after_image_id': ids[1], 'expected_revision': 1},
+    )
+    page.get_by_test_id('arrange-done').click()
+    expect(page.get_by_test_id('arrange-album')).to_be_visible()
 
 
 def test_a_stale_edit_shows_the_served_refusal(stub, page, app_url):

@@ -3,7 +3,8 @@
    * One album: its photos in the grid, and for a hand-made album Edit and Delete beside the
    * title and, while photos are selected, Remove from album. Favourites is the served album
    * that holds every heart: its page is `albums/favourites`, it reads the favourite photos
-   * and cannot be edited or deleted.
+   * and cannot be edited or deleted. A hand-made album in "The order I set" also has Arrange,
+   * which swaps the grid for the album in that order (`AlbumArrange`).
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -23,6 +24,7 @@
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import ShareDialog from '$lib/components/sharing/owner/ShareDialog.svelte';
   import { toastStore } from '$stores/toast.svelte';
+  import AlbumArrange from './AlbumArrange.svelte';
   import AlbumDialog from './AlbumDialog.svelte';
   import {
     MAKE_PRINT_LABEL,
@@ -43,6 +45,7 @@
   let editing = $state(false);
   let deleting = $state(false);
   let sharing = $state(false);
+  let arranging = $state(false);
   let busy = $state(false);
 
   async function load(signal?: AbortSignal): Promise<void> {
@@ -66,6 +69,7 @@
 
   $effect(() => {
     const ctrl = new AbortController();
+    arranging = false;
     void load(ctrl.signal);
     return () => ctrl.abort();
   });
@@ -109,6 +113,13 @@
       onretry={() => void load()}
     />
   </PageShell>
+{:else if arranging}
+  <AlbumArrange
+    {album}
+    {back}
+    onalbum={(next) => (album = next)}
+    ondone={() => (arranging = false)}
+  />
 {:else}
   {@const current = album}
   <LibraryPhotoList
@@ -137,6 +148,11 @@
         {#if current.member_count > 0}
           <Button icon="share" onclick={() => (sharing = true)} data-testid="share-album">
             Share
+          </Button>
+        {/if}
+        {#if current.sort === 'position' && current.member_count > 1}
+          <Button onclick={() => (arranging = true)} data-testid="arrange-album">
+            Arrange
           </Button>
         {/if}
         <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album">
