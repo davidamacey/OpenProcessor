@@ -18,7 +18,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from src.clients.engine_control import EngineControlError
+from src.clients.model_residency import ensure_loaded_sync
 from src.config.frame_engine import frame_engine_url
+from src.services.models import residency
 
 from .yolo_post import decode_output, letterbox, to_input_tensor
 
@@ -57,13 +60,17 @@ class EngineYoloDetector:
         coords_normalized: bool = True,
     ) -> None:
         import tritonclient.grpc as grpcclient
+        from tritonclient.utils import InferenceServerException
 
         self._grpc = grpcclient
         url = frame_engine_url()
         self._client = grpcclient.InferenceServerClient(url=url)
-        if not self._client.is_model_ready(model, client_timeout=READY_TIMEOUT_S):
-            msg = f'{model} is not READY on the engine at {url}'
-            raise ModelNotServedError(msg)
+        # the engine unloads an idle or crowded-out model: ask for it, as every other caller does
+        try:
+            ensure_loaded_sync(self._client, model, make_room=residency.make_room_sync(url))
+        except (InferenceServerException, EngineControlError) as exc:
+            msg = f'{model} cannot be loaded on the engine at {url}: {exc}'
+            raise ModelNotServedError(msg) from exc
         self.datatype = self._input_datatype(model, input_name, url)
         self.model = model
         self.name = name or model
