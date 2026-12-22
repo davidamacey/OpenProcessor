@@ -228,7 +228,7 @@ fn an_unload_drains_the_calls_in_flight_and_refuses_new_ones() {
 }
 
 #[test]
-fn a_drain_that_outlasts_its_grace_is_reported_not_forced() {
+fn a_drain_that_outlasts_its_grace_is_given_up_and_the_model_serves_again() {
     let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
@@ -244,12 +244,33 @@ fn a_drain_that_outlasts_its_grace_is_reported_not_forced() {
     ));
     assert_eq!(
         s.registry.state(&id("m")),
-        Some(ResidencyState::Draining),
-        "still there, never forced"
+        Some(ResidencyState::Ready),
+        "never forced, and not left half unloaded"
     );
     assert_eq!(s.gov.snapshot().leased_weights_bytes, 100);
-    drop(held);
+    // it takes calls again, and the next unload drains it
+    let again = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    drop((held, again));
+    s.registry
+        .begin_unload(&id("m"), Duration::from_secs(30))
+        .unwrap();
     assert_eq!(s.registry.complete_unload(&id("m")).unwrap(), Unload::Done);
+}
+
+/// A second caller of an unload that was given up, or that never began, must not tear down a model
+/// that is serving.
+#[test]
+fn completing_an_unload_of_a_model_that_is_not_draining_is_refused_and_leaves_it_serving() {
+    let s = stack(MIB);
+    let dir = tempfile::tempdir().unwrap();
+    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
+    assert!(matches!(
+        s.registry.complete_unload(&id("m")),
+        Err(RegistryError::State { .. })
+    ));
+    assert_eq!(s.registry.state(&id("m")), Some(ResidencyState::Ready));
+    drop(s.registry.acquire::<TestJob, u32>(&id("m")).unwrap());
 }
 
 #[test]

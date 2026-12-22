@@ -95,6 +95,8 @@ STATEMENTS: tuple[tuple[str, Any, dict[str, Any], tuple[str, ...], tuple[str, ..
     ('ping', runs.PING_SQL, {}, (), ()),
     ('settled xid', runs.SETTLED_XID_SQL, {}, (), ()),
     ('expire leases', runs.EXPIRE_LEASES_SQL, {}, ('ix_jobs_live',), ()),
+    # once per restore, over every target's history: no index of its own
+    ('the dumps own run', runs.DELETE_DUMPING_RUNS_SQL, {}, (), ()),
     (
         'sample originals',
         backup_databases.SAMPLE_ORIGINALS_SQL,

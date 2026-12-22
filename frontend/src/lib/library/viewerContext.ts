@@ -1,8 +1,9 @@
 /**
  * The context a photo is opened in: the served list its arrows and filmstrip walk and what
- * narrowed it. A list the filter describes (Photos, an album, a person, a place, Hidden, a
- * keyword) is the `timeline` context with that filter and the order its grid sorts by; a search
- * is `search` with its words; one colour's list, strongest first, is `colour:<name>`; a track is
+ * narrowed it. A list the filter describes (Photos, a newest-first album, a person, a place,
+ * Hidden, a keyword) is the `timeline` context with that filter and the order its grid sorts by;
+ * an album in another order is `album:<id>`, walked in that order; a search is `search` with
+ * its words; one colour's list, strongest first, is `colour:<name>`; a track is
  * `track:<id>`. It lives in the address (`?context=`,
  * `?order=`, `?q=` and the list's own filter terms), so Back, a reload and a shared link keep it.
  * The list a photo is opened from hands over all of it, so the viewer walks the photos the grid
@@ -23,7 +24,7 @@ const TIMELINE = 'timeline';
 const TAKEN: TimelineOrder = 'taken';
 
 export interface ViewerContext {
-  /** `timeline`, `smart_album:<id>`, `colour:<name>`, `search` or `track:<id>`. */
+  /** `timeline`, `album:<id>`, `smart_album:<id>`, `colour:<name>`, `search` or `track:<id>`. */
   context: string;
   filter: LibraryFilter;
   /** The order the list is sorted in; the taken order when absent. */
@@ -192,7 +193,7 @@ const BACK_KEYS: ReadonlyArray<
   [(c) => c.context.startsWith('track:'), 'track'],
   [(c) => c.context.startsWith('smart_album:') || !!c.filter.smart_album, 'smart_album'],
   [(c) => c.context.startsWith('colour:'), 'colour'],
-  [(c) => !!c.filter.album, 'album'],
+  [(c) => c.context.startsWith('album:') || !!c.filter.album, 'album'],
   [(c) => has(c.filter.person) || has(c.filter.person_any), 'person'],
   [(c) => has(c.filter.keyword), 'keyword'],
   [(c) => has(c.filter.place), 'place'],

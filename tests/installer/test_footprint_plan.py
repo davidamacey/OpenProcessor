@@ -273,6 +273,21 @@ def test_a_rerun_keeps_the_installed_footprint_and_the_values_the_user_set(
     assert _state(shimmed)['footprint'] == 'small'
 
 
+@pytest.mark.parametrize('tiers', ['core,curation,cropwright', 'core,cropwright'])
+def test_a_rerun_on_a_12gb_card_with_a_display_is_not_refused(shimmed: Shimmed, tiers: str) -> None:
+    """The install was planned with more of the card in use; at 12,206 MiB free the card is in the small
+    class, and the re-run keeps its tiers and PE encoder."""
+    shimmed.gpus(card(12288, 1025))
+    first = configure(shimmed, tiers=tiers, OP_HOST_MEM_MB=RAM_64G)
+    assert first.returncode == 0, first.stdout + first.stderr
+    shimmed.gpus(card(12288, 82))
+    done = configure(shimmed, tiers=None, OP_HOST_MEM_MB=RAM_64G, OP_FOOTPRINT='')
+    assert done.returncode == 0, done.stdout + done.stderr
+    env = env_file(shimmed)
+    assert env['OP_TIERS'] == tiers
+    assert env['OP_CORE_ENCODER'] == 'pe'
+
+
 def test_a_different_footprint_rewrites_the_values_of_the_old_one(shimmed: Shimmed) -> None:
     shimmed.gpus(card(49152, 0))
     assert (

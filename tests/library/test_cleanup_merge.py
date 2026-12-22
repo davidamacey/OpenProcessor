@@ -301,7 +301,9 @@ def _op_row(**kw: Any) -> Any:
         'params': {'all': True},
         'member_count': 0,
         'job_id': None,
-        'created_at': dt.datetime.now(dt.UTC) - merge.ABANDONED_AFTER - dt.timedelta(seconds=1),
+        'created_at': dt.datetime.now(dt.UTC)
+        - operations.ABANDONED_AFTER
+        - dt.timedelta(seconds=1),
         'created_by': 'library',
         'undone_at': None,
     }
@@ -310,11 +312,11 @@ def _op_row(**kw: Any) -> Any:
 
 def test_an_inline_merge_left_writing_past_its_deadline_is_abandoned_and_nothing_else_is() -> None:
     now = dt.datetime.now(dt.UTC)
-    assert merge.abandoned(_op_row(), now)
-    assert not merge.abandoned(_op_row(created_at=now), now)
-    assert not merge.abandoned(_op_row(job_id=uuid.uuid4()), now)
-    assert not merge.abandoned(_op_row(status='written'), now)
-    assert not merge.abandoned(_op_row(kind='trash'), now)
+    assert dt.timedelta(seconds=merge.INLINE_DEADLINE_S) < operations.ABANDONED_AFTER
+    assert operations.abandoned(_op_row(), now)
+    assert not operations.abandoned(_op_row(created_at=now), now)
+    assert not operations.abandoned(_op_row(job_id=uuid.uuid4()), now)
+    assert not operations.abandoned(_op_row(status='written'), now)
 
 
 @pytest.mark.asyncio
@@ -343,13 +345,62 @@ async def test_the_undo_of_an_abandoned_inline_merge_closes_it_and_runs_as_the_j
         return SimpleNamespace(job=SimpleNamespace(id=uuid.uuid4()))
 
     monkeypatch.setattr(operations, '_operation', operation)
-    monkeypatch.setattr(operations.cleanup_merge, 'close_abandoned', close_abandoned)
+    monkeypatch.setattr(operations, 'close_abandoned', close_abandoned)
     monkeypatch.setattr(operations, 'async_session_factory', lambda: session)
     monkeypatch.setattr(operations, 'start_job', start)
     answer = await operations.undo_operation(row.project_id, str(row.id))
     assert closed == [row.id]
     assert started == [{'op_id': str(row.id), 'action': 'undo'}]
     assert answer.job_id is not None
+
+
+def _writer_world(monkeypatch: pytest.MonkeyPatch, status: str) -> list[str]:
+    """The merge's two writers over fakes, the operation's row reading ``status``."""
+    import contextlib
+
+    done: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def scope(*_args: Any) -> Any:
+        yield fake_session()
+
+    async def locked(*_args: Any) -> str:
+        return status
+
+    async def lock_gallery(*_args: Any) -> None:
+        done.append('locked')
+        raise AssertionError('the stack must not be touched')
+
+    async def save(*_args: Any, **_kw: Any) -> None:
+        done.append('saved')
+
+    monkeypatch.setattr(merge, 'async_session_factory', lambda: scope)
+    monkeypatch.setattr(merge, 'project_tx', scope)
+    monkeypatch.setattr(merge, 'lock_gallery', lock_gallery)
+    monkeypatch.setattr(merge, 'save_label_operation', save)
+    monkeypatch.setattr(human, 'lock_label_operation_status', locked)
+    return done
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', ['undoing', 'undone'])
+async def test_a_merge_writes_no_stack_and_does_not_close_once_it_is_undone(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    done = _writer_world(monkeypatch, status)
+    op = uuid.uuid4()
+    plan = _plan(_m(1), _m(2, favourite=True))
+    lists: Any = None  # read only after the guard
+    assert await merge._write_stack(uuid.uuid4(), lists, plan, str(op)) is None
+    await merge._close(uuid.uuid4(), op, merge._Tally())
+    assert done == []
+
+
+@pytest.mark.asyncio
+async def test_a_merge_that_nobody_undid_still_closes(monkeypatch: pytest.MonkeyPatch) -> None:
+    done = _writer_world(monkeypatch, 'writing')
+    await merge._close(uuid.uuid4(), uuid.uuid4(), merge._Tally())
+    assert done == ['saved']
 
 
 def test_the_undo_sentence_names_the_stacks_a_person_changed_after_the_merge() -> None:

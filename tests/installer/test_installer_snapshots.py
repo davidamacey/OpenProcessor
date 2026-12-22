@@ -30,6 +30,10 @@ NAME_ONLY = ('rel/',)
 # (pattern, replacement) applied to the names and to the content of every file, after the root is masked.
 VOLATILE = (
     (re.compile(rb'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z?'), b'@TIME@'),
+    # a row of the summary's step timings table
+    (re.compile(rb' +\d+\.\ds  (?=(?:ok|failed)  )'), b' @N@s  '),
+    # the name of a run's step timings file
+    (re.compile(rb'timings-\d{8}T\d{6}\.\d{6}Z'), b'timings-@STAMP@'),
     (re.compile(rb'\d{8}T?\d{6}Z?'), b'@STAMP@'),
     (re.compile(rb'"seconds": \d+'), b'"seconds": @N@'),
     # a certificate made for this install
@@ -44,6 +48,8 @@ PEM = ('.pem',)
 LINES_IN_ANY_ORDER = ('.install/install.log',)
 # One line per step, `name<TAB>status<TAB>seconds`.
 STEP_SECONDS = ('.install/groups.tsv',)
+# `step<TAB>start<TAB>seconds<TAB>result`, one file per run.
+TIMINGS = 'inst/.install/timings-'
 
 
 def _mask(data: bytes, root: Path) -> bytes:
@@ -74,6 +80,8 @@ def _tree(root: Path) -> dict[str, tuple]:
                 else:
                     if rel.endswith(STEP_SECONDS):
                         data = re.sub(rb'\t\d+(?=\n|$)', b'\t@N@', data)
+                    if rel.startswith(TIMINGS):
+                        data = re.sub(rb'\t\d+\.\d\t', b'\t@N@\t', data)
                     text = _mask(data, root)
                     if rel.endswith(LINES_IN_ANY_ORDER):
                         text = b'\n'.join(sorted(text.splitlines()))

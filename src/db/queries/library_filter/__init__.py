@@ -622,15 +622,17 @@ def row_sql(
     reverse: bool,
     ordered: bool = True,
     limit_param: str | None = None,
+    joins: str = '',
 ) -> str:
-    """The photos of ``where`` with the sort's columns ``k0..``: the first ``:limit_param`` of
+    """The photos of ``where`` (through the order's ``joins``) with the sort's columns ``k0..``: the first ``:limit_param`` of
     the segment ``where`` names in the order of ``sort`` (``reverse``: read backwards, the rows right before
     another, nearest first), one when no parameter is named, or, when not ``ordered``, the one row
     ``where`` names (a photo by its key)."""
     order = f' ORDER BY {index_order(sort, reverse=reverse)}' if ordered else ''
     limit = '1' if limit_param is None else f':{limit_param}'
+    joined = f' {joins}' if joins else ''
     return (
-        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s{joined} '  # nosec B608  constant fragments; values are bound
         f'WHERE {" AND ".join(where)}{order} LIMIT {limit}'
     )
 

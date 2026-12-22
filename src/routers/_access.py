@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from src.domain.access import ADMIN_CHECK_ROUTE, PUBLIC_ROUTES, RouteClass
+from src.domain.access import ADMIN_CHECK_ROUTE, KEY_SELF_END_ROUTE, PUBLIC_ROUTES, RouteClass
 
 
 SAFE_METHODS: Final = frozenset({'GET', 'HEAD', 'OPTIONS'})
@@ -34,6 +34,7 @@ _PUBLIC_MOUNTS: Final[tuple[str, ...]] = ('/docs-assets',)
 """Static files of the API docs: the vendored swagger and redoc bundles, no data."""
 
 _USER = {
+    KEY_SELF_END_ROUTE: 'user',
     **_routes(
         'user',
         'GET',
@@ -435,9 +436,10 @@ def required_scope(klass: RouteClass, method: str, path_template: str) -> str | 
     Library routes ask ``library.read`` for GET and HEAD and ``library.write`` otherwise;
     other member and user routes ``curation.read`` and ``curation.write``; the front's upload pair
     ``upload``; the detection worker's event publish ``events.publish``. A ``shared`` route asks the library
-    scope of its method; a ``link`` route takes no key (the visitor's cookie is the credential).
+    scope of its method; a ``link`` route takes no key (the visitor's cookie is the credential). A key
+    ending itself (``KEY_SELF_END_ROUTE``) asks none.
     """
-    if klass in ('public', 'session', 'link'):
+    if klass in ('public', 'session', 'link') or (method, path_template) == KEY_SELF_END_ROUTE:
         return None
     if klass == 'admin':
         return 'admin'

@@ -614,7 +614,7 @@ repos:
         exclude: ^engine/video_engine/
       - id: cargo-test
         priority: 22
-        name: cargo test (engine/, no GPU, no network)
+        name: cargo nextest and doc tests (engine/, no GPU, no network)
         entry: scripts/dev/native_cargo_scoped.sh test
         language: system
         pass_filenames: true

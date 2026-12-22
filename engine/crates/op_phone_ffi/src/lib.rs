@@ -466,17 +466,26 @@ impl Directory {
             .collect())
     }
 
+    /// End the key this directory was opened with: the sign-out of a phone with no device row to forget.
+    /// A key that ended already is refused with 401.
+    pub async fn revoke_own_key(&self, cancel: Arc<CancelToken>) -> Result<(), PhoneError> {
+        Ok(self.client.revoke_own_key(&cancel.inner).await?)
+    }
+
     /// Forget this device in `library`: the server drops its row and checkpoints and revokes its
-    /// key. Answers the device's last state.
+    /// key. `keep_key` (change library) leaves the key working, so the phone can register in
+    /// another library; sign-out leaves it off. Answers the device's last state.
+    #[uniffi::method(default(keep_key = false))]
     pub async fn forget_device(
         &self,
         library: String,
         device_id: String,
+        keep_key: bool,
         cancel: Arc<CancelToken>,
     ) -> Result<DeviceStatus, PhoneError> {
         Ok(self
             .client
-            .forget_device(&library, &device_id, &cancel.inner)
+            .forget_device(&library, &device_id, keep_key, &cancel.inner)
             .await?
             .into())
     }

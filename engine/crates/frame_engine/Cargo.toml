@@ -129,6 +129,7 @@ turbojpeg-sys = { workspace = true }
 frame_engine = { path = ".", features = ["test-support"] }
 # The test-only items of the crates below that the unit and integration tests call.
 gpu_frame = { path = "../gpu_frame", features = ["test-support"] }
+gpu_runtime = { path = "../gpu_runtime", features = ["test-support"] }
 gpu_trt = { path = "../gpu_trt", features = ["test-support"] }
 yolors = { path = "../yolors", features = ["test-support"] }
 gpu_track = { path = "../gpu_track", features = ["test-support"] }

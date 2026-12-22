@@ -5,13 +5,14 @@
    * name of the other library's person is ever served. Accepting links the two so the shared
    * library's names carry over; refusing and accepting can both be undone.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import { onMount } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import Disclosure from '$components/ui/Disclosure.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { PersonLink, PersonLinks } from '$contracts/ts/libraryWire';
+  import type { JobRefWire, PersonLink, PersonLinks } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
   import {
@@ -30,6 +31,8 @@
   let { personId }: Props = $props();
   const links = new ReadState<PersonLinks>((s) => getPersonLinks(personId, s));
   let busy = $state(false);
+  let looking = $state(false);
+  let look = $state.raw<JobRefWire | null>(null);
 
   onMount(() => {
     void links.load();
@@ -87,16 +90,16 @@
   const unlink = (l: PersonLink): Promise<void> =>
     act(() => removePersonLink(personId, l.link_id), 'Link removed');
 
+  /** Looks in the shared libraries; the matches are read again when the look ends. */
   async function lookAgain(): Promise<void> {
-    if (busy) return;
-    busy = true;
+    if (looking) return;
+    looking = true;
     try {
-      await findPersonLinks(personId);
+      look = await findPersonLinks(personId);
       toastStore.success('Looking in the shared libraries. New matches appear here.');
     } catch (e) {
+      looking = false;
       toastStore.error(apiErrorText(e));
-    } finally {
-      busy = false;
     }
   }
 </script>
@@ -191,11 +194,22 @@
             size="sm"
             icon="search"
             disabled={busy}
+            loading={looking}
             data-testid="person-links-find"
             onclick={() => void lookAgain()}
           >
             Look again
           </Button>
+          {#if look}
+            {#key look}
+              <FollowedJob
+                jobId={look.id}
+                label={look.kind_label}
+                bind:busy={looking}
+                onended={() => links.load(true)}
+              />
+            {/key}
+          {/if}
         </div>
       {/if}
     </div>

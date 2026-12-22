@@ -24,12 +24,13 @@ from src.clients.restic import (
     RepositoryLockedError,
     RepositoryMissingError,
     ResticFailedError,
+    Snapshot,
     WrongPasswordError,
 )
 from src.config.database import DatabaseSettings
 from src.db.repos.backup_targets import TargetRow
 from src.domain import backup_policy as policy
-from src.services.backup import runs
+from src.services.backup import reconcile, runs
 from src.services.backup.manifest import SnapshotFacts
 from src.services.backup.runs import BackupFailedError, Deps, RunSetup
 from src.services.backup.sources import SourcePlan
@@ -221,8 +222,8 @@ def settings(tmp_path: Path) -> DatabaseSettings:
 def _setup(
     tmp_path: Path, settings: DatabaseSettings, plan: SourcePlan | None = None, **over: Any
 ) -> RunSetup:
-    scratch = tmp_path / 'scratch'
-    scratch.mkdir(exist_ok=True)
+    scratch = tmp_path / 'jobs' / '0b2c0000-0000-4000-8000-000000000000'
+    scratch.mkdir(parents=True, exist_ok=True)
     values: dict[str, Any] = {
         'run_id': RUN_ID,
         'target': _target(),
@@ -611,6 +612,135 @@ def test_a_cut_list_of_unreadable_files_cannot_be_judged_and_fails(
 ) -> None:
     log: list[str] = []
     client = FakeClient(log, pass_b=_bad_pass_b(cut=True))
+    with pytest.raises(BackupFailedError) as raised:
+        _run(_setup(tmp_path, settings), _deps(client, FakeSnapshot(log)))
+    assert raised.value.code == 'source_unreadable'
+
+
+# --- what the reconcile of a database without the run's row makes of the repository ----------------------
+
+
+@dataclass
+class Keeping(FakeClient):
+    """Also keeps the snapshots a repository would hold, each with its tags and paths."""
+
+    held_snapshots: list[Snapshot] = field(default_factory=list)
+    after_last_pass: list[Snapshot] = field(default_factory=list)
+    marker_error: Exception | None = None
+
+    def _hold(self, tags: Any, paths: Any) -> None:
+        n = len(self.held_snapshots)
+        self.held_snapshots.append(
+            Snapshot(
+                id=f'{n:08x}',
+                time=dt.datetime(2026, 12, 1, 3, n, tzinfo=dt.UTC),
+                tags=tuple(tags),
+                paths=tuple(str(p) for p in paths),
+                hostname='openprocessor',
+            )
+        )
+
+    def backup_paths(self, paths: Any = (), **kw: Any) -> BackupSummary:
+        if 'failed' in kw['tags']:
+            if self.marker_error is not None:
+                raise self.marker_error
+            assert all(Path(p).is_file() for p in paths)
+            self._hold(kw['tags'], paths)
+            return _summary('ffffffff')
+        summary = super().backup_paths(paths, **kw)
+        self._hold(kw['tags'], paths)
+        if self.log[-1] == 'pass_b':
+            self.after_last_pass = list(self.held_snapshots)
+        return summary
+
+    def backup_stdin_command(self, argv: Any, **kw: Any) -> BackupSummary:
+        summary = super().backup_stdin_command(argv, **kw)
+        self._hold(kw['tags'], [f'/{kw["filename"]}'])
+        return summary
+
+
+def _points(snapshots: list[Snapshot]) -> list[uuid.UUID]:
+    return [p.run_id for p in reconcile.points_of(snapshots)[0]]
+
+
+def test_a_run_that_ends_source_unreadable_after_its_last_pass_is_no_restore_point(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    log: list[str] = []
+    client = Keeping(log, pass_b=_bad_pass_b('/var/lib/openprocessor/projects/p/dataset.zip'))
+    with pytest.raises(BackupFailedError) as raised:
+        _run(_setup(tmp_path, settings), _deps(client, FakeSnapshot(log)))
+    assert raised.value.code == 'source_unreadable'
+    assert _points(client.held_snapshots) == []
+    # a worker killed here wrote nothing more: what the repository then holds is a restore point
+    assert _points(client.after_last_pass) == [RUN_ID]
+
+
+def test_a_run_that_fails_while_it_judges_its_unreadable_files_is_no_restore_point(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    class Losing(FakeSnapshot):
+        def named_keys(self, keys: Any) -> set[str]:
+            raise OSError('the connection is gone')
+
+    log: list[str] = []
+    client = Keeping(log, pass_b=_bad_pass_b(_path()))
+    with pytest.raises(BackupFailedError):
+        _run(_setup(tmp_path, settings), _deps(client, Losing(log)))
+    assert _points(client.held_snapshots) == []
+
+
+def test_a_snapshot_that_will_not_close_does_not_cost_the_failed_marker(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    class Dead(FakeSnapshot):
+        def close(self) -> None:
+            raise OSError('the connection is gone')
+
+    log: list[str] = []
+    client = Keeping(log, pass_b=_bad_pass_b(cut=True))
+    with pytest.raises((BackupFailedError, OSError)):
+        _run(_setup(tmp_path, settings), _deps(client, Dead(log)))
+    assert _points(client.held_snapshots) == []
+
+
+def test_a_good_run_and_a_partial_one_are_restore_points(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    log: list[str] = []
+    for n, pass_b in enumerate((None, _bad_pass_b(_path()))):
+        folder = tmp_path / str(n)
+        folder.mkdir()
+        client = Keeping(log, pass_b=pass_b)
+        _run(_setup(folder, settings), _deps(client, FakeSnapshot(log)))
+        assert _points(client.held_snapshots) == [RUN_ID]
+
+
+def test_the_failed_marker_is_a_path_of_its_own_and_is_no_dump(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    # The policy sees only dumps (`--tag db`), so it never removes the marker; the prune removes it by id with the
+    # rest of its run.
+    log: list[str] = []
+    client = Keeping(log, pass_b=_bad_pass_b(cut=True))
+    with pytest.raises(BackupFailedError):
+        _run(_setup(tmp_path, settings), _deps(client, FakeSnapshot(log)))
+    [marker] = [s for s in client.held_snapshots if 'failed' in s.tags]
+    assert marker.tags == ('op', f'run:{RUN_ID}', 'failed')
+    [path] = marker.paths
+    assert str(RUN_ID) in path
+    assert 'db' not in marker.tags
+
+
+def test_a_marker_that_cannot_be_written_leaves_the_runs_own_failure(
+    tmp_path: Path, settings: DatabaseSettings
+) -> None:
+    log: list[str] = []
+    client = Keeping(
+        log,
+        pass_b=_bad_pass_b(cut=True),
+        marker_error=ResticFailedError('the repository is gone', exit_code=1),
+    )
     with pytest.raises(BackupFailedError) as raised:
         _run(_setup(tmp_path, settings), _deps(client, FakeSnapshot(log)))
     assert raised.value.code == 'source_unreadable'

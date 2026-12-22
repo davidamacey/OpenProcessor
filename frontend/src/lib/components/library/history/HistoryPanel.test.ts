@@ -31,6 +31,8 @@ const row = (i: number, undone = false) => ({
   created_at: '2026-12-01T10:00:00Z',
   n_media: i,
   undone,
+  state: null as string | null,
+  state_label: null as string | null,
 });
 const page = (rows: unknown[], next: string | null = null) => ({
   operations: rows,
@@ -71,6 +73,25 @@ describe('HistoryPanel', () => {
     expect(all('history-row')[0]!.textContent).not.toContain('Undone');
     expect(all('history-undo')).toHaveLength(2);
     expect(q('history-note')!.textContent).toBe(NOTE);
+  });
+
+  it('names an unfinished act by the served word and offers Undo only once no job owns it', async () => {
+    api.getLibraryOperations.mockResolvedValue(
+      page([
+        { ...row(3), state: 'writing', state_label: 'In progress' },
+        { ...row(2), state: 'interrupted', state_label: 'Interrupted' },
+      ]),
+    );
+    mountUi(HistoryPanel, { onclose: vi.fn() });
+    await settle();
+    expect(all('history-state').map((e) => e.textContent!.trim())).toEqual([
+      'In progress',
+      'Interrupted',
+    ]);
+    expect(all('history-undo').map((e) => (e as HTMLButtonElement).disabled)).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it('undoes an older row, says the served sentence and reads the list again', async () => {

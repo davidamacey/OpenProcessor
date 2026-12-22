@@ -231,6 +231,8 @@ async def post_smart_album(session: DbSessionDep, body: SmartAlbumWrite) -> Smar
         return await smart_albums.create_smart_album(session, current_project_id(), body)
     except RuleError as exc:
         raise _rule_invalid(exc) from exc
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
 
 
 @router.post(
@@ -315,6 +317,8 @@ async def put_smart_album(
         raise _no_smart_album(exc) from exc
     except RuleError as exc:
         raise _rule_invalid(exc) from exc
+    except ValueError as exc:
+        raise _bad_request(exc) from exc
 
 
 @router.delete(

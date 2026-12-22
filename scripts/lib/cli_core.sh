@@ -162,6 +162,13 @@ cmd_models_install() {
         log_error "an engine is missing or stale (the lines above name the field); see ${PROJECT_DIR}/.install/logs, then ./openprocessor models engines"
         return 1
     fi
+    # A full install that finishes an upgrade (--no-start, --skip-models): the start list is still the old install's and
+    # may name a model with no weights, which stops the engine.
+    if [[ -z "$only" ]] && grep -qE '^  "upgrade_backup": ' "$PROJECT_DIR/.install/state.json" 2> /dev/null; then
+        # shellcheck source=scripts/lib/legacy_models.sh
+        source "${SCRIPT_DIR}/lib/legacy_models.sh"
+        legacy_models_preload_trim "$PROJECT_DIR"
+    fi
     dc up -d frame-engine
     dc restart frame-engine
     if [[ -z "$only" || "$only" == pe ]] && [[ "$_MODELS_TIERS" == *curation* ]]; then

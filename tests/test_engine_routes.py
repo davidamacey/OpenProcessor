@@ -15,11 +15,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from src.clients import frame_engine
+from src.clients import engine_control, frame_engine
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.suppression import SuppressionSettings
+from src.routers.core_binding import bind_core
 from src.services import engine_inference
 from tests._engine_fake import (
     HEIGHT,
@@ -192,6 +193,89 @@ def test_a_busy_engine_is_a_503_with_retry_after(
         resp = client.post(path, files=_image(jpeg))
         assert resp.status_code == 503, path
         assert resp.headers['Retry-After'] == '5', path
+
+
+#: A load the governor refuses (``gpu_runtime::VramError::DeviceFull``), as the engine words it.
+_REFUSAL = (
+    'workspace: 1513349200 bytes requested but the device reports 2345074688 free, of which 0 are '
+    'leased to allocations still being made and 1073741824 must stay free'
+)
+
+
+def _card_full(name: str) -> engine_control.EngineControlError:
+    status = 'StatusCode.RESOURCE_EXHAUSTED'
+    return engine_control.EngineControlError(
+        f'engine load {name}: {status}: {name} {_REFUSAL}', status=status
+    )
+
+
+class _FullCard:
+    """The engine's repository calls on a card that holds no further model."""
+
+    def __init__(self, *_a: object, **_k: object) -> None:
+        pass
+
+    async def is_ready(self, name: str) -> bool:
+        return False
+
+    async def index(self) -> list[dict[str, str]]:
+        return []
+
+    async def load(self, name: str) -> None:
+        raise _card_full(name)
+
+
+def test_analyze_on_a_full_card_is_a_typed_503(
+    client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+    monkeypatch.setattr(engine_control, 'EngineControl', _FullCard)
+
+    resp = client.post('/analyze', files=_image(jpeg))
+
+    assert resp.status_code == 503, resp.text
+    assert resp.headers['Retry-After'] == '30'
+    detail = resp.json()['detail']
+    assert detail['error'] == 'model_memory_full'
+    assert (detail['needed_mib'], detail['free_mib'], detail['resident']) == (1444, 1212, [])
+
+
+@pytest.mark.parametrize(
+    ('path', 'parts', 'data'),
+    [
+        ('/detect', ('image',), None),
+        ('/faces/detect', ('image',), None),
+        ('/faces/recognize', ('image',), None),
+        ('/faces/verify', ('image1', 'image2'), None),
+        ('/faces/search', ('image',), None),
+        ('/faces/identify', ('image',), None),
+        ('/embed/image?use_cache=false', ('image',), None),
+        ('/embed/boxes', ('image',), {'boxes': '[[0.1,0.1,0.5,0.5]]'}),
+        ('/ocr/predict', ('image',), None),
+        ('/ocr/batch', ('images',), None),
+    ],
+)
+def test_every_photo_route_answers_a_full_card_with_the_typed_503(
+    client: TestClient,
+    engine: FakeEngine,
+    jpeg: bytes,
+    path: str,
+    parts: tuple[str, ...],
+    data: dict[str, str] | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.main import app
+
+    # /faces/search and /faces/identify bind the core library, which only a started server has created
+    monkeypatch.setitem(app.dependency_overrides, bind_core, lambda: None)
+    engine.error = _card_full('a_model')
+
+    files = [(part, ('a.jpg', jpeg, 'image/jpeg')) for part in parts]
+    resp = client.post(path, files=files, data=data)
+
+    assert resp.status_code == 503, resp.text
+    assert resp.headers['Retry-After'] == '30'
+    assert resp.json()['detail']['error'] == 'model_memory_full'
 
 
 def test_an_inline_engine_call_gets_the_request_budget_and_a_spent_one_names_the_stage(

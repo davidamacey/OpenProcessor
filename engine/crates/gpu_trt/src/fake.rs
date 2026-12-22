@@ -4,9 +4,11 @@
 //!
 //! What it emulates of TensorRT 11.5: plans registered by their bytes (an unknown plan is refused with
 //! `kINVALID_ARGUMENT`); deserialization allocating the plan's weights through the runtime's GPU
-//! allocator and failing with `kFAILED_ALLOCATION` on null; profile, shape and name checks reported
-//! through the error recorder; the weights freed through the allocator when the engine is destroyed; an
-//! allocation that misses the alignment asked for is a violation.
+//! allocator and failing with `kFAILED_ALLOCATION` on null; an execution context allocating its
+//! persistent memory the same way, when `FakeTrt::context_memory` says it has any; profile, shape
+//! and name checks reported through the error recorder; the weights freed through the allocator when
+//! the engine is destroyed, a context's memory when the context is; an allocation that misses the
+//! alignment asked for is a violation.
 //! It also records every create, destroy and enqueue, and any use of a destroyed handle or any destroy
 //! out of TensorRT's order as a [`FakeEvent::Violation`].
 
@@ -149,6 +151,7 @@ struct ContextEntry {
     shapes: HashMap<String, Vec<i64>>,
     addresses: HashMap<String, u64>,
     scratch: Option<(u64, i64)>,
+    memory: Option<u64>,
     alive: bool,
 }
 
@@ -157,6 +160,7 @@ struct State {
     plans: Vec<(Vec<u8>, FakePlan)>,
     rows: HashMap<String, FakeRows>,
     failures: HashMap<FakeCall, (ErrorCode, String)>,
+    context_bytes: u64,
     runtimes: Vec<RuntimeEntry>,
     engines: Vec<EngineEntry>,
     contexts: Vec<ContextEntry>,
@@ -211,6 +215,14 @@ impl FakeTrt {
     #[cfg(any(test, feature = "test-support"))]
     pub fn resolve_rows(&self, tensor: &str, rule: FakeRows) {
         self.shim.state().rows.insert(tensor.to_owned(), rule);
+    }
+
+    /// Every context made from now on allocates `bytes` of persistent memory through the runtime's
+    /// GPU allocator, as TensorRT 11.5 does (2,048 bytes on the card for the OCR detector), freed
+    /// with the context.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn context_memory(&self, bytes: u64) {
+        self.shim.state().context_bytes = bytes;
     }
 
     /// The next `call` fails, reporting `code` and `description` through the error recorder.
@@ -516,6 +528,21 @@ impl Shim for FakeShim {
         if s.planned_failure(runtime, FakeCall::ContextCreate) {
             return None;
         }
+        let mut memory = None;
+        if s.context_bytes > 0 {
+            let address = s.runtimes[runtime]
+                .callbacks
+                .allocate(s.context_bytes, 512, 0);
+            if address == 0 {
+                s.report(
+                    runtime,
+                    ErrorCode::FailedAllocation,
+                    "context allocation failed",
+                );
+                return None;
+            }
+            memory = Some(address);
+        }
         let index = s.contexts.len();
         s.contexts.push(ContextEntry {
             engine: raw.index(),
@@ -523,6 +550,7 @@ impl Shim for FakeShim {
             shapes: HashMap::new(),
             addresses: HashMap::new(),
             scratch: None,
+            memory,
             alive: true,
         });
         s.events.push(FakeEvent::ContextCreated(index));
@@ -534,7 +562,15 @@ impl Shim for FakeShim {
         let Some(index) = s.context_index(raw) else {
             return;
         };
+        let runtime = s.runtime_of_context(index);
         s.contexts[index].alive = false;
+        if let Some(address) = s.contexts[index].memory.take()
+            && !s.runtimes[runtime].callbacks.deallocate(address)
+        {
+            s.violation(format!(
+                "context {index}: the allocator did not know {address:#x}"
+            ));
+        }
         s.events.push(FakeEvent::ContextDestroyed(index));
     }
 

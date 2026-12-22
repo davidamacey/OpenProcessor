@@ -139,6 +139,10 @@ ADMIN_CHECK_ROUTE: Final = '/curation/auth/admin_check'
 """Class ``admin``: 204 for an admin session, else 401 or 403; the target of nginx's ``auth_request``
 for the gateway sub-paths."""
 
+KEY_SELF_END_ROUTE: Final = ('DELETE', '/curation/auth/device/key')
+"""A person's key ends itself (a phone's sign-out). It names no other key, so holding it is the whole
+authority: no scope is asked, and it is the one change a key may make under ``/curation/auth/``."""
+
 MAINTENANCE_ROUTE: Final = ('GET', '/curation/maintenance')
 """Chapter 11's maintenance state. Public, and answered with no lookup of the cookie or key a browser
 sends: while a restore swaps the database the sessions table is the one being replaced, and the screen

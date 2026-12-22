@@ -44,8 +44,15 @@ fun RootScreen(model: AppModel) {
         libraries = state.libraries,
         onChoose = model::choose,
         onRetry = model::loadLibraries,
-        onSignOut = { model.signOut(force = true) },
+        onSignOut = { model.signOut() },
       )
+      state.signOutIssue?.let { issue ->
+        SignOutIssueDialog(
+          issue,
+          onSignOutAnyway = { model.signOut(force = true) },
+          onStay = model::dismissSignOutIssue,
+        )
+      }
     }
 
     Phase.Registering -> {
