@@ -555,7 +555,27 @@ def _serve_albums(stub: Any, data: CalendarData) -> None:
     stub.on('GET', r'/library/smart_albums/(?P<id>[^/]+)/candidates$', candidates)
 
 
+def birthday_entry(**over: Any) -> dict[str, Any]:
+    return {
+        **library_model(
+            'CalendarEntryRow',
+            calendar_event_id='entry-birthday',
+            summary='Anna`s birthday',
+            start='2027-03-04',
+            event_type='birthday',
+            source_title='Birthdays',
+        ),
+        **over,
+    }
+
+
 def _serve_events(stub: Any, data: CalendarData) -> None:
+    stub.on(
+        'GET',
+        r'/library/calendar/events$',
+        lambda _r, _m: library_model('CalendarEvents', events=[birthday_entry()], next_cursor=None),
+    )
+
     def listing(request: Any, _match: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
         rows = data.of_kind(query.get('kind', [None])[0])
