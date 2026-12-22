@@ -65,9 +65,11 @@ class MediaScanner(
   private val core: BackupInterface,
   private val io: CoroutineDispatcher,
 ) {
+  /** [keep] gets everything found so far before a volume is marked as read, since no later scan lists it again. */
   suspend fun scan(
     scope: FolderScope,
     access: MediaAccess,
+    keep: (List<MediaItem>) -> Unit = {},
   ): ScanReport =
     withContext(io) {
       // A store that knows nothing is a new one (signed in again): a mark left for another store would hide photos.
@@ -110,6 +112,7 @@ class MediaScanner(
             }
           }
         }
+        if (seen.isNotEmpty()) keep(seen)
         generations.record(volume, VolumeMark(version, generation, scope.fingerprint(), access))
       }
       report.copy(items = seen)

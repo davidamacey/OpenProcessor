@@ -7,9 +7,9 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
- * The uploaded photos whose description (favourite flag, folder) the server could not take yet because it has not
- * finished with their originals. The server answers an upload once it kept the file and analyses it later, so the
- * description waits here for a later run. One small file in the app's private folder; a file that cannot be read is
+ * The photos whose description (favourite flag, folder) the server has not taken yet. While a run goes, that is
+ * everything it found, so a killed one loses nothing; after it, the uploaded photos the server has not finished with.
+ * The server answers an upload once it kept the file and analyses it later, so the description waits for a later run. One small file in the app's private folder; a file that cannot be read is
  * an empty backlog (the description is only convenience, the photo itself is safe).
  */
 class DescribeBacklog(

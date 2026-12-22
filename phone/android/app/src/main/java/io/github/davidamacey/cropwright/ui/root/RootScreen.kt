@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.davidamacey.cropwright.backup.BackupTab
 import io.github.davidamacey.cropwright.backup.KeepBackupScheduled
+import io.github.davidamacey.cropwright.backup.SettleBackupOnOpen
 import io.github.davidamacey.cropwright.backup.StopBackupWhenSignedOut
 import io.github.davidamacey.cropwright.browse.AlbumsScreen
 import io.github.davidamacey.cropwright.browse.BrowseHost
@@ -67,6 +68,7 @@ fun RootScreen(model: AppModel) {
     Phase.Ready -> {
       KeepBackupScheduled(model)
       KeepDeviceReported(model)
+      SettleBackupOnOpen(model)
       model.core?.let { core ->
         BrowseHost(core) { browse ->
           MainTabs(
