@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Albums in your own order can select all, select a Shift range and use the favorite, trash and flag keys.
+- Reconnecting a CalDAV calendar fills in the server and user name, and the person picker can be searched.
+- The Jobs page shows how many videos are waiting to be analyzed and about how long is left.
 - Calendar: connect and reconnect a CalDAV account (Reconnect opened the Google dialog before), see the reason a
   calendar stopped syncing in words, and link, change or remove the person of a birthday.
 - Memories: make a memory from words you type. Print and book documents can be deleted, after asking.
