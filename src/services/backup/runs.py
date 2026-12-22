@@ -55,6 +55,7 @@ from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.services.backup import manifest as manifest_mod, reconcile, sources, targets
 from src.services.training import model_registry
+from src.utils import maintenance_state
 
 
 if TYPE_CHECKING:
@@ -509,11 +510,16 @@ async def run_backup_job(ctx: JobContext) -> dict[str, Any]:
     wire_id = str(ctx.params.get('target_id') or '')
     run_id = uuid.uuid4()
     started = dt.datetime.now(dt.UTC)
+    if maintenance_state.restore_held():
+        raise JobFailedError('restore_running', words.ERROR_WORDS['restore_running'])
     async with ctx.session() as session:
         target = await targets_repo.get_by_id(session, uuid.UUID(wire_id))
         if target is None:
             raise JobFailedError('not_found', f'There is no backup place {wire_id}.')
-        await runs_repo.fail_stale(session, target.target_key)
+    listed = await _adopt_complete_runs(target)
+    async with ctx.session() as session:
+        if listed:
+            await runs_repo.fail_stale(session, target.target_key)
         await runs_repo.insert_running(session, run_id, target.target_key, ctx.job_id)
         last_bytes = await runs_repo.last_bytes_added(session, target.target_key)
         refs = await targets_repo.sources_by_id(
@@ -568,6 +574,20 @@ async def run_backup_job(ctx: JobContext) -> dict[str, Any]:
             bytes_added=result.bytes_added,
         )
     return {'run_id': str(run_id), 'status': result.status, 'bytes_added': result.bytes_added}
+
+
+async def _adopt_complete_runs(target: TargetRow) -> bool:
+    """Close the ``running`` rows whose run the repository holds completely (:mod:`reconcile`), before the rest of
+    them are failed. False when the repository cannot say what it holds: the rows then stay ``running``, since a run
+    marked failed is pruned."""
+    client = targets.restic_client_for(target)
+    try:
+        await asyncio.to_thread(client.unlock, timeout_s=CAT_TIMEOUT_S)
+        await reconcile.reconcile(client, target.target_key)
+    except ResticError as exc:
+        logger.warning('backup_stale_runs_unjudged', error=str(exc))
+        return False
+    return True
 
 
 async def _keys_held(ctx: JobContext, keys: Sequence[str]) -> set[str]:
