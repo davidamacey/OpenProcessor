@@ -186,9 +186,10 @@ class Ports:
     """``media_path(route)``: an async context manager yielding the local file for ``video_gpu`` (the original) or
     ``video_prepared`` (the analysis copy)."""
     still_key: Callable[[float], str]
-    prepare: Callable[[Sequence[str]], Awaitable[None]]
-    """Loads the named models on the frame engine, unloading idle ones for them on a full card; raises
-    :class:`~src.clients.video_engine.VideoEngineUnavailableError` when they cannot be loaded now."""
+    prepare: Callable[[Sequence[str], Sequence[str]], Awaitable[None]]
+    """``prepare(models, keep)``: loads ``models`` on the frame engine, unloading idle ones for them on a full
+    card, never one of ``keep``; raises :class:`~src.clients.video_engine.VideoEngineUnavailableError` when they
+    cannot be loaded now."""
     plan: RunChoice
     """The tasks of this run: what the request states, what each still runs, what the first window records."""
     crop_encoder: str | None = None
@@ -586,8 +587,9 @@ async def _stream_loading_model(
     :class:`~src.clients.video_engine.VideoEngineModelNotLoadedError` to the caller, which refuses the video."""
     model = ports.plan.tasks.object_model
     stated = request.tasks_version >= engine_client.TASKS_VERSION
+    held = [m.name for m in status.models if m.engine_built]
     if stated and model is not None and not model_ready(status, model):
-        await ports.engine.load_model(url, model)
+        await _load_detector(ports, url, model, held)
     wait_s = _event_wait_s(status)
     loaded: set[str] = set()
     while True:
@@ -598,16 +600,26 @@ async def _stream_loading_model(
                 raise
             loaded.add(exc.model)
             if exc.model == model:
-                await ports.engine.load_model(url, model)
+                await _load_detector(ports, url, model, held)
             else:
-                await ports.prepare([exc.model])
+                await ports.prepare([exc.model], held)
+
+
+async def _load_detector(ports: Ports, url: str, model: str, keep: Sequence[str]) -> None:
+    """The detector resident (an idle model making room for it), then registered with the video engine."""
+    await ports.prepare([model], keep)
+    await ports.engine.load_model(url, model)
 
 
 async def _attempt(
     ctx: JobContext, ports: Ports, facts: VideoJobFacts, state: State, priority: str
 ) -> Stop | Finished | Refused:
     """One stream on the freest engine that runs the tasks: its status, the request, the events."""
-    url, status = pick_replica(await ports.engine.statuses(), not runs_fixed_set(ports.plan))
+    statuses = await ports.engine.statuses()
+    url, status = pick_replica(statuses, not runs_fixed_set(ports.plan))
+    unloaded = engine_client.ReplicaStatus(url, status).unloaded
+    if unloaded:
+        await ports.prepare(unloaded, [m.name for m in status.models if m.engine_built])
     async with ports.media_path(state.route) as path:
         request = build_request(
             facts,

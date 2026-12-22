@@ -113,6 +113,8 @@ class FakeEngine:
         self.cancelled: list[str] = []
         self.loaded: list[str] = []
         self.event_waits: list[float] = []
+        #: the status the engine answers once the frame engine holds the models it asked for
+        self.ready_once_prepared: pb.EngineStatus | None = None
         self._status = pb.EngineStatus(ready=ready, slots_total=16, slots_free=slots_free)
 
     def set_status(self, status: pb.EngineStatus) -> None:
@@ -315,6 +317,7 @@ class World:
     plan: RunChoice | None = None
     crop_encoder: str | None = None
     prepared: list[list[str]] = field(default_factory=list)
+    kept: list[list[str]] = field(default_factory=list)
 
     def run_plan(self) -> RunChoice:
         """The tasks of the run: the one a test set, else what the video's facts and the library's choice resolve to."""
@@ -349,8 +352,11 @@ class World:
         async def sleep(seconds: float) -> None:
             self.sleeps.append(seconds)
 
-        async def prepare(models: Sequence[str]) -> None:
+        async def prepare(models: Sequence[str], keep: Sequence[str]) -> None:
             self.prepared.append(list(models))
+            self.kept.append(list(keep))
+            if self.engine.ready_once_prepared is not None:
+                self.engine.set_status(self.engine.ready_once_prepared)
 
         return Ports(
             engine=self.engine,

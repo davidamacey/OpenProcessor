@@ -457,14 +457,15 @@ async def open_db(ctx: JobContext, project: uuid.UUID) -> tuple[_Db, repo.VideoJ
     return None if facts is None else (db, facts)
 
 
-async def prepare_models(models: Sequence[str]) -> None:
-    """:attr:`Ports.prepare`: each of ``models`` READY on the frame engine; none of them is unloaded for another.
+async def prepare_models(models: Sequence[str], keep: Sequence[str] = ()) -> None:
+    """:attr:`Ports.prepare`: each of ``models`` READY on the frame engine; none of them, and none of ``keep``, is
+    unloaded for another.
 
     Raises:
         VideoEngineUnavailableError: the engine refused or could not load one now; the job waits and tries again.
     """
     try:
-        await residency.prepare(models)
+        await residency.prepare(models, keep=keep)
     except EngineControlError as exc:
         raise engine_client.VideoEngineUnavailableError(str(exc)) from exc
 
