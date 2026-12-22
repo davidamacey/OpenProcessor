@@ -85,6 +85,7 @@ class World:
         self.finish_returns: list[uuid.UUID] = []
         self.reset = repo.Reset(0, ())
         self.recorded: list[tuple[str, Any]] = []
+        self.followed_up: list[tuple[uuid.UUID, uuid.UUID]] = []
 
 
 @pytest.fixture
@@ -183,6 +184,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
             status='success', summary=IngestSummary(successful=len(results)), results=results
         )
 
+    async def start_follow_ups(project_id: uuid.UUID, run_id: uuid.UUID) -> None:
+        w.followed_up.append((project_id, run_id))
+
+    monkeypatch.setattr(upload_process.after_photo_run, 'start_follow_ups', start_follow_ups)
     monkeypatch.setattr(upload_process, 'ingest_kept_files', ingest_kept_files)
     monkeypatch.setattr(upload_process, 'get_class_registry', lambda: None)
 
@@ -407,6 +412,22 @@ async def test_the_originals_of_a_batch_are_one_ingest_call_with_their_client_na
     assert hashes == [named.content_sha256.hex(), bytes([2]).hex() * 32]
     assert [k.key for k in kept] == [named.kept_key, row(2).kept_key]
     assert metadata == [{'file_name': 'IMG_0001.HEIC'}, None]
+
+
+@pytest.mark.asyncio
+async def test_a_finished_run_starts_the_jobs_that_follow_every_photo_run_and_a_stopped_one_does_not(
+    world: World,
+) -> None:
+    """The clip of a motion photo, its plates and the names in its file are read by the jobs that follow a run."""
+    world.batches = [[row(1)]]
+    await upload_process.run_job(fake_job_context(Ctx(world)))
+    assert world.followed_up == [(PROJECT, JOB)]
+
+    world.followed_up.clear()
+    stopped = Ctx(world)
+    stopped.cancel = True
+    await upload_process.run_job(fake_job_context(stopped))
+    assert world.followed_up == []
 
 
 # --- members -----------------------------------------------------------------------------------------------------

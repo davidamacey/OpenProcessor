@@ -133,10 +133,9 @@ async def test_the_run_end_hook_asks_for_the_build_and_a_failed_start_does_not_f
 ) -> None:
     from sqlalchemy.exc import OperationalError
 
-    from src.services.library import stack_chain
+    from src.services.library import after_photo_run, stack_chain
     from src.services.library.metadata import chain as metadata_chain, face_regions, motion_photos
     from src.services.library.people import chain as people_chain
-    from src.tasks import jobs_c
 
     asked: list[str] = []
 
@@ -151,11 +150,7 @@ async def test_the_run_end_hook_asks_for_the_build_and_a_failed_start_does_not_f
         monkeypatch.setattr(module, 'start_after_run', other)
     monkeypatch.setattr(chain, 'start_after_run', meanings)
 
-    class _Ctx:
-        project_id = PROJECT
-        job_id = RUN
-
-    await jobs_c._start_after_library_run(fake_job_context(_Ctx()))
+    await after_photo_run.start_follow_ups(PROJECT, RUN)
 
     assert asked == [str(RUN)]
 
