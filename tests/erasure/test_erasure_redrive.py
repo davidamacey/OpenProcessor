@@ -3,8 +3,8 @@
 The rows of an erased photo go before its files and its copies in other projects, so a job that stops
 between the two leaves them on disk. The offline tests check the pieces: the file steps ride through a
 restart of the front, a run that fails settles its rows, the daily trash tick finishes what is left,
-under the person who asked and never further than they asked. The ``db`` tests (pending the wave run)
-do the same end to end against PostgreSQL.
+under the person who asked and never further than they asked. ``test_erasure_redrive_db.py`` does the
+same against PostgreSQL (pending the wave run).
 """
 
 from __future__ import annotations
@@ -13,32 +13,31 @@ import asyncio
 import contextlib
 import dataclasses
 import datetime as dt
-import sys
 import uuid
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 from tenacity import wait_none
 
 from src.clients.photo_path_errors import PhotoPathUnavailableError
 from src.db.repos.erasure import JobRow
-from src.db.session import current_actor
+from src.db.session import bind_user_actor, current_actor
+from src.domain.job_failure import JobFailedError
 from src.services.erasure import files, runner
 from src.services.jobs import front_outage
 from src.services.periodic import library_trash
+from src.services.sharing import share_zip
+from src.tasks.runtime import job_task
 
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 PROJECT_KEY = 7
 SHA = 'ab' * 32
 PROJECT = uuid.UUID(int=3)
 JOB = uuid.UUID(int=4)
 IMAGE = uuid.UUID(int=1)
-TIMEOUT_S = 120
 
 
 def _project(kind: str = 'library') -> Any:
@@ -145,6 +144,62 @@ def test_a_job_that_finds_its_row_settled_fails_instead_of_reporting_success(
         asyncio.run(runner.open_row(JOB, PROJECT, 'person', entity_key=5))
 
 
+@pytest.mark.parametrize(
+    ('args', 'settles'), [(('time_limit',), True), ((), False)], ids=['soft-limit', 'shutdown']
+)
+def test_a_run_cancelled_at_its_time_limit_settles_its_rows_and_a_shutdown_does_not(
+    args: tuple[str, ...], settles: bool, monkeypatch: pytest.MonkeyPatch, settled: AsyncMock
+) -> None:
+    """A shutdown interrupts the job, which resumes from its rows; the time limit ends it."""
+    monkeypatch.setattr(runner, '_person_key', AsyncMock(return_value=5))
+    monkeypatch.setattr(
+        runner, 'erase_person', AsyncMock(side_effect=asyncio.CancelledError(*args))
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(runner.run(_ctx({'subject': 'person', 'person_entity_id': 'x'})))
+
+    assert settled.await_count == int(settles)
+
+
+def test_the_jobs_own_time_limit_cancels_the_handler_saying_so(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[Any, ...]] = []
+
+    class Context:
+        def __init__(self, *_args: Any, **_more: Any) -> None:
+            pass
+
+        async def aclose(self) -> None:
+            pass
+
+    async def handler(_ctx: Any) -> None:
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError as cancelled:
+            seen.append(cancelled.args)
+            raise
+
+    engine = SimpleNamespace(dispose=AsyncMock())
+    monkeypatch.setattr(job_task, 'new_task_async_engine', lambda _name: engine)
+    monkeypatch.setattr(job_task, 'JobContext', Context)
+    for name in ('bind_async_engine', 'job_actor'):
+        monkeypatch.setattr(job_task, name, lambda *_a: contextlib.nullcontext())
+    monkeypatch.setattr(job_task.job_keys, 'carrying', lambda _key: contextlib.nullcontext())
+    kind: Any = SimpleNamespace(name='library_erasure', soft_limit_s=0.05)
+    claim: Any = SimpleNamespace(
+        job=SimpleNamespace(requested_by_user_key=1),
+        head=SimpleNamespace(project_slug='cars'),
+        api_key=None,
+    )
+
+    ran = asyncio.run(job_task._main(kind, handler, {}, claim, MagicMock()))
+
+    assert ran.how == 'time_limit'
+    assert seen == [('time_limit',)]
+
+
 # --- the daily trash tick --------------------------------------------------------------------------
 
 
@@ -204,6 +259,30 @@ def test_every_tick_of_a_day_asks_for_the_same_expiry_and_erases_no_further_than
     assert first[2]['watermark'] == '2026-01-09T00:00:00+00:00'
 
 
+def test_the_ticks_of_a_day_start_at_most_one_redrive(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A row that can never finish must not add a failed job every tick."""
+    from src.services.erasure import redrive
+
+    @contextlib.asynccontextmanager
+    async def scope(*_args: Any) -> Any:
+        yield object()
+
+    start = AsyncMock(return_value=True)
+    monkeypatch.setattr(redrive, 'async_session_factory', lambda: scope)
+    monkeypatch.setattr(redrive, 'deployment_tx', scope)
+    monkeypatch.setattr(redrive.redrive_repo, 'lock_dead_rows', AsyncMock(return_value=[]))
+    monkeypatch.setattr(redrive.redrive_repo, 'rows_with_work_left', AsyncMock(return_value=[1]))
+    monkeypatch.setattr(redrive, 'start_job_or_busy', start)
+    days = {dt.datetime.now(dt.UTC).date().isoformat()}
+
+    asyncio.run(redrive.tick_project(PROJECT))
+
+    days.add(dt.datetime.now(dt.UTC).date().isoformat())
+    assert start.await_args is not None
+    key = start.await_args.args[2]
+    assert key in {f'library_erasure:redrive:{PROJECT}:{day}' for day in days}
+
+
 # --- finishing what a stopped job left -------------------------------------------------------------
 
 
@@ -232,8 +311,14 @@ def leftover(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(redrive, 'async_session_factory', lambda: scope)
     monkeypatch.setattr(redrive, 'deployment_tx', scope)
     monkeypatch.setattr(redrive.redrive_repo, 'rows_with_work_left', work)
+    seen['zips'] = AsyncMock(return_value=0)
+    monkeypatch.setattr(share_zip, 'delete_files', seen['zips'])
+    seen['appended'] = AsyncMock()
+    monkeypatch.setattr(redrive.repo, 'finish_chunk', seen['appended'])
     seen['held'] = AsyncMock(return_value=set())
     monkeypatch.setattr(redrive.redrive_repo, 'held_again', seen['held'])
+    monkeypatch.setattr(files, 'async_session_factory', lambda: scope)
+    monkeypatch.setattr(files, 'deployment_tx', scope)
     monkeypatch.setattr(redrive.repo, 'job_rows', AsyncMock(return_value=[]))
     monkeypatch.setattr(redrive.copies, 'erase_copies', walk)
     monkeypatch.setattr(redrive.files, 'remove_pending', remove)
@@ -242,7 +327,7 @@ def leftover(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return seen
 
 
-def _left(*, reach_copies: bool, actor: int | None) -> Any:
+def _left(*, reach_copies: bool | None, actor: int | None) -> Any:
     from src.db.repos.erasure_redrive import WorkRow
 
     return WorkRow(_row(f'derived:{IMAGE.hex}'), reach_copies, actor)
@@ -298,7 +383,7 @@ def test_a_photo_added_again_since_the_erasure_keeps_its_files_and_copies(
         kept = tuple(e for e in row.pending_files if e not in cleared)
         return dataclasses.replace(row, pending_files=kept)
 
-    monkeypatch.setattr(redrive, 'clear_in', clear)
+    monkeypatch.setattr(files, 'clear_in', clear)
 
     asyncio.run(redrive.run(JOB, PROJECT, progress=None))
 
@@ -332,203 +417,87 @@ def test_one_row_that_cannot_be_finished_does_not_hold_back_the_others(
     assert done == [second.row.id]
 
 
-# --- database (pending the wave run) ---------------------------------------------------------------
-
-
-@pytest.fixture
-def front(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> MagicMock:
-    client = MagicMock()
-    client.forget_derived = AsyncMock(return_value=1)
-    client.forget_originals = AsyncMock(return_value=1)
-    client.remove_links = AsyncMock(return_value=[])
-    monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
-    monkeypatch.setattr(files, 'build_rooted_store', lambda _roots: MagicMock())
-    monkeypatch.setattr(files, 'storage_root_paths', dict)
-    monkeypatch.setattr(front_outage, 'FRONT_OUTAGE_BUDGET_S', 0.0)
-    return client
-
-
-def _job(pg: Any, project: uuid.UUID) -> uuid.UUID:
-    import psycopg
-
-    job = uuid.uuid4()
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute(
-            'INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by) '
-            "VALUES (%s, %s, 'library_erasure', 'library', 'queued', interval '1 hour', 'test')",
-            (job, project),
-        )
-    return job
-
-
-def _sql(pg: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
-    import psycopg
-
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        cursor = conn.execute(sql, params)
-        return cursor.fetchall() if cursor.description else []
-
-
-def _end(pg: Any, job: uuid.UUID, status: str) -> None:
-    finished = 'now()' if status in ('failed', 'cancelled') else 'NULL'
-    _sql(pg, "UPDATE jobs SET status = 'running' WHERE id = %s", job)
-    _sql(pg, f'UPDATE jobs SET status = %s, finished_at = {finished} WHERE id = %s', status, job)
-
-
-def _redrive_jobs(pg: Any, project: uuid.UUID) -> list[uuid.UUID]:
-    found = _sql(
-        pg,
-        "SELECT id FROM jobs WHERE project_id = %s AND kind = 'library_erasure' "
-        "AND params ->> 'subject' = 'redrive'",
-        project,
-    )
-    return [r[0] for r in found]
-
-
-async def _trash(project: uuid.UUID, keys: list[int]) -> None:
-    from _library_gf_seed import builder_for
-
-    from src.domain.claim_kinds import ClaimKind
-    from src.domain.claim_payloads import Empty
-    from src.services.record import human
-
-    await human.run_gallery_act(
-        project,
-        kind='trash',
-        params={},
-        photo_keys=keys,
-        build_for=builder_for(ClaimKind.TRASHED, Empty()),
-    )
-
-
-def _tick_of(pg: Any, project: uuid.UUID, kind: str) -> Any:
-    return SimpleNamespace(
-        id=project,
-        lock_key=_sql(pg, 'SELECT lock_key FROM projects WHERE id = %s', project)[0][0],
-        record=SimpleNamespace(kind=kind),
-    )
-
-
-@pytest.mark.db
-@pytest.mark.usefixtures('bound_async_engine')
-def test_after_a_failed_erase_the_next_tick_removes_the_files_and_the_copies(
-    pg: Any, front: MagicMock
+def test_copies_nobody_started_as_a_person_are_walked_as_the_system_not_as_the_clicker(
+    leftover: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from _copy_world import add_copy, library_world, slug_of, workspace
-
-    from src.clients.photo_path_errors import PhotoPathRefusedError
-
-    async def seed() -> tuple[uuid.UUID, list[int], list[uuid.UUID]]:
-        library, keys, ids = await library_world(pg, 2)
-        await _trash(library, keys[:1])
-        return library, keys, ids
-
-    library, _keys, ids = asyncio.run(seed())
-    copy_in = workspace(pg, 'van')
-    add_copy(pg, copy_in, ids[0], (slug_of(pg, library), ids[0]))
-    job = _job(pg, library)
-
-    async def scenario() -> None:
-        front.forget_derived.side_effect = PhotoPathRefusedError(
-            'forget-derived', 'store_not_local', 'refused'
-        )
-        ctx = _ctx({'subject': 'trash', 'watermark': dt.datetime.now(dt.UTC).isoformat()})
-        ctx.job_id, ctx.project_id = job, library
-        with pytest.raises(PhotoPathRefusedError):
-            await runner.run(ctx)
-        _end(pg, job, 'failed')
-        front.forget_derived.side_effect = None
-        async with asyncio.timeout(TIMEOUT_S):
-            # the library's tick finishes its rows; the copy's row is its own project's
-            for project, kind in ((library, 'library'), (copy_in, 'workspace')):
-                await library_trash.expire_one(_tick_of(pg, project, kind))
-                (again,) = _redrive_jobs(pg, project)
-                redo = _ctx({'subject': 'redrive'})
-                redo.job_id, redo.project_id = again, project
-                await runner.run(redo)
-
-    asyncio.run(scenario())
-
-    assert _sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', copy_in) == [(0,)]
-    left = _sql(
-        pg,
-        'SELECT state, pending_files FROM erasure_jobs WHERE project_id = ANY(%s) ORDER BY state',
-        [library, copy_in],
-    )
-    assert [r for r in left if r[1]] == [], 'no row holds files any more'
-    assert _sql(pg, 'SELECT state FROM erasure_jobs WHERE job_id = %s', job) != []
-    assert {r[0] for r in left} <= {'failed', 'done'}
-    sent = [i for c in front.forget_derived.await_args_list if len(c.args) > 1 for i in c.args[1]]
-    assert ids[0].hex in sent
-    assert _sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', library) == [(1,)], (
-        'the photo that was never trashed stays'
-    )
-
-
-@pytest.mark.db
-@pytest.mark.usefixtures('bound_async_engine')
-def test_a_forget_that_fails_is_marked_failed_and_the_person_can_be_forgotten_again(
-    pg: Any, monkeypatch: pytest.MonkeyPatch, front: MagicMock
-) -> None:
-    from db._library_people_seed import look, new_people_world, put_faces
-
-    from src.db.repos import person_faces
-    from src.db.session import async_session_factory, project_tx
-
-    w = new_people_world(pg)
-    ada = w.person()
-    for face in put_faces(w, [(look(0), 1)]):
-        w.assign(face, ada)
-    w.fold([r[0] for r in w.sql('SELECT face_key FROM faces')])
-    job = _job(pg, w.project)
-
-    async def scenario() -> set[int]:
-        monkeypatch.setattr(runner, '_person_chunk', AsyncMock(side_effect=OSError('disk')))
-        ctx = _ctx({'subject': 'person', 'person_entity_id': 'unused'})
-        ctx.job_id, ctx.project_id = job, w.project
-        monkeypatch.setattr(runner, '_person_key', AsyncMock(return_value=ada))
-        with pytest.raises(OSError, match='disk'):
-            await runner.run(ctx)
-        async with async_session_factory()() as session, project_tx(session, w.project):
-            return await person_faces.persons_under_forget(session, w.project)
-
-    with w.bound():
-        busy = asyncio.run(scenario())
-
-    assert busy == set()
-    assert _sql(pg, 'SELECT state FROM erasure_jobs WHERE job_id = %s', job) == [('failed',)]
-
-
-@pytest.mark.db
-@pytest.mark.usefixtures('bound_async_engine')
-@pytest.mark.parametrize('status', ['running', 'interrupted', 'paused'])
-def test_a_tick_leaves_the_row_of_a_live_or_resumable_job_alone(
-    pg: Any, front: MagicMock, status: str
-) -> None:
-    from _library_gf_seed import library_project
-
     from src.services.erasure import redrive
 
-    project = library_project(pg, 'live-job')
-    job = _job(pg, project)
-    _sql(pg, "UPDATE jobs SET status = 'running' WHERE id = %s", job)
-    if status != 'running':
-        _sql(pg, 'UPDATE jobs SET status = %s WHERE id = %s', status, job)
+    leftover['rows'] = [_left(reach_copies=True, actor=None)]
+    seen: list[str | None] = []
 
-    async def scenario() -> None:
-        await runner.open_row(job, project, 'photo')
-        _sql(
-            pg,
-            'UPDATE erasure_jobs SET pending_files = %s WHERE job_id = %s',
-            [f'derived:{IMAGE.hex}'],
-            job,
-        )
-        await redrive.tick_project(project)
+    async def walk(*_args: Any) -> None:
+        actor = current_actor()
+        seen.append(None if actor is None else actor.kind)
 
-    asyncio.run(scenario())
+    monkeypatch.setattr(redrive.copies, 'erase_copies', walk)
 
-    assert _sql(pg, 'SELECT state, pending_files FROM erasure_jobs WHERE job_id = %s', job) == [
-        ('running', [f'derived:{IMAGE.hex}'])
-    ]
-    assert _redrive_jobs(pg, project) == []
-    front.forget_derived.assert_not_awaited()
+    async def retried_by_a_person() -> None:
+        with bind_user_actor(42):
+            await redrive.run(JOB, PROJECT, progress=None)
+
+    asyncio.run(retried_by_a_person())
+
+    assert seen == ['system']
+
+
+def test_a_row_with_an_unknown_reach_keeps_the_record_of_its_photos_and_reaches_nothing(
+    leftover: dict[str, Any], caplog: pytest.LogCaptureFixture
+) -> None:
+    """A row from before the upgrade whose job is gone: the ids are the only trace of its copies."""
+    from src.services.erasure import redrive
+
+    other = uuid.UUID(int=2)
+    work = _left(reach_copies=None, actor=None)
+    row = _row(f'derived:{IMAGE.hex}', f'derived:{other.hex}')
+    leftover['rows'] = [dataclasses.replace(work, row=row)]
+
+    asyncio.run(redrive.run(JOB, PROJECT, progress=None))
+
+    assert [s[0] for s in leftover['steps']] == ['files'], 'no copy is looked for'
+    appended = leftover['appended'].await_args.args
+    assert appended[2] == row.id
+    assert appended[4] == [f'unwalked:{IMAGE.hex}', f'unwalked:{other.hex}']
+    assert appended[3] == {'copies_not_walked': 2}
+    assert 'photos=2' in caplog.text
+
+
+def test_a_recorded_photo_is_no_file_to_remove() -> None:
+    split = files.split_entries([f'unwalked:{IMAGE.hex}'], PROJECT_KEY)
+
+    assert split == files.Pending()
+
+
+def test_the_librarys_share_zips_go_even_when_a_row_fails(
+    leftover: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.erasure import redrive
+
+    leftover['rows'] = [_left(reach_copies=False, actor=None)]
+    monkeypatch.setattr(redrive.files, 'remove_pending', AsyncMock(side_effect=OSError('stuck')))
+
+    with pytest.raises(OSError, match='stuck'):
+        asyncio.run(redrive.run(JOB, PROJECT, progress=None))
+
+    leftover['zips'].assert_awaited_once_with(PROJECT, PROJECT_KEY)
+
+
+def test_a_disabled_persons_row_fails_the_job_saying_why(
+    leftover: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.erasure import redrive
+
+    class RefusedError(Exception):
+        sqlstate = '42501'
+        diag = SimpleNamespace(message_primary='user_not_active')
+
+    leftover['rows'] = [_left(reach_copies=True, actor=42)]
+    monkeypatch.setattr(
+        redrive.copies,
+        'erase_copies',
+        AsyncMock(side_effect=DBAPIError('SELECT op_bind_scope()', {}, RefusedError())),
+    )
+
+    with pytest.raises(JobFailedError, match='person who asked for it') as failed:
+        asyncio.run(redrive.run(JOB, PROJECT, progress=None))
+
+    assert failed.value.code == 'user_not_active'

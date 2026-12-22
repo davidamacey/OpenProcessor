@@ -11,7 +11,8 @@ index ``ix_erasure_jobs_work_left`` holds the rows with work left.
 
 Rows that have work left now take both values from their job. Only a photo erasure of a library by the
 trash or photo subject reaches copies; an import undo, a path repair and a clip removal do not. A row
-whose job is gone keeps ``reach_copies`` false, so nothing of another project is removed for it.
+of a library's photos whose job is gone takes ``reach_copies`` NULL (not known): nothing of another project is
+removed for it, and the sweep keeps the ids of its photos.
 
 Official documentation read: PostgreSQL 18 ALTER TABLE (``ADD COLUMN`` with a stable default is stored
 once; https://www.postgresql.org/docs/18/sql-altertable.html), partial indexes
@@ -49,12 +50,21 @@ WHERE j.id = e.job_id AND p.id = e.project_id
   AND (e.state = 'running' OR cardinality(e.pending_files) > 0)
 """
 )
+UNKNOWN_REACH: Final = sa.text(
+    """
+UPDATE erasure_jobs e SET reach_copies = NULL
+FROM projects p
+WHERE p.id = e.project_id AND p.kind = 'library' AND e.subject_kind = 'photo'
+  AND (e.state = 'running' OR cardinality(e.pending_files) > 0)
+  AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = e.job_id)
+"""
+)
 
 
 def upgrade() -> None:
     op.add_column(
         'erasure_jobs',
-        sa.Column('reach_copies', sa.Boolean(), nullable=False, server_default=sa.text('false')),
+        sa.Column('reach_copies', sa.Boolean(), nullable=True, server_default=sa.text('false')),
     )
     op.execute(
         'ALTER TABLE erasure_jobs ADD COLUMN actor_user_key bigint NULL DEFAULT op_scope_user()'
@@ -67,6 +77,7 @@ def upgrade() -> None:
         ['user_key'],
     )
     op.execute(BACKFILL)
+    op.execute(UNKNOWN_REACH)
     op.create_index(
         INDEX, 'erasure_jobs', ['project_id', 'job_id'], postgresql_where=sa.text(WORK_LEFT)
     )

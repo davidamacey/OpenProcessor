@@ -81,3 +81,15 @@ async def test_what_the_project_holds_again_is_probed_by_index(library) -> None:
         project,
     )
     check(conn, st, project, never_scanned=('photos', 'storage_tree_links'), count=1)
+
+
+async def test_the_upload_files_step_locks_the_project_and_finds_live_writers_by_index(
+    library,
+) -> None:
+    conn, project = library
+    st = await captured(
+        lambda s: erasure_redrive.lock_without_file_writers(
+            s, project, ('combine', 'dataset_import')
+        )
+    )
+    check(conn, st, project, never_scanned=('jobs',), count=2)

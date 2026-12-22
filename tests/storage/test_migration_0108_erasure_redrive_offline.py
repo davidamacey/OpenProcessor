@@ -40,7 +40,9 @@ def test_the_revision_follows_0107() -> None:
 
 def test_the_upgrade_adds_the_columns_the_index_and_fills_the_rows_with_work_left() -> None:
     up = _render('upgrade')
-    assert 'ALTER TABLE erasure_jobs ADD COLUMN reach_copies BOOLEAN DEFAULT false NOT NULL' in up
+    assert 'ALTER TABLE erasure_jobs ADD COLUMN reach_copies BOOLEAN DEFAULT false;' in up
+    assert 'SET reach_copies = NULL' in up
+    assert 'NOT EXISTS (SELECT 1 FROM jobs j WHERE j.id = e.job_id)' in up
     assert (
         'ALTER TABLE erasure_jobs ADD COLUMN actor_user_key bigint NULL DEFAULT op_scope_user()'
         in up

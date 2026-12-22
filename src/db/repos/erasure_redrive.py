@@ -1,9 +1,11 @@
-"""The statements that finish an erasure its job left (``services/erasure/redrive.py``).
+"""The statements that finish an erasure its job left (``services/erasure/redrive.py``, and
+``files.drop_held_again`` for a resumed job).
 
 A row is *dead* when it is still ``running`` and its job can no longer move (terminal, or gone: the
 reaper and a hard kill bypass the handler). A row has *work left* when it holds files to remove and no
 job can still remove them. A row whose job is live, paused or interrupted (resumable) is neither.
-``transcript:`` entries are the transcript sweep's (``video_transcripts.pending_rows``), not ours.
+``transcript:`` entries are the transcript sweep's (``video_transcripts.pending_rows``), not ours, and an
+``unwalked:`` entry is a record with no file.
 
 Every function takes the caller's deployment-wide session and never commits: a row of a project can name
 a job of another one (a copy's erasure), which a project's own scope cannot see. The rows are found by
@@ -42,7 +44,8 @@ class WorkRow:
     """A row with files left, how far its erasure reached and who it acted as."""
 
     row: JobRow
-    reach_copies: bool
+    reach_copies: bool | None
+    """``None``: from before the upgrade, with no job left to say."""
     actor_user_key: int | None
 
 
@@ -64,7 +67,8 @@ _WORK_LEFT: Final = text(
     f"""SELECT e.id, e.project_id, e.state, e.counts, e.pending_files, e.reach_copies, e.actor_user_key
 FROM erasure_jobs e LEFT JOIN jobs j ON j.id = e.job_id
 WHERE e.project_id = :p AND cardinality(e.pending_files) > 0 AND e.state <> 'running'
-  AND EXISTS (SELECT 1 FROM unnest(e.pending_files) AS f WHERE f NOT LIKE 'transcript:%')
+  AND EXISTS (SELECT 1 FROM unnest(e.pending_files) AS f
+              WHERE f NOT LIKE 'transcript:%' AND f NOT LIKE 'unwalked:%')
   AND {_JOB_ENDED}
 ORDER BY e.created_at, e.id LIMIT :n"""  # nosec B608  a constant of this module
 ).bindparams(bindparam('terminal', type_=ARRAY(Text())))
@@ -110,6 +114,27 @@ async def held_again(
         'links': list(links),
     }
     return {(r.kind, r.value) for r in await session.execute(_HELD_AGAIN, params)}
+
+
+# The project's row FOR UPDATE: an insert into ``jobs`` takes FOR KEY SHARE on it through the foreign key,
+# so none is added to the project before this transaction ends. Two statements: the second one's snapshot
+# is taken after the lock (https://www.postgresql.org/docs/18/explicit-locking.html#LOCKING-ROWS).
+_LOCK_PROJECT: Final = text('SELECT id FROM projects WHERE id = :p FOR UPDATE')
+_LIVE_JOB: Final = text(
+    """SELECT 1 FROM jobs WHERE project_id = :p AND kind = ANY(:kinds) AND status <> ALL(:terminal)
+LIMIT 1"""
+).bindparams(bindparam('kinds', type_=ARRAY(Text())), bindparam('terminal', type_=ARRAY(Text())))
+
+
+async def lock_without_file_writers(
+    session: AsyncSession, project_id: uuid.UUID, kinds: Sequence[str]
+) -> bool:
+    """Lock the project against new jobs to the end of the transaction and say whether no job of
+    ``kinds`` is live in it. False too when the project's row cannot be locked."""
+    if (await session.execute(_LOCK_PROJECT, {'p': project_id})).first() is None:
+        return False
+    params = {'p': project_id, 'kinds': list(kinds), 'terminal': sorted(js.TERMINAL)}
+    return (await session.execute(_LIVE_JOB, params)).first() is None
 
 
 def _dead(rows: Any) -> list[DeadRow]:

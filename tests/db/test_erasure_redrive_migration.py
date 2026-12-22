@@ -70,7 +70,7 @@ def test_only_a_librarys_trash_and_photo_erasures_take_a_reach_over_copies(pg: P
             (library, 'library_erasure', 'person', 'person', False),
             (workspace, 'library_erasure', 'trash', 'photo', False),
         ]
-        wanted = {}
+        wanted: dict[int, bool | None] = {}
         for project, kind, subject, subject_kind, reaches in cases:
             job = _job(conn, project, kind, subject)
             added = conn.execute(
@@ -80,11 +80,18 @@ def test_only_a_librarys_trash_and_photo_erasures_take_a_reach_over_copies(pg: P
             ).fetchone()
             assert added is not None
             wanted[added[0]] = reaches
+        gone = conn.execute(
+            'INSERT INTO erasure_jobs (project_id, subject_kind, state, pending_files) '
+            "VALUES (%s, 'photo', 'failed', ARRAY['derived:a']) RETURNING id",
+            (library,),
+        ).fetchone()
+        assert gone is not None
+        wanted[gone[0]] = None  # no job is left to say how far it reached
 
     _move(pg, 'head', down=False)
     assert _added(pg) == (ADDED, True)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        found: dict[int, bool] = dict(
+        found: dict[int, bool | None] = dict(
             conn.execute('SELECT id, reach_copies FROM erasure_jobs').fetchall()
         )
     assert found == wanted

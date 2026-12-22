@@ -7,13 +7,16 @@ trash tick settles the rows of ended jobs too (:func:`tick_project`) and, while 
 starts job ``library_erasure`` with subject ``redrive`` (:func:`run`), which runs on a worker that may
 write the store. That job erases nothing the stopped job had not erased: it removes the pending files
 and, only for a row whose erasure reached copies, the copies of the photos already erased, acting as the
-person the row names. A photo the project holds again (added anew since) keeps its files and its
-copies: those entries are dropped, never acted on.
+person the row names (the system for a row of no person). A photo the project holds again (added anew
+since) keeps its files and its copies (``files.drop_held_again``). A row from before an upgrade whose job
+is gone has no recorded reach: no copy is removed for it, and its photos' ids stay on it as
+``unwalked:`` entries. The tick starts at most one job a day for a project; it skips paused and
+archived projects, whose files wait until they are resumed.
 """
 
 from __future__ import annotations
 
-import contextlib
+import dataclasses
 import datetime as dt
 import logging
 import socket
@@ -24,11 +27,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import erasure as repo, erasure_redrive as redrive_repo, privacy_purges
-from src.db.session import async_session_factory, bind_user_actor, deployment_tx
-from src.domain.sidecar_tags import SIDECARS_DIR, SOURCE_PREFIX, XMP_SUFFIX
+from src.db.session import (
+    actor_refusal,
+    async_session_factory,
+    bind_user_actor,
+    deployment_tx,
+    system_actor,
+)
+from src.domain.job_failure import JobFailedError
 from src.services.erasure import copies, files, runner
-from src.services.erasure.pending import clear_in
 from src.services.periodic.runner import start_job_or_busy
+from src.services.sharing import share_zip
 
 
 if TYPE_CHECKING:
@@ -51,6 +60,11 @@ _ROW_ERRORS = (
     LookupError,
     SQLAlchemyError,
     RequestRejectedError,
+)
+_SYSTEM_REASON = 'finish an erasure that no person started'
+_REFUSED = (
+    'An erasure could not be finished: the person who asked for it is not an active account '
+    'or no longer a member of the project.'
 )
 _REASON = (
     'the erasure runner finishes what a stopped erasure left, copies in other projects included'
@@ -104,77 +118,50 @@ async def settle_job_logged(job_id: uuid.UUID) -> None:
 
 async def tick_project(project_id: uuid.UUID) -> None:
     """Settle the project's dead rows and, when a row still holds files, start the job that removes
-    them. One start per hour; a live erasure of the project leaves it for the next tick."""
+    them. One start a day, so a row that can never be finished fails one job a day; a live erasure of
+    the project leaves it for the next tick."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         await _settle(session, await redrive_repo.lock_dead_rows(session, project_id))
         left = await redrive_repo.rows_with_work_left(session, project_id, 1)
     if left:
-        hour = dt.datetime.now(dt.UTC).strftime('%Y-%m-%dT%H')
+        day = dt.datetime.now(dt.UTC).date().isoformat()
         await start_job_or_busy(
-            project_id, KIND, f'{KIND}:redrive:{project_id}:{hour}', params={'subject': 'redrive'}
+            project_id, KIND, f'{KIND}:redrive:{project_id}:{day}', params={'subject': 'redrive'}
         )
 
 
-def _sidecar_source(path: str) -> str:
-    """The key of the photo a ``sidecar:`` entry was made from (the reverse of ``sidecar_relative``)."""
-    return SOURCE_PREFIX + path.removeprefix(f'{SIDECARS_DIR}/').removesuffix(XMP_SUFFIX)
-
-
-async def _drop_held_again(project: ProjectRow, row: JobRow) -> JobRow:
-    """The row without the entries that name something the project holds again, cleared with nothing
-    removed: the sweep runs long after the erasure, and a photo added anew since is not the erased one.
-    ``original:`` entries are counted under their own lock at the file step, ``face:`` crops belong to
-    photos that stayed, and a ``transcript:`` id is never used twice."""
+async def _record_unwalked(project: ProjectRow, row: JobRow) -> JobRow:
+    """Before the files of a row with no recorded reach go: keep, as ``unwalked:`` entries, the ids
+    its ``derived:`` entries name, the only trace of which photos may have copies elsewhere."""
     pending = files.split_entries(row.pending_files, project.lock_key)
-    named: dict[str, tuple[str, str]] = {}
-    for entry, image in (*pending.derived.items(), *pending.outbound.items()):
-        named[entry] = ('image', image)
-    for entry, key in pending.uploads.items():
-        named[entry] = ('key', key)
-    for entry, path in pending.sidecars.items():
-        named[entry] = ('key', _sidecar_source(path))
-    for entry, path in pending.links.items():
-        named[entry] = ('link', path)
-    for entry, path in pending.raw_previews.items():
-        named[entry] = ('sha', path.rsplit('/', 1)[-1].removesuffix('.jpg'))
-    wanted = set(named.values())
-    wanted |= {('key', key) for key, _ in pending.quarantines.values()}
-    wanted |= {('sha', sha) for _, sha in pending.quarantines.values()}
-    by_kind: dict[str, list[str]] = {'image': [], 'key': [], 'sha': [], 'link': []}
-    for kind, value in sorted(wanted):
-        by_kind[kind].append(value)
+    recorded = [f'{files.UNWALKED}:{image}' for image in sorted(set(pending.derived.values()))]
+    new = [entry for entry in recorded if entry not in row.pending_files]
+    if not new:
+        return row
+    counts = runner.added(row.counts, copies_not_walked=len(new))
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        held = await redrive_repo.held_again(
-            session,
-            project.id,
-            images=[uuid.UUID(v) for v in by_kind['image']],
-            keys=by_kind['key'],
-            shas=[bytes.fromhex(v) for v in by_kind['sha']],
-            links=by_kind['link'],
-        )
-    drop = [e for e, name in named.items() if name in held]
-    drop += [
-        e
-        for e, (key, sha) in pending.quarantines.items()
-        if ('key', key) in held or ('sha', sha) in held
-    ]
-    return await clear_in(project.id, row, drop, 0) if drop else row
+        await repo.finish_chunk(session, project.id, row.id, counts, new)
+    logger.warning('erasure_copies_not_walked row=%s photos=%d', row.id, len(new))
+    return dataclasses.replace(row, counts=counts, pending_files=(*row.pending_files, *new))
 
 
 async def _finish_row(job_id: uuid.UUID, project: ProjectRow, work: redrive_repo.WorkRow) -> None:
     """The copies of the row's erased photos first (while its ``derived:`` entries still name them),
     as the person the row names, then its files."""
-    row = await _drop_held_again(project, work.row)
+    row = work.row
+    if work.reach_copies is None:
+        row = await _record_unwalked(project, row)
+    row = await files.drop_held_again(project, row)
     if work.reach_copies:
         ids = copies.pending_image_ids(row.pending_files)
         actor = (
-            contextlib.nullcontext()
+            system_actor(_SYSTEM_REASON)
             if work.actor_user_key is None
             else bind_user_actor(work.actor_user_key)
         )
         with actor:
             await copies.erase_copies(job_id, project, ids, runner.erase_copy_chunk)
-    await files.remove_pending(project, row)
+    await files.remove_pending(project, row, keep_held=True)
 
 
 async def run(
@@ -199,7 +186,10 @@ async def run(
             failure = failure or exc
         if progress is not None:
             await progress(done, len(rows), 'erasures')
+    await share_zip.delete_files(project.id, project.lock_key)  # a zip may hold an erased photo
     if failure is not None:
+        if code := actor_refusal(failure):
+            raise JobFailedError(code, _REFUSED) from failure
         raise failure
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         opened = await repo.job_rows(session, job_id)

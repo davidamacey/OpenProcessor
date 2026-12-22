@@ -328,6 +328,22 @@ with its files and labels, and only loses the link that names the erased library
 training set is not missing an image and no count of missing images is needed. The same answer is in the
 `kept_for_models` field of the dry run and of the finished job.
 
+## An erasure that stops
+
+The rows of an erased photo are deleted first; its copies in other projects and its files follow. A job that
+stops in between is shown as failed, and the daily trash tick finishes what it left, with at most one such job
+a day for each project. It reaches no further than the erasure did and acts as the person who asked. A photo
+you added again in the meantime keeps its files and copies, and a file that any library still holds is not
+moved into quarantine.
+
+- **Paused and archived projects are not swept.** What an erasure left there stays on disk until the project is
+  resumed, or deleted.
+- Files in a project's uploads folder wait while a combine or a dataset import of that project is queued,
+  running, paused or interrupted.
+- **After an upgrade from 0.7.0**, the first tick finishes what stopped erasures left, which includes deleting
+  their photos' old copies in other projects. Where the record of the job itself is gone, no copy in another
+  project is removed: the log says for how many photos, and their ids stay on the erasure's row.
+
 ## Quarantine
 
 When you empty a library's trash, the photos you threw away leave the library, and the files they were read

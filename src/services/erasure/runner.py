@@ -36,6 +36,7 @@ import logging
 import socket
 import uuid
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
@@ -75,7 +76,7 @@ from src.services.jobs.service import start_job
 from src.services.library.settings import read_values
 from src.services.privacy_audit import record_purge
 from src.services.sharing import share_zip
-from src.tasks.runtime.context import JobResult
+from src.tasks.runtime.context import TIME_LIMIT_CANCEL, JobResult
 
 
 if TYPE_CHECKING:
@@ -426,7 +427,7 @@ async def erase_copy_chunk(
 ) -> repo.JobRow:
     """A copy project's chunk and file steps: its pending files first, then ``keys`` (none: only the
     pending files), with the copy project's own job row and guard."""
-    row = await files.remove_pending(project, row)
+    row = await files.remove_pending(project, row, keep_held=True)
     if keys:
         row, _ = await _photo_chunk(project, row, PhotoKeys(keys), after_lock)
         row = await files.remove_pending(project, row)
@@ -434,7 +435,12 @@ async def erase_copy_chunk(
 
 
 async def _settle(
-    job_id: uuid.UUID, project: ProjectRow, row: repo.JobRow, *, reach_copies: bool
+    job_id: uuid.UUID,
+    project: ProjectRow,
+    row: repo.JobRow,
+    *,
+    reach_copies: bool,
+    keep_held: bool,
 ) -> repo.JobRow:
     """The files of a library chunk's photos go last. Their copies in other projects go first, found
     from the pending ``derived:`` entries: the photos are already deleted, so nothing can restore one
@@ -442,7 +448,7 @@ async def _settle(
     if reach_copies:
         ids = copies.pending_image_ids(row.pending_files)
         await copies.erase_copies(job_id, project, ids, erase_copy_chunk)
-    return await files.remove_pending(project, row)
+    return await files.remove_pending(project, row, keep_held=keep_held)
 
 
 async def erase_photos(
@@ -463,17 +469,21 @@ async def erase_photos(
     if row.state == repo.RUNNING:
         if reach_copies:
             await copies.finish_pending(job_id, project_id, erase_copy_chunk)
-        row = await _settle(job_id, project, row, reach_copies=reach_copies)
+        left = bool(row.pending_files)  # an earlier attempt's: what is held now stays
+        if left:
+            row = await files.drop_held_again(project, row)
+        settle = partial(_settle, job_id, project, reach_copies=reach_copies, keep_held=left)
+        row = await settle(row)
         if isinstance(subject, TrashedBefore) and reach_copies:
             row = await media.erase_track_chunks(project, row, subject.watermark)
         more = True
         while more:
             row, more = await _photo_chunk(project, row, subject)
-            row = await _settle(job_id, project, row, reach_copies=reach_copies)
+            row = await settle(row)
             if progress is not None:
                 total = None if keys is None else len(keys)
                 await progress(row.counts.get('photos', 0), total, 'photos')
-        await files.remove_pending(project, row, with_transcripts=True)
+        await files.remove_pending(project, row, with_transcripts=True, keep_held=left)
         await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
         await share_zip.delete_files(project.id, project.lock_key)
@@ -792,13 +802,22 @@ async def run(ctx: JobContext) -> dict[str, Any]:
         return await _run_subject(ctx, ctx.project_id)
     except ErasureParamsError:
         raise  # refused before a row was opened
-    except Exception:
-        # A lost lease means another attempt resumes from these rows: they are not ours to settle.
-        if not ctx.lost():
-            from src.services.erasure import redrive
-
-            await redrive.settle_job_logged(ctx.job_id)
+    except asyncio.CancelledError as cancelled:
+        # The time limit ends the job; any other cancel (a shutdown) interrupts it, and it resumes.
+        if TIME_LIMIT_CANCEL in cancelled.args:
+            await _settle_failed(ctx)
         raise
+    except Exception:
+        await _settle_failed(ctx)
+        raise
+
+
+async def _settle_failed(ctx: JobContext) -> None:
+    """A lost lease means another attempt resumes from these rows: they are not ours to settle."""
+    if not ctx.lost():
+        from src.services.erasure import redrive
+
+        await redrive.settle_job_logged(ctx.job_id)
 
 
 async def _run_subject(ctx: JobContext, project_id: uuid.UUID) -> dict[str, Any]:

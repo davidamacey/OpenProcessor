@@ -208,5 +208,5 @@ class ErasureJob(Base):
     finished_at: Mapped[dt.datetime | None]
     pending_files: Mapped[list[str]] = mapped_column(ARRAY(Text()), server_default=EMPTY_ARRAY)
     # revision 0108: what the erasure reached and who asked, so that finishing it reaches no further
-    reach_copies: Mapped[bool] = mapped_column(server_default=text('false'))
+    reach_copies: Mapped[bool | None] = mapped_column(server_default=text('false'))
     actor_user_key: Mapped[int | None] = user_key_column()
