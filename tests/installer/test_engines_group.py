@@ -177,7 +177,7 @@ def _group_script(tmp_path: Path, group: str, env: str = '', build_rc: int = 0) 
         f'{"export " + env + ";" if env else ""} '
         f'dc() {{ echo "dc $*" >> "{tmp_path}/calls"; '
         f'case "$*" in *engines\\ needed*) printf \'{_LISTED}\';; '
-        f'*build_engines*) cat > "{tmp_path}/stdin"; return {build_rc};; esac; }}; '
+        f'*build_engines*) cat >> "{tmp_path}/stdin"; return {build_rc};; esac; }}; '
         f'model_setup_run_groups core {group}; echo "rc=$?"'
     )
 
@@ -213,8 +213,10 @@ def test_a_single_group_install_builds_no_engine_under_the_rust_executor(
 
 def test_the_engines_group_run_alone_builds_everything_once(bash, tmp_path: Path) -> None:
     bash(_group_script(tmp_path, 'engines'))
-    assert (tmp_path / 'calls').read_text().count('build_engines.py') == 1
-    assert len((tmp_path / 'stdin').read_text().splitlines()) == 3
+    # one builder run per model, and every listed engine handed to the builder exactly once
+    assert (tmp_path / 'calls').read_text().count('build_engines.py') == 2
+    built = sorted((tmp_path / 'stdin').read_text().splitlines())
+    assert built == sorted(_LISTED.replace('\\n', '\n').splitlines())
 
 
 def test_a_failed_engine_build_of_a_single_group_fails_the_install(bash, tmp_path: Path) -> None:

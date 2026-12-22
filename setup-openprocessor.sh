@@ -136,8 +136,61 @@ __op_define() {
     log_error() { echo "[ERROR] $*" >&2; }
     log_success() { echo "[OK] $*"; }
     log_step() {
+        _op_step_close
         echo ""
         echo "=== $* ==="
+        _OP_STEP="$*"
+        _OP_STEP_RESULT=ok
+        op_now_us _OP_STEP_T0
+        # A dry run of adopt, rollback or uninstall works on the real folder, and writes nothing there.
+        if [[ -z "$_OP_TIMINGS_FILE" && -d "${OP_DIR:-}/.install" ]] \
+            && [[ "${OP_DRY_RUN:-0}" != 1 || "$OP_DIR" != "${OP_REAL_DIR:-}" ]]; then
+            local stamp
+            TZ=UTC0 printf -v stamp '%(%Y%m%dT%H%M%S)T' "$((_OP_STEP_T0 / 1000000))"
+            _OP_TIMINGS_FILE="${OP_DIR}/.install/timings-${stamp}.${_OP_STEP_T0: -6}Z.tsv"
+        fi
+    }
+
+    # --- Step timings: one row (step, start_utc, seconds, result) per `=== step ===`, and one per model step
+    # and engine (scripts/lib/model_setup.sh), appended to .install/timings-<start>.tsv. Builtins only.
+    _OP_STEP="" _OP_STEP_T0="" _OP_STEP_RESULT=ok _OP_TIMINGS_FILE=""
+
+    # op_now_us VAR -- the time now in microseconds (EPOCHREALTIME's decimal mark follows the locale)
+    op_now_us() {
+        local t="${EPOCHREALTIME:-$(date +%s).000000}" # bash before 5: whole seconds
+        printf -v "$1" '%s' "${t//[!0-9]/}"
+    }
+
+    # op_timing_row NAME START_US RESULT
+    op_timing_row() {
+        [[ -n "$_OP_TIMINGS_FILE" ]] || return 0
+        local now took start
+        op_now_us now
+        took=$((now - $2))
+        TZ=UTC0 printf -v start '%(%Y-%m-%dT%H:%M:%SZ)T' "$(($2 / 1000000))"
+        (
+            umask 077
+            printf '%s\t%s\t%d.%d\t%s\n' "$1" "$start" "$((took / 1000000))" "$((took % 1000000 / 100000))" "$3" \
+                >> "$_OP_TIMINGS_FILE"
+        )
+    }
+
+    _op_step_close() {
+        [[ -n "$_OP_STEP" ]] || return 0
+        op_timing_row "$_OP_STEP" "$_OP_STEP_T0" "$_OP_STEP_RESULT"
+        _OP_STEP=""
+    }
+
+    # The table of this run's timings, slowest first.
+    _op_print_timings() {
+        _op_step_close
+        [[ -s "$_OP_TIMINGS_FILE" ]] || return 0
+        local name start secs result
+        echo ""
+        echo "  Step timings, slowest first (${OP_REAL_DIR}/.install/${_OP_TIMINGS_FILE##*/}):"
+        while IFS=$'\t' read -r name start secs result; do
+            printf '  %9ss  %s  %s\n' "$secs" "$result" "$name"
+        done < <(LC_ALL=C sort -t $'\t' -k3,3nr "$_OP_TIMINGS_FILE")
     }
 
     die() {
@@ -562,6 +615,8 @@ __op_define() {
 
     _op_cleanup() {
         local rc=$?
+        ((rc == 0)) || _OP_STEP_RESULT=failed
+        _op_step_close
         [[ -n "${_OP_BOOT_TMP:-}" ]] && rm -rf -- "$_OP_BOOT_TMP"
         [[ -n "${_OP_SCRATCH:-}" ]] && rm -rf -- "$_OP_SCRATCH"
         ((rc != 0)) && [[ -n "${_OP_UNDO_DIR:-}" ]] && undo_changed_install
@@ -3487,6 +3542,7 @@ sys.exit(1)
         fi
         if ((${#fails[@]} > 0)); then
             HEALTH_RESULT="failed"
+            _OP_STEP_RESULT=failed
             for m in "${fails[@]}"; do log_error "health: ${m}"; done
             return 1
         fi
@@ -5436,6 +5492,7 @@ EOF
             HEALTH_RESULT="not-started"
             state_write
             print_summary "$(_health_host)"
+            _op_print_timings
             return 0
         fi
 
@@ -5522,6 +5579,7 @@ EOF
             state_write
         fi
         print_summary "$(_health_host)"
+        _op_print_timings
         if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
             print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
         fi
