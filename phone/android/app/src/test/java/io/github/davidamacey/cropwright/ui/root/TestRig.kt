@@ -108,6 +108,7 @@ class FakeDirectory : DirectoryInterface {
 
   /** How often the phone asked to end the key it holds. */
   var revokes = 0
+  var onRevoke: suspend () -> Unit = {}
   var heldCredential: String? = null
   var preview: Result<PairingPreview> = Result.success(PAIRING_PREVIEW)
   var claim: Result<Unit> = Result.success(Unit)
@@ -168,6 +169,7 @@ class FakeDirectory : DirectoryInterface {
 
   override suspend fun revokeOwnKey(cancel: CancelToken) {
     revokes += 1
+    onRevoke()
     revoke.getOrThrow()
     keyEnded = true
   }
