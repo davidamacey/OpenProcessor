@@ -221,6 +221,12 @@ def test_a_label_without_a_machine_confidence_serves_null(source: str) -> None:
     assert (wired['class_confidence'], wired['class_confidence_source']) == (None, None)
 
 
+def test_an_object_with_no_confidence_serves_null_and_not_zero() -> None:
+    """A person's or an import's class has none; its tile read "0%" beside a checked label."""
+    assert _wire(class_id=3, class_source='human', class_confidence=None)['confidence'] is None
+    assert _wire(class_id=3, class_source='model', class_confidence=0.0)['confidence'] == 0.0
+
+
 def test_an_unknown_or_missing_vlm_category_is_null_not_a_guess() -> None:
     for category in ('certain', None):
         wired = _wire(class_id=3, class_source='vlm', vlm_confidence=category, class_confidence=0.9)
