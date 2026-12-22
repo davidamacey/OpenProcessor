@@ -119,7 +119,7 @@ def test_models_that_cannot_load_fail_at_once_and_say_why(tmp_path: Path) -> Non
     assert 'fetches=1 ' in out
     assert 'pe_image_encoder' in out
     assert 'no model.plan' in out
-    assert 'models install' in out
+    assert './openprocessor models repair' in out
 
 
 def test_one_model_still_loading_keeps_the_wait_going_past_a_broken_one(tmp_path: Path) -> None:
@@ -141,6 +141,64 @@ def test_a_body_without_a_model_list_keeps_waiting(tmp_path: Path) -> None:
     )
     assert done.returncode == 2, done.stdout + done.stderr
     assert 'waiting for the frame engine' in done.stdout
+
+
+def test_a_model_that_failed_to_load_ends_the_wait_naming_it_and_the_repair(tmp_path: Path) -> None:
+    broken = _body([('pe_crop_encoder', 'UNAVAILABLE', 'load failed: out of memory')])
+    done = _wait(tmp_path, [('503', broken)], seconds=3600)
+    assert done.returncode == 1, done.stdout + done.stderr
+    out = done.stdout + done.stderr
+    assert 'fetches=1 ' in out
+    assert 'pe_crop_encoder (UNAVAILABLE): load failed: out of memory' in out
+    assert './openprocessor models repair' in out
+
+
+def _fetches(done) -> int:
+    return int(done.stdout.rsplit('fetches=', 1)[1].split()[0])
+
+
+# A model the engine holds unloaded and no call asks for: nothing says it failed, and nothing moves.
+_STUCK = _body([('a', 'UNAVAILABLE', '')])
+
+
+def test_a_wait_that_cannot_move_ends_at_the_stall_bound(tmp_path: Path) -> None:
+    done = _wait(tmp_path, [('503', _STUCK)], seconds=3600)
+    assert done.returncode == 1, done.stdout + done.stderr
+    out = done.stdout + done.stderr
+    assert 'no model is loading and nothing changed for 600 s' in out
+    assert 'a (UNAVAILABLE): no reason given' in out
+    assert './openprocessor models repair' in out
+    assert 100 < _fetches(done) < 200  # 600 s of 5 s steps, not the 3600 s bound
+
+
+def test_the_stall_bound_is_a_setting(tmp_path: Path) -> None:
+    done = _wait(tmp_path, [('503', _STUCK)], seconds=3600, OP_READY_STALL_S='30')
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert 'nothing changed for 30 s' in done.stdout + done.stderr
+    assert _fetches(done) < 12
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        _body([('a', 'LOADING', '')]),
+        # the engine loads its start list before it listens: no model list, and no stall
+        '{"status":"not_ready","services":{"triton":{"ok":false}}}',
+        _body([('a', 'UNKNOWN', 'repository index timeout after 2.0s')]),
+    ],
+    ids=['loading', 'engine-not-answering', 'index-unreadable'],
+)
+def test_a_wait_that_may_still_move_is_never_called_stalled(tmp_path: Path, body: str) -> None:
+    done = _wait(tmp_path, [('503', body)], seconds=1200, OP_READY_STALL_S='30')
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert 'nothing changed' not in done.stdout + done.stderr
+
+
+def test_any_change_restarts_the_stall_clock(tmp_path: Path) -> None:
+    other = _body([('b', 'UNAVAILABLE', '')])
+    answers = [('503', _STUCK)] * 5 + [('503', other)] * 5 + [('200', '{}')]
+    done = _wait(tmp_path, answers, seconds=3600, OP_READY_STALL_S='30')
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 # --- ./openprocessor start ---------------------------------------------------
@@ -176,7 +234,7 @@ def test_start_with_models_that_were_never_built_exits_1_and_names_the_fix(
     shimmed.flag('ready_503_body', _body([('yolo', 'MISSING', 'not in the Triton repository')]))
     done = _start(shimmed, inst, OP_READY_TIMEOUT='600')
     assert done.returncode == 1, done.stdout + done.stderr
-    assert './openprocessor models install' in done.stdout + done.stderr
+    assert './openprocessor models repair' in done.stdout + done.stderr
 
 
 def test_status_shows_how_far_the_models_are_while_the_api_is_not_ready(
