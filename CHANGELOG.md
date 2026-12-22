@@ -154,6 +154,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A phone's backup no longer stops with "the server failed (500)".** The server read the library's settings for the phone outside the library's own database scope, which worked only while they were cached, so a backup could end with nothing sent, for example right after Change library. An empty review queue filtered by a mistakenness floor failed the same way.
 - **Photos sent by a phone are finished like photos from a folder.** The jobs that follow a folder run (the clip of a motion photo, videos and GPX files, people, similar photos, meanings, plates, the first statistics and health check) now also follow a phone's uploads; before, an Android motion photo had no clip until the nightly work found it.
 - **One photo the server cannot process no longer keeps the photos around it out of the library.** When a phone's upload batch failed three times, every photo in it was marked "could not process" and none was tried again. Each is now tried on its own, so the others are stored, and a photo the server gave up on is tried again every day; the phone keeps its copy and shows it as backed up once it is stored.
 - **Breaking: the GPU clustering overlay is gone.** `deploy/compose/docker-compose.gpu-clustering.yml`, `make

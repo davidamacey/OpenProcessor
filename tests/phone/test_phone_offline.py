@@ -1053,6 +1053,7 @@ def _kept_kinds(monkeypatch: pytest.MonkeyPatch, *, faces_on: bool) -> None:
         return kept_kinds(faces_on=faces_on)
 
     monkeypatch.setattr(phone_router.hints, 'kept_kinds', kept)
+    monkeypatch.setattr(phone_router, 'project_tx', _tx)
 
 
 def test_the_config_names_the_upload_address_from_settings_never_from_the_host_header(
