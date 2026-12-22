@@ -245,6 +245,9 @@ def test_remove_all_plate_text_asks_first_and_starts_the_removal_while_reading_i
     assert p.purges == []
     page.get_by_role('dialog').get_by_role('button', name='Remove all plate text').click()
     expect(page.get_by_role('dialog')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('followed-job')).to_have_text(
+        'Remove all plate text finished', timeout=ACTION_TIMEOUT_MS
+    )
     assert len(p.purges) == 1 and len(p.purges[0]) >= 8
 
 

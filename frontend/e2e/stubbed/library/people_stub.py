@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 # The shared library stub sits beside this file; the audit loads this module as `library.people_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.contract import job
 from fixtures.wire import library_model
 from stub_data import (
     LIBRARY_PREFIX,
@@ -517,7 +518,7 @@ def serve_people(
     def run(_request: Any, _match: Any) -> Any:
         data.grouping_runs += 1
         return {
-            'kind': 'library_person_grouping',
+            'kind': 'library_people_group',
             'kind_label': 'Face grouping',
             'id': f'job-group-{data.grouping_runs}',
             'label': 'Group new faces',
@@ -525,6 +526,11 @@ def serve_people(
         }
 
     stub.on('POST', r'/library/people/grouping/runs$', run)
+    stub.on(
+        'GET',
+        r'/jobs/(job-group-\d+)$',
+        lambda _r, m: job(m.group(1), 'completed', kind='library_people_group'),
+    )
 
     # A person's photos are the timeline narrowed by the `person` filter.
     def person_library(query: dict[str, list[str]]) -> Library | None:

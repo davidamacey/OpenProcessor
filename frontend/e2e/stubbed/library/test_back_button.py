@@ -9,6 +9,7 @@ import re
 
 from collections_stub import PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import settled_box
 from people_stub import serve_people
 from playwright.sync_api import Page, expect
 from stub_data import LIBRARY_URL, photo_id
@@ -130,6 +131,9 @@ def test_search_to_a_photo_and_back_returns_to_the_same_place(stub, page, app_ur
             arg=results.element_handle(),
         )
     _tile(page, target).scroll_into_view_if_needed()
+    # Rows measured after the jumps above can still move the tile, and a tile that moves between the
+    # press and the release takes no click.
+    settled_box(page, _tile(page, target))
     _tile(page, target).click()
     expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     # Where the tile stood at the click, as the app recorded it: the virtual list is still

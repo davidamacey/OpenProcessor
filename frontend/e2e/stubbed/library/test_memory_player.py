@@ -369,6 +369,11 @@ def test_a_render_is_followed_to_the_finished_video_in_the_player(stub, page, ap
     )
     dialog.get_by_role('button', name='Close').click()
     expect(dialog).to_have_count(0)
+    # The server lists the finished video, so the page offers it instead of a new one.
+    expect(page.get_by_test_id('memory-render')).to_have_text('Watch video')
+    page.get_by_test_id('memory-render').click()
+    expect(dialog.get_by_test_id('render-done')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert len(data.renders) == 1
 
 
 def test_the_shape_cannot_change_while_the_video_is_made(stub, page, app_url):

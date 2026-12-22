@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections_stub import serve_collections
 from encoder_stub import serve_encoder
-from fixtures.contract import fill
+from fixtures.contract import fill, job
 from fixtures.wire import library_model as model, privacy_settings
 from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX
@@ -535,6 +535,11 @@ def serve_tidy(
         return job_ref('library_storage_tree', 'Readable folder tree', 'job-tree-1')
 
     stub.on('POST', r'/library/storage_tree/build$', build_tree)
+    stub.on(
+        'GET',
+        r'/jobs/(job-tree-\d+)$',
+        lambda _r, m: job(m.group(1), 'completed', kind='library_storage_tree'),
+    )
     stub.on('GET', r'/library/settings$', lambda r, m: d.settings)
     # The Privacy section reads the privacy settings.
     stub.on('GET', r'/privacy$', lambda *_: privacy_settings())
@@ -649,7 +654,7 @@ def serve_tidy(
         return (
             202,
             {
-                'kind': 'library_automation_run',
+                'kind': 'library_automation',
                 'kind_label': 'Run the rules',
                 'id': f'job-rules-{len(d.started) + 1}',
                 'label': rule['title'],
@@ -658,6 +663,11 @@ def serve_tidy(
         )
 
     stub.on('POST', r'/library/automations/([^/]+)/run$', run_now)
+    stub.on(
+        'GET',
+        r'/jobs/(job-rules-\d+)$',
+        lambda _r, m: job(m.group(1), 'completed', kind='library_automation'),
+    )
     stub.on(
         'GET',
         r'/library/automations/([^/]+)/runs(\?|$)',

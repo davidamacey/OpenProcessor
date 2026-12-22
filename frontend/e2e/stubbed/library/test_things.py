@@ -112,7 +112,10 @@ def test_a_failed_list_shows_the_served_sentence_and_retry_loads_it(stub, page, 
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{THINGS}')
     error = page.get_by_test_id('error-state')
-    expect(error).to_contain_text('The things could not be read. Try again in a moment.')
+    # The app reads a 500 four times, waiting in between, before it says so.
+    expect(error).to_contain_text(
+        'The things could not be read. Try again in a moment.', timeout=ACTION_TIMEOUT_MS
+    )
     served['ok'] = True
     error.get_by_role('button', name='Retry').click()
     expect(page.get_by_test_id('thing-card')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)

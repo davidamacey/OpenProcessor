@@ -119,6 +119,9 @@ def test_the_readable_folder_tree_section(stub, page, app_url):
     expect(page.get_by_text('Building the readable folder tree')).to_be_visible(
         timeout=ACTION_TIMEOUT_MS
     )
+    expect(page.get_by_test_id('followed-job')).to_have_text(
+        'Readable folder tree finished', timeout=ACTION_TIMEOUT_MS
+    )
     assert data.builds == 1
     stub.assert_fail_closed()
 

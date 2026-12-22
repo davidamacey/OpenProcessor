@@ -120,6 +120,9 @@ def test_no_people_yet_offers_to_group_faces(stub, page, app_url):
     expect(page.locator('button.btn-primary')).to_have_count(1)
     group.click()
     expect(page.get_by_text('Face grouping started')).to_be_visible()
+    expect(page.get_by_test_id('followed-job')).to_have_text(
+        'Face grouping finished', timeout=ACTION_TIMEOUT_MS
+    )
     assert data.grouping_runs == 1
 
 
@@ -128,6 +131,9 @@ def test_group_new_faces_runs_the_grouping_job(stub, page, app_url):
     _open(page, app_url)
     page.get_by_role('button', name='Group new faces').click()
     expect(page.get_by_text('Face grouping started')).to_be_visible()
+    expect(page.get_by_test_id('followed-job')).to_have_text(
+        'Face grouping finished', timeout=ACTION_TIMEOUT_MS
+    )
     assert data.grouping_runs == 1
 
 

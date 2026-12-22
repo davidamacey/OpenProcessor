@@ -128,6 +128,9 @@ def test_run_now_starts_the_rule_and_says_so(stub, page, app_url):
     run.click()
     expect(page.get_by_text('Run the rules started')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert data.started == [RECEIPTS_ID]
+    expect(page.get_by_test_id('followed-job')).to_have_text(
+        'Receipts to Family finished', timeout=ACTION_TIMEOUT_MS
+    )
     expect(run).to_be_enabled()
 
 

@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 from calendar_stub import things_status
 from encoder_stub import serve_encoder
+from fixtures.contract import job
 from fixtures.wire import library_model, plate_text_words, privacy_settings
 from holiday_stub import serve_holiday_places
 from stub_data import LIBRARY_PREFIX, tile
@@ -250,6 +251,7 @@ def serve_plates(stub: Any, p: Plates | None = None) -> Plates:
 
     stub.on('GET', r'/library/plate_text/estimate$', estimate)
     stub.on('POST', r'/library/plate_text/purge$', purge)
+    stub.on('GET', r'/jobs/job-1$', job('job-1', 'completed', kind='plate_text_purge'))
 
     def privacy_read(_r: Any, _m: Any) -> Any:
         return p.privacy()
