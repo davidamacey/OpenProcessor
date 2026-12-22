@@ -311,6 +311,23 @@ def test_only_a_caldav_account_with_a_readable_connection_has_one_to_show(
     assert refused(account.account_id) == 404
 
 
+def test_the_stored_connection_answers_503_without_the_token_key(
+    world: tuple[Repos, DavWorld], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account = _connect()
+
+    def no_key(*_: Any) -> None:
+        raise calendar_keys.TokenKeyError('no calendar token key')
+
+    monkeypatch.setattr(calendar_keys, 'unseal', no_key)
+    with pytest.raises(RequestRejectedError) as refused:
+        _read(account.account_id)
+    assert (refused.value.status_code, refused.value.detail['error']) == (
+        503,
+        'calendar_secrets_unavailable',
+    )
+
+
 # --- the route -----------------------------------------------------------------------------------
 
 
