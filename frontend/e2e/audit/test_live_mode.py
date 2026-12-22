@@ -56,7 +56,7 @@ def projects_payload() -> dict[str, Any]:
         {'slug': 'lib', 'kind': 'library', 'prefix': '/curation/projects/lib'},
         {'slug': 'ws', 'kind': 'workspace', 'prefix': '/curation/projects/ws'},
     ]
-    return {'projects': rows, 'default_slug': 'ws'}
+    return {'projects': [{**row, 'selectable': True} for row in rows], 'default_slug': 'ws'}
 
 
 def library_lists(*, photos: bool = True) -> dict[str, Any]:
@@ -308,9 +308,41 @@ def test_the_gate_skip_list_names_the_video_page_skip_of_the_sweep():
 
 def test_redirect_routes_are_opened_and_say_where_they_must_land():
     found = resolve(['/', '/p/[project]'], {})
-    assert found['/'].redirects_to == '/p/'
+    assert found['/'].redirects_to == '/projects'  # two libraries and neither is the default
     assert found['/p/[project]'].path == '/p/ws'
     assert live_views.views_of(list(found.values())) == []  # a redirect shows no screen of its own
+
+
+@pytest.mark.parametrize(
+    ('rows', 'default', 'landing'),
+    [
+        ([('lib', 'library', True), ('ws', 'workspace', True)], 'ws', '/p/'),
+        ([('core', 'library', True), ('lib', 'library', True)], 'lib', '/p/'),
+        (
+            [('core', 'library', False), ('lib', 'library', True), ('ws', 'workspace', True)],
+            'ws',
+            '/p/',
+        ),
+        (
+            [('core', 'library', True), ('lib', 'library', True), ('ws', 'workspace', True)],
+            'ws',
+            '/projects',
+        ),
+        (
+            [('ws', 'workspace', True), ('lib', 'library', True), ('core', 'library', True)],
+            'gone',
+            '/projects',
+        ),
+        ([('lib', 'library', True), ('core', 'library', True)], 'gone', '/p/'),
+        ([('ws', 'workspace', True)], 'ws', '/p/'),
+    ],
+)
+def test_the_root_lands_where_the_products_own_rule_sends_a_fresh_browser(rows, default, landing):
+    payload = {
+        'projects': [{'slug': s, 'kind': k, 'selectable': ok} for s, k, ok in rows],
+        'default_slug': default,
+    }
+    assert live_routes.root_redirect(payload) == landing
 
 
 def test_the_unknown_library_screen_is_opened_under_the_library_project():
