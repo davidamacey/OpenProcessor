@@ -163,11 +163,11 @@ impl HttpTransport {
             .timeout(CALL_TIMEOUT)
             .send()
             .await
-            .map_err(failed)?;
+            .map_err(|e| failed(&e))?;
         let status = response.status().as_u16();
         let retry_after = retry_after(&response);
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        while let Some(chunk) = response.chunk().await.map_err(|e| failed(&e))? {
             body.extend_from_slice(&chunk);
             if body.len() > MAX_ANSWER_BYTES {
                 return Err(TransportError("the answer is too large".into()));
@@ -195,7 +195,7 @@ impl HttpTransport {
             .builder(request, path, secret)?
             .send()
             .await
-            .map_err(failed)?;
+            .map_err(|e| failed(&e))?;
         Ok((
             response.status().as_u16(),
             retry_after(&response),
@@ -204,11 +204,19 @@ impl HttpTransport {
     }
 }
 
-fn failed(error: reqwest::Error) -> TransportError {
-    if is_pin_mismatch(&error) {
-        return TransportError(CHANGED_SENTENCE.into());
-    }
-    TransportError(error.without_url().to_string())
+/// The sentence the apps show for a call that got no whole answer: reqwest's own words ("error sending request") are
+/// for a developer.
+pub(super) fn failed(error: &reqwest::Error) -> TransportError {
+    let sentence = if is_pin_mismatch(error) {
+        CHANGED_SENTENCE
+    } else if error.is_timeout() {
+        "The server did not answer in time."
+    } else if error.is_connect() {
+        "The server could not be reached."
+    } else {
+        "The connection to the server was lost."
+    };
+    TransportError(sentence.into())
 }
 
 fn retry_after(response: &reqwest::Response) -> Option<u64> {

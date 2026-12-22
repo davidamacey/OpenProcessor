@@ -1090,6 +1090,8 @@ services:
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      # Detection reads the detector's score floor and class names here (src/config/model_repo.py).
+      - ./models:/app/models:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "phone_ingest"]
       interval: 30s
@@ -1656,6 +1658,8 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
+      # Detection reads the detector's score floor and class names here (src/config/model_repo.py).
+      - ./models:/app/models:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "library"]
       interval: 30s
@@ -2363,6 +2367,8 @@ services:
       # worker resolves item source paths written at ingest time against
       # this mount. See docs/CURATION.md "Mounting your image source".
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+      # Detection reads the detector's score floor and class names here (src/config/model_repo.py).
+      - ./models:/app/models:ro
       # W9.9: VLM API keys by reference (see api's mount).
       - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
       # G-08: region profile examples (the screen's templates) ship baked

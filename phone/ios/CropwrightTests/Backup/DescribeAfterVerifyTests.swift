@@ -30,6 +30,20 @@ import Testing
     #expect(rig.describeQueue.pending().isEmpty, "\(key.localRef) was proved, then described")
   }
 
+  @Test func aChangeWaitsOnDiskSoAPassThatIsKilledDoesNotLoseIt() async throws {
+    let (rig, key) = try await acceptedRig()
+    await rig.controller.run(.appOpen)
+    #expect(rig.describeQueue.pending().isEmpty)
+
+    rig.library.edit("A/L0/001")
+    rig.writer.hold()
+    let pass = Task { await rig.controller.run(.appOpen) }
+    #expect(await eventually { rig.writer.isWaiting }, "the pass has listed the change and reads the file")
+    #expect(rig.describeQueue.pending() == [key.localRef])
+    rig.writer.release()
+    await pass.value
+  }
+
   @Test func anAssetTheLibraryNoLongerHasIsDroppedNotKeptForever() async throws {
     let (rig, key) = try await acceptedRig()
     rig.library.remove("A/L0/001")

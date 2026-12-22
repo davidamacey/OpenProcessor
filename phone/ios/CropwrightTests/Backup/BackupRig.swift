@@ -81,7 +81,7 @@ final class BackupRig {
       try acceptNamed(key, imageId: "img-" + key.localRef)
       exporter.remove(key)
       uploader.finish(key)
-      controller.uploadEnded(.accepted)
+      controller.uploadEnded(key, .accepted)
     }
   }
 

@@ -103,7 +103,7 @@ final class BackupCenter {
     let owner = SessionOwner()
     let ended: UploadEnded = { key, end in
       if end == .accepted { describeQueue.add(key.localRef) }
-      Task { @MainActor in owner.controller?.uploadEnded(end) }
+      Task { @MainActor in owner.controller?.uploadEnded(key, end) }
     }
     let (uploader, network) = uploading(
       backup: core.backup(), exporter: exporter, environment: environment, ended: ended)
