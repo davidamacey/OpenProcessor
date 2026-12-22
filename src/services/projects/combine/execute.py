@@ -268,8 +268,7 @@ async def _copy_all(
     written = _ints(cursor.get('claims'))
     chunk = int(cursor.get('chunk', 0))
     if placing := cursor.get('placing'):  # the page a job that stopped was copying
-        of = next(r for r in page_ctx.sources if r.slug == placing['source'])
-        await source_hold.settle_placed(page_ctx.target, of, placing['photos'])
+        await source_hold.settle_placed(page_ctx.target, placing['source'], placing['photos'])
     report: Counter[str] = Counter(
         {k: v for k, v in (cursor.get('counts') or {}).items() if isinstance(v, int)}
     )

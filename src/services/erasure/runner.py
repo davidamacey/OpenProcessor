@@ -155,6 +155,11 @@ class SupersededPhotos(PhotoKeys):
     key, which the kept photo holds too). The user's file is never touched."""
 
 
+class WithdrawnPhotos(PhotoKeys):
+    """Photos a send had just written into a project when the library's rules held their video
+    back. No tombstone: a later send brings them."""
+
+
 def _without_sidecars(entries: list[str]) -> list[str]:
     return [e for e in entries if not e.startswith(f'{files.SIDECAR}:')]
 
@@ -336,7 +341,9 @@ async def _photo_chunk(
             session,
             project,
             keys,
-            tombstone=not isinstance(subject, ImportPhotos | ClipPhotos | SupersededPhotos),
+            tombstone=not isinstance(
+                subject, ImportPhotos | ClipPhotos | SupersededPhotos | WithdrawnPhotos
+            ),
             shares_key=isinstance(subject, SupersededPhotos),
         )
         for name, n in (
@@ -440,7 +447,21 @@ async def erase_copies_of(
 ) -> None:
     """Erase the copies of erased library photos that job ``job_id`` was still writing when their
     erasure walked the copies (a send's stills): the same walk again, then the audit row."""
-    await copies.erase_copies(job_id, await project_of(library_id), image_ids, erase_copy_chunk)
+    library = await project_of(library_id)
+    await copies.erase_copies(job_id, library, image_ids, erase_copy_chunk, own_pass=True)
+    await finish(job_id, 'photos')
+
+
+async def withdraw_photos(job_id: uuid.UUID, project_id: uuid.UUID, keys: Sequence[int]) -> None:
+    """Remove from a project the photos job ``job_id`` has just written there and must not keep:
+    one pass of the job, with its audit row."""
+    project = await project_of(project_id)
+    row = await open_row(job_id, project_id, 'photo', photo_keys=keys)
+    ordered = sorted(keys)
+    for start in range(0, len(ordered), CHUNK):
+        chunk = WithdrawnPhotos(tuple(ordered[start : start + CHUNK]))
+        row, _ = await _photo_chunk(project, row, chunk, None)
+        row = await files.remove_pending(project, row)
     await finish(job_id, 'photos')
 
 

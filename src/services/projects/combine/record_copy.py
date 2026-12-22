@@ -193,7 +193,9 @@ async def copy_page(ctx: PageContext, index: int, page: SourcePage) -> PageResul
     """Copy (or merge) one source page into the target; the page's report counters."""
     seen = await _read_plan(ctx, index, page)
     source = ctx.sources[index]
-    keys = [target_key(p.storage_key, source=source, target=ctx.target) for p in seen.plan.new]
+    keys = [
+        target_key(p.storage_key, source_slug=source.slug, target=ctx.target) for p in seen.plan.new
+    ]
     placed, files = await place_files(ctx.target, keys)
     tid, _ = _ids(ctx.target)
     plan, left_out = seen.plan, 0

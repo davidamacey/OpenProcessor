@@ -97,7 +97,7 @@ def byte_cost(plan: KeyPlan) -> Literal['link', 'copy', 'none']:
     return 'link' if _nearest_dev(plan.path) == _nearest_dev(plan.dest) else 'copy'
 
 
-def target_key(source_key: str, *, source: ProjectRecord, target: ProjectRecord) -> KeyPlan:
+def target_key(source_key: str, *, source_slug: str, target: ProjectRecord) -> KeyPlan:
     """The plan for one source key. Raises ``ValueError`` for a key ``parse_key`` refuses (an unsafe
     part such as ``..``)."""
     parsed = parse_key(source_key)
@@ -113,10 +113,10 @@ def target_key(source_key: str, *, source: ProjectRecord, target: ProjectRecord)
         parsed.root == 'source'
         and len(parts) >= 4
         and parts[0] == PROJECT_STATE_ROOT
-        and parts[1] == source.slug
+        and parts[1] == source_slug
         and parts[2] == _UPLOADS
     ):
-        dest = target.resources.upload_root.joinpath(COMBINED_DIR, source.slug, *parts[3:])
+        dest = target.resources.upload_root.joinpath(COMBINED_DIR, source_slug, *parts[3:])
         return KeyPlan('copied', source_key, file_key(str(dest)), key_path(source_key), dest)
     return KeyPlan('shared', source_key, source_key)
 

@@ -16,10 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Select, delete, select
+from sqlalchemy import Select, delete, exists, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.photos import PhotoProvenance
+from src.db.models.photos import Photo, PhotoProvenance
 from src.db.params import chunked_rows
 from src.db.repos.upserts import any_of
 from src.db.rowcount import rows_affected
@@ -90,6 +90,34 @@ async def insert_provenance(
         )
         stored += len(result.all())
     return stored
+
+
+async def photos_only_of_origins(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Sequence[int],
+    run_tag: str,
+    origin_image_ids: Sequence[uuid.UUID],
+) -> list[int]:
+    """The photos among ``photo_keys`` that ingest run ``run_tag`` wrote and that no provenance row
+    names anything but ``origin_image_ids`` (``pk_photos``, the provenance rows by photo)."""
+    another = exists().where(
+        PhotoProvenance.project_id == project_id,
+        PhotoProvenance.photo_key == Photo.photo_key,
+        or_(
+            PhotoProvenance.origin_image_id.is_(None),
+            ~any_of(PhotoProvenance.origin_image_id, list(origin_image_ids)),
+        ),
+    )
+    found = await session.execute(
+        select(Photo.photo_key).where(
+            Photo.project_id == project_id,
+            any_of(Photo.photo_key, list(photo_keys)),
+            Photo.ingest_run_tag == run_tag,
+            ~another,
+        )
+    )
+    return [r.photo_key for r in found]
 
 
 def import_provenance_statement(

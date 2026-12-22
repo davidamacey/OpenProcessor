@@ -215,12 +215,20 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
             crop_ids=[f'c{i}' for i in range(len(items))],
         )
 
-    async def hold_source_photos(_s: Any, _library: uuid.UUID, keys: Sequence[int]) -> set[int]:
+    async def hold_source_photos(
+        _s: Any, library: uuid.UUID, keys: Sequence[int], keep: Any = None
+    ) -> set[int]:
+        if keep is not None:  # the rules, asked again while the stills are named
+            return set(await keep(_s, library, sorted(keys)))
         w.record('hold', sorted(keys))
         return set(keys)
 
+    async def settle_stills(_target: Any, shas: Sequence[str]) -> None:
+        w.record('settle', list(shas))
+
     ns = send_stills
     monkeypatch.setattr(ns, 'runs', SimpleNamespace(hold_source_photos=hold_source_photos))
+    monkeypatch.setattr(ns, 'source_hold', SimpleNamespace(settle_stills=settle_stills))
     monkeypatch.setattr(ns, 'bind_project', bind_project)
     monkeypatch.setattr(ns, 'async_session_factory', lambda: _Sess)
     monkeypatch.setattr(ns, 'project_tx', project_tx)

@@ -18,8 +18,9 @@ library's ``project_tx``; the landing, the ingest, the provenance and the items 
    holds: a page that fails after some photos were stored still names them, and the erasure of the video finds them.
    The transaction of that statement holds the videos (``FOR KEY SHARE``, as a copied page holds its photos): an
    erasure waits and then finds the row. A video already erased, whose copy walk may have passed before the row was
-   there, has its copies erased again by this job. The checkpoint keeps the page being landed, so a job killed in
-   between does the same when it resumes;
+   there, has its copies erased again by this job. The rules are asked again in that transaction too: the stills of a
+   video trashed, hidden or locked meanwhile are withdrawn from the target. The checkpoint keeps the page being landed,
+   so a job killed in between does the same when it resumes;
 5. with the selection's ``include_items`` on, makes each box an item through the ingest's own ``index_items``: a class by name (the target's registry; the
    opinion is the detector's machine label, never validated), key points, mask outline and track in their fields, crop
    vectors from one engine call per still. A re-send replaces the earlier still items of the origin and touches no
@@ -44,7 +45,7 @@ from src.clients.photo_path import CopyItem, get_photo_path_client
 from src.clients.photo_path_errors import PhotoPathError
 from src.config.project_context import bind_project
 from src.core.logging import get_logger
-from src.db.repos.photo_provenance import NewProvenance, insert_provenance
+from src.db.repos.photo_provenance import NewProvenance, insert_provenance, photos_only_of_origins
 from src.db.repos.photos import photos_by_sha256
 from src.db.repos.rerun_reads import photos_by_image_ids
 from src.db.repos.video_still_reads import StillRow, stills_page
@@ -70,7 +71,7 @@ from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.item_doc import DetectedItem
 from src.services.curation.reprocess_pose import REPROCESS_SOURCE
 from src.services.curation.uploaded_ingest import ingest_uploaded
-from src.services.erasure.runner import erase_copies_of
+from src.services.erasure.runner import erase_copies_of, withdraw_photos
 from src.services.projects.combine import runs, source_hold
 from src.services.projects.combine.execute import check_lease
 from src.utils.class_names import normalize_class_name
@@ -83,7 +84,7 @@ if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
     from src.db.repos.rerun_reads import StoredPhoto
     from src.services.curation.ingest import CurationIngestService
-    from src.services.projects.combine.selection import SendSelection
+    from src.services.projects.combine.selection import KeepPhotos, SendSelection
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -254,10 +255,11 @@ async def _write_provenance(
     library: ProjectRecord,
     target: ProjectRecord,
     rows: Sequence[tuple[StillRow | _Landing, int]],
-) -> set[int]:
+    keep: KeepPhotos | None,
+) -> tuple[set[int], set[int]]:
     """One idempotent statement: a still already named by a row keeps the row it has (the first time kept). Its
-    transaction holds the stills' videos; the keys of those the library still has (an erased one is named all the
-    same, so the copy walk finds its stills)."""
+    transaction holds the stills' videos and asks the send's rules again. The keys of those the library still has,
+    and of those that may still leave it (every still is named all the same, so the copy walk finds it)."""
     assert library.id is not None
     assert target.id is not None
     provenance = [
@@ -274,8 +276,29 @@ async def _write_provenance(
     videos = sorted({row.photo_key for row, _ in rows})
     async with async_session_factory()() as session, project_tx(session, target.id):
         present = await runs.hold_source_photos(session, library.id, videos)
+        allowed = present
+        if keep is not None:
+            allowed = await runs.hold_source_photos(session, library.id, sorted(present), keep)
         await insert_provenance(session, target.id, provenance)
-    return present
+    return present, allowed
+
+
+async def _withdraw(
+    job_id: uuid.UUID, target: ProjectRecord, barred: Sequence[tuple[StillRow | _Landing, int]]
+) -> None:
+    """Remove the photos this job wrote for videos the rules now hold back. One that also carries the
+    still of another video stays."""
+    assert target.id is not None
+    async with async_session_factory()() as session, project_tx(session, target.id):
+        keys = await photos_only_of_origins(
+            session,
+            target.id,
+            sorted({key for _, key in barred}),
+            str(job_id),
+            sorted({row.video_image_id for row, _ in barred}),
+        )
+    if keys:
+        await withdraw_photos(job_id, target.id, keys)
 
 
 async def _name_held(
@@ -283,20 +306,32 @@ async def _name_held(
     library: ProjectRecord,
     target: ProjectRecord,
     rows: Sequence[StillRow | _Landing],
+    keep: KeepPhotos | None,
 ) -> tuple[dict[str, tuple[int, str]], set[int]]:
-    """Write the provenance of every still of ``rows`` the target holds and erase the copies of the videos an erasure
-    took meanwhile. The hashes the target keeps, and those videos' keys."""
+    """Write the provenance of every still of ``rows`` the target holds, remove what the ingest kept for one with no
+    row, erase the copies of the videos an erasure took meanwhile and withdraw the stills of videos the rules now
+    hold back. The hashes the target keeps, and the keys of the videos whose stills leave."""
     now = await _held(target, [r.still_sha256 for r in rows])
+    missing = [r.still_sha256 for r in rows if r.still_sha256 not in now]
     named = [(r, now[r.still_sha256][0]) for r in rows if r.still_sha256 in now]
     if not named:
+        await source_hold.settle_stills(target, missing)
         return now, set()
-    present = await _write_provenance(job_id, library, target, named)
+    present, allowed = await _write_provenance(job_id, library, target, named, keep)
     gone = [r for r, _ in named if r.photo_key not in present]
+    barred = [(r, key) for r, key in named if r.photo_key in present and r.photo_key not in allowed]
     if gone:
         assert library.id is not None
         await erase_copies_of(job_id, library.id, sorted({r.video_image_id for r in gone}))
-    erased = {r.still_sha256 for r in gone}
-    return {sha: v for sha, v in now.items() if sha not in erased}, {r.photo_key for r in gone}
+    if barred:
+        await _withdraw(job_id, target, barred)
+    if missing:  # last: a store that is down must not keep what was stored from being named
+        await source_hold.settle_stills(target, missing)
+    left = [*gone, *(r for r, _ in barred)]
+    dropped = {r.still_sha256 for r in left} - {
+        r.still_sha256 for r, _ in named if r.photo_key in allowed
+    }
+    return {sha: v for sha, v in now.items() if sha not in dropped}, {r.photo_key for r in left}
 
 
 def _origin(row: StillRow) -> VideoStillOrigin:
@@ -403,15 +438,17 @@ def _once_per_content(rows: Sequence[StillRow]) -> tuple[list[StillRow], list[St
 
 
 async def settle_landing(
-    job_id: uuid.UUID, library: ProjectRecord, target: ProjectRecord, saved: Sequence[Sequence[Any]]
+    job_id: uuid.UUID,
+    library: ProjectRecord,
+    target: ProjectRecord,
+    saved: Sequence[Sequence[Any]],
+    keep: KeepPhotos | None,
 ) -> set[int]:
-    """The page a job that stopped was landing (its checkpoint's rows): name the stills the target holds, erase
-    the copies of a video erased meanwhile and remove what was kept for a still with no row. The erased videos'
-    keys."""
+    """The page a job that stopped was landing (its checkpoint's rows), settled as :func:`_name_held` does. The
+    keys of the videos whose stills left."""
     rows = [_Landing.read(v) for v in saved]
     with bind_project(target):
-        _, gone = await _name_held(job_id, library, target, rows)
-        await source_hold.settle_stills(target, [r.still_sha256 for r in rows])
+        _, gone = await _name_held(job_id, library, target, rows, keep)
     return gone
 
 
@@ -420,6 +457,7 @@ async def _land_and_name(
     library: ProjectRecord,
     target: ProjectRecord,
     rows: Sequence[StillRow],
+    keep: KeepPhotos | None,
 ) -> tuple[dict[str, tuple[int, str]], set[int]]:
     """Land and ingest what the target does not hold, then name what it holds (:func:`_name_held`, whose answer
     this returns). The naming runs whatever happens to the ingest (``finally``): the ingest commits photo by photo,
@@ -428,7 +466,7 @@ async def _land_and_name(
     try:
         await _land_and_ingest(ctx, target, [r for r in rows if r.still_sha256 not in held])
     finally:
-        now, gone = await _name_held(ctx.job_id, library, target, rows)
+        now, gone = await _name_held(ctx.job_id, library, target, rows, keep)
     return now, gone
 
 
@@ -442,12 +480,12 @@ async def _copy_page(
 ) -> None:
     """One page: land and ingest what the target does not hold, write the provenance, make the items (when the
     send takes items). Every still of the page ends as copied, a repeat or counted failed; the stills of a video
-    erased meanwhile leave with it."""
+    erased or held back meanwhile leave with it."""
     assert target.id is not None
     owned = [r for r in sendable if _still_belongs(r, _key_of(library))]
     counts.failed += len(sendable) - len(owned)
     unique, repeats = _once_per_content(owned)
-    now, gone = await _land_and_name(ctx, library, target, unique)
+    now, gone = await _land_and_name(ctx, library, target, unique, send.keep)
     counts.left_out |= gone
     unique = [r for r in unique if r.photo_key not in gone]
     placed = [(r, now[r.still_sha256]) for r in unique if r.still_sha256 in now]
@@ -517,7 +555,7 @@ async def send_stills(
     after = (0, -1.0) if saved is None else (int(saved['after'][0]), float(saved['after'][1]))
     if saved is not None and (killed := saved.get('landing')):  # the page a killed job was landing
         check_lease(ctx)
-        counts.left_out |= await settle_landing(ctx.job_id, library, target, killed)
+        counts.left_out |= await settle_landing(ctx.job_id, library, target, killed, send.keep)
     await ctx.checkpoint({**(carry or {}), 'stills': counts.saved(after)})
     while True:
         check_lease(ctx)

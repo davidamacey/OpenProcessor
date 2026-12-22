@@ -53,7 +53,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Collection, Sequence
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -62,6 +62,7 @@ if TYPE_CHECKING:
     from src.schemas.curation.config_common import ErrorCode
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
+    from src.services.projects.combine.selection import KeepPhotos
     from src.tasks.runtime.context import JobContext, JobResult
 
 MAX_SEND_PHOTOS = 50_000
@@ -186,12 +187,17 @@ async def still_sendable(
     return [k for k in kept if k not in gone]
 
 
+def keep_of(send: Mapping[str, Any]) -> KeepPhotos:
+    """The rules a send's job parameters (``params['send']``) are read under: :func:`still_sendable`,
+    with the photos that were hidden when it was asked for."""
+    named = SendSelection.from_params(send).hidden_keys
+    return partial(still_sendable, named_hidden=frozenset(named)) if named else still_sendable
+
+
 async def run_library_send(ctx: JobContext) -> dict[str, Any] | JobResult | None:
     """The ``library_send`` job: the combine's send job, each page read again through
     :func:`still_sendable`."""
-    named = SendSelection.from_params(ctx.params['send']).hidden_keys
-    keep = partial(still_sendable, named_hidden=frozenset(named)) if named else still_sendable
-    return await run_send_job(ctx, keep=keep)
+    return await run_send_job(ctx, keep=keep_of(ctx.params['send']))
 
 
 async def count_send(

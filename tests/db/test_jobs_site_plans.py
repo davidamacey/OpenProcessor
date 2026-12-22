@@ -65,11 +65,10 @@ def test_the_live_copy_job_of_a_building_target_reads_no_job_history(library, ap
 
 def test_the_sweep_of_stopped_copy_jobs_reaches_each_job_by_its_run(library, app_engine) -> None:
     conn, project = library
-    for call in (
-        lambda s: combine_runs.stopped_copies(s, 100),
-        lambda s: combine_runs.has_live_build_job(s, project, waiting_too=True),
-    ):
-        st = captured_sync(app_engine, call, project)
+    for after in (None, _job(conn, project)):
+        st = captured_sync(
+            app_engine, lambda s, a=after: combine_runs.stopped_copies(s, a, 100), project
+        )
         check(conn, st, project, never_scanned=('jobs',), count=1)
 
 

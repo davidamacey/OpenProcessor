@@ -63,7 +63,7 @@ async def test_each_stored_original_is_kept_by_the_front_and_python_makes_no_sto
     for key in ORIGINALS:
         client.put(key.removeprefix('store/'), b'jpeg')  # the originals are in the bucket
     source, target = _record('src', 7), _record('tgt', 9)
-    plans = [target_key(key, source=source, target=target) for key in ORIGINALS]
+    plans = [target_key(key, source_slug=source.slug, target=target) for key in ORIGINALS]
 
     placed, counts = await place_files(target, plans)
 
@@ -85,7 +85,7 @@ async def test_only_a_dataset_import_file_is_linked_or_copied_here(
     upload.parent.mkdir(parents=True)
     upload.write_bytes(b'imported')
     keys = [ORIGINALS[0], IMPORTED]
-    plans = [target_key(key, source=source, target=target) for key in keys]
+    plans = [target_key(key, source_slug=source.slug, target=target) for key in keys]
 
     placed, counts = await place_files(target, plans)
 

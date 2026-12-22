@@ -161,9 +161,9 @@ def _next_frontier(layer: Layer) -> dict[str, set[uuid.UUID]]:
     return frontier
 
 
-async def _open(job_id: uuid.UUID, project_id: uuid.UUID) -> repo.JobRow:
+async def _open(job_id: uuid.UUID, project_id: uuid.UUID, own_pass: bool) -> repo.JobRow:
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        return await repo.open_job(session, job_id, project_id, 'photo')
+        return await repo.open_job(session, job_id, project_id, 'photo', running_only=own_pass)
 
 
 async def _clear_links(
@@ -207,11 +207,11 @@ def _late_protection(project_id: uuid.UUID, layer: Layer) -> LockedStep:
     return step
 
 
-async def _apply_layer(job_id: uuid.UUID, layer: Layer, erase: EraseChunk) -> None:
+async def _apply_layer(job_id: uuid.UUID, layer: Layer, erase: EraseChunk, own_pass: bool) -> None:
     erased = layer.erase_keys()
     links = layer.link_groups()
     for project_id, project in layer.projects.items():
-        row = await _open(job_id, project_id)
+        row = await _open(job_id, project_id, own_pass)
         mine = {g: k for g, k in links.items() if g[0] == project_id}
         if mine:
             kept_n = len(layer.plan.stay.get(project_id, ()))
@@ -243,15 +243,21 @@ def pending_image_ids(entries: Iterable[str]) -> list[uuid.UUID]:
 
 
 async def erase_copies(
-    job_id: uuid.UUID, library: ProjectRow, image_ids: Sequence[uuid.UUID], erase: EraseChunk
+    job_id: uuid.UUID,
+    library: ProjectRow,
+    image_ids: Sequence[uuid.UUID],
+    erase: EraseChunk,
+    *,
+    own_pass: bool = False,
 ) -> None:
     """Erase, in every other project, the copies of the erased library photos with ``image_ids``,
     except those a trained model saw. The library photos are gone already (see the runner's
-    ``_settle``); a kill leaves the copies that are left for the resumed job to find again."""
+    ``_settle``); a kill leaves the copies that are left for the resumed job to find again.
+    ``own_pass``: the job walks copies more than once, so a row it has finished is not used again."""
     if not image_ids:
         return
     for start in range(0, len(image_ids), LOOKUP):
         async with async_session_factory()() as session, deployment_tx(session, _REASON):
             layers = await plan_copies(session, library, image_ids[start : start + LOOKUP])
         for layer in reversed(layers):
-            await _apply_layer(job_id, layer, erase)
+            await _apply_layer(job_id, layer, erase, own_pass)

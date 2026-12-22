@@ -95,14 +95,16 @@ async def open_job(
     photo_keys: Sequence[int] | None = None,
     entity_key: int | None = None,
     reach_copies: bool = False,
+    running_only: bool = False,
 ) -> JobRow:
     """The job's row in ``project_id``, created ``running`` when the job has none there yet (a
     resumed job finds the row of its first attempt, with its numbers and pending files).
 
     An explicit set (``photo_keys``) is one pass of the job: only a ``running`` row is resumed, so a
-    job that erases page by page (an import undo) gets a row, and an audit row, per pass."""
+    job that erases page by page (an import undo) gets a row, and an audit row, per pass.
+    ``running_only`` is the same for a pass that names no set (a send erasing its own copies)."""
     match = [ErasureJob.job_id == job_id, ErasureJob.project_id == project_id]
-    if photo_keys is not None:
+    if photo_keys is not None or running_only:
         match.append(ErasureJob.state == RUNNING)
     found = (await session.execute(select(*_JOB_COLUMNS).where(*match))).first()
     if found is not None:

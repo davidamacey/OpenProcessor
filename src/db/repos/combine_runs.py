@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import and_, bindparam, exists, func, literal_column, or_, select
+from sqlalchemy.orm import aliased
 
 from src.db.models.datasets import CombineRun, CombineSource
 from src.db.models.jobs import Job
@@ -17,6 +18,7 @@ from src.domain import job_states
 if TYPE_CHECKING:
     import uuid
 
+    from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
@@ -47,31 +49,38 @@ async def source_slugs(session: AsyncSession, job_id: uuid.UUID) -> list[str]:
     )
 
 
-def has_live_build_job(
-    session: Session, target_project_id: uuid.UUID, *, waiting_too: bool = False
-) -> bool:
-    """Whether a job that can still settle the ``building`` target is live: a combine into it, or
-    the part of a send that claimed it (a later part only waits). The live statuses are named as
-    literals, the predicates of ``ix_jobs_active`` and ``ix_jobs_interrupted``; the run is read by
-    its key ``job_id``. ``waiting_too``: any live copy job into the target, a part that only waits
-    included. Deployment scope: a send's job is the library's, its run the target's."""
-    live = or_(
-        Job.status.in_(
+def _live(job: Any) -> ColumnElement[bool]:
+    """The live statuses, named as literals: the predicates of ``ix_jobs_active`` and
+    ``ix_jobs_interrupted``."""
+    return or_(
+        job.status.in_(
             bindparam('active', sorted(job_states.ACTIVE), expanding=True, literal_execute=True)
         ),
-        and_(Job.status == literal_column(f"'{job_states.INTERRUPTED}'"), Job.auto_resume),
+        and_(job.status == literal_column(f"'{job_states.INTERRUPTED}'"), job.auto_resume),
     )
+
+
+def has_live_build_job(session: Session, target_project_id: uuid.UUID) -> bool:
+    """Whether a job that can still settle the ``building`` target is live: a combine into it, or
+    the part of a send that claimed it (a later part only waits). The run is read by its key
+    ``job_id``. Deployment scope: a send's job is the library's, its run the target's."""
     waits = func.coalesce(Job.params[('send', 'existing_target')].astext, 'false') == 'true'
-    wanted = [CombineRun.job_id == Job.id, CombineRun.target_project_id == target_project_id, live]
-    if not waiting_too:
-        wanted.append(~waits)
-    return bool(session.execute(select(exists().where(*wanted))).scalar_one())
+    found = select(
+        exists().where(
+            CombineRun.job_id == Job.id,
+            CombineRun.target_project_id == target_project_id,
+            _live(Job),
+            ~waits,
+        )
+    )
+    return bool(session.execute(found).scalar_one())
 
 
-def stopped_copies(session: Session, limit: int) -> list[Any]:
-    """The copy jobs that will not run again on their own and whose checkpoint still names files or
-    stills they had begun (``job_id``, ``project_id``, ``target_project_id``, ``checkpoint``).
-    Driven by ``combine_runs``, one row per copy job. Deployment scope."""
+def stopped_copies(session: Session, after: uuid.UUID | None, limit: int) -> list[Any]:
+    """The next copy jobs after ``after`` (by id) that will not run again on their own and whose
+    checkpoint still names files or stills they had begun: ``job_id``, ``project_id``,
+    ``target_project_id``, ``params``, ``checkpoint`` and ``busy`` (a copy into the same target is
+    live). Driven by ``combine_runs``, one row per copy job. Deployment scope."""
     stopped = or_(
         Job.status.in_(
             bindparam('over', sorted(job_states.TERMINAL), expanding=True, literal_execute=True)
@@ -79,16 +88,25 @@ def stopped_copies(session: Session, limit: int) -> list[Any]:
         and_(Job.status == literal_column(f"'{job_states.INTERRUPTED}'"), ~Job.auto_resume),
     )
     begun = or_(Job.checkpoint.has_key('placing'), Job.checkpoint['stills'].has_key('landing'))
+    run, job = aliased(CombineRun), aliased(Job)
+    busy = exists().where(
+        run.job_id == job.id, run.target_project_id == CombineRun.target_project_id, _live(job)
+    )
     found = (
         select(
             Job.id.label('job_id'),
             Job.project_id,
             CombineRun.target_project_id,
+            Job.params,
             Job.checkpoint,
+            busy.correlate(CombineRun).label('busy'),
         )
         .select_from(CombineRun)
         .join(Job, Job.id == CombineRun.job_id)
         .where(stopped, begun)
+        .order_by(CombineRun.job_id)
         .limit(limit)
     )
+    if after is not None:
+        found = found.where(CombineRun.job_id > after)
     return list(session.execute(found).all())

@@ -943,6 +943,12 @@ _put(
     '_HELD_AGAIN',
 )
 _put(
+    _repo('photo_provenance'),
+    'both',
+    'a send withdraws the photos its own run wrote, by key; they are the stills of videos',
+    'photos_only_of_origins',
+)
+_put(
     _repo('exclusion_body_link'),
     'both',
     'the exclusion rules apply to every row alike',

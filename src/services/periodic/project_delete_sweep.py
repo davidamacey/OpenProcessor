@@ -103,7 +103,6 @@ async def tick(now: float | None = None) -> TickReport:
     report = TickReport()
     moment = dt.datetime.fromtimestamp(at, dt.UTC)
     await _settle_abandoned(moment, report)
-    await copy_leftovers.settle_dead_copies(report)
     slugs = await asyncio.to_thread(stale_deleting_slugs, moment)
     for slug in slugs:
         try:
@@ -120,6 +119,7 @@ async def tick(now: float | None = None) -> TickReport:
             report.done.append(slug)
         else:
             report.skipped_busy.append(slug)
+    await copy_leftovers.settle_dead_copies(report)  # last: it never holds back the deletes
     if report.failed:
         raise PeriodicTickError(f'{TASK}: {report.failed}')
     return report

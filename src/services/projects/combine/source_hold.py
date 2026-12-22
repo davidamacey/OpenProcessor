@@ -104,13 +104,13 @@ async def unplace(
 
 
 async def settle_placed(
-    target: ProjectRecord, source: ProjectRecord, photos: Sequence[Sequence[str]]
+    target: ProjectRecord, source_slug: str, photos: Sequence[Sequence[str]]
 ) -> None:
     """Remove what a job placed for ``photos`` (``[source key, SHA-256]``, as its checkpoint named
     them) and no row of the target names. A job that copies them again places them again."""
     assert target.id is not None
     shas = {named[0]: named[1] for named in photos}
-    plans = [target_key(key, source=source, target=target) for key in shas]
+    plans = [target_key(key, source_slug=source_slug, target=target) for key in shas]
     placed = {
         p.source_key: original_key(target, shas[p.source_key]) for p in plans if p.kind == 'kept'
     }

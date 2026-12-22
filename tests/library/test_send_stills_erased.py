@@ -8,6 +8,7 @@ has its copies erased by the erasure's own walk.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -47,6 +48,9 @@ class _World:
         self.erased: list[tuple[uuid.UUID, str, list[uuid.UUID]]] = []
         self.finished: list[tuple[uuid.UUID, str]] = []
         self.forgot: list[list[str]] = []
+        self.barred: set[int] = set()
+        self.withdrawn: list[list[int]] = []
+        self.ingested: set[str] = {r.still_sha256 for r in ROWS}
         self.pages = [(list(ROWS), list(ROWS), (7, 2.0))]
         self.ingest_fails = False
 
@@ -66,13 +70,26 @@ class _World:
 
         async def land(_ctx: Any, _target: Any, fresh: Sequence[StillRow]) -> None:
             for n, row in enumerate(fresh):
-                self.stored[row.still_sha256] = (100 + n, row.still_sha256[:32])
+                if row.still_sha256 in self.ingested:
+                    self.stored[row.still_sha256] = (100 + n, row.still_sha256[:32])
             if self.ingest_fails:
                 raise RuntimeError('the engine went away')
 
-        async def hold(_session: Any, source: uuid.UUID, keys: list[int]) -> set[int]:
+        async def hold(
+            _session: Any, source: uuid.UUID, keys: list[int], keep: Any = None
+        ) -> set[int]:
+            if keep is not None:  # the rules, asked under the same hold
+                return set(keys) - self.barred
             self.held.append((source, keys))
             return self.videos & set(keys)
+
+        async def only_of(
+            _s: Any, _p: uuid.UUID, keys: list[int], _run: str, _ids: Any
+        ) -> list[int]:
+            return keys
+
+        async def withdraw(_job: uuid.UUID, _project: uuid.UUID, keys: list[int]) -> None:
+            self.withdrawn.append(list(keys))
 
         async def name(_session: Any, _project: uuid.UUID, rows: Sequence[Any]) -> None:
             self.named += [uuid.UUID(r.origin_image_id) for r in rows]
@@ -80,7 +97,10 @@ class _World:
         async def project_of(project_id: uuid.UUID) -> Any:
             return SimpleNamespace(id=project_id, slug='lib')
 
-        async def erase(job_id: uuid.UUID, library: Any, ids: Sequence[uuid.UUID], _e: Any) -> None:
+        async def erase(
+            job_id: uuid.UUID, library: Any, ids: Sequence[uuid.UUID], _e: Any, *, own_pass: bool
+        ) -> None:
+            assert own_pass
             self.erased.append((job_id, library.slug, list(ids)))
 
         async def finish(job_id: uuid.UUID, kind: str) -> None:
@@ -104,13 +124,15 @@ class _World:
             self.forgot.append(list(shas))
 
         monkeypatch.setattr(stills.source_hold, 'settle_stills', forget)
+        monkeypatch.setattr(stills, 'photos_only_of_origins', only_of)
+        monkeypatch.setattr(stills, 'withdraw_photos', withdraw)
 
-    async def send(self, ctx: FakeJobContext) -> stills.StillCounts:
+    async def send(self, ctx: FakeJobContext, send: SendSelection = SEND) -> stills.StillCounts:
         return await stills.send_stills(
             ctx,
             library=LIBRARY,
             target=TARGET,
-            send=SEND,
+            send=send,
         )
 
 
@@ -170,13 +192,52 @@ async def test_a_job_killed_while_landing_settles_that_page_when_it_resumes(
     with pytest.raises(SystemExit):
         await world.send(first)
     assert (world.named, world.erased) == ([], [])
-    for row in ROWS:  # what the ingest had committed before the kill
-        world.stored[row.still_sha256] = (row.photo_key, row.still_sha256[:32])
+    kept_row, lost_row = ROWS  # the ingest committed only the first before the kill
+    world.stored[kept_row.still_sha256] = (kept_row.photo_key, kept_row.still_sha256[:32])
 
     resumed = FakeJobContext(job_id=first.job_id, resume_from=first.checkpoints[-1])
     await world.send(resumed)  # the erased video is in no page any more
 
-    assert world.named == [KEPT, ERASED]
-    assert world.erased == [(first.job_id, 'lib', [ERASED])]
-    # what the ingest kept for a still with no row goes too (the removal asks the rows itself)
-    assert world.forgot == [[r.still_sha256 for r in ROWS]]
+    assert world.named == [KEPT]
+    # what the ingest kept for the still with no row goes (the removal asks the rows itself)
+    assert world.forgot == [[lost_row.still_sha256]]
+
+
+@pytest.mark.asyncio
+async def test_a_still_that_failed_to_ingest_leaves_no_original_behind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, videos={4, 7})
+    world.ingested = {ROWS[0].still_sha256}
+    counts = await world.send(FakeJobContext())
+    assert counts.failed == 1
+    assert world.forgot == [[ROWS[1].still_sha256]]
+
+
+@pytest.mark.asyncio
+async def test_a_video_the_rules_hold_back_while_its_stills_land_is_withdrawn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, videos={4, 7})
+    world.barred = {7}  # trashed, hidden or locked after the page was read
+    rules: Any = object()
+    counts = await world.send(FakeJobContext(), dataclasses.replace(SEND, keep=rules))
+    assert world.withdrawn == [[101]]
+    assert (counts.stills, counts.failed, counts.left_out) == (1, 0, {7})
+    assert world.erased == []  # the video is still in the library: earlier copies of it stay
+
+
+@pytest.mark.asyncio
+async def test_a_removal_that_fails_does_not_keep_the_stored_stills_from_being_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _World(monkeypatch, videos={4, 7})
+    world.ingested = {ROWS[0].still_sha256}
+
+    async def down(*_a: Any) -> None:
+        raise OSError('the store is down')
+
+    monkeypatch.setattr(stills.source_hold, 'settle_stills', down)
+    with pytest.raises(OSError, match='the store is down'):
+        await world.send(FakeJobContext())
+    assert world.named == [KEPT]  # an erasure of the video finds what was stored

@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from src.services.periodic import copy_leftovers
 from src.services.periodic.runner import TickReport
 from src.services.projects.combine import execute, record_copy, source_hold
@@ -23,8 +25,6 @@ from src.services.projects.combine import execute, record_copy, source_hold
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-
-    import pytest
 
 SHA = 'ab' * 32
 SOURCE: Any = SimpleNamespace(id=uuid.UUID(int=1), slug='lib', lock_key=4)
@@ -70,7 +70,7 @@ def test_what_was_placed_and_no_row_names_is_removed_from_the_target(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     steps = _removal(monkeypatch, named=set())
-    asyncio.run(source_hold.settle_placed(TARGET, SOURCE, [[KEY, SHA]]))
+    asyncio.run(source_hold.settle_placed(TARGET, 'lib', [[KEY, SHA]]))
     assert steps == [('lock', 9, [SHA]), ('forget', 9, [PLACED])]
 
 
@@ -84,7 +84,7 @@ def test_the_originals_of_landed_stills_no_row_names_are_removed(
 
 def test_a_placed_original_a_row_names_stays(monkeypatch: pytest.MonkeyPatch) -> None:
     steps = _removal(monkeypatch, named={SHA})
-    asyncio.run(source_hold.settle_placed(TARGET, SOURCE, [[KEY, SHA]]))
+    asyncio.run(source_hold.settle_placed(TARGET, 'lib', [[KEY, SHA]]))
     assert steps == [('lock', 9, [SHA])]
 
 
@@ -127,8 +127,8 @@ def _copy_all(monkeypatch: pytest.MonkeyPatch, resume_from: Any) -> list[Any]:
         steps.append('copy')
         return record_copy.PageResult(Counter(images_copied=1), 0)
 
-    async def settle(target: Any, source: Any, photos: Any) -> None:
-        steps.append(('settle', target.slug, source.slug, photos))
+    async def settle(target: Any, source_slug: str, photos: Any) -> None:
+        steps.append(('settle', target.slug, source_slug, photos))
 
     async def close(*_a: Any) -> None:
         return None
@@ -173,34 +173,59 @@ def test_a_resumed_job_settles_what_it_was_placing_before_it_copies_again(
     assert steps[:2] == [('settle', 'cars', 'lib', [[KEY, SHA]]), 'read']
 
 
+LANDED = [1, 'a' * 32, 2.0, SHA]
+
+
 class _Sweep:
+    """The stopped jobs the sweep reads, a page at a time, and what it does with each."""
+
     def __init__(
-        self, monkeypatch: pytest.MonkeyPatch, checkpoint: dict[str, Any], *, live: bool = False
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        checkpoint: dict[str, Any],
+        *,
+        busy: bool = False,
+        library: Any = SOURCE,
+        pages: int = 1,
     ) -> None:
         self.steps: list[Any] = []
-        self.job = uuid.UUID(int=7)
-        dead = copy_leftovers.DeadCopy(
-            job_id=self.job,
-            project_id=SOURCE.id,
-            target=TARGET,
-            source=SOURCE,
-            library=SOURCE,
-            checkpoint=checkpoint,
-            busy=live,
-        )
+        self.jobs = [uuid.UUID(int=7 + n) for n in range(pages)]
+        self.job = self.jobs[0]
+        self.keep: Any = object()
 
-        async def settle(target: Any, source: Any, photos: Any) -> None:
-            self.steps.append(('placed', target.slug, source.slug, photos))
+        def dead_copies(after: uuid.UUID | None) -> list[Any]:
+            left = [j for j in self.jobs if after is None or j > after]
+            return [
+                copy_leftovers.DeadCopy(
+                    job_id=job,
+                    project_id=SOURCE.id,
+                    target=TARGET,
+                    source_slug='lib',
+                    library=library,
+                    keep=self.keep,
+                    checkpoint=checkpoint,
+                    busy=busy,
+                )
+                for job in left[:1]
+            ]
 
-        async def landing(job_id: Any, library: Any, target: Any, saved: Any) -> set[int]:
-            self.steps.append(('landing', job_id, library.slug, target.slug, saved))
+        async def settle(target: Any, source_slug: str, photos: Any) -> None:
+            self.steps.append(('placed', target.slug, source_slug, photos))
+
+        async def stills(target: Any, shas: Any) -> None:
+            self.steps.append(('stills', target.slug, shas))
+
+        async def landing(job_id: Any, lib: Any, target: Any, saved: Any, keep: Any) -> set[int]:
+            assert keep is self.keep
+            self.steps.append(('landing', job_id, lib.slug, target.slug, saved))
             return set()
 
         async def drop(job: Any) -> None:
             self.steps.append(('drop', job.job_id))
 
-        monkeypatch.setattr(copy_leftovers, 'dead_copies', lambda: [dead])
+        monkeypatch.setattr(copy_leftovers, 'dead_copies', dead_copies)
         monkeypatch.setattr(copy_leftovers.source_hold, 'settle_placed', settle)
+        monkeypatch.setattr(copy_leftovers.source_hold, 'settle_stills', stills)
         monkeypatch.setattr(copy_leftovers, 'settle_landing', landing)
         monkeypatch.setattr(copy_leftovers, '_drop', drop)
 
@@ -210,41 +235,65 @@ class _Sweep:
         return report
 
 
+PLACING = {'source': 'lib', 'photos': [[KEY, SHA]]}
+
+
 def test_a_job_that_will_not_run_again_has_its_placed_files_and_landed_stills_settled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    row = [1, 'a' * 32, 2.0, SHA]
-    sweep = _Sweep(
-        monkeypatch,
-        {'placing': {'source': 'lib', 'photos': [[KEY, SHA]]}, 'stills': {'landing': [row]}},
-    )
+    sweep = _Sweep(monkeypatch, {'placing': PLACING, 'stills': {'landing': [LANDED]}})
     report = sweep.run()
     assert sweep.steps == [
         ('placed', 'cars', 'lib', [[KEY, SHA]]),
-        ('landing', sweep.job, 'lib', 'cars', [row]),
+        ('landing', sweep.job, 'lib', 'cars', [LANDED]),
         ('drop', sweep.job),
     ]
     assert report.done == [str(sweep.job)]
 
 
+def test_a_source_that_is_gone_still_has_what_it_left_in_the_target_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sweep = _Sweep(monkeypatch, {'placing': PLACING, 'stills': {'landing': [LANDED]}}, library=None)
+    sweep.run()
+    assert sweep.steps == [
+        ('placed', 'cars', 'lib', [[KEY, SHA]]),
+        ('stills', 'cars', [SHA]),
+        ('drop', sweep.job),
+    ]
+
+
+def test_every_page_of_stopped_jobs_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    sweep = _Sweep(monkeypatch, {'placing': PLACING}, pages=3)
+    report = sweep.run()
+    assert report.done == [str(j) for j in sweep.jobs]
+
+
 def test_nothing_is_removed_while_another_copy_into_the_target_is_live(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sweep = _Sweep(monkeypatch, {'placing': {'source': 'lib', 'photos': [[KEY, SHA]]}}, live=True)
+    sweep = _Sweep(monkeypatch, {'placing': PLACING}, busy=True)
     report = sweep.run()
     assert sweep.steps == []
     assert report.skipped_busy == [str(sweep.job)]
 
 
-def test_a_settle_that_fails_keeps_the_record_for_the_next_tick(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize('error', [OSError, LookupError, ValueError, RuntimeError])
+def test_a_settle_that_fails_keeps_the_record_and_the_others_go_on(
+    monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ) -> None:
-    sweep = _Sweep(monkeypatch, {'placing': {'source': 'lib', 'photos': [[KEY, SHA]]}})
+    sweep = _Sweep(monkeypatch, {'placing': PLACING}, pages=2)
+    first = True
 
-    async def down(*_a: Any) -> None:
-        raise OSError('the store is down')
+    async def down(target: Any, _slug: str, _photos: Any) -> None:
+        nonlocal first
+        if first:
+            first = False
+            raise error('not now')
+        sweep.steps.append(('placed', target.slug))
 
     monkeypatch.setattr(copy_leftovers.source_hold, 'settle_placed', down)
     report = sweep.run()
-    assert sweep.steps == []
-    assert list(report.failed) == [str(sweep.job)]
+    assert sweep.steps == [('placed', 'cars'), ('drop', sweep.jobs[1])]
+    assert list(report.failed) == [str(sweep.jobs[0])]
+    assert report.done == [str(sweep.jobs[1])]

@@ -15,7 +15,7 @@ import pytest
 from _site_plan import capturing, check_captured, connect, undone_session
 from fixtures.seed_cache import seed_handle
 
-from src.db.repos import library_trash, photo_locks
+from src.db.repos import library_trash, photo_locks, photo_provenance
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -53,3 +53,12 @@ async def test_the_send_reads_which_photos_are_hidden_by_key(library) -> None:
             recorder.step('hidden photos', ('pk_photo_state', 'ix_photo_state_added'))
             await library_trash.hidden_of(session, project, keys)
     check_captured(conn, recorder, project=project, large={'photos', 'photo_state'})
+
+
+async def test_a_send_picks_the_photos_to_withdraw_by_their_keys(library) -> None:
+    conn, project, keys = library
+    with capturing() as recorder:
+        async with undone_session(project) as session:
+            recorder.step('photos of one origin', ('pk_photos', 'ix_photos_project_photo'))
+            await photo_provenance.photos_only_of_origins(session, project, keys, 'run', [project])
+    check_captured(conn, recorder, project=project, large={'photos', 'photo_provenance'})
