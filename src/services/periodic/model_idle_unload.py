@@ -1,7 +1,11 @@
-"""``op.periodic.model_idle_unload``: unload the base models of Triton that nobody has called for a while.
+"""``op.periodic.model_idle_unload``: unload the models that are turned off, and the base models that nobody has called
+for a while.
 
-Scheduled every 60 s when ``OP_MODEL_IDLE_UNLOAD_S`` is above 0, and at the sequencer's interval on a home
-footprint (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
+Scheduled every 60 s, and at the sequencer's interval on a home footprint (``src/tasks/beat_schedule.py``). Each tick
+first unloads the loaded models the server settings turn off: the engine loads its whole start list when it starts, so
+a model that is off is back on the card after a restart, on every footprint.
+
+The idle pass runs when ``OP_MODEL_IDLE_UNLOAD_S`` is above 0. Its rules are in :mod:`src.services.models.idle_unload`; this module wires
 them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
@@ -33,7 +37,7 @@ from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
     active_region_profiles,
 )
-from src.services.models import idle_unload as rules, residency
+from src.services.models import idle_unload as rules, model_switch, residency
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_unload_guard import region_detector_models
 from src.services.periodic import home_sequencer
@@ -90,19 +94,18 @@ class _DatabaseMarkers:
 
 
 async def tick() -> dict[str, Any]:
-    """One pass; returns what it did for the task's log line. An unload that fails raises."""
+    """One pass; returns what it did for the task's log line. An idle unload that fails raises."""
     idle_s = model_residency.idle_unload_s()
-    sequencer = sequencer_enabled()
-    if idle_s == 0 and not sequencer:
-        return {'skipped': 'idle unload is off'}
-    preloaded = model_residency.preloaded_models()
-    triton = _Triton()
+    off = await residency.turned_off()
     result: dict[str, Any] = {}
-    if sequencer:
-        # a model turned off is not put back when a claim gives the card up
-        served = await home_sequencer.serve(
-            triton, preloaded=preloaded - await residency.turned_off()
-        )
+    if gone := await model_switch.unload(sorted(off), idle_only=True):
+        logger.info('model_turned_off_unloaded', unloaded=gone)
+        result['turned_off'] = gone
+    # a model turned off is not held by the start list, nor put back when a claim gives the card up
+    preloaded = model_residency.preloaded_models() - off
+    triton = _Triton()
+    if sequencer_enabled():
+        served = await home_sequencer.serve(triton, preloaded=preloaded)
         result['sequencer'] = served
         if served.get('claims') or served.get('skipped'):
             return result  # a claim holds the card (or the lock): the idle clock waits

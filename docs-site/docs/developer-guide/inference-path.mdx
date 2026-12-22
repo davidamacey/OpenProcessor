@@ -112,7 +112,7 @@ promoted model is written under a project prefix into the model repository and l
 - **Residency.** `src/clients/model_residency.py` loads a model of the repository on first use when the frame
   engine did not load it at start (`OP_MODEL_PRELOAD`); on a full card `src/services/models/residency.py` unloads
   the least recently used idle model first, and `op.periodic.model_idle_unload` unloads idle ones
-  (`OP_MODEL_IDLE_UNLOAD_S`). A load or unload is a request to the engine's repository API.
+  (`OP_MODEL_IDLE_UNLOAD_S`) and any model turned off under Models. A load or unload is a request to the engine's repository API.
 - **Frame engine client.** `src/clients/frame_engine.py`: one request per photo, no pool retry, an
   overload answer retried three times; readiness verdicts cached for 5 s per detector shape.
 

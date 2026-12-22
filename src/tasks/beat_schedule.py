@@ -4,9 +4,9 @@ Each entry carries ``expires`` equal to its interval, so a backlog behind a stal
 dropped instead of replayed (Celery periodic tasks guide). ``src/tasks/app.py`` applies the
 schedule when the app's configuration loads, never at import. An interval that an operator can set
 (``OP_INGEST_DISPATCH_S`` and the like) is read when the schedule is built; ``0`` leaves the entry
-out. ``gpu_arbiter`` is present only when ``OP_GPU_ARBITER_CONTAINERS`` is set, and ``model_idle_unload`` only when
-``OP_MODEL_IDLE_UNLOAD_S`` is above 0, or the home GPU sequencer is on (a home footprint): the same tick serves
-the GPU claims, so it runs at the arbiter's 15 s then.
+out. ``gpu_arbiter`` is present only when ``OP_GPU_ARBITER_CONTAINERS`` is set. ``model_idle_unload`` runs on every
+install (it unloads the models that are turned off); with the home GPU sequencer on (a home footprint) the same tick
+serves the GPU claims, so it runs at the arbiter's 15 s then.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from typing import Any
 
 from celery.schedules import crontab
 
-from src.clients import model_residency
 from src.config.cluster_profile import DEFAULT_REFRESH_INTERVAL_S, REFRESH_INTERVAL_ENV
 from src.config.env import env_float, env_int, env_str
 from src.config.footprint import sequencer_enabled
@@ -137,14 +136,10 @@ def build_schedule() -> dict[str, dict[str, Any]]:
         'op.periodic.serving_inventory', SERVING_INVENTORY_INTERVAL_S
     )
     schedule['reload_promoted'] = _every('op.periodic.reload_promoted', RELOAD_PROMOTED_INTERVAL_S)
-    if sequencer_enabled():
-        schedule['model_idle_unload'] = _every(
-            'op.periodic.model_idle_unload', HOME_SEQUENCER_INTERVAL_S
-        )
-    elif model_residency.idle_unload_s() > 0:
-        schedule['model_idle_unload'] = _every(
-            'op.periodic.model_idle_unload', MODEL_IDLE_UNLOAD_INTERVAL_S
-        )
+    schedule['model_idle_unload'] = _every(
+        'op.periodic.model_idle_unload',
+        HOME_SEQUENCER_INTERVAL_S if sequencer_enabled() else MODEL_IDLE_UNLOAD_INTERVAL_S,
+    )
     schedule['resource_reachability'] = _every(
         'op.periodic.resource_reachability', RESOURCE_REACHABILITY_INTERVAL_S
     )

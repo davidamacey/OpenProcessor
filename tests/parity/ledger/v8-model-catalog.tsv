@@ -1,0 +1,1 @@
+tests/periodic/test_model_idle_unload_schedule.py::test_it_is_absent_with_a_zero_limit	gone: the tick runs on every install, to unload the models that are off; tests/periodic/test_model_idle_unload_schedule.py::test_it_runs_with_a_zero_limit_too_for_the_models_that_are_off asserts the new rule

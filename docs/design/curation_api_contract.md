@@ -2599,6 +2599,8 @@ Deployment-wide, administrators only. Wire models: `src/schemas/model_catalog.py
   object, text and library searches, and a reprocess scope (`embed`, `faces`, `expressions`, `ocr`, `pose`)
   whose stage is off, both when the run is planned (the auto-label embed stage with it) and when its job
   starts. A scan or a video job leaves the stage out instead.
+- A model that is off is unloaded when it is turned off, and again by a pass every minute (it is back on the card
+  after the engine restarts when `OP_MODEL_PRELOAD` names it), once no call has used it for 30 seconds.
 - The video default detector (`OP_VIDEO_OBJECT_MODEL`) is locked on like the photo default; any other
   detector that is off is not offered for video.
 - `503 model_memory_full` carries `needed_mib` and `free_mib` (each absent when the engine does not say) and
