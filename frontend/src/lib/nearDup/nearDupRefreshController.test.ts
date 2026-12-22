@@ -44,6 +44,25 @@ describe('createNearDupRefreshController', () => {
     expect(c.error).toBeNull();
   });
 
+  it('follows the item run an image run started instead of asking for a second one', async () => {
+    // The server refuses an item run until the first image run is done, and starts it itself then.
+    const order: string[] = [];
+    vi.mocked(startNearDupRun).mockImplementation(async (body) => {
+      order.push(`start ${body.level}`);
+      return { job_id: 'j1', kind: 'near_dup.build' };
+    });
+    vi.mocked(followJob).mockImplementation(async (id) => {
+      order.push(`follow ${id}`);
+      return { ...job('completed'), result: { item_job_id: id === 'j1' ? 'j9' : null } };
+    });
+    const c = createNearDupRefreshController();
+    c.show([...stale].reverse());
+    await c.refresh();
+    expect(order).toEqual(['start image', 'follow j1', 'follow j9']);
+    expect(c.stale).toEqual([]);
+    expect(c.error).toBeNull();
+  });
+
   it('keeps the stale levels and names the failure when a run does not complete', async () => {
     vi.mocked(startNearDupRun).mockResolvedValue({ job_id: 'j1', kind: 'k' });
     vi.mocked(followJob).mockResolvedValue(job('failed', 'boom'));
