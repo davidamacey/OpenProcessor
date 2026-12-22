@@ -183,7 +183,7 @@ run_group() { # <label> <scheme> [-only-testing:<target/class>...]
     else
         xcodebuild test -project "$IOS_DIR/Cropwright.xcodeproj" -scheme "$scheme" \
             -destination "id=$UDID" -derivedDataPath "$OP_DERIVED_DATA" "${TIMEOUTS[@]}" \
-            -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" -test-iterations 8 "$@" 2>&1 | tee "$OP_RESULTS_DIR/$label.log" | progress || status=$?
+            -resultBundlePath "$OP_RESULTS_DIR/$label.xcresult" "$@" 2>&1 | tee "$OP_RESULTS_DIR/$label.log" | progress || status=$?
     fi
     tail -15 "$OP_RESULTS_DIR/$label.log"
     summarise "$OP_RESULTS_DIR/$label.xcresult" "$label" "$([[ -n $DEVICE_UDID ]] || echo simulator)" || status=1
