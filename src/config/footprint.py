@@ -20,6 +20,12 @@ HOME_FOOTPRINTS: Final = ('tiny', 'small')
 """The footprints that share one small card: they use the home GPU sequencer, never the Docker-socket arbiter."""
 LAYOUTS: Final = ('home', 'scale')
 """The packaging: ``home`` runs the app's processes in one combined container, ``scale`` one container per queue."""
+SMALL_MIN_FREE_MIB: Final = 11264
+"""Free VRAM of the engine's card, in MiB, from which it is in the 12 GB class (the ``small`` profile) and holds the
+library ingest set at start; a 12 GB card with a display on it has about 12,200 MiB free. Twin of
+``scripts/lib/footprint.sh``, as :data:`MINIMAL_MIN_FREE_MIB` is."""
+MINIMAL_MIN_FREE_MIB: Final = 8192
+"""Free VRAM from which a card holds the ``minimal`` profile."""
 
 # key -> (tiny, small, standard)
 TABLE: Final[dict[str, tuple[str, str, str]]] = {
@@ -53,10 +59,6 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
     'MIN_FREE_VRAM_MIB': ('3277', '7168', '8192'),
     'AUTO_MIN_FREE_VRAM_MIB': ('3277', '7168', '14336'),
 }
-
-#: The free VRAM of the engine's card, in MiB, from which it holds the library ingest set at start. A 12 GB card with a
-#: display on it has about 12,200 MiB free. Twin of ``scripts/lib/footprint.sh``.
-SMALL_MIN_FREE_MIB: Final = 11264
 
 
 def footprint() -> str:

@@ -38,10 +38,18 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.clients.model_residency import loads_on_demand
+from src.core.logging import get_logger
+from src.core.metrics import OP_MODEL_EVICTIONS_TOTAL
 
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
+
+logger = get_logger(__name__)
+
+#: A model used, or loaded, less than this long ago is never unloaded to make room, so two callers cannot
+#: take each other's fresh load off the card.
+EVICT_IDLE_FLOOR_S = 30.0
 
 
 class IdleUnloadError(RuntimeError):
@@ -283,7 +291,31 @@ async def make_room(
     *,
     now: float,
 ) -> list[str]:
-    """Unload one idle model of ``candidates`` so that ``wanted`` can be loaded; the names it unloaded.
-    No model is chosen yet."""
-    del control, wanted, keep, candidates, now  # the signature only
+    """Unload one model so that ``wanted`` can be loaded: of the ``candidates`` that are READY, not in
+    ``keep`` and idle for :data:`EVICT_IDLE_FLOOR_S`, the least recently used. The names it unloaded, an
+    empty list when none is left to take. A model the engine will not unload because a call holds it
+    (``FAILED_PRECONDITION``) is passed over for the next one.
+
+    Raises:
+        EngineControlError: the engine cannot be asked, or an unload failed for another reason.
+    """
+    from src.clients.engine_control import EngineControlError
+
+    ready = {row['name'] for row in await control.index() if row['state'] == 'READY'}
+    idle: list[tuple[int, str]] = []
+    for name in (ready & set(candidates)) - set(keep) - {wanted}:
+        last_ms = use_from_statistics(await control.statistics(name)).last_inference_ms
+        if now - last_ms / 1000.0 >= EVICT_IDLE_FLOOR_S:
+            idle.append((last_ms, name))
+    for _last_ms, name in sorted(idle):
+        try:
+            await control.unload(name)
+        except EngineControlError as exc:
+            if 'FAILED_PRECONDITION' not in exc.status:
+                raise
+            logger.info('model_in_use_not_evicted', model=name, wanted=wanted)
+            continue
+        OP_MODEL_EVICTIONS_TOTAL.labels(model=name).inc()
+        logger.info('model_evicted', model=name, wanted=wanted)
+        return [name]
     return []

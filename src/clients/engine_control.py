@@ -18,6 +18,7 @@ its own).
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
@@ -56,6 +57,17 @@ REFUSAL_STATUSES: Final = frozenset(
 )
 
 
+#: The figures of the governor's two refusals of a load (``gpu_runtime::VramError``): the bytes asked for,
+#: and what the load could have had. A device that is full refuses when the request, the leases still to be
+#: allocated and the headroom pass what it reports free. A test reads the formats from the Rust source.
+_DEVICE_FULL = re.compile(
+    r'(\d+) bytes requested but the device reports (\d+) free, of which (\d+) are leased to '
+    r'allocations still being made and (\d+) must stay free'
+)
+_OVER_BUDGET = re.compile(r'(\d+) bytes requested, (\d+) leased of a (\d+)-byte budget')
+_MIB = 1024 * 1024
+
+
 class EngineControlError(RetryExhaustedError):
     """The engine refused or could not answer a control call; the text is the reason. A
     ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
@@ -74,6 +86,39 @@ class EngineControlError(RetryExhaustedError):
     def refused(self) -> bool:
         return any(code in self.status for code in REFUSAL_STATUSES)
 
+    @property
+    def card_full(self) -> bool:
+        """Whether the engine refused because the card cannot hold what was asked."""
+        return 'RESOURCE_EXHAUSTED' in self.status
+
+    @property
+    def needed_mib(self) -> int | None:
+        """MiB the refused load asked for; ``None`` when the engine's reason does not say."""
+        figures = self._figures()
+        return None if figures is None else -(-figures[0] // _MIB)
+
+    @property
+    def free_mib(self) -> int | None:
+        """MiB the load could have had of the card (or of the engine's budget); ``None`` as
+        :attr:`needed_mib`."""
+        figures = self._figures()
+        return None if figures is None else figures[1] // _MIB
+
+    def _figures(self) -> tuple[int, int] | None:
+        if match := _DEVICE_FULL.search(str(self)):
+            requested, free, pending, headroom = (int(figure) for figure in match.groups())
+            return requested, max(free - pending - headroom, 0)
+        if match := _OVER_BUDGET.search(str(self)):
+            return int(match[1]), max(int(match[3]) - int(match[2]), 0)
+        return None
+
+    def still_short(self, unloaded: Sequence[str]) -> EngineControlError:
+        """This refusal as the one that stands: the engine's reason and what was unloaded for it."""
+        names = ', '.join(unloaded) or 'none'
+        return EngineControlError(
+            f'{self}; unloaded: {names}; still short', self.last_error, status=self.status
+        )
+
 
 def _failures() -> tuple[type[Exception], ...]:
     # tritonclient is imported on the first call, not at import: the Celery app imports this module
@@ -89,6 +134,11 @@ def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
     return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
+
+
+def load_failure(name: str, exc: Exception) -> EngineControlError:
+    """What a sync client's load raised, as the error :meth:`EngineControl.load` raises."""
+    return _fail('load', name, exc)
 
 
 @asynccontextmanager
@@ -125,6 +175,10 @@ class SyncEngineControl:
         self._client = client
 
     async def index(self) -> list[dict[str, str]]:
+        return self.read_index()
+
+    def read_index(self) -> list[dict[str, str]]:
+        """:meth:`index` for a caller that has no coroutine to make."""
         try:
             answer = self._client.get_model_repository_index(
                 as_json=True, client_timeout=READ_TIMEOUT_S

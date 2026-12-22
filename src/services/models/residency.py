@@ -12,8 +12,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING
 
-from src.clients import model_residency
-from src.clients.engine_control import EngineControl, SyncEngineControl
+from src.clients import engine_control, model_residency
 from src.clients.model_client_manager import ModelClientManager
 from src.services.models import idle_unload as rules
 
@@ -31,14 +30,14 @@ async def _room(control: rules.RoomControl, wanted: str, keep: Collection[str]) 
 
 async def make_room(wanted: str, keep: Collection[str]) -> list[str]:
     """The :class:`~src.clients.model_residency.MakeRoom` policy of the async callers."""
-    return await _room(EngineControl(), wanted, keep)
+    return await _room(engine_control.EngineControl(), wanted, keep)
 
 
 def make_room_sync(url: str) -> model_residency.MakeRoomSync:
     """The policy of a sync caller on the engine at ``url``; it runs on the caller's own worker thread."""
 
     def policy(wanted: str, keep: Collection[str]) -> list[str]:
-        control = SyncEngineControl(ModelClientManager.get_sync_client(url))
+        control = engine_control.SyncEngineControl(ModelClientManager.get_sync_client(url))
         return asyncio.run(_room(control, wanted, keep))
 
     return policy

@@ -55,9 +55,11 @@ class _SyncClient:
             raise RuntimeError(f'failed to load {name}')
         self.ready.add(name)
 
-    # the calls only a make-room policy uses (tests/clients/test_model_residency_make_room.py)
     def get_model_repository_index(self, *, as_json: bool, client_timeout: float) -> Any:
-        raise AssertionError('no make_room was given')
+        assert client_timeout, 'every sync control call carries a deadline'
+        return {'models': [{'name': name, 'state': 'READY'} for name in self.ready]}
+
+    # the calls only a make-room policy uses (tests/clients/test_model_residency_make_room.py)
 
     def get_inference_statistics(
         self, model_name: str, *, as_json: bool, client_timeout: float

@@ -142,23 +142,23 @@ footprint_api_workers() {
     echo "$n"
 }
 
-# The free VRAM of the engine's card, in MiB, from which it holds the library ingest set at start. A 12 GB card with a
-# display on it has about 12,200 MiB free, 11 whole GiB, so the 12 GB class starts at 11 GiB. Twin in
-# src/config/footprint.py.
+# The free VRAM of the engine's card, in MiB, from which it is in a class. A 12 GB card with a display on it has
+# about 12,200 MiB free, 11 whole GiB, so the 12 GB class starts at 11 GiB. Twins in src/config/footprint.py.
 SMALL_MIN_FREE_MIB=11264
+MINIMAL_MIN_FREE_MIB=8192
 
-# footprint_gpu_profile FOOTPRINT FREE_GB -> the GPU profile the footprint allows on a card with FREE_GB
-# whole GB free (plan section 4): `tiny` micro; `small` minimal from 8 GB and small from 12 GB, refused
-# (non-zero, nothing printed) below 8; `standard` prints nothing and returns 0, the existing rule decides.
+# footprint_gpu_profile FOOTPRINT FREE_MIB -> the GPU profile the footprint allows on a card with FREE_MIB
+# free: `tiny` micro; `small` minimal from MINIMAL_MIN_FREE_MIB and small from SMALL_MIN_FREE_MIB, refused
+# (non-zero, nothing printed) below the first; `standard` prints nothing and returns 0, the existing rule decides.
 footprint_gpu_profile() {
     local free="$2"
     [[ "$free" =~ ^[0-9]+$ ]] || return 1
     case "$1" in
         tiny) echo micro ;;
         small)
-            if ((free >= 12)); then
+            if ((free >= SMALL_MIN_FREE_MIB)); then
                 echo small
-            elif ((free >= 8)); then
+            elif ((free >= MINIMAL_MIN_FREE_MIB)); then
                 echo minimal
             else
                 return 1
