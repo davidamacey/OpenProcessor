@@ -70,6 +70,11 @@ async def read_loaded(session: AsyncSession) -> Loaded:
     return loaded
 
 
+async def read_committed(session: AsyncSession) -> ServerSettings:
+    """The stored settings, past the process cache, for a write that is decided on them under a lock."""
+    return _loaded(await repo.read(session)).settings
+
+
 async def read(session: AsyncSession) -> ServerSettings:
     return (await read_loaded(session)).settings
 

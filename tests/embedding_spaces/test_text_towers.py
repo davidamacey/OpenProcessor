@@ -25,6 +25,7 @@ from src.services.embedding_spaces import text_towers
 from src.services.library import search
 from src.services.library.meanings import phrases
 from src.services.library.memories import from_prompt
+from tests._server_settings_fake import serve_models_off
 
 
 CLIP_MODEL = ServedModels.CLIP_TEXT_MODEL
@@ -285,3 +286,32 @@ def test_a_memory_from_words_checks_the_tower_of_the_librarys_own_frame_space(
     else:
         with pytest.raises(from_prompt.TextTowerError, match=names):
             asyncio.run(run())
+
+
+def test_a_job_that_reads_words_does_not_run_a_tower_that_is_turned_off(
+    clip: _Tower, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services import serving_router
+
+    async def open_pool(**_k: Any) -> _Pool:
+        return _Pool()
+
+    space = _space(CLIP_MODEL, 512, 'mobileclip2_s2')
+
+    async def frame_space() -> ResolvedSpace:
+        return space
+
+    monkeypatch.setattr(phrases, 'open_routed_pool', open_pool)
+    monkeypatch.setattr(serving_router, 'open_routed_pool', open_pool)
+    monkeypatch.setattr(from_prompt.search, 'frame_space', frame_space)
+    serve_models_off(monkeypatch, CLIP_MODEL)
+
+    async def meanings() -> None:
+        async with phrases.text_encoder(space):
+            pass
+
+    with pytest.raises(phrases.TextModelNotReadyError, match='turned off'):
+        asyncio.run(meanings())
+    with pytest.raises(from_prompt.TextTowerError, match='turned off'):
+        asyncio.run(from_prompt.open_text_tower())
+    assert clip.asked == []

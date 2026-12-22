@@ -260,6 +260,8 @@ def lock_reason(
     own = model_unload_guard.deployment_detectors()
     if name in own:
         return words.LOCK_DEPLOYMENT_DETECTOR
+    if name == video_object_model():
+        return words.LOCK_VIDEO_DEFAULT
     for slug, region in facts.regions.items():
         if name in model_unload_guard.profile_run_models([region]) - own:
             return words.LOCK_REGION_PROFILE.format(project=slug)

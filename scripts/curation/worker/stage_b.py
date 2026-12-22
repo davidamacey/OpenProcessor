@@ -275,6 +275,7 @@ async def _resolve_task(
         slot_meta=slot_meta,
         profile=rt.profile,
         rules=rt.text_rules,
+        off=rt.models_off,
         ocr=rt.ocr_recognizer,
         cuts=cuts_of(t),
         crop_id=t.crop_id,

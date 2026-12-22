@@ -44,7 +44,7 @@ from src.schemas.search import (
 )
 from src.services import core_encoder, engine_faces, engine_inference
 from src.services.embedding_spaces.resolve import embedding_space
-from src.services.inference import InferenceService
+from src.services.inference import InferenceService, refuse_text_model_off
 from src.services.library.exclusion_filters import ViewFilter, view_filter
 from src.services.vector_index.search import search_space
 
@@ -175,6 +175,7 @@ async def search_by_text(
     """The photos nearest to the text in the frame space of ``core`` (the text tower of
     ``OP_CORE_ENCODER``, run off the event loop before the session opens)."""
     started = time.perf_counter()
+    await refuse_text_model_off()
     vector = await asyncio.to_thread(InferenceService().encode_text, text, use_cache)
     matches = await _frame_matches(session, vector, top_k)
     return _search_response('text', matches, min_score, started)
@@ -258,9 +259,7 @@ async def _detect_objects(image_bytes: bytes) -> dict[str, Any]:
     plan = engine_inference.engine_plan(
         ['detect', 'embed_crops'], detector=await engine_inference.default_detector()
     )
-    eng = await _decode_guard(
-        engine_inference.run(image_bytes, plan, deadline_s=engine_inference.REQUEST_DEADLINE_S)
-    )
+    eng = await _decode_guard(engine_inference.run_for_person(image_bytes, plan))
     return engine_inference.detection_result(eng, with_crops=True)
 
 

@@ -44,7 +44,7 @@ from src.domain.plate_finds import VehicleBox, cut_out, keep_plates, merge_finds
 from src.domain.wire_ids import to_wire
 from src.services.curation.plate_text_mode import text_admitted
 from src.services.curation.region_text_reread import Read, read_item
-from src.services.detection.region_text_read import model_installed
+from src.services.detection.region_text_read import line_reader_runs
 from src.services.detection.region_text_rules import region_text_rules
 from src.services.library.plate_pass import (
     BELOW_READ_FLOOR,
@@ -57,6 +57,7 @@ from src.services.library.plate_pass import (
     in_photo,
     read_params,
 )
+from src.services.models import residency
 from src.services.record.context import fold_context
 
 
@@ -102,6 +103,8 @@ class ReadPlan:
     profile: DetectionProfile
     rules: RegionTextRules
     analyser: int
+    off: frozenset[str]
+    """The models turned off when the job began."""
 
 
 def params_of(profile: DetectionProfile, *, line_reader_installed: bool) -> dict[str, Any]:
@@ -115,16 +118,15 @@ def params_of(profile: DetectionProfile, *, line_reader_installed: bool) -> dict
 
 async def make_plan(session: AsyncSession, profile: DetectionProfile) -> ReadPlan:
     """The analyser the step runs under now (created when absent) and the text rules."""
+    off = await residency.turned_off()
     analyser = await get_or_create_analyser(
         session,
         kind=repo.KIND,
         name=ANALYSER_NAME,
         version=ANALYSER_VERSION,
-        params=params_of(
-            profile, line_reader_installed=await model_installed(profile.text_line_reader_model)
-        ),
+        params=params_of(profile, line_reader_installed=await line_reader_runs(profile, off)),
     )
-    return ReadPlan(profile, region_text_rules(profile), analyser)
+    return ReadPlan(profile, region_text_rules(profile), analyser, off)
 
 
 @dataclass(frozen=True)
@@ -243,7 +245,7 @@ async def _read_plates(
             vehicle.box,
             tuple(ReadableBox(parent_key, str(ordinal), 0, p.bbox_norm) for ordinal, p in readable),
         )
-        for read in await read_item(item, plan.profile, plan.rules, ocr, run_id):
+        for read in await read_item(item, plan.profile, plan.rules, ocr, run_id, off=plan.off):
             found.reads.append((parent_key, int(read.box.box_id), read))
         asked += len(readable)
     return asked

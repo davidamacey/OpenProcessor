@@ -21,7 +21,7 @@ faces by id and the people's claims live in their own rows.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import current_project_id, current_project_key
 from src.core.exceptions import EngineUnavailableError
@@ -39,13 +39,14 @@ from src.db.repos.pending_analysis import waiting_among
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_refresh import faces_of_photos
 from src.db.session import async_session_factory, project_tx
-from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire, model_sets
 from src.domain.staged_analysis import (
     FACES_KEPT_REASON,
     LEDGER_KIND,
     AnalysisScope,
     is_analysis_scope,
 )
+from src.services.curation import stage_switches
 from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.ingest_gpu_decode import (
     EngineFailure,
@@ -68,12 +69,13 @@ from src.services.curation.reprocess_targets import ReprocessTargetsError
 from src.services.engine_faces import FACE_CONFIDENCE, face_spec
 from src.services.engine_inference import ocr_spec
 from src.services.library.people.face_switch import library_values, off_sentence
+from src.services.models import residency
 from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -120,6 +122,33 @@ async def require_library_for(scopes: Sequence[str]) -> None:
         sentence = off_sentence(await library_values(current_project_id()))
         if sentence is not None:
             raise ReprocessTargetsError(sentence)
+
+
+#: The stages of the processing choice a reprocess scope runs; a scope not here runs no model a person turns off.
+_SCOPE_STAGES: Final[Mapping[str, frozenset[str]]] = {
+    'embed': frozenset({'embed_frame', 'embed_crops'}),
+    'faces': frozenset({'faces'}),
+    'expressions': frozenset({'expressions'}),
+    'ocr': frozenset({'ocr'}),
+    'pose': frozenset({'pose'}),
+}
+
+
+async def refuse_off_scopes(scopes: Sequence[str]) -> None:
+    """Refuse the scopes whose stage a turned-off model takes away; checked when a run is planned and again when
+    its job starts.
+
+    Raises:
+        RequestRejectedError: 409 ``model_disabled``, naming the model.
+    """
+    off = await residency.turned_off()
+    if not off or not any(s in _SCOPE_STAGES for s in scopes):
+        return
+    encoder = await stage_switches.vector_encoder()
+    for model in sorted(off):
+        lost = model_sets.stages_off([model], encoder=encoder)
+        if any(_SCOPE_STAGES.get(s, frozenset()) & lost for s in scopes):
+            residency.refuse_off([model], off)
 
 
 async def count_pending(scope: AnalysisScope, photos: Sequence[StoredPhoto]) -> int:
@@ -300,4 +329,11 @@ async def analyse_chunk(
         res.queued += await _write(scope, answers, unread, res)
 
 
-__all__ = ['analyse_chunk', 'count_pending', 'engine_plan', 'require_library_for', 'waiting_photos']
+__all__ = [
+    'analyse_chunk',
+    'count_pending',
+    'engine_plan',
+    'refuse_off_scopes',
+    'require_library_for',
+    'waiting_photos',
+]

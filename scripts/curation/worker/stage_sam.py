@@ -229,6 +229,7 @@ async def _route_hits(
             cuts=cuts_of(t),
             region_in_crop=top.bbox_in_crop,
             profile=rt.profile,
+            off=rt.models_off,
             crop_id=t.crop_id,
             vlm_text=None,
             vlm_confidence=None,

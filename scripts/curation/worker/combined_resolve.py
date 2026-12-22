@@ -40,6 +40,8 @@ from src.services.labeling.region_overlay import VlmBoxVerdict
 
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
@@ -120,6 +122,7 @@ async def resolve_combined_reply(
     crop_id: str,
     force_resolve: bool = False,
     slot_meta: RunMeta | None = None,
+    off: Collection[str] = (),
 ) -> CombinedResolution:
     """Resolve ``reply`` (``None``: no parseable entry) for one item.
 
@@ -230,6 +233,7 @@ async def resolve_combined_reply(
             vlm_available=True,
             vlm_model=vlm_model,
             rules=rules,
+            off=off,
         )
         # The VLM read nothing but the item-crop OCR hit that seeded this box
         # did (text_reader='vlm' only; other modes already read the region):

@@ -35,6 +35,9 @@ from src.db.repos.config_base import (
     RuntimeReport,
     check_scope,
 )
+from src.schemas.curation.admin_settings import ModelSettings
+from src.services.models import residency
+from src.services.server_settings.model import ServerSettings
 
 
 _NAMESPACE = uuid.UUID('00000000-0000-4000-8000-00000000c0f1')
@@ -420,6 +423,15 @@ async def _tx(reason: str = 'config store'):
     yield object()
 
 
+async def _lock_model_choice(_session: Any, *, shared: bool = False) -> None:
+    assert shared, 'an activation takes the shared lock'
+
+
+async def _committed_settings(_session: Any) -> ServerSettings:
+    """The server settings as the test serves them (``serve_models_off``); no model off otherwise."""
+    return ServerSettings(models=ModelSettings(turned_off=tuple(await residency.turned_off())))
+
+
 _REPO_FUNCTIONS = (
     'get_config', 'get_config_by_id', 'list_configs', 'list_revisions', 'save_config',
     'delete_config', 'ensure_config', 'get_activation', 'get_activations', 'activate',
@@ -452,6 +464,9 @@ def install(monkeypatch: pytest.MonkeyPatch) -> MemoryConfig:
     monkeypatch.setattr('src.db.repos.settings.get_state', memory.get_state)
     monkeypatch.setattr('src.db.repos.settings.put_state', memory.put_state)
     monkeypatch.setattr('src.services.config_store.store.get_epoch', memory.get_epoch)
+    # the race of the two writes is tests/db/test_model_choice_race.py's
+    monkeypatch.setattr('src.db.repos.server_settings.lock_model_choice', _lock_model_choice)
+    monkeypatch.setattr('src.services.server_settings.store.read_committed', _committed_settings)
     for target, replacement in (
         ('bound_project.project_id_for', memory.project_id_for),
         ('bound_project.bound_project_id', memory.bound_project_id),

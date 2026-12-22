@@ -23,6 +23,7 @@ from src.config.faces import (
 from src.config.footprint import SMALL_MIN_FREE_MIB
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, ServedModels
+from src.config.video_engine import video_object_model
 from src.domain.processing_choice import STAGE_REQUIRES, STAGE_REQUIRES_ANY
 
 
@@ -213,8 +214,10 @@ def stages_off(
     turned_off: Collection[str], *, encoder: EncoderFamily
 ) -> frozenset[ProcessingStage]:
     """The stages the switched-off models of ``turned_off`` take away. The detect stage's model is named by the
-    deployment or a profile and the one in use cannot be switched off, so the default detector never takes it."""
-    return stages_without(set(turned_off) - {DEFAULT_DETECTOR_MODEL}, encoder=encoder)
+    deployment or a profile and the one in use cannot be switched off, so the default detectors (photos and videos)
+    never take it."""
+    in_use = {DEFAULT_DETECTOR_MODEL, video_object_model()}
+    return stages_without(set(turned_off) - in_use, encoder=encoder)
 
 
 def stages_without(

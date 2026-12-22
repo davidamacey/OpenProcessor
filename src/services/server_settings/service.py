@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
+from pydantic import ValidationError
+
 from src.config.accounts import DEFAULT_OIDC_SCOPES
 from src.db.repos import server_settings as repo
 from src.db.repos.config_base import RevisionConflictError
@@ -17,6 +19,7 @@ from src.schemas.curation.accounts import LabelledChoice
 from src.schemas.curation.admin_settings import (
     SECTIONS,
     IntBounds,
+    ModelSettings,
     SectionWords,
     ServerSettingsAnswer,
     ServerSettingsOptions,
@@ -42,6 +45,16 @@ AUDIT_KIND: Final = 'server_settings_changed'
 __all__ = ['AUDIT_KIND', 'RevisionConflictError', 'answer', 'save', 'save_repair']
 
 
+def stored_turned_off(stored: repo.Stored | None) -> tuple[str, ...]:
+    """The models the stored document turns off (the defaults while the section is not stored); none when the
+    section does not validate, so every name of the change that repairs it is checked."""
+    section = None if stored is None else stored.value.get('models')
+    try:
+        return ModelSettings.model_validate(section or {}).turned_off
+    except ValidationError:
+        return ()
+
+
 async def _write(
     changes: Mapping[str, Mapping[str, Any]],
     *,
@@ -50,6 +63,8 @@ async def _write(
     whole: bool,
 ) -> tuple[dict[str, Any], int]:
     async with credential_tx('admin server settings') as session:
+        if 'models' in changes:
+            await repo.lock_model_choice(session)
         stored = await repo.read(session)
         try:
             document = merged_document(
@@ -58,6 +73,14 @@ async def _write(
         except UnreadableServerSettingsError as exc:
             exc.revision = None if stored is None else stored.revision
             raise
+        if 'models' in changes:
+            from src.services.models import (
+                model_switch,
+            )  # the catalog behind it is not a command line import
+
+            await model_switch.check_turn_off(
+                document['models']['turned_off'], stored=stored_turned_off(stored)
+            )
         revision = await repo.write(session, document, expected_revision=expected_revision)
         await audit.record_in(
             session, AUDIT_KIND, 'ok', context, detail={'sections': sorted(changes)}
@@ -69,7 +92,9 @@ async def save(
     changes: Mapping[str, Mapping[str, Any]], *, expected_revision: int, context: audit.AuditContext
 ) -> Loaded:
     """Change the fields sent of the named sections over the revision the caller read, and audit it (the section
-    names, never a value), in one transaction. :class:`~src.db.repos.config_base.RevisionConflictError` when the
+    names, never a value), in one transaction. A change of the models that are off is checked in it under the lock the
+    activation of a profile takes too (:mod:`src.services.models.model_switch`), which raises ``UnknownModelError`` or
+    ``ModelKeptOnError``. :class:`~src.db.repos.config_base.RevisionConflictError` when the
     revision moved; :class:`~src.services.server_settings.model.InvalidSectionError` when a merged section is not valid;
     :class:`~src.services.server_settings.model.UnreadableServerSettingsError` when the whole document would not read."""
     document, revision = await _write(

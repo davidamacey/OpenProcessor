@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _detector_repo import write_detector
 
-from src.services.curation import video_processing_facts as facts_module
+from src.services.curation import stage_switches, video_processing_facts as facts_module
 from src.services.models import detector_catalogue
 from src.services.models.detector_catalogue import MAX_OFFERED_DETECTORS, ModelUnreadableError
 from src.services.models.model_control import ModelControlService
@@ -68,7 +68,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def core_encoder_library() -> None:
         return None
 
-    monkeypatch.setattr(facts_module, 'project_encoder', core_encoder_library)
+    monkeypatch.setattr(stage_switches, 'project_encoder', core_encoder_library)
     return state
 
 
@@ -236,3 +236,13 @@ def test_only_a_manifest_that_says_another_task_makes_a_model_not_a_detector(
     world['profiles'] = _profiles('pose_trt', 'no_manifest', 'missing')
     facts = asyncio.run(facts_module.gather())
     assert facts.not_detect == {'pose_trt'}
+
+
+def test_a_detector_that_is_turned_off_is_not_offered_for_video(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world['profiles'] = _profiles('b_trt')
+    assert list(asyncio.run(facts_module.gather()).detectors) == ['a_trt', 'b_trt']
+    serve_models_off(monkeypatch, 'b_trt')
+
+    assert list(asyncio.run(facts_module.gather()).detectors) == ['a_trt']

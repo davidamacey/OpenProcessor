@@ -35,6 +35,8 @@ class Row:
         self.stored: repo.Stored | None = None
         self.audit: list[tuple[str, str, dict[str, Any]]] = []
         self.contexts: list[Any] = []
+        self.locked: list[bool] = []
+        """Each lock of the model choice taken, and whether it was the shared one."""
 
 
 @pytest.fixture
@@ -72,6 +74,11 @@ def row(monkeypatch: pytest.MonkeyPatch) -> Row:
     monkeypatch.setattr(sign_in_guard, 'credential_tx', tx)
     monkeypatch.setattr(service.repo, 'read', read)
     monkeypatch.setattr(service.repo, 'write', write)
+
+    async def lock(_session: Any, *, shared: bool = False) -> None:
+        state.locked.append(shared)
+
+    monkeypatch.setattr(service.repo, 'lock_model_choice', lock)
     monkeypatch.setattr(service, 'audit', SimpleNamespace(record_in=record))
     from src.routers.curation import admin_settings
 
@@ -442,15 +449,15 @@ def unloaded(monkeypatch: pytest.MonkeyPatch, row: Row) -> list[list[str]]:
     """The model checks of a ``models`` change, answered without the catalog; the names handed to the unload."""
     seen: list[list[str]] = []
 
-    async def check(turned_off: Any) -> list[str]:
+    async def check(turned_off: Any, *, stored: Any) -> None:
+        assert (list(stored), row.locked) == (['plate_detector', 'plate_reader'], [False])
         if 'no_such_model' in turned_off:
             raise model_switch.UnknownModelError(['no_such_model'])
         if 'locked_model' in turned_off:
             raise model_switch.ModelKeptOnError('locked_model', 'A profile runs it.')
-        return list(turned_off)
 
-    async def unload(names: list[str]) -> None:
-        seen.append(names)
+    async def unload(names: Any) -> None:
+        seen.append(list(names))
 
     monkeypatch.setattr(model_switch, 'check_turn_off', check)
     monkeypatch.setattr(model_switch, 'unload', unload)

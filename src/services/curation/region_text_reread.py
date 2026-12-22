@@ -64,6 +64,7 @@ from src.services.detection.region_text_read import (
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 from src.services.jobs.bound import bound_job_project
+from src.services.models import residency
 from src.services.models.job_pool import model_pool_for_job
 from src.services.record.apply import apply
 from src.services.record.context import active_region_profile, fold_context
@@ -111,6 +112,8 @@ class _Plan:
     where: FilterSql
     reader: str
     version: str
+    off: frozenset[str]
+    """The models turned off when the job began."""
 
 
 @dataclass(frozen=True)
@@ -144,7 +147,14 @@ async def _plan_of(ctx: JobContext, project: uuid.UUID, item_filter: ItemFilter)
             return None
         where = await filter_where(session, project, item_filter)
     reader = ocr_reader(profile)
-    return _Plan(profile, region_text_rules(profile), where, reader.name, reader.version)
+    return _Plan(
+        profile,
+        region_text_rules(profile),
+        where,
+        reader.name,
+        reader.version,
+        off=await residency.turned_off(),
+    )
 
 
 async def _open_or_resume(
@@ -178,6 +188,8 @@ async def read_item(
     rules: RegionTextRules,
     ocr: PaddleOcrTextRecognizer,
     run_id: uuid.UUID,
+    *,
+    off: frozenset[str] = frozenset(),
 ) -> list[Read]:
     """Read every box of one item from cuts of its photo. A stored box is in the photo's frame and
     the reader takes the item crop's, so each box is mapped into it first. All the cuts of the item
@@ -189,7 +201,7 @@ async def read_item(
     await cuts.load([text_region_box(profile, r) for r in regions])
     reads = []
     for box, region in zip(item.boxes, regions, strict=True):
-        reading = await read_region_text(ocr, cuts, region, profile)
+        reading = await read_region_text(ocr, cuts, region, profile, off=off)
         if reading is None:
             reads.append(Read(box, [], None))
             continue
@@ -207,7 +219,7 @@ async def _read_page(
     """The readings of a page's items, one item after the other, no transaction open."""
     reads: list[Read] = []
     for item in page.items:
-        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id)
+        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id, off=plan.off)
     return reads
 
 

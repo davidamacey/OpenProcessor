@@ -271,16 +271,15 @@ async def test_faces_off_holds_the_face_models_off(
 @pytest.mark.asyncio
 async def test_a_change_may_add_only_listed_models_nothing_runs(world: World) -> None:
     world.ingest = {'parts': frozenset({UPLOADED})}
-    world.settings = {'models': {'turned_off': ['gone_model']}}
+    stored = ['gone_model']
 
     with pytest.raises(model_switch.UnknownModelError) as unknown:
-        await model_switch.check_turn_off(['gone_model', 'no_such_model'])
+        await model_switch.check_turn_off(['gone_model', 'no_such_model'], stored=stored)
     assert unknown.value.names == ['no_such_model']
     with pytest.raises(model_switch.ModelKeptOnError) as kept:
-        await model_switch.check_turn_off(['gone_model', UPLOADED])
+        await model_switch.check_turn_off(['gone_model', UPLOADED], stored=stored)
     assert kept.value.model == UPLOADED
-    added = await model_switch.check_turn_off(['gone_model', ServedModels.OCR_DET_MODEL])
-    assert added == [ServedModels.OCR_DET_MODEL]
+    await model_switch.check_turn_off(['gone_model', ServedModels.OCR_DET_MODEL], stored=stored)
 
 
 @pytest.mark.asyncio
@@ -304,3 +303,19 @@ def test_the_engine_memory_is_read_from_its_series() -> None:
         'op_frame_engine_model_device_bytes{model="unloaded"} 0\n'
     )
     assert parse_engine_memory(text) == EngineMemory(36, {'det': 11})
+
+
+@pytest.mark.asyncio
+async def test_the_detector_videos_default_to_cannot_be_turned_off(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_VIDEO_OBJECT_MODEL', UPLOADED)
+    world.add_model(UPLOADED)
+
+    row = _by_name(await model_catalog.catalog())[UPLOADED]
+
+    assert (row.can_turn_off, row.locked_reason) == (
+        False,
+        'Videos use it unless a video choice names another detector.',
+    )
+    assert model_sets.stages_off([UPLOADED], encoder=ServedModels.CORE_ENCODER) == frozenset()

@@ -57,6 +57,8 @@ from src.services.detection.region_text_rules import RegionTextRules, region_tex
 
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from scripts.curation.worker.state import _ItemTask
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
@@ -108,6 +110,7 @@ async def apply_region_text(
     vlm_available: bool,
     vlm_model: str | None,
     rules: RegionTextRules | None = None,
+    off: Collection[str] = (),
 ) -> None:
     """Replace ``doc``'s region text attributes (keyed by ``RegionBox``
     attribute name) with the profile's text-reader verdict for this region
@@ -135,7 +138,7 @@ async def apply_region_text(
         try:
             if ocr is None:
                 raise OcrUnavailableError('no OCR reader is configured for this worker')
-            reading = await read_region_text(ocr, cuts, region_in_crop, profile)
+            reading = await read_region_text(ocr, cuts, region_in_crop, profile, off=off)
         except OcrUnavailableError as exc:
             logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))
     fields = resolve_text_fields(
@@ -207,6 +210,7 @@ async def accept_without_vlm(
     ocr: PaddleOcrTextRecognizer,
     profile: DetectionProfile,
     rules: RegionTextRules | None = None,
+    off: Collection[str] = (),
 ) -> None:
     """No VLM configured: write every candidate region unverified.
 
@@ -258,6 +262,7 @@ async def accept_without_vlm(
                 vlm_available=False,
                 vlm_model=None,
                 rules=rules,
+                off=off,
             )
             box = _box_with_resolved_text(box, text_doc)
         boxes.append(box)

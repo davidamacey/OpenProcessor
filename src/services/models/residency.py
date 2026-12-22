@@ -101,15 +101,11 @@ def refuse_off(models: Iterable[str], off: Collection[str]) -> None:
         raise RequestRejectedError(409, error_body('model_disabled', message, model=named))
 
 
-async def prepare(
-    models: Iterable[str], *, keep: Collection[str] = (), off: Collection[str] = ()
-) -> list[str]:
+async def prepare(models: Iterable[str], *, keep: Collection[str] = ()) -> list[str]:
     """Each of ``models`` READY on the engine; the names that were loaded. None of them, and none of ``keep``,
-    is unloaded to make room for another. A load that fails raises. A caller that names a model for a person
-    passes ``off`` (:func:`turned_off`): one of those is refused and nothing is loaded."""
-    wanted = tuple(models)
-    refuse_off(wanted, off)
-    return await model_residency.load_unloaded(wanted, keep=keep, make_room=make_room)
+    is unloaded to make room for another. A load that fails raises. It does not ask which models
+    are off: a call for a person is refused before it (:func:`refuse_off`), a job leaves their stages out at its start."""
+    return await model_residency.load_unloaded(tuple(models), keep=keep, make_room=make_room)
 
 
 async def prepare_for_call(models: Iterable[str]) -> list[str]:

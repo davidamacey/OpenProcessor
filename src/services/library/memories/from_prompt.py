@@ -127,7 +127,7 @@ async def open_text_tower() -> TextTower:
     ``pe_encoder`` holds the PE tower either way.
 
     Raises:
-        TextTowerError: the frame engine's text model is not ready (the job fails with the sentence).
+        TextTowerError: the text model is turned off or not ready (the job fails with the sentence).
         EmbeddingSpaceError: the frame space needs a text model this API does not serve.
     """
     from src.clients.pe_encoder import PEEncoder
@@ -146,6 +146,10 @@ async def open_text_tower() -> TextTower:
     except EmbeddingSpaceError:
         await tower.aclose()
         raise
+    if encoder.text_model in await residency.turned_off():
+        await tower.aclose()
+        msg = f'the text model {encoder.text_model} is turned off: turn it on under Models'
+        raise TextTowerError(msg)
     ready = await asyncio.get_running_loop().run_in_executor(
         tower.executor, encoder.ensure_text_ready
     )

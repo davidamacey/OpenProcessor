@@ -162,3 +162,7 @@ PHONE_UPLOAD_DRAIN = 115
 # pg_try_advisory_xact_lock(116, <project lock_key>): the hourly tick that starts a run of the photo-caption job of one
 # library project (plan 23 card F18a; the job itself is one at a time per project by its exclusive group).
 LIBRARY_CAPTIONS_TICK = 116
+# pg_advisory_xact_lock(117, 0) when the server settings turn models off, pg_advisory_xact_lock_shared(117, 0) when an
+# ingest or region profile is activated, each held from its check to its commit: a model is never turned off under a
+# profile that is being activated, nor a profile activated over a model that is being turned off.
+MODEL_CHOICE = 117

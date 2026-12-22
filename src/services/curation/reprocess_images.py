@@ -21,7 +21,7 @@ from src.db.queries.rerun_locks import count_locked_on_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.staged_analysis import ANALYSIS_SCOPES
-from src.services.curation.reprocess_analysis import analyse_chunk
+from src.services.curation.reprocess_analysis import analyse_chunk, refuse_off_scopes
 from src.services.curation.reprocess_detect import redetect_image
 from src.services.curation.reprocess_embed import ALL_PARTS, new_image_gate, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
@@ -238,6 +238,7 @@ async def process_images(
             still loading). That is not a fact about the images, so none is counted failed: the
             caller refuses (503) or waits and runs the pass again.
     """
+    await refuse_off_scopes(scopes)
     embed_spec = embed or EmbedSpec(parts=sorted(ALL_PARTS))
     results = {s: ReprocessScopeResult(scope=s, selected=len(image_ids)) for s in scopes}
     ov_pass: OpenVocabPass | None = None

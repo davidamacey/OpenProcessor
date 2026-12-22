@@ -36,7 +36,9 @@ async def dispatch_verification(ctx: PipelineContext, rt: Any, t: _ItemTask) -> 
         t.update_doc = vlm_unavailable_update(t)
         await ctx.out_q.put(t)
         return
-    await accept_without_vlm(t, ocr=rt.ocr_recognizer, profile=rt.profile, rules=rt.text_rules)
+    await accept_without_vlm(
+        t, ocr=rt.ocr_recognizer, profile=rt.profile, rules=rt.text_rules, off=rt.models_off
+    )
     await ctx.out_q.put(t)
 
 

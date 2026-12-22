@@ -33,6 +33,7 @@ from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRe
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_factory import build_uncached_labeler as build_vlm_labeler
+from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import installed_models
 from src.services.models.model_wait import wait_while_models_load
@@ -281,6 +282,7 @@ async def run(args: argparse.Namespace) -> int:
                 )
                 if rt is None:
                     return
+                rt.models_off = await residency.turned_off()
                 last = _runtime_doc_last_written.get(record.slug, 0.0)
                 if time.monotonic() - last < _RUNTIME_DOC_INTERVAL_S:
                     return

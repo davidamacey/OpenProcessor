@@ -49,7 +49,11 @@ from src.services.curation.item_selection import (
     resolve_selection,
 )
 from src.services.curation.pose_model import pose_installed
-from src.services.curation.reprocess_analysis import count_pending, require_library_for
+from src.services.curation.reprocess_analysis import (
+    count_pending,
+    refuse_off_scopes,
+    require_library_for,
+)
 from src.services.curation.reprocess_embed_spec import EmbedSpec, plan_embed_counts
 from src.services.curation.reprocess_images import IMAGE_SCOPES, process_images
 from src.services.curation.reprocess_models import (
@@ -293,6 +297,7 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
             )
     plan = ReprocessPlan(kind=kind, results=[])
     await require_library_for(scopes)
+    await refuse_off_scopes(scopes)
     if 'pose' in scopes and not await pose_installed():
         raise ReprocessTargetsError('the pose model is not installed')
     if any(s in IMAGE_SCOPES for s in scopes):
