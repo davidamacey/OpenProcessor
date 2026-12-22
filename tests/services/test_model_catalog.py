@@ -304,3 +304,19 @@ def test_the_engine_memory_is_read_from_its_series() -> None:
         'op_frame_engine_model_device_bytes{model="unloaded"} 0\n'
     )
     assert parse_engine_memory(text) == EngineMemory(36, {'det': 11})
+
+
+@pytest.mark.asyncio
+async def test_the_detector_videos_default_to_cannot_be_turned_off(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_VIDEO_OBJECT_MODEL', UPLOADED)
+    world.add_model(UPLOADED)
+
+    row = _by_name(await model_catalog.catalog())[UPLOADED]
+
+    assert (row.can_turn_off, row.locked_reason) == (
+        False,
+        'Videos use it unless a video choice names another detector.',
+    )
+    assert model_sets.stages_off([UPLOADED], encoder=TritonModelConfig.CORE_ENCODER) == frozenset()

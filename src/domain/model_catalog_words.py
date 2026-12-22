@@ -57,6 +57,7 @@ LOCK_UNREADABLE_PROFILE: Final = (
 )
 LOCK_FACES_OFF: Final = 'Off by OP_FACES_ENABLED.'
 LOCK_DEPLOYMENT_DETECTOR: Final = 'It is the item detector of this deployment.'
+LOCK_VIDEO_DEFAULT: Final = 'Videos use it unless a video choice names another detector.'
 LOCK_REGION_PROFILE: Final = 'An active region profile of the project {project} runs it.'
 LOCK_INGEST_PROFILE: Final = 'The active ingest profile of the project {project} runs it.'
 

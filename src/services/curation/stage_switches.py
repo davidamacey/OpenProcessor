@@ -28,7 +28,7 @@ from src.domain import model_sets
 from src.domain.processing_choice import switches_off
 from src.services.core_encoder import install_encoder
 from src.services.curation.plate_text_mode import project_mode
-from src.services.library.encoder_choice import chosen_key
+from src.services.library.encoder_choice import chosen_key, project_encoder
 from src.services.server_settings import store as server_settings_store
 
 
@@ -95,3 +95,12 @@ async def switches(
     if 'plates' in allowed and await project_mode(session, project_id) != 'off':
         on.add('plates')
     return Switches(allowed, frozenset(on), off)
+
+
+async def stages_turned_off() -> frozenset[ProcessingStage]:
+    """The stages a turned-off model takes away from the bound project, under the encoder of its vectors. For a
+    reader that holds no library settings; reads the server settings and opens its own session for the encoder."""
+    settings = await server_settings_store.current()
+    encoder = await project_encoder()
+    key = install_encoder().key if encoder is None else encoder.key
+    return model_sets.stages_off(settings.models.turned_off, encoder=key)
