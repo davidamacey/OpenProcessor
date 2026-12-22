@@ -11,5 +11,5 @@
   "frame_engine_workers": 1,
   "vram_budget_mib": 10752,
   "models": "all",
-  "notes": "All models on a 12 GB card: one instance each and half the standard max batch (GPU_PROFILE=small)."
+  "notes": "Every model is installed, one instance each at half the standard max batch (GPU_PROFILE=small). They do not all fit a 12 GB card at once: they load on demand and idle ones are unloaded to make room."
 }

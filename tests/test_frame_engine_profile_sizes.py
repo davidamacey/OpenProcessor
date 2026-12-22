@@ -75,9 +75,8 @@ SMALLEST = (64, 727, 630, 1, 1)
 #: (gpu-sizing): context, region, pool cap and one decode lane's nvJPEG buffers (``_engine_mib``).
 #: The context is a planning figure; the chapter 1 gate measured 730 MiB peak (gpu-sizing).
 MINIMAL_ALLOWANCE_MIB = 2026
-#: The 12 GB class starts 1 GiB under the 12 GiB the small profile's all-models figure was made for: a 12 GB card
-#: with a display on it has about 12,200 MiB free. There the models that do not fit beside the engine load when a
-#: call needs them, and idle ones are unloaded to make room.
+#: The small profile's models do not fit all at once on a 12 GB card with a display on it (about 12,200 MiB free,
+#: 1 GiB under what they sum to with the engine); it relies on on-demand loading and eviction.
 SMALL_ALLOWANCE_MIB = 1024
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 RENDITIONS_GOLDEN = ROOT / 'engine/crates/frame_engine/tests/golden/renditions.json'

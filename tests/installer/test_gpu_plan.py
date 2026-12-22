@@ -134,6 +134,29 @@ def test_the_12gb_class_is_the_same_on_a_two_card_host(engine_card: int) -> None
     assert kv['GPU_PROFILE'] == 'small'
 
 
+@pytest.mark.parametrize('opts', [(), ('footprint=small',), ('footprint=standard',)])
+@pytest.mark.parametrize(
+    ('tiers', 'planned'),
+    [
+        ('', 'core,curation'),
+        ('core curation cropwright render', 'core,curation,cropwright,render'),
+        ('core cropwright render', 'core,cropwright,render'),
+    ],
+)
+@pytest.mark.parametrize(('encoder', 'crop'), [('', '224'), ('pe', '224'), ('', '336')])
+def test_the_12gb_class_keeps_curation_and_the_pe_encoder(
+    opts: tuple[str, ...], tiers: str, planned: str, encoder: str, crop: str
+) -> None:
+    """12,206 MiB free is the small class. Its models load on demand, so the tier and encoder gates do not
+    ask for all of them and the PE encoders at once: no tier is refused and MobileCLIP is never asked for."""
+    rc, kv, _ = plan([(0, gb(12), 82)], tiers, f'encoder={encoder}', f'crop_size={crop}', *opts)
+    assert rc == 0, kv.get('refuse')
+    assert kv['GPU_PROFILE'] == 'small'
+    assert kv['tiers'] == planned
+    assert kv['ENCODER_SETS'] == 'pe'
+    assert kv['ENCODER'] == 'pe'
+
+
 def test_a_12gb_card_with_other_users_gets_the_core_profile() -> None:
     rc, kv, _ = plan([(0, gb(12), gb(3))], '', 'force=1')
     assert rc == 0
@@ -541,7 +564,7 @@ def test_the_default_crop_size_keeps_curation_on_a_10_to_12gb_card(
     assert kv['recommended_tiers'] == 'core,curation'
 
 
-@pytest.mark.parametrize('total_mib', [10240, 11008, 12288])
+@pytest.mark.parametrize('total_mib', [10240, 11008])
 def test_the_336_crop_encoder_costs_a_gb_and_a_10_to_12gb_card_loses_the_curation_tier(
     total_mib: int,
 ) -> None:

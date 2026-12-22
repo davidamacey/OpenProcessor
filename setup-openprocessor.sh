@@ -1235,6 +1235,11 @@ __op_define() {
         esac
     }
 
+    # _engine_gate_gb PROFILE -> the whole GB the tier and encoder gates hold for the engine's own models. The
+    # small class starts at SMALL_MIN_FREE_MIB, under its full set plus the PE encoders, which rely on loading on
+    # demand and eviction there: the gates count what a minimal card holds.
+    _engine_gate_gb() { case "$1" in small) _engine_need_gb minimal ;; *) _engine_need_gb "$1" ;; esac; }
+
     # Least free VRAM on the engine's card, in MiB, for a profile. full: its models (17,408 MiB) plus the frame
     # engine at its working sizes; 32 GB cards get standard (#373). The others: the 12 GB class (footprint.sh).
     _profile_min_free_mib() { case "$1" in full) echo $((40 * 1024)) ;; *) echo "$SMALL_MIN_FREE_MIB" ;; esac; }
@@ -1535,9 +1540,10 @@ __op_define() {
 
         # Frame encoder 1536 MiB plus the crop encoder (768 MiB at 224, 1024 at 336): this gate works
         # in whole GB, and `gpu plan` checks the exact figure in MiB.
-        local tn pe_need
+        local tn gate pe_need
         pe_need="$(pe_need_gb "$crop_size")"
         tn=$(_engine_need_gb "$profile")
+        gate=$(_engine_gate_gb "$profile")
 
         # A plan refused after the placement still says which card and profile it refused.
         _plan_placed_keys() {
@@ -1581,7 +1587,7 @@ __op_define() {
         local -A allowed=() why=()
         local ftri=${free[tri]}
         allowed[core]=1
-        if ((ftri - tn >= pe_need || tri != seg)); then allowed[curation]=1; else why[curation]="not enough VRAM for the PE encoder next to the engine's other models"; fi
+        if ((ftri - gate >= pe_need || tri != seg)); then allowed[curation]=1; else why[curation]="not enough VRAM for the PE encoder next to the engine's other models"; fi
         if ((single == 1 && free[seg] < 12)); then
             why[segmenter]="needs a card with at least 12 GB free (has ${free[seg]} GB)"
         else
@@ -1676,15 +1682,15 @@ __op_define() {
         # cap stay, and --profile wins). Its models then load on demand (residency_lines).
         if ((curation_on == 0)) && [[ -z "$profile_ovr" && ("$profile" == standard || "$profile" == full) ]]; then
             profile=library
-            tn=$(_engine_need_gb "$profile")
+            gate=$(_engine_gate_gb "$profile")
         fi
         mc_need="$(mobileclip_need_gb)"
         if [[ -z "$enc_sets" ]]; then
-            if ((curation_on == 1 || free[tri] >= tn + pe_need)); then
+            if ((curation_on == 1 || free[tri] >= gate + pe_need)); then
                 enc_sets=pe
             elif [[ "$force" == 1 ]]; then
                 enc_sets=pe
-                warns+=("PE-Core does not fit GPU ${ids[tri]} (${free[tri]} GB free, needs $((tn + pe_need)) GB); forced")
+                warns+=("PE-Core does not fit GPU ${ids[tri]} (${free[tri]} GB free, needs $((gate + pe_need)) GB); forced")
             else
                 enc_sets=ask
             fi
@@ -1694,7 +1700,7 @@ __op_define() {
             [[ "$enc_sets" == pe || "$enc_sets" == both ]] && pe_in=1
             [[ "$enc_sets" == mobileclip || "$enc_sets" == both ]] && mc_in=1
             ((curation_on == 1)) && pe_in=1
-            enc_need=$((tn + pe_in * pe_need + mc_in * mc_need))
+            enc_need=$((gate + pe_in * pe_need + mc_in * mc_need))
             if ((enc_need > free[tri])); then
                 local enc_msg
                 case "$enc_sets" in
@@ -1777,7 +1783,7 @@ __op_define() {
         if [[ "$enc_sets" == ask ]]; then
             echo "encoder_gpu=${ids[tri]}"
             echo "encoder_free_gb=${free[tri]}"
-            echo "encoder_need_gb=$((tn + pe_need))"
+            echo "encoder_need_gb=$((gate + pe_need))"
         else
             echo "ENCODER=${enc_active}"
         fi
