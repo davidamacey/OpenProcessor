@@ -55,9 +55,14 @@ def _written(
 
 
 def _store(*written: Row) -> FakeSession:
-    # the lock, the capture rows, the claims, the camera clocks, then the upsert
+    # the lock, the capture rows, the claims, the camera clocks, the location policy, then the upsert
     session = FakeSession(
-        FakeResult(), FakeResult(), FakeResult(), FakeResult(), FakeResult(list(written))
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(),
+        FakeResult(list(written)),
     )
     run(photo_state.store_photo_states(session, PROJECT, [r.k for r in written] or [1]))
     return session
@@ -306,6 +311,7 @@ def test_the_writers_input_reads_the_media_kind_of_the_photo_and_a_rebuild_keeps
         session = FakeSession(
             FakeResult(),
             FakeResult([_photo_row(1, kind)]),
+            FakeResult(),
             FakeResult(),
             FakeResult(),
             FakeResult([_written(1, None, (None, None, False, False))]),

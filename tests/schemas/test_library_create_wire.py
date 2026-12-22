@@ -66,6 +66,7 @@ EXPECTED = {
     'CalendarSourcesPatch',
     'CalendarEventsQuery',
     'CalendarEventRow',
+    'CalendarEntryRow',
     'CalendarEvents',
     'CalendarMatchesQuery',
     'ReasonItem',

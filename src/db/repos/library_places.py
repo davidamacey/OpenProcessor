@@ -53,6 +53,11 @@ _PENDING = text(
 _POSITIONS = text(
     'SELECT photo_key, lat, lon FROM photo_state WHERE photo_key = ANY(:keys) AND lat IS NOT NULL'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_STRIP_TOWNS = text(
+    'UPDATE photo_places SET geonames_id = NULL, locality = NULL, point_gers_id = NULL '
+    'WHERE photo_key = ANY(:keys) '
+    'AND (geonames_id IS NOT NULL OR locality IS NOT NULL OR point_gers_id IS NOT NULL)'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 NEAREST = text(
     f"""
     SELECT t.photo_key, coalesce(p.geonames_id, g.geonames_id) AS geonames_id,
@@ -401,6 +406,15 @@ async def clear_places(session: AsyncSession, photo_keys: Sequence[int]) -> int:
     result = await session.execute(
         delete(PhotoPlace).where(any_of(PhotoPlace.photo_key, photo_keys))
     )
+    return rows_affected(result)
+
+
+async def strip_towns(session: AsyncSession, photo_keys: Sequence[int]) -> int:
+    """Take the town and the landmark out of the photos' places (a policy that keeps country and region only),
+    by the ``photo_places`` primary key; the rows changed."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(_STRIP_TOWNS, {'keys': sorted(set(photo_keys))})
     return rows_affected(result)
 
 

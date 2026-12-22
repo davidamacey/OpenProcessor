@@ -3,8 +3,9 @@
 The level ``point`` lists the landmarks (``point:<GERS id>``) the photos were taken near.
 Each entry says how many of the photos the library filter keeps were taken there and shows the most
 recently added of them as its cover. The key is the value the ``place`` filter takes, so a tap on an
-entry is a filter. Under the project's ``drop`` policy there are no places. ``total`` is the number
-of places at the level (not photos).
+entry is a filter. Under the project's ``drop`` policy there are no places, and under ``store_coarse``
+no towns and no landmarks, whatever the rows still hold. ``total`` is the number of places at the level
+(not photos).
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from src.config.project_context import project_api_base
 from src.db.repos import library_place_reads as reads, photo_reads
 from src.db.session import project_tx
 from src.domain.country_names import country_name
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places, serves_towns
 from src.domain.place_keys import POINT_PREFIX, parse_place_key, parse_point_key
 from src.domain.points_of_interest import UNKNOWN_POINT
 from src.schemas.curation.library_browse import PlaceEntry, Places, PlacesQuery
@@ -31,6 +32,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+_TOWN_LEVELS = ('locality', 'point')
+"""The levels finer than a region: listed under the location policy ``store`` only."""
 _ALLOWED = {
     'admin1': ('country',),
     'locality': ('country', 'admin1'),
@@ -79,7 +82,8 @@ async def places(session: AsyncSession, project_id: uuid.UUID, q: PlacesQuery) -
     after = _after(q.cursor, sort_id)
     async with project_tx(session, project_id):
         scope = await timeline.scope_for(session, project_id, f)
-        if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
+        policy = scope.location_policy or DEFAULT_LOCATION_POLICY
+        if not (serves_towns if q.level in _TOWN_LEVELS else serves_places)(policy):
             return Places(level=q.level, places=[], next_cursor=None, total=0)
         built = query.build(scope, query.ListSpec(f))
         groups = await reads.place_groups(

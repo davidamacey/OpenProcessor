@@ -702,6 +702,16 @@ def test_under_the_location_policy_drop_no_place_is_read_or_served(words_world: 
     assert 'photo_towns' not in words_world.calls
 
 
+def test_under_store_coarse_no_town_is_printed(words_world: Words) -> None:
+    words_world.policy = 'store_coarse'
+    words_world.towns = {1: 'Lisbon'}
+    got = _words(PrintSource(memory_id=MEMORY_ID))
+    assert got.places == ()
+    assert all(w.place is None for w in got.photos.values())
+    assert 'top_places' not in words_world.calls
+    assert 'photo_towns' not in words_world.calls
+
+
 def test_an_album_is_titled_by_its_name_and_the_period_of_its_photos(words_world: Words) -> None:
     got = _words(PrintSource(album_id='5b0e2d1a-7c4f-4e6b-9a3d-1f8c6e2b4a70'))
     assert (got.title, got.subtitle) == ('Lisbon 2019', 'Our trip')

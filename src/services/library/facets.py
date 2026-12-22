@@ -17,6 +17,7 @@ from src.db.repos.library_facets import facet_rows
 from src.db.session import project_tx
 from src.domain.country_names import country_name
 from src.domain.display_names import class_display_name
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places
 from src.schemas.curation.library_browse import Facets, FacetValue
 from src.services.library import query, timeline
 
@@ -55,6 +56,11 @@ async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -
         built = query.build(scope, query.ListSpec(f))
         params = {**built.params, 'facet_lim': q.limit}
         for field in asked:
+            if field == 'place_country' and not serves_places(
+                scope.location_policy or DEFAULT_LOCATION_POLICY
+            ):
+                out[field], totals[field] = [], 0
+                continue
             sql = facet_sql(field, built.where, limit_param='facet_lim')
             rows = await facet_rows(session, sql, params)
             out[field] = [

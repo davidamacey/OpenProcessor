@@ -33,14 +33,19 @@ if TYPE_CHECKING:
 
 @pytest.fixture(autouse=True)
 def tracks_purged(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, str]]:
-    """The offline walks have no database: the track purge of the end of a walk is recorded, not run."""
+    """The offline walks have no database: the track purge of the end of a walk is recorded, not run, and the
+    graph's centres are left alone."""
     calls: list[tuple[Any, str]] = []
 
     async def record(_session: Any, project_id: Any, policy: str) -> int:
         calls.append((project_id, policy))
         return 0
 
+    async def no_centres(*_args: Any) -> None:
+        return None
+
     monkeypatch.setattr(location_purge, 'purge_tracks', record)
+    monkeypatch.setattr(location_purge.graph_repo, 'limit_centres', no_centres)
     return calls
 
 

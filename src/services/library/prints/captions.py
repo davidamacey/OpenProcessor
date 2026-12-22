@@ -27,7 +27,7 @@ from src.db.repos import (
 from src.db.session import project_tx
 from src.domain import print_words
 from src.domain.date_words import day_words
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_towns
 from src.domain.wire_ids import parse_dashed
 from src.services.library import albums
 from src.services.library.memories.candidate_types import midnight
@@ -43,13 +43,11 @@ if TYPE_CHECKING:
     from src.schemas.curation.library_prints import PrintSource
     from src.services.library.prints.picks import PrintPick
 
-DROP = 'drop'
-
 
 @dataclass(frozen=True)
 class PhotoWords:
-    """The caption of one photo: its town (``None`` without one, or under the policy ``drop``) and its
-    day in words."""
+    """The caption of one photo: its town (``None`` without one, or where the location policy serves no
+    town) and its day in words."""
 
     place: str | None
     day: str
@@ -140,7 +138,7 @@ async def words_for(
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
         places: tuple[str, ...] = ()
         towns: dict[int, str] = {}
-        if policy != DROP:
+        if serves_towns(policy):
             if head.start is not None and head.end is not None:
                 found = await library_memory_facts.top_places(
                     session,

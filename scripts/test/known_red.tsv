@@ -1,0 +1,3 @@
+# Tiers with a known open red: the round does not run them, and its verdict names each as KNOWN RED and stays FAIL.
+# One row per tier, tab-separated: tier, reason, the lane that fixes it. No row at a release: a final round
+# (`round.sh --scan always`) refuses to start while one is here.

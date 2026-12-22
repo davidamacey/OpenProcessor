@@ -22,7 +22,7 @@ from src.db.repos import (
 )
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import country_name
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_places, serves_towns
+from src.domain.location_policy import serves_places, serves_towns
 from src.domain.seasons import season_of
 from src.schemas.curation.phone_titles import MAX_FACT_WORDS, TitleFacts
 from src.services.library import settings as library_settings
@@ -102,14 +102,13 @@ async def read(
 ) -> dict[int, TitleFacts]:
     """The facts of each memory of the page, by its entity key. The session is inside ``project_tx``."""
     keys = [m.entity_key for m in memories]
-    row = await settings_repo.get_settings(session, project)
-    policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
+    policy = await settings_repo.location_policy_in(session, project)
     places = (
         await reads.places_of(session, project, keys, e.where, e.params)
         if serves_places(policy)
         else []
     )
-    if not serves_towns(policy):  # a town stored before the purge is not told
+    if not serves_towns(policy):  # the rows may still name the town until the purge ends
         places = [replace(p, locality=None) for p in places]
     people = await reads.people_of(session, project, keys, e.where, e.params)
     event_keys = [m.event_key for m in memories if m.event_key is not None]

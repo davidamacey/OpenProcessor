@@ -30,11 +30,11 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.queries.library_filter import collections, location, objects, place, text, time
-from src.db.queries.library_filter.objects import LibraryScope
+from src.db.queries.library_filter.objects import LibraryScope, hiding
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
 from src.domain.library_filter import UNDATED_BUCKET
 from src.domain.library_visibility import CREATED_LEVELS, PERSON_RULE, VIEW_LEVELS, ActiveRule
-from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY, serves_towns
 from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
 from src.domain.tallies import BUCKET_SQL
 
@@ -267,10 +267,11 @@ def _place_key(subject: Mapping[str, Any]) -> str:
 
 
 def _place(subject: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
+    kept_out = hiding(scope)
     bbox = subject.get('bbox')
     if bbox is not None:
-        return f'({location.in_bbox(tuple(float(v) for v in bbox), scope, b)})'
-    return place.condition('place', 'contains_any', [_place_key(subject)], scope, b)
+        return f'({location.in_bbox(tuple(float(v) for v in bbox), kept_out, b)})'
+    return place.condition('place', 'contains_any', [_place_key(subject)], kept_out, b)
 
 
 def _annual(subject: Mapping[str, Any], b: Binder) -> str:
@@ -461,12 +462,12 @@ def _place_keys(
     subject: Mapping[str, Any], scope: FilterScope, project: str, b: Binder
 ) -> list[str]:
     """The photos of a place rule: a box through ``ix_photo_state_location``, a country, region or town
-    through ``ix_photo_places_filter`` (a town's country and region from ``geo_places``, primary key)."""
-    if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
-        return []
+    through ``ix_photo_places_filter`` (a town's country and region from ``geo_places``, primary key).
+    A town rule covers the rows of the town's region that keep no town (all of its rows where the location
+    policy keeps none), as :func:`_place` tests one photo."""
     bbox = subject.get('bbox')
     if bbox is not None:
-        box = location.in_bbox(tuple(float(v) for v in bbox), scope, b)
+        box = location.in_bbox(tuple(float(v) for v in bbox), hiding(scope), b)
         return [f'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project} AND {box}']  # nosec B608  constant fragments; values are bound
     key = parse_place_key(_place_key(subject))
     rows = f'SELECT xp.photo_key FROM photo_places xp WHERE xp.project_id = {project} '  # nosec B608  constant fragments; values are bound
@@ -478,13 +479,22 @@ def _place_keys(
         ]
     geonames_id = b.bind(key.geonames_id, cast='integer')
     one = f'(SELECT * FROM geo_places WHERE geonames_id = {geonames_id}) xg'  # nosec B608  constant fragments; values are bound
+    towns = serves_towns(scope.location_policy or DEFAULT_LOCATION_POLICY)
+    # one read per index range: the town's own rows, and the region's rows that keep no town
+    kept = (
+        (' AND xp.geonames_id = xg.geonames_id', ' AND xp.geonames_id IS NULL') if towns else ('',)
+    )
     town = (
         f'SELECT xp.photo_key FROM {one} JOIN LATERAL ({rows}AND xp.country_code = xg.country_code '  # nosec B608  constant fragments; values are bound
-        'AND xp.admin1 {admin1} AND xp.geonames_id = xg.geonames_id) xp ON TRUE'
+        'AND xp.admin1 {admin1}{town}) xp ON TRUE'
     )
     return [
-        town.format(admin1='= xg.admin1_code'),
-        town.format(admin1='IS NULL') + ' WHERE xg.admin1_code IS NULL',
+        read
+        for t in kept
+        for read in (
+            town.format(admin1='= xg.admin1_code', town=t),
+            town.format(admin1='IS NULL', town=t) + ' WHERE xg.admin1_code IS NULL',
+        )
     ]
 
 

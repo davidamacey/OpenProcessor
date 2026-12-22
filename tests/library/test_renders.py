@@ -53,7 +53,7 @@ def _track(
 ) -> music_tracks.TrackRow:
     return music_tracks.TrackRow(
         key, uuid.UUID(int=key), 'Dawn', 'A. Artist', 'calm', licence, 'https://x', attribution,
-        f'projects/home/library/music/{key}.mp3', 60.0, 100.0, None, NOW,
+        f'projects/home/library/music/{key}.mp3', 60.0, 100.0, None, NOW, NOW,
     )  # fmt: skip
 
 
