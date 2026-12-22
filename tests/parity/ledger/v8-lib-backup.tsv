@@ -1,0 +1,4 @@
+# Lane v8-lib-backup: retention thins whole runs, so three forget and marker tests are renamed for the new rule.
+tests/backup/test_backup_run.py::test_the_failed_marker_is_a_path_of_its_own_so_retention_never_thins_it	python: tests/backup/test_backup_run.py::test_the_failed_marker_is_a_path_of_its_own_and_is_no_dump
+tests/backup/test_restic_client.py::test_forget_applies_the_policy_by_host_and_paths	python: tests/backup/test_restic_client.py::test_forget_applies_the_policy_to_the_dumps_of_this_host
+tests/backup/test_restic_client.py::test_forget_reads_its_document_then_the_prune_lines_that_follow	python: tests/backup/test_restic_client.py::test_forget_reads_its_document_then_the_lines_that_follow

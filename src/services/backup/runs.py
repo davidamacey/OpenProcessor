@@ -41,6 +41,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.clients.restic import (
+    DUMP_TAG,
     RepositoryLockedError,
     RepositoryMissingError,
     ResticError,
@@ -388,7 +389,7 @@ async def execute(setup: RunSetup, deps: Deps) -> RunResult:
             lambda: deps.client.backup_stdin_command(
                 dump_command(setup.database, snapshot.snapshot_id if snapshot else ''),
                 filename=DUMP_FILENAME,
-                tags=_tags(setup.run_id, 'db'),
+                tags=_tags(setup.run_id, DUMP_TAG),
                 timeout_s=DUMP_TIMEOUT_S,
                 producer_env={'PGPASSFILE': str(pgpass), 'PGSSLMODE': setup.database.sslmode},
                 on_progress=_progress_for(loop, deps, 'database'),

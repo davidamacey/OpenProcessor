@@ -315,24 +315,34 @@ def test_a_busy_group_counts_nothing_started(monkeypatch: pytest.MonkeyPatch) ->
 
 
 class FakeRepository:
-    """The part of the restic client the prune calls; records the order of the calls."""
+    """The part of the restic client the prune calls; records the order of the calls. The repository it holds is
+    empty (what goes from a full one is ``test_retention_runs.py``)."""
 
     def __init__(self, calls: list[str], *, fail: Exception | None = None) -> None:
         self.calls = calls
         self.fail = fail
         self.policy: Any = None
-        self.prune: bool | None = None
 
     def unlock(self, *, timeout_s: float) -> None:
         self.calls.append('unlock')
 
-    def forget(self, policy: Any, *, prune: bool, timeout_s: float) -> Any:
+    def snapshots(self, *, timeout_s: float, tags: Any = ()) -> list[Any]:
+        self.calls.append('snapshots')
+        return []
+
+    def forget(self, policy: Any, *, timeout_s: float) -> Any:
         self.calls.append('forget')
         if self.fail is not None:
             raise self.fail
-        self.policy, self.prune = policy, prune
-        assert timeout_s == retention.PRUNE_TIMEOUT_S
+        self.policy = policy
         return SimpleNamespace(removed=('a', 'b'), kept_count=14)
+
+    def forget_snapshots(self, snapshots: Any, *, timeout_s: float) -> None:
+        self.calls.append('forget_snapshots')
+
+    def prune(self, *, timeout_s: float) -> None:
+        self.calls.append('prune')
+        assert timeout_s == retention.PRUNE_TIMEOUT_S
 
 
 def _reconciler(calls: list[str]) -> Any:
@@ -353,8 +363,7 @@ def test_the_prune_applies_the_targets_policy_then_reconciles() -> None:
             reconcile=_reconciler(calls),
         )
     )
-    assert calls == ['unlock', 'forget', 'reconcile:1']
-    assert repo.prune is True
+    assert calls == ['unlock', 'snapshots', 'forget', 'prune', 'reconcile:1']
     assert (repo.policy.keep_daily, repo.policy.keep_weekly, repo.policy.keep_monthly) == (
         14,
         8,
@@ -383,7 +392,7 @@ def test_a_failed_forget_names_its_code_and_never_reconciles(
             )
         )
     assert caught.value.code == code
-    assert calls == ['unlock', 'forget']
+    assert calls == ['unlock', 'snapshots', 'forget']
 
 
 def test_the_prune_job_is_a_registered_kind_of_the_backup_group() -> None:

@@ -246,6 +246,15 @@ def test_r15_the_newest_prune_of_each_target_uses_the_target_index(planner) -> N
     assert 'Seq Scan on backup_runs' not in plan, plan
 
 
+def test_r16_the_dumps_of_failed_runs_are_found_through_the_target_index(planner) -> None:
+    conn, _params = planner
+    plan = explain_sql(
+        conn, runs_repo.R16_FAILED_DUMPS_SQL.text, {'target_key': _first_target_key(conn)}
+    )
+    assert 'ix_backup_runs_target' in plan, plan
+    assert 'Seq Scan on backup_runs' not in plan, plan
+
+
 def test_the_stale_prune_rows_are_found_through_the_target_index(planner) -> None:
     conn, _params = planner
     plan = explain_sql(

@@ -23,6 +23,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from src.clients.restic import DUMP_TAG
 from src.db.repos import backup_runs as runs_repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.wire_ids import parse_dashed
@@ -64,7 +65,7 @@ class Reconciled:
     forgotten: int
 
 
-def _run_id(snapshot: Snapshot) -> uuid.UUID | None:
+def run_id_of(snapshot: Snapshot) -> uuid.UUID | None:
     for tag in snapshot.tags:
         if tag.startswith(RUN_TAG):
             return parse_dashed(tag.removeprefix(RUN_TAG))
@@ -76,13 +77,13 @@ def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set
     the repository holds."""
     runs: dict[uuid.UUID, list[Snapshot]] = {}
     for snapshot in snapshots:
-        run = _run_id(snapshot)
+        run = run_id_of(snapshot)
         if run is not None:
             runs.setdefault(run, []).append(snapshot)
-    present = {s.id for group in runs.values() for s in group if 'db' in s.tags}
+    present = {s.id for group in runs.values() for s in group if DUMP_TAG in s.tags}
     points = []
     for run, group in runs.items():
-        dumps = [s for s in group if 'db' in s.tags]
+        dumps = [s for s in group if DUMP_TAG in s.tags]
         if not dumps or any(FAILED_TAG in s.tags for s in group):
             continue
         dump = dumps[0]
