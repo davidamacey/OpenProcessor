@@ -71,15 +71,23 @@ origin's analyzers and of every `video_objects` analyzer on the still and touche
 - **What a person set travels as the capture row.** The library folds its claims and camera clocks into
   `photo_state`; a workspace reads `photo_capture`. The copy writes the effective time, place, title and
   caption into the target's capture row (`src/services/projects/combine/corrections.py`), under the target's
-  location policy. No claim is copied, and favorite, pick, hidden, archived, locked and trash marks never are.
+  location policy. The library's own claims are not copied, and favorite, pick, hidden, archived, locked and
+  trash marks never are.
 - **A person's value stays.** Each value a person set is also a claim of the combine in the target (carried
   decider: human). `source_backfill` and a refreshed file keep those columns of the capture row, under the
-  location policy as it is then (`src/services/record/person_capture.py`).
+  location policy as it is then (`src/services/record/person_capture.py`). The claim of a position names no
+  coordinate (`place_held`): a claim is never changed, so the position lives only in the capture row, which a
+  location purge rewrites.
 - **Hidden since the request.** The job's parameters hold the keys that were hidden when the send was asked
   for; a key hidden since is left out.
 - **Erased during the copy.** The page's write transaction holds the source photos `FOR KEY SHARE`, so a
-  permanent erase waits and then finds the copy; a photo already gone is left out with its placed file
-  (`combine/source_hold.py`). Kept video stills do not take this lock.
+  permanent erase waits and then finds the copy. It asks the send's rules again: a photo already gone, trashed,
+  hidden or locked is left out and counted. Its placed file is removed first, in a transaction that holds only
+  the original's hash lock and only when no row names it (`combine/source_hold.py`).
+- **A video erased while its stills land.** The transaction that names the stills holds the videos the same
+  way. A video already gone is named all the same and its copies are erased again by the send job
+  (`runner.erase_copies_of`). The checkpoint keeps the page being landed, so a resumed job does this for a page
+  it was killed in.
 - **Retry.** A retried send gets its own `combine_runs` row; it is refused when the run is gone or the target
   is neither active nor building.
 - **Region stage.** With an active region profile in the target, each copied item in its parent classes that
