@@ -37,8 +37,8 @@ It makes an album, a stack, an exclusion rule, a smart album and a
 share link with a custom address (the bodies of `frontend/e2e/fixtures/live_seeds.py`), reads the plate of
 `PLATE_FILE` as a person would (`POST .../photos/{id}/plate_text`, which makes the vehicle: the plate detector is not
 published, `export/model_sources.py`), sends the placed photos to the workspace (which must have a map after it),
-starts the events, meanings and memories builds and lays out a contact sheet of the album (a print), waiting for
-each job. With `--people FILE`
+runs the region stage there until a region reads rejected, starts the events, meanings and memories builds and
+lays out a contact sheet of the album (a print), waiting for each job. With `--people FILE`
 (the state file of the accounts kit, `scripts/bench/accounts_eval.py --row bootstrap`: its second person, that
 person's key and library) the second person shares an album with the owner and makes the owner a partner, the
 two screens under `/shared`. Each step is tried; the report on stdout is `{"steps": {name: "ok" | reason}}`.
@@ -251,21 +251,43 @@ def moment_times(count: int) -> list[str]:
     return [t.isoformat(timespec='seconds') for t in times[:count]]
 
 
+def wait_until(
+    api: LiveApi, prefix: str, pending: Callable[[], str | None], timeout_s: float
+) -> None:
+    """Return when `pending()` returns None (until then it says what is still going on), woken by the
+    project's event stream; SeedError after `timeout_s`."""
+    deadline = time.monotonic() + timeout_s
+    while (state := pending()) is not None:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise SeedError(f'{state} after {timeout_s:.0f} s')
+        api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
+
+
 def wait_job(api: LiveApi, prefix: str, job_id: str | None, timeout_s: float) -> None:
     """Wait for the job an act started (None: the act was done at once) and require that it completed."""
     if not job_id:
         return
-    deadline = time.monotonic() + timeout_s
-    while True:
+
+    def pending() -> str | None:
         status = api.get(f'{prefix}/jobs/{job_id}')['status']
-        if status in TERMINAL:
-            if status != 'completed':
-                raise SeedError(f'job {job_id} ended {status}')
-            return
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise SeedError(f'job {job_id} is still {status} after {timeout_s:.0f} s')
-        api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
+        if status not in TERMINAL:
+            return f'job {job_id} is still {status}'
+        if status != 'completed':
+            raise SeedError(f'job {job_id} ended {status}')
+        return None
+
+    wait_until(api, prefix, pending, timeout_s)
+
+
+def wait_region(api: LiveApi, prefix: str, timeout_s: float) -> None:
+    """Wait until the region worker has nothing left in the project (`GET .../ingest/region_drain`)."""
+
+    def pending() -> str | None:
+        drained = api.get(f'{prefix}/ingest/region_drain')['drained']
+        return None if drained else 'the region stage is still working'
+
+    wait_until(api, prefix, pending, timeout_s)
 
 
 def album_titled(api: LiveApi, prefix: str, title: str) -> str | None:
@@ -441,7 +463,8 @@ def document_steps(
     owner: LiveApi, library: str, workspace_slug: str, ids: list[str], timeout_s: float
 ) -> list[tuple[str, Callable[[], None]]]:
     """Every step of the owner, in order: the workspace's documents first (its region profile must be served
-    before the photos arrive), the owner's acts in the library, the send, then the builds."""
+    before the region stage runs), the owner's acts in the library, the send, the region stage over what
+    arrived, then the builds."""
     lib, ws = prefix_of(library), prefix_of(workspace_slug)
 
     def wait(job_id: str | None) -> None:
@@ -451,6 +474,7 @@ def document_steps(
         *workspace.workspace_steps(owner, ws, live_seeds),
         *owner_steps(owner, lib, ids, timeout_s),
         workspace.send_step(owner, lib, ws, workspace_slug, ids, wait),
+        workspace.region_step(owner, ws, lambda: wait_region(owner, ws, timeout_s)),
         *build_steps(owner, lib, timeout_s),
     ]
 

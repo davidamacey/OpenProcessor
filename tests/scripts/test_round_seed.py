@@ -21,6 +21,8 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from src.services.curation.reprocess_models import ReprocessRequest
+
 
 REPO = Path(__file__).resolve().parents[2]
 CONTRACT = json.loads((REPO / 'contracts' / 'openapi' / 'curation.json').read_text())
@@ -39,16 +41,16 @@ IDS = [f'{n:032x}' for n in range(1, 25)]
 PLATE_ID = IDS[3]
 
 
-def request_schema(path: str) -> dict[str, Any]:
-    """The JSON request schema of the POST route `path` is an instance of."""
+def request_schema(path: str, method: str = 'post') -> dict[str, Any]:
+    """The JSON request schema of the `method` route `path` is an instance of."""
     for template, ops in CONTRACT['paths'].items():
         pattern = re.sub(r'\{[^}]+\}', '[^/]+', template)
-        if 'post' in ops and re.fullmatch(pattern, path):
-            schema: dict[str, Any] = ops['post']['requestBody']['content']['application/json'][
+        if method in ops and re.fullmatch(pattern, path):
+            schema: dict[str, Any] = ops[method]['requestBody']['content']['application/json'][
                 'schema'
             ]
             return schema
-    raise AssertionError(f'no POST route of the contract matches {path}')
+    raise AssertionError(f'no {method} route of the contract matches {path}')
 
 
 def problems(value: Any, schema: dict[str, Any], where: str = 'body') -> list[str]:
@@ -96,6 +98,8 @@ class FakeApi:
             return {'status': 'completed'}
         if path == f'{WS}/map' and self.sent():
             return {'available': not self.held}
+        if path.startswith(f'{WS}/review/regions?') and self.sent():
+            return {'items': [{'crop_id': 'c1'}]}
         if path == '/curation/shared':
             return {'albums': [{'share_id': 's'}] if self.shared else []}
         if path == '/curation/shared/partners':
@@ -304,6 +308,10 @@ def test_the_workspace_gets_its_documents_and_a_served_region_profile_before_the
     assert activate == {'expected_active': {'name': None, 'revision': None, 'display_name': None}}
     send = next(b for p, b in api.posts if p.endswith('/send_to_project'))
     assert send == {'selection': {'image_ids': IDS}, 'target': {'slug': 'ws'}}
+    assert names.index('send_to_workspace') < names.index('rejected_region') < names.index('events')
+    assert not any(
+        p.endswith('/reprocess') for p, _b in api.posts
+    )  # a region reads rejected already
     assert_contract_bodies(api)
 
 
@@ -312,6 +320,80 @@ def test_a_send_that_leaves_the_workspace_without_a_map_fails_naming_the_duplica
     report = seed.run_steps(seed.document_steps(api, 'lib', 'ws', IDS, 5.0))
     assert report['send_to_workspace'].startswith('RuntimeError: the workspace serves no map')
     assert '24 of the 24 photos' in report['send_to_workspace']
+
+
+class RegionApi(FakeApi):
+    """A workspace whose items a send brought: the region worker is done after `busy` reads of the drain."""
+
+    def __init__(
+        self, *, verifier: bool = False, boxes: bool = True, sticks: bool = True, busy: int = 2
+    ) -> None:
+        super().__init__()
+        self.verifier, self.boxes, self.sticks, self.busy = verifier, boxes, sticks, busy
+        self.rejected, self.drain_reads = False, 0
+        self.patches: list[tuple[str, dict[str, Any]]] = []
+
+    def get(self, path: str) -> Any:
+        if path == f'{WS}/review/regions?region_status=verify_rejected&limit=1':
+            return {'items': [{'crop_id': 'c1'}] if self.rejected else []}
+        if path == f'{WS}/ingest/region_drain':
+            assert any(p == f'{WS}/reprocess' for p, _b in self.posts)
+            self.drain_reads += 1
+            done = self.drain_reads > self.busy
+            self.rejected = self.rejected or (done and self.verifier)
+            return {'drained': done}
+        if path.startswith(f'{WS}/regions?'):
+            assert self.drain_reads > self.busy  # the worker's pass is over
+            accepted = 'box_state' not in path and self.boxes
+            return {'items': [{'crop_id': 'c7'}] if accepted else []}
+        return super().get(path)
+
+    def request(self, method: str, path: str, body: dict[str, Any]) -> Any:
+        assert method == 'PATCH'
+        self.patches.append((path, body))
+        self.rejected = self.sticks
+        return {}
+
+
+def region_report(api: RegionApi, timeout_s: float = 5.0) -> str:
+    steps = dict(seed.document_steps(api, 'lib', 'ws', IDS, timeout_s))
+    return seed.run_steps([('rejected_region', steps['rejected_region'])])['rejected_region']
+
+
+def test_the_seed_runs_the_region_stage_over_the_sent_items_and_keeps_the_verifiers_verdict() -> (
+    None
+):
+    api = RegionApi(verifier=True)
+    assert region_report(api) == 'ok'
+    body = {'targets': {'filter': {'missing_status': True}}, 'scopes': ['region'], 'dry_run': False}
+    assert api.posts == [(f'{WS}/reprocess', body)]
+    ReprocessRequest.model_validate(body)
+    assert_contract_bodies(api)
+    assert api.drain_reads == 3
+    assert api.patches == []
+
+
+def test_when_the_verifier_rejects_nothing_the_seed_rejects_one_region_as_a_person() -> None:
+    api = RegionApi()
+    assert region_report(api) == 'ok'
+    ((path, body),) = api.patches
+    assert path == f'{WS}/crops/c7/region_meta'
+    assert body == {'region_status': 'verify_rejected', 'region_rejection_reason': 'human'}
+    assert problems(body, request_schema(path, 'patch')) == []
+
+
+@pytest.mark.parametrize(
+    ('api', 'timeout_s', 'reason'),
+    [
+        (RegionApi(boxes=False), 5.0, 'no box to reject'),
+        (RegionApi(sticks=False), 5.0, 'does not read as verify_rejected'),
+        (RegionApi(busy=10**9), 0.0, 'the region stage is still working'),
+    ],
+)
+def test_a_rejected_region_the_seed_cannot_get_fails_the_step(
+    api: RegionApi, timeout_s: float, reason: str
+) -> None:
+    assert reason in region_report(api, timeout_s)
 
 
 def test_a_workspace_that_serves_a_region_profile_keeps_it() -> None:
