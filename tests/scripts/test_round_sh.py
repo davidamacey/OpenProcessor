@@ -493,8 +493,8 @@ def test_a_planted_repeated_command_is_refused(sandbox: Path) -> None:
     lib = sandbox / 'scripts' / 'test' / 'lib' / 'round_host.sh'
     lib.write_text(
         lib.read_text().replace(
-            'tier_py_native() { _pytest 3600; }',
-            'tier_py_native() { _pytest 3600; _pytest 3600; }',
+            'tier_py_families() { _pytest 3600; }',
+            'tier_py_families() { _pytest 3600; _pytest 3600; }',
         )
     )
     done = run_round(sandbox, '--dry-run')
