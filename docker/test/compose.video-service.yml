@@ -1,0 +1,25 @@
+# =============================================================================
+# Opt-in overlay on an INSTALL (not on the harness): the frame engine also serves its video engine API, on loopback,
+# for the video speed runs of a release (tier speed-video, scripts/test/lib/round_release.sh). No installer setting
+# turns it on; the settings are the engine's own (engine/crates/frame_engine/src/settings.rs, src/config/env_catalog.toml).
+#
+#   export OP_SPEED_VIDEO_PORT=<a free loopback port>   # the round: the install's port base + 19
+#   export OP_SPEED_VIDEO_DIR=<folder of public clips>  # mounted read-only at /bench-data
+#   docker compose -p <install> <the install's own -f files> -f docker/test/compose.video-service.yml \
+#       up -d --no-deps --force-recreate --wait frame-engine
+#
+# NVDEC needs the `video` driver capability
+# (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html).
+# Compose merges `environment` by key and appends `ports` and `volumes`
+# (https://docs.docker.com/reference/compose-file/merge/).
+# =============================================================================
+services:
+  frame-engine:
+    environment:
+      OP_VIDEO_ENGINE_PORT: "50051"
+      OP_VIDEO_MEDIA_ROOTS: /bench-data
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    ports:
+      - 127.0.0.1:${OP_SPEED_VIDEO_PORT:?set OP_SPEED_VIDEO_PORT}:50051
+    volumes:
+      - ${OP_SPEED_VIDEO_DIR:?set OP_SPEED_VIDEO_DIR}:/bench-data:ro
