@@ -204,6 +204,7 @@ def test_the_send_job_result_has_the_counts_of_the_photos_and_of_the_video_still
         'n_video_stills_copied',
         'n_still_items_copied',
         'n_video_stills_failed',
+        'n_photos_failed',
     }
     assert all(f.annotation is int for f in SendToProjectJobResult.model_fields.values())
 

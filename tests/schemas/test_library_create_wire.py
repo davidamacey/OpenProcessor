@@ -58,6 +58,7 @@ EXPECTED = {
     'GoogleCompleteRequest',
     'IcsUrlRequest',
     'CaldavRequest',
+    'CaldavConnection',
     'CalendarDisconnectQuery',
     'CalendarDisconnect',
     'CalendarSource',
