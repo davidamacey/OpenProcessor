@@ -26,8 +26,12 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column('models', sa.Column('purpose', sa.Text(), nullable=True))
-    op.add_column('models', sa.Column('source_sha256', sa.Text(), nullable=True))
+    # a rerun (the version set back over a database already at head) changes nothing
+    op.add_column('models', sa.Column('purpose', sa.Text(), nullable=True), if_not_exists=True)
+    op.add_column(
+        'models', sa.Column('source_sha256', sa.Text(), nullable=True), if_not_exists=True
+    )
+    op.drop_constraint(op.f('ck_models_purpose'), 'models', type_='check', if_exists=True)
     # written out, never imported from the live code: a released revision keeps doing what it did
     op.create_check_constraint(op.f('ck_models_purpose'), 'models', 'char_length(purpose) <= 256')
 
