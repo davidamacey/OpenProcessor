@@ -40,7 +40,8 @@ def stamp_path(output: Path) -> Path:
     return output.with_name(output.name + STAMP_SUFFIX)
 
 
-def _library_version(name: str) -> str:
+def library_version(name: str) -> str:
+    """The installed version of the distribution ``name``, or ``absent``."""
     try:
         return importlib.metadata.version(name)
     except importlib.metadata.PackageNotFoundError:
@@ -57,7 +58,7 @@ def _recipe_digest() -> str:
             digest.update(source.name.encode())
             digest.update(source.read_bytes())
     for library in _WRITER_LIBRARIES:
-        digest.update(f'{library}=={_library_version(library)}'.encode())
+        digest.update(f'{library}=={library_version(library)}'.encode())
     return digest.hexdigest()
 
 
@@ -100,7 +101,11 @@ def reuse_or_build(
     output = Path(output)
     key = build_key(inputs, params)
     if is_current(output, key):
-        print(f'  reusing {output} (built from the same inputs and recipe)', flush=True)
+        print(  # stderr: build_engines.py writes JSON lines on stdout
+            f'  reusing {output} (built from the same inputs and recipe)',
+            file=sys.stderr,
+            flush=True,
+        )
         return output
     stamp_path(output).unlink(missing_ok=True)
     build()

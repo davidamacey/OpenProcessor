@@ -29,7 +29,14 @@ from src.utils.http_download import sha256_file
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
-from trt import backend as bk, build_engines as be, calibration, engine_key as ek
+from trt import (
+    backend as bk,
+    build_engines as be,
+    calibration,
+    engine_cache as ecache,
+    engine_folders as folders,
+    engine_key as ek,
+)
 from trt.sources import yolo as yolo_source
 from weights import common, public_images, yolo
 from yolo_tiny import SIZE, save as _save, synthetic as _synthetic
@@ -223,7 +230,7 @@ def engines(ctx: be.Context) -> list[Path]:
 
 def test_an_fp16_engine_is_baked_prefixed_built_and_keyed(ctx: be.Context) -> None:
     backend = FakeBackend()
-    folder = be.build_one(need(), ctx, backend)
+    folder = be.build_one(need(), ctx, backend).folder
     engine = ek.read_engine_json(folder)
     assert folder.name == ek.key_name(engine)
     assert sorted(p.name for p in folder.iterdir()) == ['engine.json', 'engine.plan']
@@ -263,7 +270,7 @@ def test_an_fp16_engine_is_baked_prefixed_built_and_keyed(ctx: be.Context) -> No
 def test_io_holds_what_the_engine_reports_and_each_profile_what_a_context_resolves(
     ctx: be.Context,
 ) -> None:
-    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
+    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()).folder)
     assert all(o.shape[0] == -1 for o in engine.io.outputs)  # the engine's own view: batch is free
     # shapes 64x64 and 32x64: the rows are the anchors of strides 8, 16, 32 at the profile's shape, at its
     # largest batch: 64 + 16 + 4 and 32 + 8 + 2
@@ -280,7 +287,7 @@ def test_a_range_profile_is_built_with_its_three_shapes_and_recorded_at_the_larg
     ctx: be.Context,
 ) -> None:
     backend = FakeBackend()
-    folder = be.build_one(need(profiles=(RANGE,)), ctx, backend)
+    folder = be.build_one(need(profiles=(RANGE,)), ctx, backend).folder
     (built,) = backend.builds[0]['profiles']
     assert (built.shapes, built.min_batch, built.opt_batch, built.max_batch) == (RANGE, 1, 4, 8)
     engine = ek.read_engine_json(folder)
@@ -364,7 +371,7 @@ def test_an_output_that_keeps_one_profiles_size_in_another_is_refused(ctx: be.Co
 
 def test_the_built_engine_passes_the_checks_it_will_meet(ctx: be.Context) -> None:
     backend = FakeBackend()
-    folder = be.build_one(need(), ctx, backend)
+    folder = be.build_one(need(), ctx, backend).folder
     want = be.expected_for(need(), folder.parents[1], backend, ctx)
     assert ek.check_engine(folder, want).model == MODEL
     assert ek.verdict(folder.parent, want).current == folder
@@ -372,7 +379,7 @@ def test_the_built_engine_passes_the_checks_it_will_meet(ctx: be.Context) -> Non
 
 def test_an_fp32_engine_has_no_bake_and_no_calibration(ctx: be.Context) -> None:
     backend = FakeBackend()
-    engine = ek.read_engine_json(be.build_one(need('fp32'), ctx, backend))
+    engine = ek.read_engine_json(be.build_one(need('fp32'), ctx, backend).folder)
     assert backend.bakes == []
     assert (engine.build.precision, engine.build.autocast, engine.build.calibration_sha256) == (
         'fp32',
@@ -385,7 +392,7 @@ def test_an_fp32_engine_has_no_bake_and_no_calibration(ctx: be.Context) -> None:
 def test_a_strict_fp32_engine_is_never_taken_for_a_product_engine(ctx: be.Context) -> None:
     backend = FakeBackend()
     strict = be.Context(**{**ctx.__dict__, 'tf32': False})
-    folder = be.build_one(need('fp32'), strict, backend)
+    folder = be.build_one(need('fp32'), strict, backend).folder
     assert backend.builds[0]['tf32'] is False
     product = be.expected_for(need('fp32'), folder.parents[1], backend, ctx)
     with pytest.raises(ek.EngineRefusalError) as refusal:
@@ -397,7 +404,7 @@ def test_a_named_calibration_set_is_digested_and_a_changed_set_makes_the_engine_
     ctx: be.Context, tmp_path: Path
 ) -> None:
     backend = FakeBackend()
-    first = ek.read_engine_json(be.build_one(need(), ctx, backend))
+    first = ek.read_engine_json(be.build_one(need(), ctx, backend).folder)
     photos = tmp_path / 'photos'
     photos.mkdir()
     shutil.copy(next(iter(PHOTOS.glob('*.jpg'))), photos / 'a.jpg')
@@ -469,7 +476,7 @@ def test_a_changed_autocast_setting_is_recorded_with_its_reason(ctx: be.Context)
             ),
         }
     )
-    engine = ek.read_engine_json(be.build_one(need(), changed, FakeBackend()))
+    engine = ek.read_engine_json(be.build_one(need(), changed, FakeBackend()).folder)
     assert engine.build.autocast is not None
     assert (engine.build.autocast.data_max, engine.build.autocast.reason) == (
         65504,
@@ -483,7 +490,7 @@ def test_a_family_that_names_nodes_bakes_with_them_kept_in_fp32(
     monkeypatch.setattr(yolo_source, 'AUTOCAST_EXCLUDE', ('.*/Add$',), raising=False)
     monkeypatch.setattr(yolo_source, 'AUTOCAST_EXCLUDE_WHY', 'a test rule', raising=False)
     backend = FakeBackend()
-    engine = ek.read_engine_json(be.build_one(need(), ctx, backend))
+    engine = ek.read_engine_json(be.build_one(need(), ctx, backend).folder)
     (bake,) = backend.bakes
     assert bake['autocast'].nodes_to_exclude == ['.*/Add$']
     assert engine.build.autocast == bake['autocast']
@@ -830,7 +837,9 @@ def test_a_converted_model_changed_since_makes_the_engine_stale_and_it_is_replac
     assert 'model_json_sha256' in lines[0]['reason']
     lines, whole = be.run([need()], ctx, backend)
     assert whole
-    assert lines[0]['status'] == 'built'
+    # model.json is no input of the plan: the model cache's engine is copied, recording the new hash
+    assert lines[0]['status'] == 'reused'
+    assert len(backend.builds) == 1
     (only,) = engines(ctx)  # the same key: the old folder was replaced, not kept beside it
     assert ek.read_engine_json(only).model_json_sha256 == sha256_file(manifest)
 
@@ -875,11 +884,12 @@ def test_prune_keeps_each_precision_that_is_needed(ctx: be.Context) -> None:
 
 def test_a_tampered_engine_is_rebuilt_not_trusted(ctx: be.Context) -> None:
     backend = FakeBackend()
-    (first,) = [Path(p) for p in [be.build_one(need(), ctx, backend)]]
+    first = be.build_one(need(), ctx, backend).folder
     (first / 'engine.plan').write_bytes(b'tampered')
     lines, whole = be.run([need()], ctx, backend)
     assert whole
-    assert lines[0]['status'] == 'built'
+    assert lines[0]['status'] == 'reused'  # replaced by the whole copy the model cache holds
+    assert len(backend.builds) == 1
     (only,) = engines(ctx)
     assert ek.check_engine(only, be.expected_for(need(), only.parents[1], backend, ctx))
 
@@ -898,7 +908,7 @@ def test_place_replaces_an_engine_of_the_same_key_whole(tmp_path: Path) -> None:
     (trt_dir / 'k').mkdir(parents=True)
     (trt_dir / 'k' / 'engine.plan').write_text('old plan')
     (trt_dir / 'k' / 'old').write_text('old')
-    target = be.place(_work(trt_dir, 'new plan'), trt_dir, 'k')
+    target = folders.place(_work(trt_dir, 'new plan'), trt_dir, 'k')
     assert sorted(p.name for p in target.iterdir()) == ['engine.json', 'engine.plan']
     assert (target / 'engine.plan').read_text() == 'new plan'
     assert sorted(p.name for p in trt_dir.iterdir()) == ['k']
@@ -907,7 +917,7 @@ def test_place_replaces_an_engine_of_the_same_key_whole(tmp_path: Path) -> None:
 def test_place_publishes_a_folder_anyone_can_read(tmp_path: Path) -> None:
     trt_dir = tmp_path / 'trt'
     trt_dir.mkdir()
-    target = be.place(_work(trt_dir, 'plan'), trt_dir, 'k')
+    target = folders.place(_work(trt_dir, 'plan'), trt_dir, 'k')
     assert target.stat().st_mode & 0o777 == 0o755
     assert {(target / n).stat().st_mode & 0o777 for n in ('engine.json', 'engine.plan')} == {0o644}
 
@@ -918,7 +928,7 @@ def test_place_keeps_the_plan_it_already_has_and_replaces_only_engine_json(tmp_p
     (trt_dir / 'k' / 'engine.plan').write_text('same plan')
     (trt_dir / 'k' / 'engine.json').write_text('{"built_at": "old"}')
     inode = (trt_dir / 'k' / 'engine.plan').stat().st_ino
-    target = be.place(_work(trt_dir, 'same plan', '{"built_at": "new"}'), trt_dir, 'k')
+    target = folders.place(_work(trt_dir, 'same plan', '{"built_at": "new"}'), trt_dir, 'k')
     assert target.joinpath('engine.json').read_text() == '{"built_at": "new"}'
     assert target.joinpath('engine.plan').stat().st_ino == inode
     assert sorted(p.name for p in trt_dir.iterdir()) == ['k']
@@ -928,25 +938,25 @@ def test_place_keeps_the_plan_it_already_has_and_replaces_only_engine_json(tmp_p
 
 
 def test_a_scratch_folder_names_its_owner_and_a_live_one_is_not_pruned(ctx: be.Context) -> None:
-    prefix = be.scratch_prefix()
+    prefix = folders.scratch_prefix()
     pid = os.getpid()
-    assert prefix == f'.tmp-{pid}-{be.process_start(pid)}-'
-    assert be.process_start(pid) is not None
+    assert prefix == f'.tmp-{pid}-{folders.process_start(pid)}-'
+    assert folders.process_start(pid) is not None
     trt_dir = ctx.trt_dir(need())
     trt_dir.mkdir(parents=True)
     mine = trt_dir / f'{prefix}running'
     mine.mkdir()
     old = time.time() - 3 * 3600
     os.utime(mine, (old, old))  # old, but its builder (this process) is alive
-    assert be.scratch_in_use(mine)
+    assert folders.scratch_in_use(mine)
     # a dead owner (a pid that cannot exist) and a pid reused by another process
     dead = trt_dir / '.tmp-4194999-123-gone'
     reused = trt_dir / f'.tmp-{pid}-1-reused'
     for folder in (dead, reused):
         folder.mkdir()
         os.utime(folder, (old, old))
-    assert not be.scratch_in_use(dead)
-    assert not be.scratch_in_use(reused)
+    assert not folders.scratch_in_use(dead)
+    assert not folders.scratch_in_use(reused)
     removed = be.prune(trt_dir, [])
     assert sorted(p.name for p in removed) == sorted([dead.name, reused.name])
     assert mine.is_dir()
@@ -956,10 +966,10 @@ def test_a_young_scratch_folder_is_never_pruned_whoever_owns_it(ctx: be.Context)
     trt_dir = ctx.trt_dir(need())
     young = trt_dir / '.tmp-4194999-123-fresh'
     young.mkdir(parents=True)
-    assert be.scratch_in_use(young)
+    assert folders.scratch_in_use(young)
     assert be.prune(trt_dir, []) == []
     assert young.is_dir()
-    assert be.scratch_in_use(young, now=time.time() + be.SCRATCH_GRACE_S + 5) is False
+    assert folders.scratch_in_use(young, now=time.time() + folders.SCRATCH_GRACE_S + 5) is False
 
 
 def test_a_symlinked_engine_folder_is_removed_by_prune_without_following_it(
@@ -1048,7 +1058,7 @@ def test_another_library_or_cuda_build_makes_the_engine_stale(ctx: be.Context) -
 
 
 def test_every_output_is_a_row_buffer_that_says_which_map_it_fills(ctx: be.Context) -> None:
-    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
+    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()).folder)
     assert [i.layout for i in engine.io.inputs] == ['nchw']
     assert {o.layout for o in engine.io.outputs} == {'nrc'}
     assert [(o.role, o.levels) for o in engine.io.outputs] == [
@@ -1063,7 +1073,7 @@ def test_every_output_is_a_row_buffer_that_says_which_map_it_fills(ctx: be.Conte
 
 
 def test_the_engine_records_when_and_with_what_it_was_built(ctx: be.Context) -> None:
-    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()))
+    engine = ek.read_engine_json(be.build_one(need(), ctx, FakeBackend()).folder)
     assert engine.build.recipe == ek.RECIPE_VERSION
     assert (engine.trt.lib_version, engine.trt.cuda) == (110500, 'cu13')
     assert engine.built_at.endswith('Z')
@@ -1135,3 +1145,272 @@ def test_the_tool_digest_is_a_sha256_of_the_recipe() -> None:
     digest = be.tool_digest()
     assert len(digest) == 64
     assert digest == be.tool_digest()
+
+
+# ------------------------------------------------------------- prepared graphs and engines kept between runs
+
+
+@dataclasses.dataclass
+class Counts:
+    """What a run did: graph preparations, AutoCast bakes and TensorRT builds."""
+
+    backend: FakeBackend
+    prepares: list[Any]
+
+    def __call__(self) -> tuple[int, int, int]:
+        return len(self.prepares), len(self.backend.bakes), len(self.backend.builds)
+
+
+@pytest.fixture
+def counted(monkeypatch: pytest.MonkeyPatch) -> Counts:
+    prepares: list[Any] = []
+    real = yolo_source.prepare
+
+    def prepare(*args: Any, **kw: Any) -> Any:
+        prepares.append(args[0])
+        return real(*args, **kw)
+
+    monkeypatch.setattr(yolo_source, 'prepare', prepare)
+    return Counts(FakeBackend(), prepares)
+
+
+def fresh_install(ctx: be.Context) -> None:
+    """The install's engines gone, the model cache kept: a reinstall."""
+    shutil.rmtree(ctx.trt_dir(need()))
+
+
+def cached(ctx: be.Context) -> list[Path]:
+    """The engine folders in the model cache."""
+    return sorted(p.parent for p in (ctx.cache_dir / 'engines').rglob(ek.ENGINE_PLAN))
+
+
+def test_a_second_build_of_the_same_line_prepares_bakes_and_builds_nothing(
+    ctx: be.Context, counted: Counts
+) -> None:
+    first, _ = be.run([need(), need('fp32')], ctx, counted.backend)
+    assert counted() == (1, 1, 2)
+    fresh_install(ctx)
+
+    lines, whole = be.run([need(), need('fp32')], ctx, counted.backend)
+
+    assert whole, lines
+    assert [line['status'] for line in lines] == ['reused', 'reused']
+    assert [line['key'] for line in lines] == [line['key'] for line in first]
+    assert counted() == (1, 1, 2)
+    backend = counted.backend
+    for precision in ('fp16', 'fp32'):
+        want = be.expected_for(need(precision), ctx.trt_dir(need()).parent, backend, ctx)
+        assert ek.verdict(ctx.trt_dir(need()), want).current is not None
+
+
+def test_the_prepared_graph_and_the_bake_are_kept_without_the_engine(
+    ctx: be.Context, counted: Counts
+) -> None:
+    be.run([need()], ctx, counted.backend)
+    fresh_install(ctx)
+    shutil.rmtree(ctx.cache_dir / 'engines')
+
+    lines, _ = be.run([need()], ctx, counted.backend)
+
+    assert lines[0]['status'] == 'built'
+    assert counted() == (1, 1, 2)
+
+
+@pytest.mark.parametrize(
+    ('change', 'redone'),
+    [
+        ('calibration', (0, 1, 1)),
+        ('recipe', (1, 1, 1)),
+        ('capability', (0, 1, 1)),
+        ('trt', (0, 0, 1)),
+        ('modelopt', (0, 1, 1)),
+    ],
+)
+def test_a_changed_input_builds_the_engine_again(
+    ctx: be.Context,
+    counted: Counts,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    change: str,
+    redone: tuple[int, int, int],
+) -> None:
+    photos = tmp_path / 'photos'
+    photos.mkdir()
+    first, second = sorted(PHOTOS.glob('*.jpg'))[:2]
+    shutil.copy(first, photos / 'a.jpg')
+    ctx = be.Context(**{**ctx.__dict__, 'calibration_dir': photos})
+    be.run([need()], ctx, counted.backend)
+    before = counted()
+    fresh_install(ctx)
+    backend = counted.backend
+    if change == 'calibration':
+        shutil.copy(second, photos / 'a.jpg')
+    elif change == 'recipe':
+        monkeypatch.setattr(be, 'tool_digest', lambda: 'f' * 64)
+    elif change == 'capability':
+        backend._card = ('8.9', 'NVIDIA GeForce RTX 4090')
+    elif change == 'trt':
+        backend.version, backend.lib_version = '11.6.0.1', 110600
+    else:
+        real = ecache.onnx_cache.library_version
+        monkeypatch.setattr(
+            ecache.onnx_cache,
+            'library_version',
+            lambda name: '9.9' if name == 'nvidia-modelopt' else real(name),
+        )
+
+    lines, whole = be.run([need()], ctx, backend)
+
+    assert whole, lines
+    assert lines[0]['status'] == 'built'
+    assert tuple(n - m for n, m in zip(counted(), before, strict=True)) == redone
+
+
+def test_a_model_json_that_differs_only_in_what_was_measured_reuses_the_engine(
+    ctx: be.Context, counted: Counts
+) -> None:
+    """Another install converts the weights again: the verification's measured errors need not repeat."""
+    be.run([need()], ctx, counted.backend)
+    fresh_install(ctx)
+    folder = ctx.models_dir / MODEL / '1'
+    manifest = common.load_manifest(folder)
+    measured = manifest.verification.model_copy(
+        update={'outputs': dict.fromkeys(manifest.verification.outputs, 0.0)}
+    )
+    common.store_manifest(folder, manifest.model_copy(update={'verification': measured}))
+
+    lines, _ = be.run([need()], ctx, counted.backend)
+
+    assert lines[0]['status'] == 'reused'
+    assert counted() == (1, 1, 1)
+    (engine,) = engines(ctx)
+    assert ek.read_engine_json(engine).model_json_sha256 == sha256_file(folder / 'model.json')
+    ek.check_engine(engine, be.expected_for(need(), folder, counted.backend, ctx))
+
+
+def test_another_opt_batch_does_not_take_the_cached_engine(
+    ctx: be.Context, counted: Counts
+) -> None:
+    be.run([need()], ctx, counted.backend)
+    fresh_install(ctx)
+
+    lines, _ = be.run([need(opt_batch=2)], ctx, counted.backend)
+
+    assert lines[0]['status'] == 'built'
+    assert counted() == (1, 1, 2)
+
+
+def test_each_cards_engine_stays_in_the_cache(ctx: be.Context, counted: Counts) -> None:
+    backend = counted.backend
+    be.run([need()], ctx, backend)
+    fresh_install(ctx)
+    backend._card = ('8.9', 'NVIDIA GeForce RTX 4090')
+    be.run([need()], ctx, backend)
+    assert len(cached(ctx)) == 2
+    fresh_install(ctx)
+    backend._card = CARD
+
+    lines, _ = be.run([need()], ctx, backend)
+
+    assert lines[0]['status'] == 'reused'
+    assert len(cached(ctx)) == 2
+    assert len(backend.builds) == 2
+
+
+@pytest.mark.parametrize('damage', ['plan', 'json', 'absent'])
+def test_a_broken_cache_entry_is_removed_and_the_engine_built_again(
+    ctx: be.Context, counted: Counts, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    be.run([need()], ctx, counted.backend)
+    fresh_install(ctx)
+    (entry,) = cached(ctx)
+    if damage == 'plan':
+        (entry / ek.ENGINE_PLAN).write_bytes(b'another plan')
+    elif damage == 'json':
+        (entry / ek.ENGINE_JSON).write_text('{cut off')
+    else:
+        (entry / ek.ENGINE_JSON).unlink()
+
+    def build(*args: Any, **kw: Any) -> be.Built:
+        assert not entry.exists(), 'the broken entry is gone before the build'
+        return FakeBackend.build(counted.backend, *args, **kw)
+
+    monkeypatch.setattr(counted.backend, 'build', build)
+    lines, whole = be.run([need()], ctx, counted.backend)
+
+    assert whole, lines
+    assert lines[0]['status'] == 'built'
+    assert counted() == (1, 1, 2)
+    assert cached(ctx) == [entry]
+    ek.check_engine(entry, be.expected_for(need(), ctx.trt_dir(need()).parent, FakeBackend(), ctx))
+
+
+def test_a_broken_prepared_graph_is_removed_and_made_again(
+    ctx: be.Context, counted: Counts
+) -> None:
+    be.run([need()], ctx, counted.backend)
+    fresh_install(ctx)
+    (graph,) = (ctx.cache_dir / 'prepared').rglob('cut-*.onnx')
+    graph.write_bytes(b'x' * graph.stat().st_size)
+
+    lines, whole = be.run([need()], ctx, counted.backend)
+
+    assert whole, lines
+    assert counted()[0] == 2
+    (engine,) = engines(ctx)
+    assert sha256_file(graph) == ek.read_engine_json(engine).onnx_sha256
+
+
+@pytest.mark.parametrize('step', ['prepare', 'bake'])
+def test_an_interrupted_cache_write_is_not_reused(
+    ctx: be.Context, counted: Counts, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    backend = counted.backend
+    with monkeypatch.context() as killed:
+        if step == 'prepare':
+
+            def prepare(folder: Path, checkpoint: Path, work: Path, shapes: Any) -> Any:
+                work.mkdir(parents=True, exist_ok=True)
+                (work / 'cut.onnx').write_bytes(b'half')
+                raise KeyboardInterrupt
+
+            killed.setattr(yolo_source, 'prepare', prepare)
+        else:
+
+            def bake(onnx_in: Path, onnx_out: Path, *_args: Any) -> None:
+                onnx_out.write_bytes(b'half')
+                raise KeyboardInterrupt
+
+            killed.setattr(backend, 'bake_fp16', bake)
+        with pytest.raises(KeyboardInterrupt):
+            be.build_one(need(), ctx, backend)
+    left = [p for p in (ctx.cache_dir / 'prepared').rglob('*') if p.is_file()]
+    assert not [p for p in left if p.read_bytes() == b'half']
+
+    lines, whole = be.run([need()], ctx, backend)
+
+    assert whole, lines
+    assert lines[0]['status'] == 'built'
+    assert len(backend.bakes) == 1
+
+
+def test_rebuild_reads_neither_cache_and_refills_them(ctx: be.Context, counted: Counts) -> None:
+    be.run([need(), need('fp32')], ctx, counted.backend)
+
+    lines, whole = be.run([need(), need('fp32')], ctx, counted.backend, rebuild=True)
+
+    assert whole, lines
+    assert [line['status'] for line in lines] == ['built', 'built']
+    assert counted() == (2, 2, 4)
+
+
+def test_one_line_of_progress_per_engine(ctx: be.Context, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level('INFO', logger=be.logger.name)
+    backend = FakeBackend()
+    be.run([need()], ctx, backend)
+    assert re.search(rf'engine 1 of 1 {MODEL}: built in \d+ s', caplog.text)
+    be.run([need()], ctx, backend)
+    assert f'engine 1 of 1 {MODEL}: current' in caplog.text
+    fresh_install(ctx)
+    be.run([need()], ctx, backend)
+    assert f'engine 1 of 1 {MODEL}: reused' in caplog.text

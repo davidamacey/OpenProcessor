@@ -26,7 +26,7 @@ range with the three equal. The PP-OCR networks ask for one wide range each (pla
 This script never derives a shape, a batch size or a precision: the line is the one source of truth. For each
 line it finds the engine of ``<models>/<model>/<version>/trt/<key>/`` that may serve it
 (``engine_key.verdict``: same weights, same TensorRT build, same card, same precision, profiles that cover the
-shapes) and builds the engine only when there is none (or ``--rebuild``):
+shapes) and, when there is none (or ``--rebuild``), takes it from the model cache or builds it:
 
 1. the source checkpoint, whose SHA-256 must be the one ``model.json`` records, is exported to ONNX and cut at the
    network's end (``sources/<family>.py``), and the cut graph is proved to carry ``model.safetensors``' weights. A
@@ -41,6 +41,12 @@ shapes) and builds the engine only when there is none (or ``--rebuild``):
    range (batch ``1`` to ``max_batch``), a persistent timing cache per compute capability and TensorRT version;
 4. ``engine.plan`` and ``engine.json`` are written into a scratch folder and moved to ``trt/<key>/`` in one
    rename, so a reader sees a whole engine or none.
+
+The model cache keeps that work for the next install or reinstall (``engine_cache.py``): the cut graph of step 1 and
+the FP16 graphs of step 2 under ``prepared/``, each built engine under ``engines/``. ``--rebuild`` reads neither.
+
+One progress line per engine goes to the log: ``engine 4 of 15 <model>: reused`` (or ``current``, ``built in 41 s``,
+``failed``).
 
 ``required`` is true when the settings name ``tensorrt`` for the family (the engine refuses the model without the
 engine). An engine that fails is a ``failed`` line with the model, the precision and the reason, and the next engine
@@ -74,7 +80,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -95,8 +100,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # export/: weights
 from weights import common
 
 from src.services.models import model_folder
-from src.utils.atomic_write import atomic_write_bytes
-from trt import engine_key as ek, uint8_input
+from trt import engine_cache as ecache, engine_folders as folders, engine_key as ek, uint8_input
 from trt.backend import Backend, BuildError, Built, Profile, TensorRtBackend, select_gpu
 from trt.calibration import calibration_files, calibration_sha256, load_bgr
 from trt.sources import (
@@ -110,8 +114,10 @@ from trt.sources import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
     from types import ModuleType
+
+    from trt.onnx_cut import Prepared
 
 
 logger = logging.getLogger(__name__)
@@ -121,10 +127,6 @@ DEFAULT_SOURCE_DIR = Path('/app/pytorch_models')
 DEFAULT_CACHE_DIR = Path('/app/cache')
 TIMING_DIR = 'tensorrt_timing'
 TRT_DIR = 'trt'
-SCRATCH_PREFIX = '.tmp-'
-ASIDE_PREFIX = '.old-'
-SCRATCH_GRACE_S = 30 * 60  # a scratch folder younger than this is never pruned
-_SCRATCH_OWNER = re.compile(r'^\.(?:tmp|old)-(\d+)-(\d+)-')
 OPTIMIZATION_LEVEL = (
     3  # TensorRT's documented default, written down so the key does not move with a library default
 )
@@ -334,10 +336,14 @@ def autocast_for(needed: Needed, ctx: Context) -> ek.Autocast:
 
 def tool_digest() -> str:
     """SHA-256 of the text of every ``export/trt/**/*.py``: provenance written to ``engine.json`` (``build.tool``,
-    the export image carries no git history to name the recipe by commit). It is neither keyed nor checked: an
-    engine goes stale on a change of what a plan is only through ``engine_key.RECIPE_VERSION``."""
+    the export image carries no git history to name the recipe by commit). ``engine.json``'s key and verdict leave
+    it out (an engine in ``trt/`` goes stale on a change of what a plan is only through
+    ``engine_key.RECIPE_VERSION``); the model cache keys on it (``engine_cache``)."""
+    return _text_digest(Path(__file__).resolve().parent)
+
+
+def _text_digest(root: Path) -> str:
     digest = hashlib.sha256()
-    root = Path(__file__).resolve().parent
     for path in sorted(root.rglob('*.py')):
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(b'\0')
@@ -455,69 +461,56 @@ def _no_kept_source(model: str, folder: Path) -> str:
 # --------------------------------------------------------------------------------------- building
 
 
-def process_start(pid: int) -> str | None:
-    """The start time of process ``pid`` in clock ticks since boot (field 22 of ``/proc/<pid>/stat``, proc(5)), or
-    ``None`` when there is no such process or no ``/proc``."""
-    try:
-        stat = Path(f'/proc/{pid}/stat').read_text()
-    except OSError:
-        return None
-    # the command name is in parentheses and may hold spaces: the fields after it start at the last ')'
-    return stat[stat.rindex(')') + 2 :].split()[19]
-
-
-def scratch_prefix(kind: str = SCRATCH_PREFIX) -> str:
-    """``.tmp-<pid>-<start>-``: a scratch folder names its owner, so a prune can tell a live build from a dead one
-    (a reused pid has another start time). No file lock: the name is the claim (repository rule)."""
-    pid = os.getpid()
-    return f'{kind}{pid}-{process_start(pid) or 0}-'
-
-
-def scratch_in_use(folder: Path, now: float | None = None) -> bool:
-    """A scratch folder that a live build owns, or that is younger than the grace period."""
-    if now is None:
-        now = time.time()
-    try:
-        if now - folder.lstat().st_mtime < SCRATCH_GRACE_S:
-            return True
-    except OSError:
-        return True
-    owner = _SCRATCH_OWNER.match(folder.name)
-    return owner is not None and process_start(int(owner[1])) == owner[2]
-
-
 def _profiles(needed: Needed) -> list[Profile]:
     return [Profile(shapes, 1, needed.opt_batch, needed.max_batch) for shapes in needed.profiles]
 
 
-class PreparedCache:
-    """The cut and proved graph of each model, made once for every precision built from it (the export, the
-    cut and the identity proof cost minutes; the FP16 and the FP32 engine need the same graph)."""
+def _baked(
+    entry: Path,
+    needed: Needed,
+    want: ek.Expected,
+    prepared: Prepared,
+    ctx: Context,
+    backend: Backend,
+) -> Path:
+    """The FP16 graph of ``prepared``, baked on the calibration photos unless the entry holds it."""
+    autocast = autocast_for(needed, ctx)
 
-    def __init__(self) -> None:
-        self._items: dict[tuple[str, int], tuple[Path, Any]] = {}
+    def bake(target: Path) -> None:
+        photos = load_bgr(calibration_files(ctx.calibration_dir))
+        data = (
+            prepared.calibrate(photos, prepared.size)
+            if prepared.calibrate
+            else calibration_data(SOURCES[needed.family], prepared, photos)
+        )
+        backend.bake_fp16(prepared.onnx_path, target, {prepared.input_name: data}, autocast)
 
-    def get(self, needed: Needed, trt_dir: Path, make: Callable[[Path], Any]) -> Any:
-        key = (needed.model, needed.version)
-        if key not in self._items:
-            root = Path(tempfile.mkdtemp(dir=trt_dir, prefix=f'{scratch_prefix()}prepared-'))
-            try:
-                self._items[key] = (root, make(root))
-            except BaseException:
-                shutil.rmtree(root, ignore_errors=True)
-                raise
-        return self._items[key][1]
+    return ecache.baked_graph(
+        entry,
+        {
+            'onnx_sha256': prepared.onnx_sha256,
+            'calibration_sha256': want.calibration_sha256,
+            'autocast': autocast.model_dump(mode='json'),
+            'compute_capability': want.compute_capability,
+        },
+        tool=tool_digest(),
+        bake=bake,
+    )
 
-    def close(self) -> None:
-        for root, _ in self._items.values():
-            shutil.rmtree(root, ignore_errors=True)
-        self._items.clear()
+
+@dataclass(frozen=True)
+class Placed:
+    """An engine put at ``trt/<key>/``: built now, or ``reused`` from the model cache."""
+
+    folder: Path
+    reused: bool
 
 
 def build_one(
-    needed: Needed, ctx: Context, backend: Backend, cache: PreparedCache | None = None
-) -> Path:
-    """Build the engine of ``needed`` and move it to ``trt/<key>/``; returns the folder.
+    needed: Needed, ctx: Context, backend: Backend, cache: ecache.PreparedCache | None = None
+) -> Placed:
+    """Put the engine of ``needed`` at ``trt/<key>/``: copied from the model cache when it holds one, else built
+    (and kept there). A ``fresh`` ``cache`` reads neither.
 
     Raises:
         BuildError: A source, a cut, a bake or the TensorRT build failed (nothing is left behind).
@@ -529,32 +522,43 @@ def build_one(
         raise BuildError(f'{needed.model}: the weights are not loadable: {exc}') from exc
     source = SOURCES[needed.family]
     checkpoint = source_checkpoint(needed.model, folder, ctx.source_dir, want.source_sha256)
+    cache = cache or ecache.PreparedCache(ctx.cache_dir / ecache.PREPARED_DIR)
+    tool = tool_digest()
+    key = ecache.prepared_key(
+        needed.family,
+        needed.opt_shapes,
+        common.load_manifest(folder),
+        tool=tool,
+        weights_tool=_text_digest(Path(common.__file__).resolve().parent),
+    )
+    entry, prepared = cache.get(
+        needed.model,
+        key,
+        source,
+        lambda work: source.prepare(folder, checkpoint, work, needed.opt_shapes),
+    )
+    versions = ctx.cache_dir / ecache.ENGINES_DIR / needed.model / str(needed.version)
+    entries = versions / ecache.toolchain_key(tool)
     trt_dir = ctx.trt_dir(needed)
+    if not cache.fresh:
+        kept = ecache.cached_engine(
+            entries,
+            want,
+            prepared.onnx_sha256,
+            opt_batch=needed.opt_batch,
+            optimization_level=OPTIMIZATION_LEVEL,
+        )
+        if kept is not None:
+            return Placed(ecache.copy_engine(kept, trt_dir, want.model_json_sha256), reused=True)
     trt_dir.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=scratch_prefix()))
-    own = cache or PreparedCache()
+    work = Path(tempfile.mkdtemp(dir=trt_dir, prefix=folders.scratch_prefix()))
     try:
         scratch = work / 'scratch'
         scratch.mkdir()
-        prepared = own.get(
-            needed,
-            trt_dir,
-            lambda root: source.prepare(folder, checkpoint, root, needed.opt_shapes),
-        )
         typed, calibration = prepared.onnx_path, None
         if needed.precision == 'fp16':
-            files = calibration_files(ctx.calibration_dir)
+            typed = _baked(entry, needed, want, prepared, ctx, backend)
             calibration = want.calibration_sha256
-            typed = scratch / 'cut.fp16.onnx'
-            photos = load_bgr(files)
-            data = (
-                prepared.calibrate(photos, prepared.size)
-                if prepared.calibrate
-                else calibration_data(source, prepared, photos)
-            )
-            backend.bake_fp16(
-                prepared.onnx_path, typed, {prepared.input_name: data}, autocast_for(needed, ctx)
-            )
         engine_onnx = uint8_input.add_prefix(
             typed, scratch / 'engine.onnx', mean=prepared.mean, std=prepared.std
         )
@@ -571,11 +575,14 @@ def build_one(
         shutil.rmtree(scratch)
         (work / ek.ENGINE_PLAN).write_bytes(built.plan)
         (work / ek.ENGINE_JSON).write_text(ek.render(engine), encoding='utf-8')
-        return place(work, trt_dir, ek.key_name(engine))
+        target = folders.place(work, trt_dir, ek.key_name(engine))
     finally:
         shutil.rmtree(work, ignore_errors=True)
-        if cache is None:
-            own.close()
+    try:
+        ecache.copy_engine(target, entries, engine.model_json_sha256)
+    except OSError as exc:  # the engine is in place; only the next install has to build it again
+        logger.warning('%s: the engine is not kept in the model cache: %s', needed.model, exc)
+    return Placed(target, reused=False)
 
 
 def require_free_sides(engine_onnx: Path, needed: Needed) -> None:
@@ -736,53 +743,6 @@ def _engine_json(
     )
 
 
-def _fsync_dir(path: Path) -> None:
-    descriptor = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
-
-
-def place(work: Path, trt_dir: Path, key: str) -> Path:
-    """Move the finished scratch folder to ``trt_dir/key`` in one rename (folder mode 0755, files 0644, the
-    parent directory synced after). An engine already there with the same plan (the same key, a rebuild after
-    ``model.json`` changed) keeps its plan and gets the new ``engine.json`` in one atomic replace; a different plan
-    is moved aside first and removed after, so a reader finds a whole engine or none."""
-    for name in (ek.ENGINE_JSON, ek.ENGINE_PLAN):
-        (work / name).chmod(0o644)
-        with (work / name).open('rb') as handle:
-            os.fsync(handle.fileno())
-    work.chmod(0o755)
-    target = trt_dir / key
-    if target.is_dir() and not target.is_symlink():
-        plan = target / ek.ENGINE_PLAN
-        if (
-            plan.is_file()
-            and not plan.is_symlink()
-            and sha256_file(plan) == sha256_file(work / ek.ENGINE_PLAN)
-        ):
-            atomic_write_bytes(target / ek.ENGINE_JSON, (work / ek.ENGINE_JSON).read_bytes())
-            shutil.rmtree(work, ignore_errors=True)
-            return target
-    aside = None
-    if target.exists() or target.is_symlink():
-        aside = trt_dir / f'{scratch_prefix(ASIDE_PREFIX)}{key}'
-        target.rename(aside)
-    work.rename(target)
-    _fsync_dir(trt_dir)
-    if aside is not None:
-        _remove(aside)
-    return target
-
-
-def _remove(folder: Path) -> None:
-    if folder.is_symlink():
-        folder.unlink()
-    else:
-        shutil.rmtree(folder, ignore_errors=True)
-
-
 def prune(
     trt_dir: Path, wanted: Sequence[ek.Expected], *, drop_other_cards: bool = False
 ) -> list[Path]:
@@ -799,11 +759,11 @@ def prune(
         if folder in newest or not (folder.is_dir() or folder.is_symlink()):
             continue
         scratch = folder.name.startswith('.')
-        if scratch and scratch_in_use(folder):
+        if scratch and folders.scratch_in_use(folder):
             continue
         if not scratch and not drop_other_cards and _other_card_only(folder, wanted):
             continue
-        _remove(folder)
+        folders.remove(folder)
         removed.append(folder)
     return removed
 
@@ -835,9 +795,10 @@ def run(
     """Every engine's status line and whether all are current or built."""
     lines: list[dict[str, str]] = []
     whole = True
-    cache = PreparedCache()
+    cache = ecache.PreparedCache(ctx.cache_dir / ecache.PREPARED_DIR, fresh=rebuild)
     groups: dict[Path, list[ek.Expected]] = {}
-    for item in needed:
+    for number, item in enumerate(needed, 1):
+        progress = f'engine {number} of {len(needed)} {item.model}'
         trt_dir = ctx.trt_dir(item)
         line = {'model': item.model, 'precision': item.precision}
         folder = ctx.models_dir / item.model / str(item.version)
@@ -847,6 +808,7 @@ def run(
             found = ek.verdict(trt_dir, want)
             if found.current is not None and (check_only or not rebuild):
                 lines.append({**line, 'status': 'current', 'key': found.current.name})
+                logger.info('%s: current', progress)
                 continue
             if check_only:
                 refusal = found.refusal
@@ -855,8 +817,12 @@ def run(
                 lines.append({**line, 'status': status, 'reason': reason})
                 whole = False
                 continue
+            began = time.monotonic()
             done = build_one(item, ctx, backend, cache)
-            lines.append({**line, 'status': 'built', 'key': done.name})
+            status = 'reused' if done.reused else 'built'
+            lines.append({**line, 'status': status, 'key': done.folder.name})
+            took = '' if done.reused else f' in {time.monotonic() - began:.0f} s'
+            logger.info('%s: %s%s', progress, status, took)
         except Exception as exc:  # per-engine boundary
             # One engine failing never stops the others, whatever the library raised (ModelOpt's AutoCast
             # raised a bare KeyError, which an exception list missed and which ended the whole run): the
@@ -874,7 +840,7 @@ def run(
             )
             lines.append({**line, 'status': 'failed', 'reason': reason})
             whole = whole and not fatal
-    cache.close()
+            logger.info('%s: failed', progress)
     if prune_after and not check_only:
         for trt_dir, wanted in groups.items():
             lines.extend(
@@ -892,7 +858,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument('--models-dir', type=Path, default=DEFAULT_MODELS_DIR)
     parser.add_argument('--source-dir', type=Path, default=DEFAULT_SOURCE_DIR)
     parser.add_argument(
-        '--cache-dir', type=Path, default=DEFAULT_CACHE_DIR, help='holds tensorrt_timing/'
+        '--cache-dir',
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help='holds tensorrt_timing/, prepared/ and engines/',
     )
     parser.add_argument(
         '--calibration-dir',
@@ -903,7 +872,9 @@ def _parser() -> argparse.ArgumentParser:
         '--gpu-index', type=int, help='the card to build on (default: the first visible one)'
     )
     parser.add_argument(
-        '--rebuild', action='store_true', help='build even when a current engine exists'
+        '--rebuild',
+        action='store_true',
+        help='build even when a current or cached engine exists',
     )
     parser.add_argument(
         '--check', action='store_true', help='report only; exit 1 unless every engine is current'
