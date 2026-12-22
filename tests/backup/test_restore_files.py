@@ -9,25 +9,25 @@ from __future__ import annotations
 
 import contextlib
 import datetime as dt
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import pytest
 
 from src.clients.restic import ResticClient, RestoreSummary, Snapshot
 from src.clients.storage.roots import RootedStore
+from src.db.repos.backup_runs import RunRow
 from src.domain.maintenance import RestoreJournal
-from src.services.backup import restore_files, verify
+from src.services.backup import restore_files, targets, verify
 from tests._fake_args import fake_as
 
 
 KEY_KEPT = 'store/projects/7/originals/aa/kept'
 KEY_LOST = 'store/projects/7/originals/bb/lost'
 KEY_NOWHERE = 'store/projects/7/originals/cc/nowhere'
-
-
-if TYPE_CHECKING:
-    import pytest
 
 
 @dataclass
@@ -253,3 +253,58 @@ def test_step_nine_asks_the_store_not_the_front_so_the_offline_restore_finishes(
     [detail] = recorded
     assert detail['originals_put_back'] == 1
     assert detail['originals_not_in_copy_keys'] == [KEY_NOWHERE]
+
+
+# --- what a restore row says ------------------------------------------------------------------------------
+
+
+def _restore_run(detail: dict[str, Any] | None, **over: Any) -> RunRow:
+    at = dt.datetime(2026, 12, 1, 3, 0, tzinfo=dt.UTC)
+    values: dict[str, Any] = dict.fromkeys(RunRow.__dataclass_fields__)
+    values |= {
+        'run_key': 1,
+        'run_id': uuid.UUID('5d0f3c1a-7e2b-4a69-9c84-1b6e2d7f0a35'),
+        'target_key': 1,
+        'target_id': uuid.UUID('9a4c2e71-3b8d-4f06-8e15-c7d0b2a6f394'),
+        'kind': 'restore',
+        'status': 'succeeded',
+        'started_at': at,
+        'finished_at': at,
+        'files_snapshots': [],
+        'detail': detail,
+    }
+    return RunRow(**(values | over))
+
+
+def test_a_restore_that_could_not_put_every_original_back_says_so() -> None:
+    message = targets.run_wire(
+        _restore_run(
+            {
+                'originals_not_in_copy': 7,
+                'originals_not_in_copy_keys': [
+                    f'store/projects/7/originals/aa/photo{n}.jpg' for n in range(7)
+                ],
+            }
+        )
+    ).message
+    assert message.startswith('Restore finished.')
+    assert '7 original files could not be put back' in message
+    assert 'photo0.jpg' in message
+    assert 'and 2 more' in message
+    assert 'store/projects' not in message
+
+
+def test_one_missing_original_is_said_in_the_singular() -> None:
+    message = targets.run_wire(
+        _restore_run(
+            {'originals_not_in_copy': 1, 'originals_not_in_copy_keys': ['store/a/one.jpg']}
+        )
+    ).message
+    assert '1 original file could not be put back' in message
+
+
+@pytest.mark.parametrize('detail', [None, {}, {'originals_not_in_copy': 0}])
+def test_a_restore_that_put_everything_back_just_says_it_finished(
+    detail: dict[str, Any] | None,
+) -> None:
+    assert targets.run_wire(_restore_run(detail)).message == 'Restore finished.'
