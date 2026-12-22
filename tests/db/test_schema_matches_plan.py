@@ -16,6 +16,7 @@ import _captions_plan as captions
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
+import _erasure_redrive_plan as erasure_redrive
 import _graph_schema_plan as graph
 import _library9_plan as library9
 import _library_advanced_plan as advanced
@@ -353,6 +354,8 @@ PLAIN_INDEXES |= camera_clock.PLAIN_INDEXES
 NULLS_NOT_DISTINCT |= camera_clock.NULLS_NOT_DISTINCT
 NAMED_CHECKS |= camera_clock.NAMED_CHECKS
 POLICIES |= camera_clock.POLICIES
+PARTIAL_INDEXES |= erasure_redrive.PARTIAL_INDEXES
+FOREIGN_KEYS |= erasure_redrive.FOREIGN_KEYS
 UNPROTECTED |= camera_clock.UNPROTECTED
 FOREIGN_KEYS |= camera_clock.FOREIGN_KEYS
 # 0072: the suppression a person set for a detector, deployment-wide (no project, no row security)

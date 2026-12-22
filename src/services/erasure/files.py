@@ -15,6 +15,8 @@ section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the phot
 ``transcript:<uuid>`` names the file OpenTranscribe holds of an erased video's transcript (its ``speech``
 caption row's ``external_ref``; the file step deletes it there last, after every local file, and leaves it pending
 while OpenTranscribe is not connected: an entry is never dropped unanswered).
+Each call of the front is repeated while the front restarts (``jobs.front_outage``): the call is what is
+repeated, so a count is added once.
 ``rawpreview:<sha256>`` names the JPEG kept under the content of an erased camera RAW
 (``raw_previews/<sha256[0:2]>/<sha256>.jpg`` under the derived folder).
 ``quarantine:<sha256>:<key>`` names a folder original (``source/<root>/<path>``) that the library's
@@ -30,6 +32,7 @@ import logging
 import re
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING
 
 from src.clients.opentranscribe import TranscribeError
@@ -49,12 +52,14 @@ from src.domain.storage_keys import is_quarantinable, original_sha
 from src.domain.wire_ids import parse_dashed, to_wire
 from src.services.erasure.pending import clear_in
 from src.services.erasure.transcripts import TRANSCRIPT, remove_transcripts
+from src.services.jobs.front_outage import through_front_outage
 from src.services.library import quarantine
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from src.clients.photo_path import PhotoPathClient
     from src.clients.storage.roots import RootedStore
     from src.db.repos.projects import ProjectRow
 
@@ -242,18 +247,29 @@ async def _remove_originals(
     entries = sorted(originals)
     for start in range(0, len(entries), GROUP):
         group = entries[start : start + GROUP]
-        hexes = [originals[e][1] for e in group]
-        async with async_session_factory()() as session, project_tx(session, project.id):
-            await lock_original_hashes(session, project.lock_key, hexes)
-            named = await repo.count_rows_naming_original(session, project.id, hexes)
-            unnamed = [originals[e][0] for e in group if named.get(originals[e][1], 0) == 0]
-            if unnamed:
-                await client.forget_originals(project.lock_key, unnamed)
-            pending, counts = await repo.clear_pending(
-                session, project.id, row.id, group, len(unnamed)
-            )
-        row = JobRow(row.id, row.project_id, row.state, counts, pending)
+        # the whole locked transaction is repeated, so no lock is held while the front is away
+        row = await through_front_outage(
+            partial(_remove_original_group, client, project, row, originals, group)
+        )
     return row
+
+
+async def _remove_original_group(
+    client: PhotoPathClient,
+    project: ProjectRow,
+    row: JobRow,
+    originals: dict[str, tuple[str, str]],
+    group: list[str],
+) -> JobRow:
+    hexes = [originals[e][1] for e in group]
+    async with async_session_factory()() as session, project_tx(session, project.id):
+        await lock_original_hashes(session, project.lock_key, hexes)
+        named = await repo.count_rows_naming_original(session, project.id, hexes)
+        unnamed = [originals[e][0] for e in group if named.get(originals[e][1], 0) == 0]
+        if unnamed:
+            await client.forget_originals(project.lock_key, unnamed)
+        pending, counts = await repo.clear_pending(session, project.id, row.id, group, len(unnamed))
+    return JobRow(row.id, row.project_id, row.state, counts, pending)
 
 
 def link_entries(link_paths: Iterable[str]) -> list[str]:
@@ -269,8 +285,8 @@ async def _remove_links(project: ProjectRow, row: JobRow, links: dict[str, str])
     entries = sorted(links)
     for start in range(0, len(entries), GROUP):
         group = entries[start : start + GROUP]
-        results = await client.remove_links(
-            project.lock_key, project.slug, [links[e] for e in group]
+        results = await through_front_outage(
+            partial(client.remove_links, project.lock_key, project.slug, [links[e] for e in group])
         )
         failed = [e for e, r in zip(group, results, strict=True) if isinstance(r, PhotoPathError)]
         if failed:
@@ -313,7 +329,8 @@ async def remove_pending(
     pending = split_entries(row.pending_files, project.lock_key)
     client = get_photo_path_client()
     if pending.derived:
-        await client.forget_derived(project.lock_key, sorted(set(pending.derived.values())))
+        images = sorted(set(pending.derived.values()))
+        await through_front_outage(partial(client.forget_derived, project.lock_key, images))
         row = await _clear(project, row, pending.derived, len(pending.derived))
     if pending.outbound:
         rooted = store if store is not None else build_rooted_store(storage_root_paths())
@@ -326,17 +343,18 @@ async def remove_pending(
         boxes: dict[str, list[str]] = {}
         for image, box in sorted(set(pending.faces.values())):
             boxes.setdefault(image, []).append(box)
-        await client.forget_derived(project.lock_key, boxes=boxes)
+        await through_front_outage(partial(client.forget_derived, project.lock_key, boxes=boxes))
         row = await _clear(project, row, pending.faces, len(pending.faces))
     if pending.sidecars:
-        await client.forget_derived(project.lock_key, paths=sorted(set(pending.sidecars.values())))
+        paths = sorted(set(pending.sidecars.values()))
+        await through_front_outage(partial(client.forget_derived, project.lock_key, paths=paths))
         row = await _clear(project, row, pending.sidecars, len(pending.sidecars))
     if pending.raw_previews:
         paths = sorted(set(pending.raw_previews.values()))
-        await client.forget_derived(project.lock_key, paths=paths)
+        await through_front_outage(partial(client.forget_derived, project.lock_key, paths=paths))
         row = await _clear(project, row, pending.raw_previews, len(pending.raw_previews))
     if pending.quarantines:
-        await quarantine.move_pending(project, pending.quarantines)
+        await through_front_outage(partial(quarantine.move_pending, project, pending.quarantines))
         row = await _clear(project, row, pending.quarantines, 0)
     if pending.uploads:
         rooted = store if store is not None else build_rooted_store(storage_root_paths())
