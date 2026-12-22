@@ -15,6 +15,10 @@
 
 # The plan of /analyze that names every branch it can run; a branch no model that is on serves is left out.
 MODELS_ANALYZE_BRANCHES='detect embed_frame embed_crops faces face_embed ocr'
+# The stages a default install runs: each has a model that is on and built, unless the catalog declares it off.
+MODELS_STAGES='detect faces embed_frame ocr pose'
+# `serves($s)`: the catalog row (stages as ids, or as objects with a `stage`) is used by the stage $s.
+_MODELS_JQ='def serves($s): any(.stages[]?; (.stage? // .) == $s);'
 MODELS_PHOTOS=()
 
 _models_photos() {
@@ -62,28 +66,117 @@ _models_evictions() {
     ev "evictions counted by the server: $(awk '/^op_model_evictions_total[{ ]/ { n += $NF } END { printf "%d", n }' "$BODY")"
 }
 
+# _models_expected: the catalog in $BODY has a detector, and a model that is on and built for every stage of
+# MODELS_STAGES that no row declares off. The other embedding family serves no core route, so it does not count.
+_models_expected() {
+    local stage off
+    jq -e 'any(.models[]; .on and .built and .task == "detect")' "$BODY" > /dev/null 2>&1 \
+        || fail "models_work: no model that is on and built has the task detect: $(snippet)"
+    for stage in $MODELS_STAGES; do
+        jq -e --arg s "$stage" "$_MODELS_JQ"' any(.models[]; .on and .built and .model_set != "other_family" and serves($s))' \
+            "$BODY" > /dev/null 2>&1 && continue
+        off="$(jq -r --arg s "$stage" "$_MODELS_JQ"' [.models[] | select(.on == false and serves($s)) | .name] | join(", ")' "$BODY")"
+        [[ -n "$off" ]] \
+            || fail "models_work: no model that is on and built serves the stage ${stage}, and none is declared off: $(snippet)"
+        ev "SKIP-PART: the stage ${stage} is off (${off})"
+    done
+}
+
+# _models_library POSE_MODEL OTHER_MODEL: the models no core route reaches run in one library ingest, with the pose
+# stage turned on (POSE_MODEL) and the other embedding family chosen as the library's encoder (OTHER_MODEL). Either
+# may be empty.
+_models_library() {
+    local pose="$1" other="$2" library="${SLUG}-walk" lib before image_id encoder="" install
+    [[ -n "$pose" || -n "$other" ]] || return 0
+    # a photo with a person, found by the default detector
+    _models_first "${pose:-$other}" 'any(.detections[]?; .class_name == "person")' image /detect
+    local photo="$MODELS_HIT"
+    lib="${API_PREFIX}/projects/${library}"
+    need_absent project "$library" "$lib"
+    track_extra_project "$library"
+    create_project_and_wait "$library" "" library
+
+    if [[ -n "$other" ]]; then
+        api GET "${lib}/library/encoder"
+        expect 200
+        install="$(jqb '.install_encoder')"
+        case "$install" in
+            pe) encoder=mobileclip ;;
+            mobileclip) encoder=pe ;;
+            *) fail "models_work: ${other}: the library names no install encoder: $(snippet)" ;;
+        esac
+        api_json PUT "${lib}/library/encoder" \
+            "$(jq -c --arg e "$encoder" '{encoder: $e, expected_revision: .revision}' "$BODY")"
+        [[ "$HTTP_CODE" == 200 || "$HTTP_CODE" == 202 ]] \
+            || fail "models_work: ${other}: choosing the encoder ${encoder} answered HTTP ${HTTP_CODE}: $(snippet)"
+        _models_encoder_ready() {
+            api GET "${lib}/library/encoder"
+            [[ "$HTTP_CODE" == 200 && "$(jqb '.encoder')" == "$encoder" && "$(jqb '.state')" == ready ]]
+        }
+        poll "$PHASE_TIMEOUT" _models_encoder_ready \
+            || fail "models_work: ${other}: the library did not move to ${encoder} within ${PHASE_TIMEOUT}s: $(snippet)"
+    fi
+
+    if [[ -n "$pose" ]]; then
+        api GET "${lib}/processing"
+        expect 200
+        api_json PUT "${lib}/processing" \
+            "$(jq -c '{stages: (.stages + {pose: true}), expected_revision: .revision}' "$BODY")"
+        [[ "$HTTP_CODE" == 200 ]] \
+            || fail "models_work: ${pose}: turning the pose stage on answered HTTP ${HTTP_CODE}: $(snippet)"
+    fi
+
+    api GET "${lib}/ingest/status"
+    expect 200
+    before="$(jqb '.total // 0')"
+    api POST "${lib}/ingest/upload" -F source=acceptance -F "images=@${photo}"
+    expect 200
+    _models_ingested() {
+        api GET "${lib}/ingest/status"
+        [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') > before))
+    }
+    poll "$PHASE_TIMEOUT" _models_ingested \
+        || fail "models_work: ${pose} ${other}: the photo never appeared in ${library}: $(snippet)"
+
+    if [[ -n "$pose" ]]; then
+        api GET "${lib}/images?limit=1"
+        expect 200
+        image_id="$(jqb '.items[0].image_id')"
+        api GET "${lib}/images/${image_id}"
+        expect 200
+        jq -e --arg m "$pose" 'any(.boxes[]; .detector == $m)' "$BODY" > /dev/null 2>&1 \
+            || fail "models_work: ${pose}: no box of the ingested photo comes from it: $(jq -c '[.boxes[].detector]' "$BODY" 2> /dev/null)"
+    fi
+    ev "a library ingest ran ${pose:-no pose model} and ${encoder:-the install encoder alone}"
+}
+
 ph_models_work() {
-    local row model task stages stage stages_on=" " walked=0
+    local row model task model_set stages stage stages_on=" " walked=0 pose="" other=""
     local -a rows=()
     local -A serves=()
     _models_photos
     api GET /models/catalog
     expect 200
     mapfile -t rows < <(jqb '.models[] | select(.on and .built)
-        | [.name, (.task // "-"), ([.stages[]? | .stage? // .] | join(" "))] | @tsv')
+        | [.name, (.task // "-"), (.model_set // "-"), ([.stages[]? | .stage? // .] | join(" "))] | @tsv')
     ((${#rows[@]})) && [[ -n "${rows[0]}" ]] || fail "models_work: the catalog lists no model that is on and built: $(snippet)"
+    _models_expected
 
     for row in "${rows[@]}"; do
-        IFS=$'\t' read -r model task stages <<< "$row"
+        IFS=$'\t' read -r model task model_set stages <<< "$row"
         _models_load "$model"
         if [[ "$task" == detect ]]; then
             _models_first "$model" "(.model.name == \"${model}\") and (.detections | type == \"array\")" image \
                 "/detect?model_name=${model}"
         fi
-        for stage in $stages; do
-            [[ -n "${serves[$stage]:-}" ]] || serves[$stage]="$model"
-            stages_on+="${stage} "
-        done
+        if [[ "$model_set" == other_family ]]; then
+            [[ -n "$other" ]] || other="$model"
+        else
+            for stage in $stages; do
+                [[ -n "${serves[$stage]:-}" ]] || serves[$stage]="$model"
+                stages_on+="${stage} "
+            done
+        fi
         walked=$((walked + 1))
     done
     ev "loaded and checked ${walked} models that are on and built"
@@ -112,6 +205,9 @@ ph_models_work() {
     jq -e '[.branches[] | select(.status == "error")] | length == 0' "$BODY" > /dev/null 2>&1 \
         || fail "models_work: /analyze: a branch failed: $(jq -c '.branches' "$BODY" 2> /dev/null)"
     ev "/analyze ran ${branches}with no branch in error"
+
+    pose="${serves[pose]:-}"
+    _models_library "$pose" "$other"
 
     api GET /ready
     expect 200
