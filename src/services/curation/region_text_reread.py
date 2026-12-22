@@ -111,6 +111,8 @@ class _Plan:
     where: FilterSql
     reader: str
     version: str
+    off: frozenset[str] = frozenset()
+    """The models turned off when the job began."""
 
 
 @dataclass(frozen=True)
@@ -178,6 +180,8 @@ async def read_item(
     rules: RegionTextRules,
     ocr: PaddleOcrTextRecognizer,
     run_id: uuid.UUID,
+    *,
+    off: frozenset[str] = frozenset(),
 ) -> list[Read]:
     """Read every box of one item from cuts of its photo. A stored box is in the photo's frame and
     the reader takes the item crop's, so each box is mapped into it first. All the cuts of the item
@@ -189,7 +193,7 @@ async def read_item(
     await cuts.load([text_region_box(profile, r) for r in regions])
     reads = []
     for box, region in zip(item.boxes, regions, strict=True):
-        reading = await read_region_text(ocr, cuts, region, profile)
+        reading = await read_region_text(ocr, cuts, region, profile, off=off)
         if reading is None:
             reads.append(Read(box, [], None))
             continue
@@ -207,7 +211,7 @@ async def _read_page(
     """The readings of a page's items, one item after the other, no transaction open."""
     reads: list[Read] = []
     for item in page.items:
-        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id)
+        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id, off=plan.off)
     return reads
 
 

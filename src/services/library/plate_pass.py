@@ -55,7 +55,8 @@ from src.services.curation.engine_detect import photo_file_for_key
 from src.services.curation.region_text_reread import read_item, write_reads
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
-from src.services.detection.region_text_read import model_installed
+from src.services.detection.region_text_read import line_reader_runs
+from src.services.models import residency
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -106,6 +107,8 @@ class Plan:
     rules: RegionTextRules
     boxes_analyser: int
     read_analyser: int
+    off: frozenset[str] = frozenset()
+    """The models turned off when the job began."""
 
 
 def boxes_params(profile: DetectionProfile) -> dict[str, Any]:
@@ -151,6 +154,7 @@ async def make_plan(
     """The two analysers the pass runs under now (created when absent) and the text rules."""
     from src.services.detection.region_text_rules import region_text_rules
 
+    off = await residency.turned_off()
     boxes = await get_or_create_analyser(
         session,
         kind=BOXES_KIND,
@@ -163,11 +167,9 @@ async def make_plan(
         kind=READ_KIND,
         name=READ_ANALYSER,
         version='1',
-        params=read_params(
-            profile, line_reader_installed=await model_installed(profile.text_line_reader_model)
-        ),
+        params=read_params(profile, line_reader_installed=await line_reader_runs(profile, off)),
     )
-    return Plan(profile, region_text_rules(profile), boxes, read)
+    return Plan(profile, region_text_rules(profile), boxes, read, off)
 
 
 def select_vehicles(vehicles: Sequence[Vehicle]) -> dict[int, list[Vehicle]]:
@@ -368,7 +370,7 @@ async def _read_photo(
 ) -> list[Any]:
     reads: list[Any] = []
     for item in photo.items:
-        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id)
+        reads += await read_item(item, plan.profile, plan.rules, ocr, run_id, off=plan.off)
     return reads
 
 

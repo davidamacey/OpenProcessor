@@ -197,7 +197,9 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         assert (kind, params) == ('text_reader', {})
         return 7
 
-    async def read(ocr: object, cuts: Any, region: tuple[float, ...], profile_: Any) -> Any:
+    async def read(
+        ocr: object, cuts: Any, region: tuple[float, ...], profile_: Any, **_: Any
+    ) -> Any:
         w.pool_seen.append(AppResources.frame_engine_pool)
         w.triton_seen.append(AppResources.async_triton_pool)
         w.reads.append(region)

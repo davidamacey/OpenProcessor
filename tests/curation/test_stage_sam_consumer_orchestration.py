@@ -67,6 +67,7 @@ class Harness:
             segmenter=self.segmenter,
             ocr_recognizer=self.ocr,
             text_rules='rules-x',
+            models_off=frozenset(),
             vlm_available=True,
             vlm_model='model-x',
             text_hint_on=False,

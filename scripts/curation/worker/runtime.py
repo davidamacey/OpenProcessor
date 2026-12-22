@@ -92,6 +92,8 @@ class RegionRuntime:
     #: not the startup ones -- a swap to a profile with different
     #: text-hint settings must not keep running the old gate.
     text_hint_on: bool
+    #: The models turned off, read again once per producer cycle; the one field set after the build.
+    models_off: frozenset[str] = frozenset()
 
     @property
     def vlm_identity(self) -> VlmIdentity | None:

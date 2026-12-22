@@ -113,7 +113,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         w.written_plates += list(written)
         return {(x.parent_key, x.ordinal): x.parent_key * 100 + x.ordinal for x in written}
 
-    async def read_item(item: Any, *_a: Any) -> list[Read]:
+    async def read_item(item: Any, *_a: Any, **_kw: Any) -> list[Read]:
         w.read_items.append(item)
         out = []
         for box in item.boxes:

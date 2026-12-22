@@ -36,6 +36,7 @@ from src.services.models.model_readiness import installed_models
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Collection
 
     from src.config import DetectionProfile
     from src.services.curation.item_cuts import Box, ItemCuts
@@ -70,6 +71,8 @@ async def read_region_text(
     cuts: ItemCuts,
     region_in_crop: Box,
     profile: DetectionProfile,
+    *,
+    off: Collection[str] = (),
 ) -> RegionReading | None:
     """OCR the region (a cut of the object's photo) and pick its dominant text.
 
@@ -81,7 +84,8 @@ async def read_region_text(
 
     A ``pair`` profile reads the same cut twice, with the line reader and with PP-OCR, and returns
     a :class:`PairReading`. While the line reader is not installed (the profile status says
-    ``reader_missing``) it is not called and PP-OCR reads alone.
+    ``reader_missing``) or is turned off (``off``, read once per job) it is not called and PP-OCR
+    reads alone.
     """
     box = text_region_box(profile, region_in_crop)
     await cuts.load([box])
@@ -96,12 +100,18 @@ async def read_region_text(
         )
     general = await _recognizer_of(ocr, 'ocr').read_region_lines(region_jpeg, min_height=height)
     line = None
-    if await model_installed(profile.text_line_reader_model):
+    if await line_reader_runs(profile, off):
         lines = await _recognizer_of(ocr, 'line_reader').read_region_lines(
             region_jpeg, min_height=height
         )
         line = read_dominant_text(lines, config)
     return PairReading(line, read_dominant_text(general, config))
+
+
+async def line_reader_runs(profile: DetectionProfile, off: Collection[str]) -> bool:
+    """Whether the line reader of ``profile`` reads now: installed and not turned off."""
+    model = profile.text_line_reader_model
+    return model not in off and await model_installed(model)
 
 
 _INSTALLED_TTL_S = 30.0

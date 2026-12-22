@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import dataclasses
+import importlib
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
+from src.config.library_plates import LIBRARY_PLATE_PROFILE
 from src.services import engine_inference
 from src.services.curation.item_cuts import ItemCuts
 from src.services.detection import region_text_read
@@ -24,6 +26,7 @@ from src.services.detection.region_text_read import (
 from src.services.detection.region_text_rules import region_text_rules
 from tests._engine_fake import FakeEngine, install, ocr_outputs
 from tests._fake_args import fake_as
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -230,3 +233,43 @@ async def test_the_two_readings_fold_into_one_text_with_the_agreement(engine: _P
 
 def test_a_pair_profile_with_no_cut_resolves_to_no_text() -> None:
     assert resolve_text_fields(PAIR, None, rules=region_text_rules(PAIR)) == {}
+
+
+@pytest.mark.asyncio
+async def test_a_reader_that_is_turned_off_is_not_called_and_pp_ocr_reads_alone(
+    engine: FakeEngine,
+) -> None:
+    reading = await read_region_text(
+        PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR, off={READER}
+    )
+
+    assert isinstance(reading, PairReading)
+    assert reading.line is None
+    assert reading.ocr is not None
+    assert [p.ocr.line_reader for p in _plans(engine) if p.ocr is not None] == [None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('module', ['plate_pass', 'video.video_plates'])
+async def test_a_plate_passs_plan_reads_without_a_reader_that_is_off(
+    module: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    passes = importlib.import_module(f'src.services.library.{module}')
+    analysers: list[dict[str, Any]] = []
+
+    async def analyser(_session: Any, **kwargs: Any) -> int:
+        analysers.append(kwargs['params'])
+        return len(analysers)
+
+    async def installed(_model: str) -> bool:
+        return True
+
+    monkeypatch.setattr(passes, 'get_or_create_analyser', analyser)
+    monkeypatch.setattr(region_text_read, 'model_installed', installed)
+    serve_models_off(monkeypatch, READER)
+
+    plan = await passes.make_plan(None, LIBRARY_PLATE_PROFILE)
+
+    assert plan.off == {READER}
+    params = analysers[-1]
+    assert params.get('read', params)['readers']['line'] is None

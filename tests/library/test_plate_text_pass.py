@@ -181,7 +181,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         w.forgotten.append((list(keys), kind))
         return len(keys)
 
-    async def read_item(item: ReadableItem, *_a: Any) -> list[Any]:
+    async def read_item(item: ReadableItem, *_a: Any, **_kw: Any) -> list[Any]:
         w.reads_for.append(item.item_key)
         return [SimpleNamespace(box=b, rows=[], tier='confident') for b in item.boxes]
 
@@ -427,7 +427,7 @@ async def test_a_reader_outage_settles_no_photo_of_the_page(
 ) -> None:
     from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 
-    async def down(*_a: Any) -> list[Any]:
+    async def down(*_a: Any, **_kw: Any) -> list[Any]:
         raise OcrUnavailableError('engine down')
 
     world.plates = [_plate_photo(1, 10, 1)]

@@ -58,6 +58,7 @@ class Harness:
             vlm_model='model-x',
             profile='profile-x',
             text_rules='rules-x',
+            models_off=frozenset(),
             ocr_recognizer='ocr-x',
         )
         self.rt_error: Exception | None = None
