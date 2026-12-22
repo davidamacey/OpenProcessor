@@ -676,3 +676,33 @@ def test_the_check_lists_the_routes_of_the_sweep_that_have_no_id() -> None:
             return [Route('/a', True), Route('/b', False)]
 
     assert seed.missing_routes(Routes, 'http://127.0.0.1:1', {}) == ['/b: the list is empty']
+
+
+class JobsApi:
+    """The jobs lists of a library that is not served (404) and of a workspace that answers `status`."""
+
+    def __init__(self, status: int = 200) -> None:
+        self.status = status
+
+    def get(self, path: str) -> Any:
+        status = 404 if '/lib/' in path else self.status
+        if status != 200:
+            raise seed.ApiError(status, 'GET', path, 'no')
+        return {'items': [{'id': 'j'}]}
+
+
+def test_the_active_job_probe_skips_an_unserved_project_and_no_other_error() -> None:
+    assert seed.job_active(JobsApi(), 'lib', 'ws')
+    with pytest.raises(seed.ApiError, match='500'):
+        seed.job_active(JobsApi(500), 'lib', 'ws')
+
+
+def test_a_seed_photo_that_is_not_a_jpeg_ends_the_folder_step_with_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    photos = tmp_path / 'coco'
+    photos.mkdir()
+    (photos / 'a.jpg').write_bytes(b'not a picture')
+    args = ['folder', '--out', str(tmp_path / 'seed'), '--photos', str(photos), '--count', '1']
+    assert seed.main(args) == 2
+    assert 'not a JPEG' in capsys.readouterr().err
