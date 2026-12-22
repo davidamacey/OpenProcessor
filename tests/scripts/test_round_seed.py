@@ -9,9 +9,13 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
 import json
 import re
+import sys
+import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -327,6 +331,46 @@ def test_a_job_that_does_not_complete_fails_its_step() -> None:
 
     report = seed.run_steps(seed.build_steps(Failing(), LIB, 5.0))
     assert report['events'] == 'SeedError: job job-1 ended failed'
+
+
+def refused(*_args: Any, **_kwargs: Any) -> Any:
+    raise urllib.error.URLError(ConnectionRefusedError(111, 'Connection refused'))
+
+
+def closed_at_once(*_args: Any, **_kwargs: Any) -> Any:
+    return io.BytesIO(b'')
+
+
+@pytest.mark.parametrize('stream', [refused, closed_at_once])
+def test_a_job_wait_over_a_dead_event_stream_does_not_spin(
+    monkeypatch: pytest.MonkeyPatch, stream: Any
+) -> None:
+    now = [0.0]
+
+    def monotonic() -> float:
+        now[0] += 0.001  # a loop that never sleeps still moves on, so this test ends
+        return now[0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    clock = SimpleNamespace(monotonic=monotonic, sleep=sleep)
+    live_api = sys.modules['ch4_live_api']
+    monkeypatch.setattr(live_api, 'time', clock)
+    monkeypatch.setattr(seed, 'time', clock)
+    monkeypatch.setattr(live_api.urllib.request, 'urlopen', stream)
+
+    api = seed.LiveApi('http://127.0.0.1:1')
+    reads: list[str] = []
+
+    def running(path: str) -> dict[str, str]:
+        reads.append(path)
+        return {'status': 'running'}
+
+    monkeypatch.setattr(api, 'get', running)
+    with pytest.raises(seed.SeedError, match='still running after 10 s'):
+        seed.wait_job(api, LIB, 'job-1', 10.0)
+    assert len(reads) <= 10 / 2 + 1
 
 
 def test_the_second_person_shares_an_album_and_a_partner_view_with_the_owner(
