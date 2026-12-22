@@ -254,15 +254,18 @@ build_partition() {
     step_sh collect-nextest 1800 "set -o pipefail; mkdir -p '$extract' && cargo nextest list --archive-file '$OUT/archives/cpu.tar.zst' --extract-to '$extract' --extract-overwrite --run-ignored all --message-format json 2> '$OUT/collect_universe-nextest.log' | jq -r $(printf '%q' "$NEXTEST_IDS_JQ") > '$OUT/ids_universe-nextest.txt' && test -s '$OUT/ids_universe-nextest.txt'; rc=\$?; rm -rf '$extract'; exit \$rc"
 }
 
-# Which build items the selected tiers need. A full run (no --only) needs every item.
+# Which build items the tiers that run need. A full run (no --only) with nothing green yet needs every item.
 needed_items() {
-    local item need tier
-    if ((${#ONLY[@]} == 0)); then
+    local need tier
+    if ((${#ONLY[@]} == 0 && ${#GREEN[@]} == 0)); then
         printf '%s\n' "${BUILD_ITEMS[@]}"
         return 0
     fi
-    # the partition is proven by a full round only (a partial one has no universe to compare with)
-    for tier in "${ONLY[@]}"; do
+    # the partition is proven by a full round only (a partial one has no universe to compare with), on every test of
+    # the tree, whichever tiers are green already
+    ((${#ONLY[@]} > 0)) || printf '%s\n' partition archive-cpu
+    while IFS= read -r tier; do
+        tier_selected "$tier" && [[ -n $(tier_track "$tier") && -z $(tier_excluded_reason "$tier") ]] || continue
         while IFS= read -r need; do
             case "$need" in
                 images) printf '%s\n' images scan sizes test-images ;;
@@ -271,7 +274,7 @@ needed_items() {
                 archive:*) echo "archive-${need#archive:}" ;;
             esac
         done < <(tier_get "$tier" needs)
-    done | sort -u
+    done < <(tier_names) | sort -u
 }
 
 # TIER video-engine-ctest. `--target test-results --output type=local` exports the stage's files to a folder

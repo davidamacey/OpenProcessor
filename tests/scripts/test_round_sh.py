@@ -52,6 +52,7 @@ def make_sandbox(root: Path) -> Path:
     )
     # what round.sh reads besides scripts/test: the version, the pytest -m expression, the image table
     (root / 'VERSION').write_text('9.9.9\n')
+    (root / '.gitignore').write_text('__pycache__/\n.claude/cache/\n')
     shutil.copy(REPO / 'pyproject.toml', root / 'pyproject.toml')
     # the product flag a `feature:` need reads (scripts/test/tiers.py FEATURES): its source file, parsed never imported
     (root / 'src' / 'domain').mkdir(parents=True)

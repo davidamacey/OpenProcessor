@@ -313,6 +313,10 @@ TEST_WORKERS ?= 16
 test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs"); one thread per numeric library per worker; the -m expression is tier py-offline's (scripts/test/tiers.toml)
 	OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(V)/python -m pytest tests/ -q -n $(TEST_WORKERS) --dist worksteal -m "$$($(V)/python scripts/test/tiers.py marker py-offline)"
 
+.PHONY: test-files
+test-files: ## The offline suite's tests in the files TEST_FILES lists, one per line (what `make test-changed` runs)
+	OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 $(V)/python -m pytest tests/ -q --no-cov -n $(TEST_WORKERS) --dist worksteal "--db-files=$(TEST_FILES)" -m "$$($(V)/python scripts/test/tiers.py marker py-offline)"
+
 .PHONY: postgres-image
 postgres-image: ## Build the product's PostgreSQL image (docker/postgres) under the tag the db tier and the Rust tests start
 	$(V)/python -c "import sys; sys.path.insert(0, 'tests'); from fixtures.postgres import ensure_postgres_image; print(ensure_postgres_image())"
@@ -370,6 +374,14 @@ contracts-check: ## Fail if any committed API contract under contracts/ is stale
 .PHONY: gate
 gate: ## Check the merged tree: the offline suite, the db tier, Rust, the frontend, the contracts and the hooks side by side (scripts/test/gate.sh --help; GATE_ARGS="--cores 24")
 	scripts/test/gate.sh $(GATE_ARGS)
+
+.PHONY: tiers-affected
+tiers-affected: ## Print which tiers of the round the change since DB_BASE can affect, and why; runs nothing (TIERS_ARGS="--times <status.tsv>" adds minutes)
+	@$(V)/python scripts/test/tier_reuse.py affected --base $(DB_BASE) $(TIERS_ARGS)
+
+.PHONY: test-changed
+test-changed: tiers-affected ## The fast loop of a committed change: the gate's tracks, each narrowed to what the change since DB_BASE can affect (GATE_ARGS="--cores 24"); the merged tree still gets `make gate`
+	scripts/test/gate.sh --changed --base $(DB_BASE) $(GATE_ARGS)
 
 # ==================================================================================
 # Release (local, not CI -- see installer plan §11.1 item 2)
