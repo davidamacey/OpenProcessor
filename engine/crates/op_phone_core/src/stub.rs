@@ -188,7 +188,9 @@ impl StubTransport {
         Ok(match request.route {
             Route::SyncAck | Route::SyncReset => no_content,
             Route::Config => Self::json(200, &self.example("PhoneConfig")),
-            Route::PutDevice | Route::ForgetDevice => Self::json(200, &self.example("PhoneDevice")),
+            Route::PutDevice | Route::ForgetDevice { .. } => {
+                Self::json(200, &self.example("PhoneDevice"))
+            }
             Route::ImportBatch => Self::json(200, &self.example("ImportBatchResult")),
             Route::BackupCheck => {
                 let asked: BackupCheckRequest = parse(body)?;

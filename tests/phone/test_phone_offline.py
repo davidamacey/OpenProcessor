@@ -491,6 +491,53 @@ async def test_another_phones_key_cannot_forget_a_device_and_nothing_is_revoked(
     assert calls.deleted == []
 
 
+def _forget_client(caller: devices.DeviceCaller, port: _Port) -> TestClient:
+    app = FastAPI()
+    app.include_router(phone_router.router)
+    app.exception_handler(RequestRejectedError)(request_rejected_response)
+    app.dependency_overrides[phone_router.require_phone_library] = lambda: None
+    app.dependency_overrides[phone_router.device_caller] = lambda: caller
+    app.dependency_overrides[phone_router.credential_port] = lambda: port
+    app.dependency_overrides[get_db] = lambda: None
+    return TestClient(app)
+
+
+@pytest.mark.parametrize(
+    ('query', 'ended'), [('', [KEY]), ('?keep_key=false', [KEY]), ('?keep_key=true', [])]
+)
+def test_the_key_ends_unless_the_phone_asks_to_keep_it(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch, query: str, ended: list[uuid.UUID]
+) -> None:
+    monkeypatch.setattr(phone_router, 'current_project_id', lambda: PROJECT)
+    calls.stored[uuid.UUID(DEVICE)] = _row(device_id=uuid.UUID(DEVICE), credential_ref=KEY)
+    port = _Port(calls.order)
+
+    answer = _forget_client(_caller(KEY), port).delete(f'/library/phone/devices/{DEVICE}{query}')
+
+    assert answer.status_code == 200
+    assert answer.json()['device_id'] == DEVICE
+    assert port.revoked == ended
+    assert calls.deleted == [uuid.UUID(DEVICE)]
+    assert port.audited == [uuid.UUID(DEVICE)]
+
+
+@pytest.mark.parametrize('who', [None, uuid.uuid4()], ids=['browser session', 'another key'])
+def test_only_the_phones_own_key_may_ask_to_keep_it(
+    calls: _Calls, monkeypatch: pytest.MonkeyPatch, who: uuid.UUID | None
+) -> None:
+    monkeypatch.setattr(phone_router, 'current_project_id', lambda: PROJECT)
+    calls.stored[uuid.UUID(DEVICE)] = _row(device_id=uuid.UUID(DEVICE), credential_ref=KEY)
+    port = _Port(calls.order)
+
+    answer = _forget_client(_caller(who), port).delete(
+        f'/library/phone/devices/{DEVICE}?keep_key=true'
+    )
+
+    assert answer.status_code == 404
+    assert answer.json()['detail']['error'] == 'device_not_found'
+    assert (port.revoked, port.audited, calls.deleted, calls.order) == ([], [], [], [])
+
+
 @pytest.mark.asyncio
 async def test_forgetting_an_unknown_device_is_not_found(calls: _Calls) -> None:
     port = _Port(calls.order)
