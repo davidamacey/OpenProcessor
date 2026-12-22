@@ -255,8 +255,13 @@ _admin_session() {
         umask 077
         jq -c '{password}' "$body" > "${body}.reauth"
     )
-    api POST "${API_PREFIX}/auth/reauth" -H 'Content-Type: application/json' --data "@${body}.reauth"
+    : > "$headers"
+    api POST "${API_PREFIX}/auth/reauth" -H 'Content-Type: application/json' -D "$headers" --data "@${body}.reauth"
     [[ "$HTTP_CODE" == 200 || "$HTTP_CODE" == 204 ]] || fail "confirming the password answered HTTP ${HTTP_CODE}"
+    # the step-up issues a new session and ends the old token
+    cookie="$(sed -n 's/^[Ss]et-[Cc]ookie: *\(__Host-op_session=[^;]*\).*/\1/p' "$headers" | head -n 1)"
+    [[ -n "$cookie" ]] || fail "confirming the password set no new session cookie"
+    printf 'Origin: %s\nCookie: %s\n' "$origin" "$cookie" > "$AUTH_HEADER_FILE"
     _UP_SESSION="$AUTH_HEADER_FILE"
 }
 
