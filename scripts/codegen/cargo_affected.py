@@ -9,13 +9,15 @@ CI (job ``native``).
 
 Usage::
 
-    scripts/codegen/cargo_affected.py [--format args|names|json] FILE...
+    scripts/codegen/cargo_affected.py [--format args|doctest-args|names|json] FILE...
 
 FILE names are paths from the repository root, as pre-commit passes them (``pass_filenames: true``,
 https://pre-commit.com/#hooks-pass_filenames). The result on stdout, by ``--format``:
 
 - ``args`` (default): ``--workspace`` or ``-p a -p b ...``, ready for ``cargo test``; nothing at all
   when no file needs a Rust run (exit 0);
+- ``doctest-args``: the same for ``cargo test --doc``, which refuses a selection without a library
+  target: only the crates with one, and nothing when none of them has one;
 - ``names``: ``WORKSPACE`` or one crate name per line;
 - ``json``: ``{"scope": "workspace"|"packages"|"none", "packages": [...], "reason": "..."}``.
 
@@ -79,6 +81,7 @@ WHOLE_WORKSPACE_FILES = frozenset(
         f'{ENGINE}/clippy.toml',
     }
 )
+LIBRARY_KINDS = frozenset({'lib', 'rlib', 'dylib', 'cdylib', 'staticlib', 'proc-macro'})
 TOOLCHAIN_NAMES = frozenset({'rust-toolchain', 'rust-toolchain.toml'})
 NO_RUST_EFFECT_FILES = frozenset({f'{ENGINE}/deny.toml', f'{ENGINE}/rustfmt.toml'})
 NO_RUST_EFFECT_DIRS = (f'{ENGINE}/video_engine/',)
@@ -104,12 +107,14 @@ class Package:
     """A workspace member: its directory relative to the repository root and what it depends on.
 
     ``dependencies`` holds the normal and build dependencies, ``dev_dependencies`` the rest.
+    ``has_library`` says whether it has a target ``cargo test --doc`` takes.
     """
 
     name: str
     directory: str
     dependencies: frozenset[str]
     dev_dependencies: frozenset[str]
+    has_library: bool
 
 
 @dataclass
@@ -118,6 +123,7 @@ class Scope:
 
     workspace: bool = False
     packages: list[str] = field(default_factory=list)
+    libraries: list[str] = field(default_factory=list)
     reason: str = ''
 
     @property
@@ -146,6 +152,9 @@ def parse_metadata(metadata: dict, repo_root: Path) -> list[Package]:
                 directory=manifest_dir.relative_to(root).as_posix(),
                 dependencies=passed_on,
                 dev_dependencies=frozenset(name for name, _ in edges) - passed_on,
+                has_library=any(
+                    LIBRARY_KINDS.intersection(t['kind']) for t in pkg.get('targets', ())
+                ),
             )
         )
     return packages
@@ -228,8 +237,10 @@ def scope_of(files: list[str], packages: list[Package]) -> Scope:
     if not changed:
         return Scope(reason='no file needs a Rust run')
     closure = sorted(dependents_closure(changed, packages) | readers)
+    libraries = {pkg.name for pkg in packages if pkg.has_library}
     return Scope(
         packages=closure,
+        libraries=[name for name in closure if name in libraries],
         reason=f'{len(changed)} changed crate(s), {len(closure) - len(changed)} dependent(s) and reader(s): {" ".join(closure)}',
     )
 
@@ -313,7 +324,8 @@ def render(scope: Scope, fmt: str) -> str:
         return 'WORKSPACE' if scope.workspace else '\n'.join(scope.packages)
     if scope.workspace:
         return '--workspace'
-    return ' '.join(f'-p {name}' for name in scope.packages)
+    names = scope.libraries if fmt == 'doctest-args' else scope.packages
+    return ' '.join(f'-p {name}' for name in names)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -326,7 +338,9 @@ def main(argv: list[str] | None = None) -> int:
         nargs='*',
         help='changed paths from the repository root (as pre-commit passes them)',
     )
-    parser.add_argument('--format', choices=('args', 'names', 'json'), default='args')
+    parser.add_argument(
+        '--format', choices=('args', 'doctest-args', 'names', 'json'), default='args'
+    )
     parser.add_argument(
         '--repo-root', type=Path, default=REPO_ROOT, help='repository root (default: this checkout)'
     )

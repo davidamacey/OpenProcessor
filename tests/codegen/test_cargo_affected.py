@@ -170,6 +170,18 @@ def test_a_merge_of_one_crate_selects_it_and_its_dependents(tmp_path: Path) -> N
     assert got.packages == ['buildy', 'devonly', 'leaf', 'mid', 'top']
 
 
+def test_doctest_args_name_only_the_crates_with_a_library(tmp_path: Path) -> None:
+    meta = metadata(tmp_path)
+    kinds = {'mid': ['bin'], 'top': ['proc-macro']}
+    for pkg in meta['packages']:
+        pkg['targets'] = [{'kind': kinds.get(pkg['name'], ['lib'])}, {'kind': ['test']}]
+    got = ca.decide(['engine/crates/mid/src/main.rs'], tmp_path, meta)
+    assert ca.render(got, 'doctest-args') == '-p top'
+    assert ca.render(ca.Scope(workspace=True), 'doctest-args') == '--workspace'
+    binary_only = ca.decide(['engine/crates/lone/src/main.rs'], tmp_path, metadata(tmp_path))
+    assert ca.render(binary_only, 'doctest-args') == ''
+
+
 def test_render_formats(tmp_path: Path) -> None:
     got = scope(tmp_path, 'engine/crates/lone/a.rs', 'engine/crates/top/a.rs')
     assert ca.render(got, 'args') == '-p lone -p top'
