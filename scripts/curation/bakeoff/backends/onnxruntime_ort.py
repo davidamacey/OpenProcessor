@@ -3,11 +3,11 @@
 This measures the deliverables deployed NVIDIA users actually run: the FP16 ONNX
 (primary, on CUDAExecutionProvider, no engine build) and the INT8 QDQ ONNX
 (edge/CPU, or GPU via the TensorRT EP). Decode is the shared ``yolo_post`` path,
-identical to the Triton backend, so accuracy is directly comparable.
+identical to the frame engine backend, so accuracy is directly comparable.
 
 Coordinate space: our Ultralytics-exported ONNX emits PIXEL coords in the
 letterboxed input space, so ``coords_normalized`` defaults to False here (the
-Triton plan uses the custom training export with normalized coords -> True). Flip
+frame engine plan uses the custom training export with normalized coords -> True). Flip
 it if the FP32-ONNX-vs-.pt parity check disagrees.
 """
 

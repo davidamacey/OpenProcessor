@@ -50,7 +50,7 @@ class TestReadyDependencies:
     @pytest.mark.asyncio
     async def test_detector_and_segmenter_both_ready(self, session) -> None:
         """The segmenter is checked via its own HTTP health endpoint, not
-        the Triton repository index -- SAM 3 (or whatever's configured)
+        the model repository index -- SAM 3 (or whatever's configured)
         never appears in that index, so it must not need to for this to
         report ready (V-1 follow-up)."""
 
@@ -152,8 +152,8 @@ class TestUnavailableDependencies:
         assert later_down[0].unavailable_since == (t0 + timedelta(hours=1)).isoformat()
 
     @pytest.mark.asyncio
-    async def test_triton_itself_unreachable_reports_detector_down(self, session) -> None:
-        """The segmenter dependency is independent of Triton -- a Triton
+    async def test_frame_engine_itself_unreachable_reports_detector_down(self, session) -> None:
+        """The segmenter dependency is independent of the frame engine -- a frame engine
         outage must only affect the detector's status, not fabricate a
         segmenter failure via the wrong subsystem."""
 
@@ -172,10 +172,12 @@ class TestUnavailableDependencies:
         assert by_role['segmenter'].ready is True
 
     @pytest.mark.asyncio
-    async def test_segmenter_down_reports_unavailable_independent_of_triton(self, session) -> None:
-        """Segmenter health check failing must not need the Triton
+    async def test_segmenter_down_reports_unavailable_independent_of_frame_engine(
+        self, session
+    ) -> None:
+        """Segmenter health check failing must not need the model
         repository index to say so (V-1 follow-up: this used to look the
-        segmenter up in Triton's index, which it never appears in)."""
+        segmenter up in the frame engine's index, which it never appears in)."""
 
         async def _idx() -> list[dict[str, str]]:
             return await _index(('det_v1', 'READY'))
@@ -221,7 +223,7 @@ class TestUnavailableDependencies:
         assert 'segmenter (sam3)' in reason
 
     @pytest.mark.asyncio
-    async def test_triton_detector_missing_is_named_in_stall_reason(self, session) -> None:
+    async def test_frame_engine_detector_missing_is_named_in_stall_reason(self, session) -> None:
         async def _idx() -> list[dict[str, str]]:
             return []
 

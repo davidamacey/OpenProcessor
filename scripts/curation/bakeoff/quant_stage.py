@@ -114,7 +114,7 @@ def _quantize_and_variant_models(
                 'imgsz': quant.get('imgsz', 640),
                 'mode': 'full',
                 'backend_options': {'providers': providers, 'coords_normalized': False},
-                'triton_model': None,
+                'served_model': None,
                 'training_data': label,
                 'class_map_by_dataset': dict(quant.get('class_map_by_dataset') or {}),
                 'train_test_overlap_by_dataset': {},

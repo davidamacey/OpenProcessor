@@ -53,7 +53,7 @@ Saving checks the shape only, so a profile may name a model that is not loaded y
 Activating checks the frame engine: the model must be installed and serve the outputs ingest
 reads (422 `validation_failed` with the reasons otherwise). A model that is not loaded passes; it
 loads with the first photo. `force` bypasses only a model server
-outage (`triton_unreachable`).
+outage (`frame_engine_unreachable`).
 
 `GET .../ingest_profiles/active` names the active revision; `POST .../deactivate` returns
 the project to the deployment settings; `POST .../active/rollback` re-activates the

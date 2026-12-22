@@ -1,4 +1,4 @@
-"""The routed pool against real gRPC servers speaking the Triton v2 inference protocol.
+"""The routed pool against real gRPC servers speaking the frame engine v2 inference protocol.
 
 Each server is a ``grpc.aio`` server running the ``GRPCInferenceService`` servicer generated in
 ``tritonclient`` (``service_pb2_grpc``), so the pool's real ``tritonclient.grpc.aio`` clients

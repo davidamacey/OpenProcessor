@@ -10,6 +10,7 @@ import pytest
 from curation.model_promote._helpers import FakeEngineControl, _make_promoted_model_dir, _promoter
 from src.config.model_repo import DEFAULT_MODEL_REPO, model_repo_dir
 from src.services.training.model_promote import ModelPromoter
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 # time, not baked in as an import-time constant. A deployment overlay that
 # mounts the model repo somewhere other than /app/models (the
 # private deployment mounts it at /models) previously had promote() write
-# into a directory Triton never reads, with no error at all -- the write
+# into a directory frame engine never reads, with no error at all -- the write
 # "succeeds" against the container's own writable layer.
 # =============================================================================
 
@@ -31,7 +32,7 @@ def test_default_promoter_uses_app_models_when_env_unset(monkeypatch: pytest.Mon
 
     promoter = ModelPromoter()
 
-    assert promoter.triton_models_dir == DEFAULT_MODEL_REPO
+    assert promoter.engine_models_dir == DEFAULT_MODEL_REPO
 
 
 def test_promoter_honors_op_model_repo_env_at_construction(
@@ -39,15 +40,15 @@ def test_promoter_honors_op_model_repo_env_at_construction(
 ) -> None:
     """This is the exact bug: a deployment sets OP_MODEL_REPO=/models
     (matching where the repo is actually mounted), but a promoter built
-    with no explicit `triton_models_dir` used to always resolve to the
+    with no explicit `engine_models_dir` used to always resolve to the
     hard-coded /app/models constant, regardless of the env var."""
     override = tmp_path / 'models'
     monkeypatch.setenv('OP_MODEL_REPO', str(override))
 
     promoter = ModelPromoter()
 
-    assert promoter.triton_models_dir == override
-    assert promoter.triton_models_dir != DEFAULT_MODEL_REPO
+    assert promoter.engine_models_dir == override
+    assert promoter.engine_models_dir != DEFAULT_MODEL_REPO
 
 
 def test_explicit_constructor_args_still_win_over_env(
@@ -56,9 +57,9 @@ def test_explicit_constructor_args_still_win_over_env(
     monkeypatch.setenv('OP_MODEL_REPO', '/should-not-be-used')
     explicit = tmp_path / 'explicit'
 
-    promoter = ModelPromoter(triton_models_dir=explicit)
+    promoter = ModelPromoter(engine_models_dir=explicit)
 
-    assert promoter.triton_models_dir == explicit
+    assert promoter.engine_models_dir == explicit
 
 
 def test_model_repo_dir_matches_promoter_default(
@@ -83,6 +84,26 @@ async def test_reload_promoted_models_skips_already_ready_models(
     engine = FakeEngineControl(ready={'op_ready_v1'}).install(monkeypatch)
 
     result = await reload_promoted_models(_promoter(scratch_models_dir))
+
+    assert result == {'status': 'ok', 'reloaded': [], 'failed': []}
+    assert engine.load_calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('honor_unloaded', [True, False])
+async def test_reload_promoted_models_leaves_a_model_that_is_turned_off(
+    scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch, honor_unloaded: bool
+) -> None:
+    from src.services.training.model_reload import reload_promoted_models
+
+    serve_models_off(monkeypatch, 'op_off_v1')
+    _make_promoted_model_dir(scratch_models_dir, 'op_off_v1')
+    engine = FakeEngineControl().install(monkeypatch)
+    engine.known.add('op_off_v1')
+
+    result = await reload_promoted_models(
+        _promoter(scratch_models_dir), honor_unloaded=honor_unloaded
+    )
 
     assert result == {'status': 'ok', 'reloaded': [], 'failed': []}
     assert engine.load_calls == []

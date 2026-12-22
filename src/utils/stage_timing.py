@@ -6,7 +6,7 @@ timer only reads a clock twice and updates two prometheus children; it never
 changes what the wrapped block does and never swallows its exceptions.
 
 ``host_to_device`` is deliberately not a stage here: the copy happens inside
-Triton, so it is derived from Triton's own ``compute_input`` counters by the
+the frame engine, so it is derived from the frame engine's own ``compute_input`` counters by the
 baseline harness (``scripts/bench/run_baseline.py``).
 """
 
@@ -35,7 +35,7 @@ STAGES: tuple[str, ...] = (
     'embed',
     'persist',
     'letterbox',
-    'triton_request',
+    'frame_engine_request',
     'whole_frame_preprocess',
     'blur',
     'admission_wait',

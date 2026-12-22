@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.config.project_context import bind_project
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
 from src.services.embedding_spaces import encoder_guard, resolve
 from src.services.library import encoder_choice
@@ -38,17 +38,17 @@ def _record(*, kind: str = 'library') -> Any:
 
 def _space_of(key: CoreKey, target: Target) -> ResolvedSpace:
     """The crop space (or frame space) the install makes under encoder ``key``."""
-    saved = TritonModelConfig.CORE_ENCODER
-    TritonModelConfig.CORE_ENCODER = key
+    saved = ServedModels.CORE_ENCODER
+    ServedModels.CORE_ENCODER = key
     try:
         return _core_space(target)
     finally:
-        TritonModelConfig.CORE_ENCODER = saved
+        ServedModels.CORE_ENCODER = saved
 
 
 @pytest.fixture(autouse=True)
 def _cars_chose_mobileclip(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
 
     async def library_values(_project_id: uuid.UUID) -> LibraryValues:
         return LibraryValues(encoder='mobileclip')
@@ -81,7 +81,7 @@ async def test_a_workspace_of_another_encoder_is_still_a_409(
     pe_space = _space_of('pe', Target.ITEM)
 
     async def embedding_space(_target: Target) -> ResolvedSpace:
-        return ResolvedSpace(**{**pe_space.__dict__, 'triton_image_model': 'older_image'})
+        return ResolvedSpace(**{**pe_space.__dict__, 'image_model': 'older_image'})
 
     monkeypatch.setattr(encoder_guard, 'embedding_space', embedding_space)
     with bind_project(_record(kind='workspace')), pytest.raises(EmbeddingSpaceError) as err:

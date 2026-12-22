@@ -94,7 +94,7 @@ def test_cli_exit_codes(heartbeat_dir: Path) -> None:
 
 def test_cli_by_path_imports_nothing_heavy(heartbeat_dir: Path) -> None:
     """The compose healthcheck runs the module by file path under a 5 s
-    timeout; importing ``src.services`` (Triton client, ultralytics) there
+    timeout; importing ``src.services`` (model client, ultralytics) there
     takes ~6 s and turned every worker unhealthy. Keep the CLI stdlib-only."""
     write_heartbeat('detection_worker', {'producer': True})
     script = Path(__file__).resolve().parents[2] / 'src/services/curation/worker_liveness.py'

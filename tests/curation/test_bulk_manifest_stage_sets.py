@@ -169,7 +169,7 @@ def test_a_batch_never_mixes_sets_and_every_row_settles_under_its_own_key() -> N
         reporter=_Reporter(),
         options=runner.BulkOptions('tag', 4, 1),
         run_id='run-1',
-        servers=['triton-a'],
+        servers=['engine-a'],
     )
     result = asyncio.run(run.run())
 

@@ -21,7 +21,7 @@ def test_the_engine_runs_under_an_init_so_it_reaps_what_it_spawns() -> None:
 
 
 def test_there_is_no_model_server_service_in_any_compose_file() -> None:
-    """v0.8.0: the engine serves the models itself; no compose file has a Triton service or volume."""
+    """v0.8.0: the engine serves the models itself; no compose file has a frame engine service or volume."""
     for path in compose_files():
         services = (_load_yaml(path).get('services') or {}).keys()
         assert not [n for n in services if 'triton' in n], (path.name, services)

@@ -57,7 +57,7 @@ CASES = json.loads((CONTRACTS / 'frame_engine_plan_cases.json').read_text(encodi
 READ_BY_KEY = PROTOCOL['read_by_key']
 
 
-class Triton:
+class ModelServer:
     """``tritonclient``'s asyncio client on an engine, for the cases that go through it."""
 
     def __init__(self, engine: RustEngine) -> None:
@@ -73,11 +73,11 @@ class Triton:
 
 
 @pytest_asyncio.fixture
-async def triton() -> Any:
-    opened: list[Triton] = []
+async def model_server() -> Any:
+    opened: list[ModelServer] = []
 
-    def open_(engine: RustEngine) -> Triton:
-        opened.append(Triton(engine))
+    def open_(engine: RustEngine) -> ModelServer:
+        opened.append(ModelServer(engine))
         return opened[-1]
 
     yield open_
@@ -92,7 +92,7 @@ def code_of(err: pytest.ExceptionInfo[InferenceServerException]) -> str:
 # ------------------------------------------------------------------------------ what is answered
 
 
-async def test_bytes_round_trip_in_both_directions(start: StartEngine, triton: Any) -> None:
+async def test_bytes_round_trip_in_both_directions(start: StartEngine, model_server: Any) -> None:
     """BYTES elements keep their lengths and bytes in a request and in the answers (a rendition
     name with non-ASCII text comes back in a JPEG, the OCR text 'café' as UTF-8)."""
     engine = await start()
@@ -100,7 +100,7 @@ async def test_bytes_round_trip_in_both_directions(start: StartEngine, triton: A
         ['ocr'], derivatives=[{'name': 'thümb-é', 'side': 64}, {'name': 'b', 'side': 128}]
     )
     image = bytes(range(256)) * 4  # every byte value, NULs included, no script
-    result = await triton(engine).infer(image, plan)
+    result = await model_server(engine).infer(image, plan)
     assert [bytes(x) for x in result.as_numpy('ocr_texts')] == [b'STOP', 'café'.encode()]
     assert [bytes(x) for x in result.as_numpy('derivative_jpegs')] == [
         b'\xff\xd8' + 'thümb-é'.encode(), b'\xff\xd8b']  # fmt: skip
@@ -125,11 +125,11 @@ async def test_bytes_round_trip_in_both_directions(start: StartEngine, triton: A
     ],
 )
 async def test_each_branch_combination_answers_its_tensors(
-    start: StartEngine, triton: Any, branches: list[str], extra: dict[str, Any]
+    start: StartEngine, model_server: Any, branches: list[str], extra: dict[str, Any]
 ) -> None:
     engine = await start()
     text = plan_text(branches, **extra)
-    result = await triton(engine).infer(PHOTO, text)
+    result = await model_server(engine).infer(PHOTO, text)
     plan = wire.parse_plan(text, has_boxes=False)
     expected = stub_outputs(plan, 2)
     response = result.get_response()
@@ -151,17 +151,17 @@ async def test_each_branch_combination_answers_its_tensors(
 
 
 async def test_branch_status_is_written_as_json_dumps_with_sorted_keys(
-    start: StartEngine, triton: Any
+    start: StartEngine, model_server: Any
 ) -> None:
     engine = await start()
-    result = await triton(engine).infer(PHOTO, INGEST)
+    result = await model_server(engine).infer(PHOTO, INGEST)
     assert (
         bytes(result.as_numpy('branch_status')[0])
         == wire.encode_branch_status(
             dict.fromkeys(['detect', 'embed_crops', 'embed_frame'], ('ok', ''))
         ).encode()
     )
-    refused = await triton(engine).infer(script(status='corrupt'), INGEST)
+    refused = await model_server(engine).infer(script(status='corrupt'), INGEST)
     assert refused.as_numpy('status')[0] == b'corrupt'
     assert refused.as_numpy('decode_route')[0] == b'none'
     assert refused.as_numpy('size') is None, 'nothing was decoded: no size, no tensor'
@@ -170,22 +170,26 @@ async def test_branch_status_is_written_as_json_dumps_with_sorted_keys(
     )
 
 
-async def test_stored_boxes_reach_the_engine_as_fp64_rows(start: StartEngine, triton: Any) -> None:
+async def test_stored_boxes_reach_the_engine_as_fp64_rows(
+    start: StartEngine, model_server: Any
+) -> None:
     engine = await start()
     text = plan_text(['embed_frame', 'embed_crops'])
     boxes = np.array([[0.1, 0.2, 0.3, 0.4], [0.2, 0.2, 0.9, 0.9], [0.0, 0.0, 1.0, 1.0]], np.float64)
-    result = await triton(engine).infer(PHOTO, text, boxes=boxes)
+    result = await model_server(engine).infer(PHOTO, text, boxes=boxes)
     assert result.as_numpy('crop_embeddings').shape == (3, 1024)
     assert list(result.as_numpy('crop_embedded')) == [True, True, True]
-    zero = await triton(engine).infer(
+    zero = await model_server(engine).infer(
         PHOTO, plan_text(['embed_frame'], crops='inline'), boxes=np.zeros((0, 4), np.float64)
     )
     assert zero.as_numpy('crop_jpegs').shape == (0,), 'a reprocess sends no rows and gets none'
 
 
-async def test_the_outputs_filter_applies_to_every_output(start: StartEngine, triton: Any) -> None:
+async def test_the_outputs_filter_applies_to_every_output(
+    start: StartEngine, model_server: Any
+) -> None:
     engine = await start()
-    t = triton(engine)
+    t = model_server(engine)
     only = await t.infer(PHOTO, INGEST, outputs=['det_scores', 'status', 'branch_status'])
     names = {o.name for o in only.get_response().outputs}
     assert names == {'det_scores', 'status', 'branch_status'}
@@ -291,10 +295,10 @@ async def test_each_request_rule_is_invalid_argument_with_the_contracts_text(
     ],
 )
 async def test_a_bad_request_or_plan_is_invalid_argument(
-    start: StartEngine, triton: Any, text: str, boxes: np.ndarray | None
+    start: StartEngine, model_server: Any, text: str, boxes: np.ndarray | None
 ) -> None:
     engine = await start()
-    t = triton(engine)
+    t = model_server(engine)
     tensors = inputs(PHOTO, text)
     if boxes is not None:
         wrong = InferInput(
@@ -307,10 +311,10 @@ async def test_a_bad_request_or_plan_is_invalid_argument(
     assert code_of(err) == 'StatusCode.INVALID_ARGUMENT'
 
 
-async def test_an_unknown_model_is_not_found(start: StartEngine, triton: Any) -> None:
+async def test_an_unknown_model_is_not_found(start: StartEngine, model_server: Any) -> None:
     engine = await start()
     with pytest.raises(InferenceServerException) as err:
-        await triton(engine).infer(PHOTO, FRAME, model='some_other_model')
+        await model_server(engine).infer(PHOTO, FRAME, model='some_other_model')
     assert code_of(err) == 'StatusCode.NOT_FOUND'
     assert err.value.message() == "unknown model 'some_other_model'"
 
@@ -387,9 +391,11 @@ async def test_every_plan_case_is_answered_as_the_generated_cases_say(start: Sta
 # ------------------------------------------------------------------------------ readiness
 
 
-async def test_readiness_follows_the_pipeline_and_draining(start: StartEngine, triton: Any) -> None:
+async def test_readiness_follows_the_pipeline_and_draining(
+    start: StartEngine, model_server: Any
+) -> None:
     engine = await start(request_deadline=10.0)
-    t = triton(engine)
+    t = model_server(engine)
     assert await t.client.is_server_live()
     assert await t.client.is_server_ready()
     assert await t.client.is_model_ready('frame_engine')
@@ -419,7 +425,7 @@ async def test_readiness_follows_the_pipeline_and_draining(start: StartEngine, t
     )
 
 
-async def _not_ready(t: Triton) -> bool:
+async def _not_ready(t: ModelServer) -> bool:
     return not await t.client.is_server_ready()
 
 
@@ -432,9 +438,9 @@ async def _wait_for(check: Any, what: str, *, timeout: float = 10.0) -> None:
     raise AssertionError(f'{what}: not within {timeout} s')
 
 
-async def test_the_checks_run_in_the_contract_order(start: StartEngine, triton: Any) -> None:
+async def test_the_checks_run_in_the_contract_order(start: StartEngine, model_server: Any) -> None:
     engine = await start(max_in_flight=1, request_deadline=20.0)
-    t = triton(engine)
+    t = model_server(engine)
     held = asyncio.create_task(t.infer(script(hold_ms=4000), FRAME))
     await _wait_for(lambda: _full(engine), 'the cap is full')
     await engine.set_ready(False)
@@ -460,10 +466,10 @@ async def _full(engine: RustEngine, cap: int = 1) -> bool:
 
 
 async def test_metadata_is_the_contracts_tensors_and_platform(
-    start: StartEngine, triton: Any
+    start: StartEngine, model_server: Any
 ) -> None:
     engine = await start()
-    meta = await triton(engine).client.get_model_metadata('frame_engine', as_json=True)
+    meta = await model_server(engine).client.get_model_metadata('frame_engine', as_json=True)
     model = PROTOCOL['model']
     assert (meta['name'], meta['versions'], meta['platform']) == (
         model['name'],
@@ -482,7 +488,7 @@ async def test_metadata_is_the_contracts_tensors_and_platform(
         (t['name'], t['datatype'], t['shape']) for t in PROTOCOL['outputs']
     ]
     with pytest.raises(InferenceServerException) as err:
-        await triton(engine).client.get_model_metadata('some_other_model')
+        await model_server(engine).client.get_model_metadata('some_other_model')
     assert code_of(err) == 'StatusCode.NOT_FOUND'
 
 
@@ -499,25 +505,25 @@ async def test_metadata_is_the_contracts_tensors_and_platform(
     ],
 )
 async def test_engine_failures_map_to_their_status_codes(
-    start: StartEngine, triton: Any, word: str, code: str, message: str
+    start: StartEngine, model_server: Any, word: str, code: str, message: str
 ) -> None:
     engine = await start()
     with pytest.raises(InferenceServerException) as err:
-        await triton(engine).infer(script(fail=word), FRAME)
+        await model_server(engine).infer(script(fail=word), FRAME)
     assert code_of(err) == f'StatusCode.{code}'
     assert err.value.message() == message
-    ok = await triton(engine).infer(PHOTO, FRAME)
+    ok = await model_server(engine).infer(PHOTO, FRAME)
     assert ok.as_numpy('status')[0] == b'ok', 'the slot of a failed photo is free again'
 
 
 async def test_the_engine_error_prefix_survives_grpc_message_encoding(
-    start: StartEngine, triton: Any
+    start: StartEngine, model_server: Any
 ) -> None:
     """The text after the prefix holds a space, a colon, a percent sign, the characters percent
     encoding is written for, and non-ASCII text (grpc-message is percent-encoded on the wire)."""
     engine = await start()
     with pytest.raises(InferenceServerException) as err:
-        await triton(engine).infer(script(stage='café%25 100%'), FRAME)
+        await model_server(engine).infer(script(stage='café%25 100%'), FRAME)
     assert code_of(err) == 'StatusCode.INTERNAL'
     message = err.value.message()
     assert message.startswith(PROTOCOL['model']['engine_error_prefix'] + 'stub photo: ')
@@ -525,10 +531,10 @@ async def test_the_engine_error_prefix_survives_grpc_message_encoding(
 
 
 async def test_requests_above_the_in_flight_cap_are_an_overload(
-    start: StartEngine, triton: Any
+    start: StartEngine, model_server: Any
 ) -> None:
     engine = await start(max_in_flight=1, request_deadline=10.0)
-    t = triton(engine)
+    t = model_server(engine)
     first = asyncio.create_task(t.infer(script(hold_ms=1000), FRAME))
     await _wait_for(lambda: _full(engine), 'the cap is full')
     with pytest.raises(InferenceServerException) as err:
@@ -541,10 +547,10 @@ async def test_requests_above_the_in_flight_cap_are_an_overload(
 
 
 async def test_a_request_past_its_deadline_is_answered_with_the_stage_it_was_in(
-    start: StartEngine, triton: Any
+    start: StartEngine, model_server: Any
 ) -> None:
     engine = await start(request_deadline=1.0)
-    t = triton(engine)
+    t = model_server(engine)
     started = time.monotonic()
     with pytest.raises(InferenceServerException) as err:
         await t.infer(script(hold_ms=4000, stage='embed_pe_frame'), FRAME)
@@ -559,7 +565,7 @@ async def test_a_request_past_its_deadline_is_answered_with_the_stage_it_was_in(
 
 
 async def test_a_message_above_the_limit_answers_resource_exhausted(
-    start: StartEngine, triton: Any
+    start: StartEngine, model_server: Any
 ) -> None:
     engine = await start(max_message_mib=1)
     request = service_pb2.ModelInferRequest(model_name='frame_engine')
@@ -570,14 +576,16 @@ async def test_a_message_above_the_limit_answers_resource_exhausted(
         request.raw_input_contents.append(_bytes_element(value))
     code, _details = await raw_call(engine, request)
     assert code == grpc.StatusCode.RESOURCE_EXHAUSTED
-    small = await triton(engine).infer(PHOTO, FRAME)
+    small = await model_server(engine).infer(PHOTO, FRAME)
     assert small.as_numpy('status')[0] == b'ok'
 
 
-async def test_ten_megabyte_photos_go_through_both_ways(start: StartEngine, triton: Any) -> None:
+async def test_ten_megabyte_photos_go_through_both_ways(
+    start: StartEngine, model_server: Any
+) -> None:
     engine = await start(max_message_mib=64)
     image = np.random.default_rng(7).integers(0, 256, 10 * 1000 * 1000, np.uint8).tobytes()
-    t = triton(engine)
+    t = model_server(engine)
     results = await asyncio.gather(*[t.infer(image, INGEST) for _ in range(4)])
     assert all(r.as_numpy('status')[0] == b'ok' for r in results)
     assert all(list(r.as_numpy('size')) == [96, 64] for r in results)

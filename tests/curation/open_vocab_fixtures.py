@@ -12,7 +12,7 @@ from PIL import Image
 
 from curation.derived_fakes import CuttingDerivedEngine
 from curation.engine_fakes import Engine
-from curation.reprocess_fixtures import FakeTriton, jpeg_bytes, make_service, servable_root
+from curation.reprocess_fixtures import FakeModelServer, jpeg_bytes, make_service, servable_root
 from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config import curation_accessors
 from src.services.detection.cascade_detect.candidate import RegionCandidate
@@ -140,7 +140,7 @@ async def ingested_world(
     root = servable_root(tmp_path, monkeypatch)
     monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
     curation_accessors.base_curation_config.cache_clear()
-    service = make_service(FakeTriton([]))
+    service = make_service(FakeModelServer([]))
     # ingest stores the engine's whole-frame vector in the record's vector table, which is as wide as
     # the encoder; the engine fake answers 3 values unless told otherwise
     embed_dim = PE_EMBEDDING_DIM

@@ -134,7 +134,7 @@ def test_the_b16_text_config_is_the_l14_text_contract_under_its_own_name() -> No
 def test_the_committed_batch_caps_are_the_memory_sized_ones(
     model: str, max_batch: int, preferred: list[int]
 ) -> None:
-    """Triton's arena is linear in the max batch: ArcFace takes 32 faces a call, and the text towers
+    """The frame engine's arena is linear in the max batch: ArcFace takes 32 faces a call, and the text towers
     embed one query (or a handful of memory themes) a call, so the cap is 8 and the profile keeps it."""
     text = (ROOT / 'models' / model / 'config.pbtxt').read_text()
     cap = re.search(r'^max_batch_size:\s*(\d+)', text, re.MULTILINE)

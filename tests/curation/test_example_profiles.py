@@ -129,7 +129,7 @@ class TestExampleWheelBakeoffProfile:
         assert profile.name == 'vehicle_wheel'
         assert profile.class_names == ('wheel',)
         assert profile.context_class_ids == (2,)  # COCO car
-        assert profile.triton_model == ''
+        assert profile.served_model == ''
         assert profile.baselines_path in ('', None)
         assert profile.converter_modules == ()
         assert profile.backend_modules == ()

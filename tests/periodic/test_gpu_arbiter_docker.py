@@ -89,9 +89,9 @@ def test_a_service_with_nothing_running_is_not_reported_stopped() -> None:
 
 def test_start_only_starts_what_is_not_running() -> None:
     down, up = Container('exited'), Container('running')
-    client = Client({'vlm': [down], 'triton': [up]})
+    client = Client({'vlm': [down], 'frame_engine': [up]})
 
-    assert control.start_services(client, 'op', ('vlm', 'triton')) == ['vlm']
+    assert control.start_services(client, 'op', ('vlm', 'frame_engine')) == ['vlm']
 
     assert down.status == 'running'
     assert 'start' not in up.calls

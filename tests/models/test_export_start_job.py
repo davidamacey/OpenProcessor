@@ -1,6 +1,6 @@
 """Upload and export start a ``model_export`` job: one row, one message, one job per model name.
 
-The kind is exclusive per Triton model name (02b section 2.1), so a second start of the same name
+The kind is exclusive per served model name (02b section 2.1), so a second start of the same name
 while one is active answers 409 ``job_busy``; a missing ``gpu_export`` consumer answers 503.
 """
 
@@ -21,7 +21,7 @@ from src.services.models.model_export import StagedUpload
 
 async def start(name: str, *, new_version: bool = True):
     return await jobs.start_export(
-        triton_name=name,
+        served_name=name,
         source_file=Path(f'/app/pytorch_models/{name}.pt'),
         max_batch=16,
         auto_load=False,
@@ -62,7 +62,7 @@ class TestStartInTheDatabase:
         staged_path.write_bytes(b'x')
         final = tmp_path / 'anuploadstaged.pt'
         started = await jobs.start_export(
-            triton_name='anuploadstaged',
+            served_name='anuploadstaged',
             source_file=final,
             max_batch=16,
             auto_load=False,
@@ -76,7 +76,7 @@ class TestStartInTheDatabase:
     @pytest.mark.asyncio
     async def test_the_upload_row_holds_the_purpose_and_the_digest(self, pg) -> None:
         await jobs.start_export(
-            triton_name='purposekept',
+            served_name='purposekept',
             source_file=Path('/app/pytorch_models/purposekept.pt'),
             max_batch=16,
             auto_load=False,
@@ -156,7 +156,7 @@ class TestStartInTheDatabase:
         started = await start('thestatusreadsthe')
         task = await jobs.get_export_task(str(started.job.id))
         assert task is not None
-        assert (task.status.value, task.triton_name, task.num_classes) == (
+        assert (task.status.value, task.served_name, task.num_classes) == (
             'pending',
             'thestatusreadsthe',
             None,

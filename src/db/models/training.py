@@ -122,7 +122,7 @@ class ModelEngine(Base):
     __tablename__ = 'model_engines'
     __table_args__ = (
         UniqueConstraint(
-            'triton_model_name',
+            'served_name',
             'trt_version',
             'gpu_arch',
             'build_profile',
@@ -135,7 +135,7 @@ class ModelEngine(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
     model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('models.id', ondelete='CASCADE'))
-    triton_model_name: Mapped[str]
+    served_name: Mapped[str]
     precision: Mapped[str]
     input_size: Mapped[int] = mapped_column(Integer)
     input_contract: Mapped[Any] = mapped_column(JSONB)
@@ -158,7 +158,7 @@ class Promotion(Base):
     __table_args__ = (
         Index(
             'uq_promotions_live',
-            'triton_model_name',
+            'served_name',
             unique=True,
             postgresql_where=text('superseded_at IS NULL'),
         ),
@@ -167,8 +167,8 @@ class Promotion(Base):
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
     model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('models.id'))
-    triton_model_name: Mapped[str]
-    triton_version: Mapped[int] = mapped_column(Integer)
+    served_name: Mapped[str]
+    served_version: Mapped[int] = mapped_column(Integer)
     class_remap: Mapped[Any | None] = mapped_column(JSONB)
     job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('jobs.id', ondelete='SET NULL'))
     promoted_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)

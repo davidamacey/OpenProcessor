@@ -113,7 +113,7 @@ def _model(name: str, label: str | None = None) -> dict[str, Any]:
     return {
         'name': name,
         'choice': {'id': name, 'label': label or name},
-        'source': 'triton',
+        'source': 'frame_engine',
         'state': 'READY',
         'ready': True,
         'versions': ['1'],

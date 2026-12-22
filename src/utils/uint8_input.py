@@ -1,6 +1,6 @@
 """Turn a float image input of an ONNX graph into a uint8 input with the scaling in the graph.
 
-Sending ``uint8`` pixels to Triton and letting the engine do ``(v / 255 - mean) / std`` moves
+Sending ``uint8`` pixels to the frame engine and letting the engine do ``(v / 255 - mean) / std`` moves
 4x fewer bytes over gRPC than the float tensor the client used to build. The prefix is the same
 arithmetic the client's lookup table used (divide, subtract, divide, in float32), placed in front
 of every consumer of the input, so the rest of the graph, and an FP16 bake that ran before this,

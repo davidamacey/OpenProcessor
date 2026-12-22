@@ -21,8 +21,8 @@ import pytest
 from _content_fake import offline_files
 
 from curation.ingest_fakes import (
+    FakeModelPool,
     FakePEEncoder,
-    FakeTritonPool,
     _attach_engine,
     _jpeg_bytes,
     bound_recipe,
@@ -87,9 +87,9 @@ def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
             return None
 
     detections = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
-    triton = FakeTritonPool(detections)
+    frame_engine = FakeModelPool(detections)
     svc = CurationIngestService(
-        triton_pool=triton,
+        model_pool=frame_engine,
         registry=fake_as(ClassRegistryFile, Registry()),
         profile=profile,
         pe_encoder=FakePEEncoder(),
@@ -98,7 +98,7 @@ def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
         class_ensurer=ensurer,
         recipe=bound_recipe(),
     )
-    _attach_engine(svc, triton, detections)
+    _attach_engine(svc, frame_engine, detections)
     return svc
 
 

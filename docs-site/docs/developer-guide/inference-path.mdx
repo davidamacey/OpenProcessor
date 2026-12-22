@@ -59,7 +59,7 @@ Counts are operations in `contracts/openapi/core.json`; every core route has one
 
 ## The models in `models/`
 
-Every model is a `model.safetensors` and a `model.json` under `models/<name>/<version>/`, mounted read-only by the frame engine and fetched and verified at install, not committed. The batch sizes and instance counts below are those of the former Triton configs.
+Every model is a `model.safetensors` and a `model.json` under `models/<name>/<version>/`, mounted read-only by the frame engine and fetched and verified at install, not committed. The batch sizes and instance counts below are those of the former model server's configs.
 
 | Directory | Role | Max batch | Instances |
 |---|---|---|---|
@@ -103,9 +103,9 @@ promoted model is written under a project prefix into the model repository and l
 ## Model-server client behavior
 
 - **Pool.** `src/clients/model_pool.py`: an async gRPC pool, round-robin over a few gRPC channels per process
-  (`triton_channels()` and `triton_inflight()` in `src/config/api_pools.py`), a semaphore as backpressure, one deadline on every call
+  (`model_channels()` and `model_inflight()` in `src/config/api_pools.py`), a semaphore as backpressure, one deadline on every call
   (`src/clients/model_deadline.py`), retry only on retryable errors (`src/utils/retry.py`).
-  Exhausted retries answer 503 with `Retry-After` (`triton_unavailable_response` in `src/core/error_handlers.py`); a deadline has its own handler.
+  Exhausted retries answer 503 with `Retry-After` (`frame_engine_unavailable_response` in `src/core/error_handlers.py`); a deadline has its own handler.
 - **Router.** `src/clients/model_router.py` picks, per call, the server with the fewest outstanding
   requests in this process among those whose `serving_reports` say the model is ready. The servers come
   from the active **serving profile**; none ready is `NoServerError` and the call fails closed.

@@ -107,12 +107,12 @@ async def test_a_missing_model_ends_the_import_at_once_with_its_stable_code(
 
     monkeypatch.setattr(runner, 'import_chunk', import_chunk)
     gone = model_wait.ModelsState(
-        7, ({'name': 'yolo', 'state': 'MISSING', 'reason': 'not in the Triton repository'},)
+        7, ({'name': 'yolo', 'state': 'MISSING', 'reason': 'not in the model repository'},)
     )
     _models(monkeypatch, gone)
     outcome = await runner.run_import_job(Job(), _ctx(8), _entries(8))
     assert outcome.error_code == 'model_unavailable'
-    assert 'yolo (MISSING): not in the Triton repository' in (outcome.error or '')
+    assert 'yolo (MISSING): not in the model repository' in (outcome.error or '')
 
 
 @pytest.mark.asyncio

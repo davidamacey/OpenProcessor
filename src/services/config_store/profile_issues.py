@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 BYPASSABLE_CODES: frozenset[str] = frozenset(
     {
         'detector_model_not_ready',
-        'triton_unreachable',
+        'frame_engine_unreachable',
         'segmenter_unreachable',
         'ocr_model_not_ready',
     }

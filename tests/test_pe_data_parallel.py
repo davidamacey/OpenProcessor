@@ -1,7 +1,7 @@
 """PE encoder placement across GPUs.
 
 The frame encoder ``pe_image_encoder`` and the crop encoder ``pe_crop_encoder`` carry no ``gpus``
-list, so Triton starts one instance of each on every GPU the container sees and ``FRAME_ENGINE_GPU_ID``
+list, so the frame engine starts one instance of each on every GPU the container sees and ``FRAME_ENGINE_GPU_ID``
 in ``.env`` decides how many cards encode in parallel. Every other model stays on the first
 visible card, which the NVIDIA runtime numbers in host order, so it is the lowest listed id.
 """
@@ -149,7 +149,7 @@ def test_the_planning_table_is_the_same_in_the_installer_and_the_cli() -> None:
     assert _recorded_mib('pe_image_encoder') == 1536
 
 
-def test_triton_service_passes_the_gpu_list_through_unsplit() -> None:
+def test_frame_engine_service_passes_the_gpu_list_through_unsplit() -> None:
     compose = yaml.safe_load((ROOT / 'docker-compose.yml').read_text())
     devices = compose['services']['frame-engine']['deploy']['resources']['reservations']['devices']
     # One string: the NVIDIA runtime accepts "0,2" in a single device id.
@@ -163,7 +163,7 @@ def test_env_template_documents_the_gpu_list() -> None:
     assert 'encoder' in summary
 
 
-def test_triton_numbers_its_gpus_by_pci_bus() -> None:
+def test_frame_engine_numbers_its_gpus_by_pci_bus() -> None:
     # CUDA's default order is fastest first, so an RTX A6000 would come before a lower-numbered
     # RTX 3080 Ti and the "gpus: [ 0 ]" models would land on a card other than the lowest id.
     compose = yaml.safe_load((ROOT / 'docker-compose.yml').read_text())

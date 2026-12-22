@@ -3,7 +3,7 @@
 Scores any object detector against a frozen YOLO test split using a single
 shared pycocotools metric, so in-house and public models are compared on
 identical ground, per class. What is measured (which eval classes, cascade
-context classes, Triton model, metric thresholds, plugin backends and dataset
+context classes, served model, metric thresholds, plugin backends and dataset
 converters) comes from a
 :class:`~scripts.curation.bakeoff.profile.BakeoffProfile`. Domain-specific
 reference configurations are opt-in and live outside this package, under the

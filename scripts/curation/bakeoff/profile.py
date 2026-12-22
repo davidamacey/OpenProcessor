@@ -5,7 +5,7 @@ describing one deployment's parameters, a ``from_env`` classmethod for
 per-field overrides, and a small registry of named profiles. The harness
 code (``run``, ``datasets``, ``bakeoff_runner``) reads everything
 deployment-specific from a profile -- which eval classes to score, the
-context classes a coarse->fine cascade crops on, the Triton model under
+context classes a coarse->fine cascade crops on, the served model under
 test, backend defaults, metric thresholds and plugin modules -- so
 benchmarking a different domain means writing a profile, not editing the
 harness. Every class present in the eval split is scored unless
@@ -41,7 +41,7 @@ GENERIC_DESCRIPTION = 'All classes present in the eval split'
 
 # Built-in detector backends (see backends/factory.py). A profile's
 # backend_modules can register more.
-BACKENDS: tuple[str, ...] = ('ultralytics', 'triton', 'two-stage', 'onnxruntime', 'coreml')
+BACKENDS: tuple[str, ...] = ('ultralytics', 'frame_engine', 'two-stage', 'onnxruntime', 'coreml')
 
 # Metrics a comparison may be ranked by (keys of a comparison row's
 # ``overall`` / ``common`` block).
@@ -68,9 +68,9 @@ class BakeoffProfile:
         op_iou: Operating-point match IoU.
         rank_metric: Metric the per-dataset comparison is ranked by.
         default_backend: Backend used when ``--backend`` is omitted.
-        triton_model: Triton model scored by ``--backend triton``.
+        served_model: Served model scored by ``--backend frame_engine``.
             Deliberately empty: there is no sensible default model, so the
-            triton backend requires it from the profile or ``--triton-model``.
+            frame_engine backend requires it from the profile or ``--served-model``.
         context_class_ids: Class ids the coarse stage keeps in ``--mode
             crop`` / ``two-stage`` (the "parent" objects the target is
             cropped from). Empty keeps every coarse-stage class.
@@ -95,7 +95,7 @@ class BakeoffProfile:
     op_iou: float = 0.45
     rank_metric: str = 'map_50_95'
     default_backend: str = 'ultralytics'
-    triton_model: str = ''
+    served_model: str = ''
     context_class_ids: tuple[int, ...] = ()
     context_weights: str = './weights/yolo11n.pt'
     context_imgsz: int = 960

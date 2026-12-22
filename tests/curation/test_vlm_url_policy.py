@@ -140,7 +140,7 @@ def test_container_names_of_this_stack_are_denied_except_the_vlm(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('COMPOSE_PROJECT_NAME', 'acme')
-    for name in ('acme-api', 'acme-opensearch', 'acme-triton', 'acme-anything'):
+    for name in ('acme-api', 'acme-opensearch', 'acme-engine', 'acme-anything'):
         denial = url_denial(f'http://{name}:8000/v1')
         assert denial is not None, name
         assert denial.code == 'vlm_url_denied_internal_service'

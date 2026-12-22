@@ -49,7 +49,7 @@ def _v2_model(key: str, class_map_by_dataset: dict | None = None, **kw) -> dict:
         'imgsz': 64,
         'mode': 'full',
         'backend_options': {},
-        'triton_model': None,
+        'served_model': None,
         'training_data': None,
         'class_map_by_dataset': class_map_by_dataset or {'export:ds': None},
         'train_test_overlap_by_dataset': {'export:ds': None},

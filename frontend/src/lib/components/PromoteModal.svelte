@@ -2,8 +2,8 @@
   import Icon from '$components/ui/Icon.svelte';
   import { apiErrorText } from '$lib/api_errors';
   /**
-   * Promote-to-Triton modal. Phase 4 wiring; the labeler-side knob set
-   * is intentionally minimal — Triton model name + max_batch_size +
+   * Promote-to-frame-engine modal. Phase 4 wiring; the labeler-side knob set
+   * is intentionally minimal — served model name + max_batch_size +
    * overwrite. The backend converts the trained weights to the engine's weight pair; the
    * engine's own FP16 setting decides the precision it runs them at.
    *
@@ -38,7 +38,7 @@
   interface Props {
     open: boolean;
     jobId: string | null;
-    /** Default Triton model name (served `suggested_triton_name`). */
+    /** Default served model name (served `suggested_served_name`). */
     defaultName?: string;
     /** A promote already served for this run (`TrainJobStatus.promote`);
      *  an active one is followed instead of showing the form. */
@@ -49,7 +49,7 @@
 
   let { open, jobId, defaultName, attachJob, onclose, onpromoted }: Props = $props();
 
-  let tritonName = $state<string>('');
+  let servedName = $state<string>('');
   let maxBatch = $state<number>(8);
   let overwrite = $state<boolean>(false);
   let busy = $state<boolean>(false);
@@ -60,7 +60,9 @@
   const ctl = new PromoteJobController({
     onDone: (result, job) => {
       toastStore.success(
-        result ? promoteSuccessMessage(result) : `Promoted ${job.triton_name} → Triton`,
+        result
+          ? promoteSuccessMessage(result)
+          : `Promoted ${job.served_name} → frame engine`,
       );
       if (result) onpromoted?.(result);
       onclose();
@@ -76,7 +78,7 @@
   // Re-seed the form when the parent opens us with a new defaultName.
   $effect(() => {
     if (!open) return;
-    tritonName = defaultName ?? '';
+    servedName = defaultName ?? '';
     maxBatch = 8;
     overwrite = false;
     error = null;
@@ -87,12 +89,12 @@
   });
 
   async function submit(): Promise<void> {
-    if (!jobId || !tritonName.trim()) return;
+    if (!jobId || !servedName.trim()) return;
     error = null;
     busy = true;
     try {
       const body: PromoteRequest = {
-        triton_name: tritonName.trim(),
+        served_name: servedName.trim(),
         max_batch_size: maxBatch,
         overwrite,
       };
@@ -115,8 +117,8 @@
 </script>
 
 {#if open}
-  <Modal label="Promote to Triton" {onclose}>
-    <h3 class="mb-3 text-title font-semibold">Promote to Triton</h3>
+  <Modal label="Promote to frame engine" {onclose}>
+    <h3 class="mb-3 text-title font-semibold">Promote to frame engine</h3>
     {#if jobId}
       <p class="mb-3 truncate text-caption text-fg-3" title={jobId}>
         <code>{jobId}</code>
@@ -126,7 +128,7 @@
     {#if following && ctl.job}
       <div data-testid="promote-progress" class="mb-3 text-body">
         <p class="mb-2 text-meta text-fg-2">
-          Promoting <code>{ctl.job.triton_name}</code> — takes 2 to 3 minutes. You can close
+          Promoting <code>{ctl.job.served_name}</code> — takes 2 to 3 minutes. You can close
           this; it keeps running.
         </p>
         <ol class="space-y-1">
@@ -190,17 +192,17 @@
         }}
       >
         <label class="mb-3 block text-body">
-          <span class="mb-1 block text-meta text-fg-2">Triton model name</span>
+          <span class="mb-1 block text-meta text-fg-2">Served model name</span>
           <input
             type="text"
-            bind:value={tritonName}
+            bind:value={servedName}
             required
             placeholder="model_name"
             pattern="[A-Za-z0-9_\-]+"
             class="w-full rounded-md border border-line-strong bg-surface-1 px-2 py-1.5 font-mono text-body text-fg-1 focus:border-accent focus:outline-none"
           />
           <span class="mt-1 block text-caption text-fg-3">
-            Alphanumeric + underscore + hyphen. Becomes the Triton model directory name.
+            Alphanumeric + underscore + hyphen. Becomes the model's directory name.
           </span>
         </label>
 
@@ -276,7 +278,7 @@
           <button
             type="submit"
             class="btn btn-primary"
-            disabled={busy || !tritonName.trim()}
+            disabled={busy || !servedName.trim()}
           >
             {busy
               ? 'Promoting…'

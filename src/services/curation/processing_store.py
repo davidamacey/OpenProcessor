@@ -19,10 +19,9 @@ never repaired.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from src.config.faces import faces_enabled
 from src.db.repos import erasure_purges, settings as settings_repo
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
@@ -123,24 +122,28 @@ def _read(
             None if row is None else row.processing,
             allowed=switches.allowed,
             on=switches.on,
+            off=switches.off,
         )
     except ChoiceError as err:
         raise StoredChoiceInvalidError(err, revision) from err
     return StoredProcessing(choice, revision, row)
 
 
-async def read(session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind) -> StoredProcessing:
-    """The project's choice (``full`` when it never stored one), in its own project transaction.
+async def read(
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, *, as_stored: bool = False
+) -> StoredProcessing:
+    """The project's choice (``full`` when it never stored one), in its own project transaction. ``as_stored``
+    keeps the stages of a model that is off, for a reader that copies the choice rather than runs it.
 
     Raises:
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
     async with project_tx(session, project_id):
-        return await read_in_tx(session, project_id, kind)
+        return await read_in_tx(session, project_id, kind, as_stored=as_stored)
 
 
 async def read_in_tx(
-    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, *, as_stored: bool = False
 ) -> StoredProcessing:
     """:func:`read` inside the caller's project transaction.
 
@@ -148,7 +151,10 @@ async def read_in_tx(
         StoredChoiceInvalidError: the stored document breaks the rules.
     """
     row = await settings_repo.get_settings(session, project_id)
-    return _read(kind, row, await _switches(session, project_id, kind, row))
+    switches = await _switches(session, project_id, kind, row)
+    if as_stored:
+        switches = replace(switches, off=frozenset())
+    return _read(kind, row, switches)
 
 
 async def runs_stage(
@@ -175,13 +181,15 @@ def row_runs(row: SettingsRow | None, stage: ProcessingStage) -> bool:
         return True
 
 
-def _proposed(proposal: ProcessingProposal, kind: ChoiceKind) -> ProcessingChoice:
-    """The choice a proposal asks for, under the deployment's switches (the rules decide)."""
+def _proposed(
+    proposal: ProcessingProposal, kind: ChoiceKind, switches: stage_switches.Switches
+) -> ProcessingChoice:
+    """The choice a proposal asks for, under the deployment's switches and the models that are on (the rules
+    decide)."""
     stages = None if proposal.stages is None else [s for s in STAGES if getattr(proposal.stages, s)]
-    allowed = stage_switches.deployment_allowed()
-    if kind == 'workspace':
-        allowed &= {'faces'}  # a workspace's plates are its region profile's, never a switch
-    return resolve_choice(kind, preset=proposal.preset, stages=stages, allowed=allowed)
+    return resolve_choice(
+        kind, preset=proposal.preset, stages=stages, allowed=switches.allowed, off=switches.off
+    )
 
 
 async def preview(
@@ -193,10 +201,11 @@ async def preview(
     Raises:
         ChoiceError: the proposal breaks the rules.
     """
-    choice = _proposed(proposal, kind)
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id)
-        return _with_plates_as_read(choice, await _switches(session, project_id, kind, row)), row
+        switches = await _switches(session, project_id, kind, row)
+        choice = _proposed(proposal, kind, switches)
+        return _with_plates_as_read(choice, switches), row
 
 
 def _with_plates_as_read(
@@ -220,9 +229,9 @@ async def write(
     expected_revision: int,
 ) -> StoredProcessing:
     """Store the choice. A library whose ``faces`` stage moves has its ``faces_enabled`` setting
-    written in the same call, so the two columns never disagree. While the server has faces off the
-    stage cannot be chosen and the setting is left alone: it is the library's own wish for the day
-    the server turns faces on (the contract of ``faces_enabled``), never moved as a side effect.
+    written in the same call, so the two columns never disagree. While the server has faces off (its
+    switch or the face models) the stage cannot be chosen and the setting is left alone: it is the library's
+    own wish for the day the server turns faces on (the contract of ``faces_enabled``), never moved as a side effect.
 
     Raises:
         ChoiceError: the proposal breaks the rules (nothing is written).
@@ -231,11 +240,12 @@ async def write(
         RequestRejectedError: 409 ``in_use`` while a faces purge runs and faces would turn on; 409
             ``revision_conflict`` when ``expected_revision`` is not the row's revision.
     """
-    choice = _proposed(proposal, kind)
     async with project_tx(session, project_id):
         row = await settings_repo.get_settings(session, project_id, for_update=True)
+        switches = await _switches(session, project_id, kind, row)
+        choice = _proposed(proposal, kind, switches)
         changes: dict[str, object] = {'processing': stored_form(choice)}
-        if kind == 'library' and faces_enabled():
+        if kind == 'library' and 'faces' in switches.allowed:
             stored_library = stored_library_of(row)
             faces_now = 'faces' in choice.stages
             if faces_now != values_of(stored_library).faces_enabled:

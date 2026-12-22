@@ -36,7 +36,7 @@ def loads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 def _promoter(repo: Path) -> ModelPromoter:
-    return ModelPromoter(triton_models_dir=repo)
+    return ModelPromoter(engine_models_dir=repo)
 
 
 @pytest.mark.asyncio
@@ -98,17 +98,17 @@ def test_the_unload_route_records_the_marker(repo: Path, monkeypatch: pytest.Mon
 
     from src.routers import models_lifecycle
 
-    monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', repo)
+    monkeypatch.setattr(models_lifecycle, 'ENGINE_MODELS_DIR', repo)
     monkeypatch.setattr(models_lifecycle, 'check_unload', AsyncMock(return_value=False))
 
-    class _Triton:
+    class _ModelServer:
         async def unload_model(self, name: str) -> tuple[bool, str]:
             return True, f'{name} unloaded'
 
         async def load_model(self, name: str) -> tuple[bool, str]:
             return True, f'{name} loaded'
 
-    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _Triton)
+    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _ModelServer)
     from src.main import app
 
     client = TestClient(app)

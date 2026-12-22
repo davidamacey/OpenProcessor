@@ -101,7 +101,7 @@ def test_a_queued_upload_carries_the_purpose_and_the_digest_of_its_bytes(
         queued.update(kwargs)
         job = SimpleNamespace(
             id=uuid.uuid4(),
-            params={'model_name': 'wheels', 'triton_name': 'wheels'},
+            params={'model_name': 'wheels', 'served_name': 'wheels'},
             created_at=dt.datetime(2026, 12, 21, tzinfo=dt.UTC),
         )
         return SimpleNamespace(job=job)

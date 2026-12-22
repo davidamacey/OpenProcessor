@@ -4,7 +4,7 @@ To compare models across datasets of very different sizes (and with known
 near-duplicate contamination, e.g. Roboflow), we draw a *representative*
 fixed-size sample from each dataset rather than scoring whole test splits of
 unequal size. Sampling is embedding-cluster-stratified using the SAME encoder
-our own model's data pipeline uses --- PE-Core-L14-336 served on Triton --- so
+our own model's data pipeline uses --- PE-Core-L14-336 served on the frame engine --- so
 the sample-selection method is identical for every dataset and cannot favor
 ours. Within each dataset we cluster the test frames by PE embedding
 (agglomerative, cosine) and draw proportionally from every cluster, which both
@@ -26,11 +26,11 @@ import numpy as np
 from PIL import Image
 
 from src.config.frame_engine import frame_engine_url
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 _PE_INPUT_SIZE = 336
-_PE_MODEL = TritonModelConfig.PE_IMAGE_MODEL
+_PE_MODEL = ServedModels.PE_IMAGE_MODEL
 _IMG_EXTS = {'.jpg', '.jpeg', '.png', '.bmp'}
 
 

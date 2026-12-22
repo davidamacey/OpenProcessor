@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 
 def _photo(tmp_path: Path, photo_front: Any, seed: int) -> tuple[Any, Any, Any]:
-    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
     data = register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
     return svc, engine, photo_front.file(f'p{seed}.jpg', data)
 

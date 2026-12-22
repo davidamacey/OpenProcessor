@@ -106,7 +106,7 @@ def head_kind_of(head_module: object) -> str:
 def export_kwargs(head_kind: str, max_batch: int) -> dict[str, Any]:
     """The ``model.export`` arguments that select the served head, for ``format='onnx'``.
 
-    ``max_batch`` is the Triton ``max_batch_size``: the export batch caps the dynamic axis, and
+    ``max_batch`` is the frame engine ``max_batch_size``: the export batch caps the dynamic axis, and
     an NMS export returns empty rows for images past it.
     """
     if head_kind == ONE2ONE:

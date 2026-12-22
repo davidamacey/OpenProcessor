@@ -236,7 +236,8 @@ class PlateTextWords(LibraryResponse):
     )
     unavailable: dict[str, PlateTextWord] = Field(
         description='By the reason id of `plate_text_unavailable_reason` (`model_not_built`, '
-        '`footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.'
+        '`model_turned_off`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why '
+        'plates cannot be read here.'
     )
     controls: dict[str, PlateTextWord] = Field(
         description='By control id (`switch`, `corrected`, `use_reading`, `not_a_plate`, `add_plate`, '

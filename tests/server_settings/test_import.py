@@ -437,3 +437,26 @@ def test_the_command_prints_names_only_and_exits_2_on_a_refusal(
     err = capsys.readouterr().err
     assert 'OP_SMTP_PORT' in err
     assert 'abc' not in err
+
+
+def test_a_supplied_plate_detector_on_an_upgrade_turns_no_model_off(row: Row) -> None:
+    report = importer.import_values(
+        SESSION, {'OP_UPGRADE_PLATE_DETECTOR_SUPPLIED': '1'}, strict=True
+    )
+
+    assert report.imported == ['OP_UPGRADE_PLATE_DETECTOR_SUPPLIED']
+    (written,) = row.writes
+    assert ServerSettings.from_document(written).models.turned_off == ()
+    # without it the app serves the default of a fresh install: the plate models off
+    assert ServerSettings().models.turned_off != ()
+
+
+def test_the_models_already_switched_in_the_app_are_kept(row: Row) -> None:
+    row.stored = repo.Stored({'models': {'turned_off': ['plate_detector']}}, 3)
+
+    report = importer.import_values(
+        SESSION, {'OP_UPGRADE_PLATE_DETECTOR_SUPPLIED': '1'}, strict=True
+    )
+
+    assert report.kept == ['OP_UPGRADE_PLATE_DETECTOR_SUPPLIED']
+    assert row.writes == []

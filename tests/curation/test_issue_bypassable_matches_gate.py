@@ -34,7 +34,7 @@ async def test_ingest_profile_not_ready_model_is_not_marked_bypassable(
 
 
 @pytest.mark.asyncio
-async def test_ingest_profile_triton_outage_is_marked_bypassable() -> None:
+async def test_ingest_profile_frame_engine_outage_is_marked_bypassable() -> None:
     from src.services.config_store.ingest_profile_validation import validate_ingest_profile
 
     class DownPool(Pool):
@@ -46,7 +46,7 @@ async def test_ingest_profile_triton_outage_is_marked_bypassable() -> None:
         'coco-small', body('birds'), for_activation=True, pool_provider=lambda: pool
     )
 
-    assert [e.code for e in report.errors] == ['triton_unreachable']
+    assert [e.code for e in report.errors] == ['frame_engine_unreachable']
     assert report.force_allowed is True
     assert report.errors[0].bypassable is True
 

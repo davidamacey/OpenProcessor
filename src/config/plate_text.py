@@ -23,7 +23,7 @@ CEILING_ENV = 'OP_PLATE_TEXT_MAX_MODE'
 DEFAULT_CEILING: PlateTextMode = 'raw'
 
 PLATE_DETECTOR_MODEL = 'plate_detector'
-"""The Triton model that finds the plates; plate reading is unavailable without it."""
+"""The served model that finds the plates; plate reading is unavailable without it."""
 PLATE_READER_MODEL = 'plate_reader'
 """The line reader the pair reads beside PP-OCR; without it PP-OCR reads alone (``ocr_only``)."""
 

@@ -32,7 +32,7 @@ def _pe_text_encoder() -> 'PEEncoder':
     from src.clients.pe_encoder import PEEncoder  # imported late: it loads a tokenizer
 
     encoder = PEEncoder(
-        triton_pool=AppResources.async_triton_pool,
+        model_pool=AppResources.async_model_pool,
         make_room=residency.make_room_sync(frame_engine_url()),
     )
     encoder.warm_text_encoder()

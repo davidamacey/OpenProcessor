@@ -15,12 +15,12 @@ ph_health() {
     api GET /ready
     expect 200
     ev "GET /ready -> 200 version=$(jqb '.version // "?"')"
-    local models_ok triton_ok
+    local models_ok frame_engine_ok
     models_ok="$(jqb 'if .services.models == null then "absent" else (.services.models.ok | tostring) end')"
-    triton_ok="$(jqb 'if .services.triton == null then "absent" else (.services.triton.ok | tostring) end')"
+    frame_engine_ok="$(jqb 'if .services.frame_engine == null then "absent" else (.services.frame_engine.ok | tostring) end')"
     if [[ "$models_ok" == absent ]]; then
-        # no models entry means Triton was unreachable, which no accepted run tolerates
-        fail "/ready served no services.models (triton ok=${triton_ok})"
+        # no models entry means the frame engine was unreachable, which no accepted run tolerates
+        fail "/ready served no services.models (frame engine ok=${frame_engine_ok})"
     else
         [[ "$models_ok" == true ]] || fail "services.models.ok=${models_ok}: $(jqb '.services.models.detail // ""')"
         ev "services.models.ok == true: $(jqb '.services.models.detail // ""')"
@@ -522,7 +522,7 @@ ph_bakeoff() {
 promote_once() { # promote_once FORCE(true|false): leaves final status in BODY/HTTP_CODE
     local force="$1" job="$2" name="$3" pid
     api_json POST "${PROJECT_API}/train/promote/${job}?wait=false" \
-        "$(jq -nc --arg n "$name" --argjson f "$force" '{triton_name:$n, force:$f, overwrite:true}')"
+        "$(jq -nc --arg n "$name" --argjson f "$force" '{served_name:$n, force:$f, overwrite:true}')"
     case "$HTTP_CODE" in
         200) return 0 ;;
         202) ;;
@@ -558,8 +558,8 @@ ph_promote() {
         promote_once true "$job" "$name" || fail "forced promote failed: $(snippet)"
         ev "promoted ${name} with force=true"
     fi
-    # the API namespaces the Triton model as <project>__<name>; use what it reports
-    final="$(jq -r '.triton_name // .result.triton_name // empty' "$BODY" 2> /dev/null)"
+    # the API namespaces the served model as <project>__<name>; use what it reports
+    final="$(jq -r '.served_name // .result.served_name // empty' "$BODY" 2> /dev/null)"
     if [[ -n "$final" && "$final" != "$name" ]]; then
         ev "API served the model as ${final} (requested ${name})"
         name="$final"
@@ -634,7 +634,7 @@ ph_metrics() {
     check_gpu_route
 }
 
-# After ingest: when the GPU decode route took images, Triton's stage counters exist
+# After ingest: when the GPU decode route took images, the frame engine's stage counters exist
 # and the CPU fallbacks stay under the bound. Absent counters skip this part only.
 # cpu_host (the host stage) and the engine's own host decodes (cpu_small, cpu_not_jpeg, cpu_over_cap, ...) are policy, not fallbacks.
 check_gpu_route() {

@@ -35,7 +35,7 @@ async def test_the_import_job_opens_a_routed_pool(routed: list[dict[str, Any]]) 
 
     runtime = await open_ingest_runtime()
     assert routed == [{'pool_size': 2, 'max_concurrent': 16}]
-    assert runtime.pe_encoder.triton_pool is runtime.pool
+    assert runtime.pe_encoder.model_pool is runtime.pool
 
 
 @pytest.fixture

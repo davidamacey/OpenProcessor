@@ -10,7 +10,8 @@ import type {
   ServerSettingsSections,
 } from '$lib/types_admin_settings';
 
-export type SectionKey = keyof ServerSettingsSections;
+/** The sections this screen edits; the models that are off are switched on the Models screen. */
+export type SectionKey = Exclude<keyof ServerSettingsSections, 'models'>;
 
 /** The form's values: blank text is `''`, the scopes one line, the port text. */
 export interface Draft {

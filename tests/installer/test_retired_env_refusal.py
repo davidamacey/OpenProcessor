@@ -46,7 +46,7 @@ def test_cli_refuses_an_install_made_with_the_retired_control_plane_only_mode(
     result = _cli(shimmed, inst, 'status')
     assert result.returncode == 2, result.stderr
     assert 'control-plane-only' in result.stdout + result.stderr
-    assert 'Triton' in result.stdout + result.stderr
+    assert 'the frame engine' in result.stdout + result.stderr
 
 
 REMOVED = 'OP_VIDEO_TRACKER'

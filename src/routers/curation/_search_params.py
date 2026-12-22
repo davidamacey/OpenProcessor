@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import Depends, HTTPException, Query, Request
 
 from src.config.project_context import current_project
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.services.curation import project_features
 from src.services.embedding_spaces.text_towers import text_tower_for
@@ -91,11 +91,11 @@ def ready_text_encoder(request: Request, what: str) -> Any:
     (``what`` names the caller in the message)."""
     encoder = getattr(request.app.state, 'pe_encoder', None)
     if encoder is None or not encoder.ensure_text_ready():
-        model = TritonModelConfig.PE_TEXT_MODEL if encoder is None else encoder.text_model
+        model = ServedModels.PE_TEXT_MODEL if encoder is None else encoder.text_model
         raise HTTPException(
             status_code=503,
             detail=(
-                f"{what} needs Triton's text model '{model}' and it is not ready: "
+                f"{what} needs the frame engine's text model '{model}' and it is not ready: "
                 'install it with ./openprocessor models install and check GET /health/pe_text'
             ),
         )
@@ -108,8 +108,8 @@ def ready_text_tower(request: Request, what: str, space: ResolvedSpace) -> Any:
     library the 503 also names the encoder choice route: a library whose model this install lacks is
     given a way out (choose a built encoder, which re-embeds it), not only a missing model."""
     pe = getattr(request.app.state, 'pe_encoder', None)
-    model = space.triton_text_model
-    if pe is None and model == TritonModelConfig.PE_TEXT_MODEL:
+    model = space.text_model
+    if pe is None and model == ServedModels.PE_TEXT_MODEL:
         tower = None
     else:
         try:
@@ -118,9 +118,9 @@ def ready_text_tower(request: Request, what: str, space: ResolvedSpace) -> Any:
             raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
     if tower is not None and tower.ensure_text_ready():
         return tower
-    detail = f"{what} needs Triton's text model '{model}' and it is not ready: " + (
+    detail = f"{what} needs the frame engine's text model '{model}' and it is not ready: " + (
         'install it with ./openprocessor models install and check GET /health/pe_text'
-        if model == TritonModelConfig.PE_TEXT_MODEL
+        if model == ServedModels.PE_TEXT_MODEL
         else 'install it with ./openprocessor models install'
     )
     record = current_project().record

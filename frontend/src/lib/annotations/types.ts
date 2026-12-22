@@ -116,7 +116,7 @@ export interface SlotBox {
   textRaw: string | null;
   textSource: string | null;
   textConfidence: number | null;
-  /** The model that read the text (a Triton model name, or `vlm`) and its version. */
+  /** The model that read the text (a served model name, or `vlm`) and its version. */
   textReader: string | null;
   textReaderVersion: string | null;
   /** The VLM's / OCR engine's own candidate readings. */

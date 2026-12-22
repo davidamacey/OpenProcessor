@@ -8,7 +8,7 @@ rather than guessing: an unreadable privacy switch must not default to on.
 from __future__ import annotations
 
 from src.config.env import env_bool
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 class FacesDisabledError(RuntimeError):
@@ -46,6 +46,6 @@ FACE_SPACE_ENCODER = ('arcface_w600k_r50', 1)
 
 def face_model_names() -> frozenset[str]:
     return (
-        frozenset({TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL})
+        frozenset({ServedModels.FACE_DETECT_MODEL, ServedModels.ARCFACE_MODEL})
         | FRAME_ENGINE_FACE_MODELS
     )

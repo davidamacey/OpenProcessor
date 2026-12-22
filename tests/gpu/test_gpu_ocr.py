@@ -1,6 +1,6 @@
 """The frame engine's ``ocr`` branch on a real GPU: rendered text photos through the engine's gRPC front.
 
-Run (GPU tier; needs a frame engine image with the OCR dictionary baked in, and its Triton
+Run (GPU tier; needs a frame engine image with the OCR dictionary baked in, and its frame engine
 with ``paddleocr_det_trt_uint8`` and ``paddleocr_rec_trt_uint8`` loaded, see docker/test/README.md
 "GPU tier"):
 

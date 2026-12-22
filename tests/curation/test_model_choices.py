@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 
 from curation.conftest import SCOPED
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.curation.model_choices import build_model_choices
 from src.services.labeling.vlm_catalog import load_catalog
 
@@ -92,7 +92,7 @@ def test_choices_come_from_the_lists_the_caller_read_live() -> None:
 
 
 def test_the_current_model_is_read_not_remembered(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'YOLO_MODEL', 'a_different_detector')
+    monkeypatch.setattr(ServedModels, 'YOLO_MODEL', 'a_different_detector')
     assert _rows()['detect_model']['current'] == 'a_different_detector'
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'my_ingest_detector')
     assert _rows()['item_detector']['current'] == 'my_ingest_detector'
@@ -225,7 +225,7 @@ def test_one_row_per_later_detector(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_served_dimensions_are_the_encoders_constants_not_settings(monkeypatch) -> None:
     from src.clients.pe_encoder import PE_EMBEDDING_DIM
-    from src.config.settings import TritonModelConfig as Models
+    from src.config.settings import ServedModels as Models
 
     monkeypatch.setenv('OP_EMBEDDING_DIM', '7')
     monkeypatch.setenv('OP_ENCODER_EMBEDDING_DIM', '9')

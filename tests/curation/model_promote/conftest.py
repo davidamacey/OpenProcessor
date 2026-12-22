@@ -1,4 +1,4 @@
-"""Fixtures for the Triton promoter tests: a scratch model repo, a fake checkpoint and a warm-up stub."""
+"""Fixtures for the frame engine promoter tests: a scratch model repo, a fake checkpoint and a warm-up stub."""
 
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ def fake_status(fake_checkpoint: Path) -> TrainJobStatus:
 
 @pytest.fixture
 def scratch_models_dir(tmp_path: Path) -> Path:
-    """Disposable stand-in for the Triton model repo — never the real one."""
-    d = tmp_path / 'scratch_triton_models'
+    """Disposable stand-in for the served model repo — never the real one."""
+    d = tmp_path / 'scratch_served_models'
     d.mkdir()
     return d
 
@@ -47,7 +47,7 @@ def scratch_models_dir(tmp_path: Path) -> Path:
 @pytest.fixture(autouse=True)
 def _no_real_warm_up(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
     """promote() warms the model up over HTTP; tests that are not about that
-    must never reach a real Triton URL."""
+    must never reach a real frame engine URL."""
     if 'warm_up' in request.node.name:
         return
     monkeypatch.setattr(ModelPromoter, '_warm_up', AsyncMock(return_value=False))

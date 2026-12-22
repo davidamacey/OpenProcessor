@@ -24,7 +24,7 @@ async def test_a_file_over_the_cap_is_refused_without_reading_it() -> None:
 
     with pytest.raises(UploadTooLargeError) as refused:
         await models_export.upload_model(
-            upload, purpose='wheels', triton_name=None, max_batch=32, auto_load=True
+            upload, purpose='wheels', served_name=None, max_batch=32, auto_load=True
         )
 
     assert refused.value.cap_mb == models_export.MAX_FILE_SIZE_MB
@@ -51,5 +51,5 @@ async def test_a_file_at_the_cap_is_not_refused_for_its_size(
 
     with pytest.raises(StopError):
         await models_export.upload_model(
-            upload, purpose='wheels', triton_name=None, max_batch=32, auto_load=True
+            upload, purpose='wheels', served_name=None, max_batch=32, auto_load=True
         )

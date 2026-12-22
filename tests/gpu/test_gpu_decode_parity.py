@@ -2,17 +2,17 @@
 
 This is the guard the nvImageCodec + CV-CUDA rewrite (#40) must keep green. Every test drives the
 real frame engine over gRPC from the host venv (``tritonclient``, protocol version 1) and compares
-what it answers with what the CPU path computes on the same bytes, through the same Triton: the
+what it answers with what the CPU path computes on the same bytes, through the same frame engine: the
 oriented size, the detector letterbox, the frame's Laplacian variance (a decode check), the
 whole-frame PE embedding, and the detections.
 
-Run (GPU tier; needs a frame engine and its Triton with ``pe_image_encoder`` and the detector,
+Run (GPU tier; needs a frame engine and its frame engine with ``pe_image_encoder`` and the detector,
 see docker/test/README.md "GPU tier"):
 
     OP_TEST_MODEL_GRPC=127.0.0.1:<engine port> OP_TEST_FRAME_ENGINE_GRPC=<engine host:port> \\
         .venv/bin/python -m pytest tests/gpu -q --no-cov -m gpu
 
-An unreachable Triton or engine FAILS these tests; they are never skipped. The tolerances below
+An unreachable frame engine or engine FAILS these tests; they are never skipped. The tolerances below
 are the contract; tighten them as the first GPU runs show the real spread.
 """
 

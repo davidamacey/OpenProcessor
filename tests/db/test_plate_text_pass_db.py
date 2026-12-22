@@ -1,7 +1,7 @@
 """The library's plate pass against the record (pending the wave run: needs PostgreSQL 18).
 
 One 4000 x 3000 photo holds one large car item. The engine is replaced by a fake that finds two plates (and
-Triton's model list by a fixed answer); the database is real. A page of the box pass stores the plates as
+the frame engine's model list by a fixed answer); the database is real. A page of the box pass stores the plates as
 accepted machine boxes in the photo's frame and settles its ledger; a second run stores no second set of boxes; a box a person rejected stays rejected
 when the detector finds it again; the stored plate boxes are what the reading pass is offered, and a box a
 person typed on is not. Synthetic data only.
@@ -92,7 +92,7 @@ def car(
         return SimpleNamespace(key=key)
 
     async def line_reader_absent(_model: str) -> bool:
-        return False  # the plan asks Triton which models it holds: a database test has no Triton
+        return False  # the plan asks the frame engine which models it holds: a database test has no frame engine
 
     monkeypatch.setattr(passes, 'RegionDetector', Engine)
     monkeypatch.setattr(passes, 'model_installed', line_reader_absent)

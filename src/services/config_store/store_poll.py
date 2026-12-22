@@ -53,7 +53,7 @@ async def _poll_all_active_projects(
     one indexed read of ``projects`` and one of the global counter per tick; a store reloads only
     when its own epoch moved. A store whose refresh fails (it marks itself ``stale``) is retried
     on the next tick, and one project's failure never stops the others. ``on_tick`` rides the same
-    loop for another per-process refresh (the Triton router's ready rows); its failure is logged
+    loop for another per-process refresh (the frame engine router's ready rows); its failure is logged
     and retried on the next tick.
     """
     from src.services.config_store.global_store import get_global_config_store

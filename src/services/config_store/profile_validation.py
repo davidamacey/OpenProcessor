@@ -5,7 +5,7 @@ One function, :func:`validate_profile`, runs on
 ``POST /region_profiles/test`` (draft) and activate -- see
 ``src/routers/curation/region_profiles.py``. Async (unlike
 ``pack_validation.validate_pack``): the detector/OCR/segmenter checks
-call out to Triton's repository index and the segmenter's health
+call out to the frame engine's repository index and the segmenter's health
 endpoint.
 """
 
@@ -17,7 +17,7 @@ from src.services.config_store.profile_dependency_checks import (
     _check_detector,
     _check_ocr_models,
     _check_segmenter,
-    _triton_state,
+    _frame_engine_state,
 )
 from src.services.config_store.profile_field_checks import (
     _check_candidate_source,
@@ -76,15 +76,15 @@ async def validate_profile(
 
     control = ModelControlService()
     resolved_get_index = get_repository_index or control.get_repository_index
-    triton_reachable, states, installed = (
-        await _triton_state(resolved_get_index)
+    frame_engine_reachable, states, installed = (
+        await _frame_engine_state(resolved_get_index)
         if profile.detector_model or _needs_ocr_models(profile)
         else (True, {}, frozenset())
     )
     all_issues.extend(
         await _check_detector(
             profile,
-            triton_reachable=triton_reachable,
+            frame_engine_reachable=frame_engine_reachable,
             states=states,
             installed=installed,
             for_activation=for_activation,
@@ -95,7 +95,7 @@ async def validate_profile(
     all_issues.extend(
         await _check_ocr_models(
             profile,
-            triton_reachable=triton_reachable,
+            frame_engine_reachable=frame_engine_reachable,
             states=states,
             installed=installed,
             for_activation=for_activation,

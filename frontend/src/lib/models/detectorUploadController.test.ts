@@ -6,13 +6,13 @@ import type { ExportTaskStatus } from '$lib/types_models';
 const task = (over: Partial<ExportTaskStatus> = {}): ExportTaskStatus => ({
   task_id: 't1',
   model_name: 'plates',
-  triton_name: 'plates',
+  served_name: 'plates',
   status: 'validating',
   progress: 10,
   current_step: 'validating',
   message: 'Checking the file',
   created_at: '2026-12-15T10:00:00Z',
-  triton_loaded: false,
+  frame_engine_loaded: false,
   ...over,
 });
 
@@ -35,7 +35,9 @@ const file = new File(['x'], 'plates.onnx');
 
 describe('DetectorUploadController', () => {
   it('sends the file, the typed name and the purpose', async () => {
-    const { c, upload } = make([task({ status: 'completed', triton_loaded: true })]);
+    const { c, upload } = make([
+      task({ status: 'completed', frame_engine_loaded: true }),
+    ]);
     c.file = file;
     c.name = 'plates';
     await c.submit();
@@ -61,7 +63,7 @@ describe('DetectorUploadController', () => {
       task({ status: 'validating' }),
       task({ status: 'exporting', current_step: 'exporting' }),
       task({ status: 'loading' }),
-      task({ status: 'completed', triton_loaded: true, class_names: ['plate'] }),
+      task({ status: 'completed', frame_engine_loaded: true, class_names: ['plate'] }),
     ]);
     c.file = file;
     await c.submit();
@@ -90,7 +92,7 @@ describe('DetectorUploadController', () => {
     const { c } = make([
       task({
         status: 'completed',
-        triton_loaded: false,
+        frame_engine_loaded: false,
         load_message: 'No engine for it.',
       }),
     ]);

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.display_names import (
     availability_words,
     class_display_name,
@@ -50,14 +50,12 @@ def test_shipped_models_have_their_own_names_and_others_are_spelt_out() -> None:
 
 
 def test_the_models_the_settings_name_have_their_own_names() -> None:
-    assert model_display_name(TritonModelConfig.PE_IMAGE_MODEL) == 'Perception Encoder (photos)'
-    assert (
-        model_display_name(TritonModelConfig.PE_CROP_MODEL) == 'Perception Encoder (object crops)'
-    )
-    assert model_display_name(TritonModelConfig.FACE_DETECT_MODEL) == 'SCRFD face detector'
-    assert model_display_name(TritonModelConfig.ARCFACE_MODEL) == 'ArcFace face encoder'
-    assert model_display_name(TritonModelConfig.OCR_REC_MODEL) == 'PaddleOCR text reader'
-    assert model_display_name(TritonModelConfig.CLIP_TEXT_MODEL) == 'MobileCLIP2 S2 (text)'
+    assert model_display_name(ServedModels.PE_IMAGE_MODEL) == 'Perception Encoder (photos)'
+    assert model_display_name(ServedModels.PE_CROP_MODEL) == 'Perception Encoder (object crops)'
+    assert model_display_name(ServedModels.FACE_DETECT_MODEL) == 'SCRFD face detector'
+    assert model_display_name(ServedModels.ARCFACE_MODEL) == 'ArcFace face encoder'
+    assert model_display_name(ServedModels.OCR_REC_MODEL) == 'PaddleOCR text reader'
+    assert model_display_name(ServedModels.CLIP_TEXT_MODEL) == 'MobileCLIP2 S2 (text)'
     assert encoder_display_name('arcface_w600k_r50') == 'ArcFace (faces)'
 
 
@@ -136,4 +134,4 @@ def test_availability_is_a_sentence_that_starts_with_a_capital(
 
 
 def test_the_pose_model_has_words_not_its_id() -> None:
-    assert model_display_name(TritonModelConfig.POSE_MODEL) == 'YOLO26 small pose (key points)'
+    assert model_display_name(ServedModels.POSE_MODEL) == 'YOLO26 small pose (key points)'

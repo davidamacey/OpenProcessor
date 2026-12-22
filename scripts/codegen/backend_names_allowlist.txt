@@ -1,0 +1,161 @@
+# Where the removed model server's name may still stand (scripts/codegen/check_backend_names.py).
+# Three tab-separated columns: <path glob> <line regex, - for the whole file, @released-before-X.Y.Z> <reason>.
+# An entry that covers nothing fails the check: remove it with the last hit it covered.
+*	\btritonclient\b	the KServe v2 gRPC client package the API uses (plan 32, 7.2)
+*	\bnp_to_triton_dtype\b|\btriton_to_np_dtype\b	functions of the tritonclient package (7.2)
+engine/crates/gpu_frame/proto/*.proto	-	upstream protocol files (7.2)
+src/config/retired_env.py	-	the retired-variable list (7.2)
+scripts/lib/retired_env.sh	-	the retired-variable list and the 0.7.0 upgrade (7.2)
+scripts/codegen/retired_env_contract.py	-	writes the retired-variable contract (7.2)
+contracts/json/retired_env.json	-	the retired-variable contract (7.2)
+tests/config/test_retired_env*.py	-	tests of the retired list (7.2)
+tests/installer/test_retired_env_loaded_names.py	-	tests of the retired list (7.2)
+tests/compose/test_engine_callers_env.py	-	refuses the retired names in compose (7.2)
+tests/test_no_triton.py	-	the guard that the removed server stays removed; it names it
+scripts/release/acceptance_phases_upgrade.sh	-	the 0.7.0 upgrade path (7.2)
+scripts/release/acceptance_run.sh	OP_TRITON_PRELOAD	the 0.7.0 upgrade path seeds the retired name (7.2)
+tests/release/test_acceptance_upgrade.py	-	the 0.7.0 upgrade path (7.2)
+tests/installer/test_env_upgrade*.py	-	the 0.7.0 upgrade path (7.2)
+tests/installer/fixtures/v070_env_keys.txt	-	the setting names of a 0.7.0 install, read by the upgrade tests (7.2)
+src/db/migrations/versions/00*.py	-	released revisions are frozen (7.2)
+tests/db/released_schemas/v0.7.0.sql	-	the released 0.7.0 schema (7.2)
+CHANGELOG.md	@released-before-0.9.0	released sections (7.2), and the 0.8.0 section: its rename table and removal notes name the old server on purpose
+docs/releases/v0.8.0.md	-	the 0.8.0 notes say what was removed
+docs/releases/upgrade_0.7.0_to_0.8.0.md	-	the upgrade notes map every old name to the new one
+docs/releases/v0.[1-7]*	-	notes of released versions (7.2)
+docs/design/*	-	dated design documents (7.2)
+docs/benchmarks/*	-	dated measurement records (7.2)
+tests/parity/ledger/*	-	the ledger records the old ids of deleted and renamed tests
+docker/bench/three_stacks/*	-	the bed of the dated three-stack comparison: stacks A and B run the old server
+scripts/research/bench3/*	-	the bed of the dated three-stack comparison: stacks A and B run the old server
+tests/research_scripts/test_bench3_*.py	-	tests of the three-stack comparison bed
+scripts/datasets/manifests/commons_events.json	Tritons[_ ](desde|en)	a public data file name that holds the word (7.2)
+src/schemas/renamed_fields.py	'triton(_(name|model))?'	the old request fields and backend value a 422 names with their replacement
+tests/test_renamed_request_fields.py	-	sends the old request fields and expects the refusal
+src/db/migrations/versions/0110_served_names.py	-	the revision that renames the old names (7.3)
+tests/db/test_migration_0110_served_names.py	-	seeds the old names the revision renames
+tests/db/test_upgrade_from_release.py	p\.triton_(model_name|version)|'triton_(model_name|version)'	reads the 0.7.0 install under its own column names (7.2)
+scripts/release/upgrade_seed/*	-	SQL run against the 0.7.0 schema (7.2)
+tests/storage/test_triton_model_residency_offline.py	-	pins the SQL of released revision 0060
+tests/storage/test_migration_0103_server_settings_key_offline.py	-	pins the SQL of released revision 0103
+tests/storage/test_transcript_link_key_offline.py	-	pins the SQL of released revision 0070
+tests/storage/test_video_start_offset_offline.py	-	pins released revision 0061 and the chain before it
+*	github\.com/triton-inference-server|docs\.nvidia\.com/deeplearning/triton-inference-server	the published specification of the protocol the engine serves, cited by URL
+src/db/migrations/schema_00*	-	helpers of released revisions are frozen (7.2)
+*	0060_triton_model_residency	the id of a released revision, frozen (7.2)
+tests/curation/test_pe_text_backends.py	OP_PE_TEXT_TRITON_MODEL	sets a retired setting (7.2)
+tests/release/test_image_footprint.py	'triton' not in budgets	asserts the old image is gone
+tests/compose/test_frame_engine_service.py	'triton' in [nd]\b|'TRITON' in n\b	asserts the old service and settings are gone
+*	\btriton==[0-9][0-9.]*	the PyPI GPU kernel compiler of the same name, a torch dependency
+scripts/release/trivy-allowlist.txt	\(triton(, segmenter)?\)	the image an accepted finding was found in; the release scan re-checks each entry
+*	triton-face-recognition	a cited upstream repository
+scripts/test/lib/round_install.sh	`triton`|triton=\$	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
+.gitignore	benchmarks/triton_bench	the ignore rule of a local build output that keeps its name
+scripts/codegen/check_backend_names.py	-	this guard
+tests/codegen/test_check_backend_names.py	-	the tests of this guard
+frontend/CHANGELOG.md	@released-before-0.8.0	released sections of the frontend changelog (7.2)
+frontend/docs/releases/v0.[1-7]*	-	notes of released frontend versions (7.2)
+
+# --- pending (one entry per file; each commit removes the ones it fixes) ---
+ATTRIBUTION.md	-	pending: D1
+Dockerfile	-	pending: T3
+LICENSE	-	pending: D1
+contracts/json/frame_engine_v1.json	-	pending: T3
+docker/test/compose.docs-shots.yml	-	pending: T3
+docker/trainer/celery_tasks.py	-	pending: T3
+docker/trainer/incumbent_compare.py	-	pending: T3
+docker/trainer/subset_dataset.py	-	pending: T3
+docker/trainer/trainer.py	-	pending: T3
+docker/trainer/trainer_eval.py	-	pending: T3
+docker/trainer/trainer_fit.py	-	pending: T3
+docker/video-engine/Dockerfile	-	pending: T3
+docs/PERFORMANCE.md	-	pending: D1
+docs/WHITEPAPER.md	-	pending: D1
+docs/market/01-landscape-overview.md	-	pending: D1
+docs/releases/RELEASE_CHECKLIST.md	-	pending: D1
+docs/research/OpenProcessor_Spatial_Memory_Photogrammetry_Research_README.md	-	pending: D1
+docs/research/README.md	-	pending: D1
+docs/research/accounts_asvs_l2.md	-	pending: D1
+docs/research/audits/phase_a1_audit.md	-	pending: D1
+docs/research/cluster_config_baseline.md	-	pending: D1
+docs/research/cluster_config_fresh_set.md	-	pending: D1
+docs/research/cluster_config_loop_cost.md	-	pending: D1
+docs/research/cluster_config_z4.md	-	pending: D1
+docs/research/cluster_research_9oct.md	-	pending: D1
+docs/research/clustering_research_consolidated.md	-	pending: D1
+docs/research/cropwright_health_2026-10-29.md	-	pending: D1
+docs/research/dali_gpu_decode_lessons.md	-	pending: D1
+docs/research/detector_quantization_results.md	-	pending: D1
+docs/research/embedding_model_eval_plan.md	-	pending: D1
+docs/research/fine_grained_benchmark_plan.md	-	pending: D1
+docs/research/fine_grained_benchmark_results.md	-	pending: D1
+docs/research/gpu_pipeline_prototypes.md	-	pending: D1
+docs/research/image_slim_note.md	-	pending: D1
+docs/research/ingest_concurrency_tuning.md	-	pending: D1
+docs/research/ingest_write_path_investigation.md	-	pending: D1
+docs/research/installer_drive_log.md	-	pending: D1
+docs/research/near_duplicate_detection.md	-	pending: D1
+docs/research/pe_encoder_batching_benchmark.md	-	pending: D1
+docs/research/photo_quality_eval.md	-	pending: D1
+docs/research/question_model_eval.md	-	pending: D1
+docs/research/title_model_eval.md	-	pending: D1
+docs/research/triton_deep_research_2026-09.md	-	pending: D1
+docs/research/triton_perf_crossvalidation.md	-	pending: D1
+docs/research/v060_serving_backend_trade_study.md	-	pending: D1
+docs/research/v070_measurement_log.md	-	pending: D1
+docs/research/video_engine.md	-	pending: D1
+docs/research/vlm_serving_sizing.md	-	pending: D1
+docs/reviews/sp0_review.md	-	pending: D1
+docs/reviews/sp_fixes_review.md	-	pending: D1
+engine/crates/frame_engine/build.rs	-	pending: T3
+engine/crates/frame_engine/src/branches/mod.rs	-	pending: T3
+engine/crates/frame_engine/src/front/mod.rs	-	pending: T3
+engine/crates/frame_engine/src/front/repository.rs	-	pending: T3
+engine/crates/frame_engine/src/metrics.rs	-	pending: T3
+engine/crates/frame_engine/src/models/config.rs	-	pending: T3
+engine/crates/frame_engine/src/models/in_process.rs	-	pending: T3
+engine/crates/frame_engine/src/models/metrics.rs	-	pending: T3
+engine/crates/frame_engine/src/photo/calls.rs	-	pending: T3
+engine/crates/frame_engine/src/proto.rs	-	pending: T3
+engine/crates/frame_engine/src/repository/config.rs	-	pending: T3
+engine/crates/frame_engine/src/repository/config_tests.rs	-	pending: T3
+engine/crates/frame_engine/src/repository/native.rs	-	pending: T3
+engine/crates/frame_engine/src/repository/service.rs	-	pending: T3
+engine/crates/frame_engine/src/repository/statistics.rs	-	pending: T3
+engine/crates/frame_engine/src/repository/tests.rs	-	pending: T3
+engine/crates/frame_engine/src/settings.rs	-	pending: T3
+engine/crates/frame_engine/src/wire/contract.rs	-	pending: T3
+engine/crates/frame_engine/tests/golden/metrics_families.json	-	pending: T3
+engine/crates/frame_engine/tests/golden/settings_cases.json	-	pending: T3
+engine/crates/frame_engine/tests/parity_metrics.rs	-	pending: T3
+engine/crates/frame_engine_loadgen/build.rs	-	pending: T3
+engine/crates/frame_engine_loadgen/src/proto.rs	-	pending: T3
+engine/crates/gpu_runtime/src/caps.rs	-	pending: T3
+engine/crates/gpu_runtime/src/governor.rs	-	pending: T3
+engine/crates/gpu_runtime/src/model.rs	-	pending: T3
+engine/crates/gpu_sched/Cargo.toml	-	pending: T3
+engine/crates/gpu_sched/README.md	-	pending: T3
+engine/crates/gpu_sched/src/batcher.rs	-	pending: T3
+engine/crates/gpu_sched/src/lib.rs	-	pending: T3
+engine/crates/gpu_sched/src/queue.rs	-	pending: T3
+engine/crates/gpu_sched/tests/batcher.rs	-	pending: T3
+engine/crates/gpu_sched/tests/rows.rs	-	pending: T3
+engine/crates/op_engine_client/build.rs	-	pending: T3
+engine/crates/op_engine_client/src/channel.rs	-	pending: T3
+engine/crates/op_engine_client/src/codec.rs	-	pending: T3
+engine/crates/op_engine_client/src/proto.rs	-	pending: T3
+engine/crates/op_engine_client/tests/codec_goldens.rs	-	pending: T3
+engine/video_engine/src/server/server.cpp	-	pending: T3
+models/pe_b16_crop_encoder/config.pbtxt	-	pending: T3
+models/pe_b16_text_encoder/config.pbtxt	-	pending: T3
+models/pe_crop_encoder/config.pbtxt	-	pending: T3
+models/pe_crop_encoder_112/config.pbtxt	-	pending: T3
+models/pe_crop_encoder_168/config.pbtxt	-	pending: T3
+models/pe_image_encoder/config.pbtxt	-	pending: T3
+models/pe_s16_crop_encoder/config.pbtxt	-	pending: T3
+models/pe_t16_crop_encoder/config.pbtxt	-	pending: T3
+models/pe_text_encoder/config.pbtxt	-	pending: T3
+models/scrfd_10g_bnkps/config.pbtxt	-	pending: T3
+models/scrfd_10g_bnkps_uint8/config.pbtxt	-	pending: T3
+scripts/bench/immich_compare/op_cmp.py	-	pending: T3
+scripts/codegen/frame_engine_contract.py	-	pending: T3

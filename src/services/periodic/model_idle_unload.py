@@ -1,8 +1,8 @@
-"""``op.periodic.model_idle_unload``: unload the base models of Triton that nobody has called for a while.
+"""``op.periodic.model_idle_unload``: unload the base models of the frame engine that nobody has called for a while.
 
 Scheduled every 60 s when ``OP_MODEL_IDLE_UNLOAD_S`` is above 0, and at the sequencer's interval on a home
 footprint (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
-them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
+them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
 
@@ -10,7 +10,7 @@ A model that any project's active region profile names as its detector is never 
 both a base model and a region detector); a stored profile that no longer decodes stops the pass, as it stops a
 model delete.
 
-``OP_MODEL_PRELOAD`` unset means Triton loaded its stock list, which this process cannot tell from the
+``OP_MODEL_PRELOAD`` unset means the frame engine loaded its stock list, which this process cannot tell from the
 models a footprint left out: the pass refuses to guess and does nothing, loudly.
 
 On the home footprints the same tick first runs the home GPU sequencer
@@ -33,7 +33,7 @@ from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
     active_region_profiles,
 )
-from src.services.models import idle_unload as rules
+from src.services.models import idle_unload as rules, residency
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_unload_guard import region_detector_models
 from src.services.periodic import home_sequencer
@@ -43,8 +43,8 @@ from src.services.periodic.runner import tick_lock
 logger = get_logger(__name__)
 
 
-class _Triton:
-    """Triton's repository index, statistics and model control as the pass asks for them."""
+class _ModelServer:
+    """The frame engine's repository index, statistics and model control as the pass asks for them."""
 
     def __init__(self) -> None:
         self._control = ModelControlService()
@@ -96,10 +96,13 @@ async def tick() -> dict[str, Any]:
     if idle_s == 0 and not sequencer:
         return {'skipped': 'idle unload is off'}
     preloaded = model_residency.preloaded_models()
-    triton = _Triton()
+    frame_engine = _ModelServer()
     result: dict[str, Any] = {}
     if sequencer:
-        served = await home_sequencer.serve(triton, preloaded=preloaded)
+        # a model turned off is not put back when a claim gives the card up
+        served = await home_sequencer.serve(
+            frame_engine, preloaded=preloaded - await residency.turned_off()
+        )
         result['sequencer'] = served
         if served.get('claims') or served.get('skipped'):
             return result  # a claim holds the card (or the lock): the idle clock waits
@@ -114,7 +117,7 @@ async def tick() -> dict[str, Any]:
         if not held:
             return {**result, 'skipped': 'busy'}
         report = await rules.run_pass(
-            triton,
+            frame_engine,
             _DatabaseMarkers(),
             preloaded=preloaded,
             idle_s=idle_s,

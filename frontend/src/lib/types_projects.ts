@@ -30,7 +30,7 @@ export interface ProjectOrigin {
 export interface EncoderMismatchSpace {
   target: 'item' | 'box';
   space_key: string;
-  /** The Triton image model the space's vectors came from; `null` when none is recorded. */
+  /** The frame engine image model the space's vectors came from; `null` when none is recorded. */
   registered_model: string | null;
   /** The model this deployment's encoder makes them with. */
   encoder_model: string;

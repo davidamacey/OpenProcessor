@@ -253,7 +253,7 @@ def _engine_photo(
 ) -> tuple[Any, Any, PhotoFile, list[str]]:
     """``(service, opensearch, engine, file, input names)``: the engine stage on, one photo file
     under the front's root, and the names of the inputs of every engine call."""
-    svc, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
     data = register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
     names: list[str] = []
     answer = engine.infer

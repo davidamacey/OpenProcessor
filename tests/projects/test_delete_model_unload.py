@@ -28,7 +28,7 @@ def _env(tmp_path, monkeypatch):
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
-    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path / 'triton_models'))
+    monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path / 'served_models'))
     curation_mod.base_curation_config.cache_clear()
     set_project_registry(None)
     yield
@@ -37,7 +37,7 @@ def _env(tmp_path, monkeypatch):
 
 
 def _write_promote_json(tmp_path, model_name: str, *, project: str, shared: bool) -> None:
-    (tmp_path / 'triton_models' / model_name).mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'served_models' / model_name).mkdir(parents=True, exist_ok=True)
     promoted_seed.stage(
         model_name, project=project, shared=shared, origin='uploaded' if shared else 'trained'
     )
@@ -82,15 +82,15 @@ def test_real_delete_unloads_owned_promoted_model(tmp_path, monkeypatch) -> None
     """force=True bypasses the in_use block (already covered by
     test_delete_shared_model_in_use.py); this proves the finish step
     actually calls the unload primitive for the owned model, never a
-    real Triton call."""
+    real model call."""
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=True)
 
     unload_calls: list[str] = []
 
-    async def _fake_unload(triton_name: str, *, promoter=None):
-        unload_calls.append(triton_name)
+    async def _fake_unload(served_name: str, *, promoter=None):
+        unload_calls.append(served_name)
         return model_promote.UnloadResult(
-            triton_name=triton_name, triton_unloaded=True, directory_removed=True
+            served_name=served_name, frame_engine_unloaded=True, directory_removed=True
         )
 
     # _unload_owned_models does `from ...model_promote import
@@ -127,10 +127,10 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
 
     unload_calls: list[str] = []
 
-    async def _fake_unload(triton_name: str, *, promoter=None):
-        unload_calls.append(triton_name)
+    async def _fake_unload(served_name: str, *, promoter=None):
+        unload_calls.append(served_name)
         return model_promote.UnloadResult(
-            triton_name=triton_name, triton_unloaded=True, directory_removed=True
+            served_name=served_name, frame_engine_unloaded=True, directory_removed=True
         )
 
     monkeypatch.setattr(model_promote, 'unload_promoted_model', AsyncMock(side_effect=_fake_unload))

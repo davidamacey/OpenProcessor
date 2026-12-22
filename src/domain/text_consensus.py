@@ -1,6 +1,6 @@
 """The reader consensus of a region's text: which of the VLM's and the OCR reader's readings wins.
 
-Pure rules with no Triton and no database. The region-text worker calls
+Pure rules with no frame engine and no database. The region-text worker calls
 :func:`resolve_region_text` while it writes a box; the fold calls it again, through the closure
 ``src.services.record.context`` builds, over the readings stored in ``box_texts`` (15a Q12). A
 reading's validity rules are an input: anything with an ``invalid_reason`` method (the
@@ -114,14 +114,14 @@ def agreement_of_choice(choice: str | None) -> str | None:
     return _AGREEMENT_OF_CHOICE.get(choice) if choice else None
 
 
-# The reader name stored for a VLM reading (an OCR reading stores its Triton model name).
+# The reader name stored for a VLM reading (an OCR reading stores its served model name).
 VLM_READER = 'vlm'
 VOTE_READER = 'vote'
 
 
 @dataclass(frozen=True)
 class Reader:
-    """Which model read a box's text: a Triton model name (or ``vlm``) and its version."""
+    """Which model read a box's text: a served model name (or ``vlm``) and its version."""
 
     name: str
     version: str

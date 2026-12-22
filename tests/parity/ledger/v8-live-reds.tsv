@@ -1,0 +1,2 @@
+# Lane v8-live-reds: a test this lane added takes the frame engine name of the rename.
+tests/curation/test_servable_issues_probe.py::test_an_engine_that_cannot_list_its_models_is_triton_unreachable	python: tests/curation/test_servable_issues_probe.py::test_an_engine_that_cannot_list_its_models_is_frame_engine_unreachable

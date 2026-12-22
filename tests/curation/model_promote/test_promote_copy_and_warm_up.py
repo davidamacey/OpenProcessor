@@ -40,8 +40,8 @@ async def test_promote_does_not_rmtree_before_copy(
     the copy, gated only on `overwrite`. A successful promote over an
     existing model must never delete anything — old version 1 must survive
     untouched and a new version 2 must appear alongside it."""
-    triton_name = 'op_smoke_v1'
-    model_dir = scratch_models_dir / triton_name
+    served_name = 'op_smoke_v1'
+    model_dir = scratch_models_dir / served_name
     v1 = model_dir / '1'
     v1.mkdir(parents=True)
     (v1 / 'model.onnx').write_bytes(b'ORIGINAL-V1-WEIGHTS')
@@ -65,7 +65,7 @@ async def test_promote_does_not_rmtree_before_copy(
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
         status=fake_status,
-        triton_name=triton_name,
+        served_name=served_name,
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
@@ -96,7 +96,7 @@ async def test_promote_fresh_model_uses_version_1(
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
         status=fake_status,
-        triton_name='op_smoke_v1',
+        served_name='op_smoke_v1',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
@@ -116,7 +116,7 @@ async def test_promote_result_flags_cold_start(
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
         status=fake_status,
-        triton_name='op_smoke_cold_start',
+        served_name='op_smoke_cold_start',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
@@ -134,7 +134,7 @@ async def test_promote_warm_up_runs_batch_1_and_max_batch_after_the_load_and_cle
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
         status=fake_status,
-        triton_name='op_warm_up_ok',
+        served_name='op_warm_up_ok',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
@@ -158,12 +158,12 @@ async def test_promote_warm_up_failure_keeps_the_cold_flag_and_does_not_fail_the
     promoter = _promoter(scratch_models_dir)
     result = await promoter.promote(
         status=fake_status,
-        triton_name='op_warm_up_bad',
+        served_name='op_warm_up_bad',
         recorder=FakeRecorder(CLASS_MAP),
         native_converter=FakeConverter(),
         engine_builder=FakeEngines(),
     )
-    assert result.triton_loaded is True
+    assert result.frame_engine_loaded is True
     assert result.cold_start_expected_on_first_inference is True
 
 
@@ -182,7 +182,7 @@ async def test_promote_without_overwrite_still_conflicts(
     with pytest.raises(ModelNameConflictError):
         await promoter.promote(
             status=fake_status,
-            triton_name='op_smoke_v1',
+            served_name='op_smoke_v1',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),
@@ -211,7 +211,7 @@ async def test_promote_refuses_a_raw_one_to_many_head(
     with pytest.raises(PromoteError, match=r'\[84, -1\]') as err:
         await _promoter(scratch_models_dir).promote(
             status=fake_status,
-            triton_name='raw_head_v1',
+            served_name='raw_head_v1',
             recorder=FakeRecorder(CLASS_MAP),
             native_converter=FakeConverter(),
             engine_builder=FakeEngines(),

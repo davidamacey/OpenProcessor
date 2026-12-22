@@ -15,6 +15,7 @@ CapabilityReason = Literal[
     'footprint_off',
     'gpu_too_small',
     'model_not_built',
+    'model_turned_off',
     'endpoint_not_configured',
 ]
 CapabilityFeatureName = Literal[
@@ -34,7 +35,7 @@ CapabilityFeatureName = Literal[
 
 
 class CapabilityGpu(LibraryResponse):
-    """The card Triton serves from, as the GPU worker recorded it."""
+    """The card the frame engine serves from, as the GPU worker recorded it."""
 
     model_config = example(
         name='NVIDIA GeForce RTX 3050 Ti Laptop GPU',
@@ -88,7 +89,7 @@ class SystemCapabilities(LibraryResponse):
         'is not managed (every tier counts as installed).'
     )
     gpu: CapabilityGpu | None = Field(
-        description='The card Triton serves from; null when no GPU worker has recorded one.'
+        description='The card the frame engine serves from; null when no GPU worker has recorded one.'
     )
     features: list[CapabilityFeature] = Field(description='One row per feature, in a fixed order.')
 

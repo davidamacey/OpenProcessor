@@ -112,8 +112,8 @@ def bind_scope(conn: Any, kind: str, project: uuid.UUID | None = None) -> None:
 def make_model_version(conn: Any, key: str = 'pe_core', version: int = 1) -> uuid.UUID:
     return conn.execute(
         'INSERT INTO embedding_model_versions (model_key, version, modalities, native_dim, distance, '
-        'input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, triton_image_model, '
-        "triton_text_model, licence, status, created_by) VALUES (%s, %s, ARRAY['image', 'text'], "
+        'input_spec, input_spec_sha256, weights_ref, weights_sha256, precision, image_model, '
+        "text_model, licence, status, created_by) VALUES (%s, %s, ARRAY['image', 'text'], "
         "1024, 'cosine', '{}', 'sha', 'hf:x@y', 'w', 'fp16', 'img', 'txt', 'apache-2.0', "
         "'available', 'test') RETURNING id",
         (key, version),

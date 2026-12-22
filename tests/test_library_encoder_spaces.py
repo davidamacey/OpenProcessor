@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.db.repos import embedding_spaces as spaces_repo
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.embedding_spaces.catalog import load_catalog
@@ -82,7 +82,7 @@ def _spaces(created: list[spaces_repo.NewSpace]) -> dict[Target, str]:
 def test_a_library_under_mobileclip_registers_mobileclip_frame_item_and_box_spaces(
     created: list[spaces_repo.NewSpace], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     _create('library')
     spaces = _spaces(created)
     assert spaces[Target.FRAME] == spaces[Target.ITEM] == spaces[Target.BOX]
@@ -93,7 +93,7 @@ def test_a_library_under_mobileclip_registers_mobileclip_frame_item_and_box_spac
 def test_a_workspace_under_mobileclip_stays_pe(
     created: list[spaces_repo.NewSpace], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     _create('workspace')
     spaces = _spaces(created)
     assert spaces[Target.FRAME] == 'pe_core_l14_336_v1'
@@ -104,7 +104,7 @@ def test_a_workspace_under_mobileclip_stays_pe(
 def test_a_library_and_a_workspace_under_pe_are_both_pe(
     created: list[spaces_repo.NewSpace], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
     _create('library')
     library = _spaces(created)
     created.clear()
@@ -118,7 +118,7 @@ def test_a_library_and_a_workspace_under_pe_are_both_pe(
 def test_a_catalogue_without_the_encoders_version_refuses_the_create(
     created: list[spaces_repo.NewSpace], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     monkeypatch.setattr(store.spaces_repo, 'list_model_versions', lambda _s: [])
     with pytest.raises(EmbeddingSpaceError, match='run the catalog sync'):
         _create('library')

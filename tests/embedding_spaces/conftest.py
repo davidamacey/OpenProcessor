@@ -16,7 +16,7 @@ def catalog(pg):
 
 
 @pytest.fixture(autouse=True)
-def triton_serves_every_shipped_model(monkeypatch: pytest.MonkeyPatch) -> None:
+def frame_engine_serves_every_shipped_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """The server answers READY for each shipped model: registering a space asks it first."""
 
     async def index(_self: object) -> list[dict[str, str]]:

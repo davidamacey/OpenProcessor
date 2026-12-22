@@ -147,9 +147,9 @@ def objects_world(
     the same under both."""
     from _video_object_world import object_world
 
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', request.param)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', request.param)
     return object_world(pg, f'vobj-{request.param}')
 
 

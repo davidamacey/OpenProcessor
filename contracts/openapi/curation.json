@@ -8149,8 +8149,8 @@
             "title": "Rank Metric",
             "type": "string"
           },
-          "triton_model": {
-            "title": "Triton Model",
+          "served_model": {
+            "title": "Served Model",
             "type": "string"
           }
         },
@@ -8167,7 +8167,7 @@
           "op_iou",
           "rank_metric",
           "default_backend",
-          "triton_model",
+          "served_model",
           "context_class_ids",
           "context_class_names",
           "baselines_path"
@@ -8556,6 +8556,17 @@
             "title": "Name",
             "type": "string"
           },
+          "served_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served Model"
+          },
           "training_data": {
             "anyOf": [
               {
@@ -8566,17 +8577,6 @@
               }
             ],
             "title": "Training Data"
-          },
-          "triton_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Triton Model"
           },
           "weights": {
             "anyOf": [
@@ -12174,6 +12174,7 @@
                   "footprint_off",
                   "gpu_too_small",
                   "model_not_built",
+                  "model_turned_off",
                   "endpoint_not_configured"
                 ],
                 "type": "string"
@@ -12203,7 +12204,7 @@
       },
       "CapabilityGpu": {
         "additionalProperties": false,
-        "description": "The card Triton serves from, as the GPU worker recorded it.",
+        "description": "The card the frame engine serves from, as the GPU worker recorded it.",
         "examples": [
           {
             "budget_mib": 3277,
@@ -16874,6 +16875,7 @@
               "target_not_empty",
               "preview_stale",
               "in_use",
+              "model_disabled",
               "processing_invalid",
               "too_many_stage_sets",
               "model_manifest_unreadable",
@@ -17445,7 +17447,7 @@
             "anyOf": [
               {
                 "items": {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ResidentModel"
                 },
                 "type": "array"
               },
@@ -19379,12 +19381,7 @@
             "title": "Name",
             "type": "string"
           },
-          "source": {
-            "const": "custom",
-            "title": "Source",
-            "type": "string"
-          },
-          "triton_model": {
+          "served_model": {
             "anyOf": [
               {
                 "type": "string"
@@ -19393,7 +19390,12 @@
                 "type": "null"
               }
             ],
-            "title": "Triton Model"
+            "title": "Served Model"
+          },
+          "source": {
+            "const": "custom",
+            "title": "Source",
+            "type": "string"
           },
           "weights": {
             "anyOf": [
@@ -21581,7 +21583,7 @@
         "type": "object"
       },
       "DetectorUnavailableResponse": {
-        "description": "503: no ingest detector (or no label list) is configured, the ingest\nconfiguration is invalid, or Triton cannot be asked.",
+        "description": "503: no ingest detector (or no label list) is configured, the ingest\nconfiguration is invalid, or the frame engine cannot be asked.",
         "properties": {
           "detail": {
             "$ref": "#/components/schemas/DetectorUnavailableDetail"
@@ -23543,7 +23545,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Triton image model the space's vectors came from.",
+            "description": "The frame engine image model the space's vectors came from.",
             "title": "Registered Model"
           },
           "space_key": {
@@ -29025,6 +29027,11 @@
             "title": "Api Version",
             "type": "string"
           },
+          "frame_engine": {
+            "additionalProperties": true,
+            "title": "Frame Engine",
+            "type": "object"
+          },
           "mlflow_public_url": {
             "anyOf": [
               {
@@ -29045,11 +29052,6 @@
             "title": "Status",
             "type": "string"
           },
-          "triton": {
-            "additionalProperties": true,
-            "title": "Triton",
-            "type": "object"
-          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -29062,7 +29064,7 @@
         },
         "required": [
           "status",
-          "triton",
+          "frame_engine",
           "vlm",
           "version",
           "api_version"
@@ -30005,6 +30007,11 @@
       "HealthResponse": {
         "description": "Scoped ``{prefix}/health``. Project-bound keys: ``project``,\n``registry``, ``region_profile``; the rest are\ndeployment facts (also on the global ``/health``). See\n``src/routers/curation/health.py``.",
         "properties": {
+          "frame_engine": {
+            "additionalProperties": true,
+            "title": "Frame Engine",
+            "type": "object"
+          },
           "mlflow_public_url": {
             "anyOf": [
               {
@@ -30047,11 +30054,6 @@
             "title": "Status",
             "type": "string"
           },
-          "triton": {
-            "additionalProperties": true,
-            "title": "Triton",
-            "type": "object"
-          },
           "vlm": {
             "additionalProperties": true,
             "title": "Vlm",
@@ -30061,7 +30063,7 @@
         "required": [
           "status",
           "project",
-          "triton",
+          "frame_engine",
           "vlm",
           "registry",
           "region_profile"
@@ -39501,7 +39503,7 @@
             "type": "boolean"
           },
           "plate_text_available": {
-            "description": "Whether plates can be read here: the plate detector is installed and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `plate_text_unavailable`).",
+            "description": "Whether plates can be read here: the plate detector is installed and on, and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `plate_text_unavailable`).",
             "title": "Plate Text Available",
             "type": "boolean"
           },
@@ -39528,6 +39530,7 @@
               {
                 "enum": [
                   "model_not_built",
+                  "model_turned_off",
                   "footprint_off",
                   "gpu_too_small",
                   "tier_off",
@@ -42745,7 +42748,7 @@
             ],
             "title": "Promoted At"
           },
-          "triton_model_name": {
+          "served_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -42754,7 +42757,7 @@
                 "type": "null"
               }
             ],
-            "title": "Triton Model Name"
+            "title": "Served Name"
           }
         },
         "title": "ManifestPromotion",
@@ -46867,6 +46870,29 @@
         "title": "ModelRevisionConflictDetail",
         "type": "object"
       },
+      "ModelSettings": {
+        "additionalProperties": false,
+        "description": "Which models are turned off (``GET /models/catalog`` names them).",
+        "properties": {
+          "turned_off": {
+            "default": [
+              "plate_detector",
+              "plate_reader"
+            ],
+            "description": "The models that are off. Work that needs one is not offered.",
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Turned Off",
+            "type": "array"
+          }
+        },
+        "title": "ModelSettings",
+        "type": "object"
+      },
       "ModelSharingConflictResponse": {
         "description": "409: another project still uses the model, or a stale ``expected_revision``.",
         "properties": {
@@ -47001,7 +47027,7 @@
       },
       "ModelStatusEntry": {
         "additionalProperties": true,
-        "description": "A Triton model, the segmenter or a VLM endpoint.\n\nThe fields after ``unloadable`` belong to one kind only; the route sets\n``response_model_exclude_unset`` so a row never gains a key it did not have.\n``extra='allow'`` keeps any key a producer adds that is not listed here.",
+        "description": "A served model, the segmenter or a VLM endpoint.\n\nThe fields after ``unloadable`` belong to one kind only; the route sets\n``response_model_exclude_unset`` so a row never gains a key it did not have.\n``extra='allow'`` keeps any key a producer adds that is not listed here.",
         "properties": {
           "accuracy": {
             "anyOf": [
@@ -57215,7 +57241,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/PlateTextWord"
             },
-            "description": "By the reason id of `plate_text_unavailable_reason` (`model_not_built`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
+            "description": "By the reason id of `plate_text_unavailable_reason` (`model_not_built`, `model_turned_off`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
             "title": "Unavailable",
             "type": "object"
           }
@@ -62936,6 +62962,10 @@
               }
             ]
           },
+          "served_name": {
+            "title": "Served Name",
+            "type": "string"
+          },
           "started_at": {
             "anyOf": [
               {
@@ -62960,10 +62990,6 @@
             "title": "Status",
             "type": "string"
           },
-          "triton_name": {
-            "title": "Triton Name",
-            "type": "string"
-          },
           "updated_at": {
             "anyOf": [
               {
@@ -62979,7 +63005,7 @@
         "required": [
           "promote_id",
           "job_id",
-          "triton_name",
+          "served_name",
           "status"
         ],
         "title": "PromoteJobStatus",
@@ -63004,7 +63030,7 @@
           },
           "max_batch_size": {
             "default": 8,
-            "description": "Triton dynamic-batch upper bound. Must match what the ONNX export was done with (default 8).",
+            "description": "Frame engine dynamic-batch upper bound. Must match what the ONNX export was done with (default 8).",
             "maximum": 64.0,
             "minimum": 1.0,
             "title": "Max Batch Size",
@@ -63012,20 +63038,20 @@
           },
           "overwrite": {
             "default": false,
-            "description": "If a Triton model with this name exists, delete it first.",
+            "description": "If a served model with this name exists, delete it first.",
             "title": "Overwrite",
             "type": "boolean"
           },
-          "triton_name": {
-            "description": "Desired Triton model name (lowercase letters, digits, underscore, hyphen). The model is served as `<project>__<triton_name>` (no prefix for `default`); the final name is returned as `triton_name` in the promote result and job status.",
+          "served_name": {
+            "description": "Desired served model name (lowercase letters, digits, underscore, hyphen). The model is served as `<project>__<served_name>` (no prefix for `default`); the final name is returned as `served_name` in the promote result and job status.",
             "maxLength": 64,
             "minLength": 1,
-            "title": "Triton Name",
+            "title": "Served Name",
             "type": "string"
           }
         },
         "required": [
-          "triton_name"
+          "served_name"
         ],
         "title": "PromoteRequest",
         "type": "object"
@@ -63062,6 +63088,10 @@
             "title": "Force Used",
             "type": "boolean"
           },
+          "frame_engine_loaded": {
+            "title": "Frame Engine Loaded",
+            "type": "boolean"
+          },
           "gate_report": {
             "anyOf": [
               {
@@ -63091,22 +63121,18 @@
             "title": "Onnx Path",
             "type": "string"
           },
-          "triton_loaded": {
-            "title": "Triton Loaded",
-            "type": "boolean"
-          },
-          "triton_name": {
-            "title": "Triton Name",
+          "served_name": {
+            "title": "Served Name",
             "type": "string"
           }
         },
         "required": [
           "job_id",
-          "triton_name",
+          "served_name",
           "onnx_path",
           "config_path",
           "labels_path",
-          "triton_loaded"
+          "frame_engine_loaded"
         ],
         "title": "PromoteResponse",
         "type": "object"
@@ -65610,7 +65636,7 @@
         "type": "object"
       },
       "RegionDependencyStatusResponse": {
-        "description": "One Triton model the active region profile depends on (V-1).",
+        "description": "One served model the active region profile depends on (V-1).",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -71896,6 +71922,69 @@
           "data"
         ],
         "title": "ResetLine",
+        "type": "object"
+      },
+      "ResidentModel": {
+        "description": "One model the engine holds loaded, on a ``model_memory_full`` refusal.",
+        "properties": {
+          "evictable": {
+            "description": "Whether the refused call could have taken it off the card.",
+            "title": "Evictable",
+            "type": "boolean"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_callers_list",
+                  "in_use"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it could not: a model of the refused call itself, or one used (or loaded) moments ago.",
+            "title": "Held By"
+          },
+          "mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "MiB the engine reports for the model on the card; null when it does not say.",
+            "title": "Mib"
+          },
+          "model_set": {
+            "enum": [
+              "library_ingest",
+              "box_vectors",
+              "plates",
+              "poses",
+              "other_family",
+              "detectors"
+            ],
+            "title": "Model Set",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mib",
+          "model_set",
+          "evictable",
+          "held_by"
+        ],
+        "title": "ResidentModel",
         "type": "object"
       },
       "ResolveNewClassCreate": {
@@ -78239,6 +78328,9 @@
           "exports": {
             "$ref": "#/components/schemas/ExportSettings"
           },
+          "models": {
+            "$ref": "#/components/schemas/ModelSettings"
+          },
           "options": {
             "$ref": "#/components/schemas/ServerSettingsOptions"
           },
@@ -78278,6 +78370,7 @@
           "phones",
           "videos",
           "exports",
+          "models",
           "sections",
           "settings",
           "options"
@@ -78363,6 +78456,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/ExportSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "models": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelSettings"
               },
               {
                 "type": "null"
@@ -85314,7 +85417,7 @@
                 "type": "null"
               }
             ],
-            "description": "The card Triton serves from; null when no GPU worker has recorded one."
+            "description": "The card the frame engine serves from; null when no GPU worker has recorded one."
           },
           "tiers": {
             "anyOf": [
@@ -88723,7 +88826,7 @@
             "title": "State",
             "type": "string"
           },
-          "suggested_triton_name": {
+          "suggested_served_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -88732,7 +88835,7 @@
                 "type": "null"
               }
             ],
-            "title": "Suggested Triton Name"
+            "title": "Suggested Served Name"
           },
           "total_epochs": {
             "anyOf": [
@@ -90241,13 +90344,13 @@
             "title": "Forced",
             "type": "boolean"
           },
-          "triton_name": {
-            "title": "Triton Name",
-            "type": "string"
-          },
-          "triton_unloaded": {
-            "title": "Triton Unloaded",
+          "frame_engine_unloaded": {
+            "title": "Frame Engine Unloaded",
             "type": "boolean"
+          },
+          "served_name": {
+            "title": "Served Name",
+            "type": "string"
           },
           "warning": {
             "anyOf": [
@@ -90262,8 +90365,8 @@
           }
         },
         "required": [
-          "triton_name",
-          "triton_unloaded",
+          "served_name",
+          "frame_engine_unloaded",
           "directory_removed",
           "forced"
         ],
@@ -90816,7 +90919,7 @@
               "detector_model_not_shared",
               "detector_model_other_project",
               "detector_model_classes_unmapped",
-              "triton_unreachable",
+              "frame_engine_unreachable",
               "no_candidate_source",
               "segmenter_prompt_empty",
               "segmenter_prompt_too_long",
@@ -100171,7 +100274,7 @@
         ]
       },
       "patch": {
-        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account or password sign-in turned off with no single sign-on\nprovider that answers its discovery document, naming the field; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
+        "description": "Change the fields sent of the sections named: a field left out keeps its stored value, `null` clears it, and\nthe merged section is validated whole. 409 `revision_conflict` when `expected_revision` is not the stored\nrevision; 422 for a value outside its bounds, a half-set account, password sign-in turned off with no single sign-on\nprovider that answers its discovery document or a model name the catalog does not list, naming the field; 409 `in_use`\nfor a model that cannot be turned off; 500\n`server_settings_unreadable` while a stored section does not validate and the change leaves it so.",
         "operationId": "patch_server_settings_curation_admin_settings_patch",
         "requestBody": {
           "content": {
@@ -103166,7 +103269,7 @@
     },
     "/curation/health": {
       "get": {
-        "description": "Deployment health: Triton, VLM, versions; ``down`` when the database does not answer.",
+        "description": "Deployment health: the frame engine, VLM, versions; ``down`` when the database does not answer.",
         "operationId": "global_health_curation_health_get",
         "responses": {
           "200": {
@@ -116466,7 +116569,7 @@
     },
     "/curation/projects/{project}/health": {
       "get": {
-        "description": "Aggregated health for the bound project: Triton + VLM + the project's registry,\nand the database as the floor of ``status``. See the\nmodule docstring for which keys are project-bound.",
+        "description": "Aggregated health for the bound project: the frame engine + VLM + the project's registry,\nand the database as the floor of ``status``. See the\nmodule docstring for which keys are project-bound.",
         "operationId": "curation_health_curation_projects__project__health_get",
         "parameters": [
           {
@@ -118632,7 +118735,7 @@
     },
     "/curation/projects/{project}/ingest/batch": {
       "post": {
-        "description": "Ingest a batch of images from paths already reachable inside the container.\n\nEvery item shares its ``source`` tag independently; a per-item read\nfailure is reported as a ``failed`` result rather than aborting the\nwhole batch. To ingest an already-labeled dataset, use\n``POST /datasets/imports``.\n\nThe whole-image detector inference is issued in batched Triton calls\n(one per ``DetectionProfile.batch_limit`` chunk), so a larger batch\nis materially faster than the same images posted one at a time.",
+        "description": "Ingest a batch of images from paths already reachable inside the container.\n\nEvery item shares its ``source`` tag independently; a per-item read\nfailure is reported as a ``failed`` result rather than aborting the\nwhole batch. To ingest an already-labeled dataset, use\n``POST /datasets/imports``.\n\nThe whole-image detector inference is issued in batched model calls\n(one per ``DetectionProfile.batch_limit`` chunk), so a larger batch\nis materially faster than the same images posted one at a time.",
         "operationId": "curation_ingest_batch_curation_projects__project__ingest_batch_post",
         "parameters": [
           {
@@ -119463,7 +119566,7 @@
     },
     "/curation/projects/{project}/ingest/region_drain": {
       "get": {
-        "description": "Region-detection worklog: how many items are still waiting for the\ndetection worker.\n\nUsed by an ingest walker to decide when the asynchronous\ndetect-then-verify chain has caught up after a folder finishes, before\ntriggering ``/curation/pipeline/auto_label``. The walker polls this\nendpoint every ``region_drain.poll_interval_s`` (``GET /ingest/config``)\nand proceeds once ``drained`` is true -- computed server-side\nnow, not invented client-side from ``total_unfinished == 0``.\n\nReturns:\n* ``pending_detection``    — items the detection worker hasn't reached\n                              yet (region status == 'pending_detection').\n* ``pending_verification`` — items where the detector found a\n                              candidate and the verify step is queued.\n* ``total_unfinished``     — sum of the two; what a legacy walker polled.\n* ``drained``              — true once ``total_unfinished`` has read 0\n                              for ``region_drain.stable_polls`` consecutive\n                              polls of this endpoint.\n* ``stable_for_s``         — seconds since the last non-zero reading.\n* ``observed_at``          — this poll's timestamp.\n* ``region_dependencies``  — (V-1) the active region profile's Triton\n                              model(s) (detector/segmenter) and\n                              whether each is READY right now; empty\n                              when no region profile is configured.\n* ``stall_reason``         — a human-readable line when items are\n                              pending AND a dependency is down; null\n                              otherwise (nothing pending, or the\n                              worker just hasn't caught up yet).\n\nRe-ingested data can never carry the retired ``'pending'`` /\n``'pending_verify'`` short names, so there is no legacy rollup.",
+        "description": "Region-detection worklog: how many items are still waiting for the\ndetection worker.\n\nUsed by an ingest walker to decide when the asynchronous\ndetect-then-verify chain has caught up after a folder finishes, before\ntriggering ``/curation/pipeline/auto_label``. The walker polls this\nendpoint every ``region_drain.poll_interval_s`` (``GET /ingest/config``)\nand proceeds once ``drained`` is true -- computed server-side\nnow, not invented client-side from ``total_unfinished == 0``.\n\nReturns:\n* ``pending_detection``    — items the detection worker hasn't reached\n                              yet (region status == 'pending_detection').\n* ``pending_verification`` — items where the detector found a\n                              candidate and the verify step is queued.\n* ``total_unfinished``     — sum of the two; what a legacy walker polled.\n* ``drained``              — true once ``total_unfinished`` has read 0\n                              for ``region_drain.stable_polls`` consecutive\n                              polls of this endpoint.\n* ``stable_for_s``         — seconds since the last non-zero reading.\n* ``observed_at``          — this poll's timestamp.\n* ``region_dependencies``  — (V-1) the active region profile's served\n                              model(s) (detector/segmenter) and\n                              whether each is READY right now; empty\n                              when no region profile is configured.\n* ``stall_reason``         — a human-readable line when items are\n                              pending AND a dependency is down; null\n                              otherwise (nothing pending, or the\n                              worker just hasn't caught up yet).\n\nRe-ingested data can never carry the retired ``'pending'`` /\n``'pending_verify'`` short names, so there is no legacy rollup.",
         "operationId": "ingest_region_drain_curation_projects__project__ingest_region_drain_get",
         "parameters": [
           {
@@ -153338,7 +153441,7 @@
     },
     "/curation/projects/{project}/models/status": {
       "get": {
-        "description": "Status + usage stats for the models that drive the curation labeling pipeline.\n\nReturns a single ``{\"models\": [...]}`` object describing each Triton model\nthe labeler depends on, plus the external VLM and segmenter services.\nEach entry carries enough metadata for the labeler ``/models`` page to\nrender a self-explanatory card without requiring access to\nTriton/Prometheus directly. Every Triton entry also carries\n``project``, ``shared`` and ``class_mapping`` (§5.5: its classes\nmatched by name onto this project's registry).",
+        "description": "Status + usage stats for the models that drive the curation labeling pipeline.\n\nReturns a single ``{\"models\": [...]}`` object describing each served model\nthe labeler depends on, plus the external VLM and segmenter services.\nEach entry carries enough metadata for the labeler ``/models`` page to\nrender a self-explanatory card without requiring access to\nthe frame engine/Prometheus directly. Every frame engine entry also carries\n``project``, ``shared`` and ``class_mapping`` (§5.5: its classes\nmatched by name onto this project's registry).",
         "operationId": "models_status_curation_projects__project__models_status_get",
         "parameters": [
           {
@@ -153393,7 +153496,7 @@
     },
     "/curation/projects/{project}/models/{model_name}": {
       "delete": {
-        "description": "Unload ``model_name`` from Triton and delete its model repo directory.\n\nGuardrails:\n- External-service entries (the segmenter, the VLM) are rejected\n  unconditionally: there is no Triton repository entry to unload, and\n  treating their name as one would just surface a confusing Triton\n  404.\n- Region-detector + OCR models (per the active ``DetectionProfile``)\n  can **never** be unloaded here, even with ``force=true`` — 403\n  unconditionally.\n- Other core pipeline models (CLIP image encoder, face\n  detect/recognition) need ``force=true`` — without it, 409 with a\n  loud explanation. Unloading any of them breaks live serving until\n  something else is loaded.\n- The model this project's own ingest policy runs as its detector is a\n  409 ``detector_in_use`` without ``force=true``: deleting it makes every\n  later ingest fail until another detector is set.",
+        "description": "Unload ``model_name`` from the frame engine and delete its model repo directory.\n\nGuardrails:\n- External-service entries (the segmenter, the VLM) are rejected\n  unconditionally: there is no model repository entry to unload, and\n  treating their name as one would just surface a confusing frame engine\n  404.\n- Region-detector + OCR models (per the active ``DetectionProfile``)\n  can **never** be unloaded here, even with ``force=true`` — 403\n  unconditionally.\n- Other core pipeline models (CLIP image encoder, face\n  detect/recognition) need ``force=true`` — without it, 409 with a\n  loud explanation. Unloading any of them breaks live serving until\n  something else is loaded.\n- The model this project's own ingest policy runs as its detector is a\n  409 ``detector_in_use`` without ``force=true``: deleting it makes every\n  later ingest fail until another detector is set.",
         "operationId": "unload_model_curation_projects__project__models__model_name__delete",
         "parameters": [
           {
@@ -172422,7 +172525,7 @@
     },
     "/curation/projects/{project}/train/reload_promoted": {
       "post": {
-        "description": "Re-``/load`` every promoted model Triton doesn't report READY.\n\nTriton in explicit-control mode only loads its ``--load-model`` list\nat startup, so a bare Triton restart (``make restart-triton``, or any\n``docker compose restart``/recreate of the Triton service) silently\nstrands every previously-promoted model at UNAVAILABLE until someone\nPOSTs ``/load`` again. The API already runs this once at its own\nstartup and on its periodic reconcile tick (see ``src/app/lifespan.py``); this\nroute lets an operator trigger it on demand right after bouncing\nTriton, without needing a full API restart. ``make reload-promoted``\ncalls this.\n\nA model that's been through ``DELETE {api_prefix}/models/{name}`` is\nnever resurrected here -- that route removes the whole model\ndirectory, which ends its live promotion, and the scan only reloads\nlive promotions.",
+        "description": "Re-``/load`` every promoted model the frame engine doesn't report READY.\n\nThe frame engine in explicit-control mode only loads its ``--load-model`` list\nat startup, so a bare frame engine restart (``make restart frame-engine``, or any\n``docker compose restart``/recreate of the frame engine service) silently\nstrands every previously-promoted model at UNAVAILABLE until someone\nPOSTs ``/load`` again. The API already runs this once at its own\nstartup and on its periodic reconcile tick (see ``src/app/lifespan.py``); this\nroute lets an operator trigger it on demand right after bouncing\nthe frame engine, without needing a full API restart. ``make reload-promoted``\ncalls this.\n\nA model that's been through ``DELETE {api_prefix}/models/{name}`` is\nnever resurrected here -- that route removes the whole model\ndirectory, which ends its live promotion, and the scan only reloads\nlive promotions.",
         "operationId": "reload_promoted_curation_projects__project__train_reload_promoted_post",
         "parameters": [
           {

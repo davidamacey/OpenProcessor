@@ -19,8 +19,8 @@ from src.core.db_session import install_database_error_handlers
 from src.core.error_handlers import (
     engine_unavailable_response,
     faces_disabled_response,
-    triton_deadline_response,
-    triton_unavailable_response,
+    frame_engine_deadline_response,
+    frame_engine_unavailable_response,
     upstream_unavailable_response,
     wire_id_not_found_response,
 )
@@ -58,7 +58,7 @@ from src.routers.curation._mounting import mount_all_curation_routers
 from src.routers.internal.ingest import router as internal_ingest_router
 from src.routers.internal.phone import router as internal_phone_router
 from src.routers.jobs import router as jobs_router
-from src.utils.retry import RetryExhaustedError, TritonDeadlineError
+from src.utils.retry import FrameEngineDeadlineError, RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -203,8 +203,8 @@ def create_app() -> FastAPI:
 
         return response
 
-    application.exception_handler(RetryExhaustedError)(triton_unavailable_response)
-    application.exception_handler(TritonDeadlineError)(triton_deadline_response)
+    application.exception_handler(RetryExhaustedError)(frame_engine_unavailable_response)
+    application.exception_handler(FrameEngineDeadlineError)(frame_engine_deadline_response)
     application.exception_handler(UpstreamError)(upstream_unavailable_response)
     application.exception_handler(FacesDisabledError)(faces_disabled_response)
     application.exception_handler(EngineUnavailableError)(engine_unavailable_response)

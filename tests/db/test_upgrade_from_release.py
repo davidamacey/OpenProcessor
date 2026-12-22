@@ -408,6 +408,10 @@ LIVE_PROMOTION = (
     "JOIN training_runs r ON r.job_id = (j.params ->> 'run_job_id')::uuid "
     'WHERE p.superseded_at IS NULL AND p.triton_model_name = %s'
 )
+#: The same read of the head, where revision 0110 has renamed the columns.
+LIVE_PROMOTION_AT_HEAD = LIVE_PROMOTION.replace('triton_model_name', 'served_name').replace(
+    'triton_version', 'served_version'
+)
 
 
 def test_the_promoted_model_seed_is_a_live_promotion_before_and_after_the_upgrade(
@@ -434,8 +438,7 @@ def test_the_promoted_model_seed_is_a_live_promotion_before_and_after_the_upgrad
     for stage in ('release', 'head'):
         if stage == 'head':
             migrate.upgrade(pg_empty.settings, super_user=pg_empty.server.super_user)
+        query = LIVE_PROMOTION if stage == 'release' else LIVE_PROMOTION_AT_HEAD
         with psycopg.connect(pg_empty.conninfo('super'), autocommit=True) as conn:
-            found = conn.execute(
-                LIVE_PROMOTION, ('results', 'checkpoint_path', 'acc_legacy_pr')
-            ).fetchall()
+            found = conn.execute(query, ('results', 'checkpoint_path', 'acc_legacy_pr')).fetchall()
         assert found == [want], stage

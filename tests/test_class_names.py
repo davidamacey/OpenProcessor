@@ -4,7 +4,7 @@ a promoted model's
 detections used to always come back labeled from the stock 80-class COCO
 vocabulary regardless of which model actually produced the class ids
 (src/utils/affine.py:344's bare ``COCO_CLASSES.get(...)``). These tests
-cover the resolver in isolation, against a fake model repo -- no Triton,
+cover the resolver in isolation, against a fake model repo -- no frame engine,
 no GPU.
 """
 

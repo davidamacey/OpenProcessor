@@ -10,17 +10,24 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 from _content_fake import offline_files
+from _full_app import full_app
 from clients._engine_server import Engine, Running
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes
+from fastapi.testclient import TestClient
 
 from src.config import DetectionProfile
 from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL
+from src.core.db_session import get_db
+from src.core.exceptions import RequestRejectedError
 from src.domain import model_sets
 from src.domain.region_boxes import RegionBox, boxes_write_fields, read_boxes
 from src.services import engine_inference
+from src.services.config_store.activation_gate import run_activation_gate
 from src.services.curation import ingest_gpu_decode
 from src.services.models import residency
+from src.services.models.model_control import ModelControlService
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -28,6 +35,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _record_fake import Record
+
+    from src.services.config_store.documents import ConfigAxis
 
 
 #: A detector of the repository that is not the default, and one a person uploaded.
@@ -73,6 +82,72 @@ async def test_it_loads_on_first_use_and_goes_when_another_model_needs_the_card(
     assert [name for call, name in engine.engine.calls if call == 'unload'] == [detector]
 
 
+def _disabled(refused: pytest.ExceptionInfo[RequestRejectedError], detector: str) -> None:
+    assert refused.value.status_code == 409
+    assert (refused.value.detail['error'], refused.value.detail['model']) == (
+        'model_disabled',
+        detector,
+    )
+
+
+@DETECTORS
+def test_a_detect_call_that_names_it_while_it_is_off_is_refused_and_loads_nothing(
+    engine: Running, detector: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve_models_off(monkeypatch, detector)
+    app = full_app()
+
+    async def no_database() -> Any:
+        yield None
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, no_database)
+    client = TestClient(app)
+    photo = {'image': ('a.jpg', _jpeg_bytes(), 'image/jpeg')}
+    batch = [('images', ('a.jpg', _jpeg_bytes(), 'image/jpeg'))]
+
+    for url, files in (('/detect', photo), ('/detect/batch', batch)):
+        response = client.post(url, params={'model_name': detector}, files=files)
+        assert response.status_code == 409, response.text
+        body = response.json()['detail']
+        assert (body['error'], body['model']) == ('model_disabled', detector)
+        assert detector in body['message']
+        assert 'Models' in body['message']
+    assert engine.engine.calls == []
+
+
+@DETECTORS
+@pytest.mark.asyncio
+async def test_a_load_of_it_while_it_is_off_is_refused(
+    engine: Running, detector: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve_models_off(monkeypatch, detector)
+
+    with pytest.raises(RequestRejectedError) as refused:
+        await ModelControlService().load_model(detector)
+
+    _disabled(refused, detector)
+    assert engine.engine.calls == []
+
+
+@DETECTORS
+@pytest.mark.parametrize('axis', ['ingest_profile', 'detection_profile'])
+@pytest.mark.asyncio
+async def test_a_profile_that_runs_it_while_it_is_off_cannot_be_activated(
+    axis: ConfigAxis, detector: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    serve_models_off(monkeypatch, detector)
+    body = (
+        {'detectors': [{'model': detector}]}
+        if axis == 'ingest_profile'
+        else {'detector_model': detector}
+    )
+
+    with pytest.raises(RequestRejectedError) as refused:
+        await run_activation_gate(axis, 'mine', None, force=True, body=body)
+
+    _disabled(refused, detector)
+
+
 def _service(tmp_path: Path, detector: str, **profile: Any) -> Any:
     """Ingest with the default detector first and ``detector`` named beside it."""
     second = DetectionProfile(
@@ -82,7 +157,7 @@ def _service(tmp_path: Path, detector: str, **profile: Any) -> Any:
         input_size=640,
         **profile,
     )
-    service, _triton, engine, sizes = engine_service(tmp_path, later_profiles=(second,))
+    service, _frame_engine, engine, sizes = engine_service(tmp_path, later_profiles=(second,))
     service.profile = dataclasses.replace(service.profile, detector_model=DEFAULT_DETECTOR_MODEL)
     return service, engine, sizes
 

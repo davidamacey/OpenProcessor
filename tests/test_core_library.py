@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import text
 
 from src.config.projects import CORE_SLUG, is_valid_slug
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.exceptions import RequestRejectedError
 from src.db import lock_retry, vector_ddl
 from src.db.repos import photos as photos_repo, projects as repo
@@ -59,8 +59,8 @@ async def _add_photo(project_id: Any) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _triton_serves_the_core_engines(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A switch is refused unless Triton lists the target encoder's engines READY."""
+def _frame_engine_serves_the_core_engines(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A switch is refused unless the frame engine lists the target encoder's engines READY."""
 
     async def index(_self: ModelControlService) -> list[dict[str, Any]]:
         return [{'name': n, 'version': '1', 'state': 'READY'} for n in active_core_models()]
@@ -69,7 +69,7 @@ def _triton_serves_the_core_engines(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _encoder(monkeypatch: pytest.MonkeyPatch, key: str) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
 
 
 def test_core_is_a_reserved_library_with_the_core_encoders_spaces() -> None:

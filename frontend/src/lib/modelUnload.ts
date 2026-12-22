@@ -1,7 +1,7 @@
 /**
  * Pure logic for the `/models` page's unload action (follow-up gap 2,
  * audit remediation plan Appendix D item 3,
- * 2026-09-11 — "No way to unload/remove a promoted Triton model from the
+ * 2026-09-11 — "No way to unload/remove a promoted frame engine model from the
  * UI"). Extracted from the Svelte component (mirroring the extracted-helper
  * pattern) so the guard behavior is directly unit-testable — this repo has
  * no `@testing-library/svelte` (see `StrategyBar.test.ts`).
@@ -66,13 +66,13 @@ export function unloadConfirmMessage(
   if (model.requires_force_to_unload) {
     return (
       `${model.name} is currently serving live traffic (the active production model, or another ` +
-      'core pipeline model). Unloading it removes it from Triton and permanently deletes its ' +
+      'core pipeline model). Unloading it removes it from the frame engine and permanently deletes its ' +
       'files on disk — inference for this model will be DOWN until a replacement is loaded. ' +
       'This cannot be undone. Continue?'
     );
   }
   return (
-    `Unload ${model.name}? This removes it from Triton and permanently deletes its files on ` +
+    `Unload ${model.name}? This removes it from the frame engine and permanently deletes its files on ` +
     'disk. This cannot be undone.'
   );
 }

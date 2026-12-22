@@ -130,8 +130,8 @@ def test_the_preflight_group_syncs_instead_of_cp_rn() -> None:
 
 
 def test_a_retired_model_directory_is_removed_from_the_install(repos: tuple[Path, Path]) -> None:
-    """0.7.0 replaced the gpu_image_prep Triton model with the frame engine service; an upgraded
-    install must not keep its directory (Triton would list it, and its built files are dead)."""
+    """0.7.0 replaced the gpu_image_prep served model with the frame engine service; an upgraded
+    install must not keep its directory (frame engine would list it, and its built files are dead)."""
     seed, dest = repos
     _write(seed, 'kept/config.pbtxt', 'seed')
     _write(dest, 'gpu_image_prep/1/model.py', 'old')

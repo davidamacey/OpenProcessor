@@ -24,7 +24,7 @@ READY = {
     'api_version': 'v1',
     'services': {
         'database': {'ok': True, 'detail': 'ok'},
-        'triton': {'ok': True, 'detail': 'ready'},
+        'frame_engine': {'ok': True, 'detail': 'ready'},
         'faces': {'enabled': True},
     },
 }
@@ -32,7 +32,7 @@ NOT_READY = {
     'status': 'not_ready',
     'services': {
         'database': {'ok': True},
-        'triton': {'ok': False, 'detail': 'unreachable'},
+        'frame_engine': {'ok': False, 'detail': 'unreachable'},
         'models': {'ok': False, 'not_ready': []},
         'faces': {'enabled': True},
     },
@@ -96,7 +96,7 @@ def test_probe_fails_on_a_503_and_names_the_services_that_are_down() -> None:
     r = _run_probe(NOT_READY, code=503)
     assert r.returncode == 1
     assert 'HTTP 503' in r.stdout
-    assert 'triton' in r.stdout
+    assert 'frame_engine' in r.stdout
     assert 'models' in r.stdout
     assert 'database' not in r.stdout
 

@@ -47,7 +47,7 @@ def route_params(slug: str) -> dict[str, str]:
         'promote_id': f'{slug}-no-such-promote',
         'campaign_id': f'{slug}-campaign-0001',
         'name': f'{slug}-model',
-        # A promoted model's triton_name is model_prefix + name (plan §5.3).
+        # A promoted model's served_name is model_prefix + name (plan §5.3).
         'model_name': f'{slug}__model',
         'tab': 'to_label',
         'alias': f'{slug}-source',
@@ -328,7 +328,7 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
             },
         },
         ('POST', '/train/promote/{job_id}'): {
-            'json': {'triton_name': f'{slug}_model', 'force': True}
+            'json': {'served_name': f'{slug}_model', 'force': True}
         },
         # P3 lifecycle mutations (global_router, not part of the scoped
         # double-mount, but textually under SCOPED -- see

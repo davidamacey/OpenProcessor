@@ -1,4 +1,4 @@
-"""Errors raised by the Triton promote/unload pipeline.
+"""Errors raised by the frame engine promote/unload pipeline.
 
 Split out of :mod:`src.services.training.model_promote`.
 """
@@ -37,18 +37,18 @@ class CheckpointNotFoundError(PromoteError):
 
 
 class ModelNameConflictError(PromoteError):
-    """A model with this Triton name already exists; refuse to overwrite."""
+    """A model with this frame engine name already exists; refuse to overwrite."""
 
-    def __init__(self, triton_name: str) -> None:
+    def __init__(self, served_name: str) -> None:
         super().__init__(
-            f'a Triton model named {triton_name!r} already exists; rename '
+            f'a served model named {served_name!r} already exists; rename '
             'and retry, or delete the existing model first',
             status_code=409,
         )
 
 
-class TritonLoadError(PromoteError):
-    """Triton's load endpoint returned an error."""
+class ModelLoadError(PromoteError):
+    """The frame engine's load endpoint returned an error."""
 
 
 class EngineBuildError(PromoteError):
@@ -59,14 +59,14 @@ class EngineBuildError(PromoteError):
 class ModelNotPromotedError(PromoteError):
     """No on-disk model repo directory exists for this name.
 
-    Distinguishes "nothing to unload" from a Triton-side failure — the
+    Distinguishes "nothing to unload" from an engine-side failure — the
     caller gets a clean 404 instead of us attempting an unload against a
     name that was never promoted through this service.
     """
 
-    def __init__(self, triton_name: str) -> None:
+    def __init__(self, served_name: str) -> None:
         super().__init__(
-            f'no promoted model directory found for {triton_name!r} under the Triton model repo',
+            f'no promoted model directory found for {served_name!r} under the served model repo',
             status_code=404,
         )
 
@@ -101,12 +101,12 @@ class ClassRemapMissingError(PromoteError):
         )
 
 
-class TritonUnloadError(PromoteError):
-    """Triton's unload endpoint returned an error, or was unreachable.
+class ModelUnloadError(PromoteError):
+    """The frame engine's unload endpoint returned an error, or was unreachable.
 
     Deliberately fatal (unlike ``_trigger_load``'s fail-soft-on-timeout):
     the caller is about to ``rmtree`` a model directory next, and doing
-    that without confirmation Triton actually released the model risks
-    Triton's repository index disagreeing with what's on disk. Refuse to
-    delete anything unless Triton told us, unambiguously, that it's safe.
+    that without confirmation frame engine actually released the model risks
+    the frame engine's repository index disagreeing with what's on disk. Refuse to
+    delete anything unless the frame engine told us, unambiguously, that it's safe.
     """

@@ -109,7 +109,7 @@ _INSTALLED_TTL_S = 30.0
 
 @dataclass
 class _InstalledModels:
-    """The models Triton had at ``at`` (a monotonic time): a read-only cache of one fact."""
+    """The models the frame engine had at ``at`` (a monotonic time): a read-only cache of one fact."""
 
     at: float = float('-inf')
     names: frozenset[str] = frozenset()
@@ -119,9 +119,9 @@ _installed = _InstalledModels()
 
 
 async def model_installed(model: str) -> bool:
-    """Whether Triton has ``model`` (the line reader of a profile, the plate detector). The repository
+    """Whether the frame engine has ``model`` (the line reader of a profile, the plate detector). The repository
     index is read at most once in :data:`_INSTALLED_TTL_S` seconds in a process (it changes only when
-    someone installs a model), not once per box. An unreachable Triton is an outage, never "not installed".
+    someone installs a model), not once per box. An unreachable frame engine is an outage, never "not installed".
     """
     now = time.monotonic()
     if now - _installed.at > _INSTALLED_TTL_S:
@@ -130,7 +130,7 @@ async def model_installed(model: str) -> bool:
         try:
             index = await ModelControlService().get_repository_index()
         except (httpx.HTTPError, OSError, TimeoutError, RuntimeError) as exc:
-            raise OcrUnavailableError(f'Triton repository index: {exc}') from exc
+            raise OcrUnavailableError(f'Model repository index: {exc}') from exc
         _installed.at, _installed.names = now, installed_models(index)
     return model in _installed.names
 

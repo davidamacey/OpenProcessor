@@ -23,8 +23,8 @@ SERVING = {
     'servers': [
         {
             'name': 'a',
-            'grpc_url': 'triton-a:8001',
-            'metrics_url': 'http://triton-a:8002/metrics',
+            'grpc_url': 'engine-a:8001',
+            'metrics_url': 'http://engine-a:8002/metrics',
             'gpu_uuids': ['GPU-00000000-0000-0000-0000-000000000000'],
         }
     ],

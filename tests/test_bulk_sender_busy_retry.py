@@ -1,4 +1,4 @@
-"""A 503 with Retry-After from the ingest route (``database_busy``, Triton down) and a connection
+"""A 503 with Retry-After from the ingest route (``database_busy``, the frame engine down) and a connection
 that cannot be made (the API restarts) are a bounded retry of the batch, never a whole-batch
 failure; a connection that breaks after the request went out, or a 502, is tried again a few
 times; other statuses and a read timeout fail at once."""

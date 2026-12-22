@@ -175,7 +175,7 @@ curl -s -H "$AUTH" "$API/train/runs"
 
 ```bash
 curl -s -H "$AUTH" --max-time 300 -X POST "$API/train/promote/JOB_ID?wait=true" \
-  -H 'Content-Type: application/json' -d '{"triton_name": "wheel_detector", "force": false}'
+  -H 'Content-Type: application/json' -d '{"served_name": "wheel_detector", "force": false}'
 ```
 
 Promote is gated on the run's metrics (`force` in the body or `?force=true` bypasses). A

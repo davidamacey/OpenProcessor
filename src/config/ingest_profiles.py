@@ -93,7 +93,7 @@ def model_class_name(profile: DetectionProfile, class_id: int) -> str | None:
 def proposer_label(profile: DetectionProfile, class_id: int) -> str:
     """The primary model's own name for ``class_id``: its ``labels_path``
     entry when configured, else the ``labels.txt`` shipped in the model's own
-    Triton directory, else the bare id as a string. (A region profile's
+    frame engine directory, else the bare id as a string. (A region profile's
     ``parent_classes`` select items by this name, so an unconfigured install
     must still get ``car``, not ``2``.)"""
     return model_class_name(profile, class_id) or str(class_id)

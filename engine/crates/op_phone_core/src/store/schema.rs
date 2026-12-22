@@ -6,10 +6,23 @@
 //! the store never edits an entry that has shipped.
 
 /// The version the tables below end at.
-pub const CURRENT_VERSION: u32 = 11;
+pub const CURRENT_VERSION: u32 = 12;
 
 /// One script per version; entry `n` takes a database from version `n` to `n + 1`.
-pub const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, REBUILD_ASSETS, V7, V8, V9, V10, V11];
+pub const MIGRATIONS: &[&str] = &[
+    V1,
+    V2,
+    V3,
+    V4,
+    V5,
+    REBUILD_ASSETS,
+    V7,
+    V8,
+    V9,
+    V10,
+    V11,
+    V12,
+];
 
 /// Tables the feed fills; a `sync.reset.v1` empties them and the checkpoints. The hint queue is not
 /// among them: it holds what the phone read, not what the server sent.
@@ -281,4 +294,21 @@ const V11: &str = "
 CREATE TABLE freeing (
     local_ref TEXT PRIMARY KEY
 ) WITHOUT ROWID;
+";
+
+// Before the late-answer fix, the answer to an upload could land on the row of an edit made while the file
+// was sent: the row then says the server holds a photo whose hash the core never computed, the listing
+// finds it unchanged and nothing verifies it, so the edit was never sent. Every such row is read and sent
+// again; the server answers `duplicate` to a file it has. A photo deleted from the phone cannot be read:
+// its row waits, and `sync` resets it if the photo comes back.
+const V12: &str = "
+DELETE FROM uploads WHERE (local_ref, resource_kind) IN
+    (SELECT local_ref, resource_kind FROM local_assets
+     WHERE sha256 IS NULL AND local_deleted_ms IS NULL
+       AND state IN ('hashed', 'absent', 'present', 'uploaded', 'verified'));
+UPDATE local_assets
+    SET state = 'new', image_id = NULL, imohash = NULL, last_error = NULL, last_code = NULL,
+        export_attempts = 0, export_due_at = 0, hinted_ms = NULL
+    WHERE sha256 IS NULL AND local_deleted_ms IS NULL
+      AND state IN ('hashed', 'absent', 'present', 'uploaded', 'verified');
 ";

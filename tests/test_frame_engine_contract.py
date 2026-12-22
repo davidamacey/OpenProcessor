@@ -288,7 +288,7 @@ TRACKED_CONFIGS = sorted((REPO / 'models').glob('*/config.pbtxt'))
 
 
 def _parsed(path: Path) -> Any:
-    """The model's ``config.pbtxt`` as Triton's own ``ModelConfig`` message."""
+    """The model's ``config.pbtxt`` as the frame engine's own ``ModelConfig`` message."""
     from google.protobuf import text_format
     from tritonclient.grpc import model_config_pb2
 
@@ -296,11 +296,9 @@ def _parsed(path: Path) -> Any:
 
 
 def test_the_two_text_towers_are_the_models_the_python_callers_name() -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
-    assert {TritonModelConfig.PE_TEXT_MODEL, TritonModelConfig.CLIP_TEXT_MODEL} <= set(
-        TENSOR_MODELS
-    )
+    assert {ServedModels.PE_TEXT_MODEL, ServedModels.CLIP_TEXT_MODEL} <= set(TENSOR_MODELS)
 
 
 def test_every_tracked_model_config_is_a_tensor_model() -> None:
@@ -309,7 +307,7 @@ def test_every_tracked_model_config_is_a_tensor_model() -> None:
 
 
 @pytest.mark.parametrize('path', TRACKED_CONFIGS, ids=lambda p: p.parent.name)
-def test_each_tensor_model_is_what_its_triton_config_declares(path: Path) -> None:
+def test_each_tensor_model_is_what_its_frame_engine_config_declares(path: Path) -> None:
     config = _parsed(path)
     assert config.name == path.parent.name
     model = TENSOR_MODELS[config.name]

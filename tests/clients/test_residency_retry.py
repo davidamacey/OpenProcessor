@@ -20,7 +20,7 @@ from src.services.curation.raw_preview import DecodeInput
 from tests._fake_args import fake_as
 
 
-class _Triton:
+class _ModelServer:
     """The engine's repository: models in ``ready`` are READY; a load makes one READY. Installed in
     place of ``EngineControl`` by the autouse fixture below."""
 
@@ -40,7 +40,7 @@ class _Triton:
             raise RuntimeError(f'failed to load {name}')
         self.ready.add(name)
 
-    def install(self, monkeypatch: pytest.MonkeyPatch) -> _Triton:
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> _ModelServer:
         monkeypatch.setattr(engine_control, 'EngineControl', lambda *_a, **_k: self)
         return self
 
@@ -86,13 +86,13 @@ async def _reload(calls: _Calls, models: tuple[str, ...] = ('arcface_w600k_r50_u
 async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_model_and_retries_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    triton = _Triton().install(monkeypatch)
+    model_server = _ModelServer().install(monkeypatch)
     calls = _Calls([_outage()], answer='photo analyzed')
 
     result = await _reload(calls)
 
     assert result == 'photo analyzed'
-    assert triton.loads == ['arcface_w600k_r50_uint8']
+    assert model_server.loads == ['arcface_w600k_r50_uint8']
     assert calls.runs == 2
 
 
@@ -100,7 +100,7 @@ async def test_an_engine_that_answers_unavailable_after_an_unload_loads_the_mode
 async def test_a_second_failure_fails_the_call_and_there_is_no_third_try(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _Triton().install(monkeypatch)
+    _ModelServer().install(monkeypatch)
     calls = _Calls([_outage(), _outage(), _outage()])
 
     with pytest.raises(frame_engine.EngineCallError):
@@ -113,21 +113,21 @@ async def test_a_second_failure_fails_the_call_and_there_is_no_third_try(
 async def test_a_failure_with_every_model_ready_is_not_an_unload_and_is_not_retried(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    triton = _Triton(ready={'arcface_w600k_r50_uint8'}).install(monkeypatch)
+    model_server = _ModelServer(ready={'arcface_w600k_r50_uint8'}).install(monkeypatch)
     calls = _Calls([_outage()])
 
     with pytest.raises(frame_engine.EngineCallError):
         await _reload(calls)
 
     assert calls.runs == 1
-    assert triton.loads == []
+    assert model_server.loads == []
 
 
 @pytest.mark.asyncio
 async def test_a_failed_branch_after_an_unload_loads_the_model_and_retries_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _Triton().install(monkeypatch)
+    _ModelServer().install(monkeypatch)
     calls = _Calls(['failed'], answer='analysed')
 
     result = await _reload(calls)
@@ -138,12 +138,12 @@ async def test_a_failed_branch_after_an_unload_loads_the_model_and_retries_once(
 
 @pytest.mark.asyncio
 async def test_a_good_answer_asks_the_engine_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    triton = _Triton().install(monkeypatch)
+    model_server = _ModelServer().install(monkeypatch)
     calls = _Calls([], answer='analysed')
 
     await _reload(calls)
 
-    assert triton.asked == 0
+    assert model_server.asked == 0
     assert calls.runs == 1
 
 
@@ -151,7 +151,7 @@ async def test_a_good_answer_asks_the_engine_nothing(monkeypatch: pytest.MonkeyP
 async def test_a_load_that_fails_raises_its_own_error_and_runs_the_call_no_more(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _Triton(fail_load='arcface_w600k_r50_uint8').install(monkeypatch)
+    _ModelServer(fail_load='arcface_w600k_r50_uint8').install(monkeypatch)
     calls = _Calls([_outage()])
 
     with pytest.raises(RuntimeError, match='failed to load arcface_w600k_r50_uint8'):
@@ -191,7 +191,7 @@ def _wire_the_call(monkeypatch: pytest.MonkeyPatch, outcomes: list[Any]) -> list
 async def test_the_engine_call_site_retries_a_failed_face_branch_once_after_the_models_load(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    triton = _Triton().install(monkeypatch)
+    model_server = _ModelServer().install(monkeypatch)
     good = _Answer({'faces': ('ok', '')})
     pools = _wire_the_call(monkeypatch, [_Answer({'faces': ('failed', 'no versions')}), good])
     engine_pool = fake_as(AsyncModelPool, object())
@@ -200,14 +200,14 @@ async def test_the_engine_call_site_retries_a_failed_face_branch_once_after_the_
 
     assert answer is good
     assert pools == [engine_pool, engine_pool]
-    assert sorted(triton.loads) == ['arcface_w600k_r50_uint8', 'scrfd_10g_bnkps_uint8']
+    assert sorted(model_server.loads) == ['arcface_w600k_r50_uint8', 'scrfd_10g_bnkps_uint8']
 
 
 @pytest.mark.asyncio
 async def test_an_overloaded_engine_is_not_taken_for_an_unload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    triton = _Triton().install(monkeypatch)
+    model_server = _ModelServer().install(monkeypatch)
     busy = frame_engine.EngineCallError(
         'overload', overloaded=True, code='RESOURCE_EXHAUSTED', budget_spent=True
     )
@@ -219,7 +219,7 @@ async def test_an_overloaded_engine_is_not_taken_for_an_unload(
         )
 
     assert len(pools) == 1
-    assert triton.asked == 0
+    assert model_server.asked == 0
 
 
 @pytest.mark.asyncio
@@ -228,8 +228,8 @@ async def test_run_loads_the_models_of_a_plan_through_the_repository_calls_not_t
 ) -> None:
     """The photo pool carries the photo call only; the plan's models are loaded by the repository
     calls of the engine."""
-    triton = _Triton().install(monkeypatch)
-    engine_pool = _Triton()
+    model_server = _ModelServer().install(monkeypatch)
+    engine_pool = _ModelServer()
 
     async def fit_batches(plan: Any) -> Any:
         return plan
@@ -243,7 +243,7 @@ async def test_run_loads_the_models_of_a_plan_through_the_repository_calls_not_t
 
     await engine_inference.run(b'jpeg', _plan(), pool=fake_as(AsyncModelPool, engine_pool))
 
-    assert sorted(triton.loads) == ['arcface_w600k_r50_uint8', 'scrfd_10g_bnkps_uint8']
+    assert sorted(model_server.loads) == ['arcface_w600k_r50_uint8', 'scrfd_10g_bnkps_uint8']
     assert engine_pool.asked == 0
 
 
@@ -278,7 +278,7 @@ async def test_an_engine_that_cannot_be_asked_leaves_the_calls_own_error_standin
     """Every model loads on demand, so a down engine is also asked what it has loaded: that question
     failing is not what the caller's work reports."""
 
-    class Down(_Triton):
+    class Down(_ModelServer):
         async def is_ready(self, name: str) -> bool:
             raise engine_control.EngineControlError(
                 'engine ready: UNAVAILABLE', status='UNAVAILABLE'

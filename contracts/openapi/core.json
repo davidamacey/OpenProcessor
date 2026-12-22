@@ -1365,7 +1365,7 @@
             "title": "Purpose",
             "type": "string"
           },
-          "triton_name": {
+          "served_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -1375,7 +1375,7 @@
               }
             ],
             "description": "Custom model name",
-            "title": "Triton Name"
+            "title": "Served Name"
           }
         },
         "required": [
@@ -1495,6 +1495,492 @@
           "status"
         ],
         "title": "BranchResult",
+        "type": "object"
+      },
+      "CatalogCard": {
+        "additionalProperties": false,
+        "properties": {
+          "engine_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Device memory the engine leases for its models.",
+            "title": "Engine Mib"
+          },
+          "free_for_models_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The card without the reserve and what the engine holds; other services not counted.",
+            "title": "Free For Models Mib"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "reserve_mib": {
+            "title": "Reserve Mib",
+            "type": "integer"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogService"
+            },
+            "title": "Services",
+            "type": "array"
+          },
+          "total_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Mib"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "total_mib",
+          "engine_mib",
+          "reserve_mib",
+          "free_for_models_mib",
+          "words",
+          "services"
+        ],
+        "title": "CatalogCard",
+        "type": "object"
+      },
+      "CatalogConversion": {
+        "additionalProperties": false,
+        "description": "The newest export of an uploaded model.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "progress": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ExportStatus"
+          },
+          "step": {
+            "title": "Step",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "step",
+          "progress",
+          "code",
+          "words"
+        ],
+        "title": "CatalogConversion",
+        "type": "object"
+      },
+      "CatalogGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "library",
+              "on_demand",
+              "add_ons",
+              "yours"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "help"
+        ],
+        "title": "CatalogGroup",
+        "type": "object"
+      },
+      "CatalogModel": {
+        "additionalProperties": false,
+        "properties": {
+          "built": {
+            "description": "Its weights are on this server, ready to load.",
+            "title": "Built",
+            "type": "boolean"
+          },
+          "can_turn_off": {
+            "title": "Can Turn Off",
+            "type": "boolean"
+          },
+          "class_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Class Names",
+            "type": "array"
+          },
+          "conversion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CatalogConversion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "disk_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disk Mib"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "library",
+              "on_demand",
+              "add_ons",
+              "yours"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "in_start_list": {
+            "description": "The engine loads it when it starts.",
+            "title": "In Start List",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "built_in",
+              "add_on",
+              "uploaded",
+              "promoted"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "locked_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked Reason"
+          },
+          "model_set": {
+            "title": "Model Set",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The slug of the project that trained and promoted it.",
+            "title": "Project"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogStage"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "READY",
+                  "LOADING",
+                  "UNLOADING",
+                  "UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` while the engine does not answer or does not list the model.",
+            "title": "State"
+          },
+          "state_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State Reason"
+          },
+          "state_words": {
+            "title": "State Words",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`detect` means `POST /detect?model_name=` runs it; `null` when no task names it.",
+            "title": "Task"
+          },
+          "used_by": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogUser"
+            },
+            "title": "Used By",
+            "type": "array"
+          },
+          "used_by_more": {
+            "description": "Users past the ones named in `used_by`.",
+            "title": "Used By More",
+            "type": "integer"
+          },
+          "vram_mib": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Never 0 for a figure that is not known.",
+            "title": "Vram Mib"
+          },
+          "vram_source": {
+            "enum": [
+              "engine_record",
+              "measured",
+              "unknown"
+            ],
+            "title": "Vram Source",
+            "type": "string"
+          },
+          "vram_words": {
+            "title": "Vram Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "display_name",
+          "kind",
+          "group",
+          "purpose",
+          "task",
+          "stages",
+          "model_set",
+          "project",
+          "in_start_list",
+          "on",
+          "can_turn_off",
+          "locked_reason",
+          "built",
+          "state",
+          "state_reason",
+          "state_words",
+          "disk_mib",
+          "vram_mib",
+          "vram_source",
+          "vram_words",
+          "last_used_at",
+          "class_names",
+          "conversion",
+          "used_by",
+          "used_by_more"
+        ],
+        "title": "CatalogModel",
+        "type": "object"
+      },
+      "CatalogService": {
+        "additionalProperties": false,
+        "description": "Another service that holds memory on the engine's card.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "tier": {
+            "title": "Tier",
+            "type": "string"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "tier",
+          "words"
+        ],
+        "title": "CatalogService",
+        "type": "object"
+      },
+      "CatalogStage": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "stage": {
+            "description": "The processing stage, as the processing choice names it.",
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "stage",
+          "label"
+        ],
+        "title": "CatalogStage",
+        "type": "object"
+      },
+      "CatalogUser": {
+        "additionalProperties": false,
+        "description": "One thing that names the model.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "ingest_profile",
+              "region_profile",
+              "video_default"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The slug of the project; `null` for the video default.",
+            "title": "Project"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "project",
+          "profile",
+          "words"
+        ],
+        "title": "CatalogUser",
         "type": "object"
       },
       "ClusterAccepted": {
@@ -2334,6 +2820,11 @@
             "title": "Model Name",
             "type": "string"
           },
+          "served_name": {
+            "description": "Served model name",
+            "title": "Served Name",
+            "type": "string"
+          },
           "status": {
             "$ref": "#/components/schemas/ExportStatus",
             "description": "Current task status"
@@ -2342,17 +2833,12 @@
             "description": "Unique task identifier for status polling",
             "title": "Task Id",
             "type": "string"
-          },
-          "triton_name": {
-            "description": "Triton model name",
-            "title": "Triton Name",
-            "type": "string"
           }
         },
         "required": [
           "task_id",
           "model_name",
-          "triton_name",
+          "served_name",
           "status",
           "message",
           "created_at"
@@ -2434,6 +2920,11 @@
             "description": "Total export duration in seconds",
             "title": "Export Duration Seconds"
           },
+          "frame_engine_loaded": {
+            "default": false,
+            "title": "Frame Engine Loaded",
+            "type": "boolean"
+          },
           "load_message": {
             "anyOf": [
               {
@@ -2471,6 +2962,10 @@
             "minimum": 0.0,
             "title": "Progress",
             "type": "number"
+          },
+          "served_name": {
+            "title": "Served Name",
+            "type": "string"
           },
           "started_at": {
             "anyOf": [
@@ -2517,21 +3012,12 @@
           "task_id": {
             "title": "Task Id",
             "type": "string"
-          },
-          "triton_loaded": {
-            "default": false,
-            "title": "Triton Loaded",
-            "type": "boolean"
-          },
-          "triton_name": {
-            "title": "Triton Name",
-            "type": "string"
           }
         },
         "required": [
           "task_id",
           "model_name",
-          "triton_name",
+          "served_name",
           "status",
           "progress",
           "current_step",
@@ -3898,6 +4384,62 @@
         "title": "MergeResponse",
         "type": "object"
       },
+      "ModelCatalogResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "applies_words": {
+            "title": "Applies Words",
+            "type": "string"
+          },
+          "card": {
+            "$ref": "#/components/schemas/CatalogCard"
+          },
+          "engine_reachable": {
+            "title": "Engine Reachable",
+            "type": "boolean"
+          },
+          "groups": {
+            "description": "In the order the screen shows them.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogModel"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "more_not_listed": {
+            "title": "More Not Listed",
+            "type": "boolean"
+          },
+          "settings_revision": {
+            "description": "The `expected_revision` of `PATCH /curation/admin/settings`.",
+            "title": "Settings Revision",
+            "type": "integer"
+          },
+          "upload_words": {
+            "title": "Upload Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "models",
+          "groups",
+          "card",
+          "more_not_listed",
+          "engine_reachable",
+          "settings_revision",
+          "upload_words",
+          "applies_words"
+        ],
+        "title": "ModelCatalogResponse",
+        "type": "object"
+      },
       "ModelDeleteResponse": {
         "description": "Response for model deletion.",
         "properties": {
@@ -3916,15 +4458,15 @@
             "title": "Model Name",
             "type": "string"
           },
-          "unloaded_from_triton": {
-            "title": "Unloaded From Triton",
+          "unloaded_from_frame_engine": {
+            "title": "Unloaded From Frame Engine",
             "type": "boolean"
           }
         },
         "required": [
           "model_name",
           "deleted_files",
-          "unloaded_from_triton",
+          "unloaded_from_frame_engine",
           "message"
         ],
         "title": "ModelDeleteResponse",
@@ -3977,7 +4519,7 @@
             "title": "Max Batch Size"
           },
           "name": {
-            "description": "Model name in Triton",
+            "description": "Model name in the frame engine",
             "title": "Name",
             "type": "string"
           },
@@ -4016,6 +4558,11 @@
       "ModelListResponse": {
         "description": "Response for listing models.",
         "properties": {
+          "frame_engine_status": {
+            "description": "frame engine status",
+            "title": "Frame Engine Status",
+            "type": "string"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelInfo"
@@ -4035,11 +4582,6 @@
             "title": "Total",
             "type": "integer"
           },
-          "triton_status": {
-            "description": "Triton server status",
-            "title": "Triton Status",
-            "type": "string"
-          },
           "usage_instructions": {
             "$ref": "#/components/schemas/ModelUsageInstructions",
             "description": "Instructions for using models in API requests"
@@ -4048,7 +4590,7 @@
         "required": [
           "models",
           "total",
-          "triton_status"
+          "frame_engine_status"
         ],
         "title": "ModelListResponse",
         "type": "object"
@@ -4087,7 +4629,7 @@
         "description": "Model and inference metadata.",
         "properties": {
           "backend": {
-            "description": "Inference backend (pytorch, triton)",
+            "description": "Inference backend (pytorch, frame_engine)",
             "title": "Backend",
             "type": "string"
           },
@@ -4153,6 +4695,18 @@
             "description": "PyTorch model file size in MB",
             "title": "File Size Mb"
           },
+          "frame_engine_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Frame engine model state (READY, LOADING, UNAVAILABLE)",
+            "title": "Frame Engine Status"
+          },
           "name": {
             "description": "Model name",
             "title": "Name",
@@ -4179,18 +4733,6 @@
             "description": "Whether the frame engine's model repository holds the model",
             "title": "Served",
             "type": "boolean"
-          },
-          "triton_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Frame engine model state (READY, LOADING, UNAVAILABLE)",
-            "title": "Triton Status"
           }
         },
         "required": [
@@ -5799,17 +6341,17 @@
     },
     "/detect": {
       "post": {
-        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Detection results with normalized coordinates and metadata",
+        "description": "Single image object detection (frame engine + TensorRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: served model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Detection results with normalized coordinates and metadata",
         "operationId": "detect_single_detect_post",
         "parameters": [
           {
-            "description": "Triton model name",
+            "description": "Served model name",
             "in": "query",
             "name": "model_name",
             "required": false,
             "schema": {
               "default": "yolo26_small_trt",
-              "description": "Triton model name",
+              "description": "Served model name",
               "title": "Model Name",
               "type": "string"
             }
@@ -5932,17 +6474,17 @@
     },
     "/detect/batch": {
       "post": {
-        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Batch results with per-image detections and summary statistics",
+        "description": "Batch object detection (frame engine + TensorRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched model calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: served model name (default: settings YOLO_MODEL)\n    confidence, iou, agnostic, max_det: this request's suppression, each over the model's own\n\nReturns:\n    Batch results with per-image detections and summary statistics",
         "operationId": "detect_batch_detect_batch_post",
         "parameters": [
           {
-            "description": "Triton model name",
+            "description": "Served model name",
             "in": "query",
             "name": "model_name",
             "required": false,
             "schema": {
               "default": "yolo26_small_trt",
-              "description": "Triton model name",
+              "description": "Served model name",
               "title": "Model Name",
               "type": "string"
             }
@@ -6648,7 +7190,7 @@
     },
     "/health/pe_text": {
       "get": {
-        "description": "PE-Core text encoder status (backs ``GET /curation/search/text``).\n\n200 once the Triton text model is bound; 503 while cold or when the model was not ready.\nLocal to this process; does not probe Triton.",
+        "description": "PE-Core text encoder status (backs ``GET /curation/search/text``).\n\n200 once the frame engine text model is bound; 503 while cold or when the model was not ready.\nLocal to this process; does not probe the frame engine.",
         "operationId": "pe_text_health_health_pe_text_get",
         "responses": {
           "200": {
@@ -7002,7 +7544,7 @@
     },
     "/live": {
       "get": {
-        "description": "Liveness probe — process is responsive, no dependency probing.\n\nDesigned for k8s ``livenessProbe`` and the container HEALTHCHECK: a\ntrue response here means the event loop is healthy and the process\nshould NOT be restarted. A degraded dependency (Triton)\nmust NOT flap liveness; use /ready for that.",
+        "description": "Liveness probe — process is responsive, no dependency probing.\n\nDesigned for k8s ``livenessProbe`` and the container HEALTHCHECK: a\ntrue response here means the event loop is healthy and the process\nshould NOT be restarted. A degraded dependency (frame engine)\nmust NOT flap liveness; use /ready for that.",
         "operationId": "live_live_get",
         "responses": {
           "200": {
@@ -7063,6 +7605,28 @@
           }
         },
         "summary": "List Models",
+        "tags": [
+          "Model Management"
+        ]
+      }
+    },
+    "/models/catalog": {
+      "get": {
+        "description": "The models of the repository, the uploaded and promoted detectors of every project, the card they share and\nthe words the Models screen shows. An engine that does not answer leaves its figures unknown\n(``engine_reachable`` is false); nothing is guessed.",
+        "operationId": "get_model_catalog_models_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Model Catalog",
         "tags": [
           "Model Management"
         ]
@@ -8345,7 +8909,7 @@
     },
     "/ready": {
       "get": {
-        "description": "Readiness probe — the database, the queue, Triton, its required models and free disk space.\n\nReturns 200 with ``status='ready'`` when every dep responds; 503\nwith per-service detail when at least one is unreachable. Designed\nfor k8s ``readinessProbe`` and for an upstream LB to drain traffic\nfrom this instance during dependency degradation without killing\nthe process.",
+        "description": "Readiness probe — the database, the queue, the frame engine, its required models and free disk space.\n\nReturns 200 with ``status='ready'`` when every dep responds; 503\nwith per-service detail when at least one is unreachable. Designed\nfor k8s ``readinessProbe`` and for an upstream LB to drain traffic\nfrom this instance during dependency degradation without killing\nthe process.",
         "operationId": "ready_ready_get",
         "responses": {
           "200": {

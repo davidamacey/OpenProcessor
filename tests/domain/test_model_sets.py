@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_wire as wire, model_sets
 from src.services import engine_faces, engine_inference
 
@@ -143,9 +143,9 @@ def test_a_plan_with_every_stage_on_calls_what_the_table_names() -> None:
             'ocr',
         ),
         detector=wire.DetectorSpec(model_sets.DEFAULT_DETECTOR_MODEL, 640, 114),
-        pose=wire.PoseSpec(TritonModelConfig.POSE_MODEL, 640, 114),
-        embed=wire.EmbedSpec(TritonModelConfig.PE_IMAGE_MODEL, 336),
-        crop_embed=wire.CropEmbedSpec(TritonModelConfig.PE_CROP_MODEL, 224, 16),
+        pose=wire.PoseSpec(ServedModels.POSE_MODEL, 640, 114),
+        embed=wire.EmbedSpec(ServedModels.PE_IMAGE_MODEL, 336),
+        crop_embed=wire.CropEmbedSpec(ServedModels.PE_CROP_MODEL, 224, 16),
         faces=engine_faces.face_spec(0.5),
         expressions=engine_faces.expression_spec(),
         ocr=engine_inference.ocr_spec(),

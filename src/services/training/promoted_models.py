@@ -13,7 +13,7 @@ from typing import Any
 
 from src.clients.pe_encoder import PE_CROP_MODEL, PE_IMAGE_MODEL
 from src.config.curation_accessors import get_curation_config
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.curation.ingest_detector import project_ingest_profiles
 from src.services.training import model_registry
 from src.services.training.model_classes import model_owner_project
@@ -98,7 +98,7 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
         )
     entries.append(
         (
-            TritonModelConfig.CLIP_IMAGE_MODEL,
+            ServedModels.CLIP_IMAGE_MODEL,
             'CLIP Image Encoder',
             'Turns each photo into numbers, so similar photos can be found and grouped.',
             'TensorRT/ONNX encoder',
@@ -130,8 +130,8 @@ def is_core_model(model_name: str) -> bool:
 
 
 async def project_owns_model(model_name: str) -> bool:
-    """True if ``model_name`` (a ``triton_name``) belongs to the bound
-    project's namespace (projects_plan.md §5.3/§5.5: ``triton_name =
+    """True if ``model_name`` (a ``served_name``) belongs to the bound
+    project's namespace (projects_plan.md §5.3/§5.5: ``served_name =
     model_prefix + requested``).
 
     ``default``'s ``model_prefix`` stays the empty string (the one
@@ -169,24 +169,24 @@ async def discover_promoted_models() -> list[dict[str, Any]]:
     """The bound project's live promotions that aren't one of the fixed core models.
 
     Every promote stores a ``promotions`` row; a live row is exactly "this was promoted through
-    `/curation/train/promote`", independent of Triton's own load state. Another project's shared
+    `/curation/train/promote`", independent of the frame engine's own load state. Another project's shared
     models come from ``discover_foreign_shared_models``, on request only.
     """
     return [
         {
-            'name': live.promotion.triton_model_name,
+            'name': live.promotion.served_name,
             'job_id': live.run_job_id,
-            'version': str(live.promotion.triton_version),
+            'version': str(live.promotion.served_version),
             'promoted_at': live.promotion.promoted_at.isoformat(),
         }
         for live in await model_registry.owned_live(get_curation_config().project_slug)
-        if not is_core_model(live.promotion.triton_model_name)
+        if not is_core_model(live.promotion.served_name)
     ]
 
 
-async def is_promoted(triton_name: str) -> bool:
-    """A live promotion exists for ``triton_name`` at all."""
-    return await model_registry.live_model(triton_name) is not None
+async def is_promoted(served_name: str) -> bool:
+    """A live promotion exists for ``served_name`` at all."""
+    return await model_registry.live_model(served_name) is not None
 
 
 __all__ = [

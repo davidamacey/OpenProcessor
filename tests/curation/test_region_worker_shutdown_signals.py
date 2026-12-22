@@ -25,7 +25,7 @@ pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 
 def _worker_fakes(monkeypatch: pytest.MonkeyPatch) -> tuple[MagicMock, RecordStandIn]:
-    """Patch the heavy I/O constructors so ``run()`` is pure async logic; returns the Triton pool
+    """Patch the heavy I/O constructors so ``run()`` is pure async logic; returns the model pool
     and the record the producer polls."""
     pool = MagicMock()
     pool.initialize = AsyncMock()
@@ -83,11 +83,11 @@ class TestSignalHandling:
     @pytest.mark.asyncio
     async def test_run_exits_cleanly_on_stop(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A faked ``run``-style loop respects the stop event and shuts down
-        all owned resources (httpx clients, OpenSearch, Triton pool)."""
+        all owned resources (httpx clients, OpenSearch, model pool)."""
         pool, record = _worker_fakes(monkeypatch)
         args = parse_args(
             [
-                '--triton=triton:8001',
+                '--frame-engine=frame-engine:8001',
                 '--segmenter-url=http://segmenter.local:8000',
                 '--max-iterations=1',
             ]
@@ -101,7 +101,7 @@ class TestSignalHandling:
         pool.close.assert_awaited()
         from src.app.resources import AppResources
 
-        assert AppResources.async_triton_pool is None
+        assert AppResources.async_model_pool is None
 
 
 class TestModelsStillLoading:
@@ -138,7 +138,7 @@ class TestModelsStillLoading:
         )
         args = parse_args(
             [
-                '--triton=triton:8001',
+                '--frame-engine=frame-engine:8001',
                 '--segmenter-url=http://segmenter.local:8000',
                 '--max-iterations=1',
                 '--claim-poll-interval=0.001',

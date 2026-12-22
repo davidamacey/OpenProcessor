@@ -15,10 +15,10 @@ from starlette.types import Message, Scope
 from src.app import startup_gate
 from src.app.resources import AppResources
 from src.clients.model_pool import AsyncModelPool
-from src.config.api_pools import executor_threads, triton_channels, triton_inflight
+from src.config.api_pools import executor_threads, model_channels, model_inflight
 from src.config.direct_upload import check_direct_upload_config
 from src.config.frame_engine import frame_engine_url
-from src.core.dependencies import TritonClientFactory
+from src.core.dependencies import FrameEngineClientFactory
 from src.core.logging import get_logger
 from src.db.engine import dispose_engines
 from src.db.session import system_actor
@@ -80,11 +80,11 @@ async def _check_store_versioning() -> None:
 
 
 async def _start_pools() -> None:
-    """The shared CPU executor and the high-throughput async Triton pool."""
+    """The shared CPU executor and the high-throughput async model pool."""
     # Sizes are this process's share of the deployment totals (src/config/api_pools.py).
     threads = executor_threads()
-    channels = triton_channels()
-    inflight = triton_inflight()
+    channels = model_channels()
+    inflight = model_inflight()
 
     # Shared ThreadPoolExecutor for CPU-bound tasks (JPEG decode, resize).
     AppResources.shared_executor = ThreadPoolExecutor(
@@ -93,11 +93,11 @@ async def _start_pools() -> None:
     )
     logger.info('executor_initialized', workers=threads, type='ThreadPoolExecutor')
 
-    # High-throughput async Triton pool: one gRPC channel is one TCP connection. The router
+    # High-throughput async model pool: one gRPC channel is one TCP connection. The router
     # follows the active serving profile; with none it is the single configured server.
     from src.services.serving_router import build_router
 
-    AppResources.async_triton_pool = AsyncModelPool(
+    AppResources.async_model_pool = AsyncModelPool(
         url=frame_engine_url(),
         pool_size=channels,
         max_concurrent=inflight,
@@ -105,8 +105,8 @@ async def _start_pools() -> None:
         router=await build_router(frame_engine_url()),
         make_room=residency.make_room,
     )
-    await AppResources.async_triton_pool.initialize()
-    logger.info('triton_pool_initialized', channels=channels, max_concurrent=inflight)
+    await AppResources.async_model_pool.initialize()
+    logger.info('model_pool_initialized', channels=channels, max_concurrent=inflight)
     from src.clients.frame_engine import open_pool
 
     AppResources.frame_engine_pool = await open_pool(pool_size=channels, max_concurrent=inflight)
@@ -178,7 +178,7 @@ async def _start_background_tasks() -> None:
     from src.services.config_store import startup_bootstrap_config_store_safe
     from src.services.serving_router import refresh_tick
 
-    pool = AppResources.async_triton_pool
+    pool = AppResources.async_model_pool
     AppResources.config_store_poll_task = await startup_bootstrap_config_store_safe(
         on_tick=refresh_tick(pool) if pool is not None else None
     )
@@ -195,7 +195,7 @@ async def _start_event_listener() -> None:
 
 
 def _warm_pe_encoder(app: FastAPI) -> None:
-    # Best-effort: bind the PE-Core text encoder for GET /curation/search/text to Triton's
+    # Best-effort: bind the PE-Core text encoder for GET /curation/search/text to the frame engine's
     # pe_text_encoder (src/clients/pe_encoder.py). Non-fatal when it is not ready yet: the
     # search endpoint retries the probe and answers 503 naming the model until it is.
     from tritonclient.utils import InferenceServerException
@@ -203,7 +203,7 @@ def _warm_pe_encoder(app: FastAPI) -> None:
     from src.clients.pe_encoder import PEEncoder
 
     app.state.pe_encoder = PEEncoder(
-        triton_pool=AppResources.async_triton_pool,
+        model_pool=AppResources.async_model_pool,
         make_room=residency.make_room_sync(frame_engine_url()),
     )
     try:
@@ -300,11 +300,11 @@ async def _stop_event_bus() -> None:
         logger.info('event_listener_stopped')
 
 
-async def _close_triton_pool() -> None:
-    pool, AppResources.async_triton_pool = AppResources.async_triton_pool, None
+async def _close_model_pool() -> None:
+    pool, AppResources.async_model_pool = AppResources.async_model_pool, None
     if pool is not None:
         await pool.close()
-        logger.info('triton_pool_closed')
+        logger.info('model_pool_closed')
     engine, AppResources.frame_engine_pool = AppResources.frame_engine_pool, None
     if engine is not None:
         await engine.close()
@@ -326,11 +326,11 @@ async def _run_shutdown() -> None:
         ('project_registry', _stop_project_registry),
         ('config_store_poll', _stop_config_store_poll),
         ('event_bus', _stop_event_bus),
-        ('triton_pool', _close_triton_pool),
+        ('model_pool', _close_model_pool),
         # the ingest CPU pool: let running pixel work finish
         ('cpu_executor', shutdown_cpu_executor),
         ('shared_executor', _shutdown_shared_executor),
-        ('triton_clients', TritonClientFactory.close_all),
+        ('model_clients', FrameEngineClientFactory.close_all),
         ('database', dispose_engines),
         ('metrics_files', lambda: forget_process(os.getpid())),
     ]
@@ -347,17 +347,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app: FastAPI application instance (required by API contract, not used in implementation)
 
     Startup:
-    - Refuse to start unless the database, queue and Triton answer and the
+    - Refuse to start unless the database, queue and the frame engine answer and the
       database is at this image's schema head
     - Create shared ThreadPoolExecutor for CPU-bound tasks
     - Create AsyncModelPool for high-throughput inference
-    - Shared Triton gRPC client auto-created on first use
+    - Shared frame engine gRPC client auto-created on first use
     - Reconcile orphaned job state left behind by a killed process
 
     Shutdown:
     - Close AsyncModelPool
     - Shutdown shared ThreadPoolExecutor
-    - Close all Triton gRPC connections
+    - Close all frame engine gRPC connections
     - Dispose the database pools
     """
     # =========================================================================

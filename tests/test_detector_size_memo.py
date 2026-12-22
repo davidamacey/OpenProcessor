@@ -28,7 +28,7 @@ def _config(size: int) -> dict[str, Any]:
 
 @pytest.fixture
 def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, int]]:
-    """Triton answers the size in ``served['size']``; the memo starts empty and ends empty."""
+    """The frame engine answers the size in ``served['size']``; the memo starts empty and ends empty."""
     state = {'size': 640}
 
     async def config(_self: object, _name: str) -> dict[str, Any]:
@@ -59,7 +59,7 @@ async def test_the_load_route_drops_the_kept_size(
     served: dict[str, int], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     (tmp_path / MODEL).mkdir()
-    monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', tmp_path)
+    monkeypatch.setattr(models_lifecycle, 'ENGINE_MODELS_DIR', tmp_path)
     monkeypatch.setattr(models_lifecycle, 'set_explicitly_unloaded', lambda *_a: None)
     monkeypatch.setattr(
         model_control.ModelControlService, 'load_model', AsyncMock(return_value=(True, 'ok'))
@@ -74,7 +74,7 @@ async def test_the_load_route_drops_the_kept_size(
 async def test_the_unload_route_drops_the_kept_size(
     served: dict[str, int], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', tmp_path)
+    monkeypatch.setattr(models_lifecycle, 'ENGINE_MODELS_DIR', tmp_path)
     monkeypatch.setattr(models_lifecycle, 'set_explicitly_unloaded', lambda *_a: None)
     monkeypatch.setattr(models_lifecycle, 'check_unload', AsyncMock())
     monkeypatch.setattr(

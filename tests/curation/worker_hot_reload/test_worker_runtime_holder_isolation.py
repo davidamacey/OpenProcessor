@@ -181,7 +181,7 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only(
     try:
         args = parse_args(
             [
-                '--triton=triton:8001',
+                '--frame-engine=frame-engine:8001',
                 '--segmenter-url=',
                 '--continuous',
                 '--poll-interval=0.01',

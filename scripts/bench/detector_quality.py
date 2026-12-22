@@ -10,7 +10,7 @@ by its IoU to the ground truth: better, worse or equal.
 Detections are ``{image_id: [(x1, y1, x2, y2, score, class_index), ...]}`` in
 pixels of the original image; ``class_index`` is the 0-based detector class,
 mapped to a COCO category id by sorted category order (the standard 80-class
-order). ``detector_capture.py`` produces them from a running Triton.
+order). ``detector_capture.py`` produces them from a running frame engine.
 
     .venv/bin/python scripts/bench/detector_quality.py \\
         --annotations instances_train2017.json \\

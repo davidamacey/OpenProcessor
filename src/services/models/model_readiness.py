@@ -2,7 +2,7 @@
 
 ``/health`` and ``/ready`` use this so an install whose startup model failed to
 load (an empty ``models/<name>/1/``, a missing engine) reports not ready and
-names the model, instead of looking healthy because the Triton process is live. The index it reads is both servers' rows, each
+names the model, instead of looking healthy because the frame engine process is live. The index it reads is both servers' rows, each
 model's from the server that serves it (``src/services/models/model_control.py``).
 """
 
@@ -49,7 +49,7 @@ def required_model_names() -> list[str]:
 
 
 def active_core_models() -> list[str]:
-    """The Triton models the active core encoder cannot serve without.
+    """The served models the active core encoder cannot serve without.
 
     The image engines always. The text tower only for MobileCLIP: the PE text tower has an
     ONNX Runtime fallback (``src/clients/pe_encoder.py``), the MobileCLIP one has none.
@@ -201,7 +201,7 @@ def models_not_ready(
         }
     loadable = {n for n in on_demand if n in versioned and is_loadable(seen[n])}
     return [
-        seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the Triton repository'})
+        seen.get(name, {'name': name, 'state': 'MISSING', 'reason': 'not in the model repository'})
         for name in required
         if name not in ready and name not in loadable
     ]

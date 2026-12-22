@@ -1,7 +1,7 @@
 """Generic sub-region detection cascade — YOLO-style detector + PaddleOCR text recognizer.
 
 See ``docs/design/curation_design_rationale.md`` §2.3 / §5.
-Wraps a YOLO-style Triton detector to produce sub-region bounding boxes
+Wraps a YOLO-style detector on the frame engine to produce sub-region bounding boxes
 in the **item crop's** coordinate frame (normalized to ``[0, 1]``), plus
 a PaddleOCR-based text recognizer used as a text-hint source.
 

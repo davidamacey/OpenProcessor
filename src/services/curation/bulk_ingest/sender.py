@@ -39,7 +39,7 @@ _STAGE_METRIC = 'op_pipeline_stage_seconds'
 logger = get_logger(__name__)
 
 
-#: Attempts at one batch the route answers with a retryable 503 (``database_busy``, Triton
+#: Attempts at one batch the route answers with a retryable 503 (``database_busy``, the frame engine
 #: outage) or that could not reach the API at all (it is restarting); the last failure then
 #: fails the batch as a whole, recorded as the transient ``busy``. The backoff (1 s doubling to
 #: 30 s, or the server's ``Retry-After`` when longer) adds up to about two and a half minutes over

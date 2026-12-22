@@ -113,7 +113,7 @@ class Server:
             {
                 ('POST', '/curation/auth/login'): (200, login),
                 ('POST', '/curation/auth/reauth'): (200, {}),
-                ('POST', '/models/upload'): (200, {'task_id': 't1', 'triton_name': NAME}),
+                ('POST', '/models/upload'): (200, {'task_id': 't1', 'served_name': NAME}),
                 ('GET', '/models/export/t1'): (200, self.export),
                 ('GET', '/models/catalog'): (
                     200,

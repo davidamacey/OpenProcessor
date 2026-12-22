@@ -1,6 +1,6 @@
-"""The `promote` job on PostgreSQL: one live promotion per Triton name, the job path, withdrawal.
+"""The `promote` job on PostgreSQL: one live promotion per frame engine name, the job path, withdrawal.
 
-The Triton handoff itself is faked (``execute_promote``); what runs for real is the repository
+The frame engine handoff itself is faked (``execute_promote``); what runs for real is the repository
 (rows, the partial unique index, the advisory lock), ``start_job`` (exclusivity, one message) and
 the task the export image registers (``export/promote_tasks.py``) through the job wrapper. The
 export-worker check of the route is a broker call, answered here as "a worker listens".
@@ -53,8 +53,8 @@ async def promote(project, name: str, version: int, labels=('car', 'truck')):
         return await repo.record_promotion(
             session,
             model=new_model(project, name, labels),
-            triton_model_name=name,
-            triton_version=version,
+            served_name=name,
+            served_version=version,
             class_remap=None,
             job_id=None,
             promoted_by='test',
@@ -64,8 +64,8 @@ async def promote(project, name: str, version: int, labels=('car', 'truck')):
 def live_rows(pg, name: str):
     return sql(
         pg,
-        'SELECT triton_version, superseded_at IS NULL FROM promotions '
-        'WHERE triton_model_name = %s ORDER BY triton_version',
+        'SELECT served_version, superseded_at IS NULL FROM promotions '
+        'WHERE served_name = %s ORDER BY served_version',
         name,
     )
 
@@ -132,7 +132,7 @@ async def test_start_queues_one_job_and_a_second_start_of_the_name_is_busy(
     other, _ = make_plan('cars__other')
     async with async_session_factory()() as session:
         again = await promote_job.start_promote(session, project, other, payload, requested_by='t')
-    assert again.created is True  # exclusivity is per Triton model name
+    assert again.created is True  # exclusivity is per served model name
 
 
 @pytest.fixture
@@ -168,16 +168,16 @@ async def test_the_registered_task_records_the_promotion_and_completes_the_job(
         the_plan, the_payload, recorder, native_converter, engine_builder, on_phase=None
     ):
         await on_phase('exporting')
-        recorded = await recorder.record(triton_name=the_plan.triton_name, triton_version=1)
+        recorded = await recorder.record(served_name=the_plan.served_name, served_version=1)
         await on_phase('loading')
         assert list(recorded.labels) == ['car', 'truck']
         return PromoteResponse(
             job_id=the_plan.job_id,
-            triton_name=the_plan.triton_name,
+            served_name=the_plan.served_name,
             onnx_path='/m/1/model.onnx',
             config_path='/m/config.pbtxt',
             labels_path='/m/labels.txt',
-            triton_loaded=True,
+            frame_engine_loaded=True,
         )
 
     async def lookup(slug):
@@ -196,11 +196,11 @@ async def test_the_registered_task_records_the_promotion_and_completes_the_job(
 
     [(status, result)] = sql(pg, 'SELECT status, result FROM jobs WHERE id = %s', job_id)
     assert status == 'completed'
-    assert result['triton_name'] == 'cars__task'
+    assert result['served_name'] == 'cars__task'
     assert sql(
         pg,
-        'SELECT m.labels, p.triton_version, p.job_id = %s FROM promotions p '
-        "JOIN models m ON m.id = p.model_id WHERE p.triton_model_name = 'cars__task'",
+        'SELECT m.labels, p.served_version, p.job_id = %s FROM promotions p '
+        "JOIN models m ON m.id = p.model_id WHERE p.served_name = 'cars__task'",
         job_id,
     ) == [(['car', 'truck'], 1, True)]
     assert sql(
@@ -223,9 +223,9 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
     async def failing(
         the_plan, the_payload, recorder, native_converter, engine_builder, on_phase=None
     ):
-        await recorder.record(triton_name=the_plan.triton_name, triton_version=1)
+        await recorder.record(served_name=the_plan.served_name, served_version=1)
         await recorder.withdraw()
-        raise RequestRejectedError(502, 'triton refused the load')
+        raise RequestRejectedError(502, 'The frame engine refused the load')
 
     async def lookup(slug):
         return SimpleNamespace(slug=slug, id=project)
@@ -241,7 +241,7 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
 
     [(status, message)] = sql(pg, 'SELECT status, error_message FROM jobs WHERE id = %s', job_id)
     assert status == 'failed'
-    assert 'triton refused the load' in message
+    assert 'The frame engine refused the load' in message
     assert live_rows(pg, 'cars__bad') == []
 
 
@@ -265,7 +265,7 @@ async def test_the_wire_status_follows_the_job_row(pg, job_env, producer, wakes)
     async with async_session_factory()() as session:
         wire = await promote_job.read_job(session, project, started.job.id)
     assert wire is not None
-    assert (wire.status, wire.job_id, wire.triton_name) == ('queued', 'run-1', 'cars__det')
+    assert (wire.status, wire.job_id, wire.served_name) == ('queued', 'run-1', 'cars__det')
     assert wire.poll_after_s == 3
     async with async_session_factory()() as session:
         latest = await promote_job.latest_for_run(session, project, 'run-1')

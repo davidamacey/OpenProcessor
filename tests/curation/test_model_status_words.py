@@ -12,9 +12,9 @@ def _card(kind: str, status: str, **extra: object) -> dict[str, object]:
 def test_status_ids_become_words() -> None:
     cards = [
         _card('external', 'not_configured'),
-        _card('triton', 'ready'),
+        _card('frame_engine', 'ready'),
         _card('vlm', 'unprobed'),
-        _card('triton', 'not_installed', optional=True),
+        _card('frame_engine', 'not_installed', optional=True),
     ]
     attach_status_words(cards)
     assert [c['status_label'] for c in cards] == [
@@ -47,13 +47,13 @@ def test_an_unreachable_vlm_links_to_the_models_settings() -> None:
 
 
 def test_a_working_card_has_no_next_step() -> None:
-    card = _card('triton', 'ready')
+    card = _card('frame_engine', 'ready')
     attach_status_words([card])
     assert card['next_step'] is None
 
 
 def test_a_card_says_what_kind_of_service_it_is_in_words() -> None:
-    cards = [_card('triton', 'ready'), _card('vlm', 'ready'), _card('external', 'ready')]
+    cards = [_card('frame_engine', 'ready'), _card('vlm', 'ready'), _card('external', 'ready')]
     attach_status_words(cards)
     assert [c['kind_label'] for c in cards] == [
         'Model server',

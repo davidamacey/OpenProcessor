@@ -18,7 +18,7 @@ def _row(status: str, **fields: Any) -> Any:
     row: dict[str, Any] = {
         'id': uuid.uuid4(),
         'status': status,
-        'params': {'triton_name': 'plates', 'model_name': 'plates'},
+        'params': {'served_name': 'plates', 'model_name': 'plates'},
         'progress': {},
         'result': {},
         'error_code': None,
@@ -57,17 +57,23 @@ def test_a_refused_auto_load_serves_the_engines_sentence() -> None:
     status = task_status(
         _row(
             'completed',
-            result={'triton_loaded': False, 'load_message': sentence, 'class_names': ['plate']},
+            result={
+                'frame_engine_loaded': False,
+                'load_message': sentence,
+                'class_names': ['plate'],
+            },
         )
     )
 
     assert status.status is ExportStatus.COMPLETED
-    assert status.triton_loaded is False
+    assert status.frame_engine_loaded is False
     assert status.load_message == sentence
 
 
 def test_a_loaded_model_serves_no_load_message() -> None:
-    status = task_status(_row('completed', result={'triton_loaded': True, 'load_message': None}))
+    status = task_status(
+        _row('completed', result={'frame_engine_loaded': True, 'load_message': None})
+    )
 
-    assert status.triton_loaded is True
+    assert status.frame_engine_loaded is True
     assert status.load_message is None

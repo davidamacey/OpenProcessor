@@ -44,7 +44,7 @@ class JobModel(BaseModel):
     imgsz: int | None
     mode: ModelMode
     backend_options: dict[str, Any]
-    triton_model: str | None
+    served_model: str | None
     training_data: str | None
     class_map_by_dataset: dict[str, dict[str, Any] | None] = Field(
         description='ClassMapping dict per dataset id; null = name-match in the evaluator'

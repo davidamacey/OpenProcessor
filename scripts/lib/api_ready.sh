@@ -86,7 +86,7 @@ _api_ready_assess() {
     if [[ -z "$pending" ]]; then
         if [[ "$code" == 000 ]]; then
             _API_READY_LINE="the API does not answer yet"
-        elif grep -q '"triton":{"ok":false' <<< "$body"; then
+        elif grep -q '"frame_engine":{"ok":false' <<< "$body"; then
             _API_READY_LINE="waiting for the frame engine (HTTP ${code})" _API_READY_ENGINE_DOWN=1
         else
             _API_READY_LINE="the API answered HTTP ${code}, not ready yet"

@@ -28,7 +28,7 @@ class DetectorUnavailableDetail(BaseModel):
 
 class DetectorUnavailableResponse(BaseModel):
     """503: no ingest detector (or no label list) is configured, the ingest
-    configuration is invalid, or Triton cannot be asked."""
+    configuration is invalid, or the frame engine cannot be asked."""
 
     detail: DetectorUnavailableDetail
 

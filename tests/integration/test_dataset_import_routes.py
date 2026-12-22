@@ -1,5 +1,5 @@
 """``/datasets/*`` read routes through the real app: preview and the format catalog. The
-Triton/PE boundary is faked. Start, poll, resume, undo and upload are queued jobs
+frame engine/PE boundary is faked. Start, poll, resume, undo and upload are queued jobs
 and are tested on a database in ``tests/families_b/``."""
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import pytest
 from _content_fake import serve_photos_from
 from curation.dataset_import.harness import write_yolo
 
-from integration.ingest_fakes import FakeTritonPool, curation_app
+from integration.ingest_fakes import FakeModelPool, curation_app
 
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 
     registry = InMemoryRegistry()
     registry.add('car')
-    with curation_app(FakeTritonPool(), monkeypatch, registry=registry) as c:
+    with curation_app(FakeModelPool(), monkeypatch, registry=registry) as c:
         yield c
 
 

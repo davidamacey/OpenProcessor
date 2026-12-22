@@ -27,11 +27,11 @@ async def test_a_full_card_does_not_leave_the_ingest_gate_closed(
     engine: Running, tmp_path: Path
 ) -> None:
     ingest_gpu_decode._READY.clear()
-    service, _triton = _make_service()
+    service, _frame_engine = _make_service()
     service.frame_engine = Engine('ok', {})
     pool = AsyncModelPool(url=engine.url, pool_size=1)
     await pool.initialize()
-    service.triton_pool = pool
+    service.model_pool = pool
     engine.engine.states.update(dict.fromkeys(NEEDED, ''))
     assert await ingest_gpu_decode.engine_ready(service) is True
     loaded = [name for call, name in engine.engine.calls if call == 'load']

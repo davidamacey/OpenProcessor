@@ -779,7 +779,8 @@ Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
   (the screens say so and the engine starts without it). To turn it on, put a one-class Ultralytics detector
   (a `.pt` or an ONNX export; the class name must match `models/plate_detector/labels.txt`) at
   `<model cache>/pytorch_models/plate_detector/plate_detector.pt` (or `.onnx`), then run
-  `./openprocessor models install --only plate_detector`. The file is converted on your machine like
+  `./openprocessor models install --only plate_detector`, and turn the plate detector on under Models (both plate
+  models are off until then; an upgrade from 0.7.0 that holds a detector keeps them on). The file is converted on your machine like
   every other model and checked against its source on two public photos. Until then the group is reported
   `unavailable` and nothing fails. Intended use: reading plates in your own photos, not surveillance and not
   owner lookup.

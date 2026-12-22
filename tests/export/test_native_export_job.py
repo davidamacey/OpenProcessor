@@ -53,7 +53,7 @@ async def _stage(_stage_name: str) -> None:
 def _job(stored: Path, staged: Path | None, *, name: str = 'car') -> dict[str, Any]:
     job: dict[str, Any] = {
         'source_file': str(stored),
-        'triton_name': name,
+        'served_name': name,
         'model_name': stored.stem,
         'max_batch': 4,
         'auto_load': False,

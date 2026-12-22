@@ -22,17 +22,19 @@ ALLOWED = {
     ('export/video_models.py', 'fused_onnx.load_model'),  # reads an ONNX file, no engine
     (
         'src/routers/models_lifecycle.py',
-        'triton.load_model',
+        'frame_engine.load_model',
     ),  # ModelControlService, through residency
     ('src/services/periodic/model_idle_unload.py', 'self._control.load_model'),  # the same service
     (
         'src/services/models/idle_unload.py',
-        'triton.load',
+        'frame_engine.load',
     ),  # the claim pass, backed by the same service
     # the video engine's LoadModel registers a detector there; residency has made room for it first
     ('src/services/library/video/analyse_job.py', 'ports.engine.load_model'),
 }
-_CONTROLS = frozenset({'control', 'triton', 'EngineControl()', 'engine_control.EngineControl()'})
+_CONTROLS = frozenset(
+    {'control', 'frame_engine', 'EngineControl()', 'engine_control.EngineControl()'}
+)
 
 
 def _loads(path: Path) -> set[str]:

@@ -213,7 +213,7 @@ def test_the_metrics_port_default_is_the_engines_own() -> None:
 
 class _Ctx:
     job_id = 'job-1'
-    params = {'triton_name': 'car', 'source_file': '/nowhere/car.pt', 'auto_load': False}
+    params = {'served_name': 'car', 'source_file': '/nowhere/car.pt', 'auto_load': False}
 
     def cancelled(self) -> bool:
         return False

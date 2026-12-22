@@ -1,5 +1,5 @@
-"""Activating an ingest profile asks Triton whether the detector is ready. A readiness call that
-could not be delivered (reset or aged-out channel, timeout) is "Triton could not be asked", never
+"""Activating an ingest profile asks the frame engine whether the detector is ready. A readiness call that
+could not be delivered (reset or aged-out channel, timeout) is "The frame engine could not be asked", never
 "the model is not loaded": the first would let the person force through, the second blocks them
 with a wrong message."""
 
@@ -70,10 +70,10 @@ async def test_an_undelivered_probe_is_asked_again_on_another_channel() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_probe_never_delivered_is_triton_unreachable_not_not_ready() -> None:
+async def test_a_probe_never_delivered_is_frame_engine_unreachable_not_not_ready() -> None:
     pool = _Flaky(failures=99)
     found = await _servable_issues(pool, 'birds', (FUSED_OUTPUT,), 'primary.model')
-    assert [i.code for i in found] == ['triton_unreachable']
+    assert [i.code for i in found] == ['frame_engine_unreachable']
     assert 'Too many pings' in found[0].message
     assert len(pool.channels) == frame_engine.PROBE_ATTEMPTS
 
@@ -104,14 +104,14 @@ async def test_an_unloaded_model_is_servable(control: Pool) -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_engine_that_cannot_list_its_models_is_triton_unreachable(
+async def test_an_engine_that_cannot_list_its_models_is_frame_engine_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def down(_self: object) -> list[dict[str, str]]:
         raise UpstreamError('frame_engine', 'engine_unavailable')
 
     monkeypatch.setattr(ModelControlService, 'get_repository_index', down)
-    assert await _issues(_Flaky(failures=0, answer=False)) == ['triton_unreachable']
+    assert await _issues(_Flaky(failures=0, answer=False)) == ['frame_engine_unreachable']
 
 
 @pytest.mark.asyncio

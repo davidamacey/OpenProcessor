@@ -604,7 +604,7 @@ async def delete_project_finish(
     failed_models = await _unload_owned_models(record)
     if failed_models:
         # Leave the row 'deleting' (retryable via the retry path in delete_project) rather than
-        # retiring past a model still live in Triton.
+        # retiring past a model still live in the frame engine.
         raise rejection(
             409,
             'project_busy',

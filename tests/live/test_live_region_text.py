@@ -1,10 +1,10 @@
 """Live: the region cascade reads text through OCR and the text filters find it.
 
-A region profile naming the fake Triton's detector and ``text_reader: ocr`` is activated on a fresh
+A region profile naming the fake frame engine's detector and ``text_reader: ocr`` is activated on a fresh
 project; pictures are uploaded; a detection worker bound to that project (``detection-worker`` in
 ``docker/test/compose.yml``, behind the ``region-worker`` profile so it never works the seeded
 ``default`` project) claims the items, runs the detector leg and the OCR leg against the fake
-Triton, and writes the boxes and their text. The assertions read the stored boxes and then ask the
+frame engine, and writes the boxes and their text. The assertions read the stored boxes and then ask the
 API for the items by that text (``/crops?region_text=``, exact, fuzzy and fragment), the path a
 user follows with a plate number.
 """

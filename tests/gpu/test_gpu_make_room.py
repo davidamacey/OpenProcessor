@@ -23,7 +23,7 @@ import pytest
 from src.clients import model_residency
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.models import idle_unload as rules
 
 
@@ -36,17 +36,17 @@ pytestmark = pytest.mark.gpu
 #: Loaded in this order until the card refuses one. The text tower is first: it holds the most memory, so
 #: unloading it alone makes room for any of the others.
 FILL_ORDER = (
-    TritonModelConfig.PE_TEXT_MODEL,
-    TritonModelConfig.PE_IMAGE_MODEL,
-    TritonModelConfig.PE_CROP_MODEL,
+    ServedModels.PE_TEXT_MODEL,
+    ServedModels.PE_IMAGE_MODEL,
+    ServedModels.PE_CROP_MODEL,
     'paddleocr_det_trt_uint8',
     'paddleocr_rec_trt_uint8',
-    TritonModelConfig.YOLO_MODEL,
+    ServedModels.YOLO_MODEL,
     FRAME_ENGINE_FACE_DETECTOR,
     FRAME_ENGINE_FACE_RECOGNISER,
-    TritonModelConfig.CLIP_IMAGE_MODEL,
-    TritonModelConfig.CLIP_TEXT_MODEL,
-    TritonModelConfig.POSE_MODEL,
+    ServedModels.CLIP_IMAGE_MODEL,
+    ServedModels.CLIP_TEXT_MODEL,
+    ServedModels.POSE_MODEL,
     'plate_detector',
     'plate_reader',
 )

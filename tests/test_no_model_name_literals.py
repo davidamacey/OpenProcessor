@@ -1,15 +1,15 @@
-"""Guard: Triton model-name literals stay out of src/ and scripts/ except
+"""Guard: served model-name literals stay out of src/ and scripts/ except
 where a single settings default (or the one probe-architecture registry)
 lives (task #63 fix wave, model_name_audit_2026-09-25).
 
 Two checks:
 
-1. None of the audited Triton model-name string literals appear as a
+1. None of the audited served model-name string literals appear as a
    real AST string constant anywhere under ``src/`` or ``scripts/``
    *outside* ``src/config/`` (docstrings/comments excluded -- prose
    mentions aren't a second source of truth). Every call site must read
-   the name from ``TritonModelConfig`` (or, for PE, the module constants
-   that themselves resolve from ``TritonModelConfig``).
+   the name from ``ServedModels`` (or, for PE, the module constants
+   that themselves resolve from ``ServedModels``).
 2. Exactly one probe-architecture tuple exists
    (``src.domain.model_families.PROBE_ARCHITECTURES``); every
    other module that needs the list imports it rather than redeclaring
@@ -90,8 +90,8 @@ def test_no_model_name_literals_outside_settings() -> None:
         all_hits.extend(_literal_hits(path))
 
     assert not all_hits, (
-        'Triton model-name literals must be read from '
-        'src.config.settings.TritonModelConfig, not hardcoded. Found:\n' + '\n'.join(all_hits)
+        'Served model-name literals must be read from '
+        'src.config.settings.ServedModels, not hardcoded. Found:\n' + '\n'.join(all_hits)
     )
 
 

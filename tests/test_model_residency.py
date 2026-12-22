@@ -103,7 +103,7 @@ def test_a_missing_model_is_loaded_and_then_not_asked_for_again() -> None:
 
 
 def test_a_ready_model_is_not_reloaded() -> None:
-    """Triton reloads a loaded model on a second load request: never ask for it."""
+    """The frame engine reloads a loaded model on a second load request: never ask for it."""
     client = _SyncClient(ready={'pe_image_encoder'})
     residency.ensure_loaded_sync(client, 'pe_image_encoder')
     assert client.loads == []
@@ -134,7 +134,7 @@ def test_a_model_unloaded_after_it_was_ready_is_loaded_again() -> None:
     client = _SyncClient(ready={'arcface_w600k_r50'})
     residency.ensure_loaded_sync(client, 'arcface_w600k_r50')
     assert client.loads == []
-    client.ready.clear()  # a manual unload or a Triton restart
+    client.ready.clear()  # a manual unload or a frame engine restart
     residency.ensure_loaded_sync(client, 'arcface_w600k_r50')
     assert client.loads == ['arcface_w600k_r50']
 
@@ -378,8 +378,8 @@ def test_a_sync_client_call_that_answers_asks_the_engine_nothing() -> None:
 
 
 def test_a_text_encode_that_answers_asks_the_engine_nothing() -> None:
-    from src.clients.pe_text_backends import TritonTextBackend
+    from src.clients.pe_text_backends import FrameEngineTextBackend
 
     client = _CountingClient()
-    TritonTextBackend(lambda: client).encode(np.zeros((1, 3), dtype=np.int64))
+    FrameEngineTextBackend(lambda: client).encode(np.zeros((1, 3), dtype=np.int64))
     assert client.asked == 0

@@ -82,7 +82,7 @@ class ClaimActionError(RuntimeError):
 
 @dataclass(frozen=True)
 class ModelUse:
-    """What Triton's statistics say of one model: the count of successful inferences and the time of the
+    """What the frame engine's statistics say of one model: the count of successful inferences and the time of the
     last one in milliseconds since the epoch (0 for a model that never served one)."""
 
     inference_count: int
@@ -101,7 +101,7 @@ class Marker:
 
 
 def markers_from_json(raw: Any) -> dict[str, Marker]:
-    """The markers of the stored document (``deployment_settings('triton_model_residency')``); an entry that
+    """The markers of the stored document (``deployment_settings('model_residency')``); an entry that
     does not parse is dropped, so the model starts a new idle period (a wrong marker could only unload a model
     early, never keep one for ever)."""
     markers: dict[str, Marker] = {}
@@ -124,7 +124,7 @@ def use_from_statistics(payload: Mapping[str, Any]) -> ModelUse:
     return ModelUse(count, last)
 
 
-class ResidencyTriton(Protocol):
+class ResidencyServer(Protocol):
     async def ready_models(self) -> frozenset[str]:
         """The names with a READY version, from the repository index."""
         ...
@@ -152,7 +152,7 @@ class PassReport:
 
 
 async def run_pass(
-    triton: ResidencyTriton,
+    frame_engine: ResidencyServer,
     store: MarkerStore,
     *,
     preloaded: Collection[str],
@@ -165,16 +165,16 @@ async def run_pass(
 
     Raises:
         IdleUnloadError: an unload failed (the others were done and the markers are stored).
-        UpstreamError: Triton cannot be asked; nothing was unloaded and nothing stored.
+        UpstreamError: the frame engine cannot be asked; nothing was unloaded and nothing stored.
     """
     held = set(preloaded) | set(protected)
-    candidates = sorted(n for n in await triton.ready_models() - held if loads_on_demand(n))
+    candidates = sorted(n for n in await frame_engine.ready_models() - held if loads_on_demand(n))
     marks = await store.read()
     fresh: dict[str, Marker] = {}
     report = PassReport()
     failures: dict[str, str] = {}
     for name in candidates:
-        use = await triton.model_use(name)
+        use = await frame_engine.model_use(name)
         mark = marks.get(name)
         if mark is None:
             fresh[name] = Marker(now, use.inference_count)
@@ -184,7 +184,7 @@ async def run_pass(
             fresh[name] = mark
         else:
             try:
-                await triton.unload(name)
+                await frame_engine.unload(name)
             except ModelUnloadError as exc:
                 failures[name] = str(exc)
                 fresh[name] = mark
@@ -199,7 +199,7 @@ async def run_pass(
     return report
 
 
-class SequencedTriton(ResidencyTriton, Protocol):
+class SequencedServer(ResidencyServer, Protocol):
     async def load(self, name: str) -> None:
         """Raises :class:`ModelLoadError` when the server does not load the model."""
         ...
@@ -224,7 +224,7 @@ class ClaimReport:
 
 
 async def serve_claims(
-    triton: SequencedTriton,
+    frame_engine: SequencedServer,
     *,
     claimed: bool,
     preloaded: Collection[str],
@@ -238,15 +238,15 @@ async def serve_claims(
     for every caller; it is the seam for the first one that does.
 
     Raises:
-        UpstreamError: Triton cannot be asked; nothing was done.
+        UpstreamError: the frame engine cannot be asked; nothing was done.
     """
-    ready = await triton.ready_models()
+    ready = await frame_engine.ready_models()
     report = ClaimReport()
     still_off = set(off)
     if claimed:
         for name in sorted(n for n in ready - set(needed) if loads_on_demand(n)):
             try:
-                await triton.unload(name)
+                await frame_engine.unload(name)
             except ModelUnloadError as exc:
                 report.failures[name] = str(exc)
                 continue
@@ -260,7 +260,7 @@ async def serve_claims(
                 still_off.discard(name)  # not preloaded: the next call loads it
             else:
                 try:
-                    await triton.load(name)
+                    await frame_engine.load(name)
                 except ModelLoadError as exc:
                     report.failures[name] = str(exc)
                     continue
@@ -281,6 +281,11 @@ class RoomControl(Protocol):
     async def unload(self, name: str) -> None:
         """Raises :class:`~src.clients.engine_control.EngineControlError` when the engine refuses."""
         ...
+
+
+def in_use(last_inference_ms: int, now: float) -> bool:
+    """Whether a model was used, or loaded, too recently to be unloaded to make room."""
+    return now - last_inference_ms / 1000.0 < EVICT_IDLE_FLOOR_S
 
 
 async def make_room(
@@ -305,7 +310,7 @@ async def make_room(
     idle: list[tuple[int, str]] = []
     for name in (ready & set(candidates)) - set(keep) - {wanted}:
         last_ms = use_from_statistics(await control.statistics(name)).last_inference_ms
-        if now - last_ms / 1000.0 >= EVICT_IDLE_FLOOR_S:
+        if not in_use(last_ms, now):
             idle.append((last_ms, name))
     for _last_ms, name in sorted(idle):
         try:

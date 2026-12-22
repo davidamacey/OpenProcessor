@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-class _Triton:
+class _ModelServer:
     async def unload_model(self, _name: str) -> tuple[bool, str]:
         return True, ''
 
@@ -36,11 +36,11 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (models / 'good_trt' / 'config.pbtxt').write_text('x')
     (models / 'other_trt').mkdir()
     (models / 'other_trt' / 'config.pbtxt').write_text('x')
-    monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', models)
+    monkeypatch.setattr(models_lifecycle, 'ENGINE_MODELS_DIR', models)
     monkeypatch.setattr(
         models_lifecycle, 'PYTORCH_MODELS_DIR', tmp_path / 'repo' / 'pytorch_models'
     )
-    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _Triton)
+    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _ModelServer)
 
     async def _no_other_projects() -> dict[str, frozenset[str]]:
         return {}

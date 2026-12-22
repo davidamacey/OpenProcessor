@@ -170,7 +170,7 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | the largest frame the engine holds on the card; a larger photo is decoded reduced to fit, not refused. Raise it to keep full size for bigger photos (device memory grows with it) |
 | `OP_FRAME_ENGINE_HOST_DECODE_MIB` | derived: the larger of the floor (about 3.04 GiB at the defaults) and the smaller of 8 GiB and a quarter of the engine's memory | host decodes wait for this budget; raise it for many large photos at once. A value under the floor refuses the start |
 | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
-| `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | a model call is canceled after it (was `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`) |
+| `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | a model call is canceled after it |
 | `OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS` | `60` | keep under the API's 120 s call timeout |
 | `OP_FRAME_ENGINE_JPEG_QUALITY` | `90` | quality of the crop JPEGs |
 
@@ -182,7 +182,7 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_PE_PRECISION` | `auto` | `auto` runs the linear layers of the PE image encoder on the `rust` executor on TF32 tensor cores on a card of compute capability 8.0 or newer and in FP32 on an older one; `fp32` or `tf32` name it, and `tf32` on an older card refuses the model. Every other step of the encoder stays FP32, and TF32 keeps FP32's range, so no batch is rerun |
 
 A value that is set but malformed or out of range stops the engine at start and the log names it, and so
-does a retired setting (the model-server settings `OP_FRAME_ENGINE_TRITON_*`, `OP_FRAME_ENGINE_TRANSPORT`,
+does a retired setting (the settings of 0.7.0's model server, `OP_FRAME_ENGINE_TRANSPORT`,
 `OP_FRAME_ENGINE_INSTANCE` and `OP_FRAME_ENGINE_NATIVE_FAMILIES`: every model now runs in the engine;
 `./openprocessor upgrade` removes them from `.env`).
 The rest (threads, waits, color tables, ports, drain and health intervals) keep their

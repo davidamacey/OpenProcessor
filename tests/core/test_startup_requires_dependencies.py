@@ -149,14 +149,14 @@ def test_the_frame_engine_is_not_a_startup_dependency(monkeypatch: pytest.Monkey
 def test_the_start_completes_while_the_engine_is_unreachable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import tritonclient.grpc as triton_grpc
+    import tritonclient.grpc as frame_engine_grpc
 
     from src.db import schema_check
 
     def unreachable(*_a: object, **_k: object) -> None:
         pytest.fail('the gate called the engine')
 
-    monkeypatch.setattr(triton_grpc, 'InferenceServerClient', unreachable)
+    monkeypatch.setattr(frame_engine_grpc, 'InferenceServerClient', unreachable)
     monkeypatch.setattr(startup_gate, 'startup_probes', lambda: {'database': _up, 'queue': _up})
     monkeypatch.setattr(schema_check, 'check_control_plane', lambda: None)
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)

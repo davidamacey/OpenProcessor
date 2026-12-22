@@ -10,9 +10,22 @@ the repository.
 
 from __future__ import annotations
 
-from src.domain.video_choice import VideoFacts
+from src.domain import model_sets
+from src.domain.video_choice import VIDEO_STAGES, VideoFacts, VideoStage
+from src.services.core_encoder import install_encoder
 from src.services.detection.segmenter_http import first_segmenter_url
+from src.services.library.encoder_choice import project_encoder
 from src.services.models.detector_catalogue import ModelUnreadableError, detector_catalogue
+from src.services.server_settings import store as server_settings_store
+
+
+async def _stages_off() -> frozenset[VideoStage]:
+    """The video stages a turned-off model takes away, under the encoder of the library's vectors."""
+    settings = await server_settings_store.current()
+    encoder = await project_encoder()
+    key = install_encoder().key if encoder is None else encoder.key
+    off = model_sets.stages_off(settings.models.turned_off, encoder=key)
+    return frozenset(s for s in VIDEO_STAGES if s in off)
 
 
 async def gather() -> VideoFacts:
@@ -32,6 +45,7 @@ async def gather() -> VideoFacts:
         # no pose model exists until the photo engine's pose branch is served
         pose_installed=False,
         segmenter_configured=first_segmenter_url() is not None,
+        off=await _stages_off(),
     )
 
 

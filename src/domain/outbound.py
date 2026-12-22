@@ -247,7 +247,7 @@ INTERNAL: Final[tuple[InternalCall, ...]] = (
         f"the frame engine's metrics port: {_COMPOSE}",
     ),
     InternalCall('src.services.detection.segmenter_http', f'the segmenter: {_COMPOSE}'),
-    InternalCall('src.services.periodic.serving_inventory', f'Triton: {_COMPOSE}'),
+    InternalCall('src.services.periodic.serving_inventory', f'The frame engine: {_COMPOSE}'),
     InternalCall('src.services.projects.mlflow_cleanup', f'MLflow: {_COMPOSE}'),
     InternalCall('src.services.resource_links', f'the probes of the stack services: {_COMPOSE}'),
     InternalCall('src.services.training.run_retention', f'MLflow: {_COMPOSE}'),

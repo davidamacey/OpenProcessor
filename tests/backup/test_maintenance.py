@@ -438,7 +438,7 @@ def ready_client(
 ) -> TestClient:
     from src.routers import health
 
-    async def up_triton() -> tuple[bool, str]:
+    async def up_frame_engine() -> tuple[bool, str]:
         return True, 'ok'
 
     async def up_models() -> tuple[bool, str, list[dict[str, str]]]:
@@ -452,7 +452,7 @@ def ready_client(
 
     table = {'database': lambda: None, 'queue': lambda: None}
     monkeypatch.setattr(health, 'startup_probes', lambda: table)
-    monkeypatch.setattr(health, '_probe_triton', up_triton)
+    monkeypatch.setattr(health, '_probe_frame_engine', up_frame_engine)
     monkeypatch.setattr(health, '_probe_required_models', up_models)
     monkeypatch.setattr(health, '_probe_core_library', core_library_ok)
     monkeypatch.setattr(health, '_disk_entry', disk_ok)

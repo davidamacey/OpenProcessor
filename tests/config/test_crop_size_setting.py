@@ -22,7 +22,7 @@ def _settings_size(value: str | None) -> subprocess.CompletedProcess[str]:
         [
             sys.executable,
             '-c',
-            'from src.config.settings import TritonModelConfig as C; print(C.PE_CROP_SIZE)',
+            'from src.config.settings import ServedModels as C; print(C.PE_CROP_SIZE)',
         ],
         cwd=ROOT,
         env=env,

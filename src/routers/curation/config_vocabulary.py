@@ -332,7 +332,7 @@ async def _build_vlm() -> VlmBlock:
 
 
 async def _build_ocr() -> OcrBlock:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
     from src.services.engine_inference import LINE_READER_MODEL
     from src.services.models.model_control import ModelControlService
 
@@ -344,7 +344,7 @@ async def _build_ocr() -> OcrBlock:
         return OcrModelEntry(
             name=name,
             choice=VocabularyChoice(id=name, label=model_display_name(name)),
-            source='triton',
+            source='frame_engine',
             state=state.get('state'),
             ready=state.get('state') == 'READY',
             configured=True,
@@ -352,8 +352,8 @@ async def _build_ocr() -> OcrBlock:
 
     return OcrBlock(
         available=bool(repo),
-        det_models=[_entry(TritonModelConfig.OCR_DET_MODEL)],
-        rec_models=[_entry(TritonModelConfig.OCR_REC_MODEL)],
+        det_models=[_entry(ServedModels.OCR_DET_MODEL)],
+        rec_models=[_entry(ServedModels.OCR_REC_MODEL)],
         line_reader_models=[_entry(LINE_READER_MODEL)],
     )
 
@@ -412,7 +412,7 @@ def _build_prompt_pack_calls() -> list[PromptPackCallEntry]:
 
 def _detects_classes(entry: DetectorEntry) -> bool:
     """True for a model with a class list; an encoder, a face model or an OCR model in the same
-    Triton index has none (``class_mapping`` is null) and is no detector choice."""
+    model index has none (``class_mapping`` is null) and is no detector choice."""
     return (entry.model_extra or {}).get('class_mapping') is not None
 
 

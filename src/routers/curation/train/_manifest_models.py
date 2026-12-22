@@ -64,7 +64,7 @@ class ManifestResults(_Open):
 
 
 class ManifestPromotion(_Open):
-    triton_model_name: str | None = None
+    served_name: str | None = None
     promoted_at: str | None = None
     force_used: bool | None = None
     gate_report: dict[str, Any] | None = None

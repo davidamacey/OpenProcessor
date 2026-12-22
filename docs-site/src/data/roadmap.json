@@ -10,6 +10,7 @@
       "items": [
         "One native engine for photos, with TensorRT engines built on your card",
         "FP16 precision for every model family that passes its accuracy bar",
+        "A Models screen with an on/off switch and the card memory of every model",
         "Served accuracy of each model shown on the Models page",
         "Your own YOLO detector: upload or promote it, and use it on photos in projects and the library",
         "Original YOLOv5 and other Ultralytics checkpoints",

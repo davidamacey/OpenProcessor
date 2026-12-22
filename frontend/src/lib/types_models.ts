@@ -104,7 +104,7 @@ export interface ModelClassMappingResponse {
 
 export type ModelStatus =
   'ready' | 'not_ready' | 'unavailable' | 'not_configured' | 'not_installed';
-export type ModelKind = 'triton' | 'vlm' | 'external';
+export type ModelKind = 'frame_engine' | 'vlm' | 'external';
 
 export interface ModelInfo {
   name: string;
@@ -208,14 +208,14 @@ export interface ModelsStatus {
 }
 
 export interface UnloadModelResponse {
-  triton_name: string;
-  triton_unloaded: boolean;
+  served_name: string;
+  frame_engine_unloaded: boolean;
   directory_removed: boolean;
   forced: boolean;
   warning: string | null;
 }
 
-// -- detector upload (`/models/upload` and the model list; core routes) ----------------------
+// -- detector upload (`/models/upload`) and load, unload and delete (core routes) -----------
 //
 // Pinned key-for-key to `contracts/openapi/core.json` by `modelsContract.test.ts`.
 
@@ -232,19 +232,19 @@ export type ExportStatus =
 export interface ExportTaskResponse {
   task_id: string;
   model_name: string;
-  triton_name: string;
+  served_name: string;
   status: ExportStatus;
   message: string;
   created_at: string;
 }
 
-/** `GET /models/export/{task_id}` and each row of `GET /models/exports`. `error` is the words;
+/** `GET /models/export/{task_id}`. `error` is the words;
  *  `error_code` is what a screen may branch on for layout. `load_message` is the engine's answer
  *  when the automatic load of the finished model was refused. */
 export interface ExportTaskStatus {
   task_id: string;
   model_name: string;
-  triton_name: string;
+  served_name: string;
   status: ExportStatus;
   progress: number;
   current_step: string;
@@ -255,33 +255,13 @@ export interface ExportTaskStatus {
   error?: string | null;
   error_code?: string | null;
   load_message?: string | null;
-  triton_loaded?: boolean;
+  frame_engine_loaded?: boolean;
   /** The task read from the model's head; null until the conversion finished. */
   task?: string | null;
   class_names?: string[] | null;
   num_classes?: number | null;
   export_duration_seconds?: number | null;
   step_times?: Record<string, number> | null;
-}
-
-/** One row of `GET /models/`. */
-export interface ModelListEntry {
-  name: string;
-  status: string;
-  backend?: string | null;
-  has_labels?: boolean;
-  input_shape?: number[] | null;
-  max_batch_size?: number | null;
-  num_classes?: number | null;
-  versions?: string[];
-}
-
-export interface ModelListResponse {
-  models: ModelListEntry[];
-  total: number;
-  triton_status: string;
-  notes?: string[];
-  usage_instructions?: Record<string, unknown>;
 }
 
 /** `POST /models/{name}/load` and `/unload`. */
@@ -295,6 +275,6 @@ export interface ModelLoadResponse {
 export interface ModelDeleteResponse {
   model_name: string;
   deleted_files: string[];
-  unloaded_from_triton: boolean;
+  unloaded_from_frame_engine: boolean;
   message: string;
 }

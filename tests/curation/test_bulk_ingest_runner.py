@@ -225,7 +225,7 @@ class FakeSender:
                 self.busy_first_calls -= 1
                 raise sender_mod.BatchBusyError('HTTP 503: engine down', 0.0)
             if self.fail_all:
-                raise sender_mod.BatchRequestError('HTTP 503: triton down')
+                raise sender_mod.BatchRequestError('HTTP 503: engine down')
             results = []
             routes: dict[str, int] = {}
             for path in paths:
@@ -324,7 +324,7 @@ def _run(
             options=runner.BulkOptions('tag', batch_size, concurrency),
             run_id='run-1',
             prior=prior,
-            servers=['triton-a'],
+            servers=['engine-a'],
             **extra,
         ),
         reporter,
@@ -351,7 +351,7 @@ def test_drains_the_queue_with_bounded_concurrency_and_reports_progress() -> Non
     assert reporter.snapshots[-1]['done'] == 23
     assert ledger.checkpoints[-1]['ingested'] == 23
     JobPerfSummary.model_validate(result['perf_summary'])
-    assert result['perf_summary']['servers'] == ['triton-a']
+    assert result['perf_summary']['servers'] == ['engine-a']
 
 
 def test_counts_duplicates_apart_from_ingested_images() -> None:
@@ -615,7 +615,7 @@ def test_a_dead_pipeline_aborts_the_run_instead_of_failing_every_image() -> None
     ledger = MemoryLedger(_paths(60))
     sender = FakeSender(fail_all=True)
     run, _ = _run(ledger, sender, batch_size=2, concurrency=1)
-    with pytest.raises(BulkRunAbortedError, match='triton down'):
+    with pytest.raises(BulkRunAbortedError, match='engine down'):
         asyncio.run(run.run())
 
     assert len(sender.calls) == limits.MAX_CONSECUTIVE_FAILED_BATCHES

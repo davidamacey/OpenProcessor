@@ -3,7 +3,7 @@
 loads, unloads, reads and infers over a socket.
 
 It follows the engine (``engine/crates/frame_engine/src/repository/`` and ``front/tensor.rs``):
-a model never asked to load is listed UNAVAILABLE with the reason "unloaded", as Triton lists it; a load of a loaded model is
+a model never asked to load is listed UNAVAILABLE with the reason "unloaded", as the frame engine lists it; a load of a loaded model is
 ``FAILED_PRECONDITION``, of a model that is loading too; an unload of a model that is not loaded is
 accepted; a load over the card's budget is ``RESOURCE_EXHAUSTED`` with the reason in the text (``capacity``
 models fit); an unload of a model with a call in flight is ``FAILED_PRECONDITION`` (``leased``); the
@@ -137,7 +137,7 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             service_pb2.RepositoryIndexResponse.ModelIndex(
                 name=name,
                 version='1',
-                # a model never asked to load is UNAVAILABLE "unloaded", as Triton lists it
+                # a model never asked to load is UNAVAILABLE "unloaded", as the frame engine lists it
                 state=state or 'UNAVAILABLE',
                 reason=self.reasons.get(name, '' if state else 'unloaded'),
             )

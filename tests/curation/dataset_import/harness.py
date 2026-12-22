@@ -1,7 +1,7 @@
 """Run a real import end to end against the in-memory fakes and a real database.
 
 The harness builds exactly what the job builds (``prepare_import`` -> pinned mapping ->
-``ImportContext`` -> ``run_import_job`` -> ``finish``) with the OpenSearch, Triton and
+``ImportContext`` -> ``run_import_job`` -> ``finish``) with the OpenSearch, the frame engine and
 PE-encoder I/O boundary faked. The ``dataset_imports`` row and the ledger are real rows in the
 test database (a ``db`` test: ``pytestmark = pytest.mark.db``), so a test exercises the
 production importer and ledger, not a stand-in.
@@ -20,7 +20,7 @@ from _class_registry_fake import InMemoryRegistry
 from _content_fake import PhotoFront
 from _region_profile_fixture import register_profile
 from fixtures.job_rows import sql
-from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, planted_box_engine
+from integration.ingest_fakes import FakeModelPool, FakePEEncoder, planted_box_engine
 from PIL import Image
 
 from curation.ingest_fakes import bound_recipe
@@ -217,9 +217,9 @@ class Harness:
             lambda config=None: ((root or tmp_path).resolve(),),
         )
         self.registry = InMemoryRegistry(tmp_path)
-        self.triton = FakeTritonPool()
+        self.model_server = FakeModelPool()
         if detections is not None:
-            self.triton = detections
+            self.model_server = detections
         cfg = get_curation_config()
         self.pe = WidePEEncoder(PE_EMBEDDING_DIM)
         self.cfg = dataclasses.replace(
@@ -229,7 +229,7 @@ class Harness:
             name='primary', detector_model='fake_item_detector', assigns_class=False
         )
         self.service = CurationIngestService(
-            triton_pool=self.triton,
+            model_pool=self.model_server,
             registry=self.registry,
             profile=self.profile,
             pe_encoder=self.pe,

@@ -142,7 +142,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     path: '/settings/system',
     group: 'deployment',
     scope: 'All projects',
-    keywords: 'health api online offline inference server triton vlm version',
+    keywords: 'health api online offline inference server frame engine vlm version',
   },
   {
     id: 'keyboard',

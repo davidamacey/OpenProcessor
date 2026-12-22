@@ -23,7 +23,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any, Final
 
-from src.app.resources import job_frame_engine_pool, job_triton_pool
+from src.app.resources import job_frame_engine_pool, job_model_pool
 from src.config.library_plates import LIBRARY_PLATE_PROFILE
 from src.config.plate_text import PLATE_DETECTOR_MODEL
 from src.config.project_context import current_project
@@ -39,7 +39,7 @@ from src.services.detection.cascade_detect.ocr_recognizer import (
 from src.services.detection.region_text_read import model_installed
 from src.services.jobs.bound import bound_job_project
 from src.services.library import plate_pass as passes
-from src.services.models.job_pool import triton_pool_for_job
+from src.services.models.job_pool import model_pool_for_job
 from src.services.periodic.runner import start_job_or_busy
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
@@ -145,7 +145,7 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
         }
         counts = {**_empty_counts(), **saved.get('counts', {})}
         engine = await ctx.client(ENGINE_CLIENT)
-        with job_frame_engine_pool(engine), job_triton_pool(await triton_pool_for_job(ctx)):
+        with job_frame_engine_pool(engine), job_model_pool(await model_pool_for_job(ctx)):
             outcome = await _walk(ctx, project, plan, state, counts)
         if outcome is not None:
             return outcome
@@ -157,7 +157,7 @@ async def run_job(ctx: JobContext) -> JobResult | Yield | Paused | dict[str, int
 
 async def wants_run(project: uuid.UUID) -> bool:
     """Whether a start is worth a job: the library's ``plates`` stage is on, the detector is installed and a
-    photo waits on either ledger. An unreachable Triton is "not now": the work list is the ledger, so the next
+    photo waits on either ledger. An unreachable frame engine is "not now": the work list is the ledger, so the next
     start (the next photo run, the stages page) finds it again."""
     async with async_session_factory()() as session, project_tx(session, project):
         if not await processing_store.runs_stage(session, project, 'library', 'plates'):

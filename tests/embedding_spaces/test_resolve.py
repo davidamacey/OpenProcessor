@@ -63,7 +63,7 @@ async def test_a_fresh_project_resolves_the_default_field_names(pg_env, catalog)
     assert re.fullmatch(r'vec\.v\d+_b_pe_core_l14_336_v1', box.vector_table)
     assert re.fullmatch(r'vec\.v\d+_f_pe_core_l14_336_v1', frame.vector_table)
     assert item.dim == 1024
-    assert item.triton_text_model == 'pe_text_encoder'
+    assert item.text_model == 'pe_text_encoder'
 
 
 async def test_a_flip_is_seen_after_one_epoch_poll(pg_env, catalog) -> None:

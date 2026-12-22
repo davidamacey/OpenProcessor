@@ -388,7 +388,7 @@ def step_promote(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
         'POST',
         f'{scoped}/train/promote/{job_id}',
         params={'wait': 'false'},
-        json={'triton_name': cfg.model_name, 'force': True, 'overwrite': True},
+        json={'served_name': cfg.model_name, 'force': True, 'overwrite': True},
     )
     promote_id = accepted['promote_id']
 
@@ -400,7 +400,7 @@ def step_promote(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
     if status['status'] != 'done':
         raise WheelError(f'promote ended {status["status"]}: {status.get("error")}')
     # The served name carries the project's prefix (`<slug>__<name>` outside `default`): the job says it.
-    served = status['triton_name']
+    served = status['served_name']
     models = rt.call('GET', f'{cfg.api}/models/')['models']
     entry = next((m for m in models if m['name'] == served), None)
     if entry is None or str(entry['status']).upper() != 'READY':
@@ -435,8 +435,8 @@ def step_compare(cfg: Config, rt: Runtime, out: dict[str, Any]) -> None:
                 {
                     'source': 'custom',
                     'name': model,
-                    'backend': 'triton',
-                    'triton_model': model,
+                    'backend': 'frame_engine',
+                    'served_model': model,
                 }
             ],
             'datasets': [{'id': dataset_id}],

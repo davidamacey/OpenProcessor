@@ -19,6 +19,7 @@ from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.clients.video_engine import ReplicaStatus
 from src.domain.video_choice import VIDEO_STAGES, VideoFacts, stored_video_form
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -75,6 +76,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
     monkeypatch.setattr(processing_view, 'project_mode', mode)
     monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
+    serve_models_off(monkeypatch)
 
     async def facts() -> VideoFacts:
         return FACTS

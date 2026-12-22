@@ -411,7 +411,7 @@ fetched, which is why Apple and Lightroom carry many "?" marks.
 | # | Feature | Apple | Google | Immich | Ente | PhotoPrism | LibrePhotos | Others | OpenProcessor | When |
 |---|---|---|---|---|---|---|---|---|---|---|
 | P1 | Documented scale: 100,000 and 1 million photos or more | ? | N | P | ? | ? | P | NC Y | Planned ch6 (ingest at 2,000, 100,000 and 500,000; reads at 1 and 5 million rows) | 6 Deployable package |
-| P2 | GPU acceleration for the models | N | ? | Y | ? | Y | Y | QN Y, dK Y | Have (CUDA and TensorRT through Triton, and the Rust engine) | Done |
+| P2 | GPU acceleration for the models | N | ? | Y | ? | Y | Y | QN Y, dK Y | Have (CUDA and TensorRT in the Rust engine) | Done |
 | P3 | New photos processed incrementally | Y | ? | Y | ? | Y | Y | NC Y | Have | Done |
 | P4 | Model hardware beyond NVIDIA: AMD, Intel, Arm, Rockchip, Apple | ? | ? | Y (CUDA, TensorRT-RTX, ROCm, OpenVINO, Arm NN, RKNN, CoreML) | ? | P | Y | not checked | Missing (not planned; NVIDIA first, a CPU fallback is a packaging question) | Not planned |
 | P5 | Thumbnails resampled in linear light, proved by a golden-image test | ? | ? | Y (v3.3) | ? | ? | ? | not checked | Planned later | 9 Library completeness |

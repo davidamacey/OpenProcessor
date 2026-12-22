@@ -590,9 +590,9 @@ def test_the_shipped_budgets_cover_every_image_of_the_table(fp):
         assert parent != key
 
 
-def test_the_segmenter_bar_is_its_own_image_and_no_triton_image_has_one(fp):
+def test_the_segmenter_bar_is_its_own_image_and_no_frame_engine_image_has_one(fp):
     """The segmenter is its own Rust image (docker/segmenter/Dockerfile, no ML layer under it): measured
-    679,674,356 bytes, with the bar about 10% above; Triton is gone, so it has no bar."""
+    679,674,356 bytes, with the bar about 10% above; the frame engine is gone, so it has no bar."""
     budgets = fp.load_budgets(MODULE_PATH.parent / 'image_budgets.tsv')
     assert budgets['segmenter'] == (None, 748_000_000)
     assert 'triton' not in budgets

@@ -48,7 +48,7 @@ async def test_a_shared_model_reaches_the_consumer_only(pg, job_env) -> None:
         assert (await session.execute(select(Model.name))).scalars().all() == []
     slug = sql(pg, 'SELECT slug FROM projects WHERE id = %s', consumer)[0][0]
     shared = await model_registry.shared_with(slug)
-    assert [m.promotion.triton_model_name for m in shared] == ['own__shared_det']
+    assert [m.promotion.served_name for m in shared] == ['own__shared_det']
 
 
 async def test_a_project_created_after_a_share_with_all_sees_no_share(pg, job_env) -> None:
@@ -63,7 +63,7 @@ async def test_a_project_created_after_a_share_with_all_sees_no_share(pg, job_en
     for project, expected in ((early_a, ['own__snapshot_det']), (late, [])):
         slug = sql(pg, 'SELECT slug FROM projects WHERE id = %s', project)[0][0]
         seen = await model_registry.shared_with(slug)
-        assert [m.promotion.triton_model_name for m in seen] == expected
+        assert [m.promotion.served_name for m in seen] == expected
     async with async_session_factory()() as session, project_tx(session, late):
         assert (await session.execute(select(Model.name))).scalars().all() == []
 

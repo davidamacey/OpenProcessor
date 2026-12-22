@@ -160,7 +160,7 @@ def test_a_later_fill_that_is_not_one_grey_refuses_the_plan_by_name(tmp_path: Pa
 async def test_every_detector_keeps_its_boxes_and_equal_boxes_give_two_objects(
     tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, triton, engine, sizes = engine_service(
+    svc, frame_engine, engine, sizes = engine_service(
         tmp_path, later_profiles=(_later('later_a'), _later('later_b', version='3'))
     )
     engine.detections = _rows(
@@ -181,8 +181,8 @@ async def test_every_detector_keeps_its_boxes_and_equal_boxes_give_two_objects(
         ('primary_end2end', '1'),
     ]
     assert len({d['analyser_id'] for d in record_rows.detections}) == 3
-    assert triton.calls == []
-    assert triton.loaded == [
+    assert frame_engine.calls == []
+    assert frame_engine.loaded == [
         'primary_end2end',
         'later_a',
         'later_b',
@@ -195,7 +195,7 @@ async def test_every_detector_keeps_its_boxes_and_equal_boxes_give_two_objects(
 async def test_a_later_detector_with_another_input_size_lands_through_its_own_letterbox(
     tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, _triton, engine, sizes = engine_service(
+    svc, _frame_engine, engine, sizes = engine_service(
         tmp_path, later_profiles=(_later('later_a', input_size=640),)
     )
     # 640x480 on the 320 canvas: scale .5, pad_y 40; on the 640 canvas: scale 1, pad_y 80
@@ -215,7 +215,7 @@ async def test_a_later_detector_with_another_input_size_lands_through_its_own_le
 async def test_a_failed_later_detector_gives_the_others_boxes_and_the_error(
     tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, _triton, engine, sizes = engine_service(
+    svc, _frame_engine, engine, sizes = engine_service(
         tmp_path, later_profiles=(_later('later_a'), _later('later_b', version='3'))
     )
     engine.detections = _rows((16, 56, 192, 200, 0.9, 1), (30, 60, 100, 150, 0.8, 0))
@@ -236,7 +236,9 @@ async def test_a_failed_later_detector_gives_the_others_boxes_and_the_error(
 async def test_detect_file_sends_the_detector_list_and_reports_a_failed_one(
     tmp_path: Path,
 ) -> None:
-    svc, _triton, engine, sizes = engine_service(tmp_path, later_profiles=(_later('later_a'),))
+    svc, _frame_engine, engine, sizes = engine_service(
+        tmp_path, later_profiles=(_later('later_a'),)
+    )
     engine.detections = _rows((16, 56, 192, 200, 0.9, 1))
     engine.detector_errors = [{'detector': 1, 'error': 'boom'}]
     photo = register(sizes, _jpeg_bytes(SIZE, seed=34), SIZE)

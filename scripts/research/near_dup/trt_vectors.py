@@ -1,4 +1,4 @@
-"""nd:P0 product-engine vectors without Triton: the product's TensorRT plan run directly (TensorRT Python API).
+"""nd:P0 product-engine vectors without frame engine: the product's TensorRT plan run directly (TensorRT Python API).
 
 The plan files (``models/<name>/1/model.plan``) are the product's engines; the preprocessing is the product's
 own function. Run in a venv that has ``tensorrt-cu13`` (pinned to the engine's TensorRT version, see

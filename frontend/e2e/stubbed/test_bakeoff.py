@@ -31,7 +31,7 @@ PROFILE = {
     'op_iou': 0.45,
     'rank_metric': 'map_50_95',
     'default_backend': 'ultralytics',
-    'triton_model': '',
+    'served_model': '',
     'context_class_ids': [],
     'baselines_path': '',
 }

@@ -12,7 +12,7 @@ module (status/backlog introspection, the path-existence lookup) is
 read queries over the record.
 
 The ingest endpoints require a detector to be configured — a
-``DetectionProfile`` naming a Triton model that already serves item
+``DetectionProfile`` naming a served model that already serves item
 proposals for this deployment. Bring your own trained detector; this
 module ships no domain-specific class taxonomy or detector weights.
 """
@@ -144,7 +144,7 @@ async def curation_ingest_batch(
     whole batch. To ingest an already-labeled dataset, use
     ``POST /datasets/imports``.
 
-    The whole-image detector inference is issued in batched Triton calls
+    The whole-image detector inference is issued in batched model calls
     (one per ``DetectionProfile.batch_limit`` chunk), so a larger batch
     is materially faster than the same images posted one at a time.
     """
@@ -331,7 +331,7 @@ async def ingest_region_drain(
                                   polls of this endpoint.
     * ``stable_for_s``         — seconds since the last non-zero reading.
     * ``observed_at``          — this poll's timestamp.
-    * ``region_dependencies``  — (V-1) the active region profile's Triton
+    * ``region_dependencies``  — (V-1) the active region profile's served
                                   model(s) (detector/segmenter) and
                                   whether each is READY right now; empty
                                   when no region profile is configured.

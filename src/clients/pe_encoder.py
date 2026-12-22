@@ -8,7 +8,7 @@ The class serves the text tower; the image encoders run in the frame engine:
   224 input). They are two models and two vector spaces; the text tower below matches both.
 * **Text encoder**: the text tower from ``export/weights/pe_text.py`` served as
   ``pe_text_encoder`` (a ``tensorrt_plan`` FP16 engine on the GPU, one instance shared by every uvicorn worker),
-  called synchronously through :class:`~src.clients.pe_text_backends.TritonTextBackend` and
+  called synchronously through :class:`~src.clients.pe_text_backends.FrameEngineTextBackend` and
   LRU-cached so the same phrase typed twice is never re-encoded. There is no in-process
   fallback: with the text model not ready :meth:`PEEncoder.warm_text_encoder` raises
   :class:`PETextModelNotReadyError` (before the tokenizer, and so any ``torch`` import, is loaded) and
@@ -41,11 +41,11 @@ from src.clients.pe_text_backends import (
     PE_TEXT_CHECKPOINT,
     PE_TEXT_CONTEXT_LENGTH,
     UNAVAILABLE_RETRIES,
-    TritonTextBackend,
+    FrameEngineTextBackend,
     trim_text_tokens,
 )
 from src.config.faces import FACE_INPUT_SIZE, FRAME_ENGINE_FACE_RECOGNISER
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EncoderBuild, Target
 from src.utils.retry import retry_sync
@@ -61,9 +61,9 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-PE_IMAGE_MODEL = TritonModelConfig.PE_IMAGE_MODEL
-PE_CROP_MODEL = TritonModelConfig.PE_CROP_MODEL
-PE_CROP_SIZE = TritonModelConfig.PE_CROP_SIZE
+PE_IMAGE_MODEL = ServedModels.PE_IMAGE_MODEL
+PE_CROP_MODEL = ServedModels.PE_CROP_MODEL
+PE_CROP_SIZE = ServedModels.PE_CROP_SIZE
 #: the frame encoder's input edge in pixels (shorter edge to this, then the centre square)
 PE_SIZE = 336
 
@@ -107,29 +107,29 @@ def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
 
 
 class PETextModelNotReadyError(RuntimeError):
-    """Triton's PE text model is not ready; nothing else can answer a text query."""
+    """The frame engine's PE text model is not ready; nothing else can answer a text query."""
 
 
 class PEEncoder:
     """Unified PE-Core-L14-336 client.
 
-    The text path (``pe_text_encoder``) runs on Triton; text queries sit behind a per-query LRU
-    cache. The text model is ``TritonModelConfig.PE_TEXT_MODEL``; the keyword overrides it (tests, scripts).
+    The text path (``pe_text_encoder``) runs on the frame engine; text queries sit behind a per-query LRU
+    cache. The text model is ``ServedModels.PE_TEXT_MODEL``; the keyword overrides it (tests, scripts).
     """
 
     def __init__(
         self,
-        triton_pool: AsyncModelPool | None = None,
+        model_pool: AsyncModelPool | None = None,
         *,
-        text_triton_model: str | None = None,
-        triton_client_factory: Any = None,
+        text_served_model: str | None = None,
+        model_client_factory: Any = None,
         make_room: MakeRoomSync | None = None,
     ) -> None:
-        self.triton_pool = triton_pool
+        self.model_pool = model_pool
         #: Frees the card when the text tower does not fit (``ensure_loaded_sync``).
         self._make_room = make_room
-        self._text_triton_model = text_triton_model or TritonModelConfig.PE_TEXT_MODEL
-        self._triton_client_factory = triton_client_factory
+        self._text_served_model = text_served_model or ServedModels.PE_TEXT_MODEL
+        self._model_client_factory = model_client_factory
 
         # Populated by warm_text_encoder().
         self._text_tokenizer: Any = None
@@ -143,11 +143,11 @@ class PEEncoder:
         self._cache_lock = threading.Lock()
 
     # ------------------------------------------------------------------
-    # Text path: Triton's pe_text_encoder, LRU-cached per query
+    # Text path: the frame engine's pe_text_encoder, LRU-cached per query
     # ------------------------------------------------------------------
 
     def warm_text_encoder(self) -> None:
-        """Bind the Triton text backend and load the tokenizer (idempotent). Loads no model: the first
+        """Bind the frame engine text backend and load the tokenizer (idempotent). Loads no model: the first
         query does.
 
         Raises :class:`PETextModelNotReadyError` when the text model neither serves nor can be loaded; the
@@ -158,7 +158,7 @@ class PEEncoder:
         with self._text_lock:
             if self._text_ready:
                 return
-            backend = self._triton_backend()
+            backend = self._frame_engine_backend()
             if self._text_tokenizer is None:
                 self._text_tokenizer = self._load_tokenizer()
             self._text_backend = backend
@@ -166,13 +166,13 @@ class PEEncoder:
             logger.info(
                 'pe_text_encoder_ready',
                 checkpoint=PE_TEXT_CHECKPOINT,
-                model=self._text_triton_model,
+                model=self._text_served_model,
             )
 
     def ensure_text_ready(self) -> bool:
         """:meth:`warm_text_encoder`, reporting instead of raising: whether text queries can run.
 
-        Triton may come up after the API did, so a request retries the (cheap) readiness probe
+        The frame engine may come up after the API did, so a request retries the (cheap) readiness probe
         instead of trusting the one made at startup.
         """
         try:
@@ -189,13 +189,13 @@ class PEEncoder:
         pay for them. A backend error propagates (the lifespan logs it and carries on; the first
         real query then retries).
         """
-        if self._text_ready and self._make_triton_client().is_model_ready(self._text_triton_model):
+        if self._text_ready and self._make_model_client().is_model_ready(self._text_served_model):
             self._encode_uncached(['warmup'])
 
     @property
     def text_model(self) -> str:
-        """The Triton model that answers text queries."""
-        return self._text_triton_model
+        """The served model that answers text queries."""
+        return self._text_served_model
 
     def text_status(self) -> dict[str, Any]:
         """Operator-facing snapshot for ``GET /health/pe_text``."""
@@ -206,7 +206,7 @@ class PEEncoder:
             'cache_scope': 'process',
             'pid': os.getpid(),
             'ready': self._text_ready,
-            'triton_model': self._text_triton_model,
+            'served_model': self._text_served_model,
             'cache': info._asdict(),
         }
 
@@ -228,28 +228,28 @@ class PEEncoder:
 
         return tokenize
 
-    def _triton_backend(self) -> TritonTextBackend:
+    def _frame_engine_backend(self) -> FrameEngineTextBackend:
         try:
-            client = self._make_triton_client()
+            client = self._make_model_client()
             ready = retry_sync(
                 SyncEngineControl(client).can_serve,
-                self._text_triton_model,
+                self._text_served_model,
                 max_retries=UNAVAILABLE_RETRIES,
             )
         except Exception as exc:
             raise PETextModelNotReadyError(
-                f'the model server is unreachable, so its text model {self._text_triton_model!r} is not '
+                f'the model server is unreachable, so its text model {self._text_served_model!r} is not '
                 f'ready: {exc}'
             ) from exc
         if not ready:
-            raise PETextModelNotReadyError(f'text model {self._text_triton_model!r} is not ready')
-        return TritonTextBackend(
-            self._make_triton_client, self._text_triton_model, make_room=self._make_room
+            raise PETextModelNotReadyError(f'text model {self._text_served_model!r} is not ready')
+        return FrameEngineTextBackend(
+            self._make_model_client, self._text_served_model, make_room=self._make_room
         )
 
-    def _make_triton_client(self) -> Any:
-        if self._triton_client_factory is not None:
-            return self._triton_client_factory()
+    def _make_model_client(self) -> Any:
+        if self._model_client_factory is not None:
+            return self._model_client_factory()
         from src.clients.model_client_manager import ModelClientManager
         from src.config.frame_engine import frame_engine_url
 

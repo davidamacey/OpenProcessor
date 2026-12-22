@@ -32,7 +32,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any):
     monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
-    monkeypatch.setattr('src.app.resources.get_async_triton_pool', Pool)
+    monkeypatch.setattr('src.app.resources.get_async_model_pool', Pool)
 
     from _curation_app import shared_curation_app
 

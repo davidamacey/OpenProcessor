@@ -56,8 +56,8 @@ class ModelVersionRow:
     weights_ref: str
     weights_sha256: str
     precision: str
-    triton_image_model: str | None
-    triton_text_model: str | None
+    image_model: str | None
+    text_model: str | None
     engine_parity_min_cos: float | None
     licence: str
     status: str
@@ -78,8 +78,8 @@ class NewModelVersion:
     weights_ref: str
     weights_sha256: str
     precision: str
-    triton_image_model: str | None
-    triton_text_model: str | None
+    image_model: str | None
+    text_model: str | None
     licence: str
     status: str
     created_by: str
@@ -133,8 +133,8 @@ def _version_row(m: EmbeddingModelVersion) -> ModelVersionRow:
         weights_ref=m.weights_ref,
         weights_sha256=m.weights_sha256,
         precision=m.precision,
-        triton_image_model=m.triton_image_model,
-        triton_text_model=m.triton_text_model,
+        image_model=m.image_model,
+        text_model=m.text_model,
         engine_parity_min_cos=m.engine_parity_min_cos,
         licence=m.licence,
         status=m.status,
@@ -197,8 +197,8 @@ def insert_model_version(session: Session, new: NewModelVersion) -> ModelVersion
         weights_ref=new.weights_ref,
         weights_sha256=new.weights_sha256,
         precision=new.precision,
-        triton_image_model=new.triton_image_model,
-        triton_text_model=new.triton_text_model,
+        image_model=new.image_model,
+        text_model=new.text_model,
         licence=new.licence,
         status=new.status,
         created_by=new.created_by,
@@ -427,7 +427,7 @@ async def add_spaces(session: AsyncSession, rows: Sequence[NewSpace]) -> list[Sp
 
 
 def ready_engine_contracts(session: Session) -> dict[str, dict[str, Any]]:
-    """``triton_model_name -> input_contract`` of every ready engine (the installed inventory).
+    """``served_name -> input_contract`` of every ready engine (the installed inventory).
 
     A name can have several ready rows (a rebuild on another TensorRT version, architecture or
     profile, or the seeded shipped row next to a real build): the newest by ``built_at`` wins,
@@ -435,11 +435,11 @@ def ready_engine_contracts(session: Session) -> dict[str, dict[str, Any]]:
     ordered) breaks a tie. This is the one place engines are read by name.
     """
     rows = session.execute(
-        select(ModelEngine.triton_model_name, ModelEngine.input_contract)
-        .ext(distinct_on(ModelEngine.triton_model_name))
+        select(ModelEngine.served_name, ModelEngine.input_contract)
+        .ext(distinct_on(ModelEngine.served_name))
         .where(ModelEngine.status == 'ready')
         .order_by(
-            ModelEngine.triton_model_name,
+            ModelEngine.served_name,
             ModelEngine.built_at.desc().nulls_last(),
             ModelEngine.id.desc(),
         )

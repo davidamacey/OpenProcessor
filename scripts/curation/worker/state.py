@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.config import TERMINAL_STATUSES, RegionStatus, get_curation_config
+from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
 from src.services.curation.derived_files import (
     DerivedPhoto,
@@ -41,9 +42,9 @@ logger = get_logger('curation_worker')
 # worker and the API router (region_vocabulary.py) share one source of
 # truth without a scripts -> src layering violation.
 
-# The standalone detection worker takes its Triton address from `--triton` (compose passes
-# TRITON_URL) as the default server; the pool's router follows the active serving profile.
-DEFAULT_TRITON = os.environ.get('TRITON_URL', 'frame-engine:8001')
+# The default server of the standalone worker's pool (`--frame-engine`); the pool's router follows
+# the active serving profile.
+DEFAULT_FRAME_ENGINE = frame_engine_url()
 DEFAULT_SEGMENTER_URL = os.environ.get('OP_SEGMENTER_URL', 'http://sam3:8000')
 # Dual-GPU SAM3: OP_SEGMENTER_URLS=http://sam3-gpu0:8000,http://sam3-gpu1:8000
 # When set, the worker round-robins requests across all listed URLs so
@@ -203,7 +204,7 @@ class _ItemTask:
     # Final outcome to write back. Empty dict means "no update for this crop".
     update_doc: dict[str, Any] = field(default_factory=dict)
     # Which project this item belongs to (projects_plan.md §5.1). Every
-    # downstream call for this task -- Triton/segmenter/VLM config reads,
+    # downstream call for this task -- frame engine/segmenter/VLM config reads,
     # record-store reads/writes -- must run inside ``with
     # bind_project(task.project):`` so it resolves this item's own
     # project, not whatever project a sibling task on another consumer

@@ -1,7 +1,7 @@
 """Drive the region detection worker in-process over the record of a real database.
 
 The worker is production code (``runner.run``, its poll and its writes); only its network
-boundaries are replaced: Triton, the segmenter service client, the OCR reader and the VLM client.
+boundaries are replaced: the frame engine, the segmenter service client, the OCR reader and the VLM client.
 The same pattern as ``tests/curation/test_region_text_worker._drive``, but over the projects of a
 ``RecordWorld`` instead of the recording stand-in.
 """
@@ -142,7 +142,7 @@ async def run_region_worker(
 
     args = parse_args(
         [
-            '--triton=triton.invalid:8001',
+            '--frame-engine=frame_engine.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
             '--continuous',
             '--poll-interval=0.01',
