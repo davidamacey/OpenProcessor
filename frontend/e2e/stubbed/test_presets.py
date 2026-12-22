@@ -68,7 +68,7 @@ JSON_SCHEMAS = {
         'properties': {
             'servers': {
                 'type': 'array',
-                'description': 'The Triton servers, one per card.',
+                'description': 'The frame engine servers, one per card.',
                 'items': {'$ref': '#/$defs/Server'},
                 'minItems': 1,
             }

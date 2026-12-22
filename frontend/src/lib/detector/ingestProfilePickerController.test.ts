@@ -130,9 +130,12 @@ describe('IngestProfilePicker', () => {
   });
 
   it.each([
-    ['detector_model_not_ready', 'model yolo11_large_trt is not ready in Triton'],
+    [
+      'detector_model_not_ready',
+      'model yolo11_large_trt is not ready in the frame engine',
+    ],
     ['detector_model_unusable', 'model yolo11_large_trt has an unusable output shape'],
-    ['triton_unreachable', 'Triton is not reachable'],
+    ['frame_engine_unreachable', 'The frame engine is not reachable'],
   ])('renders the served %s refusal verbatim and does not notify', async (code, msg) => {
     const { picker, deps } = setup({
       activate: vi.fn(async () => {

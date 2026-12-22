@@ -65,7 +65,7 @@
       const names: Record<string, string[]> = {};
       for (const t of tasks) {
         if (t.status === 'completed' && t.class_names?.length)
-          names[t.triton_name] = t.class_names;
+          names[t.served_name] = t.class_names;
       }
       classNames = names;
       listError = null;

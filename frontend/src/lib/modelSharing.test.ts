@@ -22,7 +22,7 @@ function model(over: Partial<ModelInfo>): ModelInfo {
     name: 'm',
     friendly_name: 'M',
     role: 'r',
-    kind: 'triton',
+    kind: 'frame_engine',
     model_type: 't',
     status: 'ready',
     status_label: 'Ready',

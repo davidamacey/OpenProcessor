@@ -12,7 +12,7 @@ describe('healthNotice', () => {
     ok: true,
     lastChecked: 1,
     error: null,
-    health: { status: 'ok' as const, triton: { reachable: true } },
+    health: { status: 'ok' as const, frame_engine: { reachable: true } },
   };
 
   it('says nothing before the first poll has settled, even though nothing is ok yet', () => {
@@ -54,7 +54,7 @@ describe('healthNotice', () => {
         ...up,
         health: {
           status: 'degraded',
-          triton: { reachable: false, detail: 'connection refused' },
+          frame_engine: { reachable: false, detail: 'connection refused' },
         },
       },
       'h',

@@ -7,7 +7,7 @@
  * - `apiFetch` retries on 5xx with exponential backoff (3 tries, 250 / 500 / 1000ms).
  * - A 503's `Retry-After` header (seconds) replaces that attempt's fixed
  *   delay, clamped to `MAX_RETRY_AFTER_MS` — never an extra attempt or an
- *   unbounded wait (OpenProcessor 3cd4ca87's Triton-unavailable 503s send
+ *   unbounded wait (OpenProcessor 3cd4ca87's engine-unavailable 503s send
  *   `Retry-After: 5`).
  * - Caller-supplied AbortSignal is honoured; cancellation never retries.
  * - On 4xx the original ApiError is thrown immediately (no retry).
@@ -150,8 +150,8 @@ const RETRY_DELAYS_MS = [250, 500, 1000];
 
 /**
  * Cap on how long a single 503 `Retry-After` honour can push a retry's
- * wait out to — the backend's Triton-unavailable handler sends `5`
- * (`TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS`, OpenProcessor 3cd4ca87), but
+ * wait out to — the backend's engine-unavailable handler sends `5`
+ * (`FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS`, OpenProcessor 3cd4ca87), but
  * this bounds any served value so a misbehaving/huge header can't stall
  * the UI far past the existing retry budget. It replaces one attempt's
  * fixed backoff delay — it never adds an attempt.

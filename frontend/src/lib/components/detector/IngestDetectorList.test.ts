@@ -219,9 +219,9 @@ describe('IngestDetectorList', () => {
   });
 
   it('a failed model list is said, not hidden', () => {
-    render({ modelChoices: [], modelError: 'Triton is down.' });
+    render({ modelChoices: [], modelError: 'The frame engine is down.' });
     expect(q('[data-testid="detector-model-error"]')!.textContent).toContain(
-      'Triton is down.',
+      'The frame engine is down.',
     );
   });
 

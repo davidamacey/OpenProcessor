@@ -53,7 +53,7 @@ export const PRESET_SCHEMAS = {
         ServingPriorities: {
           additionalProperties: false,
           description:
-            'Triton request priority per traffic class (a lower number is served first).',
+            'Frame engine request priority per traffic class (a lower number is served first).',
           properties: {
             interactive: {
               description: 'Priority of requests a person is waiting on.',
@@ -74,7 +74,7 @@ export const PRESET_SCHEMAS = {
         },
         ServingServer: {
           additionalProperties: false,
-          description: 'One Triton server, one per card.',
+          description: 'One frame engine server, one per card.',
           properties: {
             name: {
               description: 'The name `load_list` refers to; unique.',
@@ -126,7 +126,7 @@ export const PRESET_SCHEMAS = {
       additionalProperties: false,
       properties: {
         servers: {
-          description: 'The Triton servers, one per card.',
+          description: 'The frame engine servers, one per card.',
           items: {
             $ref: '#/$defs/ServingServer',
           },

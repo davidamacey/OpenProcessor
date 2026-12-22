@@ -31,7 +31,7 @@ def base(name: str, **over: Any) -> dict[str, Any]:
         'name': name,
         'friendly_name': f'{name} (promoted)',
         'role': 'Promoted via /curation/train/promote',
-        'kind': 'triton',
+        'kind': 'frame_engine',
         'model_type': 'Promoted checkpoint',
         'status': 'ready',
         'version': '1',

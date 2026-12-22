@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The app reads the API's new names for the model server: `served_name`, `suggested_served_name`, `served_model`, the `frame_engine_*` fields, the `frame_engine` health key, model kind and detector source, and the `frame_engine_unreachable` issue code. It needs the backend of the same release. Screens say "frame engine" and "served model name" (the promote dialog is now **Promote to frame engine**).
+
 ### Fixed
 
 - Back from a photo to the search results or a person's faces keeps the list at the photo's place: the position is set again until the tile has stood still for a few frames, because the virtual list's own correction could land after it and leave the list a row off.

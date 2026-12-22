@@ -42,14 +42,14 @@ describe('uploadDetector', () => {
     expect(init.method).toBe('POST');
     const fd = init.body as FormData;
     expect((fd.get('file') as File).name).toBe('plates.onnx');
-    expect(fd.get('triton_name')).toBe('plates_v2');
+    expect(fd.get('served_name')).toBe('plates_v2');
     expect(fd.has('max_batch')).toBe(false);
   });
 
   it('leaves the name out when none was typed, so the server names it', async () => {
     const sent = capture({ task_id: 't1' });
     await uploadDetector(new File(['x'], 'a.pt'), '  ');
-    expect((sent().init.body as FormData).has('triton_name')).toBe(false);
+    expect((sent().init.body as FormData).has('served_name')).toBe(false);
   });
 
   it('a 409 name-taken keeps the server sentence', async () => {

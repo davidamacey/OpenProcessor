@@ -200,7 +200,7 @@ describe('apiFetch request headers', () => {
 });
 
 /**
- * OpenProcessor 3cd4ca87: a 503 (e.g. Triton unreachable) sends
+ * OpenProcessor 3cd4ca87: a 503 (e.g. frame engine unreachable) sends
  * `Retry-After: 5` — apiFetch honours it in place of that attempt's fixed
  * backoff delay, still within the existing 3-retry budget, and clamps an
  * oversized value rather than extending the wait unboundedly.
@@ -223,7 +223,7 @@ describe('apiFetch 503 Retry-After', () => {
       .mockResolvedValueOnce(
         new Response(
           JSON.stringify({
-            detail: 'Inference backend (Triton) is temporarily unavailable',
+            detail: 'Inference backend (frame engine) is temporarily unavailable',
           }),
           {
             status: 503,
@@ -280,7 +280,7 @@ describe('apiFetch 503 Retry-After', () => {
       () =>
         new Response(
           JSON.stringify({
-            detail: 'Inference backend (Triton) is temporarily unavailable',
+            detail: 'Inference backend (frame engine) is temporarily unavailable',
           }),
           { status: 503, headers: { 'Retry-After': '1' } },
         ),
@@ -295,7 +295,7 @@ describe('apiFetch 503 Retry-After', () => {
     }
     await expect(p).rejects.toMatchObject({
       status: 503,
-      detail: 'Inference backend (Triton) is temporarily unavailable',
+      detail: 'Inference backend (frame engine) is temporarily unavailable',
     });
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });

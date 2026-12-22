@@ -23,6 +23,8 @@ CHANGELOG.md	@released-before-0.9.0	released sections (7.2), and the 0.8.0 secti
 docs/releases/v0.8.0.md	-	the 0.8.0 notes say what was removed
 docs/releases/upgrade_0.7.0_to_0.8.0.md	-	the upgrade notes map every old name to the new one
 docs/releases/v0.[1-7]*	-	notes of released versions (7.2)
+frontend/CHANGELOG.md	@released-before-0.8.0	released sections of the frontend changelog (7.2)
+frontend/docs/releases/v0.[1-7]*	-	notes of released frontend versions (7.2)
 docs/design/*	-	dated design documents (7.2)
 docs/benchmarks/*	-	dated measurement records (7.2)
 tests/parity/ledger/*	-	the ledger records the old ids of deleted and renamed tests
@@ -174,69 +176,6 @@ examples/embedding/catalog.tsv	-	pending: T1
 examples/region_profiles/license_plate.json	-	pending: T1
 examples/region_profiles/vehicle_wheel.json	-	pending: T1
 export/scrfd_onnx.py	-	pending: T1
-frontend/CHANGELOG.md	-	pending: T2
-frontend/docs/releases/v0.1.1.md	-	pending: T2
-frontend/e2e/live/ui_acceptance_api.py	-	pending: T2
-frontend/e2e/stubbed/test_admin_add_detector.py	-	pending: T2
-frontend/e2e/stubbed/test_api_status.py	-	pending: T2
-frontend/e2e/stubbed/test_bakeoff.py	-	pending: T2
-frontend/e2e/stubbed/test_capabilities.py	-	pending: T2
-frontend/e2e/stubbed/test_ingest_profile_picker.py	-	pending: T2
-frontend/e2e/stubbed/test_models_page.py	-	pending: T2
-frontend/e2e/stubbed/test_models_sharing.py	-	pending: T2
-frontend/e2e/stubbed/test_presets.py	-	pending: T2
-frontend/e2e/stubbed/test_region_profiles.py	-	pending: T2
-frontend/e2e/stubbed/test_train_promote_job.py	-	pending: T2
-frontend/scripts/docs_screenshots/seed.py	-	pending: T2
-frontend/src/lib/annotations/types.ts	-	pending: T2
-frontend/src/lib/api.core.test.ts	-	pending: T2
-frontend/src/lib/api.maintenance.test.ts	-	pending: T2
-frontend/src/lib/api.promote.test.ts	-	pending: T2
-frontend/src/lib/api.ts	-	pending: T2
-frontend/src/lib/api_models.test.ts	-	pending: T2
-frontend/src/lib/api_models.ts	-	pending: T2
-frontend/src/lib/api_train.ts	-	pending: T2
-frontend/src/lib/bakeoff/view.test.ts	-	pending: T2
-frontend/src/lib/components/PromoteModal.svelte	-	pending: T2
-frontend/src/lib/components/PromoteModal.test.ts	-	pending: T2
-frontend/src/lib/components/bakeoff/ModelPicker.svelte	-	pending: T2
-frontend/src/lib/components/detector/IngestDetectorList.test.ts	-	pending: T2
-frontend/src/lib/components/detector/IngestProfilePicker.test.ts	-	pending: T2
-frontend/src/lib/components/models/AddDetectorPage.svelte	-	pending: T2
-frontend/src/lib/components/models/AddDetectorPage.test.ts	-	pending: T2
-frontend/src/lib/components/settings/SystemStatus.test.ts	-	pending: T2
-frontend/src/lib/components/shell/TopNav.test.ts	-	pending: T2
-frontend/src/lib/components/train/PastRunsTable.svelte	-	pending: T2
-frontend/src/lib/contract/bakeoffContract.test.ts	-	pending: T2
-frontend/src/lib/contract/modelsContract.test.ts	-	pending: T2
-frontend/src/lib/designRules.scan.test.ts	-	pending: T2
-frontend/src/lib/detector/ingestProfilePickerController.svelte.ts	-	pending: T2
-frontend/src/lib/detector/ingestProfilePickerController.test.ts	-	pending: T2
-frontend/src/lib/modelSharing.test.ts	-	pending: T2
-frontend/src/lib/modelStatus.ts	-	pending: T2
-frontend/src/lib/modelUnload.test.ts	-	pending: T2
-frontend/src/lib/modelUnload.ts	-	pending: T2
-frontend/src/lib/models/detectorUploadController.test.ts	-	pending: T2
-frontend/src/lib/presets/presetKinds.ts	-	pending: T2
-frontend/src/lib/promote.ts	-	pending: T2
-frontend/src/lib/promoteJobController.test.ts	-	pending: T2
-frontend/src/lib/settings/settingsNav.ts	-	pending: T2
-frontend/src/lib/stores/health.svelte.ts	-	pending: T2
-frontend/src/lib/stores/health.test.ts	-	pending: T2
-frontend/src/lib/test/fixtures/presetSchemas.ts	-	pending: T2
-frontend/src/lib/test/fixtures/regionProfiles.ts	-	pending: T2
-frontend/src/lib/train/trainActionsController.svelte.ts	-	pending: T2
-frontend/src/lib/types_bakeoff.ts	-	pending: T2
-frontend/src/lib/types_health.ts	-	pending: T2
-frontend/src/lib/types_models.ts	-	pending: T2
-frontend/src/lib/types_profiles.ts	-	pending: T2
-frontend/src/lib/types_projects.ts	-	pending: T2
-frontend/src/lib/types_train.ts	-	pending: T2
-frontend/src/routes/p/[project]/models/+page.svelte	-	pending: T2
-frontend/src/routes/p/[project]/models/modelStatus.test.ts	-	pending: T2
-frontend/src/routes/p/[project]/models/modelsSharing.test.ts	-	pending: T2
-frontend/src/routes/p/[project]/settings/ingest-policy/ingestPolicyPage.test.ts	-	pending: T2
-frontend/src/routes/p/[project]/train/freshRunFindings.test.ts	-	pending: T2
 models/pe_b16_crop_encoder/config.pbtxt	-	pending: T3
 models/pe_b16_text_encoder/config.pbtxt	-	pending: T3
 models/pe_crop_encoder/config.pbtxt	-	pending: T3

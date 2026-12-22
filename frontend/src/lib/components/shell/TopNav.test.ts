@@ -278,7 +278,7 @@ describe('TopNav API status', () => {
       ok: true,
       lastChecked: Date.now(),
       error: null,
-      health: { status: 'ok', triton: { reachable: true } },
+      health: { status: 'ok', frame_engine: { reachable: true } },
       ...patch,
     });
   }
@@ -314,7 +314,7 @@ describe('TopNav API status', () => {
   });
 
   it('shows an amber indicator when the inference server is unreachable', () => {
-    serve({ health: { status: 'degraded', triton: { reachable: false } } });
+    serve({ health: { status: 'degraded', frame_engine: { reachable: false } } });
     const link = notice(render('/p/default/dashboard'))!;
     expect(link.getAttribute('aria-label')).toBe(
       'Inference server unreachable. Open system status',

@@ -143,12 +143,12 @@ export function healthNotice(
           detail: `Cannot reach the API at ${where}: ${state.error ?? 'no response'}`,
         };
   }
-  const triton = state.health?.triton;
-  if (triton && !triton.reachable) {
+  const engine = state.health?.frame_engine;
+  if (engine && !engine.reachable) {
     return {
       level: 'degraded',
       label: 'Inference server unreachable',
-      detail: triton.detail ?? `The API at ${where} cannot reach its inference server.`,
+      detail: engine.detail ?? `The API at ${where} cannot reach its inference server.`,
     };
   }
   return null;

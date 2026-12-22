@@ -52,7 +52,7 @@
   let cName = $state('');
   let cBackend = $state('');
   let cWeights = $state('');
-  let cTriton = $state('');
+  let cServed = $state('');
   let cImgsz = $state<number | null>(null);
   let cDisplay = $state('');
   let cClassMap = $state('');
@@ -77,12 +77,12 @@
       backend: cBackend.trim(),
     };
     if (cWeights.trim()) ref.weights = cWeights.trim();
-    if (cTriton.trim()) ref.triton_model = cTriton.trim();
+    if (cServed.trim()) ref.served_model = cServed.trim();
     if (typeof cImgsz === 'number' && Number.isFinite(cImgsz)) ref.imgsz = cImgsz;
     if (cDisplay.trim()) ref.display_name = cDisplay.trim();
     if (classMap) ref.class_map = classMap;
     onAddCustom(ref);
-    cName = cBackend = cWeights = cTriton = cDisplay = cClassMap = '';
+    cName = cBackend = cWeights = cServed = cDisplay = cClassMap = '';
     cImgsz = null;
   }
 
@@ -220,7 +220,7 @@
       </label>
       <label class="flex flex-col gap-0.5">
         <span class="text-fg-3">Served model name</span>
-        <input class="input-sm" bind:value={cTriton} />
+        <input class="input-sm" bind:value={cServed} />
       </label>
       <label class="flex flex-col gap-0.5">
         <span class="text-fg-3">Image size</span>

@@ -80,7 +80,7 @@ function refusal(force: boolean): ApiError {
             id: 'detector_model_not_ready',
             severity: 'error',
             field: 'detectors[0].model',
-            message: 'yolo11_large_trt is not loaded in Triton',
+            message: 'yolo11_large_trt is not loaded in the frame engine',
             detail: {},
             bypassable: force,
           },
@@ -205,7 +205,9 @@ describe('IngestProfilePicker', () => {
     flushSync();
     const box = el.querySelector('[data-testid="ingest-profile-refusal"]');
     expect(box?.textContent).toContain('cannot activate');
-    expect(box?.textContent).toContain('yolo11_large_trt is not loaded in Triton');
+    expect(box?.textContent).toContain(
+      'yolo11_large_trt is not loaded in the frame engine',
+    );
     expect(box?.textContent).toContain('detector_model_not_ready');
     expect(el.querySelector('[data-testid="ingest-profile-force"]')).toBeNull();
   });

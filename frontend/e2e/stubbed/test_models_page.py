@@ -19,7 +19,7 @@ MODELS = {
             'name': 'yolov11_small_trt_end2end',
             'friendly_name': 'Primary Item Proposer',
             'role': 'Proposes item boxes when images are ingested.',
-            'kind': 'triton',
+            'kind': 'frame_engine',
             'model_type': 'TensorRT detection',
             'status': 'ready',
             'status_label': 'Ready',
@@ -57,7 +57,7 @@ MODELS = {
             'name': 'pe_image_encoder',
             'friendly_name': 'PE-Core-L14-336 Image Encoder',
             'role': 'Generates 1024-d unit-norm embeddings for semantic search.',
-            'kind': 'triton',
+            'kind': 'frame_engine',
             'model_type': 'ONNX Runtime encoder',
             'status': 'ready',
             'status_label': 'Ready',
@@ -147,8 +147,8 @@ def test_unload_refused_detector_in_use_shows_reason_and_offers_force(stub, page
             return (
                 200,
                 {
-                    'triton_name': 'pe_core',
-                    'triton_unloaded': True,
+                    'served_name': 'pe_core',
+                    'frame_engine_unloaded': True,
                     'directory_removed': True,
                     'forced': True,
                     'warning': None,

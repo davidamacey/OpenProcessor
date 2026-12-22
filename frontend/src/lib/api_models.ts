@@ -62,7 +62,7 @@ export function getModelClassMapping(
 }
 
 /**
- * Unload a Triton model and remove its repo directory (follow-up gap 2,
+ * Unload a frame engine model and remove its repo directory (follow-up gap 2,
  * audit remediation plan, Appendix D item 3,
  * 2026-09-11). The backend enforces the real guard (region-protected
  * models never, active/core models need `force`) — `force` here only
@@ -85,7 +85,7 @@ export function unloadModel(
 
 /**
  * `POST /models/upload`: one multipart `file` (a `.pt` or `.onnx`) and, when typed, the model
- * name (`triton_name`; the server checks it and words a refusal). The batch size is left to the
+ * name (`served_name`; the server checks it and words a refusal). The batch size is left to the
  * server's default. 409 name taken and 503 no export worker carry the server's sentence.
  */
 export function uploadDetector(
@@ -95,7 +95,7 @@ export function uploadDetector(
 ): Promise<ExportTaskResponse> {
   const body = new FormData();
   body.append('file', file, file.name);
-  if (name.trim()) body.append('triton_name', name.trim());
+  if (name.trim()) body.append('served_name', name.trim());
   return apiFetch<ExportTaskResponse>(
     `${coreApi()}/models/upload`,
     { method: 'POST', body },
