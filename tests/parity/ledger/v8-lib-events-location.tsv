@@ -1,0 +1,2 @@
+# Lane v8-lib-events-location: the search-hit test grew into one that also checks what a search finds.
+tests/library/test_stored_place_policy.py::test_a_search_hit_names_a_memory_only_as_the_policy_allows	python: tests/library/test_stored_place_policy.py::test_a_collection_search_names_and_finds_a_memory_only_as_the_policy_allows

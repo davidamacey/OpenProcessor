@@ -18,7 +18,6 @@ from src.db.repos import (
     library_memory_title_facts as reads,
     library_place_reads as place_reads,
     meaning_reads,
-    settings as settings_repo,
 )
 from src.domain.country_hemisphere import SOUTHERN_COUNTRIES
 from src.domain.country_names import country_name
@@ -99,10 +98,11 @@ async def read(
     project: uuid.UUID,
     memories: Sequence[WantingMemory],
     e: Eligibility,
+    policy: str,
 ) -> dict[int, TitleFacts]:
-    """The facts of each memory of the page, by its entity key. The session is inside ``project_tx``."""
+    """The facts of each memory of the page, by its entity key, naming places as the location ``policy`` allows.
+    The session is inside ``project_tx``."""
     keys = [m.entity_key for m in memories]
-    policy = await settings_repo.location_policy_in(session, project)
     places = (
         await reads.places_of(session, project, keys, e.where, e.params)
         if serves_places(policy)

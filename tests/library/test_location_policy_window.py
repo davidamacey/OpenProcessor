@@ -355,11 +355,10 @@ def test_the_title_facts_name_no_more_than_the_policy_allows(
     monkeypatch.setattr(title_facts.meaning_reads, 'meanings_of_events', no_meanings)
     monkeypatch.setattr(title_facts.place_reads, 'admin1_names', admin1)
     monkeypatch.setattr(title_facts, '_language', language)
-    _policy_is(monkeypatch, title_facts, policy)
     memory = phone_hints.WantingMemory(1, uuid.uuid4(), 'trip', START.date(), START.date(), 3, None)
     eligible = fake_as(Eligibility, SimpleNamespace(where=(), params={}))
 
-    got = run(title_facts.read(fake_session(), PROJECT, [memory], eligible))
+    got = run(title_facts.read(fake_session(), PROJECT, [memory], eligible, policy))
 
     assert got[1].places == words
 

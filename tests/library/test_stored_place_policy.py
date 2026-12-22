@@ -308,19 +308,42 @@ def test_a_built_slideshow_takes_its_titles_only_as_the_policy_allows(
 # --- the search hit of a memory ----------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(('policy_name', 'cut', 'name', 'machine', 'shown'), SERVED)
-def test_a_search_hit_names_a_memory_only_as_the_policy_allows(
+@pytest.mark.parametrize(
+    ('policy_name', 'cut', 'name', 'words', 'snippet', 'found'),
+    [
+        ('store', False, PLACED, 'sintra', None, [PLACED]),
+        ('drop', False, PLACED, 'sintra', None, []),
+        ('store_coarse', False, PLACED, 'sintra trip', None, []),
+        # the words are in the title as it is served
+        ('drop', False, PLACED, 'june trip', None, [UNPLACED]),
+        # the person's own note or description matched
+        ('drop', False, PLACED, 'sintra', 'lunch in Sintra', [UNPLACED]),
+        ('drop', False, TYPED, 'sintra', None, [TYPED]),
+        # every typed word is tested, past the number a title picker uses
+        ('drop', False, PLACED, 'trip ' * 8 + 'sintra', None, []),
+        (
+            'store_coarse',
+            True,
+            'Trip to Portugal, June 2026',
+            'portugal',
+            None,
+            ['Trip to Portugal, June 2026'],
+        ),
+    ],
+)
+def test_a_collection_search_names_and_finds_a_memory_only_as_the_policy_allows(
     policy: Policy,
     library: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
     policy_name: str,
     cut: bool,
     name: str,
-    machine: str,
-    shown: str,
+    words: str,
+    snippet: str | None,
+    found: list[str],
 ) -> None:
     policy.set(policy_name, cut=cut)
-    library.row = _memory(name, machine)
+    library.row = _memory(name, PLACED if name == TYPED else name)
 
     async def by_keys(*_a: Any) -> list[views.MemoryRow]:
         return [library.row]
@@ -349,12 +372,41 @@ def test_a_search_hit_names_a_memory_only_as_the_policy_allows(
     monkeypatch.setattr(search_collections.memory_views, 'rows_by_keys', by_keys)
     monkeypatch.setattr(search_collections.memory_views, 'eligible_covers', covers)
     monkeypatch.setattr(search_collections.eligible_reads, 'eligible_counts', counts)
-    found = asyncio.run(
+    got = asyncio.run(
         search_collections._memory_shown(
-            fake_session(), PROJECT, [CollectionRow(9, MEMORY, 'memory', name, None)]
+            fake_session(), PROJECT, [CollectionRow(9, MEMORY, 'memory', name, snippet)], words
         )
     )
-    assert [s.title for s in found.values()] == [shown]
+    assert [s.title for s in got.values()] == found
+
+
+@pytest.mark.parametrize(
+    ('policy_name', 'cut', 'generated_searched'),
+    [('store', False, True), ('drop', False, False), ('drop', True, True)],
+)
+def test_a_title_search_leaves_out_generated_titles_until_they_hold_no_old_place(
+    policy: Policy,
+    library: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    policy_name: str,
+    cut: bool,
+    generated_searched: bool,
+) -> None:
+    asked: list[Any] = []
+
+    async def page(*_a: Any, **kwargs: Any) -> list[views.MemoryRow]:
+        asked.append(kwargs.get('typed_titles_only'))
+        return []
+
+    async def total(*_a: Any, **kwargs: Any) -> tuple[int, bool]:
+        asked.append(kwargs.get('typed_titles_only'))
+        return 0, False
+
+    policy.set(policy_name, cut=cut)
+    monkeypatch.setattr(detail.views, 'list_page', page)
+    monkeypatch.setattr(detail.views, 'total', total)
+    asyncio.run(detail.list_memories(fake_session(), PROJECT, MemoriesQuery(q='sintra')))
+    assert asked == [not generated_searched] * 2
 
 
 # --- the phone's title draft -------------------------------------------------------------------------------------
@@ -488,10 +540,8 @@ def test_the_recut_takes_the_places_the_events_no_longer_name_out_of_every_match
     [('store', ['Sintra']), ('store_coarse', ['Portugal']), ('drop', [])],
 )
 def test_a_phone_is_told_no_finer_a_place_than_the_policy(
-    policy: Policy, monkeypatch: pytest.MonkeyPatch, policy_name: str, places: list[str]
+    monkeypatch: pytest.MonkeyPatch, policy_name: str, places: list[str]
 ) -> None:
-    policy.set(policy_name)
-
     async def stored_places(*_a: Any) -> list[title_reads.PlaceOfMemory]:
         return [title_reads.PlaceOfMemory(9, 'Sintra', None, 'PT', 3)]  # not yet purged
 
@@ -509,7 +559,9 @@ def test_a_phone_is_told_no_finer_a_place_than_the_policy(
     monkeypatch.setattr(title_facts.meaning_reads, 'meanings_of_events', meanings)
     monkeypatch.setattr(title_facts, '_language', language)
     memory = drafts_repo.WantingMemory(9, MEMORY, 'trip', DAY, DAY, 1, None)
-    found = asyncio.run(title_facts.read(fake_session(), PROJECT, [memory], Eligibility((), {})))
+    found = asyncio.run(
+        title_facts.read(fake_session(), PROJECT, [memory], Eligibility((), {}), policy_name)
+    )
     assert found[9].places == places
 
 

@@ -176,6 +176,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
     title_q = title_prefix_query(q.q)
     e = await eligibility(session, project)
     async with project_tx(session, project):
+        titles = await shown_titles(session, project)
         rows = await views.list_page(
             session,
             project,
@@ -186,6 +187,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             limit=q.limit + 1,
             excluded=e.excluded_persons,
             title_q=title_q,
+            typed_titles_only=not titles.as_stored,
         )
         page = rows[: q.limit]
         keys = [r.entity_key for r in page]
@@ -205,6 +207,7 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
             params=e.params,
             excluded=e.excluded_persons,
             title_q=title_q,
+            typed_titles_only=not titles.as_stored,
         )
         by_kind = await views.kind_counts(
             session,
@@ -221,7 +224,6 @@ async def list_memories(session: AsyncSession, project: uuid.UUID, q: MemoriesQu
         today = await memory_surfaced.picks_of_days(
             session, project, [library_settings.day_of(values)]
         )
-        titles = await shown_titles(session, project)
         kinds = {r.entity_key: r.kind for r in shown}
         reasons = {
             p.entity_key: ReasonItem(

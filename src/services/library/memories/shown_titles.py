@@ -57,6 +57,11 @@ class ShownTitles:
 
     templates: Mapping[str, Any] | None
 
+    @property
+    def as_stored(self) -> bool:
+        """Whether every stored title may be served, searched and carried on as it is."""
+        return self.templates is None
+
     def _made(self, row: TitledRow) -> str | None:
         """The generator's title of the memory without its place; ``None`` when the stored one may be served."""
         if (

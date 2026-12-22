@@ -54,6 +54,27 @@ def serves_towns(policy: str | None) -> bool:
     return policy == 'store'
 
 
+# a phone holds a facts revision in 32 bits: the memory's revision below, how coarse the policy was above
+_FACTS_COARSENESS_BIT: Final = 30
+
+
+def _coarseness(policy: str) -> int:
+    return len(LOCATION_POLICIES) - 1 - LOCATION_POLICIES.index(policy)
+
+
+def facts_token(revision: int, policy: str) -> int:
+    """The ``facts_revision`` a phone is given with the facts of a memory: the memory's ``revision`` and how
+    coarse the location policy was that the facts were read under (``revision`` alone under ``store``)."""
+    return (_coarseness(policy) << _FACTS_COARSENESS_BIT) | revision
+
+
+def facts_token_revision(token: int, policy: str) -> int | None:
+    """The revision a :func:`facts_token` holds; ``None`` for facts read under a finer policy than ``policy``,
+    which a draft may no longer be written from."""
+    coarseness, revision = divmod(token, 1 << _FACTS_COARSENESS_BIT)
+    return revision if coarseness >= _coarseness(policy) else None
+
+
 def position_within(
     lat: float | None, lon: float | None, policy: str | None
 ) -> tuple[float, float] | None:
@@ -120,6 +141,8 @@ __all__ = [
     'LOCATION_POLICIES',
     'apply_location_policy',
     'coarse_location',
+    'facts_token',
+    'facts_token_revision',
     'position_within',
     'purge_due',
     'serves_places',

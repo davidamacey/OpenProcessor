@@ -135,6 +135,7 @@ def test_the_list_counts_with_the_same_eligibility_it_filters_its_page_with(
         params: Any,
         excluded: Any,
         title_q: Any,
+        typed_titles_only: bool,
     ) -> tuple[int, bool]:
         seen['total'] = (tuple(where), dict(params))
         seen['total_excluded'] = excluded
