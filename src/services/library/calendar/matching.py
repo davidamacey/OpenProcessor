@@ -1,7 +1,8 @@
 """Matching calendar entries to the library's events and trips, and the routes that list and decide the matches.
 
-A place reason names the event's place, so it is made and served only as the location policy allows
-(:mod:`src.services.library.event_places`).
+A place reason names the event's place, so it is made, served and kept only as the location policy allows
+(:mod:`src.services.library.event_places`): under a policy below towns a stored one stays only while the event's
+label still holds its name.
 
 A match is only ever a suggestion (``suggested`` with its reasons) until a person accepts or rejects it; nothing
 is applied silently, and an accepted or rejected pair is never rewritten by a later pass. Two directions share
@@ -20,12 +21,12 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.queries.library_filter.exclusions import rules_of
 from src.db.repos import calendar_matches as repo, library_calendar as calendar_repo
-from src.db.session import project_tx
+from src.db.session import async_session_factory, project_tx
 from src.domain.calendar_matching import (
-    PLACE_LABEL,
     NameIndex,
     names_in,
     place_agrees,
+    reasons_within,
     score_of,
     window_of,
 )
@@ -243,6 +244,26 @@ async def match_changed(
     )
 
 
+async def forget_places(project: uuid.UUID) -> int:
+    """After the events were cut again under a tightened policy: remove from every stored match, a person's
+    decided one too, the place reason its event no longer names, a page a transaction; how many matches lost
+    one."""
+    changed, after = 0, None
+    while True:
+        async with async_session_factory()() as session, project_tx(session, project):
+            page = await repo.place_reasons(session, project, after, CHUNK)
+            kept = {
+                m.match_id: within
+                for m in page
+                if (within := reasons_within(m.reasons, m.place_label)) != m.reasons
+            }
+            await repo.set_reasons(session, project, kept)
+        changed += len(kept)
+        if len(page) < CHUNK:
+            return changed
+        after = page[-1].match_id
+
+
 def _after(cursor: str | None) -> uuid.UUID | None:
     if cursor is None:
         return None
@@ -271,14 +292,21 @@ async def list_matches(
         )
         cards = await event_lists.cards_of(session, project, [m.event_entity_key for m in page])
         total = await repo.matches_total(session, project, q.state, TOTAL_CAP)
-        labelled = (await event_places.names_now(session, project)).event_labels
+        towns = (await event_places.names_now(session, project)).towns
     shown = [
         CalendarMatch(
             match_id=str(m.match_id),
             calendar_event=entry_row(entries[m.calendar_event_key]),
             library_event=cards[m.event_entity_key],
             score=m.score,
-            reasons=[ReasonItem(**r) for r in m.reasons if labelled or r['label'] != PLACE_LABEL],
+            reasons=[
+                ReasonItem(**r)
+                for r in (
+                    m.reasons
+                    if towns
+                    else reasons_within(m.reasons, cards[m.event_entity_key].place_label)
+                )
+            ],
             decided_by=m.decided_by,
         )
         for m in page

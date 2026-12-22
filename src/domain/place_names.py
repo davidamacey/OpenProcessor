@@ -24,6 +24,8 @@ class PlaceNames:
     """A town or a landmark."""
     event_labels: bool = False
     """The stored label of an event or a trip."""
+    stored_titles: bool = False
+    """A stored memory title, its chapters and a title draft, as they were written."""
 
     def names(self, place_key: str | None) -> bool:
         """Whether the place of ``place_key`` may be named; a place with no key only where a town may be."""
@@ -37,7 +39,8 @@ class PlaceNames:
 def place_names(policy: str, events_cut_policy: str | None) -> PlaceNames:
     """The names allowed under ``policy`` when the events were last cut under ``events_cut_policy``."""
     places, towns = serves_places(policy), serves_towns(policy)
-    return PlaceNames(places, towns, towns or (places and events_cut_policy == policy))
+    cut = events_cut_policy == policy
+    return PlaceNames(places, towns, towns or (places and cut), towns or cut)
 
 
 __all__ = ['PlaceNames', 'place_names']

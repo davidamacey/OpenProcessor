@@ -134,7 +134,7 @@ async def _offered(project: uuid.UUID, memory_id: str) -> tuple[views.MemoryRow,
         if row is None:
             raise detail.not_found(memory_id)
         async with project_tx(session, project):
-            found = await repo.draft_of(session, row.entity_key)
+            found = await detail.readable_draft(session, project, row.entity_key)
     if found is None or found.state != 'offered':
         raise rejection(404, 'not_found', f'memory {memory_id} has no title draft on offer')
     return row, found

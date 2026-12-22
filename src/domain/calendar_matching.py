@@ -13,7 +13,7 @@ import datetime as dt
 import re
 import unicodedata
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
@@ -97,6 +97,15 @@ def place_agrees(location_text: str | None, place_label: str | None) -> str | No
         if len(folded) >= MIN_PLACE_CHARS and f' {folded} ' in where:
             return name.strip()
     return None
+
+
+def reasons_within(
+    reasons: Sequence[dict[str, str]], place_label: str | None
+) -> list[dict[str, str]]:
+    """``reasons`` without a place reason whose name the event's label no longer holds (``None``: no label, so no
+    place reason)."""
+    names = {name.strip() for name in (place_label or '').split(',')}
+    return [r for r in reasons if r['label'] != PLACE_LABEL or r['value'] in names]
 
 
 class NameIndex:

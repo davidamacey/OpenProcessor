@@ -288,6 +288,21 @@ def test_an_entry_with_enough_photos_inside_is_suggested_with_its_reasons(world:
     assert drop['kept'] == [(1, 70)]
 
 
+def test_a_label_that_may_not_be_named_makes_no_place_reason(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def coarse_and_not_cut(*_a: Any) -> PlaceNames:
+        return PlaceNames(places=True)
+
+    monkeypatch.setattr(matching.event_places, 'names_now', coarse_and_not_cut)
+    world.entries = [_entry(1, location_text='Sintra')]
+    world.candidates = [repo.Candidate(1, 70, 'Sintra, Portugal')]
+    world.shares = [repo.Share(1, 70, 9, 10)]
+    asyncio.run(matching.match_entries(NO_SESSION, PROJECT, [1]))
+    (row,) = world.written
+    assert [r['label'] for r in row.reasons] == ['Photos inside the entry']
+
+
 def test_the_photos_are_counted_through_the_library_filter_and_the_entry_window(
     world: World,
 ) -> None:

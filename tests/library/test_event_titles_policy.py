@@ -267,7 +267,7 @@ def test_a_purge_under_store_starts_no_build(tick: World) -> None:
 
 @pytest.fixture
 def job(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    seen = SimpleNamespace(policies=[], retitled=0, during=None)
+    seen = SimpleNamespace(policies=[], retitled=0, matches=0, during=None)
 
     @contextlib.asynccontextmanager
     async def bound(_ctx: Any) -> Any:
@@ -292,6 +292,10 @@ def job(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         seen.retitled += 1
         return 1
 
+    async def forget_matches(_project: uuid.UUID) -> int:
+        seen.matches += 1
+        return 1
+
     monkeypatch.setattr(events, 'bound_job_project', bound)
     monkeypatch.setattr(events, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(events, 'project_tx', _tx)
@@ -302,6 +306,7 @@ def job(world: World, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(events.home_cut, 'stored_fingerprint', fingerprint)
     monkeypatch.setattr(events.home_cut, 'record_cut', nothing)
     monkeypatch.setattr(retitle, 'forget_places', forget)
+    monkeypatch.setattr(matching, 'forget_places', forget_matches)
     return seen
 
 
@@ -318,7 +323,7 @@ def test_a_full_build_retitles_the_memories_and_records_its_cut(
 ) -> None:
     world.tightened(policy)
     _run_full()
-    assert (job.policies, job.retitled) == ([policy], 1)
+    assert (job.policies, job.retitled, job.matches) == ([policy], 1, 1)
     assert world.library['events_cut_policy'] == policy
     _run_full()  # a later full build under the same policy leaves the titles alone
     assert job.retitled == 1
@@ -512,6 +517,11 @@ def test_stored_machine_titles_and_their_chapters_lose_the_place(
     monkeypatch.setattr(retitle, 'async_session_factory', lambda: _Session)
     monkeypatch.setattr(retitle, 'project_tx', _tx)
     monkeypatch.setattr(retitle.library_settings, 'read_values', values)
+
+    async def forget_drafts(*_a: Any) -> None:
+        return None
+
+    monkeypatch.setattr(retitle.drafts, 'forget_drafts', forget_drafts)
     monkeypatch.setattr(retitle.writes, 'machine_titles', page)
     monkeypatch.setattr(retitle.writes, 'rename_machines', rename)
     monkeypatch.setattr(retitle.writes, 'retitle_chapters', retitle_chapters)
@@ -528,9 +538,16 @@ def test_stored_machine_titles_and_their_chapters_lose_the_place(
 # --- calendar matches --------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(('cut', 'labels'), [(True, 3), (False, 2)])
+@pytest.mark.parametrize(
+    ('cut', 'place', 'labels'),
+    [
+        (True, 'Sintra', 2),  # a town stored under store is not in the label of the coarse cut
+        (True, 'Portugal', 3),
+        (False, 'Portugal', 2),
+    ],
+)
 def test_a_match_serves_its_place_reason_only_when_the_place_may_be_named(
-    world: World, monkeypatch: pytest.MonkeyPatch, cut: bool, labels: int
+    world: World, monkeypatch: pytest.MonkeyPatch, cut: bool, place: str, labels: int
 ) -> None:
     world.tightened('store_coarse', cut=cut)
     found = SimpleNamespace(
@@ -541,7 +558,7 @@ def test_a_match_serves_its_place_reason_only_when_the_place_may_be_named(
         decided_by=None,
         reasons=[
             {'label': TIME_LABEL, 'value': '100%'},
-            {'label': PLACE_LABEL, 'value': 'Sintra'},
+            {'label': PLACE_LABEL, 'value': place},
             {'label': PEOPLE_LABEL, 'value': '1 of 1 named in the title are in the photos'},
         ],
     )
@@ -553,7 +570,7 @@ def test_a_match_serves_its_place_reason_only_when_the_place_may_be_named(
         return {1: None}
 
     async def cards(*_a: Any) -> dict[int, Any]:
-        return {5: None}
+        return {5: SimpleNamespace(place_label='Lisbon District, Portugal' if cut else None)}
 
     async def total(*_a: Any) -> int:
         return 1

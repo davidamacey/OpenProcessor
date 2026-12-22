@@ -522,9 +522,11 @@ def _full_window() -> Window:
 
 
 async def _cut_again(project: uuid.UUID, cut: event_places.CutState) -> None:
-    """After a whole build under a tightened policy: the stored memories lose the place, and the cut is recorded
-    when it is final (else the events tick starts another once the purge and the place job are done)."""
+    """After a whole build under a tightened policy: the stored memories and calendar matches lose the place, and
+    the cut is recorded when it is final (else the events tick starts another once the purge and the place job are
+    done)."""
     await retitle.forget_places(project)
+    await calendar_matching.forget_places(project)
     if cut.settled:
         async with async_session_factory()() as session, project_tx(session, project):
             await event_places.record_cut(session, project, cut)

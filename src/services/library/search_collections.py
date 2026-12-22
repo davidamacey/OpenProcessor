@@ -21,6 +21,7 @@ from src.schemas.curation.library_today import CollectionHit
 from src.services.curation.image_facts import picture_thumbnail_url
 from src.services.library import event_lists, query, settings, timeline
 from src.services.library.memories.eligibility import eligibility
+from src.services.library.memories.shown_titles import shown_titles
 from src.services.privacy.cover_redaction import cover_of, covers_by_key, served
 from src.services.privacy.redact_boxes import PhotoRedaction
 
@@ -95,16 +96,21 @@ async def _memory_shown(
         )
         pictures = await pin_pictures(session, list(covers.values()))
         redactions = await covers_by_key(session, project_id, list(covers.values()))
+        stored = await memory_views.rows_by_keys(session, project_id, keys)
+        titles = await shown_titles(session, project_id)
     base = project_api_base()
+    named = {m.entity_key: titles.title(m) for m in stored}
     return {
         r.entity_key: _Shown(
-            r.name or '',
+            named[r.entity_key],
             counts[r.entity_key],
             picture_thumbnail_url(base, pictures[covers[r.entity_key]]),
             redactions[covers[r.entity_key]],
         )
         for r in rows
-        if counts.get(r.entity_key) and covers.get(r.entity_key) in pictures
+        if counts.get(r.entity_key)
+        and covers.get(r.entity_key) in pictures
+        and r.entity_key in named
     }
 
 

@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 TOTAL_CAP = 10_000
 _CARD = (
-    'SELECT d.entity_key, e.entity_id, d.kind, es.name, d.subtitle, es.description, d.period_start, '
+    'SELECT d.entity_key, e.entity_id, d.kind, es.name, e.machine_name, d.subtitle, es.description, d.period_start, '
     'd.period_end, d.mood, d.title_source, d.reasons, es.state, d.seen_at, es.cover_photo_key, '
     'es.revision, d.stage, d.n_new_photos, d.score_terms FROM memory_details d JOIN entities e ON e.entity_key = d.entity_key '
     'JOIN entity_state es ON es.entity_key = d.entity_key '
@@ -59,6 +59,8 @@ class MemoryRow:
     entity_id: uuid.UUID
     kind: str
     name: str | None
+    machine_name: str | None
+    """The generator's title; a ``name`` that differs is one a person typed."""
     subtitle: str | None
     description: str | None
     period_start: dt.date
