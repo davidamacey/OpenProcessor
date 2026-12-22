@@ -6,18 +6,30 @@
  * (`$lib/ingest/directUpload`).
  */
 
+import { fetchWithProgress, type UploadProgress } from '$lib/api_xhr';
+
+function send(
+  url: string,
+  init: RequestInit,
+  onProgress: UploadProgress | undefined,
+): Promise<Response> {
+  return onProgress ? fetchWithProgress(url, init, onProgress) : fetch(url, init);
+}
+
 export function postToBucket(
   url: string,
   form: FormData,
   signal: AbortSignal,
+  onProgress?: UploadProgress,
 ): Promise<Response> {
-  return fetch(url, { method: 'POST', body: form, signal });
+  return send(url, { method: 'POST', body: form, signal }, onProgress);
 }
 
 export function putPartToBucket(
   url: string,
   body: Blob,
   signal: AbortSignal,
+  onProgress?: UploadProgress,
 ): Promise<Response> {
-  return fetch(url, { method: 'PUT', body, signal });
+  return send(url, { method: 'PUT', body, signal }, onProgress);
 }

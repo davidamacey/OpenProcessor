@@ -8,6 +8,7 @@ import type {
 import type { IngestFile } from './fileSource';
 import { resolveIngestConfig } from './ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
+import { toastStore } from '$stores/toast.svelte';
 import { createIngestRun, type IngestRunDeps } from './ingestRunController.svelte';
 
 function mkFile(id: string, size = 10): IngestFile {
@@ -801,5 +802,164 @@ describe('createIngestRun - embedding counts (v0.4.0)', () => {
     const r = run.results.get('a.jpg')!;
     expect([r.n_embedded, r.n_not_embedded, r.n_embed_failed]).toEqual([3, 2, 1]);
     expect(run.results.countNotEmbedded()).toBe(1);
+  });
+});
+
+const RUN_OPTS = { source: 'src', identifierPrefix: 'src/', skipLookup: true };
+
+describe('createIngestRun - a run that did not send everything', () => {
+  const oneFilePerChunk = { ...config, uploadMaxImages: 1 };
+
+  it.each([
+    [
+      'the network drops',
+      new TypeError('Failed to fetch'),
+      'The server could not be reached',
+    ],
+    [
+      'the session ends',
+      new ApiError(401, 'x', {
+        detail: { error: 'session_expired', message: 'Sign in again.' },
+      }),
+      'Sign in again.',
+    ],
+    [
+      'the server fails',
+      new ApiError(500, 'x', { detail: 'internal error' }),
+      'internal error',
+    ],
+  ])('does not end as complete when %s, and says why', async (_name, error, why) => {
+    let calls = 0;
+    const upload = vi.fn(async (req: IngestUploadRequest) => {
+      if (++calls > 1) throw error;
+      return successResponse(req.identifiers);
+    });
+    const run = createIngestRun(
+      baseDeps({ upload, concurrency: 1, config: oneFilePerChunk }),
+    );
+    await run.start([mkFile('a.jpg'), mkFile('b.jpg'), mkFile('c.jpg')], RUN_OPTS);
+
+    expect(run.state).toBe('error');
+    expect(run.errorReason).toContain('2 files were not sent');
+    expect(run.errorReason).toContain(why);
+    expect(run.results.get('b.jpg')).toMatchObject({ kind: 'not_sent' });
+    expect(run.results.get('c.jpg')?.error).toContain(why);
+  });
+
+  it('retries the unsent files, clears the reason and keeps the counts consistent', async () => {
+    let down = true;
+    const upload = vi.fn(async (req: IngestUploadRequest) => {
+      if (down) throw new TypeError('Failed to fetch');
+      return successResponse(req.identifiers);
+    });
+    const run = createIngestRun(
+      baseDeps({ upload, concurrency: 1, config: oneFilePerChunk }),
+    );
+    await run.start([mkFile('a.jpg'), mkFile('b.jpg')], RUN_OPTS);
+    expect(run.state).toBe('error');
+
+    down = false;
+    await run.retryFailed();
+    expect(run.state).toBe('done');
+    expect(run.errorReason).toBeNull();
+    expect(run.totals.queued).toBe(2);
+    expect(run.totals.successful).toBe(2);
+    expect(run.totals.queued_bytes).toBe(20);
+    expect(run.totals.uploaded_bytes).toBe(20);
+  });
+
+  it("counts every file the proxy's refusal left behind", async () => {
+    const upload = vi.fn(async () => {
+      throw new ApiError(413, 'x', '<html>413 Request Entity Too Large</html>');
+    });
+    const run = createIngestRun(
+      baseDeps({ upload, concurrency: 1, config: oneFilePerChunk }),
+    );
+    await run.start([mkFile('a.jpg'), mkFile('b.jpg'), mkFile('c.jpg')], RUN_OPTS);
+    expect(run.state).toBe('error');
+    expect(run.results.countOf('not_sent')).toBe(3);
+    expect(run.errorReason).toContain('3 files were not sent');
+  });
+});
+
+describe('createIngestRun - the upload limit', () => {
+  it('names the limit, and the size of the file over it', async () => {
+    const run = createIngestRun(
+      baseDeps({ config: { ...config, uploadMaxBytes: 5_000_000 } }),
+    );
+    const big = { ...mkFile('big.mp4'), size: 12_300_000 };
+    await run.start([big], RUN_OPTS);
+    expect(run.results.get('big.mp4')?.error).toContain('5.0 MB');
+    expect(run.results.get('big.mp4')?.error).toContain('12.3 MB');
+  });
+});
+
+describe('createIngestRun - progress inside a batch', () => {
+  it('counts the bytes of the batch in flight as they are sent', async () => {
+    const gate = deferred<void>();
+    let report: ((fraction: number) => void) | undefined;
+    const upload: IngestRunDeps['upload'] = async (req, _signal, onProgress) => {
+      report = onProgress;
+      await gate.promise;
+      return successResponse(req.identifiers);
+    };
+    const run = createIngestRun(baseDeps({ upload }));
+    const done = run.start([mkFile('a.jpg', 100), mkFile('b.jpg', 300)], RUN_OPTS);
+    await vi.waitFor(() => expect(report).toBeTypeOf('function'));
+
+    expect(run.totals.queued_bytes).toBe(400);
+    report!(0.5);
+    expect(run.totals.uploaded_bytes).toBe(200);
+    report!(1);
+    expect(run.totals.uploaded_bytes).toBe(400);
+    gate.resolve();
+    await done;
+    expect(run.totals.uploaded_bytes).toBe(400);
+  });
+
+  it('takes back the bytes of a batch that did not arrive', async () => {
+    const upload: IngestRunDeps['upload'] = async (_req, _signal, onProgress) => {
+      onProgress?.(0.5);
+      throw new TypeError('Failed to fetch');
+    };
+    const run = createIngestRun(baseDeps({ upload }));
+    await run.start([mkFile('a.jpg', 100)], RUN_OPTS);
+    expect(run.totals.uploaded_bytes).toBe(0);
+  });
+});
+
+describe('createIngestRun - the toasts of a library upload', () => {
+  async function toasts(
+    photoWords: boolean,
+    known: Record<string, string> = {},
+  ): Promise<string> {
+    const info = vi.spyOn(toastStore, 'info');
+    const run = createIngestRun(
+      baseDeps({ lookup: vi.fn(async () => ({ known_paths: known })) }),
+    );
+    await run.start([mkFile('a.jpg')], {
+      source: 'src',
+      identifierPrefix: 'src/',
+      skipLookup: false,
+      photoWords,
+    });
+    const said = info.mock.calls.map((c) => c[0]).join(' | ');
+    info.mockRestore();
+    return said;
+  }
+
+  it('says how many photos were started', async () => {
+    expect(await toasts(true)).toBe('Upload started (1 photo)');
+    expect(await toasts(false)).toBe('Upload started (1 image queued)');
+  });
+
+  it('says they are already in the library, and names the tab that lists them', async () => {
+    const known = { 'src/a.jpg': 'img-1' };
+    expect(await toasts(true, known)).toBe(
+      'Nothing to upload: 1 already in your library (see the Already there tab)',
+    );
+    expect(await toasts(false, known)).toBe(
+      'Nothing to upload: 1 already indexed (see the Skipped tab)',
+    );
   });
 });
