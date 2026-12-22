@@ -1,0 +1,2 @@
+# Lane v8-speed-py: the selection-path tests with DNS failing run in the suite's own process, not in a nested pytest; the sleep budget is asserted per test and per mode.
+tests/curation/test_vlm_dns_pin.py::test_the_selection_routes_answer_promptly_with_dns_failing	python: tests/curation/test_vlm_selection_paths_dns_failing.py::test_every_selection_path_test_runs_with_dns_failing

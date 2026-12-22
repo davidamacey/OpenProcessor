@@ -98,34 +98,61 @@ say() { printf '%s\n' "$*"; }
 
 # -- the tier list (scripts/test/tiers.toml, read only through scripts/test/tiers.py) --------------------
 
-# One JSON array of every tier, from the library use of tiers.py (`load`, `marker_expression`): a pytest tier's
-# `select` is already the -m expression, `select = "pyproject"` resolved. One python start, not one per field.
-# Called once in the main shell (a call inside $( ) or a pipe would lose the cache).
+# Every tier's fields, from the library use of tiers.py (`load`, `marker_expression`): a pytest tier's `select` is
+# already the -m expression, `select = "pyproject"` resolved; `excluded` is why the tier is an accepted exclusion of this
+# release. One python start for the round: the plan asks for a field hundreds of times, and a process for each of them was
+# most of a dry run. Called once in the main shell (a call inside $( ) or a pipe would lose the arrays).
+declare -A TIER_FIELDS=()
+TIER_NAMES=()
 load_tiers() {
-    TIERS_JSON=$(python3 -c '
-import dataclasses, json, sys
+    local tier field value count=0
+    TIER_FIELDS=()
+    TIER_NAMES=()
+    # NUL-terminated tier, field and value; a list has its items one per line, a false or missing value has no entry
+    while IFS= read -r -d '' tier && IFS= read -r -d '' field && IFS= read -r -d '' value; do
+        case "$field" in
+            name) TIER_NAMES+=("$tier") ;;
+            on_request) ON_REQUEST[$tier]=1 ;;
+            end) count=$value ;;
+        esac
+        TIER_FIELDS["$tier.$field"]=$value
+    done < <(python3 -c '
+import dataclasses, pathlib, sys
 sys.path.insert(0, sys.argv[1])
 import tiers
-rows = []
-for t in tiers.load():
-    row = {k: v for k, v in dataclasses.asdict(t).items() if k != "extra"}
+root = pathlib.Path(sys.argv[2])
+rows = tiers.load()
+for t in rows:
+    fields = {k: v for k, v in dataclasses.asdict(t).items() if k != "extra"}
     if t.kind == "pytest":
-        row["select"] = tiers.marker_expression(t)
-    rows.append(row)
-print(json.dumps(rows))' "$ROOT/scripts/test") || die "reading scripts/test/tiers.toml through tiers.py failed" 3
-    local name
-    while IFS= read -r name; do
-        [[ -z $name ]] || ON_REQUEST[$name]=1
-    done < <(tiers_json | jq -r '.[] | select(.on_request) | .name')
+        fields["select"] = tiers.marker_expression(t)
+    try:
+        fields["excluded"] = tiers.excluded_reason(t, root)
+    except tiers.TiersError as exc:
+        fields["excluded_error"] = str(exc)
+    for key, value in fields.items():
+        if value:
+            text = "\n".join(value) if isinstance(value, (list, tuple)) else str(value)
+            sys.stdout.write(f"{t.name}\0{key}\0{text}\0")
+sys.stdout.write(f"-\0end\0{len(rows)}\0")' "$ROOT/scripts/test" "$ROOT")
+    # the last record holds the number of tiers: without it python failed on the way
+    ((count > 0 && count == ${#TIER_NAMES[@]})) || die "reading scripts/test/tiers.toml through tiers.py failed" 3
 }
 
-tiers_json() { printf '%s' "$TIERS_JSON"; }
+tier_names() { printf '%s\n' "${TIER_NAMES[@]}"; }
 
-tier_names() { tiers_json | jq -r '.[].name'; }
-
-# tier_get TIER FIELD: a scalar as it is, a list one item per line.
+# tier_get TIER FIELD: a scalar as it is, a list one item per line, nothing for a missing one.
 tier_get() {
-    tiers_json | jq -r --arg n "$1" --arg k "$2" '.[] | select(.name == $n) | .[$k] // empty | if type == "array" then .[] else . end'
+    local value=${TIER_FIELDS["$1.$2"]:-}
+    [[ -z $value ]] || printf '%s\n' "$value"
+}
+
+# tiers_where FIELD VALUE: the tiers whose field is VALUE, or whose list holds it.
+tiers_where() {
+    local tier
+    for tier in "${TIER_NAMES[@]}"; do
+        [[ $'\n'${TIER_FIELDS["$tier.$1"]:-}$'\n' != *$'\n'"$2"$'\n'* ]] || printf '%s\n' "$tier"
+    done
 }
 
 tier_track() {
@@ -170,7 +197,14 @@ KNOWN_RED="$ROOT/scripts/test/known_red.tsv"
 known_red_rows() { grep -v -e '^#' -e '^$' "$KNOWN_RED"; }
 
 # known_red_reason TIER: why the tier is not run, or nothing.
-known_red_reason() { awk -F'\t' -v tier="$1" '$1 == tier {print $2; exit}' "$KNOWN_RED"; }
+known_red_reason() {
+    local tier reason
+    while IFS=$'\t' read -r tier reason _; do
+        [[ $tier != "$1" ]] || {
+            printf '%s\n' "$reason"; return 0
+        }
+    done < "$KNOWN_RED"
+}
 
 # Every row has its three fields and names a tier the round runs; a list that cannot be read is not taken as empty.
 check_known_red() {
@@ -330,9 +364,10 @@ junit_nextest() {
 # -- tiers ----------------------------------------------------------------------------------------------
 
 # tier_excluded_reason TIER: why the tier is an accepted exclusion of this release (a `feature:` need whose product flag
-# is off, read from the code by scripts/test/tiers.py), or nothing.
+# is off, read from the code by scripts/test/tiers.py in load_tiers), or nothing.
 tier_excluded_reason() {
-    python3 "$ROOT/scripts/test/tiers.py" --tiers "$ROOT/scripts/test/tiers.toml" excluded "$1" --root "$ROOT" || die "reading the feature flag of tier $1 failed" 3
+    [[ -z ${TIER_FIELDS["$1.excluded_error"]:-} ]] || die "reading the feature flag of tier $1 failed: $(tier_get "$1" excluded_error)" 3
+    tier_get "$1" excluded
 }
 
 # excluded_collect_ids TIER: an excluded tier still records the ids it would select, so the verdict's partition proof holds.
@@ -683,7 +718,8 @@ input_value() { printf '%s' "${INPUT_VALUES[$1]:-}"; }
 
 # The names some tier asks for by `input:NAME`.
 scoped_input_names() {
-    tiers_json | jq -r '.[] | .needs[]? | select(startswith("input:")) | ltrimstr("input:")' | sort -u
+    local tier
+    while IFS= read -r tier; do tier_get "$tier" needs; done < <(tier_names) | sed -n 's/^input://p' | sort -u
 }
 
 # tier_input_names TIER: the pool plus what the tier itself asks for.

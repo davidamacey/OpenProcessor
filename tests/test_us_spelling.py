@@ -73,6 +73,27 @@ def test_identifiers_are_kept(path: str, text: str) -> None:
     assert scan.fixed_text(path, text) == text
 
 
+@pytest.mark.parametrize(
+    ('path', 'before', 'after'),
+    [
+        (
+            'a.py',
+            "# colours\nm = f'''\nthe colours\n'''\n",
+            "# colours\nm = f'''\nthe colors\n'''\n",
+        ),
+        ('a.py', "m = 'shown: \\\nthe colours'\n", "m = 'shown: \\\nthe colors'\n"),
+        ('a.py', "m = f(colour, 'it\\'s grey')\n", "m = f(colour, 'it\\'s gray')\n"),
+        ('a.py', "m = f'{d['a']} is grey'\n", "m = f'{d['a']} is gray'\n"),
+        ('src/routers/a.py', '"""A.\n\nThe colours.\n"""\n', '"""A.\n\nThe colors.\n"""\n'),
+        ('a.md', 'A\u0130 machine-labelled crop.', 'A\u0130 machine-labeled crop.'),
+    ],
+)
+def test_a_word_the_quick_check_could_miss_is_rewritten(path: str, before: str, after: str) -> None:
+    """A string over several lines, one after a name or an escaped quote, one in an f-string that holds its own
+    quotes, a docstring that is read, a text whose lower case is longer, a compound."""
+    assert scan.fixed_text(path, before) == after
+
+
 def test_the_tree_has_no_uk_spelling_in_user_visible_text() -> None:
     assert scan.findings(scan.tracked_files()) == []
 

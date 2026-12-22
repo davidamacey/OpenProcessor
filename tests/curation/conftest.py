@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import structlog
 from config_store.memory_settings import revision_aware
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import src.services.labeling.vlm_url_policy as policy
@@ -151,12 +150,9 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
-    from _curation_app import API as _API
-    from _signed_in import sign_in
+    from _curation_app import API as _API, shared_curation_app_with_global
 
     from src.routers.curation import vlm_catalog, vlm_endpoints
-    from src.routers.curation._mounting import curation_scoped_routers, mount_curation
-    from src.routers.curation._project_deps import install_project_exception_handlers
     from src.routers.curation.projects import global_router
 
     assert _API == API
@@ -193,15 +189,8 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     )
 
     # Every request of the real app begins its transactions as an actor; this bare app signs in as the
-    # owner (before its routes are added) so a run that writes a job row has one.
-    app = sign_in(FastAPI())
-    mount_curation(
-        app,
-        api_prefix=API,
-        global_router=global_router,
-        scoped_routers=list(curation_scoped_routers()),
-    )
-    install_project_exception_handlers(app)
+    # owner so a run that writes a job row has one.
+    app = shared_curation_app_with_global(global_router)
     # No database in these tests: a route that needs a session gets none and must not touch it.
     app.dependency_overrides[get_db] = lambda: None
     scripted_impact(app, monkeypatch)

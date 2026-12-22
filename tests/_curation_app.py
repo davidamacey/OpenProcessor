@@ -35,6 +35,7 @@ def mount_curation_routers(app: FastAPI, *routers: APIRouter) -> FastAPI:
     return app
 
 
+_App = tuple[FastAPI, dict[Any, 'Callable[..., Any]']]
 # An ``APIRouter`` is not hashable: the apps are keyed by the identity of their routers, which the
 # entry keeps alive so an identity is never reused.
 _APPS: dict[
@@ -42,12 +43,28 @@ _APPS: dict[
 ] = {}
 
 
-def _mounted(routers: tuple[APIRouter, ...]) -> tuple[FastAPI, dict[Any, Callable[..., Any]]]:
-    key = tuple(id(r) for r in routers)
+def _once(
+    key: tuple[int, ...], routers: tuple[APIRouter, ...], build: Callable[[], FastAPI]
+) -> _App:
     if key not in _APPS:
-        app = mount_curation_routers(FastAPI(), *routers)
+        app = build()
         _APPS[key] = (routers, app, dict(app.exception_handlers))
     return _APPS[key][1:]
+
+
+def _mounted(routers: tuple[APIRouter, ...]) -> _App:
+    return _once(
+        tuple(id(r) for r in routers), routers, lambda: mount_curation_routers(FastAPI(), *routers)
+    )
+
+
+def _reset(app: FastAPI, handlers: dict[Any, Callable[..., Any]]) -> FastAPI:
+    app.dependency_overrides.clear()
+    app.state = State()
+    app.exception_handlers.clear()
+    app.exception_handlers.update(handlers)
+    app.middleware_stack = None
+    return app
 
 
 def shared_curation_app(*routers: APIRouter) -> FastAPI:
@@ -60,13 +77,28 @@ def shared_curation_app(*routers: APIRouter) -> FastAPI:
     middleware stack built from them (FastAPI, "Testing Dependencies with Overrides": reset the overrides
     by emptying the dict). A test that adds a route, middleware or handler, or whose subject is the
     mounting itself, keeps :func:`mount_curation_routers` on its own ``FastAPI()``."""
-    app, handlers = _mounted(routers)
-    app.dependency_overrides.clear()
-    app.state = State()
-    app.exception_handlers.clear()
-    app.exception_handlers.update(handlers)
-    app.middleware_stack = None
-    return app
+    return _reset(*_mounted(routers))
+
+
+def shared_curation_app_with_global(global_router: APIRouter) -> FastAPI:
+    """:func:`shared_curation_app` with every scoped router and the deployment-wide ``global_router`` beside them."""
+    from _signed_in import sign_in
+
+    from src.routers.curation._mounting import curation_scoped_routers, mount_curation
+    from src.routers.curation._project_deps import install_project_exception_handlers
+
+    def build() -> FastAPI:
+        app = sign_in(FastAPI())
+        mount_curation(
+            app,
+            api_prefix=API,
+            global_router=global_router,
+            scoped_routers=list(curation_scoped_routers()),
+        )
+        install_project_exception_handlers(app)
+        return app
+
+    return _reset(*_once((id(global_router), -1), (global_router,), build))
 
 
 _OPENAPI: dict[tuple[int, ...], dict[str, Any]] = {}

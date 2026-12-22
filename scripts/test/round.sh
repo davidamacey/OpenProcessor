@@ -314,7 +314,7 @@ track_selected() {
     local tier
     while IFS= read -r tier; do
         tier_selected "$tier" && return 0
-    done < <(tiers_json | jq -r --arg t "$1" '.[] | select(.round == $t) | .name')
+    done < <(tiers_where round "$1")
     return 1
 }
 
