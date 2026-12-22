@@ -14,10 +14,10 @@ library claims the due rows, a batch at a time (at most ``MAX_INGEST_CONCURRENCY
 No database session is open while the front or the engine is called. The row's fate is written by one separate
 transaction after the batch (:func:`close_batch`), never inside a commit group of the ingest, so the ingest keeps its
 own failure table and retry by photo. A crash between the two leaves the rows ``processing``; the next delivery gives
-them back (one crash counted, the third fails the row ``processing_failed``) and runs them again, and the ingest
-finds the photo stored and answers ``duplicate``: exactly once in effect. A transient failure (the engine is down, the
-database is busy) holds the row ``pause_s`` seconds with a note and spends no attempt. Members wait in the table until
-their original is stored; closing the original releases them (a row lock on the original orders that against the
+them back (one crash counted, the third fails the row ``processing_failed``) and runs them again, each alone, so one
+photo that kills its batch does not take its neighbours with it, and the ingest finds the photo stored and answers
+``duplicate``: exactly once in effect. A transient failure (the engine is down, the database is busy) holds the row
+``pause_s`` seconds with a note and spends no attempt. Members wait in the table until their original is stored; closing the original releases them (a row lock on the original orders that against the
 hook's member insert, ``phone_uploads.lock_original``).
 
 Celery is late-ack with one message per job; the job runtime's fenced claim refuses a redelivery of a job whose lease is
@@ -51,6 +51,7 @@ from src.services.classes.registry import get_class_registry
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.uploaded_ingest import ingest_kept_files
 from src.services.jobs.bound import bound_job_project
+from src.services.library import after_photo_run
 from src.services.library.metadata.bundles import (
     MotionMember,
     record_motion_members,
@@ -323,6 +324,7 @@ async def run_job(ctx: JobContext) -> Any:
                 return Yield()
             rows, live = await _claim(project, ctx.job_id)
             if not rows:
+                await after_photo_run.start_follow_ups(project, ctx.job_id)
                 return {'processed': done}
             total = done + live
             await ctx.progress(done, total, PROGRESS_STAGE)

@@ -353,6 +353,12 @@ def test_the_whole_job_runs_real_rows_with_a_fake_engine(
     monkeypatch.setattr(upload_process, 'ingest_kept_files', ingest)
     monkeypatch.setattr(upload_process, 'current_project_key', lambda: 12)
     monkeypatch.setattr(upload_process, 'get_class_registry', lambda: None)
+    followed_up: list[tuple[uuid.UUID, uuid.UUID]] = []
+
+    async def start_follow_ups(project_id: uuid.UUID, run_id: uuid.UUID) -> None:
+        followed_up.append((project_id, run_id))
+
+    monkeypatch.setattr(upload_process.after_photo_run, 'start_follow_ups', start_follow_ups)
 
     async def run() -> None:
         originals = await _accept(project, *[_new(t) for t in range(1, 6)])
@@ -361,6 +367,7 @@ def test_the_whole_job_runs_real_rows_with_a_fake_engine(
         monkeypatch.setattr(upload_process, '_record_member', _stored_member)
         result = await upload_process.run_job(fake_job_context(Ctx()))
         assert result == {'processed': 6}
+        assert followed_up == [(project, JOB)]
         assert await _rows(project) == {}
 
     async def _stored_member(_project: uuid.UUID, row: repo.UploadRow) -> Any:
