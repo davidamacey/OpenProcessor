@@ -182,7 +182,7 @@ and the job is tried again. A row swept while its files were written has its fol
 
 `outbound_sweep` (one at a time per library) removes, files before rows, the copies of a privacy revision older than the
 current one, the copies not served for 30 days and the failed ones last tried more than a day ago. It starts when a
-privacy action changes and from a daily tick (`op.periodic.outbound_sweep`). The erasure entry `outbound:<image id>`
+privacy action changes and once a day from an hourly tick (`op.periodic.outbound_sweep`). The erasure entry `outbound:<image id>`
 removes every copy folder of an erased photo.
 
 ### Drawing
