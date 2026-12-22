@@ -28,6 +28,7 @@ def _reset_caches():
 def pool(monkeypatch: pytest.MonkeyPatch) -> Pool:
     fake_pool = Pool()
     monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: fake_pool)
+    fake_pool.serve_control(monkeypatch)
     return fake_pool
 
 
@@ -113,6 +114,35 @@ def test_activation_requires_a_servable_model_and_force_does_not_bypass(
     pool.ready['birds'] = True
     pool.outputs['birds'] = ['num_dets', 'det_boxes', 'det_scores', 'det_classes']
     r = client.post(f'{PREFIX}/birds/activate', json={})
+    assert r.status_code == 422
+    assert _codes(r) == ['detector_model_unusable']
+
+
+def test_a_detector_that_loads_on_its_next_use_activates_and_nothing_loads_it(
+    client: TestClient, pool: Pool
+) -> None:
+    client.post(PREFIX, json={'name': 'birds', 'body': body()})
+    pool.ready['birds'] = False
+    pool.reasons['birds'] = 'unloaded'
+    r = client.post(f'{PREFIX}/birds/activate', json={})
+    assert r.status_code == 200, r.text
+    assert client.get(f'{PREFIX}/active').json()['active']['name'] == 'birds'
+    assert pool.metadata_reads == [], 'a metadata read loads the model'
+
+
+@pytest.mark.parametrize(
+    ('outputs', 'shape'),
+    [(['num_dets', 'det_boxes'], (-1, 300, 6)), (['output0'], (-1, 5, 8400))],
+)
+def test_an_unloaded_detector_is_still_checked_for_the_fused_output(
+    client: TestClient, pool: Pool, outputs: list[str], shape: tuple[int, ...]
+) -> None:
+    client.post(PREFIX, json={'name': 'birds', 'body': body()})
+    pool.ready['birds'] = False
+    pool.reasons['birds'] = 'unloaded'
+    pool.outputs['birds'] = outputs
+    pool.shapes['birds'] = shape
+    r = client.post(f'{PREFIX}/birds/activate', json={'force': True})
     assert r.status_code == 422
     assert _codes(r) == ['detector_model_unusable']
 

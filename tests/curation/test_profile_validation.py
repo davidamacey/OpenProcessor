@@ -267,6 +267,49 @@ def test_detector_model_not_ready_errors_on_activation_unless_force() -> None:
     assert report.force_allowed is True
 
 
+async def _unloaded_index() -> list[dict[str, Any]]:
+    return [
+        {**row, 'state': 'UNAVAILABLE', 'reason': 'unloaded'} for row in await _always_reachable()
+    ]
+
+
+@pytest.mark.parametrize('for_activation', [False, True])
+def test_models_that_load_on_their_next_use_raise_no_issue(for_activation: bool) -> None:
+    async def config(model: str) -> dict[str, Any]:
+        return {
+            'name': model,
+            'input': [{'name': 'x', 'data_type': 'TYPE_UINT8'}],
+            'output': [{'name': 'output0', 'dims': ['300', '6']}],
+        }
+
+    body = _body(
+        detector_model='my_detector', text_reader='ocr', ocr_rec_model='paddleocr_rec_trt_uint8'
+    )
+    report = _run(
+        validate_profile(
+            None,
+            body,
+            get_repository_index=_unloaded_index,
+            get_model_config=config,
+            for_activation=for_activation,
+        )
+    )
+    codes = {i.code for i in [*report.errors, *report.warnings]}
+    assert not {c for c in codes if c.startswith(('detector_model', 'ocr_model'))}, codes
+
+
+def test_an_unloaded_detector_with_another_head_is_refused() -> None:
+    report = _run(
+        validate_profile(
+            None,
+            _body(detector_model='my_detector', text_reader='none'),
+            get_repository_index=_unloaded_index,
+            get_model_config=_config_with_outputs('output0', dims=('5', '8400')),
+        )
+    )
+    assert [e.code for e in report.errors] == ['detector_model_unusable']
+
+
 def _config_with_outputs(*names: str, dims: tuple[str, ...] = ('300', '6')) -> Any:
     async def _config(_model: str) -> dict[str, Any] | None:
         return {'name': 'my_detector', 'output': [{'name': n, 'dims': list(dims)} for n in names]}
@@ -449,12 +492,15 @@ def test_a_text_profile_without_a_recogniser_is_refused() -> None:
     ]
 
 
-def _index_without(*names: str, state: str | None = None) -> Any:
+def _index_without(*names: str, failed: str | None = None) -> Any:
+    """The index without ``names``, or with them as loads that failed for the reason ``failed``."""
+
     async def index() -> list[dict[str, Any]]:
         rows = await _always_reachable()
-        if state is None:
+        if failed is None:
             return [r for r in rows if r['name'] not in names]
-        return [{**r, 'state': state} if r['name'] in names else r for r in rows]
+        broken = {'state': 'UNAVAILABLE', 'reason': failed}
+        return [{**r, **broken} if r['name'] in names else r for r in rows]
 
     return index
 
@@ -477,7 +523,7 @@ def test_text_profile_is_refused_naming_an_engine_ocr_model_that_is_missing() ->
 
 def test_text_profile_activation_is_refused_while_an_engine_ocr_model_is_not_ready() -> None:
     body = _body(text_reader='ocr')
-    index = _index_without('paddleocr_det_trt_uint8', state='LOADING')
+    index = _index_without('paddleocr_det_trt_uint8', failed='failed to load: bad plan')
     report = _run(validate_profile(None, body, get_repository_index=index, for_activation=True))
     errors = [e for e in report.errors if e.code == 'ocr_model_not_ready']
     assert [e for e in errors if 'paddleocr_det_trt_uint8' in e.message]

@@ -68,6 +68,21 @@ class TestReadyDependencies:
         assert all(r.ready for r in results)
         assert all(r.unavailable_since is None for r in results)
 
+    @pytest.mark.asyncio
+    async def test_a_detector_that_loads_on_its_next_use_does_not_stall_the_queue(
+        self, session
+    ) -> None:
+        async def _idx() -> list[dict[str, str]]:
+            row = {'name': 'det_v1', 'version': '1', 'state': 'UNAVAILABLE', 'reason': 'unloaded'}
+            return [row]
+
+        results = await rdh.check_region_dependencies(session, _idx, _profile(segmenter_name=''))
+        [det] = results
+        assert det.ready is True
+        assert det.unavailable_since is None
+        assert 'next use' in det.detail
+        assert rdh.stall_reason(results, pending_detection=5) is None
+
 
 class TestUnavailableDependencies:
     @pytest.mark.asyncio

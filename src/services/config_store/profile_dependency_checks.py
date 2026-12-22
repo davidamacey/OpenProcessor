@@ -30,6 +30,14 @@ if TYPE_CHECKING:
 DETECTOR_OUTPUT = FUSED_OUTPUT
 
 
+def declared_outputs(config: dict[str, Any]) -> dict[str, tuple[int, ...]]:
+    """The outputs of a model's configuration with their ``dims`` (int64 as strings, no batch axis)."""
+    return {
+        str(o.get('name', '')): tuple(int(d) for d in o.get('dims', []))
+        for o in config.get('output', [])
+    }
+
+
 async def _triton_state(
     get_repository_index: RepositoryIndexFn,
 ) -> tuple[bool, dict[str, str], frozenset[str]]:
@@ -47,6 +55,7 @@ async def _check_detector(
     *,
     triton_reachable: bool,
     states: dict[str, str],
+    installed: frozenset[str],
     for_activation: bool,
     project_slug: str | None,
     get_model_config: ModelConfigFn,
@@ -123,13 +132,13 @@ async def _check_detector(
                 detail={'available': sorted(states)},
             )
         )
-    elif name in states and states[name] != 'READY':
+    elif name in states and states[name] != 'READY' and name not in installed:
         severity = 'error' if for_activation else 'warning'
         issues.append(
             _issue(
                 'detector_model_not_ready',
                 severity,
-                f'{name!r} is not READY (state={states.get(name)!r})',
+                f'{name!r} cannot be loaded (state={states.get(name)!r})',
                 field='detector_model',
             )
         )
@@ -141,7 +150,7 @@ async def _check_detector(
 async def _check_detector_output(
     name: str, for_activation: bool, get_model_config: ModelConfigFn
 ) -> list[ValidationIssue]:
-    """A loaded detector must declare the fused ``[300, 6]`` ``output0`` tensor the detectors
+    """An installed detector, loaded or not, must declare the fused ``[300, 6]`` ``output0`` tensor the detectors
     request. A model without ``output0`` would end every item ``no_region_box`` (#362); a model
     that declares another head (a raw anchors head ``[5, N]``, or a missing shape) is refused
     on every save, not only on activation, with the export command. Unreadable config fails
@@ -151,14 +160,14 @@ async def _check_detector_output(
     if config is None:
         message = f'the configuration of {name!r} could not be read from Triton'
     else:
-        declared = {str(o.get('name', '')): o for o in config.get('output', [])}
+        declared = declared_outputs(config)
         if DETECTOR_OUTPUT not in declared:
             message = (
                 f'{name!r} has no {DETECTOR_OUTPUT!r} output (outputs: {sorted(declared)}); '
                 f'the region detector reads {DETECTOR_OUTPUT!r}'
             )
             return [_issue('detector_model_unusable', severity, message, field='detector_model')]
-        dims = [int(d) for d in declared[DETECTOR_OUTPUT].get('dims', [])]
+        dims = list(declared[DETECTOR_OUTPUT])
         if is_fused_shape(dims):
             return []
         message = (
@@ -178,8 +187,8 @@ async def _check_ocr_models(
     for_activation: bool,
     get_model_config: ModelConfigFn,
 ) -> list[ValidationIssue]:
-    """The text models exist, are READY and take the UINT8 pixels the engine sends them: a float
-    build passes the READY check and then fails every text call, so it is refused here."""
+    """The text models are installed (each loads on its next use) and take the UINT8 pixels the engine sends
+    them: a float build loads and then fails every text call, so it is refused here."""
     if not _needs_ocr_models(profile):
         return []
     issues: list[ValidationIssue] = []
@@ -235,10 +244,10 @@ async def _check_ocr_models(
                     detail={'available': sorted(states)},
                 )
             )
-        elif states[name] != 'READY':
+        elif states[name] != 'READY' and name not in installed:
             severity = 'error' if for_activation else 'warning'
             issues.append(
-                _issue('ocr_model_not_ready', severity, f'{name!r} is not READY', field=field)
+                _issue('ocr_model_not_ready', severity, f'{name!r} cannot be loaded', field=field)
             )
         else:
             issues.extend(await _check_ocr_input(name, field, for_activation, get_model_config))
