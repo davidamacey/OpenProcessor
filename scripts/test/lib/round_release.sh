@@ -182,15 +182,16 @@ tier_leak_check_small() { _leak_check "$SMALL_PROJECT" "$SMALL_BASE" "$SMALL_GPU
 
 # -- screenshots and the owner's stack --------------------------------------------------------------------------
 
-# Public data only: the seed library and workspace of the fresh install. The pages of the app are read by the demo
-# account the accounts kit made (the script refuses an owner session); its password goes through a file of mode 600.
+# Public data only: the seed library and workspace of the fresh install. The Cropwright docs pages include the
+# administrator's, so they are opened as the round's owner. The pages of the app are read by the demo account the
+# accounts kit made (the script refuses an owner session); its password goes through a file of mode 600.
 _release_shots_steps() {
     local shots="$OUT/shots" python=frontend/e2e/.venv/bin/python state="$OUT/seed/accounts/state/people.json" password
     local -a ca=()
     mapfile -t ca < <(inst_ca_env)
     password="$(keys_dir op-r3-inst)/demo.password"
-    stepn cropwright 3600 env "${ca[@]}" "$python" frontend/scripts/capture_docs_screenshots.py --base-url "$(inst_cw_url)" \
-        --project "$SEED_WORKSPACE" --public-projects "$SEED_LIBRARY,$SEED_WORKSPACE" --out "$shots/cropwright"
+    step_sh cropwright 3600 "$(with_owner op-r3-inst env "${ca[@]}" "$python" frontend/scripts/capture_docs_screenshots.py --base-url "$(inst_cw_url)" \
+        --project "$SEED_WORKSPACE" --public-projects "$SEED_LIBRARY,$SEED_WORKSPACE" --out "$shots/cropwright")"
     step_sh app 3600 "set -eu; umask 077; jq -er .people.b.password $(printf '%q' "$state") > $(printf '%q' "$password"); exec $python frontend/scripts/capture_user_screenshots.py --base-url $(printf '%q' "$(inst_cw_url)") --email \"\$(jq -er .people.b.email $(printf '%q' "$state"))\" --password-file $(printf '%q' "$password") --library $SEED_LIBRARY --workspace $SEED_WORKSPACE --out $(printf '%q' "$shots/app") --insecure"
     step_sh backend 3600 "$(with_key op-r3-inst "$python" scripts/docs/capture_backend_screens.py capture --api "$(inst_url)" --round-install-base "$INST_BASE" --out "$shots/backend")"
     step_sh hero 900 "$(with_key op-r3-inst "$PY" scripts/docs/render_detect_hero.py --api "$(inst_url)" --out "$shots/hero")"

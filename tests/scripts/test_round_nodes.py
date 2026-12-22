@@ -99,11 +99,21 @@ def test_two_nodes_of_one_card_never_run_together() -> None:
 # -- the card of the 0.7.0 install (OP_ROUND_UPGRADE_CARD) ------------------------------------------------------------
 
 
-@pytest.mark.parametrize(('chosen', 'card'), [('', '2'), ('0', '0')])
+@pytest.mark.parametrize(
+    ('chosen', 'card', 'device', 'follows_device_tests'),
+    [('', '2', '0', False), ('0', '0', '0', True), ('', '2', '', True)],
+    ids=['card-2', 'card-0', 'card-2-shared-with-the-device-tests'],
+)
 def test_the_upgrade_install_follows_the_card_it_is_given(
-    sandbox: Path, monkeypatch: pytest.MonkeyPatch, chosen: str, card: str
+    sandbox: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    chosen: str,
+    card: str,
+    device: str,
+    follows_device_tests: bool,
 ) -> None:
     monkeypatch.setenv('OP_ROUND_UPGRADE_CARD', chosen)
+    monkeypatch.setenv('OP_ROUND_DEVICE_CARD', device)
     out = run_round(
         sandbox,
         '--dry-run',
@@ -119,7 +129,7 @@ def test_the_upgrade_install_follows_the_card_it_is_given(
     budget = next(ln for ln in plan_lines(out, 'upgrade-card-48') if '] budget:' in ln)
     assert _flag(budget, '--gpu') == card
     waits = node_lines(out)['inst-v070']
-    assert ('gpu0' in waits) == (card == '0'), waits
+    assert ('gpu0' in waits) == follows_device_tests, waits
 
 
 @pytest.mark.parametrize('chosen', ['1', '3', 'two'])
@@ -557,7 +567,10 @@ def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_pa
 # -- the device tests' card (OP_ROUND_DEVICE_CARD) -------------------------------------------------------------------
 
 
-def device_plan(sandbox: Path, card: str, only: str) -> str:
+def device_plan(sandbox: Path, card: str | None, only: str) -> str:
+    env = {k: v for k, v in os.environ.items() if k != 'OP_ROUND_DEVICE_CARD'}
+    if card is not None:
+        env['OP_ROUND_DEVICE_CARD'] = card
     done = subprocess.run(
         [
             'bash',
@@ -572,11 +585,7 @@ def device_plan(sandbox: Path, card: str, only: str) -> str:
         capture_output=True,
         text=True,
         timeout=110,
-        env={
-            **os.environ,
-            'OP_ROUND_DEVICE_CARD': card,
-            'ROUND_CARGO_ROOT': str(sandbox / 'cargo'),
-        },
+        env={**env, 'ROUND_CARGO_ROOT': str(sandbox / 'cargo')},
     )
     assert done.returncode == 0, done.stdout + done.stderr
     return done.stdout
@@ -598,6 +607,17 @@ def test_the_device_tests_run_on_the_card_the_environment_names(sandbox: Path) -
     assert 'gpu_device_tests.sh --gpu 2 ' in runner
     parity = next(ln for ln in lines if ln.startswith('[native-parity-real] run-real:'))
     assert 'run_real.py --gpu 2 ' in parity
+
+
+def test_the_device_tests_run_on_card_2_unless_the_environment_names_one(sandbox: Path) -> None:
+    """Card 0 is other projects' on this host: the round takes it only when told."""
+    plan = device_plan(sandbox, None, DEVICE_TIERS + ',acceptance')
+    lines = [ln.replace('\\', '') for ln in command_lines(plan)]
+    engines = next(ln for ln in lines if ln.startswith('[build-engines-0] '))
+    assert 'build_test_engines.sh --card 2 ' in engines
+    runner = next(ln for ln in lines if ln.startswith('[rust-gpu-device] runner:'))
+    assert 'gpu_device_tests.sh --gpu 2 ' in runner
+    assert 'gpu0' in waits(plan, 'fresh-setup')
 
 
 def test_the_fresh_install_waits_for_the_device_tests_that_share_its_card(sandbox: Path) -> None:

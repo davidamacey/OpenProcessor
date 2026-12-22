@@ -11,6 +11,7 @@ import time
 import urllib.request
 from urllib.parse import urlsplit
 
+from docs_screenshots import signin
 from docs_screenshots.ctx import (
     EDITORS_PROJECT,
     IMPORT_PREVIEW_PATH,
@@ -343,7 +344,10 @@ def state_models_unshare_force(page, ctx: Ctx) -> None:
                     f'{ctx.base}/curation/projects/{SHARE_OWNER}/models/{SHARE_MODEL}/sharing',
                     data=data,
                     method='PUT',
-                    headers={'Content-Type': 'application/json'},
+                    headers={
+                        **signin.live_auth.sign_in_headers(ctx.base),
+                        'Content-Type': 'application/json',
+                    },
                 )
                 print('!!! restore ->', urllib.request.urlopen(rq, timeout=30).status)
     if outcome.get('unexpected'):

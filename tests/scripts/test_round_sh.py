@@ -1364,7 +1364,7 @@ def test_the_engine_stage_runs_once_per_needed_card_before_the_gpu_tiers(
     sandbox: Path, tmp_path: Path
 ) -> None:
     """Plan 29 moved the engine record to schema 2; the round read stale engines. The round builds them itself,
-    for card 0 (rust-gpu-device) and card 1 (py-gpu's stack), after the images and before either tier."""
+    for card 2 (rust-gpu-device, by default) and card 1 (py-gpu's stack), after the images and before either tier."""
     models, cache = tmp_path / 'models', tmp_path / 'cache'
     models.mkdir()
     cache.mkdir()
@@ -1384,11 +1384,11 @@ def test_the_engine_stage_runs_once_per_needed_card_before_the_gpu_tiers(
     assert items.index('== build item engines-0') + 1 == items.index('== build item engines-1')
     assert items.index('== build item images') < items.index('== build item engines-0')
     # card 1 runs the real-engine stack: its engines are those of its profile's view of the repository
-    for card, folder in ((0, f'{models}'), (1, f'{models}-small')):
+    for item, card, folder in ((0, 2, f'{models}'), (1, 1, f'{models}-small')):
         row = next(
             ln
             for ln in command_lines(done.stdout)
-            if ln.startswith(f'[build-engines-{card}] engines-card-{card}')
+            if ln.startswith(f'[build-engines-{item}] engines-card-{card}')
         )
         assert f'scripts/test/build_test_engines.sh --card {card} --tag 9.9.9-r3-' in row
         assert f'--models {folder} --cache {cache}' in row
