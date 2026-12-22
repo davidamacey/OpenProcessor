@@ -74,8 +74,11 @@ are removed at the end, on a failure too.
 `<live>_restore_<stamp>` with the live database's owner, encoding and collation, then migrate to head (a dump
 this build cannot read is `schema_too_new`); copy the live access list and role settings; compare exact counts
 (`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
-(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; write the
-journal and send `op.backup.swap`.
+(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; for a point
+older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
+send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
+before the journal is taken back: the tick sends the executor, which drops the restore database and ends
+maintenance.
 
 **Swap** (`swap.py`): not a job, because a job's heartbeat loses its lease when the database goes away. A
 journal in `maintenance/state.json` outlives every service; each step reads `pg_database` and the journal,
