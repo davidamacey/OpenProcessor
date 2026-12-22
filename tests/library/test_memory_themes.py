@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from src.db.repos import meaning_reads, theme_reads
+from src.domain.place_names import PlaceNames
 from src.schemas.curation.meaning_set import MeaningEntry, MeaningSetBody
 from src.schemas.curation.memories_profile import MemoriesProfileBody, ThemeEvidence
 from src.services.library.meanings.document import LoadedSet
@@ -100,7 +101,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 def run() -> list[Candidate]:
     ctx = BuildContext(
-        PROJECT, MemoriesProfileBody(), dt.date(2026, 6, 4), Eligibility(('s.x',), {})
+        PROJECT,
+        MemoriesProfileBody(),
+        dt.date(2026, 6, 4),
+        Eligibility(('s.x',), {}),
+        names=PlaceNames(places=True, towns=True, event_labels=True),
     )
     return asyncio.run(themes.theme_candidates(fake_session(SimpleNamespace()), ctx))
 

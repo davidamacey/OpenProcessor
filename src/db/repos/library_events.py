@@ -222,6 +222,20 @@ async def delete_entities(
         await session.execute(_DELETE_ENTITIES, {'p': project, 'keys': sorted(set(entity_keys))})
 
 
+# The stored labels of these events and trips, by the primary key of ``event_details``.
+_CLEAR_LABELS = text(
+    'UPDATE event_details SET place_label = NULL WHERE entity_key = ANY(:keys) AND place_label IS NOT NULL'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def clear_labels(session: AsyncSession, entity_keys: Sequence[int]) -> int:
+    """Take the place label off these events and trips; the rows changed."""
+    if not entity_keys:
+        return 0
+    result = await session.execute(_CLEAR_LABELS, {'keys': sorted(set(entity_keys))})
+    return rows_affected(result)
+
+
 async def write_details(
     session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
 ) -> int:

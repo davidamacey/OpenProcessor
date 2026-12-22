@@ -24,6 +24,7 @@ from fixtures.seed_cache import Seed, seed_handle
 from src.config.project_context import bind_project
 from src.db.repos import (
     graph_reads,
+    library_events as events_repo,
     library_memory_person_reads as person_reads,
     library_memory_reads as reads,
     library_memory_views as views,
@@ -272,6 +273,19 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
                 ),
             )
             await capture.read(
+                'machine titles', None, writes.machine_titles(session, project, 0, 500)
+            )
+            await capture.read(
+                'retitle chapters',
+                'pk_memory_chapters',
+                writes.retitle_chapters(session, {keys[0]: ('chapter 0', 'June 2020')}),
+            )
+            await capture.read(
+                'clear event labels',
+                'pk_event_details',
+                events_repo.clear_labels(session, events),
+            )
+            await capture.read(
                 'taken years', 'pk_photo_state', reads.taken_years(session, project, photos)
             )
             await capture.read('median event size', None, reads.median_event_size(session, project))
@@ -409,7 +423,7 @@ async def test_every_memory_statement_names_its_index_and_scans_no_large_table(l
             await capture.read(
                 'rename machine',
                 'entities_pkey|pk_entities',
-                writes.rename_machine(session, keys[0], 'x'),
+                writes.rename_machines(session, {keys[0]: 'x'}),
             )
             await capture.read(
                 'replace chapters',

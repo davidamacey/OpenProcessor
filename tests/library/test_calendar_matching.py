@@ -15,6 +15,7 @@ from _calendar_fakes import NO_SESSION, PROJECT
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import calendar_matches as repo
 from src.domain import calendar_matching as cm
+from src.domain.place_names import PlaceNames
 from src.services.library.calendar import matching
 from tests._fake_args import fake_session, present
 
@@ -248,6 +249,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         ),
     )
     monkeypatch.setattr(matching, 'project_tx', lambda s, p: _Tx())
+
+    async def names(*_a: Any) -> PlaceNames:
+        return PlaceNames(places=True, towns=True, event_labels=True)
+
+    monkeypatch.setattr(matching.event_places, 'names_now', names)
 
     async def nothing(*a: Any, **k: Any) -> Any:
         return 0

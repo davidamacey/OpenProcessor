@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.domain.place_names import PlaceNames
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -49,6 +51,8 @@ class BuildContext:
     eligibility: Eligibility
     look: LookModel | None = None
     """The look-score model of the library's frame space; ``None`` when its text tower cannot be reached."""
+    names: PlaceNames = field(default_factory=PlaceNames)
+    """What of a place a candidate may carry into its title, under the location policy."""
 
 
 @dataclass(frozen=True)

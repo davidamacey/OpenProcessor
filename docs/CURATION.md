@@ -2070,7 +2070,10 @@ taken on a camera clock 60 minutes or more off the library's `time_zone` at that
 anything about neither breaks nor joins a run. Home is where the memories graph found the person lived (the residences
 of its build; a set `home_place` wins); until the first graph build only the camera clock can say an event is away. With
 the location policy `drop` there are no places, centers or trips; with `store_coarse` an event's center is rounded like
-the positions. The settings answer serves the residence the graph found as `home_inferred` (a place) with `home_inferred_since` (the first day a photo was taken there); both are null when the photos give none, and confirming it is a `PATCH` of `home_place`.
+the positions. After the policy is tightened, the events list, an event's page, search and calendar matches name no
+town at once (under `store_coarse` no stored event label is shown until the events are cut again). Once the location
+purge has run, the events tick starts one `full` build and saved memories are retitled: a title a person typed stays,
+and a title the vision-language model wrote is replaced by a plain one. The settings answer serves the residence the graph found as `home_inferred` (a place) with `home_inferred_since` (the first day a photo was taken there); both are null when the photos give none, and confirming it is a `PATCH` of `home_place`.
 
 A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
 affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or

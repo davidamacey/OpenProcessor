@@ -7,6 +7,9 @@ a place by the name a machine gave it. A subject with no name to say (an unnamed
 words tells nothing. ``why`` is the sentence of the memory's kind, then one sentence for each graph term that lifted it
 (the stored ``reasons.terms``), all from the language's template table.
 
+A place, and the town in an event's title, are named only as the location policy allows
+(:mod:`src.services.library.event_places`).
+
 A memory about a person the library's rules keep out is never served (:func:`~.detail.get_memory` refuses it), so no
 subject is checked again here. The session is inside ``project_tx``.
 """
@@ -20,6 +23,7 @@ from src.domain.graph_served import ABOUT_KIND_OF_ENTITY, ABOUT_MAX
 from src.domain.library_event_titles import event_title
 from src.domain.memory_titles import join_list
 from src.schemas.curation.library_create import MemoryAboutFact
+from src.services.library import event_places
 
 
 if TYPE_CHECKING:
@@ -27,6 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.place_names import PlaceNames
 
 
 async def about_facts(
@@ -49,7 +55,8 @@ async def about_facts(
         )
         if e.kind in ABOUT_KIND_OF_ENTITY
     }
-    titles = await _event_titles(session, project, labels, language)
+    names = await event_places.names_now(session, project)
+    titles = await _event_titles(session, project, labels, language, names)
     members = await _group_names(session, project, labels)
     facts: list[MemoryAboutFact] = []
     for a in stored:
@@ -63,10 +70,15 @@ async def about_facts(
             label = titles.get(entity.entity_key)
         else:
             label = entity.name
+        if kind == 'place' and not names.names(entity.place_key):
+            continue
         if label:
             facts.append(
                 MemoryAboutFact(
-                    kind=kind, id=str(entity.entity_id), label=label, place=entity.place_key
+                    kind=kind,
+                    id=str(entity.entity_id),
+                    label=label,
+                    place=entity.place_key if names.names(entity.place_key) else None,
                 )
             )
     return facts[:ABOUT_MAX]
@@ -77,11 +89,18 @@ async def _event_titles(
     project: uuid.UUID,
     labels: Mapping[int, graph_fact_reads.EntityLabel],
     language: str,
+    names: PlaceNames,
 ) -> dict[int, str]:
     keys = [k for k, e in labels.items() if e.kind in ('event', 'trip')]
     rows = await match_reads.event_rows(session, project, keys)
     return {
-        key: event_title(row.kind, row.start_local, row.end_local, row.place_label, language)
+        key: event_title(
+            row.kind,
+            row.start_local,
+            row.end_local,
+            row.place_label if names.event_labels else None,
+            language,
+        )
         for key, row in rows.items()
     }
 

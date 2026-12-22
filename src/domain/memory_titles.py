@@ -47,6 +47,11 @@ PAIR = 2
 MIN_YEARS = 3
 """Distinct years the picks of a memory span before its title may say 'year by year' or 'over the years'."""
 MAX_GROUP = 3
+PLACE_FIELDS: Final = frozenset({'place', 'place_a', 'place_b', 'region'})
+"""The placeholders that put the name of a place in a title."""
+_KEPT_FIELDS: Final = ('event', 'person', 'people')
+"""The facts of a title with a place that its row without one needs and only the title still holds."""
+_NUMBERS: Final = ('day', 'year', 'first_year', 'last_year', 'age')
 PERSON_SHARE = 0.5
 GROUP_SHARE = 0.3
 LISTED_NAMES = 2
@@ -202,8 +207,68 @@ def fill_title(
     raise TitleTableError(msg)
 
 
+def plain_title(
+    kind: str,
+    event_kind: str | None,
+    facts: Mapping[str, Any],
+    day: dt.date,
+    templates: Mapping[str, Any],
+) -> str:
+    """The title of the plain row for a memory of ``kind`` that starts on ``day``, in the table's language; the
+    day itself when no plain row fills from ``facts`` and the day."""
+    dated = {'day': day.day, 'month': day.month, 'year': day.year, **facts}
+    try:
+        return fill_title(kind, event_kind, PLAIN, dated, templates, str(templates['language']))
+    except TitleTableError:
+        return day_line(day, templates)
+
+
+def _shape(name: str, spec: str | None, templates: Mapping[str, Any]) -> str:
+    """What one placeholder can hold in a filled title, as a pattern."""
+    if name == 'month':
+        return '|'.join(map(re.escape, templates['months']))
+    if spec is not None:
+        forms = templates['plurals'][spec].values()
+        return '|'.join(re.escape(f).replace(re.escape('{n}'), r'\d[\d,]*') for f in forms)
+    return r'\d+' if name in _NUMBERS else '.+?'
+
+
+def _pattern(template: str, templates: Mapping[str, Any]) -> re.Pattern[str]:
+    parts, end = [], 0
+    for found in _PLACEHOLDER.finditer(template):
+        name, spec = found.group(1), found.group(2)
+        parts += [
+            re.escape(template[end : found.start()]),
+            f'(?P<{name}>{_shape(name, spec, templates)})',
+        ]
+        end = found.end()
+    return re.compile(''.join([*parts, re.escape(template[end:])]))
+
+
+def without_place(kind: str, title: str, day: dt.date, templates: Mapping[str, Any]) -> str | None:
+    """``title``, made by the table for a memory of ``kind``, without its place: the plain row of the same
+    event kind. ``None`` when the title names none: a row without a place made it (tried first, so a list of
+    people is never read as two places), or no row did."""
+    placed: list[tuple[int, str, dict[str, str]]] = []
+    for event_kind, rows in templates['rows'].get(kind, {}).items():
+        for template in rows.values():
+            found = _pattern(template, templates).fullmatch(title)
+            if found is None:
+                continue
+            if not PLACE_FIELDS & found.groupdict().keys():
+                return None
+            literal = len(_PLACEHOLDER.sub('', template))
+            placed.append((literal, event_kind, found.groupdict()))
+    if not placed:
+        return None
+    _literal, event_kind, held = max(placed, key=lambda p: p[0])
+    facts: dict[str, Any] = {name: held[name] for name in _KEPT_FIELDS if name in held}
+    return plain_title(kind, event_kind, facts, day, templates)
+
+
 __all__ = [
     'ANY_EVENT_KIND',
+    'PLACE_FIELDS',
     'PLAIN',
     'TABLE_DIR',
     'VARIANTS',
@@ -212,5 +277,7 @@ __all__ = [
     'fill_title',
     'join_list',
     'load_templates',
+    'plain_title',
     'plural',
+    'without_place',
 ]

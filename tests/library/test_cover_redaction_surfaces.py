@@ -69,9 +69,9 @@ def test_an_event_card_carries_the_boxes_of_its_cover() -> None:
         None,
     )
     summary = event_reads.MemberSummary(3, 8, 55)
-    card = event_lists._card(row, summary, {55: PICTURE}, {55: COVERED}, 'en')
+    card = event_lists._card(row, summary, {55: PICTURE}, {55: COVERED}, 'en', named=True)
     assert (card.cover_url is not None, card.redact, card.redact_pending) == (True, [FACE], False)
-    pending = event_lists._card(row, summary, {55: PICTURE}, {55: PENDING}, 'en')
+    pending = event_lists._card(row, summary, {55: PICTURE}, {55: PENDING}, 'en', named=True)
     assert pending.redact_pending
 
 

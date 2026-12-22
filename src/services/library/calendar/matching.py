@@ -1,5 +1,8 @@
 """Matching calendar entries to the library's events and trips, and the routes that list and decide the matches.
 
+A place reason names the event's place, so it is made and served only as the location policy allows
+(:mod:`src.services.library.event_places`).
+
 A match is only ever a suggestion (``suggested`` with its reasons) until a person accepts or rejects it; nothing
 is applied silently, and an accepted or rejected pair is never rewritten by a later pass. Two directions share
 one scorer: :func:`match_entries` for the entries a calendar sync changed, and :func:`match_events` for the events
@@ -18,7 +21,14 @@ from typing import TYPE_CHECKING, Any
 from src.db.queries.library_filter.exclusions import rules_of
 from src.db.repos import calendar_matches as repo, library_calendar as calendar_repo
 from src.db.session import project_tx
-from src.domain.calendar_matching import NameIndex, names_in, place_agrees, score_of, window_of
+from src.domain.calendar_matching import (
+    PLACE_LABEL,
+    NameIndex,
+    names_in,
+    place_agrees,
+    score_of,
+    window_of,
+)
 from src.domain.calendar_words import PRIVATE_VISIBILITIES
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_visibility import PERSON_RULE
@@ -31,7 +41,7 @@ from src.schemas.curation.library_calendar import (
 )
 from src.schemas.curation.library_create import ReasonItem
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import event_lists, query, timeline
+from src.services.library import event_lists, event_places, query, timeline
 from src.services.library.calendar import albums
 from src.services.library.calendar.events import entry_row
 from src.services.rejections import rejection
@@ -97,7 +107,8 @@ async def _scored(
         built.where,
         built.params,
     )
-    label = {(key, c.entity_key): c.place_label for key, c in pairs}
+    labelled = (await event_places.names_now(session, project)).event_labels
+    label = {(key, c.entity_key): c.place_label if labelled else None for key, c in pairs}
     kept = [
         (s, place_agrees(places.get(s.key), label[(s.key, s.entity_key)]))
         for s in found
@@ -260,13 +271,14 @@ async def list_matches(
         )
         cards = await event_lists.cards_of(session, project, [m.event_entity_key for m in page])
         total = await repo.matches_total(session, project, q.state, TOTAL_CAP)
+        labelled = (await event_places.names_now(session, project)).event_labels
     shown = [
         CalendarMatch(
             match_id=str(m.match_id),
             calendar_event=entry_row(entries[m.calendar_event_key]),
             library_event=cards[m.event_entity_key],
             score=m.score,
-            reasons=[ReasonItem(**r) for r in m.reasons],
+            reasons=[ReasonItem(**r) for r in m.reasons if labelled or r['label'] != PLACE_LABEL],
             decided_by=m.decided_by,
         )
         for m in page
