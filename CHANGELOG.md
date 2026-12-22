@@ -97,7 +97,7 @@ that need you.
 - **Moving the local store into a bucket has a command.** `./openprocessor storage move --to s3://<bucket>` (see Added; `--dry-run` first).
 - **Promote refuses a training run that has no `class_remap.json`, and `force` no longer bypasses it.** Who: anyone promoting a run trained before v0.4.0. What you see: 422 `class_remap_missing` with `force_allowed: false`. What to do: retrain the run on 0.8.0; the trainer has written the file for every run since v0.4.0 (commit `749a76894b`), so a recent run is unaffected.
 - **Models unload on a refusal on small cards.** Who: an install on a 12 GB or smaller card. A task that needs room unloads idle models, and the next task that needs one of them pays a reload of a few seconds. <!-- pending lanes S0, F3 -->
-- **The upgrade builds every engine once**, on your card; a later repair reuses them. The install's timings file shows how long each step took. <!-- pending: build time measured in RR15; lanes P1, F2 -->
+- **The upgrade builds every engine once for your card: about an hour for the full set on first upgrade; a later repair or reinstall reuses them.** The install's timings file shows how long each step took. <!-- pending lanes P1, F2; RR15 replaces the figure -->
 
 ### Added
 

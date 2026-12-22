@@ -75,7 +75,7 @@ the database revisions first) and checks health. Documents read: Alembic "Operat
 | Plate reading is an add-on, off by default (lanes S0, S1, pending) | A | an upgraded install that holds a supplied plate detector keeps plates on | None |
 | A 12 GB card (11,264 MiB free or more) gets the `small` profile (lane F3, pending) | A | the installer plans the profile again | None |
 | Models unload on a refused load on small cards (lanes S0, F3, pending) | A | idle models make room; the next task that needs one reloads it | Expect a pause of a few seconds when tasks alternate |
-| Every engine is built once on your card; a repair reuses the engines (lane P1, pending) | A | the upgrade's engines step; build time: pending the measurement in RR15 | Allow for the build time |
+| The upgrade builds every engine once for your card: about an hour for the full set on first upgrade; a later repair or reinstall reuses them (lane P1, pending; RR15 replaces the figure) | A | the upgrade's engines step | Allow about an hour for the first upgrade |
 | The installer writes `.install/timings-<utc>.tsv`, one row per step (lane F2, pending) | A | — | None |
 
 ## Database (applied by `db-migrate` on the first start)
@@ -155,7 +155,8 @@ What you may have to do:
   app cannot report to a 0.7.0 server.
 - **Models.** The default detector is YOLO26, every model loads when a task needs it (a small card pauses a few
   seconds when tasks alternate), plate reading is off unless your install already holds a plate detector, and the
-  upgrade builds every engine once on your card. <!-- pending lanes S0, F3, P1 -->
+  upgrade builds every engine once for your card: about an hour for the full set, and a later repair or reinstall
+  reuses them. <!-- pending lanes S0, F3, P1; RR15 replaces the figure -->
 - **Renamed on the wire**: names with `triton` in routes' fields, error codes and the metrics are now `frame_engine`
   or `served_name`; change your calls. <!-- pending lanes T1, T3 -->
 - **Breaking API changes**: `GET /health`, the core `/clusters` routes and every `/v1` twin are gone; the legacy request
