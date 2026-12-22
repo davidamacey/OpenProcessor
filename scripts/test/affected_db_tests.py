@@ -49,7 +49,7 @@ _HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(_HERE), str(_HERE.parent / 'codegen')]
 
 from _ast_scan import scan_sources
-from _code_diff import Change, compare
+from code_diff import Change, compare
 
 
 if TYPE_CHECKING:

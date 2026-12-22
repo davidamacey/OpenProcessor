@@ -1,4 +1,4 @@
-"""Which db tests a change selects (``scripts/test/affected_db_tests.py``, ``scripts/test/_code_diff.py``)."""
+"""Which db tests a change selects (``scripts/test/affected_db_tests.py``, ``scripts/test/code_diff.py``)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts' / 'test'))
 
-import _code_diff
 import affected_db_tests as affected
+import code_diff
 
 
 DB = 'import pytest\npytestmark = pytest.mark.db\n'
@@ -151,17 +151,17 @@ def test_the_whole_repository_is_read_without_an_unknown_file() -> None:
     ],
 )
 def test_code_diff(new: str, functions: set[str], added: bool, module_level: bool) -> None:
-    change = _code_diff.compare('def f(x):\n    return 1\n', new)
-    assert change == _code_diff.Change(frozenset(functions), added, module_level)
+    change = code_diff.compare('def f(x):\n    return 1\n', new)
+    assert change == code_diff.Change(frozenset(functions), added, module_level)
 
 
 def test_code_diff_names_a_method_by_its_class_and_takes_a_cached_function_as_module_level() -> (
     None
 ):
     old = 'class A:\n    def m(self):\n        return 1\n@cache\ndef c():\n    return 1\n'
-    assert _code_diff.compare(old, old.replace('        return 1', '        return 2')) == (
-        _code_diff.Change(frozenset({'A.m'}), False, False)
+    assert code_diff.compare(old, old.replace('        return 1', '        return 2')) == (
+        code_diff.Change(frozenset({'A.m'}), False, False)
     )
-    assert _code_diff.compare(old, old.replace('c():\n    return 1', 'c():\n    return 2')) == (
-        _code_diff.Change(frozenset(), False, True)
+    assert code_diff.compare(old, old.replace('c():\n    return 1', 'c():\n    return 2')) == (
+        code_diff.Change(frozenset(), False, True)
     )

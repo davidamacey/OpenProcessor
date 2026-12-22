@@ -130,13 +130,14 @@ class CodeMapPlugin:
             for file, used in json.loads(sent).items():
                 self._ran[file] = sorted({*self._ran.get(file, ()), *used})
 
-    def pytest_sessionfinish(self) -> None:
+    def pytest_sessionfinish(self, exitstatus: int) -> None:
         if self._records:
             self._recorder.stop()
             self._ran = {file: sorted(used) for file, used in self._recorder.ran.items()}
         if self._worker_output is not None:
             self._worker_output[_WORKER_KEY] = json.dumps(self._ran)
-        elif self._ran:
+        elif self._ran and exitstatus in (pytest.ExitCode.OK, pytest.ExitCode.TESTS_FAILED):
+            # an interrupted run knows only a part of the file it was in
             merge_into(self._path, self._ran, self._failed)
 
 
