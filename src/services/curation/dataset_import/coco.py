@@ -17,6 +17,7 @@ from typing import Any
 from src.services.curation.dataset_import.box_norm import CLAMP_TOLERANCE_NORM, normalize_box
 from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.limits import MAX_COCO_JSON_BYTES, preview_max_files
+from src.services.curation.dataset_import.native_common import find_image
 from src.services.curation.dataset_import.paths import (
     DatasetPathNotAllowedError,
     PathGuard,
@@ -198,15 +199,26 @@ def read_coco(
         anns_by_image = _annotations_by_image(data)
 
         split = f.split or _infer_split(f.path)
+        # The official download: ``annotations/instances_train2017.json`` beside ``train2017/``.
+        folder = f.path.stem.removeprefix('instances_')
 
         for img in data['images']:
             if not isinstance(img, dict) or not isinstance(img.get('file_name'), str):
                 issues.add('coco_json_invalid', file=f.path.name, detail={'reason': 'bad image'})
                 continue
             file_name = img['file_name']
-            abs_path = resolve_ref(f.images_dir, file_name)
-            if abs_path is None or (path_guard is not None and not path_guard(abs_path)):
+            direct = resolve_ref(f.images_dir, file_name)
+            if direct is None:
                 issues.add('image_path_not_servable', file=file_name)
+                continue
+            abs_path = find_image(
+                [f.images_dir],
+                [file_name, f'{folder}/{file_name}'],
+                rel_file=file_name,
+                issues=issues,
+                path_guard=path_guard,
+            )
+            if abs_path is None:
                 continue
             width, height = img.get('width'), img.get('height')
             declared = _declared_size(width, height)
@@ -216,7 +228,8 @@ def read_coco(
 
             entries.append(
                 ScanEntry(
-                    rel_path=file_name,
+                    # Two splits may hold one file name in two folders; the import's rows are keyed by this path.
+                    rel_path=file_name if abs_path == direct else f'{folder}/{file_name}',
                     source_stem=Path(file_name).stem,
                     abs_image_path=abs_path,
                     split=split,
