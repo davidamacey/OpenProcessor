@@ -8,6 +8,15 @@ import { apiErrorText, structuredDetail } from '$lib/api_errors';
 import { deleteServedModel, loadServedModel, unloadServedModel } from '$lib/api_models';
 import { getModelCatalog, type CatalogModel, type ModelCatalog } from './modelCatalog';
 
+/** One model the engine holds loaded, on a `model_memory_full` refusal. */
+export interface LoadedModel {
+  name: string;
+  /** Null when the engine does not say. */
+  mib: number | null;
+  /** Why the refused call could not take it off the card; null when it could. */
+  heldBy: 'in_callers_list' | 'in_use' | null;
+}
+
 /**
  * The server's answer about one model: a message, or a refusal. The figures and names are served
  * with `model_memory_full` only.
@@ -18,7 +27,7 @@ export interface ModelAnswer {
   refused: boolean;
   neededMib: number | null;
   freeMib: number | null;
-  resident: string[];
+  resident: LoadedModel[];
 }
 
 export interface ModelCatalogDeps {
@@ -57,13 +66,18 @@ function refusalOf(name: string, e: unknown): ModelAnswer {
     message: string;
     needed_mib?: number | null;
     free_mib?: number | null;
-    resident?: unknown[] | null;
+    resident?:
+      { name: string; mib: number | null; held_by: LoadedModel['heldBy'] }[] | null;
   }>(e);
   return {
     ...said(name, apiErrorText(e), true),
     neededMib: d?.needed_mib ?? null,
     freeMib: d?.free_mib ?? null,
-    resident: (d?.resident ?? []).filter((r): r is string => typeof r === 'string'),
+    resident: (d?.resident ?? []).map((r) => ({
+      name: r.name,
+      mib: r.mib,
+      heldBy: r.held_by,
+    })),
   };
 }
 

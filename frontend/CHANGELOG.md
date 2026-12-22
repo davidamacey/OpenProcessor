@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The app reads the API's new names for the model server: `served_name`, `suggested_served_name`, `served_model`, the `frame_engine_*` fields, the `frame_engine` health key, model kind and detector source, and the `frame_engine_unreachable` issue code. It needs the backend of the same release. Screens say "frame engine" and "served model name" (the promote dialog is now **Promote to frame engine**).
+- A refusal for a full card lists the loaded models again, each with its size and why it stays ("in use", "needed by this call"). It needs the backend of the same release, which serves them as objects.
 - **Add a detector** asks what the model is for, a required line of up to 256 characters. The upload sends it as `purpose`, which the server now requires; without the field every upload from the page was refused.
 
 ### Fixed

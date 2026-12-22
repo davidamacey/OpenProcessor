@@ -8,7 +8,10 @@
   import Button from '$components/ui/Button.svelte';
   import { formatMib } from '$lib/format/bytes';
   import type { CatalogKind, CatalogModel } from '$lib/models/modelCatalog';
-  import type { ModelAnswer } from '$lib/models/modelCatalogController.svelte';
+  import type {
+    LoadedModel,
+    ModelAnswer,
+  } from '$lib/models/modelCatalogController.svelte';
 
   interface Props {
     model: CatalogModel;
@@ -64,6 +67,20 @@
   const converting = $derived(
     model.conversion && model.conversion.state !== 'completed' ? model.conversion : null,
   );
+
+  const HELD_WORDS = {
+    in_callers_list: 'needed by this call',
+    in_use: 'in use',
+  } as const;
+
+  function loadedWords(held: LoadedModel): string {
+    const facts = [
+      held.mib === null ? null : formatMib(held.mib),
+      held.heldBy === null ? null : HELD_WORDS[held.heldBy],
+    ].filter((f) => f !== null);
+    const name = nameOf(held.name);
+    return facts.length > 0 ? `${name} (${facts.join(', ')})` : name;
+  }
 </script>
 
 <li class="surface flex min-w-0 flex-col gap-2 p-3" data-testid="model-row-{model.name}">
@@ -239,7 +256,7 @@
         </p>
       {/if}
       {#if mine.resident.length > 0}
-        <p class="text-meta">Loaded now: {mine.resident.map(nameOf).join(', ')}</p>
+        <p class="text-meta">Loaded now: {mine.resident.map(loadedWords).join(', ')}</p>
       {/if}
     </div>
   {/if}
