@@ -177,7 +177,7 @@ def sum_compact_tick() -> None:
 
 @app.task(name='op.periodic.sum_drift_check', **_TICK)
 def sum_drift_check_tick() -> None:
-    """Start the day's recount that corrects any drift of the summaries, for every project."""
+    """Ask for the day's recount that corrects any drift of the summaries of every project."""
     run_periodic('sum_drift_check', sum_compact.drift_tick())
 
 

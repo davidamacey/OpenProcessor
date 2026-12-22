@@ -86,9 +86,10 @@ ACCOUNTS_DELETE_MINUTE = 52
 """Daily and weekly work is asked for at these minutes of every hour: a host that restarts daily keeps no beat
 file and catches up no missed time. Each body does its work once a day or week whatever the number of ticks
 (a job key that carries the day or week), or finds nothing left to do."""
-"""The three library ticks run every hour at these minutes. Each tick starts a library's job once its
-local hour has been reached (meanings 1, exclusion check 2, memories build 3), so the meanings and the
-exclusion check come before the memories build, which reads their results, in every time zone."""
+"""The library ticks among these run every hour at these minutes. A nightly tick (memories, meanings, exclusion
+check and the like) starts a library's job once its local hour has been reached (meanings 1, exclusion check 2,
+memories build 3), so the meanings and the exclusion check come before the memories build, which reads their
+results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
 BACKUP_TICK_S = 10 * 60
 BACKUP_MAINTENANCE_TICK_S = 60
