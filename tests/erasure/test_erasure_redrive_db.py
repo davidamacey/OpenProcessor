@@ -70,10 +70,19 @@ def _sql(pg: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
         return cursor.fetchall() if cursor.description else []
 
 
-def _end(pg: Any, job: uuid.UUID, status: str) -> None:
-    finished = 'now()' if status in ('failed', 'cancelled') else 'NULL'
-    _sql(pg, "UPDATE jobs SET status = 'running' WHERE id = %s", job)
-    _sql(pg, f'UPDATE jobs SET status = %s, finished_at = {finished} WHERE id = %s', status, job)
+def _claim(pg: Any, job: uuid.UUID) -> None:
+    """``queued -> running`` as a worker's claim leaves it: a live job holds an owner and a lease."""
+    _sql(
+        pg,
+        "UPDATE jobs SET status = 'running', owner = 'w:1', "
+        "lease_expires_at = now() + interval '2 minutes' WHERE id = %s",
+        job,
+    )
+
+
+def _end(pg: Any, job: uuid.UUID) -> None:
+    _claim(pg, job)
+    _sql(pg, "UPDATE jobs SET status = 'failed', finished_at = now() WHERE id = %s", job)
 
 
 def _redrive_jobs(pg: Any, project: uuid.UUID) -> list[uuid.UUID]:
@@ -137,7 +146,7 @@ def test_after_a_failed_erase_the_next_tick_removes_the_files_and_the_copies(
         ctx.job_id, ctx.project_id = job, library
         with pytest.raises(PhotoPathRefusedError):
             await runner.run(ctx)
-        _end(pg, job, 'failed')
+        _end(pg, job)
         front.forget_derived.side_effect = None
         async with asyncio.timeout(TIMEOUT_S):
             # the library's tick finishes its rows; the copy's row is its own project's
@@ -212,9 +221,12 @@ def test_a_tick_leaves_the_row_of_a_live_or_resumable_job_alone(
 
     project = library_project(pg, 'live-job')
     job = _job(pg, project)
-    _sql(pg, "UPDATE jobs SET status = 'running' WHERE id = %s", job)
+    _claim(pg, job)
     if status != 'running':
-        _sql(pg, 'UPDATE jobs SET status = %s WHERE id = %s', status, job)
+        reason = 'user' if status == 'paused' else None
+        _sql(
+            pg, 'UPDATE jobs SET status = %s, pause_reason = %s WHERE id = %s', status, reason, job
+        )
 
     async def scenario() -> None:
         await runner.open_row(job, project, 'photo')
@@ -317,7 +329,7 @@ def test_an_upload_file_waits_for_a_live_combine_into_the_project(
             waiting = await files.remove_pending(record, row)
             assert waiting.pending_files == (f'upload:{key}',)
             store.delete_upload.assert_not_called()
-            _end(pg, combine, 'failed')
+            _end(pg, combine)
             done = await files.remove_pending(record, waiting)
         assert done.pending_files == ()
         store.delete_upload.assert_called_once_with(key, record.slug)
