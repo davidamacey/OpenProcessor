@@ -13,6 +13,8 @@ import uuid
 import pytest
 
 from src.clients.restic import ResticFailedError, Snapshot
+from src.db.repos import backup_runs as runs_repo
+from src.domain import backup_words as words
 from src.services.backup import reconcile
 
 
@@ -128,3 +130,17 @@ def test_this_module_starts_no_restic() -> None:
     text = Path(reconcile.__file__).read_text(encoding='utf-8')
     assert 'subprocess' not in text
     assert "'restic'" not in text
+
+
+def test_a_run_adopted_from_a_stopped_worker_is_partial_and_says_its_files_were_not_checked() -> (
+    None
+):
+    """Its worker never ran the unreadable-file check, so it is kept and restorable but not fully good."""
+    assert (
+        "status = 'partial', error_code = 'backup_interrupted'"
+        in runs_repo.R4_ADOPT_POINTS_SQL.text
+    )
+    said = words.run_message('backup', 'partial', 'backup_interrupted')
+    assert said == words.PARTIAL_UNCHECKED
+    assert words.partial_message([], 'backup_interrupted') == words.PARTIAL_UNCHECKED
+    assert words.run_message('backup', 'partial', None) == words.PARTIAL
