@@ -51,7 +51,7 @@ export OP_TEST_DB_CODE_MAP=$cache/db_code_map.json
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 run=("$py" -m pytest tests/ -q --no-cov)
-[[ -z $files ]] || run+=(--db-files "$files")
+[[ -z $files ]] || run+=("--db-files=$files")
 db_marker=$("$py" scripts/test/tiers.py marker py-db)
 events_marker=$("$py" scripts/test/tiers.py marker py-db-events)
 

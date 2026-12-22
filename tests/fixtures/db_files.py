@@ -5,7 +5,9 @@ tests sit in a third of them. A run whose ``-m`` expression needs the ``db`` (or
 therefore leaves out each test file whose text has no ``mark.db``. ``db_marker_policy`` keeps that true: it stops
 a collection that finds a db test in a file without the text.
 
-``--db-files FILE`` narrows the run to the test files FILE lists, one per line (``make test-db-affected``). A list
+``--db-files=FILE`` narrows the run to the test files FILE lists, one per line (``make test-db-affected``). Write it
+with the ``=``: pytest looks for its root folder before it knows this option and would take a separate FILE for one
+of the paths to run (https://docs.pytest.org/en/stable/reference/customize.html#finding-the-rootdir). A list
 of paths as arguments would do the same more slowly: pytest walks an argument's folders again for every
 argument (``Session.collect``), which is quadratic for the hundreds of files of ``tests/db``.
 Hook: https://docs.pytest.org/en/stable/reference/reference.html#pytest.hookspec.pytest_ignore_collect

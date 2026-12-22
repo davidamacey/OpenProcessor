@@ -69,13 +69,15 @@ def test_a_run_records_the_functions_of_each_file(
     }
 
 
-def test_the_list_narrows_the_run_and_a_missing_file_stops_it(project: pytest.Pytester) -> None:
-    listed = project.path / 'list.txt'
+def test_the_list_narrows_the_run_and_a_missing_file_stops_it(
+    project: pytest.Pytester, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    listed = tmp_path_factory.mktemp('elsewhere') / 'list.txt'
     listed.write_text('test_two.py\n')
-    result = project.runpytest_subprocess(*_PLUGINS, '-m', 'db', '--db-files', str(listed))
+    result = project.runpytest_subprocess(*_PLUGINS, '-m', 'db', f'--db-files={listed}')
     result.assert_outcomes(passed=1)
     listed.write_text('test_gone.py\n')
-    result = project.runpytest_subprocess(*_PLUGINS, '-m', 'db', '--db-files', str(listed))
+    result = project.runpytest_subprocess(*_PLUGINS, '-m', 'db', f'--db-files={listed}')
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(['*test_gone.py*'])
 
