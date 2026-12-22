@@ -103,11 +103,12 @@ async def check(
 
 
 def file_of(row: repo.VerifyRow, sha: bytes) -> str | None:
-    """The key of the file of ``row`` whose bytes are ``sha``: the original, else one of its Live clips (a clip
-    is verified under its still's image id, with the clip's own SHA-256); ``None`` when none has those bytes."""
+    """The key of the file of ``row`` whose bytes are ``sha``: the original, else one of its members (a Live
+    clip, an edit and its recipe are verified under the photo's image id, each with its own SHA-256); ``None`` when
+    none has those bytes."""
     if row.content_sha256 == sha:
         return row.storage_key
-    return next((c.storage_key for c in row.clips if c.content_sha256 == sha), None)
+    return next((c.storage_key for c in row.members if c.content_sha256 == sha), None)
 
 
 def _classify(

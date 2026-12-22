@@ -16,6 +16,7 @@ from src.clients.photo_path_errors import PhotoPathError
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.session import async_session_factory, project_tx
+from src.domain.phone_processing import UPLOAD_ROLES
 from src.schemas.curation.phone_backup import (
     BackupCheckRequest,
     CheckItem,
@@ -170,6 +171,29 @@ def test_verify_keeps_only_an_equal_sha256_whose_file_is_stored(pg: Any) -> None
     assert front.asked == [
         ['store/p/0.jpg', 'store/p/1.jpg', 'store/p/2.jpg']
     ]  # only the equal ones
+
+
+@pytest.mark.parametrize('role', [r for r in UPLOAD_ROLES if r != 'original'])
+def test_every_file_a_phone_sends_beside_the_original_is_proved_by_its_own_bytes(
+    pg: Any, role: str
+) -> None:
+    """A Live clip, the rendering of an edit and its recipe all carry their photo's image id."""
+    project, ids, shas = _library_with(pg, 1)
+    member, lost = (hashlib.sha256(f'{role} {n}'.encode()).digest() for n in range(2))
+    for sha, key in ((member, 'store/p/member'), (lost, 'store/p/lost')):
+        sql(
+            pg,
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes, content_sha256) '
+            'SELECT photo_key, project_id, %s, %s, 10, %s FROM photos WHERE project_id = %s',
+            role,
+            key,
+            sha,
+            project,
+        )
+    front = _Front(missing={'store/p/lost'})
+    other = hashlib.sha256(b'other bytes').digest()
+    answered = _verify(project, [(ids[0], sha) for sha in (shas[0], member, lost, other)], front)
+    assert [i.result for i in answered.items] == ['kept', 'kept', 'not_stored', 'different']
 
 
 def test_a_photo_with_no_sha256_yet_is_never_kept(pg: Any) -> None:
