@@ -124,4 +124,13 @@ extension CropwrightUITestCase {
       XCTWaiter().wait(for: [selected], timeout: 10), .completed, "the Backup tab is selected after the tap")
     return app
   }
+
+  /// Follows a link far down the Backup tab. The list is lazy and how many rows stand above the link varies with what
+  /// the status card says, so the link may not be in the tree at all: wait for the status card, then scroll to it.
+  func followBackupLink(_ identifier: String, in app: XCUIApplication) {
+    expectShown(element(app, "status.last"), "the Backup tab has loaded", timeout: 40)
+    let link = element(app, identifier)
+    reveal(link, in: app)
+    link.tap()
+  }
 }

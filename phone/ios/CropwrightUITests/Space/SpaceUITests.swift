@@ -10,10 +10,7 @@ final class SpaceUITests: CropwrightUITestCase {
   /// The stub library holds three photos from before any age setting, all backed up by the stub server.
   private func openSpace(_ arguments: [String]) -> XCUIApplication {
     let app = openBackup(arguments)
-    let link = element(app, "space.link")
-    XCTAssertTrue(link.waitForExistence(timeout: 40), "the Free up space link")
-    reveal(link, in: app)
-    link.tap()
+    followBackupLink("space.link", in: app)
     return app
   }
 
@@ -27,10 +24,7 @@ final class SpaceUITests: CropwrightUITestCase {
     XCTAssertTrue(never.waitForExistence(timeout: 5), "the choice that turns freeing up off")
     never.tap()
     app.tabBars.buttons["Backup"].tap()
-    let link = element(app, "space.link")
-    XCTAssertTrue(link.waitForExistence(timeout: 40))
-    reveal(link, in: app)
-    link.tap()
+    followBackupLink("space.link", in: app)
     XCTAssertTrue(element(app, "space.off").waitForExistence(timeout: 20), "turned off, with where to turn it on")
     XCTAssertFalse(element(app, "space.free").exists, "nothing is offered")
   }
@@ -111,10 +105,7 @@ final class SpaceUITests: CropwrightUITestCase {
 
   func testDeletingReviewIsOffAndSaysSoUntilASwitchIsOn() {
     let app = openBackup(Self.full)
-    let link = element(app, "deleting.link")
-    XCTAssertTrue(link.waitForExistence(timeout: 40))
-    reveal(link, in: app)
-    link.tap()
+    followBackupLink("deleting.link", in: app)
     XCTAssertTrue(element(app, "deleting.empty").waitForExistence(timeout: 10))
     XCTAssertTrue(element(app, "deleting.switch.up").exists, "the one next step")
     XCTAssertFalse(element(app, "deleting.trash").exists, "nothing is offered with the switches off")
