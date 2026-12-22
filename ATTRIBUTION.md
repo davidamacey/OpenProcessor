@@ -1076,7 +1076,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `structlog` (Python) | 26.1.0 | MIT OR Apache-2.0 | structured logs |
 | `tenacity` (Python) | 9.2.1 | Apache-2.0 | retries |
 | `tqdm` (Python) | 4.70.1 | MPL-2.0 AND MIT | progress bars of the command-line tools, used unmodified |
-| `transformers` (Python) | 5.24.1 | Apache-2.0 | tokenizers and model loading in the ML image |
+| `transformers` (Python) | 5.25.0 | Apache-2.0 | tokenizers and model loading in the ML image |
 | `tritonclient` (Python) | 2.75.0 | BSD-3-Clause | the Triton client |
 | `tzlocal` (Python) | 5.4.5 | MIT | the host time zone |
 | `umap-learn` (Python) | 0.6.0 | BSD-3-Clause | 2-D embedding maps of the workspace |
