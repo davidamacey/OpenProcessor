@@ -190,6 +190,7 @@ This release moves the GPU work from NVIDIA Triton to a native Rust engine, whic
 
 ### Fixed
 
+- **The `model_memory_full` error names the models on the card.** Its `resident` list was always empty.
 - **Jobs a restore paused no longer stay paused** after its preparation was killed, or after the restore was
   undone.
 - **A search with an excluded word no longer says where a memory was made.** While a tightened location policy

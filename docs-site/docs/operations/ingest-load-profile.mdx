@@ -75,7 +75,8 @@ card. The installer writes the text tower alone on a card with less than 11 GiB 
 Every model that is not loaded loads when something first needs it: the API asks the frame engine to load it,
 which takes a few seconds once. When the card is full the API unloads the least recently used idle model that the
 job at hand does not need and tries the load again; a model used in the last 30 seconds, or held by a running call,
-stays. If nothing more can go, the call fails with `model_memory_full` and the memory it needed.
+stays. If nothing more can go, the call fails with `model_memory_full`, the memory it needed and the models the
+engine holds loaded (`resident`).
 
 `/ready` asks a required model only to be in the model repository and loadable (loaded, or unloaded), so a
 model that idled out or made room for another does not turn it red. A model of `OP_MODEL_PRELOAD` that the

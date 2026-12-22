@@ -116,6 +116,10 @@ class HoldsEveryModel:
     async def is_ready(self, _name: str) -> bool:
         return True
 
+    async def index(self) -> list[dict[str, str]]:
+        """It names no model: the tests that read the list use a real fake front."""
+        return []
+
 
 def install(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     """Put a fake engine in place of the real one for this test."""
