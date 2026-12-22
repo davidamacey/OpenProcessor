@@ -45,6 +45,13 @@ class BackupReasonTest {
     assertEquals(BackupReason.WaitingForSystem, reason(wifi))
   }
 
+  /** Android stops a run whose network went and holds it until one is back; the held run is not backing up. */
+  @Test
+  fun aRunHeldForItsNetworkSaysSo() {
+    assertEquals(BackupReason.NoNetwork, reason(null, running = true))
+    assertEquals(BackupReason.WaitingForWifi, reason(mobile, running = true))
+  }
+
   @Test
   fun nothingToSayWhileRunningOrWhenNothingWaits() {
     assertEquals(null, reason(wifi, running = true))

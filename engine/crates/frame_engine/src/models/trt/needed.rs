@@ -402,13 +402,7 @@ pub fn host(settings: &NativeSettings) -> Result<TrtHost, String> {
     let selected = gpu_runtime::DeviceSelection::new(0)
         .resolve_system()
         .map_err(|e| format!("card 0: {e}"))?;
-    let nvml = gpu_runtime::NvmlLib::load()
-        .map_err(|e| format!("NVML: {e}"))?
-        .ok_or("NVML is not available: the card cannot be named")?;
-    let card = selected.card();
-    let identity = gpu_runtime::GpuIdentity::query(Some(&nvml), &card.uuid)
-        .map_err(|e| format!("NVML: {e}"))?
-        .ok_or("NVML is not available: the card cannot be named")?;
+    let identity = gpu_runtime::GpuIdentity::of_system(&selected.card().uuid)?;
     Ok(host_of(
         gpu_trt::TrtApi::version(&library),
         identity.compute_capability,

@@ -82,50 +82,18 @@ _models_expected() {
     done
 }
 
-# _models_library POSE_MODEL OTHER_MODEL: the models no core route reaches run in one library ingest, with the pose
-# stage turned on (POSE_MODEL) and the other embedding family chosen as the library's encoder (OTHER_MODEL). Either
-# may be empty.
+# _models_library POSE_MODEL OTHER_MODEL: the models no core route reaches run in one ingest each. The other embedding
+# family is chosen as a library's encoder (OTHER_MODEL, a library-only choice). The pose stage (POSE_MODEL) is turned on
+# in a workspace: its boxes are read back on the image routes, which a library does not serve. Either may be empty.
 _models_library() {
-    local pose="$1" other="$2" library="${SLUG}-walk" lib before image_id encoder="" install
-    [[ -n "$pose" || -n "$other" ]] || return 0
-    # a photo with a person, found by the default detector
-    _models_first "${pose:-$other}" 'any(.detections[]?; .class_name == "person")' image /detect
-    local photo="$MODELS_HIT"
-    lib="${API_PREFIX}/projects/${library}"
-    need_absent project "$library" "$lib"
-    track_extra_project "$library"
-    create_project_and_wait "$library" "" library
+    local pose="$1" other="$2"
+    [[ -z "$pose" ]] || _models_pose_ingest "$pose"
+    [[ -z "$other" ]] || _models_encoder_ingest "$other"
+}
 
-    if [[ -n "$other" ]]; then
-        api GET "${lib}/library/encoder"
-        expect 200
-        install="$(jqb '.install_encoder')"
-        case "$install" in
-            pe) encoder=mobileclip ;;
-            mobileclip) encoder=pe ;;
-            *) fail "models_work: ${other}: the library names no install encoder: $(snippet)" ;;
-        esac
-        api_json PUT "${lib}/library/encoder" \
-            "$(jq -c --arg e "$encoder" '{encoder: $e, expected_revision: .revision}' "$BODY")"
-        [[ "$HTTP_CODE" == 200 || "$HTTP_CODE" == 202 ]] \
-            || fail "models_work: ${other}: choosing the encoder ${encoder} answered HTTP ${HTTP_CODE}: $(snippet)"
-        _models_encoder_ready() {
-            api GET "${lib}/library/encoder"
-            [[ "$HTTP_CODE" == 200 && "$(jqb '.encoder')" == "$encoder" && "$(jqb '.state')" == ready ]]
-        }
-        poll "$PHASE_TIMEOUT" _models_encoder_ready \
-            || fail "models_work: ${other}: the library did not move to ${encoder} within ${PHASE_TIMEOUT}s: $(snippet)"
-    fi
-
-    if [[ -n "$pose" ]]; then
-        api GET "${lib}/processing"
-        expect 200
-        api_json PUT "${lib}/processing" \
-            "$(jq -c '{stages: (.stages + {pose: true}), expected_revision: .revision}' "$BODY")"
-        [[ "$HTTP_CODE" == 200 ]] \
-            || fail "models_work: ${pose}: turning the pose stage on answered HTTP ${HTTP_CODE}: $(snippet)"
-    fi
-
+# _models_ingest_one API PHOTO WHAT: upload PHOTO there and wait until it is listed.
+_models_ingest_one() {
+    local lib="$1" photo="$2" what="$3" before
     api GET "${lib}/ingest/status"
     expect 200
     before="$(jqb '.total // 0')"
@@ -135,19 +103,62 @@ _models_library() {
         api GET "${lib}/ingest/status"
         [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') > before))
     }
-    poll "$PHASE_TIMEOUT" _models_ingested \
-        || fail "models_work: ${pose} ${other}: the photo never appeared in ${library}: $(snippet)"
+    poll "$PHASE_TIMEOUT" _models_ingested || fail "models_work: ${what}: the photo never appeared: $(snippet)"
+}
 
-    if [[ -n "$pose" ]]; then
-        api GET "${lib}/images?limit=1"
-        expect 200
-        image_id="$(jqb '.items[0].image_id')"
-        api GET "${lib}/images/${image_id}"
-        expect 200
-        jq -e --arg m "$pose" 'any(.boxes[]; .detector == $m)' "$BODY" > /dev/null 2>&1 \
-            || fail "models_work: ${pose}: no box of the ingested photo comes from it: $(jq -c '[.boxes[].detector]' "$BODY" 2> /dev/null)"
-    fi
-    ev "a library ingest ran ${pose:-no pose model} and ${encoder:-the install encoder alone}"
+_models_pose_ingest() {
+    local pose="$1" project="${SLUG}-pose" api_at image_id
+    # a photo with a person, found by the default detector
+    _models_first "$pose" 'any(.detections[]?; .class_name == "person")' image /detect
+    local photo="$MODELS_HIT"
+    api_at="${API_PREFIX}/projects/${project}"
+    need_absent project "$project" "$api_at"
+    track_extra_project "$project"
+    create_project_and_wait "$project"
+    api GET "${api_at}/processing"
+    expect 200
+    api_json PUT "${api_at}/processing" \
+        "$(jq -c '{stages: (.stages + {pose: true}), expected_revision: .revision}' "$BODY")"
+    [[ "$HTTP_CODE" == 200 ]] || fail "models_work: ${pose}: turning the pose stage on answered HTTP ${HTTP_CODE}: $(snippet)"
+    _models_ingest_one "$api_at" "$photo" "$pose"
+    api GET "${api_at}/images?limit=1"
+    expect 200
+    image_id="$(jqb '.items[0].image_id')"
+    api GET "${api_at}/images/${image_id}"
+    expect 200
+    jq -e --arg m "$pose" 'any(.boxes[]; .detector == $m)' "$BODY" > /dev/null 2>&1 \
+        || fail "models_work: ${pose}: no box of the ingested photo comes from it: $(jq -c '[.boxes[].detector]' "$BODY" 2> /dev/null)"
+    ev "a workspace ingest with the pose stage on ran ${pose}"
+}
+
+_models_encoder_ingest() {
+    local other="$1" library="${SLUG}-walk" lib encoder install
+    _models_first "$other" 'any(.detections[]?; .class_name == "person")' image /detect
+    local photo="$MODELS_HIT"
+    lib="${API_PREFIX}/projects/${library}"
+    need_absent project "$library" "$lib"
+    track_extra_project "$library"
+    create_project_and_wait "$library" "" library
+    api GET "${lib}/library/encoder"
+    expect 200
+    install="$(jqb '.install_encoder')"
+    case "$install" in
+        pe) encoder=mobileclip ;;
+        mobileclip) encoder=pe ;;
+        *) fail "models_work: ${other}: the library names no install encoder: $(snippet)" ;;
+    esac
+    api_json PUT "${lib}/library/encoder" \
+        "$(jq -c --arg e "$encoder" '{encoder: $e, expected_revision: .revision}' "$BODY")"
+    [[ "$HTTP_CODE" == 200 || "$HTTP_CODE" == 202 ]] \
+        || fail "models_work: ${other}: choosing the encoder ${encoder} answered HTTP ${HTTP_CODE}: $(snippet)"
+    _models_encoder_ready() {
+        api GET "${lib}/library/encoder"
+        [[ "$HTTP_CODE" == 200 && "$(jqb '.encoder')" == "$encoder" && "$(jqb '.state')" == ready ]]
+    }
+    poll "$PHASE_TIMEOUT" _models_encoder_ready \
+        || fail "models_work: ${other}: the library did not move to ${encoder} within ${PHASE_TIMEOUT}s: $(snippet)"
+    _models_ingest_one "$lib" "$photo" "$other"
+    ev "a library ingest ran with ${encoder}"
 }
 
 ph_models_work() {
@@ -316,7 +327,8 @@ ph_uploaded_detector() {
 
     need_absent project "$library" "${API_PREFIX}/projects/${library}"
     track_extra_project "$library"
-    create_project_and_wait "$library" "" library
+    # a workspace: this phase reads the photo back on the image routes, which a library does not serve
+    create_project_and_wait "$library"
     _UP_LIB_API="${API_PREFIX}/projects/${library}"
     api_json POST "${_UP_LIB_API}/ingest_profiles" "$(jq -nc --arg b "$builtin" --arg u "$name" \
         '{name: "acc-uploaded", body: {detectors: [{model: $b}, {model: $u}]}}')"
@@ -332,7 +344,7 @@ ph_uploaded_detector() {
         api GET "${_UP_LIB_API}/ingest/status"
         [[ "$HTTP_CODE" == 200 ]] && (($(jqb '.total // 0') > before))
     }
-    poll "$PHASE_TIMEOUT" _uploaded_ingested || fail "the photo never appeared in ${library}: $(snippet)"
+    poll "$PHASE_TIMEOUT" _uploaded_ingested || fail "the photo never appeared in the workspace ${library}: $(snippet)"
     api GET "${_UP_LIB_API}/images?limit=1"
     expect 200
     image_id="$(jqb '.items[0].image_id')"

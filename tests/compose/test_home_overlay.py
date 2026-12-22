@@ -632,3 +632,11 @@ def test_the_base_file_alone_is_still_one_container_per_queue() -> None:
     assert _reservation(services['frame-engine']) == 4 * GIB
     assert services['api-py'].get('entrypoint') is None
     assert services['api']['image'].split('/')[-1].startswith('openprocessor-server:')
+
+
+def test_only_the_combined_container_itself_reaches_the_python_api_over_loopback() -> None:
+    """``src/core/client_ip.py`` believes a forwarded address from loopback on this layout. A shared
+    network namespace, or the port published on the host, would let someone else be that peer."""
+    services = _all_home()
+    assert {n: s['network_mode'] for n, s in services.items() if s.get('network_mode')} == {}
+    assert [str(p['target']) for p in services['api']['ports']] == ['8000']

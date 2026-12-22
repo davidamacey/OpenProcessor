@@ -12,6 +12,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use bytes::Bytes;
+use gpu_runtime::GpuIdentity;
 use http_body_util::Full;
 use hyper::service::service_fn;
 use hyper::{Request, Response};
@@ -19,7 +20,7 @@ use hyper_util::rt::TokioIo;
 use prometheus_client::collector::Collector;
 use prometheus_client::encoding::text::encode;
 use prometheus_client::encoding::{DescriptorEncoder, EncodeLabelSet, EncodeMetric};
-use prometheus_client::metrics::counter::{ConstCounter, Counter};
+use prometheus_client::metrics::counter::Counter;
 use prometheus_client::metrics::family::Family;
 use prometheus_client::metrics::gauge::{ConstGauge, Gauge};
 use prometheus_client::registry::Registry;
@@ -27,6 +28,7 @@ use tokio::net::TcpListener;
 
 use crate::models::ModelMetrics;
 use crate::models::trt::needed;
+use crate::process_metrics::ProcessSeries;
 use crate::video::metrics::VideoMetrics;
 
 /// The content type of [`Metrics::render`] (OpenMetrics 1.0).
@@ -94,6 +96,18 @@ pub fn host_refusals() -> &'static Family<ByRefusal, Counter> {
 pub struct ByKind {
     /// `weights` or `workspace`.
     pub kind: String,
+}
+
+/// Label set that names the card. The UUID is NVML's, the same in every container; an index is not
+/// (<https://docs.nvidia.com/deploy/nvml-api/latest/api/group__nvmlDeviceQueries.html>).
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+pub struct ByCard {
+    /// `GPU-xxxxxxxx-...`.
+    pub uuid: String,
+    /// Marketing name.
+    pub name: String,
+    /// CUDA compute capability, `8.6`.
+    pub compute_capability: String,
 }
 
 /// Label set of a series split by CUDA error code.
@@ -179,6 +193,8 @@ pub struct Metrics {
     pub pool_reserved_peak: Gauge,
     /// Bytes on the memory ledger by lease kind (`weights`, `workspace`).
     pub ledger_bytes: Family<ByKind, Gauge>,
+    /// Installed memory of the card the engine opened; no series until it has ([`Metrics::set_card`]).
+    card_memory: Family<ByCard, Gauge>,
     /// Times the idle frame pool was trimmed.
     pub pool_trims: Counter,
     /// The in-process models' series (v0.8.0 plan 6.5); empty while no model runs in process.
@@ -364,6 +380,12 @@ fn register_request_series(registry: &mut Registry, m: &Metrics) {
         "Bytes on the device memory ledger, by lease kind (weights or workspace).",
         m.ledger_bytes.clone(),
     );
+    register(
+        registry,
+        "op_frame_engine_card_memory_bytes",
+        "Installed memory of the card the engine runs on, with the card's NVML UUID, name and compute capability.",
+        m.card_memory.clone(),
+    );
 }
 
 impl Metrics {
@@ -396,6 +418,7 @@ impl Metrics {
             pool_reserved: Gauge::default(),
             pool_reserved_peak: Gauge::default(),
             ledger_bytes: Family::default(),
+            card_memory: Family::default(),
             pool_trims: Counter::default(),
             models: ModelMetrics::default(),
             video: VideoMetrics::default(),
@@ -414,6 +437,18 @@ impl Metrics {
     /// that owns the cap; a later call changes nothing. Until then the series reads 0.
     pub fn set_in_flight_source(&self, count: impl Fn() -> u32 + Send + Sync + 'static) {
         let _ = self.in_flight.set(Box::new(count));
+    }
+
+    /// Names the card the engine runs on (`op_frame_engine_card_memory_bytes`). Called once, at the start.
+    pub fn set_card(&self, card: &GpuIdentity) {
+        let (major, minor) = card.compute_capability;
+        self.card_memory
+            .get_or_create(&ByCard {
+                uuid: card.uuid.clone(),
+                name: card.name.clone(),
+                compute_capability: format!("{major}.{minor}"),
+            })
+            .set(i64::try_from(card.total_mb << 20).unwrap_or(i64::MAX));
     }
 
     /// The exposition text of every series.
@@ -498,80 +533,6 @@ impl Collector for LiveInFlight {
             None,
             gauge.metric_type(),
         )?)
-    }
-}
-
-/// The `process_*` series of Python's `ProcessCollector`, read from `/proc/self` at each scrape
-/// (proc(5): `stat` for the CPU time, start time and memory, `fd` and `limits` for the
-/// descriptors). A series whose source cannot be read is left out, as there.
-#[derive(Debug)]
-struct ProcessSeries;
-
-impl Collector for ProcessSeries {
-    fn encode(&self, mut encoder: DescriptorEncoder) -> Result<(), std::fmt::Error> {
-        let Ok(me) = procfs::process::Process::myself() else {
-            return Ok(());
-        };
-        if let Ok(stat) = me.stat() {
-            let ticks = procfs::ticks_per_second() as f64;
-            let page = procfs::page_size();
-            let started = procfs::boot_time_secs().map_or(0.0, |boot| boot as f64)
-                + stat.starttime as f64 / ticks;
-            let gauges = [
-                (
-                    "process_virtual_memory_bytes",
-                    "Virtual memory size in bytes.",
-                    stat.vsize as f64,
-                ),
-                (
-                    "process_resident_memory_bytes",
-                    "Resident memory size in bytes.",
-                    (stat.rss * page) as f64,
-                ),
-                (
-                    "process_start_time_seconds",
-                    "Start time of the process since unix epoch in seconds.",
-                    started,
-                ),
-            ];
-            for (name, help, value) in gauges {
-                let gauge = ConstGauge::new(value);
-                gauge.encode(encoder.encode_descriptor(
-                    name,
-                    help,
-                    None,
-                    gauge.metric_type(),
-                )?)?;
-            }
-            let cpu = ConstCounter::new((stat.utime + stat.stime) as f64 / ticks);
-            cpu.encode(encoder.encode_descriptor(
-                "process_cpu_seconds",
-                "Total user and system CPU time spent in seconds.",
-                None,
-                cpu.metric_type(),
-            )?)?;
-        }
-        if let Ok(open) = me.fd_count() {
-            let gauge = ConstGauge::new(open as f64);
-            gauge.encode(encoder.encode_descriptor(
-                "process_open_fds",
-                "Number of open file descriptors.",
-                None,
-                gauge.metric_type(),
-            )?)?;
-        }
-        if let Ok(limits) = me.limits()
-            && let procfs::process::LimitValue::Value(max) = limits.max_open_files.soft_limit
-        {
-            let gauge = ConstGauge::new(max as f64);
-            gauge.encode(encoder.encode_descriptor(
-                "process_max_fds",
-                "Maximum number of open file descriptors.",
-                None,
-                gauge.metric_type(),
-            )?)?;
-        }
-        Ok(())
     }
 }
 
@@ -760,6 +721,25 @@ mod tests {
         ] {
             assert!(text.contains(line), "{line}: {text}");
         }
+    }
+
+    #[test]
+    fn the_card_is_named_by_its_uuid_once_the_engine_has_opened_it() {
+        let m = Metrics::new();
+        assert!(
+            !m.render().contains("op_frame_engine_card_memory_bytes{"),
+            "no card before the start"
+        );
+        m.set_card(&GpuIdentity {
+            name: "Test Card".to_owned(),
+            uuid: "GPU-c".to_owned(),
+            total_mb: 12_288,
+            compute_capability: (8, 6),
+            driver: "620.70".to_owned(),
+        });
+        let line = "op_frame_engine_card_memory_bytes{uuid=\"GPU-c\",name=\"Test Card\",compute_capability=\"8.6\"} 12884901888\n";
+        let text = m.render();
+        assert!(text.contains(line), "{text}");
     }
 
     #[test]

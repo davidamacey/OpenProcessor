@@ -55,6 +55,8 @@ data class RunReport(
   val lastError: String? = null,
   /** Pause backup is on: the run started nothing. */
   val paused: Boolean = false,
+  /** Seconds until the phone asks again about the files the server is still working on; `null` when there are none. */
+  val recheckAfterS: Long? = null,
 )
 
 /**
@@ -84,12 +86,23 @@ class BackupController(
   /** Sends the run's report as a report of the gate, which leaving a library lets land before it goes on. */
   private val reporting: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
-  suspend fun run(onProgress: (RunProgress) -> Unit = {}): RunReport =
+  suspend fun run(onProgress: (RunProgress) -> Unit = {}): RunReport = started(onProgress) { it.execute() }
+
+  /**
+   * Only the end of a run, for the files the server had not finished with: proves the ones it has stored since, sends
+   * their favourite flag and folder and reports the device. `lastError` is the last run's, which the report repeats.
+   */
+  suspend fun settle(lastError: String?): RunReport = started({}) { it.settle(lastError) }
+
+  private suspend fun started(
+    onProgress: (RunProgress) -> Unit,
+    work: suspend (Run) -> RunReport,
+  ): RunReport =
     coroutineScope {
       val token = newCancel()
       val stop = launch { onCancel { token.cancel() } }
       try {
-        Run(token, onProgress).execute()
+        work(Run(token, onProgress))
       } finally {
         stop.cancel()
       }
@@ -110,7 +123,7 @@ class BackupController(
     private var report = RunReport()
     private val describe = LinkedHashMap<String, MediaItem>()
 
-    /** The refs of photos this run or an earlier one uploaded: only those wait in the backlog when skipped. */
+    /** The refs this run uploaded or an earlier one left: only those wait in the backlog when skipped. */
     private val uploaded = HashSet<String>()
     private var described = false
 
@@ -123,23 +136,39 @@ class BackupController(
       if (!state.canBackUp) {
         return RunReport(blocked = if (state.media == MediaAccess.Denied) Blocked.NoAccess else Blocked.NoPlaceTags)
       }
-      try {
-        backlog.items().forEach {
-          val ref = AssetRef.of(it)
-          describe[ref] = it
-          uploaded += ref
-        }
+      return keptForNext {
         // One run goes at a time, so a row still in flight belongs to a run that was killed. Queued again first
         // (no failure is counted), the choice of folders can drop it like any other.
         withContext(io) { core.resetStaleUploads(emptyList()) }
         scan(state)
         pruneCopies()
         readNew()
-        if (!uploadsAllowed()) return report.copy(offline = true)
+        if (!uploadsAllowed()) {
+          report = report.copy(offline = true)
+          return@keptForNext
+        }
         onProgress(RunProgress(Stage.Checking, 0, 0))
         core.check(token)
         upload(state)
         if (!report.offline) finish()
+      }
+    }
+
+    suspend fun settle(lastError: String?): RunReport {
+      if (settings().backupPaused) return RunReport(paused = true)
+      report = report.copy(lastError = lastError)
+      return keptForNext { finish() }
+    }
+
+    /** Does [work] with the descriptions an earlier run left, and leaves the ones not sent yet for the next one. */
+    private suspend fun keptForNext(work: suspend () -> Unit): RunReport {
+      try {
+        backlog.items().forEach {
+          val ref = AssetRef.of(it)
+          describe[ref] = it
+          uploaded += ref
+        }
+        work()
       } catch (error: PhoneException) {
         failure(error)
         report = report.copy(offline = error is PhoneException.Offline)
@@ -156,8 +185,12 @@ class BackupController(
     private suspend fun scan(state: BackupAccess) {
       onProgress(RunProgress(Stage.Scanning, 0, 0))
       chosen = folders()
-      val scanned = scanner.scan(chosen, state.media)
-      scanned.items.forEach { describe[AssetRef.of(it)] = it }
+      // On disk before anything is sent: a killed process runs no cleanup, and the next scan lists none of it again.
+      val scanned =
+        scanner.scan(chosen, state.media) { found ->
+          found.forEach { describe[AssetRef.of(it)] = it }
+          backlog.save(describe.values.toList())
+        }
       report = report.copy(scanned = scanned.listed)
       reconcile(state)
     }
@@ -302,7 +335,9 @@ class BackupController(
     /** After the uploads: prove the copies, tell the server what the phone knows of each photo, report the device. */
     private suspend fun finish() {
       onProgress(RunProgress(Stage.Finishing, 0, 0))
-      core.verify(token)
+      val proof = core.verify(token)
+      val recheck = if (proof.processing > 0UL) proof.recheckAfterS?.toLong() ?: RECHECK_S else null
+      report = report.copy(recheckAfterS = recheck)
       val waiting = HashSet<String>()
       for (batch in describe.values.chunked(DESCRIBE_BATCH)) {
         currentCoroutineContext().ensureActive()
@@ -378,6 +413,9 @@ class BackupController(
     const val UPLOAD_BATCH = 50
     const val WAITING_PAGE = 500
     const val DESCRIBE_BATCH = 500
+
+    /** The server always names the wait while files process; an answer that does not is still asked again. */
+    const val RECHECK_S = 60L
     const val MILLIS = 1000L
   }
 }

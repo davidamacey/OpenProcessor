@@ -9,6 +9,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,12 +41,25 @@ class BackupGate {
   private val runs = mutableMapOf<Job, Standing>()
   private val reports = mutableMapOf<Job, Standing>()
   private var stops = 0
+  private val ends = MutableStateFlow(0L)
+
+  /** Counts the runs that ended, whatever started them: what a screen read before the last one may be old. */
+  val ended: StateFlow<Long> = ends
 
   /**
    * Runs [block] when no other run goes, or answers `null` without running it, or after stopping it, while a library
    * is being left.
    */
-  suspend fun <T> run(block: suspend () -> T): T? = admitted(runs) { oneRun.withLock { block() } }
+  suspend fun <T> run(block: suspend () -> T): T? =
+    admitted(runs) {
+      oneRun.withLock {
+        try {
+          block()
+        } finally {
+          ends.update { it + 1 }
+        }
+      }
+    }
 
   /** Sends a report, beside a run if one goes; `null` while a library is being left. */
   suspend fun <T> report(block: suspend () -> T): T? = admitted(reports, block)

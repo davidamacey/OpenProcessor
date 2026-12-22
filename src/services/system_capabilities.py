@@ -4,7 +4,7 @@ the one reason and the sentence the screen shows (deployment profiles plan, sect
 ``features`` is a pure function of :class:`Facts`, so every rule is a unit test with no database.
 ``system_capabilities`` gathers the facts: the footprint and the installed tiers (config), the
 serving inventory (``serving_reports``, which holds what each frame engine reports) and the card
-(``gpu_devices``).
+(what the running engine reports of itself; ``None`` while it does not answer).
 
 A model counts as built when a server reports it ``ready``, ``loading``, ``unloading`` or
 ``unavailable``: an unloaded model loads again on its first call, and the inventory records no row for a
@@ -22,11 +22,10 @@ from typing import TYPE_CHECKING, Final, Literal
 from src.config import get_settings
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.footprint import footprint, value
-from src.config.frame_engine import card_position
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.video_engine import VideoEngineSettings
-from src.db.repos import gpu_devices, serving_reports
+from src.db.repos import serving_reports
 from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.system_capabilities import (
     CapabilityFeature,
@@ -36,6 +35,7 @@ from src.schemas.curation.system_capabilities import (
     SystemCapabilities,
 )
 from src.services.core_encoder import install_encoder
+from src.services.models.server_status import read_engine_memory
 from src.services.server_settings import store as server_settings_store
 
 
@@ -382,14 +382,12 @@ async def _read_facts() -> Facts:
     name = footprint()
     async with (
         async_session_factory()() as session,
-        deployment_tx(session, 'system capabilities: the serving inventory and the card'),
+        deployment_tx(session, 'system capabilities: the serving inventory'),
     ):
         states = await session.run_sync(serving_reports.model_states)
-        cards = await session.run_sync(
-            lambda sync: gpu_devices.at_positions(sync, [card_position()])
-        )
         settings = await server_settings_store.read(session)
-    card = cards[0] if cards else None
+    memory = await read_engine_memory()
+    card = None if memory is None else memory.card
     return Facts(
         footprint=name,
         tiers=installed_tiers(),

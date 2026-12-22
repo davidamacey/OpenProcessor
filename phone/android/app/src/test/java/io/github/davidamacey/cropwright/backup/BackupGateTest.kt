@@ -25,6 +25,15 @@ class BackupGateTest {
     }
 
   @Test
+  fun everyRunThatEndedIsCountedAlsoOneThatFailed() =
+    runTest {
+      gate.run { "done" }
+      runCatching { gate.run<String> { error("no") } }
+
+      assertEquals(2L, gate.ended.value)
+    }
+
+  @Test
   fun stoppingEndsTheRunningOnesAndWaitsForThemBeforeItActs() =
     runTest {
       val order = mutableListOf<String>()

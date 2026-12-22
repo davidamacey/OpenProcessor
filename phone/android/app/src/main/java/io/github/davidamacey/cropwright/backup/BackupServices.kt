@@ -109,6 +109,7 @@ object BackupServices {
     runLog = RunLog(File(env.paths.data(library), "run_log.json")),
     access = { access(context) },
     running = BackupNow.running(context),
+    ended = env.backups.ended,
     start = { BackupNow.start(context, UploadNetwork.of(env.settings.current())) },
     resolve = { refs ->
       ResourceReader(
@@ -179,6 +180,19 @@ object BackupRuns {
     // A paused app did not run: it is neither a run of the log nor a "last backup".
     if (report.paused) return report
     session.log.record(trigger, session.access(), report, Instant.now().toString())
+    report.recheckAfterS?.let { SettleWork.start(app, it) }
     return report
+  }
+
+  /** Whether the look is to be repeated: the server still works on files, or did not answer. */
+  suspend fun settle(app: CropwrightApp): Boolean {
+    val gate = app.live.environment.backups
+    val report = gate.run { settleStored(app) } ?: return false
+    return report.offline || report.recheckAfterS != null
+  }
+
+  private suspend fun settleStored(app: CropwrightApp): RunReport? {
+    val session = BackupServices.session(app) ?: return null
+    return session.controller.settle(session.log.read().lastError)
   }
 }

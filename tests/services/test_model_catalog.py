@@ -12,12 +12,11 @@ from clients._engine_server import Engine, Running
 
 from src.config import DetectionProfile
 from src.config.settings import DEFAULT_DETECTOR_MODEL, ServedModels
-from src.db.repos.gpu_devices import Card
 from src.db.repos.model_uploads import UploadedModel
 from src.db.repos.model_usage import ModelUser
 from src.domain import model_sets
 from src.services.models import model_catalog, model_switch, model_unload_guard
-from src.services.models.server_status import EngineMemory, parse_engine_memory
+from src.services.models.server_status import EngineCard, EngineMemory, parse_engine_memory
 from src.services.server_settings import store
 from src.services.server_settings.model import ServerSettings
 
@@ -31,7 +30,7 @@ if TYPE_CHECKING:
 
 UPLOADED = 'my_parts_detector'
 FACE_DETECTOR = 'scrfd_10g_bnkps_uint8'
-CARD = Card('GPU-0', 'h', 0, 'Test card', '8.6', 12288, None, None, None, False, '', '')
+CARD = EngineCard('GPU-0', 'Test card', '8.6', 12288)
 
 
 class World:
@@ -42,7 +41,7 @@ class World:
         self.ingest: dict[str, frozenset[str]] = {}
         self.regions: dict[str, DetectionProfile] = {}
         self.users: dict[str, tuple[list[ModelUser], int]] = {}
-        self.memory: EngineMemory | None = EngineMemory(0, {})
+        self.memory: EngineMemory | None = EngineMemory(0, {}, CARD)
 
     def add_model(self, name: str, *, record_bytes: tuple[int, int] | None = None) -> None:
         version = self.repo / name / '1'
@@ -73,7 +72,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
 
     async def records() -> Any:
         uploaded = [UploadedModel(UPLOADED, 'detect', ['bolt', 'nut'], 'finds parts')]
-        return model_catalog._Records(CARD, uploaded, made.users)
+        return model_catalog._Records(uploaded, made.users)
 
     async def loaded() -> Any:
         return store.Loaded(ServerSettings.from_document(made.settings), 4)
@@ -143,7 +142,7 @@ async def test_memory_that_is_not_known_is_never_zero(world: World) -> None:
     mib = 1024 * 1024
     world.add_model(DEFAULT_DETECTOR_MODEL, record_bytes=(20 * mib, 80 * mib))
     world.add_model(UPLOADED)
-    world.memory = EngineMemory(300 * mib, {UPLOADED: 30 * mib})
+    world.memory = EngineMemory(300 * mib, {UPLOADED: 30 * mib}, CARD)
 
     rows = _by_name(await model_catalog.catalog())
 
@@ -162,7 +161,7 @@ async def test_the_card_says_what_is_free_for_models(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv('OP_TIERS', 'core,segmenter')
-    world.memory = EngineMemory(2048 * 1024 * 1024, {})
+    world.memory = EngineMemory(2048 * 1024 * 1024, {}, CARD)
 
     card = (await model_catalog.catalog()).card
 
@@ -186,6 +185,9 @@ async def test_an_engine_that_does_not_answer_leaves_its_figures_unknown(
     row = _by_name(answer)[DEFAULT_DETECTOR_MODEL]
     assert (answer.engine_reachable, row.state, row.vram_mib) == (False, None, None)
     assert answer.card.free_for_models_mib is None
+    assert answer.card.words == (
+        'The engine is not answering, so its card and what it holds are not known.'
+    )
 
 
 @pytest.mark.asyncio
@@ -242,14 +244,15 @@ async def test_an_unknown_card_is_not_called_not_installed(
     world.add_model(UPLOADED)
     monkeypatch.setenv('OP_FRAME_ENGINE_EXECUTOR', 'tensorrt')
 
-    async def records() -> Any:
-        uploaded = [UploadedModel(UPLOADED, 'detect', ['bolt', 'nut'], 'finds parts')]
-        return model_catalog._Records(None, uploaded, {})
+    world.memory = EngineMemory(0, {})
 
-    monkeypatch.setattr(model_catalog, '_read_records', records)
+    answer = await model_catalog.catalog()
 
-    row = _by_name(await model_catalog.catalog())[UPLOADED]
-
+    row = _by_name(answer)[UPLOADED]
+    assert (answer.card.total_mib, answer.card.words) == (
+        None,
+        'The card is not known yet; the engine reports it after it starts.',
+    )
     assert (row.built, row.state_words) == (True, 'Not known: the card is not known yet')
 
 

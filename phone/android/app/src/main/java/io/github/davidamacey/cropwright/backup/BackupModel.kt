@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -94,6 +95,8 @@ class BackupModel(
   private val runLog: RunLog,
   private val access: () -> BackupAccess,
   running: Flow<Boolean>,
+  /** Changes when a run or a look at what the server was working on ended: the counts are read again. */
+  ended: Flow<Long>,
   private val start: suspend () -> Boolean,
   /** The media store items the references name, for the thumbnails of the list of what is left. */
   private val resolve: suspend (Set<String>) -> Map<String, MediaItem>,
@@ -118,6 +121,7 @@ class BackupModel(
         mutable.update { it.withReason() }
       }
     }
+    scope.launch { ended.drop(1).collect { refreshNow() } }
     scope.launch {
       var was = false
       running.distinctUntilChanged().collect { now ->

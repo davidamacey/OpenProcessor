@@ -7,7 +7,10 @@ takes IP literals and CIDR ranges, never a service name, and ``*`` makes it beli
 (``accounts_libraries.md`` section 16), so the process runs with ``--no-proxy-headers`` and this
 module decides: the headers count only when the peer is one of :data:`TRUSTED_FRONTS`, a fixed
 list of the product's own services, resolved through Docker's DNS and refreshed every
-:data:`RESOLVE_TTL` seconds. ``OP_TRUSTED_PROXIES`` is the operator's proxies in front of Cropwright;
+:data:`RESOLVE_TTL` seconds. On the home layout the front runs in this container and calls
+127.0.0.1, so loopback counts too: nothing outside the container can connect from there
+(``tests/compose/test_home_overlay.py`` keeps the port unpublished and the network unshared).
+``OP_TRUSTED_PROXIES`` is the operator's proxies in front of Cropwright;
 it feeds nginx only and never reaches this rule (chapter 13 change note of 1 December). Every
 limiter key, audit row and session address uses :func:`client_address`.
 """
@@ -21,12 +24,15 @@ from typing import TYPE_CHECKING, Final
 
 import anyio.to_thread
 
+from src.config.footprint import layout
+
 
 if TYPE_CHECKING:
     from fastapi import Request
 
 
 TRUSTED_FRONTS: Final[tuple[str, ...]] = ('api', 'cropwright')
+LOOPBACK: Final = frozenset({'127.0.0.1', '::1'})
 RESOLVE_TTL: Final = 30.0
 RESOLVE_PORT: Final = 8000
 
@@ -42,7 +48,7 @@ _RESOLVED = _Resolved()
 
 
 def _resolve(names: tuple[str, ...]) -> frozenset[str]:
-    addresses: set[str] = set()
+    addresses: set[str] = set(LOOPBACK) if layout() == 'home' else set()
     for name in names:
         try:
             infos = socket.getaddrinfo(name, RESOLVE_PORT, proto=socket.IPPROTO_TCP)

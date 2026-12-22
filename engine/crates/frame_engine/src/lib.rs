@@ -23,6 +23,7 @@ pub mod metrics;
 pub mod models;
 pub mod photo;
 pub mod pipeline;
+mod process_metrics;
 pub mod proto;
 pub mod pyfmt;
 pub mod refused;

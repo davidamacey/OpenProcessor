@@ -1,5 +1,5 @@
 """acceptance_run.sh ``uploaded_detector`` against the fake HTTP server: an uploaded detector is listed, runs in a
-library's ingest beside the default detector, is refused while turned off, and is deleted."""
+workspace's ingest beside the default detector, is refused while turned off, and is deleted."""
 
 from __future__ import annotations
 
@@ -62,7 +62,9 @@ class Server:
         def create(payload: str):
             if json.loads(payload)['slug'] != LIB:
                 return base_create(payload)
-            assert json.loads(payload)['kind'] == 'library', payload
+            assert json.loads(payload)['kind'] == 'workspace', (
+                payload
+            )  # it reads the photo on the image routes
             self.library = 'active'
             return 202, {'project': {'slug': LIB, 'status': 'building'}}
 

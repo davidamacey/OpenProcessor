@@ -43,7 +43,7 @@ STATE_WORDS: Final[dict[str | None, str]] = {
 }
 LOAD_FAILED: Final = 'The last load failed'
 NOT_BUILT_WORDS: Final = 'Not installed'
-#: Which engine a model needs depends on the card, which no worker has reported yet.
+#: Which engine a model needs depends on the card, which the engine has not reported yet.
 CARD_UNKNOWN_STATE: Final = 'Not known: the card is not known yet'
 
 MEMORY_UNKNOWN: Final = 'not measured yet'
@@ -65,8 +65,10 @@ USER_INGEST: Final = 'Ingest profile {profile} of the project {project}'
 USER_REGION: Final = 'Region profile {profile} of the project {project}'
 USER_VIDEO_DEFAULT: Final = 'The default detector of videos'
 
-CARD_UNKNOWN: Final = 'The card is not known yet; a worker reports it after it starts.'
-CARD_ENGINE_SILENT: Final = 'The engine is not answering, so what it holds is not known.'
+CARD_UNKNOWN: Final = 'The card is not known yet; the engine reports it after it starts.'
+CARD_ENGINE_SILENT: Final = (
+    'The engine is not answering, so its card and what it holds are not known.'
+)
 CARD_FREE: Final = 'Free for models before what other services on the card hold.'
 
 #: The other services that can hold memory on the engine's card: (name, tier, env of the card, words).
