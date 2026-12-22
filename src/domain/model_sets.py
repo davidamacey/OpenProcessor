@@ -211,6 +211,14 @@ def models_of(stages: Collection[ProcessingStage], *, encoder: EncoderFamily) ->
     )
 
 
+def stages_off(
+    turned_off: Collection[str], *, encoder: EncoderFamily
+) -> frozenset[ProcessingStage]:
+    """The stages the switched-off models of ``turned_off`` take away. The detect stage's model is named by the
+    deployment or a profile and the one in use cannot be switched off, so the default detector never takes it."""
+    return stages_without(set(turned_off) - {DEFAULT_DETECTOR_MODEL}, encoder=encoder)
+
+
 def stages_without(
     models_off: Collection[str], *, encoder: EncoderFamily
 ) -> frozenset[ProcessingStage]:

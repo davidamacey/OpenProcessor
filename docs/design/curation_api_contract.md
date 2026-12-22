@@ -430,7 +430,8 @@ A library chooses which tasks run on its videos, the way every project chooses t
 
 The stages are `detect`, `faces`, `embed_frame`, `ocr`, `pose` and `open_vocab`; the presets `full` (the default,
 what runs on a video today) and `find_in_videos` (no object detector); `custom` is the name of any other set, never
-a set to pick. `pose` and `open_vocab` are refused as `stage_not_built` until their runners exist. `faces` is on only
+a set to pick. A stage whose model is turned off is refused as `stage_not_built` (see Model catalog and switches).
+`faces` is on only
 while the library's `faces_enabled` and the server's switch both are, is never stored in this document, and a stage
 set that names it past either is `422 faces_disabled`; a preset leaves it out instead. `detector` is an installed
 object model (null: the server default, `OP_VIDEO_OBJECT_MODEL`) offered in the view's `detectors`, and `classes`
@@ -2580,6 +2581,15 @@ Deployment-wide, administrators only. Wire models: `src/schemas/model_catalog.py
   {turned_off: [...]}}` (step-up). A name the catalog does not list is `422`; a model that cannot be turned off is
   `409 in_use` with `detail.model`; a stale revision is `409 revision_conflict`. A loaded model that was turned off
   is unloaded. A fresh install has the two plate models off.
+- A model that is off takes its stages out of every processing choice, photo and video: a read leaves them out
+  (the stored document is not rewritten), a preset means its stages less these, a write that names one is
+  `422 processing_invalid` with `reason: stage_not_built`, and new work records them `skipped` (`stage_off`).
+  A write stores the stages it names, so a stage saved while its model is off stays off until chosen again.
+  A faces or plates switch goes with its stage.
+- Such a feature answers `available: false`, `reason: model_turned_off` in `GET /curation/system/capabilities`;
+  the library settings answer `plate_text_unavailable_reason: model_turned_off` and `faces_available: false`.
+- The default detector being off never takes `detect` away: the detector in use is named by a profile or the
+  deployment and cannot be turned off.
 
 ## Bake-off
 

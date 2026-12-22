@@ -205,6 +205,39 @@ def test_without_the_plate_reader_pp_ocr_reads_alone_and_the_words_say_so() -> N
     assert _row(_facts(built_models=built), 'plate_text').available
 
 
+@pytest.mark.parametrize(
+    ('model', 'name'),
+    [
+        (FRAME_ENGINE_FACE_DETECTOR, 'faces'),
+        ('paddleocr_det_trt_uint8', 'copy_text'),
+        ('paddleocr_det_trt_uint8', 'plate_text'),
+        (PLATE_DETECTOR_MODEL, 'plate_text'),
+        ('pe_text_encoder', 'semantic_search'),
+    ],
+)
+def test_a_model_turned_off_takes_its_feature_away_and_the_words_name_it(
+    model: str, name: str
+) -> None:
+    row = _row(_facts(turned_off=frozenset({model})), name)
+    assert (row.available, row.reason) == (False, 'model_turned_off')
+    assert model in row.words
+    assert 'turned off' in row.words
+
+
+def test_a_model_that_is_not_built_is_said_before_it_is_turned_off() -> None:
+    facts = _facts(
+        built_models=_all_models() - {PLATE_DETECTOR_MODEL},
+        turned_off=frozenset({PLATE_DETECTOR_MODEL}),
+    )
+    assert _row(facts, 'plate_text').reason == 'model_not_built'
+
+
+def test_the_plate_reader_being_off_leaves_pp_ocr_reading_alone() -> None:
+    status = plate_text_status_of(_all_models(), frozenset({PLATE_READER_MODEL}))
+    assert (status.available, status.reader) == (True, 'ocr_only')
+    assert 'turned off' in status.words
+
+
 def test_faces_need_the_face_builds_the_frame_engine_runs_not_the_fp32_pair() -> None:
     models = get_settings().models
     assert not {models.FACE_DETECT_MODEL, models.ARCFACE_MODEL} & _all_models()

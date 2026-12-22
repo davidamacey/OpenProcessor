@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.schemas.curation.admin_settings import EmailSettings
+from src.schemas.curation.admin_settings import EmailSettings, ModelSettings
 from src.services.server_settings import store
 from src.services.server_settings.model import ServerSettings
 
@@ -35,6 +35,11 @@ def serve_server_settings(
     monkeypatch.setattr(store, 'read', read)
     monkeypatch.setattr(store, 'current', current)
     return served
+
+
+def serve_models_off(monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
+    """Every model is on but ``names`` (a fresh install's settings turn the plate models off)."""
+    serve_server_settings(monkeypatch, ServerSettings(models=ModelSettings(turned_off=names)))
 
 
 def serve_mail(monkeypatch: pytest.MonkeyPatch) -> ServerSettings:

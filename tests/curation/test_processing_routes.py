@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from curation._processing_fakes import PROJECT, FakeSettings, _no_tx
 from src.domain import people_words
 from src.domain.processing_choice import PRESET_STAGES, STAGES, ChoiceKind, PresetName, stored_form
+from tests._server_settings_fake import serve_models_off
 
 
 if TYPE_CHECKING:
@@ -55,6 +56,7 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> FakeSettings:
     monkeypatch.setattr(processing_view, 'project_mode', mode)
     monkeypatch.setattr(stage_switches, 'project_mode', mode)
     monkeypatch.setattr(processing_view, 'active_region_profile', no_profile)
+    serve_models_off(monkeypatch)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     monkeypatch.setenv('OP_STAGED_INGEST', 'false')
     return repo
@@ -233,6 +235,44 @@ class TestGet:
         detail = _detail(workspace.get(URL))
         assert detail['reason'] == 'stored_malformed'
         assert 'stage' not in detail
+
+
+class TestModelsOff:
+    def test_the_view_says_a_model_is_off_and_presets_leave_its_stage_out(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        serve_models_off(monkeypatch, 'paddleocr_det_trt_uint8')
+        body = library.get(URL).json()
+        assert (body['preset'], body['stages']['ocr']) == ('full', False)
+        rows = {r['stage']: r for r in body['stage_rows']}
+        assert (rows['ocr']['available'], rows['ocr']['unavailable_reason']) == (
+            False,
+            'Text in photos cannot run here now: a model it needs is turned off.',
+        )
+        presets = {p['name']: p for p in body['presets']}
+        assert presets['full']['available']
+        assert presets['full']['stages']['ocr'] is False
+
+    def test_a_write_that_names_a_stage_of_a_model_that_is_off_is_a_422(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        serve_models_off(monkeypatch, 'paddleocr_det_trt_uint8')
+        response = library.put(URL, json={'stages': _stages('ocr'), 'expected_revision': 0})
+        assert response.status_code == 422, response.text
+        assert (_detail(response)['reason'], _detail(response)['stage']) == (
+            'stage_not_built',
+            'ocr',
+        )
+        assert fake.writes == []
+
+    def test_a_write_while_the_face_models_are_off_leaves_the_library_setting(
+        self, library: TestClient, fake: FakeSettings, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        serve_models_off(monkeypatch, 'arcface_w600k_r50_uint8')
+        fake.seed(library={'faces_enabled': True}, revision=2)
+        response = library.put(URL, json={'preset': 'full', 'expected_revision': 2})
+        assert response.status_code == 200, response.text
+        assert list(fake.writes[-1]) == ['processing']
 
 
 class TestPut:

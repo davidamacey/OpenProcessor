@@ -12174,6 +12174,7 @@
                   "footprint_off",
                   "gpu_too_small",
                   "model_not_built",
+                  "model_turned_off",
                   "endpoint_not_configured"
                 ],
                 "type": "string"
@@ -39501,7 +39502,7 @@
             "type": "boolean"
           },
           "plate_text_available": {
-            "description": "Whether plates can be read here: the plate detector is installed and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `plate_text_unavailable`).",
+            "description": "Whether plates can be read here: the plate detector is installed and on, and the deployment ceiling allows it; read only. While false the setting cannot be turned on (409 `plate_text_unavailable`).",
             "title": "Plate Text Available",
             "type": "boolean"
           },
@@ -39528,6 +39529,7 @@
               {
                 "enum": [
                   "model_not_built",
+                  "model_turned_off",
                   "footprint_off",
                   "gpu_too_small",
                   "tier_off",
@@ -57238,7 +57240,7 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/PlateTextWord"
             },
-            "description": "By the reason id of `plate_text_unavailable_reason` (`model_not_built`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
+            "description": "By the reason id of `plate_text_unavailable_reason` (`model_not_built`, `model_turned_off`, `footprint_off`, `gpu_too_small`, `tier_off`, `ceiling_off`): why plates cannot be read here.",
             "title": "Unavailable",
             "type": "object"
           }

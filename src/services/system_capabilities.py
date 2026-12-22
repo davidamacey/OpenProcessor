@@ -9,6 +9,9 @@ serving inventory (``serving_reports``, which holds what each Triton server repo
 A model counts as built when a server reports it ``ready``, ``loading``, ``unloading`` or
 ``unavailable``: an unloaded model loads again on its first call, and the inventory records no row for a
 model with no version on disk, so a row is a built model (the readiness rule of plan section 6.6).
+
+A model turned off in the server settings turns off the features that call it (``model_turned_off``); a model
+that is not built is said first, since turning it on would not help.
 """
 
 from __future__ import annotations
@@ -33,6 +36,7 @@ from src.schemas.curation.system_capabilities import (
     SystemCapabilities,
 )
 from src.services.core_encoder import install_encoder
+from src.services.server_settings import store as server_settings_store
 
 
 if TYPE_CHECKING:
@@ -55,6 +59,7 @@ class Facts:
     endpoint_configured: bool
     faces_enabled: bool
     video_analyse: bool
+    turned_off: frozenset[str] = frozenset()
 
 
 LABELS: Final[dict[CapabilityFeatureName, str]] = {
@@ -99,6 +104,10 @@ def _models_missing(facts: Facts, models: list[str]) -> list[str]:
     return [m for m in models if m not in facts.built_models]
 
 
+def _turned_off_words(label: str, models: list[str]) -> str:
+    return f'{label} needs {", ".join(models)}, turned off on this server. Turn it on under Models.'
+
+
 def _needs_models(
     facts: Facts, name: CapabilityFeatureName, models: list[str], label: str, on_words: str
 ) -> CapabilityFeature:
@@ -110,6 +119,9 @@ def _needs_models(
             f'{label} needs {", ".join(missing)}, which this server does not have built. '
             'Build the models with ./openprocessor models install.',
         )
+    off = [m for m in models if m in facts.turned_off]
+    if off:
+        return _off(name, 'model_turned_off', _turned_off_words(label, off))
     return _on(name, on_words)
 
 
@@ -257,11 +269,14 @@ class PlateTextStatus:
     reader: Literal['pair', 'ocr_only']
 
 
-def plate_text_status_of(built: frozenset[str]) -> PlateTextStatus:
+def plate_text_status_of(
+    built: frozenset[str], turned_off: frozenset[str] = frozenset()
+) -> PlateTextStatus:
     """The plate detector and PP-OCR are needed; the plate reader is not (PP-OCR reads alone, and the
-    screen says so)."""
+    screen says so). A model of ``turned_off`` is not called."""
     models = get_settings().models
-    reader: Literal['pair', 'ocr_only'] = 'pair' if PLATE_READER_MODEL in built else 'ocr_only'
+    reads = PLATE_READER_MODEL in built and PLATE_READER_MODEL not in turned_off
+    reader: Literal['pair', 'ocr_only'] = 'pair' if reads else 'ocr_only'
     if PLATE_DETECTOR_MODEL not in built:
         return PlateTextStatus(
             False,
@@ -281,17 +296,25 @@ def plate_text_status_of(built: frozenset[str]) -> PlateTextStatus:
             'Install it with: ./openprocessor models install --only ocr',
             reader,
         )
-    words = (
-        'Plates are found and read by two readers that check each other.'
-        if reader == 'pair'
-        else 'Plates are found and read by PP-OCR alone: the plate reader is not installed '
-        '(./openprocessor models install --only plate_reader).'
-    )
+    needed = (PLATE_DETECTOR_MODEL, models.OCR_DET_MODEL, models.OCR_REC_MODEL)
+    off = [m for m in needed if m in turned_off]
+    if off:
+        words = _turned_off_words('Plate reading', off)
+        return PlateTextStatus(False, 'model_turned_off', words, reader)
+    if reader == 'pair':
+        words = 'Plates are found and read by two readers that check each other.'
+    elif PLATE_READER_MODEL in built:
+        words = 'Plates are found and read by PP-OCR alone: the plate reader is turned off.'
+    else:
+        words = (
+            'Plates are found and read by PP-OCR alone: the plate reader is not installed '
+            '(./openprocessor models install --only plate_reader).'
+        )
     return PlateTextStatus(True, None, words, reader)
 
 
 def _plate_text(facts: Facts) -> CapabilityFeature:
-    status = plate_text_status_of(facts.built_models)
+    status = plate_text_status_of(facts.built_models, facts.turned_off)
     if status.available:
         return _on('plate_text', status.words)
     assert status.reason is not None
@@ -351,7 +374,8 @@ async def plate_text_status() -> PlateTextStatus:
         deployment_tx(session, 'plate reading status: the serving inventory'),
     ):
         states = await session.run_sync(serving_reports.model_states)
-    return plate_text_status_of(built_models(states))
+        settings = await server_settings_store.read(session)
+    return plate_text_status_of(built_models(states), frozenset(settings.models.turned_off))
 
 
 async def _read_facts() -> Facts:
@@ -364,6 +388,7 @@ async def _read_facts() -> Facts:
         cards = await session.run_sync(
             lambda sync: gpu_devices.at_positions(sync, [card_position()])
         )
+        settings = await server_settings_store.read(session)
     card = cards[0] if cards else None
     return Facts(
         footprint=name,
@@ -380,6 +405,7 @@ async def _read_facts() -> Facts:
         endpoint_configured=await _endpoint_configured(),
         faces_enabled=faces_enabled(),
         video_analyse=VideoEngineSettings.from_env().analyse == 'on',
+        turned_off=frozenset(settings.models.turned_off),
     )
 
 

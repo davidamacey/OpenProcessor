@@ -15,6 +15,7 @@ CapabilityReason = Literal[
     'footprint_off',
     'gpu_too_small',
     'model_not_built',
+    'model_turned_off',
     'endpoint_not_configured',
 ]
 CapabilityFeatureName = Literal[
