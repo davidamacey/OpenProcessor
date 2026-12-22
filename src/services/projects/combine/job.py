@@ -225,6 +225,9 @@ async def _made_active(slug: str) -> ProjectRecord:
     if target.status == 'building':
         await _settle_for(target)(True)
         target = await _lookup(slug)
+    if target.status != 'active':
+        # a retried send, or one whose project the sweep settled: nothing is copied into it
+        raise CombineJobError(f"project '{slug}' is {target.status}: nothing is copied into it")
     return target
 
 

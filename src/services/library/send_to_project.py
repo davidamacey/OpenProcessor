@@ -52,11 +52,12 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Awaitable, Callable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.projects import ProjectRecord
+    from src.db.repos.jobs import JobRow
     from src.schemas.curation.config_common import ErrorCode
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
@@ -385,6 +386,44 @@ async def plan_send(
         'document': document,
     }
     return SendPlan(library, target, params, document, claimed)
+
+
+async def retry_rows(
+    session: AsyncSession, project: uuid.UUID, failed: JobRow
+) -> Callable[[AsyncSession, JobRow], Awaitable[None]]:
+    """The run row the new job of a retried send needs, as ``start_job``'s ``with_rows``: the sweep
+    finds a live build by it and the provenance of the copied photos references it.
+
+    Raises:
+        RequestRejectedError: 409 ``invalid_transition`` when the failed job has no run or its target
+            takes no photos any more.
+    """
+    run = await runs.find(session, failed.id)
+    target = await get_project_registry().lookup(str(failed.params['target_slug']))
+    if (
+        run is None
+        or target is None
+        or target.id != run.target_project_id
+        or target.status not in ('building', 'active')
+    ):
+        raise rejection(
+            409,
+            'invalid_transition',
+            'The project this send went into takes no photos any more. Send the photos again.',
+        )
+    library = _library_record(project)
+
+    async def with_rows(session: Any, job: Any) -> None:
+        await runs.insert_rows(
+            session,
+            job,
+            target=target,
+            sources=[library],
+            holdout='none',
+            document=run.document,
+        )
+
+    return with_rows
 
 
 async def _start_send(
