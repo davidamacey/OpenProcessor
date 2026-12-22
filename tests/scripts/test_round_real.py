@@ -919,3 +919,43 @@ def test_a_finished_round_leaves_nothing_holding_its_output(rnd: Round) -> None:
     reader.join(timeout=15)
     assert not reader.is_alive(), 'something still holds the output of the finished round open'
     os.close(read_end)
+
+
+def test_a_stack_that_fails_to_come_up_leaves_its_evidence(rnd: Round) -> None:
+    project_stubs(rnd)
+    failing_up = FAKE_DOCKER_PROJECT.replace(
+        '*" ps -a --format json "*)',
+        '*" up -d "*) exit 1 ;;\n            *" ps -a --format json "*)',
+    )
+    make_executable(rnd.bin / 'docker', failing_up)
+    rnd.run('--only', 'py-live')
+    assert status_codes(rnd.out)['stack-live-up'] != '0'
+    saved = rnd.out / 'evidence' / 'op-r3-live' / 'stack-live-up'
+    assert (saved / 'logs' / 'api.log').is_file()
+
+
+def test_a_red_acceptance_run_leaves_the_evidence_of_its_install_and_its_work_folder(
+    rnd: Round,
+) -> None:
+    project_stubs(rnd)
+    (rnd.out / '.up').mkdir()
+    (rnd.out / '.up' / 'op-r3-inst').write_text('')
+    key = rnd.out / 'keys' / 'op-r3-inst' / 'owner.key'
+    key.parent.mkdir(parents=True)
+    key.write_text(OWNER_KEY + '\n')
+    script = f"""
+set -u
+ROOT={rnd.root}; OUT={rnd.out}; DRY=0; ONLY=(); UI_STAGE=; INPUTS_FILE={rnd.inputs}
+source "$ROOT/scripts/test/lib/round_core.sh"
+load_tiers
+register_down inst-op-r3-inst 'docker compose -p op-r3-inst down -v'
+tier_acceptance() {{
+    mktemp -d > "$OUT/work.txt"
+    TIER_RC=1
+}}
+tier_run acceptance
+"""
+    subprocess.run(['bash', '-c', script], env=rnd.env(), check=True, timeout=100)
+    work = Path((rnd.out / 'work.txt').read_text().strip())
+    assert work.parent == rnd.out / 'tmp' / 'acceptance'
+    assert (rnd.out / 'evidence' / 'inst-op-r3-inst' / 'acceptance' / 'logs' / 'api.log').is_file()
