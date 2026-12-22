@@ -1,5 +1,5 @@
 /**
- * The Add a detector form's state: the chosen file and name, the upload, and the bounded follow of
+ * The Add a detector form's state: the chosen file, name and purpose, the upload, and the bounded follow of
  * the export job until it ends. Every word shown (stage message, refusal, load message) is the
  * server's; `error_code` is kept for the screen's layout only.
  */
@@ -16,7 +16,7 @@ const MAX_READ_FAILURES = 3;
 const ENDED = new Set(['completed', 'failed', 'cancelled']);
 
 export interface UploadDeps {
-  upload?: (file: File, name: string) => Promise<ExportTaskResponse>;
+  upload?: (file: File, name: string, purpose: string) => Promise<ExportTaskResponse>;
   getTask?: (id: string) => Promise<ExportTaskStatus>;
   wait?: (ms: number) => Promise<void>;
   /** Called once a job has ended, so the model list can be read again. */
@@ -26,6 +26,7 @@ export interface UploadDeps {
 export class DetectorUploadController {
   file = $state.raw<File | null>(null);
   name = $state('');
+  purpose = $state('');
   phase = $state<UploadPhase>('idle');
   task = $state.raw<ExportTaskStatus | null>(null);
   error = $state<string | null>(null);
@@ -40,16 +41,21 @@ export class DetectorUploadController {
     return this.phase === 'sending' || this.phase === 'following';
   }
 
+  /** A file and a purpose are required; the name may be left to the server. */
+  get ready(): boolean {
+    return this.file !== null && this.purpose.trim() !== '';
+  }
+
   async submit(): Promise<void> {
-    if (!this.file || this.busy) return;
+    if (!this.file || !this.ready || this.busy) return;
     this.error = null;
     this.task = null;
     this.phase = 'sending';
     let accepted: ExportTaskResponse;
     try {
       accepted = await (
-        this.#deps.upload ?? ((f, n) => uploadDetector(f, n, this.#abort.signal))
-      )(this.file, this.name);
+        this.#deps.upload ?? ((f, n, p) => uploadDetector(f, n, p, this.#abort.signal))
+      )(this.file, this.name, this.purpose);
     } catch (e) {
       this.error = apiErrorText(e);
       this.phase = 'failed';

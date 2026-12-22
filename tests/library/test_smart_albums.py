@@ -7,6 +7,7 @@ The offline tests stub the session; the ``db`` tests (pending the wave run) stor
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import sys
 import uuid
@@ -27,6 +28,7 @@ from src.db.repos.photo_reads import PictureRef
 from src.db.session import async_session_factory, project_tx
 from src.domain.holidays import holiday_token
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.points_of_interest import POINT_NOT_LOADED
 from src.routers.curation import library_timeline
 from src.schemas.curation.library_organise import PageQuery, TimelinePhotosQuery
 from src.schemas.curation.library_rules import LibraryRule, RulePreviewRequest, SmartAlbumWrite
@@ -141,6 +143,73 @@ async def test_an_invalid_rule_answers_422_rule_invalid_with_its_path(
         )
     assert preview.value.status_code == 422
     session.execute.assert_not_called()
+
+
+GONE = f'point:{uuid.UUID(int=77)}'
+NEAR_GONE = {'match': 'all', 'rules': [{'field': 'place', 'op': 'contains_any', 'value': [GONE]}]}
+
+
+def _landmark_gone(monkeypatch: pytest.MonkeyPatch) -> str:
+    """The loaded places of interest lack the landmark of :data:`NEAR_GONE`; the sentence that says so."""
+    scope = LibraryScope(
+        project_id=PROJECT, location_policy='store', loaded_points={str(uuid.UUID(int=77)): False}
+    )
+    monkeypatch.setattr(query, 'library_scope', AsyncMock(return_value=scope))
+    return POINT_NOT_LOADED.format(key=GONE)
+
+
+@pytest.mark.asyncio
+async def test_an_album_whose_landmark_is_gone_is_listed_as_broken_beside_the_others(
+    stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sentence = _landmark_gone(monkeypatch)
+    stubbed['answer'] = [(0, 4, 1), (2, 5, 3)]
+    albums = await smart_albums.counted(
+        MagicMock(spec=AsyncSession), PROJECT, [_row(0), _row(1, NEAR_GONE), _row(2)]
+    )
+    assert [(a.title, a.count, a.count_unknown, a.broken_reason) for a in albums] == [
+        ('album 0', 4, False, None),
+        ('album 1', 0, True, sentence),
+        ('album 2', 5, False, None),
+    ]
+    assert albums[1].cover_url is None
+    assert albums[2].cover_url is not None
+    ((sql, _params, _budget),) = stubbed['statements']
+    assert sql.count(' UNION ALL ') == 1
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_only_broken_albums_runs_no_count_statement(
+    stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sentence = _landmark_gone(monkeypatch)
+    albums = await smart_albums.counted(MagicMock(spec=AsyncSession), PROJECT, [_row(0, NEAR_GONE)])
+    assert [(a.count_unknown, a.broken_reason) for a in albums] == [(True, sentence)]
+    assert stubbed['statements'] == []
+
+
+@pytest.mark.asyncio
+async def test_storing_a_rule_whose_landmark_is_gone_is_refused_with_the_sentence(
+    stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sentence = _landmark_gone(monkeypatch)
+    found = _row(0, NEAR_GONE)
+    monkeypatch.setattr(smart_albums, 'project_tx', lambda _s, _p: contextlib.nullcontext())
+    monkeypatch.setattr(smart_albums, 'checked_rule', AsyncMock(return_value=NEAR_GONE))
+    monkeypatch.setattr(library_smart_albums, 'insert_album', AsyncMock(return_value=found))
+    monkeypatch.setattr(library_smart_albums, 'album_row', AsyncMock(return_value=found))
+    monkeypatch.setattr(library_timeline, 'current_project_id', lambda: PROJECT)
+    body = SmartAlbumWrite(
+        title='Near', kind='smart_album', rule=LibraryRule.model_validate(NEAR_GONE)
+    )
+    session = MagicMock(spec=AsyncSession)
+    for write in (
+        library_timeline.post_smart_album(session, body),
+        library_timeline.put_smart_album(session, str(uuid.uuid4()), body),
+    ):
+        with pytest.raises(HTTPException) as caught:
+            await write
+        assert (caught.value.status_code, caught.value.detail) == (400, sentence)
 
 
 def test_the_smart_album_context_narrows_the_list_to_the_album() -> None:
@@ -307,6 +376,42 @@ async def test_store_list_evaluate_and_delete(world: dict[str, Any], bound_libra
     async with async_session_factory()() as session:
         with pytest.raises(smart_albums.SmartAlbumNotFoundError):
             await smart_albums.get_smart_album(session, project, made.smart_album_id)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_stored_album_with_a_lost_landmark_lists_opens_and_deletes(
+    world: dict[str, Any], bound_library: Any
+) -> None:
+    del bound_library
+    project = world['project']
+    good = SmartAlbumWrite(
+        title='Favorites', kind='smart_album', rule=LibraryRule.model_validate(FAVOURITES)
+    )
+    async with async_session_factory()() as session:
+        made = await smart_albums.create_smart_album(session, project, good)
+    async with async_session_factory()() as session, project_tx(session, project):
+        params = smart_albums._write_params(good.model_copy(update={'title': 'Near'}), NEAR_GONE)
+        bad = str(
+            (await library_smart_albums.insert_album(session, project, params))['smart_album_id']
+        )
+    async with async_session_factory()() as session:
+        page = await smart_albums.list_smart_albums(session, project, PageQuery())
+    assert [(a.title, a.count_unknown, bool(a.broken_reason)) for a in page.smart_albums] == [
+        ('Favorites', False, False),
+        ('Near', True, True),
+    ]
+    assert page.smart_albums[0].count == made.count
+    async with async_session_factory()() as session:
+        with pytest.raises(ValueError, match='not in the places of interest now loaded'):
+            await smart_albums.smart_album_photos(
+                session, project, bad, TimelinePhotosQuery(bucket=world['favourite_month'])
+            )
+    async with async_session_factory()() as session:
+        await smart_albums.delete_smart_album(session, project, bad)
+    async with async_session_factory()() as session:
+        left = await smart_albums.list_smart_albums(session, project, PageQuery())
+    assert [a.title for a in left.smart_albums] == ['Favorites']
 
 
 def test_binders_of_two_lists_never_share_a_name() -> None:

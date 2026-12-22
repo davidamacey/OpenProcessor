@@ -7,8 +7,8 @@ The same consumer runs the ``promote`` job (``export/promote_tasks.py``).
 ``POST /models/upload`` and ``POST /models/{name}/export`` start a ``model_export`` job
 (``src/services/models/model_export_jobs.py``). This handler converts the weights with the native
 converter of the family and places the verified result in the model repository
-(``export/export_worker.py``), records the class names on the ``models`` row, and loads the model
-into the frame engine when asked. The phases are the job's ``progress.stage`` (``validating``, which
+(``export/export_worker.py``), records the class names and the task on the ``models`` row, and
+loads the model into the frame engine when asked. The phases are the job's ``progress.stage`` (``validating``, which
 runs the restricted load of a ``.pt``, ``exporting``, ``building``: the model's TensorRT engines, built
 on the frame engine's card by the script that builds the product's engines, ``loading``); a cancel is
 honoured between phases and while the conversion or the engine build runs. The kind's time limit (4 h) replaces the old watchdog: when
@@ -32,7 +32,7 @@ from celery.signals import worker_init
 from src.config.model_repo import model_repo_dir
 from src.config.retired_env import reject_retired_env
 from src.db.repos import jobs as jobs_repo, model_uploads
-from src.services.models import engine_build
+from src.services.models.engine_card import engine_builder
 from src.services.models.model_control import ModelControlService
 from src.tasks.runtime.gpu_app import make_app
 from src.tasks.runtime.log_context import install_log_context
@@ -40,6 +40,7 @@ from src.tasks.runtime.register import register_job
 
 
 if TYPE_CHECKING:
+    from src.services.models.native_export import ConvertedModel
     from src.tasks.runtime.context import JobContext
 
 # The export scripts import their siblings by bare name (they run as scripts), so this module
@@ -82,15 +83,17 @@ async def _stage(ctx: JobContext, stage: str, **counters: Any) -> None:
     )
 
 
-async def _set_labels(ctx: JobContext, labels: list[str]) -> None:
-    """The class names read from the converted weights, on the version this job builds."""
+async def _set_model_facts(ctx: JobContext, converted: ConvertedModel) -> None:
+    """The class names and the task read from the converted weights, on the version this job builds."""
     base = str(ctx.params['triton_name'])
 
     def write(sync: Any) -> None:
         model = model_uploads.latest_model_version(sync, base)
         if model is None:
             raise LookupError(f'no models row for {base}: start the export through the API')
-        model_uploads.set_model_labels(sync, model.id, labels)
+        model_uploads.set_model_facts(
+            sync, model.id, labels=converted.class_names, task=converted.task
+        )
 
     async with ctx.session() as session:
         await session.run_sync(write)
@@ -151,7 +154,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
             models_dir,
             cancelled=ctx.cancelled,
             on_stage=on_stage,
-            build_engines=engine_build.build_model_engines,
+            build_engines=engine_builder(ctx),
         )
     except BaseException:
         await asyncio.shield(_drop_unbuilt_version(ctx))
@@ -160,7 +163,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
         await asyncio.shield(_drop_unbuilt_version(ctx))
         return {'cancelled': True}
     step_times['convert'] = round(perf_counter() - started, 2)
-    await _set_labels(ctx, list(built.converted.class_names))
+    await _set_model_facts(ctx, built.converted)
     loaded = False
     load_message: str | None = None
     if job.get('auto_load'):
@@ -179,6 +182,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
         'version': built.version,
         'num_classes': len(built.converted.class_names),
         'class_names': list(built.converted.class_names),
+        'task': built.converted.task,
         'engines': list(built.engines.statuses),
         'engine_message': built.engines.message,
     }

@@ -80,6 +80,9 @@ What it does, in order, and stops at the first step that fails (the install then
    started again and nothing is moved. Ctrl-C during the copy leaves the stack stopped and `.env` unchanged; run
    the same command again, it resumes;
 3. copies each file to the bucket key equal to its relative path, with the file's SHA-256 recorded on the object.
+   The `readable/` folder (the [readable folder tree](../guides/library-import-export-health.mdx)) is not copied:
+   its files are second names of the originals, a bucket has no links, and a copy would be a second file that
+   erasing the photo does not reach. The command counts them in `skipped`;
    An object already there is skipped only when its size and SHA-256 match; any other object stops the move and
    nothing is overwritten. A run that was killed resumes from what is there;
 4. reads every object back and compares its SHA-256 with the file. The checksum S3 keeps of a multipart object is a
@@ -88,6 +91,8 @@ What it does, in order, and stops at the first step that fails (the install then
    so the command hashes the bytes itself;
 5. only after a clean verify, writes the bucket settings to `.env` and to the installer's own record, starts the
    stack again and prints where the old folder is. **The old folder is kept until you remove it yourself.**
+   Erasing a photo after the move removes it from the bucket only: the old folder, its `readable/` tree included,
+   still holds it until you remove the folder.
    The switch is one way: files written after it exist only in the bucket, and the installer refuses a bucket back
    to a folder.
 

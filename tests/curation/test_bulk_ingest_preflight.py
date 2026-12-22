@@ -10,6 +10,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,7 @@ from _fake_object_store import FakeObjectStore
 from PIL import Image
 
 from src.services.curation import image_serving
-from src.services.curation.bulk_ingest import preflight, preflight_rates
+from src.services.curation.bulk_ingest import preflight, preflight_rates, walk as walk_module
 from src.services.curation.bulk_ingest.object_store import S3Config, S3NotAllowedError
 from src.services.curation.bulk_ingest.source import BulkSource, InvalidSourceError, validate_source
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
@@ -142,24 +143,44 @@ def test_a_cancel_stops_the_walk(tmp_path: Path) -> None:
     assert (result.partial, result.stop_reason) == (True, 'cancelled')
 
 
+@pytest.mark.parametrize('cancels_queued', [True, False], ids=['pool_cancel', 'stop_flag_alone'])
 def test_closing_the_walk_early_does_not_scan_the_rest_of_the_tree(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancels_queued: bool
 ) -> None:
     root = tmp_path / 'wide'
     for i in range(40):
         _img(root / f'd{i}' / 'x.jpg')
     scanned: list[str] = []
+    workers: set[threading.Thread] = set()
+    gate = threading.Event()
     real = os.scandir
 
     def counting(path: str | os.PathLike[str]) -> object:
         scanned.append(str(path))
+        workers.add(threading.current_thread())
+        if len(scanned) > 2:  # hold the walk after the root and one folder until it is closed
+            gate.wait(10)
         return real(path)
 
+    class _KeepsQueued(ThreadPoolExecutor):
+        # The pool's own cancel would hide a walk that lost its stop flag: the queued folders
+        # still run here, so only the flag keeps them from being listed.
+        def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
+            super().shutdown(wait=wait)
+
+    if not cancels_queued:
+        monkeypatch.setattr(walk_module, 'ThreadPoolExecutor', _KeepsQueued)
     monkeypatch.setattr(os, 'scandir', counting)
     walk = iter_image_paths(root, frozenset({'.jpg'}), workers=1)
-    next(walk)
-    walk.close()
-    assert len(scanned) < 41
+    try:
+        next(walk)
+        walk.close()
+    finally:
+        gate.set()
+    for worker in workers:
+        worker.join(10)
+        assert not worker.is_alive()
+    assert len(scanned) <= 3
 
 
 def test_a_stalled_directory_listing_cannot_hold_a_stopped_walk(

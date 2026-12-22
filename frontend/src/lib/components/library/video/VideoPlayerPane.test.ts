@@ -4,7 +4,7 @@
  * pending, the read failed, or the player has not yet said where it is.
  */
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RedactSpan, VideoDetail } from '$contracts/ts/libraryWire';
 import { mountUi } from '$lib/test/mountUi';
 
@@ -149,5 +149,39 @@ describe('VideoPlayerPane redaction', () => {
       .click();
     await settle();
     expect(players.props.at(-1)!.src).not.toBeNull();
+  });
+});
+
+describe('VideoPlayerPane preparation that takes too long', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('stops the spinner, says so and asks again on Retry', async () => {
+    api.getPlayback.mockResolvedValue({
+      mode: 'transcode',
+      state: 'preparing',
+      media: 'hls',
+      url: null,
+      mime: null,
+      ready_s: 0,
+      duration_s: 60,
+      retry_after_s: 2,
+      can_retry: false,
+      note: 'Served: preparing.',
+    });
+    const el = mountPane();
+    await vi.advanceTimersByTimeAsync(200_000);
+    flushSync();
+    const note = el.querySelector('[data-testid=playback-note]')!;
+    expect(note.textContent).toContain('Served: preparing.');
+    expect(note.textContent).toContain('no longer being checked');
+    expect(note.querySelector('.animate-spin')).toBeNull();
+
+    const asked = api.getPlayback.mock.calls.length;
+    el.querySelector<HTMLElement>('[data-testid=playback-retry]')!.click();
+    await vi.advanceTimersByTimeAsync(100);
+    flushSync();
+    expect(api.getPlayback.mock.calls.length).toBe(asked + 1);
+    expect(note.textContent).not.toContain('no longer being checked');
   });
 });

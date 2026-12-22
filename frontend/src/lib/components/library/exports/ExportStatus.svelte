@@ -2,13 +2,14 @@
   /**
    * One zip as the server reports it: its state, how far the writing has got, the served
    * sentence, and once it is written its size, when it expires and the download link. The read
-   * repeats while the zip is being made and stops when it is not.
+   * repeats while the zip is being made and stops when it is not. A zip the server no longer
+   * holds is reported to `ongone`.
    */
   import { onMount } from 'svelte';
   import Icon from '$components/ui/Icon.svelte';
   import type { ZipExport } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
-  import { apiErrorText } from '$lib/api_errors';
+  import { ApiError, apiErrorText } from '$lib/api_errors';
   import { getZipExport } from '$lib/api_libraryTidy';
   import { formatInstant } from '$lib/format/date';
   import { pollWhile } from '$lib/jobs/followJob';
@@ -16,8 +17,9 @@
 
   interface Props {
     exportId: string;
+    ongone?: () => void;
   }
-  let { exportId }: Props = $props();
+  let { exportId, ongone }: Props = $props();
 
   let zip = $state.raw<ZipExport | null>(null);
   let failed = $state<string | null>(null);
@@ -32,7 +34,9 @@
         onUpdate: (z) => (zip = z),
       },
     ).catch((e) => {
-      if (!ctrl.signal.aborted) failed = apiErrorText(e);
+      if (ctrl.signal.aborted) return;
+      if (ongone && e instanceof ApiError && e.status === 404) ongone();
+      else failed = apiErrorText(e);
     });
     return () => ctrl.abort();
   });

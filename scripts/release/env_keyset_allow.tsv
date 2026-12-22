@@ -1,0 +1,5 @@
+# Setting names an upgraded 0.7.0 install and a fresh install may differ in (scripts/release/env_keyset_diff.py).
+# NAME<TAB>the side that has it (upgraded or fresh)<TAB>why
+OP_STOP_GRACE_JOBS	upgraded	a person's value the upgrade seed sets on purpose (UP_KEPT_ENV, acceptance_phases_upgrade.sh)
+OP_MODEL_CACHE_DIR	fresh	the round gives the fresh install --model-cache and the 0.7.0 install none (scripts/test/lib/round_install.sh)
+OP_SOURCE_EXTRA_ROOTS	fresh	the round passes --extra-source-root to the fresh install only (scripts/test/lib/round_install.sh)
