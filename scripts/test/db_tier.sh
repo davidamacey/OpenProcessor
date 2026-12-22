@@ -50,7 +50,9 @@ fi
 export OP_TEST_DB_CODE_MAP=$cache/db_code_map.json
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
-run=("$py" -m pytest tests/ -q --no-cov)
+# An option that takes a path is written with "=": pytest looks for its root folder before it knows every option, and a
+# separate path outside this checkout would move the root (docs.pytest.org, "Finding the rootdir").
+run=("$py" -m pytest tests/ -q --no-cov "--rootdir=$PWD")
 [[ -z $files ]] || run+=("--db-files=$files")
 db_marker=$("$py" scripts/test/tiers.py marker py-db)
 events_marker=$("$py" scripts/test/tiers.py marker py-db-events)
@@ -60,7 +62,7 @@ events_pid=$!
 trap 'kill "$events_pid" 2>/dev/null || true' EXIT
 
 db_rc=0
-"${run[@]}" -n "$workers" --store-durations --durations-path "$cache/test_durations_db.json" -m "$db_marker" || db_rc=$?
+"${run[@]}" -n "$workers" --store-durations "--durations-path=$cache/test_durations_db.json" -m "$db_marker" || db_rc=$?
 events_rc=0
 wait "$events_pid" || events_rc=$?
 cat "$events_log"
