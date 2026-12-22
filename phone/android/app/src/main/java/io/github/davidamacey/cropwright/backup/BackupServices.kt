@@ -90,6 +90,7 @@ object BackupServices {
         settings = { env.settings.current() },
         backlog = DescribeBacklog(File(env.paths.data(library), "scan/describe_backlog.json")),
         onReported = { status -> StatusServices.store(context).record(System.currentTimeMillis(), status.stateLabel) },
+        reporting = { send -> env.backups.report(send) },
       )
     return BackupSession(controller, RunLog(File(env.paths.data(library), "run_log.json"))) { access(context) }
   }

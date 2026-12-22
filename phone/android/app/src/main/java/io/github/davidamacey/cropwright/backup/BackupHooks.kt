@@ -32,6 +32,7 @@ fun StopBackupWhenSignedOut() {
   val context = LocalContext.current
   LaunchedEffect(Unit) {
     BackupSchedule.cancel(context)
+    BackupNow.cancelAll(context)
     BackupServices.folders(context).forget()
     SpaceServices.store(context).forget()
     StatusServices.store(context).forget()
