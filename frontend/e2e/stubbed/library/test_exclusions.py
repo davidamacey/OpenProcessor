@@ -251,6 +251,9 @@ def test_a_person_rule_page_shows_the_audit_and_searches_again_on_request(stub, 
     expect(page.get_by_test_id('rule-review')).to_have_text('Review 3 photos')
     page.get_by_test_id('rule-sweep').click()
     expect(page.get_by_text('Search for more photos started')).to_be_visible()
+    expect(page.get_by_test_id('followed-job')).to_have_text(
+        'Search for more photos finished', timeout=ACTION_TIMEOUT_MS
+    )
     assert data.sweeps == ['rule-001']
 
 

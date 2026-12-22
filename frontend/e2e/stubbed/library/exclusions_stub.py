@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlparse
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.contract import job
 from people_stub import PeopleData, serve_people
 from stub_data import LIBRARY_PREFIX, tile
 from viewer_stub import Viewer, picture, serve_viewer
@@ -415,6 +416,11 @@ def serve_exclusions(
         }
 
     stub.on('POST', r'/library/exclusions/(rule-[0-9]+)/sweep$', sweep)
+    stub.on(
+        'GET',
+        r'/jobs/(job-sweep-\d+)$',
+        lambda _r, m: job(m.group(1), 'completed', kind='library_exclusion_sweep'),
+    )
 
     def candidate_page(request: Any, match: Any) -> Any:
         return _counted(data.candidates.get(match.group(1), []), 'photos', _query(request))
