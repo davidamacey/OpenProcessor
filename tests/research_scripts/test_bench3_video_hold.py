@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from typing import TYPE_CHECKING
+
+import pytest
 
 from scripts.bench.immich_compare import cmpkit
 from scripts.research.bench3 import rules, run_hold, video_hold
@@ -11,8 +14,6 @@ from scripts.research.bench3 import rules, run_hold, video_hold
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 class FakeHost:
@@ -122,3 +123,37 @@ def test_the_engine_of_the_install_is_not_a_foreign_process(
     monkeypatch.setattr(cmpkit, 'pid_container', lambda pid, ids: pid == '11' and ids == ['p-id'])
     host = video_hold.InstallHost(2, 'p')
     assert host.foreign_gpu_processes('00000000:01:00.0') == ['pid 22 (500 MiB)']
+
+
+def test_a_pass_count_is_refused_for_a_row_of_two_stacks(tmp_path: Path) -> None:
+    """A fixed count would drop the balanced order that the three-stack bed depends on."""
+    plan = video_hold.build_plan(
+        url='127.0.0.1:1',
+        clips=clips_file(tmp_path),
+        slots=[1],
+        python='py',
+        gpu_index=2,
+        bus_id='b',
+    )
+    row = replace(plan.rows[0], commands={'B': ['x'], 'C': ['y']})
+    with pytest.raises(run_hold.PlanError, match='one stack'):
+        run_hold.run_row(FakeHost(), plan, row, None, 'h', 1, 0, passes=3)
+
+
+@pytest.mark.parametrize(
+    ('option', 'value'), [('--slots', '0'), ('--slots', ''), ('--passes', '0')]
+)
+def test_no_slot_count_or_pass_below_one(tmp_path: Path, option: str, value: str) -> None:
+    args = ['--url', 'u', '--clips', str(tmp_path), '--gpu', '0', '--compose-project', 'p']
+    with pytest.raises(SystemExit) as stop:
+        video_hold.main([*args, '--out', str(tmp_path), option, value])
+    assert stop.value.code == 2
+
+
+def test_an_unreadable_clip_list_ends_the_run_with_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(video_hold.InstallHost, 'gpu_bus_id', lambda self, index: 'b')
+    args = ['--url', 'u', '--clips', str(tmp_path / 'none.json'), '--gpu', '0']
+    assert video_hold.main([*args, '--compose-project', 'p', '--out', str(tmp_path)]) == 1
+    assert 'none.json' in capsys.readouterr().err

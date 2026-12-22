@@ -326,3 +326,47 @@ def test_the_owner_stack_refuses_bad_input(
     done = owner_stack(*[word for pair in args.items() for word in pair], '--dry-run')
     assert done.returncode == 2, done.stdout
     assert message in done.stderr
+
+
+@pytest.mark.parametrize(
+    ('args', 'message'),
+    [
+        (['--colour', 'x'], 'unknown option --colour'),
+        (['--port-base', 'high'], '--port-base'),
+        (['--tiers'], '--tiers needs a value'),
+    ],
+)
+def test_the_owner_stack_refuses_a_bad_option(
+    tmp_path: Path, args: list[str], message: str
+) -> None:
+    good = [
+        '--bundle',
+        str(bundle(tmp_path)),
+        '--gpu',
+        '0',
+        '--project-name',
+        'op-owner',
+        '--dry-run',
+    ]
+    done = owner_stack(*good, *args)
+    assert done.returncode == 2, done.stdout
+    assert message in done.stderr
+
+
+def test_the_owner_stack_refuses_a_bundle_with_two_archives(tmp_path: Path) -> None:
+    folder = bundle(tmp_path)
+    (folder / 'openprocessor-deploy-v9.9.8.tar.gz').write_text('')
+    done = owner_stack(
+        '--bundle', str(folder), '--gpu', '0', '--project-name', 'op-owner', '--dry-run'
+    )
+    assert done.returncode == 2
+    assert 'must hold one' in done.stderr
+
+
+def test_the_owner_stack_without_an_image_tag_keeps_the_bundles_images(tmp_path: Path) -> None:
+    done = owner_stack(
+        '--bundle', str(bundle(tmp_path)), '--gpu', '0', '--project-name', 'op-owner', '--dry-run'
+    )
+    assert done.returncode == 0, done.stderr
+    assert 'OP_IMAGE_REPO' not in done.stdout
+    assert '--image-tag' not in done.stdout
