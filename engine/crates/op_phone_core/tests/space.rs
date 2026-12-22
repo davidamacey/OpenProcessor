@@ -213,6 +213,90 @@ fn what_the_phone_never_deleted_names_no_original() {
     assert_eq!(found, [("gone".to_owned(), "gone-photo".to_owned())]);
 }
 
+/// Give `local_ref`'s photo the image id `id`: two files with the same bytes.
+fn same_bytes(store: &Store, local_ref: &str, id: &str) {
+    store
+        .conn()
+        .execute(
+            "UPDATE local_assets SET image_id = ?2 WHERE local_ref = ?1",
+            [local_ref, id],
+        )
+        .unwrap();
+}
+
+#[test]
+fn an_original_the_phone_still_holds_under_another_reference_is_not_offered() {
+    // The other copy counts in every state it can be in with an image id: held by the server, or
+    // read on the phone and not yet asked about (a moved file in the run that found the move).
+    for other in [
+        AssetState::Verified,
+        AssetState::Present,
+        AssetState::Hashed,
+    ] {
+        let mut store = Store::open_in_memory().unwrap();
+        asset(&mut store, "first", &[Photo], 1, AssetState::Verified);
+        asset(&mut store, "second", &[Photo], 2, other);
+        same_bytes(&store, "first", "shared");
+        same_bytes(&store, "second", "shared");
+        let refs = ["first".to_owned(), "second".to_owned()];
+        let delete = |store: &mut Store, local_ref: &str, at: i64| {
+            store
+                .write::<_, StoreError>(|tx| assets::phone_deleted(tx, &[local_ref.to_owned()], at))
+                .unwrap();
+        };
+        let offered = |store: &Store| {
+            let listed: Vec<String> = assets::deleted_on_phone(store.conn(), None, 10)
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|asset| asset.local_ref)
+                .collect();
+            let originals =
+                op_phone_core::store::space::deleted_originals(store.conn(), &refs).unwrap();
+            (listed, originals)
+        };
+
+        delete(&mut store, "first", 5);
+        assert_eq!(
+            offered(&store),
+            (vec![], vec![]),
+            "{other:?}: the phone still has the photo"
+        );
+
+        if other == AssetState::Hashed {
+            continue;
+        }
+        delete(&mut store, "second", 6);
+        let (listed, originals) = offered(&store);
+        assert_eq!(listed, ["first", "second"], "{other:?}");
+        assert_eq!(originals.len(), 2, "{other:?}");
+    }
+}
+
+#[test]
+fn freeing_up_the_remaining_copy_does_not_offer_the_earlier_deleted_one() {
+    let mut store = Store::open_in_memory().unwrap();
+    asset(&mut store, "first", &[Photo], 1, AssetState::Verified);
+    asset(&mut store, "second", &[Photo], 2, AssetState::Verified);
+    same_bytes(&store, "first", "shared");
+    same_bytes(&store, "second", "shared");
+    store
+        .write::<_, StoreError>(|tx| assets::phone_deleted(tx, &["first".to_owned()], 5))
+        .unwrap();
+
+    // Free up space moved the other copy to the phone's trash and forgets it.
+    let forgotten = store
+        .write::<_, StoreError>(|tx| assets::forget(tx, &["second".to_owned()]))
+        .unwrap();
+
+    assert_eq!(forgotten, 1, "the resources of the references named");
+    let offered = assets::deleted_on_phone(store.conn(), None, 10).unwrap();
+    assert!(
+        offered.items.is_empty(),
+        "the library's copy is the only one left: {offered:?}"
+    );
+}
+
 #[test]
 fn back_up_again_returns_server_deleted_resources_to_the_queue() {
     let mut store = Store::open_in_memory().unwrap();
@@ -311,5 +395,9 @@ fn every_statement_of_the_lists_names_its_index_and_sorts_nothing() {
     assert!(
         found.contains("local_assets_deleted") && !found.contains("TEMP B-TREE"),
         "originals of the listed refs:\n{found}"
+    );
+    assert!(
+        found.contains("local_assets_by_image"),
+        "the other copies are found by image id:\n{found}"
     );
 }

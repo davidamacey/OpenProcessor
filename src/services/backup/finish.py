@@ -42,6 +42,7 @@ from src.services.backup import dump_restore, maintenance_writer as writer, rest
 from src.services.backup.maintenance_writer import MaintenanceWriteError
 from src.services.jobs.service import start_job
 from src.services.rejections import rejection
+from src.utils import maintenance_state
 from src.utils.timeutil import now_iso
 
 
@@ -226,7 +227,7 @@ async def run_finish_job(ctx: JobContext) -> dict[str, Any]:
     action = str(ctx.params.get('action') or '')
     if action not in ROW_KINDS:
         raise JobFailedError('invalid_request', f'There is no restore action {action!r}.')
-    if restore.restore_held():
+    if maintenance_state.restore_held():
         raise JobFailedError('restore_running', words.ERROR_WORDS['restore_running'])
     settings = DatabaseSettings.from_env()
     kept = await _kept(ctx, settings)

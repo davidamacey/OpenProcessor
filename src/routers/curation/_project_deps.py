@@ -11,10 +11,12 @@ from typing import TYPE_CHECKING, Annotated, cast
 
 from fastapi import HTTPException, Path, Request
 from fastapi.responses import JSONResponse
+from pydantic import TypeAdapter, ValidationError
 
 from src.config.project_context import set_bound_project, try_current_project
 from src.config.projects import ProjectRecord
 from src.core.logging import get_logger
+from src.core.request_path import matched_template
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers.curation._api_error import api_error
 from src.schemas.curation.config_common import ConfigErrorDetail
@@ -32,6 +34,20 @@ logger = get_logger(__name__)
 # M2: a read-only bind (archived, or a stale registry) refuses every
 # non-safe method BEFORE the handler runs.
 _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
+_PHONE_ROW = '/projects/{project}/library/phone/devices/{device_id}'
+_BOOL = TypeAdapter(bool)
+
+
+def _phone_leaving(request: Request) -> bool:
+    """The one write a read-only library takes: a phone deleting its own row there and keeping its key
+    (change library). Refused, the row would stay behind, and a later "Forget" of it would end the key the
+    phone uses for its other libraries. The route itself refuses everyone but that phone."""
+    if request.method != 'DELETE' or not (matched_template(request) or '').endswith(_PHONE_ROW):
+        return False
+    try:
+        return _BOOL.validate_python(request.query_params.get('keep_key', False))
+    except ValidationError:
+        return False
 
 
 def _not_found(slug: str) -> HTTPException:
@@ -78,12 +94,12 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
     any unknown slug, never a bare 422.
 
     M2: a read-only bind refuses every non-safe method here, before the
-    route handler runs."""
+    route handler runs, except a phone leaving (:func:`_phone_leaving`)."""
     record = await _resolve_and_bind(project, key_project=_key_project(request))
     principal = getattr(getattr(request, 'state', None), 'principal', None)
     if principal is not None:
         await source_roots.limit_for(principal.user_key, admin=principal.role == 'admin')
-    if request.method not in _SAFE_METHODS:
+    if request.method not in _SAFE_METHODS and not _phone_leaving(request):
         bound = try_current_project()
         if bound is not None and bound.read_only:
             raise api_error(

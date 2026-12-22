@@ -3,6 +3,13 @@ package io.github.davidamacey.cropwright.backup
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -133,4 +140,35 @@ class ResourceReaderTest {
       assertEquals(setOf(AssetRef.of("external_primary", 2), AssetRef.of("1234-ABCD", 1)), found.keys)
       assertEquals(MediaKind.Video, found.getValue(AssetRef.of("external_primary", 2)).kind)
     }
+
+  @Test
+  fun aCopyBlockedInAReadIsInterruptedWhenTheRunIsStopped() {
+    val item = item(1, "bytes")
+    val reading = CountDownLatch(1)
+    val never = CountDownLatch(1)
+    val blocked =
+      OriginalOpener {
+        object : InputStream() {
+          override fun read(): Int {
+            reading.countDown()
+            // Bounded, so that a copy nothing can stop fails the test instead of hanging it.
+            never.await(10, TimeUnit.SECONDS)
+            return -1
+          }
+        }
+      }
+    val reader = ResourceReader(library, blocked, File(tmp.root, "exports"), Dispatchers.IO)
+
+    val stoppedInMillis =
+      runBlocking {
+        val copy = launch(Dispatchers.Default) { reader.export(item) }
+        assertTrue(reading.await(5, TimeUnit.SECONDS))
+        val from = System.nanoTime()
+        copy.cancelAndJoin()
+        TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - from)
+      }
+
+    assertTrue("the copy went on for $stoppedInMillis ms", stoppedInMillis < 5_000)
+    assertFalse(reader.fileOf(item).exists())
+  }
 }

@@ -108,6 +108,7 @@ def test_classes_of_known_routes(method: str, path: str, klass: str) -> None:
     [
         ('public', 'GET', '/live', None),
         ('session', 'POST', '/curation/auth/logout', None),
+        ('user', 'DELETE', '/curation/auth/device/key', None),
         ('admin', 'GET', '/jobs', 'admin'),
         ('inference', 'POST', '/detect', 'inference'),
         ('internal', 'POST', '/internal/ingest/v1/uploaded', 'upload'),

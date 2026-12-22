@@ -24,7 +24,7 @@ Open the library on a computer where you are signed in, then Phones, then "Conne
 2. The Connect a phone dialog on the computer shows the phone's name and platform. Check the name is your phone and choose Approve (or Deny).
 3. The phone connects and keeps only a key that belongs to this phone. It never sees your password.
 
-The code expires after five minutes and works for one phone. "Show a new code" makes another. If no computer is at hand, or you choose "Sign in instead" in the app, the app opens the server's own sign-in page in the phone's browser and you sign in there. "Forget" on the Phones page, or Sign out in the app, ends the phone's key at once. The steps are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library). The design is in [phone_approve_connect_plan.md](design/phone_approve_connect_plan.md).
+The code expires after five minutes and works for one phone. "Show a new code" makes another. If no computer is at hand, or you choose "Sign in instead" in the app, the app opens the server's own sign-in page in the phone's browser and you sign in there. "Forget" on the Phones page, or Sign out in the app, ends the phone's key at once. If the app cannot reach the server, "Sign out anyway" leaves the key in place: remove it on the computer, on your Account page under "API keys". The steps are in [phone_device_testing.md](phone_device_testing.md#pair-the-phone-with-the-library). The design is in [phone_approve_connect_plan.md](design/phone_approve_connect_plan.md).
 
 The phone reaches two ports on the server: the web app's (Cropwright's, 5184 by default) and the upload
 service's, `PHONE_UPLOAD_PORT` (4617); `./openprocessor network lan` publishes both on the LAN address.

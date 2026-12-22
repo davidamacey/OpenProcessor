@@ -63,6 +63,7 @@ class StubCoreFlowTest {
     val environment =
       AppEnvironment(
         secrets = secrets,
+        cancelQueuedBackups = {},
         stored = plain,
         settings = DeviceSettings(InMemoryPreferences()),
         paths = FakePaths(folder),

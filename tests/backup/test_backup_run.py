@@ -222,8 +222,8 @@ def settings(tmp_path: Path) -> DatabaseSettings:
 def _setup(
     tmp_path: Path, settings: DatabaseSettings, plan: SourcePlan | None = None, **over: Any
 ) -> RunSetup:
-    scratch = tmp_path / 'scratch'
-    scratch.mkdir(exist_ok=True)
+    scratch = tmp_path / 'jobs' / '0b2c0000-0000-4000-8000-000000000000'
+    scratch.mkdir(parents=True, exist_ok=True)
     values: dict[str, Any] = {
         'run_id': RUN_ID,
         'target': _target(),

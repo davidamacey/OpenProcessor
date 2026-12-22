@@ -94,8 +94,11 @@ private class StubDirectory(
   override suspend fun forgetDevice(
     library: String,
     deviceId: String,
+    keepKey: Boolean,
     cancel: CancelToken,
-  ) = at(StubLaunch.Stage.Register).forgetDevice(library, deviceId, cancel)
+  ) = at(StubLaunch.Stage.Register).forgetDevice(library, deviceId, keepKey, cancel)
+
+  override suspend fun revokeOwnKey(cancel: CancelToken) = at(StubLaunch.Stage.Register).revokeOwnKey(cancel)
 
   override suspend fun pairingPreview(
     code: String,

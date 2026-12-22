@@ -3684,6 +3684,7 @@ with both the cookie and an `Authorization` header is 400 `two_credentials`.
 | `POST /curation/auth/login` | public | `SessionInfo` and the cookie; 401 `login_failed`; 429 `too_many_attempts` with `Retry-After`; 503 `rate_limiter_unavailable`, `sign_in_busy` |
 | `POST /curation/auth/logout` | session | `LogoutAnswer`; the cookie is cleared |
 | `GET /curation/auth/session` | user | `SessionInfo` |
+| `DELETE /curation/auth/device/key` | user, a person's key only, no scope | 204; the key that signed the request is ended (a phone's sign-out with no device row); a session, a service key or a job's key is 403 `scope_missing` |
 | `POST /curation/auth/reauth` | session | 204 and a new cookie; the step-up window is ten minutes |
 | `GET /curation/auth/admin_check` | admin | 204 (nginx `auth_request`) |
 | `GET /curation/auth/setup/{token}`, `POST /curation/auth/setup/{token}/password` | public | `SetupInfo`; `SessionInfo` and the cookie; 404 `setup_link_invalid` |

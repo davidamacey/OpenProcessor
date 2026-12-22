@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fixtures.job_rows import insert_row, sql
 
 from src.db.repos.records import create_label_operation
 from src.db.session import async_session_factory, project_tx
@@ -16,6 +17,7 @@ from src.schemas.curation.library_organise import AnnotationSet, LibrarySelectio
 from src.services.curation.list_cursor import CursorError
 from src.services.library import operations
 from src.services.library.annotations import annotate_act, run_photo_act, trash_act
+from src.services.record.human import undo_gallery_operation
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -191,3 +193,42 @@ def test_the_detail_of_another_library_or_a_labelling_operation_is_not_found(
     for op_id in (foreign.op_id, label_id, 'not-a-uuid', str(uuid.uuid4())):
         with pytest.raises(operations.OperationNotFoundError):
             _detail(world, op_id, cursor=None, limit=5)
+
+
+def _left_writing_by(pg: Any, world: OrganiseWorld, op_id: str, job_status: str) -> None:
+    """The operation as a bulk job in ``job_status`` leaves it before its last chunk."""
+    job = insert_row(pg, world.project, job_status, kind='library_bulk_op')
+    sql(pg, "UPDATE label_operations SET status = 'writing', job_id = %s WHERE id = %s", job, op_id)
+
+
+def _picks(mark: str) -> Any:
+    return annotate_act(AnnotationSet(pick=mark))
+
+
+@pytest.mark.parametrize('job_status', ['failed', 'cancelled'])
+def test_an_act_of_a_dead_job_is_interrupted_and_its_undo_keeps_a_later_change(
+    pg: Any, world: OrganiseWorld, job_status: str
+) -> None:
+    act = _do(world, _picks('pick'), 0, 1)
+    _left_writing_by(pg, world, act.op_id, job_status)
+    _do(world, _picks('reject'), 0)
+    listed = {o.op_id: o for o in _page(world, cursor=None, limit=10).operations}[act.op_id]
+    assert (listed.state, listed.state_label) == ('interrupted', 'Interrupted')
+    undo = asyncio.run(operations.undo_operation(world.project, act.op_id))
+    assert undo.job_id is not None, 'how much was written may not be recorded: the job walks it'
+    asyncio.run(undo_gallery_operation(world.project, uuid.UUID(act.op_id)))
+    assert world.state(world.keys[0])[1] == 'reject', 'the later change stays'
+    assert world.state(world.keys[1])[1] is None
+    assert world.live_claims(act.op_id) == 0
+
+
+@pytest.mark.parametrize('job_status', ['running', 'paused', 'interrupted'])
+def test_an_act_a_job_still_owns_is_in_progress_and_cannot_be_undone(
+    pg: Any, world: OrganiseWorld, job_status: str
+) -> None:
+    act = _do(world, _picks('pick'), 0, 1)
+    _left_writing_by(pg, world, act.op_id, job_status)
+    assert _page(world, cursor=None, limit=10).operations[0].state == 'writing'
+    with pytest.raises(operations.OperationBusyError):
+        asyncio.run(operations.undo_operation(world.project, act.op_id))
+    assert world.live_claims(act.op_id) == 2

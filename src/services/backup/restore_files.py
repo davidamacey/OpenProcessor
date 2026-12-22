@@ -36,7 +36,7 @@ from src.core.logging import get_logger
 from src.db.engine import run_with_engine
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
 from src.db.session import async_session_factory, deployment_tx
-from src.services.backup import dump_restore, sources, targets, verify
+from src.services.backup import dump_restore, reconcile, sources, targets, verify
 from src.services.training import model_registry
 
 
@@ -100,11 +100,15 @@ def still_missing(missing_keys: Sequence[str], store_dir: Path | None) -> list[s
 
 
 def newest_first(client: ResticClient, point_run_id: str) -> list[str]:
-    """The file snapshots of the point's run, newest first (the repository is the truth of what it holds)."""
+    """The file snapshots of the point's run, newest first (the repository is the truth of what it holds). The last
+    pass is known by its manifest folder, not by its time: a host's clock can step back inside a run."""
     found = client.snapshots(
         timeout_s=SNAPSHOTS_TIMEOUT_S, tags=['op', f'run:{point_run_id}', 'files']
     )
-    return [s.id for s in sorted(found, key=lambda s: s.time, reverse=True)]
+    ordered = sorted(
+        found, key=lambda s: (bool(reconcile.manifest_folders(s)), s.time), reverse=True
+    )
+    return [s.id for s in ordered]
 
 
 def put_back(

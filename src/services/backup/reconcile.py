@@ -8,11 +8,12 @@ run fails after its last pass started: its own row may not be in this database).
 db_snapshot)`` (statement R4, ``ON CONFLICT DO NOTHING``); a run row whose dump is no longer in the repository gets
 ``forgotten_at`` (retention removed it). A row that already exists keeps its status: a failed run's snapshots are
 recorded on its failed row, so they never become a point. The one exception is a row still ``running`` with no
-snapshot whose run the repository holds completely (its ``run:<id>`` tag): a restored database holds the run the
-dump was taken in as it was when the dump began, so that row is closed as the point it is, and a restored library
-lists the point it came from.
+snapshot whose run the repository holds completely (its ``run:<id>`` tag): its worker stopped, or the database
+dropped, between the last file pass and the row's end, so that row is closed as the point it is. (A restored
+database holds no such row: the post-restore step deletes the run its dump was taken in.)
 
-Called by the prune after ``forget`` and by the restore after the swap. The listing is a restic call and holds no
+Called by the prune after ``forget``, by the restore after the swap and by a backup run before it fails the rows a
+stopped run left. The listing is a restic call and holds no
 session; the database work opens its own deployment transaction.
 """
 
@@ -25,6 +26,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 from src.clients.restic import DUMP_TAG
+from src.clients.storage.scratch import JOBS_DIR
 from src.db.repos import backup_runs as runs_repo
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.wire_ids import parse_dashed
@@ -75,8 +77,18 @@ def run_id_of(snapshot: Snapshot) -> uuid.UUID | None:
 
 
 def manifest_folders(snapshot: Snapshot) -> list[str]:
-    """The manifest folders among a snapshot's paths: a run's last file pass has one, its first none."""
-    return [p for p in snapshot.paths if PurePosixPath(p).name == MANIFEST_FOLDER]
+    """The manifest folders among a snapshot's paths: a run's last file pass has one, its first none. Known by the
+    whole tail ``jobs/<job id>/manifest`` (the job's scratch folder), so a person's source folder of that name is not one."""
+    return [p for p in snapshot.paths if _is_manifest_folder(PurePosixPath(p).parts[-3:])]
+
+
+def _is_manifest_folder(tail: tuple[str, ...]) -> bool:
+    return (
+        len(tail) == 3
+        and tail[0] == JOBS_DIR
+        and tail[2] == MANIFEST_FOLDER
+        and parse_dashed(tail[1]) is not None
+    )
 
 
 def points_of(snapshots: Sequence[Snapshot]) -> tuple[list[RepositoryPoint], set[str]]:

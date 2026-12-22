@@ -171,13 +171,71 @@ async fn forget_device_deletes_the_device_row_of_the_named_library() {
     .await;
 
     let gone = client_for(&server.url)
-        .forget_device("other-library", DEVICE, &CancelToken::new())
+        .forget_device("other-library", DEVICE, false, &CancelToken::new())
         .await
         .unwrap();
 
     assert_eq!(gone.device_id, DEVICE);
     assert_eq!(*seen.lock().unwrap(), [format!("other-library/{DEVICE}")]);
     assert_ne!(LIBRARY, "other-library");
+}
+
+#[tokio::test]
+async fn revoking_the_own_key_is_one_delete_signed_with_that_key() {
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    async fn end(State(seen): State<Arc<Mutex<Vec<String>>>>, headers: HeaderMap) -> StatusCode {
+        seen.lock()
+            .unwrap()
+            .push(headers["authorization"].to_str().unwrap().to_owned());
+        StatusCode::NO_CONTENT
+    }
+    let server = serve(
+        Router::new()
+            .route("/curation/auth/device/key", delete(end))
+            .with_state(Arc::clone(&seen)),
+    )
+    .await;
+
+    client_for(&server.url)
+        .revoke_own_key(&CancelToken::new())
+        .await
+        .unwrap();
+
+    assert_eq!(*seen.lock().unwrap(), [format!("Bearer {SECRET}")]);
+}
+
+#[tokio::test]
+async fn the_server_is_asked_to_keep_the_key_only_when_the_caller_says_so() {
+    let seen: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
+    async fn forget(
+        State(seen): State<Arc<Mutex<Vec<Option<String>>>>>,
+        uri: Uri,
+    ) -> impl IntoResponse {
+        seen.lock().unwrap().push(uri.query().map(str::to_owned));
+        ([("content-type", "application/json")], device_example())
+    }
+    let server = serve(
+        Router::new()
+            .route(
+                "/curation/projects/{library}/library/phone/devices/{device}",
+                delete(forget),
+            )
+            .with_state(Arc::clone(&seen)),
+    )
+    .await;
+    let client = client_for(&server.url);
+
+    for keep_key in [false, true] {
+        client
+            .forget_device(LIBRARY, DEVICE, keep_key, &CancelToken::new())
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [None, Some("keep_key=true".to_owned())]
+    );
 }
 
 #[tokio::test]
@@ -194,7 +252,7 @@ async fn forgetting_a_device_the_server_does_not_know_is_its_served_refusal() {
     ))
     .await;
     let error = client_for(&server.url)
-        .forget_device(LIBRARY, DEVICE, &CancelToken::new())
+        .forget_device(LIBRARY, DEVICE, false, &CancelToken::new())
         .await
         .unwrap_err();
     assert_eq!(
@@ -217,7 +275,7 @@ async fn a_library_or_device_that_would_change_the_path_is_refused_before_any_ca
         (LIBRARY, ".."),
     ] {
         let error = client
-            .forget_device(library, device, &CancelToken::new())
+            .forget_device(library, device, false, &CancelToken::new())
             .await
             .unwrap_err();
         assert!(

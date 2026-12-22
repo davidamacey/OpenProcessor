@@ -198,7 +198,11 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     for (const f of files) {
       const id = identifierFor(f);
       if (known.has(id)) {
-        results.set(f.id, { identifier: id, kind: 'skipped', error: 'already indexed' });
+        results.set(f.id, {
+          identifier: id,
+          kind: 'skipped',
+          error: runOpts!.photoWords ? 'already in your library' : 'already indexed',
+        });
         totals.skipped_known++;
       } else {
         remaining.push(f);

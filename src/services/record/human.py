@@ -241,6 +241,14 @@ async def open_operation(
     return key
 
 
+async def undo_started(session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID) -> bool:
+    """A person's undo of the operation has begun, so a writer that is still going writes nothing
+    more. Takes the row lock :func:`_start_undo` takes: a chunk commits before the undo's walk, which
+    then withdraws it, or not at all. The caller's transaction takes it before its subjects."""
+    status = await lock_label_operation_status(session, project, op_id)
+    return status in ('undoing', 'undone')
+
+
 async def lock_scope(session: AsyncSession, keys: Sequence[int], *, ranked: bool) -> list[int]:
     """Lock the items an act writes, in the scope ``apply`` will use, and return the keys that exist.
 
@@ -739,6 +747,8 @@ async def write_gallery_act(
     missing = GallerySubjects()
     for page in list(chunked(sorted(set(photo_keys)), 1, cap=CHUNK)) or [[]]:
         async with async_session_factory()() as session, project_tx(session, project):
+            if await undo_started(session, project, op_id):
+                return GalleryActResult(op_id, written, appended, missing)
             build = await build_for(session, str(op_id))
             subjects = GallerySubjects(tuple(page), tuple(sorted(set(entity_keys))))
             outcome = await write_gallery_chunk(session, project, subjects, build)
@@ -746,13 +756,14 @@ async def write_gallery_act(
         appended += outcome.appended
         missing = _merged(missing, outcome.missing)
     async with async_session_factory()() as session, project_tx(session, project):
-        await save_label_operation(
-            session,
-            project,
-            op_id,
-            status='written',
-            params={**params, 'count': written, 'finished_at': now_iso()},
-        )
+        if not await undo_started(session, project, op_id):
+            await save_label_operation(
+                session,
+                project,
+                op_id,
+                status='written',
+                params={**params, 'count': written, 'finished_at': now_iso()},
+            )
     return GalleryActResult(op_id, written, appended, missing)
 
 
@@ -872,7 +883,11 @@ async def _undo_page(project: uuid.UUID, op: str, after: int, *, people: bool) -
 
 
 async def undo_gallery_operation(
-    project: uuid.UUID, op_id: uuid.UUID, *, ctx: JobContext | None = None
+    project: uuid.UUID,
+    op_id: uuid.UUID,
+    *,
+    ctx: JobContext | None = None,
+    total: int | None = None,
 ) -> GalleryUndoTally:
     """Undo a library operation: withdraw every live claim it made, page by page.
 
@@ -896,7 +911,7 @@ async def undo_gallery_operation(
         withdrawn += page.appended
         faces_gone += page.faces_gone
         if ctx is not None:
-            await ctx.progress(withdrawn, None, 'undoing')
+            await ctx.progress(withdrawn, total, 'undoing')
     async with async_session_factory()() as session, project_tx(session, project):
         row = await get_label_operation(session, project, op_id)
         await save_label_operation(

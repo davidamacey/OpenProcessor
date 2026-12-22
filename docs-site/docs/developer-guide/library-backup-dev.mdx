@@ -40,6 +40,15 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 
 ## A backup run (`runs.py`, job kind in the exclusive group `backup`)
 
+A run is refused (`restore_running`) while a restore holds the install, the command line's `backup now --direct`
+included. Before it fails the rows a stopped run left `running`, it unlocks and reconciles the repository (below),
+so a run that finished its last file pass is closed as a `partial` point instead (restorable and never pruned, but
+its unreadable-file check never ran); if the repository cannot be listed the rows
+stay `running`.
+
+One limit: if a run fails after its last pass started and neither the `failed` marker nor the row's end can be
+written, the next run closes it as such a `partial` point.
+
 1. `restic cat config`: a missing repository is `target_missing` (never initialized by a run), a wrong password
    `wrong_password`, a local target with too little room `target_full`.
 2. **File pass A**: the included folders and files, tagged `op`, `run:<id>`, `files`.
@@ -55,8 +64,8 @@ manifest does not name or one erased inside the run, otherwise `failed` with `so
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
 (`retention.py`, below) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and its last file pass (known by the manifest folder among its
-paths, not by its time), and no `failed` marker.
+index; a run is a restore point when it holds a dump and its last file pass (known by the job's manifest folder,
+`jobs/<job id>/manifest`, among its paths, not by its time), and no `failed` marker.
 
 A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
 `failed` (restic cannot add a tag to the run's own snapshots from this client). The next prune removes the run,
