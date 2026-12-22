@@ -492,6 +492,27 @@ class AppModelTest {
     }
 
   @Test
+  fun aLibraryThatRefusesTheForgetCanStillBeLeft() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val old = File(folder, "app/data/family").also { it.mkdirs() }
+      rig.directory.forget = Result.failure(refused(409, "This library is archived."))
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertNull(model.state.value.librarySlug)
+      assertNull(model.state.value.changeLibraryIssue)
+      assertFalse(old.exists())
+      assertEquals("the sign-in stays", "op_secret", rig.secrets.held["device-key"])
+      assertEquals(0, rig.directory.revokes)
+    }
+
+  @Test
   fun changingTheLibraryEndsTheBackupRunsBeforeThisPhoneIsForgottenThere() =
     runTest {
       val model = model()

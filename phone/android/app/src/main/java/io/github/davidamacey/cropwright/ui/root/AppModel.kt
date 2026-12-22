@@ -574,7 +574,10 @@ class AppModel(
     loadLibrariesNow()
   }
 
-  /** The old library forgets this phone (its key stays), then what is here of it goes. False: nothing changed. */
+  /**
+   * The old library forgets this phone (its key stays), then what is here of it goes. An archived or read-only
+   * library refuses the forget (409) and keeps its row; the phone still leaves. False: nothing changed.
+   */
   private suspend fun leaveLibrary(
     server: String,
     secret: String,
@@ -583,7 +586,7 @@ class AppModel(
     try {
       env.directory(server, secret, serverPin).forgetDevice(slug, deviceId(), true, env.newCancel())
     } catch (error: PhoneException.Refused) {
-      if (error.status.toInt() !in FORGOTTEN_STATUSES) {
+      if (error.status.toInt() !in LEAVABLE_STATUSES) {
         mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
         return false
       }
@@ -644,7 +647,8 @@ class AppModel(
   companion object {
     private const val KEY_ENDED = 401
     private const val NO_DEVICE_ROW = 404
-    private val FORGOTTEN_STATUSES = setOf(KEY_ENDED, NO_DEVICE_ROW)
+    private const val LIBRARY_CLOSED = 409
+    private val LEAVABLE_STATUSES = setOf(KEY_ENDED, NO_DEVICE_ROW, LIBRARY_CLOSED)
 
     /** The sentence to show for a failure: the server's own for a refusal, the core's for the rest. */
     fun sentence(error: PhoneException): UiText =
