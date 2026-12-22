@@ -7,21 +7,26 @@ seed makes each document through the config-store routes with the bodies of the 
 (`frontend/e2e/fixtures/live_seeds.py`, one source of truth) and activates the region profile when the
 workspace serves none.
 
-A region the verifier rejected comes from the region worker only: an item of a parent class that arrives
-while the profile is active is detected, and the VLM judges each proposed box (combined stage,
-`scripts/curation/worker/combined_resolve.py`; all boxes wrong while the region is visible is
-`verify_rejected`). The seed's profile asks for wheels on vehicles with the general detector, whose boxes
-inside a vehicle are the vehicle or its neighbours, so the verifier honestly finds them wrong. The items come
-from the placed library photos the seed sends to the workspace (`send_to_project`): a photo new to the
-workspace also carries its place there, which gives the workspace its map (a photo already in the workspace is
-a duplicate and gets no place, `src/services/projects/combine/record_copy.py`).
+The items and the map of the workspace come from the library photos the seed sends to it
+(`send_to_project`). A send copies what a photo's file holds, not a place set in the library (the folder step
+writes the seed's place into each file), and a photo already in the workspace is a duplicate and gets nothing
+new (`src/services/projects/combine/record_copy.py`); the send step fails when the workspace has no map after
+it.
+
+A copied item never enters the region stage on its own (only ingest and dataset import queue items), so the
+seed queues them as a person would (`POST .../reprocess`, items with no region status) and waits for the region
+worker. The VLM judges each proposed box (combined stage, `scripts/curation/worker/combined_resolve.py`; all
+boxes wrong while the region is visible is `verify_rejected`). The seed's profile asks for wheels on vehicles
+with the general detector, whose boxes inside a vehicle are the vehicle or its neighbours, so the verifier
+honestly finds them wrong. If it rejects none, the seed rejects one region as a person does
+(`PATCH .../crops/{id}/region_meta`), which reads the same `verify_rejected`.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Final
 from urllib.parse import quote
 
 from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
@@ -29,6 +34,7 @@ from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
 
 Step = tuple[str, Callable[[], None]]
 WaitJob = Callable[[str | None], None]
+REJECTED: Final = 'verify_rejected'
 
 
 def live_seed_post(api: LiveApi) -> Callable[[str, dict[str, Any]], tuple[int, str]]:
@@ -74,12 +80,61 @@ def workspace_steps(api: LiveApi, prefix: str, seeds: Any) -> list[Step]:
 
 
 def send_step(
-    api: LiveApi, library_prefix: str, workspace: str, ids: list[str], wait: WaitJob
+    api: LiveApi,
+    library_prefix: str,
+    workspace_prefix: str,
+    workspace: str,
+    ids: list[str],
+    wait: WaitJob,
 ) -> Step:
-    """The placed photos of the library sent to the workspace, after its region profile is served."""
+    """The placed photos of the library sent to the workspace, after its region profile is served; the
+    workspace must have a map after it."""
 
     def send() -> None:
         body = {'selection': {'image_ids': ids}, 'target': {'slug': workspace}}
-        wait(api.post(f'{library_prefix}/library/send_to_project', body).get('job_id'))
+        sent = api.post(f'{library_prefix}/library/send_to_project', body)
+        wait(sent.get('job_id'))
+        if api.get(f'{workspace_prefix}/map').get('available'):
+            return
+        left_out = sent['n_left_out_by_rules'] + sent['n_left_out_trashed']
+        held = len(ids) - sent['n_photos'] - left_out
+        raise RuntimeError(
+            f'the workspace serves no map after the send: {held} of the {len(ids)} photos were not '
+            f'copied because it holds them already or they are videos, {sent["n_photos"]} were copied '
+            f'and {left_out} left out'
+        )
 
     return ('send_to_workspace', send)
+
+
+def region_step(api: LiveApi, prefix: str, wait_region: Callable[[], None]) -> Step:
+    """The region stage over the items the send brought, then one region that reads `verify_rejected`
+    (`wait_region` returns when the region worker has nothing left)."""
+
+    def rejected() -> bool:
+        return bool(
+            api.get(f'{prefix}/review/regions?region_status={REJECTED}&limit=1').get('items')
+        )
+
+    def reject_one() -> None:
+        for query in ('box_state=proposed&', ''):  # a box still open, else one the verifier kept
+            rows = api.get(f'{prefix}/regions?{query}limit=1').get('items')
+            if rows:
+                body = {'region_status': REJECTED, 'region_rejection_reason': 'human'}
+                api.request('PATCH', f'{prefix}/crops/{rows[0]["crop_id"]}/region_meta', body)
+                return
+        raise RuntimeError('the region stage left no box to reject on the sent items')
+
+    def step() -> None:
+        if rejected():
+            return
+        body = {'targets': {'filter': {'missing_status': True}}, 'scopes': ['region']}
+        api.post(f'{prefix}/reprocess', {**body, 'dry_run': False})
+        wait_region()
+        if rejected():
+            return
+        reject_one()
+        if not rejected():
+            raise RuntimeError(f"a person's rejection does not read as {REJECTED}")
+
+    return ('rejected_region', step)
