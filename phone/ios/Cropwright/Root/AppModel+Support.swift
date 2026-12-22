@@ -8,6 +8,11 @@ extension AppModel {
     case signingOut, changingLibrary
   }
 
+  /// The server refused this iPhone's key; in stub mode `-stub-key revoked` stands for that.
+  func refusesKey(of controller: BackupController) -> Bool {
+    controller.needsReconnect || environment.stub?.keyRevoked == true
+  }
+
   var deviceID: String {
     if let held = environment.secrets.read(SecretAccount.deviceID) { return held }
     let made = UUID().uuidString.lowercased()

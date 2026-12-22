@@ -47,6 +47,8 @@ import Testing
     #expect(content(.running, nil) == .loading)
     #expect(content(.running, none) == .loading)
     #expect(content(.finished, none) == .empty)
+    let refused = BackupContent.of(canRead: true, phase: .finished, status: none, statusRead: true, refused: true)
+    #expect(refused == .list(failure: nil), "the list carries the status card and its Connect again")
     #expect(content(.finished, held) == .list(failure: nil))
   }
 

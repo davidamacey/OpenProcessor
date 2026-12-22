@@ -11,12 +11,9 @@ struct StatusCard: View {
   /// A sentence the screen already shows above the card; the card does not say it again.
   var shownAbove: String?
 
-  /// The server refused this iPhone's key; in stub mode `-stub-key revoked` stands for that.
-  private var refusedKey: Bool { controller.needsReconnect || model.environment.stub?.keyRevoked == true }
-
   var body: some View {
     Section {
-      if refusedKey {
+      if model.refusesKey(of: controller) {
         Label(
           "Your server no longer accepts this iPhone. Connect again to go on backing up.",
           systemImage: "person.crop.circle.badge.exclamationmark"

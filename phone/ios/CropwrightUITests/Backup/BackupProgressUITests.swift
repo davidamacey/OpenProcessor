@@ -99,6 +99,11 @@ final class BackupProgressUITests: CropwrightUITestCase {
     XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 20), "signed out, ready to connect")
   }
 
+  func testAnIPhoneWithNothingListedThatTheServerForgotOffersToConnectAgain() {
+    let app = openBackup(["-stub", "empty", "-stub-start", "tabs", "-stub-key", "revoked"])
+    XCTAssertTrue(element(app, "backup.reconnect").waitForExistence(timeout: 30), "not only the empty screen")
+  }
+
   func testTheEmptyStateOffersBackUpNow() {
     let app = openBackup(["-stub", "empty", "-stub-start", "tabs"])
     XCTAssertTrue(element(app, "backup.empty").waitForExistence(timeout: 20))

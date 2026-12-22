@@ -13,13 +13,14 @@ enum BackupContent: Equatable {
   /// The counts, with the sentence of a pass that failed.
   case list(failure: String?)
 
+  /// `refused`: the server refused this iPhone's key, which the status card above the list says, with the way out.
   static func of(
-    canRead: Bool, phase: BackupController.Phase, status: BackupStatus?, statusRead: Bool
+    canRead: Bool, phase: BackupController.Phase, status: BackupStatus?, statusRead: Bool, refused: Bool = false
   ) -> BackupContent {
     guard canRead else { return .access }
     let failure: String? = if case .failed(let sentence) = phase { sentence } else { nil }
     if let status, !(status.isEmpty && phase == .running) {
-      return status.isEmpty && failure == nil ? .empty : .list(failure: failure)
+      return status.isEmpty && failure == nil && !refused ? .empty : .list(failure: failure)
     }
     if let failure { return .unavailable(failure) }
     return statusRead && phase != .running ? .unavailable(nil) : .loading
@@ -31,6 +32,7 @@ enum BackupContent: Equatable {
 /// failed keeps the counts and lists on screen under its sentence.
 struct BackupScreen: View {
   let controller: BackupController
+  @Environment(AppModel.self) private var model
   @State private var statusRead = false
 
   var body: some View {
@@ -43,7 +45,9 @@ struct BackupScreen: View {
   }
 
   private var shown: BackupContent {
-    .of(canRead: controller.access.canRead, phase: controller.phase, status: controller.status, statusRead: statusRead)
+    .of(
+      canRead: controller.access.canRead, phase: controller.phase, status: controller.status, statusRead: statusRead,
+      refused: model.refusesKey(of: controller))
   }
 
   @ViewBuilder private var content: some View {
