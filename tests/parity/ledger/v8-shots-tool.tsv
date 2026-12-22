@@ -1,0 +1,1 @@
+tests/test_docs_screenshot_needs.py::test_bulk_writes_its_manifest_under_the_containers_own_projects_root	gone: the fixture uploads its photos and manifest and writes nothing into a container; test_bulk_uploads_its_images_and_a_manifest_with_two_missing_files covers it

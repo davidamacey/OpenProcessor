@@ -10,6 +10,8 @@ from docs_screenshots.ctx import (
     Ctx,
     _cwlife,
     _settle,
+    clusters,
+    open_cluster,
 )
 
 
@@ -20,7 +22,9 @@ from docs_screenshots.ctx import (
 
 
 def _bulk_section(page, ctx: Ctx, slug: str, wait: str):
-    page.goto(f'{ctx.base}/p/{slug}/ingest', wait_until='domcontentloaded', timeout=30_000)
+    page.goto(
+        f'{ctx.base}/p/{slug}/ingest?tab=folder', wait_until='domcontentloaded', timeout=30_000
+    )
     page.wait_for_selector(wait, timeout=30_000)
     panel = page.locator("[data-testid='bulk-ingest']")
     panel.scroll_into_view_if_needed()
@@ -65,38 +69,29 @@ def state_vlm_endpoint_off(page, ctx: Ctx):
 
 
 def state_audit(page, ctx: Ctx) -> None:
-    page.goto(ctx.url('/audit'), wait_until='domcontentloaded', timeout=30_000)
+    page.goto(ctx.url('/quality/audit'), wait_until='domcontentloaded', timeout=30_000)
     page.wait_for_selector('main', timeout=20_000)
     _settle(page, 2500)
 
 
 def state_cluster_detail(page, ctx: Ctx) -> None:
-    cl = ctx.api('/clusters?page_size=40')
-    rows = [c for c in cl.get('clusters', cl.get('items', [])) if c.get('cluster_id', -1) >= 0]
-    cid = max(rows, key=lambda c: min(c.get('size', 0), 60))['cluster_id']
-    page.goto(ctx.url(f'/clusters/{cid}'), wait_until='domcontentloaded', timeout=30_000)
-    page.wait_for_selector("[data-testid='cluster-header-counts']", timeout=20_000)
-    _settle(page, 2500)
+    rows = clusters(ctx.base, ctx.project)
+    uid = max(rows, key=lambda c: min(c['size'], 60))['cluster_uid']
+    open_cluster(page, ctx.base, ctx.project, uid)
 
 
 def state_assist_dialog(page, ctx: Ctx) -> None:
     # The dialog only plans (a dry run); nothing is started or written.
     state_cluster_detail(page, ctx)
-    page.get_by_role('button', name='Select page').click()
-    page.locator("[data-testid='assist-open']").click()
-    page.wait_for_selector(
-        "[data-testid='assist-plan-sampled'], [data-testid='assist-plan-error']", timeout=30_000
-    )
+    page.get_by_test_id('assist-open').first.click()
     page.locator("[data-testid='assist-choice-representative'] input").check()
-    page.wait_for_selector(
-        "[data-testid='assist-plan-sampled'], [data-testid='assist-plan-error']", timeout=30_000
-    )
+    page.wait_for_selector("[data-testid='assist-plan-sampled']", timeout=30_000)
     _settle(page, 1500)
 
 
 def state_dataset_imports(page, ctx: Ctx) -> None:
-    page.goto(ctx.url('/datasets/imports'), wait_until='domcontentloaded', timeout=30_000)
-    page.wait_for_selector('main', timeout=20_000)
+    page.goto(ctx.url('/ingest?tab=import'), wait_until='domcontentloaded', timeout=30_000)
+    page.wait_for_selector("[data-testid='imports-list']", timeout=20_000)
     _settle(page, 2000)
 
 
