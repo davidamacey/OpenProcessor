@@ -7,16 +7,21 @@ on the restore database, and a target added after the dump is in the restored da
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import datetime as dt
 import uuid
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
 
+from src.clients import task_queue
 from src.clients.restic import ResticClient
 from src.config.database import DatabaseSettings
+from src.config.job_kinds import KINDS
 from src.db.repos import backup_runs as runs_repo
 from src.db.repos.backup_runs import RunRow
 from src.db.repos.backup_targets import TargetRow
@@ -92,6 +97,14 @@ REQUEST = restore.PrepareRequest(
 )
 
 
+PAUSED = ('0d0c2f0e-1111-4222-8333-444455556666', None)
+
+
+def _drains(done: list[str], paused: list[Any]) -> None:
+    done.append('drain')
+    paused.append(PAUSED)
+
+
 @dataclass
 class Fake:
     kept: list[str] = field(default_factory=list)
@@ -107,6 +120,15 @@ class Fake:
             raise restore.PrepareError(None, f'{name} failed')
         return result
 
+    def _drain(self, paused: list[Any]) -> None:
+        paused.append(PAUSED)
+        self.step('drain')
+
+    def _resume(self, paused: Any) -> None:
+        if paused:
+            held = maintenance_state.load(maintenance_state.state_path())
+            self.done.append(f'resume:{list(paused)}:held={held is not None}')
+
     def deps(self) -> restore.PrepareDeps:
         return restore.PrepareDeps(
             kept_databases=lambda: self.step('kept', list(self.kept)),
@@ -115,6 +137,8 @@ class Fake:
             restore=lambda r: self.step(f'restore:{r.restore_db}'),
             copy_database_settings=lambda r: self.step('settings'),
             count=lambda r: self.step('count', dict(self.counts)),
+            drain=self._drain,
+            resume=self._resume,
             seed=lambda r: self.step('seed'),
             drop=lambda name: self.step(f'drop:{name}'),
             send_swap=lambda run_id: self.step(f'swap:{run_id}'),
@@ -142,6 +166,7 @@ def test_a_prepared_restore_leaves_the_journal_at_step_0_and_sends_the_swap(
         f'restore:{restore_db}',
         'settings',
         'count',
+        'drain',
         'seed',
         f'swap:{REQUEST.run_id}',
     ]
@@ -153,7 +178,24 @@ def test_a_prepared_restore_leaves_the_journal_at_step_0_and_sends_the_swap(
         exclude={'updated_at'}
     )
     assert (journal.step, journal.restore_db, journal.before_db) == (0, restore_db, before_db)
+    assert held.journal.paused_jobs == [PAUSED]  # a swap that rolls back resumes them
     assert journal.target_id == str(TARGET.target_id)
+
+
+def test_a_broker_that_refuses_the_swap_leaves_the_prepare_done_for_the_tick(
+    state_file: Path,
+) -> None:
+    fake = Fake()
+
+    def refuse(_run_id: str) -> None:
+        raise task_queue.QueueUnavailableError('cannot publish op.backup.swap')
+
+    journal = restore.prepare(REQUEST, replace(fake.deps(), send_swap=refuse))
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.journal is not None
+    assert held.journal.run_id == journal.run_id
+    assert not any(d.startswith('drop:') for d in fake.done)
 
 
 def test_a_kept_database_is_refused_before_anything_is_made(state_file: Path) -> None:
@@ -205,7 +247,7 @@ def test_a_count_that_differs_from_the_manifest_drops_the_copy_and_leaves_mainte
 
 
 @pytest.mark.parametrize(
-    'failing', ['leftovers', f'restore:{LIVE}_restore_{STAMP}', 'settings', 'seed']
+    'failing', ['leftovers', f'restore:{LIVE}_restore_{STAMP}', 'settings', 'drain', 'seed']
 )
 def test_any_failure_after_read_only_drops_the_restore_database_and_sends_no_swap(
     state_file: Path, failing: str
@@ -213,6 +255,9 @@ def test_any_failure_after_read_only_drops_the_restore_database_and_sends_no_swa
     fake = Fake(fail_at=failing)
     with pytest.raises(restore.PrepareError):
         restore.prepare(REQUEST, fake.deps())
+    if failing in ('drain', 'seed'):  # what the drain paused runs again, once maintenance is over
+        assert fake.done.pop() == f'resume:[{PAUSED}]:held=False'
+    assert not any(d.startswith('resume:') for d in fake.done)
     assert fake.done[-1] == f'drop:{LIVE}_restore_{STAMP}'
     assert not any(d.startswith('swap:') for d in fake.done)
     assert not state_file.exists()
@@ -367,6 +412,8 @@ class FinishFake:
 
         return finish.FinishDeps(
             open_kept=lambda name: self.done.append(f'open:{name}'),
+            drain=lambda paused: _drains(self.done, paused),
+            resume=lambda paused: self.done.append(f'resume:{list(paused)}') if paused else None,
             seed_undo=seed,
             send_swap=lambda run_id: self.done.append(f'swap:{run_id}'),
             drop_kept=lambda name: self.done.append(f'drop:{name}'),
@@ -396,6 +443,7 @@ def test_an_undo_swaps_the_names_in_its_journal_and_sends_the_executor(state_fil
     assert swap.is_undo(journal, LIVE)
     assert fake.done == [
         f'open:{request.kept.name}',
+        'drain',
         f'seed:{request.kept.name}',
         f'swap:{request.run_id}',
     ]
@@ -407,6 +455,110 @@ def test_an_undo_swaps_the_names_in_its_journal_and_sends_the_executor(state_fil
         journal.restore_db,
         journal.before_db,
     )
+
+
+@pytest.mark.parametrize(('running', 'stops'), [([2, 1, 0], True), ([1] * 10_000, False)])
+def test_the_drain_waits_for_requests_then_for_running_work(
+    monkeypatch: pytest.MonkeyPatch, running: list[int], stops: bool
+) -> None:
+    from src.domain import backup_policy as policy
+    from src.domain.job_failure import JobFailedError
+
+    now = [0.0]
+    slept: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        now[0] += seconds
+
+    left = iter(running)
+    first = [PAUSED]
+    monkeypatch.setattr(swap, 'pause_work', lambda: (next(left), [first.pop()] if first else []))
+    paused: list[Any] = []
+
+    if stops:
+        swap.drain_running_work(paused, sleep=sleep, clock=lambda: now[0])
+        assert slept == [policy.DRAIN_S, swap.QUIESCE_POLL_S, swap.QUIESCE_POLL_S]
+    else:
+        with pytest.raises(JobFailedError) as failed:
+            swap.drain_running_work(paused, sleep=sleep, clock=lambda: now[0])
+        assert failed.value.code == 'jobs_still_running'
+    assert paused == [PAUSED]  # the caller resumes these when the restore does not happen
+
+
+class _Jobs:
+    """The job service and the live-work read, for the drain's own two steps."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, running: list[Any]) -> None:
+        self.asked: list[tuple[str, Any]] = []
+        self.changed: dict[Any, bool] = {}
+        self.withdrawn: set[Any] = set()
+
+        @contextlib.asynccontextmanager
+        async def session() -> Any:
+            yield None
+
+        @contextlib.asynccontextmanager
+        async def tx(*_args: Any) -> Any:
+            yield
+
+        async def live_work(_session: Any) -> list[Any]:
+            return running
+
+        async def pause(_session: Any, job_id: Any, _project: Any, **_kw: Any) -> Any:
+            self.asked.append(('pause', job_id))
+            return SimpleNamespace(changed=self.changed.get(job_id, True))
+
+        async def cancel(_session: Any, job_id: Any, _project: Any, **_kw: Any) -> Any:
+            self.asked.append(('cancel', job_id))
+
+        async def withdraw(_session: Any, job_id: Any, _project: Any) -> bool:
+            self.asked.append(('withdraw', job_id))
+            return job_id in self.withdrawn
+
+        async def resume(_session: Any, job_id: Any, _project: Any) -> None:
+            self.asked.append(('resume', job_id))
+
+        monkeypatch.setattr(swap, 'async_session_factory', lambda: session)
+        monkeypatch.setattr(swap, 'deployment_tx', tx)
+        monkeypatch.setattr(swap.runs_repo, 'live_work', live_work)
+        monkeypatch.setattr(swap, 'pause_job', pause)
+        monkeypatch.setattr(swap, 'cancel_job', cancel)
+        monkeypatch.setattr(swap, 'withdraw_pause', withdraw)
+        monkeypatch.setattr(swap, 'resume_job', resume)
+
+
+def test_the_drain_pauses_what_can_resume_and_cancels_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pausable = next(n for n, k in KINDS.items() if k.pausable)
+    other = next(n for n, k in KINDS.items() if not k.pausable)
+    ours, theirs, lasting = (uuid.UUID(int=n) for n in (1, 2, 3))
+    running = [
+        SimpleNamespace(id=ours, project_id=None, kind=pausable, status='running'),
+        SimpleNamespace(id=theirs, project_id=None, kind=pausable, status='running'),
+        SimpleNamespace(id=lasting, project_id=None, kind=other, status='running'),
+    ]
+    jobs = _Jobs(monkeypatch, running)
+    jobs.changed[theirs] = False  # a person had already asked it to pause
+
+    live, paused = asyncio.run(swap._pause_work())
+
+    assert live == 3
+    assert paused == [(str(ours), None)]
+    assert jobs.asked == [('pause', ours), ('pause', theirs)]
+
+
+def test_resuming_takes_back_a_pause_not_yet_obeyed_or_resumes_the_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    running, paused = uuid.UUID(int=1), uuid.UUID(int=2)
+    jobs = _Jobs(monkeypatch, [])
+    jobs.withdrawn = {running}
+
+    asyncio.run(swap._resume_jobs([(str(running), None), (str(paused), str(running))]))
+
+    assert jobs.asked == [('withdraw', running), ('withdraw', paused), ('resume', paused)]
 
 
 def test_an_undo_refuses_while_a_restore_holds_the_install(state_file: Path) -> None:
@@ -428,6 +580,7 @@ def test_an_undo_that_cannot_seed_leaves_maintenance_and_sends_nothing(state_fil
     with pytest.raises(RuntimeError):
         finish.undo(_undo_request(), fake.deps())
     assert not any(d.startswith('swap:') for d in fake.done)
+    assert fake.done[-1] == f'resume:[{PAUSED}]'
     assert not state_file.exists()
 
 

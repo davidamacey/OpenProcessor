@@ -68,4 +68,5 @@ def test_the_file_schema_names_the_state_and_the_journal() -> None:
         'before_db',
         'updated_at',
         'error',
+        'paused_jobs',
     }

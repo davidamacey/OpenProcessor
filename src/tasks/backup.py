@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+
 from src.config.database import DatabaseSettings
 from src.core.logging import get_logger
 from src.domain.maintenance import BACKUP_MAINTENANCE_TICK
@@ -34,9 +36,14 @@ a killed executor carries on from its journal when the stall tick sends it again
     ignore_result=True,
 )
 def swap_databases(run_id: str) -> None:
-    """``op.backup.swap``: carry the restore the maintenance file names to its end. ``run_id`` names the restore for
-    the logs; the journal is the truth, so a second delivery answers ``busy`` or finds nothing to do."""
-    outcome = swap.run(swap.swap_deps(DatabaseSettings.from_env()))
+    """``op.backup.swap``: carry the restore the maintenance file names to its end. The journal is the truth, so a
+    second delivery answers ``busy`` or finds nothing to do. With no journal, the stall tick sent ``run_id`` because
+    that restore's prepare died: it is taken back here, where the superuser's password is."""
+    settings = DatabaseSettings.from_env()
+    remove = functools.partial(restore.remove_dead_prepare, settings, run_id)
+    if restore.take_back_dead_prepare(run_id, remove):
+        return
+    outcome = swap.run(swap.swap_deps(settings))
     logger.info('restore_executor_ended', run_id=run_id, outcome=outcome)
 
 

@@ -64,6 +64,7 @@ class World:
     renames: list[tuple[str, str]] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)
     rollbacks: list[str | None] = field(default_factory=list)
+    resumed: list[tuple[list[Any], bool]] = field(default_factory=list)
     kept: list[KeptFacts] = field(default_factory=list)
     fail: dict[str, int] = field(default_factory=dict)
     sessions_stay: bool = False
@@ -162,6 +163,10 @@ class FakeCluster:
         return 1000 if name == LIVE else 2000
 
 
+def writer_held() -> bool:
+    return maintenance_state.load(maintenance_state.state_path()) is not None
+
+
 def _deps(world: World) -> swap.SwapDeps:
     def stop_work() -> int:
         world.tick('stop_work')
@@ -180,6 +185,9 @@ def _deps(world: World) -> swap.SwapDeps:
         world.rollbacks.append(code)
         world.tick('record_rollback')
 
+    def resume(paused: Any) -> None:
+        world.resumed.append((list(paused), writer_held()))
+
     return swap.SwapDeps(
         live=LIVE,
         cluster=FakeCluster(world),
@@ -189,6 +197,7 @@ def _deps(world: World) -> swap.SwapDeps:
         restore_files=step('files'),
         start_health=step('health'),
         record_rollback=record,
+        resume=resume,
         sleep=world.sleep,
         clock=lambda: world.clock,
     )
@@ -226,7 +235,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     return w
 
 
-def _prepared(state_file: Path) -> RestoreJournal:
+def _prepared(state_file: Path, **more: Any) -> RestoreJournal:
     journal = RestoreJournal(
         run_id=RUN_ID,
         target_id=TARGET_ID,
@@ -235,6 +244,7 @@ def _prepared(state_file: Path) -> RestoreJournal:
         restore_db=RESTORE,
         before_db=BEFORE,
         updated_at='2026-12-01T03:00:00+00:00',
+        **more,
     )
     writer.enter('read_only', 'restore', RUN_ID, journal=journal)
     return journal
@@ -407,6 +417,15 @@ def test_a_job_still_running_stops_the_restore_with_its_code_and_swaps_nothing(
     assert world.calls.get('allow', 0) == 0
     assert world.slept >= policy.DRAIN_S + policy.QUIESCE_S
     assert not state_file.exists()
+
+
+def test_a_swap_that_rolls_back_resumes_what_the_drain_paused_after_maintenance_ends(
+    world: World, state_file: Path
+) -> None:
+    _prepared(state_file, paused_jobs=[('a-job', None)])
+    world.running = 1
+    assert swap.run(_deps(world)) == 'rolled_back'
+    assert world.resumed == [([('a-job', None)], False)]
 
 
 def test_a_long_wait_rewrites_the_journal_so_the_stall_tick_does_not_send_a_second_executor(

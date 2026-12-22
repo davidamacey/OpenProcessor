@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 LIBRARY = 'library'
 
@@ -113,27 +114,42 @@ def _key(row: Any, prefix: str) -> tallies.TimelineKey:
     return tallies.timeline_key(*(getattr(row, f'{prefix}{c}') for c in _KEY_COLUMNS))
 
 
-async def _insert_timeline(
-    session: AsyncSession, project: uuid.UUID, deltas: Iterable[tallies.Delta]
-) -> int:
-    """The deltas summed per (month, visibility), zeros dropped, in one ``INSERT ... unnest``."""
+def _timeline_params(project: uuid.UUID, deltas: Iterable[tallies.Delta]) -> dict[str, Any] | None:
+    """The deltas summed per (month, visibility), zeros dropped, as the values of one ``INSERT ... unnest``
+    (``None``: nothing to write)."""
     summed: Counter[tuple[int, tuple[tuple[str, Any], ...]]] = Counter()
     for d in deltas:
         summed[d.kind, d.key] += d.n
     rows = [(kind, dict(key), n) for (kind, key), n in sorted(summed.items()) if n]
     if not rows:
+        return None
+    return {
+        'p': project,
+        'kind': [kind for kind, _key, _n in rows],
+        'bucket': [key['bucket'] for _kind, key, _n in rows],
+        'vis': [key['vis'] for _kind, key, _n in rows],
+        'n': [n for _kind, _key, n in rows],
+    }
+
+
+async def _insert_timeline(
+    session: AsyncSession, project: uuid.UUID, deltas: Iterable[tallies.Delta]
+) -> int:
+    """Write the deltas; the rows written."""
+    params = _timeline_params(project, deltas)
+    if params is None:
         return 0
-    await session.execute(
-        _INSERT_TIMELINE,
-        {
-            'p': project,
-            'kind': [kind for kind, _key, _n in rows],
-            'bucket': [key['bucket'] for _kind, key, _n in rows],
-            'vis': [key['vis'] for _kind, key, _n in rows],
-            'n': [n for _kind, _key, n in rows],
-        },
-    )
-    return len(rows)
+    await session.execute(_INSERT_TIMELINE, params)
+    return len(params['n'])
+
+
+def insert_timeline_sync(
+    session: Session, project: uuid.UUID, deltas: Iterable[tallies.Delta]
+) -> None:
+    """The same deltas in a blocking session: the restore's carry of photo marks (``restore_visibility``)."""
+    params = _timeline_params(project, deltas)
+    if params is not None:
+        session.execute(_INSERT_TIMELINE, params)
 
 
 async def _inputs(
