@@ -86,8 +86,7 @@ final class PathWatch: NetworkWatch {
 /// Where an upload's outcome is recorded: the core in the app, which decides what each answer means.
 protocol UploadLedger: Sendable {
   func started(_ key: ResourceKey) throws
-  func answered(_ key: ResourceKey, status: UInt16, headers: [HttpHeader], body: Data, now: Int64) throws
-    -> UploadAnswer
+  func answered(_ sent: SentFile, reply: ServerReply, now: Int64) throws -> UploadAnswer
   /// The connection broke before an answer; returns when it may be tried again.
   func failed(_ key: ResourceKey, now: Int64, error: String) throws -> Int64
 }
@@ -100,11 +99,9 @@ struct CoreLedger: UploadLedger {
     try backup.uploadStarted(localRef: key.localRef, kind: key.kind)
   }
 
-  func answered(_ key: ResourceKey, status: UInt16, headers: [HttpHeader], body: Data, now: Int64) throws
-    -> UploadAnswer
-  {
+  func answered(_ sent: SentFile, reply: ServerReply, now: Int64) throws -> UploadAnswer {
     try backup.uploadAnswered(
-      localRef: key.localRef, kind: key.kind, status: status, headers: headers, body: body, now: now)
+      localRef: sent.key.localRef, kind: sent.key.kind, sha256: sent.sha256, reply: reply, now: now)
   }
 
   func failed(_ key: ResourceKey, now: Int64, error: String) throws -> Int64 {
@@ -193,7 +190,7 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     connect()
     guard let session = session.withLock({ $0 }) else { return [] }
     let tasks = await session.allTasks
-    return Set(tasks.compactMap { Self.key(of: $0.taskDescription) })
+    return Set(tasks.compactMap { Self.sent(by: $0.taskDescription)?.key })
   }
 
   /// Pause backup: every task of the session is cancelled. `URLSessionTask.cancel()` ends a task with
@@ -211,15 +208,11 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     guard let session = session.withLock({ $0 }), let url = URL(string: request.url) else {
       throw ExportFailure.failed
     }
-    let resume = exporter.resumeFile(for: key)
-    var resumed: URLSessionUploadTask?
-    if let data = try? Data(contentsOf: resume) {
-      resumed = session.uploadTask(withResumeData: data)
-      try? FileManager.default.removeItem(at: resume)
-    }
+    let sent = SentFile(key: key, sha256: request.sha256)
     let task =
-      resumed ?? session.uploadTask(with: Self.urlRequest(url, request, policy), fromFile: exporter.file(for: key))
-    task.taskDescription = Self.description(of: key)
+      exporter.takeResume(of: sent).map { session.uploadTask(withResumeData: $0) }
+      ?? session.uploadTask(with: Self.urlRequest(url, request, policy), fromFile: exporter.file(for: key))
+    task.taskDescription = Self.description(of: sent)
     try ledger.started(key)
     task.resume()
   }
@@ -241,13 +234,17 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
 
   // MARK: Task descriptions
 
-  static func description(of key: ResourceKey) -> String { key.kind.word + " " + key.localRef }
+  static func description(of sent: SentFile) -> String {
+    [sent.key.kind.word, sent.key.localRef, sent.sha256].joined(separator: " ")
+  }
 
-  static func key(of description: String?) -> ResourceKey? {
-    guard let parts = description?.split(separator: " "), parts.count == 2,
+  /// The file a task sends. A task that 0.7.0 handed over names no SHA-256 and reads as none: its answer is ignored and
+  /// the core sends the file again, which the server knows by then.
+  static func sent(by description: String?) -> SentFile? {
+    guard let parts = description?.split(separator: " "), parts.count == 3,
       let kind = ResourceKind(word: String(parts[0]))
     else { return nil }
-    return ResourceKey(localRef: String(parts[1]), kind: kind)
+    return SentFile(key: ResourceKey(localRef: String(parts[1]), kind: kind), sha256: String(parts[2]))
   }
 
   // MARK: Delegate
@@ -302,7 +299,8 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
   /// `onEnded` hears how each one ended, so the status card counts them while the app is awake.
   func finished(task: Int, description: String?, response: HTTPURLResponse?, error: (any Error)?) {
     let body = bodies.withLock { $0.removeValue(forKey: task) } ?? Data()
-    guard let key = Self.key(of: description) else { return }
+    guard let sent = Self.sent(by: description) else { return }
+    let key = sent.key
     if (error as? URLError)?.code == .cancelled {
       onEnded(key, .cancelled)
       return
@@ -310,20 +308,27 @@ final class UploadSession: NSObject, Uploader, URLSessionDataDelegate {
     let now = Int64(clock().timeIntervalSince1970)
     if error == nil, let response {
       let headers = response.allHeaderFields.map { HttpHeader(name: "\($0.key)", value: "\($0.value)") }
-      let status = UInt16(clamping: response.statusCode)
-      if case .accepted? = try? ledger.answered(key, status: status, headers: headers, body: body, now: now) {
-        onEnded(key, .accepted)
-      } else {
-        onEnded(key, .failed)
-      }
+      let reply = ServerReply(status: UInt16(clamping: response.statusCode), headers: headers, body: body)
+      onEnded(key, UploadEnd(try? ledger.answered(sent, reply: reply, now: now)))
       exporter.remove(key)
       return
     }
     if let resume = (error as? URLError)?.uploadTaskResumeData {
-      try? resume.write(to: exporter.resumeFile(for: key), options: [.atomic])
+      exporter.keepResume(resume, of: sent)
     }
     _ = try? ledger.failed(key, now: now, error: error?.localizedDescription ?? "no answer")
     onEnded(key, .failed)
+  }
+}
+
+extension UploadEnd {
+  /// What the core made of the answer; `nil` when it could not record it.
+  init(_ answer: UploadAnswer?) {
+    switch answer {
+    case .accepted: self = .accepted
+    case .outdated: self = .cancelled
+    case .refused, .retry, nil: self = .failed
+    }
   }
 }
 
@@ -361,13 +366,13 @@ struct StubUploader: Uploader {
     Task {
       if hold > 0 { try? await Task.sleep(nanoseconds: UInt64(hold * 1_000_000_000)) }
       let now = Int64(Date().timeIntervalSince1970)
-      let answer =
+      let reply =
         refusing
-        ? try? ledger.answered(key, status: 409, headers: [], body: Self.refusal, now: now)
-        : try? ledger.answered(
-          key, status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data(), now: now)
+        ? ServerReply(status: 409, headers: [], body: Self.refusal)
+        : ServerReply(status: 201, headers: [HttpHeader(name: "OP-Result", value: "accepted")], body: Data())
+      let answer = try? ledger.answered(SentFile(key: key, sha256: request.sha256), reply: reply, now: now)
       exporter.remove(key)
-      if case .accepted? = answer { onEnded(key, .accepted) } else { onEnded(key, .failed) }
+      onEnded(key, UploadEnd(answer))
     }
   }
 }
