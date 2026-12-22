@@ -169,15 +169,11 @@ class Repo:
 
     @staticmethod
     def photo_pages(db: Library) -> list[Any]:
-        return [[dict(p) for p in db.photos.values()]]
+        return [[dict(p) for p in sorted(db.photos.values(), key=lambda p: p['photo_key'])]]
 
     @staticmethod
     def photos_named(db: Library, _projects: Any, images: Any) -> list[Any]:
         return [dict(p) for i, p in db.photos.items() if i in set(images)]
-
-    @staticmethod
-    def max_photo_key(db: Library) -> int:
-        return max(db.photo_keys(), default=0)
 
     @staticmethod
     def set_state(db: Library, rows: Any) -> None:
@@ -454,7 +450,7 @@ def test_the_undo_keeps_what_was_added_after_the_dump_and_keeps_back_what_was_er
 
     record = _carry(monkeypatch, live, copy).record
 
-    assert record[visibility.COPY_PHOTO_KEY_MAX] == [6]
+    assert record[visibility.PHOTOS_ADDED] == [[8, 8]]
     del copy.photos[D]  # erased after the restore
     carried = _carry(monkeypatch, copy, live, record)
 
@@ -468,16 +464,31 @@ def test_the_undo_keeps_what_was_added_after_the_dump_and_keeps_back_what_was_er
 def test_the_record_of_the_photos_added_after_the_dump_does_not_grow_with_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """It is kept in the restore's own row, which every list of backup runs reads."""
+    """It is kept in the restore's own row, which every list of backup runs reads: runs of keys, not photos."""
     live, copy = _pair()
+    live.photo(uuid.UUID(int=99), 0)
     for n in range(20):
         live.photo(uuid.UUID(int=100 + n), 8 + n)
 
     record = _carry(monkeypatch, live, copy).record
 
-    assert {name: len(v) for name, v in record.items() if name != visibility.ALBUM_MEMBERS} == {
-        visibility.COPY_PHOTO_KEY_MAX: 1
-    }
+    assert record[visibility.PHOTOS_ADDED] == [[0, 0], [8, 27]]
+
+
+def test_the_undo_leaves_a_photo_the_dump_missed_although_its_key_is_low(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A photo added while the dump ran can hold a key below the copy's highest, here the one of ``F``."""
+    live, copy = _pair()
+    missed = uuid.UUID(int=16)
+    live.photo(missed, 6)
+
+    record = _carry(monkeypatch, live, copy).record
+    carried = _carry(monkeypatch, copy, live, record)
+
+    assert carried.kept_in_trash == 0
+    assert live.photos[missed]['trashed_at'] is None
+    assert not live.photos[missed]['hidden']
 
 
 def test_a_library_the_current_database_no_longer_holds_keeps_its_photos(
@@ -590,10 +601,7 @@ def test_a_photo_taken_out_of_a_shared_album_stays_out_and_the_undo_keeps_the_la
         for c in copy.claims
         if c['kind'] == 'member_removed'
     ] == [(2, 7)]
-    assert record == {
-        visibility.ALBUM_MEMBERS: [[str(ALBUM), str(E)]],
-        visibility.COPY_PHOTO_KEY_MAX: [6],
-    }
+    assert record == {visibility.ALBUM_MEMBERS: [[str(ALBUM), str(E)]]}
 
     copy.members = {(ALBUM, F)}  # A taken out after the restore
     _carry(monkeypatch, copy, live, record)
