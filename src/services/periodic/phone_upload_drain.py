@@ -7,6 +7,10 @@ failed or ran out of queue wait (the reaper's rule); and rows left ``processing`
 (advisory lock ``PHONE_UPLOAD_DRAIN``), when a row is due or ``processing`` and no drain is live, it starts one; a start
 that meets a live drain answers ``job_busy`` and is nothing. The worst wait after the rare race is the tick's own minute.
 
+It also queues the photos the server gave up on (``processing_failed``) again once a day, each to run alone: the bytes
+are here and the phone does not send them a second time, so a photo that failed for a fault since fixed is stored
+without anyone asking.
+
 It also deletes the ``failed`` rows of no device that nothing has touched for :data:`FAILED_KEPT_DAYS` days: a forgotten
 phone's refusals are shown to no one (``devices.forget_device`` deletes its own at once).
 """
@@ -32,17 +36,21 @@ from src.services.periodic.runner import (
 KIND: Final = 'phone_upload_process'
 TASK: Final = 'op.periodic.phone_upload_drain'
 FAILED_KEPT_DAYS: Final = 30
+RETRY_GIVEN_UP_DAYS: Final = 1
 
 
 async def tick(*, now: float | None = None) -> TickReport:
     at = time.time() if now is None else now
     slot = int(at // DRAIN_TICK_S)
-    stale = dt.datetime.fromtimestamp(at, dt.UTC) - dt.timedelta(days=FAILED_KEPT_DAYS)
+    today = dt.datetime.fromtimestamp(at, dt.UTC)
+    stale = today - dt.timedelta(days=FAILED_KEPT_DAYS)
+    given_up = today - dt.timedelta(days=RETRY_GIVEN_UP_DAYS)
 
     async def one(project: TickProject) -> None:
         if project.record.kind != phone_sync.LIBRARY:
             return
         async with async_session_factory()() as session, project_tx(session, project.id):
+            await uploads.retry_given_up(session, project.id, given_up)
             wanted = await uploads.has_open(session, project.id)
             await uploads.delete_failed_orphans(session, project.id, stale)
         if wanted:
@@ -51,4 +59,4 @@ async def tick(*, now: float | None = None) -> TickReport:
     return await for_each_project(PHONE_UPLOAD_DRAIN, one, task=TASK)
 
 
-__all__ = ['FAILED_KEPT_DAYS', 'KIND', 'TASK', 'tick']
+__all__ = ['FAILED_KEPT_DAYS', 'KIND', 'RETRY_GIVEN_UP_DAYS', 'TASK', 'tick']

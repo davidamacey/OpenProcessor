@@ -310,5 +310,7 @@ def test_every_writer_of_whole_photo_text_starts_the_plate_pass() -> None:
         'src/services/curation/ingest_index.py',
         'src/services/curation/reprocess_analysis.py',
     ]
-    for ending in ('src/tasks/jobs_c.py', 'src/tasks/jobs_a.py'):
+    for ending in ('src/services/library/after_photo_run.py', 'src/tasks/jobs_a.py'):
         assert 'plate_job' in (ROOT / ending).read_text(), ending
+    for run in ('src/tasks/jobs_c.py', 'src/services/phone/upload_process.py'):
+        assert 'after_photo_run.start_follow_ups(' in (ROOT / run).read_text(), run

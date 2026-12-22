@@ -48,7 +48,7 @@ pub struct InputSpec {
 }
 
 impl InputSpec {
-    /// Triton datatype of every input the engine sends.
+    /// KServe v2 datatype of every input the engine sends.
     pub const DATATYPE: &'static str = "UINT8";
 
     /// Its bytes (uint8, so the element count).

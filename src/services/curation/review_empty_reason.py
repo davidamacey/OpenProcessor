@@ -48,10 +48,11 @@ async def compute_empty_reason(
       proposals";
     - otherwise -> "no items match".
     """
-    if getattr(filters, 'min_mistakenness', None) is not None and not await has_item_scores(
-        session, project_id, 'mistakenness'
-    ):
-        return 'item scores never computed'
+    if getattr(filters, 'min_mistakenness', None) is not None:
+        async with project_tx(session, project_id):
+            scored = await has_item_scores(session, project_id, 'mistakenness')
+        if not scored:
+            return 'item scores never computed'
     if tab == 'new_class_proposals':
         return 'no unclassified proposals'
     return 'no items match'

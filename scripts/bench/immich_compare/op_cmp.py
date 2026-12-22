@@ -63,7 +63,7 @@ PROCESSING_STAGES = (
 ENGINE_SERIES = (
     'op_frame_engine_stage_seconds_total', 'op_frame_engine_stage_observations_total',
     'op_frame_engine_plan_photos_total', 'op_frame_engine_plan_seconds_total',
-    'op_frame_engine_images_total', 'op_frame_engine_triton_call_errors_total',
+    'op_frame_engine_images_total', 'op_frame_engine_model_call_errors_total',
     'op_frame_engine_model_compute_seconds_total', 'op_frame_engine_model_queue_seconds_total',
     'op_frame_engine_model_exec_count_total',
 )  # fmt: skip

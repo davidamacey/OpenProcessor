@@ -411,7 +411,7 @@ impl<D: Device> PhotoCalls<D> {
                     }
                 };
                 self.metrics
-                    .triton_errors
+                    .model_call_errors
                     .get_or_create(&ByModelCall {
                         model: model.clone(),
                         code,

@@ -1,11 +1,11 @@
-//! The reader of `models/<name>/config.pbtxt` (plan 6.4): Triton's own text format, parsed against
+//! The reader of `models/<name>/config.pbtxt` (plan 6.4): protobuf text format, parsed against
 //! the vendored `model_config.proto` with `prost-reflect`, then held to the subset the engine
 //! serves.
 //!
 //! * **Parse.** [`DynamicMessage::parse_text_format`] (prost-reflect 0.16.5, feature
 //!   `text-format`) reads the file against the descriptor `build.rs` embeds from
 //!   `gpu_frame/proto/model_config.proto`, the same proto the KServe messages come from, so the
-//!   file and the `ModelConfig` call are one schema (Triton tag r26.11).
+//!   file and the `ModelConfig` call are one schema (upstream tag r26.11).
 //! * **Subset.** Every field the file *sets* is looked up in the subset table; one outside it refuses
 //!   the model, naming the field's path. A field left at its default is not set (proto3) and costs
 //!   nothing. What the subset leaves out is what the native runtime does not build (sequence and
@@ -32,7 +32,7 @@ use crate::wire::contract::{Tensor, TensorModel};
 static DESCRIPTORS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/inference.fds"));
 
 /// Items each class of a model's queue may hold when its config names no `max_queue_size`.
-/// Triton's default is an unbounded queue; every queue here is bounded.
+/// The proto's default is an unbounded queue; every queue here is bounded.
 pub const DEFAULT_MAX_QUEUE_SIZE: usize = 4096;
 
 /// One node of the accepted subset: a field taken whole, or a message whose own fields are listed.
@@ -155,7 +155,7 @@ pub fn parse(text: &str) -> Result<ServingConfig, ConfigError> {
     Ok(config)
 }
 
-/// Triton's configs write a list of messages as `input [ { ... } ]`, with no colon. The text
+/// The shipped configs write a list of messages as `input [ { ... } ]`, with no colon. The text
 /// format allows that (the colon is optional before a message list,
 /// <https://protobuf.dev/reference/protobuf/textformat-spec/>) but prost-reflect 0.16.5 asks for
 /// `:`, `{` or `<` after a field name. This puts the colon in where a `[` follows a field name,
@@ -354,7 +354,7 @@ impl ServingConfig {
     /// The model as the tensor front tables it (`tensor_models` of the contract): its name, batch
     /// limit and tensors, each datatype as KServe names it and each shape without the batch
     /// dimension. `scripts/codegen/frame_engine_contract.py` writes the contract's table from the
-    /// same files with Triton's own `ModelConfig`, so a shipped model gets the same answer here.
+    /// same files with the client package's `ModelConfig`, so a shipped model gets the same answer here.
     ///
     /// # Errors
     ///

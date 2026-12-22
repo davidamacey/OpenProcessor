@@ -17,7 +17,7 @@ from src.db.repos.face_regions import FaceRow, PhotoRow
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.face_regions import REFUSED_SIZE_WORDS
 from src.services.library.metadata import face_regions
-from tests._fake_args import fake_job_context, fake_session
+from tests._fake_args import fake_session
 
 
 PROJECT = uuid.UUID('6f1d0c1e-2b0a-4c53-9a53-0d5f4b7c9e11')
@@ -185,10 +185,9 @@ async def test_the_route_refuses_while_the_setting_is_off(setting: dict[str, boo
 async def test_a_library_photo_run_starts_the_region_job_with_no_route_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.services.library import stack_chain
+    from src.services.library import after_photo_run, stack_chain
     from src.services.library.metadata import chain as metadata_chain, motion_photos
     from src.services.library.people import chain as people_chain
-    from src.tasks import jobs_c
 
     async def nothing(*_a: Any) -> bool:
         return False
@@ -203,9 +202,7 @@ async def test_a_library_photo_run_starts_the_region_job_with_no_route_call(
         monkeypatch.setattr(chain, 'start_after_run', nothing)
     monkeypatch.setattr(face_regions, 'start_after_run', record)
     run = uuid.uuid4()
-    await jobs_c._start_after_library_run(
-        fake_job_context(SimpleNamespace(project_id=PROJECT, job_id=run))
-    )
+    await after_photo_run.start_follow_ups(PROJECT, run)
     assert started == [(PROJECT, run)]
 
 

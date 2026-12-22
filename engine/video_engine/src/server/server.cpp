@@ -9,8 +9,8 @@ namespace op::video_engine {
 namespace {
 
 // Keepalive per https://grpc.io/docs/guides/keepalive/ : the server pings idle connections so a
-// vanished client is noticed and its call ends; it accepts client pings 20 s apart (the same
-// setting the Triton service of this stack uses), also with no call in flight.
+// vanished client is noticed and its call ends; it accepts client pings 20 s apart,
+// also with no call in flight.
 constexpr int kKeepaliveTimeMs = 30'000;
 constexpr int kKeepaliveTimeoutMs = 10'000;
 constexpr int kMinClientPingIntervalMs = 20'000;

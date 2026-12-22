@@ -1,5 +1,5 @@
-//! The BYTES codec against bytes Triton's own `serialize_byte_tensor` produced
-//! (`scripts/codegen/frame_engine_bytes_goldens.py`).
+//! The BYTES codec against bytes `serialize_byte_tensor` of the Python package `tritonclient`
+//! produced (`goldens/bytes_codec.json`).
 
 use op_engine_client::codec::{pack_bytes, unpack_bytes};
 use serde::Deserialize;
@@ -44,7 +44,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn packing_each_element_gives_the_bytes_triton_serialises() {
+fn packing_each_element_gives_the_bytes_the_python_client_serialises() {
     for case in goldens().small {
         let packed: Vec<u8> = case
             .elements_hex
@@ -56,7 +56,7 @@ fn packing_each_element_gives_the_bytes_triton_serialises() {
 }
 
 #[test]
-fn unpacking_triton_bytes_gives_the_elements_back() {
+fn unpacking_the_python_clients_bytes_gives_the_elements_back() {
     for case in goldens().small {
         let raw = unhex(&case.packed_hex);
         let items = unpack_bytes(&raw).expect("a whole tensor");
@@ -66,7 +66,7 @@ fn unpacking_triton_bytes_gives_the_elements_back() {
 }
 
 #[test]
-fn long_elements_pack_to_the_bytes_triton_serialises() {
+fn long_elements_pack_to_the_bytes_the_python_client_serialises() {
     for case in goldens().long {
         let packed = pack_bytes(&vec![case.byte; case.times]);
         assert_eq!(packed.len(), case.packed_len, "{}", case.id);

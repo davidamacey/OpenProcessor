@@ -9,7 +9,7 @@ against a served model in :mod:`incumbent_compare`.
 
 Nothing domain-specific is hardcoded. Everything that varies per deployment --
 dataset location, class subset, hyperparameters, augmentation, which classes
-are orientation-sensitive, which Triton model to compare against -- arrives
+are orientation-sensitive, which served model to compare against -- arrives
 through the run's spec or the ``OP_*`` environment (see ``env.template``).
 """
 

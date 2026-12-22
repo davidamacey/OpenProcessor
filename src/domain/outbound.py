@@ -243,6 +243,9 @@ INTERNAL: Final[tuple[InternalCall, ...]] = (
     InternalCall('src.services.curation.bulk_ingest.sender', 'this API itself, by its own address'),
     InternalCall('src.services.detection.segmenter_health', f'the segmenter: {_COMPOSE}'),
     InternalCall(
+        'src.services.models.server_status', f"the frame engine's metrics port: {_COMPOSE}"
+    ),
+    InternalCall(
         'src.services.models.precision_accuracy',
         f"the frame engine's metrics port: {_COMPOSE}",
     ),

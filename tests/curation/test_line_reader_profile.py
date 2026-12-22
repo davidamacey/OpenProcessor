@@ -213,7 +213,7 @@ async def test_a_line_reader_profile_needs_no_detector_or_recogniser() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_line_reader_that_is_loading_blocks_activation() -> None:
-    report = await _validate(_index((READER, 'LOADING')), for_activation=True)
+async def test_a_line_reader_whose_load_failed_blocks_activation() -> None:
+    report = await _validate(_index((READER, 'UNAVAILABLE')), for_activation=True)
     errors = [e for e in report.errors if e.code == 'ocr_model_not_ready']
     assert [e.field for e in errors] == ['text_line_reader_model']

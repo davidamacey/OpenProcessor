@@ -44,7 +44,7 @@ RUN apt-get update \
 # context, so it reads the name as an unknown stage).
 # hadolint ignore=DL3022
 COPY --from=engine_src . /src
-# The image's PATH finds Triton's protoc first; the Ubuntu one matches libprotobuf-dev 3.21.12.
+# The image's PATH finds the base image's own protoc first; the Ubuntu one matches libprotobuf-dev 3.21.12.
 # libnvbufsurface needs libcuda.so.1 at link time and a build has no driver: ld finds CUDA's stub under
 # that name in a throwaway folder (-rpath-link is link-time only; the stub never reaches the binary).
 RUN mkdir /tmp/cuda-link-stub \
@@ -83,7 +83,7 @@ FROM ${DS_BASE} AS runtime
 # of the -dev chain would also pull GStreamer runtime libraries); the samples/ tree (NVIDIA demo
 # .onnx models; the engine's configs are copied from engine/video_engine/configs, none read samples/);
 # Nsight Systems CLI (a profiler with a Go binary carrying a stdlib CVE); the Python packages of the
-# base's Triton tooling the C++ engine never imports (fastapi and starlette, virtualenv with its
+# base's model-server tooling the C++ engine never imports (fastapi and starlette, virtualenv with its
 # python-discovery and filelock, setuptools with its vendored wheel and jaraco.context); apt and its
 # libraries upgraded to the fixed noble-updates build; and fixed anyio and certifi.
 # Cache key for the package upgrade below: build_and_publish.sh passes a new value per day (or

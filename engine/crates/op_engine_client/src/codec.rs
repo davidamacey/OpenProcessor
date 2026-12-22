@@ -1,7 +1,7 @@
 //! The BYTES tensor of KServe v2 as `raw_input_contents` and `raw_output_contents` carry it: each
 //! element is its length as 4 bytes little-endian, then its bytes
 //! (<https://kserve.github.io/website/latest/modelserving/data_plane/binary_tensor_data_extension/>;
-//! Triton's `serialize_byte_tensor` writes the same bytes).
+//! `serialize_byte_tensor` of the Python package `tritonclient` writes the same bytes).
 //!
 //! Written against the protocol, not shared with the engine's own decoder, so a defect in one
 //! cannot hide in the other (plan 17 N0, plan 18 Q5).

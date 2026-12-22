@@ -1,4 +1,4 @@
-//! The series of the in-process models (plan section 6.5; Triton's names are not imitated), and
+//! The series of the in-process models (plan section 6.5), and
 //! the two hooks that feed them: [`Metered`] wraps a family's builder so every batch it runs is
 //! counted and timed whatever the family, and [`ModelEvents`] counts loads and unloads from the
 //! registry's own events. The card gauges are set by [`super::InProcess::sample`].
@@ -81,7 +81,7 @@ pub struct ModelMetrics {
     pub inference_count: Family<ByModel, Counter>,
     /// Batches run (`op_frame_engine_model_exec_count`).
     pub exec_count: Family<ByModel, Counter>,
-    /// Rows of each batch run: the analogue of Triton's per-batch-size statistics
+    /// Rows of each batch run
     /// (`op_frame_engine_model_batch_rows`). Its count is the batches run and its sum the rows, so
     /// sum over count is the mean rows per batch; a call of several images is several rows.
     pub batch_rows: Family<ByModel, Histogram, fn() -> Histogram>,

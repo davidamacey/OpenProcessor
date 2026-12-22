@@ -62,7 +62,7 @@ pub struct Contract {
     pub tensor_request_rules: Vec<RequestRule>,
 }
 
-/// A model served as one tensor call: Triton's configuration of it, as the contract tables it.
+/// A model served as one tensor call: its configuration, as the contract tables it.
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 pub struct TensorModel {
     /// The model's name in requests.

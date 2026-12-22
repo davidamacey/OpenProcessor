@@ -242,7 +242,7 @@ The answer vocabulary becomes a tuple in `src/domain/phone_words.py`:
 |---|---|---|
 | `processing_backlog` | 503 + `Retry-After` | "The server is still processing earlier photos. The phone will send this one shortly." |
 | `upload_original_not_stored` | 409 | "This part belongs to a photo the server could not store, so it was not kept." |
-| `processing_failed` (stored on a row, served in verify and on the Phones page) | n/a | "The server could not process this file. It is safe on the server and will be tried again when it is sent again." |
+| `processing_failed` (stored on a row, served in verify and on the Phones page) | n/a | "The server could not process this file. It is safe on the server, which tries it again every day." |
 
 `Retry-After` for `processing_backlog`: `PROCESSING_BACKLOG_RETRY_S = 60` (**NEW**, `upload_refusal.py`).
 The existing 503 path adds the header for every 503; make the value come from the code
@@ -540,7 +540,7 @@ The outcome per row, from `IngestResult`:
 | `failed`, `keep_failed` (`ERROR_KIND_KEEP_FAILED`; not expected, the file is kept) | transient (`busy` pause) |
 | `failed`, any other kind (`decode_failed`, `unsupported_type`, `undecodable_picture`, `detector_infer`, `bulk_index`, …) | `failed`, `format_undetected`, `UPLOAD_UNREADABLE_WORDS` or `…_VIDEO_WORDS` |
 | `ingest_kept_files` raises `EngineUnavailableError` after the model wait | all rows of the call `defer` (engine note) |
-| an unexpected exception | not caught: the job fails, the next drain's `reset_dead_claims` counts a crash, and 3 crashes give `processing_failed` |
+| an unexpected exception | not caught: the job fails, the next drain's `reset_dead_claims` counts a crash, and 3 crashes give `processing_failed`. A row that was in a crash is claimed alone, so its neighbours are stored; the drain tick queues a `processing_failed` row again once a day, for one claim |
 
 `close_batch(outcomes)`: one `project_tx`, all fenced on `job_id = ctx.job_id`, in this order:
 

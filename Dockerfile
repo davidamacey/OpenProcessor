@@ -800,8 +800,8 @@ USER appuser
 
 EXPOSE 8000
 
-# /live = process liveness only. /ready probes dependencies (Triton,
-# the database) and returns 503 while any is down -- gating the container's
+# /live = process liveness only. /ready probes dependencies (the frame
+# engine, the database) and returns 503 while any is down -- gating the container's
 # health on it would mark api unhealthy (and cascade via
 # depends_on: service_healthy) whenever a *downstream* dep degrades.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

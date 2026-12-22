@@ -41,7 +41,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   `triton_name_reserved_separator`, `triton_unreachable`, `triton_deadline_exceeded` and `triton_unavailable` are
   `served_name_invalid`, `served_name_reserved_separator`, `frame_engine_unreachable`,
   `frame_engine_deadline_exceeded` and `engine_unavailable`. The bake-off flag `--triton-model` is
-  `--served-model`. The upgrade renames the stored values (database revision `0108_served_names`).
+  `--served-model`. The engine metric `op_frame_engine_triton_call_errors_total` is
+  `op_frame_engine_model_call_errors_total`. The upgrade renames the stored values (database revision
+  `0110_served_names`).
 - The frame engine is the only model server. `/health` and `/ready` report it under `frame_engine` (was `triton`).
 - `models install` and `models repair` fetch hash-verified weight pairs (`model.safetensors` and `model.json`), and the
   `engines` group then builds the TensorRT engines the frame engine's settings need on its card (none with `--executor rust`);
@@ -154,6 +156,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A phone's backup no longer stops with "the server failed (500)".** The server read the library's settings for the phone outside the library's own database scope, which worked only while they were cached, so a backup could end with nothing sent, for example right after Change library. An empty review queue filtered by a mistakenness floor failed the same way.
+- **Photos sent by a phone are finished like photos from a folder.** The jobs that follow a folder run (the clip of a motion photo, videos and GPX files, people, similar photos, meanings, plates, the first statistics and health check) now also follow a phone's uploads; before, an Android motion photo had no clip until the nightly work found it.
+- **One photo the server cannot process no longer keeps the photos around it out of the library.** When a phone's upload batch failed three times, every photo in it was marked "could not process" and none was tried again. Each is now tried on its own, so the others are stored, and a photo the server gave up on is tried again every day; the phone keeps its copy and shows it as backed up once it is stored.
 - **Breaking: the GPU clustering overlay is gone.** `deploy/compose/docker-compose.gpu-clustering.yml`, `make
   cluster-gpu`, `make cluster-cpu` and `OP_CLUSTER_GPU_DEVICE` configured a GPU path the clustering code no longer
   has. The upgrade deletes the line from `.env`; a line left by hand is refused at start.

@@ -46,6 +46,7 @@ from src.clients.photo_path_errors import PhotoPathCallError, PhotoPathUnavailab
 from src.config.phone import PhoneSettings
 from src.config.project_context import current_project, current_project_id, current_project_key
 from src.core.db_session import DbSessionDep
+from src.db.session import project_tx
 from src.domain import phone_words as words
 from src.routers.curation import images, library_photos
 from src.routers.curation._api_error import api_error
@@ -201,7 +202,9 @@ async def get_phone_config(session: DbSessionDep, server: ServerSettingsDep) -> 
     request's `Host`), the size limits, the feed kinds and page size, the default cache cap and the
     served sentence of every refusal it may show, and the kinds of reading the library keeps (a kind the
     server would drop is one the app does not read)."""
-    kinds = await hints.kept_kinds(session, current_project_id())
+    project = current_project_id()
+    async with project_tx(session, project):
+        kinds = await hints.kept_kinds(session, project)
     return phone_config.phone_config(PhoneSettings.from_env(), server.phones, kinds)
 
 

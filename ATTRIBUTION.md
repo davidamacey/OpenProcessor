@@ -415,8 +415,8 @@ and played through `<hlsjs-video>`, which runs hls.js.
   https://caldav.readthedocs.io/). It is the alpha of release 3.7.0 that the project publishes without its `niquests`
   dependency, as its page on HTTP libraries (https://caldav.readthedocs.io/stable/http-libraries.html) describes for a virtual
   environment: the sync client then runs on `requests`, which is already pinned. Release 3.7.0 itself requires `niquests`,
-  which requires `urllib3-future`, and that package's `.pth` file overwrites `urllib3` for the whole deployment (the OpenSearch,
-  Triton and Docker clients use it); a test fails if either ever appears in the environment. Its other requirements are
+  which requires `urllib3-future`, and that package's `.pth` file overwrites `urllib3` for the whole deployment (the
+  `requests` and Docker clients use it); a test fails if either ever appears in the environment. Its other requirements are
   pinned too: `calendaring-config` 0.5.0, `dnspython` 2.9.2, `icalendar-searcher` 1.3.0, `lxml` 6.1.3.
 - **License:** `caldav` is offered as "GPL-3.0-or-later OR Apache-2.0"; this project takes it under Apache-2.0.
   `lxml` BSD-3-Clause; `dnspython` ISC; `icalendar-searcher` and `calendaring-config` are the same authors' packages,
@@ -863,7 +863,7 @@ The following repositories were used as **reference only** (no code directly cop
 
 - **URL:** https://github.com/triton-inference-server/server
 - **Documentation:** https://docs.nvidia.com/deeplearning/triton-inference-server/
-- **Usage:** Official Triton documentation and examples. `engine/crates/gpu_frame/proto/grpc_service.proto` and `model_config.proto` are Triton's (tag r26.11, from `triton-inference-server/common`), unchanged but for one header line naming the tag; the native frame engine generates its KServe server and its model-server client from them
+- **Usage:** Official Triton documentation and examples. `engine/crates/gpu_frame/proto/grpc_service.proto` and `model_config.proto` are Triton's (tag r26.11, from `triton-inference-server/common`), unchanged but for one header line naming the tag; the frame engine and its Rust clients generate their KServe v2 messages from them
 - **License:** BSD 3-Clause License
 
 ### 4. hiennguyen9874/triton-face-recognition
@@ -1051,7 +1051,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `google-auth` (Python) | 2.63.1 | Apache-2.0 | Google Calendar sign-in |
 | `google-auth-oauthlib` (Python) | 1.5.0 | Apache-2.0 | Google Calendar OAuth flow |
 | `gpxpy` (Python) | 1.6.2 | Apache-2.0 | GPS track files |
-| `grpcio` (Python) | 1.84.0 | Apache-2.0 | the Triton and video-engine gRPC clients |
+| `grpcio` (Python) | 1.84.0 | Apache-2.0 | the frame-engine and video-engine gRPC clients |
 | `httpcore` (Python) | 1.0.9 | BSD-3-Clause | transport under httpx |
 | `httpx` (Python) | 0.29.0 | BSD-3-Clause | HTTP client |
 | `huggingface-hub` (Python) | 2.5.0 | Apache-2.0 | model downloads when a model is chosen |
@@ -1060,7 +1060,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `lingua-language-detector` (Python) | 2.2.0 | Apache-2.0 | language of a search sentence |
 | `oauthlib` (Python) | 4.0.1 | BSD-3-Clause | OAuth flows of single sign-on and Google Calendar |
 | `prometheus-client` (Python) | 0.26.0 | Apache-2.0 AND BSD-2-Clause | metrics endpoint |
-| `protobuf` (Python) | 6.33.6 | BSD-3-Clause | the Triton and video-engine messages |
+| `protobuf` (Python) | 6.33.6 | BSD-3-Clause | the frame-engine and video-engine messages |
 | `psutil` (Python) | 7.2.2 | BSD-3-Clause | host memory and CPU readings for sizing |
 | `pydantic-core` (Python) | 2.50.5 | MIT | the validation and JSON serializer core of Pydantic, used by the wire serializer |
 | `pydantic-settings` (Python) | 2.16.3 | MIT | typed environment settings |
@@ -1077,7 +1077,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `tenacity` (Python) | 9.2.1 | Apache-2.0 | retries |
 | `tqdm` (Python) | 4.70.1 | MPL-2.0 AND MIT | progress bars of the command-line tools, used unmodified |
 | `transformers` (Python) | 5.25.0 | Apache-2.0 | tokenizers and model loading in the ML image |
-| `tritonclient` (Python) | 2.75.0 | BSD-3-Clause | the Triton client |
+| `tritonclient` (Python) | 2.75.0 | BSD-3-Clause | the KServe v2 gRPC client of the frame engine |
 | `tzlocal` (Python) | 5.4.5 | MIT | the host time zone |
 | `umap-learn` (Python) | 0.6.0 | BSD-3-Clause | 2-D embedding maps of the workspace |
 | `uvicorn` (Python) | 0.55.0 | BSD-3-Clause | the ASGI server |

@@ -27,8 +27,9 @@
 //! leases goes on the books until the model unloads ([`EvictingGovernor::adopt`], called by the
 //! registry), so the budget counts TensorRT's execution contexts and graphs too.
 //!
-//! Leases follow Triton's rate limiter model (`docs/user_guide/rate_limiter.md`): a request names what
-//! it needs, is granted a lease or refused, and gives the lease back when done.
+//! Leases follow a rate limiter's model
+//! (<https://github.com/triton-inference-server/server/blob/main/docs/user_guide/rate_limiter.md>): a request names what it needs,
+//! is granted a lease or refused, and gives the lease back when done.
 
 mod external;
 

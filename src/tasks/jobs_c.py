@@ -120,6 +120,7 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
     from src.services.curation.bulk_ingest.sender import url_sender
     from src.services.curation.bulk_ingest.source_scan import scan_source
     from src.services.curation.bulk_ingest.sources import load_source, source_queue
+    from src.services.library import after_photo_run
 
     with await bound_project(ctx):
         source = await load_source(str(ctx.params['source_id']))
@@ -168,43 +169,8 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
         finally:
             await sender.aclose()
         if not result['cancelled']:
-            await _start_after_library_run(ctx)
+            await after_photo_run.start_follow_ups(ctx.project_id, ctx.job_id)
     return JobResult(result, with_errors=ended_with_errors(result))
-
-
-async def _start_after_library_run(ctx: JobContext) -> None:
-    """The photo run of a library is done: its videos, GPX files and members are read next, a
-    library with faces and no full grouping run gets one, and a library with no stacks yet gets its
-    first near-duplicate build, a library that reads the names files gave faces applies them, and a
-    library with meanings on and photos waiting gets its meanings build, so a photo that arrived by day
-    reaches the albums and memories without the night's build, a library that reads plates gets its
-    plate pass, and a library with no statistics snapshot or health check yet gets the first of each. A start that fails does not fail the finished run: the ticks start the first two and the
-    meanings build again, and the next run end the third."""
-    from sqlalchemy.exc import SQLAlchemyError
-
-    from src.core.exceptions import RequestRejectedError
-    from src.services.library import first_reports, plate_job, stack_chain
-    from src.services.library.meanings import chain as meanings_chain
-    from src.services.library.metadata import chain as metadata_chain, face_regions, motion_photos
-    from src.services.library.people import chain as people_chain
-
-    assert ctx.project_id is not None  # a project-scoped kind
-    for name, start in (
-        ('library_metadata_scan', metadata_chain.start_after_run),
-        ('library_people_group', people_chain.start_after_run),
-        ('near_dup_score', stack_chain.start_after_run),
-        ('library_face_regions', face_regions.start_after_run),
-        ('library_motion_photos', motion_photos.start_after_run),
-        ('library_meanings_build', meanings_chain.start_after_run),
-        ('library_plates', plate_job.start_after_run),
-        ('library_first_reports', first_reports.start_after_run),
-    ):
-        try:
-            await start(ctx.project_id, ctx.job_id)
-        except (RequestRejectedError, SQLAlchemyError, OSError) as exc:
-            logger.warning(
-                'library_chain_not_started', job=name, run=str(ctx.job_id), error=str(exc)
-            )
 
 
 async def source_poll(ctx: JobContext) -> dict[str, Any]:

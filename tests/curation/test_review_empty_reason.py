@@ -26,7 +26,10 @@ def _session(*, scored: bool = False) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_compute_empty_reason_item_scores_never_computed() -> None:
+async def test_compute_empty_reason_item_scores_never_computed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _rail_reads(monkeypatch, probe=False, scored=False, missing=0)
     reason = await rer.compute_empty_reason(
         'to_label', SimpleNamespace(min_mistakenness=0.5), _session(scored=False), PROJECT
     )

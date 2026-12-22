@@ -33,7 +33,7 @@ const TRT_LIB_DIR: &str = "OP_FRAME_ENGINE_TRT_LIB_DIR";
 /// image's NVIDIA libraries (plan 09 section 7.2).
 pub const TRT_LIB_DIR_DEFAULT: &str = "/opt/nvidia/lib";
 
-/// The longest model name, as Triton's repository directories are named.
+/// The longest model name, which is also its directory's name in the repository.
 const MAX_NAME_LEN: usize = 128;
 
 /// The default of `OP_FRAME_ENGINE_YOLO_PRECISION`. `Auto` runs FP16 where the card has the
@@ -181,7 +181,7 @@ pub struct NativeSettings {
     /// lease also keeps it free on the card itself (`gpu_runtime::EvictingGovernor`).
     pub vram_reserve_mib: u32,
     /// `OP_FRAME_ENGINE_PRELOAD`: the models loaded before the engine serves, in this order, as
-    /// Triton's `--load-model` loads them in explicit mode. A model that is refused (unknown, no
+    /// an explicit `RepositoryModelLoad` of each would. A model that is refused (unknown, no
     /// of no family, over the ledger) refuses the start with the reason. Needs `MODEL_DIR`.
     pub preload: Vec<String>,
     /// `OP_FRAME_ENGINE_EXECUTOR` (`auto`, `rust` or `tensorrt`; default `auto`) and

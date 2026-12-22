@@ -1,4 +1,4 @@
-//! The per-model dynamic batcher on a manual clock (plan 6.2; Triton `batcher.md`).
+//! The per-model dynamic batcher on a manual clock (plan 6.2).
 
 #![expect(
     clippy::unwrap_used,

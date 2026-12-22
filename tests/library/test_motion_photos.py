@@ -27,7 +27,7 @@ from src.schemas.curation.library_video import PlaybackQuery, PlaybackRequest
 from src.services.library.metadata import motion_photos
 from src.services.library.video import lifecycle, motion_play, playback
 from src.services.library.video.files import media_type_of
-from tests._fake_args import fake_job_context, fake_sessionmaker
+from tests._fake_args import fake_sessionmaker
 
 
 KEEP = 'store/projects/7/derived/thumbs/' + 'a' * 32 + '/motion.mp4'
@@ -172,10 +172,9 @@ def test_the_job_kind_runs_one_at_a_time_on_the_library_queue_and_resumes() -> N
 async def test_a_library_photo_run_starts_the_motion_job_with_the_run_as_its_parent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.services.library import stack_chain
+    from src.services.library import after_photo_run, stack_chain
     from src.services.library.metadata import chain as metadata_chain, face_regions
     from src.services.library.people import chain as people_chain
-    from src.tasks import jobs_c
 
     async def nothing(*_a: Any) -> bool:
         return False
@@ -190,9 +189,7 @@ async def test_a_library_photo_run_starts_the_motion_job_with_the_run_as_its_par
         monkeypatch.setattr(chain, 'start_after_run', nothing)
     monkeypatch.setattr(motion_photos, 'start_after_run', record)
     project, run = uuid.uuid4(), uuid.uuid4()
-    await jobs_c._start_after_library_run(
-        fake_job_context(SimpleNamespace(project_id=project, job_id=run))
-    )
+    await after_photo_run.start_follow_ups(project, run)
     assert started == [(project, run)]
 
 
