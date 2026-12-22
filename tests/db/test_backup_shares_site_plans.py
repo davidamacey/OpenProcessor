@@ -2,7 +2,8 @@
 
 ``src/db/repos/backup_shares.py`` reads the live database's sharing and narrows the restored one to it. Each case
 runs one of its functions against a recording blocking session, so the statement planned is the one it sends, on
-the world of ``test_sharing_plans`` with exit rows and opt-outs added.
+the world of ``test_sharing_plans`` with exit rows, opt-outs, source grants, model shares and calendar accounts
+added.
 """
 
 from __future__ import annotations
@@ -22,11 +23,12 @@ pytestmark = pytest.mark.db
 world = sharing.world
 ID = uuid.uuid4()
 KEY = 7
+ROWS = 20_000
 
 
 @pytest.fixture(scope='module')
 def planner(world):
-    """The sharing world's connection, with the two tables it leaves empty filled."""
+    """The sharing world's connection, with the tables it leaves empty filled."""
     conn = world['conn']
     conn.execute('SET session_replication_role = replica')
     conn.execute(
@@ -38,8 +40,29 @@ def planner(world):
         'INSERT INTO person_share_optouts (project_id, person_entity_key) '
         'SELECT project_id, entity_key FROM entities ON CONFLICT DO NOTHING'
     )
+    conn.execute(
+        "INSERT INTO user_source_roots (user_key, root_name) SELECT user_key, 'photos' FROM users "
+        'ON CONFLICT DO NOTHING'
+    )
+    conn.execute(
+        'INSERT INTO model_shares (model_id, consumer_project_id, created_by) '
+        "SELECT gen_random_uuid(), gen_random_uuid(), 'plan' FROM generate_series(1, %s)",
+        (ROWS,),
+    )
+    conn.execute(
+        'INSERT INTO calendar_accounts (project_id, provider, display_name, status, secret_ciphertext, '
+        "secret_key_id) SELECT %s, 'caldav', 'a', 'active', 'x'::bytea, 'k' FROM generate_series(1, %s)",
+        (world['lib'].project, ROWS),
+    )
     conn.execute('RESET session_replication_role')
-    analyse(conn, 'share_grant_exits', 'person_share_optouts')
+    analyse(
+        conn,
+        'share_grant_exits',
+        'person_share_optouts',
+        'user_source_roots',
+        'model_shares',
+        'calendar_accounts',
+    )
     return conn
 
 
@@ -107,8 +130,39 @@ def test_a_restore_reads_and_narrows_a_sharing_table_by_its_keys(
             ('uq_entities_entity_id',),
             ('entities',),
         ),
+        (_paged(repo.source_grant_pages), ('pk_user_source_roots',), ('user_source_roots',)),
+        (
+            _call(repo.remove_source_grants, [{'b_user': KEY, 'b_root': 'photos'}]),
+            ('pk_user_source_roots',),
+            ('user_source_roots',),
+        ),
+        (_paged(repo.model_share_pages), ('pk_model_shares',), ('model_shares',)),
+        (
+            _call(repo.remove_model_shares, [{'b_model': ID, 'b_consumer': ID}]),
+            ('pk_model_shares',),
+            ('model_shares',),
+        ),
+        (_paged(repo.calendar_secret_pages), ('pk_calendar_accounts',), ('calendar_accounts',)),
+        (
+            _call(repo.set_calendar_secrets, [{'b_key': KEY, 'status': 'disabled'}]),
+            ('pk_calendar_accounts',),
+            ('calendar_accounts',),
+        ),
     ],
-    ids=['members', 'remove members', 'exit pages', 'add exits', 'opt-out pages', 'add opt-outs'],
+    ids=[
+        'members',
+        'remove members',
+        'exit pages',
+        'add exits',
+        'opt-out pages',
+        'add opt-outs',
+        'source grant pages',
+        'remove source grants',
+        'model share pages',
+        'remove model shares',
+        'calendar secret pages',
+        'set calendar secrets',
+    ],
 )
 def test_a_restore_statement_on_members_and_restrictions_reads_its_index(
     planner, call, uses, never

@@ -1,10 +1,11 @@
-"""The statements that carry sharing across a restore and its undo (chapter 15 tables).
+"""The statements that carry sharing, and the other grants of access, across a restore and its undo.
 
 The two sessions of ``backup_accounts``: both as the superuser, one read, one written, by
 ``src/services/backup/restore_shares.py``, which holds the rules. A row is the same row on both sides when its
 public id is (``uq_album_shares_share_id``, ``uq_share_grants_grant_id``, ``uq_share_links_link_id``,
 ``uq_partner_shares_partner_id``, ``uq_user_groups_group_id``); group members, exit rows and opt-outs have none
-and are matched on what they name. Reads are keyset pages or one set read per page, writes are batched.
+and are matched on what they name, as are source-folder grants, model shares and stored calendar secrets. Reads
+are keyset pages or one set read per page, writes are batched.
 """
 
 from __future__ import annotations
@@ -14,7 +15,9 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import bindparam, delete, exists, or_, select, text, update
 
+from src.db.models.accounts import UserSourceRoot
 from src.db.models.gallery import Entity, EntityState
+from src.db.models.library_advanced import CalendarAccount
 from src.db.models.sharing import (
     AlbumShare,
     PartnerShare,
@@ -25,6 +28,7 @@ from src.db.models.sharing import (
     UserGroup,
     UserGroupMember,
 )
+from src.db.models.training import ModelShare
 from src.db.repos.backup_accounts import PAGE
 
 
@@ -45,6 +49,9 @@ _EXITS: Final = cast('Table', ShareGrantExit.__table__)
 _OPTOUTS: Final = cast('Table', PersonShareOptout.__table__)
 _ENTITIES: Final = cast('Table', Entity.__table__)
 _STATE: Final = cast('Table', EntityState.__table__)
+_ROOTS: Final = cast('Table', UserSourceRoot.__table__)
+_MODEL_SHARES: Final = cast('Table', ModelShare.__table__)
+_CALENDARS: Final = cast('Table', CalendarAccount.__table__)
 
 
 @dataclass(frozen=True)
@@ -230,3 +237,53 @@ def add_optouts(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
     """Each row holds ``project_id`` and ``entity_id``; a person the database lacks takes none."""
     if rows:
         session.execute(_ADD_OPTOUTS_SQL, [dict(r) for r in rows])
+
+
+# --- grants with no public-id row of their own --------------------------------------------------------------
+
+
+def source_grant_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
+    """The source folders each person may import from (``pk_user_source_roots``)."""
+    statement = select(_ROOTS.c.user_key, _ROOTS.c.root_name)
+    return _pages(session, statement, _ROOTS.c.user_key, _ROOTS.c.root_name)
+
+
+def remove_source_grants(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Each row holds ``b_user`` and ``b_root``."""
+    if rows:
+        statement = delete(_ROOTS).where(
+            _ROOTS.c.user_key == bindparam('b_user'), _ROOTS.c.root_name == bindparam('b_root')
+        )
+        session.execute(statement, [dict(r) for r in rows])
+
+
+def model_share_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
+    """The libraries each model is shared with (``pk_model_shares``)."""
+    statement = select(_MODEL_SHARES.c.model_id, _MODEL_SHARES.c.consumer_project_id)
+    return _pages(session, statement, _MODEL_SHARES.c.model_id, _MODEL_SHARES.c.consumer_project_id)
+
+
+def remove_model_shares(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Each row holds ``b_model`` and ``b_consumer``."""
+    if rows:
+        statement = delete(_MODEL_SHARES).where(
+            _MODEL_SHARES.c.model_id == bindparam('b_model'),
+            _MODEL_SHARES.c.consumer_project_id == bindparam('b_consumer'),
+        )
+        session.execute(statement, [dict(r) for r in rows])
+
+
+def calendar_secret_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
+    """The calendar accounts that hold a stored password, token or secret address."""
+    c = _CALENDARS.c
+    statement = select(
+        c.account_key, c.account_id, c.secret_ciphertext, c.secret_key_id, c.scopes, c.status
+    ).where(c.secret_ciphertext.is_not(None))
+    return _pages(session, statement, c.account_key)
+
+
+def set_calendar_secrets(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Each row holds ``b_key`` and the secret's columns."""
+    if rows:
+        statement = update(_CALENDARS).where(_CALENDARS.c.account_key == bindparam('b_key'))
+        session.execute(statement, [dict(r) for r in rows])

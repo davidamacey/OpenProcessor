@@ -24,12 +24,15 @@ What the live database wins, and how people are matched:
   table are first raised past the highest key, so no new row reuses one a claim or a membership names).
 - Passkeys: the live set of a person replaces the backup's. Person and service keys: a key revoked live is revoked;
   a key made since is added (when its library exists after the restore: a library-limited key is never widened);
-  a service key the live database lacks is revoked. Job keys are not carried. Sign-in flows are emptied.
+  a service key the live database lacks is revoked. Job keys are not carried. Sign-in flows and phone
+  connect codes are emptied.
 - Audit rows: a live row whose ``id`` the backup lacks is appended with a new ``event_key`` and its own ``at``.
 
-Sharing follows the same rule (``restore_shares``), except on a fresh install, which has granted nothing.
+Sharing, source folders, model shares and calendar secrets follow the same rule (``restore_shares``), and the live
+sign-in rules of the server settings replace the copy's. Neither happens on a fresh install, which has decided
+nothing yet.
 
-Of a person's library rows only those of sharing are read or written.
+Of a person's library rows only those that grant access are read or written.
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from src.db.repos import backup_accounts as repo
+from src.db.repos import backup_accounts as repo, server_settings as settings_repo
 from src.services.backup import restore_shares
 
 
@@ -70,9 +73,7 @@ AUDIT_MARGIN: Final = dt.timedelta(days=1)
 """Live audit rows are read from this long before the backup's newest row: an event's ``at`` is its transaction's
 start, so one that committed after the dump can be older than the newest row the dump holds."""
 FROM_BACKUP_WORDS: Final = 'accounts taken from the backup'
-KEPT_LIVE_WORDS: Final = (
-    'accounts kept as they are now: passwords, keys, passkeys, people, sharing and audit rows'
-)
+KEPT_LIVE_WORDS: Final = 'accounts kept as they are now: passwords, keys, passkeys, people, sharing, sign-in rules and audit rows'
 
 
 @dataclass(frozen=True)
@@ -300,6 +301,21 @@ def _carry_people(live: Session, restored: Session, out: AccountsCarried) -> dic
     return key_map
 
 
+def _carry_sign_in(live: Session, restored: Session) -> None:
+    """The sign-in rules the library has now replace the copy's; the copy's other settings are its own."""
+    current = settings_repo.read_sync(live)
+    if current is None:
+        return
+    held = settings_repo.read_sync(restored)
+    value = current.value
+    if held is not None:
+        value = {**held.value, 'sign_in': current.value.get('sign_in', {})}
+        if value == held.value:
+            return
+    revision = settings_repo.NO_ROW if held is None else held.revision
+    settings_repo.write_sync(restored, value, expected_revision=revision, by='restore')
+
+
 def copy_live_security_state(
     live: Session,
     restored: Session,
@@ -315,7 +331,9 @@ def copy_live_security_state(
     _carry_keys(live, restored, key_map, out)
     if not out.from_backup:
         out.shares = restore_shares.carry_shares(live, restored, key_map, since_the_dump)
+        _carry_sign_in(live, restored)
     repo.clear_auth_flows(restored)
+    repo.clear_connect_codes(restored)
     out.audit_rows = _carry_audit(live, restored, key_map)
     return out
 

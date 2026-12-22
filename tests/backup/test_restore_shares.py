@@ -67,8 +67,8 @@ def test_a_group_member_is_matched_by_the_key_the_person_has_on_each_side() -> N
         {'group_id': LINK_ID, 'group_key': 4, 'user_key': 8},
     ]
     live = {(LINK_ID, 7)}
-    removed = restore_shares.plan_members(restored, live, {7: 1}, {(str(LINK_ID), 8)})
-    assert removed == [{'b_group': 4, 'b_user': 2}]
+    removed = restore_shares.plan_held(restored, 'group_id', live, {7: 1}, {(str(LINK_ID), 8)})
+    assert removed == [{'group_id': LINK_ID, 'group_key': 4, 'user_key': 2}]
 
 
 @pytest.mark.parametrize('from_backup', [False, True])
@@ -91,12 +91,169 @@ def test_shares_are_narrowed_unless_the_accounts_came_from_the_backup(
     monkeypatch.setattr(accounts, '_carry_audit', lambda *_a: 0)
     monkeypatch.setattr(accounts.repo, 'advance_sequences', lambda _s: None)
     monkeypatch.setattr(accounts.repo, 'clear_auth_flows', lambda _s: 0)
+    cleared: list[Any] = []
+    monkeypatch.setattr(accounts.repo, 'clear_connect_codes', cleared.append, raising=False)
+    rules: list[Any] = []
+    monkeypatch.setattr(accounts, '_carry_sign_in', lambda *a: rules.append(a), raising=False)
     monkeypatch.setattr(restore_shares, 'carry_shares', shares)
     since = {'share_links': [str(SINCE_ID)]}
     unused: Any = object()  # the carried steps are replaced
     out = accounts.copy_live_security_state(unused, unused, since_the_dump=since)
     assert called == ([] if from_backup else [({1: 2}, since)])
     assert out.as_detail()['shares_ended'] == (0 if from_backup else 3)
+    assert cleared == [unused]
+    assert len(rules) == (0 if from_backup else 1)
+
+
+class _Db:
+    """What one database holds of the grants that have no public-id row of their own."""
+
+    def __init__(
+        self, roots: set[Any], models: set[Any], calendars: dict[int, tuple[uuid.UUID, Any]]
+    ) -> None:
+        self.roots = set(roots)
+        """``(user_key, root_name)``."""
+        self.models = set(models)
+        """``(model_id, consumer_project_id)``."""
+        self.calendars = dict(calendars)
+        """``account_key`` to ``(account_id, secret)``."""
+
+
+class _GrantsRepo:
+    """The repository over two ``_Db``; it holds no sharing rows."""
+
+    SHARED = ()
+    USER_GROUPS = None
+
+    @staticmethod
+    def row_pages(_db: _Db, _shared: Any) -> list[Any]:
+        return []
+
+    @staticmethod
+    def exit_pages(_db: _Db) -> list[Any]:
+        return []
+
+    @staticmethod
+    def optout_pages(_db: _Db) -> list[Any]:
+        return []
+
+    @staticmethod
+    def source_grant_pages(db: _Db) -> list[Any]:
+        return [[{'user_key': u, 'root_name': r} for u, r in sorted(db.roots)]]
+
+    @staticmethod
+    def remove_source_grants(db: _Db, rows: Any) -> None:
+        db.roots -= {(r['b_user'], r['b_root']) for r in rows}
+
+    @staticmethod
+    def model_share_pages(db: _Db) -> list[Any]:
+        return [[{'model_id': m, 'consumer_project_id': c} for m, c in sorted(db.models)]]
+
+    @staticmethod
+    def remove_model_shares(db: _Db, rows: Any) -> None:
+        db.models -= {(r['b_model'], r['b_consumer']) for r in rows}
+
+    @staticmethod
+    def calendar_secret_pages(db: _Db) -> list[Any]:
+        return [
+            [
+                {
+                    'account_key': key,
+                    'account_id': account,
+                    'secret_ciphertext': secret,
+                    'secret_key_id': 'k',
+                    'scopes': [],
+                    'status': 'active',
+                }
+                for key, (account, secret) in sorted(db.calendars.items())
+                if secret is not None
+            ]
+        ]
+
+    @staticmethod
+    def set_calendar_secrets(db: _Db, rows: Any) -> None:
+        for row in rows:
+            account, _ = db.calendars[row['b_key']]
+            db.calendars[row['b_key']] = (account, row['secret_ciphertext'])
+
+
+def test_removed_source_folders_model_shares_and_calendar_passwords_stay_removed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A prepare and then its undo; the person's key is 7 in the live database and 1 in the copy."""
+    monkeypatch.setattr(restore_shares, 'repo', _GrantsRepo)
+    model, kept_on, ended, since_on = (uuid.UUID(int=n) for n in (1, 2, 3, 4))
+    account, dropped, purged = (uuid.UUID(int=n) for n in (5, 6, 7))
+    live: Any = _Db(
+        {(7, 'photos'), (7, 'since')},
+        {(model, kept_on), (model, since_on)},
+        {1: (account, b'new'), 2: (dropped, None)},
+    )
+    copy: Any = _Db(
+        {(1, 'photos'), (1, 'removed')},
+        {(model, kept_on), (model, ended)},
+        {1: (account, b'old'), 2: (dropped, b'gone'), 3: (purged, b'gone')},
+    )
+
+    done: Any = restore_shares.carry_shares(live, copy, {7: 1}, None)
+
+    assert copy.roots == {(1, 'photos')}
+    assert copy.models == {(model, kept_on)}
+    assert copy.calendars == {1: (account, b'new'), 2: (dropped, None), 3: (purged, None)}
+    assert done.since_the_dump == {
+        'user_source_roots': [['since', 7]],
+        'model_shares': [[str(model), str(since_on)]],
+    }
+
+    # after the restore a person removes a folder, ends a share and disconnects the calendar; then the undo
+    copy.roots = set()
+    copy.models = set()
+    copy.calendars[1] = (account, None)
+    restore_shares.carry_shares(copy, live, {1: 7}, done.since_the_dump)
+
+    assert live.roots == {(7, 'since')}
+    assert live.models == {(model, since_on)}
+    assert live.calendars[1] == (account, None)
+
+
+@pytest.mark.parametrize(
+    ('live', 'copy', 'written'),
+    [
+        (
+            ({'sign_in': {'password_sign_in': False}, 'phones': 'new'}, 4),
+            ({'sign_in': {'oidc_issuer': 'https://old.example'}, 'phones': 'old'}, 2),
+            [({'sign_in': {'password_sign_in': False}, 'phones': 'old'}, 2)],
+        ),
+        (({'sign_in': 'off'}, 4), None, [({'sign_in': 'off'}, 0)]),
+        (({'sign_in': 'off', 'phones': 'new'}, 4), ({'sign_in': 'off', 'phones': 'old'}, 2), []),
+        (None, ({'sign_in': 'off'}, 2), []),
+    ],
+    ids=['only the sign-in section', 'the copy has no row', 'already the same', 'live has no row'],
+)
+def test_the_live_sign_in_rules_replace_the_copys(
+    monkeypatch: pytest.MonkeyPatch, live: Any, copy: Any, written: list[Any]
+) -> None:
+    rows = {
+        name: None if row is None else SimpleNamespace(value=row[0], revision=row[1])
+        for name, row in (('live', live), ('copy', copy))
+    }
+    sent: list[Any] = []
+
+    class _Settings:
+        NO_ROW = 0
+        read_sync = staticmethod(rows.get)
+
+        @staticmethod
+        def write_sync(db: str, value: Any, *, expected_revision: int, by: str) -> None:
+            assert (db, by) == ('copy', 'restore')
+            sent.append((value, expected_revision))
+
+    monkeypatch.setattr(accounts, 'settings_repo', _Settings, raising=False)
+
+    databases: tuple[Any, Any] = ('live', 'copy')
+    accounts._carry_sign_in(*databases)
+
+    assert sent == written
 
 
 class _Session:
@@ -401,6 +558,117 @@ def test_the_undo_ends_what_was_ended_after_the_restore_and_nothing_else(pair: P
     assert pair.live('SELECT count(*) FROM partner_shares WHERE partner_key = %s', partnership) == [
         (0,)
     ]
+
+
+def _model(conn: Any, project: uuid.UUID) -> uuid.UUID:
+    return _one(
+        conn,
+        'INSERT INTO models (project_id, name, version, origin, family, task, labels, '
+        "artifact_storage_key, created_by) VALUES (%s, %s, 1, 'trained', 'yolo', 'detect', "
+        "ARRAY['car'], 'models/plan', 'test') RETURNING id",
+        project,
+        uuid.uuid4().hex,
+    )
+
+
+def _share_model(conn: Any, model: uuid.UUID, consumer: uuid.UUID) -> None:
+    conn.execute(
+        "INSERT INTO model_shares (model_id, consumer_project_id, created_by) VALUES (%s, %s, 'test')",
+        (model, consumer),
+    )
+
+
+def _root(conn: Any, user: int, name: str) -> None:
+    conn.execute(
+        'INSERT INTO user_source_roots (user_key, root_name) VALUES (%s, %s)', (user, name)
+    )
+
+
+def _calendar(conn: Any, project: uuid.UUID) -> int:
+    return _one(
+        conn,
+        'INSERT INTO calendar_accounts (project_id, provider, display_name, status, '
+        "secret_ciphertext, secret_key_id) VALUES (%s, 'caldav', 'a', 'active', 'old'::bytea, 'k') "
+        'RETURNING account_key',
+        project,
+    )
+
+
+def _connect_code(conn: Any, project: uuid.UUID, user: int) -> None:
+    conn.execute(
+        'INSERT INTO phone_connect_codes (code_sha256, user_key, project_id, device_name, platform, '
+        "challenge, state, expires_at) VALUES (sha256('code'::bytea), %s, %s, 'Phone', 'ios', %s, 's', "
+        "now() + interval '5 minutes')",
+        (user, project, 'x' * 43),
+    )
+
+
+@pytest.mark.db
+def test_the_other_grants_removed_since_the_dump_stay_removed_and_the_undo_keeps_new_ones(
+    pair: Pair,
+) -> None:
+    with _as(pair, pair.live_name) as live:
+        owner = _used_owner(live)
+        lib, other, third = (library(live, name) for name in ('grants', 'consumer', 'later'))
+        model = _model(live, lib.project)
+        _share_model(live, model, other.project)
+        _root(live, owner, 'photos')
+        _root(live, owner, 'removed')
+        disconnected = _calendar(live, lib.project)
+        changed = _calendar(live, lib.project)
+        _connect_code(live, lib.project, owner)
+    pair.snapshot()
+    with _as(pair, pair.live_name) as live:
+        live.execute('DELETE FROM model_shares WHERE model_id = %s', (model,))
+        _share_model(live, model, third.project)
+        live.execute("DELETE FROM user_source_roots WHERE root_name = 'removed'")
+        _root(live, owner, 'since')
+        live.execute(
+            "UPDATE calendar_accounts SET secret_ciphertext = NULL, secret_key_id = NULL, status = 'disabled' "
+            'WHERE account_key = %s',
+            (disconnected,),
+        )
+        live.execute(
+            "UPDATE calendar_accounts SET secret_ciphertext = 'new'::bytea WHERE account_key = %s",
+            (changed,),
+        )
+    carried = pair.carry()
+
+    roots = 'SELECT root_name FROM user_source_roots ORDER BY root_name'
+    consumers = 'SELECT consumer_project_id FROM model_shares'
+    secrets = (
+        'SELECT account_key, secret_ciphertext, status FROM calendar_accounts ORDER BY account_key'
+    )
+    assert pair.restored(roots) == [('photos',)]
+    assert pair.restored(consumers) == []
+    assert pair.restored(secrets) == [(disconnected, None, 'disabled'), (changed, b'new', 'active')]
+    assert pair.restored('SELECT count(*) FROM phone_connect_codes') == [(0,)]
+
+    pair.carry_back(carried.as_detail()['shares_since_the_dump'])
+
+    assert pair.live(roots) == [('photos',), ('since',)]
+    assert pair.live(consumers) == [(third.project,)]
+    assert pair.live(secrets) == [(disconnected, None, 'disabled'), (changed, b'new', 'active')]
+
+
+@pytest.mark.db
+def test_sign_in_rules_changed_since_the_dump_stay_changed(pair: Pair) -> None:
+    with _as(pair, pair.live_name) as live:
+        _used_owner(live)
+        live.execute(
+            """INSERT INTO deployment_settings (key, value, updated_by) VALUES ('server_settings',
+            '{"sign_in": {"password_sign_in": true}, "exports": {}}', 'test')"""
+        )
+    pair.snapshot()
+    with _as(pair, pair.live_name) as live:
+        live.execute(
+            """UPDATE deployment_settings SET value = '{"sign_in": {"password_sign_in": false}}' """
+            "WHERE key = 'server_settings'"
+        )
+    pair.carry()
+
+    read = "SELECT value FROM deployment_settings WHERE key = 'server_settings'"
+    assert pair.restored(read) == [({'sign_in': {'password_sign_in': False}, 'exports': {}},)]
 
 
 @pytest.fixture
