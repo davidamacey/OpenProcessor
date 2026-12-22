@@ -338,15 +338,21 @@ fn resolved(defaults: SuppressParams, ask: &CallSuppression) -> SuppressParams {
 /// `answer` with the rows at or below `conf` dropped and at most `max_det` kept (rows are best
 /// first, and greedy suppression keeps the same boxes whatever floor is applied after it).
 fn narrowed(mut answer: Answer, ask: &CallSuppression) -> Answer {
-    if let Answer::Detections(d) = &mut answer {
-        if let Some(conf) = ask.conf {
-            d.rows.retain(|r| r.score > conf);
-        }
-        if let Some(max) = ask.max_det {
-            d.rows.truncate(max as usize);
-        }
+    match &mut answer {
+        Answer::Detections(d) => keep_asked(&mut d.rows, ask, |r| r.score),
+        Answer::Posed(p) => keep_asked(&mut p.rows, ask, |r| r.detection.score),
+        _ => {}
     }
     answer
+}
+
+fn keep_asked<R>(rows: &mut Vec<R>, ask: &CallSuppression, score: impl Fn(&R) -> f32) {
+    if let Some(conf) = ask.conf {
+        rows.retain(|r| score(r) > conf);
+    }
+    if let Some(max) = ask.max_det {
+        rows.truncate(max as usize);
+    }
 }
 
 /// The forward pass of a detector or a pose model: calls batched into one run, answered as
