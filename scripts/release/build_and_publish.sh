@@ -25,6 +25,7 @@
 #   scripts/release/build_and_publish.sh --third-party-only   (add the third-party keys images.lock lacks)
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
 #   scripts/release/build_and_publish.sh --scan-only   (scan images already built, build nothing)
+#   scripts/release/build_and_publish.sh --sizes-only   (size check of images already built)
 #   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
 #
 # Warm cache, fresh OS packages: every Dockerfile that runs an OS package upgrade declares
@@ -99,23 +100,24 @@ THIRD_PARTY_KEYS="$(image_keys third | tr '\n' ' ')"
 
 # ── args ──────────────────────────────────────────────────────────────────
 
-MODE="" # "dry-run", "push", "third-party" or "scan"
+MODE="" # "dry-run", "push", "third-party", "scan" or "sizes"
 ONLY=""
 VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
 SCAN_SEVERITY="CRITICAL,HIGH" # the gate: the same severity as the CI image scan (security-scan.yml)
-NO_SCAN=false                 # --no-scan: dry-run only, the acceptance wave builds once and scans once at the end
+NO_SCAN=false                 # --no-scan: dry-run only, the round scans in a step of its own (--scan-only)
+NO_SIZES=false                # --no-sizes: dry-run only, the round checks the sizes in a step of its own (--sizes-only)
 REPORT_DIR=""
 SCAN_RESULTS=""
 OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
-Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [--only svc1,svc2] [--version vX.Y.Z]
+Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only|--sizes-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
-                             [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--scan-results FILE]
+                             [--scan-severity LIST] [--no-scan] [--no-sizes] [--report-dir DIR] [--scan-results FILE]
                              [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
@@ -124,6 +126,7 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [-
                       images.lock.sha256; every existing line stays as released; builds, scans and pushes
                       nothing. Use it when a key was added to scripts/lib/image_keys.sh after the release push
   --scan-only         scan the images already built under these tags and namespace; builds and pushes nothing
+  --sizes-only        check the sizes of the images already built under these tags and namespace; takes no --only
   --only LIST         comma-separated subset of: api,server,export,ml,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
@@ -134,10 +137,11 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [-
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
   --no-scan           skip the Trivy gate and reports (only with --dry-run: a push always scans)
+  --no-sizes          skip the size check (only with --dry-run)
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
   --scan-results FILE also write `image key<TAB>0` (passed) or a non-zero number per scanned image
 
-Images are scanned side by side, RELEASE_JOBS (environment, default 5) at a time. Trivy unpacks each image it
+Images are built and scanned side by side, RELEASE_JOBS (environment, default 5) at a time. Trivy unpacks each image it
 has not seen under TMPDIR: name a folder with about 60 GB free.
 
 A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
@@ -164,6 +168,9 @@ while (($# > 0)); do
         --scan-only)
             MODE="scan"; shift
             ;;
+        --sizes-only)
+            MODE="sizes"; shift
+            ;;
         --only)
             ONLY="$2"; shift 2
             ;;
@@ -188,6 +195,9 @@ while (($# > 0)); do
         --no-scan)
             NO_SCAN=true; shift
             ;;
+        --no-sizes)
+            NO_SIZES=true; shift
+            ;;
         --report-dir)
             REPORT_DIR="$2"; shift 2
             ;;
@@ -211,7 +221,7 @@ while (($# > 0)); do
 done
 
 [[ -n "$MODE" ]] || {
-    err "one of --dry-run, --push, --third-party-only or --scan-only is required"; exit "$EXIT_MISUSE"
+    err "one of --dry-run, --push, --third-party-only, --scan-only or --sizes-only is required"; exit "$EXIT_MISUSE"
 }
 [[ "$MODE" == third-party && -n "$ONLY" ]] && {
     err "--third-party-only takes no --only: it touches no image of ours"; exit "$EXIT_MISUSE"
@@ -227,6 +237,13 @@ if [[ "$NO_SCAN" == true && "$MODE" != dry-run ]]; then
     err "--no-scan is valid only with --dry-run: a push always scans"
     exit "$EXIT_MISUSE"
 fi
+if [[ "$NO_SIZES" == true && "$MODE" != dry-run ]]; then
+    err "--no-sizes is valid only with --dry-run"
+    exit "$EXIT_MISUSE"
+fi
+[[ "$MODE" == sizes && -n "$ONLY" ]] && {
+    err "--sizes-only takes no --only: an image is compared with its parent"; exit "$EXIT_MISUSE"
+}
 
 if [[ -n "$ONLY" ]]; then
     IFS=',' read -r -a SERVICES <<< "$ONLY"
@@ -294,8 +311,8 @@ command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
     err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"
 }
 
-# A scan reads the built images only: no build context.
-if [[ "$MODE" != scan ]]; then
+# A scan and a size check read the built images only: no build context.
+if [[ "$MODE" != scan && "$MODE" != sizes ]]; then
     EXPORT_DIR="$(mktemp -d)"
     trap 'rm -rf "$EXPORT_DIR"' EXIT
     git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
@@ -309,7 +326,7 @@ if [[ "$MODE" != scan ]]; then
 fi
 
 HAVE_TRIVY=true
-if ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
+if [[ "$MODE" != sizes ]] && ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
     if [[ "$MODE" == "push" || "$MODE" == scan ]]; then
         err "$TRIVY_BIN not found: no push and no --scan-only without the scan gate (install trivy)"
         exit "$EXIT_PRECONDITION"
@@ -355,6 +372,19 @@ version_tag() {
 
 # ── build ────────────────────────────────────────────────────────────────────
 
+# prepare_ffmpeg_base: the local image the root Dockerfile takes ffmpeg from (built without
+# libfdk-aac), once before the builds. FFMPEG_BASE_IMAGE names a published one instead.
+prepare_ffmpeg_base() {
+    local svc
+    [[ -z "${FFMPEG_BASE_IMAGE:-}" ]] || return 0
+    for svc in "${SERVICES[@]}"; do
+        [[ "$(image_key_field "$svc" dockerfile)" != Dockerfile ]] || {
+            bash "$SCRIPT_DIR/build_ffmpeg_base.sh" >&2
+            return
+        }
+    done
+}
+
 build_image() {
     local svc="$1"
     IFS='|' read -r dockerfile context image_name target <<< "${IMAGE_SPECS[$svc]}"
@@ -371,15 +401,8 @@ build_image() {
     # org.opencontainers.image.version/created beside the revision).
     [[ "$dockerfile" == Dockerfile ]] && build_args+=(--build-arg "OP_BUILD_VERSION=${VERSION}" --build-arg "OP_BUILD_DATE=${BUILD_DATE}")
     build_args+=(--build-arg "OS_PACKAGES_REFRESH=${OS_REFRESH}")
-    # The root Dockerfile's ffmpeg image (built without libfdk-aac): FFMPEG_BASE_IMAGE names a published one;
-    # otherwise the local image of build_ffmpeg_base.sh, which builds it first when it is missing.
-    if [[ "$dockerfile" == Dockerfile ]]; then
-        if [[ -n "${FFMPEG_BASE_IMAGE:-}" ]]; then
-            build_args+=(--build-arg "FFMPEG_BASE_IMAGE=${FFMPEG_BASE_IMAGE}")
-        else
-            bash "$SCRIPT_DIR/build_ffmpeg_base.sh" >&2 || return 1
-        fi
-    fi
+    [[ "$dockerfile" == Dockerfile && -n "${FFMPEG_BASE_IMAGE:-}" ]] \
+        && build_args+=(--build-arg "FFMPEG_BASE_IMAGE=${FFMPEG_BASE_IMAGE}")
 
     local -a target_args=()
     [[ -n "$target" ]] && target_args=(--target "$target")
@@ -403,7 +426,6 @@ build_image() {
         --label "org.opencontainers.image.version=${VERSION}" \
         "$EXPORT_DIR/$context" || return 1
     ok "built $version_tag"
-    echo "$version_tag"
 }
 
 # ── pre-publish audit ───────────────────────────────────────────────────────
@@ -440,6 +462,17 @@ smoke_cropwright() {
             err "nginx rejects a Cropwright config variant; nothing will be pushed"; return 1
         }
     ok "smoke clean: cropwright"
+}
+
+# build_service SVC: build, audit and smoke-test one image. The images share stages of the root Dockerfile:
+# BuildKit joins equal steps of builds that run at the same time (moby/buildkit solver/index.go, "edge collisions").
+build_service() {
+    local svc="$1" tag rc=0
+    tag="$(version_tag "$svc")"
+    build_image "$svc" || return 1
+    audit_image "$svc" "$tag" || rc=1
+    [[ "$svc" != cropwright ]] || smoke_cropwright "$tag" || rc=1
+    return "$rc"
 }
 
 # ── scan ─────────────────────────────────────────────────────────────────────
@@ -657,7 +690,6 @@ fi
 
 # ── main ─────────────────────────────────────────────────────────────────────
 
-declare -A BUILT_TAGS=()
 declare -A DIGESTS=()
 FAILED=false
 
@@ -670,25 +702,12 @@ if [[ "$MODE" == scan ]]; then
     exit 0
 fi
 
-for svc in "${SERVICES[@]}"; do
-    tag="$(build_image "$svc")" || {
-        FAILED=true; continue
-    }
-    BUILT_TAGS["$svc"]="$tag"
-    audit_image "$svc" "$tag" || FAILED=true
-    [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
-done
-
-$FAILED && {
-    err "one or more builds failed"; exit "$EXIT_GATE"
-}
-
 # size budgets: only a build of every image can be compared (an --only subset lacks the parents)
 check_size_budgets() {
     local -a refs=()
     local svc
     for svc in "${SERVICES[@]}"; do
-        refs+=("${svc}=${BUILT_TAGS[$svc]}")
+        refs+=("${svc}=$(version_tag "$svc")")
     done
     log "checking image sizes against $BUDGETS_FILE"
     python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" \
@@ -698,7 +717,20 @@ check_size_budgets() {
         }
     ok "image sizes within budget"
 }
-[[ -z "$ONLY" ]] && check_size_budgets
+
+if [[ "$MODE" == sizes ]]; then
+    check_size_budgets
+    exit 0
+fi
+
+prepare_ffmpeg_base || {
+    err "the ffmpeg base image could not be made"; exit "$EXIT_GATE"
+}
+side_by_side build_service
+$FAILED && {
+    err "one or more builds failed"; exit "$EXIT_GATE"
+}
+[[ -z "$ONLY" && "$NO_SIZES" != true ]] && check_size_budgets
 
 scan_images
 
@@ -712,7 +744,7 @@ if [[ "$MODE" == "dry-run" ]]; then
 fi
 
 for svc in "${SERVICES[@]}"; do
-    digest="$(push_image "$svc" "${BUILT_TAGS[$svc]}")" || {
+    digest="$(push_image "$svc" "$(version_tag "$svc")")" || {
         FAILED=true; continue
     }
     # shellcheck disable=SC2034  # read via the write_images_lock nameref

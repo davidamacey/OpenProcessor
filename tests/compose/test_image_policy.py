@@ -207,13 +207,14 @@ def test_op_print_builds_in_its_own_stage_like_op_server() -> None:
     assert stage.splitlines()[0].split()[1] == server.splitlines()[0].split()[1], (
         'the same Rust image'
     )
-    # The registry cache, locked (crates are content-addressed), and a target cache whose id carries
+    # A registry cache of the image's own, locked, and a target cache whose id carries
     # CARGO_CACHE_SCOPE: an unscoped one shared by checkouts is keyed by file mtime and let an older
     # checkout reuse newer artifacts.
-    registry = '--mount=type=cache,target=/usr/local/cargo/registry,sharing=locked'
-    assert registry in stage
-    assert registry in server
     for text, name in ((stage, 'op-print'), (server, 'op-server')):
+        assert (
+            f'--mount=type=cache,id=cargo-registry-{name},'
+            'target=/usr/local/cargo/registry,sharing=locked'
+        ) in text
         scoped = (
             f'--mount=type=cache,id=cargo-target-${{CARGO_CACHE_SCOPE}}-{name},'
             'target=/repo/engine/target,sharing=locked'

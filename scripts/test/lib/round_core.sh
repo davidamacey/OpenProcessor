@@ -29,7 +29,7 @@ declare -A TRACK_CORES=(
 # is the fresh install and its key, which the 0.7.0 track's key-set check reads. Every node that runs the images waits
 # for `scan`, the vulnerability scan of the images: a scan that fails leaves them NOT RUN.
 declare -A NODE_AFTER=(
-    [scan]="images"
+    [scan]="images" [sizes]="images"
     ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
     [partition]="archive-cpu" [build]="images"
     ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin"
@@ -46,7 +46,7 @@ declare -A NODE_AFTER=(
 # The waits whose failure makes the node NOT RUN (the other waits only order it: a red tier frees its cores and card).
 # What one tier alone needs (an archive, an engine set) is its own check (check_needs).
 declare -A NODE_NEEDS=(
-    [scan]="images"
+    [scan]="images" [sizes]="images"
     ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
     [partition]="archive-cpu" [scale]="images scan"
     ['stack-gpu']="images scan test-images" ['stack-live']="images scan test-images" [image]="images scan"

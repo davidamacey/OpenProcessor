@@ -5,7 +5,7 @@
 # `archive-db`; `images`); round.sh builds the items the selected tiers need, or all of them in a full run.
 # The one tier of this phase, video-engine-ctest, is a docker build whose output is its JUnit file.
 
-BUILD_ITEMS=(images scan test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
+BUILD_ITEMS=(images scan sizes test-images engines-0 engines-1 archive-cpu archive-gpu archive-native-bin archive-postgres-image partition)
 
 # nextest archive of one feature set (https://nexte.st/docs/features/archiving/): every test binary built once,
 # the tiers run from the file. Cargo runs in engine/, where rust-toolchain.toml pins the toolchain.
@@ -18,16 +18,23 @@ _archive() {
 
 build_images() {
     # The images of the release, built from the committed tree under the local namespace op-local and the round's tag
-    # suffix (never :latest) and audited against git, with the size budgets; the vulnerability scan is its own item
-    # (build_scan). `--allow-dirty` only skips the release-tag gate of the script, the round itself refuses a dirty tree
+    # suffix (never :latest) and audited against git; the vulnerability scan and the size check are items of
+    # their own (build_scan, build_sizes). `--allow-dirty` only skips the release-tag gate of the script, the round itself refuses a dirty tree
     # (round.sh --require-clean). OP_R3_OS_REFRESH pins the OS package upgrade so a warm build cache stays warm; the
     # final build (ROUND_SCAN=always) takes today's date.
     local pin
     local -a refresh=()
     pin=$(input_value OP_R3_OS_REFRESH)
     [[ -n $pin && ${ROUND_SCAN:-} != always ]] && refresh=(--os-refresh "$pin")
-    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty --no-scan \
+    stepn build-and-audit 14400 scripts/release/build_and_publish.sh --dry-run --allow-dirty --no-scan --no-sizes \
         --namespace op-local --local-tag-suffix "$ROUND_SUFFIX" "${refresh[@]}"
+}
+
+# The size budgets of the built images. Nothing waits for this item: an image past its budget is reported
+# (build-sizes.log) and stops nothing, and reading a layer nobody has measured yet takes minutes.
+build_sizes() {
+    stepn sizes 3600 scripts/release/build_and_publish.sh --sizes-only --allow-dirty \
+        --namespace op-local --local-tag-suffix "$ROUND_SUFFIX"
 }
 
 # -- the vulnerability scan ------------------------------------------------------------------------------------
@@ -256,9 +263,9 @@ needed_items() {
     for tier in "${ONLY[@]}"; do
         while IFS= read -r need; do
             case "$need" in
-                images) printf '%s\n' images scan test-images ;;
-                engines:*) printf '%s\n' images scan "engines-${need#engines:}" ;;
-                archive:postgres-image) printf '%s\n' images scan archive-postgres-image ;;
+                images) printf '%s\n' images scan sizes test-images ;;
+                engines:*) printf '%s\n' images scan sizes "engines-${need#engines:}" ;;
+                archive:postgres-image) printf '%s\n' images scan sizes archive-postgres-image ;;
                 archive:*) echo "archive-${need#archive:}" ;;
             esac
         done < <(tier_get "$tier" needs)

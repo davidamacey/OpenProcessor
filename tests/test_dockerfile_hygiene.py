@@ -1189,14 +1189,15 @@ def test_a_scoped_cargo_cache_has_its_scope_arg_declared_with_a_default() -> Non
 
 
 def test_a_cargo_build_mounts_the_registry_cache_locked() -> None:
-    bad = [
-        rel
+    """The release script builds the images side by side: one registry cache under a lock would make every
+    Rust build wait for the others, and one without a lock is not safe (cargo's lock file is outside it)."""
+    mount = r'--mount=type=cache,id=(cargo-registry-[a-z-]+),target=/usr/local/cargo/registry,sharing=locked\s'
+    ids = [
+        m[1] if (m := re.search(mount, rest)) else f'none in {rel}'
         for rel, rest in _cargo_build_runs()
-        if not re.search(
-            r'--mount=type=cache,target=/usr/local/cargo/registry,sharing=locked(\s|$)', rest
-        )
     ]
-    assert not bad, f'registry cache mount without sharing=locked in {bad}'
+    assert not [i for i in ids if i.startswith('none')], ids
+    assert len(ids) == len(set(ids)) == 5
 
 
 _VIDEO_ENGINE = 'docker/video-engine/Dockerfile'

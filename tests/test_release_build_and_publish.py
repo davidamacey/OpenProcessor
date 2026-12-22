@@ -577,7 +577,18 @@ def test_image_audit_listing_failure_fails_clearly_and_runs_as_root(
 
 
 def _builds(fake_bin: Path) -> list[str]:
-    return [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
+    """The build calls in the order of the image table (the builds run side by side)."""
+    script = (
+        f'source "{REPO_ROOT}/scripts/lib/image_keys.sh"; '
+        'for k in $(image_keys build); do image_key_field "$k" image; done'
+    )
+    table = subprocess.run(
+        ['bash', '-c', script], check=True, capture_output=True, text=True
+    ).stdout.split()
+    builds = [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
+    return sorted(
+        builds, key=lambda b: table.index(b.split('--tag ')[1].split(':')[0].split('/')[1])
+    )
 
 
 def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
@@ -671,11 +682,7 @@ def test_every_target_image_is_audited_against_its_own_stage(
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml'])
     assert result.returncode == 0, result.stderr
     lines = audit_args.read_text().splitlines()
-    assert [ln.split('--target ')[1].split()[0] for ln in lines] == [
-        'api',
-        'export',
-        'ml',
-    ]
+    assert sorted(ln.split('--target ')[1].split()[0] for ln in lines) == ['api', 'export', 'ml']
 
 
 def test_report_dir_writes_a_critical_and_high_json_report_per_image(
@@ -850,6 +857,56 @@ def test_a_repeated_full_build_saves_no_image_whose_layers_were_measured(
 def test_a_full_build_within_the_shipped_budgets_passes(sandbox: Path, fake_bin: Path) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run'])
     assert result.returncode == 0, result.stderr
+
+
+def test_the_size_check_alone_reads_the_built_images_and_builds_nothing(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    budgets = tmp_path / 'tight.tsv'
+    budgets.write_text('api\t-\t999\n')
+    result = _run(
+        sandbox, fake_bin, ['--sizes-only', '--local-tag-suffix', '-x'],
+        {'IMAGE_BUDGETS_FILE': str(budgets), 'TRIVY_BIN': 'no-such-trivy'},
+    )  # fmt: skip
+    assert result.returncode == 0, result.stderr
+    assert 'OVER BUDGET api (davidamacey/openprocessor:1.2.3-x)' in result.stderr
+    assert not _builds(fake_bin)
+
+
+def test_a_build_without_the_size_check_says_so_only_in_a_dry_run(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--no-sizes'])
+    assert result.returncode == 0, result.stderr
+    assert not [c for c in _docker_calls(fake_bin) if c.startswith('save ')]
+    assert _run(sandbox, fake_bin, ['--push', '--no-sizes']).returncode == 2
+    assert _run(sandbox, fake_bin, ['--sizes-only', '--only', 'api']).returncode == 2
+
+
+def test_images_are_built_side_by_side_and_one_failure_stops_the_release_after_the_others(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    """Two builds that each wait (bounded) until the other has started: one after another they would both fail."""
+    docker = fake_bin / 'docker'
+    docker.rename(fake_bin / 'docker-real')
+    _write_shim(
+        docker,
+        f"""if [[ $1 == build ]]; then
+    [[ "$*" != *docker/postgres/* ]] || exit 1
+    echo started >> {tmp_path}/started
+    for _ in $(seq 100); do (($(wc -l < {tmp_path}/started) >= 2)) && break; sleep 0.05; done
+    (($(wc -l < {tmp_path}/started) >= 2)) || exit 1
+fi
+exec {fake_bin}/docker-real "$@\"""",
+    )
+    args = ['--dry-run', '--only', 'server,segmenter']
+    result = _run(sandbox, fake_bin, args)
+    assert result.returncode == 0, result.stderr
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'server,postgres,segmenter'])
+    assert result.returncode == 1, result.stderr
+    assert 'one or more builds failed' in result.stderr
+    assert result.stderr.count('audit clean') == 2
+    assert not [c for c in _docker_calls(fake_bin) if c.startswith('push ')]
 
 
 def test_a_subset_build_does_not_run_the_size_check(
