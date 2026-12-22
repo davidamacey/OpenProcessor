@@ -113,13 +113,14 @@ def test_target_and_run_are_required() -> None:
             '1 original file could not be put back',
         ),
         ({'originals_not_in_copy': 0}, None),
+        (OSError('the row cannot be read'), None),
     ],
 )
 def test_the_offline_restore_prints_the_originals_it_could_not_put_back(
     state_file: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    detail: dict[str, Any],
+    detail: dict[str, Any] | OSError,
     said: str | None,
 ) -> None:
     target = SimpleNamespace(target_id=uuid.uuid4(), name='local')
@@ -131,6 +132,8 @@ def test_the_offline_restore_prints_the_originals_it_could_not_put_back(
 
     async def restore_detail(target_id: Any, run_id: Any) -> dict[str, Any]:
         asked.append(target_id)
+        if isinstance(detail, OSError):
+            raise detail
         return detail
 
     async def run_body(body: Any, *_a: Any, **_k: Any) -> Any:
@@ -156,7 +159,8 @@ def test_the_offline_restore_prints_the_originals_it_could_not_put_back(
     monkeypatch.setattr(script.restore_files, 'restore_detail', restore_detail)
 
     assert script.main(['--target', 'local', '--run', 'latest']) == 0
-    out = capsys.readouterr().out
+    out, err = capsys.readouterr()
+    assert ('could not be read (OSError)' in err) == isinstance(detail, OSError)
     assert asked == [target.target_id]
     assert 'restore done' in out
     if said is None:
