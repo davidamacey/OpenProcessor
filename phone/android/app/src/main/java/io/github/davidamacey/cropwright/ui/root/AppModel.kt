@@ -519,8 +519,9 @@ class AppModel(
   }
 
   /**
-   * Forgetting the phone's device row ends the key with it. With no row (at the library choice, or a 404) the key
-   * would stay live, so it ends itself. A 401 says the server ended it already.
+   * Forgetting the phone's device row ends the key with it. With no row, or a forget the server refuses (an
+   * archived or read-only library answers before the row), the key is still live and ends itself. A 401 says the
+   * server ended it already.
    */
   private suspend fun endKey(
     server: String,
@@ -534,7 +535,7 @@ class AppModel(
           directory.forgetDevice(slug, deviceId(), false, env.newCancel())
           return
         } catch (error: PhoneException.Refused) {
-          if (error.status.toInt() != NO_DEVICE_ROW) throw error
+          if (error.status.toInt() == KEY_ENDED) return
         }
       }
       directory.revokeOwnKey(env.newCancel())
@@ -573,7 +574,10 @@ class AppModel(
     loadLibrariesNow()
   }
 
-  /** The old library forgets this phone (its key stays), then what is here of it goes. False: nothing changed. */
+  /**
+   * The old library forgets this phone (its key stays), then what is here of it goes. A library being deleted
+   * refuses the forget (409); its rows go with it, so the phone still leaves. False: nothing changed.
+   */
   private suspend fun leaveLibrary(
     server: String,
     secret: String,
@@ -582,7 +586,7 @@ class AppModel(
     try {
       env.directory(server, secret, serverPin).forgetDevice(slug, deviceId(), true, env.newCancel())
     } catch (error: PhoneException.Refused) {
-      if (error.status.toInt() !in FORGOTTEN_STATUSES) {
+      if (error.status.toInt() !in LEAVABLE_STATUSES) {
         mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
         return false
       }
@@ -643,7 +647,8 @@ class AppModel(
   companion object {
     private const val KEY_ENDED = 401
     private const val NO_DEVICE_ROW = 404
-    private val FORGOTTEN_STATUSES = setOf(KEY_ENDED, NO_DEVICE_ROW)
+    private const val LIBRARY_CLOSED = 409
+    private val LEAVABLE_STATUSES = setOf(KEY_ENDED, NO_DEVICE_ROW, LIBRARY_CLOSED)
 
     /** The sentence to show for a failure: the server's own for a refusal, the core's for the rest. */
     fun sentence(error: PhoneException): UiText =

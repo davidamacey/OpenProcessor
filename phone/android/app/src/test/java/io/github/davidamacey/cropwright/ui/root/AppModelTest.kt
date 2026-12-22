@@ -436,6 +436,22 @@ class AppModelTest {
     }
 
   @Test
+  fun signingOutOfALibraryThatRefusesTheForgetStillEndsTheKey() =
+    runTest {
+      for (status in listOf(403, 409)) {
+        val model = model()
+        signedIn(model)
+        model.choose(FakeDirectory.FAMILY)
+        advanceUntilIdle()
+        rig.directory.forget = Result.failure(refused(status, "This library is archived."))
+        model.signOut()
+        advanceUntilIdle()
+        assertEquals("status $status", 1, rig.directory.revokes)
+        assertEquals("status $status", Phase.Connect, model.state.value.phase)
+      }
+    }
+
+  @Test
   fun signOutAtTheLibraryChoiceThatCannotEndTheKeyStaysAndSaysWhy() =
     runTest {
       val model = model { signedInBefore() }
@@ -473,6 +489,27 @@ class AppModelTest {
       assertNull(rig.plain.held["library_slug"])
       assertFalse(old.exists())
       assertEquals(LibrariesState.Loaded(listOf(FakeDirectory.FAMILY)), model.state.value.libraries)
+    }
+
+  @Test
+  fun aLibraryThatRefusesTheForgetCanStillBeLeft() =
+    runTest {
+      val model = model()
+      signedIn(model)
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      val old = File(folder, "app/data/family").also { it.mkdirs() }
+      rig.directory.forget = Result.failure(refused(409, "This library is archived."))
+
+      model.changeLibrary()
+      advanceUntilIdle()
+
+      assertEquals(Phase.ChooseLibrary, model.state.value.phase)
+      assertNull(model.state.value.librarySlug)
+      assertNull(model.state.value.changeLibraryIssue)
+      assertFalse(old.exists())
+      assertEquals("the sign-in stays", "op_secret", rig.secrets.held["device-key"])
+      assertEquals(0, rig.directory.revokes)
     }
 
   @Test
