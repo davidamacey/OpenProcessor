@@ -21,6 +21,9 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
     /// Tokens older than this are past the history (`persistentChangeTokenExpired`).
     var oldestReachable = 0
     var scopeReads = 0
+    /// While set, a listing of the scope waits before it answers.
+    var listingHeld = false
+    var listing = false
   }
 
   let state = Mutex(State())
@@ -37,9 +40,23 @@ final class FakeLibrary: LibraryReader, LibraryHistory {
   func requestAccess() async -> LibraryAccess { access() }
 
   func assets(in scope: BackupScope) -> [LibraryAsset] {
-    state.withLock { $0.scopeReads += 1 }
+    state.withLock {
+      $0.scopeReads += 1
+      $0.listing = true
+    }
+    // PhotoKit's fetch is synchronous and takes no cancel; the bound frees the thread if a test forgets to release.
+    let end = Date().addingTimeInterval(20)
+    while state.withLock({ $0.listingHeld }) && Date() < end { Thread.sleep(forTimeInterval: 0.01) }
     return members(of: scope)
   }
+
+  /// Holds every listing of the scope until `releaseListing`.
+  func holdListing() { state.withLock { $0.listingHeld = true } }
+
+  func releaseListing() { state.withLock { $0.listingHeld = false } }
+
+  /// A listing was asked for.
+  var isListing: Bool { state.withLock { $0.listing } }
 
   private func members(of scope: BackupScope) -> [LibraryAsset] {
     state.withLock { state in

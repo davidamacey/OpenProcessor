@@ -194,7 +194,7 @@ final class BackupController {
     await begin(trigger, cancel: cancel)
     defer { running = nil }
     do {
-      try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read())
+      try await list(trigger == .fullScan ? parts.history.readAll() : parts.history.read(), cancel)
       advance(to: 10)
       try await exportAndCheck(cancel)
       try stopIfCancelled(cancel)
@@ -278,52 +278,65 @@ final class BackupController {
   // MARK: Listing
 
   /// Lists what changed since the saved token, or the whole scope, into the core, records what the
-  /// phone deleted, and saves the token only once the core holds all of it.
-  private func list(_ read: ChangeHistory.Read) async throws {
+  /// phone deleted, and saves the token only once the core holds all of it. A listing takes no cancel and may end
+  /// after its library was left, when the folder can already be the next backup's: after each wait, a cancelled pass
+  /// (leaving cancels it) gives and saves nothing more.
+  private func list(_ read: ChangeHistory.Read, _ cancel: CancelToken) async throws {
     let backup = parts.backup
     let nowMs = LibraryScanner.milliseconds(parts.clock())
     switch read {
     case .fullScan(let token):
-      try await giveWholeScope()
+      try await giveWholeScope(cancel)
       // Under limited access an asset the app cannot see is not a deleted one.
       if access == .full {
         let present = Array(await parts.scanner.allReferences().keys)
+        try stopIfCancelled(cancel)
         try await Self.offMain { _ = try backup.reconcilePresent(allLocalRefs: present, nowMs: nowMs) }
       }
-      parts.history.save(token)
+      try stopIfCancelled(cancel)
+      saveListed(token)
     case .changes(let changes):
       if changes.albumsChanged && scope != .everything {
-        try await giveWholeScope()
+        try await giveWholeScope(cancel)
       } else {
         let listing = await parts.scanner.scan(changes.changed, in: scope)
         changedThisPass = Set(listing.identifiers.keys)
-        try await give(listing)
+        try await give(listing, cancel)
       }
       if access == .full && !changes.deleted.isEmpty {
         let deleted = changes.deleted.map(LibraryScanner.localRef(of:))
+        try stopIfCancelled(cancel)
         try await Self.offMain { _ = try backup.phoneDeleted(localRefs: deleted, nowMs: nowMs) }
       }
-      parts.history.save(changes.token)
+      try stopIfCancelled(cancel)
+      saveListed(changes.token)
     }
+  }
+
+  /// Other albums chosen while this listing ran are not in it: no token is saved, so the next pass lists them.
+  private func saveListed(_ token: Data?) {
+    if !rescopedDuringPass { parts.history.save(token) }
   }
 
   /// The whole scope into the core. A narrowed scope also drops what waits for upload outside it: a queued
   /// upload of an asset the person no longer backs up would otherwise be sent after all. Under limited
   /// access an asset the app cannot see is not an asset outside the scope, so nothing is dropped.
-  private func giveWholeScope() async throws {
+  private func giveWholeScope(_ cancel: CancelToken) async throws {
     let listing = await parts.scanner.scan(scope)
-    try await give(listing)
+    try await give(listing, cancel)
     guard scope != .everything, access == .full else { return }
     let backup = parts.backup
     let inScope = Array(listing.identifiers.keys)
     try await Self.offMain { _ = try backup.dropOutsideScope(inScopeRefs: inScope) }
   }
 
-  private func give(_ listing: Listing) async throws {
+  private func give(_ listing: Listing, _ cancel: CancelToken) async throws {
+    try stopIfCancelled(cancel)
     identifiers.merge(listing.identifiers) { _, new in new }
     let backup = parts.backup
     let resources = listing.resources
     try await Self.offMain { _ = try backup.list(resources: resources) }
+    try stopIfCancelled(cancel)
   }
 
   /// The asset of a reference: from this pass's listings, else from one read of the whole library, which the callers

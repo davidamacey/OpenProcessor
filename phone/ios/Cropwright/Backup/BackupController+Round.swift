@@ -131,8 +131,11 @@ extension BackupController {
       }
       let descriptions = await parts.scanner.describe(assets)
       var waiting: [String] = []
+      // The queue is a file of the library's folder, which after leaving may be the next backup's.
+      guard !isShutDown else { return }
       if !descriptions.isEmpty {
         waiting = try await parts.backup.describe(descriptions: descriptions, cancel: cancel).skipped
+        guard !isShutDown else { return }
       }
       parts.describeQueue.remove(batch.filter { !waiting.contains($0) })
       parts.describeQueue.add(contentsOf: waiting)
@@ -196,7 +199,7 @@ extension BackupController {
     guard pulse == nil else { return }
     pulse = Task { [weak self] in
       while let self, !Task.isCancelled {
-        await report(CancelToken())
+        await report(ending)
         try? await Task.sleep(for: parts.pulseInterval)
         guard phase == .running || transfers.pending > 0 else { break }
       }

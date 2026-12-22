@@ -87,7 +87,7 @@ final class Heartbeat {
     let last = [controller.tracker.lastReported, lastTry].compactMap { $0 }.max()
     if let last, now.timeIntervalSince(last) < Self.interval { return false }
     lastTry = now
-    await controller.report(CancelToken())
+    await controller.report(controller.ending)
     return true
   }
 

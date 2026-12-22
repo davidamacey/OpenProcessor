@@ -76,6 +76,59 @@ import Testing
     #expect(rig.controller.tracker.lastBackup == nil)
   }
 
+  /// A listing takes no cancel and can end after the library was left (at once for Sign out anyway and Connect again,
+  /// which do not wait). The folder may by then be the next backup's: a change token saved there would make it read
+  /// "no changes" over an empty store, and date a backup that holds nothing.
+  @Test func aListingThatEndsAfterLeavingGivesNothingAndSavesNoToken() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    rig.library.holdListing()
+    let pass = Task { await rig.controller.run(.now) }
+    #expect(await eventually { rig.library.isListing })
+    rig.controller.end()
+    rig.library.releaseListing()
+    await pass.value
+    #expect(!FileManager.default.fileExists(atPath: rig.history.file.path))
+    #expect(try rig.listed().isEmpty)
+    #expect(rig.controller.tracker.lastBackup == nil)
+  }
+
+  @Test func albumsChosenWhileTheLibraryIsListedLeaveNoTokenSoTheyAreListedNext() async throws {
+    let rig = try BackupRig([.still("A/L0/001")])
+    rig.library.holdListing()
+    let pass = Task { await rig.controller.run(.now) }
+    #expect(await eventually { rig.library.isListing })
+    rig.controller.choose(.albums(["holidays"]))
+    rig.library.releaseListing()
+    await pass.value
+    #expect(!FileManager.default.fileExists(atPath: rig.history.file.path))
+    #expect(rig.starts.count == 1, "one more pass is asked for")
+  }
+
+  /// A report left to the core's retries could land after the old library forgot this iPhone and add its row again;
+  /// a later Forget of that row would end the key in use.
+  @Test func shuttingDownCancelsTheHeartbeatsReport() async throws {
+    let server = try await RefusingServer.start(answers: false)
+    defer { server.stop() }
+    let rig = try BackupRig(server: server.address, leaveBound: .milliseconds(200))
+    let beat = Task { await Heartbeat(controller: rig.controller).beatIfDue() }
+    #expect(await eventually { !server.requests.isEmpty })
+    await rig.controller.shutDown()
+    #expect(await eventually { !rig.controller.reporting }, "cancelled, not left to the retries")
+    server.stop()
+    _ = await beat.value
+  }
+
+  @Test func shuttingDownCancelsThePulsesReport() async throws {
+    let server = try await RefusingServer.start(answers: false)
+    defer { server.stop() }
+    let rig = try BackupRig(server: server.address, leaveBound: .milliseconds(200))
+    rig.controller.startPulse()
+    #expect(await eventually { !server.requests.isEmpty })
+    await rig.controller.shutDown()
+    #expect(await eventually { !rig.controller.reporting }, "cancelled, not left to the retries")
+    server.stop()
+  }
+
   @Test func aReportThatGetsNoAnswerDoesNotHoldUpLeavingForLong() async throws {
     let server = try await RefusingServer.start(answers: false)
     defer { server.stop() }
