@@ -8,6 +8,7 @@ import { mountUi } from '$lib/test/mountUi';
 
 const RESULT = {
   n_photos_copied: 1204,
+  n_photos_failed: 0,
   n_items_copied: 2408,
   n_classes_copied: 3,
   n_left_out_by_rules: 0,
@@ -59,6 +60,16 @@ describe('SendDone', () => {
     ).toBe('2 video stills were not copied.');
   });
 
+  it('says how many photos were not copied', () => {
+    const { el } = render({ result: { ...RESULT, n_photos_failed: 1 } });
+    expect(
+      el
+        .querySelector('[data-testid="send-done-photos-failed"]')!
+        .textContent!.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe('1 photo was not copied.');
+  });
+
   it('leaves the objects out of the sentence when they were not sent', () => {
     const { el } = render({ includeItems: false });
     expect(el.querySelector('[role="status"]')!.textContent).not.toContain('objects');
@@ -92,7 +103,10 @@ describe('SendDone', () => {
   it('counts the photos the rules left out', () => {
     const { el } = render({ result: { ...RESULT, n_left_out_by_rules: 5 } });
     expect(
-      el.querySelector('[data-testid="send-done-left-out"]')!.textContent!.trim(),
-    ).toBe('5 photos left out by your rules.');
+      el
+        .querySelector('[data-testid="send-done-left-out"]')!
+        .textContent!.replace(/\s+/g, ' ')
+        .trim(),
+    ).toBe('5 photos left out by your rules or moved to the trash.');
   });
 });

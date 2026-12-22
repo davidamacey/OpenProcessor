@@ -60,7 +60,7 @@ if TYPE_CHECKING:
     from src.schemas.curation.config_common import ErrorCode
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
-    from src.tasks.runtime.context import JobContext
+    from src.tasks.runtime.context import JobContext, JobResult
 
 MAX_SEND_PHOTOS = 50_000
 """Photos one send takes: the keys travel in the job's parameters. A larger selection is sent in
@@ -168,7 +168,7 @@ async def still_sendable(
     return [k for k in kept if k not in trashed]
 
 
-async def run_library_send(ctx: JobContext) -> dict[str, Any] | None:
+async def run_library_send(ctx: JobContext) -> dict[str, Any] | JobResult | None:
     """The ``library_send`` job: the combine's send job, each page read again through
     :func:`still_sendable`."""
     return await run_send_job(ctx, keep=still_sendable)

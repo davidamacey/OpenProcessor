@@ -21,8 +21,16 @@ wider `--tiers` and nothing is ingested again
 3. **Check the counts first.** A dry run says how many photos and objects would be copied and how many classes
    (by name). It also says how many photos are left out by your exclusion rules or because they are in the trash.
 4. **Send.** A job copies them; follow it under **Jobs**. A photo the project already holds is not copied twice.
+   When the job ends it says how many photos could not be copied.
 5. **Label in the project:** the objects the engine found come over with their class names. Label by cluster
    and train as usual ([Workspace](../cropwright/user-guide/workspace.md)).
+
+## What travels with a photo
+
+The capture time (your correction and any camera clock shift included), the place, the title and the caption
+arrive as you set them. A project that keeps no location gets no position. Favorite, pick, hidden, archived,
+locked and trash marks stay in the library. When the project has a region profile, the copied objects that have
+no region result yet are queued for region detection.
 
 ## Send videos
 
@@ -42,6 +50,9 @@ video again replaces the items made from its stills the last time and keeps ever
   counts no box.
 - Stills of one video with the very same picture arrive once; the first still carries the boxes.
 - A send that stops (a restart, a lost lease) resumes after the last page of stills it finished.
-- Photos and videos covered by a `hide` or `block` exclusion rule, in the trash or in a locked folder are not sent.
+- Photos and videos covered by a `hide` or `block` exclusion rule, in the trash or in a locked folder are not sent,
+  also when you moved them there after asking for the send.
+- Canceling a send to a new project before it starts leaves that project `failed`; delete it, or send again
+  to another one.
 - The library stays as it is; your source files are not touched.
 - Developer view: [Send to project, for developers](../developer-guide/send-to-project-dev.mdx).

@@ -19,6 +19,7 @@ from src.services.library.video.send_stills import StillCounts
 from src.services.projects.combine import job
 from src.services.projects.combine.execute import LeaseLostError
 from src.services.projects.combine.selection import SendSelection
+from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
@@ -206,8 +207,11 @@ async def test_the_job_runs_the_still_phase_after_the_photos_and_reports_both(
     result = await job.run_send_job(ctx)
 
     assert order == ['photos', 'stills']
-    assert result == {
+    assert isinstance(result, JobResult)
+    assert result.with_errors  # one still was not copied
+    assert result.result == {
         'n_photos_copied': 4,
+        'n_photos_failed': 0,
         'n_items_copied': 6,
         'n_classes_copied': 1,
         'n_left_out_by_rules': 2,  # one photo the page step left out, one video the still phase did
@@ -272,7 +276,7 @@ async def test_a_job_resumed_in_its_still_phase_does_not_copy_the_photos_again(
     result = await job.run_send_job(ctx)
 
     assert order == ['stills']
-    assert result is not None
+    assert isinstance(result, dict)
     assert (result['n_photos_copied'], result['n_video_stills_copied']) == (7, 1)
 
 

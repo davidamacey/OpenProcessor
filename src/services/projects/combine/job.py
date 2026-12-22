@@ -30,6 +30,7 @@ from src.services.projects.combine.selection import SendSelection
 from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
 from src.services.projects.store import get_row
+from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
@@ -141,7 +142,9 @@ async def _target_when_active(ctx: JobContext, slug: str) -> ProjectRecord | Non
         delay = min(delay * 2, BACKOFF_CAP_S)
 
 
-async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> dict[str, Any] | None:
+async def run_send_job(
+    ctx: JobContext, *, keep: KeepPhotos | None = None
+) -> dict[str, Any] | JobResult | None:
     """The ``library_send`` job: the selected photos of the job's own project (the library), copied
     into the target through the combine's page step (ruling K5). The job's project is the library;
     the target is named by ``params['target_slug']``. A new target is built and settled here by the
@@ -150,7 +153,8 @@ async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> di
     ``keep`` reads each page's keys again when it is copied (``SendSelection.keep``); the photos it
     drops count as left out by the rules. After the photos the still phase sends the kept stills of the
     selected videos (:mod:`src.services.library.video.send_stills`), a page of them at a time, with the same
-    ``keep``. The result carries the counts of ``SendToProjectJobResult``."""
+    ``keep``. The result carries the counts of ``SendToProjectJobResult``; a photo or still that
+    could not be copied ends the job ``completed_with_errors``."""
     send = dataclasses.replace(SendSelection.from_params(ctx.params['send']), keep=keep)
     params = {k: v for k, v in ctx.params.items() if k not in SEND_PARAM_KEYS}
     plan = load_plan(params, ctx.params['document'], send)
@@ -175,8 +179,9 @@ async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> di
         return None
     if ctx.cancelled():
         return None
-    return SendToProjectJobResult(
+    result = SendToProjectJobResult(
         n_photos_copied=report.get('images_copied', 0),
+        n_photos_failed=report.get('images_failed', 0),
         n_items_copied=report.get('items_copied', 0),
         n_classes_copied=len(plan.mapping.target_classes),
         n_left_out_by_rules=send.n_left_out_by_rules
@@ -185,7 +190,10 @@ async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> di
         n_video_stills_copied=stills.stills,
         n_still_items_copied=stills.items,
         n_video_stills_failed=stills.failed,
-    ).model_dump()
+    )
+    if result.n_photos_failed or result.n_video_stills_failed:
+        return JobResult(result.model_dump(), with_errors=True)
+    return result.model_dump()
 
 
 async def _copied_photos(

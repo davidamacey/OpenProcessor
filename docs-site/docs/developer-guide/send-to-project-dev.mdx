@@ -23,8 +23,8 @@ A dry run answers `n_photos`, `n_items`, `n_video_stills`, `n_still_boxes`, `cla
 photos' objects and the stills' boxes together), `n_left_out_by_rules` and `n_left_out_trashed`, with
 `job_id` null. Without `dry_run` the answer holds the `job_id`, followed with `GET /jobs/{job_id}`; the job
 result is `n_photos_copied`, `n_items_copied`, `n_classes_copied`, `n_left_out_by_rules`,
-`n_video_stills_copied`, `n_still_items_copied` and `n_video_stills_failed`. A 400 answers a refused
-selection or filter.
+`n_video_stills_copied`, `n_still_items_copied`, `n_video_stills_failed` and `n_photos_failed`. A job with a
+failed photo or still ends `completed_with_errors`. A 400 answers a refused selection or filter.
 
 ## Videos
 
@@ -66,7 +66,17 @@ origin's analyzers and of every `video_objects` analyzer on the still and touche
 
 - **Class identity is the name.** Classes cross by name, never by index.
 - **Exclusion rules are read again** when each page is copied, so a rule turned on after the request
-  still applies (counted in `n_left_out_by_rules`); `hide` and `block` both leave a photo out.
+  still applies (counted in `n_left_out_by_rules`); `hide` and `block` both leave a photo out, and so does a
+  photo moved to the trash since the request.
+- **What a person set travels as the capture row.** The library folds its claims and camera clocks into
+  `photo_state`; a workspace reads `photo_capture`. The copy writes the effective time, place, title and
+  caption into the target's capture row (`src/services/projects/combine/corrections.py`), under the target's
+  location policy. No claim is copied, and favorite, pick, hidden, archived, locked and trash marks never are.
+- **Region stage.** With an active region profile in the target, each copied item in its parent classes that
+  has no region result and no box or verdict of a person is written `pending_detection` in the page's
+  transaction (`combine/region_seed.py`).
+- **A send that never ran.** A project made for a send or a combine that is still `building` with no live copy
+  job (canceled while queued) is marked `failed` by the project sweep (`op.periodic.project_delete_sweep`).
 - **Content-addressed.** A photo whose content the target already holds is not copied again.
 - **Identity fields are stripped.** Faces, people and text read on objects do not cross.
 - **Tiers.** The target is a workspace, which needs the project tiers; with them off the create of a
