@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from curation.ingest_fakes import project_has_no_stored_choice
 
+import src.main as main_module
 from src.clients import frame_engine, pe_encoder
 from src.config import DetectionProfile
 from src.config.settings import ServedModels
@@ -63,7 +64,6 @@ async def _policy() -> Any:
 
 
 async def _route(monkeypatch: pytest.MonkeyPatch) -> Any:
-    import src.main as main_module
     from src.app import resources
 
     app = SimpleNamespace(state=SimpleNamespace(pe_encoder=object()))
