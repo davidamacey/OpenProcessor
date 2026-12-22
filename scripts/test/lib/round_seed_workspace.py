@@ -31,10 +31,12 @@ from urllib.parse import quote
 
 from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
 
+from src.config.region_state import RegionStatus
+
 
 Step = tuple[str, Callable[[], None]]
 WaitJob = Callable[[str | None], None]
-REJECTED: Final = 'verify_rejected'
+REJECTED: Final = RegionStatus.VERIFY_REJECTED
 
 
 def live_seed_post(api: LiveApi) -> Callable[[str, dict[str, Any]], tuple[int, str]]:
