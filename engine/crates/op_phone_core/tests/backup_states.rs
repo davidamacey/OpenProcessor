@@ -398,6 +398,13 @@ fn every_statement_of_the_deletions_names_its_index() {
             "{name}:\n{found}"
         );
     }
+    let found = plan(c, assets::FORGET_OTHER_MARKS_SQL, &[&list]);
+    assert!(
+        (found.contains("local_assets_deleted") || found.contains("local_assets_by_image"))
+            && found.contains("PRIMARY KEY (local_ref=?)")
+            && !found.contains("SCAN local_assets"),
+        "the other marks of the forgotten photos:\n{found}"
+    );
     let found = plan(c, MARK_DELETED_SQL, &[&list, &ms]);
     assert!(
         found.contains("PRIMARY KEY (local_ref=?)"),
@@ -426,6 +433,7 @@ fn every_statement_of_the_deletions_names_its_index() {
     );
     for (name, found) in [("first page", first), ("later page", after)] {
         assert!(found.contains("local_assets_deleted"), "{name}:\n{found}");
+        assert!(found.contains("local_assets_by_image"), "{name}:\n{found}");
         assert!(!found.contains("TEMP B-TREE"), "{name}:\n{found}");
     }
 }

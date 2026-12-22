@@ -599,6 +599,14 @@ pub const DROP_OUTSIDE_SCOPE_SQL: &str = "DELETE FROM local_assets
 /// Forget the listed assets whatever their state (`?1` the refs).
 pub const FORGET_SQL: &str = "DELETE FROM local_assets WHERE local_ref IN rarray(?1)";
 
+/// Drop the deletion marks of other references that hold the same photo as a live one about to be
+/// forgotten (`?1` the refs forgotten). The shell removed that copy from the phone itself (free up
+/// space), so the library keeps the photo: an earlier mark must not offer it for the library's trash.
+pub const FORGET_OTHER_MARKS_SQL: &str = "DELETE FROM local_assets
+     WHERE local_deleted_ms IS NOT NULL AND image_id IN
+         (SELECT image_id FROM local_assets
+          WHERE local_ref IN rarray(?1) AND local_deleted_ms IS NULL AND image_id IS NOT NULL)";
+
 pub(super) fn ref_list(local_refs: &[String]) -> Rc<Vec<Value>> {
     Rc::new(
         local_refs
@@ -659,8 +667,9 @@ pub fn drop_outside_scope(conn: &Connection, in_scope_refs: &[String]) -> Result
     Ok(conn.execute(DROP_OUTSIDE_SCOPE_SQL, params![ref_list(in_scope_refs)])? as u64)
 }
 
-/// Forget assets that left the phone and need no more care (the shell acted on them): one
-/// statement for the whole list. Returns how many resources.
+/// Forget assets that left the phone and need no more care (the shell acted on them), with the
+/// older deletion marks of the same photos ([`FORGET_OTHER_MARKS_SQL`]): two statements for the
+/// whole list. Returns how many resources of `local_refs`.
 ///
 /// # Errors
 ///
@@ -669,7 +678,9 @@ pub fn forget(conn: &Connection, local_refs: &[String]) -> Result<u64, StoreErro
     if local_refs.is_empty() {
         return Ok(0);
     }
-    Ok(conn.execute(FORGET_SQL, params![ref_list(local_refs)])? as u64)
+    let list = ref_list(local_refs);
+    conn.execute(FORGET_OTHER_MARKS_SQL, params![&list])?;
+    Ok(conn.execute(FORGET_SQL, params![&list])? as u64)
 }
 
 /// An original the phone no longer has and the server holds.
@@ -687,13 +698,27 @@ pub struct DeletedAsset {
     pub verified: bool,
 }
 
+/// True for a row of `local_assets` whose image id no row still on the phone holds: an identical
+/// copy, or the same file under a new id, keeps the photo on the phone.
+macro_rules! no_live_copy {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM local_assets live WHERE live.image_id = local_assets.image_id
+                     AND live.local_deleted_ms IS NULL)"
+    };
+}
+pub(super) use no_live_copy;
+
 macro_rules! deleted_on_phone_select {
     () => {
-        "SELECT local_ref, resource_kind, image_id, local_deleted_ms, state = 'verified'
-         FROM local_assets
-         WHERE local_deleted_ms IS NOT NULL
-           AND resource_kind IN ('photo', 'video', 'alternate_photo')
-           AND state IN ('present', 'uploaded', 'verified')"
+        concat!(
+            "SELECT local_ref, resource_kind, image_id, local_deleted_ms, state = 'verified'
+             FROM local_assets
+             WHERE local_deleted_ms IS NOT NULL
+               AND resource_kind IN ('photo', 'video', 'alternate_photo')
+               AND state IN ('present', 'uploaded', 'verified')
+               AND ",
+            no_live_copy!()
+        )
     };
 }
 
@@ -743,7 +768,8 @@ fn deleted_row(row: &Row<'_>) -> rusqlite::Result<Keyed<DeletedAsset>> {
     )))
 }
 
-/// The originals deleted from the phone that the server holds, oldest deletion first, keyset-paged
+/// The originals deleted from the phone that the server holds and the phone holds under no other
+/// reference, oldest deletion first, keyset-paged
 /// (`after` is the `next` of the page before; the limit is held between 1 and 500).
 ///
 /// # Errors
