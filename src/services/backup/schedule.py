@@ -4,7 +4,8 @@ A target's schedule is a period of ``every_hours`` wall-clock hours in its own t
 ``schedule_hour``: slot ``n`` starts at local hour ``schedule_hour + n * every_hours`` counted from a fixed day
 (Python ``zoneinfo``: https://docs.python.org/3/library/zoneinfo.html; the wall clock moves with the zone's
 rules, a repeated or skipped hour never starts a slot twice or loses one). A target is due when its newest
-restore point started in an earlier slot than now. Counting slots, and not "the newest success is older than
+restore point started in an earlier slot than now; while it stays due, each new slot (each day for periods over a
+day) is a new key, so a failed run is tried again. Counting slots, and not "the newest success is older than
 ``every_hours``", keeps a nightly backup at its hour: a run that takes 40 minutes would otherwise push the next
 start 40 minutes later every night.
 
@@ -93,14 +94,18 @@ def _next_index(target: TargetRow, last_success: RunRow) -> int:
 
 
 def due_slot(target: TargetRow, last_success: RunRow | None, now: dt.datetime) -> int | None:
-    """The hour index of the slot that starts a backup now (the idempotency key's slot), else ``None``."""
+    """The hour index of the slot that starts a backup now (the idempotency key's slot), else ``None``.
+
+    The slot is the one ``now`` is in (the period, or the day for a longer period), not the first one missed:
+    a key answers its old job for as long as that row is kept, also a failed one.
+    """
     if not target.enabled:
         return None
     here = hour_index(now, target)
-    if last_success is None:
-        return here // target.every_hours * target.every_hours
-    due = _next_index(target, last_success)
-    return due if here >= due else None
+    if last_success is not None and here < _next_index(target, last_success):
+        return None
+    step = min(target.every_hours, HOURS_PER_DAY)
+    return here // step * step
 
 
 def next_due_at(

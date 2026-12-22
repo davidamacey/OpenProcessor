@@ -149,6 +149,34 @@ def test_the_same_slot_gives_the_same_key_on_every_tick() -> None:
     assert a[0].key == b[0].key
 
 
+def _run_key_at(every_hours: int, last: Any, now: dt.datetime) -> str:
+    starts = schedule.plan_starts(
+        [target(every_hours=every_hours)], facts(success={1: last}, prune={1: last}), now
+    )
+    (key,) = [s.key for s in starts if s.kind == 'backup_run']
+    return key
+
+
+@pytest.mark.parametrize(
+    ('every_hours', 'failed_at', 'next_slot_at'),
+    [(24, at(2, 3, 0), at(3, 3, 0)), (48, at(3, 3, 0), at(4, 3, 0)), (6, at(1, 9), at(1, 15))],
+)
+def test_a_failed_run_does_not_stop_the_schedule(
+    every_hours: int, failed_at: dt.datetime, next_slot_at: dt.datetime
+) -> None:
+    """A used key answers the old job, also a failed one, so an overdue target needs a new key each slot."""
+    last = run(at(1, 3, 5))
+    failed = _run_key_at(every_hours, last, failed_at)
+    assert _run_key_at(every_hours, last, failed_at + dt.timedelta(minutes=10)) == failed
+    assert _run_key_at(every_hours, last, next_slot_at) != failed
+
+
+def test_a_first_backup_that_failed_is_tried_again_the_next_day_of_a_long_period() -> None:
+    t = target(every_hours=48)
+    slots = [schedule.due_slot(t, None, at(day, 4)) for day in (1, 2, 3)]
+    assert len(set(slots)) == 3
+
+
 def test_follow_ups_come_before_the_next_backup_in_the_order_check_then_prune() -> None:
     done = run(at(1, 3, 5), verified=at(1, 4))
     pending = run(at(1, 3, 5))
