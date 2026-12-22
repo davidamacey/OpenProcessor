@@ -9,13 +9,12 @@
    * (`SettingsSectionProps`), so a write carries the page's revision and a refusal shows
    * beside the control. The served sentences and counts are read again after each write.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import { untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
-  import JobStateLine from '$components/ui/JobStateLine.svelte';
-  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import Section from '$components/ui/Section.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { Quarantine, StorageTree } from '$contracts/ts/libraryWire';
+  import type { JobRefWire, Quarantine, StorageTree } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import {
     getQuarantine,
@@ -24,6 +23,7 @@
   } from '$lib/api_libraryTidy';
   import { formatInstant } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
+  import { toastStore } from '$stores/toast.svelte';
   import SettingSwitch from '../calendar/SettingSwitch.svelte';
   import SettingRefusal from './SettingRefusal.svelte';
   import type { SettingsSectionProps } from './sectionProps';
@@ -33,8 +33,8 @@
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let quarantine = $state.raw<Quarantine | null>(null);
   let tree = $state.raw<StorageTree | null>(null);
-  const building = new FollowedJob();
-  $effect(() => () => building.dispose());
+  let building = $state(false);
+  let buildJob = $state.raw<JobRefWire | null>(null);
   let buildError = $state<string | null>(null);
   let attempt = $state(0);
   let days = $state(untrack(() => String(settings.quarantine_days)));
@@ -79,10 +79,14 @@
   }
 
   async function build(): Promise<void> {
+    if (building) return;
+    building = true;
     buildError = null;
     try {
-      await building.run(postStorageTreeBuild, () => attempt++);
+      buildJob = await postStorageTreeBuild();
+      toastStore.success('Building the readable folder tree');
     } catch (e) {
+      building = false;
       buildError = apiErrorText(e);
     }
   }
@@ -217,14 +221,23 @@
         </p>
         <Button
           class="touch:min-h-11"
-          loading={building.busy}
+          loading={building}
           data-testid="storage-tree-build"
           onclick={() => void build()}
         >
           Build the tree now
         </Button>
       </div>
-      <JobStateLine job={building} />
+    {/if}
+    {#if buildJob}
+      {#key buildJob}
+        <FollowedJob
+          jobId={buildJob.id}
+          label={buildJob.kind_label}
+          bind:busy={building}
+          onended={() => attempt++}
+        />
+      {/key}
     {/if}
   </Section>
 {/if}

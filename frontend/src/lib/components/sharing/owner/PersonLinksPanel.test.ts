@@ -97,7 +97,7 @@ describe('PersonLinksPanel', () => {
     q('person-links-find')!.click();
     await vi.waitFor(() => expect(getJob).toHaveBeenCalled());
     flushSync();
-    expect(q('job-state')).not.toBeNull();
+    expect(q('followed-job')).not.toBeNull();
     expect(api.getPersonLinks).toHaveBeenCalledTimes(1);
     vi.mocked(api.getPersonLinks).mockResolvedValue({ links: [link()], sentence: null });
     job.end('completed');
@@ -112,7 +112,7 @@ describe('PersonLinksPanel', () => {
     await open([]);
     q('person-links-find')!.click();
     await vi.waitFor(() =>
-      expect(q('job-failure')?.textContent).toContain('The shared library is closed.'),
+      expect(q('followed-job')?.textContent).toContain('The shared library is closed.'),
     );
   });
 });

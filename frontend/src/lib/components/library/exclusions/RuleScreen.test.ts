@@ -55,7 +55,7 @@ async function start() {
 describe('Search again', () => {
   it('reads the rule and its coverage again only once the sweep has ended', async () => {
     const { el, job, reads } = await start();
-    await vi.waitFor(() => expect(q(el, 'job-state')).not.toBeNull());
+    await vi.waitFor(() => expect(q(el, 'followed-job')).not.toBeNull());
     expect(api.getExclusionCoverage).toHaveBeenCalledTimes(reads);
     job.end('completed');
     await vi.waitFor(() =>
@@ -68,7 +68,7 @@ describe('Search again', () => {
     const { el, job } = await start();
     job.end('failed', 'No face of this person is stored.');
     await vi.waitFor(() =>
-      expect(q(el, 'job-failure')?.textContent).toContain(
+      expect(q(el, 'followed-job')?.textContent).toContain(
         'No face of this person is stored.',
       ),
     );

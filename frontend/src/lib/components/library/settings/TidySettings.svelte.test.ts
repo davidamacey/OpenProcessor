@@ -196,13 +196,13 @@ describe('TidySettings', () => {
     await settle();
     el.querySelector<HTMLButtonElement>('[data-testid="storage-tree-build"]')!.click();
     await settle();
-    expect(el.querySelector('[data-testid="job-state"]')).not.toBeNull();
+    expect(el.querySelector('[data-testid="followed-job"]')).not.toBeNull();
     expect(getStorageTree).toHaveBeenCalledTimes(1);
     job.end('failed', 'The disk is full.');
     await vi.waitFor(() => expect(getStorageTree).toHaveBeenCalledTimes(2));
-    expect(el.querySelector('[data-testid="job-failure"]')!.textContent).toContain(
-      'The disk is full.',
-    );
+    expect(
+      el.querySelector('[data-testid="followed-job"] [role="alert"]')!.textContent,
+    ).toContain('The disk is full.');
     close();
   });
 

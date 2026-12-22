@@ -4,12 +4,11 @@
    * named filter and the counts are the server's. Select people to merge them or hide them;
    * a person's page is where they are named, reviewed and forgotten.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import InfiniteFooter from '$components/ui/InfiniteFooter.svelte';
   import Button from '$components/ui/Button.svelte';
-  import JobStateLine from '$components/ui/JobStateLine.svelte';
-  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -17,7 +16,7 @@
   import TileSizeBar from '$components/ui/TileSizeBar.svelte';
   import VirtualList from '$components/ui/VirtualList.svelte';
   import { tileSizeStore } from '$lib/library/tileSize.svelte';
-  import type { PersonCard } from '$contracts/ts/libraryWire';
+  import type { JobRefWire, PersonCard } from '$contracts/ts/libraryWire';
   import { PEOPLE_PAGE_LIMIT, getPeople, startGrouping } from '$lib/api_libraryPeople';
   import { apiErrorText } from '$lib/api_errors';
   import { plural } from '$lib/format/plural';
@@ -86,8 +85,9 @@
   const chosen = new SvelteSet<string>();
   let merging = $state(false);
   let busy = $state<'hide' | 'pin' | null>(null);
-  const grouping = new FollowedJob();
-  $effect(() => () => grouping.dispose());
+  let grouping = $state(false);
+  // The last grouping run started here, followed by the line under the status.
+  let run = $state.raw<JobRefWire | null>(null);
   // Changes whenever the people change under the banner, which then counts again.
   let changes = $state(0);
 
@@ -188,9 +188,13 @@
 
   /** Groups the new faces; the people are read again when the run ends, not before. */
   async function groupNow(): Promise<void> {
+    if (grouping) return;
+    grouping = true;
     try {
-      await grouping.run(startGrouping, reload);
+      run = await startGrouping();
+      toastStore.success(`${run.kind_label} started`);
     } catch (e) {
+      grouping = false;
       toastStore.error(apiErrorText(e));
     }
   }
@@ -221,7 +225,7 @@
   {#if !noPeopleYet && !facesOff}
     <GroupingStatusLine
       version={changes}
-      busy={grouping.busy}
+      busy={grouping}
       ongroup={() => void groupNow()}
     />
     <!-- Read once the list is: while recognition is off the list says so and the counts would be refused too. -->
@@ -232,7 +236,16 @@
       />
     {/if}
   {/if}
-  <JobStateLine job={grouping} />
+  {#if run}
+    {#key run}
+      <FollowedJob
+        jobId={run.id}
+        label={run.kind_label}
+        bind:busy={grouping}
+        onended={reload}
+      />
+    {/key}
+  {/if}
   {#if !facesOff && (list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter))}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
   {/if}
@@ -291,7 +304,7 @@
       description="Faces in your photos are grouped into people. Group them now to see who is in your library."
     >
       {#snippet action()}
-        <Button variant="primary" loading={grouping.busy} onclick={() => void groupNow()}>
+        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}>
           Group new faces
         </Button>
       {/snippet}

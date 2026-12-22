@@ -61,18 +61,20 @@ async function start() {
 describe('Group new faces', () => {
   it('shows the job state and reads the people again only once it has ended', async () => {
     const { el, job, reads } = await start();
-    await vi.waitFor(() => expect(q(el, 'job-state')?.textContent).toBeTruthy());
+    await vi.waitFor(() => expect(q(el, 'followed-job')?.textContent).toBeTruthy());
     expect(api.getPeople).toHaveBeenCalledTimes(reads);
     job.end('completed');
     await vi.waitFor(() => expect(api.getPeople).toHaveBeenCalledTimes(reads + 1));
-    expect(q(el, 'job-state')).toBeNull();
+    await vi.waitFor(() =>
+      expect(q(el, 'followed-job')?.textContent?.trim()).toBe('Group faces finished'),
+    );
   });
 
   it('says why a failed run failed', async () => {
     const { el, job } = await start();
     job.end('failed', 'The model is not loaded.');
     await vi.waitFor(() =>
-      expect(q(el, 'job-failure')?.textContent).toContain('The model is not loaded.'),
+      expect(q(el, 'followed-job')?.textContent).toContain('The model is not loaded.'),
     );
   });
 });

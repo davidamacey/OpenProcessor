@@ -94,13 +94,13 @@ describe('Remove all plate text', () => {
     dialogButton(LABEL).click();
     await vi.waitFor(() => expect(jobs.getJob).toHaveBeenCalled());
     flushSync();
-    expect(el.querySelector('[data-testid=job-state]')).not.toBeNull();
+    expect(el.querySelector('[data-testid=followed-job]')).not.toBeNull();
     expect(onchanged).not.toHaveBeenCalled();
     job.end('failed', 'The text store is read only.');
     await vi.waitFor(() => expect(onchanged).toHaveBeenCalledOnce());
-    expect(el.querySelector('[data-testid=job-failure]')?.textContent).toContain(
-      'The text store is read only.',
-    );
+    expect(
+      el.querySelector('[data-testid=followed-job] [role=alert]')?.textContent,
+    ).toContain('The text store is read only.');
   });
 
   it('shows the server sentence when reading is still on and keeps the dialog open', async () => {

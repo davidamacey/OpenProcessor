@@ -7,22 +7,22 @@
    * already removes the text, and this one is for what remains. The removal is a job: it is
    * followed to its end, and then `onchanged` reads the settings again.
    */
+  import FollowedJob from '$lib/components/library/running/FollowedJob.svelte';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import Button from '$components/ui/Button.svelte';
-  import JobStateLine from '$components/ui/JobStateLine.svelte';
-  import { FollowedJob } from '$lib/jobs/followedJob.svelte';
   import { apiErrorText } from '$lib/api_errors';
   import { purgePlateText } from '$lib/api_libraryPlateAdmin';
   import { plateTextWords as words } from '$lib/plateText/wordsStore.svelte';
   import { newUuid } from '$lib/uuid';
+  import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
     onchanged: () => unknown;
   }
   let { onchanged }: Props = $props();
 
-  const job = new FollowedJob();
-  $effect(() => () => job.dispose());
+  let removing = $state(false);
+  let removal = $state.raw<{ id: string } | null>(null);
 
   let confirming = $state(false);
   let busy = $state(false);
@@ -38,10 +38,9 @@
       const purge = await purgePlateText(key);
       key = newUuid();
       confirming = false;
-      void job.run(
-        async () => ({ id: purge.job_id, kind_label: remove.label }),
-        onchanged,
-      );
+      removal = { id: purge.job_id };
+      removing = true;
+      toastStore.success(`${remove.label}: started`);
     } catch (e) {
       error = apiErrorText(e);
     } finally {
@@ -56,7 +55,7 @@
     icon="trash"
     class="touch:min-h-11"
     data-testid="plate-remove-open"
-    loading={job.busy}
+    loading={removing}
     onclick={() => {
       error = null;
       confirming = true;
@@ -64,7 +63,16 @@
   >
     {remove.label}
   </Button>
-  <JobStateLine {job} />
+  {#if removal}
+    {#key removal}
+      <FollowedJob
+        jobId={removal.id}
+        label={remove.label}
+        bind:busy={removing}
+        onended={onchanged}
+      />
+    {/key}
+  {/if}
 </div>
 
 {#if confirming}

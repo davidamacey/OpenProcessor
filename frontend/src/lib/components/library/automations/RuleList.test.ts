@@ -139,7 +139,7 @@ describe('RuleList', () => {
       await vi.waitFor(() => expect(getJob).toHaveBeenCalled());
       flushSync();
       expect(toastStore.toasts[0]!.text).toBe('Run the rule started');
-      expect(el.querySelector('[data-testid="job-state"]')).not.toBeNull();
+      expect(el.querySelector('[data-testid="followed-job"]')).not.toBeNull();
       expect(runButton(el).disabled).toBe(true);
       expect(listAutomations).toHaveBeenCalledTimes(1);
       job.end('completed');
@@ -158,9 +158,9 @@ describe('RuleList', () => {
       await settle();
       runButton(el).click();
       await vi.waitFor(() =>
-        expect(el.querySelector('[data-testid="job-failure"]')?.textContent).toContain(
-          'The album is gone.',
-        ),
+        expect(
+          el.querySelector('[data-testid="followed-job"] [role="alert"]')?.textContent,
+        ).toContain('The album is gone.'),
       );
     });
 
