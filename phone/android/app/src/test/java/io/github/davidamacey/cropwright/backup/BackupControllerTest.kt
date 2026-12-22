@@ -19,6 +19,8 @@ import io.github.davidamacey.cropwright.core.UploadPlan
 import io.github.davidamacey.cropwright.core.UploadResult
 import io.github.davidamacey.cropwright.core.UploadRole
 import io.github.davidamacey.cropwright.core.VerifySummary
+import io.github.davidamacey.cropwright.core.WaitingItem
+import io.github.davidamacey.cropwright.core.WaitingPage
 import io.github.davidamacey.cropwright.support.DeviceFacts
 import io.github.davidamacey.cropwright.support.DeviceSettingsValues
 import io.mockk.coEvery
@@ -57,6 +59,12 @@ class PlannerCore {
   val core: BackupInterface = mockk(relaxed = true)
   val toRead = mutableListOf<LocalResource>()
   private val due = mutableListOf<UploadPlan>()
+
+  /** Uploads that failed and wait for their next try: not due, still waiting. */
+  private val later = mutableListOf<UploadPlan>()
+
+  /** How many rows one page of the waiting list holds at most. */
+  var pageCap = Int.MAX_VALUE
   private val backedOff = mutableSetOf<String>()
   private val inFlight = mutableSetOf<String>()
   val read = mutableMapOf<String, ByteArray>()
@@ -85,19 +93,34 @@ class PlannerCore {
 
   init {
     every { core.status() } answers
-      { BackupStatus(sent.size.toULong(), 0UL, (toRead.size + due.size).toULong(), 0UL) }
+      { BackupStatus(sent.size.toULong(), 0UL, (toRead.size + due.size + later.size).toULong(), 0UL) }
+    every { core.waiting(any(), any()) } answers
+      {
+        val after = firstArg<String?>()
+        val queued =
+          toRead.map { it.localRef to it.kind } + (due + later).map { it.localRef to it.kind }
+        val rest = queued.filter { after == null || it.first > after }.sortedBy { it.first }
+        val page = rest.take(minOf(secondArg<UInt>().toInt(), pageCap))
+        WaitingPage(
+          page.map { WaitingItem(it.first, it.second, 0L, null) },
+          page.lastOrNull()?.first?.takeIf { rest.size > page.size },
+        )
+      }
     every { core.dropOutsideScope(any()) } answers
       {
         val kept = firstArg<List<String>>()
         dropped += kept
         toRead.removeAll { it.localRef !in kept }
         due.removeAll { it.localRef !in kept && it.localRef !in inFlight }
+        later.removeAll { it.localRef !in kept }
         0UL
       }
     every { core.list(any()) } answers
       {
         val listed = firstArg<List<LocalResource>>()
-        toRead += listed
+        // Like the core, a resource it already holds is not to be read again.
+        val held = (toRead.map { it.localRef } + (due + later).map { it.localRef } + sent.keys).toSet()
+        toRead += listed.filter { it.localRef !in held }
         ListSummary(listed.size.toULong(), 0UL, 0UL)
       }
     every { core.toExport(any(), any()) } answers
@@ -151,6 +174,7 @@ class PlannerCore {
         if (addressKept) File(thirdArg<String>() + ".tus").writeText("https://server/uploads/1")
         // A refused upload is recorded by the core itself, which backs the resource off: it is no longer due.
         uploadFails?.let {
+          later += due.filter { plan -> plan.localRef == ref }
           due.removeAll { plan -> plan.localRef == ref }
           inFlight -= ref
           throw it
@@ -558,6 +582,64 @@ class BackupControllerTest {
       controller(this).run()
 
       assertEquals(emptyList<String>(), File(tmp.root, "exports").list().orEmpty().toList())
+    }
+
+  private fun exports() = File(tmp.root, "exports").list().orEmpty().toSet()
+
+  private fun copyAndAddress(id: Long) = setOf("${ref(id)}-image", "${ref(id)}-image.tus")
+
+  /** A run whose transfers the server fails part way, so every photo keeps its copy and its upload address. */
+  private suspend fun TestScope.runAgainstAFailingServer() {
+    planner.addressKept = true
+    planner.uploadFails = PhoneException.Server(500.toUShort())
+    controller(this).run()
+  }
+
+  @Test
+  fun aCopyKeptForAnUntickedPhotoIsRemovedWhenTheNextRunStarts() =
+    runTest {
+      addPhotosInFolders(1L to "DCIM/Camera/", 2L to "WhatsApp/Images/")
+      runAgainstAFailingServer()
+      val kept = exports()
+
+      chosen = FolderScope(setOf("DCIM/Camera/"))
+      network = MOBILE
+      controller(this).run()
+
+      assertEquals(copyAndAddress(1) + copyAndAddress(2), kept)
+      assertEquals(copyAndAddress(1), exports())
+    }
+
+  @Test
+  fun halfCopiesAndCopiesNothingWaitsForAreRemovedAndTheRestStayHoweverLongTheQueueIs() =
+    runTest {
+      addPhotos(1, 2)
+      runAgainstAFailingServer()
+      File(tmp.root, "exports/${ref(1)}-image.part").writeText("half")
+      File(tmp.root, "exports/${ref(99)}-image").writeText("of a photo that is gone")
+      planner.pageCap = 1
+      network = MOBILE
+
+      controller(this).run()
+
+      assertEquals(copyAndAddress(1) + copyAndAddress(2), exports())
+    }
+
+  @Test
+  fun anUploadAKilledRunLeftInFlightIsNotSentAfterItsFolderIsUnticked() =
+    runTest {
+      addPhotosInFolders(1L to "WhatsApp/Images/", 2L to "DCIM/Camera/")
+      planner.killedMidUpload = true
+      val killed = launch { runCatching { controller(this@runTest).run() } }
+      advanceUntilIdle()
+      killed.cancel()
+      advanceUntilIdle()
+
+      chosen = FolderScope(setOf("DCIM/Camera/"))
+      controller(this).run()
+
+      assertEquals(setOf(ref(2)), planner.sent.keys)
+      assertEquals(emptySet<String>(), exports())
     }
 
   @Test

@@ -54,6 +54,7 @@ def _row(key: int, *, duration_s: float = 60.0, mood: str | None = 'calm') -> tr
         120.0,
         BEATS_KEY,
         dt.datetime(2026, 11, 1, tzinfo=dt.UTC),
+        None,
     )
 
 

@@ -934,6 +934,12 @@ for _unit in ('erasure', 'erasure_kept', 'erased_originals'):
         }[_unit],
     )
 _put(
+    _repo('erasure_redrive'),
+    'both',
+    "an erasure keeps what the project holds again: a video's row holds its id, key and hash as a photo's does",
+    '_HELD_AGAIN',
+)
+_put(
     _repo('exclusion_body_link'),
     'both',
     'the exclusion rules apply to every row alike',

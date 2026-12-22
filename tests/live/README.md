@@ -69,6 +69,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_detector_class | a | module `ingest_project('detcls')` |
 | test_live_direct_upload | a | `ingest_project('direct')` and `ingest_project('directcap')`; reads only their `projects/<key>/` and `incoming/<slug>/` prefixes of the bucket; needs both S3 overlays and `OP_UPLOAD_DIRECT=true` with a public S3 address the test host reaches (marked `live_s3` or `live_direct`, run by tier `py-live-s3` and deselected from `py-live`) |
 | test_live_ingest | a | module `ingest_project('ingest')`; the events stream is the project's own (`{project.prefix}/events`) |
+| test_live_ingest_profiles_list | a | creates and deletes its own project with a unique slug; lists only that project's ingest profiles, through the front and on the Python API's port (`compose.py-api.yml`) |
 | test_live_preset_documents | a | `ingest_project('preset')`; the one deployment-wide kind uses a unique name |
 | test_live_region_drain_narrowed | a | `ingest_project('narrow')`; `/ingest/region_drain` of its project |
 | test_live_s3_combine | a | `ingest_project('s3cmbsrc')` plus its own combine target; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |

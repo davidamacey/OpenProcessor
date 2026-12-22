@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 MAX_TRACKS: Final = 500
 _COLUMNS: Final = (
     'music_track_key, track_id, title, artist, mood, licence, licence_url, attribution, storage_key, '
-    'duration_s, bpm, beats_key, analysed_at'
+    'duration_s, bpm, beats_key, analysed_at, analysis_attempted_at'
 )
 
 
@@ -52,6 +52,7 @@ class TrackRow:
     bpm: float | None
     beats_key: str | None
     analysed_at: dt.datetime | None
+    analysis_attempted_at: dt.datetime | None
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,11 @@ _INSERT = text(
     'attribution, storage_key, duration_s) VALUES (:project, :track_id, :title, :artist, :mood, '
     ':licence, :licence_url, :attribution, :storage_key, :duration_s)'
 )
+# Unique index uq_music_tracks_track_id.
+_QUEUED = text(
+    'UPDATE music_tracks SET analysis_attempted_at = now() '
+    'WHERE project_id = :project AND track_id = :track_id'
+)
 # The primary key.
 _DELETE = text('DELETE FROM music_tracks WHERE music_track_key = :key')
 # One writer at a time per library: the starter set and the room check are check-then-insert.
@@ -131,6 +137,13 @@ async def set_analysis(
         _ANALYSED, {'key': key, 'bpm': bpm, 'duration_s': duration_s, 'beats_key': beats_key}
     )
     return done.first() is not None
+
+
+async def mark_analysis_attempted(
+    session: AsyncSession, project: uuid.UUID, track_id: uuid.UUID
+) -> None:
+    """Record that the analysis of a track has run (whatever it found)."""
+    await session.execute(_QUEUED, {'project': project, 'track_id': track_id})
 
 
 async def list_all(session: AsyncSession, project: uuid.UUID) -> list[TrackRow]:
