@@ -115,3 +115,11 @@ def test_every_committed_known_red_row_names_a_round_tier_a_reason_and_a_lane() 
     ]
     names = {t['name'] for t in ROUND_TIERS}
     assert all(len(r) == 3 and r[0] in names and all(r) for r in rows)
+
+
+def test_the_snapshot_folder_reaches_the_round_environment(sandbox: Path) -> None:
+    args = ('--dry-run', '--only', 'py-offline', '--snapshot-from')
+    done = run_round(sandbox, *args, str(sandbox / 'scripts'), check_returncode=True)
+    env = next(ln for ln in done.stdout.splitlines() if ln.startswith('env: '))
+    assert env.endswith(f' ROUND_SNAPSHOT_FROM={sandbox / "scripts"}')
+    assert run_round(sandbox, *args, str(sandbox / 'gone')).returncode == 2

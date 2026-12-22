@@ -3,7 +3,7 @@
 # The test round: every tier of scripts/test/tiers.toml run once on the merged tree, then one verdict.
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
-#                         [--set NAME] [--scan always]
+#                         [--set NAME] [--scan always] [--snapshot-from DIR]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -22,6 +22,8 @@
 #   --set NAME        only the tiers of a named set (the `[sets]` table of scripts/test/tiers.toml); not with --only
 #   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by
 #                     scripts/test/lib/round_build.sh); refused while scripts/test/known_red.tsv has a row
+#   --snapshot-from DIR  where the round takes the snapshot of the earlier release from (exports ROUND_SNAPSHOT_FROM,
+#                     read by scripts/test/lib/round_install.sh)
 #   --phase N         one phase: 0 build, 1 CPU tracks + GPU 0 + Mac, 2 stacks, 3 installs, 4 verdict and cleanup
 #                     (default: all, in that order)
 #   --mac-host HOST   the ssh alias of the Mac build host (default macstudio)
@@ -96,6 +98,10 @@ while [[ $# -gt 0 ]]; do
                 echo "round.sh: --scan takes always" >&2; exit 2
             }
             export ROUND_SCAN=always; shift 2
+            ;;
+        --snapshot-from)
+            ROUND_SNAPSHOT_FROM=$(cd "${2:?--snapshot-from needs a folder}" && pwd) || exit 2
+            export ROUND_SNAPSHOT_FROM; shift 2
             ;;
         --phase)
             PHASE=${2:?--phase needs 0 to 4}; shift 2
@@ -373,7 +379,7 @@ verdict_run() {
 if [[ $DRY == 1 ]]; then
     printf 'round plan: head %s, out %s, image tag %s\n' "$HEAD_SHA" "$OUT" "$ROUND_IMAGE_TAG"
     printf 'env: OP_GATE_STRICT=1 CARGO_TARGET_DIR=%s OP_SECRETS_DIR=%s%s\n' "$CARGO_TARGET_DIR" "$OP_SECRETS_DIR" \
-        "${ROUND_SCAN:+ ROUND_SCAN=$ROUND_SCAN}"
+        "${ROUND_SCAN:+ ROUND_SCAN=$ROUND_SCAN}${ROUND_SNAPSHOT_FROM:+ ROUND_SNAPSHOT_FROM=$ROUND_SNAPSHOT_FROM}"
     load_inputs # the plan shows the mounts and variables of the inputs file a real round would use
     run_phases
     plan_check
