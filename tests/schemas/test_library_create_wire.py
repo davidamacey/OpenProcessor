@@ -116,6 +116,8 @@ EXPECTED = {
     'RenderStarted',
     'Render',
     'RenderStaleDetail',
+    'MemoryRender',
+    'MemoryRenders',
     # the things routes
     'PhotoMeaning',
     'EventMeaning',

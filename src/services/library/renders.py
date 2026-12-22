@@ -14,7 +14,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import uuid
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.project_context import project_api_base
@@ -26,7 +26,13 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.memory_timeline import Timeline, music_credit
 from src.domain.music_pick import LENGTH_S, with_credit, with_default_music
 from src.domain.wire_ids import parse_dashed
-from src.schemas.curation.library_create import Render, RenderRequest, RenderStarted
+from src.schemas.curation.library_create import (
+    MemoryRender,
+    MemoryRenders,
+    Render,
+    RenderRequest,
+    RenderStarted,
+)
 from src.services.jobs.service import start_job
 from src.services.library import music_tracks as music_service, timelines
 from src.services.library.memories.detail import not_found
@@ -38,6 +44,7 @@ from src.services.system_capabilities import slideshow_render_status
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -46,6 +53,7 @@ if TYPE_CHECKING:
 
 RENDER_KIND: Final = 'library_render'
 SWEEP_KIND: Final = 'library_render_sweep'
+MEMORY_RENDERS_MAX: Final = 20
 STALE_MESSAGE: Final = 'A photo of this render is no longer eligible.'
 
 
@@ -147,30 +155,35 @@ async def _view(
     return wanted, view
 
 
-async def _is_stale(session: AsyncSession, project: uuid.UUID, view: renders.RenderView) -> bool:
-    """Whether a done render that still has its file holds a photo the rules no longer allow."""
-    if view.status != 'done' or view.file_deleted_at is not None or view.output_key is None:
-        return False
+async def _stale_keys(
+    session: AsyncSession, project: uuid.UUID, views: Sequence[renders.RenderView]
+) -> set[int]:
+    """The done renders among ``views`` that still have their file and hold a photo the rules no longer allow."""
+    files = [
+        renders.RenderFile(v.render_key, v.n_photos, v.output_key)
+        for v in views
+        if v.status == 'done' and v.file_deleted_at is None and v.output_key is not None
+    ]
+    if not files:
+        return set()
     e = await eligibility(session, project)
-    one = renders.RenderFile(view.render_key, view.n_photos, view.output_key)
     async with project_tx(session, project):
-        return view.render_key in await stale.stale_render_keys(session, project, e, [one])
+        return await stale.stale_render_keys(session, project, e, files)
 
 
-def _wire(view: renders.RenderView, render_id: uuid.UUID, *, stale_now: bool) -> Render:
-    status = 'stale' if stale_now or view.file_deleted_at is not None else view.status
+def _fields(view: renders.RenderView, render_id: uuid.UUID, stale_keys: set[int]) -> dict[str, Any]:
+    stale_now = view.render_key in stale_keys or view.file_deleted_at is not None
+    status = 'stale' if stale_now else view.status
     url = f'{project_api_base()}/library/renders/{render_id}/file' if status == 'done' else None
-    return Render.model_validate(
-        {
-            'render_id': str(render_id),
-            'status': status,
-            'duration_s': view.duration_s,
-            'size_bytes': view.size_bytes,
-            'file_url': url,
-            'encoder': view.encoder,
-            'created_at': view.created_at.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ'),
-        }
-    )
+    return {
+        'render_id': str(render_id),
+        'status': status,
+        'duration_s': view.duration_s,
+        'size_bytes': view.size_bytes,
+        'file_url': url,
+        'encoder': view.encoder,
+        'created_at': view.created_at.astimezone(dt.UTC).strftime('%Y-%m-%dT%H:%M:%SZ'),
+    }
 
 
 async def get(session: AsyncSession, project: uuid.UUID, render_id: str) -> Render:
@@ -180,7 +193,34 @@ async def get(session: AsyncSession, project: uuid.UUID, render_id: str) -> Rend
         RequestRejectedError: 404 for a render the library does not hold.
     """
     wanted, view = await _view(session, project, render_id)
-    return _wire(view, wanted, stale_now=await _is_stale(session, project, view))
+    return Render.model_validate(_fields(view, wanted, await _stale_keys(session, project, [view])))
+
+
+async def of_memory(session: AsyncSession, project: uuid.UUID, memory_id: str) -> MemoryRenders:
+    """``GET {L}/memories/{memory_id}/renders``: the memory's newest renders as the rules stand now.
+
+    Raises:
+        RequestRejectedError: 404 for a memory the library does not hold or may not serve.
+    """
+    wanted = parse_dashed(memory_id)
+    memory = None if wanted is None else await served_row(session, project, wanted)
+    if memory is None:
+        raise not_found(memory_id)
+    async with project_tx(session, project):
+        found = await renders.of_memory(session, project, memory.entity_key, MEMORY_RENDERS_MAX)
+    gone = await _stale_keys(session, project, [r.view for r in found])
+    return MemoryRenders(
+        renders=[
+            MemoryRender.model_validate(
+                {
+                    **_fields(r.view, r.render_id, gone),
+                    'preset': r.preset,
+                    'job_id': None if r.job_id is None else str(r.job_id),
+                }
+            )
+            for r in found
+        ]
+    )
 
 
 async def _queue_sweep(project: uuid.UUID) -> None:
@@ -209,7 +249,7 @@ async def file_of(session: AsyncSession, project: uuid.UUID, render_id: str) -> 
         raise rejection(409, 'render_not_ready', f'the render is {view.status}: there is no file')
     if view.status == 'stale' or view.file_deleted_at is not None or view.output_key is None:
         raise rejection(410, 'render_stale', STALE_MESSAGE)
-    if await _is_stale(session, project, view):
+    if await _stale_keys(session, project, [view]):
         await _queue_sweep(project)
         raise rejection(410, 'render_stale', STALE_MESSAGE)
     try:

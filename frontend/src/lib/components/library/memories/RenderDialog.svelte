@@ -2,9 +2,9 @@
   /**
    * Makes a video of the memory: choose the shape, start the render, follow it by its served
    * status and play the finished file in the app's player. A render the server calls stale (a
-   * photo is no longer eligible) is shown as unavailable and offers a new one. The video started
-   * last in this tab is shown again when the dialog is opened again; a failed one says why, in
-   * the job's words.
+   * photo is no longer eligible) is shown as unavailable and offers a new one. The dialog opens on
+   * the newest video the server holds for the memory, whichever device made it; a failed one says
+   * why, in the job's words.
    */
   import { onDestroy, onMount, untrack } from 'svelte';
   import Modal from '$components/Modal.svelte';
@@ -13,13 +13,12 @@
   import VideoPlayer from '$components/ui/VideoPlayer.svelte';
   import type { Render } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
-  import { ApiError, apiErrorText } from '$lib/api_errors';
+  import { apiErrorText } from '$lib/api_errors';
   import { getJob } from '$lib/api_jobs';
-  import { getRender, startRender } from '$lib/api_libraryMemories';
+  import { getRender, listMemoryRenders, startRender } from '$lib/api_libraryMemories';
   import { formatBytes } from '$lib/format/bytes';
   import { formatDuration } from '$lib/format/duration';
   import { pollWhile } from '$lib/jobs/followJob';
-  import { keepMadeFile, madeFile } from '$lib/library/madeFiles';
   import {
     PRESETS,
     RENDER_ACTIVE,
@@ -38,20 +37,17 @@
 
   interface Made {
     render_id: string;
-    job_id: string;
-    preset: string;
+    job_id: string | null;
   }
-  const keptAs = untrack(() => `render:${memoryId}`);
-  const kept = madeFile<Made>(keptAs);
 
   let chosen = $state(
-    untrack(
-      () => kept?.preset ?? (presetFacts(preset) ? preset : Object.keys(PRESETS)[0]!),
-    ),
+    untrack(() => (presetFacts(preset) ? preset : Object.keys(PRESETS)[0]!)),
   );
   let render = $state<Render | null>(null);
+  let looking = $state(true);
   let starting = $state(false);
   let error = $state<unknown>(null);
+  let lookError = $state<unknown>(null);
   let reason = $state<string | null>(null);
   let ctrl = new AbortController();
   const name = $props.id();
@@ -68,6 +64,7 @@
   function restart(): AbortController {
     ctrl.abort();
     error = null;
+    lookError = null;
     reason = null;
     render = null;
     return (ctrl = new AbortController());
@@ -81,15 +78,12 @@
         (r) => (RENDER_ACTIVE as readonly string[]).includes(r.status),
         { signal: mine.signal, onUpdate: (r) => (render = r) },
       );
-      if (render.status === 'failed') {
+      if (render.status === 'failed' && made.job_id) {
         const job = await getJob(made.job_id, mine.signal);
         reason = job.error_message;
       }
     } catch (e) {
-      if (mine.signal.aborted) return;
-      // a kept render the server no longer holds is forgotten, not reported
-      if (e instanceof ApiError && e.status === 404) keepMadeFile(keptAs, null);
-      else error = e;
+      if (!mine.signal.aborted) error = e;
     } finally {
       if (!mine.signal.aborted) starting = false;
     }
@@ -98,15 +92,11 @@
   async function make(): Promise<void> {
     const mine = restart();
     starting = true;
-    const shape = chosen;
     try {
-      const started = await startRender(memoryId, {
-        preset: shape as keyof typeof PRESETS,
+      const made = await startRender(memoryId, {
+        preset: chosen as keyof typeof PRESETS,
         length: null,
       });
-      const made = { ...started, preset: shape };
-      // kept even when the dialog closed meanwhile: the render is queued all the same
-      keepMadeFile(keptAs, made);
       if (!mine.signal.aborted) await follow(made, mine);
     } catch (e) {
       if (mine.signal.aborted) return;
@@ -115,14 +105,26 @@
     }
   }
 
-  function another(): void {
-    restart();
-    keepMadeFile(keptAs, null);
+  /** Opens on the newest video that is finished or on its way, else on what became of the last. */
+  async function findMade(): Promise<void> {
+    const mine = ctrl;
+    try {
+      const { renders } = await listMemoryRenders(memoryId, mine.signal);
+      if (mine.signal.aborted) return;
+      const last =
+        renders.find((r) => r.status !== 'failed' && r.status !== 'stale') ?? renders[0];
+      if (last) {
+        chosen = last.preset;
+        await follow(last, mine);
+      }
+    } catch (e) {
+      if (!mine.signal.aborted) lookError = e;
+    } finally {
+      looking = false;
+    }
   }
 
-  onMount(() => {
-    if (kept) void follow(kept, restart());
-  });
+  onMount(() => void findMade());
   onDestroy(() => ctrl.abort());
 </script>
 
@@ -157,7 +159,7 @@
         >
           Download video
         </a>
-        <Button class="touch:min-h-11" onclick={another} data-testid="render-again">
+        <Button class="touch:min-h-11" onclick={restart} data-testid="render-again">
           Make another video
         </Button>
         <Button class="touch:min-h-11" onclick={onclose}>Close</Button>
@@ -175,7 +177,7 @@
         >
           <input
             type="radio"
-            disabled={following}
+            disabled={looking || following}
             {name}
             value={id}
             bind:group={chosen}
@@ -202,6 +204,14 @@
         {render ? RENDER_STATUS_WORDS[render.status] : 'Starting'}
       </p>
     {/if}
+    {#if lookError}
+      <div class="mb-3">
+        <ErrorState
+          title="Earlier videos could not be read"
+          message={apiErrorText(lookError)}
+        />
+      </div>
+    {/if}
     {#if error}
       <div class="mb-3">
         <ErrorState
@@ -216,7 +226,7 @@
       <Button
         class="touch:min-h-11"
         variant="primary"
-        loading={following}
+        loading={looking || following}
         onclick={() => void make()}
         data-testid="render-start"
       >

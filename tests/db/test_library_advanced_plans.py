@@ -182,7 +182,11 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'ix_renders_memory',
         'renders',
-        'SELECT render_key FROM renders WHERE memory_entity_key = %(memory)s ORDER BY render_key DESC',
+        # renders.of_memory: the newest renders of a memory with the encoder of their jobs
+        ('SELECT r.render_id, r.preset, r.job_id, r.render_key, r.status, r.n_photos, r.output_key, '
+        "r.file_deleted_at, r.duration_s, r.size_bytes, r.created_at, j.progress #>> '{counters,encoder}' AS encoder "
+        'FROM renders r LEFT JOIN jobs j ON j.id = r.job_id WHERE r.project_id = %(p)s '
+        'AND r.memory_entity_key = %(memory)s ORDER BY r.render_key DESC LIMIT 20'),
     ),
     (
         'ix_renders_file',

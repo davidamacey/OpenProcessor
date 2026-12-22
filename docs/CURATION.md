@@ -1898,7 +1898,8 @@ marks without sound, leaves the music as it is.
 - **The render routes.** `POST {L}/memories/{memory_id}/renders` (`preset`, optional `length`) freezes the
   timeline the timeline route serves now, framed for the preset, and queues `library_render`; it answers
   `202` with the `render_id` and the job. With no track chosen it uses the suggested track, and a track
-  whose license asks for a credit puts it on the end card. `GET {L}/renders/{render_id}` serves the
+  whose license asks for a credit puts it on the end card. `GET {L}/memories/{memory_id}/renders` lists the
+  newest 20 renders of a memory, so a finished video is found from any device. `GET {L}/renders/{render_id}` serves the
   `status` (`queued`, `running`, `done`, `failed`, `stale`), the `encoder` that ran and, once done, the
   `file_url`; the rules are applied as they stand at the read, so a render that holds a photo that is no
   longer allowed reads `stale` with no `file_url`. `GET {L}/renders/{render_id}/file` sends the MP4 with

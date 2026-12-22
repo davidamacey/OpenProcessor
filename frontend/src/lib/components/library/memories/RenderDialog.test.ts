@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { mountUi } from '$lib/test/mountUi';
 import { pollWhile } from '$lib/jobs/followJob';
-import { startRender } from '$lib/api_libraryMemories';
+import { getRender, listMemoryRenders, startRender } from '$lib/api_libraryMemories';
 import { getJob } from '$lib/api_jobs';
+import type { MemoryRender } from '$contracts/ts/libraryWire';
 import RenderDialog from './RenderDialog.svelte';
 
 const done = vi.hoisted(() => ({
@@ -16,6 +17,7 @@ const done = vi.hoisted(() => ({
 vi.mock('$lib/api_libraryMemories', () => ({
   startRender: vi.fn().mockResolvedValue({ render_id: 'r1' }),
   getRender: vi.fn(),
+  listMemoryRenders: vi.fn(),
 }));
 vi.mock('$lib/api_jobs', () => ({ getJob: vi.fn() }));
 vi.mock('$lib/jobs/followJob', () => ({ pollWhile: vi.fn().mockResolvedValue(done) }));
@@ -35,12 +37,42 @@ const open = () =>
     onclose: vi.fn(),
   });
 
+const made = (render_id: string, status: string) =>
+  ({ ...done, render_id, status, preset: 'square_1080p', job_id: 'j1' }) as MemoryRender;
+const held = (renders: MemoryRender[]) =>
+  vi.mocked(listMemoryRenders).mockResolvedValue({ renders });
+
 describe('RenderDialog', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    vi.mocked(pollWhile).mockClear();
+    vi.mocked(listMemoryRenders).mockReset().mockResolvedValue({ renders: [] });
     vi.mocked(startRender).mockClear();
     vi.mocked(startRender).mockResolvedValue({ render_id: 'r1', job_id: 'j1' });
     document.body.innerHTML = '';
+  });
+
+  it('finds a video made on another device, whatever this tab knows', async () => {
+    held([made('r3', 'failed'), made('r2', 'done'), made('r1', 'done')]);
+    open();
+    expect(q('render-start')!.getAttribute('aria-busy')).toBe('true');
+    await settle();
+    expect(q('render-done')).not.toBeNull();
+    expect(listMemoryRenders).toHaveBeenCalledWith('m1', expect.anything());
+    const read = vi.mocked(pollWhile).mock.calls[0]![0];
+    await read(new AbortController().signal);
+    expect(vi.mocked(getRender).mock.calls.at(-1)![0]).toBe('r2');
+    expect(startRender).not.toHaveBeenCalled();
+  });
+
+  it('says when the videos of the memory could not be read, and still makes one', async () => {
+    vi.mocked(listMemoryRenders).mockRejectedValueOnce(new Error('offline'));
+    open();
+    await settle();
+    expect(document.body.textContent).toContain('Earlier videos could not be read');
+    (q('render-start') as HTMLButtonElement).click();
+    await settle();
+    expect(q('render-done')).not.toBeNull();
   });
 
   it('closed and opened again, it shows the same video without making another', async () => {
@@ -53,10 +85,11 @@ describe('RenderDialog', () => {
         onclose: vi.fn(),
       },
     });
-    flushSync();
+    await settle();
     (q('render-start') as HTMLButtonElement).click();
     await settle();
     void unmount(first);
+    held([made('r1', 'done')]);
     open();
     await settle();
     expect(q('render-done')).not.toBeNull();
@@ -65,6 +98,7 @@ describe('RenderDialog', () => {
 
   it('offers a new video from the finished one', async () => {
     open();
+    await settle();
     (q('render-start') as HTMLButtonElement).click();
     await settle();
     (q('render-again') as HTMLButtonElement).click();
@@ -78,6 +112,7 @@ describe('RenderDialog', () => {
       error_message: 'rendering took too long',
     } as never);
     open();
+    await settle();
     (q('render-start') as HTMLButtonElement).click();
     await settle();
     await settle();
@@ -93,6 +128,7 @@ describe('RenderDialog', () => {
       onclose: vi.fn(),
     });
     expect(document.querySelector('h2')!.textContent).toBe('Make a video');
+    await settle();
     (q('render-start') as HTMLButtonElement).click();
     await settle();
     await settle();
@@ -114,6 +150,7 @@ describe('RenderDialog', () => {
       preset: 'landscape_1080p',
       onclose: vi.fn(),
     });
+    await settle();
     (q('render-start') as HTMLButtonElement).click();
     await settle();
     await settle();
