@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import datetime as dt
 import uuid
+from types import SimpleNamespace
 
 import pytest
-from _site_plan import LIBRARY_SEED, assert_plan, library, plan_of_call
+from _plan_seed import analyse
+from _site_plan import LIBRARY_SEED, assert_plan, library, plan_of_call, some
 
 from src.db.repos import (
     backup_settings,
@@ -35,6 +37,26 @@ __all__ = ['PG_SEED', 'library']
 ID = uuid.uuid4()
 KEY = 7
 NOW = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
+
+
+@pytest.fixture(scope='module')
+def decided(library):
+    """The library with what its rules left behind, which the seed has none of: a decision on two photos in
+    five, one in ten of them a release, and 200 running jobs, half of them asked to pause."""
+    conn, project = library
+    conn.execute(
+        'INSERT INTO photo_exclusions (photo_key, project_id, rule_key, decision) '
+        "SELECT p.photo_key, p.project_id, r.rule_key, CASE WHEN p.photo_key % 50 = 0 THEN 'released' ELSE 'forced' END "
+        'FROM photos p JOIN exclusion_rules r USING (project_id) WHERE p.photo_key % 5 = 0'
+    )
+    conn.execute(
+        'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, owner, lease_expires_at, '
+        "pause_requested_at) SELECT %s, 'backlog', 'library', 'running', interval '1 hour', 'plan test', 'w', now(), "
+        'CASE WHEN g %% 2 = 0 THEN now() END FROM generate_series(1, 200) g',
+        (project,),
+    )
+    analyse(conn, 'photo_exclusions', 'jobs')
+    return conn, project
 
 
 def _call(function, *args):
@@ -76,12 +98,6 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
     ('call', 'uses', 'never', 'small'),
     [
         (_paged(repo.photo_pages), ('pk_photo_state',), ('photo_state', 'photos'), False),
-        (
-            _call(repo.photos_named, [ID], [ID, uuid.uuid4()]),
-            ('uq_photos_image_id',),
-            ('photos', 'photo_state'),
-            False,
-        ),
         (_call(repo.set_state, [_STATE]), ('pk_photo_state',), ('photo_state',), False),
         (_call(gallery_state.recount_persons_of_photos_sync, [KEY]), (), ('faces',), False),
         (
@@ -95,13 +111,13 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
             _paged(repo.decision_pages),
             ('pk_photo_exclusions',),
             ('photo_exclusions', 'photos'),
-            True,
+            False,
         ),
         (
             _call(repo.decisions_of, [KEY, KEY + 1]),
             ('pk_photo_exclusions',),
             ('photo_exclusions',),
-            True,
+            False,
         ),
         (_call(repo.put_decisions, [_DECISION]), ('pk_photo_exclusions',), (), True),
         (
@@ -111,14 +127,9 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
             True,
         ),
         (
-            _call(repo.candidates_held, [KEY], [KEY]),
-            ('uq_exclusion_candidates_rule_photo_evidence_face|ix_exclusion_candidates_photo',),
-            ('exclusion_candidates',),
-            True,
-        ),
-        (
             _paged(repo.shared_member_pages),
-            ('pk_membership_state',),
+            # the weight index leads with the same entity_key: the photos of the shared albums only
+            ('pk_membership_state|ix_membership_state_weight',),
             ('membership_state', 'photos'),
             True,
         ),
@@ -138,17 +149,9 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
             ('claims',),
             True,
         ),
-        (
-            _call(repo.drop_releases, [{'b_photo': KEY, 'b_rule': KEY}]),
-            ('pk_photo_exclusions',),
-            ('photo_exclusions',),
-            True,
-        ),
-        (_call(jobs.withdraw_pause, ID), ('pk_jobs',), ('jobs',), True),
     ],
     ids=[
         'photo pages',
-        'photos named',
         'set state',
         'recount persons',
         'album photos',
@@ -157,7 +160,6 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
         'decisions of',
         'put decisions',
         'candidate pages',
-        'candidates held',
         'shared members',
         'members held',
         'entity keys',
@@ -165,14 +167,53 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
         'put policies',
         'put locations',
         'claims that count',
-        'drop a release',
-        'take back a pause',
     ],
 )
-def test_a_restore_visibility_statement_reads_its_index(library, call, uses, never, small) -> None:
-    conn, _project = library
+def test_a_restore_visibility_statement_reads_its_index(decided, call, uses, never, small) -> None:
+    conn, _project = decided
     plan = plan_of_call(conn, call, sync=True, small=small)
     assert_plan(plan, uses, never_scanned=never)
+
+
+NAMED = (
+    (
+        'photos named',
+        lambda k: _call(repo.photos_named, [k.project], k.images),
+        'uq_photos_image_id',
+        ('photos', 'photo_state'),
+    ),
+    (
+        'candidates held',
+        lambda k: _call(repo.candidates_held, [k.rule], k.photos),
+        'uq_exclusion_candidates_rule_photo_evidence_face|ix_exclusion_candidates_photo',
+        ('exclusion_candidates',),
+    ),
+    (
+        'drop a release',
+        lambda k: _call(repo.drop_releases, [{'b_photo': k.photos[0], 'b_rule': k.rule}]),
+        'pk_photo_exclusions',
+        ('photo_exclusions',),
+    ),
+    ('take back a pause', lambda k: _call(jobs.withdraw_pause, k.job), 'pk_jobs', ('jobs',)),
+)
+
+
+@pytest.mark.parametrize(
+    ('call', 'uses', 'never'), [n[1:] for n in NAMED], ids=[n[0] for n in NAMED]
+)
+def test_a_restore_statement_that_names_rows_reads_them_by_their_key(
+    decided, call, uses, never
+) -> None:
+    """With the keys of rows that exist: the planner prices a key of no row as cheap by any index."""
+    conn, project = decided
+    names = SimpleNamespace(
+        project=project,
+        images=some(conn, project, 'image_id', 'photos'),
+        photos=some(conn, project, 'photo_key', 'exclusion_candidates'),
+        rule=some(conn, project, 'rule_key', 'exclusion_candidates')[0],
+        job=some(conn, project, 'id', 'jobs')[0],
+    )
+    assert_plan(plan_of_call(conn, call(names), sync=True), (uses,), never_scanned=never)
 
 
 @pytest.mark.parametrize(
