@@ -38,7 +38,11 @@ LEFT = (
     'sidecar:sidecars/photos/a.jpg.xmp',
     f'derived:{GONE.hex}',
 )
-HELD = {('image', AGAIN.hex), ('key', 'source/photos/a.jpg')}
+HELD = {
+    ('image', AGAIN.hex),
+    ('key', 'source/photos/a.jpg'),
+    ('photo_key', 'source/photos/a.jpg'),
+}
 
 
 def _project(kind: str = 'library') -> Any:
@@ -271,7 +275,7 @@ def test_a_live_writer_is_looked_for_before_and_after_the_project_lock(live_at: 
 def test_a_first_attempt_keeps_what_is_held_again_of_every_kind(world: Any) -> None:
     moved, scanned = 'source/photos/moved.jpg', 'source/photos/scanned.jpg'
     again_key = 'source/photos/again.jpg'
-    world.held.return_value = {('image', AGAIN.hex), ('key', again_key)}
+    world.held.return_value = {('image', AGAIN.hex), ('key', again_key), ('photo_key', again_key)}
     world.held_elsewhere.return_value = {scanned}
     row = _row(
         f'derived:{AGAIN.hex}',
@@ -302,3 +306,47 @@ def test_the_share_zips_go_while_the_row_still_lists_the_erased_files(
         asyncio.run(runner.erase_photos(JOB, PROJECT, runner.PhotoKeys((1,)), reach_copies=False))
 
     zips.assert_awaited_once_with(PROJECT, PROJECT_KEY)
+
+
+# --- a member file of another photo -------------------------------------------------------------------
+
+
+def test_a_clip_that_is_only_a_member_now_leaves_no_exported_sidecar_or_preview(
+    world: Any,
+) -> None:
+    """A Live Photo clip registered as an item and then adopted: the still's member row holds its key
+    and hash, so the file stays, but what was made from the item goes with it."""
+    clip, upload = 'source/photos/clip.mov', f'{UPLOADS}clip.mov'
+    world.held.return_value = {('key', clip), ('key', upload), ('sha', SHA)}
+    row = _row(
+        'sidecar:sidecars/photos/clip.mov.xmp',
+        f'rawpreview:{SHA}',
+        f'upload:{upload}',
+        f'quarantine:{SHA}:{clip}',
+    )
+
+    asyncio.run(files.remove_pending(_project(), row))
+
+    paths = [c.kwargs.get('paths') for c in world.front.forget_derived.await_args_list]
+    assert paths == [['sidecars/photos/clip.mov.xmp'], [f'raw_previews/{SHA[:2]}/{SHA}.jpg']]
+    assert world.unlinked == []
+    world.move.assert_not_awaited()
+
+
+def test_the_held_answer_says_whether_a_photo_or_only_a_member_row_holds_it() -> None:
+    rows = [('photo_key', 'still'), ('key', 'member'), ('photo_sha', 'aa'), ('sha', 'bb')]
+    sent: list[str] = []
+
+    class Session:
+        async def execute(self, statement: Any, _params: Any) -> list[Any]:
+            sent.append(str(statement))
+            return [SimpleNamespace(kind=kind, value=value) for kind, value in rows]
+
+    session: Any = Session()
+    held = asyncio.run(
+        erasure_redrive.held_again(session, PROJECT, images=[], keys=['still'], shas=[], links=[])
+    )
+
+    assert held == {*rows, ('key', 'still'), ('sha', 'aa')}
+    assert "'photo_key', storage_key FROM photos " in sent[0]
+    assert "'key', storage_key FROM photo_files " in sent[0]

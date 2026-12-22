@@ -80,9 +80,9 @@ ORDER BY e.created_at, e.id LIMIT :n"""  # nosec B608  a constant of this module
 _HELD_AGAIN: Final = text(
     """SELECT 'image' AS kind, replace(image_id::text, '-', '') AS value FROM photos
   WHERE project_id = :p AND image_id = ANY(:images)
-UNION ALL SELECT 'key', storage_key FROM photos WHERE project_id = :p AND storage_key = ANY(:keys)
+UNION ALL SELECT 'photo_key', storage_key FROM photos WHERE project_id = :p AND storage_key = ANY(:keys)
 UNION ALL SELECT 'key', storage_key FROM photo_files WHERE project_id = :p AND storage_key = ANY(:keys)
-UNION ALL SELECT 'sha', encode(content_sha256, 'hex') FROM photos
+UNION ALL SELECT 'photo_sha', encode(content_sha256, 'hex') FROM photos
   WHERE project_id = :p AND content_sha256 = ANY(:shas)
 UNION ALL SELECT 'sha', encode(content_sha256, 'hex') FROM photo_files
   WHERE project_id = :p AND content_sha256 = ANY(:shas)
@@ -105,7 +105,9 @@ async def held_again(
     links: Sequence[str],
 ) -> set[tuple[str, str]]:
     """``(kind, value)`` of each image id (wire form), storage key, content hash (hex) and link path
-    among those given that a row of the project holds now."""
+    among those given that a row of the project holds now. A key or hash is ``key``/``sha`` when any
+    row holds it, a photo's or a member file's, and also ``photo_key``/``photo_sha`` when a photo's
+    does: what is made from a photo item (its exported sidecar, its RAW preview) is no member's."""
     params = {
         'p': project_id,
         'images': list(images),
@@ -113,7 +115,8 @@ async def held_again(
         'shas': list(shas),
         'links': list(links),
     }
-    return {(r.kind, r.value) for r in await session.execute(_HELD_AGAIN, params)}
+    found = {(r.kind, r.value) for r in await session.execute(_HELD_AGAIN, params)}
+    return found | {(kind.removeprefix('photo_'), value) for kind, value in found}
 
 
 # The project's row FOR UPDATE: an insert into ``jobs`` takes FOR KEY SHARE on it through the foreign key,

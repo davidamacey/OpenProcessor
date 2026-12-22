@@ -266,15 +266,17 @@ def _sidecar_source(path: str) -> str:
 
 def _entry_names(pending: Pending) -> dict[str, tuple[str, str]]:
     """What each entry that names a photo's file stands for, as a ``(kind, value)`` of ``held_again``.
+    A sidecar and a RAW preview are made from a photo item, so only a photo keeps them: a member row
+    that took the file over (an adopted Live Photo clip) keeps the file alone.
     ``original:`` entries are counted under their own lock at the file step, ``face:`` crops belong to
     photos that stayed, and a ``transcript:`` id is never used twice."""
     images = (*pending.derived.items(), *pending.outbound.items())
     named = {entry: ('image', image) for entry, image in images}
     named |= {entry: ('key', key) for entry, key in pending.uploads.items()}
-    named |= {e: ('key', _sidecar_source(path)) for e, path in pending.sidecars.items()}
+    named |= {e: ('photo_key', _sidecar_source(path)) for e, path in pending.sidecars.items()}
     named |= {entry: ('link', path) for entry, path in pending.links.items()}
     named |= {
-        e: ('sha', path.rsplit('/', 1)[-1].removesuffix('.jpg'))
+        e: ('photo_sha', path.rsplit('/', 1)[-1].removesuffix('.jpg'))
         for e, path in pending.raw_previews.items()
     }
     return named
@@ -285,7 +287,7 @@ async def _held(
 ) -> set[tuple[str, str]]:
     by_kind: dict[str, list[str]] = {'image': [], 'key': [], 'sha': [], 'link': []}
     for kind, value in sorted(wanted):
-        by_kind[kind].append(value)
+        by_kind[kind.removeprefix('photo_')].append(value)
     return await redrive_repo.held_again(
         session,
         project_id,

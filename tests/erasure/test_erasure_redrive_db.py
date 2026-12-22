@@ -360,3 +360,43 @@ def test_a_left_quarantine_move_keeps_a_file_another_library_has_scanned(
     asyncio.run(scenario())
 
     move.assert_not_awaited()
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.parametrize('held_as', ['photo', 'member'])
+def test_an_exported_sidecar_and_preview_stay_only_for_a_photo_that_holds_them(
+    pg: Any, front: MagicMock, held_as: str
+) -> None:
+    """A member row (an adopted Live Photo clip) keeps the file, not what was made from the erased item."""
+    from _copy_world import add_copy
+    from _library_gf_seed import library_project
+
+    project = library_project(pg, 'sidecar')
+    key, sha = 'source/photos/clip.mov', 'cd' * 32
+    if held_as == 'photo':
+        add_copy(pg, project, uuid.uuid4(), None, storage_key=key, sha256=bytes.fromhex(sha))
+    else:
+        still = add_copy(pg, project, uuid.uuid4(), None, storage_key='source/photos/still.heic')
+        _sql(
+            pg,
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes, '
+            "content_sha256) VALUES (%s, %s, 'motion', %s, 1, %s)",
+            still,
+            project,
+            key,
+            bytes.fromhex(sha),
+        )
+    job = _job(pg, project)
+    sidecar, preview = 'sidecars/photos/clip.mov.xmp', f'raw_previews/cd/{sha}.jpg'
+
+    async def scenario() -> None:
+        record = await runner.project_of(project)
+        for entry in (f'sidecar:{sidecar}', f'rawpreview:{sha}'):
+            row = await _left_row(pg, job, project, entry)
+            assert (await files.remove_pending(record, row)).pending_files == ()
+
+    asyncio.run(scenario())
+
+    paths = [p for c in front.forget_derived.await_args_list for p in c.kwargs.get('paths') or ()]
+    assert paths == ([] if held_as == 'photo' else [sidecar, preview])

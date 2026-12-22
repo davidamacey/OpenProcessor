@@ -375,7 +375,8 @@ def test_a_photo_added_again_since_the_erasure_keeps_its_files_and_copies(
     )
     work = _left(reach_copies=True, actor=None)
     leftover['rows'] = [dataclasses.replace(work, row=_row(*entries))]
-    leftover['held'].return_value = {('image', again.hex), ('key', 'source/photos/a.jpg')}
+    path = 'source/photos/a.jpg'  # a photo row holds it, so it answers both kinds
+    leftover['held'].return_value = {('image', again.hex), ('key', path), ('photo_key', path)}
     cleared: list[str] = []
 
     async def clear(_project: Any, row: JobRow, done: Any, removed: int) -> JobRow:
