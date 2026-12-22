@@ -242,7 +242,10 @@ def test_a_tier_that_cannot_start_leaves_no_old_report_either(rnd: Round) -> Non
     assert rnd.run('--only', 'py-image').returncode == 0
     (rnd.out / '.built' / 'images').unlink()
     done = rnd.run('--only', 'py-image')
-    assert done.returncode == 4, done.stdout + done.stderr
+    # the images it needs fail to build again (the sandbox has nothing to build from): a failed build is red
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert 'build-images: the build exited 1' in done.stdout
+    assert 'py-image: NOT RUN' in done.stdout
     assert not (rnd.out / 'py-image.xml').exists()
     assert not (rnd.out / 'ids_py-image.txt').exists()
 
@@ -515,6 +518,7 @@ def test_a_bare_phase_4_judges_exactly_the_tiers_the_round_ran(rnd: Round) -> No
 def test_a_later_call_adds_its_tiers_to_the_list_and_never_shrinks_it(rnd: Round) -> None:
     script_tier_built(rnd)
     assert rnd.run('--only', 'py-image').returncode == 0
+    (rnd.out / '.built' / 'archive-gpu').write_text('')  # the cleanup of that call removed it
     assert rnd.run('--only', 'native-parity-real').returncode == 0
     assert (rnd.out / 'tiers.txt').read_text().split() == ['py-image', 'native-parity-real']
 
@@ -556,9 +560,10 @@ def pytest_runs(rnd: Round, junit: str) -> int:
 def test_resume_green_runs_only_what_is_not_green_yet(rnd: Round) -> None:
     script_tier_built(rnd)
     assert rnd.run('--only', 'py-image').returncode == 0
+    (rnd.out / '.built' / 'archive-gpu').write_text('')  # the cleanup of that call removed it
     done = rnd.run('--only', 'py-image,native-parity-real', '--resume-green')
     assert done.returncode == 0, done.stdout + done.stderr
-    assert 'resume-green: py-image' in done.stdout
+    assert 'not run again: py-image\n' in done.stdout
     assert pytest_runs(rnd, 'py-image.xml') == 1
     assert 'native-parity-real' in (rnd.out / 'status.tsv').read_text()
     verdict = (rnd.out / 'verdict.txt').read_text()
