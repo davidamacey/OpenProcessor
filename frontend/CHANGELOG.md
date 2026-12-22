@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Back from a photo to the search results or a person's faces keeps the list at the photo's place: the position is set again until the tile has stood still for a few frames, because the virtual list's own correction could land after it and leave the list a row off.
+- On a phone, Review's collapsed source strip shows the photo again: the box controls filled its 120 px and left the picture 2 px tall. They now appear when the strip is expanded.
 
 ## [0.8.0] - 2026-12-17
 
