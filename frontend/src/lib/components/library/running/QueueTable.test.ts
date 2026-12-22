@@ -105,6 +105,30 @@ describe('QueueTable', () => {
     expect(label).toBe('Pause Library work');
   });
 
+  it('shows the served video analysis line while videos wait, and no section when none do', async () => {
+    getQueues.mockResolvedValue(
+      queues({
+        video_backlog: {
+          videos_done: 1240,
+          videos_total: 9800,
+          eta_s: 21600,
+          words: '1,240 of 9,800 videos, about 6 hours left',
+        },
+      }),
+    );
+    const el = mountUi(QueueTable);
+    await settle();
+    expect(el.querySelector('[data-testid="video-backlog"]')!.textContent).toContain(
+      '1,240 of 9,800 videos, about 6 hours left',
+    );
+
+    getQueues.mockResolvedValue(queues({ video_backlog: null }));
+    const idle = mountUi(QueueTable);
+    await settle();
+    expect(idle.querySelector('[data-testid="video-backlog"]')).toBeNull();
+    expect(idle.textContent).not.toContain('Video analysis');
+  });
+
   it('shows one row per served queue with the served sentence', async () => {
     const el = mountUi(QueueTable);
     await settle();

@@ -253,6 +253,13 @@
         </Button>
       </div>
     {/if}
+    {#if queues.video_backlog}
+      <Section title="Video analysis">
+        <p class="text-body text-fg-2 tabular-nums" data-testid="video-backlog">
+          {queues.video_backlog.words}
+        </p>
+      </Section>
+    {/if}
     {#if queues.queues.length === 0}
       <EmptyState icon="jobs" title="No work queues" description={queues.sentence} />
     {:else}
