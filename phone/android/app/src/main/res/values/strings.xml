@@ -199,6 +199,7 @@
     <string name="backup_left_atleast">%1$s photos and videos, at least %2$s left to back up</string>
     <string name="backup_left_nosize">%1$s photos and videos left to back up</string>
     <string name="backup_left_none">Everything is backed up</string>
+    <string name="backup_left_nothing">Nothing to back up yet</string>
     <string name="backup_left_title">Left to back up</string>
     <string name="backup_left_kind_photo">Photo</string>
     <string name="backup_left_kind_video">Video</string>

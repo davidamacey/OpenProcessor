@@ -1,5 +1,6 @@
 package io.github.davidamacey.cropwright.backup
 
+import androidx.annotation.StringRes
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.BackupFailure
 import io.github.davidamacey.cropwright.core.BackupInterface
@@ -36,6 +37,11 @@ data class LeftToBackUp(
   val unsized: Long,
 )
 
+/** The words of an empty queue: `left` is null until the phone's photos were listed. */
+@StringRes
+fun emptyQueueWords(left: LeftToBackUp?): Int =
+  if (left == null) R.string.backup_left_nothing else R.string.backup_left_none
+
 /** One file left to back up; `item` is its photo in the media store, for the thumbnail, when it is still there. */
 data class LeftRow(
   val ref: String,
@@ -67,6 +73,7 @@ data class BackupUiState(
   /** The first page of the core's failures; `failed` can be larger. */
   val failures: List<FailureRow> = emptyList(),
   val running: Boolean = false,
+  /** Null until the photos were listed: with nothing counted, "everything is backed up" would not be true. */
   val left: LeftToBackUp? = null,
   /** Pause backup is on. */
   val paused: Boolean = false,
@@ -160,7 +167,10 @@ class BackupModel(
             onServer = counts.onServer.toLong(),
             waiting = counts.waiting.toLong(),
             failed = counts.failed.toLong(),
-            left = LeftToBackUp(left.count.toLong(), left.bytes.toLong(), left.unsizedCount.toLong()),
+            left =
+              LeftToBackUp(left.count.toLong(), left.bytes.toLong(), left.unsizedCount.toLong()).takeIf {
+                counts.backedUp + counts.onServer + counts.waiting + counts.failed > 0UL
+              },
             failures = failures,
             lastRunAt = log.lastRunAt,
             scope = chosen,
