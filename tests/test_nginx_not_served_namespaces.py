@@ -24,7 +24,7 @@ API_PREFIX = '/curation'
 
 PROXIED_OR_SERVED = frozenset({'', 'curation', 'docs', 'openapi.json', 'redoc'})
 """The root page and the namespaces nginx proxies to the API (the curation prefix, the docs pages).
-``models`` is not here: only the paths of the Add a detector page are proxied, every other one stays
+``models`` is not here: only the paths of the Models screen are proxied, every other one stays
 not served (see the last tests)."""
 PROBES = frozenset({'live', 'ready'})
 """The probes the origin shows 200 for; the evaluation kit expects exactly that."""
@@ -77,7 +77,7 @@ PAGE_MODEL_PATHS = (
     '/models/yolo_x/unload',
     '/models/yolo_x',
 )
-"""The core /models paths frontend/src/lib/api_models.ts calls (the Add a detector page)."""
+"""The core /models paths the Models screen calls (frontend/src/lib/api_models.ts and models/modelCatalog.ts)."""
 
 
 def test_the_core_models_paths_of_the_add_a_detector_page_are_proxied() -> None:

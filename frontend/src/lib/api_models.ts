@@ -7,7 +7,6 @@ import type {
   ExportTaskResponse,
   ExportTaskStatus,
   ModelDeleteResponse,
-  ModelListResponse,
   ModelLoadResponse,
   ModelsStatus,
   UnloadModelResponse,
@@ -115,14 +114,6 @@ export function getExportTask(
     {},
     signal,
   );
-}
-
-export function listExportTasks(signal?: AbortSignal): Promise<ExportTaskStatus[]> {
-  return apiFetch<ExportTaskStatus[]>(`${coreApi()}/models/exports`, {}, signal);
-}
-
-export function listServedModels(signal?: AbortSignal): Promise<ModelListResponse> {
-  return apiFetch<ModelListResponse>(`${coreApi()}/models/`, {}, signal);
 }
 
 export function loadServedModel(

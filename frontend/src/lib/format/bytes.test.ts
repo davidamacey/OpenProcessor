@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes } from './bytes';
+import { formatBytes, formatMib } from './bytes';
 
 describe('formatBytes', () => {
   it('counts in thousands (decimal), the unit the served sentences use', () => {
@@ -26,5 +26,18 @@ describe('formatBytes', () => {
   it('prints an em dash for a value that is not served', () => {
     expect(formatBytes(null)).toBe('—');
     expect(formatBytes(undefined)).toBe('—');
+  });
+});
+
+describe('formatMib', () => {
+  it('words card memory as the server words a model: MiB, then GB of 1024', () => {
+    expect(formatMib(0)).toBe('0 MiB');
+    expect(formatMib(1023)).toBe('1023 MiB');
+    expect(formatMib(1024)).toBe('1.0 GB');
+    expect(formatMib(12288)).toBe('12.0 GB');
+  });
+
+  it('never prints 0 for a figure that is not known', () => {
+    expect(formatMib(null)).toBe('not known');
   });
 });

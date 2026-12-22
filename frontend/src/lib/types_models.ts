@@ -215,7 +215,7 @@ export interface UnloadModelResponse {
   warning: string | null;
 }
 
-// -- detector upload (`/models/upload` and the model list; core routes) ----------------------
+// -- detector upload (`/models/upload`) and load, unload and delete (core routes) -----------
 //
 // Pinned key-for-key to `contracts/openapi/core.json` by `modelsContract.test.ts`.
 
@@ -238,7 +238,7 @@ export interface ExportTaskResponse {
   created_at: string;
 }
 
-/** `GET /models/export/{task_id}` and each row of `GET /models/exports`. `error` is the words;
+/** `GET /models/export/{task_id}`. `error` is the words;
  *  `error_code` is what a screen may branch on for layout. `load_message` is the engine's answer
  *  when the automatic load of the finished model was refused. */
 export interface ExportTaskStatus {
@@ -262,26 +262,6 @@ export interface ExportTaskStatus {
   num_classes?: number | null;
   export_duration_seconds?: number | null;
   step_times?: Record<string, number> | null;
-}
-
-/** One row of `GET /models/`. */
-export interface ModelListEntry {
-  name: string;
-  status: string;
-  backend?: string | null;
-  has_labels?: boolean;
-  input_shape?: number[] | null;
-  max_batch_size?: number | null;
-  num_classes?: number | null;
-  versions?: string[];
-}
-
-export interface ModelListResponse {
-  models: ModelListEntry[];
-  total: number;
-  triton_status: string;
-  notes?: string[];
-  usage_instructions?: Record<string, unknown>;
 }
 
 /** `POST /models/{name}/load` and `/unload`. */

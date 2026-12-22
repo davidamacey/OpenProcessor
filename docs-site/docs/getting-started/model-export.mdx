@@ -208,7 +208,7 @@ image; the API image has no PyTorch). Start it with
 `503` naming it. An upload is a `.pt` or the `.onnx` of an Ultralytics export; the worker converts it
 with the native converter of the family, checks the written weights against PyTorch (or ONNX Runtime) on two
 public photos, and places a new version of the model under its own name. An upload also says what the model is
-for, in the form field `purpose` (1 to 256 characters; the Add a detector page asks for it). The job reads the
+for, in the form field `purpose` (1 to 256 characters; the Add a detector form of the Models screen asks for it). The job reads the
 task from the model itself. A file that fails the check, is not a detector, or names a model no upload created is
 refused with a typed error and leaves nothing behind. Precision
 is the engine's setting (`OP_FRAME_ENGINE_YOLO_PRECISION`: `auto`, the default, runs FP16 on compute capability 8.0 and newer and FP32 below, for example on an sm_75 card; `fp32` and `fp16` name it), not an option of the job.
