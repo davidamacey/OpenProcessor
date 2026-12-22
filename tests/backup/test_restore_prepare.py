@@ -463,7 +463,7 @@ def _snapshot(snapshot_id: str, minute: int, paths: tuple[str, ...]) -> Any:
     )
 
 
-MANIFEST_DIR = '/var/lib/openprocessor/scratch/jobs/0b2c/manifest'
+MANIFEST_DIR = '/var/lib/openprocessor/scratch/jobs/0b2c0000-0000-4000-8000-000000000000/manifest'
 COMPLETE = {'database_size_bytes': 1000, 'row_counts': {'photos': 3}, 'excluded_table_data': []}
 
 
