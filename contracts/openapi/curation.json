@@ -17045,7 +17045,8 @@
               "sign_in_busy",
               "photo_locked",
               "user_not_found",
-              "model_share_other_owner"
+              "model_share_other_owner",
+              "purpose_invalid"
             ],
             "title": "Error",
             "type": "string"

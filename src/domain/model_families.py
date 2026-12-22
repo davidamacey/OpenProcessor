@@ -46,6 +46,14 @@ SERVED_ARCHITECTURES: tuple[str, ...] = (
 )
 
 
+# The tasks a model can have, read from its head and never typed by a person. ``detect`` is served in this release;
+# the others are named so that a refusal and a screen can say what is not in it.
+MODEL_TASKS: tuple[str, ...] = ('detect', 'classify', 'embed', 'segment', 'ocr')
+SERVED_TASKS: tuple[str, ...] = ('detect',)
+# The longest sentence a person may give for what an uploaded model is for.
+PURPOSE_MAX_CHARS = 256
+
+
 @dataclass(frozen=True)
 class FamilySpec:
     """One detection family: how it is probed and decoded."""
