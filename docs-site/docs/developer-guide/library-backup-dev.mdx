@@ -55,7 +55,13 @@ manifest does not name or one erased inside the run, otherwise `failed` with `so
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
 (`retention.py`: `restic forget --group-by host,paths --keep-* --prune`) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and a later file pass.
+index; a run is a restore point when it holds a dump and a later file pass, and no `failed` marker.
+
+A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
+`failed` (restic cannot add a tag to the run's own snapshots from this client). Its path is the run's own, so
+retention keeps it for as long as the repository lives. The reconcile leaves a marked run out, so a database
+without the run's failed row (an older restored copy, a new install) does not list it. A run whose worker was
+killed has no marker.
 
 ## Verify: prove it by restoring
 
@@ -74,8 +80,11 @@ are removed at the end, on a failure too.
 `<live>_restore_<stamp>` with the live database's owner, encoding and collation, then migrate to head (a dump
 this build cannot read is `schema_too_new`); copy the live access list and role settings; compare exact counts
 (`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
-(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; write the
-journal and send `op.backup.swap`.
+(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; for a point
+older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
+send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
+before the journal is taken back: the tick sends the executor, which drops the restore database and ends
+maintenance.
 
 **Swap** (`swap.py`): not a job, because a job's heartbeat loses its lease when the database goes away. A
 journal in `maintenance/state.json` outlives every service; each step reads `pg_database` and the journal,
@@ -85,7 +94,8 @@ terminate other sessions; **one transaction on the cluster's `postgres` database
 `<before>` and the restored database to the live name**; check; the **post-restore transaction**
 (`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
 restore missing files from the point (never overwriting); `off`; the health report of every library. Before
-the rename a failure is taken back; after it the executor only goes forward and the beat tick
+the rename a failure is taken back; after it the executor only goes forward (an undo goes on past a reconcile it
+cannot do, because it needs nothing from the repository; the next prune reconciles) and the beat tick
 `backup_maintenance` sends it again while the install is `offline`. The beat lock is on the cluster's
 `postgres` database so it survives the swap. Undo and discard of the kept database are the job
 `backup_restore_finish`.

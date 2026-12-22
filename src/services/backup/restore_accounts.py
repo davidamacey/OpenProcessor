@@ -302,18 +302,20 @@ def _carry_people(live: Session, restored: Session, out: AccountsCarried) -> dic
 
 
 def _carry_sign_in(live: Session, restored: Session) -> None:
-    """The sign-in rules the library has now replace the copy's; the copy's other settings are its own."""
+    """The sign-in rules the library has now replace the copy's. The other sections are the copy's own, or the
+    upgrade's imported ones (``restore_settings``)."""
     current = settings_repo.read_sync(live)
     if current is None:
         return
     held = settings_repo.read_sync(restored)
-    value = current.value
-    if held is not None:
-        value = {**held.value, 'sign_in': current.value.get('sign_in', {})}
-        if value == held.value:
-            return
+    value = {} if held is None else held.value
+    sign_in = current.value.get('sign_in', {})
+    if value.get('sign_in', {}) == sign_in:
+        return
     revision = settings_repo.NO_ROW if held is None else held.revision
-    settings_repo.write_sync(restored, value, expected_revision=revision, by='restore')
+    settings_repo.write_sync(
+        restored, {**value, 'sign_in': sign_in}, expected_revision=revision, by='restore'
+    )
 
 
 def copy_live_security_state(

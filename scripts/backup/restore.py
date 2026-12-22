@@ -11,7 +11,8 @@ executor in one process, with no job row (the database may be a new install's):
 3. The point by its run id (or ``latest``) and its manifest: the row's, else the ``manifest.json`` of its last file
    copy; a point with neither is refused, never restored without its counts and size.
 4. The prepare beside the live database (``services/backup/restore.prepare``), then the executor's steps 1 to 11
-   (``services/backup/swap.run``) here, not through the queue.
+   (``services/backup/swap.run``) here, not through the queue. A restore that could not put back some originals
+   says which before it says it is done.
 
 ``--fresh`` is the empty-machine path: the live database is a new install's (the role bootstrap and the migrations
 ran, ``backup init`` or ``target add`` wrote the target). It is refused when the live database holds photos, so it
@@ -32,12 +33,14 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from src.clients.restic import ResticError
 from src.clients.storage.scratch import ScratchFolder
 from src.config.database import DatabaseSettings
 from src.db.engine import run_with_engine
 from src.domain import backup_words as words
-from src.services.backup import command_line, reconcile, restore, swap, targets
+from src.services.backup import command_line, reconcile, restore, restore_files, swap, targets
 from src.services.projects.script_binding import bind_script_actor
 
 
@@ -163,7 +166,30 @@ def run(args: argparse.Namespace) -> swap.Outcome:
         live = restore.LiveDeps(settings, chosen.target, scratch.path)
         # The executor runs here, below: nothing is sent to the stopped backup-worker.
         restore.prepare(request, replace(live.deps(), send_swap=lambda _run_id: None))
-    return swap.run(swap.swap_deps(settings))
+    outcome = swap.run(swap.swap_deps(settings))
+    if outcome == 'done':
+        _say_what_is_missing(chosen.target.target_id, run_id)
+    return outcome
+
+
+def _say_what_is_missing(target_id: uuid.UUID, run_id: uuid.UUID) -> None:
+    """Print the originals the restore could not put back, from the restore's row in the restored database. The
+    restore is done by now, so a row that cannot be read never fails the command."""
+    try:
+        detail = asyncio.run(
+            run_with_engine(
+                restore_files.restore_detail(target_id, run_id), APPLICATION, one_shot=True
+            )
+        )
+    except (SQLAlchemyError, OSError) as exc:
+        sys.stderr.write(
+            f'whether every original came back could not be read ({type(exc).__name__}); '
+            'see the Backup page\n'
+        )
+        return
+    missing = words.originals_not_put_back(detail)
+    if missing is not None:
+        sys.stdout.write(f'{missing}\n')
 
 
 def main(argv: Sequence[str] | None = None) -> int:

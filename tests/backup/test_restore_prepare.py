@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 
+from src.clients import task_queue
 from src.clients.restic import ResticClient
 from src.config.database import DatabaseSettings
 from src.db.repos import backup_runs as runs_repo
@@ -154,6 +155,22 @@ def test_a_prepared_restore_leaves_the_journal_at_step_0_and_sends_the_swap(
     )
     assert (journal.step, journal.restore_db, journal.before_db) == (0, restore_db, before_db)
     assert journal.target_id == str(TARGET.target_id)
+
+
+def test_a_broker_that_refuses_the_swap_leaves_the_prepare_done_for_the_tick(
+    state_file: Path,
+) -> None:
+    fake = Fake()
+
+    def refuse(_run_id: str) -> None:
+        raise task_queue.QueueUnavailableError('cannot publish op.backup.swap')
+
+    journal = restore.prepare(REQUEST, replace(fake.deps(), send_swap=refuse))
+    held = maintenance_state.load(state_file)
+    assert held is not None
+    assert held.journal is not None
+    assert held.journal.run_id == journal.run_id
+    assert not any(d.startswith('drop:') for d in fake.done)
 
 
 def test_a_kept_database_is_refused_before_anything_is_made(state_file: Path) -> None:

@@ -4984,6 +4984,7 @@ export interface SmartAlbum {
   count: number;
   count_capped: boolean;
   count_unknown: boolean;
+  broken_reason: string | null;
   cover_url: string | null;
   revision: number;
   state: string;

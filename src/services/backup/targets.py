@@ -138,7 +138,12 @@ def run_wire(run: RunRow) -> BackupRun:
         bytes_added=run.bytes_added,
         error_code=cast('Any', run.error_code),
         message=words.run_message(
-            run.kind, run.status, run.error_code, photos=_photos(run), left_out=_left_out(run)
+            run.kind,
+            run.status,
+            run.error_code,
+            photos=_photos(run),
+            left_out=_left_out(run),
+            not_put_back=words.originals_not_put_back(run.detail),
         ),
         verified_at=_iso(run.verified_at),
         verify=verify,

@@ -16,7 +16,9 @@ The steps, each failing closed:
    wrote with this install's id. A bucket that holds any other object, a marker of another install, or
    whose listing cannot be read is refused: two installs sharing a prefix would delete each other's
    files on an erase;
-2. list the files under the folder (count and bytes);
+2. list the files under the folder (count and bytes), without the readable tree (``readable/``): its
+   files are hard links to originals that are listed under their own key, a bucket has no links, and a
+   copy would be a second file of a photo that erasing it never reaches;
 3. copy each file to the bucket key equal to its relative path through ``S3Store`` (boto3's managed
    upload; the file's SHA-256 is stored as the object's metadata). An object already there is skipped
    only when its size and recorded SHA-256 match the file; any other object there stops the move and
@@ -59,6 +61,7 @@ from src.config.storage import (
     store_is_bucket,
     store_local_dir,
 )
+from src.services.backup.sources import READABLE_FOLDER
 from src.utils.http_download import sha256_file, sha256_stream
 
 
@@ -100,8 +103,9 @@ class LocalFile:
 class Inventory:
     files: tuple[LocalFile, ...]
     # Relative paths left out: a symlink (the store holds none of its own making; a folder link such as
-    # ``current`` points at files that are listed under their real path) and the half-written files of
-    # a writer that was stopped mid-write (the Rust store's ``name#suffix`` files, ``.name.*.tmp`` files).
+    # ``current`` points at files that are listed under their real path), the half-written files of
+    # a writer that was stopped mid-write (the Rust store's ``name#suffix`` files, ``.name.*.tmp`` files)
+    # and the files of the readable tree (step 2).
     skipped: tuple[str, ...]
 
     @property
@@ -134,7 +138,7 @@ def inventory(root: Path) -> Inventory:
         for name in sorted(names):
             path = base / name
             key = path.relative_to(root).as_posix()
-            if path.is_symlink() or _is_leftover(name):
+            if path.is_symlink() or _is_leftover(name) or key.startswith(f'{READABLE_FOLDER}/'):
                 skipped.append(key)
             else:
                 files.append(LocalFile(key=key, path=path, size=path.stat().st_size))

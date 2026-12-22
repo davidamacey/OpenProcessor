@@ -224,11 +224,19 @@ def test_removed_source_folders_model_shares_and_calendar_passwords_stay_removed
             ({'sign_in': {'oidc_issuer': 'https://old.example'}, 'phones': 'old'}, 2),
             [({'sign_in': {'password_sign_in': False}, 'phones': 'old'}, 2)],
         ),
-        (({'sign_in': 'off'}, 4), None, [({'sign_in': 'off'}, 0)]),
+        # the other sections stay for the upgrade's imported settings to fill (``restore_settings``)
+        (({'sign_in': 'off', 'phones': 'new'}, 4), None, [({'sign_in': 'off'}, 0)]),
+        (({'phones': 'new'}, 4), None, []),
         (({'sign_in': 'off', 'phones': 'new'}, 4), ({'sign_in': 'off', 'phones': 'old'}, 2), []),
         (None, ({'sign_in': 'off'}, 2), []),
     ],
-    ids=['only the sign-in section', 'the copy has no row', 'already the same', 'live has no row'],
+    ids=[
+        'only the sign-in section',
+        'the copy has no row',
+        'nobody chose sign-in rules',
+        'already the same',
+        'live has no row',
+    ],
 )
 def test_the_live_sign_in_rules_replace_the_copys(
     monkeypatch: pytest.MonkeyPatch, live: Any, copy: Any, written: list[Any]

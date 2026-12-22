@@ -157,6 +157,44 @@ fn error_kind(entry: &Value) -> &str {
 }
 
 #[tokio::test]
+async fn link_originals_on_a_bucket_removes_nothing_and_refuses_to_link() {
+    bounded("bucket_link_originals", async {
+        let b = Bucketed::new().await;
+        let key = b.place(PROJECT, &bytes_of(9, 1_000)).await;
+
+        let removed = b
+            .post(
+                "link_originals",
+                json!({"project_key": PROJECT, "slug": "cars", "remove": ["2024/a.jpg", "b.jpg"]}),
+            )
+            .await;
+        assert_eq!(
+            results(&removed),
+            vec![
+                json!({"path": "2024/a.jpg", "removed": false}),
+                json!({"path": "b.jpg", "removed": false}),
+            ]
+        );
+        assert_eq!(b.object_count().await, 1, "no object is touched");
+
+        let linked = b
+            .post(
+                "link_originals",
+                json!({"project_key": PROJECT, "slug": "cars",
+                       "links": [{"key": key, "path": "a.jpg"}]}),
+            )
+            .await;
+        assert_eq!(linked.status, StatusCode::CONFLICT);
+        assert!(
+            String::from_utf8_lossy(&linked.body).contains("store_not_local"),
+            "the refusal names itself"
+        );
+        b.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn keep_stores_a_new_photo_in_the_bucket_and_the_landing_file_goes() {
     bounded("bucket_keep_new", async {
         let b = Bucketed::new().await;

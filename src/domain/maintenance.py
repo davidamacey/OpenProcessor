@@ -139,7 +139,11 @@ def words(level: str, reason: str | None) -> tuple[str, str]:
 _WORDS: Final[dict[tuple[str | None, str], tuple[str, str]]] = {
     (REASON_RESTORE, 'read_only'): (
         'Restoring your library',
-        'Photos can be looked at but nothing can be changed until the restore is done.',
+        (
+            'Photos can be looked at but nothing can be changed until the restore is done. If a restore '
+            'run from the command line was stopped, `./openprocessor backup maintenance resume` on the '
+            'server ends this.'
+        ),
     ),
     (REASON_RESTORE, 'offline'): (
         'Switching to the restored library',
