@@ -19,8 +19,7 @@ const githubRepo = 'https://github.com/davidamacey/OpenProcessor';
 
 export const siteConfig = {
   title: 'OpenProcessor',
-  tagline:
-    'Self-hosted visual AI on a native GPU engine: detection, faces, embeddings, OCR, and an active-learning curation backend',
+  tagline: 'Turn an existing detector into your own model, on your own GPU',
   favicon: 'img/favicon.svg',
   logo: 'img/logo.svg',
 
@@ -36,12 +35,13 @@ export const siteConfig = {
   license: 'AGPL-3.0-or-later',
   copyrightHolder: 'OpenProcessor Contributors',
 
-  // Hero walkthrough GIF, built by scripts/docs/create-workflow-gif.sh from a
-  // public-sample-data stack. Set to null to hide it.
+  // Landing-page hero: the video, with the GIF for a browser that cannot play it. Both show public COCO
+  // photos with the boxes `/detect` returned (scripts/docs/render_detect_hero.py). Set to null to hide it.
   heroDemo: {
-    src: '/img/openprocessor-workflow.gif',
-    alt: 'OpenProcessor walkthrough: API calls in a terminal, the Swagger API docs, model status, live Grafana dashboards, Prometheus targets, MLflow training runs and a run comparison, OpenSearch Dashboards, then Cropwright, the labeling UI for this API',
-  } as {src: string; alt: string} | null,
+    video: '/img/hero/hero.webm',
+    gif: '/img/hero/hero.gif',
+    alt: 'Public COCO photos with the boxes and class names that POST /detect returned for them',
+  } as {video: string; gif: string; alt: string} | null,
 
   // Cross-links to sibling projects sharing this docs framework / product family.
   siblingProjects: [
@@ -53,10 +53,10 @@ export const siteConfig = {
   ],
 
   announcementBar: {
-    id: 'no-auth-warning',
+    id: 'not-for-the-internet',
     content:
-      'OpenProcessor has <b>no request authentication</b> on any route — never expose it ' +
-      'to the public internet. ' +
+      'Your data needs a sign-in, an API key or a share link you made, but OpenProcessor is not hardened ' +
+      'for the open internet. ' +
       '<a target="_blank" rel="noopener" href="/OpenProcessor/docs/deployment/security">Read the security notes</a>.',
     backgroundColor: '#2a1a1a',
     textColor: '#f5b5b5',
@@ -64,13 +64,15 @@ export const siteConfig = {
 
   // Landing-page quick start (rendered by src/components/QuickStart).
   quickStart: {
-    intro: 'Clone, run the setup script, and the core API is up on port 4603.',
+    intro:
+      'One line installs the latest release on a Linux machine with an NVIDIA GPU. Then make an API key in ' +
+      'Cropwright (Account, API keys, "Use the models") and call the API on port 4603.',
     command:
-      `git clone ${githubRepo}.git && cd OpenProcessor\n` +
-      './scripts/setup.sh --yes\n' +
-      'curl http://localhost:4603/ready\n' +
-      '# opt-in curation workers\n' +
-      'docker compose --profile curation up -d',
+      `curl -fsSL https://raw.githubusercontent.com/davidamacey/OpenProcessor/main/setup-openprocessor.sh | bash\n` +
+      '# make a key in Cropwright first: Account, API keys, "Use the models"\n' +
+      'export OP_API_KEY=op_...   # your key\n' +
+      'curl -X POST http://127.0.0.1:4603/detect \\\n' +
+      '  -H "Authorization: Bearer $OP_API_KEY" -F "image=@your-image.jpg"',
     guideLabel: 'Full quick-start guide',
     guidePath: '/docs/getting-started/quick-start',
   },

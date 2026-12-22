@@ -14,6 +14,13 @@ Before you start: the stack is healthy, a detector is configured, the project ex
 its [ingest policy](./ingest-policy.mdx) is set, and the `api-py` container can reach the
 bucket.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## How it works
 
 1. Something notices a new object: a scan (manual, poll or cron) or an S3 event. Each
@@ -90,7 +97,7 @@ ingest only what is new. The same over HTTP (finds or creates a trigger-less sou
 runs it; answers 202):
 
 ```bash
-curl -s -X POST http://localhost:4603/curation/projects/my-project/ingest/bulk \
+curl -s -H "$AUTH" -X POST http://localhost:4603/curation/projects/my-project/ingest/bulk \
   -H 'Content-Type: application/json' \
   -d '{"s3": {"bucket": "my-bucket", "prefix": "incoming/"}}'
 ```
@@ -101,7 +108,7 @@ Create it in Cropwright or with the API. This one polls every five minutes and a
 S3 events:
 
 ```bash
-curl -s -X POST http://localhost:4603/curation/projects/my-project/ingest/sources \
+curl -s -H "$AUTH" -X POST http://localhost:4603/curation/projects/my-project/ingest/sources \
   -H 'Content-Type: application/json' \
   -d '{
     "name": "field uploads",
@@ -121,14 +128,14 @@ For a folder source use `"backend": "folder", "folder": "/data/source/photos"`.
 
 ```bash
 S=http://localhost:4603/curation/projects/my-project/ingest/sources
-curl -s $S                                       # all sources, with queue counts
-curl -s $S/<source_id>                           # one status
-curl -s -X PATCH $S/<source_id> -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" $S                                       # all sources, with queue counts
+curl -s -H "$AUTH" $S/<source_id>                           # one status
+curl -s -H "$AUTH" -X PATCH $S/<source_id> -H 'Content-Type: application/json' \
   -d '{"triggers": {"watch": {"enabled": false, "interval_s": 300},
        "schedule": {"enabled": false, "cron": ""}, "webhook_enabled": true}}'
-curl -s -X POST $S/<source_id>/run               # scan and ingest now
-curl -s -X POST $S/<source_id>/retry-dead        # queue given-up objects again
-curl -s -X DELETE $S/<source_id>
+curl -s -H "$AUTH" -X POST $S/<source_id>/run               # scan and ingest now
+curl -s -H "$AUTH" -X POST $S/<source_id>/retry-dead        # queue given-up objects again
+curl -s -H "$AUTH" -X DELETE $S/<source_id>
 ```
 
 A PATCH replaces `triggers` as a whole. A source's location never changes; delete it and
@@ -145,7 +152,7 @@ A source can leave stages out of the project's [processing choice](../architectu
 for every run it makes. Send `stages` with only the stages to skip, each `false`:
 
 ```bash
-curl -s -X PATCH $S/<source_id> -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X PATCH $S/<source_id> -H 'Content-Type: application/json' \
   -d '{"stages": {"faces": false, "ocr": false}}'
 ```
 

@@ -5,6 +5,13 @@ title: Health and stall reasons
 
 # Health and stall reasons
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Core probes
 
 | Route | Use | Behavior |
@@ -160,7 +167,7 @@ a filter. `dry_run` defaults to `true`, so the first call only reports what
 would run; send `"dry_run": false` to apply.
 
 ```bash
-curl -s -X POST "$API/curation/projects/$P/reprocess" -H 'content-type: application/json' -d '{
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/reprocess" -H 'content-type: application/json' -d '{
   "targets": {"filter": {"region_status": ["detection_failed"]}},
   "scopes": ["region"], "region_mode": "redetect", "dry_run": true
 }'

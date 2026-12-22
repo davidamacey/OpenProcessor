@@ -12,6 +12,13 @@ region profile, a prompt pack and a VLM endpoint instead of changing code. The
 `API=http://localhost:4603/curation/projects/<project>` is assumed, with the project from
 step 1.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions; registering and probing the VLM endpoint also need **Administer**.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Before you start
 
 - **An item detector** in the model repository that proposes your objects. A stock 80-class COCO YOLO works
@@ -26,7 +33,7 @@ step 1.
 ## 1. Create a project
 
 ```bash
-curl -s -X POST http://localhost:4603/curation/projects \
+curl -s -H "$AUTH" -X POST http://localhost:4603/curation/projects \
   -H 'Content-Type: application/json' \
   -d '{"slug": "wheels", "display_name": "Wheels"}'
 API=http://localhost:4603/curation/projects/wheels
@@ -41,10 +48,10 @@ Classes are identified by name (`^[a-z0-9_]+$`; a duplicate is 409).
 
 ```bash
 for name in car wheel; do
-  curl -s -X POST "$API/classes" -H 'Content-Type: application/json' \
+  curl -s -H "$AUTH" -X POST "$API/classes" -H 'Content-Type: application/json' \
     -d "{\"name\": \"$name\", \"group\": \"vehicle\"}"
 done
-curl -s "$API/classes"
+curl -s -H "$AUTH" "$API/classes"
 ```
 
 Each entry reports `class_id`, `kind` (`item` or `region`), `sample_count`,
@@ -69,9 +76,9 @@ Skip if items are the whole object. Start from `examples/region_profiles/vehicle
 ```bash
 BODY=$(jq '{name: "wheel_example", body: del(._comment, .name)}' \
   examples/region_profiles/vehicle_wheel.json)
-curl -s -X POST "$API/region_profiles/validate" -H 'Content-Type: application/json' -d "$BODY"
-curl -s -X POST "$API/region_profiles" -H 'Content-Type: application/json' -d "$BODY"
-curl -s -X POST "$API/region_profiles/wheel_example/activate" \
+curl -s -H "$AUTH" -X POST "$API/region_profiles/validate" -H 'Content-Type: application/json' -d "$BODY"
+curl -s -H "$AUTH" -X POST "$API/region_profiles" -H 'Content-Type: application/json' -d "$BODY"
+curl -s -H "$AUTH" -X POST "$API/region_profiles/wheel_example/activate" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
 ```
 
@@ -86,8 +93,8 @@ to keep.
 ```bash
 BODY=$(jq '{name: "wheel_example", body: del(._comment, .name)}' \
   examples/prompt_packs/vehicle_wheel.json)
-curl -s -X POST "$API/prompt_packs" -H 'Content-Type: application/json' -d "$BODY"
-curl -s -X POST "$API/prompt_packs/wheel_example/activate" \
+curl -s -H "$AUTH" -X POST "$API/prompt_packs" -H 'Content-Type: application/json' -d "$BODY"
+curl -s -H "$AUTH" -X POST "$API/prompt_packs/wheel_example/activate" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
 ```
 
@@ -100,10 +107,10 @@ Register, probe and activate one. A new project calls no VLM until it activates 
 region worker leaves the segmenter's boxes unverified.
 
 ```bash
-curl -s -X POST http://localhost:4603/curation/vlm/endpoints -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST http://localhost:4603/curation/vlm/endpoints -H 'Content-Type: application/json' \
   -d '{"name": "host-vlm", "body": {"base_url": "http://host.docker.internal:8012/v1", "model": "my-vision-model"}}'
-curl -s -X POST http://localhost:4603/curation/vlm/endpoints/host-vlm/probe
-curl -s -X POST "$API/vlm/endpoints/host-vlm/activate" -H 'Content-Type: application/json' -d '{}'
+curl -s -H "$AUTH" -X POST http://localhost:4603/curation/vlm/endpoints/host-vlm/probe
+curl -s -H "$AUTH" -X POST "$API/vlm/endpoints/host-vlm/activate" -H 'Content-Type: application/json' -d '{}'
 ```
 
 The built-in `env` endpoint (`OP_VLM_URL`, `OP_VLM_MODEL`) is activated the same way. See
@@ -114,9 +121,9 @@ The built-in `env` endpoint (`OP_VLM_URL`, `OP_VLM_MODEL`) is activated the same
 Both the API and the detection worker mount `OP_SOURCE_ROOT_HOST` at `/data/source`.
 
 ```bash
-curl -s -X POST "$API/ingest/batch" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/ingest/batch" -H 'Content-Type: application/json' \
   -d '{"items": [{"path": "/data/source/my_images/001.jpg", "source": "my_images"}]}'
-curl -s "$API/ingest/region_drain"     # repeat until "drained" is true
+curl -s -H "$AUTH" "$API/ingest/region_drain"     # repeat until "drained" is true
 ```
 
 `GET .../ingest/config` lists the accepted source roots. For a whole folder or manifest use
@@ -130,9 +137,9 @@ apply it to existing items with [Reprocess](./reprocess.mdx).
 Use Cropwright or the routes:
 
 ```bash
-curl -s "$API/review/tabs"                 # every tab with its filters
-curl -s "$API/review/<tab>?limit=50"
-curl -s -X PUT "$API/crops/CROP_ID/label" -H 'Content-Type: application/json' -d '{"class_id": 0}'
+curl -s -H "$AUTH" "$API/review/tabs"                 # every tab with its filters
+curl -s -H "$AUTH" "$API/review/<tab>?limit=50"
+curl -s -H "$AUTH" -X PUT "$API/crops/CROP_ID/label" -H 'Content-Type: application/json' -d '{"class_id": 0}'
 ```
 
 Confirm, move, add or reject boxes with the [multi-box routes](./multi-box-regions.mdx),
@@ -144,10 +151,10 @@ automated stages never overwrite it.
 Freeze a test holdout first, so models are scored on items they never train on:
 
 ```bash
-curl -s -X POST "$API/test_holdout/freeze" -H 'Content-Type: application/json' -d '{"percent": 10}'
-curl -s -X POST "$API/export/yolo" -H 'Content-Type: application/json' -d '{}'
+curl -s -H "$AUTH" -X POST "$API/test_holdout/freeze" -H 'Content-Type: application/json' -d '{"percent": 10}'
+curl -s -H "$AUTH" -X POST "$API/export/yolo" -H 'Content-Type: application/json' -d '{}'
 # or one class; for a region class positives are accepted boxes cropped to the parent:
-curl -s -X POST "$API/export/single_class" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/export/single_class" -H 'Content-Type: application/json' \
   -d '{"profile_name": "wheels", "box_source": "region", "region_class_name": "wheel",
        "image_mode": "item_crop", "class_ids": []}'
 ```
@@ -155,11 +162,11 @@ curl -s -X POST "$API/export/single_class" -H 'Content-Type: application/json' \
 Train with the trainer service (`docker compose --profile training up -d curation-trainer`):
 
 ```bash
-curl -s -X POST "$API/train/preflight" -H 'Content-Type: application/json' -d '{}'
-curl -s -X POST "$API/train/start" -H 'Content-Type: application/json' -d '{
+curl -s -H "$AUTH" -X POST "$API/train/preflight" -H 'Content-Type: application/json' -d '{}'
+curl -s -H "$AUTH" -X POST "$API/train/start" -H 'Content-Type: application/json' -d '{
   "model_family": "yolo26", "model_size": "s", "profile": "small",
   "hyperparameters": {"epochs": 70, "imgsz": 640, "batch": 16}}'
-curl -s "$API/train/runs"
+curl -s -H "$AUTH" "$API/train/runs"
 ```
 
 `start` returns 201 with `job_id` and the preflight report; a blocking preflight check is
@@ -167,7 +174,7 @@ curl -s "$API/train/runs"
 `hyperparameters`. When the run finishes, promote it to the model repository:
 
 ```bash
-curl -s --max-time 300 -X POST "$API/train/promote/JOB_ID?wait=true" \
+curl -s -H "$AUTH" --max-time 300 -X POST "$API/train/promote/JOB_ID?wait=true" \
   -H 'Content-Type: application/json' -d '{"triton_name": "wheel_detector", "force": false}'
 ```
 

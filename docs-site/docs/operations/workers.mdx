@@ -108,7 +108,7 @@ Details: [Basic configuration](../configuration/basic.mdx) and
 | `curation-detection-worker` | Yes (`depends_on: frame-engine`), for the region detector | Only if the region profile uses VLM verification | No |
 | `curation-vlm-worker` | No | Yes. It idles when the project has no VLM. | No |
 | `curation-auto-label-worker` | Only for `embed_missing=true` jobs, which call the PE encoder on `frame-engine` | Only for jobs with `run_vlm=true` | No |
-| `cluster-worker` | No | No | No (the opt-in `deploy/compose/docker-compose.gpu-clustering.yml` gives one to `curation-auto-label-worker`) |
+| `cluster-worker` | No | No | No |
 | `curation-evaluator` | No | No | Yes (`EVALUATOR_GPU_ID`) |
 
 The detection worker verifies regions; the VLM worker suggests classes. A project

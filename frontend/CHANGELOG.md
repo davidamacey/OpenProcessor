@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Calendar: connect and reconnect a CalDAV account (Reconnect opened the Google dialog before), see the reason a
+  calendar stopped syncing in words, and link, change or remove the person of a birthday.
+- Memories: make a memory from words you type. Print and book documents can be deleted, after asking.
+- A hand-made album in "The order I set" has **Arrange**, which moves its photos one place at a time.
+
 ### Changed
 
 - **Add a detector** asks what the model is for, a required line of up to 256 characters. The upload sends it as `purpose`, which the server now requires; without the field every upload from the page was refused.
@@ -20,6 +27,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The lock on a crop card is announced as "Label locked": its mark has the image role that an accessible name needs.
 - A video with no poster (waiting to be analyzed, analyzing, not analyzed, refused, or analyzed with no preview) shows a video mark titled with the reason and no longer asks for a picture that does not exist.
 - Back from a photo to the search results or a person's faces keeps the list at the photo's place: the position is set again until the tile has stood still for a few frames, because the virtual list's own correction could land after it and leave the list a row off.
+- An album's own page follows its **Photo order**: oldest first and your own order were shown newest first.
+- Sharing: files sent into a shared album from a phone or computer are counted ("3 of 12 sent") and can be stopped,
+  a video somebody else added shows its length, and the move buttons stay on their own tile on a narrow screen.
+- The timeline keeps updating during a long import, and a failed background read keeps the photos on screen.
+- A video page follows its analysis and shows the people, plates and moments when it ends; a preparation that stalls
+  offers Retry instead of spinning.
+- A memory video or zip started in this tab is shown again when its dialog is reopened, a failed video says why, and
+  **Make video** is off, with the reason, where slideshow videos are not installed. The music list and a starter track
+  say the same.
+- Jobs, Health, Statistics, people, rules, exclusions, settings and sharing screens follow the jobs they start to their
+  end, show why one failed and read their lists again. A report that was never run says "Not checked yet".
+- A refused setting is shown beside its control, and the empty Things screens link to Jobs.
+- Send to project says how many photos could not be copied.
 
 ## [0.8.0] - 2026-12-17
 

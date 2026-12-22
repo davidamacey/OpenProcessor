@@ -16,7 +16,7 @@ Models come in sets. A set loads together, and its models are named in `src/doma
 |---|---|---|
 | Library ingest | the default detector `yolo26_small_trt`, the face pair, `facemesh_v2` and `blendshape_v2`, the OCR pair, the library encoder's image encoder and text tower | at start on a card with 11 GiB (11,264 MiB) or more free; on a smaller card the text tower alone, the rest on the first photo |
 | Box vectors | the encoder of object boxes (`pe_crop_encoder` with the default encoder) | first use (curation ingest, clustering) |
-| Plates | `plate_detector`, `plate_reader` | first use of the plates stage, an add-on that is off by default |
+| Plates | `plate_detector`, `plate_reader` | first use of the plates stage. An add-on: you supply the detector, so a public install reads no plates; where one is installed, reading is on until Privacy turns it off |
 | Poses | `yolo26_small_pose` | first use of the pose stage |
 | Other encoder family | the family `OP_CORE_ENCODER` does not name | first use |
 | Detectors | every uploaded or promoted detector, and `yolov11_small_trt_end2end` (the default before 0.8.0) | first use by a profile or a call |

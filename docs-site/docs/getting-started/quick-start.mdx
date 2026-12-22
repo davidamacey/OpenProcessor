@@ -61,7 +61,7 @@ both `database` and `triton` (the model server, now the frame engine) report `"o
 ```json
 {
     "status": "ready",
-    "version": "0.6.0",
+    "version": "0.8.0",
     "api_version": "v1",
     "services": {
         "database": {"ok": true, ...},
@@ -71,10 +71,16 @@ both `database` and `triton` (the model server, now the frame engine) report `"o
 }
 ```
 
-Then detect objects in any image:
+Every route but the probes asks who is calling, so make an API key first. Open the owner's
+one-time setup link the installer printed (`./openprocessor user setup-link` makes a new one),
+choose a password, and in Cropwright create a key under Account, API keys. Then detect objects in
+any image:
 
 ```bash
-curl -X POST http://127.0.0.1:4603/detect -F "image=@your-image.jpg"
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"   # used by every curl on this page
+curl -X POST http://127.0.0.1:4603/detect \
+  -H "$AUTH" -F "image=@your-image.jpg"
 ```
 
 Expected: JSON with a `detections` list. Coordinates are normalized to
@@ -220,15 +226,16 @@ A plain `restart` keeps the old mount because it does not re-read `.env`; recrea
 #### Step 4: create a project and its classes
 
 ```bash
+AUTH="Authorization: Bearer $OP_API_KEY"
 API=http://127.0.0.1:4603
 P=coco-sample
-curl -s -X POST "$API/curation/projects" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects" \
   -H 'content-type: application/json' \
   -d "{\"slug\": \"$P\", \"display_name\": \"COCO sample\"}"
 
 # Seed the classes from the detector's own labels. The default is a dry run;
 # "dry_run": false writes. Or create your own with POST .../classes.
-curl -s -X POST "$API/curation/projects/$P/classes/seed_from_detector" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/classes/seed_from_detector" \
   -H 'content-type: application/json' \
   -d '{"dry_run": false}'
 ```
@@ -258,7 +265,7 @@ when the run failed.
 Check the counts:
 
 ```bash
-curl -s "$API/curation/projects/$P/stats"
+curl -s -H "$AUTH" "$API/curation/projects/$P/stats"
 ```
 
 Expected: `counts.images` reaches 200 and `counts.items` is higher (one item
@@ -270,19 +277,24 @@ To ingest a large folder from a NAS, see
 
 #### Step 6 (optional): cluster and label
 
-The `curation` profile is already up. Start an auto-label run:
+The `curation` profile is already up. Cluster the items, then start an auto-label run:
 
 ```bash
-curl -s -X POST "$API/curation/projects/$P/pipeline/auto_label/start?run_vlm=true&train_clusters=true"
-curl -s "$API/curation/projects/$P/pipeline/auto_label/status"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/clusters/runs" \
+  -H 'content-type: application/json' -d '{"target": "item"}'
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/pipeline/auto_label/start"
+curl -s -H "$AUTH" "$API/curation/projects/$P/pipeline/auto_label/status"
 ```
 
-Expected: a job id, then `status` moving to `completed`. `auto_label`
-clusters only by default (`run_vlm=false`). The VLM labels nothing unless you
-pass `run_vlm=true` **and** the project has activated a VLM endpoint, or you name one
-with `vlm=<name>` (see [VLM selection](../guides/vlm-selection.mdx)). A new project has
-none, so the request above is refused with `409 vlm_not_configured` until you activate
-one; drop `run_vlm=true` to cluster without a VLM.
+Expected: a job id from each, then the auto-label `status` moving to `completed`.
+`auto_label` calls no VLM by default (`run_vlm=false`), and clustering needs none. For the VLM to
+label, first activate an endpoint for the project (see
+[VLM selection](../guides/vlm-selection.mdx#activate-for-a-project)); a new project has none, and until then
+`run_vlm=true` is refused with `409 vlm_not_configured`. Then run:
+
+```bash
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/pipeline/auto_label/start?run_vlm=true"
+```
 
 ### Things that trip people up
 
