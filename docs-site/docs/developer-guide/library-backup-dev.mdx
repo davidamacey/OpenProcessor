@@ -40,6 +40,15 @@ run (`SourcesError`). A bucket store is protected by the bucket, not read here.
 
 ## A backup run (`runs.py`, job kind in the exclusive group `backup`)
 
+A run is refused (`restore_running`) while a restore holds the install, the command line's `backup now --direct`
+included. Before it fails the rows a stopped run left `running`, it unlocks and reconciles the repository (below),
+so a run that finished its last file pass is closed as a `partial` point instead (restorable and never pruned, but
+its unreadable-file check never ran); if the repository cannot be listed the rows
+stay `running`.
+
+One limit: if a run fails after its last pass started and neither the `failed` marker nor the row's end can be
+written, the next run closes it as such a `partial` point.
+
 1. `restic cat config`: a missing repository is `target_missing` (never initialized by a run), a wrong password
    `wrong_password`, a local target with too little room `target_full`.
 2. **File pass A**: the included folders and files, tagged `op`, `run:<id>`, `files`.
@@ -55,8 +64,8 @@ manifest does not name or one erased inside the run, otherwise `failed` with `so
 the tick starts, never the backup itself, the follow-ups: the check, the periodic restore test, the prune
 (`retention.py`, below) and then the **reconcile**
 (`reconcile.py`): the repository is the truth of which restore points exist and `backup_runs` is its served
-index; a run is a restore point when it holds a dump and its last file pass (known by the manifest folder among its
-paths, not by its time), and no `failed` marker.
+index; a run is a restore point when it holds a dump and its last file pass (known by the job's manifest folder,
+`jobs/<job id>/manifest`, among its paths, not by its time), and no `failed` marker.
 
 A run that ends failed once its last file pass has started writes a small snapshot tagged `op`, `run:<id>`,
 `failed` (restic cannot add a tag to the run's own snapshots from this client). The next prune removes the run,
@@ -90,8 +99,20 @@ are removed at the end, on a failure too.
 `<live>_restore_<stamp>` with the live database's owner, encoding and collation, then migrate to head (a dump
 this build cannot read is `schema_too_new`); copy the live access list and role settings; compare exact counts
 (`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
-(`restore_accounts.py`: passwords, revoked keys, passkeys, people, audit rows) over the restored copy; write the
-journal and send `op.backup.swap`.
+(`restore_accounts.py`: passwords, revoked keys, passkeys, people, sign-in rules, audit rows) over the restored
+copy; unless the accounts came from the backup, narrow the copy's shares and grants (`restore_shares.py`) and what a
+live share shows (`restore_visibility.py`: photo marks and positions, keep-out rules and undone releases,
+shared-album members, location and privacy policies) to what the live database holds, and revoke the person keys it
+does not hold. A photo of a live library that only the copy holds was erased since: it comes back trashed, hidden and
+archived (`accounts.photos_in_trash`); the restore records the photos the copy lacks (`photos_added_since`) so the
+undo does not take those for erased. The requests in flight and running work are drained first
+(`swap.drain_running_work`), here and in the undo: a pausable job is paused, the others are waited for, none is
+canceled, and `jobs_still_running` stops the restore. What the drain paused is resumed when the prepare or undo
+fails, and, from the journal's `paused_jobs`, when the swap is rolled back. For a point
+older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
+send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
+before the journal is taken back: the tick sends the executor, which drops the restore database and ends
+maintenance.
 
 **Swap** (`swap.py`): not a job, because a job's heartbeat loses its lease when the database goes away. A
 journal in `maintenance/state.json` outlives every service; each step reads `pg_database` and the journal,

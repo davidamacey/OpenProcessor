@@ -187,6 +187,10 @@ NAMED_AT_MOST: Final = 5
 PARTIAL: Final = (
     'Backed up. Photos that were removed while the backup ran are not in this copy; the rest is.'
 )
+PARTIAL_UNCHECKED: Final = (
+    'This backup was stopped before it could check for files it could not read. It can be restored, '
+    'but a file may be missing from it.'
+)
 
 _LEFT_OUT_THUMBS = 'Thumbnails, crops and previews are made again when you look at a photo.'
 _LEFT_OUT_SECRETS = (
@@ -330,8 +334,63 @@ def lost_sentence(photos: int, decisions: int, *, since: str) -> str:
 
 RESTORE_WHILE_RUNNING: Final = (
     'Your library can be looked at but not changed while the copy is put back, and for a short time '
-    'it is not available at all.'
+    'it is not available at all. Photos you erased since this copy was made come back.'
 )
+
+
+def originals_not_put_back(detail: Mapping[str, object] | None) -> str | None:
+    """What a restore could not bring back, from its row's detail (``originals_not_in_copy`` and the storage keys of
+    at most the first thousand), or ``None`` when every original is there."""
+    count = (detail or {}).get('originals_not_in_copy')
+    if not isinstance(count, int) or count <= 0:
+        return None
+    keys = (detail or {}).get('originals_not_in_copy_keys')
+    names = (
+        [str(k).rsplit('/', 1)[-1] for k in keys[:NAMED_AT_MOST]] if isinstance(keys, list) else []
+    )
+    listed = ', '.join(names)
+    if names and count > len(names):
+        listed += f' and {count - len(names):,} more'
+    files = 'original file' if count == 1 else 'original files'
+    return (
+        f'{count:,} {files} could not be put back, because this copy does not hold '
+        f'{"it" if count == 1 else "them"}{f" ({listed})" if listed else ""}. '
+        'The library health report lists what is missing.'
+    )
+
+
+def features_not_carried(detail: Mapping[str, object] | None) -> str | None:
+    """What a restore of a copy from before the upgrade could not set, from its row's detail
+    (``settings.features_not_carried``), or ``None``."""
+    settings = (detail or {}).get('settings')
+    count = settings.get('features_not_carried') if isinstance(settings, dict) else None
+    if not isinstance(count, int) or count <= 0:
+        return None
+    projects = 'project' if count == 1 else 'projects'
+    return (
+        f'The features of {count:,} {projects} were not carried over from before the restore: '
+        "check them in each project's settings."
+    )
+
+
+def photos_kept_in_trash(detail: Mapping[str, object] | None) -> str | None:
+    """What a restore says of the photos erased since its copy (``accounts.photos_in_trash``), or ``None``."""
+    accounts = (detail or {}).get('accounts')
+    count = accounts.get('photos_in_trash') if isinstance(accounts, dict) else None
+    if not isinstance(count, int) or count <= 0:
+        return None
+    came = 'photo that had been erased came' if count == 1 else 'photos that had been erased came'
+    return (
+        f'{count:,} {came} back with the restore. Find them in the Trash, hidden; '
+        'empty the Trash to erase them again.'
+    )
+
+
+def restore_left_out(detail: Mapping[str, object] | None) -> str | None:
+    """Everything a restore's row says did not come over, or ``None``."""
+    parts = (originals_not_put_back, features_not_carried, photos_kept_in_trash)
+    said = [s for s in (part(detail) for part in parts) if s]
+    return ' '.join(said) or None
 
 
 def point_summary(photos: int | None, models: int) -> str:
@@ -388,8 +447,11 @@ def see_runs_label(tone: str) -> str | None:
     return SEE_RUNS if tone == 'bad' else None
 
 
-def partial_message(left_out: Sequence[str]) -> str:
-    """The sentence of a partial run: the files erased while it ran, by name (at most ``NAMED_AT_MOST``)."""
+def partial_message(left_out: Sequence[str], error_code: str | None = None) -> str:
+    """The sentence of a partial run: the files erased while it ran, by name (at most ``NAMED_AT_MOST``), or that a
+    stopped run never checked for them."""
+    if error_code == INTERRUPTED_CODE:
+        return PARTIAL_UNCHECKED
     if not left_out:
         return PARTIAL
     shown = list(left_out[:NAMED_AT_MOST])
@@ -409,22 +471,25 @@ def run_message(
     *,
     photos: int | None = None,
     left_out: Sequence[str] = (),
+    not_put_back: str | None = None,
 ) -> str:
-    """The served sentence of a run: its result, or why it failed."""
+    """The served sentence of a run: its result, or why it failed. ``not_put_back`` is a restore's
+    :func:`restore_left_out`."""
     if kind == 'backup':
         if status == 'succeeded':
             return (
                 SUCCEEDED_BARE if photos is None else SUCCEEDED.format(photos=photos_words(photos))
             )
         if status == 'partial':
-            return partial_message(left_out)
+            return partial_message(left_out, error_code)
         if status == 'running':
             return 'Backing up now.'
         return ERROR_WORDS.get(error_code or '', INTERRUPTED)
     label = RUN_KIND_LABELS.get(kind, kind)
     if status == 'failed' and error_code is not None and error_code in ERROR_WORDS:
         return ERROR_WORDS[error_code]
-    return f'{label} {STATUS_WORDS.get(status, status)}.'
+    said = f'{label} {STATUS_WORDS.get(status, status)}.'
+    return said if not_put_back is None else f'{said} {not_put_back}'
 
 
 def kept_sentences(size_bytes: int) -> tuple[str, str, str]:

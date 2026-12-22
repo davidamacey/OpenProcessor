@@ -1,7 +1,8 @@
 """The library's operations: the list, the undo of any of them, and the job that finishes a large act.
 
 ``label_operations`` holds the library's and labelling's operations side by side; the list serves the
-library kinds only, newest first. The undo is the gallery's own walk
+library kinds only, newest first. One left ``writing`` by a job or a request that died is served as
+``interrupted`` and can be undone. The undo is the gallery's own walk
 (``src.services.record.human.undo_gallery_operation``): it withdraws the operation's live claims, so
 a later claim on the same photo is kept. Up to :data:`INLINE_UNDO_MAX` photos undo in the request,
 more through job ``library_bulk_op`` (action ``undo``).
@@ -13,14 +14,16 @@ import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from src.db.repos import jobs as jobs_repo
 from src.db.repos.library_operations import (
+    OperationListRow,
     count_library_operations,
     list_library_operations,
     operation_photo_keys,
 )
-from src.db.repos.records import RecordNotFoundError, get_label_operation
+from src.db.repos.records import RecordNotFoundError, get_label_operation, save_label_operation
 from src.db.session import async_session_factory, current_actor, project_tx
-from src.domain import people_words
+from src.domain import job_states as js, people_words
 from src.domain.automation_words import undo_sentence as automation_undo_sentence
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_operations import (
@@ -36,6 +39,7 @@ from src.domain.library_operations import (
     OPERATION_SENTENCES,
     QUARANTINE_RESTORE,
     SMART_ALBUM_TAKE_OUT,
+    STATE_LABELS,
     UNDO_NOTE,
     photo_count,
 )
@@ -65,16 +69,22 @@ from src.services.library.calendar import albums as calendar_albums
 from src.services.library.people import faces_drawn
 from src.services.library.tiles import keyed_tiles_for
 from src.services.record.human import undo_gallery_operation
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.records import LabelOperationRow
     from src.tasks.runtime.context import JobContext
 
 INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
+ABANDONED_AFTER = dt.timedelta(seconds=cleanup_merge.INLINE_DEADLINE_S + 60)
+"""How long a request may leave its own operation ``writing`` before it is taken to have died: past the
+deadline of the longest inline walk. A writer that is slower than this can still be undone safely, because
+it writes nothing more once the undo begins (:func:`~src.services.record.human.undo_started`)."""
 _SORT_ID = 'library_operations'
 _PHOTOS_SORT = 'library_operation_photos:'
 
@@ -111,15 +121,63 @@ def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
     return stamp, key
 
 
-def _operation_row(r: Any) -> OperationRow:
-    return OperationRow(
-        op_id=str(r.id),
-        kind=r.kind,
-        label=OPERATION_SENTENCES[r.kind](r.params),
-        created_at=r.created_at.isoformat(),
-        n_media=photo_count(r.params),
-        undone=r.undone_at is not None,
-    )
+def abandoned(row: LabelOperationRow | OperationListRow, now: dt.datetime) -> bool:
+    """A request's own act whose writer died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
+    return row.status == 'writing' and row.job_id is None and now - row.created_at > ABANDONED_AFTER
+
+
+async def close_abandoned(project: uuid.UUID, row: LabelOperationRow) -> None:
+    """Close an :func:`abandoned` operation; its count died with its writer, so it says so."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        await save_label_operation(
+            session,
+            project,
+            row.id,
+            status='written',
+            params={**row.params, 'abandoned': True, 'finished_at': now_iso()},
+        )
+
+
+def _state(
+    row: LabelOperationRow | OperationListRow, job_status: str | None, now: dt.datetime
+) -> str | None:
+    """``writing`` or ``interrupted`` for an operation that is not finished, else ``None``.
+
+    The pattern of :func:`~src.services.curation.label_ops.store.served_status`: the row says it is
+    being written and no writer owns the work. A paused or resumable job still owns it (it writes on),
+    so only a finished one lets go. With no job a request wrote it itself, or retention pruned the job
+    of a finished act: either is let go by its age (:func:`abandoned`).
+    """
+    if row.status != 'writing':
+        return None
+    if row.job_id is None:
+        dead = abandoned(row, now)
+    else:
+        dead = job_status is None or job_status in js.TERMINAL
+    return 'interrupted' if dead else 'writing'
+
+
+async def _job_status(session: AsyncSession, job_id: uuid.UUID | None) -> str | None:
+    if job_id is None:
+        return None
+    job = await session.run_sync(lambda sync: jobs_repo.get(sync, job_id))
+    return None if job is None else job.status
+
+
+def _row_fields(
+    row: LabelOperationRow | OperationListRow, job_status: str | None
+) -> dict[str, Any]:
+    state = _state(row, job_status, dt.datetime.now(dt.UTC))
+    return {
+        'op_id': str(row.id),
+        'kind': row.kind,
+        'label': OPERATION_SENTENCES[row.kind](row.params),
+        'created_at': row.created_at.isoformat(),
+        'n_media': photo_count(row.params),
+        'undone': row.undone_at is not None,
+        'state': state,
+        'state_label': None if state is None else STATE_LABELS[state],
+    }
 
 
 def _caller_key() -> int:
@@ -156,7 +214,7 @@ async def list_operations(
     page = rows[:limit]
     last = page[-1] if len(rows) > limit else None
     return LibraryOperations(
-        operations=[_operation_row(r) for r in page],
+        operations=[OperationRow(**_row_fields(r, r.job_status)) for r in page],
         next_cursor=(
             None
             if last is None
@@ -214,19 +272,15 @@ async def operation_detail(
         )
         page = keys[:limit]
         tiles = await keyed_tiles_for(session, scope, page)
+        job_status = await _job_status(session, row.job_id)
     return OperationDetail(
-        op_id=str(key),
-        kind=row.kind,
-        label=OPERATION_SENTENCES[row.kind](row.params),
-        created_at=row.created_at.isoformat(),
-        n_media=photo_count(row.params),
-        undone=row.undone_at is not None,
+        **_row_fields(row, job_status),
         photos=[tile for _photo, tile in tiles],
         next_cursor=encode_cursor(sort_id, [page[-1]]) if len(keys) > limit else None,
     )
 
 
-async def _operation(project: uuid.UUID, op_id: str) -> Any:
+async def _operation(project: uuid.UUID, op_id: str) -> LabelOperationRow:
     key = parse_dashed(op_id)
     if key is None:
         raise OperationNotFoundError(op_id)
@@ -289,12 +343,17 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
     key = row.id
     if row.status == 'undone':
         return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
-    if cleanup_merge.abandoned(row, dt.datetime.now(dt.UTC)):
+    if abandoned(row, dt.datetime.now(dt.UTC)):
         # its size died with the request that wrote it, so its undo runs as the job
-        await cleanup_merge.close_abandoned(project, row)
+        await close_abandoned(project, row)
         return await _undo_as_job(project, key, photo_count(row.params), op_id)
     if row.status == 'writing':
-        raise OperationBusyError(op_id)
+        async with async_session_factory()() as session, project_tx(session, project):
+            state = _state(row, await _job_status(session, row.job_id), dt.datetime.now(dt.UTC))
+        if state != 'interrupted':
+            raise OperationBusyError(op_id)
+        # how much it wrote may not be recorded, so its undo runs as the job
+        return await _undo_as_job(project, key, photo_count(row.params), op_id)
     special = await _undo_by_kind(project, key, row.kind, row.params)
     if special is not None:
         return MetadataOpResponse(
@@ -345,6 +404,15 @@ async def _undo_sentence(project: uuid.UUID, key: uuid.UUID, kind: str) -> str |
     return None
 
 
+def _claims_written(params: Mapping[str, Any]) -> int | None:
+    """The claims an operation recorded that it wrote (what its undo withdraws), or ``None``."""
+    changes = params.get('changes')
+    if changes:
+        return int(sum(changes.values()))
+    count = params.get('count')
+    return count if isinstance(count, int) else None
+
+
 async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
     """The body of job ``library_bulk_op``: finish a large act from its saved cursor, or undo a
     large operation. A killed job leaves the operation as it was and the resumed job continues."""
@@ -355,16 +423,20 @@ async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
     key = uuid.UUID(str(ctx.params['op_id']))
     async with bound_job_project(ctx):
         if ctx.params['action'] == 'undo':
-            kind = (await _operation(project, str(key))).kind
-            sentence = await _undo_sentence(project, key, kind)
-            await _forget_import(project, key, kind)
-            tally = await undo_gallery_operation(project, key, ctx=ctx)
+            row = await _operation(project, str(key))
+            sentence = await _undo_sentence(project, key, row.kind)
+            await _forget_import(project, key, row.kind)
+            tally = await undo_gallery_operation(
+                project, key, ctx=ctx, total=_claims_written(row.params)
+            )
             return {
                 'n_photos': tally.withdrawn,
                 'complete': not tally.cancelled,
                 'sentence': sentence,
             }
-        outcome = await photo_acts.continue_bulk_op(project, key, cancelled=ctx.cancelled)
+        outcome = await photo_acts.continue_bulk_op(
+            project, key, cancelled=ctx.cancelled, progress=ctx.progress
+        )
         return {
             'n_photos': outcome.n_photos,
             'changes': outcome.changes,

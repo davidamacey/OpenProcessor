@@ -434,6 +434,14 @@ class AppModel(
   private suspend fun registerNow() {
     val slug = mutableState.value.librarySlug ?: return
     mutableState.update { it.copy(registration = RegistrationState.Working) }
+    // Admitted like any report: a sign-out waits for it or ends it, and none starts while the phone signs out. The
+    // list stays on screen while the server answers a sign-out, so a library can still be picked there.
+    if (env.backups.report { registerIn(slug) } == null) {
+      mutableState.update { if (it.phase == Phase.Registering) it.copy(phase = Phase.ChooseLibrary) else it }
+    }
+  }
+
+  private suspend fun registerIn(slug: String) {
     try {
       env.pause()
       val opened = openCore(slug, env.secrets.read(SecretAccount.DEVICE_KEY))
@@ -492,37 +500,60 @@ class AppModel(
   // region sign out
 
   /**
-   * Forget this device at the server, then here. A refusal of the key (already revoked) or an unknown device
-   * means the server has forgotten it; any other failure leaves the person signed in and says why (`force` signs
-   * out anyway).
+   * End this phone's key at the server, then forget everything here. A key the server refuses as ended is done;
+   * any other failure leaves the person signed in and says why (`force` signs out anyway).
    */
   fun signOut(force: Boolean = false) {
     scope.launch { signOutNow(force) }
   }
 
   private suspend fun signOutNow(force: Boolean) {
-    val now = mutableState.value
-    val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
-    if (!force && now.server.isNotEmpty() && now.librarySlug != null && secret != null) {
-      try {
-        env.directory(now.server, secret, serverPin).forgetDevice(now.librarySlug, deviceId(), env.newCancel())
-      } catch (error: PhoneException.Refused) {
-        // 401 and 404: the server already forgot this device or the key; anything else stays signed in
-        if (error.status.toInt() !in FORGOTTEN_STATUSES) {
+    // Runs and reports end first and none starts until the phone is signed out: one that went on would send with the
+    // key, write into the folders being removed, or register this phone again.
+    env.backups.stopped {
+      val now = mutableState.value
+      val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
+      if (!force && now.server.isNotEmpty() && secret != null) {
+        try {
+          endKey(now.server, secret, now.librarySlug)
+        } catch (error: PhoneException) {
           mutableState.update { it.copy(signOutIssue = sentence(error)) }
-          return
+          return@stopped
         }
-      } catch (error: PhoneException) {
-        mutableState.update { it.copy(signOutIssue = sentence(error)) }
-        return
       }
+      core?.setCredential(null)
+      core = null
+      forgetEverything()
+      libraryHint = null
+      lastOffered = null
+      mutableState.value = AppState(phase = Phase.Connect)
     }
-    core?.setCredential(null)
-    core = null
-    forgetEverything()
-    libraryHint = null
-    lastOffered = null
-    mutableState.value = AppState(phase = Phase.Connect)
+  }
+
+  /**
+   * Forgetting the phone's device row ends the key with it. With no row, or a forget the server refuses (an
+   * archived or read-only library answers before the row), the key is still live and ends itself. A 401 says the
+   * server ended it already.
+   */
+  private suspend fun endKey(
+    server: String,
+    secret: String,
+    slug: String?,
+  ) {
+    try {
+      val directory = env.directory(server, secret, serverPin)
+      if (slug != null) {
+        try {
+          directory.forgetDevice(slug, deviceId(), false, env.newCancel())
+          return
+        } catch (error: PhoneException.Refused) {
+          if (error.status.toInt() == KEY_ENDED) return
+        }
+      }
+      directory.revokeOwnKey(env.newCancel())
+    } catch (error: PhoneException.Refused) {
+      if (error.status.toInt() != KEY_ENDED) throw error
+    }
   }
 
   /**
@@ -539,24 +570,10 @@ class AppModel(
     val secret = env.secrets.read(SecretAccount.DEVICE_KEY)
     val slug = now.librarySlug
     if (now.server.isEmpty() || slug == null || secret == null) return
-    try {
-      env.directory(now.server, secret, serverPin).forgetDevice(slug, deviceId(), env.newCancel())
-    } catch (error: PhoneException.Refused) {
-      if (error.status.toInt() !in FORGOTTEN_STATUSES) {
-        mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
-        return
-      }
-    } catch (error: PhoneException) {
-      mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
-      return
-    }
-    core = null
-    withContext(env.io) {
-      env.paths.data(slug).deleteRecursively()
-      env.paths.cache(slug).deleteRecursively()
-    }
-    env.stored.remove(Stored.LIBRARY)
-    env.stored.remove(Stored.LIBRARY_NAME)
+    // Runs and reports end first and none starts until the phone has left: one that went on would register this
+    // phone in the old library again.
+    val left = env.backups.stopped { leaveLibrary(now.server, secret, slug) }
+    if (!left) return
     mutableState.update {
       it.copy(
         phase = Phase.ChooseLibrary,
@@ -567,6 +584,38 @@ class AppModel(
       )
     }
     loadLibrariesNow()
+  }
+
+  /**
+   * The old library forgets this phone (its key stays), then what is here of it goes. A library being deleted
+   * refuses the forget (409); its rows go with it, so the phone still leaves. False: nothing changed.
+   */
+  private suspend fun leaveLibrary(
+    server: String,
+    secret: String,
+    slug: String,
+  ): Boolean {
+    try {
+      env.directory(server, secret, serverPin).forgetDevice(slug, deviceId(), true, env.newCancel())
+    } catch (error: PhoneException.Refused) {
+      if (error.status.toInt() !in LEAVABLE_STATUSES) {
+        mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
+        return false
+      }
+    } catch (error: PhoneException) {
+      mutableState.update { it.copy(changeLibraryIssue = sentence(error)) }
+      return false
+    }
+    core = null
+    withContext(env.io) {
+      env.paths.data(slug).deleteRecursively()
+      env.paths.cache(slug).deleteRecursively()
+    }
+    env.stored.remove(Stored.LIBRARY)
+    env.stored.remove(Stored.LIBRARY_NAME)
+    // A "Back up now" still waiting for its network would otherwise run in the next library.
+    env.cancelQueuedBackups()
+    return true
   }
 
   fun dismissChangeLibraryIssue() {
@@ -610,7 +659,10 @@ class AppModel(
   }
 
   companion object {
-    private val FORGOTTEN_STATUSES = setOf(401, 404)
+    private const val KEY_ENDED = 401
+    private const val NO_DEVICE_ROW = 404
+    private const val LIBRARY_CLOSED = 409
+    private val LEAVABLE_STATUSES = setOf(KEY_ENDED, NO_DEVICE_ROW, LIBRARY_CLOSED)
 
     /** The sentence to show for a failure: the server's own for a refusal, the core's for the rest. */
     fun sentence(error: PhoneException): UiText =

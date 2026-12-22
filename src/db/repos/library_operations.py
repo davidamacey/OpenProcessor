@@ -12,6 +12,7 @@ from sqlalchemy.orm import aliased
 from src.db.models.claims import Claim as ClaimRow
 from src.db.models.datasets import LabelOperation
 from src.db.models.gallery import PhotoState
+from src.db.models.jobs import Job
 from src.domain.library_operations import LISTED_OPERATION_KINDS
 
 
@@ -31,6 +32,9 @@ class OperationListRow:
     params: Any
     created_at: dt.datetime
     undone_at: dt.datetime | None
+    status: str
+    job_id: uuid.UUID | None
+    job_status: str | None
 
 
 def _listed(
@@ -72,6 +76,10 @@ def page_statement(
             LabelOperation.params,
             LabelOperation.created_at,
             LabelOperation.undone_at,
+            LabelOperation.status,
+            LabelOperation.job_id,
+            # by the jobs primary key, so the page still walks the operations' own index
+            select(Job.status).where(Job.id == LabelOperation.job_id).scalar_subquery(),
         ),
         project,
         kinds,

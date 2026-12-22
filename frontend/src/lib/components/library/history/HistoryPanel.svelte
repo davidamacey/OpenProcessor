@@ -6,7 +6,8 @@
 <script lang="ts">
   /**
    * The library's History in a side drawer: its operations newest first, each with the sentence
-   * the server wrote, the time, the photo count, an Undone badge and an Undo button on any row
+   * the server wrote, the time, the photo count, an Undone badge (or the served word of an act that
+   * is not finished, which offers Undo only once no job owns it) and an Undo button on any row
    * (undoing an older step keeps later changes to the same photos, and the served note under the
    * list says so). A row opens to the photos it touched, a page at a time. Everything the person
    * reads is served; the panel holds no wording of its own beyond the controls.
@@ -181,6 +182,12 @@
               </div>
               {#if row.undone}
                 <Badge tone="neutral">Undone</Badge>
+              {:else if row.state !== null}
+                <span data-testid="history-state">
+                  <Badge tone={row.state === 'interrupted' ? 'warn' : 'info'}>
+                    {row.state_label}
+                  </Badge>
+                </span>
               {/if}
             </div>
             <div class="mt-2 flex items-center gap-2">
@@ -188,7 +195,7 @@
                 size="sm"
                 variant="secondary"
                 icon="undo-2"
-                disabled={undoing !== null}
+                disabled={undoing !== null || row.state === 'writing'}
                 data-testid="history-undo"
                 onclick={() => void undo(row)}
               >

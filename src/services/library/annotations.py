@@ -32,13 +32,14 @@ from src.services.record.human import (
     LIBRARY_WRITER,
     GallerySubjects,
     open_operation,
+    undo_started,
     write_gallery_chunk,
 )
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -380,11 +381,17 @@ class BulkOutcome:
 
 
 async def continue_bulk_op(
-    project: uuid.UUID, op_id: uuid.UUID, *, cancelled: Callable[[], bool]
+    project: uuid.UUID,
+    op_id: uuid.UUID,
+    *,
+    cancelled: Callable[[], bool],
+    progress: Callable[[int, int, str], Awaitable[None]] | None = None,
 ) -> BulkOutcome:
     """Walk the operation's selection from its saved cursor, one chunk per transaction, saving the
     cursor and the running totals with the chunk's claims; a replayed chunk appends nothing twice.
-    At the end the operation is ``written``. A cancelled run leaves it ``writing``."""
+    At the end the operation is ``written``. A cancelled run leaves it ``writing``; a run whose
+    operation a person has since undone writes nothing more. ``progress`` is told the photos walked of
+    the photos selected, after each chunk."""
     async with async_session_factory()() as session, project_tx(session, project):
         row = await get_label_operation(session, project, op_id)
     if row is None:
@@ -397,6 +404,7 @@ async def continue_bulk_op(
     selection = LibrarySelection.model_validate(params['selection'])
     changes: Counter[str] = Counter(params['changes'])
     n_photos = int(params['n_photos'])
+    walked = int(params.get('walked', 0))
     after: str | None = params.get('cursor')
     while not cancelled():
         async with async_session_factory()() as session, project_tx(session, project):
@@ -409,12 +417,16 @@ async def continue_bulk_op(
                 locked=act.locked,
             )
         async with async_session_factory()() as session, project_tx(session, project):
+            if await undo_started(session, project, op_id):
+                break
             tally = await write_photo_chunk(session, project, act, list(chunk.photo_keys), op_id)
+            walked += len(chunk.photo_keys)
             n_photos += tally.photos
             changes.update(tally.changes)
             params = {
                 **params,
                 'cursor': chunk.after,
+                'walked': walked,
                 'n_photos': n_photos,
                 'changes': dict(changes),
             }
@@ -424,6 +436,8 @@ async def continue_bulk_op(
             await save_label_operation(
                 session, project, op_id, status='written' if finished else 'writing', params=params
             )
+        if progress is not None:
+            await progress(walked, int(params['selected']), 'changing')
         if finished:
             return BulkOutcome(n_photos, dict(changes), complete=True)
         after = chunk.after

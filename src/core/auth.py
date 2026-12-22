@@ -38,7 +38,13 @@ from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.client_ip import client_address, refresh_trusted_fronts
 from src.core.request_path import matched_template
 from src.db.session import bind_user_actor, system_actor
-from src.domain.access import ADMIN_SCOPE, CREDENTIAL_FREE_ROUTES, PERSON_KEY_SCOPES, SESSION_COOKIE
+from src.domain.access import (
+    ADMIN_SCOPE,
+    CREDENTIAL_FREE_ROUTES,
+    KEY_SELF_END_ROUTE,
+    PERSON_KEY_SCOPES,
+    SESSION_COOKIE,
+)
 from src.domain.account_words import ACCOUNT_REFUSALS
 from src.domain.share_words import link_cookie_name
 from src.domain.wire_ids import parse_dashed
@@ -328,7 +334,7 @@ async def _resolve_link(request: Request) -> tuple[Principal, LinkSessionRecord]
 
 
 KEY_REFUSED_PREFIXES: Final = ('/curation/auth/', '/curation/account/')
-KEY_ALLOWED_AUTH_ROUTE: Final = ('GET', '/curation/auth/session')
+KEY_ALLOWED_AUTH_ROUTES: Final = (('GET', '/curation/auth/session'), KEY_SELF_END_ROUTE)
 
 
 def _authorize(
@@ -337,7 +343,8 @@ def _authorize(
     """The route's class against the principal: who may call it, and the scope a key needs."""
     keyed = principal.session_key is None
     refused = (
-        template.startswith(KEY_REFUSED_PREFIXES) and (method, template) != KEY_ALLOWED_AUTH_ROUTE
+        template.startswith(KEY_REFUSED_PREFIXES)
+        and (method, template) not in KEY_ALLOWED_AUTH_ROUTES
     )
     if keyed and (refused or klass == 'session'):
         raise AccountRefusalError(403, 'scope_missing')

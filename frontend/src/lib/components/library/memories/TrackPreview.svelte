@@ -11,6 +11,7 @@
   import { onDestroy } from 'svelte';
   import Button from '$components/ui/Button.svelte';
   import { musicAudioState, musicAudioUrl } from '$lib/api_libraryMemories';
+  import { ApiError, structuredErrorCode } from '$lib/api_errors';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { toastStore } from '$stores/toast.svelte';
   import { claimSolo } from './soloAudio';
@@ -28,6 +29,8 @@
   let audio: HTMLAudioElement | undefined = $state();
   let phase = $state<'idle' | 'playing' | 'fetching'>('idle');
   let failed = $state(false);
+  /** The served sentence of a track nothing here would fetch. */
+  let why = $state<string | null>(null);
   let release: (() => void) | null = null;
   /** The wait of a failed press; set while one runs, so a second failure signal joins it. */
   let wait: AbortController | null = null;
@@ -86,9 +89,18 @@
       wait = null;
       audio.load();
       await audio.play();
-    } catch {
-      if (!ctl.signal.aborted) giveUp();
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      sayWhy(e);
+      giveUp();
     }
+  }
+
+  /** A feature the server has off refuses with the sentence to show; other failures have none. */
+  function sayWhy(e: unknown): void {
+    if (!(e instanceof ApiError) || structuredErrorCode(e.body) !== 'feature_off') return;
+    why = e.detail;
+    if (why) toastStore.info(why);
   }
 
   async function toggle(): Promise<void> {
@@ -98,6 +110,7 @@
       return;
     }
     failed = false;
+    why = null;
     release = claimSolo(stop);
     phase = 'playing';
     try {
@@ -129,7 +142,7 @@
     : phase === 'playing'
       ? `Pause ${title}`
       : `Play ${title}`}
-  title={failed ? 'The track did not play. Try again in a moment.' : undefined}
+  title={why ?? (failed ? 'The track did not play. Try again in a moment.' : undefined)}
   class="touch:min-h-11 touch:min-w-11"
   onclick={() => void toggle()}
   data-testid="track-preview"

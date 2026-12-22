@@ -1116,8 +1116,9 @@ services:
     networks:
       - op_net
 
-  # Label operations a person waits on (single label, cluster label, undo) have their own queue and
-  # worker, so bulk jobs on the `jobs` queue cannot hold every slot in front of them.
+  # Label operations a person waits on (single label, cluster label, undo) and the library's large acts
+  # and their undo have their own queue and worker, so bulk jobs on the `jobs` and `library` queues
+  # cannot hold every slot in front of them.
   interactive-worker:
     init: true
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.8.0}}
@@ -1142,6 +1143,7 @@ services:
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
       - OP_STORAGE_SCRATCH_ROOT=/var/lib/openprocessor/scratch
+      - OP_PLATE_TEXT_MAX_MODE=${OP_PLATE_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT

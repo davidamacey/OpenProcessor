@@ -47889,6 +47889,18 @@
             "title": "Analysed",
             "type": "boolean"
           },
+          "analysis_off": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why a track that is not analyzed will not be: slideshow videos are off on this server. Null for an analyzed track and while the analysis can run.",
+            "title": "Analysis Off"
+          },
           "artist": {
             "title": "Artist",
             "type": "string"
@@ -47945,7 +47957,8 @@
           "duration_s",
           "bpm",
           "analysed",
-          "mood"
+          "mood",
+          "analysis_off"
         ],
         "title": "MusicTrack",
         "type": "object"
@@ -50734,6 +50747,34 @@
             "title": "Photos",
             "type": "array"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -50746,6 +50787,8 @@
           "created_at",
           "n_media",
           "undone",
+          "state",
+          "state_label",
           "photos",
           "next_cursor"
         ],
@@ -50787,6 +50830,34 @@
             "title": "Op Id",
             "type": "string"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -50798,7 +50869,9 @@
           "label",
           "created_at",
           "n_media",
-          "undone"
+          "undone",
+          "state",
+          "state_label"
         ],
         "title": "OperationRow",
         "type": "object"
@@ -100965,6 +101038,42 @@
         ]
       }
     },
+    "/curation/auth/device/key": {
+      "delete": {
+        "description": "The key that signed this request ends itself: a phone's sign-out when there is no device row to forget\n(it left its library with `keep_key`, or never registered). No id is taken, so no other key can be named.\nAny live key of a person may ask, whatever its scopes; a browser session, a service key and a job's key\nare refused (403 `scope_missing`). An ended key answers 401 as every ended key does, so a repeat after a\nlost answer says the key is gone.",
+        "operationId": "end_device_key_curation_auth_device_key_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "End Device Key",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
     "/curation/auth/device/pairing/claim": {
       "post": {
         "description": "Ask to join: the computer then shows this phone's name. One claim per code; any other is the one 401.",
@@ -132730,7 +132839,7 @@
     },
     "/curation/projects/{project}/library/memories/{memory_id}/renders": {
       "post": {
-        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicense asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now.",
+        "description": "Render the memory's slideshow to an MP4 for `preset`. It starts from the timeline `GET .../timeline`\nserves now (the shots the rules leave out are dropped again when the job runs); with no track chosen it\nuses the suggested one (`length` stands in for the timeline's length when picking it), and a track whose\nlicense asks for a credit puts it on the end card. Answers the render and its job; poll `GET {L}/renders/{render_id}`.\n404 for a memory the library does not hold, 422 when none of its photos may be shown now, 409\n`feature_off` (the message says what to install) when slideshow videos are off on this server.",
         "operationId": "start_render_curation_projects__project__library_memories__memory_id__renders_post",
         "parameters": [
           {
@@ -133259,7 +133368,7 @@
         ]
       },
       "post": {
-        "description": "Add a track with its license (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs\n`attribution`, which goes on the end card). The file is stored at once and its beats are found by a\njob (`analysed` is false until it ends). 413 `music_too_large` past 64 MiB, 409 `music_library_full`\nat 500 tracks, 422 for a license, a file type or an empty file the library refuses.",
+        "description": "Add a track with its license (`own`, `public_domain`, `cc0`, `cc_by` or `other`; `cc_by` needs\n`attribution`, which goes on the end card). The file is stored at once and its beats are found by a\njob (`analysed` is false until it ends). Where slideshow videos are off the track is stored, no job\nruns and `analysis_off` says why. 413 `music_too_large` past 64 MiB, 409 `music_library_full`\nat 500 tracks, 422 for a license, a file type or an empty file the library refuses.",
         "operationId": "upload_music_curation_projects__project__library_music_post",
         "parameters": [
           {
@@ -133389,7 +133498,7 @@
             "description": "the bytes of the `Range` asked for"
           },
           "409": {
-            "description": "a starter track is still being fetched (`playable_not_ready`)"
+            "description": "a starter track is still being fetched (`playable_not_ready`), or cannot be because slideshow videos are off (`feature_off`)"
           },
           "422": {
             "content": {
@@ -136386,7 +136495,7 @@
     },
     "/curation/projects/{project}/library/phone/devices/{device_id}": {
       "delete": {
-        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.",
+        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.\n\n`keep_key=true` (change library) does the same but leaves the key working, so the phone can register in\nanother library. Only the phone's own key may ask for it; a browser session or another key is answered\n404 `device_not_found` and nothing is deleted. It is the one write an archived or read-only library\ntakes (every other is 409), so leaving such a library never leaves a row behind.",
         "operationId": "delete_phone_device_curation_projects__project__library_phone_devices__device_id__delete",
         "parameters": [
           {
@@ -136406,6 +136515,16 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keep_key",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Keep Key",
+              "type": "boolean"
             }
           }
         ],

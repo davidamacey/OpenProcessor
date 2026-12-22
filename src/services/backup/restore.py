@@ -20,7 +20,12 @@ Chapter 11, ``INTERFACE.md`` section 6 ("Restore", the prepare) and card L-RS st
    aside, and a client polling the job after the swap must still find it). The accounts too (chapter 13,
    ``restore_accounts``): the live passwords, revoked keys, passkeys, people and audit rows over the restored
    copy, from a second connection to the live database (read only); the count of each goes into the restore's row.
-8. The journal (step 0, both names) and ``op.backup.swap``; the job ends ``prepared``.
+8. The journal (step 0, both names) and ``op.backup.swap``; the job ends ``prepared``. A broker that refuses the
+   message leaves the journal, and the stall tick sends it again.
+
+A point older than the settings' move into the app also gets the values the upgrade imported (``restore_settings``,
+step 7). A prepare whose job died before step 8 leaves no journal: the stall tick sees the job's lease has ended and
+the executor takes it back (:func:`take_back_dead_prepare`).
 
 ``prepare`` holds the order and takes its collaborators (:class:`PrepareDeps`), so it needs no database to be
 tested; ``run_restore_job`` supplies the real ones. ``start_restore`` is ``POST /curation/backup/restore``.
@@ -69,6 +74,7 @@ from src.services.backup import (
     maintenance_writer as writer,
     reconcile,
     restore_accounts,
+    restore_settings,
     swap,
     targets,
     verify,
@@ -82,13 +88,14 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
     from src.db.repos.jobs import CarriedJob
+    from src.domain.maintenance import PausedJob
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -147,6 +154,11 @@ class PrepareDeps:
     """``restic dump`` to scratch, then ``pg_restore`` and the migrations into the restore database."""
     copy_database_settings: Callable[[PrepareRequest], None]
     count: Callable[[PrepareRequest], dict[str, int]]
+    drain: Callable[[list[PausedJob]], None]
+    """Wait for the requests in flight and stop running work (``swap.drain_running_work``), just before ``seed``
+    reads the live database; the list gets the jobs it paused."""
+    resume: Callable[[Sequence[PausedJob]], None]
+    """Run them again: the restore did not happen."""
     seed: Callable[[PrepareRequest], None]
     drop: Callable[[str], None]
     send_swap: Callable[[str], None]
@@ -160,15 +172,6 @@ def prepared_result(request: PrepareRequest) -> dict[str, Any]:
 def pooler_in_path(settings: DatabaseSettings) -> bool:
     """A pooler would hold connections to the old database across the swap."""
     return settings.pooler != 'none' or settings.host != settings.direct_host
-
-
-def restore_held() -> bool:
-    """Whether a restore holds the install (an unreadable maintenance file counts as held: fail closed)."""
-    try:
-        held = maintenance_state.load(maintenance_state.state_path())
-    except maintenance_state.MaintenanceUnreadableError:
-        return True
-    return held is not None and (held.state.level != 'off' or held.journal is not None)
 
 
 def confirm_phrase(point: RunRow, target: TargetRow) -> str:
@@ -254,19 +257,67 @@ def prepare(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
         writer.enter('read_only', REASON_RESTORE, str(request.run_id))
     except MaintenanceWriteError as exc:
         raise PrepareError('restore_running', words.ERROR_WORDS['restore_running']) from exc
+    paused: list[PausedJob] = []
     try:
-        journal = _beside_live(request, deps)
+        journal = _beside_live(request, deps, paused)
     except Exception:
         try:
             deps.drop(request.restore_db)
         finally:
             writer.leave()
+            deps.resume(paused)
         raise
-    deps.send_swap(str(request.run_id))
+    try:
+        deps.send_swap(str(request.run_id))
+    except task_queue.QueueUnavailableError as exc:
+        # The journal is written, so the restore is prepared: failing the job now would report a failure
+        # that the stall tick then turns into a restore.
+        logger.warning('restore_swap_not_sent', run_id=str(request.run_id), error=str(exc))
     return journal
 
 
-def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
+def drop_restore_databases(settings: DatabaseSettings) -> None:
+    """Every restore database a prepare left: nothing else uses that name, and the database kept from before a
+    restore has another (``<live>_before_<stamp>``)."""
+    server = dump_restore.Server(settings, bootstrap_roles=False)
+    with dump_restore.open_maintenance(server) as conn:
+        for name in databases.list_databases(conn, f'{settings.name}_restore_'):
+            databases.drop_database(conn, name)
+
+
+def remove_dead_prepare(settings: DatabaseSettings, run_id: str) -> None:
+    """What a killed prepare left behind: its restore database and its scratch folder (the dump)."""
+    ScratchFolder(run_id).remove()
+    drop_restore_databases(settings)
+
+
+def take_back_dead_prepare(run_id: str, remove: Callable[[], None]) -> bool:
+    """End the maintenance of a prepare that died before its journal; whether there was one to end.
+
+    Run by ``op.backup.swap``, whose one worker slot a live prepare would still hold. It acts only while the
+    maintenance is this run's restore and no journal was written: the live database has not been touched. The
+    maintenance ends even when the leftovers cannot be removed (the next restore removes them), so the library is
+    never left read-only.
+    """
+    held = maintenance_state.load(maintenance_state.state_path())
+    if (
+        held is None
+        or held.journal is not None
+        or held.state.run_id != run_id
+        or held.state.reason != REASON_RESTORE
+    ):
+        return False
+    logger.warning('restore_prepare_taken_back', run_id=run_id)
+    try:
+        remove()
+    finally:
+        writer.leave()
+    return True
+
+
+def _beside_live(
+    request: PrepareRequest, deps: PrepareDeps, paused: list[PausedJob]
+) -> RestoreJournal:
     if not manifest_complete(request.point.manifest):
         raise _no_manifest('the restore point has no manifest')
     deps.drop_leftovers()
@@ -288,6 +339,7 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
             for table, found, recorded in differing[:5]
         )
         raise PrepareError('verify_mismatch', f'the restored copy differs: {named}')
+    deps.drain(paused)
     deps.seed(request)
     journal = RestoreJournal(
         run_id=str(request.run_id),
@@ -297,6 +349,7 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
         restore_db=request.restore_db,
         before_db=request.before_db,
         updated_at=now_iso(),
+        paused_jobs=paused,
     )
     writer.advance(0, 'read_only', journal)
     return journal
@@ -369,6 +422,11 @@ def _restic_code(exc: ResticError) -> str | None:
     return None
 
 
+def _revision_of(point: RunRow) -> str | None:
+    """The schema revision of the point's dump: its row's, else its manifest's."""
+    return point.schema_revision or (point.manifest or {}).get('schema_revision')
+
+
 class LiveDeps:
     """The real collaborators of :func:`prepare` on the live server."""
 
@@ -383,10 +441,7 @@ class LiveDeps:
             return databases.list_databases(conn, f'{self.settings.name}_before_')
 
     def drop_leftovers(self) -> None:
-        """A restore database an earlier prepare left (its job was killed): nothing else uses that name."""
-        with dump_restore.open_maintenance(self.server) as conn:
-            for name in databases.list_databases(conn, f'{self.settings.name}_restore_'):
-                databases.drop_database(conn, name)
+        drop_restore_databases(self.settings)
 
     def drop(self, name: str) -> None:
         with dump_restore.open_maintenance(self.server) as conn:
@@ -406,9 +461,7 @@ class LiveDeps:
             )
         client = targets.restic_client_for(self.target)
         dump = dump_restore.dump_to_scratch(client, request.point, self.scratch)
-        revision = request.point.schema_revision or (request.point.manifest or {}).get(
-            'schema_revision'
-        )
+        revision = _revision_of(request.point)
         try:
             dump_restore.restore_into(
                 self.server,
@@ -446,12 +499,19 @@ class LiveDeps:
                 )
                 runs_repo.copy_targets(session, request.live_targets)
                 carried = restore_accounts.copy_live_security_state(live, session)
+                detail: dict[str, Any] = {
+                    'point': str(request.point.run_id),
+                    'accounts': carried.as_detail(),
+                }
+                revision = _revision_of(request.point)
+                if revision is not None and restore_settings.predates_settings(revision):
+                    detail['settings'] = restore_settings.copy_imported_settings(live, session)
                 written = runs_repo.insert_restore_running(
                     session,
                     run_id=request.run_id,
                     target_id=request.target.target_id,
                     started_at=swap.started_at(request.stamp),
-                    detail={'point': str(request.point.run_id), 'accounts': carried.as_detail()},
+                    detail=detail,
                     kind=swap.RESTORE_KIND,
                 )
                 if not written:
@@ -476,6 +536,8 @@ class LiveDeps:
             restore=self.restore,
             copy_database_settings=self.copy_database_settings,
             count=self.count,
+            drain=swap.drain_running_work,
+            resume=swap.resume_jobs,
             seed=self.seed,
             drop=self.drop,
             send_swap=self.send_swap,
@@ -483,7 +545,7 @@ class LiveDeps:
 
 
 async def _refusal(ctx: JobContext, settings: DatabaseSettings) -> str | None:
-    if restore_held():
+    if maintenance_state.restore_held():
         return 'restore_running'
     async with ctx.session() as session:
         paused = await session.run_sync(

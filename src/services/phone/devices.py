@@ -7,7 +7,9 @@ library it may write to (a library has one owner, fact A4) but reports none.
 
 Forgetting ends the phone's key first (so the next request of the phone is a 401), then deletes the rows, their
 checkpoints and the uploads the server could not store (the ones it is still processing finish), then audits. A failure in the key service leaves the device in place for a retry; a
-retry after a failed delete finds the key ended already and the port treats that as done.
+retry after a failed delete finds the key ended already and the port treats that as done. A phone that leaves a
+library for another one asks to keep its key (``keep_key``): the same deletes and audit, no revoke. Only the
+device's own key may ask.
 
 Assumed until chapter 13 joins this line: ``DeviceCaller`` is read from its ``Principal`` (``user_key``,
 ``api_key_id``); :class:`CredentialPort` is implemented by its key service (``revoke_key``) and audit
@@ -200,12 +202,15 @@ async def forget_device(
     caller: DeviceCaller,
     port: CredentialPort,
     *,
+    keep_key: bool = False,
     now: dt.datetime,
 ) -> PhoneDevice:
-    """End the device's key, delete its rows and checkpoints, audit; answers what was forgotten.
+    """End the device's key (unless ``keep_key``), delete its rows and checkpoints, audit; answers what was
+    forgotten.
 
     A phone may forget itself with its own key; a browser session may forget any device of the library;
-    another phone's key may not (404, nothing revoked).
+    another phone's key may not (404, nothing revoked). ``keep_key`` is the phone's own request: a browser
+    session or another key asking for it gets the same 404 and nothing is deleted.
     """
     wanted = uuid.UUID(device_id)
     async with project_tx(session, project):
@@ -217,7 +222,10 @@ async def forget_device(
         )
     if row is None or caller.api_key_id not in (None, row.credential_ref):
         raise not_found()
-    await port.revoke(caller, row.credential_ref)
+    if keep_key and caller.api_key_id != row.credential_ref:
+        raise not_found()
+    if not keep_key:
+        await port.revoke(caller, row.credential_ref)
     async with project_tx(session, project):
         await uploads.delete_failed_of_device(session, project, row.device_key)
         await repo.delete_device(session, project, wanted)

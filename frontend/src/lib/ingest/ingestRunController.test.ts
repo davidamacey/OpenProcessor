@@ -963,3 +963,20 @@ describe('createIngestRun - the toasts of a library upload', () => {
     );
   });
 });
+
+describe("createIngestRun - a known file's row", () => {
+  it.each([
+    [true, 'already in your library'],
+    [false, 'already indexed'],
+  ])('reads as photos=%s: %s', async (photoWords, reason) => {
+    const lookup = vi.fn(async () => ({ known_paths: { 'src/a.jpg': 'img-1' } }));
+    const run = createIngestRun(baseDeps({ lookup }));
+    await run.start([mkFile('a.jpg')], {
+      source: 'src',
+      identifierPrefix: 'src/',
+      skipLookup: false,
+      photoWords,
+    });
+    expect(run.results.get('a.jpg')).toMatchObject({ kind: 'skipped', error: reason });
+  });
+});

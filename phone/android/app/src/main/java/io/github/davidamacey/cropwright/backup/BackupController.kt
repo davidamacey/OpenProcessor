@@ -81,6 +81,8 @@ class BackupController(
   private val backlog: DescribeBacklog,
   /** Told what the server says of this phone after each report (the status card keeps it). */
   private val onReported: suspend (DeviceStatus) -> Unit = {},
+  /** Sends the run's report as a report of the gate, which leaving a library lets land before it goes on. */
+  private val reporting: suspend (suspend () -> Unit) -> Unit = { it() },
 ) {
   suspend fun run(onProgress: (RunProgress) -> Unit = {}): RunReport =
     coroutineScope {
@@ -112,6 +114,9 @@ class BackupController(
     private val uploaded = HashSet<String>()
     private var described = false
 
+    /** The folder choice the core's list was last made to match. */
+    private var chosen = FolderScope()
+
     suspend fun execute(): RunReport {
       if (settings().backupPaused) return RunReport(paused = true)
       val state = access()
@@ -124,19 +129,24 @@ class BackupController(
           describe[ref] = it
           uploaded += ref
         }
+        // One run goes at a time, so a row still in flight belongs to a run that was killed. Queued again first
+        // (no failure is counted), the choice of folders can drop it like any other.
+        withContext(io) { core.resetStaleUploads(emptyList()) }
         scan(state)
+        pruneCopies()
         readNew()
         if (!uploadsAllowed()) return report.copy(offline = true)
         onProgress(RunProgress(Stage.Checking, 0, 0))
         core.check(token)
-        upload()
+        upload(state)
         if (!report.offline) finish()
       } catch (error: PhoneException) {
         failure(error)
         report = report.copy(offline = error is PhoneException.Offline)
       } finally {
         // A run that ended before it described (offline, cancelled) still keeps what it uploaded for the next one.
-        if (!described) backlog.save(describe.filterKeys { it in uploaded }.values.toList())
+        // One left behind by leaving the library keeps nothing: its folder is gone.
+        if (!described && !libraryLeft()) backlog.save(describe.filterKeys { it in uploaded }.values.toList())
       }
       return report
     }
@@ -145,12 +155,34 @@ class BackupController(
 
     private suspend fun scan(state: BackupAccess) {
       onProgress(RunProgress(Stage.Scanning, 0, 0))
-      val scanned = scanner.scan(folders())
+      chosen = folders()
+      val scanned = scanner.scan(chosen, state.media)
       scanned.items.forEach { describe[AssetRef.of(it)] = it }
       report = report.copy(scanned = scanned.listed)
-      // Deletions are only knowable from the whole library, and only with access to all of it.
-      if (state.media == MediaAccess.Full) report = report.copy(deleted = scanner.markDeleted(clock() * MILLIS))
+      reconcile(state)
     }
+
+    /** Deletions and the choice are only knowable from the whole library, and only with access to all of it. */
+    private suspend fun reconcile(state: BackupAccess) {
+      if (state.media != MediaAccess.Full) return
+      report = report.copy(deleted = report.deleted + scanner.reconcile(chosen, clock() * MILLIS))
+    }
+
+    /** A copy kept for a later try is only taking room once its photo no longer waits (unticked, removed, sent). */
+    private suspend fun pruneCopies() =
+      withContext(io) {
+        val kept = reader.kept()
+        if (kept.isEmpty()) return@withContext
+        val queued = HashSet<String>()
+        var after: String? = null
+        do {
+          currentCoroutineContext().ensureActive()
+          val page = core.waiting(after, WAITING_PAGE.toUInt())
+          page.items.forEach { if (it.localRef in kept) queued += it.localRef }
+          after = page.next
+        } while (after != null && queued.size < kept.size)
+        reader.prune(queued)
+      }
 
     private suspend fun readNew() {
       while (true) {
@@ -200,16 +232,20 @@ class BackupController(
       fail(message)
     }
 
-    private suspend fun upload() {
-      // WorkManager runs the upload in this process: a row the core still holds as in flight belongs to a run that
-      // was killed, so none is live. The core queues them again without counting a failure.
-      withContext(io) { core.resetStaleUploads(emptyList()) }
+    private suspend fun upload(state: BackupAccess) {
       while (uploadsAllowed()) {
         currentCoroutineContext().ensureActive()
         val due = withContext(io) { core.dueUploads(clock(), UPLOAD_BATCH.toUInt()) }
         if (due.isEmpty()) return
         val items = reader.resolve(due.map { it.localRef }.toSet())
         for ((index, plan) in due.withIndex()) {
+          val now = folders()
+          if (now != chosen) {
+            // The person ticked or unticked a folder during the run: drop what left the choice, then ask again.
+            chosen = now
+            reconcile(state)
+            break
+          }
           onProgress(RunProgress(Stage.Uploading, index, due.size))
           send(plan, items[plan.localRef])
           if (report.offline) return
@@ -244,6 +280,11 @@ class BackupController(
         // The copy and its upload address stay: the next run continues from the server's offset.
         report = report.copy(offline = true)
         failure(error)
+      } catch (error: PhoneException.Server) {
+        failure(error)
+        // The server failed, not the file: a later try continues what it holds, from this copy and its address.
+        // With no address nothing is held, and keeping the copy would only fill the phone.
+        if (!reader.resumable(item)) reader.discard(item)
       } catch (error: PhoneException) {
         failure(error)
         reader.discard(item)
@@ -273,9 +314,10 @@ class BackupController(
         // The server's own sentence for a photo it refused is the last error shown.
         summary.refusals.firstOrNull()?.let { fail(it) }
       }
+      currentCoroutineContext().ensureActive()
       backlog.save(describe.filterKeys { it in waiting && it in uploaded }.values.toList())
       described = true
-      onReported(core.reportDevice(deviceInfo(), token))
+      reporting { onReported(core.reportDevice(deviceInfo(), token)) }
     }
 
     private suspend fun deviceInfo() =
@@ -334,6 +376,7 @@ class BackupController(
   private companion object {
     const val READ_BATCH = 200
     const val UPLOAD_BATCH = 50
+    const val WAITING_PAGE = 500
     const val DESCRIBE_BATCH = 500
     const val MILLIS = 1000L
   }
