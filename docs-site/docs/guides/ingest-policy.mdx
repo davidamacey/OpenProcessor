@@ -13,14 +13,21 @@ settings. Set the policy **before** a large ingest
 explicit embed runs only and never rewrites what is stored. A project with no saved policy
 stores and embeds every detection.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Read, try and save
 
 ```bash
 B=http://localhost:4603/curation/projects/<slug>/ingest/policy
-curl -s $B                                  # current policy and its revision
-curl -s -X POST $B/preview -H 'content-type: application/json' \
+curl -s -H "$AUTH" $B                                  # current policy and its revision
+curl -s -H "$AUTH" -X POST $B/preview -H 'content-type: application/json' \
   -d '{"embedding": {"mode": "selected", "classes": ["person"]}}'
-curl -s -X PUT $B -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X PUT $B -H 'content-type: application/json' \
   -d '{"expected_revision": 0, "embedding": {"mode": "selected", "classes": ["person"]}}'
 ```
 
@@ -70,7 +77,7 @@ project ([Pipeline modes](./pipeline-modes.mdx#a-detection-only)) is a processin
 `detect` on and every vector stage off:
 
 ```bash
-curl -s -X PUT http://localhost:4603/curation/projects/<slug>/processing -H 'content-type: application/json' \
+curl -s -H "$AUTH" -X PUT http://localhost:4603/curation/projects/<slug>/processing -H 'content-type: application/json' \
   -d '{"expected_revision": 1, "preset": "detect_and_label"}'
 ```
 

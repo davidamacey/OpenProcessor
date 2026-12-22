@@ -158,17 +158,18 @@ Decided by the owner for this release:
 
 ## What 0.8.0 delivers
 
-v0.8.0 moves the media path to native Rust for images and video: our own GPU kernels, no Triton, no
-TensorRT, no DeepStream path in the product and no PyTorch in a serving image. The release notes are
+v0.8.0 moves the media path to native Rust: each network runs on a TensorRT engine built on the
+install's card or, where none is current, on our own GPU kernels, with no Triton and no PyTorch in a
+serving image. The `video` tier still runs the DeepStream engine. The release notes are
 [`releases/v0.8.0.md`](releases/v0.8.0.md); the upgrade from 0.7.0 is
 [`releases/upgrade_0.7.0_to_0.8.0.md`](releases/upgrade_0.7.0_to_0.8.0.md). The plan it followed is
 [`design/v080_rust/00_plan.md`](design/v080_rust/00_plan.md).
 
-- **One native engine.** Every model (detectors, faces, OCR, embeddings, the plate reader, the segmenter)
-  runs on kernel runtimes of its own in the engine, FP16 by default, from a frame that stays on the GPU.
-  The TensorRT executor is part of that path.
+- **One native engine.** Every model except the optional segmenter and VLM (detectors, faces, OCR, embeddings,
+  the plate reader) runs inside the engine, FP16 by default, from a frame that stays on the GPU, on TensorRT engines or on
+  kernel runtimes of its own.
 - **The user's job, with less friction.** A project runs only the stages it needs (processing choice and
-  presets), an administrator adds a detector from a page and uses it in a project, the library and on video,
+  presets), an administrator adds a detector from a page and uses it on photos in a project and the library (videos keep the default detector in 0.8.0),
   and the labelling workspace has box and face filters served by the backend.
 - **Settings in the app.** Sign-in, email, phones, video and export settings are server settings, feature
   switches are per project, and `.env` is a short starter file; secrets are files.

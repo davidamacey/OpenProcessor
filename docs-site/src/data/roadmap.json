@@ -1,39 +1,96 @@
 {
   "repo": "https://github.com/davidamacey/OpenProcessor",
-  "note": "Hand-maintained, not derived from an issue tracker. 'Shipped' means it is in the latest tagged release; 'Planned' items are design work that has not landed and may change after measurement. Update this file when scope actually changes; never describe work that isn't planned.",
+  "note": "Generated from the feature index in docs/design/README.md. Only \"Shipped\" is in a release; everything else may change after measurement, and no date is promised.",
   "releases": [
     {
       "version": "v0.8.0",
-      "headline": "The native Rust media backend: no Triton, no TensorRT, one engine",
+      "headline": "One native engine; Storage and scale; The labeling loop learns from the reviewer; Processing on the Mac and the phone",
       "stage": "shipped",
-      "summary": "Images and video are decoded and processed in native Rust with our own GPU kernels; Triton and TensorRT are gone from the product. Every project chooses its processing stages, an administrator adds a detector from a page, the settings that were environment variables are set in the app, and the API has one prefix and no legacy request flags.",
+      "summary": "In the 0.8.0 release.",
       "items": [
-        "Native engine: every model runs on kernel runtimes of its own, FP16 by default, with the frame kept on the GPU; the Rust segmenter needs no PyTorch",
-        "Selectable processing stages per project and per request (`stages`, `plan`), and presets such as Like Immich",
-        "Plug-in detectors: add a YOLO model from Settings, Models, and use it in a project, the library and on video",
-        "Settings in the app: sign-in, email, phones, videos and exports for the server, feature switches per project; a short `.env` and secrets as files",
-        "Breaking: GET /health, the core /clusters routes, the /v1 twins and the legacy request flags are gone; see the upgrade notes",
-        "Upgrade from 0.7.0 with `./openprocessor upgrade`: settings, models and the database carry over"
+        "One native engine for photos, with TensorRT engines built on your card",
+        "FP16 precision for every model family that passes its accuracy bar",
+        "Served accuracy of each model shown on the Models page",
+        "Your own YOLO detector: upload or promote it, and use it on photos in projects and the library",
+        "Original YOLOv5 and other Ultralytics checkpoints",
+        "Per-model detection thresholds and suppression settings",
+        "Stage choice per project, per request and per video file",
+        "Video tasks chosen per library, re-analysis, and stills kept for labeling",
+        "Plate readings in photos and video, and a page for one vehicle",
+        "Poses as items with key points",
+        "Segmenter prompts as a stage of photos and video stills",
+        "Face filters in a labeling project",
+        "Short machine captions in the photo info",
+        "Full camera RAW decode",
+        "Server settings in the app and one environment reference",
+        "Home and scale deployment layouts",
+        "Move a local store into a bucket",
+        "Auto-label loop review queues, measured rates and review screen (#512)",
+        "Cluster-sampled VLM auto-labeling loop",
+        "Selectable VLM and segmenter assist",
+        "Generic detector, store every detection, choose what to embed",
+        "Each library chooses its image encoder",
+        "Phone uploads answered at once and analyzed as job work",
+        "The small GPU profile on a 12 GB card (#510)",
+        "A live check of a catalog VLM on the release images (#498)",
+        "Audit evidence: pager memory and a deterministic fairness test (#513)",
+        "Config revisions record who saved them (#497)",
+        "Model sharing names its consumer projects (#490)",
+        "Request-driven processing plans (#509)",
+        "Car wheel example: label, train, promote, compare (#84)",
+        "S3-compatible object storage (#483)"
       ]
     },
     {
-      "version": "v0.9.0",
-      "headline": "Video gate and the work held back from 0.8.0",
+      "version": "Next",
+      "headline": "The labeling loop learns from the reviewer",
       "stage": "next",
-      "summary": "Follow-ups that were left out of 0.8.0 on purpose and may change after measurement.",
+      "summary": "Planned for the release after 0.8.0.",
       "items": [
-        "The video gate against DeepStream, then deleting the DeepStream path",
-        "The tracker default decision after the gate",
+        "Faster detector training through the data feed",
+        "Video gate against DeepStream, then removal of the DeepStream path",
+        "Default video tracker decision",
         "Following a vehicle across photos and video"
       ]
     },
     {
       "version": "Later",
-      "headline": "Known gaps and follow-ups",
+      "headline": "One native engine; Processing on the Mac and the phone; Storage and scale",
       "stage": "later",
-      "summary": "Follow-ups that are not scheduled to a release yet and may change after measurement.",
+      "summary": "Planned, not assigned to a release.",
       "items": [
-        "The iPhone and Android apps on the shared Rust core: in development, not part of 0.8.0"
+        "Make a memory from selected photos or an album (#534)",
+        "Mac desktop app with on-device processing",
+        "Phone on-device processing",
+        "iPhone and Android apps",
+        "Storage layout and cleanup of the development machine",
+        "Public benchmark ladders up to one million images (#506)",
+        "Soak tests and the full published benchmark",
+        "More model families to train (#514)",
+        "A second segmenter backend (#367)",
+        "Uploading models other than YOLO detectors",
+        "The segmenter loads on first use and unloads when idle",
+        "One engine for both PE image encoders, and an FP16 text tower",
+        "The old default detector left out of a fresh install",
+        "Faster upgrades and builds: weight streaming, side-by-side image builds",
+        "Uploads written to disk as they arrive",
+        "Kernel runs on newer GPU generations",
+        "Weighted box fusion for the face tile merge"
+      ]
+    },
+    {
+      "version": "Research",
+      "headline": "The labeling loop learns from the reviewer; One native engine; Storage and scale",
+      "stage": "research",
+      "summary": "Open questions; nothing is promised.",
+      "items": [
+        "Contact-sheet judge layout calibration (#406)",
+        "Attribute signals for clustering (#400)",
+        "Detector-class roots for the auto-label loop (#398)",
+        "Embedding model swap with a dual-field migration (#365)",
+        "Scene discovery and photogrammetry from a photo library (#348)",
+        "A second text-embedding model for similarity and text search (#347)",
+        "Clustering research program and real-world dataset tests (#346)"
       ]
     }
   ]

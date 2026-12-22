@@ -48,6 +48,9 @@ What it does, in order:
 
 State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
 
+Each installer run writes where its time went to `.install/timings-<utc>.tsv` (step, start, seconds, result)
+and prints the same table, slowest first, in its summary.
+
 ### Prerequisites
 
 - Linux with Docker Engine and Docker Compose v2.
@@ -59,7 +62,7 @@ State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
   The installer never installs packages or changes the Docker daemon config;
   it tells you what is missing and stops.
 - Disk for the tiers you pick, on both the install dir and Docker's data root
-  (tier sizes: [README](README.md#tiers)), plus 20 GB headroom.
+  (tier sizes: [installer tiers](docs-site/docs/getting-started/installer.mdx#tiers)), plus 20 GB headroom.
 - Solid-state storage for the PostgreSQL and Valkey data. Docker's data root is often a
   spinning array, where every database commit waits on the disk and ingest is several times slower.
   Pass `--data-dir /path/on/ssd` to the installer (or set `OP_DATA_DIR=/path/on/ssd` in `.env`); the installer and `./openprocessor status` warn about a
@@ -181,8 +184,11 @@ followed by the exact list to pass for your install.
 the source weights) are large and the same for every install. Name one folder once with
 `--model-cache DIR` (or `OP_MODEL_CACHE_DIR` in `.env`) and every install that names the same folder shares
 one copy: the hub cache goes to `DIR/huggingface`, the vLLM cache to `DIR/vllm` and the weights to
-`DIR/pytorch_models`. With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
-What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model) and the data (`./data`). Every downloaded model has a pinned revision (a
+`DIR/pytorch_models`. The engine builds keep their work there too: `DIR/tensorrt_timing` (TensorRT timing
+caches), `DIR/prepared` (the prepared ONNX graphs and their FP16 copies) and `DIR/engines` (the built engines, which a
+later repair or reinstall on the same card and toolchain checks and reuses instead of building; nothing prunes
+them, so delete the folder to get the disk back). With no setting `DIR` is `./cache`, so the weights are in `./cache/pytorch_models`; an upgrade from 0.7.0 moves the old `./pytorch_models` there once. The folder may be on a NAS; it must be writable by the user who runs the installer.
+What stays beside each install: the model files (`./models`, one `model.safetensors` and `model.json` per model, with the engines the install serves) and the data (`./data`). Every downloaded model has a pinned revision (a
 commit, never a branch; the VLM catalog column is `revision`), so two installs get the same bytes. When
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
 call to the Hugging Face hub.
@@ -219,7 +225,7 @@ Every flag also has an environment variable (the flag wins).
 | `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
 | `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--extra-source-root ALIAS=DIR` | `OP_SOURCE_EXTRA_ROOTS` | one more photo folder (a second drive, a share), mounted read-only into every service that reads sources; repeat the flag for each folder, or list `alias=/host/folder,...` in the variable (see [More than one source root](#more-than-one-source-root-and-your-own-compose-overrides)) |
-| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`) and the source weights (`DIR/pytorch_models`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache`, so `./cache/pytorch_models`). The built TensorRT engines (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
+| `--model-cache DIR` | `OP_MODEL_CACHE_DIR` | one host folder for the downloaded model files: the Hugging Face hub cache (`DIR/huggingface`), the vLLM cache (`DIR/vllm`), the source weights (`DIR/pytorch_models`) and the engine build caches (`DIR/tensorrt_timing`, `DIR/prepared`, `DIR/engines`); installs that name the same folder share one copy (absolute, or relative to the install folder; default `./cache`, so `./cache/pytorch_models`). The engines an install serves (`./models`) and `./data` stay per install. Refused when it is a file or the folder is not writable by you |
 | `--offline-models` | `HF_HUB_OFFLINE` | the API, the segmenter and the VLM make no call to the Hugging Face hub and read the cache only; every pinned model revision must already be cached |
 | `--storage local\|bucket\|local-s3` | | where the product keeps its own files, chosen once (see [Where the product keeps its own files](#where-the-product-keeps-its-own-files)); default local folders |
 | `--storage-url s3://NAME` | `OP_STORAGE_URL` | the bucket, with `--storage bucket` (the name only, no path) |
@@ -731,7 +737,7 @@ directory created. Run `./openprocessor help` for the list.
 | `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `plate_detector`, `plate_text`, `pe`, `engines`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). With `--only GROUP` (and the executor `auto` or `tensorrt`) it builds that group's TensorRT engines after its weights, so the model is served at once; a full install builds them in the `engines` group. After the groups it runs `engines check`; a model whose engine is missing or stale fails the command and names the field |
 | `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `transcribe connect --url URL [--token-file PATH]` / `transcribe status` | connect your OpenTranscribe server: writes `OP_TRANSCRIBE_URL` (and `OP_TRANSCRIBE_TOKEN_FILE` with a token file, copied to `secrets/transcribe/token`, mode 600), recreates the services that read them; `status` shows the address and whether a token file is present, never the token (see [Transcripts from OpenTranscribe](docs/CURATION.md#transcripts-from-opentranscribe)) |
-| `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name, and the face FAISS files; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
+| `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
 | `plate-text purge --project SLUG [--dry-run \| --yes]` | report or remove every stored reading of plate text of one project; `--yes` requires the library's own mode `off` and an active region profile that marks plate text; no deployment-wide setting is needed (see [SECURITY.md](SECURITY.md#privacy-plate-text)) |
 | `user list [--state STATE]` | list people: email, name, role, state and last sign-in (the install owner shows as `(install owner)` while it has no email); runs in the API image, so the stack must be up |
 | `user disable EMAIL` / `user enable EMAIL` | stop a person's way in (their sessions and keys end) or restore it; the whole email, any case; an unknown email exits 1 and says so; the install owner is refused |

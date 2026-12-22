@@ -30,7 +30,6 @@ list of files is `compose_file_args` in `scripts/lib/compose_files.sh`; the CLI,
 | `deploy/compose/docker-compose.backup-nas.yml` | `OP_BACKUP_NAS_DIR` is set | A second backup place on `backup-worker`; refused unless the folder is a mounted share of its own |
 | `deploy/compose/docker-compose.pgbouncer.yml` | `OP_DB_POOLER=pgbouncer` | PgBouncer in transaction mode for pooled connections; the beat lock, migrations and `db-migrate` keep a direct host |
 | `deploy/compose/docker-compose.gpu-arbiter.yml` | opt in | `gpu-arbiter-worker`, the only service that mounts the Docker socket |
-| `deploy/compose/docker-compose.gpu-clustering.yml` | opt in | A GPU for the auto-label worker so clustering can use cuML |
 | `deploy/compose/docker-compose.quarantine.yml` | `./openprocessor quarantine on` | Makes one source folder writable by the front so the trash can move originals aside |
 | `deploy/compose/docker-compose.docs.yml` | opt in | Serves this site locally |
 

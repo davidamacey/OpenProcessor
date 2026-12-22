@@ -12,6 +12,13 @@ each is one profile. It is data, editable per project, versioned and revertible.
 
 Examples assume `API=http://localhost:4603` and project `cars`.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Item and region.** An item is a crop from the primary detector; the region stage looks
@@ -50,8 +57,8 @@ Under `/curation/projects/{project}/region_profiles`:
 | `GET /curation/projects/{project}/region_profiles/{name}/revisions[/{revision}]` | History |
 
 ```bash
-curl -s "$API/curation/projects/cars/region_profiles?include_templates=true"
-curl -s "$API/curation/projects/cars/region_profiles/vehicle_wheel"
+curl -s -H "$AUTH" "$API/curation/projects/cars/region_profiles?include_templates=true"
+curl -s -H "$AUTH" "$API/curation/projects/cars/region_profiles/vehicle_wheel"
 ```
 
 The list has `profiles` (`name`, `detector_model`, `segmenter_text_prompt`, `parent_classes`,
@@ -82,14 +89,14 @@ phrases.
 ## Validate
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/region_profiles/validate?for_activation=true" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/validate?for_activation=true" \
   -H 'Content-Type: application/json' \
   -d '{"name": "vehicle_wheel_v2",
        "body": {"segmenter_text_prompt": "wheel", "parent_classes": ["car"],
                 "max_regions_per_item": 4, "text_reader": "none", "text_hint_enabled": false,
                 "region_class_name": "wheel",
                 "display_name": "Wheels", "display_name_singular": "Wheel"}}'
-curl -s -X POST "$API/curation/projects/cars/region_profiles/validate_segmenter_prompt" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/validate_segmenter_prompt" \
   -H 'Content-Type: application/json' -d '{"text_prompt": "wheel", "sole_leg": true}'
 ```
 
@@ -120,10 +127,10 @@ unreachable or not-ready dependencies are errors instead of warnings. The respon
 ## Create, edit, clone
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/region_profiles/vehicle_wheel/clone" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/vehicle_wheel/clone" \
   -H 'Content-Type: application/json' \
   -d '{"new_name": "cars_wheels", "description": "Wheels on car crops"}'
-curl -s -X PUT "$API/curation/projects/cars/region_profiles/cars_wheels" \
+curl -s -H "$AUTH" -X PUT "$API/curation/projects/cars/region_profiles/cars_wheels" \
   -H 'Content-Type: application/json' \
   -d '{"expected_revision": 1, "description": "allow 6 wheels", "body": { ...fields... }}'
 ```
@@ -135,13 +142,13 @@ warnings do not block.
 ## Activate, impact, roll back, deactivate
 
 ```bash
-curl -s -X POST "$API/curation/projects/cars/region_profiles/cars_wheels/activate" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/cars_wheels/activate" \
   -H 'Content-Type: application/json' \
   -d '{"revision": null, "force": false, "expected_active": null}'
-curl -s "$API/curation/projects/cars/region_profiles/active/impact"
-curl -s -X POST "$API/curation/projects/cars/region_profiles/active/rollback" \
+curl -s -H "$AUTH" "$API/curation/projects/cars/region_profiles/active/impact"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/active/rollback" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
-curl -s -X POST "$API/curation/projects/cars/region_profiles/deactivate" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/cars/region_profiles/deactivate" \
   -H 'Content-Type: application/json' -d '{"expected_active": null}'
 ```
 

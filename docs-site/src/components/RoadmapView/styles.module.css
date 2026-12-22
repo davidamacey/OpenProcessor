@@ -40,12 +40,13 @@
   border-color: #2fb350;
 }
 
-.stage-now,
 .stage-next {
   color: var(--ifm-color-primary);
   border-color: var(--ifm-color-primary);
 }
 
-.stage-later {
+.stage-later,
+.stage-research,
+.stage-parked {
   color: var(--ifm-color-emphasis-600);
 }

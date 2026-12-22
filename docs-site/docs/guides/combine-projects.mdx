@@ -9,6 +9,13 @@ Combine builds a new project from 1 to 8 existing ones. Sources are only read, a
 class-name conflicts are resolved by a mapping you review first. Examples assume
 `API=http://localhost:4603`. Combine routes are global, not project scoped.
 
+The `curl` calls on this page send an API key (Cropwright, Account, API keys) with the **Read workspaces** and **Change workspaces** permissions.
+
+```bash
+export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"
+```
+
 ## Concepts
 
 - **Target.** A new project, `building` until the job succeeds (`active`) or fails
@@ -59,7 +66,7 @@ class-name conflicts are resolved by a mapping you review first. Examples assume
 ## Preview
 
 ```bash
-curl -s -X POST "$API/curation/projects/combine/preview" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/combine/preview" \
   -H 'Content-Type: application/json' \
   -d '{"target": {"slug": "fleet", "display_name": "Fleet", "description": "Cars and trucks"},
        "sources": [{"project": "cars", "include": {"label_states": "all"}},
@@ -105,11 +112,11 @@ encoder; they are not copied and the items are deferred for re-embedding) and
 ## Start, follow, cancel, resume
 
 ```bash
-curl -s -X POST "$API/curation/projects/combine" -H 'Content-Type: application/json' \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/combine" -H 'Content-Type: application/json' \
   -d '{ ...the same body as the preview..., "expected_preview_sha": "<preview_sha>" }'
-curl -s "$API/curation/projects/combine/JOB_ID"
-curl -s -X POST "$API/curation/projects/combine/JOB_ID/cancel"
-curl -s -X POST "$API/curation/projects/combine/JOB_ID/resume"
+curl -s -H "$AUTH" "$API/curation/projects/combine/JOB_ID"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/combine/JOB_ID/cancel"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/combine/JOB_ID/resume"
 ```
 
 Start answers 202 `{"job_id": "...", "target": "fleet"}`; the target appears at once as

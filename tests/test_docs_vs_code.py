@@ -34,7 +34,7 @@ def _reset_only():
 
 @pytest.mark.parametrize(
     'name',
-    ['routes', 'env', 'compose', 'cli', 'make', 'screenshots', 'envfiles', 'envnames'],
+    ['routes', 'env', 'compose', 'cli', 'make', 'screenshots', 'envfiles', 'envnames', 'roadmap'],
 )
 def test_real_docs_match_the_code(name: str) -> None:
     errors = checker.CHECKS[name]()

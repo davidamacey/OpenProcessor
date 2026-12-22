@@ -51,7 +51,7 @@ Not for installed directories.
 | `security-scan.sh` | Trivy image scan helper (`make scan`) |
 | `setup_face_test_data.sh` | Fetches the public face test images |
 | `generate-architecture-diagrams.sh` | Renders the architecture diagrams |
-| `purge_face_data.py`, `purge_plate_text.py`, `purge_text_data.py` | Erase stored face, plate-text and recognised-text data; the CLI `faces purge`, `ocr purge` and `identity-text purge` call them |
+| `purge_face_data.py`, `purge_plate_text.py`, `purge_text_data.py` | Erase stored face, plate-text and recognised-text data; the CLI `faces purge`, `ocr purge` and `plate-text purge` call them |
 
 ## Folders
 
