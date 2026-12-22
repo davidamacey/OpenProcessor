@@ -13,7 +13,22 @@ from tests.scripts.life_eval_fakes import SEED, SERIES, LateStack, Stack, manife
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
+
+
+# what `scripts/test/round.sh` exports to its tiers from its own flags
+ROUND_FLAG_EXPORTS = ('ROUND_SCAN', 'ROUND_SNAPSHOT_FROM')
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _outside_a_round() -> Iterator[None]:
+    """The offline tier runs inside a round, and the scripts under test read the flags that round exports:
+    a final round (`--scan always`) would turn every sandboxed plan into a final one."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ROUND_FLAG_EXPORTS:
+            patch.delenv(name, raising=False)
+        yield
 
 
 @pytest.fixture
