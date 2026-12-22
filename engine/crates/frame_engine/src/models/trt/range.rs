@@ -290,13 +290,14 @@ pub struct RangeProbe {
 
 impl RangeProbe {
     /// A probe of `engine` on the profile of `plan`, switched on `stream` (the raw `CUstream` the
-    /// sessions run on).
+    /// sessions run on, that of the range's buffers: they are allocated before the probe is made).
     ///
     /// # Errors
     ///
     /// [`LoadError::Vram`] when the governor refused the context's memory; otherwise TensorRT made
     /// no context or refused the profile.
     pub fn new(engine: &Engine, plan: &RangePlan, stream: u64) -> Result<Self, LoadError> {
+        engine.workspace_allocated();
         let mut context = Context::new_user_managed(engine)?;
         context.set_profile(plan.profile, stream)?;
         Ok(Self { context })

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use gpu_nn::net::cuda::{BestRead, TrunkRead, bind_batches, bind_contexts};
 use gpu_runtime::fake::FakeProbe;
-use gpu_runtime::{EvictingGovernor, GpuError, LoadError, ModelId, VramBudget};
+use gpu_runtime::{EvictingGovernor, GpuError, LoadError, ModelId};
 use gpu_trt::fake::{FakeEvent, FakePlan, FakeProfile, FakeRows, FakeTensor, FakeTrt};
 use gpu_trt::{
     Allocator, DataType, DeviceBlock, DeviceMemory, IoMode, ProfileShape, Runtime, TensorFormat,
@@ -20,6 +20,7 @@ use crate::models::trt::engine_json::{
 };
 use crate::models::trt::ocr;
 use crate::models::trt::trunk::load_error;
+use crate::models::wired::test_support::{governor, governor_over};
 
 const SCRATCH: i64 = 8192;
 const CLASSES: usize = 10;
@@ -449,6 +450,15 @@ impl DeviceMemory for Memory {
 
 /// The fake engine of `record`, its output's rows resolved by `rule`.
 pub(crate) fn fake_engine(record: &EngineRecord, rule: FakeRows) -> (FakeTrt, Engine) {
+    fake_engine_on(record, rule, governor(1 << 34))
+}
+
+/// [`fake_engine`] whose memory is leased from `governor`, as the model `ocr`.
+fn fake_engine_on(
+    record: &EngineRecord,
+    rule: FakeRows,
+    governor: Arc<EvictingGovernor>,
+) -> (FakeTrt, Engine) {
     let fake = FakeTrt::new();
     let tensor = |name: &str, mode, dtype, shape: &[i64]| FakeTensor {
         name: name.to_owned(),
@@ -481,17 +491,6 @@ pub(crate) fn fake_engine(record: &EngineRecord, rule: FakeRows) -> (FakeTrt, En
         },
     );
     fake.resolve_rows(&output.name, rule);
-    let governor = Arc::new(
-        EvictingGovernor::new(
-            VramBudget {
-                budget_bytes: 1 << 34,
-                headroom_bytes: 0,
-                reserved_external_bytes: 0,
-            },
-            Arc::new(FakeProbe::new(1 << 34, 1 << 34)),
-        )
-        .expect("a governor"),
-    );
     let memory = Arc::new(Memory(Mutex::new(1 << 30)));
     let allocator = Allocator::new(governor, ModelId::new("ocr"), memory);
     let runtime = Runtime::new(&fake, allocator).expect("a runtime");
@@ -633,6 +632,25 @@ fn a_context_the_governor_refuses_fails_the_probe_and_the_binding_as_its_refusal
         .expect_err("no room");
     let failed = load_error(why.into());
     assert!(matches!(failed, LoadError::Vram(_)), "{failed:?}");
+}
+
+/// The probe runs on the stream of the range's buffers, so by then the arena is on the card: its
+/// lease no longer counts against the free memory that already shows it.
+#[test]
+fn the_probe_is_not_refused_for_an_arena_that_is_already_on_the_card() {
+    const CARD: u64 = 16 << 20;
+    const ARENA: u64 = 12 << 20;
+    let record = record(false, 16);
+    let probe = Arc::new(FakeProbe::new(CARD, CARD));
+    let ledger = governor_over(Arc::clone(&probe), CARD);
+    let (fake, engine) = fake_engine_on(&record, FakeRows::WidthOver(8), Arc::clone(&ledger));
+    fake.context_memory(2048);
+    let _arena = ledger
+        .lease_workspace(&ModelId::new("ocr"), ARENA)
+        .expect("the arena fits");
+    // allocated: the card shows it, after the engine's 1 MiB of weights
+    probe.set_free(CARD - (1 << 20) - ARENA);
+    RangeProbe::new(&engine, &rec_plan(), STREAM).expect("the probe's context fits");
 }
 
 #[test]

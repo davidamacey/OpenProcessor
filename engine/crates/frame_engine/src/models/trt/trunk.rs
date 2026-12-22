@@ -451,6 +451,8 @@ impl Trunk for TrtTrunk {
                 ),
             });
         }
+        // the addresses to bind are the arena's, so it is on the card
+        self.engine.workspace_allocated();
         let context = self
             .context(key, stream, at)
             .map_err(|e| bind_error(key, e.into()))?;
