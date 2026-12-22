@@ -29,7 +29,7 @@
 #   MIN_RAM_MIB                     RAM for Docker below which the install is refused (and `auto` steps up)
 #   MIN_FREE_VRAM_MIB               free VRAM of the engine's card below which the install is refused
 #   AUTO_MIN_FREE_VRAM_MIB          free VRAM from which `auto` picks this footprint
-# By card (functions below): footprint_gpu_profile, footprint_preload.
+# By card (functions below): footprint_gpu_profile, footprint_env_lines' start list.
 # OP_REQUIRED_MODELS is derived, not a cell: for an on-demand footprint it is the preload list
 # intersected with the install's models (plan section 6.6), written by the installer.
 # =============================================================================
@@ -142,6 +142,11 @@ footprint_api_workers() {
     echo "$n"
 }
 
+# The free VRAM of the engine's card, in MiB, from which it holds the library ingest set at start. A 12 GB card with a
+# display on it has about 12,200 MiB free, 11 whole GiB, so the 12 GB class starts at 11 GiB. Twin in
+# src/config/footprint.py.
+SMALL_MIN_FREE_MIB=11264
+
 # footprint_gpu_profile FOOTPRINT FREE_GB -> the GPU profile the footprint allows on a card with FREE_GB
 # whole GB free (plan section 4): `tiny` micro; `small` minimal from 8 GB and small from 12 GB, refused
 # (non-zero, nothing printed) below 8; `standard` prints nothing and returns 0, the existing rule decides.
@@ -164,19 +169,12 @@ footprint_gpu_profile() {
     esac
 }
 
-# footprint_preload FOOTPRINT FREE_GB -> OP_MODEL_PRELOAD: the models the engine loads at start (plan section
-# 6.3). `standard` prints nothing (the compose default is today's full list); `small` adds OCR from 12 GB.
-footprint_preload() {
-    local free="$2"
-    [[ "$free" =~ ^[0-9]+$ ]] || return 1
-    case "$1" in
-        tiny) echo 'yolo26_small_trt,pe_image_encoder' ;;
-        small)
-            local list='yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,pe_image_encoder,pe_text_encoder'
-            ((free >= 12)) && list+=',paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8'
-            echo "$list"
-            ;;
-        standard) ;;
+# footprint_text_tower -> the text tower of the active embedding family (OP_CORE_ENCODER, default pe): what a card
+# with no room for the library ingest set starts with (model_groups.sh model_start_list).
+footprint_text_tower() {
+    case "${OP_CORE_ENCODER:-pe}" in
+        pe) echo pe_text_encoder ;;
+        mobileclip) echo mobileclip2_s2_text_encoder ;;
         *) return 1 ;;
     esac
 }
@@ -241,15 +239,17 @@ tiers_lack_curation() {
     [[ -n "${list//,/}" && ",${list}," != *,curation,* ]]
 }
 
-# footprint_env_lines FOOTPRINT FREE_GB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
-# and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table
-# and OP_MODEL_PRELOAD for the card (footprint_preload); on the home layout the OP_HOME_* cells too, which for
-# `standard` are all it writes (its other values are the compose defaults and the host-sized PostgreSQL and
-# worker values of host_sizing.sh; a test keeps those `standard` cells equal to the compose defaults). LAYOUT
-# defaults to the footprint's own; a pair that is not valid (scale below standard) is refused.
+# footprint_env_lines FOOTPRINT FREE_MIB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`
+# and `footprint set` write into .env: OP_FOOTPRINT always; for tiny and small every non-empty cell of the table; on
+# the home layout the OP_HOME_* cells too, which for `standard` are all it writes (its other values are the compose
+# defaults and the host-sized PostgreSQL and worker values of host_sizing.sh; a test keeps those `standard` cells
+# equal to the compose defaults). On a card with less than SMALL_MIN_FREE_MIB free, whatever the footprint,
+# OP_MODEL_PRELOAD is the text tower alone; a larger card writes no list and starts with the library ingest set.
+# LAYOUT defaults to the footprint's own; a pair that is not valid (scale below standard) is refused.
 footprint_env_lines() {
-    local name="$1" layout="${3:-}" key cell preload
+    local name="$1" free="$2" layout="${3:-}" key cell tower
     footprint_valid "$name" || return 1
+    [[ "$free" =~ ^[0-9]+$ ]] || return 1
     [[ -n "$layout" ]] || layout="$(layout_for_footprint "$name")" || return 1
     layout_pair_valid "$layout" "$name" || return 1
     echo "OP_FOOTPRINT=${name}"
@@ -259,7 +259,7 @@ footprint_env_lines() {
         cell="$(footprint_value "$name" "$key")"
         [[ -z "$cell" ]] || echo "${key}=${cell}"
     done
-    [[ "$name" != standard ]] || return 0
-    preload="$(footprint_preload "$name" "$2")" || return 1
-    [[ -z "$preload" ]] || echo "OP_MODEL_PRELOAD=${preload}"
+    ((free >= SMALL_MIN_FREE_MIB)) && return 0
+    tower="$(footprint_text_tower)" || return 1
+    echo "OP_MODEL_PRELOAD=${tower}"
 }

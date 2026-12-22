@@ -114,9 +114,13 @@ def test_an_unload_that_fails_fails_the_tick(world) -> None:
         tick()
 
 
-def test_without_a_preload_list_the_tick_does_nothing(
+def test_without_a_preload_list_the_stock_start_list_stays_loaded(
     world, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _, clock = world
     monkeypatch.delenv('OP_MODEL_PRELOAD')
+    FakeTriton.ready = {OCR}
+    tick()
+    clock[0] = NOW + 301
 
-    assert 'OP_MODEL_PRELOAD' in tick()['skipped']
+    assert tick()['unloaded'] == []

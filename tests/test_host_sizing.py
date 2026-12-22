@@ -199,7 +199,7 @@ def test_config_sh_writes_the_footprint_values_into_a_new_env(tmp_path: Path) ->
     assert re.search(r'^OP_FOOTPRINT=tiny$', env, re.MULTILINE)
     assert re.search(r'^API_WORKERS=1$', env, re.MULTILINE)
     assert re.search(r'^OP_PG_SHARED_BUFFERS=256MB$', env, re.MULTILINE)
-    assert re.search(r'^OP_MODEL_PRELOAD=yolo26_small_trt,pe_image_encoder$', env, re.MULTILINE)
+    assert re.search(r'^OP_MODEL_PRELOAD=pe_text_encoder$', env, re.MULTILINE)
 
 
 def test_config_sh_without_a_footprint_writes_none(tmp_path: Path) -> None:

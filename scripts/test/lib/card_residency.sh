@@ -32,7 +32,7 @@ footprint="$(footprint_auto "$ram" "$free")" || {
     exit 1
 }
 echo "# footprint ${footprint}: GPU $1 has ${free} MiB free" >&2
-footprint_env_lines "$footprint" "$((free / 1024))" | while IFS='=' read -r key value; do
+footprint_env_lines "$footprint" "$free" | while IFS='=' read -r key value; do
     case "$key" in
         OP_MODEL_PRELOAD) printf 'export %s=%q\n' "$key" "$value" ;;
     esac

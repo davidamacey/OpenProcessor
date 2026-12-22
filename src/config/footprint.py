@@ -54,6 +54,10 @@ TABLE: Final[dict[str, tuple[str, str, str]]] = {
     'AUTO_MIN_FREE_VRAM_MIB': ('3277', '7168', '14336'),
 }
 
+#: The free VRAM of the engine's card, in MiB, from which it holds the library ingest set at start. A 12 GB card with a
+#: display on it has about 12,200 MiB free. Twin of ``scripts/lib/footprint.sh``.
+SMALL_MIN_FREE_MIB: Final = 11264
+
 
 def footprint() -> str:
     """``OP_FOOTPRINT``; ``standard`` when unset. An unknown value raises ``EnvError`` naming the variable."""

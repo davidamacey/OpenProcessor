@@ -1756,7 +1756,7 @@ __op_define() {
         echo "GPU_PROFILE=${profile}"
         if [[ -n "$foot" ]]; then
             echo "FOOTPRINT=${foot}"
-            echo "footprint_free_gb=$((free_mib[tri] / 1024))"
+            echo "footprint_free_mib=${free_mib[tri]}"
         fi
         local fe_region fe_pool fe_budget fe_lanes fe_workers
         read -r fe_region fe_pool fe_budget fe_lanes fe_workers <<< "$(_frame_engine_sizes_for_profile "$profile")"
@@ -2544,11 +2544,11 @@ __op_define() {
     # `standard` column; the PostgreSQL memory and API_WORKERS are sized from the host by host_sizing_defaults,
     # which runs next.
     write_footprint_env() {
-        local line key cell
+        local line key cell preload=""
         env_set OP_FOOTPRINT "$FOOTPRINT"
         env_set OP_LAYOUT "$LAYOUT"
         if [[ "$FOOTPRINT" == standard ]]; then
-            for key in "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do
+            for key in "${FOOTPRINT_ENV_KEYS[@]}"; do
                 [[ -n "$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)" ]] || continue
                 [[ "$LAYOUT" == scale || "$key" != OP_HOME_* ]] || continue # the home cells are written below
                 cell="$(footprint_value standard "$key" 2> /dev/null || true)"
@@ -2558,8 +2558,15 @@ __op_define() {
         fi
         while IFS= read -r line; do
             key="${line%%=*}"
-            [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
-        done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))" "$LAYOUT")
+            case "$key" in
+                OP_FOOTPRINT) ;;
+                OP_MODEL_PRELOAD) preload="${line#*=}" ;;
+                *) env_set_default "$key" "${line#*=}" ;;
+            esac
+        done < <(footprint_env_lines "$FOOTPRINT" "$FOOTPRINT_FREE_MIB" "$LAYOUT")
+        # A card with room writes no list: a list the installer wrote before (a smaller card) is reset.
+        [[ -z "$preload" && -z "$(read_env_var "${OP_DIR}/.install/managed.env" OP_MODEL_PRELOAD || true)" ]] \
+            || env_set_default OP_MODEL_PRELOAD "$preload"
         if [[ "$LAYOUT" == home ]]; then
             # Compose renders one device id for the combined container (a list takes one variable), so the app side
             # shares one card: faiss and the media workers' NVDEC and NVENC follow API_GPU_ID.
@@ -2581,7 +2588,7 @@ __op_define() {
         if [[ "${LAYOUT:-}" == home ]]; then
             printf '  FOOT %s: bulk worker %s + fast %s, API %s workers, engine preload %s, idle unload %s s\n' \
                 "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
-                "$workers" "$(footprint_preload_summary "$name" "$(plan_get "$plan" footprint_free_gb)")" \
+                "$workers" "$(footprint_preload_summary "$(plan_get "$plan" footprint_free_mib)")" \
                 "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
         else
             printf '  FOOT %s: API up to %s workers\n' "$name" "$workers"
@@ -2589,11 +2596,9 @@ __op_define() {
         [[ -z "${LAYOUT:-}" ]] || printf '  %s\n' "$(layout_line "$LAYOUT")"
     }
 
-    # footprint_preload_summary FOOTPRINT FREE_GB -> "N models", or "the default list" when the footprint leaves the list alone.
+    # footprint_preload_summary FREE_MIB -> what the engine loads at start on a card with FREE_MIB free.
     footprint_preload_summary() {
-        local n
-        n="$(footprint_preload "$1" "$2" | tr ',' '\n' | grep -c . || true)"
-        if ((n > 0)); then echo "${n} models"; else echo "the default list"; fi
+        if (($1 >= SMALL_MIN_FREE_MIB)); then echo "the library ingest set"; else echo "the text encoder alone"; fi
     }
 
     # encoder_sets_union A B -> the engine sets built when A was installed and B is now asked for: the

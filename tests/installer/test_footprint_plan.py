@@ -18,7 +18,9 @@ import pytest
 from _setup_dry_run_helpers import configure, dry, env_file
 from installer_harness import REPO_ROOT, SCRIPT
 
+from src.clients import model_residency
 from src.config import footprint as fp
+from src.services.models import model_readiness
 
 
 if TYPE_CHECKING:
@@ -151,7 +153,7 @@ def test_tiny_on_a_4gb_card_installs_the_home_values(shimmed: Shimmed) -> None:
     assert env['OP_PG_SHARED_BUFFERS'] == fp.value('tiny', 'OP_PG_SHARED_BUFFERS')
     assert env['OP_MODEL_IDLE_UNLOAD_S'] == '300'
     assert env['OP_STAGED_INGEST'] == 'true'
-    assert env['OP_MODEL_PRELOAD'] == 'yolo26_small_trt,pe_image_encoder'
+    assert env['OP_MODEL_PRELOAD'] == 'mobileclip2_s2_text_encoder'
     assert env['OP_TIERS'] == 'core,cropwright'
     assert _state(shimmed)['footprint'] == 'tiny'
     assert '  FOOT tiny' in done.stdout
@@ -274,12 +276,14 @@ def test_a_rerun_keeps_the_installed_footprint_and_the_values_the_user_set(
 
 
 def test_a_different_footprint_rewrites_the_values_of_the_old_one(shimmed: Shimmed) -> None:
-    shimmed.gpus(card(49152, 0))
+    shimmed.gpus(card(12288, 2000))
     assert (
         configure(shimmed, '--footprint', 'small', tiers='core', OP_HOST_MEM_MB=RAM_64G).returncode
         == 0
     )
     assert env_file(shimmed)['OP_MODEL_IDLE_UNLOAD_S'] == '300'
+    assert env_file(shimmed)['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
+    shimmed.gpus(card(49152, 0))
     done = configure(
         shimmed, '--footprint', 'standard', tiers='core,curation', OP_HOST_MEM_MB=RAM_64G
     )
@@ -291,6 +295,31 @@ def test_a_different_footprint_rewrites_the_values_of_the_old_one(shimmed: Shimm
     assert env['OP_MODEL_PRELOAD'] == ''
     assert env['OP_PG_MEM_LIMIT'] != fp.value('small', 'OP_PG_MEM_LIMIT')
     assert env['GPU_PROFILE'] in {'standard', 'full'}
+
+
+def test_a_12gb_card_on_standard_with_curation_loads_its_models_on_first_use(
+    shimmed: Shimmed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The card cannot keep the whole model set, so nothing may switch loading on first use off: not the
+    footprint's cells, and not a line an earlier install wrote."""
+    shimmed.gpus(card(12288, 600))
+    options = ('--footprint', 'standard')
+    assert (
+        configure(shimmed, *options, tiers='core,curation', OP_HOST_MEM_MB=RAM_64G).returncode == 0
+    )
+    managed = shimmed.root / 'inst' / '.install' / 'managed.env'
+    managed.write_text(managed.read_text() + 'OP_MODEL_ON_DEMAND=false\n')
+    done = configure(shimmed, *options, tiers='core,curation', OP_HOST_MEM_MB=RAM_64G)
+    assert done.returncode == 0, done.stdout + done.stderr
+    env = env_file(shimmed)
+    assert env['OP_FOOTPRINT'] == 'standard'
+    assert env['OP_TIERS'].split(',').count('curation') == 1
+    assert 'OP_MODEL_ON_DEMAND' not in env
+
+    monkeypatch.setenv('OP_MODEL_PRELOAD', env.get('OP_MODEL_PRELOAD', ''))
+    assert 'pe_crop_encoder' not in model_residency.preloaded_models()
+    assert model_residency.loads_on_demand('pe_crop_encoder')
+    assert model_readiness.on_demand_model_names(['pe_crop_encoder']) == ['pe_crop_encoder']
 
 
 def test_an_install_made_before_footprints_stays_standard(shimmed: Shimmed) -> None:

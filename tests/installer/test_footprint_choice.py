@@ -101,15 +101,15 @@ NOT_ENV_KEYS = {
 }
 
 
-def _env_lines(name: str, free_gb: int, layout: str = '') -> dict[str, str]:
-    done = _foot(f'footprint_env_lines {name} {free_gb} {layout}')
+def _env_lines(name: str, free_mib: int, layout: str = '') -> dict[str, str]:
+    done = _foot(f'footprint_env_lines {name} {free_mib} {layout}')
     assert done.returncode == 0, done.stderr
     return dict(ln.split('=', 1) for ln in done.stdout.splitlines())
 
 
 @pytest.mark.parametrize('name', ['tiny', 'small'])
 def test_a_home_footprint_writes_its_whole_table_into_the_env(name: str) -> None:
-    lines = _env_lines(name, 12)
+    lines = _env_lines(name, 12206)
     assert lines['OP_FOOTPRINT'] == name
     for key in fp.TABLE:
         cell = fp.value(name, key)
@@ -120,21 +120,21 @@ def test_a_home_footprint_writes_its_whole_table_into_the_env(name: str) -> None
 
 
 def test_the_env_lines_carry_the_preload_list_of_the_card() -> None:
-    assert _env_lines('tiny', 4)['OP_MODEL_PRELOAD'] == 'yolo26_small_trt,pe_image_encoder'
-    assert 'paddleocr_det_trt_uint8' in _env_lines('small', 12)['OP_MODEL_PRELOAD']
-    assert 'paddleocr_det_trt_uint8' not in _env_lines('small', 8)['OP_MODEL_PRELOAD']
+    assert _env_lines('tiny', 4000)['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
+    assert _env_lines('standard', 8000)['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
+    assert 'OP_MODEL_PRELOAD' not in _env_lines('small', 12206), 'the compose list, the ingest set'
 
 
 def test_standard_writes_only_its_name_because_the_host_sizing_and_compose_defaults_are_its_table() -> (
     None
 ):
-    assert _env_lines('standard', 24) == {'OP_FOOTPRINT': 'standard'}
-    assert _env_lines('standard', 24, 'scale') == {'OP_FOOTPRINT': 'standard'}
+    assert _env_lines('standard', 24000) == {'OP_FOOTPRINT': 'standard'}
+    assert _env_lines('standard', 24000, 'scale') == {'OP_FOOTPRINT': 'standard'}
 
 
 def test_standard_on_home_writes_its_home_cells_and_nothing_else() -> None:
     """A home install on a standard host is not sized as tiny (plan 07 section 5)."""
-    lines = _env_lines('standard', 24, 'home')
+    lines = _env_lines('standard', 24000, 'home')
     assert lines == {
         'OP_FOOTPRINT': 'standard',
         **{
@@ -148,8 +148,8 @@ def test_standard_on_home_writes_its_home_cells_and_nothing_else() -> None:
 
 @pytest.mark.parametrize('name', ['tiny', 'small'])
 def test_a_scale_layout_writes_no_home_cell_and_is_refused_below_standard(name: str) -> None:
-    assert _foot(f'footprint_env_lines {name} 12 scale').returncode != 0
-    assert not [k for k in _env_lines('standard', 24, 'scale') if k.startswith('OP_HOME_')]
+    assert _foot(f'footprint_env_lines {name} 12206 scale').returncode != 0
+    assert not [k for k in _env_lines('standard', 24000, 'scale') if k.startswith('OP_HOME_')]
 
 
 def test_every_table_key_is_written_or_listed_as_not_written() -> None:

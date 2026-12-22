@@ -150,12 +150,8 @@ def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
 def on_demand_model_names(required: list[str]) -> list[str]:
     """The required models that only have to be loadable: the ones the start list (``OP_MODEL_PRELOAD``)
     leaves out. The engine loads the start list, every other model loads on its first call and may be
-    unloaded again, so it need not be READY for the stack to be ready. When the start list is not set
-    (the engine then loads the stock list, which holds every default required model), every required
-    model must be READY."""
+    unloaded again, so it need not be READY for the stack to be ready."""
     preload = model_residency.preloaded_models()
-    if preload is None:
-        return []
     return [n for n in required if n not in preload]
 
 

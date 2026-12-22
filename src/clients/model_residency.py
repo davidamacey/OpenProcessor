@@ -29,6 +29,10 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.env import env_int, env_str
+from src.config.faces import faces_enabled
+from src.config.footprint import SMALL_MIN_FREE_MIB
+from src.config.settings import TritonModelConfig
+from src.domain import model_sets
 from src.domain.frame_engine_wire import MODEL_NAME as ENGINE_MODEL
 
 
@@ -94,11 +98,19 @@ def idle_unload_s() -> int:
     return env_int('OP_MODEL_IDLE_UNLOAD_S', DEFAULT_IDLE_UNLOAD_S, minimum=0)
 
 
-def preloaded_models() -> frozenset[str] | None:
-    """The models of ``OP_MODEL_PRELOAD``, or ``None`` when it is unset (the compose default, every
-    model of the stock list, applies and the API cannot tell which models were left out)."""
+def preloaded_models() -> frozenset[str]:
+    """The start list: the models of ``OP_MODEL_PRELOAD``. Unset or blank, the engine loads the compose default, which
+    is the start list of the active encoder on a card with room (``model_sets.start_list``)."""
     names = [n.strip() for n in env_str('OP_MODEL_PRELOAD').split(',') if n.strip()]
-    return frozenset(names) if names else None
+    if names:
+        return frozenset(names)
+    return frozenset(
+        model_sets.start_list(
+            encoder=TritonModelConfig.CORE_ENCODER,
+            faces=faces_enabled(),
+            free_mib=SMALL_MIN_FREE_MIB,
+        )
+    )
 
 
 def ensure_loaded_sync(

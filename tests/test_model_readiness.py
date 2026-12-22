@@ -198,14 +198,15 @@ def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
 
 @pytest.mark.usefixtures('_split_env')
 @pytest.mark.parametrize('preload', ['', None])
-def test_nothing_is_only_loadable_while_the_start_list_is_unknown(
+def test_an_unset_start_list_leaves_out_what_the_stock_list_of_a_large_card_leaves_out(
     monkeypatch: pytest.MonkeyPatch, preload: str | None
 ) -> None:
     if preload is None:
         monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
     else:
         monkeypatch.setenv('OP_MODEL_PRELOAD', preload)
-    assert mr.on_demand_model_names(mr.required_model_names()) == []
+    required = ['yolo26_small_trt', 'pe_image_encoder', 'pe_crop_encoder']
+    assert mr.on_demand_model_names(required) == ['pe_crop_encoder']
 
 
 def test_a_model_with_no_version_on_disk_is_not_loadable() -> None:

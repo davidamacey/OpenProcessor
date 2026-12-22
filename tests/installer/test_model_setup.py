@@ -522,33 +522,34 @@ def test_the_fp32_face_pair_is_never_installed_loaded_or_required(bash) -> None:
     assert not FP32_FACE_MODELS & set(default_model_preload())
 
 
-def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(bash) -> None:
-    """A model the installer installs but the engine does not preload is not loaded after the
-    next restart; one it requires then keeps /health red. An opt-in model (the pose model and the previous default
-    detector, loaded on first use) is the exception, and is never required."""
-    preload = set(default_model_preload())
+def test_every_model_of_the_start_list_is_installed_and_no_opt_in_model_is_required(bash) -> None:
+    """The engine refuses to start with a start-list model the install never put in the repository. Every other
+    installed model loads on its first call; an opt-in model (the pose model and the previous default detector) is
+    never required."""
     tiers = 'core curation'
     opt_in = set(bash(_source('model_setup_opt_in_models')).stdout.split())
     assert opt_in == {'yolo26_small_pose', 'yolov11_small_trt_end2end'}
-    loaded = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split()) - opt_in
+    installed = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
     required = set(
         bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
     )
-    assert loaded <= preload, sorted(loaded - preload)
-    assert required <= preload, sorted(required - preload)
+    assert set(default_model_preload()) <= installed, sorted(
+        set(default_model_preload()) - installed
+    )
+    assert required <= installed, sorted(required - installed)
     assert not opt_in & required
 
 
 def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(bash) -> None:
     """Owner, 5 Dec 2026 (plate plan, "Owner answers"): the plate reader ships in the default install and reads
-    beside PP-OCR. Without it PP-OCR reads alone, so like the detector and OCR it never holds /health red, and
-    the engine preloads it so a restart keeps it (the standard footprint's preload is the compose default)."""
+    beside PP-OCR. Without it PP-OCR reads alone, so like the detector and OCR it never holds /health red. It is
+    an add-on outside the start list and loads on its first call."""
     groups = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
     assert 'plate_reader' in groups
     assert bash(_source('model_setup_group_models plate_reader')).stdout.split() == ['plate_reader']
     required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
     assert 'plate_reader' not in required
-    assert 'plate_reader' in default_model_preload()
+    assert 'plate_reader' not in default_model_preload()
 
 
 def test_classify_failure_a_step_killed_with_137_is_out_of_memory(tmp_path: Path, bash) -> None:

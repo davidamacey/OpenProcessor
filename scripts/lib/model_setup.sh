@@ -249,9 +249,9 @@ _ms_install_weights() { _ms_export python /app/export/install_weights.py --model
 
 # _ms_engines_needed: the engines of every model the install has put in the repository (`op-frame-engine engines
 # needed --all`, the one source of truth for models, shapes and batch sizes), one JSON request line each, on stdout.
-# `--all` and not the start list: the start list leaves out the encoder family the install does not serve by default
-# (compose_inactive_encoder_models), and that family needs its engines for the switch to it; the engine leaves out a
-# model whose weights are not installed (the repository holds its config only).
+# `--all` and not the start list: the start list is the library ingest set alone (model_start_list), and every other
+# installed model needs its engines for its first use; the engine leaves out a model whose weights are not installed
+# (the repository holds its config only).
 _ms_engines_needed() { dc run --rm --no-deps -T frame-engine engines needed --all --model-dir /models; }
 
 # _ms_engines_build_from FILE: build the engines FILE lists (request lines of `engines needed`) on the engine's card;

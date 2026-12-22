@@ -96,9 +96,6 @@ async def tick() -> dict[str, Any]:
     if idle_s == 0 and not sequencer:
         return {'skipped': 'idle unload is off'}
     preloaded = model_residency.preloaded_models()
-    if preloaded is None:
-        logger.warning('model_idle_unload_refused', reason='OP_MODEL_PRELOAD is not set')
-        return {'skipped': 'OP_MODEL_PRELOAD is not set, so the resident models are not known'}
     triton = _Triton()
     result: dict[str, Any] = {}
     if sequencer:

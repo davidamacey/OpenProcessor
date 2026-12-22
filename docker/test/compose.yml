@@ -286,8 +286,8 @@ services:
       OP_FRAME_ENGINE_EXECUTOR: rust
       # The product's stock start list (docker-compose.yml's default of OP_MODEL_PRELOAD): the
       # engine loads only what this names, and the API's /ready (the front's healthcheck) is 503
-      # until every model it requires is READY, so without it the stack never passes `up --wait`.
-      OP_FRAME_ENGINE_PRELOAD: yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,plate_detector,plate_reader
+      # until every required model of the list is READY; a required model outside it only has to be loadable.
+      OP_FRAME_ENGINE_PRELOAD: yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder
       OP_FRAME_ENGINE_LANDING_ROOT: /verify-data/store/landing
       OP_FRAME_ENGINE_SOURCE_ROOT: /data/keys
       OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}

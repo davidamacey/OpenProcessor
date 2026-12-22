@@ -20,6 +20,7 @@ from src.config.faces import (
     FRAME_ENGINE_FACE_LANDMARKER,
     FRAME_ENGINE_FACE_RECOGNISER,
 )
+from src.config.footprint import SMALL_MIN_FREE_MIB
 from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, TritonModelConfig
 from src.domain.processing_choice import STAGE_REQUIRES, STAGE_REQUIRES_ANY
@@ -34,6 +35,19 @@ if TYPE_CHECKING:
 ModelSet = Literal['library_ingest', 'box_vectors', 'plates', 'poses', 'other_family', 'detectors']
 ModelKind = Literal['built_in', 'add_on', 'uploaded']
 EncoderFamily = Literal['pe', 'mobileclip']
+
+_TEXT_TOWERS: Final[dict[EncoderFamily, str]] = {
+    'pe': TritonModelConfig.PE_TEXT_MODEL,
+    'mobileclip': TritonModelConfig.CLIP_TEXT_MODEL,
+}
+_FACE_MODELS: Final = frozenset(
+    {
+        FRAME_ENGINE_FACE_DETECTOR,
+        FRAME_ENGINE_FACE_RECOGNISER,
+        FRAME_ENGINE_FACE_LANDMARKER,
+        FRAME_ENGINE_FACE_BLENDSHAPES,
+    }
+)
 
 #: The sets a stage never names: the other embedding family is chosen by a library or space, a detector by a profile.
 _CHOSEN_BY_NAME: Final[frozenset[ModelSet]] = frozenset({'other_family', 'detectors'})
@@ -170,6 +184,19 @@ def entry_of(name: str, *, encoder: EncoderFamily) -> ModelEntry:
             return entry
     return ModelEntry(
         name, 'detectors', 'An object detector you added.', ('detect',), kind='uploaded'
+    )
+
+
+def start_list(*, encoder: EncoderFamily, faces: bool, free_mib: int) -> tuple[str, ...]:
+    """The models an engine loads at start on a card with ``free_mib`` MiB free: the library ingest set (without the
+    face models when faces are off), or the active text tower alone on a smaller card, so a search by words answers at
+    once. Twin of ``model_start_list`` (scripts/lib/model_groups.sh)."""
+    if free_mib < SMALL_MIN_FREE_MIB:
+        return (_TEXT_TOWERS[encoder],)
+    return tuple(
+        e.name
+        for e in catalogue(encoder)
+        if e.model_set == 'library_ingest' and (faces or e.name not in _FACE_MODELS)
     )
 
 
