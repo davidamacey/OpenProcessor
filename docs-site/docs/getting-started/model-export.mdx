@@ -60,10 +60,11 @@ model below loads on the first call that needs it; see [Ingest load profile](../
 | `mobileclip` | `./openprocessor models install --only mobileclip` | MobileCLIP's image and text encoders (Apple's research license, see `ATTRIBUTION.md`). A core install installs them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE. Until their weights pair is published the group reports `unavailable` (exit code 3) |
 | `ocr` | `./openprocessor models install --only ocr` | The verified PP-OCRv6 detector and recognizer pairs |
 
-Nothing is built at install: each model's verified weights are copied into `models/<name>/1/` and the frame
-engine loads its preload list at start. `make models-list` shows what exists and what the engine has loaded.
+Each model's verified weights are copied into `models/<name>/1/`, then the [TensorRT engines](#tensorrt-engines)
+are built for the install's card (none with `--executor rust`); the frame engine loads its start list when it starts. `make models-list` shows what exists and what the engine has loaded.
 
-A model install is a download and a hash check, so the whole set takes minutes; time it on your link.
+A model install is a download and a hash check, followed by the engine build, which takes the longer part; how long depends
+on your link and card.
 
 ## TensorRT engines
 

@@ -145,8 +145,8 @@ engine, and the VLM only when its tier is on); these are planned figures, not me
 names the library encoder and its license. The `OFF` line names what the plan leaves out and why, for example
 `OFF  curation (tier off), segmenter (tier off), vlm (tier off), trainer (tier off)`.
 The profile follows the free memory of the frame engine's card (`full` at 40 GB or more free, `standard` at 16 GB,
-`small` at 12 GB, else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
-12 GB free gets `minimal`: the detector, the face models and OCR, with the library encoder you choose
+`small` at 11 GiB (11,264 MiB), else `minimal`; [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx)). A card under
+11 GiB free gets `minimal`: the detector, the face models and OCR, with the library encoder you choose
 (below). OCR is installed on every profile. PE-Core is installed with the `curation` tier or when it is the
 library encoder; plate text needs the `curation` tier.
 
@@ -611,11 +611,11 @@ log names the variable. Fix `.env`, then `./openprocessor restart api`.
 ### Footprint: tiny, small or standard
 
 The footprint is the host-wide size of the install: how many containers run, how much memory the database,
-the queue and the API may take, and which models the frame engine keeps loaded. It is `OP_FOOTPRINT` in `.env`.
+the queue and the API may take, and whether the frame engine unloads idle models. It is `OP_FOOTPRINT` in `.env`.
 
 | Footprint | For | Needs at least | Layout |
 |---|---|---|---|
-| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout; models loaded on demand, staged ingest |
+| `tiny` | a laptop or a small homelab | 7 GiB of RAM for Docker, 3.2 GiB free VRAM on the frame engine's card | home layout; idle models unloaded after 300 s, staged ingest |
 | `small` | a homelab or a small cloud box | 14 GiB of RAM, 7 GiB free VRAM | home layout |
 | `standard` | a workstation or a large cloud box | 28 GiB of RAM, an 8 GiB card | the home or the scale layout (see [Layouts](#layouts-home-and-scale)) |
 
@@ -629,8 +629,9 @@ acceptance of Apple's license, as on any install. A re-run or an upgrade keeps t
 made before footprints existed stays `standard`. A `tiny` or `small` footprint cannot be combined with the Docker-socket GPU
 arbiter (`OP_GPU_ARBITER_CONTAINERS`): the installer refuses it with exit 4.
 
-The footprint's values (worker counts, PostgreSQL and Valkey memory, model preload list) are written into
-`.env`; one you edited yourself is kept. `./openprocessor footprint` shows the footprint, its layout and the
+The footprint's values (worker counts, PostgreSQL and Valkey memory, the idle unload time and, on a card with less
+than 11 GiB free, a start list of the text encoder alone) are written by the installer to `.install/managed.env`; a
+value you set in `.env` wins. `./openprocessor footprint` shows the footprint, its layout and the
 values in force, and `./openprocessor footprint set tiny|small|standard|auto` re-runs the installer with it,
 rewrites the values and restarts the services; it is refused while a training, probe or bake-off run holds the GPUs. In a checkout, `./scripts/setup.sh --footprint=tiny|small|standard`
 writes the same values into a new `.env`. The numbers are proposals until the measurement wave replaces them
@@ -782,7 +783,7 @@ Two groups serve plate reading (see [`docs/OCR.md`](docs/OCR.md)):
   every other model and checked against its source on two public photos. Until then the group is reported
   `unavailable` and nothing fails. Intended use: reading plates in your own photos, not surveillance and not
   owner lookup.
-- `plate_text`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
+- `plate_reader`: the plate reader (the line reader of fast-plate-ocr, code MIT, weights license not stated by
   the publisher, see [ATTRIBUTION.md](ATTRIBUTION.md)); it reads each plate cut next to PP-OCR, and a reading
   both agree on is marked confident. Part of the default install; without it PP-OCR reads alone and the screens
   say so.

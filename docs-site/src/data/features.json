@@ -7,7 +7,7 @@
   {
     "title": "Your detector, your classes",
     "icon": "box",
-    "desc": "Start from the built-in detector or add your own YOLO model (.pt or .onnx) from the Models page. Its answers arrive as machine labels; import YOLO or COCO datasets and let a vision-language model suggest labels if you turn one on."
+    "desc": "Start from the built-in detector or add your own YOLO model (.pt or .onnx) on the Add a detector page (Settings, Administration). Its answers arrive as machine labels; import YOLO or COCO datasets and let a vision-language model suggest labels if you turn one on."
   },
   {
     "title": "Train and promote",

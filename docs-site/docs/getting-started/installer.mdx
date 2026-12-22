@@ -84,7 +84,7 @@ self-hosted photo app. The **projects** side (label your own classes, train a mo
 Widening starts only the new containers and models; nothing is ingested again. Add `--dry-run` to see the GPU
 plan first: each `MEM` line is the planned card memory of one service, and the `OFF` line names what the plan
 leaves out (for example `curation (tier off), vlm (tier off)`); the `ENC` line names the library encoder. A card
-under 12 GB free gets the `minimal` profile: the detector, the face models and OCR (OCR is on every profile),
+under 11 GiB free gets the `minimal` profile: the detector, the face models and OCR (OCR is on every profile),
 and the library encoder you choose with `--encoder pe|mobileclip|both` (PE-Core where it fits, else
 MobileCLIP2-S2, whose weights are under Apple's research license: the option is your acceptance of it).
 With `--encoder both` both are built and `--serve pe|mobileclip` chooses which one serves; changing the

@@ -24,8 +24,8 @@ even `tiny` does not fit.
 
 | Footprint | RAM for Docker | Free VRAM | GPU profile | Layout |
 |---|---|---|---|---|
-| `tiny` | 7 GiB | 3.2 GiB | `micro` | home layout, models loaded on demand, staged ingest |
-| `small` | 14 GiB | 7 GiB | `minimal` (8 to 11 GB free), `small` (12 GB or more) | home layout, models loaded on demand |
+| `tiny` | 7 GiB | 3.2 GiB | `micro` | home layout, idle models unloaded after 300 s, staged ingest |
+| `small` | 14 GiB | 7 GiB | `minimal` (8 to 11 GiB free), `small` (11 GiB or more) | home layout, idle models unloaded after 300 s |
 | `standard` | 28 GiB | 8 GiB | by the free VRAM, below | home or scale ([layouts](./homelab.mdx)) |
 
 A bigger card does not raise the profile of `tiny` or `small`: the RAM is the limit. `./openprocessor footprint`
@@ -46,8 +46,8 @@ line; PE-Core is installed with the `curation` tier or as the library encoder. W
 | Profile | Free VRAM | Example GPUs | Instances per model | Max batch | Frame engine sizes written to `.env` |
 |---|---|---|---|---|---|
 | `micro` | 4-6 GB (the `tiny` footprint) | RTX 3050 Ti 4 GB, RTX 2060 6 GB | 1 | 4 | smallest |
-| `minimal` | under 12 GB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | smallest |
-| `small` | 12-15 GB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | smallest |
+| `minimal` | under 11 GiB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | smallest |
+| `small` | 11-16 GiB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | smallest |
 | `standard` | 16-39 GB | RTX 4080, RTX 4090, 32 GB cards | 2 | 32 | smallest |
 | `library` | 16 GB+, no `curation` tier | RTX 4090, A6000 | 1 | 16 | library: 512 MiB region, 1,536 MiB pool, 8 lanes and workers |
 | `full` | 40 GB+ | A6000, A100 | 4 | 64 | working |
@@ -74,18 +74,15 @@ peak rounded up to the next 128 MiB; a budget is never raised to make a run pass
 | `library` | 5,120 |
 | `full` | 10,240 |
 
-The targets for a `library` install (not yet measured): with the lean photo-library preset and PE-Core its peak stays
-within 5,120 MiB and, 360 seconds after the last photo, falls to about 2 GiB (the context, the color table and the text
-tower stay; everything else unloads). The default preset adds the detector, crop encoder and plate models and needs about
-6.5 GiB at its peak. With MobileCLIP2-S2 the lean preset needs about 3.3 GiB.
+**What loads at start.** Every install starts the frame engine with the library ingest set on a card with 11 GiB
+(11,264 MiB) or more free, and with the text encoder alone on a smaller card, so a search by words answers at once. The
+tiers do not change that list. Every other model loads when something first needs it, and on a full card the least
+recently used idle model is unloaded to make room. The `tiny` and `small` footprints also set
+`OP_MODEL_IDLE_UNLOAD_S=300`, so a model outside the start list is unloaded after 300 idle seconds; `standard` leaves
+the timer off (0). A value you set yourself in `.env` wins on a later run. The sets and their models are on
+[Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx).
 
-**Residency of a library install.** Without the `curation` tier the installer writes `OP_MODEL_ON_DEMAND=true` and
-`OP_MODEL_IDLE_UNLOAD_S=300` whatever the footprint, and the preload list derived at start is the text tower of the
-library encoder alone (`pe_text_encoder`, or `mobileclip2_s2_text_encoder` with `--encoder mobileclip`), so a search
-answers at once. Every other model loads when a stage needs it and unloads after 300 idle seconds
-([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). A value you set yourself in `.env`
-stays on a later run, and an install that sets `OP_MODEL_ON_DEMAND=false` keeps the full derived list, because a model
-that is neither preloaded nor loadable on demand is refused on its first call.
+The budget of the `library` profile is a target for a photo library alone and is not yet measured.
 
 `micro` is the GPU profile of the `tiny` footprint: it builds every engine with a 1 GB workspace and a max batch of
 4, keeps one instance of each model and the engine's smallest sizes. Its peak on a card held to 3.2 GiB free is
@@ -153,8 +150,8 @@ A photo tagged with a wide-gamut color profile (Display P3, Adobe RGB) is conver
 the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
 pool and outside the frame budget). The idle engine holds none.
-**Measured on an RTX A6000 with the Triton model server of 0.7.0 (0.8.0 serves every model inside the frame engine, so these figures are history, not the 0.8.0 plan), 36.5 GB were held with the default load list, not 17.4 GB**; set
-`OP_MODEL_PRELOAD` to the models ingest calls (and `OP_MODEL_ON_DEMAND=true`) to preload only those and free 27.7 GB
+**Measured on an RTX A6000 with the Triton model server of 0.7.0 (0.8.0 serves every model inside the frame engine, so these figures are history, not the 0.8.0 plan), 36.5 GB were held with that release's default load list, not 17.4 GB.**
+0.8.0 starts with the library ingest set and loads every other model on first use
 ([Ingest load profile and GPU memory](../operations/ingest-load-profile.mdx)). You can still set `GPU_PROFILE=full` by hand; `./openprocessor gpu plan`
 warns when the card cannot hold it.
 
@@ -211,8 +208,8 @@ What a profile changes, and what it does not:
 - **It writes `GPU_PROFILE` and the frame engine's sizes to `.env`**: the installer and
   `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup,.
 - **It does not change the model list.** The preload list is the default of `OP_MODEL_PRELOAD` in
-  `docker-compose.yml`; setting `OP_MODEL_PRELOAD` in `.env` replaces it, see above. `scripts/setup.sh --profile=minimal` prepares the
-  essential models only, with no OCR.
+  `docker-compose.yml`; setting `OP_MODEL_PRELOAD` in `.env` replaces it, see above. `scripts/setup.sh --profile=minimal` installs the same
+  model groups as the other profiles, OCR included.
 - **It does not set the API worker count or `shm_size`.** The API runs 32 uvicorn workers and
   every service has `shm_size: 8g` in `docker-compose.yml`, whatever the profile says. To
   change either, put the change in `docker-compose.local.yml`, which `./openprocessor` and
@@ -261,7 +258,8 @@ doesn't need faces can unload those models entirely.
 
 ## 12 GB cards
 
-The `small` profile is the installer's choice for a frame engine card with 12 to 15 GB free. It runs
+The `small` profile is the installer's choice for a frame engine card with 11 to 16 GiB free, so a 12 GB card that
+also drives a display gets it. It runs
 every model with one instance each and writes the engine's smaller sizes. A segmenter (about 2 GB) or the local VLM
 does not fit next to the frame engine on a 12 GB card; the installer's plan leaves them out or warns.
 The peak VRAM of the small profile on a 12 GB card has not been measured yet; the acceptance run for #42 records it in `docs/PERFORMANCE.md`.
