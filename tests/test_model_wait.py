@@ -32,7 +32,7 @@ def _loading(name: str = 'pe_image_encoder', state: str = 'LOADING', reason: str
 
 READY = ModelsState(7)
 LOADING = ModelsState(7, (_loading(), _loading('pe_crop_encoder')))
-MISSING = ModelsState(7, (_loading('yolo', 'MISSING', 'not in the Triton repository'),))
+MISSING = ModelsState(7, (_loading('yolo', 'MISSING', 'not in the model repository'),))
 
 
 class Reporter:
@@ -139,7 +139,7 @@ async def test_a_missing_model_fails_at_once_with_its_name_and_reason() -> None:
     with pytest.raises(ModelsNotLoadableError) as failed:
         await run(work, States(MISSING), reporter, clock)
     assert failed.value.code == 'model_unavailable'
-    assert 'yolo (MISSING): not in the Triton repository' in str(failed.value)
+    assert 'yolo (MISSING): not in the model repository' in str(failed.value)
     # the same words the CLI's wait ends with (scripts/lib/api_ready.sh)
     assert str(failed.value).endswith('. Repair them with ./openprocessor models repair')
     assert (work.calls, clock.slept) == (1, [])
@@ -258,7 +258,7 @@ async def test_the_state_comes_from_the_repository_index(monkeypatch: pytest.Mon
 @pytest.mark.asyncio
 async def test_an_unreachable_index_is_not_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_wait, 'required_model_names', lambda: ['a'])
-    down = _Index(None, UpstreamError('triton', 'triton_unavailable'))
+    down = _Index(None, UpstreamError('frame_engine', 'engine_unavailable'))
     monkeypatch.setattr(model_wait, 'ModelControlService', lambda: down)
     state = await read_models_state()
     assert not state.all_ready
@@ -337,7 +337,7 @@ async def test_an_unloaded_on_demand_model_is_loaded_not_waited_for() -> None:
 
 @pytest.mark.asyncio
 async def test_a_load_that_fails_fails_the_job_it_is_not_swallowed() -> None:
-    loader = Loader(error=UpstreamError('triton', 'triton_unavailable'))
+    loader = Loader(error=UpstreamError('frame_engine', 'engine_unavailable'))
     with pytest.raises(UpstreamError):
         await run(Work(failures=1), States(UNLOADED), Reporter(), Clock(), load=loader)
 

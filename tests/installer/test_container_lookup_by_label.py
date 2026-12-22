@@ -63,6 +63,6 @@ def test_no_shell_helper_builds_a_container_name() -> None:
     offenders = [
         str(path.relative_to(REPO_ROOT))
         for path in [*(REPO_ROOT / 'scripts' / 'lib').glob('*.sh'), REPO_ROOT / 'openprocessor']
-        if '-triton"' in path.read_text() or '}-api"' in path.read_text()
+        if '-frame engine"' in path.read_text() or '}-api"' in path.read_text()
     ]
     assert not offenders, offenders

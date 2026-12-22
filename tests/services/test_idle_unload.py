@@ -1,4 +1,4 @@
-"""Idle unload (``OP_MODEL_IDLE_UNLOAD_S``): which models a pass unloads, with a fake Triton.
+"""Idle unload (``OP_MODEL_IDLE_UNLOAD_S``): which models a pass unloads, with a fake frame engine.
 
 Rules under test: every READY model of the repository may be unloaded, a promoted project model too, except a
 preloaded or protected one and the engine's own; a model that was never called is kept until the limit has passed
@@ -29,7 +29,7 @@ OCR = 'paddleocr_rec_trt_uint8'
 PROMOTED = 'cropwright_vehicles_v3'
 
 
-class FakeTriton:
+class FakeModelServer:
     def __init__(self, ready: set[str], uses: dict[str, ModelUse] | None = None) -> None:
         self.ready = set(ready)
         self.uses = uses or {}
@@ -63,20 +63,24 @@ class Store:
 
 
 async def _pass(
-    triton: FakeTriton, store: Store, *, preloaded: set[str] | None = None, now: float = NOW
+    frame_engine: FakeModelServer,
+    store: Store,
+    *,
+    preloaded: set[str] | None = None,
+    now: float = NOW,
 ):
-    return await run_pass(triton, store, preloaded=preloaded or set(), idle_s=IDLE_S, now=now)
+    return await run_pass(frame_engine, store, preloaded=preloaded or set(), idle_s=IDLE_S, now=now)
 
 
 @pytest.mark.asyncio
 async def test_a_model_idle_past_the_limit_since_its_last_call_is_unloaded() -> None:
     last_call_ms = int((NOW - IDLE_S - 1) * 1000)
-    triton = FakeTriton({FACES}, {FACES: ModelUse(7, last_call_ms)})
+    frame_engine = FakeModelServer({FACES}, {FACES: ModelUse(7, last_call_ms)})
     store = Store({FACES: Marker(NOW - 10_000, 7)})
 
-    report = await _pass(triton, store)
+    report = await _pass(frame_engine, store)
 
-    assert triton.unloaded == [FACES]
+    assert frame_engine.unloaded == [FACES]
     assert report.unloaded == [FACES]
     assert FACES not in store.markers
 
@@ -84,22 +88,22 @@ async def test_a_model_idle_past_the_limit_since_its_last_call_is_unloaded() -> 
 @pytest.mark.asyncio
 async def test_a_model_called_inside_the_limit_is_kept() -> None:
     last_call_ms = int((NOW - 10) * 1000)
-    triton = FakeTriton({FACES}, {FACES: ModelUse(7, last_call_ms)})
+    frame_engine = FakeModelServer({FACES}, {FACES: ModelUse(7, last_call_ms)})
     store = Store({FACES: Marker(NOW - 10_000, 7)})
 
-    await _pass(triton, store)
+    await _pass(frame_engine, store)
 
-    assert triton.unloaded == []
+    assert frame_engine.unloaded == []
 
 
 @pytest.mark.asyncio
 async def test_a_preloaded_model_is_never_unloaded() -> None:
-    triton = FakeTriton({DETECTOR, FACES})
+    frame_engine = FakeModelServer({DETECTOR, FACES})
     store = Store({DETECTOR: Marker(NOW - 10_000, 0), FACES: Marker(NOW - 10_000, 0)})
 
-    await _pass(triton, store, preloaded={DETECTOR})
+    await _pass(frame_engine, store, preloaded={DETECTOR})
 
-    assert triton.unloaded == [FACES]
+    assert frame_engine.unloaded == [FACES]
     assert DETECTOR not in store.markers
 
 
@@ -107,18 +111,18 @@ async def test_a_preloaded_model_is_never_unloaded() -> None:
 async def test_a_model_never_used_is_kept_until_the_limit_has_passed_since_it_was_first_seen() -> (
     None
 ):
-    triton = FakeTriton({OCR})
+    frame_engine = FakeModelServer({OCR})
     store = Store()
 
-    await _pass(triton, store, now=NOW)
+    await _pass(frame_engine, store, now=NOW)
     assert store.markers[OCR] == Marker(NOW, 0)
-    assert triton.unloaded == []
+    assert frame_engine.unloaded == []
 
-    await _pass(triton, store, now=NOW + IDLE_S - 1)
-    assert triton.unloaded == []
+    await _pass(frame_engine, store, now=NOW + IDLE_S - 1)
+    assert frame_engine.unloaded == []
 
-    await _pass(triton, store, now=NOW + IDLE_S)
-    assert triton.unloaded == [OCR]
+    await _pass(frame_engine, store, now=NOW + IDLE_S)
+    assert frame_engine.unloaded == [OCR]
     assert store.markers == {}
 
 
@@ -126,12 +130,12 @@ async def test_a_model_never_used_is_kept_until_the_limit_has_passed_since_it_wa
 async def test_a_model_that_served_a_call_since_the_last_pass_is_kept() -> None:
     """The quiet check: the count moved, whatever the clocks say."""
     old_call_ms = int((NOW - 10_000) * 1000)
-    triton = FakeTriton({FACES}, {FACES: ModelUse(9, old_call_ms)})
+    frame_engine = FakeModelServer({FACES}, {FACES: ModelUse(9, old_call_ms)})
     store = Store({FACES: Marker(NOW - 10_000, 7)})
 
-    await _pass(triton, store)
+    await _pass(frame_engine, store)
 
-    assert triton.unloaded == []
+    assert frame_engine.unloaded == []
     assert store.markers[FACES] == Marker(NOW - 10_000, 9)
 
 
@@ -139,63 +143,63 @@ async def test_a_model_that_served_a_call_since_the_last_pass_is_kept() -> None:
 async def test_a_model_that_is_no_longer_ready_loses_its_marker_and_starts_over_when_loaded_again() -> (
     None
 ):
-    triton = FakeTriton(set())
+    frame_engine = FakeModelServer(set())
     store = Store({OCR: Marker(NOW - 10_000, 0)})
 
-    await _pass(triton, store)
+    await _pass(frame_engine, store)
     assert store.markers == {}
 
-    triton.ready.add(OCR)
-    await _pass(triton, store)
-    assert triton.unloaded == []
+    frame_engine.ready.add(OCR)
+    await _pass(frame_engine, store)
+    assert frame_engine.unloaded == []
     assert store.markers[OCR] == Marker(NOW, 0)
 
 
 @pytest.mark.asyncio
 async def test_the_marker_is_written_only_when_an_entry_is_new_removed_or_changed() -> None:
-    triton = FakeTriton({OCR})
+    frame_engine = FakeModelServer({OCR})
     store = Store()
 
-    await _pass(triton, store, now=NOW)
-    await _pass(triton, store, now=NOW + 60)
-    await _pass(triton, store, now=NOW + 120)
+    await _pass(frame_engine, store, now=NOW)
+    await _pass(frame_engine, store, now=NOW + 60)
+    await _pass(frame_engine, store, now=NOW + 120)
 
     assert store.writes == 1
 
 
 @pytest.mark.asyncio
 async def test_an_unload_that_fails_surfaces_after_the_other_models_were_done() -> None:
-    triton = FakeTriton({OCR, FACES})
-    triton.refuse[FACES] = 'Unload failed: model is in use'
+    frame_engine = FakeModelServer({OCR, FACES})
+    frame_engine.refuse[FACES] = 'Unload failed: model is in use'
     store = Store({OCR: Marker(NOW - 10_000, 0), FACES: Marker(NOW - 10_000, 0)})
 
     with pytest.raises(IdleUnloadError, match='model is in use') as caught:
-        await _pass(triton, store)
+        await _pass(frame_engine, store)
 
     assert list(caught.value.failures) == [FACES]
-    assert triton.unloaded == [OCR]
+    assert frame_engine.unloaded == [OCR]
     assert FACES in store.markers
     assert OCR not in store.markers
 
 
 @pytest.mark.asyncio
 async def test_a_promoted_model_that_is_idle_is_unloaded_like_any_other() -> None:
-    triton = FakeTriton({PROMOTED})
+    frame_engine = FakeModelServer({PROMOTED})
     store = Store({PROMOTED: Marker(NOW - 10_000, 0)})
 
-    await _pass(triton, store)
+    await _pass(frame_engine, store)
 
-    assert triton.unloaded == [PROMOTED]
+    assert frame_engine.unloaded == [PROMOTED]
 
 
 @pytest.mark.asyncio
 async def test_the_engines_own_model_is_never_asked_about() -> None:
-    triton = FakeTriton({ENGINE_MODEL})
+    frame_engine = FakeModelServer({ENGINE_MODEL})
     store = Store({ENGINE_MODEL: Marker(0, 0)})
 
-    await _pass(triton, store)
+    await _pass(frame_engine, store)
 
-    assert triton.unloaded == []
+    assert frame_engine.unloaded == []
     assert store.markers == {}
 
 

@@ -11,6 +11,7 @@ from src.schemas.curation.library_create import LibrarySettings, LibrarySettings
 from src.services.library import settings
 from src.services.system_capabilities import PlateTextStatus
 from tests._fake_args import fake_session
+from tests._server_settings_fake import serve_models_off
 
 
 def _patch(**fields: object) -> LibrarySettingsPatch:
@@ -122,6 +123,7 @@ async def test_the_settings_serve_whether_the_deployment_has_faces_on(
 
     monkeypatch.setattr(settings, 'home_inferred', no_home)
     monkeypatch.setattr(settings, '_plate_reading', served_reading)
+    serve_models_off(monkeypatch)
     wire = await settings._wire(
         fake_session(),
         uuid.uuid4(),

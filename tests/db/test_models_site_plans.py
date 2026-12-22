@@ -16,10 +16,10 @@ import psycopg
 import pytest
 from _plan_seed import analyse
 from _research_seed import make_project
-from _site_plan import capturing, check_captured, undone_session
+from _site_plan import assert_plan, capturing, check_captured, plan_of_call, undone_session
 from fixtures.seed_cache import Seed, seed_handle
 
-from src.db.repos import model_uploads, models
+from src.db.repos import model_uploads, model_usage, models
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
@@ -88,8 +88,8 @@ async def test_the_model_statements_read_their_indexes(world) -> None:
             _, promotion = await models.record_promotion(
                 session,
                 model=new,
-                triton_model_name='plan-model',
-                triton_version=1,
+                served_name='plan-model',
+                served_version=1,
                 class_remap=None,
                 job_id=None,
                 promoted_by='plan',
@@ -152,4 +152,66 @@ async def test_the_upload_statements_read_the_deployment_model_key(uploads) -> N
             await session.run_sync(lambda s: model_uploads.has_uploaded_version(s, 'up7'))
             recorder.step('the deployment model names', by_key)
             await session.run_sync(lambda s: model_uploads.deployment_model_names(s, limit=1000))
+            recorder.step('the uploaded models', by_key)
+            await session.run_sync(lambda s: model_uploads.uploaded_models(s, limit=201))
     check_captured(conn, recorder, project=None, large={'models'})
+
+
+LIBRARIES = 200
+DOCUMENTS = 100
+"""Each library holds many config documents and has one active per axis the statement reads."""
+
+
+def _seed_profiles(conn: psycopg.Connection) -> dict[str, Any]:
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        "INSERT INTO project_slugs (slug) SELECT 'mu-' || g FROM generate_series(1, %s) g",
+        (LIBRARIES,),
+    )
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
+        "mlflow_experiment, created_by) SELECT gen_random_uuid(), 'mu-' || g, 'mu-' || g, 'active', "
+        "'projects/mu-' || g, 'mu-' || g || '__', 'mu-' || g, 'test' FROM generate_series(1, %s) g",
+        (LIBRARIES,),
+    )
+    conn.execute(
+        'INSERT INTO config_documents (project_id, kind, name, current_revision, updated_by) '
+        "SELECT p.id, CASE WHEN n %% 2 = 0 THEN 'ingest_profile' ELSE 'region_profile' END, "
+        "'doc-' || n, 1, 'test' FROM projects p, generate_series(1, %s) n WHERE p.slug LIKE 'mu-%%'",
+        (DOCUMENTS,),
+    )
+    conn.execute(
+        'INSERT INTO config_revisions (config_id, revision, body, body_sha256, created_by) '
+        "SELECT d.id, 1, '{}', 'x', 'test' FROM config_documents d JOIN projects p ON p.id = d.project_id "
+        "WHERE p.slug LIKE 'mu-%'"
+    )
+    for axis, kind, name in (
+        ('ingest_profile', 'ingest_profile', 'doc-2'),
+        ('detection_profile', 'region_profile', 'doc-1'),
+    ):
+        conn.execute(
+            'INSERT INTO config_activations (project_id, axis, kind, config_id, revision, activated_by) '
+            "SELECT d.project_id, %s, d.kind, d.id, 1, 'test' FROM config_documents d "
+            "JOIN projects p ON p.id = d.project_id WHERE p.slug LIKE 'mu-%%' AND d.kind = %s "
+            'AND d.name = %s',
+            (axis, kind, name),
+        )
+    conn.execute('RESET session_replication_role')
+    analyse(conn, 'projects', 'config_documents', 'config_revisions', 'config_activations')
+    return {'libraries': LIBRARIES}
+
+
+PROFILE_SEED = Seed(_seed_profiles)
+
+
+async def test_who_uses_a_model_is_one_statement_that_never_scans_the_documents(pg: Any) -> None:
+    seed_handle(pg, PROFILE_SEED)
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        plan = plan_of_call(conn, lambda s: model_usage.model_users(s, limit_per_model=20))
+    assert_plan(
+        plan,
+        ('pk_config_revisions',),
+        never_scanned=('config_documents', 'config_revisions'),
+    )

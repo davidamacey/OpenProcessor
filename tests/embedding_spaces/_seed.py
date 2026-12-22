@@ -19,10 +19,10 @@ def shipped_engines() -> dict[str, dict[str, Any]]:
     """Ready-engine inventory that matches the shipped catalog (image contracts from the catalog)."""
     engines: dict[str, dict[str, Any]] = {}
     for entry in load_catalog():
-        if entry.triton_image_model:
-            engines[entry.triton_image_model] = entry.input_spec['image']
-        if entry.triton_text_model:
-            engines[entry.triton_text_model] = {}
+        if entry.image_model:
+            engines[entry.image_model] = entry.input_spec['image']
+        if entry.text_model:
+            engines[entry.text_model] = {}
     return engines
 
 

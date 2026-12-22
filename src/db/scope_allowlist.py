@@ -23,7 +23,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.embedding_spaces',  # the model catalog sync and the project lookup of the space resolver
     'src.services.models.suppression',  # the per-model suppression settings are deployment data
     'src.services.classes',  # slug to project id before a project-scoped class registry read
-    'src.services.training.model_registry',  # who owns, shares and serves a Triton model name crosses projects
+    'src.services.training.model_registry',  # who owns, shares and serves a served model name crosses projects
     'src.services.training.trainer_reachability',  # reads worker_capabilities and gpu_devices, which belong to no project
     'src.services.training.bakeoff_pins',  # retention pins what any project's queued bake-off still scores
     'src.services.config_store',  # resolves a slug to its id; deployment-wide endpoints and profiles
@@ -31,7 +31,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.models.detector_catalogue',  # the deployment-wide model rows (uploaded and built-in) belong to no project
     'scripts.db',  # migration runner and db verify
     'scripts.admin',  # admin command-line tools
-    'src.services.serving_router',  # which models each Triton server reports ready belongs to no project
+    'src.services.serving_router',  # which models each frame engine reports ready belongs to no project
     'src.services.system_capabilities',  # the serving inventory and the card belong to no project
     'src.services.curation.ops_metrics_refresh',  # the queue gauges read every active project's summaries in one statement
     'src.services.library.places*',  # loads geo_places, deployment reference data
@@ -53,6 +53,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.sharing.partners',  # the libraries shared whole with a person span libraries: read before any library is bound
     'src.services.server_settings*',  # the server settings are one deployment-wide row; a worker without a request reads it by itself
     'src.services.settings_import*',  # the upgrade imports moved values into that row
+    'src.services.models.model_catalog',  # models are deployment-wide: every project's active profiles, exports and the card
 )
 
 REBIND_PROJECT_MODULES: tuple[str, ...] = (

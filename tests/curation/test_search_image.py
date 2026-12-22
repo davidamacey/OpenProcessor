@@ -12,7 +12,7 @@ from fixtures.project_features import serve_features
 from PIL import Image
 
 from src.clients.photo_path_errors import PhotoPathError
-from src.core.error_handlers import triton_unavailable_response
+from src.core.error_handlers import frame_engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.db.repos.photo_reads import PhotoSource
 from src.db.repos.vector_search import Hit
@@ -123,7 +123,7 @@ def test_no_core_encoder_setting_changes_the_plan(
     client, monkeypatch: pytest.MonkeyPatch, encoder: str
 ):
     from src.clients import engine_control
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     asked: list[str] = []
 
@@ -135,7 +135,7 @@ def test_no_core_encoder_setting_changes_the_plan(
             return True
 
     monkeypatch.setattr(engine_control, 'EngineControl', _ReadyEngine)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder)
     assert _post(client, _image()).status_code == 200
     ((_, plan, _),) = client.engine.calls
     assert plan.crop_embed == crop_embed_spec(None)
@@ -259,7 +259,7 @@ def test_a_model_that_cannot_be_made_ready_is_a_typed_503(
 
     monkeypatch.setattr(engine_control, 'EngineControl', _NoModel)
     client.app.add_exception_handler(
-        RetryExhaustedError, triton_unavailable_response
+        RetryExhaustedError, frame_engine_unavailable_response
     )  # the factory's
     resp = _post(client, _image())
     assert resp.status_code == 503

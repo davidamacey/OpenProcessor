@@ -134,7 +134,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     def __init__(
         self,
         *,
-        triton_pool: AsyncModelPool | Any,
+        model_pool: AsyncModelPool | Any,
         registry: ClassRegistryFile,
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
@@ -148,7 +148,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         suppression: Mapping[str, SuppressionSettings] | None = None,
         load_models: Callable[..., Awaitable[object]] = residency.prepare,
     ) -> None:
-        self.triton_pool = triton_pool
+        self.model_pool = model_pool
         # Makes the engine stage's models resident before a batch (``residency.prepare``).
         self.load_models = load_models
         # Which stages, branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).

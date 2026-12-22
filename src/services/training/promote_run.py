@@ -1,4 +1,4 @@
-"""Promote a finished training run into the Triton model repo: the validation gates and the
+"""Promote a finished training run into the served model repo: the validation gates and the
 build/load step. The route validates synchronously (every 4xx a caller can fix); the `promote`
 job runs :func:`execute_promote`."""
 
@@ -46,7 +46,7 @@ class PromotePlan:
     """A promote that passed every gate, ready to build."""
 
     job_id: str
-    triton_name: str
+    served_name: str
     job_status: TrainJobStatus
     class_id_to_name: dict[int, str]
     class_remap: ClassRemapResult
@@ -73,18 +73,18 @@ def _gate_refusal(
     )
 
 
-def _check_triton_name(triton_name: str) -> None:
+def _check_served_name(served_name: str) -> None:
     """Project namespacing (``projects_plan.md`` §5.3): the *requested* (unprefixed) name may
     not itself contain ``__`` -- that would collide with, or spoof, the namespacing separator
     once ``model_prefix`` is prepended (a ``default`` request named ``alpha__x`` would resolve
-    to the same triton_name as ``alpha`` legitimately promoting ``x``)."""
-    if '__' in triton_name:
+    to the same served_name as ``alpha`` legitimately promoting ``x``)."""
+    if '__' in served_name:
         raise RequestRejectedError(
             status_code=422,
             detail={
-                'code': 'triton_name_reserved_separator',
+                'code': 'served_name_reserved_separator',
                 'message': (
-                    f'triton_name {triton_name!r} may not contain "__" -- reserved '
+                    f'served_name {served_name!r} may not contain "__" -- reserved '
                     'as the project-namespacing separator'
                 ),
             },
@@ -221,15 +221,15 @@ async def _resolve_class_names(
 
 async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     """Run every gate; raise ``RequestRejectedError`` for the first that refuses."""
-    _check_triton_name(payload.triton_name)
-    triton_name = f'{get_curation_config().model_prefix}{payload.triton_name}'
-    if not REPOSITORY_NAME_RE.fullmatch(triton_name):
+    _check_served_name(payload.served_name)
+    served_name = f'{get_curation_config().model_prefix}{payload.served_name}'
+    if not REPOSITORY_NAME_RE.fullmatch(served_name):
         raise RequestRejectedError(
             status_code=422,
             detail={
-                'code': 'triton_name_invalid',
+                'code': 'served_name_invalid',
                 'message': (
-                    f'triton_name {payload.triton_name!r}: use lowercase letters, digits, "_" or "-" '
+                    f'served_name {payload.served_name!r}: use lowercase letters, digits, "_" or "-" '
                     '(the model repository resolves no other name)'
                 ),
             },
@@ -239,7 +239,7 @@ async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     class_remap, class_id_to_name = await _resolve_class_names(job_id, job_status)
     return PromotePlan(
         job_id=job_id,
-        triton_name=triton_name,
+        served_name=served_name,
         job_status=job_status,
         class_id_to_name=class_id_to_name,
         class_remap=class_remap,
@@ -248,16 +248,16 @@ async def prepare_promote(job_id: str, payload: PromoteRequest) -> PromotePlan:
     )
 
 
-async def _stamp_lineage(plan: PromotePlan, result_triton_name: str, *, force: bool) -> bool:
+async def _stamp_lineage(plan: PromotePlan, result_served_name: str, *, force: bool) -> bool:
     """Stamp the manifest's ``promoted_to``, including whether the gate was bypassed and the
     (possibly failing) report so a forced promote is traceable later. A run without a manifest
     (older) has nothing to stamp -- not an error. A real write failure is logged loudly and
     reported as ``lineage_stamped: false``; the promote is not failed, because the model is
-    already live in Triton and a 500 would mislead."""
+    already live in the frame engine and a 500 would mislead."""
     try:
         stamped = await job_manifest.stamp_manifest_promotion(
             plan.job_id,
-            triton_name=result_triton_name,
+            served_name=result_served_name,
             promoted_at=datetime.now(tz=UTC).isoformat(),
             force_used=force,
             gate_report=plan.gate_report if plan.gate_failures else None,
@@ -287,15 +287,15 @@ async def execute_promote(
     from src.services.training.model_promote import promote_yolo26
     from src.services.training.promote_errors import (
         CheckpointNotFoundError,
+        ModelLoadError,
         ModelNameConflictError,
         PromoteError,
-        TritonLoadError,
     )
 
     try:
         result = await promote_yolo26(
             status=plan.job_status,
-            triton_name=plan.triton_name,
+            served_name=plan.served_name,
             recorder=recorder,
             native_converter=native_converter,
             engine_builder=engine_builder,
@@ -308,19 +308,19 @@ async def execute_promote(
         raise RequestRejectedError(status_code=404, detail=str(exc)) from exc
     except ModelNameConflictError as exc:
         raise RequestRejectedError(status_code=409, detail=str(exc)) from exc
-    except TritonLoadError as exc:
+    except ModelLoadError as exc:
         raise RequestRejectedError(status_code=502, detail=str(exc)) from exc
     except PromoteError as exc:
         raise RequestRejectedError(status_code=exc.status_code, detail=str(exc)) from exc
 
-    lineage_stamped = await _stamp_lineage(plan, result.triton_name, force=payload.force)
+    lineage_stamped = await _stamp_lineage(plan, result.served_name, force=payload.force)
     return PromoteResponse(
         job_id=result.job_id,
-        triton_name=result.triton_name,
+        served_name=result.served_name,
         onnx_path=result.onnx_path,
         config_path=result.config_path,
         labels_path=result.labels_path,
-        triton_loaded=result.triton_loaded,
+        frame_engine_loaded=result.frame_engine_loaded,
         force_used=payload.force,
         gate_report=plan.gate_report if plan.gate_failures else None,
         lineage_stamped=lineage_stamped,

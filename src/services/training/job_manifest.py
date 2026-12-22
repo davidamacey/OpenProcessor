@@ -88,12 +88,12 @@ async def read_job_spec(job_id: str) -> dict[str, Any] | None:
 async def stamp_manifest_promotion(
     job_id: str,
     *,
-    triton_name: str,
+    served_name: str,
     promoted_at: str,
     force_used: bool = False,
     gate_report: dict[str, Any] | None = None,
 ) -> bool:
-    """Set ``manifest.promoted_to`` after a successful Triton handoff.
+    """Set ``manifest.promoted_to`` after a successful frame engine handoff.
 
     ``force_used`` + ``gate_report`` record whether the promote gate was bypassed and what it
     found, so a forced promote is traceable from the manifest alone.
@@ -103,7 +103,7 @@ async def stamp_manifest_promotion(
     """
     run_id = parse_run_id(job_id)
     promoted_to = {
-        'triton_model_name': triton_name,
+        'served_name': served_name,
         'promoted_at': promoted_at,
         'force_used': force_used,
         'gate_report': gate_report,

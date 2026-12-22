@@ -1,11 +1,11 @@
 """
-Shared sync and async Triton gRPC client singletons.
+Shared sync and async frame engine gRPC client singletons.
 
 Features:
 - Singleton pattern for connection reuse, one client per URL
 - Thread-safe sync client access
 - Async-safe async client access
-- Connection pooling enables Triton dynamic batching (5-10x throughput)
+- Connection pooling enables frame engine dynamic batching (5-10x throughput)
 
 Usage:
     # Sync client (for background tasks)
@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 def _channel_options(url: str) -> list[tuple[str, Any]]:
     """The gRPC channel arguments for ``url``: the frame engine's own (its ping policy and message
-    limits differ from Triton's) when ``url`` is the engine's address, else Triton's."""
+    limits differ from the frame engine's) when ``url`` is the engine's address, else the frame engine's."""
     # Imported here: ``src.clients.frame_engine`` reaches ``src.core``, which imports this module.
     from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS
 
@@ -44,25 +44,25 @@ def _channel_options(url: str) -> list[tuple[str, Any]]:
 
 class ModelClientManager:
     """
-    Unified manager for Triton gRPC client connections.
+    Unified manager for frame engine gRPC client connections.
 
     Provides both synchronous and asynchronous client access with
-    connection pooling for optimal Triton batching performance.
+    connection pooling for optimal frame engine batching performance.
 
     Global state justification:
     - Class-level dictionaries store shared client connections per URL
-    - Required for connection pooling and enabling Triton's dynamic batching
+    - Required for connection pooling and enabling the frame engine's dynamic batching
     - Thread-safe locks prevent race conditions during client creation
     - Alternative (per-request clients) would disable batching and exhaust connections
     """
 
     # Global sync client pool (thread-safe)
-    # Dictionary maps triton_url -> InferenceServerClient instance
+    # Dictionary maps url -> InferenceServerClient instance
     _sync_clients: dict[str, Any] = {}
     _sync_lock = threading.Lock()
 
     # Global async client pool (async-safe)
-    # Dictionary maps triton_url -> AsyncInferenceServerClient instance
+    # Dictionary maps url -> AsyncInferenceServerClient instance
     _async_clients: dict[str, Any] = {}
     _async_lock: asyncio.Lock | None = None
 
@@ -79,7 +79,7 @@ class ModelClientManager:
     @classmethod
     def get_sync_client(
         cls,
-        triton_url: str,
+        url: str,
         verbose: bool = False,
         ssl: bool = False,
         root_certificates: str | None = None,
@@ -90,10 +90,10 @@ class ModelClientManager:
         Get sync gRPC client with connection pooling.
 
         Thread-safe singleton pattern. Multiple callers share the same
-        connection, enabling Triton's dynamic batching.
+        connection, enabling the frame engine's dynamic batching.
 
         Args:
-            triton_url: Triton gRPC endpoint
+            url: frame engine gRPC endpoint
             verbose: Enable verbose logging
             ssl: Use SSL/TLS
             root_certificates: SSL root certs path
@@ -104,26 +104,26 @@ class ModelClientManager:
             tritonclient.grpc.InferenceServerClient instance
         """
         with cls._sync_lock:
-            if triton_url not in cls._sync_clients:
+            if url not in cls._sync_clients:
                 try:
                     client = grpcclient.InferenceServerClient(
-                        url=triton_url,
+                        url=url,
                         verbose=verbose,
                         ssl=ssl,
                         root_certificates=root_certificates,
                         private_key=private_key,
                         certificate_chain=certificate_chain,
-                        channel_args=_channel_options(triton_url),
+                        channel_args=_channel_options(url),
                     )
 
-                    cls._sync_clients[triton_url] = client
-                    logger.info(f'Created sync Triton client: {triton_url} (optimized gRPC)')
+                    cls._sync_clients[url] = client
+                    logger.info(f'Created sync model client: {url} (optimized gRPC)')
 
                 except Exception as e:
-                    logger.error(f'Failed to create sync client for {triton_url}: {e}')
+                    logger.error(f'Failed to create sync client for {url}: {e}')
                     raise
 
-            return cls._sync_clients[triton_url]
+            return cls._sync_clients[url]
 
     @classmethod
     def close_sync_clients(cls) -> None:
@@ -136,7 +136,7 @@ class ModelClientManager:
                 except CLOSE_ERRORS as e:
                     logger.warning(f'Error closing sync client {url}: {e}')
             cls._sync_clients.clear()
-            logger.info('All sync Triton clients closed')
+            logger.info('All sync model clients closed')
 
     # =========================================================================
     # Async Client Pool
@@ -144,7 +144,7 @@ class ModelClientManager:
     @classmethod
     async def get_async_client(
         cls,
-        triton_url: str,
+        url: str,
         verbose: bool = False,
         ssl: bool = False,
         root_certificates: str | None = None,
@@ -155,12 +155,12 @@ class ModelClientManager:
         Get async gRPC client with connection pooling.
 
         Async-safe singleton pattern. Multiple concurrent requests share
-        the same connection, enabling Triton's dynamic batching.
+        the same connection, enabling the frame engine's dynamic batching.
 
         RECOMMENDED for FastAPI endpoints - native async without thread overhead.
 
         Args:
-            triton_url: Triton gRPC endpoint
+            url: frame engine gRPC endpoint
             verbose: Enable verbose logging
             ssl: Use SSL/TLS
             root_certificates: SSL root certs path
@@ -171,28 +171,26 @@ class ModelClientManager:
             tritonclient.grpc.aio.InferenceServerClient instance
         """
         async with cls._get_async_lock():
-            if triton_url not in cls._async_clients:
+            if url not in cls._async_clients:
                 try:
                     client = grpcclient_aio.InferenceServerClient(
-                        url=triton_url,
+                        url=url,
                         verbose=verbose,
                         ssl=ssl,
                         root_certificates=root_certificates,
                         private_key=private_key,
                         certificate_chain=certificate_chain,
-                        channel_args=_channel_options(triton_url),
+                        channel_args=_channel_options(url),
                     )
 
-                    cls._async_clients[triton_url] = client
-                    logger.info(
-                        f'Created async Triton client: {triton_url} (optimized gRPC + batching)'
-                    )
+                    cls._async_clients[url] = client
+                    logger.info(f'Created async model client: {url} (optimized gRPC + batching)')
 
                 except Exception as e:
-                    logger.error(f'Failed to create async client for {triton_url}: {e}')
+                    logger.error(f'Failed to create async client for {url}: {e}')
                     raise
 
-            return cls._async_clients[triton_url]
+            return cls._async_clients[url]
 
     @classmethod
     async def close_async_clients(cls) -> None:
@@ -205,7 +203,7 @@ class ModelClientManager:
                 except CLOSE_ERRORS as e:
                     logger.warning(f'Error closing async client {url}: {e}')
             cls._async_clients.clear()
-            logger.info('All async Triton clients closed')
+            logger.info('All async model clients closed')
 
     # =========================================================================
     # Combined Operations
@@ -215,16 +213,14 @@ class ModelClientManager:
         """Close all clients (both sync and async)."""
         cls.close_sync_clients()
         await cls.close_async_clients()
-        logger.info('All Triton clients closed')
+        logger.info('All model clients closed')
 
 
 # =============================================================================
 # Factory functions
 # =============================================================================
-async def get_async_model_client(
-    triton_url: str, **kwargs: Any
-) -> grpcclient_aio.InferenceServerClient:
+async def get_async_model_client(url: str, **kwargs: Any) -> grpcclient_aio.InferenceServerClient:
     """
-    Get the async Triton client (see ModelClientManager.get_async_client()).
+    Get the async model client (see ModelClientManager.get_async_client()).
     """
-    return await ModelClientManager.get_async_client(triton_url, **kwargs)
+    return await ModelClientManager.get_async_client(url, **kwargs)

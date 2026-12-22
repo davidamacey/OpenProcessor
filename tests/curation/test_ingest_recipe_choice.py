@@ -13,7 +13,7 @@ import pytest
 from _switch_sets import faces_switch
 
 from src.config import DetectionProfile
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.processing_choice import PRESET_STAGES, ProcessingStage, narrow, resolve_choice
 from src.services.core_encoder import install_encoder
 from src.services.curation.ingest_gpu_decode import ingest_derived_spec, ingest_engine_plan
@@ -179,25 +179,25 @@ def test_previews_ask_the_engine_for_the_large_preview() -> None:
 
 
 def test_a_mobileclip_library_plans_the_mobileclip_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     plan = ingest_engine_plan(_service(_library()), library=True)
     assert plan.embed is not None
-    assert plan.embed.model == TritonModelConfig.CLIP_IMAGE_MODEL
+    assert plan.embed.model == ServedModels.CLIP_IMAGE_MODEL
     assert plan.crop_embed is not None
-    assert plan.crop_embed.model == TritonModelConfig.CLIP_IMAGE_MODEL
+    assert plan.crop_embed.model == ServedModels.CLIP_IMAGE_MODEL
 
 
 def test_a_pe_library_and_a_workspace_plan_their_own_encoders(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
     library = ingest_engine_plan(_service(_library()), library=True)
     workspace_choice = resolve_choice('workspace', preset='full', allowed=faces_switch(True))
     workspace = ingest_engine_plan(_service(curation_recipe(None, workspace_choice)), library=False)
     assert library.embed is not None
-    assert library.embed.model == TritonModelConfig.PE_IMAGE_MODEL
+    assert library.embed.model == ServedModels.PE_IMAGE_MODEL
     assert workspace.embed is not None
-    assert workspace.embed.model == TritonModelConfig.PE_IMAGE_MODEL
+    assert workspace.embed.model == ServedModels.PE_IMAGE_MODEL
     assert 'faces' not in workspace.branches
 
 

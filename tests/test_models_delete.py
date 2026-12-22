@@ -1,6 +1,6 @@
 """Found live: ``DELETE /models/{name}`` removed the TensorRT directories but
 left the ONNX End2End intermediate the export had written (still listed by
-Triton)."""
+the frame engine)."""
 
 from __future__ import annotations
 
@@ -18,16 +18,16 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-class _Triton:
+class _ModelServer:
     async def unload_model(self, _name: str) -> tuple[bool, str]:
         return True, ''
 
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    monkeypatch.setattr(models_lifecycle, 'TRITON_MODELS_DIR', tmp_path / 'models')
+    monkeypatch.setattr(models_lifecycle, 'ENGINE_MODELS_DIR', tmp_path / 'models')
     monkeypatch.setattr(models_lifecycle, 'PYTORCH_MODELS_DIR', tmp_path / 'pytorch_models')
-    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _Triton)
+    monkeypatch.setattr(models_lifecycle, 'ModelControlService', _ModelServer)
 
     async def _no_other_projects() -> dict[str, frozenset[str]]:
         return {}
@@ -82,9 +82,9 @@ def test_delete_refuses_the_configured_detector_even_with_force(
 def test_delete_of_a_core_model_needs_force(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
-    monkeypatch.setattr(TritonModelConfig, 'FACE_DETECT_MODEL', 'face_x_trt')
+    monkeypatch.setattr(ServedModels, 'FACE_DETECT_MODEL', 'face_x_trt')
     _dirs(tmp_path, 'face_x_trt')
     refused = client.delete(f'{models_router.router.prefix}/face_x')
     assert refused.status_code == 409, refused.text
@@ -100,7 +100,7 @@ def test_unload_refuses_a_region_protected_model_even_with_force(
     """Found in review: ``POST /models/{name}/unload`` skipped the guard that
     ``DELETE`` applies, so the OCR models could be unloaded with one POST."""
     unload = AsyncMock(return_value=(True, ''))
-    monkeypatch.setattr(_Triton, 'unload_model', unload)
+    monkeypatch.setattr(_ModelServer, 'unload_model', unload)
     for name in ('paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'):
         for params in ({}, {'force': 'true'}):
             resp = client.post(f'{models_router.router.prefix}/{name}/unload', params=params)
@@ -111,11 +111,11 @@ def test_unload_refuses_a_region_protected_model_even_with_force(
 def test_unload_of_a_core_model_needs_force(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from src.config.settings import TritonModelConfig
+    from src.config.settings import ServedModels
 
     unload = AsyncMock(return_value=(True, ''))
-    monkeypatch.setattr(_Triton, 'unload_model', unload)
-    url = f'{models_router.router.prefix}/{TritonModelConfig.FACE_DETECT_MODEL}/unload'
+    monkeypatch.setattr(_ModelServer, 'unload_model', unload)
+    url = f'{models_router.router.prefix}/{ServedModels.FACE_DETECT_MODEL}/unload'
     assert client.post(url).status_code == 409
     unload.assert_not_awaited()
     assert client.post(url, params={'force': 'true'}).status_code == 200
@@ -161,7 +161,7 @@ def test_global_load_resolves_the_same_names(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     load = AsyncMock(return_value=(True, 'ok'))
-    monkeypatch.setattr(_Triton, 'load_model', load, raising=False)
+    monkeypatch.setattr(_ModelServer, 'load_model', load, raising=False)
     _promoted(tmp_path, 'alpha__wheels_v1', 'alpha')
     _dirs(tmp_path, 'm_trt')
     assert client.post(f'{models_router.router.prefix}/alpha__wheels_v1/load').status_code == 200

@@ -200,7 +200,7 @@ def _worker_args(
 ) -> argparse.Namespace:
     return parse_args(
         [
-            '--triton=triton:8001',
+            '--frame-engine=frame-engine:8001',
             f'--segmenter-url={segmenter_url}',
             '--max-iterations=1',
         ]
@@ -211,7 +211,7 @@ def _worker_args(
 async def test_worker_is_a_noop_without_a_region_profile(
     region_env: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """B1: the worker now initializes shared infra (Triton pool,
+    """B1: the worker now initializes shared infra (model pool,
     OpenSearch client) unconditionally -- it can't know upfront whether
     ANY active project will ever have a profile, since projects are
     dynamic. What must still never happen with no profile configured

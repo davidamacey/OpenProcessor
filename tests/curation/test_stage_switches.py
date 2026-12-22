@@ -11,6 +11,7 @@ import pytest
 from src.services.curation import stage_switches
 from src.services.library.settings import LibraryValues
 from tests._fake_args import fake_session
+from tests._server_settings_fake import serve_models_off
 
 
 PROJECT = uuid.uuid4()
@@ -29,6 +30,7 @@ def mode(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
         return seen['mode']
 
     monkeypatch.setattr(stage_switches, 'project_mode', project_mode)
+    serve_models_off(monkeypatch)
     monkeypatch.setenv('OP_FACES_ENABLED', 'true')
     monkeypatch.delenv('OP_PLATE_TEXT_MAX_MODE', raising=False)
     return seen

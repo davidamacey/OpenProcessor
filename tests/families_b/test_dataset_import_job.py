@@ -19,7 +19,7 @@ from curation.dataset_import.harness import WidePEEncoder, write_yolo
 from curation.ingest_fakes import bound_recipe
 from families_b.support import bind_worker_to, project
 from fixtures.job_rows import create_default_vector_tables, seed_default_spaces, sql
-from integration.ingest_fakes import FakeTritonPool, file_engine
+from integration.ingest_fakes import FakeModelPool, file_engine
 
 from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config import DetectionProfile
@@ -44,13 +44,13 @@ def _environment(pg, monkeypatch, tmp_path):
 
 @pytest.fixture
 def worker(app, pg, worker_app, monkeypatch, tmp_path):
-    """The task side: a fake Triton and encoder instead of the real clients."""
+    """The task side: a fake frame engine and encoder instead of the real clients."""
     bind_worker_to(monkeypatch, app)
 
     dim = PE_EMBEDDING_DIM
 
     class Runtime:
-        pool = FakeTritonPool()
+        pool = FakeModelPool()
         pe_encoder = WidePEEncoder(dim)
 
         async def close(self) -> None:
@@ -64,7 +64,7 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
         from src.services.curation.ingest import CurationIngestService
 
         svc = CurationIngestService(
-            triton_pool=runtime.pool,
+            model_pool=runtime.pool,
             registry=await get_class_registry().snapshot(),
             profile=DetectionProfile(
                 name='primary', detector_model='fake_item_detector', assigns_class=False

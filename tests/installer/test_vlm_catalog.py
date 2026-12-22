@@ -19,7 +19,7 @@ def test_pick_vlm_48gb_picks_tested_gemma(bash) -> None:
 
 
 def test_pick_vlm_is_a_pure_function_of_the_available_gb(bash) -> None:
-    # pick_vlm sees VRAM already net of Triton and the segmenter; the
+    # pick_vlm sees VRAM already net of the frame engine and the segmenter; the
     # subtraction is recommend_plan's job (tests/installer/test_gpu_plan.py).
     result = _run(bash, 'pick_vlm 24')
     assert result.returncode == 0

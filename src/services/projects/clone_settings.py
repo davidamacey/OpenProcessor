@@ -30,7 +30,9 @@ async def _source_choice(source: ProjectRecord) -> ProcessingChoice | None:
     Runs under the source's read-only bind."""
     async with async_session_factory()() as session:
         try:
-            stored = await processing_store.read(session, current_project_id(), source.kind)
+            stored = await processing_store.read(
+                session, current_project_id(), source.kind, as_stored=True
+            )
         except processing_store.StoredChoiceInvalidError as exc:
             raise processing_store.refused(exc.error) from exc
     return stored.choice if stored.row is not None and stored.row.processing is not None else None

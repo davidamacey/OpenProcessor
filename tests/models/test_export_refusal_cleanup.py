@@ -30,7 +30,7 @@ class _Session:
 
 class _Ctx:
     job_id = 'job-1'
-    params = {'triton_name': 'car', 'source_file': '/nowhere/car.pt'}
+    params = {'served_name': 'car', 'source_file': '/nowhere/car.pt'}
 
     def session(self) -> _Session:
         return _Session()

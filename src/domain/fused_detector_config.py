@@ -21,7 +21,7 @@ DEFAULT_MAX_BATCH = 8
 
 
 def render_fused_config(
-    triton_name: str,
+    served_name: str,
     max_batch: int,
     output_name: str = FUSED_OUTPUT_NAME,
     output_dims: Sequence[int] = FUSED_OUTPUT_DIMS,
@@ -43,7 +43,7 @@ def render_fused_config(
     preferred = [size for size in (8, 16, 32, 64) if size <= max_batch] or [1]
     preferred_str = ', '.join(str(b) for b in preferred)
     dims_str = ', '.join(str(d) for d in output_dims)
-    return f"""name: "{triton_name}"
+    return f"""name: "{served_name}"
 platform: "tensorrt_plan"
 max_batch_size: {max_batch}
 

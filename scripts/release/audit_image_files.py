@@ -15,7 +15,7 @@ Two checks, both fail-closed:
      to GBs; path-config .pth files and library test fixtures (vim's tutor.pt) are tiny.
      Inside a model-repo root any untracked file is already caught by check 1.
    - Project-model rule: a `<a>__<b>` directory is forbidden only as a direct child of a
-     Triton model-repository root: /opt/openprocessor/model_repo_seed and every
+     served model-repository root: /opt/openprocessor/model_repo_seed and every
      destination of a final-stage Dockerfile `COPY models/`. Elsewhere `__` is ordinary
      (scipy test__numdiff.py, torch linalg__powsum.h).
 

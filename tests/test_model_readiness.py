@@ -1,10 +1,10 @@
-"""Which Triton models /health requires, and how it judges them."""
+"""Which served models /health requires, and how it judges them."""
 
 from __future__ import annotations
 
 import pytest
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.services.models import model_readiness as mr
 from tests._fake_args import fake_as
 
@@ -48,7 +48,7 @@ def test_the_default_list_holds_the_chosen_core_encoders_models_and_keeps_pe_for
     monkeypatch: pytest.MonkeyPatch, key: str, core: list[str], not_core: list[str]
 ) -> None:
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
     required = mr.required_model_names()
     assert all(m in required for m in core)
     assert not any(m in required for m in not_core)
@@ -71,7 +71,7 @@ def test_the_pe_models_are_required_only_with_the_curation_tier_or_the_pe_encode
 ) -> None:
     """A library-only install on MobileCLIP loads no PE model, so none may hold /ready hostage."""
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', key)
     if tiers is None:
         monkeypatch.delenv('OP_TIERS', raising=False)
     else:
@@ -87,7 +87,7 @@ def test_the_pe_models_are_required_only_with_the_curation_tier_or_the_pe_encode
 def test_an_installer_written_list_wins_over_the_tier_rule(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'pe_image_encoder')
     monkeypatch.setenv('OP_TIERS', 'core,cropwright,render')
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     # the tier rule adds nothing; only the active encoder's engines join the written list
     assert mr.required_model_names() == ['pe_image_encoder', *mr.active_core_models()]
 
@@ -103,12 +103,12 @@ def test_a_written_list_never_drops_the_active_core_encoders_engines(
     # The installer writes OP_REQUIRED_MODELS for the encoder chosen at install time; a later
     # switch to mobileclip must still require its engines.
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'yolov11_small_trt_end2end,pe_image_encoder')
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     required = mr.required_model_names()
     assert 'mobileclip2_s2_image_encoder' in required
     assert 'mobileclip2_s2_text_encoder' in required
     assert 'yolov11_small_trt_end2end' in required
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
     assert 'mobileclip2_s2_image_encoder' not in mr.required_model_names()
     assert 'pe_crop_encoder' in mr.required_model_names()
 
@@ -181,7 +181,7 @@ def test_the_unloaded_on_demand_models_are_the_ones_the_index_does_not_show_read
 @pytest.fixture
 def _split_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_REQUIRED_MODELS', 'a,b,c')
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe', raising=False)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe', raising=False)
 
 
 @pytest.mark.usefixtures('_split_env')
@@ -387,7 +387,7 @@ async def test_ready_waits_for_the_served_encoders_image_and_text_engines(
     from src.services.models import model_control
 
     monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip', raising=False)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip', raising=False)
     served = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
     # the start list of such an install names them: the engine loads them at start
     monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(served))
@@ -491,7 +491,7 @@ MOBILECLIP = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
 @pytest.fixture
 def _both_built_pe_core(monkeypatch: pytest.MonkeyPatch) -> None:
     """``--encoder both`` with PE serving: the installer requires both families, the engine preloads PE only."""
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe', raising=False)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe', raising=False)
     monkeypatch.setenv(
         'OP_REQUIRED_MODELS', f'pe_image_encoder,pe_crop_encoder,{",".join(MOBILECLIP)}'
     )

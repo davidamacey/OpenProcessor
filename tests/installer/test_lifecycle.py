@@ -619,11 +619,11 @@ def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
     shimmed.flag(
         'ready_503_body',
         '{"status":"not_ready","services":{"models":{"ok":false,"not_ready":'
-        '[{"name":"yolo","state":"MISSING","reason":"not in the Triton repository"}],"required":7}}}',
+        '[{"name":"yolo","state":"MISSING","reason":"not in the model repository"}],"required":7}}}',
     )
     result = install(shimmed, OP_HEALTH_TIMEOUT='600')
     assert result.returncode == 8, result.stderr[-2000:]
-    assert 'not in the Triton repository' in result.stdout + result.stderr
+    assert 'not in the model repository' in result.stdout + result.stderr
     assert 'a model cannot load' in result.stderr
     assert './openprocessor models repair' in result.stderr
     assert 'models install' not in result.stderr
@@ -633,7 +633,9 @@ def test_an_engine_that_never_answers_fails_the_install_naming_its_log_not_a_loa
     shimmed: Shimmed,
 ) -> None:
     shimmed.flag('api_not_ready')
-    shimmed.flag('ready_503_body', '{"status":"not_ready","services":{"triton":{"ok":false}}}')
+    shimmed.flag(
+        'ready_503_body', '{"status":"not_ready","services":{"frame_engine":{"ok":false}}}'
+    )
     result = install(shimmed)
     assert result.returncode == 8, result.stderr[-2000:]
     assert 'the frame engine did not answer within the wait' in result.stderr
@@ -658,7 +660,7 @@ def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> 
     shimmed.flag('api_not_ready')
     shimmed.flag(
         'ready_503_body',
-        '{"status":"not_ready","services":{"triton":{"ok":false},"database":{"ok":false}}}',
+        '{"status":"not_ready","services":{"frame_engine":{"ok":false},"database":{"ok":false}}}',
     )
     result = install(shimmed, '--skip-models')
     assert result.returncode == 8

@@ -13,7 +13,13 @@ from _records_world import make_project_row
 from fixtures.job_rows import seed_default_spaces
 
 from curation.jobs_a.ctx import FakeCtx
-from curation.reprocess_fixtures import FakePE, FakeTriton, jpeg_bytes, make_service, servable_root
+from curation.reprocess_fixtures import (
+    FakeModelServer,
+    FakePE,
+    jpeg_bytes,
+    make_service,
+    servable_root,
+)
 from src.clients.photo_path_keys import file_key
 from src.config.project_context import current_project
 from src.db.session import async_session_factory
@@ -70,7 +76,7 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
     root = servable_root(tmp_path, monkeypatch)
     path = root / 'a.jpg'
     path.write_bytes(jpeg_bytes())
-    service = make_service(FakeTriton([]), FakePE())
+    service = make_service(FakeModelServer([]), FakePE())
     async with async_session_factory()() as session:
         job = await reprocess_job.start(
             session,

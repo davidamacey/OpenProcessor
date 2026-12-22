@@ -350,6 +350,16 @@ repos:
         files: ^(src/db/(repos|queries)/.*\.py|tests/db/.*\.py|scripts/codegen/(check_plan_coverage|_ast_scan|_baseline)\.py|scripts/codegen/baselines/plan_coverage\.txt)$
         pass_filenames: false
 
+      # The removed model server's name stays out of the product (plan 32, section 7). Whole tree: any file
+      # can gain it.
+      - id: check-backend-names
+        priority: 100
+        name: The removed model server's name stays out of the product
+        entry: python3 scripts/codegen/check_backend_names.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
       - id: check-cited-paths
         priority: 100
         name: Comments and docstrings cite files that exist

@@ -88,7 +88,7 @@ class IngestRecipe:
 
     @property
     def models(self) -> tuple[str, ...]:
-        """The Triton models of the frame and crop encoders."""
+        """The served models of the frame and crop encoders."""
         return (self.embed.model, self.crop_embed.model)
 
 

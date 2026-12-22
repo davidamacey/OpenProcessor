@@ -84,8 +84,8 @@ def test_vram_by_container_sums_per_container_and_drops_foreign_processes() -> N
         13: '0::/user.slice\n',
     }
     procs = [{'pid': p, 'mib': m} for p, m in ((10, 1000), (11, 500), (12, 7000), (13, 90))]
-    assert fs.vram_by_container(procs, {CID: 'p-triton-1'}, lambda pid: texts[pid]) == {
-        'p-triton-1': 1500
+    assert fs.vram_by_container(procs, {CID: 'p-engine-1'}, lambda pid: texts[pid]) == {
+        'p-engine-1': 1500
     }
 
 

@@ -248,7 +248,7 @@ export function getAugmentationPresets(
 /**
  * Start a background promote. The default is 202 with a
  * `PromoteJobStatus`; an identical promote already running answers 200 with
- * that same job. A different `triton_name` while one runs is 409
+ * that same job. A different `served_name` while one runs is 409
  * `promote_in_progress` with the active `promote_id` (see
  * `promoteInProgressId` in `$lib/promote`). Synchronous gate / name
  * failures (422, 409, 404) still arrive as `ApiError` before any job exists.

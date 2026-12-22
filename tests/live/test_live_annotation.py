@@ -3,7 +3,7 @@
 The drawn item is created on a seeded image, so the seeded cohorts other tests rely on are never
 edited. Every claim is checked by reading the item back, not only in the response. Concurrent edits holding the
 same revision: exactly one wins. The real COCO ingest checks (embed, re-detect) run in the opt-in
-Cropwright write tier, because this harness has a fake Triton.
+Cropwright write tier, because this harness has a fake frame engine.
 """
 
 from __future__ import annotations

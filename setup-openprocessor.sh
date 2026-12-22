@@ -5098,6 +5098,8 @@ EOF
 
         local from_070=0
         if ((existing)) && [[ ! -e "${OP_DIR}/.install/env-rewritten-0.8.0" ]]; then from_070=1; fi
+        # before env_generate writes that marker, so a run that stops later says it again
+        if ((from_070)); then settings_import_keep_plate_models "$OP_DIR" "$OP_REAL_DIR"; fi
         _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
         [[ -z "$_env_msg" ]] || log_info "$_env_msg"
         env_set COMPOSE_PROJECT_NAME "$OP_PROJECT"

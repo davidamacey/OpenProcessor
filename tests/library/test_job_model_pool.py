@@ -1,8 +1,8 @@
-"""A worker that holds only a frame-engine pool still reaches Triton when models load on demand.
+"""A worker that holds only a frame-engine pool still reaches the frame engine when models load on demand.
 
-``engine_inference`` asks ``AppResources.async_triton_pool`` to load a plan's models and to load one again after the
+``engine_inference`` asks ``AppResources.async_model_pool`` to load a plan's models and to load one again after the
 idle unload took it. The video analysis and the text re-read run in a worker with no app
-lifespan, so each opens a pool of its own for the job (the client factory ``TRITON_CLIENT``), points ``AppResources``
+lifespan, so each opens a pool of its own for the job (the client factory ``MODEL_CLIENT``), points ``AppResources``
 at it for the body of the job and puts the previous value back after. The pool is opened whatever the switch says:
 the models of the inactive embedding family load on demand on every install.
 """
@@ -14,16 +14,16 @@ from typing import Any, cast
 
 import pytest
 
-from src.app.resources import AppResources, get_async_triton_pool, job_triton_pool
+from src.app.resources import AppResources, get_async_model_pool, job_model_pool
 from src.services.library.video import analyse_run
 from src.services.models import job_pool
-from src.services.models.job_pool import TRITON_CLIENT
+from src.services.models.job_pool import MODEL_CLIENT
 from src.tasks import region_text
 from tests._fake_args import fake_job_context
 
 
 class _Pool:
-    """Stands for the job's own pool on the Triton server."""
+    """Stands for the job's own pool on the frame engine."""
 
 
 class _Ctx:
@@ -41,50 +41,50 @@ class _Ctx:
 
 @pytest.fixture(autouse=True)
 def _no_app_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(AppResources, 'async_triton_pool', None)
+    monkeypatch.setattr(AppResources, 'async_model_pool', None)
 
 
 @pytest.mark.asyncio
-async def test_the_job_asks_for_its_triton_pool(
+async def test_the_job_asks_for_its_model_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ctx = _Ctx()
 
-    pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
+    pool = await job_pool.model_pool_for_job(fake_job_context(ctx))
 
     assert cast('Any', pool) is ctx.pool
-    assert ctx.asked == [TRITON]
+    assert ctx.asked == [POOL]
 
 
-TRITON = TRITON_CLIENT
+POOL = MODEL_CLIENT
 
 
 def test_the_pool_is_the_apps_for_the_body_and_the_old_value_comes_back() -> None:
     pool = _Pool()
-    with job_triton_pool(cast('Any', pool)):
-        assert cast('Any', get_async_triton_pool()) is pool
-    assert AppResources.async_triton_pool is None
+    with job_model_pool(cast('Any', pool)):
+        assert cast('Any', get_async_model_pool()) is pool
+    assert AppResources.async_model_pool is None
 
 
 def test_the_old_value_comes_back_when_the_body_raises() -> None:
-    with pytest.raises(RuntimeError, match='body failed'), job_triton_pool(cast('Any', _Pool())):
+    with pytest.raises(RuntimeError, match='body failed'), job_model_pool(cast('Any', _Pool())):
         raise RuntimeError('body failed')
-    assert AppResources.async_triton_pool is None
+    assert AppResources.async_model_pool is None
 
 
 def test_no_pool_leaves_the_apps_pool_alone() -> None:
     app_pool = _Pool()
-    AppResources.async_triton_pool = cast('Any', app_pool)
-    with job_triton_pool(None):
-        assert cast('Any', AppResources.async_triton_pool) is app_pool
-    assert cast('Any', AppResources.async_triton_pool) is app_pool
+    AppResources.async_model_pool = cast('Any', app_pool)
+    with job_model_pool(None):
+        assert cast('Any', AppResources.async_model_pool) is app_pool
+    assert cast('Any', AppResources.async_model_pool) is app_pool
 
 
 @pytest.mark.asyncio
 async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A still's engine call, inside ``analyse``, finds a Triton pool to load a model with and retry."""
+    """A still's engine call, inside ``analyse``, finds a model pool to load a model with and retry."""
     monkeypatch.setenv('OP_VIDEO_ANALYSE', 'on')
     ctx = _Ctx()
     seen: list[Any] = []
@@ -109,7 +109,7 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
         return object()
 
     async def analyse(*_a: Any, **_k: Any) -> str:
-        seen.append(get_async_triton_pool())
+        seen.append(get_async_model_pool())
         return 'done'
 
     monkeypatch.setattr(analyse_run, 'bound_job_project', lambda _ctx: _Bound())
@@ -122,11 +122,11 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
 
     assert result == 'done'
     assert seen == [ctx.pool]
-    assert AppResources.async_triton_pool is None
+    assert AppResources.async_model_pool is None
 
 
 @pytest.mark.asyncio
-async def test_the_video_job_of_a_missing_video_still_asks_for_the_triton_pool(
+async def test_the_video_job_of_a_missing_video_still_asks_for_the_model_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_VIDEO_ANALYSE', 'on')
@@ -147,7 +147,7 @@ async def test_the_video_job_of_a_missing_video_still_asks_for_the_triton_pool(
 
     await analyse_run.run_job(fake_job_context(ctx))
 
-    assert TRITON in ctx.asked
+    assert POOL in ctx.asked
 
 
 @pytest.mark.asyncio
@@ -162,7 +162,7 @@ async def test_the_factory_opens_a_pool_that_follows_the_serving_profile(
 
     monkeypatch.setattr(job_pool, 'open_routed_pool', open_routed_pool)
 
-    assert isinstance(await job_pool.open_triton_pool(), _Pool)
+    assert isinstance(await job_pool.open_model_pool(), _Pool)
     assert opened == [{'pool_size': 2, 'max_concurrent': 8}]
 
 
@@ -212,8 +212,8 @@ async def test_a_choice_with_pose_gives_the_ports_and_the_boxes_the_pose_model_o
     assert given == {'boxes': spec, 'ports': spec}
 
 
-def test_both_workers_register_the_triton_client() -> None:
+def test_both_workers_register_the_model_client() -> None:
     from src.tasks import library_video_analyse
 
-    assert TRITON in library_video_analyse.CLIENT_FACTORIES
-    assert region_text.TRITON_CLIENT is TRITON_CLIENT
+    assert POOL in library_video_analyse.CLIENT_FACTORIES
+    assert region_text.MODEL_CLIENT is MODEL_CLIENT

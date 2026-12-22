@@ -28,7 +28,7 @@ needs every box), and are class names, never indexes.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from src.config.library_plates import VEHICLE_CLASSES
@@ -130,6 +130,8 @@ class VideoFacts:
     segmenter_configured: bool
     more_detectors_not_listed: bool = False
     """More detectors are allowed than ``detectors`` holds: the offer is cut at its bound."""
+    off: frozenset[VideoStage] = frozenset()
+    """The stages a turned-off model takes away."""
 
 
 @dataclass(frozen=True)
@@ -149,6 +151,11 @@ class ReanalysisLoss:
 
     kind: LossKind
     stage: VideoStage
+
+
+def family_for(facts: VideoFacts | None) -> StageFamily[VideoStage, VideoPresetName]:
+    """:data:`VIDEO` while the stages of ``facts.off`` have their model turned off (``facts`` left out: none)."""
+    return VIDEO if facts is None else replace(VIDEO, off=facts.off)
 
 
 def _normalized_classes(names: Iterable[str]) -> tuple[str, ...]:
@@ -174,10 +181,12 @@ def can_read_plates(detector: str | None, classes: Iterable[str], facts: VideoFa
     return any(normalize_class_name(name) in _VEHICLES for name in found)
 
 
-def preset_of(stages: frozenset[VideoStage], keep_stills: bool) -> VideoPresetName:
+def preset_of(
+    stages: frozenset[VideoStage], keep_stills: bool, facts: VideoFacts | None = None
+) -> VideoPresetName:
     """The preset whose stages and kept stills ``stages`` and ``keep_stills`` are, else ``custom``. A set equal to
     ``label_objects`` is that preset only while the stills are kept."""
-    name = stage_choice.preset_named(VIDEO, stages)
+    name = stage_choice.preset_named(family_for(facts), stages)
     return VIDEO.custom if name == LABEL_OBJECTS and not keep_stills else name
 
 
@@ -194,12 +203,12 @@ def check_stills_kept(stages: frozenset[VideoStage], keep_stills: bool) -> None:
 def unrunnable(
     facts: VideoFacts, *, detector: str | None, allowed: frozenset[Switch]
 ) -> dict[VideoStage, ChoiceErrorReason]:
-    """The stages this server cannot run now and why: not built, past a switch the deployment has off, a model
+    """The stages this server cannot run now and why: not built or its model turned off, past a switch the deployment has off, a model
     that is not installed (``detector`` is the model of ``detect``; ``None``: the default)."""
     out: dict[VideoStage, ChoiceErrorReason] = {}
     for stage in VIDEO_STAGES:
         switch = VIDEO.switched.get(stage)
-        if stage not in VIDEO.built:
+        if stage not in VIDEO.built or stage in facts.off:
             out[stage] = 'stage_not_built'
         elif switch is not None and switch not in allowed:
             out[stage] = stage_choice.DISABLED_REASON[switch]
@@ -238,7 +247,9 @@ def resolve_video_choice(
             offered), ``detector_not_detect`` or ``unknown_class`` (a name the detector does not have).
         ValueError: both or neither of ``preset`` and ``stages`` were given (the wire model refuses it first).
     """
-    _, chosen = stage_choice.resolve(VIDEO, preset=preset, stages=stages, allowed=allowed)
+    _, chosen = stage_choice.resolve(
+        family_for(facts), preset=preset, stages=stages, allowed=allowed
+    )
     if preset == LABEL_OBJECTS and keep_stills is False:
         raise ChoiceError('missing_dependency', KEEP_STILLS)
     keep_stills = bool(keep_stills) or preset == LABEL_OBJECTS
@@ -267,7 +278,7 @@ def resolve_video_choice(
     )
     if missing is not None:
         raise ChoiceError('model_missing', missing)
-    name = preset_of(chosen, keep_stills)
+    name = preset_of(chosen, keep_stills, facts)
     return VideoChoice(name, chosen, detector, wanted, float(sample_every_s), keep_stills)
 
 
@@ -301,7 +312,7 @@ def stored_video_choice(
             or the core's rule a stored set breaks. Never repaired.
     """
     name, chosen = stage_choice.stored_stages(
-        VIDEO,
+        family_for(facts),
         stored,
         allowed=allowed,
         on=on,
@@ -329,7 +340,7 @@ def stored_video_choice(
     if 'detect' not in chosen and (detector is not None or wanted):
         raise ChoiceError('stored_malformed')
     check_stills_kept(chosen, keep)
-    name = preset_of(chosen, keep)
+    name = preset_of(chosen, keep, facts)
     return VideoChoice(
         name, _readable(chosen, detector, wanted, facts), detector, wanted, float(interval), keep
     )

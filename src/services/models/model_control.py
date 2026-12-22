@@ -23,7 +23,12 @@ class ModelControlService:
 
     async def load_model(self, model_name: str) -> tuple[bool, str]:
         """Load a model into the engine; a READY model is unloaded first, because the engine
-        refuses a load of a loaded model."""
+        refuses a load of a loaded model.
+
+        Raises:
+            RequestRejectedError: 409 ``model_disabled`` for a model that is turned off.
+        """
+        residency.refuse_off([model_name], await residency.turned_off())
         control = EngineControl()
         try:
             if await control.is_ready(model_name):

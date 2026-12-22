@@ -1,6 +1,6 @@
 """The ingest stage timers that name the work which used to run untimed (#210).
 
-Each test drives the real function with fakes at the Triton and OpenSearch boundary and asserts
+Each test drives the real function with fakes at the frame engine and OpenSearch boundary and asserts
 the stage histogram moved, so a stage that stops being recorded fails here rather than silently
 turning back into unattributed API CPU.
 """
@@ -42,7 +42,7 @@ def test_stage_list_names_the_formerly_untimed_work() -> None:
     assert {
         'persist',
         'letterbox',
-        'triton_request',
+        'frame_engine_request',
         'whole_frame_preprocess',
         'blur',
     } <= set(STAGES)

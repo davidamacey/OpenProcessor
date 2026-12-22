@@ -40,7 +40,7 @@ function pj(
   return {
     promote_id: 'p1',
     job_id: 'run-1',
-    triton_name: 'run_1',
+    served_name: 'run_1',
     status,
     poll_after_s: ['done', 'failed'].includes(status) ? null : 1,
     ...extra,
@@ -175,11 +175,11 @@ describe('PromoteModal gate failure — class remap missing', () => {
 describe('PromoteModal success toast', () => {
   const RES = {
     job_id: 'run-1',
-    triton_name: 'run_1',
+    served_name: 'run_1',
     onnx_path: '/m/model.onnx',
     config_path: '/m/config.pbtxt',
     labels_path: '/m/labels.txt',
-    triton_loaded: true,
+    frame_engine_loaded: true,
     cold_start_expected_on_first_inference: false,
   };
 
@@ -211,7 +211,7 @@ describe('PromoteModal success toast', () => {
 
   it('says nothing about a cold start when the server says none', async () => {
     expect(await promoteWith({ cold_start_expected_on_first_inference: false })).toBe(
-      'Promoted run_1 → Triton',
+      'Promoted run_1 → frame engine',
     );
   });
 });
@@ -245,7 +245,7 @@ describe('PromoteModal background job (#87)', () => {
     const polls = [pj('exporting'), pj('loading'), pj('building'), pj('warming')];
     const RES = {
       job_id: 'run-1',
-      triton_name: 'run_1',
+      served_name: 'run_1',
       cold_start_expected_on_first_inference: false,
     };
     vi.mocked(getPromoteJob).mockImplementation(async () =>
@@ -280,7 +280,7 @@ describe('PromoteModal background job (#87)', () => {
     mountOpen();
     vi.mocked(promoteTrainJob).mockResolvedValue(pj('queued'));
     vi.mocked(getPromoteJob).mockResolvedValue(
-      pj('failed', { error: 'Triton refused the load', error_status: 502 }),
+      pj('failed', { error: 'The frame engine refused the load', error_status: 502 }),
     );
     submitButton().click();
     await vi.waitFor(
@@ -291,7 +291,7 @@ describe('PromoteModal background job (#87)', () => {
       { timeout: 4000 },
     );
     expect(target.querySelector('[data-testid="promote-failed"]')!.textContent).toContain(
-      'Triton refused the load (502)',
+      'The frame engine refused the load (502)',
     );
     const retry = Array.from(target.querySelectorAll('button')).find((b) =>
       /edit and retry/i.test(b.textContent ?? ''),
@@ -311,7 +311,7 @@ describe('PromoteModal background job (#87)', () => {
     expect(target.querySelector('button[type="submit"]')).toBeNull();
   });
 
-  it("the Triton name pattern is valid under the browser's v flag and enforces the charset", () => {
+  it("the served name pattern is valid under the browser's v flag and enforces the charset", () => {
     mountOpen();
     const input = target.querySelector<HTMLInputElement>('input[pattern]')!;
     // Browsers compile `pattern` as ^(?:pattern)$ with the v flag, where an unescaped hyphen in

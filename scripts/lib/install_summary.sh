@@ -99,7 +99,7 @@ print_summary() {
     if [[ -n "$unavailable" ]]; then
         echo ""
         echo "  UNAVAILABLE model groups (their model is not published and none was supplied; nothing failed): ${unavailable}"
-        echo "    the plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt (a one-class .pt or ONNX export); plate finding stays off until then. Then:"
+        echo "    the plate detector goes at <model cache>/pytorch_models/plate_detector/plate_detector.pt (a one-class .pt or ONNX export); plate finding stays off until then, and until the plate detector is turned on under Models. Then:"
         for g in $unavailable; do echo "    ./openprocessor models install --only ${g}"; done
     fi
     degraded="$(awk -F'\t' '$2 == "degraded" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"

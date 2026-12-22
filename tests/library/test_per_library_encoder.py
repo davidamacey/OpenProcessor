@@ -18,7 +18,7 @@ from _switch_sets import faces_switch
 from fastapi.routing import APIRoute
 
 from src.config.project_context import bind_project
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_wire as wire
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Target
 from src.domain.processing_choice import stored_choice
@@ -66,7 +66,7 @@ class _NoSession:
 
 @pytest.fixture(autouse=True)
 def _pe_install(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
 
     async def library_values(project_id: uuid.UUID) -> LibraryValues:
         return CHOICES[project_id]
@@ -112,7 +112,7 @@ def _index(*missing: str) -> list[dict[str, str]]:
 def test_a_library_takes_its_own_choice_else_the_install_encoder(
     monkeypatch: pytest.MonkeyPatch, stored: str | None, install: str, chosen: str
 ) -> None:
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', install)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', install)
     assert encoder_choice.chosen_key(LibraryValues(encoder=stored)) == chosen
 
 
@@ -124,8 +124,8 @@ async def test_two_libraries_of_one_install_each_resolve_their_own_encoder() -> 
         trips = await encoder_choice.project_encoder()
     assert cars is not None
     assert trips is not None
-    assert (cars.key, cars.frame.model) == ('mobileclip', TritonModelConfig.CLIP_IMAGE_MODEL)
-    assert (trips.key, trips.frame.model) == ('pe', TritonModelConfig.PE_IMAGE_MODEL)
+    assert (cars.key, cars.frame.model) == ('mobileclip', ServedModels.CLIP_IMAGE_MODEL)
+    assert (trips.key, trips.frame.model) == ('pe', ServedModels.PE_IMAGE_MODEL)
 
 
 @pytest.mark.asyncio
@@ -134,7 +134,7 @@ async def test_a_workspace_has_no_library_encoder_and_core_follows_the_install(
 ) -> None:
     with bind_project(_record(CARS, kind='workspace')):
         assert await encoder_choice.project_encoder() is None
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     with bind_project(_record(uuid.uuid4(), reserved=True)):
         core = await encoder_choice.project_encoder()
     assert core is not None
@@ -144,7 +144,7 @@ async def test_a_workspace_has_no_library_encoder_and_core_follows_the_install(
 def test_built_encoders_needs_every_model_of_a_family() -> None:
     every = frozenset(n['name'] for n in _index())
     assert ce.built_encoders(every) == ['pe', 'mobileclip']
-    assert ce.built_encoders(every - {TritonModelConfig.CLIP_TEXT_MODEL}) == ['pe']
+    assert ce.built_encoders(every - {ServedModels.CLIP_TEXT_MODEL}) == ['pe']
 
 
 # --- the writers -----------------------------------------------------------------------------
@@ -155,12 +155,12 @@ async def test_the_ingest_recipe_carries_the_bound_library_encoder() -> None:
     with bind_project(_record(CARS)):
         recipe = await ingest_library_settings.project_recipe()
     assert recipe is not None
-    assert recipe.embed.model == TritonModelConfig.CLIP_IMAGE_MODEL
-    assert recipe.crop_embed.model == TritonModelConfig.CLIP_IMAGE_MODEL
+    assert recipe.embed.model == ServedModels.CLIP_IMAGE_MODEL
+    assert recipe.crop_embed.model == ServedModels.CLIP_IMAGE_MODEL
     with bind_project(_record(TRIPS)):
         recipe = await ingest_library_settings.project_recipe()
     assert recipe is not None
-    assert recipe.embed.model == TritonModelConfig.PE_IMAGE_MODEL
+    assert recipe.embed.model == ServedModels.PE_IMAGE_MODEL
 
 
 def test_a_library_spec_without_its_encoder_is_refused_never_the_workspace_pe() -> None:
@@ -173,7 +173,7 @@ def test_a_library_spec_without_its_encoder_is_refused_never_the_workspace_pe() 
         assert embed_spec(mobile) == wire.EmbedSpec(
             model=mobile.frame.model, size=mobile.frame.size, frame_recipe=mobile.frame.recipe
         )
-        assert crop_embed_spec(mobile).model == TritonModelConfig.CLIP_IMAGE_MODEL
+        assert crop_embed_spec(mobile).model == ServedModels.CLIP_IMAGE_MODEL
 
 
 @pytest.mark.asyncio
@@ -183,9 +183,9 @@ async def test_the_writer_guard_serves_the_library_choice_not_the_install(
 ) -> None:
     from tests.embedding_spaces.test_encoder_guard import _core_space
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', ok_key)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', ok_key)
     good = _core_space(Target.ITEM)  # the crop space of ``ok_key``
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
 
     async def embedding_space(_target: Target) -> Any:
         return good
@@ -215,10 +215,10 @@ def test_a_text_query_of_a_mobileclip_library_uses_the_mobileclip_tower_on_a_pe_
     from tests.test_library_encoder_plan import _mobile_space
 
     frame = dataclasses.replace(
-        _mobile_space(Target.FRAME), triton_text_model=TritonModelConfig.CLIP_TEXT_MODEL
+        _mobile_space(Target.FRAME), text_model=ServedModels.CLIP_TEXT_MODEL
     )
     tower = text_tower_for(frame, None)
-    assert tower.text_model == TritonModelConfig.CLIP_TEXT_MODEL
+    assert tower.text_model == ServedModels.CLIP_TEXT_MODEL
 
 
 # --- the status and the choice ---------------------------------------------------------------
@@ -269,11 +269,11 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> _Calls:
     return seen
 
 
-def _triton(monkeypatch: pytest.MonkeyPatch, index: list[dict[str, str]] | None) -> None:
+def _frame_engine(monkeypatch: pytest.MonkeyPatch, index: list[dict[str, str]] | None) -> None:
     class Control:
         async def get_repository_index(self) -> list[dict[str, str]]:
             if index is None:
-                raise UpstreamError('triton', 'unreachable')
+                raise UpstreamError('frame_engine', 'unreachable')
             return index
 
     monkeypatch.setattr(encoder, 'ModelControlService', Control)
@@ -283,7 +283,7 @@ def _triton(monkeypatch: pytest.MonkeyPatch, index: list[dict[str, str]] | None)
 async def test_choosing_a_built_encoder_loads_it_once_saves_it_and_starts_the_switch(
     monkeypatch: pytest.MonkeyPatch, calls: _Calls
 ) -> None:
-    _triton(monkeypatch, _index())
+    _frame_engine(monkeypatch, _index())
     choice = LibraryEncoderChoice(encoder='mobileclip', expected_revision=4)
     with bind_project(_record(TRIPS)):
         answer, queued = await encoder.choose(fake_session(object()), TRIPS, choice, 'key-12345')
@@ -298,12 +298,12 @@ async def test_choosing_a_built_encoder_loads_it_once_saves_it_and_starts_the_sw
 async def test_an_encoder_this_install_has_not_built_is_refused_and_nothing_is_saved(
     monkeypatch: pytest.MonkeyPatch, calls: _Calls
 ) -> None:
-    _triton(monkeypatch, _index(TritonModelConfig.CLIP_TEXT_MODEL))
+    _frame_engine(monkeypatch, _index(ServedModels.CLIP_TEXT_MODEL))
     choice = LibraryEncoderChoice(encoder='mobileclip', expected_revision=4)
     with bind_project(_record(TRIPS)), pytest.raises(EmbeddingSpaceError) as err:
         await encoder.choose(fake_session(object()), TRIPS, choice, None)
     assert (err.value.code, err.value.status) == ('encoder_not_built', 409)
-    assert TritonModelConfig.CLIP_TEXT_MODEL in err.value.detail
+    assert ServedModels.CLIP_TEXT_MODEL in err.value.detail
     assert './openprocessor models install --only mobileclip' in err.value.detail
     assert calls.loaded == []
     assert calls.saved == []
@@ -314,7 +314,7 @@ async def test_an_encoder_this_install_has_not_built_is_refused_and_nothing_is_s
 async def test_a_model_server_that_cannot_be_asked_refuses_the_choice(
     monkeypatch: pytest.MonkeyPatch, calls: _Calls
 ) -> None:
-    _triton(monkeypatch, None)
+    _frame_engine(monkeypatch, None)
     choice = LibraryEncoderChoice(encoder='pe', expected_revision=0)
     with bind_project(_record(CARS)), pytest.raises(EmbeddingSpaceError) as err:
         await encoder.choose(fake_session(object()), CARS, choice, None)
@@ -326,7 +326,7 @@ async def test_a_model_server_that_cannot_be_asked_refuses_the_choice(
 async def test_the_built_in_library_keeps_the_install_encoder(
     monkeypatch: pytest.MonkeyPatch, calls: _Calls
 ) -> None:
-    _triton(monkeypatch, _index())
+    _frame_engine(monkeypatch, _index())
     choice = LibraryEncoderChoice(encoder='mobileclip', expected_revision=0)
     with bind_project(_record(TRIPS, reserved=True)), pytest.raises(EmbeddingSpaceError) as err:
         await encoder.choose(fake_session(object()), TRIPS, choice, None)

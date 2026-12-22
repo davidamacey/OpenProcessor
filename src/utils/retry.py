@@ -44,17 +44,17 @@ class RetryExhaustedError(Exception):
         self.last_error = last_error
 
 
-class TritonDeadlineError(RetryExhaustedError):
-    """A Triton call missed its ``client_timeout``. Never retried; the API answers 504.
+class FrameEngineDeadlineError(RetryExhaustedError):
+    """A model call missed its ``client_timeout``. Never retried; the API answers 504.
 
     A ``RetryExhaustedError`` so the route handlers that already re-raise it pass it through.
     """
 
 
-#: What a Triton call raises: a server or gRPC failure (``InferenceServerException``), an
-#: exhausted retry or missed deadline (``RetryExhaustedError``, ``TritonDeadlineError``), a
+#: What a model call raises: a server or gRPC failure (``InferenceServerException``), an
+#: exhausted retry or missed deadline (``RetryExhaustedError``, ``FrameEngineDeadlineError``), a
 #: socket error and an asyncio/stdlib timeout. Anything else is a bug in the caller.
-TRITON_CALL_ERRORS: tuple[type[Exception], ...] = (
+MODEL_CALL_ERRORS: tuple[type[Exception], ...] = (
     InferenceServerException,
     RetryExhaustedError,
     OSError,
@@ -73,7 +73,7 @@ def is_not_ready_refusal(error: BaseException) -> bool:
 
 
 def is_retryable_error(error: BaseException) -> bool:
-    """Whether a Triton client error is transient: its ``status()`` is in ``RETRYABLE_STATUSES``, and it
+    """Whether a model client error is transient: its ``status()`` is in ``RETRYABLE_STATUSES``, and it
     is not the refusal of a model the engine does not hold (:func:`is_not_ready_refusal`)."""
     return (
         isinstance(error, InferenceServerException)

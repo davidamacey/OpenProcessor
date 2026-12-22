@@ -1,7 +1,7 @@
 """Every model a user can (or cannot yet) choose, served uniformly in
 ``GET /config/vocabulary`` ``model_choices``.
 
-Each row is built from the live source it describes (the Triton index, the
+Each row is built from the live source it describes (the model index, the
 promoted list, the active profile, the ingest env, the endpoint registry), never from a constant, so the
 UI renders one table and never hardcodes a role. ``settable`` rows say how
 to change them (``settable_via``); the rest say why not (``reason``).
@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from src.clients.pe_encoder import PE_EMBEDDING_DIM
 from src.config.env import env_optional_str, env_str
 from src.config.faces import faces_enabled
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.display_names import model_display_name
 from src.services.curation.ingest_detector import IngestProfiles, project_ingest_profiles
 
@@ -174,7 +174,7 @@ def build_model_choices(
     *, detector_ids: list[str], ocr_rec_ids: list[str], promoted_ids: list[str]
 ) -> list[dict[str, Any]]:
     """The full table. ``detector_ids`` are the selectable detection models
-    (the Triton index plus promoted models), ``ocr_rec_ids`` the OCR
+    (the model index plus promoted models), ``ocr_rec_ids`` the OCR
     recognition models, ``promoted_ids`` the promoted (trained) models."""
     from src.services.detection.profile_registry import get_active_region_profile
     from src.services.training.profiles import get_profiles
@@ -188,7 +188,7 @@ def build_model_choices(
             'detect_model',
             'Detector (per request)',
             'per_request',
-            TritonModelConfig.YOLO_MODEL,
+            ServedModels.YOLO_MODEL,
             settable=True,
             settable_via='Chosen by the caller for each request',
             choices=detector_ids,
@@ -233,7 +233,7 @@ def build_model_choices(
             'item_embedding',
             'Item embeddings',
             'deployment',
-            TritonModelConfig.PE_CROP_MODEL,
+            ServedModels.PE_CROP_MODEL,
             settable=False,
             dims=PE_EMBEDDING_DIM,
             reason=(
@@ -245,9 +245,9 @@ def build_model_choices(
             'search_embedding',
             'Search embeddings',
             'deployment',
-            TritonModelConfig.CLIP_IMAGE_MODEL,
+            ServedModels.CLIP_IMAGE_MODEL,
             settable=False,
-            dims=TritonModelConfig.CLIP_EMBEDDING_DIM,
+            dims=ServedModels.CLIP_EMBEDDING_DIM,
             reason=(
                 'Changing it changes the vector size, so every photo would have to be '
                 'indexed again. This cannot be changed here.'
@@ -257,12 +257,12 @@ def build_model_choices(
             'face_models',
             'Face models',
             'deployment',
-            f'{TritonModelConfig.FACE_DETECT_MODEL} + {TritonModelConfig.ARCFACE_MODEL}'
+            f'{ServedModels.FACE_DETECT_MODEL} + {ServedModels.ARCFACE_MODEL}'
             if faces_enabled()
             else None,
             current_label=(
-                f'{model_display_name(TritonModelConfig.FACE_DETECT_MODEL)} + '
-                f'{model_display_name(TritonModelConfig.ARCFACE_MODEL)}'
+                f'{model_display_name(ServedModels.FACE_DETECT_MODEL)} + '
+                f'{model_display_name(ServedModels.ARCFACE_MODEL)}'
             )
             if faces_enabled()
             else None,

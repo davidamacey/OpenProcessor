@@ -178,8 +178,8 @@ export interface TrainJobStatus {
   job_id: string;
   /** Latest promote of this run; served by `GET /train/status/{job_id}` only. */
   promote?: PromoteJobStatus | null;
-  /** The readable Triton name the promote form starts with (served). */
-  suggested_triton_name?: string | null;
+  /** The readable served name the promote form starts with (served). */
+  suggested_served_name?: string | null;
   campaign_id?: string | null;
   state: TrainState;
   started_at?: string | null;
@@ -387,7 +387,7 @@ export interface AugmentationPresetsResponse {
 
 /** POST {API_PREFIX}/train/promote/{job_id} body. */
 export interface PromoteRequest {
-  triton_name: string;
+  served_name: string;
   max_batch_size?: number;
   input_size?: number;
   overwrite?: boolean;
@@ -406,7 +406,7 @@ export type PromoteJobPhase =
 export interface PromoteJobStatus {
   promote_id: string;
   job_id: string;
-  triton_name: string;
+  served_name: string;
   status: PromoteJobPhase;
   error?: string | null;
   /** HTTP status a synchronous promote would have returned. */
@@ -422,11 +422,11 @@ export interface PromoteJobStatus {
 
 export interface PromoteResponse {
   job_id: string;
-  triton_name: string;
+  served_name: string;
   onnx_path: string;
   config_path: string;
   labels_path: string;
-  triton_loaded: boolean;
+  frame_engine_loaded: boolean;
   /** The first inference after a promote builds the TensorRT engine and
    *  is slow. */
   cold_start_expected_on_first_inference: boolean;

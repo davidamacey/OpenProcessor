@@ -1,4 +1,4 @@
-"""One Triton instance for the plate pair, the PaddleOCR pair and the MobileCLIP text tower.
+"""One frame engine instance for the plate pair, the PaddleOCR pair and the MobileCLIP text tower.
 
 A TensorRT plan holds activation memory for its profile's largest batch once per instance, and a
 second instance of these models measured no gain (docs/design/v080_rust/02_sources.md, finding F1).
@@ -115,7 +115,7 @@ def test_a_model_without_a_cap_still_follows_the_profile(
     'writer', ['update_config_profile_settings', 'update_config_instance_settings']
 )
 def test_a_rewritten_model_config_keeps_its_mode(tmp_path: Path, writer: str) -> None:
-    """Triton runs as another user: a config rewritten to 0600 (a bare `mktemp`) is one it cannot read."""
+    """The frame engine runs as another user: a config rewritten to 0600 (a bare `mktemp`) is one it cannot read."""
     cfg = tmp_path / 'config.pbtxt'
     cfg.write_text('max_batch_size: 1\ninstance_group [\n  { count: 1 gpus: [ 0 ] }\n]\n')
     cfg.chmod(0o644)

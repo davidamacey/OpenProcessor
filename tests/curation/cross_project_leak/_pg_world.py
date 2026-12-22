@@ -147,7 +147,7 @@ def _train(conn: Any, project: uuid.UUID, slug: str) -> tuple[uuid.UUID, uuid.UU
         'promote',
         queue='gpu_train',
         status='failed',
-        params={'run_job_id': str(job), 'triton_name': f'{slug}__model'},
+        params={'run_job_id': str(job), 'served_name': f'{slug}__model'},
         error=f'{slug}-promote-failed',
     )
     return job, promote

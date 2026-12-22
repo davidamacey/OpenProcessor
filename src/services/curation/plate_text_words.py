@@ -72,6 +72,10 @@ UNAVAILABLE_WORDS: Final = {
         label='The plate detector is not installed on this server',
         help='Ask whoever runs this server to install it.',
     ),
+    'model_turned_off': PlateTextWord(
+        label='Plate reading is turned off on the Models screen',
+        help='Whoever runs this server can turn the plate models on.',
+    ),
     'footprint_off': PlateTextWord(
         label='Plate reading is switched off for this server',
         help='The server was set up without it.',

@@ -18,7 +18,7 @@ import pytest
 
 from compose._helpers import _load_yaml, _services, default_model_preload, overlay, render
 from src.clients import model_residency
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 
 
 PASS_THROUGH = 'OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}'
@@ -77,7 +77,7 @@ def test_with_no_start_list_written_the_app_names_what_the_compose_engine_loads(
     monkeypatch: pytest.MonkeyPatch, encoder: str, faces: str
 ) -> None:
     monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder, raising=False)
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder, raising=False)
     monkeypatch.setenv('OP_FACES_ENABLED', faces)
 
     assert model_residency.preloaded_models() == frozenset(default_model_preload())

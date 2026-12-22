@@ -31,7 +31,7 @@ class _Strict(BaseModel):
 
 
 class ServingServer(_Strict):
-    """One Triton server, one per card."""
+    """One frame engine, one per card."""
 
     name: str = Field(min_length=1, description='The name `load_list` refers to; unique.')
     grpc_url: str = Field(min_length=1, description='host:port clients send inference to.')
@@ -57,7 +57,7 @@ class ServingImagePrep(_Strict):
 
 
 class ServingPriorities(_Strict):
-    """Triton request priority per traffic class (a lower number is served first)."""
+    """Frame engine request priority per traffic class (a lower number is served first)."""
 
     interactive: int = Field(ge=0, description='Priority of requests a person is waiting on.')
     bulk: int = Field(ge=0, description='Priority of ingest and batch work.')
@@ -65,7 +65,7 @@ class ServingPriorities(_Strict):
 
 class ServingProfileBody(_Strict):
     servers: list[ServingServer] = Field(
-        min_length=1, description='The Triton servers, one per card.'
+        min_length=1, description='The frame engine servers, one per card.'
     )
     load_list: dict[str, list[str]] = Field(
         description='Per server name, the models it keeps resident.'

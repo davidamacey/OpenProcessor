@@ -59,7 +59,7 @@ def test_is_frozen() -> None:
 
 def test_ocr_rec_model_defaults_to_the_recogniser_the_engine_runs() -> None:
     """The default names the model the engine's ``ocr`` branch calls; GET /curation/models/status
-    queries Triton by this name."""
+    queries the frame engine by this name."""
     profile = DetectionProfile(name='license_plate')
     assert profile.ocr_rec_model == 'paddleocr_rec_trt_uint8'
 

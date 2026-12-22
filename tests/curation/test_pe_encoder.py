@@ -1,6 +1,6 @@
 """Unit tests for :mod:`src.clients.pe_encoder`.
 
-The PE text encoder needs PE's tokenizer plus Triton's ``pe_text_encoder``. Neither is
+The PE text encoder needs PE's tokenizer plus the frame engine's ``pe_text_encoder``. Neither is
 exercised here: we install a fake tokenizer + backend in place of what
 :meth:`PEEncoder.warm_text_encoder` would bind. The warm-up is covered in
 ``test_pe_text_backends.py``. The tests assert the public-API contract only:

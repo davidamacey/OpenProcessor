@@ -299,7 +299,7 @@ class _DetectorEngine:
 
 @pytest.fixture
 def detector(stack: Any, car: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
-    """``wheel_det`` is READY in Triton and in the profile."""
+    """``wheel_det`` is READY in the frame engine and in the profile."""
     import src.app.resources as resources_module
     from src.services.models.model_control import ModelControlService
 
@@ -351,7 +351,7 @@ def test_a_detector_miss_falls_through_to_the_segmenter(stack, detector) -> None
 
 
 @pytest.fixture
-def unreachable_triton(detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def unreachable_frame_engine(detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """The region detector's engine call fails; the crop the route cuts first still renders."""
     from src.services.detection.cascade_detect import region_detector
 
@@ -363,7 +363,7 @@ def unreachable_triton(detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
-    stack, unreachable_triton
+    stack, unreachable_frame_engine
 ) -> None:
     response = stack.post(URL, crop_id='car1', draft=profile_body(detector_model='wheel_det'))
 
@@ -375,7 +375,7 @@ def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
 
 
 def test_a_detector_failure_with_no_other_leg_is_a_502_detector_error(
-    stack, unreachable_triton
+    stack, unreachable_frame_engine
 ) -> None:
     stack.upstream.segmenter_up = False
 

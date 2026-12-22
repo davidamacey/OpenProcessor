@@ -10,8 +10,8 @@ import pytest
 from tests.release.test_acceptance_run import P, _happy_routes, by_name, run
 
 
-def _health(models=None, triton_ok=True):
-    services = {'triton': {'ok': triton_ok}}
+def _health(models=None, frame_engine_ok=True):
+    services = {'frame_engine': {'ok': frame_engine_ok}}
     if models is not None:
         services['models'] = models
     return (200, {'status': 'ready', 'version': '1', 'services': services})
@@ -27,7 +27,7 @@ def test_health_fails_when_required_models_not_ok(fake, tmp_path):
 
 def test_health_fails_when_the_models_entry_is_absent(fake, tmp_path):
     routes = _happy_routes()
-    routes[('GET', '/ready')] = _health(None, triton_ok=False)
+    routes[('GET', '/ready')] = _health(None, frame_engine_ok=False)
     _proc, data = run(fake(routes), tmp_path, '--only', 'health')
     assert by_name(data)['health']['status'] == 'fail'
 

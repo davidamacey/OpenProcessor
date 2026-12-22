@@ -34,7 +34,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 async def test_an_ingest_without_a_usable_engine_is_engine_unavailable_and_decodes_nothing(
     monkeypatch: pytest.MonkeyPatch, record_rows: Any
 ) -> None:
-    svc, _triton = _make_service()
+    svc, _frame_engine = _make_service()
     svc.frame_engine = None
 
     def never(*_a: Any, **_k: Any) -> Any:

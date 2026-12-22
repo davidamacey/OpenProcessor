@@ -96,7 +96,7 @@ def _gapped_registry():
 
 
 def _mock_promote(
-    monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any], _triton_name: str
+    monkeypatch: pytest.MonkeyPatch, captured: dict[str, Any], _served_name: str
 ) -> None:
     install_start_fake(monkeypatch, captured)
 
@@ -153,7 +153,7 @@ def test_full_class_promote_uses_class_remap_over_a_registry_gap(
 
     r = app_client.post(
         '/curation/projects/default/train/promote/gap-job',
-        json={'triton_name': 'yolo26m_gap_test'},
+        json={'served_name': 'yolo26m_gap_test'},
     )
     assert r.status_code == 202, r.text
 
@@ -189,7 +189,7 @@ def test_a_promote_without_a_class_remap_is_refused_and_force_does_not_bypass(
     for body in ({}, {'force': True}):
         r = app_client.post(
             '/curation/projects/default/train/promote/gap-no-remap-job',
-            json={'triton_name': 'yolo26m_gap_no_remap', **body},
+            json={'served_name': 'yolo26m_gap_no_remap', **body},
         )
         assert r.status_code == 422, r.text
         detail = r.json()['detail']
@@ -238,10 +238,10 @@ def test_promote_force_is_accepted_as_a_query_parameter_too(
     _mock_promote(monkeypatch, captured, 'yolo26m_qforce')
 
     url = f'/curation/projects/default/train/promote/{job_id}'
-    refused = app_client.post(url, json={'triton_name': 'yolo26m_qforce'})
+    refused = app_client.post(url, json={'served_name': 'yolo26m_qforce'})
     assert refused.status_code == 422, refused.text
     assert '?force=true' in refused.json()['detail']['override']
 
-    r = app_client.post(url + '?force=true', json={'triton_name': 'yolo26m_qforce'})
+    r = app_client.post(url + '?force=true', json={'served_name': 'yolo26m_qforce'})
     assert r.status_code == 202, r.text
     assert captured['payload'].force is True

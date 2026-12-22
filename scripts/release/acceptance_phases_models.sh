@@ -50,7 +50,7 @@ _models_load() {
     [[ "$HTTP_CODE" == 200 ]] || fail "models_work: ${model}: load answered HTTP ${HTTP_CODE}: $(snippet)"
     _model_ready() {
         api GET "/models/${model}/status"
-        [[ "$HTTP_CODE" == 200 && "$(jqb '.triton_status')" == READY ]]
+        [[ "$HTTP_CODE" == 200 && "$(jqb '.frame_engine_status')" == READY ]]
     }
     poll "$PHASE_TIMEOUT" _model_ready || fail "models_work: ${model}: not READY within ${PHASE_TIMEOUT}s: $(snippet)"
 }
@@ -284,7 +284,7 @@ ph_uploaded_detector() {
     trap _uploaded_undo EXIT
     _admin_session
 
-    api POST /models/upload -F "purpose=acceptance: find everyday objects" -F "triton_name=${name}" \
+    api POST /models/upload -F "purpose=acceptance: find everyday objects" -F "served_name=${name}" \
         -F "file=@${checkpoint};filename=${name}.pt"
     expect 200
     task_id="$(jqb '.task_id')"

@@ -34,8 +34,8 @@ def default_space(target: Target, key: str = DEFAULT_KEY, dim: int = DIM) -> Res
         model_key=key.rsplit('_v', 1)[0],
         model_version=1,
         # frame vectors come from the frame encoder, item and box vectors from the crop encoder
-        triton_image_model='pe_image_encoder' if target is Target.FRAME else 'pe_crop_encoder',
-        triton_text_model='pe_text_encoder',
+        image_model='pe_image_encoder' if target is Target.FRAME else 'pe_crop_encoder',
+        text_model='pe_text_encoder',
         vector_table=vector_table,
         # the frame encoder's 336 input; the crop encoder's default 224
         input_size=336 if target is Target.FRAME else 224,
@@ -54,8 +54,8 @@ def new_space(
         dim=dim,
         model_key=model_key,
         model_version=1,
-        triton_image_model=f'{model_key}_image',
-        triton_text_model=text_model,
+        image_model=f'{model_key}_image',
+        text_model=text_model,
         vector_table=f'vec.v1_{"f" if target is Target.FRAME else "b" if target is Target.BOX else "i"}_{key}',
         input_size=224,
     )

@@ -19,7 +19,7 @@ def _payload(**services: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         'database': {'ok': True, 'detail': 'ok'},
         'queue': {'ok': True, 'detail': 'ok'},
-        'triton': {'ok': True, 'detail': 'is_server_live OK', 'url': 'triton:4601'},
+        'frame_engine': {'ok': True, 'detail': 'is_server_live OK', 'url': 'frame-engine:4601'},
         'core_library': {'ok': True, 'detail': 'ok'},
         'models': {'ok': True, 'detail': '6 required models READY', 'not_ready': [], 'required': 6},
         'faces': {'enabled': True},

@@ -1,7 +1,7 @@
 """The wait for the API to be READY (`scripts/lib/api_ready.sh`), shared by `./openprocessor start`
 and the installer.
 
-The container healthcheck only says the process is alive (`/live`); "the Triton models are still
+The container healthcheck only says the process is alive (`/live`); "the served models are still
 loading" is a readiness state the CLI waits for, bounded, with progress. Every case here stubs the
 two seams of the library (`_api_ready_fetch`, `_api_ready_sleep`), so no clock and no network run.
 """
@@ -34,7 +34,7 @@ def _body(
     names = ','.join(f'"{n}"' for n in loadable)
     return (
         '{"status":"not_ready","version":"x","api_version":"v1","services":{'
-        '"database":{"ok":true,"detail":"ok"},"triton":{"ok":true,"detail":"ok","url":"t:8001"},'
+        '"database":{"ok":true,"detail":"ok"},"frame_engine":{"ok":true,"detail":"ok","url":"t:8001"},'
         f'"models":{{"ok":false,"detail":"d","not_ready":[{rows}],"required":{required},"loadable":[{names}]}}}}}}'
     )
 
@@ -107,7 +107,7 @@ def test_a_load_slower_than_the_bound_ends_in_still_loading_not_unhealthy(tmp_pa
 
 
 def test_an_engine_that_never_answers_ends_at_the_bound_naming_its_log(tmp_path: Path) -> None:
-    down = '{"status":"not_ready","services":{"triton":{"ok":false}}}'
+    down = '{"status":"not_ready","services":{"frame_engine":{"ok":false}}}'
     done = _wait(tmp_path, [('503', down)], seconds=20)
     assert done.returncode == 2, done.stdout + done.stderr
     out = done.stdout + done.stderr
@@ -119,7 +119,7 @@ def test_an_engine_that_never_answers_ends_at_the_bound_naming_its_log(tmp_path:
 def test_models_that_cannot_load_fail_at_once_and_say_why(tmp_path: Path) -> None:
     broken = _body(
         [
-            ('pe_image_encoder', 'MISSING', 'not in the Triton repository'),
+            ('pe_image_encoder', 'MISSING', 'not in the model repository'),
             ('yolo', 'UNAVAILABLE', 'load failed: no model.plan'),
         ]
     )
@@ -133,7 +133,7 @@ def test_models_that_cannot_load_fail_at_once_and_say_why(tmp_path: Path) -> Non
 
 
 def test_one_model_still_loading_keeps_the_wait_going_past_a_broken_one(tmp_path: Path) -> None:
-    mixed = _body([('a', 'MISSING', 'not in the Triton repository'), ('b', 'LOADING', '')])
+    mixed = _body([('a', 'MISSING', 'not in the model repository'), ('b', 'LOADING', '')])
     done = _wait(tmp_path, [('503', mixed)], seconds=10)
     assert done.returncode == 2, done.stdout + done.stderr
 
@@ -147,7 +147,7 @@ def test_the_installers_health_cap_also_bounds_this_wait(tmp_path: Path) -> None
 
 def test_a_body_without_a_model_list_keeps_waiting(tmp_path: Path) -> None:
     done = _wait(
-        tmp_path, [('503', '{"status":"not_ready","services":{"triton":{"ok":false}}}')], 10
+        tmp_path, [('503', '{"status":"not_ready","services":{"frame_engine":{"ok":false}}}')], 10
     )
     assert done.returncode == 2, done.stdout + done.stderr
     assert 'waiting for the frame engine' in done.stdout
@@ -201,7 +201,7 @@ def test_a_stall_bound_that_is_no_number_is_named_and_the_default_used(tmp_path:
     [
         _body([('a', 'LOADING', '')]),
         # the engine loads its start list before it listens: no model list, and no stall
-        '{"status":"not_ready","services":{"triton":{"ok":false}}}',
+        '{"status":"not_ready","services":{"frame_engine":{"ok":false}}}',
         _body([('a', 'UNKNOWN', 'repository index timeout after 2.0s')]),
     ],
     ids=['loading', 'engine-not-answering', 'index-unreadable'],
@@ -249,7 +249,7 @@ def test_start_with_models_that_were_never_built_exits_1_and_names_the_fix(
     shimmed: Shimmed, inst: Path
 ) -> None:
     shimmed.flag('api_not_ready')
-    shimmed.flag('ready_503_body', _body([('yolo', 'MISSING', 'not in the Triton repository')]))
+    shimmed.flag('ready_503_body', _body([('yolo', 'MISSING', 'not in the model repository')]))
     done = _start(shimmed, inst, OP_READY_TIMEOUT='600')
     assert done.returncode == 1, done.stdout + done.stderr
     assert './openprocessor models repair' in done.stdout + done.stderr

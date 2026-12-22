@@ -18,7 +18,7 @@ import numpy as np
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.core.logging import get_logger
 from src.services.models import residency
-from src.services.training.promote_errors import TritonLoadError
+from src.services.training.promote_errors import ModelLoadError
 from src.services.training.unload_marker import set_explicitly_unloaded
 
 
@@ -33,11 +33,11 @@ logger = get_logger(__name__)
 class ModelLoadControl:
     """Warm-up, load and unload requests against the engine."""
 
-    triton_models_dir: Path
+    engine_models_dir: Path
 
     async def _warm_up(
         self,
-        triton_name: str,
+        served_name: str,
         input_size: int,
         max_batch_size: int,
         on_phase: Callable[[str], Awaitable[None]] | None = None,
@@ -52,18 +52,18 @@ class ModelLoadControl:
         for batch in sorted({1, max_batch_size}):
             blank = np.zeros((batch, 3, input_size, input_size), dtype=np.uint8)
             try:
-                await control.infer(triton_name, {'images': blank}, ['output0'])
+                await control.infer(served_name, {'images': blank}, ['output0'])
             except EngineControlError as exc:
                 logger.warning(
                     'train_promote_warm_up_failed',
-                    triton_name=triton_name,
+                    served_name=served_name,
                     batch=batch,
                     error=str(exc),
                 )
                 return False
         return True
 
-    async def _trigger_load(self, triton_name: str, *, clear_marker: bool = True) -> bool:
+    async def _trigger_load(self, served_name: str, *, clear_marker: bool = True) -> bool:
         """Load the model on the engine (``RepositoryModelLoad``).
 
         The engine refuses a load of a loaded model, so a READY one is unloaded first (a re-promote
@@ -76,10 +76,10 @@ class ModelLoadControl:
         periodic reload runs where the repo is mounted read-only and only loads models that have
         no marker, so it passes ``clear_marker=False`` and writes nothing.
         """
-        loaded = await self._load_on_engine(triton_name)
+        loaded = await self._load_on_engine(served_name)
         if loaded and clear_marker:
             await asyncio.to_thread(
-                set_explicitly_unloaded, self.triton_models_dir / triton_name, False
+                set_explicitly_unloaded, self.engine_models_dir / served_name, False
             )
         return loaded
 
@@ -90,32 +90,32 @@ class ModelLoadControl:
                 await control.unload(name)
             await residency.prepare([name])
             if not await control.is_ready(name):
-                raise TritonLoadError(
+                raise ModelLoadError(
                     f'the engine loaded {name!r} but does not serve it', status_code=502
                 )
         except EngineControlError as exc:
             if exc.refused:
-                logger.error('train_promote_engine_load_refused', triton_name=name, error=str(exc))
-                raise TritonLoadError(
+                logger.error('train_promote_engine_load_refused', served_name=name, error=str(exc))
+                raise ModelLoadError(
                     f'the engine refused load for {name!r}: {exc}', status_code=502
                 ) from exc
             logger.warning(
-                'train_promote_engine_load_unreachable', triton_name=name, error=str(exc)
+                'train_promote_engine_load_unreachable', served_name=name, error=str(exc)
             )
             return False
         return True
 
-    async def _trigger_unload(self, triton_name: str) -> bool:
+    async def _trigger_unload(self, served_name: str) -> bool:
         """Unload the model from the engine.
 
         Unlike :meth:`_trigger_load`, a connection failure here returns
-        False (not a soft-pass) — see :class:`TritonUnloadError`'s
+        False (not a soft-pass) — see :class:`ModelUnloadError`'s
         docstring for why the caller must treat that as fatal rather than
         proceeding to delete files anyway.
         """
         try:
-            await EngineControl().unload(triton_name)
+            await EngineControl().unload(served_name)
         except EngineControlError as exc:
-            logger.warning('train_unload_engine_failed', triton_name=triton_name, error=str(exc))
+            logger.warning('train_unload_engine_failed', served_name=served_name, error=str(exc))
             return False
         return True

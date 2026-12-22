@@ -123,7 +123,7 @@ def test_the_upgrade_install_follows_the_card_it_is_given(
     ).stdout
     prepare = next(ln for ln in plan_lines(out, 'installs-v070') if '] prepare:' in ln)
     old = prepare.replace('\\', '').split('--old-install-args ')[1]
-    assert _flag(old, '--gpu-plan') == f'triton={card},vlm={card},trainer={card}'
+    assert _flag(old, '--gpu-plan') == f'frame_engine={card},vlm={card},trainer={card}'
     upgrade = next(ln for ln in plan_lines(out, 'acceptance-upgrade') if '] acceptance:' in ln)
     assert _flag(upgrade, '--train-gpu') == card
     budget = next(ln for ln in plan_lines(out, 'upgrade-card-48') if '] budget:' in ln)

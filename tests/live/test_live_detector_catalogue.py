@@ -44,7 +44,7 @@ def unshared_promotion(api: Any) -> str:
     job_id = finished_run(api)
     name = f'catprom_{uuid.uuid4().hex[:6]}'
     promoted = api.post(
-        f'{TRAIN}/promote/{job_id}', params={'force': True}, json={'triton_name': name}
+        f'{TRAIN}/promote/{job_id}', params={'force': True}, json={'served_name': name}
     )
     assert promoted.status_code == 202, promoted.text
     final = wait_for_state(

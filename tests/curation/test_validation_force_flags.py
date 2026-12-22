@@ -76,7 +76,7 @@ def test_profile_every_issue_bypassable_flag_matches_the_constant() -> None:
     report = _run(
         validate_profile(None, body, get_repository_index=_unreachable, for_activation=True)
     )
-    assert report.errors  # sanity: triton_unreachable fired
+    assert report.errors  # sanity: frame_engine_unreachable fired
     for issue in [*report.errors, *report.warnings]:
         assert issue.bypassable == (issue.code in PROFILE_BYPASSABLE)
 

@@ -27,11 +27,11 @@ def _pt(name: str = 'car.pt') -> dict[str, tuple[str, bytes, str]]:
 
 
 @pytest.mark.parametrize('bad', ['../../x', 'a:b', 'x/y', 'c*', '_lead', 'a' * 65])
-def test_upload_refuses_a_triton_name_that_is_not_a_slug(
+def test_upload_refuses_a_served_name_that_is_not_a_slug(
     client: TestClient, tmp_path: Path, bad: str
 ) -> None:
     resp = client.post(
-        '/models/upload', files=_pt(), data={'purpose': 'find cars', 'triton_name': bad}
+        '/models/upload', files=_pt(), data={'purpose': 'find cars', 'served_name': bad}
     )
     assert resp.status_code == 400, resp.text
     assert 'name' in resp.json()['detail']
@@ -49,9 +49,9 @@ def test_export_route_refuses_a_model_name_that_is_not_a_slug(client: TestClient
     assert resp.status_code == 400, resp.text
 
 
-def test_triton_names_are_normalised_then_checked() -> None:
-    assert model_export.generate_triton_name('My-Model best.pt') == 'my_model'
-    assert model_export.generate_triton_name('car_best.pt') == 'car'
-    assert model_export.generate_triton_name('x.pt', 'Shop-Cam 2') == 'shop_cam_2'
+def test_served_names_are_normalised_then_checked() -> None:
+    assert model_export.generate_served_name('My-Model best.pt') == 'my_model'
+    assert model_export.generate_served_name('car_best.pt') == 'car'
+    assert model_export.generate_served_name('x.pt', 'Shop-Cam 2') == 'shop_cam_2'
     with pytest.raises(ValueError, match='name'):
-        model_export.generate_triton_name('x.pt', '../x')
+        model_export.generate_served_name('x.pt', '../x')

@@ -41,7 +41,7 @@ Job spec v2 (written by the API)::
                 'imgsz': 640,
                 'mode': 'full',  # full | crop | both
                 'backend_options': {},
-                'triton_model': None,
+                'served_model': None,
                 'training_data': None,
                 'class_map_by_dataset': {'export:...': {'0': 37}},  # null = match names
                 'train_test_overlap_by_dataset': {
@@ -102,7 +102,7 @@ _OPT_FLAGS = {
     'imgsz': '--imgsz',
     'device': '--device',
     'mode': '--mode',
-    'triton_model': '--triton-model',
+    'served_model': '--served-model',
     'training_data': '--training-data',
 }
 
@@ -164,8 +164,8 @@ def _run_task(
 
     Forces ``--device cuda`` + ``CUDA_VISIBLE_DEVICES=<gpu>`` so Ultralytics
     can't rewrite the pin to a physical index, letting many tasks run in
-    parallel each owning one GPU from the pool. Triton-backed models ignore the
-    pin (they call the Triton server).
+    parallel each owning one GPU from the pool. engine-backed models ignore the
+    pin (they call the frame engine).
     """
     pinned = {**model, 'device': 'cuda'}
     env = dict(os.environ)

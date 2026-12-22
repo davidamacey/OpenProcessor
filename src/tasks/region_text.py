@@ -9,7 +9,7 @@ from typing import Any
 
 from src.services.curation import plate_text_purge, region_text_reread, region_text_vote
 from src.services.library import plate_job, region_chain
-from src.services.models.job_pool import TRITON_CLIENT, open_triton_pool
+from src.services.models.job_pool import MODEL_CLIENT, open_model_pool
 from src.tasks.runtime.register import register_job
 
 
@@ -26,7 +26,7 @@ register_job(
     region_text_reread.run_reread_job,
     client_factories={
         region_text_reread.ENGINE_CLIENT: frame_engine_client,
-        TRITON_CLIENT: open_triton_pool,
+        MODEL_CLIENT: open_model_pool,
     },
 )
 register_job(
@@ -34,7 +34,7 @@ register_job(
     plate_job.run_job,
     client_factories={
         region_text_reread.ENGINE_CLIENT: frame_engine_client,
-        TRITON_CLIENT: open_triton_pool,
+        MODEL_CLIENT: open_model_pool,
     },
     after_end=region_chain.after_pass,
 )

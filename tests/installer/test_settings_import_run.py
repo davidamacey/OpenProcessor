@@ -10,9 +10,12 @@ import os
 import stat
 from typing import TYPE_CHECKING
 
+import pytest
 from _setup_dry_run_helpers import dry
 from installer_harness import install
 from test_cli_project import cli
+
+from src.services.settings_import.registry import registered
 
 
 if TYPE_CHECKING:
@@ -202,3 +205,65 @@ def test_every_other_command_waits_for_the_pending_import(shimmed: Shimmed) -> N
     assert refused.returncode != 0
     assert './openprocessor start' in refused.stdout + refused.stderr
     assert (inst / '.install' / 'settings-import.env').is_file()
+
+
+# ---------------------------------------------------------------- the plate models on an upgrade
+
+PLATE_FACT = 'OP_UPGRADE_PLATE_DETECTOR_SUPPLIED'
+
+
+def _upgrade_from_070(shimmed: Shimmed, *supplied: str) -> Path:
+    """An upgrade of a 0.7.0 install (it has no rewrite marker) that holds the ``supplied`` files, stopped before
+    the start so the import file is still there to read."""
+    inst = _v070_install(shimmed)
+    (inst / '.install' / 'env-rewritten-0.8.0').unlink()
+    for name in supplied:
+        (inst / name).parent.mkdir(parents=True, exist_ok=True)
+        (inst / name).write_bytes(b'weights')
+    done = install(shimmed, '--yes', '--no-start')
+    assert done.returncode == 0, done.stderr[-3000:]
+    return inst
+
+
+def _imported_names(inst: Path) -> list[str]:
+    file = inst / '.install' / 'settings-import.env'
+    return [line.split('=', 1)[0] for line in file.read_text().splitlines()]
+
+
+@pytest.mark.parametrize(
+    'supplied',
+    [
+        # 0.7.0 kept the detector under its old name in ./pytorch_models
+        'pytorch_models/identity_text_detector/identity_text_detector.pt',
+        'cache/pytorch_models/plate_detector/plate_detector.onnx',
+        'models/identity_text_detector/1/model.onnx',
+    ],
+)
+def test_an_upgrade_that_holds_a_plate_detector_keeps_the_plate_models_on(
+    shimmed: Shimmed, supplied: str
+) -> None:
+    inst = _upgrade_from_070(shimmed, supplied)
+
+    names = _imported_names(inst)
+    assert names.count(PLATE_FACT) == 1
+    assert PLATE_FACT in registered()
+
+
+def test_an_upgrade_with_no_plate_detector_leaves_the_plate_models_off(shimmed: Shimmed) -> None:
+    inst = _upgrade_from_070(shimmed)
+
+    assert PLATE_FACT not in _imported_names(inst)
+
+
+def test_a_rerun_of_the_installer_does_not_turn_the_plate_models_on(shimmed: Shimmed) -> None:
+    first = install(shimmed, '--skip-models')
+    assert first.returncode == 0, first.stderr[-2000:]
+    supplied = shimmed.root / 'inst/cache/pytorch_models/plate_detector/plate_detector.pt'
+    supplied.parent.mkdir(parents=True, exist_ok=True)
+    supplied.write_bytes(b'weights')
+
+    again = install(shimmed, '--yes', '--no-start')
+
+    assert again.returncode == 0, again.stderr[-3000:]
+    file = shimmed.root / 'inst/.install/settings-import.env'
+    assert not file.exists()

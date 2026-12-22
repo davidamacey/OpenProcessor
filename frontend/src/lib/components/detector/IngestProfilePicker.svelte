@@ -15,16 +15,17 @@
   import { createIngestProfile } from '$lib/api_detector';
   import { configErrorDetail, getConfigVocabulary } from '$lib/api_profiles';
   import ConfigIssueList from '$lib/components/config/ConfigIssueList.svelte';
+  import { ingestProfileHref } from '$lib/detector/detectorToAdd';
   import type { IngestProfilePicker } from '$lib/detector/ingestProfilePickerController.svelte';
-  import { projectHref } from '$lib/projectPaths';
   import type { ValidationReport } from '$lib/types_config';
   import type { Choice } from '$lib/types_profiles';
   import { toastStore } from '$stores/toast.svelte';
 
-  let { ctl }: { ctl: IngestProfilePicker } = $props();
+  /** `detector`: one to add to a profile; each editor opened from here has it chosen. */
+  let { ctl, detector = null }: { ctl: IngestProfilePicker; detector?: string | null } =
+    $props();
 
-  const editorPath = (name: string) =>
-    projectHref(`/settings/ingest-profiles/${encodeURIComponent(name)}`);
+  const editorPath = (name: string) => ingestProfileHref(name, detector);
 
   let creating = $state(false);
   let newName = $state('');
@@ -60,7 +61,7 @@
       });
       creating = false;
       toastStore.success(`Created ${doc.name}`);
-      await goto(resolve(editorPath(doc.name)));
+      await goto(resolve(editorPath(doc.name) as '/'));
     } catch (e) {
       const d = configErrorDetail(e);
       createError = d?.message ?? apiErrorText(e);
@@ -118,6 +119,12 @@
       New profile
     </Button>
   </div>
+  {#if detector}
+    <p class="text-meta text-fg-2" data-testid="ingest-profile-detector-hint">
+      To add <code class="text-fg-1">{detector}</code>, open a profile or create one. It
+      is chosen under "Detector to add" there.
+    </p>
+  {/if}
   {#if ctl.loadError}
     <p
       class="text-meta text-danger-text"
@@ -166,7 +173,7 @@
           {:else}
             <a
               class="btn btn-sm"
-              href={resolve(editorPath(p.name))}
+              href={resolve(editorPath(p.name) as '/')}
               data-testid="ingest-profile-edit"
               aria-label="Edit {p.name}"
             >

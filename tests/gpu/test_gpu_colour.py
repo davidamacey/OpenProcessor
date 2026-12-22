@@ -1,7 +1,7 @@
 """Colour on the GPU route against littleCMS (ground truth), through the engine's renditions.
 
 Run like ``test_gpu_renditions.py`` (GPU tier; ``OP_TEST_FRAME_ENGINE_GRPC`` names an engine whose
-Triton has ``pe_image_encoder``). A Display P3 file is the public sample converted to P3 by
+the frame engine has ``pe_image_encoder``). A Display P3 file is the public sample converted to P3 by
 littleCMS with the profile embedded; the reference is Pillow's decode of that file converted back
 to sRGB by ``ImageCms`` and, for a thumbnail, ``Image.thumbnail`` (LANCZOS). A rendition at the
 photo's own size is the frame itself (no resample), so it shows the converted frame directly.

@@ -382,7 +382,7 @@ async def read_video(
 
     Raises:
         EngineUnavailableError: the engine is down.
-        OcrUnavailableError: the reader's engine or Triton is down.
+        OcrUnavailableError: the reader's engine or the frame engine is down.
         DerivedBusyError: the engine is busy.
     """
     async with ctx.session() as session:

@@ -48,7 +48,7 @@ def _stub_probes(monkeypatch: pytest.MonkeyPatch, seen: dict[str, Actor | None])
         return {}
 
     monkeypatch.setattr(health, '_probe_dependency', up)
-    monkeypatch.setattr(health, '_probe_triton', up)
+    monkeypatch.setattr(health, '_probe_frame_engine', up)
     monkeypatch.setattr(health, '_probe_required_models', models)
     monkeypatch.setattr(health, 'faces_enabled', lambda: False)
     monkeypatch.setattr(health, 'stored_face_counts', face_counts)

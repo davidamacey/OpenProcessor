@@ -1,4 +1,4 @@
-"""Which model each Triton server reports as ready, and what each detector suppresses with (deployment data,
+"""Which model each frame engine reports as ready, and what each detector suppresses with (deployment data,
 no row-level security)."""
 
 import datetime as dt

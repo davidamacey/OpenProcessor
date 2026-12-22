@@ -165,7 +165,7 @@ def test_step1_bring_up_database_and_queue_ready_and_migration_exited_zero(
     status, body = _ready(api)
     assert body['services']['database']['ok'] is True, body['services']['database']
     assert body['services']['queue']['ok'] is True, body['services']['queue']
-    assert status in (200, 503)  # 503 only for the Triton the harness does not run
+    assert status in (200, 503)  # 503 only for the frame engine the harness does not run
     migrate = _compose.service_states()['db-migrate']
     assert (migrate['State'], migrate['ExitCode']) == ('exited', 0), migrate
 

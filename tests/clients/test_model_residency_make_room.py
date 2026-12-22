@@ -21,7 +21,7 @@ from src.clients import model_residency
 from src.clients.engine_control import EngineControl, EngineControlError, SyncEngineControl
 from src.clients.model_client import ModelClient
 from src.clients.model_client_manager import ModelClientManager
-from src.services.models import idle_unload as rules, residency
+from src.services.models import idle_unload as rules, residency, server_status
 
 
 if TYPE_CHECKING:
@@ -378,3 +378,30 @@ def test_the_figures_are_read_from_both_refusals_the_governor_writes() -> None:
     assert (over_budget.needed_mib, over_budget.free_mib) == (4, 2)
     other = EngineControlError('engine load m: StatusCode.RESOURCE_EXHAUSTED: over budget')
     assert (other.needed_mib, other.free_mib) == (None, None)
+
+
+# ---------------------------------------------------------------- what a refusal names
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_that_stands_says_what_holds_each_loaded_model(
+    engine: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def metrics() -> server_status.EngineMemory:
+        return server_status.EngineMemory(0, {OCR_DET: 300 * 1024 * 1024 + 1})
+
+    monkeypatch.setattr(residency, 'read_engine_memory', metrics)
+    _resident(engine, **{PE_IMAGE: 100.0, OCR_DET: 1.0, DETECTOR: 500.0})
+    engine.engine.states[FACE] = ''
+    engine.engine.capacity = 0
+
+    with pytest.raises(EngineControlError, match='RESOURCE_EXHAUSTED') as refused:
+        await model_residency.load_unloaded([FACE], keep=[DETECTOR], make_room=_evict)
+    assert refused.value.keep == {DETECTOR, FACE}
+
+    held = await residency.resident_models({DETECTOR, FACE, PE_IMAGE})
+
+    assert [(m.name, m.mib, m.model_set, m.evictable, m.held_by) for m in held] == [
+        (OCR_DET, 301, 'library_ingest', False, 'in_use'),
+        (DETECTOR, None, 'detectors', False, 'in_callers_list'),
+    ]

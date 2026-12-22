@@ -55,8 +55,8 @@ class _Cuts:
         return b'a cut'
 
 
-class _Triton:
-    """The repository index Triton answers; ``index`` is changed by a test, ``asked`` counts reads."""
+class _ModelServer:
+    """The repository index the frame engine answers; ``index`` is changed by a test, ``asked`` counts reads."""
 
     def __init__(self) -> None:
         self.index: list[dict[str, str]] = [{'name': READER, 'version': '1', 'state': 'READY'}]
@@ -71,8 +71,8 @@ class _Triton:
 
 
 @pytest.fixture
-def triton(monkeypatch: pytest.MonkeyPatch) -> _Triton:
-    fake = _Triton()
+def frame_engine(monkeypatch: pytest.MonkeyPatch) -> _ModelServer:
+    fake = _ModelServer()
     monkeypatch.setattr('src.services.models.model_control.ModelControlService', lambda: fake)
     monkeypatch.setattr(region_text_read, '_installed', region_text_read._InstalledModels())
     return fake
@@ -85,7 +85,7 @@ class _PairEngine(FakeEngine):
 
 
 @pytest.fixture
-def engine(monkeypatch: pytest.MonkeyPatch, triton: _Triton) -> _PairEngine:
+def engine(monkeypatch: pytest.MonkeyPatch, frame_engine: _ModelServer) -> _PairEngine:
     fake = cast('_PairEngine', install(monkeypatch))
     fake.answers = {'line': ocr_outputs(['AB123']), 'general': ocr_outputs(['AB123'])}
     original = fake.process
@@ -124,9 +124,9 @@ async def test_a_pair_profile_reads_the_one_cut_with_the_line_reader_and_with_pp
 
 @pytest.mark.asyncio
 async def test_a_reader_that_is_not_installed_is_not_called_and_pp_ocr_reads_alone(
-    engine: FakeEngine, triton: _Triton
+    engine: FakeEngine, frame_engine: _ModelServer
 ) -> None:
-    triton.index = [
+    frame_engine.index = [
         {
             'name': READER,
             'version': '1',
@@ -147,21 +147,21 @@ async def test_a_reader_that_is_not_installed_is_not_called_and_pp_ocr_reads_alo
 
 @pytest.mark.asyncio
 async def test_the_repository_index_is_read_once_for_many_cuts(
-    engine: FakeEngine, triton: _Triton
+    engine: FakeEngine, frame_engine: _ModelServer
 ) -> None:
     for _ in range(3):
         await read_region_text(
             PaddleOcrTextRecognizer(PAIR), fake_as(ItemCuts, _Cuts()), REGION, PAIR
         )
 
-    assert triton.asked == 1
+    assert frame_engine.asked == 1
 
 
 @pytest.mark.asyncio
-async def test_an_unreachable_triton_is_an_outage_not_a_missing_reader(
-    engine: FakeEngine, triton: _Triton
+async def test_an_unreachable_frame_engine_is_an_outage_not_a_missing_reader(
+    engine: FakeEngine, frame_engine: _ModelServer
 ) -> None:
-    triton.error = httpx.ConnectError('down')
+    frame_engine.error = httpx.ConnectError('down')
 
     with pytest.raises(OcrUnavailableError):
         await read_region_text(

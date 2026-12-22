@@ -1,4 +1,4 @@
-"""The audit's views of the server pages (Add a detector, Server settings, Remote access, a project's
+"""The audit's views of the server pages (Models, Server settings, Remote access, a project's
 Features, the page of an email's unsubscribe link): every route has a view and every state shows its
 own marker on the built app, answered by the stubs."""
 

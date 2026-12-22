@@ -8,7 +8,7 @@ Covered:
 - Multiple-bbox overlay tolerates empty list and labels
 - ``_fetch_crop`` against a mocked OpenSearch client
 
-These tests are pure-Python; they don't need triton-api running.
+These tests are pure-Python; they don't need engine-api running.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 
 # Module under test. Import the leaf module directly so collection
-# doesn't trigger ``src.services.__init__`` (which pulls Triton client
+# doesn't trigger ``src.services.__init__`` (which pulls model client
 # deps that aren't installed in slim test environments).
 import importlib.util as _ilu
 from pathlib import Path

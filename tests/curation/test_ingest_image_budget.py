@@ -51,10 +51,10 @@ class _SlabEngine(Engine):
 def world(photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch) -> Any:
     clock = ManualClock(1000.0)
     clock.install(monkeypatch)
-    svc, triton = _make_service()
+    svc, model_server = _make_service()
     engine = _SlabEngine(clock)
     svc.frame_engine = engine
-    loose = cast('Any', triton)
+    loose = cast('Any', model_server)
 
     async def ready(_model: str) -> bool:
         return True

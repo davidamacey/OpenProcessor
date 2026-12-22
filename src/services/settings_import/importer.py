@@ -19,6 +19,7 @@ from src.db.repos.config_base import RevisionConflictError
 from src.schemas.curation.admin_settings import (
     EmailSettings,
     ExportSettings,
+    ModelSettings,
     PhoneSettings,
     SignInSettings,
     VideoSettings,
@@ -28,8 +29,8 @@ from src.services.settings_import.registry import (
     ProfileDocument,
     ProjectField,
     ServerField,
-    handlers as registered,
     read_value,
+    registered,
 )
 
 
@@ -48,6 +49,7 @@ MODELS: Final[dict[str, type[BaseModel]]] = {
     'phones': PhoneSettings,
     'videos': VideoSettings,
     'exports': ExportSettings,
+    'models': ModelSettings,
 }
 ATTEMPTS: Final = 3
 """A write that meets another writer reads again and decides again, this many times."""

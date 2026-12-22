@@ -2,7 +2,7 @@
 
 It rewrites the model configs and records the choice in an existing ``.env``
 (GPU_PROFILE, the one profile key something reads). It writes no
-``docker-compose.override.yml`` and no TRITON_WORKERS / MAX_BATCH_SIZE / SHM_SIZE: nothing read them.
+``docker-compose.override.yml`` and no FRAME_ENGINE_WORKERS / MAX_BATCH_SIZE / SHM_SIZE: nothing read them.
 """
 
 from __future__ import annotations
@@ -71,7 +71,9 @@ def test_profile_writes_no_override_file_and_no_dead_keys(tmp_path: Path) -> Non
     proj = _project(tmp_path, 'GPU_PROFILE=minimal\n')
     assert _profile(proj, 'full', '0').returncode == 0
     assert not (proj / 'docker-compose.override.yml').exists()
-    assert not re.search(r'^(TRITON_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', effective_env_text(proj))
+    assert not re.search(
+        r'^(FRAME_ENGINE_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', effective_env_text(proj)
+    )
 
 
 def test_profile_restart_hint_names_the_real_command(tmp_path: Path) -> None:
@@ -93,7 +95,7 @@ def test_generated_env_and_template_carry_no_dead_profile_keys(tmp_path: Path) -
         ['bash', '-c', script], check=False, capture_output=True, text=True, timeout=60
     )
     assert done.returncode == 0, done.stderr
-    dead = re.compile(r'^#?\s*(TRITON_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', re.MULTILINE)
+    dead = re.compile(r'^#?\s*(FRAME_ENGINE_WORKERS|MAX_BATCH_SIZE|SHM_SIZE)=', re.MULTILINE)
     assert not dead.search(effective_env_text(proj))
     assert not dead.search((REPO_ROOT / 'env.template').read_text())
     assert 'generate_compose_override' not in (REPO_ROOT / 'scripts/lib/config.sh').read_text()

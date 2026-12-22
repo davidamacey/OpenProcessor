@@ -1,6 +1,6 @@
 """Built-in detector backends and the system-under-test builder.
 
-Registers the five generic backends (``ultralytics``, ``triton``,
+Registers the five generic backends (``ultralytics``, ``frame_engine``,
 ``two-stage``, ``onnxruntime``, ``coreml``) into ``registry.py`` on import,
 and builds the detector a ``run`` scores from parsed CLI args, honoring
 ``--mode crop``. Backends import lazily: each pulls in its own runtime
@@ -34,11 +34,11 @@ def _ultralytics(args: argparse.Namespace) -> Detector:
     )
 
 
-def _triton(args: argparse.Namespace) -> Detector:
+def _frame_engine(args: argparse.Namespace) -> Detector:
     from .engine_model import EngineYoloDetector
 
     return EngineYoloDetector(
-        model=args.triton_model,
+        model=args.served_model,
         name=args.name,
         input_size=args.imgsz,
         conf=args.conf_floor,
@@ -104,17 +104,17 @@ def _two_stage(args: argparse.Namespace) -> Detector:
 
     Unlike ``--mode crop`` (which wraps any backend), the pair here is the
     model being scored: an Ultralytics coarse stage and an Ultralytics or
-    Triton fine stage.
+    the frame engine fine stage.
     """
     from .two_stage import TwoStageDetector
     from .ultralytics_pt import UltralyticsDetector
 
     primary = _primary_detector(args)
-    if args.secondary_backend == 'triton':
+    if args.secondary_backend == 'frame_engine':
         from .engine_model import EngineYoloDetector
 
         secondary: Detector = EngineYoloDetector(
-            model=args.triton_model,
+            model=args.served_model,
             input_size=640,
             conf=args.conf_floor,
             iou=args.nms_iou,
@@ -132,7 +132,7 @@ def _two_stage(args: argparse.Namespace) -> Detector:
 
 
 register_backend('ultralytics', _ultralytics)
-register_backend('triton', _triton)
+register_backend('frame_engine', _frame_engine)
 register_backend('two-stage', _two_stage)
 register_backend('onnxruntime', _onnxruntime)
 register_backend('coreml', _coreml)

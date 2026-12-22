@@ -15,7 +15,7 @@ from fixtures.job_rows import make_project as make_job_project, sql
 from sqlalchemy import text
 
 from src.config.project_context import ProjectNotBoundError, bind_project
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
@@ -358,7 +358,7 @@ class _InjectedError(RuntimeError):
 def switching(monkeypatch: pytest.MonkeyPatch) -> None:
     """The install is on MobileCLIP and every build of the switch is complete (what makes a build
     complete is proved in ``test_switch.py``); the flip and the queue run for real."""
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
 
     async def built(_session: Any, _project: uuid.UUID, _snap: Any) -> bool:
         return True

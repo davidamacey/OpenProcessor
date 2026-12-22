@@ -297,7 +297,7 @@ def resolve_for_loaded_model(
     """Harness-side resolution when the job carries no map.
 
     Name-match the loaded model's own class names. A model without names
-    (e.g. a Triton engine) is single-class only: its class 0 maps to the
+    (e.g. an engine) is single-class only: its class 0 maps to the
     dataset's one scored class when exactly one is scored; otherwise
     nothing maps and the row reports zero coverage.
     """

@@ -75,11 +75,11 @@ def _build_detector(args: argparse.Namespace) -> Any:
             compute_units=args.coreml_compute_units,
             coords_normalized=args.coords_normalized,
         )
-    if args.backend == 'triton':
+    if args.backend == 'frame_engine':
         from .backends.engine_model import EngineYoloDetector
 
         return EngineYoloDetector(
-            model=args.triton_model,
+            model=args.served_model,
             input_size=args.imgsz,
             conf=args.conf,
             iou=args.iou,
@@ -117,7 +117,7 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument(
-        '--backend', required=True, choices=['ultralytics', 'onnxruntime', 'coreml', 'triton']
+        '--backend', required=True, choices=['ultralytics', 'onnxruntime', 'coreml', 'frame_engine']
     )
     p.add_argument('--weights')
     p.add_argument('--label', required=True, help='Name for this variant/EP in the report')
@@ -129,14 +129,14 @@ def main() -> int:
     p.add_argument('--ort-providers', default='CUDAExecutionProvider,CPUExecutionProvider')
     p.add_argument('--coreml-compute-units', default='ALL')
     p.add_argument('--coords-normalized', action=argparse.BooleanOptionalAction, default=False)
-    p.add_argument('--triton-model', help='Triton model name (required for --backend triton)')
+    p.add_argument('--served-model', help='Served model name (required for --backend frame_engine)')
     p.add_argument('--n-images', type=int, default=200, help='Frames pre-loaded into memory')
     p.add_argument('--warmup', type=int, default=30, help='Untimed warmup detect() calls')
     p.add_argument('--min-seconds', type=float, default=8.0, help='Minimum steady-state duration')
     p.add_argument('--out', type=Path, help='Dir to write <label>.throughput.json')
     args = p.parse_args()
-    if args.backend == 'triton' and not args.triton_model:
-        raise SystemExit('--triton-model is required for --backend triton')
+    if args.backend == 'frame_engine' and not args.served_model:
+        raise SystemExit('--served-model is required for --backend frame_engine')
 
     frames = _load_images(args.images, args.n_images)
     det = _build_detector(args)

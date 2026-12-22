@@ -52,7 +52,7 @@ class ExportEnv:
         name = name or f'car{next(_NAMES)}'
         params = {
             'source_file': str(self.models_dir / f'{name}.pt'),
-            'triton_name': name,
+            'served_name': name,
             'model_name': name,
             'max_batch': 16,
             'auto_load': auto_load,
@@ -113,7 +113,7 @@ def export_env(
     async def build(
         job: dict[str, Any], _models: Path, *, cancelled: Any, on_stage: Any, build_engines: Any
     ) -> Any:
-        env.builds.append(str(job['triton_name']))
+        env.builds.append(str(job['served_name']))
         await on_stage('validating')
         await on_stage('exporting')
         if env.refuse is not None:

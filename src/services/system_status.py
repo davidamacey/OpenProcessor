@@ -17,7 +17,7 @@ from src.schemas.curation.system_status import SystemServiceRow, SystemStatus
 _PROBED = (
     ('database', 'database', 'Database'),
     ('queue', 'queue', 'Task queue'),
-    ('triton', 'inference', 'Inference server'),
+    ('frame_engine', 'inference', 'Inference server'),
     ('core_library', 'library', 'Library store'),
     ('models', 'models', 'Models'),
 )

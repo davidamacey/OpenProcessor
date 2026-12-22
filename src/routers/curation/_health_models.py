@@ -23,7 +23,7 @@ class HealthResponse(BaseModel):
         description='The bound project slug, so a late response from a previously '
         'selected project can be recognized and dropped.'
     )
-    triton: dict[str, Any]
+    frame_engine: dict[str, Any]
     vlm: dict[str, Any]
     registry: dict[str, Any]
     region_profile: ActiveRegionProfileSummary | None = Field(

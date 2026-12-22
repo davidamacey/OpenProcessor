@@ -1,4 +1,4 @@
-"""Live: semantic search over items the test itself ingests, with the harness's fake Triton.
+"""Live: semantic search over items the test itself ingests, with the harness's fake frame engine.
 
 A stored item is the crop of one detected box of its picture. The query by the whole picture
 and the query by that box are different pictures to the encoder: only the box is the item's own

@@ -7,8 +7,8 @@ A *family* is a closed vocabulary of stages with its presets and its dependency 
 both families answer the same refusal for the same fault, in the order below:
 
 1. **The preset exists in the family** (``preset_not_supported``). ``custom`` is not a set to pick.
-2. **The family allows every stage** (``stage_not_supported``) and **this server's code runs it**
-   (``stage_not_built``).
+2. **The family allows every stage** (``stage_not_supported``) and **this server can run it**
+   (``stage_not_built``: no code for it, or a model it needs is turned off).
 3. **A switched stage needs its switch** (``faces_disabled``, ``plates_disabled``): a stage set that names a
    stage under a switch is refused while the caller's ceiling for that switch is off; a preset means its stages
    less the switched stages whose ceiling is off (:func:`preset_stages`).
@@ -23,6 +23,10 @@ Nothing is added or dropped to make a set valid: the person fixes the set. A sto
 document. A read adds it while the switch is on and its needs are met (a switched stage whose needs are not met is
 simply not added). Naming a preset ignores switched stages (:func:`preset_named`), so a library whose switches are on
 still reads as the preset its other stages make.
+
+**A stage whose model is turned off** (``off``) is left out like a switched-off stage: a write that names it is
+refused (``stage_not_built``), a preset means its stages less these, and a read leaves it out of the run set while
+the stored value is kept for the day the model is turned on again.
 
 **A stage that needs a switch** (``switch_needs``, the blink and smile scores need the faces switch) is stored like an
 ordinary stage, so presets can differ on it. A read keeps it only while its switch is on, and never refuses a stored
@@ -113,6 +117,8 @@ class StageFamily[S: str, P: str]:
     switch_shown_by: Mapping[S, Switch] = field(default_factory=dict)
     """Stages that need a switch the family has no stage of its own for (a workspace holds no ``faces`` stage): a read
     keeps such a stage only while the switch is on, so its presence in a read set shows the switch on."""
+    off: frozenset[S] = field(default_factory=frozenset)
+    """Stages a turned-off model takes away for now, closed over the needs table."""
 
 
 @dataclass(frozen=True)
@@ -138,16 +144,20 @@ class Narrowed[S: str, P: str]:
 def preset_stages[S: str, P: str](
     family: StageFamily[S, P], name: P, *, allowed: frozenset[Switch]
 ) -> frozenset[S] | None:
-    """The stages of preset ``name`` on this server: its set, less the switched stages whose switch is not in
-    ``allowed``. ``None`` for a preset the family refuses (and for ``custom``)."""
+    """The stages of preset ``name`` on this server: its set, less the stages of ``family.off`` and the switched
+    stages whose switch is not in ``allowed``. ``None`` for a preset the family refuses (and for ``custom``)."""
     chosen = family.presets.get(name)
     if chosen is None:
         return chosen
-    return chosen - {
-        s
-        for s in family.stages
-        if (switch := switch_of(family, s)) is not None and switch not in allowed
-    }
+    return (
+        chosen
+        - family.off
+        - {
+            s
+            for s in family.stages
+            if (switch := switch_of(family, s)) is not None and switch not in allowed
+        }
+    )
 
 
 def switch_of[S: str, P: str](family: StageFamily[S, P], stage: S) -> Switch | None:
@@ -176,9 +186,10 @@ def _lacks_switch[S: str, P: str](
 def preset_named[S: str, P: str](family: StageFamily[S, P], stages: frozenset[S]) -> P:
     """The preset whose stages are ``stages``, else ``custom``. Switched stages are ignored on both sides: they
     live in the caller's settings, so a set that differs from a preset only by them is that preset. So is a stage
-    that needs a switch while ``stages`` shows that switch off."""
+    that needs a switch while ``stages`` shows that switch off, and a stage of ``family.off``."""
     on = _switched_on(family, stages)
     ignored = {s for s in family.stages if s in family.switched or _lacks_switch(family, s, on)}
+    ignored |= family.off
     unswitched = frozenset(s for s in stages if s not in ignored)
     for name, chosen in family.presets.items():
         if chosen is not None and frozenset(s for s in chosen if s not in ignored) == unswitched:
@@ -233,12 +244,12 @@ def stored_keys[S: str, P: str](family: StageFamily[S, P]) -> tuple[S, ...]:
 
 
 def check_runnable[S: str, P: str](family: StageFamily[S, P], stages: frozenset[S]) -> None:
-    """Rule 2: the family allows every stage of ``stages`` and this server's code runs it."""
+    """Rule 2: the family allows every stage of ``stages`` and this server can run it."""
     for stage in family.stages:
         if stage in stages and stage not in family.allowed:
             raise ChoiceError('stage_not_supported', stage)
     for stage in family.stages:
-        if stage in stages and stage not in family.built:
+        if stage in stages and (stage not in family.built or stage in family.off):
             raise ChoiceError('stage_not_built', stage)
 
 
@@ -359,12 +370,14 @@ def stored_stages[S: str, P: str](
         read = {s for s in family.stages if s in wanted}
     live = on & allowed
     # a stage that needs a switch runs only while the switch is on; its stored value is kept, never refused (a kind
-    # that has no such stage still refuses a stored one)
+    # has no such stage still refuses a stored one)
+    read -= family.off  # its stored value is kept too
     check_runnable(family, frozenset(read))
     read = {s for s in read if not _lacks_switch(family, s, live)}
     for stage in family.stages:  # in stage order, so a switched stage sees the ones before it
         if (
             stage in family.allowed
+            and stage not in family.off
             and family.switched.get(stage) in live
             and _unmet(family, stage, read) is None
         ):

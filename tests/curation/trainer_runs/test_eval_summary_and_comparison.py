@@ -61,10 +61,10 @@ def test_comparison_is_skipped_when_no_incumbent_is_configured(
     assert incumbent_compare.resolve_incumbent_model_name() is None
 
 
-def test_an_incumbent_not_ready_on_triton_is_skipped_with_the_reason(
+def test_an_incumbent_not_ready_on_frame_engine_is_skipped_with_the_reason(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A candidate Triton does not list READY is skipped, and the log names what was tried."""
+    """A candidate the frame engine does not list READY is skipped, and the log names what was tried."""
     import requests
 
     class _Index:

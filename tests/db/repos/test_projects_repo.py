@@ -199,7 +199,7 @@ async def test_finish_delete_cascades_every_control_row(repo_env: None, pg: PgDa
     created = await create('cascade', status='active')
     skip = {'class_registries', 'project_settings', 'project_keymaps'}
     params = ids(created.id, 'c')
-    params.update(upload_key='up/c', triton_name='m-c')
+    params.update(upload_key='up/c', served_name='m-c')
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for table, statement in statements():
             if table not in skip:

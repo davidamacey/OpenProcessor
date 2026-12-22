@@ -155,7 +155,7 @@ def _mismatches(
                 SpaceMismatch(
                     space.target.value,
                     space.space_key,
-                    space.triton_image_model,
+                    space.image_model,
                     served.model,
                     message,
                 )

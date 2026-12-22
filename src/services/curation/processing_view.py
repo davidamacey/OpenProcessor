@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from src.config.footprint import staged_ingest
 from src.db.session import project_tx
 from src.domain import processing_words as words
-from src.domain.processing_choice import FAMILIES, KIND_ALLOWED, STAGES, ProcessingChoice
+from src.domain.processing_choice import KIND_ALLOWED, STAGES, ProcessingChoice, family_for
 from src.domain.stage_choice import DISABLED_REASON, switch_of
 from src.schemas.curation.processing import (
     AlwaysPart,
@@ -35,8 +35,9 @@ from src.services.curation.processing_store import (
     video_switches,
 )
 from src.services.curation.stage_rows import feature_effects, preset_options, stage_rows
-from src.services.curation.stage_switches import deployment_allowed
+from src.services.curation.stage_switches import switches
 from src.services.curation.vlm_policy import VlmPolicy
+from src.services.library.settings import row_values
 from src.services.record.context import active_region_profile
 
 
@@ -46,7 +47,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.settings import SettingsRow
-    from src.domain.processing_choice import ProcessingStage
+    from src.domain.processing_choice import ChoiceKind, ProcessingStage
     from src.domain.stage_choice import Switch
 
 
@@ -68,6 +69,8 @@ class ViewFacts:
     region_note: str | None
     video_on: bool | None = None
     """Whether any video task is on (a library); ``None``: the stored video choice cannot be read, or a workspace."""
+    off: frozenset[ProcessingStage] = frozenset()
+    """The stages a turned-off model takes away."""
 
 
 def stage_set(stages: frozenset[ProcessingStage]) -> ProcessingStages:
@@ -76,12 +79,15 @@ def stage_set(stages: frozenset[ProcessingStage]) -> ProcessingStages:
 
 def _unavailable(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingStage, str]:
     """The sentence of each stage this kind of project or this server cannot run."""
+    family = family_for(choice.kind, facts.off)
     out: dict[ProcessingStage, str] = {}
     for stage in STAGES:
         if stage not in KIND_ALLOWED[choice.kind]:
             out[stage] = words.refusal('stage_not_supported', stage)
+        elif stage in family.off:
+            out[stage] = words.refusal('stage_not_built', stage)
         else:
-            switch = switch_of(FAMILIES[choice.kind], stage)
+            switch = switch_of(family, stage)
             if switch is not None and switch not in facts.allowed:
                 out[stage] = words.refusal(DISABLED_REASON[switch], stage)
     return out
@@ -93,7 +99,7 @@ def _notes(choice: ProcessingChoice, facts: ViewFacts) -> dict[ProcessingStage, 
     out: dict[ProcessingStage, str] = {}
     if facts.region_note and 'region' in choice.stages:
         out['region'] = facts.region_note
-    if 'plates' in FAMILIES[choice.kind].allowed:
+    if 'plates' in family_for(choice.kind).allowed:
         out['plates'] = words.PLATES_SWITCH_NOTE
     return out
 
@@ -125,7 +131,7 @@ def build_view(
 ) -> ProcessingView:
     """The view of ``choice``: one row per stage, one option per preset, one effect per feature, and the
     ``backfill`` steps of a write."""
-    family = FAMILIES[choice.kind]
+    family = family_for(choice.kind, facts.off)
     return ProcessingView(
         kind=choice.kind,
         preset=choice.preset,
@@ -171,14 +177,16 @@ def _video_on(row: SettingsRow | None, live: frozenset[Switch]) -> bool | None:
 
 
 async def gather_context(
-    session: AsyncSession, project_id: uuid.UUID, row: SettingsRow | None
+    session: AsyncSession, project_id: uuid.UUID, kind: ChoiceKind, row: SettingsRow | None
 ) -> ViewFacts:
     """The facts around a choice, read inside the caller's ``project_tx``; ``row`` is the settings
     row the choice was read from (``None`` for a project that has none)."""
+    found = await switches(session, project_id, None if kind == 'workspace' else row_values(row))
     vlm = VlmPolicy.model_validate(row.vlm_policy) if row and row.vlm_policy else VlmPolicy()
     return ViewFacts(
         revision=0 if row is None else row.revision,
-        allowed=deployment_allowed(),
+        allowed=found.allowed,
+        off=found.off,
         staged=staged_ingest(),
         plate_text_on=await project_mode(session, project_id) != 'off',
         vlm_on=vlm.scope != 'off',
@@ -196,5 +204,5 @@ async def view_of(
 ) -> ProcessingView:
     """The served view of ``choice`` for the project, with the facts read in a project transaction."""
     async with project_tx(session, project_id):
-        facts = await gather_context(session, project_id, row)
+        facts = await gather_context(session, project_id, choice.kind, row)
     return build_view(choice, facts, backfill)

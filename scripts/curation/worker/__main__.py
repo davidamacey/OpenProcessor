@@ -25,9 +25,9 @@ logger = get_logger('curation_worker')
 
 from scripts.curation.worker.runner import run
 from scripts.curation.worker.state import (
+    DEFAULT_FRAME_ENGINE,
     DEFAULT_SEGMENTER_URL,
     DEFAULT_SEGMENTER_URLS,
-    DEFAULT_TRITON,
 )
 
 
@@ -37,7 +37,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description='Async secondary-segmenter detection worker (Phase 0c).',
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p.add_argument('--triton', default=DEFAULT_TRITON)
+    p.add_argument('--frame-engine', default=DEFAULT_FRAME_ENGINE)
     p.add_argument(
         '--segmenter-url',
         default=DEFAULT_SEGMENTER_URLS or DEFAULT_SEGMENTER_URL,

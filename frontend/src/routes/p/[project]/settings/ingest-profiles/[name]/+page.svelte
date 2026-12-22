@@ -31,6 +31,7 @@
   import ConfigViewingBanner from '$components/config/ConfigViewingBanner.svelte';
   import ConfigIssueList from '$components/config/ConfigIssueList.svelte';
   import IngestDetectorList from '$components/detector/IngestDetectorList.svelte';
+  import { DETECTOR_PARAM } from '$lib/detector/detectorToAdd';
   import { createIngestProfileEditor } from '$lib/ingest/ingestProfileEditorController.svelte';
   import type { ConfigDocBase } from '$lib/types_config';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -154,6 +155,7 @@
           modelChoices={ed.modelChoices}
           modelError={ed.vocabularyError}
           moreNotListed={ed.moreNotListed}
+          preselect={page.url.searchParams.get(DETECTOR_PARAM)}
           cost={ed.cost}
           issues={[...(shownReport?.errors ?? []), ...(shownReport?.warnings ?? [])]}
           editable={ed.editable}

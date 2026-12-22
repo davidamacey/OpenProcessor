@@ -5,7 +5,7 @@ prune of them that never touches:
 
 * a **non-terminal** run (``queued``/``running``/``paused``/``cancelling``, and an ``interrupted``
   one awaiting resume);
-* a run promoted to Triton (the caller passes the ``run_job_id`` of the project's live
+* a run promoted to the frame engine (the caller passes the ``run_job_id`` of the project's live
   promotions, read from the registry in PostgreSQL);
 * a run a model of origin ``trained`` points at (``collect_trained_model_job_ids``): deleting it
   would clear the model's link to its export, and the photos of that export would stop being

@@ -123,7 +123,7 @@ def test_vocabulary_registry_classes_choice_id_is_name(app_client: TestClient) -
         assert entry['choice']['id'] == entry['class_name']
 
 
-def test_vocabulary_promoted_and_triton_merge(app_client: TestClient) -> None:
+def test_vocabulary_promoted_and_frame_engine_merge(app_client: TestClient) -> None:
     body = app_client.get('/curation/projects/default/config/vocabulary').json()
     names = {d['name'] for d in body['detectors']}
     assert 'my_detector' in names
@@ -244,7 +244,7 @@ def test_a_model_without_classes_is_never_offered_as_a_detector(
     app_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The detector options of the model-choice table are the models that detect classes: an
-    encoder, a face model or an OCR model in the same Triton index is not a detector choice."""
+    encoder, a face model or an OCR model in the same model index is not a detector choice."""
     from src.routers.curation import _models_class_mapping as mapping
     from src.services.models.model_control import ModelControlService
     from src.services.training.model_classes import ModelClass

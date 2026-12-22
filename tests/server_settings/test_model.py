@@ -23,6 +23,7 @@ from src.schemas.curation.admin_settings import (
     SECTIONS,
     EmailSettings,
     ExportSettings,
+    ModelSettings,
     PhoneSettings,
     SignInSettings,
     VideoSettings,
@@ -193,12 +194,19 @@ def test_every_section_and_every_field_has_its_words() -> None:
         'phones': PhoneSettings,
         'videos': VideoSettings,
         'exports': ExportSettings,
+        'models': ModelSettings,
     }
     assert set(SECTION_WORDS) == set(SECTIONS) == set(models) == set(ServerSettings().model_dump())
     expected = {
         f'{section}.{field}' for section, model in models.items() for field in model.model_fields
     }
     assert set(FIELD_WORDS) == expected
+
+
+def test_a_fresh_install_has_the_plate_models_off_and_a_name_listed_twice_is_stored_once() -> None:
+    assert ServerSettings().models.turned_off == ('plate_detector', 'plate_reader')
+    merged = merged_document(None, {'models': {'turned_off': ['a', 'b', 'a']}})
+    assert merged['models'] == {'turned_off': ['a', 'b']}
 
 
 def test_single_sign_on_is_on_only_while_the_issuer_and_the_client_id_are_both_set() -> None:

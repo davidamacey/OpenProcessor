@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.db import vector_ddl
 from src.db.repos import video_frames, video_track_vectors
 from src.db.repos.analysers import face_detector_analyser, photo_text_analyser
@@ -49,7 +49,7 @@ pytestmark = pytest.mark.db
 
 class Lab:
     def __init__(self, pg: Any, encoder: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+        monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder)
         self.w: PeopleWorld = new_people_world(pg)
         self.frame_space = self._space(Target.VIDEO_FRAME)
         self.face_space = self._space(Target.FACE)
@@ -77,7 +77,7 @@ class Lab:
             version = await run_repo(
                 'read the version', get_model_version_by_id, self.track_space.model_version_id
             )
-            return None if version is None else version.triton_image_model
+            return None if version is None else version.image_model
 
         return asyncio.run(read())
 

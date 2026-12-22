@@ -1,4 +1,4 @@
-"""``serving_reports``: the state each Triton server reports for each model (deployment data, no
+"""``serving_reports``: the state each frame engine reports for each model (deployment data, no
 row-level security). ``op.periodic.serving_inventory`` writes it; this module only reads."""
 
 from __future__ import annotations

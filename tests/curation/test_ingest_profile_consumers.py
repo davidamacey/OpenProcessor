@@ -50,7 +50,7 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, labels: str) -> Any:
         'src.services.curation.registry_access.get_class_registry', lambda: registry
     )
     pool = Pool()
-    monkeypatch.setattr('src.app.resources.get_async_triton_pool', lambda: pool)
+    monkeypatch.setattr('src.app.resources.get_async_model_pool', lambda: pool)
     monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: pool)
     from _curation_app import shared_curation_app
 
@@ -283,7 +283,7 @@ async def test_the_ingest_service_runs_the_active_profile_and_the_policy(
     _activate(client, 'mine', 'birds')
     active = client.get(f'{PROFILES}/active').json()['active']
     client.post(f'{PROFILES}/deactivate', json={'expected_active': active})
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
 
     from curation.ingest_fakes import project_has_no_stored_choice
@@ -296,9 +296,9 @@ async def test_the_ingest_service_runs_the_active_profile_and_the_policy(
         IngestPolicyBody(detect=DetectFilter(class_resolution='by_name')),
         expected_revision=0,
     )
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: pool)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', lambda: pool)
     assert client.post(f'{PROFILES}/mine/activate', json={}).status_code == 200
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', object)
     mine = await ingest_router.get_ingest_service(registry)
     assert mine.profile.detector_model == 'birds'
     assert mine.detector.profile is mine.profile
@@ -319,7 +319,7 @@ async def test_the_ingest_service_refuses_when_the_active_profile_is_unreadable(
 
     client, _fake, _, registry = world
     _activate(client, 'mine', 'birds')
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
     store = get_config_store()
     store.current = dataclasses.replace(
@@ -343,7 +343,7 @@ async def test_a_project_with_no_detector_refuses_ingest_before_any_work(
 
     _client, _fake, _pool, registry = world
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL')
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
+    monkeypatch.setattr(resources_module, 'get_async_model_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
     from curation.ingest_fakes import project_has_no_stored_choice
 

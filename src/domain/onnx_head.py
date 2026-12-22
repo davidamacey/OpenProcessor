@@ -1,4 +1,4 @@
-"""Read a trained detector ONNX's output and decide whether Triton may serve it as YOLO26.
+"""Read a trained detector ONNX's output and decide whether the frame engine may serve it as YOLO26.
 
 The promoted model is registered with the one-to-one contract of
 :mod:`src.domain.fused_detector_config`: a single output of ``(batch, 300, 6)`` rows of

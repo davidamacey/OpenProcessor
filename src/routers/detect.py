@@ -1,5 +1,5 @@
 """
-Object Detection Router - the frame engine decodes the picture, Triton runs the detector.
+Object Detection Router - the frame engine decodes the picture, the frame engine runs the detector.
 
 Provides YOLO object detection:
 - the engine decodes the client's bytes once and letterboxes them on the GPU
@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import EngineUnavailableError
 from src.domain.suppression import MAX_DET, SuppressionRefusedError, SuppressionSettings
@@ -27,7 +27,7 @@ from src.routers._errors import server_error
 from src.routers._suppression import REFUSED, head_refusal, settings_refusal
 from src.schemas.detection import BatchInferenceResult, InferenceResult
 from src.services import engine_inference
-from src.services.models import suppression as suppression_service
+from src.services.models import residency, suppression as suppression_service
 from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
@@ -41,7 +41,7 @@ router = APIRouter(
 
 # Default model configuration (env-overridable via YOLO_MODEL; both YOLO11
 # `_trt_end2end` and `_trt` fused engines are accepted per-request via model_name)
-DEFAULT_MODEL = TritonModelConfig.YOLO_MODEL
+DEFAULT_MODEL = ServedModels.YOLO_MODEL
 MAX_BATCH_SIZE = 64
 
 Confidence = Annotated[
@@ -80,7 +80,9 @@ async def _asked(
     Raises:
         HTTPException: 404, 409 or 422 for a model that cannot be asked, 422 for a value its head
             cannot take.
+        RequestRejectedError: 409 ``model_disabled`` for a model that is turned off.
     """
+    residency.refuse_off([model_name], await residency.turned_off())
     try:
         return await suppression_service.for_request(session, model_name, request)
     except suppression_service.ModelHeadError as exc:
@@ -93,14 +95,14 @@ async def _asked(
 async def detect_single(
     image: Annotated[UploadFile, File(description='Image file (JPEG/PNG)')],
     session: DbSessionDep,
-    model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
+    model_name: Annotated[str, Query(description='Served model name')] = DEFAULT_MODEL,
     confidence: Confidence = None,
     iou: Iou = None,
     agnostic: Agnostic = None,
     max_det: MaxDet = None,
 ) -> dict[str, Any]:
     """
-    Single image object detection (frame engine + Triton TRT).
+    Single image object detection (frame engine + TensorRT).
 
     Pipeline:
     - GPU decode and letterbox in the frame engine
@@ -109,7 +111,7 @@ async def detect_single(
 
     Args:
         image: Image file (JPEG, PNG)
-        model_name: Triton model name (default: settings YOLO_MODEL)
+        model_name: served model name (default: settings YOLO_MODEL)
         confidence, iou, agnostic, max_det: this request's suppression, each over the model's own
 
     Returns:
@@ -143,21 +145,21 @@ async def detect_single(
 async def detect_batch(
     images: Annotated[list[UploadFile], File(description='Image files (JPEG/PNG), max 64')],
     session: DbSessionDep,
-    model_name: Annotated[str, Query(description='Triton model name')] = DEFAULT_MODEL,
+    model_name: Annotated[str, Query(description='Served model name')] = DEFAULT_MODEL,
     confidence: Confidence = None,
     iou: Iou = None,
     agnostic: Agnostic = None,
     max_det: MaxDet = None,
 ) -> BatchInferenceResult:
     """
-    Batch object detection (frame engine + Triton TRT).
+    Batch object detection (frame engine + TensorRT).
 
     Processes up to 64 images in a single request for improved throughput.
-    Uses batched Triton calls for efficiency.
+    Uses batched model calls for efficiency.
 
     Args:
         images: List of image files (max 64)
-        model_name: Triton model name (default: settings YOLO_MODEL)
+        model_name: served model name (default: settings YOLO_MODEL)
         confidence, iou, agnostic, max_det: this request's suppression, each over the model's own
 
     Returns:

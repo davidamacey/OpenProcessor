@@ -208,7 +208,7 @@ async def _trainer_reachable_check() -> PreflightCheck:
 async def _gpu_arbiter_check(spec: TrainJobSpec) -> PreflightCheck | None:
     """The GPU arbiter worker is there to stop what this claim requires.
 
-    ``containers_to_stop()`` names the GPU-resident services (e.g. a large vLLM/Triton process)
+    ``containers_to_stop()`` names the GPU-resident services (e.g. a large vLLM/frame engine process)
     this run's GPU claim must free. The trainer waits for the ``gpu_arbiter`` tick, which runs
     only in ``gpu-arbiter-worker``; with no such worker the run would start and fail with
     ``gpu_busy`` after the wait. Blocking here (not just at /start) means the form surfaces the

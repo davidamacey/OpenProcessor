@@ -19,6 +19,7 @@ from library.collections_stub import serve_duplicates
 from library.stub_data import LIBRARY_URL
 from playwright.sync_api import expect
 from test_admin_locked import Audit
+from test_admin_models import _serve as _serve_models
 from test_api_status import SERVICES, UP
 from test_assist_loop_panel import (
     open_panel,
@@ -354,6 +355,13 @@ PAGES = [
         '[data-testid="audit-start"]',
     ),
     ('admin-audit', '/admin/audit', Audit, '[data-testid="audit-e1"]'),
+    (
+        'admin-models',
+        '/admin/models',
+        _serve_models,
+        '[data-testid="model-catalog"]',
+        lambda page: page.get_by_test_id('add-detector-open').click(),
+    ),
     ('account-profile', '/account', _serve_account, '[data-testid="account-body"]'),
     ('account-sessions', '/account?tab=sessions', _serve_sessions, '[data-testid="session-phone"]'),
     (

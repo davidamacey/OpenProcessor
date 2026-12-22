@@ -31,6 +31,7 @@ const ANSWER: ServerSettingsAnswer = {
   phones: { hints: true, title_drafts: true },
   videos: { transcode: 'nvenc' },
   exports: { keep_last: 5 },
+  models: { turned_off: [] },
   sections: [
     { key: 'sign_in', title: 'Sign-in', help: 'h1' },
     { key: 'email', title: 'Email', help: 'h2' },

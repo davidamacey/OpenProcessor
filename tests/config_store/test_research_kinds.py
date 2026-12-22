@@ -22,8 +22,8 @@ SERVING: dict[str, Any] = {
     'servers': [
         {
             'name': 'gpu0',
-            'grpc_url': 'triton:4601',
-            'metrics_url': 'triton:4602',
+            'grpc_url': 'frame-engine:4601',
+            'metrics_url': 'frame-engine:4602',
             'gpu_uuids': ['GPU-aaaa'],
             'numa_node': 0,
         }

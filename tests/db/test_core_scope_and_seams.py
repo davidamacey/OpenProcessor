@@ -186,7 +186,7 @@ def test_an_engine_row_without_an_input_contract_is_refused(pg, world) -> None:
         pytest.raises(errors.NotNullViolation, match='input_contract'),
     ):
         conn.execute(
-            'INSERT INTO model_engines (model_id, triton_model_name, precision, input_size, '
+            'INSERT INTO model_engines (model_id, served_name, precision, input_size, '
             'output_contract, build_settings, build_stamp, max_batch, trt_version, gpu_arch, status) '
             "VALUES (%s, 'x', 'fp16', 640, '{}', '{}', 's', 8, '10', 'sm_86', 'ready')",
             (model,),

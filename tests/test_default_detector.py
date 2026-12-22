@@ -8,7 +8,7 @@ import re
 import pytest
 from compose._helpers import REPO_ROOT, default_model_preload
 
-from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, TritonModelConfig
+from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, ServedModels
 from src.config.video_engine import DEFAULT_OBJECT_MODEL
 from src.domain import model_sets
 from src.routers import detect
@@ -19,7 +19,7 @@ DEFAULT = 'yolo26_small_trt'
 
 def test_detect_and_video_default_to_one_detector() -> None:
     assert DEFAULT_DETECTOR_MODEL == DEFAULT
-    assert detect.DEFAULT_MODEL == TritonModelConfig.YOLO_MODEL == DEFAULT
+    assert detect.DEFAULT_MODEL == ServedModels.YOLO_MODEL == DEFAULT
     assert DEFAULT_OBJECT_MODEL == DEFAULT
 
 
@@ -31,7 +31,7 @@ def test_the_compose_start_list_names_the_default_detector_and_no_other() -> Non
         if (entry := model_sets.entry_of(name, encoder='pe')).model_set == 'detectors'
         or 'detect' in entry.stages
     ]
-    assert detectors == [TritonModelConfig.YOLO_MODEL]
+    assert detectors == [ServedModels.YOLO_MODEL]
 
 
 def test_the_two_detectors_answer_the_same_class_names_in_the_same_order() -> None:

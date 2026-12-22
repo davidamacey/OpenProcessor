@@ -152,7 +152,7 @@ _words() { printf '%q ' "$@"; }
 _v070_call() { printf 'source scripts/test/lib/v070_snapshot.sh && %s' "$(_words "$@")"; }
 
 _v070_old_args() {
-    printf -- '--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base %s --gpu-plan triton=%s,vlm=%s,trainer=%s' \
+    printf -- '--footprint standard --profile standard --tiers core,cropwright,curation,vlm,trainer --port-base %s --gpu-plan frame_engine=%s,vlm=%s,trainer=%s' \
         "$V070_BASE" "$V070_GPU" "$V070_GPU" "$V070_GPU"
 }
 

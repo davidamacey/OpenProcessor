@@ -1,4 +1,4 @@
-"""Sync Triton calls carry a client deadline; a missed deadline answers 504, never a retry."""
+"""Sync model calls carry a client deadline; a missed deadline answers 504, never a retry."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from tritonclient.utils import InferenceServerException
 
-from src.clients.model_deadline import TRITON_SYNC_CLIENT_TIMEOUT_S, infer_with_deadline
-from src.utils.retry import TritonDeadlineError, retry_sync
+from src.clients.model_deadline import MODEL_SYNC_CLIENT_TIMEOUT_S, infer_with_deadline
+from src.utils.retry import FrameEngineDeadlineError, retry_sync
 
 
 class _Hung:
@@ -31,15 +31,15 @@ class _Hung:
 
 class _Fast:
     def infer(self, *_args, **kwargs):
-        assert kwargs['client_timeout'] == TRITON_SYNC_CLIENT_TIMEOUT_S
+        assert kwargs['client_timeout'] == MODEL_SYNC_CLIENT_TIMEOUT_S
         return 'ok'
 
 
 def test_a_hung_call_raises_the_deadline_error_without_retrying() -> None:
     client = _Hung()
-    with pytest.raises(TritonDeadlineError):
+    with pytest.raises(FrameEngineDeadlineError):
         retry_sync(infer_with_deadline, client, 'm', [], [], max_retries=3, base_delay=0)
-    assert client.calls == [TRITON_SYNC_CLIENT_TIMEOUT_S]
+    assert client.calls == [MODEL_SYNC_CLIENT_TIMEOUT_S]
 
 
 def test_a_fast_call_succeeds() -> None:
@@ -56,7 +56,7 @@ def test_the_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(InferenceService, 'encode_text', hung)
     response = TestClient(app).post('/embed/text', json={'text': 'a red car'})
     assert response.status_code == 504
-    assert response.json()['error_type'] == 'TritonDeadlineError'
+    assert response.json()['error_type'] == 'FrameEngineDeadlineError'
 
 
 def _core_routes_without_a_database(monkeypatch: pytest.MonkeyPatch) -> TestClient:
@@ -85,7 +85,7 @@ def test_the_text_search_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> N
         '/search/text', params={'text': 'a red car'}
     )
     assert response.status_code == 504
-    assert response.json()['error_type'] == 'TritonDeadlineError'
+    assert response.json()['error_type'] == 'FrameEngineDeadlineError'
 
 
 def _image_search_with(monkeypatch: pytest.MonkeyPatch, error: Exception) -> TestClient:
@@ -103,10 +103,10 @@ def _post_image(client: TestClient):
 
 
 def test_the_image_search_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _image_search_with(monkeypatch, TritonDeadlineError('Deadline Exceeded'))
+    client = _image_search_with(monkeypatch, FrameEngineDeadlineError('Deadline Exceeded'))
     response = _post_image(client)
     assert response.status_code == 504
-    assert response.json()['error_type'] == 'TritonDeadlineError'
+    assert response.json()['error_type'] == 'FrameEngineDeadlineError'
 
 
 def test_the_image_search_route_answers_503_with_retry_after_when_the_engine_is_down(

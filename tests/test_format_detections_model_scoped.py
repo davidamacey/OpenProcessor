@@ -4,7 +4,7 @@ detection, not a hardcoded assumption that every caller is the stock
 COCO detector.
 
 Covers two layers: the pure formatter
-(src.utils.affine.format_detections_from_triton) and the service layer that threads model_name through from the /detect and
+(src.utils.affine.format_detections) and the service layer that threads model_name through from the /detect and
 /detect/batch routes (src.services.inference.InferenceService).
 """
 
@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from src.utils import class_names as cn
-from src.utils.affine import format_detections_from_triton
+from src.utils.affine import format_detections
 
 
 if TYPE_CHECKING:
@@ -41,9 +41,9 @@ def _fake_result(class_ids: list[int]) -> dict:
     }
 
 
-class TestFormatDetectionsFromTriton:
+class TestFormatDetections:
     def test_model_name_none_keeps_historical_coco_only_behavior(self) -> None:
-        out = format_detections_from_triton(_fake_result([0, 2]), model_name=None)
+        out = format_detections(_fake_result([0, 2]), model_name=None)
         assert out[0]['class_name'] == 'person'
         assert out[1]['class_name'] == 'car'
 
@@ -55,7 +55,7 @@ class TestFormatDetectionsFromTriton:
         model_dir.mkdir()
         (model_dir / 'labels.txt').write_text('car\ntruck\nbus\n')
 
-        out = format_detections_from_triton(_fake_result([0, 1]), model_name='vehicle_detector_v1')
+        out = format_detections(_fake_result([0, 1]), model_name='vehicle_detector_v1')
 
         assert out[0]['class_name'] == 'car'
         assert out[1]['class_name'] == 'truck'
@@ -70,7 +70,7 @@ class TestFormatDetectionsFromTriton:
         # class 5 is 'bus' in COCO -- this model's class 5 is something else.
         (model_dir / 'labels.txt').write_text('\n'.join(['a', 'b', 'c', 'd', 'e', 'widget']))
 
-        out = format_detections_from_triton(_fake_result([5]), model_name='vehicle_detector_v1')
+        out = format_detections(_fake_result([5]), model_name='vehicle_detector_v1')
 
         assert out[0]['class_name'] == 'widget'
         assert out[0]['class_name'] != 'bus'

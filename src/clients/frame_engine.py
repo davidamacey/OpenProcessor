@@ -3,7 +3,7 @@
 One unary KServe v2 ``ModelInfer`` per image to the model ``frame_engine``
 (:mod:`src.domain.frame_engine_wire`), sent through an :class:`AsyncModelPool` opened on the
 engine's address (``OP_FRAME_ENGINE_URL``): the same channels, back-pressure and router as every
-Triton call. The engine answers an overload (its device-memory budget or its shared-memory region
+model call. The engine answers an overload (its device-memory budget or its shared-memory region
 stayed full for its bounded wait, or too many requests in flight) with gRPC
 ``RESOURCE_EXHAUSTED``. A photo is a unit of work that waits its turn: the overload is retried
 with a jittered exponential backoff until the caller's budget is spent (``process(deadline_s=)``:
@@ -44,7 +44,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.storage_keys import rust_key
-from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.retry import MODEL_CALL_ERRORS
 
 
 if TYPE_CHECKING:
@@ -115,7 +115,7 @@ _UNAVAILABLE = str(grpc.StatusCode.UNAVAILABLE)
 _DEADLINE = 'DEADLINE_EXCEEDED'  # ``_code`` strips the ``StatusCode.`` prefix
 _INTERNAL = str(grpc.StatusCode.INTERNAL)
 #: The pool also raises RuntimeError: not initialized, or no server for the model.
-_CALL_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
+_CALL_ERRORS: tuple[type[Exception], ...] = (*MODEL_CALL_ERRORS, RuntimeError)
 
 
 async def open_pool(*, pool_size: int, max_concurrent: int) -> AsyncModelPool:
@@ -141,7 +141,7 @@ async def open_pool(*, pool_size: int, max_concurrent: int) -> AsyncModelPool:
 PROBE_ATTEMPTS = 3
 PROBE_TIMEOUT_S = 2.0
 _PROBE_WAIT = wait_exponential(multiplier=0.1, max=0.5)
-_PROBE_UNDELIVERED: tuple[type[Exception], ...] = TRITON_CALL_ERRORS
+_PROBE_UNDELIVERED: tuple[type[Exception], ...] = MODEL_CALL_ERRORS
 
 PROBE_READY = 'ready'
 #: Ready on a later attempt, after the transport refused an earlier one.

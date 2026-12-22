@@ -120,7 +120,7 @@ REFUSAL_SENTENCES: Final[Mapping[ChoiceErrorReason, str]] = {
     'preset_not_supported': 'This kind of project cannot use this preset.',
     'stored_malformed': 'The stored processing choice is not readable. Save a new choice to repair it.',
     'stage_not_in_choice': '{stage} is off for this project, so one run cannot turn it on.',
-    'stage_not_built': '{stage} cannot be run by this version yet.',
+    'stage_not_built': '{stage} cannot run here now: a model it needs is turned off.',
     'model_missing': 'The model that {stage} needs is not installed.',
     'unknown_class': 'The detector has no class named {stage}.',
     'detector_not_detect': '{stage} is not an object detector.',

@@ -234,7 +234,12 @@ class EventsRebuildRequest(LibraryWire):
 
 PlateTextMode = Literal['off', 'raw']
 PlateTextUnavailableReason = Literal[
-    'model_not_built', 'footprint_off', 'gpu_too_small', 'tier_off', 'ceiling_off'
+    'model_not_built',
+    'model_turned_off',
+    'footprint_off',
+    'gpu_too_small',
+    'tier_off',
+    'ceiling_off',
 ]
 
 
@@ -385,7 +390,7 @@ class LibrarySettings(LibraryResponse):
         'with `PUT {P}/privacy`, never here; read only.'
     )
     plate_text_available: bool = Field(
-        description='Whether plates can be read here: the plate detector is installed and the '
+        description='Whether plates can be read here: the plate detector is installed and on, and the '
         'deployment ceiling allows it; read only. While false the setting cannot be turned on '
         '(409 `plate_text_unavailable`).'
     )

@@ -16,7 +16,7 @@ import pytest
 from _embedding_registry_fake import new_space
 from fastapi import HTTPException
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
 from src.routers.curation._search_params import ready_text_tower
 from src.services import clip_text_encoder as clip_module
@@ -27,8 +27,8 @@ from src.services.library.meanings import phrases
 from src.services.library.memories import from_prompt
 
 
-CLIP_MODEL = TritonModelConfig.CLIP_TEXT_MODEL
-PE_MODEL = TritonModelConfig.PE_TEXT_MODEL
+CLIP_MODEL = ServedModels.CLIP_TEXT_MODEL
+PE_MODEL = ServedModels.PE_TEXT_MODEL
 
 
 class _Tower:
@@ -160,7 +160,7 @@ def test_a_library_whose_model_is_down_is_given_the_encoder_choice_route(
     from src.config.project_context import bind_project
     from src.config.projects import ProjectKind, new_project_record
 
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'pe')
     monkeypatch.setattr(
         text_towers, 'clip_text_encoder', lambda: _Tower(CLIP_MODEL, 512, ready=False)
     )
@@ -267,10 +267,10 @@ def test_a_memory_from_words_checks_the_tower_of_the_librarys_own_frame_space(
         return _space(space_model, 512, 'mobileclip2_s2')
 
     pe_tower = _Tower(PE_MODEL, 1024, ready=pe_ready)
-    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    monkeypatch.setattr(ServedModels, 'CORE_ENCODER', 'mobileclip')
     monkeypatch.setattr(serving_router, 'open_routed_pool', open_pool)
     monkeypatch.setattr(from_prompt.search, 'frame_space', frame_space)
-    monkeypatch.setattr(pe_module, 'PEEncoder', lambda triton_pool, **_kwargs: pe_tower)
+    monkeypatch.setattr(pe_module, 'PEEncoder', lambda model_pool, **_kwargs: pe_tower)
     monkeypatch.setattr(
         text_towers, 'clip_text_encoder', lambda: _Tower(CLIP_MODEL, 512, ready=clip_ready)
     )

@@ -1,6 +1,6 @@
 """Every key code writes into ``deployment_settings`` is on the closed list of ``ck_deployment_settings_key``.
 
-Revision 0060 grew the list for ``triton_model_residency`` and the OpenTranscribe link kept its row
+Revision 0060 grew the list for ``model_residency`` and the OpenTranscribe link kept its row
 (``opentranscribe_link``) off it, so the first sweep of a live install was refused by the database (a
 ``CheckViolation`` traceback every sweep, five times in one acceptance run). The writers are found in the source,
 not listed by hand: a ``put_deployment_setting(key=...)`` call is resolved to its constant, and a file that writes

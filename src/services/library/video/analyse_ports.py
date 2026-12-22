@@ -174,7 +174,7 @@ class _Db:
         if space is None:
             return None
         version = await get_model_version_by_id(session, space.model_version_id)
-        return None if version is None else version.triton_image_model
+        return None if version is None else version.image_model
 
     async def open_boxes(self, plan: RunChoice, pose: wire.PoseSpec | None) -> None:
         """The analyser of each source whose boxes this run writes: the objects of the detector the engine runs

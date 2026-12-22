@@ -255,7 +255,7 @@ def test_the_cards_are_held_by_uuid_during_the_fit_and_released_after_it(
 def test_a_card_shared_with_other_containers_is_reserved_from_what_nvml_shows(
     world, monkeypatch
 ) -> None:
-    """The trainer, the jobs worker, the API and Triton share GPU 0, and the ``gpu_devices`` row
+    """The trainer, the jobs worker, the API and the frame engine share GPU 0, and the ``gpu_devices`` row
     carries the host of whichever wrote it last; the reservation must not depend on it."""
     ctx, _store, run, stored = world
     run.spec['cuda_visible_devices'] = '0'

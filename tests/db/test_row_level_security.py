@@ -113,7 +113,7 @@ def test_a_project_cannot_insert_another_projects_row(pg, world, table: str) -> 
     params = ids(world['b'], 'a')
     params.update(
         upload_key=f'up/{params["k"]}',
-        triton_name=f'm-{params["k"]}',
+        served_name=f'm-{params["k"]}',
     )
     with _app(pg) as conn:
         _scope(conn, world['a'])

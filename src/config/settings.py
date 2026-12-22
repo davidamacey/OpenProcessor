@@ -35,7 +35,7 @@ DEFAULT_DETECTOR_MODEL = 'yolo26_small_trt'
 PREVIOUS_DETECTOR_MODEL = 'yolov11_small_trt_end2end'
 
 
-class TritonModelConfig:
+class ServedModels:
     """Model configurations for visual search pipeline."""
 
     # Object Detection — default detector for endpoints that don't pass an
@@ -127,7 +127,7 @@ class Settings(BaseSettings):
     # ==========================================================================
     # Model Configurations (class-level, not from env)
     # ==========================================================================
-    models: TritonModelConfig = TritonModelConfig()
+    models: ServedModels = ServedModels()
 
     # A bare `.env` in the repo root configures a locally-run process;
     # docker-compose's own .env handling is separate and only covers vars

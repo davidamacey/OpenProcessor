@@ -17,7 +17,7 @@ def spec_and_accepted(job_id: str, out_dir: str) -> tuple[BakeoffJobSpec, Bakeof
         imgsz=640,
         mode='full',
         backend_options={},
-        triton_model=None,
+        served_model=None,
         training_data=None,
         class_map_by_dataset={'export:e1': None},
         train_test_overlap_by_dataset={'export:e1': None},

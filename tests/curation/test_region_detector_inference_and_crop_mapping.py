@@ -1,4 +1,4 @@
-"""``RegionDetector.detect`` over a mocked Triton pool and ``crop_norm_to_source_norm``."""
+"""``RegionDetector.detect`` over a mocked model pool and ``crop_norm_to_source_norm``."""
 
 from __future__ import annotations
 

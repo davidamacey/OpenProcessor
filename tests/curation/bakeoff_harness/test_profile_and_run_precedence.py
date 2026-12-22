@@ -31,7 +31,7 @@ def test_generic_profile_is_domain_neutral() -> None:
     assert p.converter_modules == ()
     assert p.backend_modules == ()
     assert p.context_class_ids == ()
-    assert p.triton_model == ''
+    assert p.served_model == ''
     assert not hasattr(p, 'target_class_id')
     assert not hasattr(p, 'target_class_name')
 
@@ -117,13 +117,21 @@ def test_run_v2_flags_parse_json() -> None:
             _resolve('--dataset', '/x', removed, '0')
 
 
-def test_run_triton_requires_a_model() -> None:
-    with pytest.raises(SystemExit, match='triton'):
-        _resolve('--backend', 'triton', '--dataset', '/x')
-    args, _ = _resolve('--backend', 'triton', '--triton-model', 'my_det')
-    assert args.triton_model == 'my_det'
+def test_run_frame_engine_requires_a_model() -> None:
+    with pytest.raises(SystemExit, match='frame_engine'):
+        _resolve('--backend', 'frame_engine', '--dataset', '/x')
+    args, _ = _resolve('--backend', 'frame_engine', '--served-model', 'my_det')
+    assert args.served_model == 'my_det'
 
 
 def test_run_unknown_profile_exits() -> None:
     with pytest.raises(SystemExit, match='unknown bake-off profile'):
         _resolve('--profile', 'nope')
+
+
+def test_run_refuses_an_unknown_secondary_backend_option() -> None:
+    with pytest.raises(SystemExit, match=r"secondary_backend .* not 'nope'"):
+        _resolve(
+            '--backend', 'two-stage', '--served-model', 'm', '--dataset', '/x',
+            '--backend-options-json', '{"secondary_backend": "nope"}',
+        )  # fmt: skip

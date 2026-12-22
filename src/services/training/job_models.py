@@ -327,8 +327,8 @@ class TrainJobStatus(BaseModel):
     # Served value has ``confusion_matrix_path`` (a server filesystem path)
     # replaced with ``confusion_matrix_url`` -- see ``_rewrite_eval_for_wire``.
     eval: dict[str, Any] | None = None
-    # Side-by-side comparison vs the incumbent Triton model. Populated by
-    # the trainer at the end of a finished run; null if Triton was
+    # Side-by-side comparison vs the incumbent served model. Populated by
+    # the trainer at the end of a finished run; null if the frame engine was
     # unreachable or the comparison failed for any reason.
     compare: dict[str, Any] | None = None
     error: str | None = None
@@ -336,8 +336,8 @@ class TrainJobStatus(BaseModel):
     # Latest background promote of this run (``GET /train/status/{job_id}``
     # only; null in lists and when the run was never promoted async).
     promote: dict[str, Any] | None = None
-    # The readable Triton name the promote form starts with (project and run time).
-    suggested_triton_name: str | None = None
+    # The readable frame engine name the promote form starts with (project and run time).
+    suggested_served_name: str | None = None
 
     @model_validator(mode='before')
     @classmethod

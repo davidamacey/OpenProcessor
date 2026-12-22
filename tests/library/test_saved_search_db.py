@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.vectors import VectorRow, insert_vectors
 from src.db.session import async_session_factory
@@ -72,7 +72,7 @@ class Lab:
     """A library under one encoder, with ``PHOTOS`` photos, their frame vectors and their state rows."""
 
     def __init__(self, pg: Any, encoder: str, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+        monkeypatch.setattr(ServedModels, 'CORE_ENCODER', encoder)
         self.w: PeopleWorld = new_people_world(pg)
 
         async def read() -> SpaceRow:
@@ -85,8 +85,8 @@ class Lab:
         self.dim = int(self.space.dim)
         with self.w.bound():
             resolved = asyncio.run(search.frame_space())
-        assert resolved.triton_text_model is not None
-        tower = _Tower(resolved.triton_text_model, self.dim)
+        assert resolved.text_model is not None
+        tower = _Tower(resolved.text_model, self.dim)
         monkeypatch.setattr(text_towers, 'clip_text_encoder', lambda: tower)
         self.encoder = search.TextEncoder(get=lambda _space: tower, executor=None)
         self.keys = [self.w.photo(n) for n in range(PHOTOS)]
@@ -154,7 +154,7 @@ def _save(lab: Lab, title: str = 'Beach', **more: Any) -> Any:
 
 
 def test_the_library_is_on_the_encoder_the_test_asked_for(lab: Lab) -> None:
-    marker = SPACE_MARKER[TritonModelConfig.CORE_ENCODER]
+    marker = SPACE_MARKER[ServedModels.CORE_ENCODER]
     assert lab.space.space_key.startswith(marker), lab.space.space_key
 
 

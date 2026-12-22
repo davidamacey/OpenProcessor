@@ -224,16 +224,16 @@ async def test_artifacts_are_served_from_the_run_prefix_and_only_whitelisted(run
 async def test_promotion_is_stamped_on_the_stored_manifest(run_env) -> None:
     job_id = await _start()
     assert not await job_manifest.stamp_manifest_promotion(
-        job_id, triton_name='m', promoted_at='t'
+        job_id, served_name='m', promoted_at='t'
     )  # no manifest yet: nothing to stamp, not an error
     async with async_session_factory()() as session, project_tx(session, run_env.project):
         await session.run_sync(
             lambda s: runs_repo.set_manifest(s, uuid.UUID(job_id), {'kind': 'train'}, None)
         )
     assert await job_manifest.stamp_manifest_promotion(
-        job_id, triton_name='m', promoted_at='t', force_used=True
+        job_id, served_name='m', promoted_at='t', force_used=True
     )
     manifest = await job_manifest.read_manifest(job_id)
     assert manifest is not None
-    assert manifest['promoted_to']['triton_model_name'] == 'm'
+    assert manifest['promoted_to']['served_name'] == 'm'
     assert manifest['promoted_to']['force_used'] is True

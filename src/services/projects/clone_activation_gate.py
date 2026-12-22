@@ -8,7 +8,7 @@ target already have something in the way). None of them ask whether the
 source's activated pair is even VALID in the TARGET's own context -- a
 region profile can name a detector the source project owns privately
 (``detector_model_not_shared``, non-bypassable), which only the gate run
-bound to the TARGET (its class registry, Triton state, ``project_slug``)
+bound to the TARGET (its class registry, the frame engine state, ``project_slug``)
 catches. Copying that pair over anyway silently activates cross-project
 model access the per-profile ``from_project`` clone route already
 refuses.

@@ -9,11 +9,11 @@ from src.services.training.promote_run import PromotePlan
 
 
 def make_plan(
-    triton_name: str = 'cars__det', *, run: str = 'run-1', labels: dict[int, str] | None = None
+    served_name: str = 'cars__det', *, run: str = 'run-1', labels: dict[int, str] | None = None
 ) -> tuple[PromotePlan, PromoteRequest]:
     plan = PromotePlan(
         job_id=run,
-        triton_name=triton_name,
+        served_name=served_name,
         job_status=TrainJobStatus(
             job_id=run, state='finished', checkpoint_path=f'/jobs/{run}/best.pt'
         ),
@@ -28,7 +28,7 @@ def make_plan(
         gate_report={'thresholds': {}, 'failures': []},
         gate_failures=[],
     )
-    return plan, PromoteRequest(triton_name='det')
+    return plan, PromoteRequest(served_name='det')
 
 
 __all__ = ['make_plan']

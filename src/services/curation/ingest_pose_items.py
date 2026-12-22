@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from src.config.settings import TritonModelConfig
+from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services.curation.item_doc import DetectedItem
 from src.utils.class_names import normalize_class_name, resolve_class_name
@@ -64,9 +64,7 @@ def stage_off_origin() -> PoseOrigin:
     size the plan falls back to. The row says no pose model ran; the analyser only names what would have."""
     from src.services.engine_inference import DEFAULT_DETECTOR_SIZE, DETECTOR_FILL
 
-    return pose_origin(
-        wire.PoseSpec(TritonModelConfig.POSE_MODEL, DEFAULT_DETECTOR_SIZE, DETECTOR_FILL)
-    )
+    return pose_origin(wire.PoseSpec(ServedModels.POSE_MODEL, DEFAULT_DETECTOR_SIZE, DETECTOR_FILL))
 
 
 @dataclass(frozen=True)

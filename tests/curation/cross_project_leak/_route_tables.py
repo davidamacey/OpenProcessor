@@ -262,7 +262,10 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'names a run of the bound project; the sweep has none (the write path is covered in '
         'test_assist_proposal)'
     ),
-    ('POST', '/train/reload_promoted'): 'asks Triton to load promoted models; stores nothing',
+    (
+        'POST',
+        '/train/reload_promoted',
+    ): 'asks the frame engine to load promoted models; stores nothing',
     # P3 lifecycle mutations write the shared project registry (the projects table), never the
     # project's own record rows or state-dir files; the write detection of this sweep (the
     # project's scoped tables and dir digest) has nothing of its *data* to see, by design.
@@ -302,7 +305,7 @@ EXPECTED_5XX: dict[tuple[str, str], str] = {
         'run (an outage is never "no hits"); the image is read from the bound project first'
     ),
     ('DELETE', '/models/{model_name}'): (
-        '502: the dead in-process Triton never confirms the unload, so the route '
+        '502: the dead in-process the frame engine never confirms the unload, so the route '
         'refuses to delete the (own, ownership-checked) model dir'
     ),
 }
@@ -436,7 +439,10 @@ UNSEEDED_WRITES: dict[tuple[str, str], str] = {
     ('POST', '/classes/seed_from_detector'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/bakeoff/run'): 'needs a resolvable contender model list, not seeded',
     ('POST', '/train/promote/{job_id}'): 'needs an exported best.onnx, not seeded',
-    ('DELETE', '/models/{model_name}'): 'see EXPECTED_5XX: no live Triton to confirm the unload',
+    (
+        'DELETE',
+        '/models/{model_name}',
+    ): 'see EXPECTED_5XX: no live frame engine to confirm the unload',
     ('POST', '/vlm/endpoints/active/rollback'): (
         'the seeded previous endpoint was deleted (409 previous_deleted, the marker this '
         'sweep plants); rollback success is covered by test_vlm_hot_switch_api.py'

@@ -36,7 +36,7 @@ from src.db.repos import (
 )
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
-from src.domain import people_words
+from src.domain import model_sets, people_words
 from src.domain.country_names import country_name
 from src.domain.graph_places import HOME, INFERRED, home_model
 from src.domain.library_day import local_day, local_hour, zone_names
@@ -52,12 +52,14 @@ from src.schemas.curation.library_create import (
     VlmTitles,
 )
 from src.schemas.curation.library_organise import PlaceRef
+from src.services.core_encoder import install_encoder
 from src.services.curation.plate_text_mode import project_mode
 from src.services.jobs.service import start_job
 from src.services.labeling.vlm_url_policy import UrlSyntaxError, acompute_locality, on_this_host
 from src.services.library.memories.labeler import active_labeler
 from src.services.projects.counter_watch import get_counter_watch
 from src.services.rejections import rejection
+from src.services.server_settings import store as server_settings_store
 from src.services.system_capabilities import plate_text_status
 
 
@@ -404,6 +406,13 @@ async def _plate_reading(
     }
 
 
+async def _faces_available(session: AsyncSession) -> bool:
+    """Whether the server can find faces now: its switch, and the face models on."""
+    turned_off = (await server_settings_store.read(session)).models.turned_off
+    off = model_sets.stages_off(turned_off, encoder=install_encoder().key)
+    return faces_enabled() and 'faces' not in off
+
+
 async def _wire(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -434,7 +443,7 @@ async def _wire(
         time_zone=values.time_zone,
         time_zone_options=time_zone_options(),
         faces_enabled=values.faces_enabled,
-        faces_available=faces_enabled(),
+        faces_available=await _faces_available(session),
         quarantine=values.quarantine,
         quarantine_days=values.quarantine_days,
         face_regions_import=values.face_regions_import,

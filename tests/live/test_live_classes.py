@@ -123,7 +123,7 @@ def test_settings_put_then_get_round_trips(api_client: Any) -> None:
     for entry in methods.json()['strategies']:
         by_axis.setdefault(entry['axis'], []).append(entry['id'])
     # A deployment default is gated: a sort must order by a field items carry, a detection
-    # profile must be servable by the harness Triton. `recent` orders by a field every item has.
+    # profile must be servable by the harness frame engine. `recent` orders by a field every item has.
     axis = 'sort'
     chosen = 'recent'
     assert chosen in by_axis[axis], by_axis

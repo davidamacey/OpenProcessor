@@ -1,4 +1,5 @@
-"""What the frame engine reports about its models, for ``GET /curation/projects/{project}/models/status``.
+"""What the frame engine reports about its models, for ``GET /curation/projects/{project}/models/status`` and
+``GET /models/catalog``.
 
 Each model's row and counters come from the engine's repository index and ``ModelStatistics`` of the
 KServe v2 model repository and statistics extensions
@@ -8,21 +9,30 @@ engine's ``op_frame_engine_model_*`` series (``engine/crates/frame_engine/src/re
 ``inference_count``, ``execution_count`` and the ``compute_infer`` duration. The engine counts no failed
 inferences, so ``inference_failed`` is 0.
 
+The device memory the engine leases (``op_frame_engine_ledger_bytes`` by kind,
+``op_frame_engine_model_device_bytes`` by model) is read from its metrics port with ``prometheus_client.parser``.
+
 An engine that cannot answer is ``reachable=False`` and its models read ``unavailable``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Final
+
+import httpx
+from prometheus_client.parser import text_string_to_metric_families
 
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
-from src.services.models.precision_accuracy import read_accuracy
+from src.services.models.precision_accuracy import TIMEOUT_S, metrics_url, read_accuracy
 
 
 logger = get_logger(__name__)
+
+_MODEL_BYTES: Final = 'op_frame_engine_model_device_bytes'
+_LEDGER_BYTES: Final = 'op_frame_engine_ledger_bytes'
 
 
 @dataclass(frozen=True)
@@ -89,3 +99,35 @@ async def probe_engine() -> ServerProbe:
         engine_metrics(statistics),
         await read_accuracy(),
     )
+
+
+@dataclass(frozen=True)
+class EngineMemory:
+    """Device bytes the engine leases now: all of it, and the weights of each loaded model."""
+
+    leased_bytes: int
+    model_bytes: dict[str, int]
+
+
+def parse_engine_memory(metrics_text: str) -> EngineMemory:
+    leased = 0
+    models: dict[str, int] = {}
+    for family in text_string_to_metric_families(metrics_text):
+        for sample in family.samples:
+            if sample.name == _LEDGER_BYTES:
+                leased += int(sample.value)
+            elif sample.name == _MODEL_BYTES and sample.value > 0:
+                models[sample.labels['model']] = int(sample.value)
+    return EngineMemory(leased, models)
+
+
+async def read_engine_memory() -> EngineMemory | None:
+    """``None`` when the engine's metrics cannot be read; a caller then says the figures are not known."""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_S) as client:
+            response = await client.get(metrics_url())
+        response.raise_for_status()
+        return parse_engine_memory(response.text)
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        logger.warning('engine_memory_unreadable', error=str(exc))
+        return None

@@ -575,7 +575,8 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 |---|---|---|---|
 | The default detector is `yolo26_small_trt`; the old default stays installed and loads when a profile names it | A, C for a script that relies on the model of a default `/detect` | an upgraded install follows the new default unless a person chose another detector | Name the detector if you need the old one |
 | `OP_MODEL_ON_DEMAND` is retired: every model loads on first use, and models load by task | A | the upgrade removes the line; `OP_MODEL_PRELOAD` only says what is warm at start | None |
-| Plate finding needs a plate detector you supply; none is published | A | an upgraded install that holds a supplied plate detector keeps reading plates, unless the privacy setting of the library or project turns them off | None |
+| Plate finding needs a plate detector you supply; none is published | A | an upgraded install that holds a supplied plate detector keeps reading plates, unless the privacy setting of the library or project turns them off (`settings_import_keep_plate_models`; `tests/installer/test_settings_import_run.py`) | None |
+| The two plate models are turned off by default and are turned on under Models | A | an upgrade that holds a supplied plate detector keeps them on; any other install has them off | None; after supplying a detector later, turn it on under Models |
 | A 12 GB card (11,264 MiB free or more) gets the `small` profile | A | the installer plans the profile again | None |
 | On a card that cannot hold every model at once, an idle model is unloaded to make room | A | the next task that needs it loads it again | Expect a pause of a few seconds when tasks alternate |
 | The upgrade builds every engine once for your card: about an hour for the full set on first upgrade; a later repair or reinstall reuses them | A | the upgrade's engines step | Allow about an hour for the first upgrade |

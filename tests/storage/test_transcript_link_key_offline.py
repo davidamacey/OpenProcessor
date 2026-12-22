@@ -42,8 +42,11 @@ def test_the_key_is_the_one_the_sweep_writes() -> None:
 
 
 def test_the_model_holds_exactly_the_list_the_revision_makes() -> None:
-    # Later revisions (0103 adds server_settings) only append names; the 0070 list stays the head's prefix.
-    assert tuple(DEPLOYMENT_SETTING_KEYS)[: len(apply.KEYS_0070)] == apply.KEYS_0070
+    # Later revisions only append names (0103) or rename one (0108): the 0070 list stays the head's prefix.
+    at_head = tuple(
+        'model_residency' if key == 'triton_model_residency' else key for key in apply.KEYS_0070
+    )
+    assert tuple(DEPLOYMENT_SETTING_KEYS)[: len(at_head)] == at_head
     assert (*apply_0060.KEYS_0060, 'opentranscribe_link') == apply.KEYS_0070
 
 

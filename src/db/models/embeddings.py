@@ -38,8 +38,8 @@ class EmbeddingModelVersion(Base):
         check('precision', in_list('precision', ENCODER_PRECISIONS)),
         check('parity', 'engine_parity_min_cos BETWEEN 0 AND 1'),
         check('status', in_list('status', MODEL_VERSION_STATUSES)),
-        check('image_model', "(triton_image_model IS NOT NULL) = ('image' = ANY(modalities))"),
-        check('text_model', "(triton_text_model IS NOT NULL) = ('text' = ANY(modalities))"),
+        check('image_model', "(image_model IS NOT NULL) = ('image' = ANY(modalities))"),
+        check('text_model', "(text_model IS NOT NULL) = ('text' = ANY(modalities))"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
@@ -54,8 +54,8 @@ class EmbeddingModelVersion(Base):
     weights_ref: Mapped[str]
     weights_sha256: Mapped[str]
     precision: Mapped[str]
-    triton_image_model: Mapped[str | None]
-    triton_text_model: Mapped[str | None]
+    image_model: Mapped[str | None]
+    text_model: Mapped[str | None]
     engine_parity_min_cos: Mapped[float | None] = mapped_column(REAL)
     licence: Mapped[str]
     status: Mapped[str]

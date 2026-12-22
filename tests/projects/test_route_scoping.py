@@ -302,15 +302,15 @@ def test_openapi_documents_only_scoped_or_global_paths() -> None:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.core.dependencies import get_async_triton
+    from src.core.dependencies import get_async_frame_engine
     from src.main import app
     from src.routers.curation import global_status, health
 
     async def _down(*_a: Any, **_k: Any) -> dict[str, Any]:
         return {'reachable': False}
 
-    monkeypatch.setattr(health, 'triton_status', _down)
-    monkeypatch.setattr(global_status, 'triton_status', _down)
+    monkeypatch.setattr(health, 'frame_engine_status', _down)
+    monkeypatch.setattr(global_status, 'frame_engine_status', _down)
     monkeypatch.setattr(health, 'vlm_status', _down)
     monkeypatch.setattr(global_status, 'vlm_status', _down)
 
@@ -340,13 +340,13 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
 
     monkeypatch.setattr(projects_router.projects_listing, 'fetch_page', _empty_page)
     app.dependency_overrides[get_db] = _no_database
-    app.dependency_overrides[get_async_triton] = lambda: (
+    app.dependency_overrides[get_async_frame_engine] = lambda: (
         object()
     )  # FastAPI parses a class here as a dependency with parameters
     try:
         yield TestClient(app)
     finally:
-        app.dependency_overrides.pop(get_async_triton, None)
+        app.dependency_overrides.pop(get_async_frame_engine, None)
         app.dependency_overrides.pop(get_db, None)
 
 
@@ -354,7 +354,7 @@ def test_global_health_is_deployment_only(client: TestClient) -> None:
     body = client.get(f'{API}/health').json()
     assert set(body) == {
         'status',
-        'triton',
+        'frame_engine',
         'vlm',
         'mlflow_public_url',
         'version',

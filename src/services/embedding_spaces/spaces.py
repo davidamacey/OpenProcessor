@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 #: ``prepare(space)``: the caller makes the space's vector table (idempotent) before it is filled.
 Prepare = Callable[[repo.SpaceRow], Awaitable[None]]
-#: ``ensure_loaded(names)``: raise ``EmbeddingSpaceError`` unless every Triton model is READY now.
+#: ``ensure_loaded(names)``: raise ``EmbeddingSpaceError`` unless every served model is READY now.
 EnsureLoaded = Callable[[Sequence[str]], Awaitable[None]]
 
 _TEXT_TARGETS = frozenset({Target.ITEM_TEXT})
@@ -146,7 +146,7 @@ async def register_space(
             else await session.run_sync(repo.ready_engine_contracts)
         )
     if ensure_loaded is not None:
-        await ensure_loaded([n for n in (model.triton_image_model, model.triton_text_model) if n])
+        await ensure_loaded([n for n in (model.image_model, model.text_model) if n])
     async with project_tx(session, project_id):
         state = availability(model, engines)
         if not state.available:

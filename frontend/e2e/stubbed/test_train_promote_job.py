@@ -21,15 +21,15 @@ RUN = {
     'current_epoch': 20,
     'total_epochs': 20,
     'eval': None,
-    'suggested_triton_name': 'widgets',
+    'suggested_served_name': 'widgets',
 }
 RESULT = {
     'job_id': JOB_ID,
-    'triton_name': 'widgets',
+    'served_name': 'widgets',
     'onnx_path': '/m/model.onnx',
     'config_path': '/m/config.pbtxt',
     'labels_path': '/m/labels.txt',
-    'triton_loaded': True,
+    'frame_engine_loaded': True,
     'cold_start_expected_on_first_inference': False,
 }
 
@@ -39,7 +39,7 @@ def job(status, **extra):
     return {
         'promote_id': 'p1',
         'job_id': JOB_ID,
-        'triton_name': 'widgets',
+        'served_name': 'widgets',
         'status': status,
         'error': None,
         'error_status': None,
@@ -75,11 +75,11 @@ def open_modal(stub, page, app_url, status_body=None):
     )
     page.goto(f'{app_url}/p/default/train')
     page.get_by_role('button', name='Promote').first.click(timeout=ACTION_TIMEOUT_MS)
-    page.get_by_role('dialog', name='Promote to Triton').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_role('dialog', name='Promote to frame engine').wait_for(timeout=ACTION_TIMEOUT_MS)
 
 
 def modal(page):
-    return page.get_by_role('dialog', name='Promote to Triton')
+    return page.get_by_role('dialog', name='Promote to frame engine')
 
 
 def current_phase(page):
@@ -106,7 +106,7 @@ def test_promote_walks_phases_to_done(stub, page, app_url):
     stub.on('GET', rf'/train/promote/{JOB_ID}/jobs/p1(\?|$)', walker)
     open_modal(stub, page, app_url)
 
-    page.get_by_role('dialog', name='Promote to Triton').get_by_role(
+    page.get_by_role('dialog', name='Promote to frame engine').get_by_role(
         'button', name='Promote', exact=True
     ).click()
     current_phase(page).wait_for(timeout=ACTION_TIMEOUT_MS)
@@ -117,7 +117,7 @@ def test_promote_walks_phases_to_done(stub, page, app_url):
         )
         seen.append(expected)
     assert seen == ['queued', 'exporting', 'loading', 'building', 'warming']
-    page.get_by_role('dialog', name='Promote to Triton').wait_for(
+    page.get_by_role('dialog', name='Promote to frame engine').wait_for(
         state='hidden', timeout=ACTION_TIMEOUT_MS
     )
     assert len(posts) == 1
@@ -131,18 +131,21 @@ def test_promote_failed_shows_served_error(stub, page, app_url):
         'GET',
         rf'/train/promote/{JOB_ID}/jobs/p1(\?|$)',
         PhaseWalker(
-            [job('loading'), job('failed', error='Triton refused the load', error_status=502)]
+            [
+                job('loading'),
+                job('failed', error='The frame engine refused the load', error_status=502),
+            ]
         ),
     )
     open_modal(stub, page, app_url)
-    page.get_by_role('dialog', name='Promote to Triton').get_by_role(
+    page.get_by_role('dialog', name='Promote to frame engine').get_by_role(
         'button', name='Promote', exact=True
     ).click()
     failed = page.locator('[data-testid="promote-failed"]')
     failed.wait_for(timeout=ACTION_TIMEOUT_MS)
-    assert 'Triton refused the load (502)' in failed.inner_text()
+    assert 'The frame engine refused the load (502)' in failed.inner_text()
     page.get_by_role('button', name='Edit and retry').click()
-    page.get_by_role('dialog', name='Promote to Triton').get_by_role(
+    page.get_by_role('dialog', name='Promote to frame engine').get_by_role(
         'button', name='Promote', exact=True
     ).wait_for(timeout=ACTION_TIMEOUT_MS)
 
@@ -168,21 +171,21 @@ def test_promote_409_in_progress_attaches_to_active_job(stub, page, app_url):
         PhaseWalker([job('building'), job('done', result=RESULT)]),
     )
     open_modal(stub, page, app_url)
-    page.get_by_role('dialog', name='Promote to Triton').get_by_role(
+    page.get_by_role('dialog', name='Promote to frame engine').get_by_role(
         'button', name='Promote', exact=True
     ).click()
     page.locator('[data-testid="promote-phase-building"][aria-current="step"]').wait_for(
         timeout=ACTION_TIMEOUT_MS
     )
     assert page.locator('[data-testid="promote-failed"]').count() == 0
-    page.get_by_role('dialog', name='Promote to Triton').wait_for(
+    page.get_by_role('dialog', name='Promote to frame engine').wait_for(
         state='hidden', timeout=ACTION_TIMEOUT_MS
     )
 
 
 def test_a_run_without_a_served_name_asks_for_one(stub, page, app_url):
     register_train_mount(stub)
-    old_run = {k: v for k, v in RUN.items() if k != 'suggested_triton_name'}
+    old_run = {k: v for k, v in RUN.items() if k != 'suggested_served_name'}
     stub.on('GET', r'/train/runs(\?|$)', {'items': [old_run], 'total': 1})
     stub.on('GET', rf'/train/status/{JOB_ID}(\?|$)', {**old_run, 'promote': None})
     page.goto(f'{app_url}/p/default/train')
@@ -191,7 +194,7 @@ def test_a_run_without_a_served_name_asks_for_one(stub, page, app_url):
     dialog.wait_for(timeout=ACTION_TIMEOUT_MS)
     submit = dialog.get_by_role('button', name='Promote', exact=True)
     assert submit.is_disabled()
-    dialog.get_by_label('Triton model name').fill('mine')
+    dialog.get_by_label('Served model name').fill('mine')
     assert submit.is_enabled()
 
 
@@ -206,14 +209,14 @@ def test_reload_resumes_an_active_promote(stub, page, app_url):
     )
     page.goto(f'{app_url}/p/default/train')
     # No click: the page re-opens the modal on the running promote.
-    page.get_by_role('dialog', name='Promote to Triton').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_role('dialog', name='Promote to frame engine').wait_for(timeout=ACTION_TIMEOUT_MS)
     page.locator('[data-testid="promote-phase-loading"][aria-current="step"]').wait_for(
         timeout=ACTION_TIMEOUT_MS
     )
     page.locator('[data-testid="promote-phase-building"][aria-current="step"]').wait_for(
         timeout=ACTION_TIMEOUT_MS
     )
-    page.get_by_role('dialog', name='Promote to Triton').wait_for(
+    page.get_by_role('dialog', name='Promote to frame engine').wait_for(
         state='hidden', timeout=ACTION_TIMEOUT_MS
     )
     errors = [c for c in stub.console_errors if c.startswith('pageerror')]

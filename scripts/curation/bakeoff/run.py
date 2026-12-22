@@ -5,7 +5,7 @@ backends. Every class present in the split is scored (a profile's
 ``class_filter`` narrows it); the model's classes are mapped to the eval
 classes either by the map the job carries (``--class-map-json``) or by
 name. What else is measured -- the context classes a crop-mode cascade
-crops on, the Triton model, backend and metric defaults -- comes from a
+crops on, the served model, backend and metric defaults -- comes from a
 :class:`~scripts.curation.bakeoff.profile.BakeoffProfile` (``--profile``;
 the neutral ``generic`` profile when omitted). Any explicit CLI flag
 overrides the profile's value.
@@ -92,7 +92,7 @@ def _run_inference(
 PROFILE_BACKED_ARGS: dict[str, str] = {
     'backend': 'default_backend',
     'imgsz': 'imgsz',
-    'triton_model': 'triton_model',
+    'served_model': 'served_model',
     'primary_weights': 'context_weights',
     'primary_imgsz': 'context_imgsz',
     'primary_conf': 'context_conf',
@@ -101,6 +101,9 @@ PROFILE_BACKED_ARGS: dict[str, str] = {
     'op_conf': 'op_conf',
     'op_iou': 'op_iou',
 }
+
+#: The fine stage of the two-stage backend: the flag's choices, and what a stored option may hold.
+SECONDARY_BACKENDS: tuple[str, ...] = ('ultralytics', 'frame_engine')
 
 # backend_options keys that set a built-in backend's CLI flag (argparse dest).
 # Every other key stays in ``args.backend_options`` for plugin backends.
@@ -153,9 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     # full = detector on the source frame; crop = coarse->crop->detector
     # (a cascade deployment mode). Applies to ANY backend.
     p.add_argument('--mode', choices=['full', 'crop'], default='full')
-    # Triton backend
+    # the frame engine backend
     p.add_argument(
-        '--triton-model', help='Triton model name to score (required for --backend triton)'
+        '--served-model', help='Served model name to score (required for --backend frame_engine)'
     )
     # ONNX Runtime / CoreML backends (the quantized portable artifacts).
     p.add_argument(
@@ -183,7 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument('--primary-imgsz', type=int, default=None)
     p.add_argument('--primary-conf', type=float, default=None)
-    p.add_argument('--secondary-backend', choices=['ultralytics', 'triton'], default='ultralytics')
+    p.add_argument('--secondary-backend', choices=SECONDARY_BACKENDS, default='ultralytics')
     p.add_argument(
         '--secondary-imgsz', type=int, default=640, help='Crop input size (two-stage fine stage)'
     )
@@ -238,6 +241,11 @@ def _apply_backend_options(args: argparse.Namespace) -> None:
         if key not in opts:
             continue
         value = opts[key]
+        if key == 'secondary_backend' and value not in SECONDARY_BACKENDS:
+            choices = ', '.join(SECONDARY_BACKENDS)
+            raise SystemExit(
+                f'--backend-options-json secondary_backend must be one of {choices}, not {value!r}'
+            )
         if key == 'primary_classes' and isinstance(value, list):
             value = ','.join(str(v) for v in value)
         setattr(args, dest, value)
@@ -248,7 +256,7 @@ def resolve_args(args: argparse.Namespace) -> tuple[argparse.Namespace, BakeoffP
 
     Imports the profile's ``backend_modules`` / ``converter_modules`` first.
     Raises ``SystemExit`` for an unknown profile or backend, malformed JSON
-    flags, or a triton backend with no model (the profile's ``triton_model``
+    flags, or a frame_engine backend with no model (the profile's ``served_model``
     is empty by design).
     """
     try:
@@ -271,12 +279,18 @@ def resolve_args(args: argparse.Namespace) -> tuple[argparse.Namespace, BakeoffP
     args.name = args.name or args.display_name
     args.profile_name = profile.name
     get_backend(args.backend)  # SystemExit naming the registered backends if unknown
-    if not args.triton_model:
-        args.triton_model = None
-    if args.backend == 'triton' and not args.triton_model:
-        raise SystemExit("--triton-model (or the profile's triton_model) is required for triton")
-    if args.backend == 'two-stage' and args.secondary_backend == 'triton' and not args.triton_model:
-        raise SystemExit('--triton-model is required when --secondary-backend triton')
+    if not args.served_model:
+        args.served_model = None
+    if args.backend == 'frame_engine' and not args.served_model:
+        raise SystemExit(
+            "--served-model (or the profile's served_model) is required for frame_engine"
+        )
+    if (
+        args.backend == 'two-stage'
+        and args.secondary_backend == 'frame_engine'
+        and not args.served_model
+    ):
+        raise SystemExit('--served-model is required when --secondary-backend frame_engine')
     return args, profile
 
 

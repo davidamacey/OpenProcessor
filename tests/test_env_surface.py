@@ -240,7 +240,7 @@ def test_the_rust_scan_finds_the_storage_settings_and_ignores_test_fixtures() ->
 
 def test_the_scans_read_names_without_the_op_prefix() -> None:
     found = _names_read_by_code()
-    # a pydantic field, a TritonModelConfig read, a compose ${VAR} and an installer read_env_var
+    # a pydantic field, a ServedModels read, a compose ${VAR} and an installer read_env_var
     assert {'LOG_LEVEL', 'YOLO_MODEL', 'PE_CROP_SIZE', 'API_PORT', 'VLM_CATALOG_ID'} <= found
 
 

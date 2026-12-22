@@ -11,7 +11,7 @@ for its functions.
 
 | Module | What it does |
 |---|---|
-| `affine.py` | Letterbox affine math: `inverse_letterbox_coords`, `format_detections_from_triton` |
+| `affine.py` | Letterbox affine math: `inverse_letterbox_coords`, `format_detections` |
 | `cache.py` | `EmbeddingCache` (LRU with TTL), the shared image and text caches, the CLIP tokenizer |
 | `cpu_pool.py` | Per-process thread pool for per-image CPU work |
 | `class_names.py` | Class id to name resolution per model, class-name normalization and by-name matching, `confine_labels_path` (a labels file must sit inside the model repository) |

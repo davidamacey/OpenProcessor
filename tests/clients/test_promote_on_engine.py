@@ -26,8 +26,8 @@ from src.services.training.model_promote import ModelPromoter
 from src.services.training.promote_errors import (
     CheckpointNotFoundError,
     EngineBuildError,
+    ModelLoadError,
     PromoteError,
-    TritonLoadError,
 )
 
 
@@ -82,13 +82,13 @@ def status(tmp_path: Path) -> TrainJobStatus:
 
 
 def _promoter(repo: Path) -> ModelPromoter:
-    return ModelPromoter(triton_models_dir=repo)
+    return ModelPromoter(engine_models_dir=repo)
 
 
 async def _promote(repo: Path, status: TrainJobStatus, converter: FakeConverter, **kw: Any) -> Any:
     return await _promoter(repo).promote(
         status=status,
-        triton_name=NAME,
+        served_name=NAME,
         recorder=kw.pop('recorder', FakeRecorder(CLASS_MAP)),
         native_converter=converter,
         engine_builder=FakeEngines(),
@@ -124,7 +124,7 @@ async def test_a_native_promote_converts_places_loads_and_warms_on_the_engine(
         (NAME, [1, 3, 640, 640], 'UINT8'),
         (NAME, [4, 3, 640, 640], 'UINT8'),
     ]
-    assert result.triton_loaded is True
+    assert result.frame_engine_loaded is True
     assert result.cold_start_expected_on_first_inference is False
 
 
@@ -171,7 +171,7 @@ async def test_an_engine_that_refuses_the_model_fails_the_promote_and_rolls_it_b
     )
     recorder = FakeRecorder(CLASS_MAP)
 
-    with pytest.raises(TritonLoadError, match='over budget') as err:
+    with pytest.raises(ModelLoadError, match='over budget') as err:
         await _promote(repo, status, FakeConverter(), recorder=recorder)
 
     assert err.value.status_code == 502
@@ -187,7 +187,7 @@ async def test_an_engine_that_cannot_be_reached_leaves_the_promote_done_but_not_
 
     result = await _promote(repo, status, FakeConverter())
 
-    assert result.triton_loaded is False
+    assert result.frame_engine_loaded is False
     assert result.cold_start_expected_on_first_inference is True
     assert (repo / NAME / '1' / 'model.json').is_file()
 
@@ -200,7 +200,7 @@ async def test_a_warm_up_the_engine_cannot_serve_is_a_cold_start_not_a_failed_pr
 
     result = await _promote(repo, status, FakeConverter())
 
-    assert result.triton_loaded is True
+    assert result.frame_engine_loaded is True
     assert result.cold_start_expected_on_first_inference is True
 
 
@@ -226,7 +226,7 @@ async def test_unloading_a_native_promoted_model_goes_to_the_engine_and_removes_
 
     result = await _promoter(repo).unload(NAME)
 
-    assert result.triton_unloaded
+    assert result.frame_engine_unloaded
     assert result.directory_removed
     assert ('unload', NAME) in engine.engine.calls
     assert not (repo / NAME).exists()
@@ -254,7 +254,7 @@ async def test_the_periodic_reload_asks_the_engine_for_a_native_model_and_loads_
     async def live() -> list[Any]:
         from types import SimpleNamespace
 
-        return [SimpleNamespace(promotion=SimpleNamespace(triton_model_name=NAME))]
+        return [SimpleNamespace(promotion=SimpleNamespace(served_name=NAME))]
 
     monkeypatch.setattr(model_registry, 'all_live', live)
 
@@ -275,7 +275,7 @@ async def test_the_reload_reports_an_engine_that_cannot_be_asked(
     async def live() -> list[Any]:
         from types import SimpleNamespace
 
-        return [SimpleNamespace(promotion=SimpleNamespace(triton_model_name=NAME))]
+        return [SimpleNamespace(promotion=SimpleNamespace(served_name=NAME))]
 
     monkeypatch.setattr(model_registry, 'all_live', live)
 

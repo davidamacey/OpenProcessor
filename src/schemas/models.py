@@ -31,7 +31,7 @@ class ExportTaskResponse(BaseModel):
 
     task_id: str = Field(description='Unique task identifier for status polling')
     model_name: str = Field(description='Model name being exported')
-    triton_name: str = Field(description='Triton model name')
+    served_name: str = Field(description='Served model name')
     status: ExportStatus = Field(description='Current task status')
     message: str = Field(description='Status message')
     created_at: datetime = Field(description='Task creation timestamp')
@@ -42,7 +42,7 @@ class ExportTaskStatus(BaseModel):
 
     task_id: str
     model_name: str
-    triton_name: str
+    served_name: str
     status: ExportStatus
     progress: float = Field(ge=0.0, le=100.0, description='Export progress percentage')
     current_step: str = Field(description='Current export step')
@@ -63,7 +63,7 @@ class ExportTaskStatus(BaseModel):
     )
     num_classes: int | None = None
     class_names: list[str] | None = None
-    triton_loaded: bool = False
+    frame_engine_loaded: bool = False
     load_message: str | None = Field(
         default=None,
         description="The engine's answer when the automatic load of the finished model was refused "
@@ -81,7 +81,7 @@ class ExportTaskStatus(BaseModel):
 class ModelInfo(BaseModel):
     """Information about a deployed model."""
 
-    name: str = Field(description='Model name in Triton')
+    name: str = Field(description='Model name in the frame engine')
     status: str = Field(description='Model status (READY, LOADING, UNAVAILABLE)')
     versions: list[str] = Field(default_factory=list, description='Available model versions')
     backend: str | None = Field(default=None, description='Model backend (tensorrt, onnxruntime)')
@@ -113,7 +113,7 @@ class ModelListResponse(BaseModel):
 
     models: list[ModelInfo]
     total: int
-    triton_status: str = Field(description='Triton server status')
+    frame_engine_status: str = Field(description='frame engine status')
     usage_instructions: ModelUsageInstructions = Field(
         default_factory=ModelUsageInstructions,
         description='Instructions for using models in API requests',
@@ -143,7 +143,7 @@ class ModelDeleteResponse(BaseModel):
 
     model_name: str
     deleted_files: list[str]
-    unloaded_from_triton: bool
+    unloaded_from_frame_engine: bool
     message: str
 
 
@@ -237,7 +237,7 @@ class TextInputSpec(_Contract):
 
 
 class EncoderInputSpec(_Contract):
-    """The logical encoder input; ``image`` is the contract of its ready Triton image engine."""
+    """The logical encoder input; ``image`` is the contract of its ready frame engine image engine."""
 
     image: EngineInputContract | None = None
     text: TextInputSpec | None = None

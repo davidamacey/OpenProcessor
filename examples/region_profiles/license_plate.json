@@ -1,6 +1,6 @@
 {
   "_comment": "Example region-detection profile: license-plate sub-region detection on a vehicle crop. Create it from the Region profiles screen (a template) and activate it. This is a worked example, not a built-in profile -- the app ships with region detection off (no active profile) until a project activates one.",
-  "_detector_model_comment": "detector_model is the shipped plate detector (Triton model plate_detector, in the default install; `./openprocessor models install --only plate_detector` builds it alone). The segmenter stays on as an optional second leg through segmenter_text_prompt (SAM 3 is gated; leave the prompt empty to run the detector alone).",
+  "_detector_model_comment": "detector_model is the shipped plate detector (served model plate_detector, in the default install; `./openprocessor models install --only plate_detector` builds it alone). The segmenter stays on as an optional second leg through segmenter_text_prompt (SAM 3 is gated; leave the prompt empty to run the detector alone).",
   "name": "license_plate",
   "_parent_classes_comment": "Only vehicle items get the region stage; matched by class NAME, case-insensitively. An empty list would send every item (people, food, furniture) to the segmenter.",
   "parent_classes": ["car", "truck", "bus", "motorcycle"],

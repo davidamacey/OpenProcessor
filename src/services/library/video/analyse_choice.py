@@ -215,7 +215,7 @@ def _refusal_of_problems(
     problems = unrunnable(facts, detector=choice.detector, allowed=allowed)
     for stage in choice.stages:
         reason = problems.get(stage)
-        if reason == 'model_missing':
+        if reason in {'model_missing', 'stage_not_built'}:  # not installed, or turned off
             return Refusal('model_missing')
         if reason in {'faces_disabled', 'plates_disabled'}:
             return Refusal('would_drop_outputs')

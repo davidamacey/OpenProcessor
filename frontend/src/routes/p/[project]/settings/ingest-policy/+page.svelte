@@ -9,11 +9,15 @@
    * ingests.
    */
   import { onMount } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import ActiveIngestProfileCard from '$lib/components/detector/ActiveIngestProfileCard.svelte';
   import IngestProfilePicker from '$lib/components/detector/IngestProfilePicker.svelte';
   import IngestPolicyForm from '$lib/components/detector/IngestPolicyForm.svelte';
   import IngestPolicyPreviewPanel from '$lib/components/detector/IngestPolicyPreviewPanel.svelte';
+  import { DETECTOR_PARAM, ingestProfileHref } from '$lib/detector/detectorToAdd';
   import { IngestProfilePicker as ProfilePickerCtl } from '$lib/detector/ingestProfilePickerController.svelte';
   import { IngestPolicyEditor } from '$lib/detector/ingestPolicyController.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -26,6 +30,24 @@
   const editor = new IngestPolicyEditor();
   const picker = ProfilePickerCtl.withDefaults(() => editor.reloadProfile());
   let confirming = $state(false);
+
+  /** A detector the Models screen sent the person here to add. */
+  const detector = $derived(page.url.searchParams.get(DETECTOR_PARAM));
+  let listRead = false;
+  // On the first list read, an editable active profile is where it goes.
+  $effect(() => {
+    const list = picker.list;
+    if (!list || listRead) return;
+    listRead = true;
+    const active = list.profiles.find(
+      (p) => p.active && !p.read_only && p.valid !== false,
+    );
+    if (detector && active) {
+      void goto(resolve(ingestProfileHref(active.name, detector) as '/'), {
+        replaceState: true,
+      });
+    }
+  });
 
   onMount(() => {
     const ctl = new AbortController();
@@ -69,7 +91,7 @@
       error={editor.profileError}
       detector={editor.detector}
     />
-    <IngestProfilePicker ctl={picker} />
+    <IngestProfilePicker ctl={picker} {detector} />
     <IngestPolicyForm {editor} />
     <IngestPolicyPreviewPanel {editor} />
 
