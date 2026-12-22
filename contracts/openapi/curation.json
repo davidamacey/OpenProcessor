@@ -101038,6 +101038,42 @@
         ]
       }
     },
+    "/curation/auth/device/key": {
+      "delete": {
+        "description": "The key that signed this request ends itself: a phone's sign-out when there is no device row to forget\n(it left its library with `keep_key`, or never registered). No id is taken, so no other key can be named.\nAny live key of a person may ask, whatever its scopes; a browser session, a service key and a job's key\nare refused (403 `scope_missing`). An ended key answers 401 as every ended key does, so a repeat after a\nlost answer says the key is gone.",
+        "operationId": "end_device_key_curation_auth_device_key_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "project_not_found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Refused (see detail.error)"
+          }
+        },
+        "summary": "End Device Key",
+        "tags": [
+          "Projects",
+          "auth"
+        ]
+      }
+    },
     "/curation/auth/device/pairing/claim": {
       "post": {
         "description": "Ask to join: the computer then shows this phone's name. One claim per code; any other is the one 401.",
@@ -136459,7 +136495,7 @@
     },
     "/curation/projects/{project}/library/phone/devices/{device_id}": {
       "delete": {
-        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.",
+        "description": "Forget a phone: its key is ended (its next request is a 401), its row and checkpoints are deleted\nand the act is audited. The photos it backed up stay. Answers the device that was forgotten.\n\n`keep_key=true` (change library) does the same but leaves the key working, so the phone can register in\nanother library. Only the phone's own key may ask for it; a browser session or another key is answered\n404 `device_not_found` and nothing is deleted. It is the one write an archived or read-only library\ntakes (every other is 409), so leaving such a library never leaves a row behind.",
         "operationId": "delete_phone_device_curation_projects__project__library_phone_devices__device_id__delete",
         "parameters": [
           {
@@ -136479,6 +136515,16 @@
             "schema": {
               "title": "Project",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keep_key",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Keep Key",
+              "type": "boolean"
             }
           }
         ],
