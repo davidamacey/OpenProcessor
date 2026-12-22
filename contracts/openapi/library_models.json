@@ -20061,6 +20061,8 @@
                 "label": "Shifted capture time by 60 minutes",
                 "n_media": 40,
                 "op_id": "op-7",
+                "state": null,
+                "state_label": null,
                 "undone": false
               }
             ],
@@ -27460,6 +27462,8 @@
                 "thumbnail_url": "/curation/projects/holiday/images/3fa85f6457174562b3fc2c963f66afa6/thumbnail"
               }
             ],
+            "state": null,
+            "state_label": null,
             "undone": false
           }
         ],
@@ -27506,6 +27510,34 @@
             "title": "Photos",
             "type": "array"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -27518,6 +27550,8 @@
           "created_at",
           "n_media",
           "undone",
+          "state",
+          "state_label",
           "photos",
           "next_cursor"
         ],
@@ -27533,6 +27567,8 @@
             "label": "Shifted capture time by 60 minutes",
             "n_media": 40,
             "op_id": "op-7",
+            "state": null,
+            "state_label": null,
             "undone": false
           }
         ],
@@ -27559,6 +27595,34 @@
             "title": "Op Id",
             "type": "string"
           },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "writing",
+                  "interrupted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the act finished. `writing`: it is still being made, and undo is refused (409). `interrupted`: its job died part way; `n_media` counts what was written so far (0 when the act records its count at the end) and undo withdraws it.",
+            "title": "State"
+          },
+          "state_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The words for `state`; null with it.",
+            "title": "State Label"
+          },
           "undone": {
             "title": "Undone",
             "type": "boolean"
@@ -27570,7 +27634,9 @@
           "label",
           "created_at",
           "n_media",
-          "undone"
+          "undone",
+          "state",
+          "state_label"
         ],
         "title": "OperationRow",
         "type": "object"

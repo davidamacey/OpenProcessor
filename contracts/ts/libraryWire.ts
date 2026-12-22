@@ -2998,6 +2998,8 @@ export interface OperationDetail {
   created_at: string;
   n_media: number;
   undone: boolean;
+  state: string | null;
+  state_label: string | null;
   photos: PhotoTile[];
   next_cursor: string | null;
 }
@@ -3009,6 +3011,8 @@ export interface OperationRow {
   created_at: string;
   n_media: number;
   undone: boolean;
+  state: string | null;
+  state_label: string | null;
 }
 
 export interface OperationsQuery {

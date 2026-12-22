@@ -74,6 +74,7 @@ from src.services.record.human import (
     GallerySubjects,
     lock_gallery,
     open_operation,
+    undo_started,
     write_gallery_chunk,
 )
 from src.utils.timeutil import now_iso
@@ -84,6 +85,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.library_operations import OperationListRow
     from src.db.repos.records import LabelOperationRow
     from src.domain.claims import ClaimDraft
     from src.services.library.query import BuiltList
@@ -349,6 +351,8 @@ async def _write_stack(
     of it is left to merge."""
     subjects = GallerySubjects(planned.keys, tuple(sorted(planned.gains.collections)))
     async with async_session_factory()() as session, project_tx(session, project):
+        if await undo_started(session, project, uuid.UUID(op)):
+            return None
         await lock_gallery(session, project, subjects)
         if not await repo.lock_group(session, project, planned.group.group_id):
             return 'locked'
@@ -414,6 +418,8 @@ async def _walk(
 
 async def _close(project: uuid.UUID, op_id: uuid.UUID, tally: _Tally) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
+        if await undo_started(session, project, op_id):
+            return
         await save_label_operation(
             session,
             project,
@@ -547,7 +553,7 @@ async def changed_after_sentence(project: uuid.UUID, op_id: uuid.UUID) -> str | 
     return undo_changed_sentence(names[:UNDO_NAMED], more=len(names) > UNDO_NAMED)
 
 
-def abandoned(row: LabelOperationRow, now: dt.datetime) -> bool:
+def abandoned(row: LabelOperationRow | OperationListRow, now: dt.datetime) -> bool:
     """A request's merge whose worker died: no job, still ``writing``, past :data:`ABANDONED_AFTER`."""
     return (
         row.kind == MERGE_KIND

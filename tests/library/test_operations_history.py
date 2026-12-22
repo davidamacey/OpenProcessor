@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import Any, cast, get_args
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy.dialects import postgresql
 
+from src.db.repos import jobs as jobs_repo
 from src.db.repos.library_operations import count_statement, page_statement, photo_keys_statement
 from src.db.session import bind_user_actor, system_actor
 from src.domain.library_operations import LISTED_OPERATION_KINDS, LOCKED_MOVE
@@ -139,6 +143,8 @@ def test_the_detail_serves_no_face_score() -> None:
         'created_at',
         'n_media',
         'undone',
+        'state',
+        'state_label',
         'photos',
         'next_cursor',
     }
@@ -225,7 +231,13 @@ async def test_the_detail_reads_its_photos_through_the_list_rules_of_the_library
 
     tiles = AsyncMock(return_value=[])
     row = SimpleNamespace(
-        kind='trash', params={'n_photos': 3}, created_at=dt.datetime.now(dt.UTC), undone_at=None
+        id=uuid.UUID(int=9),
+        kind='trash',
+        status='written',
+        job_id=None,
+        params={'n_photos': 3},
+        created_at=dt.datetime.now(dt.UTC),
+        undone_at=None,
     )
     monkeypatch.setattr(operations, 'project_tx', tx)
     monkeypatch.setattr(operations.query, 'library_scope', AsyncMock(return_value=scope))
@@ -246,3 +258,119 @@ async def test_the_detail_reads_its_photos_through_the_list_rules_of_the_library
     assert tiles.await_args is not None
     assert tiles.await_args.args[2] == [3, 4], 'only the page is made into tiles'
     assert detail.next_cursor is not None
+
+
+# --- an operation whose job died -----------------------------------------------------------------
+
+DEAD = ('failed', 'cancelled', 'completed', 'completed_with_errors')
+"""A job in one of these states writes nothing more."""
+ALIVE = ('queued', 'running', 'paused', 'cancelling', 'interrupted')
+"""Live or resumable: the job writes on (``interrupted`` is requeued by the reaper or a person)."""
+
+
+def _row(**fields: Any) -> Any:
+    values: dict[str, Any] = {
+        'id': uuid.uuid4(),
+        'kind': 'trash',
+        'status': 'writing',
+        'job_id': uuid.uuid4(),
+        'job_status': None,
+        'params': {'n_photos': 1000, 'watermark': 9},
+        'created_at': dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
+        'undone_at': None,
+    }
+    values.update(fields)
+    return SimpleNamespace(**values)
+
+
+class _Session:
+    async def run_sync(self, work: Any) -> Any:
+        return work(None)
+
+
+def _fake_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    @asynccontextmanager
+    async def scope(*_args: Any) -> Any:
+        yield _Session()
+
+    monkeypatch.setattr(operations, 'async_session_factory', lambda: scope)
+    monkeypatch.setattr(operations, 'project_tx', scope)
+
+
+def _served(monkeypatch: pytest.MonkeyPatch, *rows: Any) -> Any:
+    async def page(*_args: Any, **_kw: Any) -> Any:
+        return list(rows)
+
+    async def total(*_args: Any, **_kw: Any) -> int:
+        return len(rows)
+
+    _fake_database(monkeypatch)
+    monkeypatch.setattr(operations, 'list_library_operations', page)
+    monkeypatch.setattr(operations, 'count_library_operations', total)
+    served = asyncio.run(
+        operations.list_operations(fake_session(), uuid.uuid4(), cursor=None, limit=50)
+    )
+    return [(o.state, o.state_label) for o in served.operations]
+
+
+def test_an_operation_left_writing_by_a_dead_job_is_listed_as_interrupted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_row(job_status=status) for status in DEAD]
+    assert _served(monkeypatch, *rows) == [('interrupted', 'Interrupted')] * len(DEAD)
+
+
+def test_an_operation_a_job_still_owns_is_listed_as_in_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rows = [_row(job_status=status) for status in ALIVE]
+    assert _served(monkeypatch, *rows) == [('writing', 'In progress')] * len(ALIVE)
+
+
+def test_a_finished_operation_has_no_state_and_a_request_still_writing_is_in_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    done = _row(status='written', job_status='completed')
+    request = _row(kind='keyword_edit', job_id=None, params={'count': 0})
+    pruned = _row(job_id=None)
+    assert _served(monkeypatch, done, request, pruned) == [
+        (None, None),
+        ('writing', 'In progress'),
+        ('interrupted', 'Interrupted'),
+    ]
+
+
+def _undo(monkeypatch: pytest.MonkeyPatch, row: Any, job_status: str) -> tuple[Any, list[Any]]:
+    started: list[Any] = []
+
+    async def operation(*_args: Any) -> Any:
+        return row
+
+    async def start(_session: Any, kind: str, _project: Any, **kw: Any) -> Any:
+        started.append((kind, kw['params']))
+        return SimpleNamespace(job=SimpleNamespace(id=uuid.uuid4()))
+
+    _fake_database(monkeypatch)
+    monkeypatch.setattr(operations, '_operation', operation)
+    monkeypatch.setattr(operations, 'start_job', start)
+    monkeypatch.setattr(jobs_repo, 'get', lambda *_args: SimpleNamespace(status=job_status))
+    answer = asyncio.run(operations.undo_operation(uuid.uuid4(), str(row.id)))
+    return answer, started
+
+
+@pytest.mark.parametrize('job_status', DEAD)
+def test_undo_of_an_interrupted_operation_runs_as_the_job(
+    monkeypatch: pytest.MonkeyPatch, job_status: str
+) -> None:
+    row = _row()
+    answer, started = _undo(monkeypatch, row, job_status)
+    assert started == [('library_bulk_op', {'op_id': str(row.id), 'action': 'undo'})]
+    assert answer.job_id is not None
+
+
+@pytest.mark.parametrize('job_status', ALIVE)
+def test_undo_while_a_job_still_owns_the_operation_is_refused(
+    monkeypatch: pytest.MonkeyPatch, job_status: str
+) -> None:
+    with pytest.raises(operations.OperationBusyError):
+        _undo(monkeypatch, _row(), job_status)
