@@ -142,7 +142,7 @@ _ANY_PERSON = text(
     "WHERE project_id = :p AND kind = 'person' AND merged_into IS NULL "
     'ORDER BY member_count DESC, entity_key LIMIT 1'
 )
-# The persons whose "forget this person" is running (ix_erasure_jobs_project_id).
+# The persons whose "forget this person" is running (ix_erasure_jobs_work_left).
 _UNDER_FORGET = text(
     'SELECT DISTINCT entity_key FROM erasure_jobs '
     "WHERE project_id = :p AND subject_kind = 'person' AND state = 'running' "
