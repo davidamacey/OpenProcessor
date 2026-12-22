@@ -489,6 +489,19 @@ def test_a_reconciled_point_reads_the_manifest_of_its_last_file_copy(tmp_path: P
     assert list(tmp_path.iterdir()) == []
 
 
+def test_the_manifest_is_found_when_the_clock_stepped_back_inside_the_run(tmp_path: Path) -> None:
+    import json
+
+    first = _snapshot('a' * 8, 40, ('/store/projects',))
+    last = _snapshot('b' * 8, 0, ('/store/projects', MANIFEST_DIR))
+    client = ManifestRestic(
+        held=[first, last],
+        content={f'{"b" * 8}:{MANIFEST_DIR}/manifest.json': json.dumps(COMPLETE).encode()},
+    )
+    point = replace(POINT, manifest=None)
+    assert restore.manifest_of(fake_as(ResticClient, client), point, tmp_path) == COMPLETE
+
+
 @pytest.mark.parametrize(
     ('snapshots', 'content'),
     [

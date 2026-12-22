@@ -1,9 +1,12 @@
 """Retention: thin a target's old restore points by its policy, then bring the index in line (chapter 11, L-SC).
 
-``restic forget --group-by host,paths --keep-daily/--keep-weekly/--keep-monthly --prune`` with the target's own
-counts (restic "forget": https://restic.readthedocs.io/en/stable/060_forget.html; the client fixes the host so
-a container's name never splits the groups). A prune locks the repository, so the job shares the exclusive group
-``backup`` with a backup, a check and a restore. After it the reconcile marks the runs whose dump is gone
+The unit is the run, not the snapshot (a run has a dump and two file passes, whose paths differ between runs, so
+grouping them by paths never thins them). In order: the snapshots of runs that are no restore point (failed, or
+stopped before their last pass) are removed, so they never take a good run's place; ``restic forget --tag db
+--group-by host --keep-daily/--keep-weekly/--keep-monthly`` picks the dumps to keep with the target's own counts;
+every other snapshot of a removed dump's run goes by id; ``restic prune`` then deletes the data (restic "Removing
+backup snapshots": https://restic.readthedocs.io/en/stable/060_forget.html). A prune locks the repository, so the
+job shares the exclusive group ``backup`` with a backup, a check and a restore. After it the reconcile marks the runs whose dump is gone
 (:mod:`reconcile`), so the page never offers a restore point the repository no longer holds.
 
 The tick starts this job after a backup that has not been thinned yet (``schedule.py``); it never runs inside the
@@ -27,22 +30,29 @@ from src.clients.restic import (
 )
 from src.core.logging import get_logger
 from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
+from src.db.repos.backup_run_rows import RunRows, run_rows
 from src.domain import backup_words as words
 from src.domain.job_failure import JobFailedError
 from src.services.backup import reconcile as reconcile_mod, targets
 
 
 if TYPE_CHECKING:
-    from src.clients.restic import ForgetResult
+    from collections.abc import Sequence
+
+    from src.clients.restic import ForgetResult, Snapshot
     from src.db.repos.backup_targets import TargetRow
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
 
+NO_ROWS: Final = RunRows(frozenset(), frozenset())
+
 UNLOCK_TIMEOUT_S: Final = 300.0
 """Removing the stale locks a killed worker left, before the prune takes its own."""
+FORGET_TIMEOUT_S: Final = 600.0
+"""Each removal of snapshots, which deletes no data."""
 PRUNE_TIMEOUT_S: Final = 4 * 3600.0
-"""One ``forget --prune`` of a large repository; the job kind's soft limit adds the reconcile and room."""
+"""The one ``prune`` of a large repository; the job kind's soft limit adds the removals, the reconcile and room."""
 
 
 class Repository(Protocol):
@@ -50,7 +60,13 @@ class Repository(Protocol):
 
     def unlock(self, *, timeout_s: float) -> None: ...
 
-    def forget(self, policy: RetentionPolicy, *, prune: bool, timeout_s: float) -> ForgetResult: ...
+    def snapshots(self, *, timeout_s: float, tags: Sequence[str] = ()) -> list[Snapshot]: ...
+
+    def forget(self, policy: RetentionPolicy, *, timeout_s: float) -> ForgetResult: ...
+
+    def forget_snapshots(self, snapshots: Sequence[str], *, timeout_s: float) -> None: ...
+
+    def prune(self, *, timeout_s: float) -> None: ...
 
 
 class Reconcile(Protocol):
@@ -90,10 +106,51 @@ def _code(exc: ResticError) -> str | None:
     return None
 
 
+def _no_point(snapshots: Sequence[Snapshot], rows: RunRows) -> list[str]:
+    """The snapshots of runs that are no restore point or whose row says failed. A run whose row says succeeded
+    or partial is never one: the listing alone misjudges it when the clock stepped back inside the run."""
+    points = {p.run_id for p in reconcile_mod.points_of(snapshots)[0]}
+    return [
+        s.id
+        for s in snapshots
+        if (run := reconcile_mod.run_id_of(s)) is not None
+        and run not in rows.good
+        and (run not in points or run in rows.failed)
+    ]
+
+
+def _rest_of(snapshots: Sequence[Snapshot], removed_dumps: Sequence[str]) -> list[str]:
+    """The other snapshots of the runs whose dump the policy removed."""
+    gone = {reconcile_mod.run_id_of(s) for s in snapshots if s.id in removed_dumps} - {None}
+    return [
+        s.id for s in snapshots if reconcile_mod.run_id_of(s) in gone and s.id not in removed_dumps
+    ]
+
+
+def _thin(client: Repository, policy: RetentionPolicy, rows: RunRows) -> tuple[int, int]:
+    """Remove the snapshots and their data; how many snapshots went and how many runs the policy kept."""
+    client.unlock(timeout_s=UNLOCK_TIMEOUT_S)
+    listed = client.snapshots(timeout_s=reconcile_mod.SNAPSHOTS_TIMEOUT_S, tags=['op'])
+    junk = _no_point(listed, rows)
+    if junk:
+        client.forget_snapshots(junk, timeout_s=FORGET_TIMEOUT_S)
+    by_policy = client.forget(policy, timeout_s=FORGET_TIMEOUT_S)
+    left = [s for s in listed if s.id not in junk]
+    rest = _rest_of(left, by_policy.removed)
+    if rest:
+        client.forget_snapshots(rest, timeout_s=FORGET_TIMEOUT_S)
+    client.prune(timeout_s=PRUNE_TIMEOUT_S)
+    return len(junk) + len(by_policy.removed) + len(rest), by_policy.kept_count
+
+
 async def prune(
-    target: TargetRow, client: Repository, *, reconcile: Reconcile = reconcile_mod.reconcile
+    target: TargetRow,
+    client: Repository,
+    *,
+    rows: RunRows = NO_ROWS,
+    reconcile: Reconcile = reconcile_mod.reconcile,
 ) -> PruneResult:
-    """Forget and prune by the target's policy, then reconcile.
+    """Forget and prune by the target's policy, then reconcile. ``rows`` is what the target's run rows say.
 
     Raises:
         PruneFailedError: the policy keeps nothing, or restic or the listing failed; the reconcile does not run
@@ -104,16 +161,13 @@ async def prune(
     except ValueError as exc:
         raise PruneFailedError(None, str(exc)) from exc
     try:
-        await asyncio.to_thread(client.unlock, timeout_s=UNLOCK_TIMEOUT_S)
-        forgotten = await asyncio.to_thread(
-            client.forget, policy, prune=True, timeout_s=PRUNE_TIMEOUT_S
-        )
+        removed, kept = await asyncio.to_thread(_thin, client, policy, rows)
         reconciled = await reconcile(client, target.target_key)
     except ResticError as exc:
         raise PruneFailedError(_code(exc), str(exc)) from exc
     return PruneResult(
-        removed=len(forgotten.removed),
-        kept=forgotten.kept_count,
+        removed=removed,
+        kept=kept,
         forgotten_rows=reconciled.forgotten,
     )
 
@@ -128,8 +182,9 @@ async def run_prune_job(ctx: JobContext) -> dict[str, Any]:
             raise JobFailedError('not_found', f'There is no backup place {wire_id}.')
         await runs_repo.fail_stale_prunes(session, target.target_key)
         await runs_repo.insert_prune_running(session, run_id, target.target_key, ctx.job_id)
+        rows = await run_rows(session, target.target_key)
     try:
-        result = await prune(target, targets.restic_client_for(target))
+        result = await prune(target, targets.restic_client_for(target), rows=rows)
     except PruneFailedError as failure:
         logger.warning(
             'backup_prune_failed', target=target.name, code=failure.code, error=str(failure)
