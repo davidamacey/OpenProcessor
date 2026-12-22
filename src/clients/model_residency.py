@@ -142,6 +142,44 @@ def ensure_loaded_sync(
             unloaded += freed
 
 
+def call_reloading_sync[T](
+    client: _SyncClient,
+    model_name: str,
+    call: Callable[[], T],
+    *,
+    errors: tuple[type[Exception], ...],
+    make_room: MakeRoomSync | None = None,
+) -> T:
+    """:func:`call_reloading` for one model on the sync path: ``call`` runs as it is, and only when it
+    raises one of ``errors`` is the engine asked; a model that turns out not to be loaded is loaded and
+    ``call`` runs once more. A call that answers costs nothing extra."""
+    try:
+        return call()
+    except errors:
+        if not _loaded_after_failure_sync(client, model_name, make_room):
+            raise
+        return call()
+
+
+def _loaded_after_failure_sync(
+    client: _SyncClient, model_name: str, make_room: MakeRoomSync | None
+) -> bool:
+    """Whether ``model_name`` was not loaded and has been loaded now. An engine that cannot be asked is
+    no evidence of an unload."""
+    # Imported here: the Celery app imports this module, and tritonclient must stay out of it.
+    from tritonclient.utils import InferenceServerException
+
+    if not loads_on_demand(model_name):
+        return False
+    try:
+        if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
+            return False
+    except InferenceServerException:
+        return False
+    ensure_loaded_sync(client, model_name, make_room=make_room)
+    return True
+
+
 def _settled(rows: list[dict[str, str]], model_name: str, deadline: float) -> bool | None:
     """What one index read says a refused load left behind: ``True`` the model serves, ``False`` it will
     not, ``None`` it is still loading and ``deadline`` has not passed."""
@@ -214,7 +252,11 @@ async def ensure_loaded(
 
 
 async def load_unloaded(
-    models: Iterable[str], *, keep: Collection[str] = (), make_room: MakeRoom | None = None
+    models: Iterable[str],
+    *,
+    keep: Collection[str] = (),
+    make_room: MakeRoom | None = None,
+    url: str | None = None,
 ) -> list[str]:
     """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked for the
     engine's own model (:func:`loads_on_demand`). A load that fails raises.
@@ -226,7 +268,8 @@ async def load_unloaded(
     return [
         name
         for name in wanted
-        if loads_on_demand(name) and await ensure_loaded(name, keep=held, make_room=make_room)
+        if loads_on_demand(name)
+        and await ensure_loaded(name, keep=held, make_room=make_room, url=url)
     ]
 
 
@@ -238,6 +281,7 @@ async def call_reloading[T](
     failed: Callable[[Any], bool],
     keep: Collection[str] = (),
     make_room: MakeRoom | None = None,
+    url: str | None = None,
 ) -> T:
     """Run ``call``; when it fails (raises one of ``errors`` that ``failed`` accepts, or returns a
     result ``failed`` rejects) and one of ``models`` turns out not to be READY, load it and run
@@ -256,7 +300,7 @@ async def call_reloading[T](
         from src.clients.engine_control import EngineControlError
 
         try:
-            return bool(await load_unloaded(wanted, keep=keep, make_room=make_room))
+            return bool(await load_unloaded(wanted, keep=keep, make_room=make_room, url=url))
         except EngineControlError as exc:
             if exc.refused:
                 raise

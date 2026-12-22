@@ -6,20 +6,24 @@ import asyncio
 from typing import Any
 
 import pytest
+from tritonclient.utils import InferenceServerException
 
-from src.clients import model_pool
 from src.clients.model_pool import AsyncModelPool
 from src.clients.model_router import ModelRouter, NoServerError
+from src.utils.retry import RetryExhaustedError
 
 
 class _Client:
     def __init__(self) -> None:
         self.calls = 0
+        self.fails = False
         self.gate = asyncio.Event()
 
     async def infer(self, *_a: Any, **_k: Any) -> str:
         self.calls += 1
         await self.gate.wait()
+        if self.fails:
+            raise InferenceServerException(msg='not loaded', status='StatusCode.NOT_FOUND')
         return 'ok'
 
     async def close(self) -> None:
@@ -41,10 +45,10 @@ def _pool(router: ModelRouter | None, urls: tuple[str, ...]) -> tuple[AsyncModel
 
 @pytest.fixture(autouse=True)
 def _no_residency(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def loaded(*_a: Any, **_k: Any) -> None:
-        return None
+    async def loaded(*_a: Any, **_k: Any) -> bool:
+        return True  # the engine holds every model
 
-    monkeypatch.setattr(model_pool, 'ensure_loaded', loaded)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl.is_ready', loaded)
 
 
 async def _run(pool: AsyncModelPool, clients: dict, n: int) -> None:
@@ -111,26 +115,34 @@ async def test_a_call_in_flight_on_a_server_dropped_by_a_new_router_fails_closed
 
 
 @pytest.mark.asyncio
-async def test_a_call_to_the_default_engine_is_loaded_even_when_a_stale_report_says_ready(
+async def test_a_failed_call_to_the_default_engine_loads_even_when_a_stale_report_says_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked: list[str] = []
 
-    async def loaded(name: str, **_k: Any) -> None:
+    async def is_ready(_self: object, name: str) -> bool:
         asked.append(name)
+        return True
 
-    monkeypatch.setattr(model_pool, 'ensure_loaded', loaded)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl.is_ready', is_ready)
     router = ModelRouter({'a': 'a:8001', 'b': 'b:8001'})
     router.update_ready(
         {'a': ['yolo']}
     )  # read before an idle unload took the model off the default engine
     pool, clients = _pool(router, ('a:8001', 'b:8001'))
     await _run(pool, clients, 1)
-    assert asked == ['yolo']
+    assert asked == []  # a call that answers asks nothing
 
+    clients['a:8001'].fails = True
+    with pytest.raises((InferenceServerException, RetryExhaustedError)):
+        await _run(pool, clients, 1)
+    assert asked == ['yolo']  # the report is not believed: the engine is asked
+
+    clients['b:8001'].fails = True
     router.update_ready(
         {'b': ['yolo']}
     )  # another server of the profile loads nothing on the default one
-    await _run(pool, clients, 1)
+    with pytest.raises((InferenceServerException, RetryExhaustedError)):
+        await _run(pool, clients, 1)
     assert asked == ['yolo']
     assert clients['b:8001'].calls == 1
