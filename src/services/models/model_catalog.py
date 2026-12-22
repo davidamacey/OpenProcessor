@@ -3,9 +3,9 @@
 
 The rows are the models of the repository table (:mod:`src.domain.model_sets`), the uploaded models and the live
 promotions of every project. The facts are read once for the whole answer: the server settings, one deployment
-transaction (the card, the uploaded models, who names each model), what the guard of
-:mod:`src.services.models.model_unload_guard` reads of the profiles in force, the engine's index, statistics and
-memory, and the model folders. An engine that does not answer leaves its figures unknown, never zero.
+transaction (the uploaded models, who names each model), what the guard of
+:mod:`src.services.models.model_unload_guard` reads of the profiles in force, the engine's index, statistics,
+memory and card, and the model folders. An engine that does not answer leaves its figures unknown, never zero.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from src.config.plate_text import PLATE_DETECTOR_MODEL, PLATE_READER_MODEL
 from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, ServedModels
 from src.config.video_engine import video_object_model
 from src.core.logging import get_logger
-from src.db.repos import gpu_devices, model_uploads, model_usage
+from src.db.repos import model_uploads, model_usage
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import model_catalog_words as words, model_sets
 from src.domain.display_names import model_display_name
@@ -45,7 +45,7 @@ from src.schemas.model_catalog import (
 from src.services.config_store.project_usage import UnreadableRegionProfileError
 from src.services.models import engine_records, model_export_jobs, model_folder, model_unload_guard
 from src.services.models.idle_unload import use_from_statistics
-from src.services.models.server_status import EngineMemory, read_engine_memory
+from src.services.models.server_status import EngineCard, EngineMemory, read_engine_memory
 from src.services.server_settings import store
 from src.services.training import model_registry
 from src.utils.class_names import get_class_names
@@ -106,7 +106,6 @@ class _Listed:
 class _Records:
     """What one deployment transaction reads."""
 
-    card: gpu_devices.Card | None
     uploaded: list[model_uploads.UploadedModel]
     users: dict[str, tuple[list[model_usage.ModelUser], int]]
 
@@ -125,22 +124,19 @@ class _Folder:
     disk_mib: int | None
     record_mib: int | None
     card_unknown: bool
-    """A model needs an engine built for the card, and no worker has reported the card."""
+    """A model needs an engine built for the card, and the engine has not reported the card."""
 
 
 async def _read_records() -> _Records:
     async with (
         async_session_factory()() as session,
-        deployment_tx(session, 'model catalog: the card, the uploaded models and who names them'),
+        deployment_tx(session, 'model catalog: the uploaded models and who names them'),
     ):
-        cards = await session.run_sync(
-            lambda sync: gpu_devices.at_positions(sync, [card_position()])
-        )
         uploaded = await session.run_sync(
             lambda sync: model_uploads.uploaded_models(sync, limit=MAX_CATALOG_MODELS + 1)
         )
         users = await model_usage.model_users(session, limit_per_model=MAX_USERS_PER_MODEL)
-    return _Records(cards[0] if cards else None, uploaded, users)
+    return _Records(uploaded, users)
 
 
 async def _read_engine() -> _Engine:
@@ -226,7 +222,7 @@ def _tree_mib(folder: Path) -> int | None:
     return -(-total // _MIB)
 
 
-def _folders(names: Sequence[str], card: gpu_devices.Card | None) -> dict[str, _Folder]:
+def _folders(names: Sequence[str], card: EngineCard | None) -> dict[str, _Folder]:
     """The files of each model (blocking: run in a thread)."""
     root = model_repo_dir()
     engine_required = env_str('OP_FRAME_ENGINE_EXECUTOR', 'auto') == 'tensorrt'
@@ -379,7 +375,8 @@ def _row(
     )
 
 
-def _card(card: gpu_devices.Card | None, memory: EngineMemory | None) -> CatalogCard:
+def _card(memory: EngineMemory | None) -> CatalogCard:
+    card = None if memory is None else memory.card
     total = None if card is None else card.memory_total_mib
     held = None if memory is None else -(-memory.leased_bytes // _MIB)
     reserve = env_int('OP_FRAME_ENGINE_VRAM_RESERVE_MIB', 1024, minimum=0)
@@ -390,10 +387,10 @@ def _card(card: gpu_devices.Card | None, memory: EngineMemory | None) -> Catalog
         for name, tier, variable, text in words.CARD_SERVICES
         if tier in tiers and card_position(variable) == card_position()
     ]
-    if card is None:
-        text = words.CARD_UNKNOWN
+    if memory is None:
+        text = words.CARD_ENGINE_SILENT
     else:
-        text = words.CARD_ENGINE_SILENT if held is None else words.CARD_FREE
+        text = words.CARD_UNKNOWN if card is None else words.CARD_FREE
     return CatalogCard(
         name=None if card is None else card.name,
         total_mib=total,
@@ -427,7 +424,8 @@ async def catalog() -> ModelCatalogResponse:
     rows = _listed(records.uploaded, promoted)
     more = len(rows) > MAX_CATALOG_MODELS
     rows = rows[:MAX_CATALOG_MODELS]
-    folders = await asyncio.to_thread(_folders, [r.name for r in rows], records.card)
+    card = None if engine.memory is None else engine.memory.card
+    folders = await asyncio.to_thread(_folders, [r.name for r in rows], card)
     conversions: dict[str, ExportTaskStatus] = {}
     for task in exports:  # newest first
         conversions.setdefault(task.served_name, task)
@@ -448,7 +446,7 @@ async def catalog() -> ModelCatalogResponse:
             for row in rows
         ],
         groups=[CatalogGroup(key=key, title=title, help=text) for key, title, text in words.GROUPS],
-        card=_card(records.card, engine.memory),
+        card=_card(engine.memory),
         more_not_listed=more,
         engine_reachable=engine.index is not None,
         settings_revision=loaded.revision,

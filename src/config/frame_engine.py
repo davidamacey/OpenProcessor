@@ -29,7 +29,10 @@ ENGINE_CARD_VAR: Final = 'FRAME_ENGINE_GPU_ID'
 
 
 def card_position(variable: str = ENGINE_CARD_VAR) -> int:
-    """The first host card number a ``*_GPU_ID`` variable names (``0``, the compose default, when unset)."""
+    """The first host card number a ``*_GPU_ID`` variable names (``0``, the compose default, when unset).
+
+    Compare it only with another host number: a container numbers its own cards from 0, so it never finds a
+    ``gpu_devices`` row. The engine names its own card (``src.services.models.server_status.EngineCard``)."""
     first = env_str(variable, '0').split(',')[0].strip()
     return int(first) if first.isdigit() else 0
 

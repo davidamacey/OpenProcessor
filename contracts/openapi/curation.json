@@ -12204,7 +12204,7 @@
       },
       "CapabilityGpu": {
         "additionalProperties": false,
-        "description": "The card the frame engine serves from, as the GPU worker recorded it.",
+        "description": "The card the frame engine serves from, as the engine reports it.",
         "examples": [
           {
             "budget_mib": 3277,
@@ -85441,7 +85441,7 @@
                 "type": "null"
               }
             ],
-            "description": "The card the frame engine serves from; null when no GPU worker has recorded one."
+            "description": "The card the frame engine serves from; null while the engine does not report it."
           },
           "tiers": {
             "anyOf": [
