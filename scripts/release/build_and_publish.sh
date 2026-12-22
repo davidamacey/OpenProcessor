@@ -25,6 +25,7 @@
 #   scripts/release/build_and_publish.sh --third-party-only   (add the third-party keys images.lock lacks)
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
 #   scripts/release/build_and_publish.sh --scan-only   (scan images already built, build nothing)
+#   scripts/release/build_and_publish.sh --sizes-only   (size check of images already built)
 #   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
 #
 # Warm cache, fresh OS packages: every Dockerfile that runs an OS package upgrade declares
@@ -66,9 +67,14 @@ OP_IMAGE_NAMESPACE="${OP_IMAGE_NAMESPACE:-davidamacey}"
 DOCKER_BIN="${DOCKER_BIN:-docker}"
 TRIVY_BIN="${TRIVY_BIN:-trivy}"
 TRIVY_TIMEOUT="${TRIVY_TIMEOUT:-30m}"
+# Trivy's own default cache folder (https://trivy.dev/docs/latest/guide/configuration/cache/)
+TRIVY_CACHE="${TRIVY_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/trivy}"
+RELEASE_JOBS="${RELEASE_JOBS:-5}" # images worked on at a time
 ALLOWLIST_FILE="${TRIVY_ALLOWLIST_FILE:-$SCRIPT_DIR/trivy-allowlist.txt}"
 LOCK_FILE="${IMAGES_LOCK_FILE:-$REPO_ROOT/images.lock}"
 BUDGETS_FILE="${IMAGE_BUDGETS_FILE:-$SCRIPT_DIR/image_budgets.tsv}"
+# the size of every image layer measured so far (image_footprint.py --layer-cache)
+LAYER_CACHE_FILE="${IMAGE_LAYER_CACHE_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/openprocessor/image_layers.tsv}"
 LOCK_SUMS_FILE="${IMAGES_LOCK_SUMS_FILE:-${LOCK_FILE}.sha256}"
 if [[ "$(basename "$LOCK_SUMS_FILE")" == release-manifest.txt || "$(basename "$LOCK_FILE")" == release-manifest.txt ]]; then
     err "release-manifest.txt is the installer's file list; the release script never writes it"
@@ -94,22 +100,25 @@ THIRD_PARTY_KEYS="$(image_keys third | tr '\n' ' ')"
 
 # ── args ──────────────────────────────────────────────────────────────────
 
-MODE="" # "dry-run", "push", "third-party" or "scan"
+MODE="" # "dry-run", "push", "third-party", "scan" or "sizes"
 ONLY=""
 VERSION_OVERRIDE=""
 ALLOW_DIRTY=false
 LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
 SCAN_SEVERITY="CRITICAL,HIGH" # the gate: the same severity as the CI image scan (security-scan.yml)
-NO_SCAN=false                 # --no-scan: dry-run only, the acceptance wave builds once and scans once at the end
+NO_SCAN=false                 # --no-scan: dry-run only, the round scans in a step of its own (--scan-only)
+NO_SIZES=false                # --no-sizes: dry-run only, the round checks the sizes in a step of its own (--sizes-only)
 REPORT_DIR=""
+SCAN_RESULTS=""
 OS_REFRESH="" # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 << 'EOF'
-Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [--only svc1,svc2] [--version vX.Y.Z]
+Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only|--sizes-only) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
-                             [--scan-severity LIST] [--no-scan] [--report-dir DIR] [--os-refresh VALUE]
+                             [--scan-severity LIST] [--no-scan] [--no-sizes] [--report-dir DIR] [--scan-results FILE]
+                             [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
@@ -117,6 +126,7 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [-
                       images.lock.sha256; every existing line stays as released; builds, scans and pushes
                       nothing. Use it when a key was added to scripts/lib/image_keys.sh after the release push
   --scan-only         scan the images already built under these tags and namespace; builds and pushes nothing
+  --sizes-only        check the sizes of the images already built under these tags and namespace; takes no --only
   --only LIST         comma-separated subset of: api,server,export,ml,segmenter,frame_engine,trainer,library_render,cropwright,postgres
   --version vX.Y.Z    override the VERSION file (must equal it unless --allow-dirty)
   --namespace NAME    override OP_IMAGE_NAMESPACE (default: davidamacey)
@@ -127,7 +137,12 @@ Usage: build_and_publish.sh (--dry-run|--push|--third-party-only|--scan-only) [-
   --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
                       re-runs the OS package upgrade in every image despite a warm build cache
   --no-scan           skip the Trivy gate and reports (only with --dry-run: a push always scans)
+  --no-sizes          skip the size check (only with --dry-run)
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
+  --scan-results FILE also write `image key<TAB>0` (passed) or a non-zero number per scanned image
+
+Images are built and scanned side by side, RELEASE_JOBS (environment, default 5) at a time. Trivy unpacks each image it
+has not seen under TMPDIR: name a folder with about 60 GB free.
 
 A build of every image (no --only) also checks each image's size against scripts/release/image_budgets.tsv
 (scripts/release/image_footprint.py --budgets) and reports an image that has grown past its bar; it never stops
@@ -153,6 +168,9 @@ while (($# > 0)); do
         --scan-only)
             MODE="scan"; shift
             ;;
+        --sizes-only)
+            MODE="sizes"; shift
+            ;;
         --only)
             ONLY="$2"; shift 2
             ;;
@@ -177,8 +195,14 @@ while (($# > 0)); do
         --no-scan)
             NO_SCAN=true; shift
             ;;
+        --no-sizes)
+            NO_SIZES=true; shift
+            ;;
         --report-dir)
             REPORT_DIR="$2"; shift 2
+            ;;
+        --scan-results)
+            SCAN_RESULTS="$2"; shift 2
             ;;
         --os-refresh)
             OS_REFRESH="${2-}"
@@ -197,7 +221,7 @@ while (($# > 0)); do
 done
 
 [[ -n "$MODE" ]] || {
-    err "one of --dry-run, --push, --third-party-only or --scan-only is required"; exit "$EXIT_MISUSE"
+    err "one of --dry-run, --push, --third-party-only, --scan-only or --sizes-only is required"; exit "$EXIT_MISUSE"
 }
 [[ "$MODE" == third-party && -n "$ONLY" ]] && {
     err "--third-party-only takes no --only: it touches no image of ours"; exit "$EXIT_MISUSE"
@@ -213,6 +237,13 @@ if [[ "$NO_SCAN" == true && "$MODE" != dry-run ]]; then
     err "--no-scan is valid only with --dry-run: a push always scans"
     exit "$EXIT_MISUSE"
 fi
+if [[ "$NO_SIZES" == true && "$MODE" != dry-run ]]; then
+    err "--no-sizes is valid only with --dry-run"
+    exit "$EXIT_MISUSE"
+fi
+[[ "$MODE" == sizes && -n "$ONLY" ]] && {
+    err "--sizes-only takes no --only: an image is compared with its parent"; exit "$EXIT_MISUSE"
+}
 
 if [[ -n "$ONLY" ]]; then
     IFS=',' read -r -a SERVICES <<< "$ONLY"
@@ -280,8 +311,8 @@ command -v "$DOCKER_BIN" > /dev/null 2>&1 || {
     err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"
 }
 
-# A scan reads the built images only: no build context.
-if [[ "$MODE" != scan ]]; then
+# A scan and a size check read the built images only: no build context.
+if [[ "$MODE" != scan && "$MODE" != sizes ]]; then
     EXPORT_DIR="$(mktemp -d)"
     trap 'rm -rf "$EXPORT_DIR"' EXIT
     git -C "$REPO_ROOT" archive --format=tar "$BUILD_COMMIT" | tar -x -C "$EXPORT_DIR" \
@@ -295,7 +326,7 @@ if [[ "$MODE" != scan ]]; then
 fi
 
 HAVE_TRIVY=true
-if ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
+if [[ "$MODE" != sizes ]] && ! command -v "$TRIVY_BIN" > /dev/null 2>&1; then
     if [[ "$MODE" == "push" || "$MODE" == scan ]]; then
         err "$TRIVY_BIN not found: no push and no --scan-only without the scan gate (install trivy)"
         exit "$EXIT_PRECONDITION"
@@ -341,6 +372,19 @@ version_tag() {
 
 # ── build ────────────────────────────────────────────────────────────────────
 
+# prepare_ffmpeg_base: the local image the root Dockerfile takes ffmpeg from (built without
+# libfdk-aac), once before the builds. FFMPEG_BASE_IMAGE names a published one instead.
+prepare_ffmpeg_base() {
+    local svc
+    [[ -z "${FFMPEG_BASE_IMAGE:-}" ]] || return 0
+    for svc in "${SERVICES[@]}"; do
+        [[ "$(image_key_field "$svc" dockerfile)" != Dockerfile ]] || {
+            bash "$SCRIPT_DIR/build_ffmpeg_base.sh" >&2
+            return
+        }
+    done
+}
+
 build_image() {
     local svc="$1"
     IFS='|' read -r dockerfile context image_name target <<< "${IMAGE_SPECS[$svc]}"
@@ -357,15 +401,8 @@ build_image() {
     # org.opencontainers.image.version/created beside the revision).
     [[ "$dockerfile" == Dockerfile ]] && build_args+=(--build-arg "OP_BUILD_VERSION=${VERSION}" --build-arg "OP_BUILD_DATE=${BUILD_DATE}")
     build_args+=(--build-arg "OS_PACKAGES_REFRESH=${OS_REFRESH}")
-    # The root Dockerfile's ffmpeg image (built without libfdk-aac): FFMPEG_BASE_IMAGE names a published one;
-    # otherwise the local image of build_ffmpeg_base.sh, which builds it first when it is missing.
-    if [[ "$dockerfile" == Dockerfile ]]; then
-        if [[ -n "${FFMPEG_BASE_IMAGE:-}" ]]; then
-            build_args+=(--build-arg "FFMPEG_BASE_IMAGE=${FFMPEG_BASE_IMAGE}")
-        else
-            bash "$SCRIPT_DIR/build_ffmpeg_base.sh" >&2 || return 1
-        fi
-    fi
+    [[ "$dockerfile" == Dockerfile && -n "${FFMPEG_BASE_IMAGE:-}" ]] \
+        && build_args+=(--build-arg "FFMPEG_BASE_IMAGE=${FFMPEG_BASE_IMAGE}")
 
     local -a target_args=()
     [[ -n "$target" ]] && target_args=(--target "$target")
@@ -389,7 +426,6 @@ build_image() {
         --label "org.opencontainers.image.version=${VERSION}" \
         "$EXPORT_DIR/$context" || return 1
     ok "built $version_tag"
-    echo "$version_tag"
 }
 
 # ── pre-publish audit ───────────────────────────────────────────────────────
@@ -428,32 +464,29 @@ smoke_cropwright() {
     ok "smoke clean: cropwright"
 }
 
+# build_service SVC: build, audit and smoke-test one image. The images share stages of the root Dockerfile:
+# BuildKit joins equal steps of builds that run at the same time (moby/buildkit solver/index.go, "edge collisions").
+build_service() {
+    local svc="$1" tag rc=0
+    tag="$(version_tag "$svc")"
+    build_image "$svc" || return 1
+    audit_image "$svc" "$tag" || rc=1
+    [[ "$svc" != cropwright ]] || smoke_cropwright "$tag" || rc=1
+    return "$rc"
+}
+
 # ── scan ─────────────────────────────────────────────────────────────────────
 
+# scan_image SVC TAG CACHE_DIR IGNOREFILE: the gate of one image.
 scan_image() {
-    local svc="$1" tag="$2"
-    if [[ "$NO_SCAN" == true ]]; then
-        warn "Trivy scan skipped for $svc ($tag): --no-scan (dry-run only)"
-        return 0
-    fi
-    if [[ "$HAVE_TRIVY" != true ]]; then
-        warn "skipping Trivy scan for $svc ($tag): trivy not installed"
-        return 0
-    fi
-    local ignorefile
-    ignorefile="$(mktemp)"
-    trap 'rm -f "$ignorefile"' RETURN
-    build_trivy_ignorefile "$ignorefile" || return 1
-
-    # --exit-code 10 is reserved for "findings": any other non-zero exit
-    # (timeout, DB download failure, ...) is a scanner error, not a finding.
-    # Vuln scanner only: the secret scanner walks the baked model seed.
+    local svc="$1" tag="$2" cache="$3" ignorefile="$4" rc=0
+    # --exit-code 10 is reserved for "findings": any other non-zero exit (timeout, ...) is a
+    # scanner error, not a finding. Vuln scanner only: the secret scanner walks the baked model seed.
     log "scanning $svc ($tag) -- fail on a fixable $SCAN_SEVERITY (timeout $TRIVY_TIMEOUT)"
-    local rc=0
     # --ignore-unfixed, as in the CI scan: the gate blocks what a rebuild or a pin can fix. A
     # finding with no upstream fix yet cannot be acted on here; the report below still lists it.
-    "$TRIVY_BIN" image --scanners vuln --severity "$SCAN_SEVERITY" --ignore-unfixed --exit-code 10 \
-        --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" "$tag" || rc=$?
+    "$TRIVY_BIN" image --cache-dir "$cache" --skip-db-update --scanners vuln --severity "$SCAN_SEVERITY" \
+        --ignore-unfixed --exit-code 10 --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" "$tag" || rc=$?
     case "$rc" in
         0)
             ok "$tag -- no fixable un-allowlisted $SCAN_SEVERITY findings"; return 0
@@ -462,28 +495,91 @@ scan_image() {
             err "$tag has a fixable $SCAN_SEVERITY finding not in $ALLOWLIST_FILE"; return 1
             ;;
         *)
-            err "$tag: Trivy scan ERROR (exit $rc, e.g. timeout or DB failure) -- the image was NOT assessed; raise TRIVY_TIMEOUT or fix the scanner"; return 1
+            err "$tag: Trivy scan ERROR (exit $rc, e.g. timeout) -- the image was NOT assessed; raise TRIVY_TIMEOUT or fix the scanner"; return 1
             ;;
     esac
 }
 
-# report_image SVC TAG: CRITICAL+HIGH JSON report (fixed and unfixed) for the record; never gates.
+# report_image SVC TAG CACHE_DIR IGNOREFILE: CRITICAL+HIGH JSON report (fixed and unfixed) for the
+# record; never gates. It reads the analysis the gate left in the cache folder.
 report_image() {
-    local svc="$1" tag="$2" image_name
-    [[ -n "$REPORT_DIR" && "$HAVE_TRIVY" == true && "$NO_SCAN" != true ]] || return 0
-    IFS='|' read -r _ _ image_name _ <<< "${IMAGE_SPECS[$svc]}"
+    local svc="$1" tag="$2" cache="$3" ignorefile="$4" report
+    [[ -n "$REPORT_DIR" ]] || return 0
+    report="$REPORT_DIR/$(image_key_field "$svc" image).json"
     mkdir -p "$REPORT_DIR"
-    local ignorefile
-    ignorefile="$(mktemp)"
-    trap 'rm -f "$ignorefile"' RETURN
-    build_trivy_ignorefile "$ignorefile" || {
-        warn "no report for $svc: the allowlist did not parse"; return 0
-    }
-    log "writing the CRITICAL,HIGH report for $svc -> $REPORT_DIR/${image_name}.json"
-    "$TRIVY_BIN" image --scanners vuln --severity CRITICAL,HIGH \
-        --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" --format json \
-        -o "$REPORT_DIR/${image_name}.json" "$tag" \
+    log "writing the CRITICAL,HIGH report for $svc -> $report"
+    "$TRIVY_BIN" image --cache-dir "$cache" --skip-db-update --scanners vuln --severity CRITICAL,HIGH \
+        --timeout "$TRIVY_TIMEOUT" --ignorefile "$ignorefile" --format json -o "$report" "$tag" \
         || warn "report for $svc failed (the gate is unaffected)"
+}
+
+# scan_service SVC: gate and report of one image, in a Trivy cache folder of its own that links to the
+# one vulnerability database. Trivy's scan cache is a BoltDB file that one process holds at a time;
+# a cache folder per process is the documented way to run several and keep the cache
+# (https://trivy.dev/docs/latest/guide/references/troubleshooting/, "Running in parallel takes same lock").
+scan_service() {
+    local svc="$1" tag cache rc=0
+    tag="$(version_tag "$svc")"
+    "$DOCKER_BIN" image inspect "$tag" > /dev/null 2>&1 || {
+        err "$tag is not built: nothing to scan"; return 1
+    }
+    cache="$TRIVY_CACHE/images/$(image_key_field "$svc" image)"
+    mkdir -p "$cache" && ln -sfn "$TRIVY_CACHE/db" "$cache/db" || return 1
+    scan_image "$svc" "$tag" "$cache" "$SCAN_IGNOREFILE" || rc=1
+    report_image "$svc" "$tag" "$cache" "$SCAN_IGNOREFILE"
+    return "$rc"
+}
+
+# side_by_side FUNC: `FUNC SVC` for every selected image, RELEASE_JOBS at a time. What one prints is
+# shown whole when it ends. RESULT[SVC] is its exit status; one that failed sets FAILED.
+declare -A RESULT=()
+side_by_side() {
+    local func="$1" logs svc pid rc
+    local -a queue=("${SERVICES[@]}")
+    local -A svc_of=()
+    logs="$(mktemp -d)"
+    while ((${#queue[@]} + ${#svc_of[@]} > 0)); do
+        if ((${#queue[@]} > 0 && ${#svc_of[@]} < RELEASE_JOBS)); then
+            svc="${queue[0]}"
+            queue=("${queue[@]:1}")
+            "$func" "$svc" > "$logs/$svc" 2>&1 &
+            svc_of[$!]="$svc"
+            continue
+        fi
+        rc=0
+        wait -n -p pid "${!svc_of[@]}" || rc=$?
+        svc="${svc_of[$pid]}"
+        unset "svc_of[$pid]"
+        cat "$logs/$svc" >&2
+        RESULT[$svc]=$rc
+        ((rc == 0)) || FAILED=true
+    done
+    rm -rf "$logs"
+}
+
+# scan_images: every selected image through the gate and the report; a failure sets FAILED.
+scan_images() {
+    local svc skipped=""
+    [[ "$HAVE_TRIVY" == true ]] || skipped="trivy not installed"
+    [[ "$NO_SCAN" != true ]] || skipped="--no-scan (dry-run only)"
+    if [[ -n "$skipped" ]]; then
+        warn "Trivy scan skipped for ${SERVICES[*]}: $skipped"
+        return 0
+    fi
+    SCAN_IGNOREFILE="$(mktemp)"
+    # one update before the scans, which then all read the same database
+    if ! build_trivy_ignorefile "$SCAN_IGNOREFILE"; then
+        FAILED=true
+    elif ! "$TRIVY_BIN" image --cache-dir "$TRIVY_CACHE" --download-db-only --timeout "$TRIVY_TIMEOUT" >&2; then
+        err "Trivy scan ERROR: the vulnerability database could not be updated -- no image was assessed"
+        FAILED=true
+    else
+        side_by_side scan_service
+    fi
+    rm -f "$SCAN_IGNOREFILE"
+    [[ -z "$SCAN_RESULTS" ]] || for svc in "${SERVICES[@]}"; do
+        printf '%s\t%s\n' "$svc" "${RESULT[$svc]:-1}"
+    done > "$SCAN_RESULTS"
 }
 
 # ── push + digest capture ───────────────────────────────────────────────────
@@ -594,20 +690,11 @@ fi
 
 # ── main ─────────────────────────────────────────────────────────────────────
 
-declare -A BUILT_TAGS=()
 declare -A DIGESTS=()
 FAILED=false
 
 if [[ "$MODE" == scan ]]; then
-    for svc in "${SERVICES[@]}"; do
-        tag="$(version_tag "$svc")"
-        "$DOCKER_BIN" image inspect "$tag" > /dev/null 2>&1 || {
-            err "$tag is not built; --scan-only builds nothing"
-            FAILED=true; continue
-        }
-        scan_image "$svc" "$tag" || FAILED=true
-        report_image "$svc" "$tag"
-    done
+    scan_images
     $FAILED && {
         err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"
     }
@@ -615,39 +702,37 @@ if [[ "$MODE" == scan ]]; then
     exit 0
 fi
 
-for svc in "${SERVICES[@]}"; do
-    tag="$(build_image "$svc")" || {
-        FAILED=true; continue
-    }
-    BUILT_TAGS["$svc"]="$tag"
-    audit_image "$svc" "$tag" || FAILED=true
-    [[ "$svc" == cropwright ]] && { smoke_cropwright "$tag" || FAILED=true; }
-done
-
-$FAILED && {
-    err "one or more builds failed"; exit "$EXIT_GATE"
-}
-
 # size budgets: only a build of every image can be compared (an --only subset lacks the parents)
 check_size_budgets() {
     local -a refs=()
     local svc
     for svc in "${SERVICES[@]}"; do
-        refs+=("${svc}=${BUILT_TAGS[$svc]}")
+        refs+=("${svc}=$(version_tag "$svc")")
     done
     log "checking image sizes against $BUDGETS_FILE"
-    python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" "${refs[@]}" >&2 \
+    python3 "$SCRIPT_DIR/image_footprint.py" --docker-bin "$DOCKER_BIN" --budgets "$BUDGETS_FILE" \
+        --layer-cache "$LAYER_CACHE_FILE" "${refs[@]}" >&2 \
         || {
             warn "an image is over its size budget (or could not be measured); reported, the build goes on"; return 0
         }
     ok "image sizes within budget"
 }
-[[ -z "$ONLY" ]] && check_size_budgets
 
-for svc in "${SERVICES[@]}"; do
-    scan_image "$svc" "${BUILT_TAGS[$svc]}" || FAILED=true
-    report_image "$svc" "${BUILT_TAGS[$svc]}"
-done
+if [[ "$MODE" == sizes ]]; then
+    check_size_budgets
+    exit 0
+fi
+
+prepare_ffmpeg_base || {
+    err "the ffmpeg base image could not be made"; exit "$EXIT_GATE"
+}
+side_by_side build_service
+$FAILED && {
+    err "one or more builds failed"; exit "$EXIT_GATE"
+}
+[[ -z "$ONLY" && "$NO_SIZES" != true ]] && check_size_budgets
+
+scan_images
 
 $FAILED && {
     err "one or more images failed the Trivy gate"; exit "$EXIT_GATE"
@@ -659,7 +744,7 @@ if [[ "$MODE" == "dry-run" ]]; then
 fi
 
 for svc in "${SERVICES[@]}"; do
-    digest="$(push_image "$svc" "${BUILT_TAGS[$svc]}")" || {
+    digest="$(push_image "$svc" "$(version_tag "$svc")")" || {
         FAILED=true; continue
     }
     # shellcheck disable=SC2034  # read via the write_images_lock nameref

@@ -116,8 +116,9 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 # hadolint ignore=DL3022
 COPY --from=contracts_json precision_accuracy.json /repo/contracts/json/precision_accuracy.json
 # Two cache mounts (Dockerfile reference, "RUN --mount=type=cache": id, sharing; the mount options take
-# ARG expansion): the registry (crates are content-addressed, so a shared locked cache is safe) and the
-# target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by
+# ARG expansion): the registry (one per image: cargo locks it with a file outside the mount, so
+# two builds must not write one registry at once, and one shared locked mount makes the images wait for each
+# other) and the target dir. Cargo rebuilds by file mtime and COPY keeps the checkout's mtimes, so ONE target dir shared by
 # several checkouts reused newer artifacts in an older one (unresolved import op_media::motion_photo).
 # The target cache id therefore carries CARGO_CACHE_SCOPE, one value per build line (compose build.args,
 # the bake sets it to the integration branch); two checkouts never share it. sharing=locked: one build at a time.
@@ -129,7 +130,7 @@ COPY --from=contracts_json precision_accuracy.json /repo/contracts/json/precisio
 # first touches every input under /repo, the target mount excepted: the workspace crates always rebuild, and
 # registry crates, which carry no source files in their dep-info (same section), stay cached.
 ARG CARGO_CACHE_SCOPE=default
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+RUN --mount=type=cache,id=cargo-registry-frame-engine,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-frame-engine,target=/repo/engine/target,sharing=locked \
     find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked --manifest-path engine/Cargo.toml -p frame_engine --features kernels \

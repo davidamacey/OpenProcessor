@@ -52,7 +52,7 @@ COPY examples/formats/accepted.tsv /repo/examples/formats/accepted.tsv
 # cannot know a build context)
 # hadolint ignore=DL3022
 COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
-# The registry cache is content-addressed, so a shared locked mount is safe; the target dir carries
+# The registry cache is this image's own (docker/frame-engine/Dockerfile says why); the target dir carries
 # CARGO_CACHE_SCOPE (one value per build line), because cargo rebuilds by mtime and two checkouts must
 # never share a target folder, and the RUN first touches every input under /repo (the target mount
 # excepted) so a commit-time export never reuses stale workspace artifacts (both reasons are written out in
@@ -60,7 +60,7 @@ COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.jso
 # The licence texts of sam3rs (Apache-2.0 LICENSE and its NOTICE) are copied from the crate that was
 # built, so they are the ones of the pinned version.
 ARG CARGO_CACHE_SCOPE=default
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+RUN --mount=type=cache,id=cargo-registry-segmenter,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=cargo-target-${CARGO_CACHE_SCOPE}-segmenter,target=/repo/engine/target,sharing=locked \
     find /repo -path /repo/engine/target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked --manifest-path engine/Cargo.toml -p op_segmenter \

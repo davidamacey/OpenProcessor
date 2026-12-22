@@ -327,7 +327,7 @@ node_has_work() {
     local node=$1 items=$2
     case "$node" in
         # every install runs the round's images, whatever its tiers name; images that are built are scanned
-        images | scan) is_build_item "$node" && { grep -qx -- "$node" <<< "$items" || installs_needed; } ;;
+        images | scan | sizes) is_build_item "$node" && { grep -qx -- "$node" <<< "$items" || installs_needed; } ;;
         bundle) installs_needed ;;
         fresh-setup) needs_install op-r3-inst ;;
         inst-v070) needs_install op-r3-v070 ;;

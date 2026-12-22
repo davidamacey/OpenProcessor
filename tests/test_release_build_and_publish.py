@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.release.test_image_footprint import make_save
+from tests.release.test_image_footprint import diff_id, make_save
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -119,6 +119,7 @@ case "$1" in
     image)
         case "$2" in
             inspect)
+                [[ "$*" != *RootFS.Layers* ]] || {{ echo '["{diff_id('only-layer')}"]'; exit 0; }}
                 # last arg is the tag; fabricate a stable digest from it
                 tag="${{@: -1}}"
                 digest=$(printf '%s' "$tag" | sha256sum | cut -d' ' -f1)
@@ -136,10 +137,16 @@ exit 0
     return bindir
 
 
+def _trivy_shim(fake_bin: Path, body: str) -> None:
+    """A trivy whose database update works and whose scans do `body`."""
+    _write_shim(fake_bin / 'trivy', f'[[ "$*" == *--download-db-only* ]] && exit 0\n{body}')
+
+
 def _run(sandbox: Path, fake_bin: Path, args: list[str], env_extra: dict[str, str] | None = None):
     env = os.environ.copy()
     env['PATH'] = f'{fake_bin}:{env["PATH"]}'
     env.pop('OP_IMAGE_NAMESPACE', None)
+    env['XDG_CACHE_HOME'] = str(sandbox.parent / 'cache')  # never the host's own caches
     if env_extra:
         env.update(env_extra)
     return subprocess.run(
@@ -304,7 +311,7 @@ def test_segmenter_builds_from_its_own_dockerfile_with_the_wire_contract(
 
 
 def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) -> None:
-    _write_shim(fake_bin / 'trivy', 'exit 10')
+    _trivy_shim(fake_bin, 'exit 10')
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
     assert 'CRITICAL,HIGH finding' in result.stderr
@@ -314,7 +321,7 @@ def test_trivy_critical_finding_fails_the_gate(sandbox: Path, fake_bin: Path) ->
 def test_trivy_scanner_error_is_reported_as_error_not_a_finding(
     sandbox: Path, fake_bin: Path
 ) -> None:
-    _write_shim(fake_bin / 'trivy', 'echo "context deadline exceeded" >&2; exit 1')
+    _trivy_shim(fake_bin, 'echo "context deadline exceeded" >&2; exit 1')
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api'])
     assert result.returncode == 1
     assert 'scan ERROR' in result.stderr
@@ -570,7 +577,18 @@ def test_image_audit_listing_failure_fails_clearly_and_runs_as_root(
 
 
 def _builds(fake_bin: Path) -> list[str]:
-    return [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
+    """The build calls in the order of the image table (the builds run side by side)."""
+    script = (
+        f'source "{REPO_ROOT}/scripts/lib/image_keys.sh"; '
+        'for k in $(image_keys build); do image_key_field "$k" image; done'
+    )
+    table = subprocess.run(
+        ['bash', '-c', script], check=True, capture_output=True, text=True
+    ).stdout.split()
+    builds = [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
+    return sorted(
+        builds, key=lambda b: table.index(b.split('--tag ')[1].split(':')[0].split('/')[1])
+    )
 
 
 def test_root_dockerfile_builds_every_target_in_cache_friendly_order(
@@ -664,11 +682,7 @@ def test_every_target_image_is_audited_against_its_own_stage(
     result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,ml'])
     assert result.returncode == 0, result.stderr
     lines = audit_args.read_text().splitlines()
-    assert [ln.split('--target ')[1].split()[0] for ln in lines] == [
-        'api',
-        'export',
-        'ml',
-    ]
+    assert sorted(ln.split('--target ')[1].split()[0] for ln in lines) == ['api', 'export', 'ml']
 
 
 def test_report_dir_writes_a_critical_and_high_json_report_per_image(
@@ -828,9 +842,71 @@ def test_a_full_build_reports_an_image_past_its_budget_and_goes_on(
     assert 'reported, the build goes on' in result.stderr
 
 
+def test_a_repeated_full_build_saves_no_image_whose_layers_were_measured(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    calls = tmp_path / 'docker_calls.log'
+    for saves in (1, 0):
+        calls.unlink(missing_ok=True)
+        result = _run(sandbox, fake_bin, ['--dry-run'])
+        assert result.returncode == 0, result.stderr
+        assert 'image sizes within budget' in result.stderr
+        assert len(re.findall(r'^save ', calls.read_text(), re.MULTILINE)) == saves
+
+
 def test_a_full_build_within_the_shipped_budgets_passes(sandbox: Path, fake_bin: Path) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run'])
     assert result.returncode == 0, result.stderr
+
+
+def test_the_size_check_alone_reads_the_built_images_and_builds_nothing(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    budgets = tmp_path / 'tight.tsv'
+    budgets.write_text('api\t-\t999\n')
+    result = _run(
+        sandbox, fake_bin, ['--sizes-only', '--local-tag-suffix', '-x'],
+        {'IMAGE_BUDGETS_FILE': str(budgets), 'TRIVY_BIN': 'no-such-trivy'},
+    )  # fmt: skip
+    assert result.returncode == 0, result.stderr
+    assert 'OVER BUDGET api (davidamacey/openprocessor:1.2.3-x)' in result.stderr
+    assert not _builds(fake_bin)
+
+
+def test_a_build_without_the_size_check_says_so_only_in_a_dry_run(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--no-sizes'])
+    assert result.returncode == 0, result.stderr
+    assert not [c for c in _docker_calls(fake_bin) if c.startswith('save ')]
+    assert _run(sandbox, fake_bin, ['--push', '--no-sizes']).returncode == 2
+    assert _run(sandbox, fake_bin, ['--sizes-only', '--only', 'api']).returncode == 2
+
+
+def test_images_are_built_side_by_side_and_one_failure_stops_the_release_after_the_others(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    """Two builds that each wait (bounded) until the other has started: one after another they would both fail."""
+    docker = fake_bin / 'docker'
+    docker.rename(fake_bin / 'docker-real')
+    _write_shim(
+        docker,
+        f"""if [[ $1 == build ]]; then
+    [[ "$*" != *docker/postgres/* ]] || exit 1
+    echo started >> {tmp_path}/started
+    for _ in $(seq 100); do (($(wc -l < {tmp_path}/started) >= 2)) && break; sleep 0.05; done
+    (($(wc -l < {tmp_path}/started) >= 2)) || exit 1
+fi
+exec {fake_bin}/docker-real "$@\"""",
+    )
+    args = ['--dry-run', '--only', 'server,segmenter']
+    result = _run(sandbox, fake_bin, args)
+    assert result.returncode == 0, result.stderr
+    result = _run(sandbox, fake_bin, ['--push', '--only', 'server,postgres,segmenter'])
+    assert result.returncode == 1, result.stderr
+    assert 'one or more builds failed' in result.stderr
+    assert result.stderr.count('audit clean') == 2
+    assert not [c for c in _docker_calls(fake_bin) if c.startswith('push ')]
 
 
 def test_a_subset_build_does_not_run_the_size_check(
@@ -858,7 +934,7 @@ def test_scan_only_scans_the_built_image_and_builds_nothing(
 
 
 def test_scan_only_fails_on_a_finding(sandbox: Path, fake_bin: Path) -> None:
-    _write_shim(fake_bin / 'trivy', 'exit 10')
+    _trivy_shim(fake_bin, 'exit 10')
     result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api'])
     assert result.returncode == 1, result.stderr
 
@@ -868,6 +944,67 @@ def test_scan_only_fails_on_an_image_that_was_not_built(sandbox: Path, fake_bin:
     result = _run(sandbox, fake_bin, ['--scan-only', '--only', 'api'])
     assert result.returncode == 1, result.stderr
     assert 'not built' in result.stderr
+
+
+def test_the_database_is_updated_once_and_each_scan_reads_it_from_a_cache_of_its_own(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    log = tmp_path / 'trivy.calls'
+    # a scan sees the database through its own folder, and never updates it
+    _write_shim(
+        fake_bin / 'trivy',
+        f"""echo "$@" >> {log}
+while (($# > 0)); do [[ $1 != --cache-dir ]] || cache=$2; [[ $1 != --download-db-only ]] || update=1; shift; done
+if [[ -n ${{update:-}} ]]; then mkdir -p "$cache/db"; echo new > "$cache/db/metadata.json"; exit 0; fi
+grep -q new $cache/db/metadata.json""",
+    )
+    result = _run(sandbox, fake_bin, ['--scan-only', '--report-dir', str(tmp_path / 'reports')])
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text().splitlines()
+    assert '--download-db-only' in calls[0]
+    assert not any('--download-db-only' in c for c in calls[1:])
+    assert all('--skip-db-update' in c for c in calls[1:])
+    caches = set(re.findall(r'--cache-dir (\S+)', ' '.join(calls[1:])))
+    assert len(caches) == 10
+    assert len(calls) == 1 + 2 * 10
+
+
+def test_a_failed_database_update_fails_the_gate_and_every_image(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    results = tmp_path / 'results.tsv'
+    _write_shim(fake_bin / 'trivy', '[[ "$*" != *--download-db-only* ]]')
+    args = ['--scan-only', '--only', 'api,server', '--scan-results', str(results)]
+    result = _run(sandbox, fake_bin, args)
+    assert result.returncode == 1, result.stderr
+    assert 'scan ERROR' in result.stderr
+    assert results.read_text() == 'api\t1\nserver\t1\n'
+
+
+def test_scans_run_side_by_side_within_the_limit_and_each_result_is_its_own(
+    sandbox: Path, fake_bin: Path, tmp_path: Path
+) -> None:
+    results, running = tmp_path / 'results.tsv', tmp_path / 'running'
+    running.mkdir()
+    # the first two scans meet: each waits until it has seen the other (bounded), then leaves
+    _trivy_shim(
+        fake_bin,
+        f"""touch {running}/$$; ls {running} | wc -l >> {tmp_path}/seen
+for _ in $(seq 100); do [[ $(cat {tmp_path}/seen) == *2* ]] && break; sleep 0.05; done
+echo "analysis of ${{@: -1}}"; sleep 0.1; rm {running}/$$
+[[ "$*" != *openprocessor-server:* ]] || exit 10""",
+    )
+    args = ['--scan-only', '--only', 'api,server,ml,postgres', '--scan-results', str(results)]
+    result = _run(sandbox, fake_bin, args, {'RELEASE_JOBS': '2'})
+    assert result.returncode == 1, result.stderr
+    assert results.read_text() == 'api\t0\nserver\t1\nml\t0\npostgres\t0\n'
+    seen = [int(n) for n in (tmp_path / 'seen').read_text().split()]
+    assert max(seen) == 2
+    # the output of an image stands together: its start, its analysis, its outcome
+    lines = [ln for ln in result.stderr.splitlines() if 'mode=scan' not in ln]
+    for name in ('openprocessor:', 'openprocessor-server:', 'openprocessor-ml:'):
+        at = [i for i, ln in enumerate(lines) if f'/{name}' in ln]
+        assert at == list(range(at[0], at[0] + 3)), lines
 
 
 def test_scan_only_without_trivy_is_refused(sandbox: Path, fake_bin: Path) -> None:
