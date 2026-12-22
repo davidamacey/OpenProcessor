@@ -120,6 +120,29 @@ fn unload_waits_for_leases_and_is_bounded_by_the_grace() {
 }
 
 #[test]
+fn a_drain_past_its_grace_is_given_up_and_the_model_is_ready_again() {
+    let now = ManualClock::default().now();
+    let r = ready();
+    let held = r.acquire().unwrap();
+    r.begin_unload(now, GRACE).unwrap();
+    assert!(matches!(
+        r.advance_unload(now),
+        Ok(DrainStatus::Waiting { leases: 1, .. })
+    ));
+    assert_eq!(r.state(), S::Draining);
+    assert_eq!(
+        r.advance_unload(now + GRACE),
+        Ok(DrainStatus::TimedOut { leases: 1 })
+    );
+    assert_eq!(r.state(), S::Ready);
+    // it serves again, and there is no unload left to drive
+    drop(r.acquire().unwrap());
+    drop(held);
+    assert!(r.advance_unload(now + GRACE).is_err());
+    assert!(r.finish_unload().is_err());
+}
+
+#[test]
 fn transitions_out_of_order_are_refused() {
     let now = ManualClock::default().now();
     let r = Residency::new();
