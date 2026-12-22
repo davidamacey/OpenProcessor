@@ -32,6 +32,7 @@ exactly these calls, each of which writes nothing server-side:
 | `POST .../train/preflight` | preflight report |
 | `DELETE /curation/projects/{project}?dry_run=true` (never with `confirm`) | the delete dialog's dry-run report |
 | `POST /projects/combine/preview` | combine preview report |
+| `POST .../selection/summary`, `.../export/yolo/preview` | the counts of a selection and of an export (reads with a body) |
 | `POST .../datasets/preview` | the import wizard's preview (a dry run) |
 | `POST .../reprocess` with `dry_run: true` | Reprocess "Check what would run" |
 | `POST .../assist/runs` with `dry_run: true`, `POST .../assist/runs/{run_id}/apply` with `dry_run: true` | the Assist dialog's plan and the proposal card's apply count (the server plans and counts, writes nothing) |
@@ -46,7 +47,7 @@ exactly these calls, each of which writes nothing server-side:
 
 Fixtures that need a write are described in
 [Screenshots and image credits](../../developer-guide/screenshots.mdx#states-that-need-data-you-write-first).
-The import, multi-box and region-profile-test slots come from the `coco-import` and `coco-vehicles` projects of the seeded stack (see [Seeded capture](../../developer-guide/screenshots.mdx#seeded-capture-on-an-isolated-stack)); the wizard previews the fixture's YOLO layout under `/data/source`. The candidates the region-profile test draws come from a stand-in segmenter. Every slot has its image; a slot added later renders as "pending" until it is captured. Capture them against a backend holding public sample
+The import, multi-box and region-profile-test slots come from the `coco-import` and `coco-vehicles` projects of the seeded stack (see [Seeded capture](../../developer-guide/screenshots.mdx#seeded-capture-on-an-isolated-stack)); the wizard previews the dataset the project already imported (or the server path in `IMPORT_PREVIEW_PATH`). The candidates the region-profile test draws come from a stand-in segmenter. Every slot has its image; a slot added later renders as "pending" until it is captured. Capture them against a backend holding public sample
 data (never from a real deployment). Rows marked **route** are in
 `frontend/scripts/screenshot_routes.json` and the script captures them as-is. Rows marked
 **state** need the page put into a particular state first (a dialog open, an
@@ -58,11 +59,11 @@ a manual capture or a small extension that drives the clicks read-only.
 | `projects` | `/projects` | route | List, row actions, a paused chip |
 | `projects-delete-dry-run` | `/projects` | state | Delete dialog showing the dry-run report and a blocking reason |
 | `projects-copy-settings` | `/projects` | state | Copy settings dialog with the cloneable groups |
-| `combine-wizard` | `/projects/combine` | route | Ordered sources, class mapping, preview |
+| `combine-wizard` | `/projects/combine` | state | Ordered sources, class mapping, preview |
 | `combine-job` | `/projects/combine/<job>` | state | A running or completed job with next steps |
-| `import-wizard` | `/datasets/import` | state | A previewed import with the class-mapping table |
-| `import-job` | `/datasets/imports/<id>` | state | A job with progress, report and the Undo dry run |
-| `reprocess-dialog` | an item's Details | state | Scopes and the locked-and-skipped counts |
+| `import-wizard` | `/ingest?tab=import` | state | A previewed import with the class-mapping table |
+| `import-job` | `/ingest/imports/<id>` | state | A job with progress, report and the Undo dry run |
+| `reprocess-dialog` | one cluster, a selection's More menu | state | Scopes and the locked-and-skipped counts |
 | `review-regions-multibox` | `/workspace?view=review&queue=regions` | state | One item with several boxes in different states |
 | `box-editor` | `/workspace?view=review&queue=regions` (edit mode) | state | A selected box, Add box and the "N / max" counter |
 | `prompt-pack-editor` | `/settings/prompt-packs/<name>` | state | Grouped fields with a validation issue |
@@ -71,8 +72,8 @@ a manual capture or a small extension that drives the clicks read-only.
 | `region-profile-test` | same, Test on a crop | state | Candidates drawn over the source image |
 | `settings-models` | `/settings/models` | route | Active endpoint, registry table, local model panel |
 | `vlm-endpoint-editor` | `/settings/models/vlm/<name>` | state | A key reference and "host has it", no key value |
-| `vlm-run-picker` | the dashboard assist bar | state | Per-run VLM picker with its options listed (project default, served endpoints, off) |
-| `settings-keymap` | `/settings#keyboard` | route | The keyboard shortcut editor with verb groups |
+| `vlm-run-picker` | the Workspace's AI labeling menu | state | Per-run VLM picker with its options listed (project default, served endpoints, off) |
+| `settings-keymap` | `/settings/keyboard` | route | The keyboard shortcut editor with verb groups |
 | `models-sharing` | `/models` | state | The owner's model marked "Shared with other projects" with Stop sharing |
 | `models-unshare-force` | `/models` | state | The 409 in-use list (project and profile) and the Unshare anyway button, never armed |
 
@@ -103,8 +104,8 @@ stack does not have.
 
 These eighteen slots are scripted states
 (`--only <name>`) in `frontend/scripts/capture_docs_screenshots.py`, 1600px only (none of
-these layouts is narrow-sensitive). The throwaway project is created and removed by
-`frontend/scripts/docs_screenshot_fixtures.py` (its name starts with `cwlife-`).
+these layouts is narrow-sensitive). The throwaway project is created by
+`docs_screenshot_fixtures.py life` and removed by its `teardown` (its name starts with `cwlife-`).
 
 | File (`-1600.png`) | Project | What it shows |
 | --- | --- | --- |
@@ -131,14 +132,13 @@ Notes on how they were made:
 
 - **Throwaway project.** The wheel profile, the open-vocabulary set, the ingest
   policy and the un-embedded detections only exist after writes, so they live in
-  one project `cwlife-<epoch>-x` created for the capture and deleted afterwards
-  (dry run first, then `confirm=<slug>`). It holds 72 COCO vehicle photos
-  uploaded through `/ingest/upload` (the bytes were read from the public
-  `sample-coco-vehicles-v2` project), a `vehicle_wheel` profile cloned from the
-  served template and activated, the detector's classes seeded, an ingest policy
+  one project `cwlife-<epoch>-x` that `docs_screenshot_fixtures.py life` creates. It
+  holds 60 COCO photos of `data/samples/coco_va` read by a folder source, the
+  `vehicle_wheel` region profile, the detector's classes seeded, an ingest policy
   in `selected` mode for `car` and `truck`, and an open-vocabulary set
-  `vehicle_parts` (wheel, side mirror, headlight). All writes went to that
-  project only; the browser stayed read-only.
+  `vehicle_parts` (wheel, side mirror, headlight). All writes go to that
+  project only; the browser stays read-only. The wheel boxes themselves need a running segmenter
+  (the `segmenter` need).
 - **Clone picker.** The native select is shown open by sizing it to its options.
   Before the shot the capture removes, from that page only, the options for projects
   that are not part of the public sample set; the served list is unchanged.

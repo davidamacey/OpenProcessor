@@ -56,6 +56,7 @@ STATES in docs_screenshots/registry.py, when a doc page gains a new <Screenshot>
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sys
@@ -71,7 +72,12 @@ from docs_screenshots.ctx import (
     _settle,
     api_get,
 )
-from docs_screenshots.guard import _read_only
+from docs_screenshots.guard import (
+    BlockedRequestError,
+    ErrorPageShownError,
+    read_only,
+    refuse_error_page,
+)
 from docs_screenshots.registry import NEEDS, SEEDED_STATES, STATE_HEIGHT, STATE_NEEDS, STATES
 from playwright.sync_api import sync_playwright
 
@@ -191,12 +197,12 @@ def main() -> int:
     if not cookies and os.environ.get('OP_API_KEY'):
         sys.exit(signin.LOGIN_NEEDED)
 
-    def new_page(browser, width: int, height: int):
+    def new_page(browser, width: int, height: int, blocked: list[str]):
         page = browser.new_page(
             viewport={'width': width, 'height': height},
             storage_state={'cookies': cookies, 'origins': []},
         )
-        page.route('**/*', _read_only)
+        page.route('**/*', lambda route: read_only(route, blocked))
         return page
 
     try:
@@ -255,13 +261,39 @@ def main() -> int:
 
     print(f'Capturing against {args.base_url} — confirm this is a PUBLIC-sample-data instance.')
 
-    def finish(page, name: str, width: int, clip=None) -> None:
-        out_path = args.out / f'{name}-{width}.png'
-        if clip is not None:  # a state may return a locator to crop to
-            clip.screenshot(path=str(out_path))
-        else:
-            page.screenshot(path=str(out_path), full_page=True)
-        print(f'  wrote {out_path}')
+    def capture(browser, name: str, width: int, height: int, show) -> None:
+        """One picture of what `show(page)` opens (a locator it returns is the crop). A failure is
+        reported and the next picture still runs: it is never faked."""
+        blocked: list[str] = []
+        page = new_page(browser, width, height, blocked)
+        try:
+            clip = show(page)
+            refuse_error_page(page)
+            if blocked:
+                raise BlockedRequestError(f'the page sent {sorted(set(blocked))}')
+            out_path = args.out / f'{name}-{width}.png'
+            if clip is not None:
+                clip.screenshot(path=str(out_path))
+            else:
+                page.screenshot(path=str(out_path))
+            print(f'  wrote {out_path}')
+        except (Exception, SystemExit) as e:  # a fixture write exits
+            reason: BaseException = e
+            if not isinstance(e, ErrorPageShownError):
+                try:  # a wait that timed out on an error page: name the page, not the wait
+                    refuse_error_page(page)
+                except ErrorPageShownError as shown:
+                    reason = shown
+            if name not in failed:
+                failed.append(name)
+            print(f'  FAILED {name} @ {width}px: {type(reason).__name__}: {str(reason)[:300]}')
+        page.close()
+
+    def show_route(page, route: dict) -> None:
+        url = base + scoped_route(route['route'], args.project)
+        page.goto(url, wait_until='domcontentloaded', timeout=30_000)
+        page.wait_for_selector(route['wait_for'], timeout=10_000)
+        _settle(page)
 
     with sync_playwright() as p:
         browser = p.chromium.launch(
@@ -270,30 +302,17 @@ def main() -> int:
         try:
             for route in routes:
                 for width in args.widths:
-                    page = new_page(browser, width, VIEWPORT_HEIGHT)
-                    url = args.base_url.rstrip('/') + scoped_route(route['route'], args.project)
-                    page.goto(url, wait_until='domcontentloaded', timeout=30_000)
-                    wait_for = route.get('wait_for')
-                    if wait_for:
-                        try:
-                            page.wait_for_selector(wait_for, timeout=10_000)
-                        except Exception:
-                            print(
-                                f'  warning: selector {wait_for!r} not found for {route["route"]} @ {width}px'
-                            )
-                    _settle(page)
-                    finish(page, route['name'], width)
-                    page.close()
+                    capture(
+                        browser,
+                        route['name'],
+                        width,
+                        VIEWPORT_HEIGHT,
+                        functools.partial(show_route, route=route),
+                    )
             ctx = Ctx(args.base_url, args.project or '', args.import_project, frozenset(allowed))
             for name, fn in states.items():
-                page = new_page(browser, 1600, STATE_HEIGHT.get(name, VIEWPORT_HEIGHT))
-                try:
-                    finish(page, name, 1600, fn(page, ctx))
-                # keep going; a failed state is reported, not faked (a fixture write exits)
-                except (Exception, SystemExit) as e:
-                    failed.append(name)
-                    print(f'  FAILED state {name}: {type(e).__name__}: {str(e)[:300]}')
-                page.close()
+                height = STATE_HEIGHT.get(name, VIEWPORT_HEIGHT)
+                capture(browser, name, 1600, height, lambda page, fn=fn: fn(page, ctx))
         finally:
             browser.close()
     if failed:

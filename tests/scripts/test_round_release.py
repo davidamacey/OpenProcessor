@@ -217,7 +217,7 @@ def test_the_shots_phase_runs_the_three_captures_and_checks_the_hero(tmp_path: P
     assert 'keys/op-r3-inst/owner.password' in docs
     assert 'SSL_CERT_FILE=' in docs
     # only the states the install renders, the seeded workspace read for both its own pages and its import
-    assert '--needs project import config throwaway ' in docs
+    assert '--needs project vlm import config throwaway life ' in docs
     assert '--project r3-ws --import-project r3-ws ' in docs
     # the seeded workspace and library are the owner's, and only a project's members open it
     (user,) = [line for line in lines if 'capture_user_screenshots.py' in line]
@@ -228,6 +228,7 @@ def test_the_shots_phase_runs_the_three_captures_and_checks_the_hero(tmp_path: P
         'capture_user_screenshots.py',
         'docs_screenshot_fixtures.py config',
         'docs_screenshot_fixtures.py setup',
+        'docs_screenshot_fixtures.py life',
         'docs_screenshot_fixtures.py bulk',
         'capture_docs_screenshots.py',
     ]
@@ -380,8 +381,7 @@ def test_the_shots_steps_run_as_written(tmp_path: Path) -> None:
     assert '--email owner@example.test ' in app
     assert not any('key-inst' in c or 'pw-owner' in c for c in calls)
     (bulk,) = [c for c in calls if 'docs_screenshot_fixtures.py bulk' in c]
-    assert '--folder /data/seed/library ' in bulk
-    assert bulk.endswith('--container engine123')
+    assert '--images data/samples/coco_va/images ' in bulk
     (docs,) = [c for c in calls if 'capture_docs_screenshots.py' in c]
     assert docs.endswith('--public-projects r3-lib,r3-ws')
     # what the fixture steps printed reaches the capture

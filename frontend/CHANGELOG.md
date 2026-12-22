@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The docs screenshot capture follows the current pages and fails a picture that shows an error page, a not-found page, the sign-in page, a document that did not load or a request its read-only guard blocked. `docs_screenshot_fixtures.py` needs no container: it uploads public photos (`--images`), and `life` makes the project the ingest and open-vocabulary pictures need.
 - The docs screenshot capture signs in (`OP_LIVE_OWNER_EMAIL`, `OP_LIVE_OWNER_PASSWORD_FILE`) and trusts the install's own certificate authority (`SSL_CERT_FILE`); against an install that requires sign-in it stops with the settings to set instead of failing on 401 or capturing the sign-in screen.
 - Upload: a run that could not send every file ended as "complete"; it now says how many were not sent and why, lists them and offers Retry. Files of an unsupported type are counted instead of dropped silently, the over-limit message names the limit and the file's size, the progress bar follows the bytes sent, and a library's upload speaks of photos and links to them.
 - History names an act that is not finished ("In progress", or "Interrupted" when its job died part way). Undo is offered on an interrupted act, not on one still being made, and the undo key passes over the latter; before, a failed bulk act looked finished and its Undo answered that it was busy for ever.

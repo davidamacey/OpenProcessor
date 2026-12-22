@@ -184,3 +184,18 @@ def test_the_run_results_seeder_runs_in_the_ml_container_not_the_api_container()
         'job-1',
         '--class=car=3',
     ]
+
+
+@pytest.mark.parametrize(
+    ('answer', 'made'),
+    [((201, {}), True), ((422, {'errors': [{'code': 'no_candidate_source'}]}), False)],
+)
+def test_a_wheel_profile_is_skipped_only_when_the_install_has_no_segmenter(
+    answer: tuple[int, dict], made: bool
+) -> None:
+    assert seed.create_wheel_profile(lambda *_a: answer, 'p', 'wheels', activate=False) is made
+
+
+def test_any_other_refusal_of_a_wheel_profile_stops_the_seeding() -> None:
+    with pytest.raises(seed.SeedError, match='409'):
+        seed.create_wheel_profile(lambda *_a: (409, {}), 'p', 'wheels', activate=False)

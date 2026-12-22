@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import re
 
-from docs_screenshots.ctx import IMPORT_PROJECT, Ctx, _life, _settle, api_get
+from docs_screenshots.ctx import (
+    Ctx,
+    _life,
+    _settle,
+    api_get,
+    clusters,
+    open_cluster,
+    open_reprocess,
+)
+from docs_screenshots.states_core import open_import_job
 
 
 # --- v0.4.0 feature slots (issue #36) -------------------------------------------------
@@ -24,32 +33,28 @@ def state_resources_menu(page, ctx: Ctx) -> None:
 
 
 def state_wheels_inventory_card(page, ctx: Ctx) -> None:
-    page.goto(f'{ctx.base}/p/{_life()}/clusters', wait_until='domcontentloaded', timeout=30_000)
+    page.goto(
+        f'{ctx.base}/p/{_life()}/workspace?view=clusters',
+        wait_until='domcontentloaded',
+        timeout=30_000,
+    )
     page.wait_for_selector('text=inventory', timeout=30_000)
     _settle(page, 3000)
 
 
 def state_region_gallery_boxes(page, ctx: Ctx) -> None:
     page.goto(
-        f'{ctx.base}/p/{_life()}/clusters?class=wheel',
+        f'{ctx.base}/p/{_life()}/workspace?view=clusters&class=wheel',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
-    page.wait_for_selector('text=/boxes listed/', timeout=30_000)
+    page.wait_for_selector("[data-testid='slot-gallery-count']", timeout=30_000)
     _settle(page, 3000)
 
 
 def state_import_job_actions(page, ctx: Ctx) -> None:
-    jobs = api_get(ctx.base, f'/curation/projects/{ctx.import_project}/datasets/imports')['items']
-    jid = next(j['import_id'] for j in jobs if j['status'].startswith('completed'))
-    page.goto(
-        f'{ctx.base}/p/{ctx.import_project}/datasets/imports/{jid}',
-        wait_until='domcontentloaded',
-        timeout=30_000,
-    )
-    page.wait_for_selector("[data-testid='import-job']", timeout=15_000)
+    open_import_job(page, ctx)
     page.wait_for_selector('text=/Cancel import:/', timeout=15_000)
-    _settle(page, 1200)
 
 
 def state_region_profile_testable(page, ctx: Ctx) -> None:
@@ -89,49 +94,21 @@ def state_segmenter_prompt_check(page, ctx: Ctx) -> None:
     )
 
 
-def _first_locked_cluster(ctx: Ctx) -> int:
-    d = api_get(ctx.base, f'/curation/projects/{ctx.import_project}/crops?page_size=100')
-    counts: dict[int, int] = {}
-    for c in d['crops']:
-        if c.get('label_locked') and c.get('cluster_id', -1) >= 0:
-            counts[c['cluster_id']] = counts.get(c['cluster_id'], 0) + 1
-    return max(counts, key=lambda k: counts[k])
+def _open_locked_cluster(page, ctx: Ctx) -> None:
+    """The import project's cluster with the most validated (so locked) items."""
+    rows = clusters(ctx.base, ctx.import_project)
+    uid = max(rows, key=lambda c: c['validated_count'])['cluster_uid']
+    open_cluster(page, ctx.base, ctx.import_project, uid)
 
 
 def state_locked_item_badge(page, ctx: Ctx) -> None:
-    cid = _first_locked_cluster(ctx)
-    page.goto(
-        f'{ctx.base}/p/{ctx.import_project}/clusters/{cid}',
-        wait_until='domcontentloaded',
-        timeout=30_000,
-    )
+    _open_locked_cluster(page, ctx)
     page.wait_for_selector("[data-testid='label-locked-badge']", timeout=30_000)
-    _settle(page, 2000)
 
 
 def state_reprocess_served_scopes(page, ctx: Ctx) -> None:
-    cid = _first_locked_cluster(ctx)
-    page.goto(
-        f'{ctx.base}/p/{ctx.import_project}/clusters/{cid}',
-        wait_until='domcontentloaded',
-        timeout=30_000,
-    )
-    page.wait_for_selector("[data-testid='cluster-header-counts']", timeout=15_000)
-    _settle(page)
-    # The first twelve crops: over 20 the server runs detection as a background job and
-    # asks for one scope at a time, which is a different dialog.
-    cards = page.locator("[role='button'][aria-pressed]")
-    cards.nth(0).click()
-    cards.nth(11).click(modifiers=['Shift'])  # a range, anchor to here
-    page.wait_for_timeout(500)
-    page.locator("[data-testid='reprocess-open']").first.click()
-    page.wait_for_selector("[role='dialog'][aria-label='Reprocess']", timeout=10_000)
-    scopes = page.locator("[role='dialog'][aria-label='Reprocess'] input[type=checkbox]")
-    scopes.nth(0).check()
-    scopes.nth(3).check()
-    page.get_by_role('button', name='Check what would run').click()
-    page.wait_for_selector("[data-testid='reprocess-dry-run']", timeout=30_000)
-    _settle(page, 800)
+    _open_locked_cluster(page, ctx)
+    open_reprocess(page, (0, 3))
 
 
 def state_clone_from_project(page, ctx: Ctx) -> None:
@@ -200,7 +177,9 @@ def state_open_vocab_test(page, ctx: Ctx) -> None:
 
 
 def state_region_stage_panel(page, ctx: Ctx) -> None:
-    page.goto(f'{ctx.base}/p/{_life()}/ingest', wait_until='domcontentloaded', timeout=30_000)
+    page.goto(
+        f'{ctx.base}/p/{_life()}/ingest?tab=activity', wait_until='domcontentloaded', timeout=30_000
+    )
     page.wait_for_selector("[data-testid='region-stage-panel']", timeout=30_000)
     panel = page.locator("[data-testid='region-stage-panel']")
     panel.scroll_into_view_if_needed()
@@ -210,7 +189,9 @@ def state_region_stage_panel(page, ctx: Ctx) -> None:
 
 def state_ingest_sources_panel(page, ctx: Ctx) -> None:
     """The Sources panel with the create form open. Opening the form saves nothing."""
-    page.goto(f'{ctx.base}/p/{_life()}/ingest', wait_until='domcontentloaded', timeout=30_000)
+    page.goto(
+        f'{ctx.base}/p/{_life()}/ingest?tab=sources', wait_until='domcontentloaded', timeout=30_000
+    )
     page.wait_for_selector("[data-testid='ingest-sources']", timeout=30_000)
     page.get_by_test_id('source-add').click()
     page.get_by_test_id('source-form').wait_for(timeout=10_000)
@@ -222,7 +203,9 @@ def state_ingest_sources_panel(page, ctx: Ctx) -> None:
 
 def state_ingest_source_card(page, ctx: Ctx) -> None:
     """One source card with its served status (counts, triggers, webhook path, last run)."""
-    page.goto(f'{ctx.base}/p/{_life()}/ingest', wait_until='domcontentloaded', timeout=30_000)
+    page.goto(
+        f'{ctx.base}/p/{_life()}/ingest?tab=sources', wait_until='domcontentloaded', timeout=30_000
+    )
     card = page.locator("[data-testid='source-card']").first
     card.wait_for(timeout=30_000)
     _settle(page, 2500)
@@ -231,35 +214,38 @@ def state_ingest_source_card(page, ctx: Ctx) -> None:
 
 def state_dashboard_embedding(page, ctx: Ctx) -> None:
     page.goto(f'{ctx.base}/p/{_life()}/dashboard', wait_until='domcontentloaded', timeout=30_000)
-    page.wait_for_selector('text=Embedding', timeout=30_000)
+    details = page.get_by_test_id('pipeline-details')
+    details.locator('summary').click()
+    card = page.get_by_test_id('dataset-embedding')
+    card.wait_for(timeout=30_000)
+    card.evaluate("e => e.scrollIntoView({block: 'center'})")
     _settle(page, 2500)
 
 
 def state_crop_embedding_row(page, ctx: Ctx) -> None:
     page.goto(
-        f'{ctx.base}/p/{_life()}/clusters?mode=matching&embedding_state=not_selected',
+        f'{ctx.base}/p/{_life()}/workspace?view=detections&embedding_state=not_selected',
         wait_until='domcontentloaded',
         timeout=30_000,
     )
     page.wait_for_selector("[data-testid='embedding-state-badge']", timeout=30_000)
     _settle(page, 1500)
-    card = page.locator("[data-testid='embedding-state-badge']").first.locator(
-        "xpath=ancestor::*[contains(@class,'group')][1]"
-    )
-    card.hover()
-    card.locator("button[title^='Details']").first.click()
-    page.wait_for_selector("[aria-label='Crop details']", timeout=15_000)
-    page.get_by_text('Embedding', exact=True).first.scroll_into_view_if_needed()
+    page.get_by_role('button', name='Show crop details').first.dispatch_event('click')
+    page.wait_for_selector('text=Source image', timeout=15_000)
     _settle(page, 1200)
 
 
 def state_run_results_confusion(page, ctx: Ctx) -> None:
-    page.goto(f'{ctx.base}/p/{IMPORT_PROJECT}/train', wait_until='domcontentloaded', timeout=30_000)
+    page.goto(
+        f'{ctx.base}/p/{ctx.import_project}/train', wait_until='domcontentloaded', timeout=30_000
+    )
     page.wait_for_selector('text=Past runs', timeout=30_000)
     _settle(page, 1500)
     page.locator('button[aria-expanded]', has_text='Results').first.click()
     page.wait_for_selector("[data-testid='run-results-title']", timeout=20_000)
-    page.get_by_label('Enlarge confusion matrix').first.evaluate(
-        "e => e.scrollIntoView({block: 'center'})"
-    )
-    _settle(page, 2500)
+    matrix = page.get_by_label('Enlarge confusion matrix').first
+    for _ in range(
+        2
+    ):  # the image has no height until it is loaded, so the first scroll falls short
+        matrix.evaluate("e => e.scrollIntoView({block: 'end'})")
+        _settle(page, 1500)

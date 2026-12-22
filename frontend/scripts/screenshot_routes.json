@@ -10,12 +10,12 @@
     "wait_for": "main"
   },
   {
-    "route": "/clusters",
+    "route": "/workspace?view=clusters",
     "name": "clusters",
     "wait_for": "main"
   },
   {
-    "route": "/workspace?view=review&queue=to_label",
+    "route": "/workspace?view=review&queue=check_machine",
     "name": "review",
     "wait_for": "main"
   },
@@ -60,12 +60,7 @@
     "wait_for": "main"
   },
   {
-    "route": "/projects/combine",
-    "name": "combine-wizard",
-    "wait_for": "main"
-  },
-  {
-    "route": "/settings#keyboard",
+    "route": "/settings/keyboard",
     "name": "settings-keymap",
     "wait_for": "main"
   },
