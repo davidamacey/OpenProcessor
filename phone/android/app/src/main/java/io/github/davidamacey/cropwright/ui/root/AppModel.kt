@@ -519,8 +519,9 @@ class AppModel(
   }
 
   /**
-   * Forgetting the phone's device row ends the key with it. With no row (at the library choice, or a 404) the key
-   * would stay live, so it ends itself. A 401 says the server ended it already.
+   * Forgetting the phone's device row ends the key with it. With no row, or a forget the server refuses (an
+   * archived or read-only library answers before the row), the key is still live and ends itself. A 401 says the
+   * server ended it already.
    */
   private suspend fun endKey(
     server: String,
@@ -534,7 +535,7 @@ class AppModel(
           directory.forgetDevice(slug, deviceId(), false, env.newCancel())
           return
         } catch (error: PhoneException.Refused) {
-          if (error.status.toInt() != NO_DEVICE_ROW) throw error
+          if (error.status.toInt() == KEY_ENDED) return
         }
       }
       directory.revokeOwnKey(env.newCancel())

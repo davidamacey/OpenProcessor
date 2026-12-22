@@ -19,7 +19,7 @@ fun SignOutIssueDialog(
   AlertDialog(
     onDismissRequest = onStay,
     title = { Text(stringResource(R.string.sign_out_failed_title)) },
-    text = { Text(issue.resolve()) },
+    text = { Text(issue.resolve() + "\n\n" + stringResource(R.string.sign_out_anyway_key)) },
     confirmButton = {
       TextButton(onClick = onSignOutAnyway) {
         Text(stringResource(R.string.sign_out_anyway), color = MaterialTheme.colorScheme.error)

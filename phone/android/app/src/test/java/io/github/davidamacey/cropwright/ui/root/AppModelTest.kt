@@ -436,6 +436,22 @@ class AppModelTest {
     }
 
   @Test
+  fun signingOutOfALibraryThatRefusesTheForgetStillEndsTheKey() =
+    runTest {
+      for (status in listOf(403, 409)) {
+        val model = model()
+        signedIn(model)
+        model.choose(FakeDirectory.FAMILY)
+        advanceUntilIdle()
+        rig.directory.forget = Result.failure(refused(status, "This library is archived."))
+        model.signOut()
+        advanceUntilIdle()
+        assertEquals("status $status", 1, rig.directory.revokes)
+        assertEquals("status $status", Phase.Connect, model.state.value.phase)
+      }
+    }
+
+  @Test
   fun signOutAtTheLibraryChoiceThatCannotEndTheKeyStaysAndSaysWhy() =
     runTest {
       val model = model { signedInBefore() }
