@@ -49,3 +49,20 @@ async def prepare(models: Iterable[str], *, keep: Collection[str] = ()) -> list[
     """Each of ``models`` READY on the engine; the names that were loaded. None of them, and none of ``keep``,
     is unloaded to make room for another. A load that fails raises."""
     return await model_residency.load_unloaded(models, keep=keep, make_room=make_room)
+
+
+async def prepare_for_call(models: Iterable[str]) -> list[str]:
+    """:func:`prepare` for a call that is about to run on the engine.
+
+    Raises:
+        EngineUnavailableError: the engine could not be asked (it is down).
+        EngineControlError: it refused a load (the card is full).
+    """
+    from src.core.exceptions import EngineUnavailableError  # src.core imports this package
+
+    try:
+        return await prepare(models)
+    except engine_control.EngineControlError as exc:
+        if exc.refused:
+            raise
+        raise EngineUnavailableError('the image engine did not answer') from exc
