@@ -37,11 +37,6 @@ _.pytest_configure  # pytest calls a plugin's hook by name (scripts/bench/sqlaud
 _.pytest_unconfigure  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
 _.pytest_sessionfinish  # pytest calls a plugin's hook by name (scripts/bench/sqlaudit/capture_plugin.py)
 
-# The make-room parts the loaders take by injection; the callers are wired in a change of their own, which
-# deletes these two lines.
-_.idle_unload.make_room  # the policy behind the MakeRoom protocol of src/clients/model_residency.py
-_.SyncEngineControl  # the engine control of that policy on the sync path
-
 # Looked up by string
 _.preset_none  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id
 _.preset_balanced_default  # docker/trainer/augment.py resolves preset_<id> through globals() for each catalog id

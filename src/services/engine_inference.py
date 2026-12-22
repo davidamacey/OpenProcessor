@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from src.clients import frame_engine
-from src.clients.model_residency import call_reloading, ensure_loaded, load_unloaded
+from src.clients.model_residency import call_reloading, ensure_loaded
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
@@ -68,6 +68,7 @@ from src.services.curation.raw_preview import (
     is_raw_candidate_file,
 )
 from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
+from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
 from src.utils import class_names
@@ -347,7 +348,7 @@ async def _served_input(model_name: str) -> _Served:
     :data:`DETECTOR_SIZE_TTL_S`."""
     served = _kept(model_name)
     if served is None:
-        await ensure_loaded(model_name)
+        await ensure_loaded(model_name, make_room=residency.make_room)
         served = await _read_served(model_name)
     return served
 
@@ -466,6 +467,8 @@ async def process_reloading(
         lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
         errors=(frame_engine.EngineCallError,),
         failed=_call_failed,
+        keep=plan_models(plan),
+        make_room=residency.make_room,
     )
 
 
@@ -526,7 +529,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    await load_unloaded(plan_models(plan))
+    await residency.prepare(plan_models(plan))
     plan = await fit_batches(plan)
     try:
         decoded = await decode_input(photo)

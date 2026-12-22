@@ -1,8 +1,8 @@
 """Idle unload (``OP_MODEL_IDLE_UNLOAD_S``): which models a pass unloads, with a fake Triton.
 
-Rules under test: only the explicit allow-list of base models is ever unloaded; a preloaded model and a
-promoted project model are kept; a model that was never called is kept until the limit has passed since it
-was first seen READY ("loaded since"); a model that served a call since the last pass is kept; an unload
+Rules under test: every READY model of the repository may be unloaded, a promoted project model too, except a
+preloaded or protected one and the engine's own; a model that was never called is kept until the limit has passed
+since it was first seen READY ("loaded since"); a model that served a call since the last pass is kept; an unload
 that fails surfaces.
 """
 
@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from src.config.settings import TritonModelConfig
+from src.domain.frame_engine_wire import MODEL_NAME as ENGINE_MODEL
 from src.services.models import idle_unload as rules
 from src.services.models.idle_unload import (
     BASE_MODELS,
@@ -108,18 +109,6 @@ async def test_a_preloaded_model_is_never_unloaded() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_promoted_project_model_is_kept_whatever_its_state() -> None:
-    """It is not on the allow-list: a person's trained model is served by a name a project owns."""
-    triton = FakeTriton({PROMOTED, OCR}, {PROMOTED: ModelUse(0, 0)})
-    store = Store({PROMOTED: Marker(NOW - 99_999, 0), OCR: Marker(NOW - 99_999, 0)})
-
-    await _pass(triton, store)
-
-    assert triton.unloaded == [OCR]
-    assert PROMOTED not in store.markers
-
-
-@pytest.mark.asyncio
 async def test_a_model_never_used_is_kept_until_the_limit_has_passed_since_it_was_first_seen() -> (
     None
 ):
@@ -195,9 +184,19 @@ async def test_an_unload_that_fails_surfaces_after_the_other_models_were_done() 
 
 
 @pytest.mark.asyncio
-async def test_a_model_outside_the_allow_list_is_never_asked_about() -> None:
-    triton = FakeTriton({'some_other_model'})
-    store = Store({'some_other_model': Marker(0, 0)})
+async def test_a_promoted_model_that_is_idle_is_unloaded_like_any_other() -> None:
+    triton = FakeTriton({PROMOTED})
+    store = Store({PROMOTED: Marker(NOW - 10_000, 0)})
+
+    await _pass(triton, store)
+
+    assert triton.unloaded == [PROMOTED]
+
+
+@pytest.mark.asyncio
+async def test_the_engines_own_model_is_never_asked_about() -> None:
+    triton = FakeTriton({ENGINE_MODEL})
+    store = Store({ENGINE_MODEL: Marker(0, 0)})
 
     await _pass(triton, store)
 

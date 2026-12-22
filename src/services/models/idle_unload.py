@@ -1,35 +1,35 @@
-"""Idle unload: free the GPU memory of a base model nobody has called for a while.
+"""Idle unload: free the GPU memory of a model nobody has called for a while.
 
-A model the engine did not preload loads when a client is about to call
-it (``src/clients/model_residency.py``), so a footprint with a small card can keep fewer models resident.
-This is the other half, the one Immich's ``MACHINE_LEARNING_MODEL_TTL`` is for the model server: a model
-that has been idle for ``OP_MODEL_IDLE_UNLOAD_S`` is unloaded through the model control API of the server that serves it
-(Triton ``POST /v2/repository/models/<name>/unload``, "Model Management" in Triton's user guide; the frame engine's
-``RepositoryModelUnload`` for a native family, ``src/clients/model_server.py``), and the next
-call loads it again.
+A model the engine did not preload loads when a client is about to call it (``src/services/models/residency.py``), so a
+card holds what the work in hand needs. This is the timer half, the one Immich's ``MACHINE_LEARNING_MODEL_TTL`` is for
+the model server: a model that has been idle for ``OP_MODEL_IDLE_UNLOAD_S`` is unloaded through the engine's model
+control API (``RepositoryModelUnload``), and the next call loads it again.
 
-**It acts only on an explicit allow-list** (:data:`BASE_MODELS`, the models the installer exports), never on
-"every model that is READY and not preloaded". A promoted project model and a region-detector model that a
-person trained are not on it, so they are never unloaded here, whatever their state; the models of
-``OP_MODEL_PRELOAD`` are never unloaded either.
+**The timer takes every READY model but the start list and the profiles' own.** A model of ``OP_MODEL_PRELOAD`` and a
+model an active region profile names are never unloaded by it; every other model of the repository loads again on its
+next call, an uploaded or promoted one too.
 
-**Idle has two clocks.** Triton's statistics extension reports ``last_inference`` per model, but a model that
-was loaded and never called reports none. So a "loaded since" marker is kept: the first pass that sees an
-allow-list model READY records the time and the model's ``inference_count``, and the idle time of a model is
-``now - max(last_inference, loaded_since)``. A model is unloaded only when that is past the limit and its
-``inference_count`` is the one the previous pass recorded (the quiet check: a model that served a call since
-the last pass is kept). The marker is rewritten only when an entry is new, removed or its count changed.
+**Idle has two clocks.** The engine's statistics report ``last_inference`` per model, but a model that was loaded and
+never called reports none. So a "loaded since" marker is kept: the first pass that sees a model READY records the time
+and the model's ``inference_count``, and the idle time of a model is ``now - max(last_inference, loaded_since)``. A model
+is unloaded only when that is past the limit and its ``inference_count`` is the one the previous pass recorded (the quiet
+check: a model that served a call since the last pass is kept). The marker is rewritten only when an entry is new,
+removed or its count changed.
 
-The Triton client and the marker store are injected, so the pass is a function of what they answer. An
-unload that fails is not hidden: the pass finishes the other models, keeps the marker of the one that failed
-and raises :class:`IdleUnloadError` with every failure.
+The engine client and the marker store are injected, so the pass is a function of what they answer. An unload that fails
+is not hidden: the pass finishes the other models, keeps the marker of the one that failed and raises
+:class:`IdleUnloadError` with every failure.
 
 **Claim actions (the home GPU sequencer).** On ``tiny`` and ``small`` a GPU job (train, probe, bake-off, render)
-shares the one card with Triton, so while a claim runs :func:`serve_claims` takes every allow-list model off it,
-the preloaded ones too, except what the claim needs (the models of a promoted project are not on the list and are
-never touched). When the claims end it loads the preload list again; a model that was not preloaded comes back on
-the next call, as after an idle unload. The caller (``src/services/periodic/home_sequencer.py``) holds the
-queues, records the confirmation and takes the advisory lock; this module only talks to Triton.
+shares the one card with the engine, so while a claim runs :func:`serve_claims` takes every model of :data:`BASE_MODELS`
+off it, the preloaded ones too, except what the claim needs. When the claims end it loads the preload list again; a
+model that was not preloaded comes back on the next call, as after an idle unload. The caller
+(``src/services/periodic/home_sequencer.py``) holds the queues, records the confirmation and takes the advisory lock;
+this module only talks to the engine.
+
+**Make room.** When the card refuses a load, :func:`make_room` unloads the least recently used model that has
+been idle for :data:`EVICT_IDLE_FLOOR_S` by the engine's own ``last_inference`` (the last answered call, or the
+load when none was answered since). It reads the engine and nothing else: no marker, no database, no lock.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.clients.model_residency import loads_on_demand
 from src.config.faces import (
     FRAME_ENGINE_FACE_BLENDSHAPES,
     FRAME_ENGINE_FACE_DETECTOR,
@@ -49,9 +50,8 @@ from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL,
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
-#: The base models of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces, ocr, pe, pose and the two
-#: plate groups, ``plate_detector`` and ``plate_text``). A test keeps the two lists equal. The plate detector is a
-#: region detector too: a model that an active region profile names is not unloaded (``run_pass(protected=...)``).
+#: The models a claim takes off the card: those of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces,
+#: ocr, pe, pose and the two plate groups). A test keeps the two lists equal.
 BASE_MODELS: frozenset[str] = frozenset(
     {
         'plate_detector',
@@ -115,7 +115,7 @@ class ModelUse:
 
 @dataclass(frozen=True)
 class Marker:
-    """One READY allow-list model: when a pass first saw it and the ``inference_count`` of the last pass."""
+    """One READY model: when a pass first saw it and the ``inference_count`` of the last pass."""
 
     since: float
     count: int
@@ -182,18 +182,17 @@ async def run_pass(
     preloaded: Collection[str],
     idle_s: float,
     now: float,
-    allow: Collection[str] = BASE_MODELS,
     protected: Collection[str] = (),
 ) -> PassReport:
-    """One idle-unload pass: unload the allow-list models that are READY, not preloaded, not protected, idle
-    past ``idle_s`` and quiet since the last pass. ``protected`` is what an active region profile names.
+    """One idle-unload pass: unload the READY models that are not preloaded, not protected, idle past ``idle_s``
+    and quiet since the last pass. ``protected`` is what an active region profile names.
 
     Raises:
         IdleUnloadError: an unload failed (the others were done and the markers are stored).
         UpstreamError: Triton cannot be asked; nothing was unloaded and nothing stored.
     """
     held = set(preloaded) | set(protected)
-    candidates = sorted((await triton.ready_models() & set(allow)) - held)
+    candidates = sorted(n for n in await triton.ready_models() - held if loads_on_demand(n))
     marks = await store.read()
     fresh: dict[str, Marker] = {}
     report = PassReport()

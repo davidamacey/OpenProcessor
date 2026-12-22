@@ -25,7 +25,7 @@ import grpc
 import tritonclient.grpc.aio as grpcclient_aio
 from tritonclient.utils import InferenceServerException
 
-from src.clients.model_residency import LOAD_TIMEOUT_S, READY_TIMEOUT_S, ensure_loaded
+from src.clients.model_residency import LOAD_TIMEOUT_S, READY_TIMEOUT_S, MakeRoom, ensure_loaded
 from src.clients.model_router import ModelRouter, NoServerError
 from src.utils.retry import RetryExhaustedError, is_retryable_error
 
@@ -155,6 +155,7 @@ class AsyncModelPool:
         verbose: bool = False,
         router: ModelRouter | None = None,
         channel_options: Sequence[tuple[str, Any]] | None = None,
+        make_room: MakeRoom | None = None,
     ):
         """
         Initialize the async Triton connection pool.
@@ -169,12 +170,15 @@ class AsyncModelPool:
             channel_options: The gRPC channel arguments of every channel; None is
                 :data:`GRPC_CHANNEL_OPTIONS`, the model server's. A pool to another kind of server
                 passes the options that server's ping policy agrees with.
+            make_room: Frees the card when a model this pool loads does not fit
+                (:func:`~src.clients.model_residency.ensure_loaded`).
         """
         self.url = url
         self.router = router or ModelRouter.single(url)
         self.pool_size = pool_size
         self.max_concurrent = max_concurrent
         self.verbose = verbose
+        self._make_room = make_room
         self._channel_options = tuple(
             GRPC_CHANNEL_OPTIONS if channel_options is None else channel_options
         )
@@ -297,7 +301,7 @@ class AsyncModelPool:
         """Load ``model_name`` on first use. A server of a serving profile that reports it ready takes
         the call, so nothing is loaded on the default engine then."""
         if not self.router.reports_ready(model_name):
-            await ensure_loaded(model_name)
+            await ensure_loaded(model_name, make_room=self._make_room)
 
     async def _next_client(self, model_name: str) -> grpcclient_aio.InferenceServerClient:
         """A channel to the server the router picks for ``model_name`` (metadata reads)."""

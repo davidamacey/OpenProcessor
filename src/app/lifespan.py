@@ -94,6 +94,7 @@ async def _start_pools() -> None:
 
     # High-throughput async Triton pool: one gRPC channel is one TCP connection. The router
     # follows the active serving profile; with none it is the single configured server.
+    from src.services.models import residency
     from src.services.serving_router import build_router
 
     AppResources.async_triton_pool = AsyncModelPool(
@@ -102,6 +103,7 @@ async def _start_pools() -> None:
         max_concurrent=inflight,
         verbose=False,
         router=await build_router(frame_engine_url()),
+        make_room=residency.make_room,
     )
     await AppResources.async_triton_pool.initialize()
     logger.info('triton_pool_initialized', channels=channels, max_concurrent=inflight)
