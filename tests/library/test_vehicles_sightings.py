@@ -351,6 +351,18 @@ async def test_the_map_is_empty_with_a_sentence_when_positions_are_not_served(
     assert world['asked'] == []
 
 
+def test_a_typed_plate_is_a_photo_sighting_in_the_page_and_the_count() -> None:
+    """A typed plate's ``box_state`` row has no ``box_key``: the row's own key orders it and nothing drops it."""
+    page = reads.sightings_sql(
+        'p', ['x'], newest=True, after=True, seen_from=False, seen_to=False, texts=False
+    )
+    count = reads.count_sql('p', ['x'], seen_from=False, seen_to=False)
+    assert 'bx.box_row_key AS ref' in page
+    assert 'bx.box_row_key < :after_ref' in page
+    for sql in (page, count):
+        assert 'box_key IS NOT NULL' not in sql
+
+
 def test_the_statements_are_keyset_in_expanded_form_bound_and_never_offset() -> None:
     for kind in ('p', 'v'):
         sql = reads.sightings_sql(

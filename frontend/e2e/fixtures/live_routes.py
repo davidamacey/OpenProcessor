@@ -277,6 +277,20 @@ def resolve_routes(
     return [_resolve_one(route, api, lib, ws, others, projects) for route in routes]
 
 
+def root_redirect(projects: dict[str, Any]) -> str:
+    """The path prefix `/` lands on in a fresh browser, by the product's own rule
+    (`frontend/src/lib/projects/signInHome.ts`): the default project (the served `default_slug` when
+    selectable, else the first selectable one) when it is a library, else the only library; with several
+    libraries the one this tab used last, and the sweep's browser has used none, so the project list."""
+    selectable = [p for p in projects['projects'] if p['selectable']]
+    default = next((p for p in selectable if p['slug'] == projects['default_slug']), None)
+    default = default or next(iter(selectable), None)
+    if default is not None and default['kind'] == 'library':
+        return '/p/'
+    libraries = [p for p in selectable if p['kind'] == 'library']
+    return '/projects' if len(libraries) > 1 else '/p/'
+
+
 def _other_libraries(projects: dict[str, Any], chosen: str, api: GetJson) -> list[_Scope]:
     """The served library projects besides `chosen`, the reserved one last."""
     rest = [p for p in projects['projects'] if p['kind'] == 'library' and p['slug'] != chosen]
@@ -293,7 +307,7 @@ def _resolve_one(
     projects: dict[str, Any],
 ) -> LiveRoute:
     if route == '/':
-        return LiveRoute(route, '/', redirects_to='/p/')
+        return LiveRoute(route, '/', redirects_to=root_redirect(projects))
     if route in _NOT_OPENED:
         return LiveRoute(route, None, False, _NOT_OPENED[route])
     if route in _PUBLIC_IDS:

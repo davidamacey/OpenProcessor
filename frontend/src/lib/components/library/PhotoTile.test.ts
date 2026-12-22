@@ -105,6 +105,14 @@ describe('PhotoTile of a video', () => {
     expect(el.querySelector('[data-testid="tile-pending"]')).not.toBeNull();
   });
 
+  it('asks for no picture and shows the mark with the served words while there is no poster', () => {
+    const el = mountTile(video({ analysis_words: 'Waiting to be analyzed' }));
+    expect(el.querySelector('img')).toBeNull();
+    expect(el.querySelector('[data-testid="tile-pending"]')!.getAttribute('title')).toBe(
+      'Waiting to be analyzed',
+    );
+  });
+
   it('plays a Live Photo clip from the address its served plan gives, not the member file', async () => {
     const REMUX = '/curation/projects/p/library/videos/l1/remux';
     const remux = { ...MOTION_READY, mode: 'remux', url: REMUX };

@@ -21,7 +21,7 @@ from src.db.repos.library_tiles import tile_rows
 from src.domain.derived_keys import cache_key
 from src.domain.photo_alt import photo_alt
 from src.domain.video_analysis import analysis_state
-from src.domain.video_words import ANALYSIS_TILE_WORDS, format_duration
+from src.domain.video_words import ANALYSIS_TILE_WORDS, NO_PREVIEW_TILE_WORDS, format_duration
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_organise import PhotoTile
 from src.services.curation.image_facts import thumbnail_url
@@ -53,7 +53,7 @@ def _badges(row: RowMapping, *, serves_positions: bool) -> list[Any]:
 
 
 def _analysis_words(row: RowMapping, *, analysing_on: bool) -> str | None:
-    """Why a video tile has no poster yet, in served words; ``None`` for a photo and for an analysed video."""
+    """Why a video tile has no poster, in served words; ``None`` for a photo and for a video with its poster."""
     if row['media_kind'] != 'video':
         return None
     state = analysis_state(
@@ -62,7 +62,9 @@ def _analysis_words(row: RowMapping, *, analysing_on: bool) -> str | None:
         started=row['analysis_started'],
         ledger_state=row['analysis_state'],
     )
-    return ANALYSIS_TILE_WORDS.get(state)
+    if state == 'done':
+        return None if row['has_poster'] else NO_PREVIEW_TILE_WORDS
+    return ANALYSIS_TILE_WORDS[state]
 
 
 def _tile(
