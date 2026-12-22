@@ -3442,10 +3442,12 @@ sys.exit(1)
             wait_http "http://${h}:${p}/ready" 240 '"database":{"ok":true' -sS \
                 && log_warn "API is up but not ready (expected without the model weights: --skip-models)" \
                 || fails+=("API /ready not ready: ./openprocessor logs api-py")
+        elif ((api_rc == 2 && ${_API_READY_ENGINE_DOWN:-0})); then
+            fails+=("the frame engine did not answer within the wait (OP_READY_TIMEOUT): ./openprocessor logs frame-engine, then ./openprocessor start")
         elif ((api_rc == 2)); then
             fails+=("API still loading its models after the wait (OP_READY_TIMEOUT): ./openprocessor status; it keeps loading, run ./openprocessor start to wait again")
         elif ((api_rc != 0)); then
-            fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
+            fails+=("API not ready, a model cannot load or nothing is loading it: ./openprocessor models repair; ./openprocessor logs frame-engine")
         else
             if ! dc_py_exec "$OP_DIR" python -c "$_API_PROBE_PY" "http://api:8000"; then
                 fails+=("the API is not ready from inside the docker network: ./openprocessor logs api-py")
