@@ -11,7 +11,7 @@
         "One native engine for photos, with TensorRT engines built on your card",
         "FP16 precision for every model family that passes its accuracy bar",
         "Served accuracy of each model shown on the Models page",
-        "Your own YOLO detector: upload or promote it, and use it in projects, the library and video",
+        "Your own YOLO detector: upload or promote it, and use it on photos in projects and the library",
         "Original YOLOv5 and other Ultralytics checkpoints",
         "Per-model detection thresholds and suppression settings",
         "Stage choice per project, per request and per video file",

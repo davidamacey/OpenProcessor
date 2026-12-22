@@ -22,7 +22,7 @@ gets a row here, not a new issue; an issue number is listed only where the issue
 | One native engine for photos, with TensorRT engines built on your card | shipped in 0.8.0 | One native engine | [plan](v080_rust/09_tensorrt_executor_plan.md) | n/a |
 | FP16 precision for every model family that passes its accuracy bar | shipped in 0.8.0 | One native engine | [plan](v080_rust/09_tensorrt_executor_plan.md) | n/a |
 | Served accuracy of each model shown on the Models page | shipped in 0.8.0 | One native engine | no plan yet | n/a |
-| Your own YOLO detector: upload or promote it, and use it in projects, the library and video | shipped in 0.8.0 | One native engine | [plan](v080_rust/22_plugin_detectors_plan.md) | n/a |
+| Your own YOLO detector: upload or promote it, and use it on photos in projects and the library | shipped in 0.8.0 | One native engine | [plan](v080_rust/22_plugin_detectors_plan.md) | n/a |
 | Original YOLOv5 and other Ultralytics checkpoints | shipped in 0.8.0 | One native engine | no plan yet | n/a |
 | Per-model detection thresholds and suppression settings | shipped in 0.8.0 | One native engine | no plan yet | n/a |
 | Stage choice per project, per request and per video file | shipped in 0.8.0 | One native engine | [plan](v080_rust/10_selectable_pipeline_plan.md) | n/a |

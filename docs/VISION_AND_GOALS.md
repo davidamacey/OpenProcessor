@@ -165,11 +165,11 @@ serving image. The `video` tier still runs the DeepStream engine. The release no
 [`releases/upgrade_0.7.0_to_0.8.0.md`](releases/upgrade_0.7.0_to_0.8.0.md). The plan it followed is
 [`design/v080_rust/00_plan.md`](design/v080_rust/00_plan.md).
 
-- **One native engine.** Every model (detectors, faces, OCR, embeddings, the plate reader, the segmenter)
-  runs inside the engine, FP16 by default, from a frame that stays on the GPU, on TensorRT engines or on
+- **One native engine.** Every model except the optional segmenter and VLM (detectors, faces, OCR, embeddings,
+  the plate reader) runs inside the engine, FP16 by default, from a frame that stays on the GPU, on TensorRT engines or on
   kernel runtimes of its own.
 - **The user's job, with less friction.** A project runs only the stages it needs (processing choice and
-  presets), an administrator adds a detector from a page and uses it in a project, the library and on video,
+  presets), an administrator adds a detector from a page and uses it on photos in a project and the library (videos keep the default detector in 0.8.0),
   and the labelling workspace has box and face filters served by the backend.
 - **Settings in the app.** Sign-in, email, phones, video and export settings are server settings, feature
   switches are per project, and `.env` is a short starter file; secrets are files.

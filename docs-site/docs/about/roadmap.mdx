@@ -11,11 +11,12 @@ describes what 0.8.0 does. The themes after 0.8.0 are proposals and may change a
 
 ## 0.8.0: one native engine for photos, your own detectors, consumer cards
 
-Shipped in 0.8.0. Goal: one engine of our own runs every model on a photo, takes your detector, and
-fits a consumer card.
+Shipped in 0.8.0. Goal: one engine of our own runs every model on a photo (the optional segmenter and
+VLM are their own services), takes your detector, and fits a consumer card.
 
-- A photo is decoded once on the GPU and every model stage reads that frame.
-- A YOLO detector added from the Models page runs in a project, in the library and on video.
+- A photo is decoded once on the GPU and every stage the engine runs reads that frame.
+- A YOLO detector added on the Add a detector page runs on photos, in a project and in the library. Videos keep
+  the default detector in this release.
 - The library ingest set loads together on a 12 GB card with the small GPU profile.
 - A project or a request chooses which stages run.
 
