@@ -1,42 +1,42 @@
 [
   {
-    "title": "Object detection",
-    "icon": "box",
-    "desc": "YOLO11 and YOLO26, each a fused `[300, 6]` engine, served side by side from one frame engine. POST /detect, /detect/batch; pick a model per request."
-  },
-  {
-    "title": "Faces",
-    "icon": "user",
-    "desc": "SCRFD-10G detection with 5-point landmarks plus ArcFace 512-dim embeddings: detect, recognize, 1:1 verify, 1:N identify and similarity search under /faces."
-  },
-  {
-    "title": "Embeddings and visual search",
-    "icon": "search",
-    "desc": "MobileCLIP image and text embeddings (512-dim) stored in PostgreSQL and searched by nearest neighbour: image-to-image, text-to-image, face, OCR-text and object-level search."
-  },
-  {
-    "title": "OCR",
-    "icon": "text",
-    "desc": "PP-OCRv6 text detection and recognition run by the frame engine's ocr branch on two TensorRT models: POST /ocr/predict and /ocr/batch, plus text search over ingested images."
-  },
-  {
-    "title": "Combined analysis and ingest",
-    "icon": "layers",
-    "desc": "POST /analyze runs detection, faces, CLIP and OCR on one image; /ingest stores everything in the core library, one image, a batch of up to 64, or a server directory."
-  },
-  {
-    "title": "Curation backend",
+    "title": "Label by cluster",
     "icon": "grid",
-    "desc": "A domain-agnostic active-learning subsystem under /curation: item ingest, clustering, review queues, VLM-assisted labeling, region cascades, export, training and model comparison."
+    "desc": "Similar objects are grouped by their embeddings, so one decision names a whole group. Move the outliers, fix boxes, undo, and work the review queues for what is left. A label a person set is never overwritten by a machine."
   },
   {
-    "title": "A native GPU engine",
-    "icon": "cpu",
-    "desc": "Every core model is installed as a verified weights pair and served by the frame engine, which loads, unloads and promotes models at runtime."
+    "title": "Your detector, your classes",
+    "icon": "box",
+    "desc": "Start from the built-in detector or add your own YOLO model (.pt or .onnx) from the Models page. Its answers arrive as machine labels; import YOLO or COCO datasets and let a vision-language model suggest labels if you turn one on."
   },
   {
-    "title": "Monitoring and MLOps",
+    "title": "Train and promote",
     "icon": "chart",
-    "desc": "An opt-in monitoring profile: Prometheus scraping the frame engine, the API, host and DCGM GPU metrics, with alert rules; provisioned Grafana dashboards; Loki for container logs. MLflow tracks every training run's parameters, per-epoch metrics, lineage and artifacts."
+    "desc": "Export a YOLO dataset with a frozen test holdout, train YOLO26, compare it with a bake-off and promote the winner. Call /detect?model_name=<project>__<name> (in the default project, just <name>) and it answers in your classes."
+  },
+  {
+    "title": "Photo library",
+    "icon": "layers",
+    "desc": "A self-hosted library with a timeline, albums, people, places, memories, search by meaning, video, sharing, accounts and backup. It runs on its own or beside the labeling projects."
+  },
+  {
+    "title": "One native engine",
+    "icon": "cpu",
+    "desc": "A Rust engine decodes each photo once on the GPU and runs every network from that frame, on TensorRT engines built for your card or on its own GPU kernels. A model that does not fit the card is refused with the figures."
+  },
+  {
+    "title": "Inference API",
+    "icon": "search",
+    "desc": "Detection, face recognition, image and text embeddings, visual search and OCR over REST on port 4603, one at a time or in batches, with /analyze for everything at once."
+  },
+  {
+    "title": "Run only what you need",
+    "icon": "text",
+    "desc": "Each project has a processing choice: a preset or your own set of stages. The Workspace filters by box sharpness and exposure and, where the project stores them, by eyes and smiles."
+  },
+  {
+    "title": "Projects and monitoring",
+    "icon": "user",
+    "desc": "Each project has its own data, classes, settings and jobs, isolated in PostgreSQL. Monitoring is opt in: Prometheus, Grafana, Loki and GPU metrics, with MLflow for training runs."
   }
 ]

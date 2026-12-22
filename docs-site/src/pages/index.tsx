@@ -24,8 +24,8 @@ export default function Home(): React.JSX.Element {
           credits={
             <>
               Captured from a stack holding only public sample data (
-              <a href="https://cocodataset.org">COCO</a> val2017). The tools shown are Swagger UI,
-              Grafana, Prometheus and MLflow, each under its own license.{' '}
+              <a href="https://cocodataset.org">COCO</a> val2017). The tools shown are Grafana and
+              MLflow, each under its own license.{' '}
               <a href="docs/developer-guide/screenshots#backend-screenshots">Credits</a>
             </>
           }

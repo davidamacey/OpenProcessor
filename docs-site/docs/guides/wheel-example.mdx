@@ -46,8 +46,12 @@ or the detector's own label); a raw class index is never used.
 
 ## Run it with the script
 
+The script calls the API with your API key and sends it as a bearer token: make one in Cropwright
+(Account, API keys) and export it as `OP_API_KEY`.
+
 ```bash
 make sample-coco-cars-train   # 200 train + 50 held-out CC BY car photos into data/samples/coco_car_wheel
+export OP_API_KEY=...         # your API key
 .venv/bin/python scripts/examples/wheel_example_live.py \
     --api http://localhost:4603 --project wheels \
     --data-dir data/samples/coco_car_wheel --container-dir /data/source/coco_car_wheel
