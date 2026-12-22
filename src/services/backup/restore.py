@@ -291,13 +291,16 @@ def remove_dead_prepare(settings: DatabaseSettings, run_id: str) -> None:
     drop_restore_databases(settings)
 
 
-def take_back_dead_prepare(run_id: str, remove: Callable[[], None]) -> bool:
+def take_back_dead_prepare(
+    run_id: str, remove: Callable[[], None], requeue: Callable[[dt.datetime], None]
+) -> bool:
     """End the maintenance of a prepare that died before its journal; whether there was one to end.
 
     Run by ``op.backup.swap``, whose one worker slot a live prepare would still hold. It acts only while the
     maintenance is this run's restore and no journal was written: the live database has not been touched. The
     maintenance ends even when the leftovers cannot be removed (the next restore removes them), so the library is
-    never left read-only.
+    never left read-only. ``requeue`` gets the time the maintenance began: the jobs the dead prepare's drain paused
+    since then go back to their queue.
     """
     held = maintenance_state.load(maintenance_state.state_path())
     if (
@@ -312,6 +315,8 @@ def take_back_dead_prepare(run_id: str, remove: Callable[[], None]) -> bool:
         remove()
     finally:
         writer.leave()
+        if held.state.since is not None:
+            requeue(dt.datetime.fromisoformat(held.state.since))
     return True
 
 

@@ -41,7 +41,8 @@ def swap_databases(run_id: str) -> None:
     that restore's prepare died: it is taken back here, where the superuser's password is."""
     settings = DatabaseSettings.from_env()
     remove = functools.partial(restore.remove_dead_prepare, settings, run_id)
-    if restore.take_back_dead_prepare(run_id, remove):
+    requeue = functools.partial(swap.requeue_drained_live, settings)
+    if restore.take_back_dead_prepare(run_id, remove, requeue):
         return
     outcome = swap.run(swap.swap_deps(settings))
     logger.info('restore_executor_ended', run_id=run_id, outcome=outcome)

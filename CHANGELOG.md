@@ -190,6 +190,8 @@ This release moves the GPU work from NVIDIA Triton to a native Rust engine, whic
 
 ### Fixed
 
+- **Jobs a restore paused no longer stay paused** after its preparation was killed, or after the restore was
+  undone.
 - **A search with an excluded word no longer says where a memory was made.** While a tightened location policy
   has stored titles waiting to be rewritten, the collection hits of a search ignore its `-word` terms.
 - **A queued library edit no longer overwrites a change made after it.** A bulk act or a batch edit that waited for a worker leaves alone each mark, title, caption, time, place or album membership the person changed in the meantime.

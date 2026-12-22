@@ -82,7 +82,12 @@ from src.config.job_kinds import KINDS
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.engine import run_with_engine, server_engine
-from src.db.repos import backup_runs as runs_repo, backup_targets as targets_repo
+from src.db.repos import (
+    backup_runs as runs_repo,
+    backup_targets as targets_repo,
+    job_events,
+    jobs as jobs_repo,
+)
 from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_policy as policy, backup_words as words
 from src.domain.job_failure import JobFailedError
@@ -594,6 +599,23 @@ def resume_jobs(paused: Sequence[PausedJob]) -> None:
     """Run again what a drain paused: the restore did not happen. A job that cannot be resumed stays paused."""
     if paused:
         asyncio.run(run_with_engine(_resume_jobs(paused), f'{APPLICATION}-resume', one_shot=True))
+
+
+def requeue_drained(session: Session, since: dt.datetime) -> None:
+    """Put the jobs a drain paused from ``since`` on back in their queue, in ``session``'s database: the drain's
+    list is gone (its prepare died, or its restore is being undone)."""
+    for row in jobs_repo.requeue_drained(session, since):
+        job_events.emit_state(session, row)
+
+
+def requeue_drained_live(settings: DatabaseSettings, since: dt.datetime) -> None:
+    """:func:`requeue_drained` in the live database, as the superuser."""
+    engine = super_engine(settings, settings.name, autocommit=False)
+    try:
+        with Session(engine) as session, session.begin():
+            requeue_drained(session, since)
+    finally:
+        engine.dispose()
 
 
 def stop_work() -> int:

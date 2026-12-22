@@ -7,6 +7,8 @@ sends, not a copy) and explained as the application role (``_app_plan.app_explai
 
 from __future__ import annotations
 
+import datetime as dt
+
 import pytest
 from _site_plan import LIBRARY_SEED, app_engine, captured_sync, check, library
 
@@ -54,6 +56,13 @@ def test_a_job_is_marked_dispatched_read_and_paused_by_its_primary_key(library, 
     ):
         st = captured_sync(app_engine, call, project)
         check(conn, st, project, never_scanned=('jobs',), count=1)
+
+
+def test_the_jobs_a_restore_drain_paused_are_found_among_the_open_ones(library, app_engine) -> None:
+    conn, project = library
+    since = dt.datetime.now(dt.UTC)
+    st = captured_sync(app_engine, lambda s: jobs.requeue_drained(s, since), project)
+    check(conn, st, project, never_scanned=('jobs',), count=1)
 
 
 def test_the_live_copy_job_of_a_building_target_reads_no_job_history(library, app_engine) -> None:

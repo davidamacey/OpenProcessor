@@ -133,10 +133,16 @@ def test_an_offline_restore_has_no_job_row_and_is_left_to_its_command(
 
 def test_the_executor_takes_a_dead_prepare_back(sent: list[tuple[str, str]]) -> None:
     writer.enter('read_only', 'restore', RUN_ID)
+    held = maintenance_state.load(maintenance_state.state_path())
+    assert held is not None
+    assert held.state.since is not None
     dropped: list[str] = []
-    assert restore.take_back_dead_prepare(RUN_ID, lambda: dropped.append('copy'))
+    requeued: list[dt.datetime] = []
+    assert restore.take_back_dead_prepare(RUN_ID, lambda: dropped.append('copy'), requeued.append)
     assert dropped == ['copy']
     assert maintenance_state.load(maintenance_state.state_path()) is None
+    # the jobs the dead prepare's drain paused are only known by when the maintenance began
+    assert requeued == [dt.datetime.fromisoformat(held.state.since)]
 
 
 def test_the_executor_leaves_maintenance_even_when_the_copy_cannot_be_dropped(
@@ -147,9 +153,11 @@ def test_the_executor_leaves_maintenance_even_when_the_copy_cannot_be_dropped(
     def refuse() -> None:
         raise OSError('the database server is not answering')
 
+    requeued: list[dt.datetime] = []
     with pytest.raises(OSError, match='not answering'):
-        restore.take_back_dead_prepare(RUN_ID, refuse)
+        restore.take_back_dead_prepare(RUN_ID, refuse, requeued.append)
     assert maintenance_state.load(maintenance_state.state_path()) is None
+    assert len(requeued) == 1
 
 
 @pytest.mark.parametrize(('run_id', 'journal'), [('another-run', None), (RUN_ID, _journal(0))])
@@ -158,8 +166,11 @@ def test_the_executor_takes_back_only_its_own_prepare_without_a_journal(
 ) -> None:
     writer.enter('read_only', 'restore', RUN_ID, journal=journal)
     dropped: list[str] = []
-    assert not restore.take_back_dead_prepare(run_id, lambda: dropped.append('copy'))
-    assert dropped == []
+    requeued: list[dt.datetime] = []
+    assert not restore.take_back_dead_prepare(
+        run_id, lambda: dropped.append('copy'), requeued.append
+    )
+    assert dropped == requeued == []
     assert maintenance_state.load(maintenance_state.state_path()) is not None
 
 

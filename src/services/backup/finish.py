@@ -81,6 +81,8 @@ class Kept:
 
     name: str
     target_id: uuid.UUID
+    restored_at: dt.datetime
+    """When that restore started: the jobs its drain paused in the kept database were paused after."""
     since_the_dump: Mapping[str, Any] = field(default_factory=dict)
     """The restore's record of what the live database held and its copy did not (``restore_shares``)."""
 
@@ -185,6 +187,7 @@ class _LiveDeps:
                     }
                 )
                 runs_repo.copy_targets(session, request.live_targets)
+                swap.requeue_drained(session, request.kept.restored_at)
                 carried = restore_accounts.copy_live_security_state(
                     live, session, since_the_dump=request.kept.since_the_dump
                 )
@@ -242,6 +245,7 @@ async def _kept(ctx: JobContext, settings: DatabaseSettings) -> Kept:
     return Kept(
         name=name,
         target_id=newest.target_id,
+        restored_at=newest.started_at,
         since_the_dump=(detail.get('accounts') or {}).get('shares_since_the_dump') or {},
     )
 
