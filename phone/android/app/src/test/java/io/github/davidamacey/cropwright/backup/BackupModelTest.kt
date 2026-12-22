@@ -498,6 +498,29 @@ class BackupModelTest {
     }
 
   @Test
+  fun photosThatWereNotListedYetAreNotCalledBackedUp() =
+    runTest {
+      status(backedUp = 0UL, waiting = 0UL)
+      every { core.failures(any(), any()) } returns FailurePage(emptyList(), null)
+      val model = model(this)
+
+      model.refresh()
+      runCurrent()
+      assertNull(model.state.value.left)
+
+      status(backedUp = 7UL, waiting = 0UL)
+      model.refresh()
+      runCurrent()
+      assertEquals(LeftToBackUp(count = 0, bytes = 0, unsized = 0), model.state.value.left)
+    }
+
+  @Test
+  fun anEmptyQueueSaysBackedUpOnlyAfterTheFirstListing() {
+    assertEquals(R.string.backup_left_nothing, emptyQueueWords(null))
+    assertEquals(R.string.backup_left_none, emptyQueueWords(LeftToBackUp(count = 0, bytes = 0, unsized = 0)))
+  }
+
+  @Test
   fun theFilesLeftArePagedWithTheirDateSizeAndPhoto() =
     runTest {
       val item = photo(7)

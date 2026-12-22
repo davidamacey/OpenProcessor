@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.davidamacey.cropwright.R
 import io.github.davidamacey.cropwright.core.ResourceKind
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +57,7 @@ fun LeftToBackUpScreen(
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBack)
+  val state by model.state.collectAsStateWithLifecycle()
   val rows = remember { mutableStateListOf<LeftRow>() }
   var next by remember { mutableStateOf<String?>(null) }
   var loaded by remember { mutableStateOf(false) }
@@ -83,7 +85,7 @@ fun LeftToBackUpScreen(
     if (loaded && rows.isEmpty()) {
       Box(Modifier.fillMaxSize().padding(padding)) {
         Text(
-          stringResource(R.string.backup_left_none),
+          stringResource(emptyQueueWords(state.left)),
           modifier = Modifier.padding(16.dp).testTag("backup.left.empty"),
         )
       }
