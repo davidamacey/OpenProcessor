@@ -68,6 +68,22 @@ _OVER_BUDGET = re.compile(r'(\d+) bytes requested, (\d+) leased of a (\d+)-byte 
 _MIB = 1024 * 1024
 
 
+#: What the repository index says (``reason``; the engine's rows are put in Triton's words) of a model that is in the
+#: repository and not loaded. The model repository extension documents ``state`` and ``reason`` as free text
+#: (https://github.com/triton-inference-server/server/blob/r26.11/docs/protocol/extension_model_repository.md);
+#: the server writes ``unloaded``, matched here in lower case without its ending.
+UNLOADED_REASON: Final = 'unload'
+
+
+def is_loadable(row: Mapping[str, str]) -> bool:
+    """Whether the model of an index row serves or loads on its next use: READY, on its way up or down, or
+    unloaded. A load that failed (``UNAVAILABLE`` for another reason) is not."""
+    state = row['state']
+    if state == 'UNAVAILABLE':
+        return UNLOADED_REASON in row['reason'].lower()
+    return state in ('READY', 'LOADING', 'UNLOADING')
+
+
 class EngineControlError(RetryExhaustedError):
     """The engine refused or could not answer a control call; the text is the reason. A
     ``RetryExhaustedError`` so a route that meets it answers 503 like any other model-server outage
@@ -186,6 +202,15 @@ class SyncEngineControl:
         except _failures() as exc:
             raise _fail('index', '', exc) from exc
         return _rows(answer)
+
+    def can_serve(self, name: str) -> bool:
+        """Whether the model serves now or can be loaded (:func:`is_loadable`, with a version on disk). Loads
+        nothing, so a request's readiness probe may call it."""
+        if self._client.is_model_ready(name, client_timeout=READY_TIMEOUT_S):
+            return True
+        return any(
+            row['name'] == name and row['version'] and is_loadable(row) for row in self.read_index()
+        )
 
     async def statistics(self, name: str) -> dict[str, Any]:
         try:

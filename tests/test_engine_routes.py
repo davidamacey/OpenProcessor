@@ -228,7 +228,6 @@ class _FullCard:
 def test_analyze_on_a_full_card_is_a_typed_503(
     client: TestClient, engine: FakeEngine, jpeg: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setattr(engine_control, 'EngineControl', _FullCard)
 
     resp = client.post('/analyze', files=_image(jpeg))

@@ -1734,7 +1734,7 @@ __op_define() {
         [[ ",$final," == *",curation,"* ]] && curation_on=1
         # An install without the curation tier runs the photo-library stages only, so the card does not size it: the
         # lean `library` profile replaces the standard and full profiles (a smaller card's profile and the footprint's
-        # cap stay, and --profile wins). Its models then load on demand (residency_lines).
+        # cap stay, and --profile wins). Its models load on first use.
         if ((curation_on == 0)) && [[ -z "$profile_ovr" && ("$profile" == standard || "$profile" == full) ]]; then
             profile=library
             gate=$(_engine_gate_gb "$profile")
@@ -2606,11 +2606,11 @@ __op_define() {
     # `standard` column; the PostgreSQL memory and API_WORKERS are sized from the host by host_sizing_defaults,
     # which runs next.
     write_footprint_env() {
-        local line key cell
+        local line key cell preload=""
         env_set OP_FOOTPRINT "$FOOTPRINT"
         env_set OP_LAYOUT "$LAYOUT"
         if [[ "$FOOTPRINT" == standard ]]; then
-            for key in "${FOOTPRINT_ENV_KEYS[@]}" OP_MODEL_PRELOAD; do
+            for key in "${FOOTPRINT_ENV_KEYS[@]}"; do
                 [[ -n "$(read_env_var "${OP_DIR}/.install/managed.env" "$key" || true)" ]] || continue
                 [[ "$LAYOUT" == scale || "$key" != OP_HOME_* ]] || continue # the home cells are written below
                 cell="$(footprint_value standard "$key" 2> /dev/null || true)"
@@ -2620,13 +2620,15 @@ __op_define() {
         fi
         while IFS= read -r line; do
             key="${line%%=*}"
-            [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
+            case "$key" in
+                OP_FOOTPRINT) ;;
+                OP_MODEL_PRELOAD) preload="${line#*=}" ;;
+                *) env_set_default "$key" "${line#*=}" ;;
+            esac
         done < <(footprint_env_lines "$FOOTPRINT" "$FOOTPRINT_FREE_MIB" "$LAYOUT")
-        # An install without the curation tier loads its models on demand whatever the footprint says; with the
-        # tier the footprint's cells above stand (which also resets a library install that gained the tier).
-        while IFS= read -r line; do
-            env_set_default "${line%%=*}" "${line#*=}"
-        done < <(residency_lines "$SELECTED_TIERS")
+        # A card with room writes no list: a list the installer wrote before (a smaller card) is reset.
+        [[ -z "$preload" && -z "$(read_env_var "${OP_DIR}/.install/managed.env" OP_MODEL_PRELOAD || true)" ]] \
+            || env_set_default OP_MODEL_PRELOAD "$preload"
         if [[ "$LAYOUT" == home ]]; then
             # Compose renders one device id for the combined container (a list takes one variable), so the app side
             # shares one card: faiss and the media workers' NVDEC and NVENC follow API_GPU_ID.
@@ -2648,7 +2650,7 @@ __op_define() {
         if [[ "${LAYOUT:-}" == home ]]; then
             printf '  FOOT %s: bulk worker %s + fast %s, API %s workers, engine preload %s, idle unload %s s\n' \
                 "$name" "$(footprint_value "$name" OP_HOME_BULK_CONCURRENCY)" "$(footprint_value "$name" OP_HOME_FAST_CONCURRENCY)" \
-                "$workers" "$(footprint_preload_summary "$name" "$(plan_get "$plan" footprint_free_mib)")" \
+                "$workers" "$(footprint_preload_summary "$(plan_get "$plan" footprint_free_mib)")" \
                 "$(footprint_value "$name" OP_MODEL_IDLE_UNLOAD_S)"
         else
             printf '  FOOT %s: API up to %s workers\n' "$name" "$workers"
@@ -2656,11 +2658,9 @@ __op_define() {
         [[ -z "${LAYOUT:-}" ]] || printf '  %s\n' "$(layout_line "$LAYOUT")"
     }
 
-    # footprint_preload_summary FOOTPRINT FREE_MIB -> "N models", or "the default list" when the footprint leaves the list alone.
+    # footprint_preload_summary FREE_MIB -> what the engine loads at start on a card with FREE_MIB free.
     footprint_preload_summary() {
-        local n
-        n="$(footprint_preload "$1" "$(($2 / 1024))" | tr ',' '\n' | grep -c . || true)"
-        if ((n > 0)); then echo "${n} models"; else echo "the default list"; fi
+        if (($1 >= SMALL_MIN_FREE_MIB)); then echo "the library ingest set"; else echo "the text encoder alone"; fi
     }
 
     # encoder_sets_union A B -> the engine sets built when A was installed and B is now asked for: the
@@ -5096,11 +5096,23 @@ EOF
             refuse_retired_env "$ENV_FILE"
         fi
 
+        local from_070=0
+        if ((existing)) && [[ ! -e "${OP_DIR}/.install/env-rewritten-0.8.0" ]]; then from_070=1; fi
         _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
         [[ -z "$_env_msg" ]] || log_info "$_env_msg"
         env_set COMPOSE_PROJECT_NAME "$OP_PROJECT"
-        # Without a primary ingest detector /ingest answers 503 on a fresh install.
-        env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL yolov11_small_trt_end2end
+        # Without a primary ingest detector /ingest answers 503 on a fresh install. 0.7.0 wrote its default
+        # (yolov11_small_trt_end2end) into .env, so an upgrade from it follows the new default; any other value
+        # is the person's choice and stays.
+        DETECTOR_SWITCHED=0
+        if ((from_070)) && [[ "$(read_env_var "$ENV_FILE" OP_INGEST_PRIMARY_DETECTOR_MODEL || true)" == yolov11_small_trt_end2end ]]; then
+            env_set OP_INGEST_PRIMARY_DETECTOR_MODEL yolo26_small_trt
+            # shellcheck disable=SC2034  # read by print_summary (scripts/lib/install_summary.sh)
+            DETECTOR_SWITCHED=1
+            log_info "the default detector is now yolo26_small_trt (was yolov11_small_trt_end2end)"
+        else
+            env_set_default OP_INGEST_PRIMARY_DETECTOR_MODEL yolo26_small_trt
+        fi
 
         # A re-run keeps the installed catalog VLM unless --vlm-model-id says
         # otherwise: re-planning must never silently swap the model.

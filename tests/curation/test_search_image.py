@@ -137,9 +137,9 @@ def test_no_core_encoder_setting_changes_the_plan(
     assert _post(client, _image()).status_code == 200
     ((_, plan, _),) = client.engine.calls
     assert plan.crop_embed == crop_embed_spec(None)
-    # The plan is the same; only where its model sits differs: the PE model of an install serving
-    # MobileCLIP loads on demand (the inactive family), on a PE install it is preloaded.
-    assert asked == ([] if encoder == 'pe' else [plan.crop_embed.model])
+    # The call makes sure of its model on every install: the engine may have unloaded it, or never
+    # have loaded it (it is in no start list on a small card).
+    assert asked == [plan.crop_embed.model]
 
 
 def test_item_target_does_not_report_a_matched_box(client):

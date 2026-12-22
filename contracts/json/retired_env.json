@@ -138,6 +138,10 @@
       "was": "removed: set it in Settings > Server settings > Videos; the upgrade imported your value"
     },
     {
+      "name": "OP_MODEL_ON_DEMAND",
+      "was": "removed: every model the start list leaves out loads on first use; delete the line"
+    },
+    {
       "name": "OP_NEW_CLASS_GENERIC_TERMS",
       "was": "removed: it is a setting of each project now: Project settings > Features > Too-general class names; the upgrade imported your value"
     },
@@ -295,7 +299,7 @@
     },
     {
       "name": "OP_TRITON_ON_DEMAND",
-      "was": "renamed to OP_MODEL_ON_DEMAND"
+      "was": "removed: every model the start list leaves out loads on first use; delete the line"
     },
     {
       "name": "OP_TRITON_PRELOAD",

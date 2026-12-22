@@ -12,12 +12,15 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients.model_deadline import infer_with_deadline
+from src.clients.model_residency import call_reloading_sync
 from src.config.settings import TritonModelConfig
-from src.utils.retry import retry_sync
+from src.utils.retry import RetryExhaustedError, retry_sync
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from src.clients.model_residency import MakeRoomSync
 
 
 PE_TEXT_CHECKPOINT = 'PE-Core-L14-336'
@@ -57,23 +60,37 @@ class TritonTextBackend:
     name = 'triton'
 
     def __init__(
-        self, client_source: Callable[[], Any], model_name: str = TritonModelConfig.PE_TEXT_MODEL
+        self,
+        client_source: Callable[[], Any],
+        model_name: str = TritonModelConfig.PE_TEXT_MODEL,
+        *,
+        make_room: MakeRoomSync | None = None,
     ) -> None:
         # Asked on every call, so a router that moved to another server is followed.
         self._client_source = client_source
         self.model_name = model_name
+        self._make_room = make_room
 
     def encode(self, tokens: np.ndarray) -> np.ndarray:
         from tritonclient.grpc import InferInput, InferRequestedOutput
+        from tritonclient.utils import InferenceServerException
 
         inp = InferInput(PE_TEXT_INPUT, list(tokens.shape), 'INT64')
         inp.set_data_from_numpy(tokens)
-        result = retry_sync(
-            infer_with_deadline,
-            self._client_source(),
+        client = self._client_source()
+        # The tower is not on every start list, and an idle unload or an eviction takes it off.
+        result = call_reloading_sync(
+            client,
             self.model_name,
-            [inp],
-            [InferRequestedOutput(PE_TEXT_OUTPUT)],
-            max_retries=UNAVAILABLE_RETRIES,
+            lambda: retry_sync(
+                infer_with_deadline,
+                self._client_source(),
+                self.model_name,
+                [inp],
+                [InferRequestedOutput(PE_TEXT_OUTPUT)],
+                max_retries=UNAVAILABLE_RETRIES,
+            ),
+            errors=(InferenceServerException, RetryExhaustedError),
+            make_room=self._make_room,
         )
         return np.asarray(result.as_numpy(PE_TEXT_OUTPUT), dtype=np.float32)

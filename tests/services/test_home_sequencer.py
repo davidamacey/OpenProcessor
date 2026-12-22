@@ -82,14 +82,20 @@ async def test_a_claim_unloads_every_base_model_even_a_preloaded_one_and_confirm
 
 
 @pytest.mark.asyncio
-async def test_a_promoted_model_is_never_unloaded() -> None:
-    triton = FakeTriton({OCR, PROMOTED})
+async def test_a_claim_takes_a_promoted_model_too_and_only_the_start_list_comes_back() -> None:
+    """Every model loads again on its next use, so the claim gets the whole card; a model outside the start list
+    is left to that call."""
+    triton = FakeTriton({DETECTOR, PROMOTED})
 
-    report = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
+    claimed = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
 
-    assert triton.unloaded == [OCR]
-    assert PROMOTED in triton.ready
-    assert PROMOTED not in report.off
+    assert sorted(triton.unloaded) == sorted({DETECTOR, PROMOTED})
+    assert claimed.confirmed
+
+    released = await rules.serve_claims(triton, claimed=False, preloaded=PRELOAD, off=claimed.off)
+
+    assert triton.loaded == [DETECTOR]
+    assert released.off == ()
 
 
 @pytest.mark.asyncio
@@ -233,19 +239,12 @@ def test_every_statement_that_reads_a_hold_reads_both_sources() -> None:
 
 
 @pytest.mark.parametrize(
-    ('footprint', 'on_demand', 'expected'),
-    [
-        ('tiny', 'true', True),
-        ('small', 'true', True),
-        ('standard', 'true', False),
-        ('tiny', 'false', False),
-    ],
+    ('footprint', 'expected'), [('tiny', True), ('small', True), ('standard', False)]
 )
-def test_the_sequencer_serves_the_home_footprints_that_load_on_demand(
-    monkeypatch: pytest.MonkeyPatch, footprint: str, on_demand: str, expected: bool
+def test_the_sequencer_serves_the_home_footprints(
+    monkeypatch: pytest.MonkeyPatch, footprint: str, expected: bool
 ) -> None:
     monkeypatch.setenv('OP_FOOTPRINT', footprint)
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', on_demand)
     assert sequencer_enabled() is expected
 
 
@@ -256,7 +255,6 @@ def test_a_home_footprint_without_arbiter_services_still_claims_its_cards(
     monkeypatch.setenv('OP_FOOTPRINT', 'standard')
     assert not gpu_claim.claims_served()
     monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     assert gpu_claim.claims_served()
 
 
@@ -380,7 +378,6 @@ def world(env, monkeypatch):
     for table in ('gpu_reservations', 'gpu_devices'):
         sql(env, f'DELETE FROM {table}')
     monkeypatch.setenv('OP_FOOTPRINT', 'tiny')
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(sorted(PRELOAD)))
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     triton = FakeTriton({DETECTOR, FACES, OCR})

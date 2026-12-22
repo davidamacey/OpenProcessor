@@ -1,8 +1,7 @@
 """A worker's pool on the Triton server, so an engine call can load and reload a model on demand.
 
-With ``OP_MODEL_ON_DEMAND=true`` (and for the models of the inactive embedding family on any install) the engine
-calls (``src/services/engine_inference.py``) ask Triton to load the models of a plan and, after an idle unload took
-one, to load it again and run the call once more (``src/clients/model_residency.py``). They read the Triton pool from ``AppResources``, which the API fills in its
+The engine calls (``src/services/engine_inference.py``) ask the engine to load the models of a plan and, after an
+idle unload took one, to load it again and run the call once more (``src/clients/model_residency.py``). They read the Triton pool from ``AppResources``, which the API fills in its
 lifespan and the ingest workers fill themselves (``WorkerIngest``). A job that only holds a frame-engine pool
 (the video analysis and the text re-read) has none, so it registers :func:`open_triton_pool` as a client factory
 and wraps its body in ``job_triton_pool(await triton_pool_for_job(ctx))``.
@@ -29,8 +28,7 @@ async def open_triton_pool() -> AsyncModelPool:
 
 
 async def triton_pool_for_job(ctx: JobContext) -> AsyncModelPool:
-    """The job's Triton pool. The models of the embedding family ``OP_CORE_ENCODER`` does not name load on
-    demand on every install (``model_residency.inactive_encoder_models``), and a library may use that
-    family, so a job that calls the engine always has the pool a load needs (two channels, closed with the job)."""
+    """The job's Triton pool. A model outside the start list loads when a call needs it, so a job that calls
+    the engine always has the pool a load needs (two channels, closed with the job)."""
     pool: AsyncModelPool = await ctx.client(TRITON_CLIENT)
     return pool

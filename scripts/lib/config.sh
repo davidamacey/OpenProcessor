@@ -316,9 +316,11 @@ generate_env_file() {
     # workers above already follow it through OP_FOOTPRINT.
     local foot_lines=""
     if [[ -n "${FOOTPRINT_CHOICE:-}" ]]; then
-        foot_lines="$(footprint_env_lines "$FOOTPRINT_CHOICE" "$((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0}))")" || {
-            log_error "unknown footprint '${FOOTPRINT_CHOICE}' (tiny, small or standard)"; return 1
-        }
+        local encoder="${OP_CORE_ENCODER:-$(env_get_key "$env_file" OP_CORE_ENCODER || true)}"
+        foot_lines="$(OP_CORE_ENCODER="$encoder" footprint_env_lines "$FOOTPRINT_CHOICE" \
+            "$((${GPU_VRAM_MB:-0} - ${GPU_VRAM_USED_MB:-0}))")" || {
+                log_error "unknown footprint '${FOOTPRINT_CHOICE}' (tiny, small or standard)"; return 1
+            }
     fi
 
     log_step "Generating .env file..."

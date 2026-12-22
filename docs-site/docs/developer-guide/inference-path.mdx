@@ -109,8 +109,9 @@ promoted model is written under a project prefix into the model repository and l
 - **Router.** `src/clients/model_router.py` picks, per call, the server with the fewest outstanding
   requests in this process among those whose `serving_reports` say the model is ready. The servers come
   from the active **serving profile**; none ready is `NoServerError` and the call fails closed.
-- **Residency.** `src/clients/model_residency.py` loads a model on first use when the frame engine preloads only
-  some (`OP_MODEL_PRELOAD`, `OP_MODEL_ON_DEMAND`); `op.periodic.model_idle_unload` unloads idle ones
+- **Residency.** `src/clients/model_residency.py` loads a model of the repository on first use when the frame
+  engine did not load it at start (`OP_MODEL_PRELOAD`); on a full card `src/services/models/residency.py` unloads
+  the least recently used idle model first, and `op.periodic.model_idle_unload` unloads idle ones
   (`OP_MODEL_IDLE_UNLOAD_S`). A load or unload is a request to the engine's repository API.
 - **Frame engine client.** `src/clients/frame_engine.py`: one request per photo, no pool retry, an
   overload answer retried three times; readiness verdicts cached for 5 s per detector shape.

@@ -15,6 +15,7 @@ import subprocess
 from typing import TYPE_CHECKING
 
 from installer_harness import REPO_ROOT, install
+from test_ownership_and_rerun import env_value
 from test_settings_import_run import _v070_install
 
 
@@ -169,6 +170,52 @@ def test_an_upgrade_of_an_installed_070_env_keeps_every_value_a_person_set(
     assert 'Your settings kept from 0.7.0' in text
     assert (inst / '.env.pre-0.8.0').is_file()
     assert 'MY_OWN_SETTING=hello world' in (inst / '.env.pre-0.8.0').read_text()
+
+
+DETECTOR_KEY = 'OP_INGEST_PRIMARY_DETECTOR_MODEL'
+
+
+def _v070_with_detector(shimmed: Shimmed, model: str) -> Path:
+    """A 0.7.0 install: the primary detector is in ``.env`` (0.7.0 wrote it there) and there is no marker."""
+    inst = _v070_install(shimmed)
+    (inst / '.install' / 'env-rewritten-0.8.0').unlink()
+    managed = inst / '.install' / 'managed.env'
+    managed.write_text(
+        ''.join(
+            line
+            for line in managed.read_text().splitlines(keepends=True)
+            if not line.startswith(f'{DETECTOR_KEY}=')
+        )
+    )
+    env = inst / '.env'
+    env.write_text(env.read_text() + f'{DETECTOR_KEY}={model}\n')
+    return inst
+
+
+def test_an_upgrade_from_070_follows_the_new_default_detector_and_says_so(shimmed: Shimmed) -> None:
+    inst = _v070_with_detector(shimmed, 'yolov11_small_trt_end2end')
+    done = install(shimmed, '--yes')
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert env_value(inst / '.env', DETECTOR_KEY) == 'yolo26_small_trt'
+    assert 'detector    : yolo26_small_trt, the new default' in done.stdout
+
+
+def test_an_upgrade_from_070_keeps_a_detector_a_person_chose(shimmed: Shimmed) -> None:
+    inst = _v070_with_detector(shimmed, 'my_parts_detector')
+    done = install(shimmed, '--yes')
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert env_value(inst / '.env', DETECTOR_KEY) == 'my_parts_detector'
+    assert 'the new default' not in done.stdout
+
+
+def test_a_rerun_keeps_the_old_default_detector_a_person_set_again(shimmed: Shimmed) -> None:
+    assert install(shimmed, '--skip-models').returncode == 0
+    inst = shimmed.root / 'inst'
+    env = inst / '.env'
+    env.write_text(env.read_text() + f'{DETECTOR_KEY}=yolov11_small_trt_end2end\n')
+    done = install(shimmed, '--yes')
+    assert done.returncode == 0, done.stderr[-3000:]
+    assert env_value(env, DETECTOR_KEY) == 'yolov11_small_trt_end2end'
 
 
 # --- the 0.7.0 managed.env: its retired names, renamed computed values, and the one-time marker -------------------

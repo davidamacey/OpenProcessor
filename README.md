@@ -259,7 +259,7 @@ tool. Then, in a source checkout:
 #    curation-detection-worker, curation-auto-label-worker,
 #    curation-assist-loop-worker.
 cat >> .env <<'EOF'
-OP_INGEST_PRIMARY_DETECTOR_MODEL=yolov11_small_trt_end2end
+OP_INGEST_PRIMARY_DETECTOR_MODEL=yolo26_small_trt
 OP_SOURCE_ROOT_HOST=./data/samples
 EOF
 make up && make curation-up
@@ -334,7 +334,7 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/query/duplicates` | GET | Duplicate groups |
 | Models | `/models` | GET | Models in the model repository |
 | | `/models/{model_name}/load`, `/unload` | POST | Runtime load and unload (loading a model that is already loaded unloads it first and waits, so that model answers unavailable for a second or two) |
-| Health | `/ready` | GET | Readiness: the database, the task queue, the frame engine and its required models; `503` names any model not `READY` |
+| Health | `/ready` | GET | Readiness: the database, the task queue, the frame engine and its required models; `503` names any required model that is missing, failed to load or still loading at start |
 
 Persons, model upload and export, and the remaining query routes are in
 [Core routes](docs-site/docs/api-reference/core.mdx). With

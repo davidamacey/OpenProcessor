@@ -57,6 +57,8 @@ RETIRED_REMOVED_ENV=(
     "OP_API_PREFIX|the curation routes are always under /curation"
     "PUBLIC_API_PREFIX|the curation routes are always under /curation"
     "OP_API_TAG|the OpenAPI tag of the curation routes is always Curation"
+    "OP_MODEL_ON_DEMAND|every model the start list leaves out loads on first use; delete the line"
+    "OP_TRITON_ON_DEMAND|every model the start list leaves out loads on first use; delete the line"
     "OP_DB_SSLROOTCERT|the Rust database client and job runner are not part of this release; Celery runs every job"
     "OP_JOB_DRAIN_S|the Rust database client and job runner are not part of this release; Celery runs every job"
     "OP_JOB_MAX_RUNNING|the Rust database client and job runner are not part of this release; Celery runs every job"
@@ -77,7 +79,6 @@ RETIRED_FIXED_ENV=(
 # the new variable for any that is left.
 RETIRED_RENAMED_ENV=(
     "OP_TRITON_PRELOAD|OP_MODEL_PRELOAD"
-    "OP_TRITON_ON_DEMAND|OP_MODEL_ON_DEMAND"
     "OP_TRITON_IDLE_UNLOAD_S|OP_MODEL_IDLE_UNLOAD_S"
     "OP_TRITON_MODEL_REPO|OP_MODEL_REPO"
     "OP_HOME_TRITON_MEM_RESERVATION|OP_HOME_ENGINE_MEM_RESERVATION"
@@ -127,6 +128,8 @@ RETIRED_STRIPPED_ENV=(
     GPU_ID
     OP_EMBEDDING_DIM
     OP_ENCODER_EMBEDDING_DIM
+    OP_MODEL_ON_DEMAND
+    OP_TRITON_ON_DEMAND
     OP_DB_SSLROOTCERT
     OP_JOB_DRAIN_S
     OP_JOB_MAX_RUNNING

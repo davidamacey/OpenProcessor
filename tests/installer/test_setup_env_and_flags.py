@@ -312,7 +312,7 @@ def test_no_faces_writes_the_switch_and_drops_the_face_models(shimmed: Shimmed) 
     env = env_file(shimmed)
     assert env['OP_FACES_ENABLED'] == 'false'
     required = env['OP_REQUIRED_MODELS'].split(',')
-    assert 'yolov11_small_trt_end2end' in required
+    assert 'yolo26_small_trt' in required
     assert not FACE_MODELS & set(required)
 
 

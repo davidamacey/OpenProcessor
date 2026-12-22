@@ -1,9 +1,10 @@
 #!/bin/bash
 # =============================================================================
 # model_groups.sh - the model install groups: which tiers run them, which
-# models they install, which files prove they ran, which models /health requires
+# models they install, which files prove they ran, which models /health requires,
+# and which models the engine loads at start (model_start_list)
 # =============================================================================
-# Sourced by model_setup.sh. Tables only; no side effects.
+# Sourced by model_setup.sh and compose_files.sh. Tables only; no side effects.
 
 [[ -n "${_MODEL_GROUPS_SH_LOADED:-}" ]] && return 0
 _MODEL_GROUPS_SH_LOADED=1
@@ -15,6 +16,8 @@ _MODEL_GROUPS_SH_DIR="${BASH_SOURCE[0]}"
 [[ "$_MODEL_GROUPS_SH_DIR" == */* ]] && _MODEL_GROUPS_SH_DIR="${_MODEL_GROUPS_SH_DIR%/*}" || _MODEL_GROUPS_SH_DIR=.
 # shellcheck source=bind_dirs.sh
 source "${_MODEL_GROUPS_SH_DIR}/bind_dirs.sh"
+# shellcheck source=footprint.sh
+source "${_MODEL_GROUPS_SH_DIR}/footprint.sh"
 
 # plate_detector is in the default list, but its model is the project's own and is not published: the
 # group converts a detector the user supplies (export/model_sources.py) and is reported unavailable without one.
@@ -50,6 +53,28 @@ model_setup_core_encoder() {
             echo "OP_CORE_ENCODER=${v}: not one of pe, mobileclip" >&2; return 2
             ;;
     esac
+}
+
+# model_start_list ENCODER FACES FREE_MIB -> OP_MODEL_PRELOAD (comma list): the models the engine loads at start.
+# On a card with SMALL_MIN_FREE_MIB free the library ingest set (detector, faces and expressions unless FACES is
+# false, the OCR pair, the image encoder and text tower of ENCODER), so one photo is processed in one pass; on a
+# smaller card the text tower alone, so a search by words answers at once. Every other model loads on first use.
+# Python twin: src/domain/model_sets.py start_list.
+model_start_list() {
+    local encoder="${1:-pe}" free="$3" tower image names="yolo26_small_trt" faces_rc=0
+    [[ "$free" =~ ^[0-9]+$ ]] || return 1
+    OP_CORE_ENCODER="$encoder" model_setup_core_encoder > /dev/null || return 2
+    tower="$(OP_CORE_ENCODER="$encoder" footprint_text_tower)" || return 1
+    if ((free < SMALL_MIN_FREE_MIB)); then
+        echo "$tower"
+        return 0
+    fi
+    image="${tower%_text_encoder}_image_encoder"
+    OP_FACES_ENABLED="$2" model_setup_faces_enabled || faces_rc=$?
+    ((faces_rc == 2)) && return 2
+    ((faces_rc == 0)) && names+=" $(model_setup_group_models faces)"
+    names+=" $(model_setup_group_models ocr) $image $tower"
+    echo "${names// /,}"
 }
 
 # model_setup_engines_enabled -> 0 the TensorRT engines are built, 1 they are not (every family is on the rust
@@ -110,11 +135,10 @@ model_setup_groups_for_tiers() {
 # groups installed (plan 09 section 4.3), from the frame engine's own list of what its settings need.
 
 # model_setup_group_models NAME -> the repository models the group installs (and so the models OP_REQUIRED_MODELS
-# names: each one is in docker-compose.yml's OP_MODEL_PRELOAD default, or a restart of the engine would leave it
-# unloaded; the CLI leaves the family OP_CORE_ENCODER does not name out of that default, and its models load on
-# demand). The faces group installs the uint8 pair, which the frame engine runs (the FP32 pair has no caller), and the
+# names: the
+# ones outside the start list (model_start_list) load on first use). The faces group installs the uint8 pair, which the frame engine runs (the FP32 pair has no caller), and the
 # two models of the face landmarker (facemesh_v2 and blendshape_v2, the expression scores of the photo engine, served
-# on its own executor); a feature that degrades, they are preloaded but do not gate readiness.
+# on its own executor); a feature that degrades, they are in the start list but do not gate readiness.
 model_setup_group_models() {
     case "$1" in
         yolo) echo "yolov11_small_trt_end2end yolo26_small_trt" ;;
@@ -137,18 +161,12 @@ model_setup_all_models() {
     for g in $groups; do model_setup_group_models "$g"; done
 }
 
-# model_setup_service_loaded_models -> models a frame-engine service loads itself when it starts, so
-# they are installed but neither preloaded nor required: the video service's object detector
-# (engine/crates/frame_engine/src/video/wiring.rs, load_models).
-model_setup_service_loaded_models() {
-    echo "yolo26_small_trt"
-}
-
 # model_setup_opt_in_models -> models an install puts in the repository but never preloads: the engine loads them on
-# first use whatever OP_MODEL_ON_DEMAND says (src/clients/model_residency.py opt_in_models), so they are neither in
-# OP_MODEL_PRELOAD nor required: the pose model of the photo engine's `pose` branch (OP_POSE_MODEL).
+# first use (src/clients/model_residency.py), so they are neither in
+# OP_MODEL_PRELOAD nor required: the pose model of the photo engine's `pose` branch (OP_POSE_MODEL), and the
+# detector that was the default before yolo26_small_trt, loaded when an ingest profile or a call names it.
 model_setup_opt_in_models() {
-    echo "yolo26_small_pose"
+    echo "yolo26_small_pose yolov11_small_trt_end2end"
 }
 
 # model_setup_soft_models -> models an install preloads that never gate readiness: the face landmarker's two (a
@@ -160,18 +178,17 @@ model_setup_soft_models() {
 # model_setup_required_models "core curation ..." -> comma list for OP_REQUIRED_MODELS, the
 # models the API's /health waits on. OCR, the plate detector and the plate reader are installed on every profile
 # but do not gate readiness (a feature that degrades or reports itself unavailable never turns /ready red; without
-# the reader PP-OCR reads alone), the PE text tower stays optional, and the service-loaded models are the
-# service's own readiness, and the opt-in models (never preloaded, loaded on first use) are not required.
+# the reader PP-OCR reads alone), the PE text tower stays optional, and the opt-in models (never preloaded, loaded
+# on first use) are not required.
 model_setup_required_models() {
-    local g m out=() groups self_loaded opt_in soft
+    local g m out=() groups opt_in soft
     groups="$(model_setup_groups_for_tiers "$1")" || return 2
-    self_loaded=" $(model_setup_service_loaded_models) "
     opt_in=" $(model_setup_opt_in_models) "
     soft=" $(model_setup_soft_models) "
     for g in $groups; do
         [[ "$g" == ocr || "$g" == plate_detector || "$g" == plate_reader ]] && continue
         for m in $(model_setup_group_models "$g"); do
-            [[ "$m" == pe_text_encoder || "$self_loaded" == *" $m "* || "$opt_in" == *" $m "* || "$soft" == *" $m "* ]] || out+=("$m")
+            [[ "$m" == pe_text_encoder || "$opt_in" == *" $m "* || "$soft" == *" $m "* ]] || out+=("$m")
         done
     done
     (

@@ -59,7 +59,6 @@ async def _held(*_args: Any) -> AsyncIterator[bool]:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     monkeypatch.setattr(model_idle_unload, '_Triton', FakeTriton)
@@ -82,10 +81,6 @@ def _profiles(monkeypatch: pytest.MonkeyPatch, **by_project: str) -> None:
         }
 
     monkeypatch.setattr(model_idle_unload, 'active_region_profiles', active)
-
-
-def test_the_plate_detector_and_the_line_reader_are_on_the_allow_list() -> None:
-    assert {PLATES, 'plate_reader'} <= rules.BASE_MODELS
 
 
 @pytest.mark.asyncio

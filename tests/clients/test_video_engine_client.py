@@ -196,6 +196,14 @@ async def test_load_model_names_the_model_and_says_whether_the_engine_loaded_it(
     assert script.load_requests == ['yolo11_extra']
 
 
+def test_a_model_not_loaded_refusal_names_the_model() -> None:
+    assert (
+        client.VideoEngineModelNotLoadedError('model_not_loaded: yolo11_extra').model
+        == 'yolo11_extra'
+    )
+    assert client.VideoEngineModelNotLoadedError('model_not_loaded').model is None
+
+
 @pytest.mark.parametrize(
     ('code', 'detail', 'expected', 'transient'),
     [

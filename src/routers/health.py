@@ -41,8 +41,8 @@ from src.services.models.model_readiness import (
     models_not_ready,
     ocr_input_problem,
     on_demand_model_names,
+    outside_start_list,
     required_model_names,
-    unloaded_ok_model_names,
 )
 from src.tasks.runtime.gpu_app import visible_devices
 from src.utils.maintenance_state import read_state
@@ -151,8 +151,6 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     as not ready (fail closed).
     """
     required = required_model_names()
-    on_demand = on_demand_model_names(required)
-    unloaded_ok = unloaded_ok_model_names(required)
     try:
         index = await asyncio.wait_for(
             ModelControlService().get_repository_index(),
@@ -164,14 +162,15 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
     except UpstreamError as exc:
         reason = f'repository index unreachable: {exc.reason}'
         return False, reason, [{'name': n, 'state': 'UNKNOWN', 'reason': reason} for n in required]
-    bad = models_not_ready(index, required, on_demand, unloaded_ok)
+    on_demand = on_demand_model_names(index, required)
+    bad = models_not_ready(index, required, on_demand)
     if bad:
         names = ', '.join(f'{b["name"]} ({b["state"]})' for b in bad)
         return False, f'required models not READY: {names}', bad
-    # An on-demand model may be unloaded, and an unloaded model has no configuration to read;
-    # it is checked when it is loaded and used.
+    # An unloaded model has no configuration to read; it is checked while it is loaded.
     ready = {str(e.get('name', '')) for e in index if e.get('state') == 'READY'}
-    required = [n for n in required if n not in on_demand and (n not in unloaded_ok or n in ready)]
+    unloaded = [n for n in required if n not in ready]
+    required = [n for n in required if n in ready]
     settings = get_settings().models
     if settings.PE_CROP_MODEL in required:
         # The engine's built size is what the API letterboxes crops to: a mismatch would send
@@ -197,9 +196,8 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
         name, problem = ocr
         return False, problem, [{'name': name, 'state': 'MISCONFIGURED', 'reason': problem}]
     detail = f'{len(required)} required models READY'
-    loadable = list(dict.fromkeys([*on_demand, *(n for n in unloaded_ok if n not in ready)]))
-    if loadable:
-        detail += f', loadable on demand: {", ".join(loadable)}'
+    if unloaded:
+        detail += f', loadable on demand: {", ".join(unloaded)}'
     return True, detail, []
 
 
@@ -305,11 +303,7 @@ async def readiness_payload() -> tuple[int, dict[str, Any]]:
             'detail': models_detail,
             'not_ready': not_ready,
             'required': len(required),
-            'loadable': list(
-                dict.fromkeys(
-                    [*on_demand_model_names(required), *unloaded_ok_model_names(required)]
-                )
-            ),
+            'loadable': outside_start_list(required),
         }
         all_ok = all_ok and models_ok
     services['faces'] = await _faces_entry()

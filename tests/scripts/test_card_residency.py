@@ -51,24 +51,19 @@ def _exported(text: str) -> dict[str, str]:
     }
 
 
-def test_a_12_gb_card_gets_the_small_footprints_preload_and_on_demand(tmp_path: Path) -> None:
+def test_an_8_gb_card_starts_with_its_footprints_preload(tmp_path: Path) -> None:
+    done = _residency(tmp_path, 8192, 82)
+    assert done.returncode == 0, done.stderr
+    want = _footprint_lines('small', 8192 - 82)
+    assert want['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
+    assert _exported(done.stdout) == {'OP_MODEL_PRELOAD': want['OP_MODEL_PRELOAD']}
+
+
+def test_a_12_gb_card_keeps_the_overlays_list(tmp_path: Path) -> None:
     done = _residency(tmp_path, 12288, 82)
     assert done.returncode == 0, done.stderr
-    want = _footprint_lines('small', 12288 - 82)
-    assert _exported(done.stdout) == {
-        'OP_MODEL_PRELOAD': want['OP_MODEL_PRELOAD'],
-        'OP_MODEL_ON_DEMAND': want['OP_MODEL_ON_DEMAND'],
-    }
-    assert 'paddleocr_det_trt_uint8' not in want['OP_MODEL_PRELOAD']
-    assert want['OP_MODEL_ON_DEMAND'] == 'true'
-
-
-def test_the_free_memory_reaches_the_footprint_lines_in_mib(tmp_path: Path) -> None:
-    """13,012 MiB free on the small footprint preloads OCR; a figure handed over in the wrong unit would not."""
-    done = _residency(tmp_path, 13312, 300)
-    assert done.returncode == 0, done.stderr
+    assert done.stdout == ''
     assert 'footprint small' in done.stderr
-    assert 'paddleocr_det_trt_uint8' in _exported(done.stdout)['OP_MODEL_PRELOAD']
 
 
 def test_a_48_gb_card_is_standard_and_keeps_the_overlays_list(tmp_path: Path) -> None:

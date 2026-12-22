@@ -15,12 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from tritonclient.grpc import InferInput, InferRequestedOutput
+from tritonclient.utils import InferenceServerException
 
 from src.clients.model_client_manager import ModelClientManager
 from src.clients.model_deadline import infer_with_deadline
-from src.clients.model_residency import ensure_loaded_sync
+from src.clients.model_residency import call_reloading_sync
 from src.config.settings import TritonModelConfig
-from src.utils.retry import retry_sync
+from src.utils.retry import RetryExhaustedError, retry_sync
 
 
 if TYPE_CHECKING:
@@ -57,16 +58,21 @@ class ModelClient:
 
     def _infer_with_retry(self, model_name: str, inputs: list, outputs: list) -> Any:
         """Execute Triton inference with automatic retry on transient failures."""
-        ensure_loaded_sync(self.client, model_name, make_room=self.make_room)
-        return retry_sync(
-            infer_with_deadline,
+        return call_reloading_sync(
             self.client,
             model_name,
-            inputs,
-            outputs,
-            max_retries=self.max_retries,
-            base_delay=self.retry_base_delay,
-            max_delay=self.retry_max_delay,
+            lambda: retry_sync(
+                infer_with_deadline,
+                self.client,
+                model_name,
+                inputs,
+                outputs,
+                max_retries=self.max_retries,
+                base_delay=self.retry_base_delay,
+                max_delay=self.retry_max_delay,
+            ),
+            errors=(InferenceServerException, RetryExhaustedError),
+            make_room=self.make_room,
         )
 
     def encode_text(self, tokens: np.ndarray) -> np.ndarray:

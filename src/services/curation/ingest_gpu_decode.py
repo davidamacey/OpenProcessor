@@ -437,9 +437,10 @@ async def engine_ready(service: CurationIngestService) -> bool:
         _READY.pop(key, None)
         return False
     try:
-        for model in (*(model for model, _size, _fill in key), *service.recipe.models):
-            if not await service.triton_pool.is_model_ready(model):
-                await service.triton_pool.load_model(model)
+        wanted = [*(model for model, _size, _fill in key), *service.recipe.models]
+        missing = [m for m in wanted if not await service.triton_pool.is_model_ready(m)]
+        if missing:
+            await service.load_models(missing, keep=wanted)
     except _PROBE_ERRORS as exc:
         logger.warning('ingest_engine_unavailable', error=str(exc))
         _READY.pop(key, None)

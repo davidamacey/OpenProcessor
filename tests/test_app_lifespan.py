@@ -92,7 +92,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     class FakeEncoder:
         text_model = 'fake'
 
-        def __init__(self, triton_pool: Any) -> None:
+        def __init__(self, triton_pool: Any, **_kwargs: Any) -> None:
             w.events.append('pe_encoder_created')
             self.triton_pool = triton_pool
 

@@ -502,14 +502,12 @@ def test_gpu_subtract_own_removes_the_installs_own_vram() -> None:
 def test_fresh_install_sets_a_working_primary_ingest_detector(shimmed: Shimmed) -> None:
     assert install(shimmed, '--no-start').returncode == 0
     inst = shimmed.root / 'inst'
-    assert (
-        env_value(inst / '.env', 'OP_INGEST_PRIMARY_DETECTOR_MODEL') == 'yolov11_small_trt_end2end'
-    )
+    assert env_value(inst / '.env', 'OP_INGEST_PRIMARY_DETECTOR_MODEL') == 'yolo26_small_trt'
 
 
 # The frame engine runs the uint8 face builds; the FP32 pair loads on demand and is not required.
 CORE_REQUIRED_MODELS = (
-    'yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,'
+    'yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,'
     'pe_image_encoder,pe_crop_encoder'
 )
 

@@ -32,22 +32,17 @@ def test_the_engine_has_no_container_name() -> None:
     assert 'container_name' not in render({})['frame-engine']
 
 
-def test_the_default_list_is_the_full_set_the_api_can_call() -> None:
+def test_the_default_list_is_the_library_ingest_set() -> None:
     assert default_model_preload() == [
-        'yolov11_small_trt_end2end',
+        'yolo26_small_trt',
         'scrfd_10g_bnkps_uint8',
         'arcface_w600k_r50_uint8',
         'facemesh_v2',
         'blendshape_v2',
-        'mobileclip2_s2_image_encoder',
-        'mobileclip2_s2_text_encoder',
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
         'pe_image_encoder',
-        'pe_crop_encoder',
         'pe_text_encoder',
-        'plate_detector',
-        'plate_reader',
     ]
 
 
@@ -65,6 +60,5 @@ def test_op_model_preload_reaches_the_engine_as_its_preload() -> None:
 
 def test_an_empty_op_model_preload_loads_nothing_at_start() -> None:
     env = render({'OP_MODEL_PRELOAD': ''})['frame-engine']['environment']
-    # compose treats an empty value as unset and applies the default; the setting is a list, so a
-    # deployment that wants no preload leaves the default and turns on-demand loading on instead.
+    # compose treats an empty value as unset and applies the default
     assert env['OP_FRAME_ENGINE_PRELOAD'] == ','.join(default_model_preload())

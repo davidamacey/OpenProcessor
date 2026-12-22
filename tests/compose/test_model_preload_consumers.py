@@ -16,7 +16,9 @@ from typing import Any
 
 import pytest
 
-from compose._helpers import _load_yaml, _services, overlay, render
+from compose._helpers import _load_yaml, _services, default_model_preload, overlay, render
+from src.clients import model_residency
+from src.config.settings import TritonModelConfig
 
 
 PASS_THROUGH = 'OP_MODEL_PRELOAD=${OP_MODEL_PRELOAD:-}'
@@ -66,3 +68,16 @@ def test_the_value_of_the_shell_reaches_the_api_and_the_engine_alike() -> None:
     services = render({'OP_MODEL_PRELOAD': 'pe_text_encoder'})
     assert services['api-py']['environment']['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
     assert services['frame-engine']['environment']['OP_FRAME_ENGINE_PRELOAD'] == 'pe_text_encoder'
+
+
+@pytest.mark.parametrize(
+    ('encoder', 'faces'), [('mobileclip', 'true'), ('pe', 'false'), ('pe', 'true')]
+)
+def test_with_no_start_list_written_the_app_names_what_the_compose_engine_loads(
+    monkeypatch: pytest.MonkeyPatch, encoder: str, faces: str
+) -> None:
+    monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder, raising=False)
+    monkeypatch.setenv('OP_FACES_ENABLED', faces)
+
+    assert model_residency.preloaded_models() == frozenset(default_model_preload())

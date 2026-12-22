@@ -238,7 +238,8 @@ def test_skip_preload_leaves_the_step_out(env: dict[str, str], tmp_path: Path) -
 def test_a_failing_step_is_recorded_and_fails_the_run_but_the_others_still_run(
     env: dict[str, str], tmp_path: Path
 ) -> None:
-    env['SHIM_FAIL'] = 'yolo26_small_trt'
+    # the weights call of one model: its name alone is also in the preload list every engine container is given
+    env['SHIM_FAIL'] = '/app/models yolo26_small_trt'
     done = run(env, tmp_path)
     assert done.returncode == 1
     rep = report(tmp_path)

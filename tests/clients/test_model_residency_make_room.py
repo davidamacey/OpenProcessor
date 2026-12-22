@@ -21,7 +21,7 @@ from src.clients import model_residency
 from src.clients.engine_control import EngineControl, EngineControlError, SyncEngineControl
 from src.clients.model_client import ModelClient
 from src.clients.model_client_manager import ModelClientManager
-from src.services.models import idle_unload as rules
+from src.services.models import idle_unload as rules, residency
 
 
 if TYPE_CHECKING:
@@ -46,8 +46,8 @@ def _calls(engine: Running, call: str) -> list[str]:
 
 
 async def _evict(wanted: str, keep: Collection[str]) -> list[str]:
-    """The policy as a caller injects it, over every base model."""
-    return await rules.make_room(EngineControl(), wanted, keep, rules.BASE_MODELS, now=time.time())
+    """The policy as every caller injects it, over every model that loads on demand."""
+    return await residency.make_room(wanted, keep)
 
 
 def _evictions(model: str) -> float:
@@ -161,11 +161,12 @@ async def test_a_model_loaded_under_30_s_ago_is_never_unloaded(engine: Running) 
 
 @pytest.mark.asyncio
 async def test_a_model_outside_the_candidates_is_never_unloaded(engine: Running) -> None:
-    _resident(engine, a_promoted_project_model=1000.0)
-    engine.engine.capacity = 1
-    with pytest.raises(EngineControlError, match='still short'):
-        await model_residency.ensure_loaded(YOLO, make_room=_evict)
-    assert _calls(engine, 'unload') == []
+    _resident(engine, **{'a_promoted_project_model': 1000.0, OCR_DET: 500.0})
+
+    freed = await rules.make_room(EngineControl(), YOLO, (), [OCR_DET], now=time.time())
+
+    assert freed == [OCR_DET]  # the older one is not a candidate
+    assert _calls(engine, 'unload') == [OCR_DET]
 
 
 @pytest.mark.asyncio
@@ -303,11 +304,7 @@ def test_the_sync_path_makes_room_the_same_way(engine: Running) -> None:
     engine.engine.capacity = 2
     client = ModelClientManager.get_sync_client(engine.url)
 
-    def evict(wanted: str, keep: Collection[str]) -> list[str]:
-        control = SyncEngineControl(client)
-        return asyncio.run(
-            rules.make_room(control, wanted, keep, rules.BASE_MODELS, now=time.time())
-        )
+    evict = residency.make_room_sync(engine.url)
 
     model_residency.ensure_loaded_sync(client, YOLO, make_room=evict)
 

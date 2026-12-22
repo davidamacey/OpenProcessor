@@ -56,7 +56,7 @@ def test_the_default_preload_names_both_and_faces_off_derives_a_list_without_the
         .split(',')
     )
     assert not set(MODELS) & set(derived)
-    assert 'yolov11_small_trt_end2end' in derived
+    assert 'yolo26_small_trt' in derived
 
 
 def test_neither_gates_readiness(bash) -> None:

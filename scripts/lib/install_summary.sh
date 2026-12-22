@@ -18,6 +18,10 @@ print_summary() {
     echo "  project     : ${OP_PROJECT}"
     echo "  tiers       : ${SELECTED_TIERS}"
     echo "  GPU plan    : ${GPU_PLAN_SUMMARY:-none}"
+    if ((${DETECTOR_SWITCHED:-0})); then
+        echo "  detector    : yolo26_small_trt, the new default (yolov11_small_trt_end2end stays installed; set"
+        echo "                OP_INGEST_PRIMARY_DETECTOR_MODEL to it in .env to keep using it)"
+    fi
     echo "  health      : ${HEALTH_RESULT}"
     # A line in .env is a person's: the installer keeps its own computed list in .install/managed.env.
     local own_list
