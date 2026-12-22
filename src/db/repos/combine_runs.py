@@ -7,15 +7,18 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, bindparam, exists, func, literal_column, or_, select
 
 from src.db.models.datasets import CombineRun, CombineSource
+from src.db.models.jobs import Job
+from src.domain import job_states
 
 
 if TYPE_CHECKING:
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.orm import Session
 
 
 async def class_mapping(session: AsyncSession, job_id: uuid.UUID) -> Any:
@@ -42,3 +45,26 @@ async def source_slugs(session: AsyncSession, job_id: uuid.UUID) -> list[str]:
             )
         ).scalars()
     )
+
+
+def has_live_build_job(session: Session, target_project_id: uuid.UUID) -> bool:
+    """Whether a job that can still settle the ``building`` target is live: a combine into it, or
+    the part of a send that claimed it (a later part only waits). The live statuses are named as
+    literals, the predicates of ``ix_jobs_active`` and ``ix_jobs_interrupted``; the run is read by
+    its key ``job_id``. Deployment scope: a send's job is the library's, its run the target's."""
+    live = or_(
+        Job.status.in_(
+            bindparam('active', sorted(job_states.ACTIVE), expanding=True, literal_execute=True)
+        ),
+        and_(Job.status == literal_column(f"'{job_states.INTERRUPTED}'"), Job.auto_resume),
+    )
+    waits = func.coalesce(Job.params[('send', 'existing_target')].astext, 'false') == 'true'
+    found = select(
+        exists().where(
+            CombineRun.job_id == Job.id,
+            CombineRun.target_project_id == target_project_id,
+            live,
+            ~waits,
+        )
+    )
+    return bool(session.execute(found).scalar_one())
