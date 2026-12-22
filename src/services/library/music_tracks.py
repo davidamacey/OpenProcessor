@@ -32,6 +32,7 @@ from src.schemas.curation.library_create import MusicTrack, MusicTracks
 from src.services.jobs.service import start_job
 from src.services.library.render import music
 from src.services.rejections import rejection
+from src.services.system_capabilities import slideshow_render_status
 
 
 if TYPE_CHECKING:
@@ -84,8 +85,15 @@ def _wire(
             'bpm': bpm,
             'analysed': analysed,
             'mood': row.mood,
+            'analysis_off': None if analysed else _analysis_off(),
         }
     )
+
+
+def _analysis_off() -> str | None:
+    """Why no worker analyses a track here (the worker is the slideshow renderer); ``None`` when one does."""
+    renderer = slideshow_render_status()
+    return None if renderer.available else renderer.words
 
 
 def _store() -> RootedStore:
@@ -105,7 +113,10 @@ def _track_uuid(track_id: str) -> uuid.UUID:
 
 
 async def _analyse(session: AsyncSession, project: uuid.UUID, track_id: uuid.UUID) -> None:
-    """Queue the analysis of a track; one already queued or running is left to finish."""
+    """Queue the analysis of a track; one already queued or running is left to finish. Nothing is queued
+    where no worker would run it."""
+    if _analysis_off():
+        return
     try:
         await start_job(
             session, ANALYSE_KIND, project, params={'track_id': str(track_id)}, requested_by='api'
@@ -196,7 +207,8 @@ async def upload(
     filename: str | None,
     stream: AsyncIterator[bytes],
 ) -> MusicTrack:
-    """``POST {L}/music``: store the file, insert the row and queue its analysis in one transaction.
+    """``POST {L}/music``: store the file, insert the row and queue its analysis in one transaction (no
+    analysis where slideshow videos are off: the served track says why).
 
     Raises:
         RequestRejectedError: 422 for a licence, an attribution or a file type the library refuses or
@@ -221,7 +233,7 @@ async def upload(
         duration_s=0.0,
     )
 
-    async def insert(rows: AsyncSession, _job: JobRow) -> None:
+    async def insert(rows: AsyncSession, _job: JobRow | None = None) -> None:
         if not await tracks.add_if_room(rows, project, row):
             raise rejection(
                 409, 'music_library_full', f'a library holds at most {MAX_TRACKS} music tracks'
@@ -237,14 +249,18 @@ async def upload(
         if size == 0:
             raise rejection(422, 'validation_failed', 'the music file is empty')
         await asyncio.to_thread(store.commit, part, final)
-        await start_job(
-            session,
-            ANALYSE_KIND,
-            project,
-            params={'track_id': str(track_id)},
-            requested_by='api',
-            with_rows=insert,
-        )
+        if _analysis_off():
+            async with project_tx(session, project):
+                await insert(session)
+        else:
+            await start_job(
+                session,
+                ANALYSE_KIND,
+                project,
+                params={'track_id': str(track_id)},
+                requested_by='api',
+                with_rows=insert,
+            )
     except BaseException:
         await asyncio.to_thread(store.delete_prefix, part)
         await asyncio.to_thread(store.delete_prefix, final)
@@ -280,7 +296,8 @@ async def file_of(session: AsyncSession, project: uuid.UUID, track_id: str) -> t
     """``GET {L}/music/{track_id}/audio``: the local path of a track's file and its media type.
 
     A starter track whose file is not fetched yet (its analysis job fetches it) queues that job and is
-    answered 409 ``playable_not_ready``; the player asks again later.
+    answered 409 ``playable_not_ready``; the player asks again later. Where slideshow videos are off
+    nothing would fetch it: 409 ``feature_off``.
 
     Raises:
         RequestRejectedError: 404 for a track the library does not hold or whose file is not in the
@@ -295,6 +312,8 @@ async def file_of(session: AsyncSession, project: uuid.UUID, track_id: str) -> t
     path = _store().local_path_for(found.storage_key)
     if not await asyncio.to_thread(path.is_file):
         if music.starter_for_key(found.storage_key) is not None:
+            if why := _analysis_off():
+                raise rejection(409, 'feature_off', why)
             await ensure_starter(session, project, analyse=True)
             raise rejection(
                 409, 'playable_not_ready', 'the starter track is being fetched; try again soon'
