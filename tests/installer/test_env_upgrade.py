@@ -28,6 +28,7 @@ V070_ENV = """\
 COMPOSE_PROJECT_NAME=openprocessor
 OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder
 OP_TRITON_ON_DEMAND=true
+OP_MODEL_ON_DEMAND=false
 OP_TRITON_IDLE_UNLOAD_S=300
 OP_TRITON_MODEL_REPO=/models
 OP_TRITON_IMAGE=registry.example/triton:custom
@@ -65,7 +66,6 @@ OP_PE_TEXT_TRITON_MODEL=pe_text_v2
 
 RENAMED = {
     'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
-    'OP_TRITON_ON_DEMAND': 'OP_MODEL_ON_DEMAND',
     'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
     'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
     'OP_HOME_TRITON_MEM_RESERVATION': 'OP_HOME_ENGINE_MEM_RESERVATION',
@@ -76,6 +76,8 @@ RENAMED = {
     'OP_PE_TEXT_TRITON_MODEL': 'PE_TEXT_MODEL',
 }
 STRIPPED = (
+    'OP_TRITON_ON_DEMAND',
+    'OP_MODEL_ON_DEMAND',
     'OP_TRITON_IMAGE',
     'OP_TRITON_HTTP_URL',
     'TRITON_HTTP_PORT',
@@ -242,7 +244,8 @@ def test_the_installer_rerun_upgrades_a_v070_env_and_starts_clean(shimmed: Shimm
     assert done.returncode == 0, done.stderr
     keys = _keys(env)
     assert 'OP_TRITON_PRELOAD' not in keys
-    assert keys['OP_MODEL_ON_DEMAND'] == 'true'
+    assert 'OP_MODEL_ON_DEMAND' not in keys
+    assert 'OP_TRITON_ON_DEMAND' not in keys
     assert 'SEGMENTER_INSTANCES' not in keys
     assert (shimmed.root / 'inst' / '.env.pre-0.8.0').is_file()
 

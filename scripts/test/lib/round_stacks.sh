@@ -50,7 +50,7 @@ _stack_up() {
     local name=$1 base=$2 overlays=$3 services=${4:-} after=${5:-}
     local residency=''
     # A stack on a card runs the residency a fresh install picks for that card (card_residency.sh: the installer's
-    # footprint rule gives OP_MODEL_PRELOAD and OP_MODEL_ON_DEMAND; on the 12 GB GPU 1 the `small` footprint, #510).
+    # footprint rule gives OP_MODEL_PRELOAD; on the 12 GB GPU 1 the `small` footprint, #510).
     # An assignment, not `eval "$(...)"`, so that a failure to read them fails the step under `set -e`.
     [[ $overlays == *compose.real-engine.yml* ]] \
         && residency="residency=\$(scripts/test/lib/card_residency.sh $_GPU_STACK_CARD); eval \"\$residency\"; "

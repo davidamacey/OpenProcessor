@@ -4,9 +4,8 @@
 #
 # The same rule as the installer (setup-openprocessor.sh resolve_footprint and footprint_env_lines): the free VRAM of
 # the engine's card is memory.total - memory.used from nvidia-smi, `footprint_auto` picks the footprint from it and
-# the host's memory, and the footprint's lines give OP_MODEL_PRELOAD (the models the engine loads at start) and
-# OP_MODEL_ON_DEMAND (the others load when a client calls them). A `standard` card prints nothing: the overlay's
-# default list stands. On the 12 GB RTX 3080 Ti that is the `small` footprint and its short preload, which is what
+# the host's memory, and the footprint's lines give OP_MODEL_PRELOAD (the models the engine loads at start; the
+# others load when a client calls them). A `standard` card prints nothing: the overlay's default list stands. On the 12 GB RTX 3080 Ti that is the `small` footprint and its short preload, which is what
 # a 12 GB install runs (issue #510), never a hand-picked list.
 #
 # OP_NVIDIA_SMI names the nvidia-smi to run (tests); OP_HOST_MEM_MB overrides the host's memory (host_sizing.sh).
@@ -35,6 +34,6 @@ footprint="$(footprint_auto "$ram" "$free")" || {
 echo "# footprint ${footprint}: GPU $1 has ${free} MiB free" >&2
 footprint_env_lines "$footprint" "$((free / 1024))" | while IFS='=' read -r key value; do
     case "$key" in
-        OP_MODEL_PRELOAD | OP_MODEL_ON_DEMAND) printf 'export %s=%q\n' "$key" "$value" ;;
+        OP_MODEL_PRELOAD) printf 'export %s=%q\n' "$key" "$value" ;;
     esac
 done

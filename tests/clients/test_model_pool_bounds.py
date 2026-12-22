@@ -12,6 +12,13 @@ import pytest
 from src.clients import model_residency
 from src.clients.model_pool import AsyncModelPool
 from src.utils.retry import RetryExhaustedError
+from tests._engine_fake import HoldsEveryModel
+
+
+@pytest.fixture(autouse=True)
+def _engine_holds_every_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake channels serve no model control: every model they are asked for is resident."""
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
 
 
 class _Channel:

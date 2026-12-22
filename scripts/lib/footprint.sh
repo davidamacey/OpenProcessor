@@ -24,7 +24,7 @@
 #   the engine reservation, which `standard` leaves to the compose default.
 #   OP_PG_*, OP_VALKEY_*            PostgreSQL and Valkey memory; `standard` equals the compose defaults
 #   OP_DB_API_CONNECTIONS_TOTAL     database connections shared by every API process
-#   OP_MODEL_ON_DEMAND, OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
+#   OP_MODEL_IDLE_UNLOAD_S, OP_STAGED_INGEST
 #   OP_DEFAULT_TIERS                the tiers a fresh install of this footprint starts with
 #   MIN_RAM_MIB                     RAM for Docker below which the install is refused (and `auto` steps up)
 #   MIN_FREE_VRAM_MIB               free VRAM of the engine's card below which the install is refused
@@ -68,7 +68,6 @@ _footprint_row() {
         OP_VALKEY_MAXMEMORY) echo '128mb|256mb|1gb' ;;
         OP_VALKEY_MEM_LIMIT) echo '256m|512m|2g' ;;
         OP_DB_API_CONNECTIONS_TOTAL) echo '16|16|128' ;;
-        OP_MODEL_ON_DEMAND) echo 'true|true|false' ;;
         OP_MODEL_IDLE_UNLOAD_S) echo '300|300|0' ;;
         OP_STAGED_INGEST) echo 'true|false|false' ;;
         OP_DEFAULT_TIERS) echo 'core,cropwright|core,cropwright|' ;;
@@ -232,31 +231,14 @@ FOOTPRINT_ENV_KEYS=(
     OP_HOME_APP_MEM_LIMIT OP_HOME_BACKUP_MEM_LIMIT OP_HOME_ENGINE_MEM_RESERVATION
     OP_PG_SHARED_BUFFERS OP_PG_MAX_CONNECTIONS OP_PG_MEM_LIMIT OP_PG_EFFECTIVE_CACHE_SIZE OP_PG_WORK_MEM
     OP_PG_MAINTENANCE_WORK_MEM OP_VALKEY_MAXMEMORY OP_VALKEY_MEM_LIMIT OP_DB_API_CONNECTIONS_TOTAL
-    OP_MODEL_ON_DEMAND OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
+    OP_MODEL_IDLE_UNLOAD_S OP_STAGED_INGEST
 )
-
-# The residency of an install without the curation tier (docs/design/v080_rust/19_library_gpu_memory_plan.md,
-# mechanism 1). It runs the photo-library stages only, so the stages it leaves off never load their models: every
-# model loads on first use and unloads after this many idle seconds (the cells `tiny` and `small` already have), and
-# only the active encoder's text tower stays preloaded (compose_model_preload). With the curation tier, which
-# clusters and labels with the whole model set, the footprint's cells decide as before.
-# src/config/footprint.py (LIBRARY_RESIDENCY, residency_for) is the Python twin; tests keep them equal.
-LIBRARY_ON_DEMAND=true
-LIBRARY_IDLE_UNLOAD_S=300
 
 # tiers_lack_curation TIERS -> 0 when TIERS (comma or space separated) is a recorded list without `curation`.
 # An empty list is an install that records no tiers: it keeps today's behaviour.
 tiers_lack_curation() {
     local list="${1//[[:space:]]/,}"
     [[ -n "${list//,/}" && ",${list}," != *,curation,* ]]
-}
-
-# residency_lines TIERS -> the KEY=VALUE lines the residency of an install without the curation tier sets, and
-# nothing for an install with it (or with no recorded tiers).
-residency_lines() {
-    tiers_lack_curation "$1" || return 0
-    echo "OP_MODEL_ON_DEMAND=${LIBRARY_ON_DEMAND}"
-    echo "OP_MODEL_IDLE_UNLOAD_S=${LIBRARY_IDLE_UNLOAD_S}"
 }
 
 # footprint_env_lines FOOTPRINT FREE_GB [LAYOUT] -> the KEY=VALUE lines the installer and `openprocessor layout set`

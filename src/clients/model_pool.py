@@ -293,6 +293,12 @@ class AsyncModelPool:
             self._indexes[server_url] = (idx + 1) % self.pool_size
             return idx
 
+    async def _load_first_use(self, model_name: str) -> None:
+        """Load ``model_name`` on first use. A server of a serving profile that reports it ready takes
+        the call, so nothing is loaded on the default engine then."""
+        if not self.router.reports_ready(model_name):
+            await ensure_loaded(model_name)
+
     async def _next_client(self, model_name: str) -> grpcclient_aio.InferenceServerClient:
         """A channel to the server the router picks for ``model_name`` (metadata reads)."""
         with self.router.route(model_name) as route:
@@ -340,7 +346,7 @@ class AsyncModelPool:
         timeout: float,
         retries: int,
     ) -> Any:
-        await ensure_loaded(model_name)
+        await self._load_first_use(model_name)
 
         # Backpressure, bounded: a call that finds no free slot within its own timeout fails like
         # an exhausted retry (503) instead of waiting behind the others without limit.
@@ -433,7 +439,7 @@ class AsyncModelPool:
         if not self._initialized:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
         client = await self._next_client(model_name)
-        await ensure_loaded(model_name)
+        await self._load_first_use(model_name)
         metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
         for tensor in metadata.get('outputs', []):
             if tensor.get('name') == output_name:
@@ -447,7 +453,7 @@ class AsyncModelPool:
         if not self._initialized:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
         client = await self._next_client(model_name)
-        await ensure_loaded(model_name)
+        await self._load_first_use(model_name)
         metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
         return [str(t.get('name', '')) for t in metadata.get(key, [])]
 

@@ -138,7 +138,7 @@ model_setup_all_models() {
 }
 
 # model_setup_opt_in_models -> models an install puts in the repository but never preloads: the engine loads them on
-# first use whatever OP_MODEL_ON_DEMAND says (src/clients/model_residency.py opt_in_models), so they are neither in
+# first use (src/clients/model_residency.py), so they are neither in
 # OP_MODEL_PRELOAD nor required: the pose model of the photo engine's `pose` branch (OP_POSE_MODEL), and the
 # detector that was the default before yolo26_small_trt, loaded when an ingest profile or a call names it.
 model_setup_opt_in_models() {

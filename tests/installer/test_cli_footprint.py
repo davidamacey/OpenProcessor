@@ -45,7 +45,7 @@ def _cli(tmp_path: Path, env_text: str, call: str) -> subprocess.CompletedProces
 
 HOME_ENV = (
     'OP_FOOTPRINT=tiny\nAPI_WORKERS=1\nOP_TIERS=core,cropwright\n'
-    'OP_PG_SHARED_BUFFERS=256MB\nOP_MODEL_ON_DEMAND=true\n'
+    'OP_PG_SHARED_BUFFERS=256MB\nOP_MODEL_IDLE_UNLOAD_S=300\n'
     'OP_MODEL_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder\n'
 )
 
@@ -68,7 +68,7 @@ def test_footprint_show_names_the_layout_the_values_and_what_is_off(tmp_path: Pa
     assert out.startswith('footprint: tiny')
     assert '  layout: home' in out
     assert 'OP_PG_SHARED_BUFFERS=256MB' in out
-    assert 'OP_MODEL_ON_DEMAND=true' in out
+    assert 'OP_MODEL_IDLE_UNLOAD_S=300' in out
     assert re.search(r'off: .*vlm', out)
     assert not re.search(r'off: .*cropwright', out)
 

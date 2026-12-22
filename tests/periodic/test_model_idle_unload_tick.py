@@ -45,7 +45,6 @@ class FakeTriton:
 @pytest.fixture
 def world(pg, monkeypatch: pytest.MonkeyPatch):
     sql(pg, 'DELETE FROM deployment_settings WHERE key = %s', repo.KEY)
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     monkeypatch.setattr(model_idle_unload, '_Triton', FakeTriton)

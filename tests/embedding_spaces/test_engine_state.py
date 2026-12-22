@@ -130,7 +130,6 @@ def test_the_refusal_carries_retry_after_on_the_wire() -> None:
 
 @pytest.fixture
 def on_demand(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolo11_small_trt_end2end')
     loaded: list[list[str]] = []
 
@@ -142,7 +141,7 @@ def on_demand(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 
 @pytest.mark.asyncio
-async def test_an_unloaded_model_is_loaded_when_on_demand_is_on(
+async def test_an_unloaded_model_outside_the_start_list_is_loaded(
     monkeypatch: pytest.MonkeyPatch, on_demand: list[list[str]]
 ) -> None:
     _serve(monkeypatch, [_index('READY', 'UNAVAILABLE', reason='unloaded')])
@@ -151,13 +150,13 @@ async def test_an_unloaded_model_is_loaded_when_on_demand_is_on(
 
 
 @pytest.mark.asyncio
-async def test_an_unloaded_model_refuses_when_on_demand_is_off(
+async def test_an_unloaded_model_of_the_start_list_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """PE is the active family here (``OP_CORE_ENCODER`` defaults to pe): its models are preloaded, so one
-    that is not READY is a fault, not something to load."""
-    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
+    """The engine loads the start list at start: one of its models that is not READY is a fault, not
+    something to load."""
     names = ['pe_image_encoder', 'pe_text_encoder']
+    monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(names))
     index = [
         {'name': 'pe_image_encoder', 'version': '1', 'state': 'READY', 'reason': ''},
         {'name': 'pe_text_encoder', 'version': '1', 'state': 'UNAVAILABLE', 'reason': 'unloaded'},
@@ -168,23 +167,9 @@ async def test_an_unloaded_model_refuses_when_on_demand_is_off(
 
 
 @pytest.mark.asyncio
-async def test_the_inactive_family_is_loaded_even_when_on_demand_is_off(
-    monkeypatch: pytest.MonkeyPatch, on_demand: list[list[str]]
-) -> None:
-    """MobileCLIP is the inactive family under the default ``OP_CORE_ENCODER=pe``: a default install does not
-    preload it, so choosing it loads it whatever ``OP_MODEL_ON_DEMAND`` says."""
-    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
-    monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
-    _serve(monkeypatch, [_index('UNAVAILABLE', 'UNAVAILABLE', reason='unloaded')])
-    await engine_state.require_loaded(NAMES)
-    assert on_demand == [NAMES]
-
-
-@pytest.mark.asyncio
 async def test_an_inactive_model_that_is_loading_still_answers_loading(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
     _serve(monkeypatch, [_index('READY', 'LOADING')])
     with pytest.raises(EmbeddingSpaceError) as err:
         await engine_state.require_loaded(NAMES)

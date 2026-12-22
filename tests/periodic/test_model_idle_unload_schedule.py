@@ -1,4 +1,4 @@
-"""The idle-unload tick is scheduled every 60 s, only with on-demand loading and a limit above 0."""
+"""The idle-unload tick is scheduled every 60 s, only with a limit above 0."""
 
 from __future__ import annotations
 
@@ -14,8 +14,7 @@ TASK = 'op.periodic.model_idle_unload'
 
 
 def test_it_runs_every_minute_when_models_load_on_demand(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
-    monkeypatch.delenv('OP_MODEL_IDLE_UNLOAD_S', raising=False)
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     assert build_schedule()['model_idle_unload'] == {
         'task': TASK,
         'schedule': 60.0,
@@ -23,12 +22,8 @@ def test_it_runs_every_minute_when_models_load_on_demand(monkeypatch: pytest.Mon
     }
 
 
-@pytest.mark.parametrize(('on_demand', 'limit'), [('false', '300'), ('true', '0'), ('false', '0')])
-def test_it_is_absent_without_on_demand_or_with_a_zero_limit(
-    monkeypatch: pytest.MonkeyPatch, on_demand: str, limit: str
-) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', on_demand)
-    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', limit)
+def test_it_is_absent_with_a_zero_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '0')
     assert 'model_idle_unload' not in build_schedule()
 
 
@@ -38,7 +33,7 @@ def test_it_is_routed_to_the_periodic_queue() -> None:
 
 def test_the_limit_is_read_as_a_whole_number_of_seconds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_MODEL_IDLE_UNLOAD_S', raising=False)
-    assert model_residency.idle_unload_s() == 300
+    assert model_residency.idle_unload_s() == 0
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '90')
     assert model_residency.idle_unload_s() == 90
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '-1')

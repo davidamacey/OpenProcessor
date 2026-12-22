@@ -70,9 +70,8 @@ no score is computed, written or served.
 
 **The pose model.** The `pose` branch runs Ultralytics' YOLO26 small pose model (`OP_POSE_MODEL`, default
 `yolo26_small_pose`; 17 COCO key points, rows of 6 + 3 x 17 values) beside the detector. The install's `pose` group
-converts the published checkpoint like every other model; the engine does not preload it and loads it on first use,
-whatever `OP_MODEL_ON_DEMAND` says (`src/clients/model_residency.py`, `opt_in_models`), and the idle unload frees it
-again. It runs on the engine's own executor under every executor setting: its head has key points the TensorRT
+converts the published checkpoint like every other model; the engine does not preload it and loads it on first use
+(`src/clients/model_residency.py`), and the idle unload frees it again. It runs on the engine's own executor under every executor setting: its head has key points the TensorRT
 detector tail does not read, so the install builds no TensorRT engine of it and the gauge
 `op_frame_engine_model_executor` says `pose_head`.
 

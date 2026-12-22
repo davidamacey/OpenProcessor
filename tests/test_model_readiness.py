@@ -188,7 +188,6 @@ def _split_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,pe_image_encoder')
     required = mr.required_model_names()
     assert mr.on_demand_model_names(required) == [
@@ -198,19 +197,20 @@ def test_the_on_demand_models_are_the_required_ones_the_preload_list_leaves_out(
 
 
 @pytest.mark.usefixtures('_split_env')
-@pytest.mark.parametrize(
-    ('on_demand', 'preload'),
-    [('false', 'a'), ('', 'a'), ('true', ''), ('true', None)],
-)
-def test_nothing_is_on_demand_unless_the_switch_is_on_and_the_preload_list_is_known(
-    monkeypatch: pytest.MonkeyPatch, on_demand: str, preload: str | None
+@pytest.mark.parametrize('preload', ['', None])
+def test_nothing_is_only_loadable_while_the_start_list_is_unknown(
+    monkeypatch: pytest.MonkeyPatch, preload: str | None
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', on_demand)
     if preload is None:
         monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
     else:
         monkeypatch.setenv('OP_MODEL_PRELOAD', preload)
     assert mr.on_demand_model_names(mr.required_model_names()) == []
+
+
+def test_a_model_with_no_version_on_disk_is_not_loadable() -> None:
+    index = [_entry('b', 'UNAVAILABLE', 'unloaded', version='')]
+    assert [b['name'] for b in mr.models_not_ready(index, ['b'], on_demand=['b'])] == ['b']
 
 
 @pytest.mark.asyncio
@@ -222,7 +222,6 @@ async def test_ready_stays_green_while_an_on_demand_model_is_unloaded(
     from src.routers import health
     from src.services.models import model_control
 
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,b,pe_image_encoder')
     required = mr.required_model_names()
     asked: list[str] = []
@@ -253,7 +252,6 @@ async def test_ready_is_red_when_an_on_demand_model_is_not_in_the_repository(
     from src.routers import health
     from src.services.models import model_control
 
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'a,b')
 
     async def index(_self: object) -> list[dict[str, str]]:
@@ -487,37 +485,21 @@ MOBILECLIP = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
 
 @pytest.fixture
 def _both_built_pe_core(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``--encoder both`` with PE serving: the installer requires both families, Triton preloads PE only."""
+    """``--encoder both`` with PE serving: the installer requires both families, the engine preloads PE only."""
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'pe', raising=False)
     monkeypatch.setenv(
         'OP_REQUIRED_MODELS', f'pe_image_encoder,pe_crop_encoder,{",".join(MOBILECLIP)}'
     )
-    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
-    monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'pe_image_encoder,pe_crop_encoder')
 
 
 @pytest.mark.usefixtures('_both_built_pe_core')
-def test_the_inactive_family_passes_when_unloaded_whatever_the_switch_says() -> None:
+def test_the_inactive_family_passes_when_unloaded() -> None:
     required = mr.required_model_names()
     index = [
         _entry('pe_image_encoder', 'READY'),
         _entry('pe_crop_encoder', 'READY'),
         *(_entry(n, 'UNAVAILABLE', 'unloaded') for n in MOBILECLIP),
-    ]
-    assert mr.unloaded_ok_model_names(required) == list(MOBILECLIP)
-    assert mr.models_not_ready(index, required, [], mr.unloaded_ok_model_names(required)) == []
-    assert mr.unserved_models(index, required) == ([], list(MOBILECLIP))
-
-
-@pytest.mark.usefixtures('_both_built_pe_core')
-def test_a_model_triton_never_loaded_passes_as_the_inactive_family() -> None:
-    """After a Triton start that preloads PE only, the index lists the MobileCLIP models by name alone:
-    no version, no state, no reason (the live op-combined stack answered 503 for exactly this shape)."""
-    required = mr.required_model_names()
-    index = [
-        _entry('pe_image_encoder', 'READY'),
-        _entry('pe_crop_encoder', 'READY'),
-        *({'name': n} for n in MOBILECLIP),
     ]
     assert mr.unserved_models(index, required) == ([], list(MOBILECLIP))
 
@@ -548,20 +530,13 @@ def test_the_active_family_is_never_excused_for_being_unloaded() -> None:
 
 
 @pytest.mark.usefixtures('_both_built_pe_core')
-@pytest.mark.parametrize(
-    ('state', 'reason'),
-    [('LOADING', ''), ('UNLOADING', ''), ('UNAVAILABLE', 'failed to load: no plan')],
-)
-def test_the_inactive_family_keeps_loading_and_failing_models_not_ready(
-    state: str, reason: str
-) -> None:
-    """A model on its way up is waited for ("models still loading"), a broken one is refused."""
+def test_the_inactive_family_keeps_failing_models_not_ready() -> None:
     required = mr.required_model_names()
     index = [
         _entry('pe_image_encoder', 'READY'),
         _entry('pe_crop_encoder', 'READY'),
         _entry(MOBILECLIP[0], 'READY'),
-        _entry(MOBILECLIP[1], state, reason),
+        _entry(MOBILECLIP[1], 'UNAVAILABLE', 'failed to load: no plan'),
     ]
     bad, _unloaded = mr.unserved_models(index, required)
     assert [b['name'] for b in bad] == [MOBILECLIP[1]]
@@ -569,7 +544,7 @@ def test_the_inactive_family_keeps_loading_and_failing_models_not_ready(
 
 @pytest.mark.usefixtures('_both_built_pe_core')
 def test_an_inactive_model_that_is_not_in_the_repository_is_refused_cleanly() -> None:
-    """Never built: Triton does not list it, so it is MISSING, not something to wait for or to load."""
+    """Never built: the engine does not list it, so it is MISSING, not something to wait for or to load."""
     required = mr.required_model_names()
     index = [_entry('pe_image_encoder', 'READY'), _entry('pe_crop_encoder', 'READY')]
     bad, unloaded = mr.unserved_models(index, required)

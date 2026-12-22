@@ -51,16 +51,12 @@ def _exported(text: str) -> dict[str, str]:
     }
 
 
-def test_a_12_gb_card_gets_the_small_footprints_preload_and_on_demand(tmp_path: Path) -> None:
+def test_a_12_gb_card_gets_the_small_footprints_preload(tmp_path: Path) -> None:
     done = _residency(tmp_path, 12288, 82)
     assert done.returncode == 0, done.stderr
     want = _footprint_lines('small', (12288 - 82) // 1024)
-    assert _exported(done.stdout) == {
-        'OP_MODEL_PRELOAD': want['OP_MODEL_PRELOAD'],
-        'OP_MODEL_ON_DEMAND': want['OP_MODEL_ON_DEMAND'],
-    }
+    assert _exported(done.stdout) == {'OP_MODEL_PRELOAD': want['OP_MODEL_PRELOAD']}
     assert 'paddleocr_det_trt_uint8' not in want['OP_MODEL_PRELOAD']
-    assert want['OP_MODEL_ON_DEMAND'] == 'true'
 
 
 def test_a_48_gb_card_is_standard_and_keeps_the_overlays_list(tmp_path: Path) -> None:

@@ -42,6 +42,9 @@ _DETECTOR_OUTPUT_REMOVED = (
     f'{_REMOVED} every detector answers fused rows; the suppression is set per model on the '
     'model routes'
 )
+_ON_DEMAND_REMOVED = (
+    f'{_REMOVED} every model the start list leaves out loads on first use; delete the line'
+)
 REGION_DETECTION_PREFIX: Final = 'OP_REGION_DETECTION_'
 REGION_PROFILE_WHERE: Final = (
     'the Region profiles screen, where the upgrade made your profile a document'
@@ -55,9 +58,11 @@ RETIRED_ENV: dict[str, str] = {
     'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS': (
         f'{_REMOVED} the engine is native and has no interpreter lock to tune'
     ),
+    # There is no on-demand switch: the engine loads the start list and every other model on first use.
+    'OP_MODEL_ON_DEMAND': _ON_DEMAND_REMOVED,
+    'OP_TRITON_ON_DEMAND': _ON_DEMAND_REMOVED,
     # The native frame engine serves the models: Triton, its image, its ports and its settings are gone.
     'OP_TRITON_PRELOAD': 'OP_MODEL_PRELOAD',
-    'OP_TRITON_ON_DEMAND': 'OP_MODEL_ON_DEMAND',
     'OP_TRITON_IDLE_UNLOAD_S': 'OP_MODEL_IDLE_UNLOAD_S',
     'OP_TRITON_MODEL_REPO': 'OP_MODEL_REPO',
     'TRITON_GPU_ID': 'FRAME_ENGINE_GPU_ID',

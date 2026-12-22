@@ -149,7 +149,6 @@ _.read_vector  # src/db/repos/video_track_vectors.py: the one-track vector read 
 
 # Plan 15 cores whose first callers are later lanes of the same plan (delete each line when its caller lands)
 
-_.residency_for  # src/config/footprint.py: the Python twin of residency_lines in scripts/lib/footprint.sh, which the installer calls; tests/installer/test_footprint_choice.py keeps the two equal (vulture scans without tests)
 
 # Lane v8-models-by-set: the model table's queries, whose first caller is lane S1 (features whose models are off).
 _.model_sets.models_of  # src/domain/model_sets.py: the models of a run's stages; a test keeps it equal to plan_models

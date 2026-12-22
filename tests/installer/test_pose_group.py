@@ -1,7 +1,7 @@
 """The default install group of the pose model: built by every core install, never gating ``/ready``.
 
 The model is Ultralytics' published YOLO26 small pose checkpoint (pinned by SHA-256); the photo engine
-loads it on first use (``src/clients/model_residency.py`` ``opt_in_models``), so it is never in the preload.
+loads it on first use (``src/clients/model_residency.py``), so it is never in the preload.
 """
 
 from __future__ import annotations

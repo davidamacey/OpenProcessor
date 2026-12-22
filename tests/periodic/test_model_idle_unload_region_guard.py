@@ -59,7 +59,6 @@ async def _held(*_args: Any) -> AsyncIterator[bool]:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolov11_small_trt_end2end')
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
     monkeypatch.setattr(model_idle_unload, '_Triton', FakeTriton)

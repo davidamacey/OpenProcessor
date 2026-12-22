@@ -50,7 +50,7 @@ _compose_env_sources() {
 # The keys one compose_file_args call reads from DIR/.env (compose_setting and compose_env_value). They are read by one
 # awk when the call starts (_compose_cache_load) and answered from memory until it returns, so the call costs one
 # process, not one per setting.
-COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_MODEL_ON_DEMAND OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
+COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
 declare -gA _COMPOSE_CACHE=()
 _COMPOSE_CACHE_ENV=""
 
@@ -149,18 +149,13 @@ compose_library_text_model() {
     esac
 }
 
-# compose_library_preload DIR: the preload list of an install without the curation tier whose models load on demand
-# (OP_MODEL_ON_DEMAND=true, which the installer writes with the tiers): the active encoder's text tower alone, so a
-# search answers at once and every other model takes card memory only while a stage that needs it runs
-# (docs/design/v080_rust/19_library_gpu_memory_plan.md). Prints nothing when the install records no tiers, has the
-# curation tier, or does not load on demand: a model that is neither preloaded nor loadable on demand would be
-# refused on its first call, so those installs keep the list compose_model_preload derives.
+# compose_library_preload DIR: the preload list of an install without the curation tier: the active encoder's text
+# tower alone, so a search answers at once and every other model takes card memory only while a stage that needs it
+# runs (docs/design/v080_rust/19_library_gpu_memory_plan.md). Prints nothing when the install records no tiers or has
+# the curation tier: those keep the list compose_model_preload derives.
 compose_library_preload() {
-    local dir="$1" model on_demand
+    local dir="$1" model
     tiers_lack_curation "$(compose_setting "$dir" OP_TIERS)" || return 0
-    on_demand="$(compose_setting "$dir" OP_MODEL_ON_DEMAND)"
-    on_demand="${on_demand,,}"
-    [[ "$on_demand" == true || "$on_demand" == 1 || "$on_demand" == yes || "$on_demand" == on ]] || return 0
     model="$(compose_library_text_model "$dir")"
     [[ -n "$model" && ",$(compose_preload_default "$dir")," == *",${model},"* ]] && echo "$model"
     return 0
@@ -168,7 +163,7 @@ compose_library_preload() {
 
 # compose_model_preload DIR: the OP_MODEL_PRELOAD value an install needs when neither its .env nor the
 # shell sets one: docker-compose.yml's default list without the models the install never calls. An install
-# without the curation tier that loads on demand gets the text tower alone (compose_library_preload). Those are the
+# without the curation tier gets the text tower alone (compose_library_preload). Those are the
 # face models with faces off (OP_FACES_ENABLED=false) and the models of the embedding family OP_CORE_ENCODER
 # does not name (compose_inactive_encoder_models): the active family stays resident and the other loads through
 # the engine's repository calls when a call needs it (src/clients/model_residency.py, inactive_encoder_models),

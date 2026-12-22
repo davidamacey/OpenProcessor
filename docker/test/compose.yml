@@ -49,10 +49,9 @@ x-process-env: &process-env
   OP_SEGMENTER_URL: http://fake-segmenter:8000
   # The frame engine every photo of an ingest goes to: the native engine's stub pipeline below.
   OP_FRAME_ENGINE_URL: frame-engine:8001
-  # The engine's preload and the on-demand switch, as an install writes them for its card (unset: the defaults);
-  # the real-engine stack on a card sets both from scripts/test/lib/card_residency.sh.
+  # The engine's preload, as an install writes it for its card (unset: the default); the real-engine stack on a
+  # card sets it from scripts/test/lib/card_residency.sh.
   OP_MODEL_PRELOAD: ${OP_MODEL_PRELOAD:-}
-  OP_MODEL_ON_DEMAND: ${OP_MODEL_ON_DEMAND:-false}
   # The durable store (a folder; the landing folder is inside it) and the Rust front's internal
   # listener, which Python calls for photo paths. In the harness the Python API is `api`.
   OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}

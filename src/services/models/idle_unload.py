@@ -1,6 +1,6 @@
 """Idle unload: free the GPU memory of a base model nobody has called for a while.
 
-Under ``OP_MODEL_ON_DEMAND=true`` a model Triton did not preload loads when a client is about to call
+A model the engine did not preload loads when a client is about to call
 it (``src/clients/model_residency.py``), so a footprint with a small card can keep fewer models resident.
 This is the other half, the one Immich's ``MACHINE_LEARNING_MODEL_TTL`` is for the model server: a model
 that has been idle for ``OP_MODEL_IDLE_UNLOAD_S`` is unloaded through the model control API of the server that serves it

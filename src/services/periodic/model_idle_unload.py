@@ -1,7 +1,7 @@
 """``op.periodic.model_idle_unload``: unload the base models of Triton that nobody has called for a while.
 
-Scheduled every 60 s only under ``OP_MODEL_ON_DEMAND=true`` with ``OP_MODEL_IDLE_UNLOAD_S`` above 0
-(``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
+Scheduled every 60 s when ``OP_MODEL_IDLE_UNLOAD_S`` is above 0, and at the sequencer's interval on a home
+footprint (``src/tasks/beat_schedule.py``). The rules are in :mod:`src.services.models.idle_unload`; this module wires
 them to the model servers' control APIs (``src/services/models/model_control.py``) and to the marker, ``deployment_settings('triton_model_residency')``
 (``src/db/repos/model_residency.py``), under the ``MODEL_IDLE_UNLOAD`` advisory lock so two ticks never run a
 pass together.
@@ -93,7 +93,7 @@ async def tick() -> dict[str, Any]:
     """One pass; returns what it did for the task's log line. An unload that fails raises."""
     idle_s = model_residency.idle_unload_s()
     sequencer = sequencer_enabled()
-    if not model_residency.on_demand() or (idle_s == 0 and not sequencer):
+    if idle_s == 0 and not sequencer:
         return {'skipped': 'idle unload is off'}
     preloaded = model_residency.preloaded_models()
     if preloaded is None:

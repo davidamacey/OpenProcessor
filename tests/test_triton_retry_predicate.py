@@ -11,6 +11,7 @@ from tritonclient.utils import InferenceServerException
 
 from src.clients.model_pool import AsyncModelPool
 from src.utils.retry import is_retryable_error
+from tests._engine_fake import HoldsEveryModel
 
 
 def _err(code: grpc.StatusCode) -> InferenceServerException:
@@ -34,6 +35,12 @@ def test_the_status_table(code: grpc.StatusCode, expected: bool) -> None:
 
 def test_a_plain_exception_is_not_retried_on_its_message() -> None:
     assert is_retryable_error(RuntimeError('server unavailable, timeout')) is False
+
+
+@pytest.fixture(autouse=True)
+def _engine_holds_every_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The fake channels serve no model control: every model they are asked for is resident."""
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
 
 
 class _Client:

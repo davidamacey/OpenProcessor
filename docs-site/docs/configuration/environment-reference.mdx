@@ -883,8 +883,7 @@ The curation detection and VLM workers use the same grace.
 | `OP_IMAGE_REPO` | `davidamacey` | managed | compose | Image repository the services pull from; the installer writes it. |
 | `OP_LOCAL_VLM_ENDPOINT` | unset | managed | api | Name of the registered VLM endpoint that reaches the in-compose vLLM. |
 | `OP_LOOPBACK_PORTS` | `4603,5184` | managed | api | Ports the product publishes on localhost (comma separated); the installer writes it. |
-| `OP_MODEL_IDLE_UNLOAD_S` | `300` | managed | api | Seconds a base model may go uncalled before it is unloaded; 0 keeps it loaded. |
-| `OP_MODEL_ON_DEMAND` | `false` | managed | api | Load base models on first use instead of at start (the footprint decides). |
+| `OP_MODEL_IDLE_UNLOAD_S` | `0` | managed | api | Seconds a base model may go uncalled before it is unloaded; 0 keeps it loaded. |
 | `OP_MODEL_PRELOAD` | `yolo26_small_trt,pe_image_encoder,pe_crop_encoder,pe_text_encoder` | managed | api | Models the engine loads at start; the installer writes it from the tiers. |
 | `OP_PG_EFFECTIVE_CACHE_SIZE` | `3GB` | managed | compose | PostgreSQL effective_cache_size, sized from the host's memory. |
 | `OP_PG_MAINTENANCE_WORK_MEM` | `256MB` | managed | compose | PostgreSQL maintenance_work_mem, sized from the host's memory. |
@@ -985,15 +984,11 @@ The ports the product publishes on localhost (comma separated), reached as `http
 
 **`OP_MODEL_IDLE_UNLOAD_S`**
 
-Seconds a base model (the detector, the face, OCR and encoder models) may go without a call before it is unloaded to free card memory, with OP_MODEL_ON_DEMAND=true; the next call loads it again (a call that fails because of the unload is run once more). Models in OP_MODEL_PRELOAD and promoted project models are never unloaded. 0 turns it off. Default 300; the installer writes 300 for tiny and small and for an install without the curation tier, 0 for the rest.
-
-**`OP_MODEL_ON_DEMAND`**
-
-true: a model the engine did not preload loads when a client is about to call it (a few seconds, once), and /ready counts it as loadable, not as missing. /faces, /embed, /ocr, /search and /analyze still answer. A model that cannot load (a missing engine, a card that is full) fails the call, never silently. Replaces the retired ingest load profile setting, which the stack refuses to start with. The installer writes true for the footprints tiny and small and for an install without the curation tier, false otherwise.
+Seconds a base model (the detector, the face, OCR and encoder models) may go without a call before it is unloaded to free card memory; the next call loads it again (a call that fails because of the unload is run once more). Models in OP_MODEL_PRELOAD and models a region profile runs are never unloaded by the timer. 0 (the default) turns the timer off; the installer writes 300 for tiny and small. A full card still unloads the least recently used idle model to make room for one that is needed.
 
 **`OP_MODEL_PRELOAD`**
 
-The models the engine loads at start (OP_FRAME_ENGINE_PRELOAD): a comma list of model names. Unset: every model the API can call. A shorter list leaves the others unloaded and frees their GPU memory (the face, MobileCLIP and OCR models are about 27 GB on the measured card, which the frame engine can use); a model that is not listed and not loaded is refused by the engine unless OP_MODEL_ON_DEMAND=true. The installer writes it from the install's footprint; with faces off the CLI and the Makefile drop the face models from the default themselves. An install without the curation tier (a library only) loads on demand, so its derived list is the text tower of the library encoder alone (OP_CORE_ENCODER), whatever the footprint; one with the tier keeps the list above. Needs an engine restart. See docs-site/docs/operations/ingest-load-profile.mdx.
+The models the engine loads at start (OP_FRAME_ENGINE_PRELOAD): a comma list of model names. Unset: every model the API can call. A shorter list leaves the others unloaded and frees their GPU memory (the face, MobileCLIP and OCR models are about 27 GB on the measured card, which the frame engine can use); a model that is not listed loads on the first call that needs it. The installer writes it from the install's footprint; with faces off the CLI and the Makefile drop the face models from the default themselves. An install without the curation tier (a library only) gets the text tower of the library encoder alone (OP_CORE_ENCODER); one with the tier keeps the list above. Needs an engine restart. See docs-site/docs/operations/ingest-load-profile.mdx.
 
 **`OP_PG_MAX_CONNECTIONS`**
 

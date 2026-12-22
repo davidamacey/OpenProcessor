@@ -161,33 +161,21 @@ def test_every_table_key_is_written_or_listed_as_not_written() -> None:
     assert not listed & NOT_ENV_KEYS
 
 
-# --- residency of a library-only install (library GPU memory plan, mechanism 1) -------------------------
-
-
-def _residency(tiers: str) -> dict[str, str]:
-    done = _foot(f'residency_lines "{tiers}"')
-    assert done.returncode == 0, done.stderr
-    return dict(ln.split('=', 1) for ln in done.stdout.splitlines())
+# --- which installs are a library only ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    'tiers', ['core', 'core,cropwright,render', 'core cropwright render', 'core,vlm']
+    ('tiers', 'library_only'),
+    [
+        ('core', True),
+        ('core cropwright render', True),
+        ('core,curation_extra', True),
+        ('core,curation', False),
+        ('curation', False),
+        ('', False),
+    ],
 )
-def test_no_curation_tier_means_models_load_on_demand_and_unload_when_idle(tiers: str) -> None:
-    assert _residency(tiers) == {'OP_MODEL_ON_DEMAND': 'true', 'OP_MODEL_IDLE_UNLOAD_S': '300'}
-
-
-@pytest.mark.parametrize('tiers', ['core,curation', 'core curation cropwright', 'curation', ''])
-def test_the_curation_tier_or_no_recorded_tiers_leaves_the_footprint_cells_alone(
-    tiers: str,
+def test_a_recorded_tier_list_without_curation_is_a_library_install(
+    tiers: str, library_only: bool
 ) -> None:
-    assert _residency(tiers) == {}
-
-
-@pytest.mark.parametrize('tiers', ['core,cropwright', 'core,curation'])
-def test_the_python_twin_gives_the_same_lines(tiers: str) -> None:
-    assert fp.residency_for(tiers) == _residency(tiers)
-
-
-def test_a_tier_that_only_contains_the_word_curation_is_not_the_curation_tier() -> None:
-    assert _residency('core,curation_extra') == _residency('core')
+    assert (_foot(f'tiers_lack_curation "{tiers}"').returncode == 0) is library_only

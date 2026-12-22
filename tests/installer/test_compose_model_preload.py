@@ -194,13 +194,13 @@ def test_a_model_other_than_the_optional_one_is_never_dropped_for_missing_weight
     assert 'pe_image_encoder' in _derived(install, [])
 
 
-LIBRARY_ONLY = ['OP_TIERS=core,cropwright,render', 'OP_MODEL_ON_DEMAND=true']
+LIBRARY_ONLY = ['OP_TIERS=core,cropwright,render']
 
 
 def test_a_library_only_install_preloads_the_active_text_tower_and_nothing_else(
     tmp_path: Path,
 ) -> None:
-    """With no curation tier the models load on demand, so only the search text tower stays resident."""
+    """With no curation tier only the search text tower stays resident."""
     assert _derived(tmp_path, LIBRARY_ONLY) == ['pe_text_encoder']
     assert _derived(tmp_path, [*LIBRARY_ONLY, 'OP_CORE_ENCODER=pe']) == ['pe_text_encoder']
 
@@ -210,25 +210,9 @@ def test_a_mobileclip_library_preloads_the_mobileclip_text_tower(tmp_path: Path)
     assert _derived(tmp_path, lines) == ['mobileclip2_s2_text_encoder']
 
 
-def test_the_curation_tier_keeps_the_default_list_whatever_the_residency(tmp_path: Path) -> None:
-    lines = ['OP_TIERS=core,curation,cropwright', 'OP_MODEL_ON_DEMAND=true']
+def test_the_curation_tier_keeps_the_default_list(tmp_path: Path) -> None:
+    lines = ['OP_TIERS=core,curation,cropwright']
     assert _derived(tmp_path, lines) == _without(default_model_preload(), MOBILECLIP_MODELS)
-
-
-def test_a_library_that_loads_nothing_on_demand_keeps_every_model_it_needs(tmp_path: Path) -> None:
-    """A user who set OP_MODEL_ON_DEMAND=false keeps the list of the install's encoder: a model that is neither
-    preloaded nor loadable on demand would be refused on its first call."""
-    lines = ['OP_TIERS=core,cropwright,render', 'OP_MODEL_ON_DEMAND=false']
-    assert _derived(tmp_path, lines) == _without(default_model_preload(), MOBILECLIP_MODELS)
-    assert _derived(tmp_path, ['OP_TIERS=core,cropwright,render']) == _without(
-        default_model_preload(), MOBILECLIP_MODELS
-    )
-
-
-def test_the_shell_value_of_on_demand_decides_before_the_env_file(tmp_path: Path) -> None:
-    install = _install(tmp_path, ['OP_TIERS=core,cropwright', 'OP_MODEL_ON_DEMAND=false'])
-    done = _bash('compose_model_preload "$1"', str(install), env={'OP_MODEL_ON_DEMAND': 'true'})
-    assert done.stdout.strip() == 'pe_text_encoder'
 
 
 def test_faces_off_changes_nothing_for_a_library_that_preloads_the_tower_only(

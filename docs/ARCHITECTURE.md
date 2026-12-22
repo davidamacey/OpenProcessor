@@ -102,7 +102,7 @@ are listed by `./openprocessor status`.
 
 | Service | Profile | Port | Role |
 |---|---|---|---|
-| `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (preload `OP_MODEL_PRELOAD`, on-demand loading `OP_MODEL_ON_DEMAND`, idle unload `OP_MODEL_IDLE_UNLOAD_S`, a VRAM ledger). `engine/crates/frame_engine/`, `docker/frame-engine/` |
+| `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (preload `OP_MODEL_PRELOAD`, every other model loads on first use, idle unload `OP_MODEL_IDLE_UNLOAD_S`, a VRAM ledger). `engine/crates/frame_engine/`, `docker/frame-engine/` |
 | `api` | none | 4603 | The Rust front (`op-server api`, `engine/crates/op_server`, `docker/op-server/`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`) and forwards every other request, bodies and event streams streamed, to `api-py`. At most 4096 requests in flight (the 4097th gets 503 with `Retry-After`; each Python worker keeps its own limit of 512 and its 503 passes through; `/live` and `/metrics/front` are never counted), idle connections closed after 75 s, 30 s to finish in-flight requests at stop |
 | `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 32)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
 | `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record, and the record of the photos, items, vectors and recognised text. Row-level security scopes every project query. Internal only |
@@ -150,8 +150,8 @@ in front of PostgreSQL.
 
 ## Inference path
 
-- **Models** (`models/`, served by the frame engine): `yolov11_small_trt_end2end` (fused `[300, 6]`),
-  `yolo26_small_trt` (fused `[300, 6]`), `scrfd_10g_bnkps`, `arcface_w600k_r50`,
+- **Models** (`models/`, served by the frame engine): `yolo26_small_trt` (the default detector, fused `[300, 6]`),
+  `yolov11_small_trt_end2end` (fused `[300, 6]`), `scrfd_10g_bnkps`, `arcface_w600k_r50`,
   `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder`,
   `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`
   (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (frames and object crops) and `pe_text_encoder`

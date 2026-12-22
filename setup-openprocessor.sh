@@ -2560,11 +2560,6 @@ __op_define() {
             key="${line%%=*}"
             [[ "$key" == OP_FOOTPRINT ]] || env_set_default "$key" "${line#*=}"
         done < <(footprint_env_lines "$FOOTPRINT" "$((FOOTPRINT_FREE_MIB / 1024))" "$LAYOUT")
-        # An install without the curation tier loads its models on demand whatever the footprint says; with the
-        # tier the footprint's cells above stand (which also resets a library install that gained the tier).
-        while IFS= read -r line; do
-            env_set_default "${line%%=*}" "${line#*=}"
-        done < <(residency_lines "$SELECTED_TIERS")
         if [[ "$LAYOUT" == home ]]; then
             # Compose renders one device id for the combined container (a list takes one variable), so the app side
             # shares one card: faiss and the media workers' NVDEC and NVENC follow API_GPU_ID.
@@ -5014,10 +5009,10 @@ EOF
         # Without a primary ingest detector /ingest answers 503 on a fresh install. 0.7.0 wrote its default
         # (yolov11_small_trt_end2end) into .env, so an upgrade from it follows the new default; any other value
         # is the person's choice and stays.
-        # shellcheck disable=SC2034  # read by print_summary (scripts/lib/install_summary.sh)
         DETECTOR_SWITCHED=0
         if ((from_070)) && [[ "$(read_env_var "$ENV_FILE" OP_INGEST_PRIMARY_DETECTOR_MODEL || true)" == yolov11_small_trt_end2end ]]; then
             env_set OP_INGEST_PRIMARY_DETECTOR_MODEL yolo26_small_trt
+            # shellcheck disable=SC2034  # read by print_summary (scripts/lib/install_summary.sh)
             DETECTOR_SWITCHED=1
             log_info "the default detector is now yolo26_small_trt (was yolov11_small_trt_end2end)"
         else

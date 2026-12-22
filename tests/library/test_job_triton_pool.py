@@ -1,7 +1,7 @@
 """A worker that holds only a frame-engine pool still reaches Triton when models load on demand.
 
 ``engine_inference`` asks ``AppResources.async_triton_pool`` to load a plan's models and to load one again after the
-idle unload took it (``OP_MODEL_ON_DEMAND``). The video analysis and the text re-read run in a worker with no app
+idle unload took it. The video analysis and the text re-read run in a worker with no app
 lifespan, so each opens a pool of its own for the job (the client factory ``TRITON_CLIENT``), points ``AppResources``
 at it for the body of the job and puts the previous value back after. The pool is opened whatever the switch says:
 the models of the inactive embedding family load on demand on every install.
@@ -45,10 +45,9 @@ def _no_app_pool(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_with_on_demand_the_job_asks_for_its_triton_pool(
+async def test_the_job_asks_for_its_triton_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     ctx = _Ctx()
 
     pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
@@ -58,20 +57,6 @@ async def test_with_on_demand_the_job_asks_for_its_triton_pool(
 
 
 TRITON = TRITON_CLIENT
-
-
-@pytest.mark.asyncio
-async def test_without_on_demand_the_job_still_asks_for_its_pool(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A library may use the embedding family that is not preloaded, and its models load on demand."""
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
-    ctx = _Ctx()
-
-    pool = await job_pool.triton_pool_for_job(fake_job_context(ctx))
-
-    assert cast('Any', pool) is ctx.pool
-    assert ctx.asked == [TRITON]
 
 
 def test_the_pool_is_the_apps_for_the_body_and_the_old_value_comes_back() -> None:
@@ -100,7 +85,6 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A still's engine call, inside ``analyse``, finds a Triton pool to load a model with and retry."""
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_VIDEO_ANALYSE', 'on')
     ctx = _Ctx()
     seen: list[Any] = []
@@ -142,10 +126,9 @@ async def test_the_video_job_runs_its_analysis_with_the_job_pool_in_place(
 
 
 @pytest.mark.asyncio
-async def test_the_video_job_asks_for_the_triton_pool_without_on_demand_too(
+async def test_the_video_job_of_a_missing_video_still_asks_for_the_triton_pool(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'false')
     monkeypatch.setenv('OP_VIDEO_ANALYSE', 'on')
     ctx = _Ctx()
 

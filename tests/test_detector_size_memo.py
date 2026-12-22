@@ -12,6 +12,7 @@ from src.routers import models_lifecycle
 from src.routers.curation.train import promote as promote_router
 from src.services import engine_inference
 from src.services.models import model_control
+from tests._engine_fake import HoldsEveryModel
 
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ def served(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, int]]:
         return _config(state['size'])
 
     monkeypatch.setattr(model_control.ModelControlService, 'get_model_config', config)
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', HoldsEveryModel)
     engine_inference._served.clear()
     yield state
     engine_inference._served.clear()
