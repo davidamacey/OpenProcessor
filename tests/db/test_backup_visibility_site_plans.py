@@ -145,7 +145,6 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
             True,
         ),
         (_call(jobs.withdraw_pause, ID), ('pk_jobs',), ('jobs',), True),
-        (_call(repo.max_photo_key), ('pk_photos',), ('photos',), False),
     ],
     ids=[
         'photo pages',
@@ -168,7 +167,6 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
         'claims that count',
         'drop a release',
         'take back a pause',
-        'highest photo key',
     ],
 )
 def test_a_restore_visibility_statement_reads_its_index(library, call, uses, never, small) -> None:

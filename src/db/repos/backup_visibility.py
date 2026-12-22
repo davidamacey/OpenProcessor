@@ -110,12 +110,6 @@ def photo_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
     return keyset_pages(session, _photo_states(), _STATE.c.photo_key)
 
 
-def max_photo_key(session: Session) -> int:
-    """The highest photo key (``pk_photos``), 0 with no photo. Keys only rise, so a photo above a copy's highest
-    was added after the copy was taken."""
-    return int(session.execute(text('SELECT coalesce(max(photo_key), 0) FROM photos')).scalar_one())
-
-
 def photos_named(
     session: Session, projects: Collection[uuid.UUID], image_ids: Collection[uuid.UUID]
 ) -> list[dict[str, Any]]:
