@@ -137,6 +137,24 @@ def forget_places(session: Session, photo_keys: Sequence[int]) -> None:
         session.execute(statement, {'keys': list(photo_keys)})
 
 
+_UNWITHDRAWN: Final = text(
+    """SELECT c.claim_id, c.project_id, c.photo_key, c.payload FROM claims c
+WHERE c.photo_key = ANY(:keys) AND c.kind = :kind
+  AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)
+ORDER BY c.claim_id"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+def unwithdrawn_claims(
+    session: Session, photo_keys: Sequence[int], kind: str
+) -> list[dict[str, Any]]:
+    """The claims of one kind on these photos that still count (``ix_claims_photo``), oldest first."""
+    if not photo_keys:
+        return []
+    statement = _UNWITHDRAWN.bindparams(keys=list(photo_keys), kind=kind)
+    return _rows(session, statement)
+
+
 def append_claims(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
     """The claims that make the rows written here, so a later fold of the photo or album keeps them."""
     _many(session, insert(_CLAIMS), rows)
@@ -290,6 +308,16 @@ def decisions_of(session: Session, photo_keys: Collection[int]) -> dict[tuple[in
         _DECISIONS.c.photo_key.in_(list(photo_keys))
     )
     return {(r.photo_key, r.rule_key): r.decision for r in session.execute(statement)}
+
+
+def drop_releases(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
+    """Each row holds ``b_photo`` and ``b_rule``; only a ``released`` decision goes."""
+    statement = delete(_DECISIONS).where(
+        _DECISIONS.c.photo_key == bindparam('b_photo'),
+        _DECISIONS.c.rule_key == bindparam('b_rule'),
+        _DECISIONS.c.decision == 'released',
+    )
+    _many(session, statement, rows)
 
 
 def put_decisions(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:

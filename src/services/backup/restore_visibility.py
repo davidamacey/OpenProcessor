@@ -7,7 +7,11 @@ being replaced holds now; where that database has no row, the copy's stays:
 
 - A mark that differs is written with the claim that makes it, so a later fold of the photo keeps it, and the
   month and people counts move with it.
-- A photo moved since takes the position it has now; its place words go until the place job computes them again.
+- A photo erased since comes back trashed, hidden and archived (its library is still there, and it was not added
+  after the dump: the restore's record names those), so no share serves it.
+- A photo moved since takes the position it has now; the copy's own claims of another position are withdrawn, and
+  its place words go until the place job computes them again.
+- A release the copy holds and the current database does not (undone since) is dropped, with its claim.
 - A keep-out rule is made or written over, naming the copy's own person or album. A person rule also takes, as
   candidates, the photos that hold the person's faces now; an album rule takes the photos that joined the album since as covered.
 - A photo taken out of a shared album stays out. The undo keeps the ones put in between the dump and the restore
@@ -19,13 +23,15 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from collections import defaultdict
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos import backup_visibility as repo, gallery_state, photo_state
 from src.db.repos.claim_rows import draft_row
+from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_builders_entity import member_removed
 from src.domain.claim_builders_library_advanced import exclusion_forced, exclusion_released
-from src.domain.claim_builders_library_meta import place_corrected
+from src.domain.claim_builders_library_meta import place_corrected, time_corrected
 from src.domain.claim_builders_library_photo import (
     archived_set,
     hidden_set,
@@ -33,6 +39,8 @@ from src.domain.claim_builders_library_photo import (
     trashed,
     untrashed,
 )
+from src.domain.claim_payloads import CaptureCorrected
+from src.domain.claims import ClaimKind
 from src.domain.fold_photo import READ_LOCATION_SOURCE
 from src.domain.library_visibility import CREATED_LEVELS, PERSON_RULE
 from src.domain.tallies import timeline_deltas, timeline_key
@@ -49,6 +57,8 @@ if TYPE_CHECKING:
 
 ALBUM_MEMBERS: Final = 'shared_album_members'
 """The key of ``[album id, image id]`` pairs in the restore's ``since_the_dump`` record."""
+PHOTOS_ADDED: Final = 'photos_added_since'
+"""The key of ``[project id, image id]`` pairs in that record: the photos the copy does not hold."""
 _ALBUM_RULE: Final = 'album'
 _RULE_COLUMNS: Final = (
     'project_id',
@@ -63,6 +73,16 @@ _RULE_COLUMNS: Final = (
 )
 
 
+@dataclass
+class Carried:
+    """What :func:`carry_visibility` leaves for the restore's row."""
+
+    record: dict[str, list[Any]] = field(default_factory=dict)
+    """Added to ``since_the_dump``."""
+    kept_in_trash: int = 0
+    """The photos erased since the copy was taken, which came back into the trash."""
+
+
 def _claim(project: uuid.UUID, draft: ClaimDraft, at: dt.datetime | None = None) -> dict[str, Any]:
     return {**draft_row(project, draft), 'at': at or dt.datetime.now(dt.UTC)}
 
@@ -70,12 +90,32 @@ def _claim(project: uuid.UUID, draft: ClaimDraft, at: dt.datetime | None = None)
 # --- the marks on a photo -----------------------------------------------------------------------------------
 
 
+def _position_claims(
+    was: Mapping[str, Any], now: Mapping[str, Any], placed: Sequence[Mapping[str, Any]]
+) -> list[ClaimDraft]:
+    """``placed``: the copy's live ``capture_corrected`` claims of the photo, oldest first. Every one that says a
+    position is withdrawn, or the next fold of the photo brings it back; a time only such a claim holds is said
+    again; a position a person gave is written."""
+    key = was['photo_key']
+    said = [(c['claim_id'], CaptureCorrected.model_validate(c['payload'])) for c in placed]
+    gone = {claim_id for claim_id, payload in said if payload.lat is not None}
+    out = [withdraw_claim(claim_id, op_id=None) for claim_id in sorted(gone)]
+    timed = [(i, p.taken_local, p.offset_minutes) for i, p in said if p.taken_local is not None]
+    if timed and timed[-1][0] in gone:
+        _claim_id, taken, offset = timed[-1]
+        out.append(time_corrected(key, taken_local=taken, offset_minutes=offset, op_id=None))
+    if now['lat'] is not None and now['location_source'] != READ_LOCATION_SOURCE:
+        source = now['location_source']
+        out.append(place_corrected(key, lat=now['lat'], lon=now['lon'], source=source, op_id=None))
+    return out
+
+
 def flag_claims(
-    was: Mapping[str, Any], now: Mapping[str, Any]
+    was: Mapping[str, Any], now: Mapping[str, Any], placed: Sequence[Mapping[str, Any]] = ()
 ) -> list[tuple[ClaimDraft, dt.datetime | None]]:
     """The claims that turn the marks and position ``was`` into ``now``, each with the time it keeps (``None``: the
     moment it is written). A locked photo is hidden whatever its hidden claim says, so unlocking restates that
-    claim. A position the file said, or none, has no person's claim to restate."""
+    claim. For ``placed`` see :func:`_position_claims`."""
     key = was['photo_key']
     out: list[tuple[ClaimDraft, dt.datetime | None]] = []
     if now['locked'] != was['locked']:
@@ -87,11 +127,8 @@ def flag_claims(
     if (now['trashed_at'] is None) != (was['trashed_at'] is None):
         make = untrashed if now['trashed_at'] is None else trashed
         out.append((make(key, op_id=None), now['trashed_at']))
-    moved = (now['lat'], now['lon']) != (was['lat'], was['lon'])
-    if moved and now['lat'] is not None and now['location_source'] != READ_LOCATION_SOURCE:
-        source = now['location_source']
-        draft = place_corrected(key, lat=now['lat'], lon=now['lon'], source=source, op_id=None)
-        out.append((draft, None))
+    if (now['lat'], now['lon']) != (was['lat'], was['lon']):
+        out += [(draft, None) for draft in _position_claims(was, now, placed)]
     return out
 
 
@@ -121,34 +158,87 @@ def _named_in(session: Session, page: Sequence[Mapping[str, Any]]) -> dict[Any, 
     return _by_name(repo.photos_named(session, projects, {r['image_id'] for r in page}))
 
 
-def _carry_photos(live: Session, restored: Session) -> None:
+def _erased(was: Mapping[str, Any], at: dt.datetime) -> dict[str, Any]:
+    """The marks of a photo that was erased: out of every list but the trash, and out of every share."""
+    return {**was, 'hidden': True, 'archived': True, 'trashed_at': was['trashed_at'] or at}
+
+
+def _targets(
+    live: Session,
+    page: Sequence[Mapping[str, Any]],
+    libraries: set[uuid.UUID],
+    added: set[tuple[str, str]],
+) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], int]:
+    """``(the copy's photo, the marks it takes)`` of the page's photos that differ, and how many were erased."""
+    current = _named_in(live, page)
+    at = dt.datetime.now(dt.UTC)
+    out: list[tuple[Mapping[str, Any], Mapping[str, Any]]] = []
+    erased = 0
+    for was in page:
+        project, image = was['project_id'], was['image_id']
+        now = current.get((project, image))
+        if now is None:
+            if project not in libraries or (str(project), str(image)) in added:
+                continue
+            now = _erased(was, at)
+            erased += 1
+        if any(now[name] != was[name] for name in repo.CARRIED):
+            out.append((was, now))
+    return out, erased
+
+
+def _placed(restored: Session, keys: Sequence[int]) -> defaultdict[int, list[Mapping[str, Any]]]:
+    out: defaultdict[int, list[Mapping[str, Any]]] = defaultdict(list)
+    for claim in repo.unwithdrawn_claims(restored, keys, ClaimKind.CAPTURE_CORRECTED.value):
+        out[claim['photo_key']].append(claim)
+    return out
+
+
+def _carry_photos(
+    live: Session, restored: Session, libraries: set[uuid.UUID], added: set[tuple[str, str]]
+) -> int:
+    """The marks and positions of ``live`` onto the copy's photos; how many erased photos were kept back."""
+    kept_back = 0
     for page in repo.photo_pages(restored):
-        current = _named_in(live, page)
+        changes, erased = _targets(live, page, libraries, added)
+        kept_back += erased
+        moved = [
+            w['photo_key'] for w, now in changes if (now['lat'], now['lon']) != (w['lat'], w['lon'])
+        ]
+        placed = _placed(restored, moved)
         claims: list[dict[str, Any]] = []
         updates: list[dict[str, Any]] = []
         deltas: defaultdict[uuid.UUID, list[Delta]] = defaultdict(list)
         recount: list[int] = []
-        moved: list[int] = []
-        for was in page:
-            now = current.get((was['project_id'], was['image_id']))
-            if now is None or all(now[name] == was[name] for name in repo.CARRIED):
-                continue
+        for was, now in changes:
             key, project = was['photo_key'], was['project_id']
             carried = {name: now[name] for name in repo.CARRIED}
-            claims += [_claim(project, draft, at) for draft, at in flag_claims(was, now)]
+            drafts = flag_claims(was, now, placed.get(key, ()))
+            claims += [_claim(project, draft, at) for draft, at in drafts]
             updates.append({'b_key': key, **carried})
             after = {**was, **carried}
             deltas[project] += timeline_deltas(_counted_as(was), _counted_as(after))
             if _seen(was) != _seen(after):
                 recount.append(key)
-            if (now['lat'], now['lon']) != (was['lat'], was['lon']):
-                moved.append(key)
         repo.append_claims(restored, claims)
         repo.set_state(restored, updates)
         for project, changed in deltas.items():
             photo_state.insert_timeline_sync(restored, project, changed)
         gallery_state.recount_persons_of_photos_sync(restored, recount)
         repo.forget_places(restored, moved)
+    return kept_back
+
+
+def _photos_left_out(live: Session, restored: Session) -> list[list[str]]:
+    missing: list[list[str]] = []
+    for page in repo.photo_pages(live):
+        held = _named_in(restored, page)
+        missing += [
+            [str(r['project_id']), str(r['image_id'])]
+            for r in page
+            if (r['project_id'], r['image_id']) not in held
+        ]
+    return missing
 
 
 # --- the policies -------------------------------------------------------------------------------------------
@@ -320,6 +410,37 @@ def _carry_coverage(live: Session, restored: Session, rules: Sequence[Mapping[st
         _put_candidates(restored, page, keys)
 
 
+def _drop_releases(live: Session, restored: Session) -> None:
+    """A release only the copy holds, of a photo and rule ``live`` has, was undone since: it goes, with its claim."""
+    rules = repo.rule_keys(live)
+    for page in repo.decision_pages(restored):
+        released = [r for r in page if r['decision'] == 'released']
+        photos = _named_in(live, released)
+        held = repo.decisions_of(live, {p['photo_key'] for p in photos.values()})
+        undone = []
+        for row in released:
+            photo = photos.get((row['project_id'], row['image_id']))
+            rule = rules.get((row['project_id'], row['rule_id']))
+            if photo is not None and rule is not None and (photo['photo_key'], rule) not in held:
+                undone.append(row)
+        if not undone:
+            continue
+        repo.drop_releases(
+            restored, [{'b_photo': r['photo_key'], 'b_rule': r['rule_key']} for r in undone]
+        )
+        named = {(r['photo_key'], str(r['rule_id'])) for r in undone}
+        kind = ClaimKind.EXCLUSION_RELEASED.value
+        claims = repo.unwithdrawn_claims(restored, [r['photo_key'] for r in undone], kind)
+        repo.append_claims(
+            restored,
+            [
+                _claim(c['project_id'], withdraw_claim(c['claim_id'], op_id=None))
+                for c in claims
+                if (c['photo_key'], c['payload']['rule_id']) in named
+            ],
+        )
+
+
 # --- the photos of a shared album ---------------------------------------------------------------------------
 
 
@@ -383,14 +504,22 @@ def carry_visibility(
     restored: Session,
     key_map: Mapping[int, int],
     since_the_dump: Mapping[str, Sequence[Any]] | None,
-) -> dict[str, list[Any]]:
+) -> Carried:
     """Narrow what ``restored``'s shares would show to what ``live``'s show (``since_the_dump``: the restore's
-    record, given by its undo). Call it after the shares themselves are narrowed. What it adds to the record."""
+    record, given by its undo). Call it after the shares themselves are narrowed."""
+    since = since_the_dump or {}
     projects = repo.project_ids(restored)
-    _carry_photos(live, restored)
+    out = Carried()
+    added = {(project, image) for project, image in since.get(PHOTOS_ADDED, ())}
+    out.kept_in_trash = _carry_photos(live, restored, repo.project_ids(live), added)
     _carry_policies(live, restored, projects, key_map)
     _carry_coverage(live, restored, _carry_rules(live, restored, projects))
-    kept = {(a, i) for a, i in (since_the_dump or {}).get(ALBUM_MEMBERS, ())}
-    _narrow_members(live, restored, kept)
-    missing = _members_left_out(live, restored)
-    return {ALBUM_MEMBERS: missing} if missing else {}
+    _drop_releases(live, restored)
+    _narrow_members(live, restored, {(a, i) for a, i in since.get(ALBUM_MEMBERS, ())})
+    for name, missing in (
+        (ALBUM_MEMBERS, _members_left_out(live, restored)),
+        (PHOTOS_ADDED, _photos_left_out(live, restored)),
+    ):
+        if missing:
+            out.record[name] = missing
+    return out

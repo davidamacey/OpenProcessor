@@ -93,6 +93,10 @@ class MaintenanceMode(BaseModel):
     since: str | None = None
 
 
+PausedJob = tuple[str, str | None]
+"""A job the restore's drain paused: its id and its project's (``None``: a job of the whole install)."""
+
+
 class RestoreJournal(BaseModel):
     """What the restore executor needs to carry on after a restart (``run_id`` to ``updated_at``).
 
@@ -111,6 +115,8 @@ class RestoreJournal(BaseModel):
     updated_at: str
     error: str | None = None
     """Why the executor stopped, when a step failed every try; cleared when the next step is done."""
+    paused_jobs: list[PausedJob] = Field(default_factory=list)
+    """Resumed when the swap is rolled back."""
 
 
 class MaintenanceFile(BaseModel):

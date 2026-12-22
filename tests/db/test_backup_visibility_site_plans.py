@@ -20,6 +20,7 @@ from src.db.repos import (
     backup_shares,
     backup_visibility as repo,
     gallery_state,
+    jobs,
     photo_state,
 )
 from src.db.repos.claim_rows import draft_row
@@ -131,6 +132,19 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
         (_call(repo.put_rules, [_RULE]), ('uq_exclusion_rules_rule_id',), (), False),
         (_call(repo.put_policies, [_POLICY]), ('pk_privacy_policies',), (), False),
         (_call(repo.put_locations, [_LOCATION]), ('pk_project_settings',), (), False),
+        (
+            _call(repo.unwithdrawn_claims, [KEY], 'capture_corrected'),
+            ('ix_claims_photo',),
+            ('claims',),
+            True,
+        ),
+        (
+            _call(repo.drop_releases, [{'b_photo': KEY, 'b_rule': KEY}]),
+            ('pk_photo_exclusions',),
+            ('photo_exclusions',),
+            True,
+        ),
+        (_call(jobs.withdraw_pause, ID), ('pk_jobs',), ('jobs',), True),
     ],
     ids=[
         'photo pages',
@@ -150,6 +164,9 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
         'put rules',
         'put policies',
         'put locations',
+        'claims that count',
+        'drop a release',
+        'take back a pause',
     ],
 )
 def test_a_restore_visibility_statement_reads_its_index(library, call, uses, never, small) -> None:

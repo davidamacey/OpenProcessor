@@ -54,11 +54,12 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import CarriedJob
+    from src.domain.maintenance import PausedJob
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -110,8 +111,11 @@ class FinishDeps:
 
     open_kept: Callable[[str], None]
     """``ALLOW_CONNECTIONS true`` on the kept database (the restore's step 3 closed it)."""
-    drain: Callable[[], None]
-    """Wait for the requests in flight and stop running work (``swap.drain_running_work``)."""
+    drain: Callable[[list[PausedJob]], None]
+    """Wait for the requests in flight and stop running work (``swap.drain_running_work``); the list gets the jobs
+    it paused."""
+    resume: Callable[[Sequence[PausedJob]], None]
+    """Run them again: the undo did not happen."""
     seed_undo: Callable[[UndoRequest], None]
     send_swap: Callable[[str], None]
     drop_kept: Callable[[str], None]
@@ -128,9 +132,10 @@ def undo(request: UndoRequest, deps: FinishDeps) -> RestoreJournal:
         writer.enter('read_only', REASON_RESTORE, str(request.run_id))
     except MaintenanceWriteError as exc:
         raise JobFailedError('restore_running', words.ERROR_WORDS['restore_running']) from exc
+    paused: list[PausedJob] = []
     try:
         deps.open_kept(request.kept.name)
-        deps.drain()
+        deps.drain(paused)
         deps.seed_undo(request)
         journal = RestoreJournal(
             run_id=str(request.run_id),
@@ -140,10 +145,12 @@ def undo(request: UndoRequest, deps: FinishDeps) -> RestoreJournal:
             restore_db=request.kept.name,
             before_db=request.undone_db,
             updated_at=now_iso(),
+            paused_jobs=paused,
         )
         writer.advance(0, 'read_only', journal)
     except Exception:
         writer.leave()
+        deps.resume(paused)
         raise
     try:
         deps.send_swap(str(request.run_id))
@@ -208,6 +215,7 @@ class _LiveDeps:
         return FinishDeps(
             open_kept=self.open_kept,
             drain=swap.drain_running_work,
+            resume=swap.resume_jobs,
             seed_undo=self.seed_undo,
             send_swap=self.send_swap,
             drop_kept=self.drop_kept,

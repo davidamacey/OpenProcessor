@@ -34,21 +34,26 @@ _HOME = {'lat': 38.7, 'lon': -9.1, 'location_source': 'exif'}
 _AWAY = {'lat': 41.1, 'lon': -8.6, 'location_source': 'user'}
 
 
+_PLACED = ({'claim_id': 5, 'payload': {'lat': 41.1, 'lon': -8.6, 'location_source': 'user'}},)
+_ELSEWHERE = {'lat': 48.8, 'lon': 2.3, 'location_source': 'user'}
+
+
 @pytest.mark.parametrize(
-    ('was', 'now', 'kinds'),
+    ('was', 'now', 'placed', 'kinds'),
     [
-        ({}, {}, []),
-        ({}, {'hidden': True}, [('hidden_set', True)]),
-        ({'hidden': True}, {}, [('hidden_set', False)]),
-        ({}, {'archived': True}, [('archived_set', True)]),
-        ({}, {'trashed_at': T0}, [('trashed', None)]),
-        ({'trashed_at': T0}, {}, [('untrashed', None)]),
-        ({}, {'locked': True, 'hidden': True, 'locked_at': T0}, [('locked_set', True)]),
-        ({'locked': True, 'hidden': True}, {}, [('locked_set', False), ('hidden_set', False)]),
-        (_HOME, _AWAY, [('capture_corrected', None)]),
-        # the file's own position, or none: there is no person's claim to restate
-        (_AWAY, _HOME, []),
-        (_AWAY, {}, []),
+        ({}, {}, (), []),
+        ({}, {'hidden': True}, (), [('hidden_set', True)]),
+        ({'hidden': True}, {}, (), [('hidden_set', False)]),
+        ({}, {'archived': True}, (), [('archived_set', True)]),
+        ({}, {'trashed_at': T0}, (), [('trashed', None)]),
+        ({'trashed_at': T0}, {}, (), [('untrashed', None)]),
+        ({}, {'locked': True, 'hidden': True, 'locked_at': T0}, (), [('locked_set', True)]),
+        ({'locked': True, 'hidden': True}, {}, (), [('locked_set', False), ('hidden_set', False)]),
+        (_HOME, _AWAY, (), [('capture_corrected', None)]),
+        # the copy's own claim goes too, or the next fold of the photo brings the old position back
+        (_AWAY, _HOME, _PLACED, [('withdraw', None)]),
+        (_AWAY, {}, _PLACED, [('withdraw', None)]),
+        (_AWAY, _ELSEWHERE, _PLACED, [('withdraw', None), ('capture_corrected', None)]),
     ],
     ids=[
         'same',
@@ -62,16 +67,41 @@ _AWAY = {'lat': 41.1, 'lon': -8.6, 'location_source': 'user'}
         'moved by a person',
         'back to the file',
         'no position now',
+        'moved again',
     ],
 )
 def test_a_flag_that_differs_is_written_as_the_claim_that_makes_it(
-    was: dict[str, Any], now: dict[str, Any], kinds: list[Any]
+    was: dict[str, Any], now: dict[str, Any], placed: Any, kinds: list[Any]
 ) -> None:
-    found = visibility.flag_claims({'photo_key': 1, **_SHOWN, **was}, {**_SHOWN, **now})
+    found = visibility.flag_claims({'photo_key': 1, **_SHOWN, **was}, {**_SHOWN, **now}, placed)
     assert [(d.kind.value, getattr(d.payload, 'value', None)) for d, _at in found] == kinds
     assert [at for d, at in found if d.kind.value == 'trashed'] == [now.get('trashed_at')] * (
         1 if now.get('trashed_at') else 0
     )
+    assert [d.withdraws_claim_id for d, _at in found if d.kind.value == 'withdraw'] == [
+        c['claim_id'] for c in placed
+    ]
+
+
+def test_withdrawing_an_imported_time_and_position_keeps_the_time() -> None:
+    taken = dt.datetime.fromisoformat('2019-06-01T12:00:00')  # the wall clock: no zone
+    claim = {
+        'claim_id': 5,
+        'payload': {
+            'taken_local': '2019-06-01T12:00:00',
+            'offset_minutes': 60,
+            'lat': 41.1,
+            'lon': -8.6,
+            'location_source': 'user',
+        },
+    }
+    was = {'photo_key': 1, **_SHOWN, **_AWAY, 'taken_local': taken}
+
+    found = visibility.flag_claims(was, {**_SHOWN, **_HOME}, [claim])
+
+    assert [d.kind.value for d, _at in found] == ['withdraw', 'capture_corrected']
+    restated: Any = found[1][0].payload
+    assert (restated.taken_local, restated.offset_minutes, restated.lat) == (taken, 60, None)
 
 
 class Library:
@@ -92,6 +122,7 @@ class Library:
         self.counts: Counter[Any] = Counter()
         self.recounted: set[int] = set()
         self.places_forgotten: set[int] = set()
+        self.projects = {PROJECT, OTHER}
 
     def photo(self, image: uuid.UUID, key: int, **flags: Any) -> None:
         self.photos[image] = {
@@ -120,6 +151,9 @@ class Library:
             **over,
         }
 
+    def photo_keys(self) -> set[int]:
+        return {p['photo_key'] for p in self.photos.values()}
+
     def image_of(self, photo_key: int) -> uuid.UUID:
         return next(i for i, p in self.photos.items() if p['photo_key'] == photo_key)
 
@@ -130,8 +164,8 @@ class Repo:
     CARRIED = tuple(_SHOWN)
 
     @staticmethod
-    def project_ids(_db: Library) -> set[uuid.UUID]:
-        return {PROJECT, OTHER}
+    def project_ids(db: Library) -> set[uuid.UUID]:
+        return db.projects
 
     @staticmethod
     def photo_pages(db: Library) -> list[Any]:
@@ -158,6 +192,20 @@ class Repo:
     @staticmethod
     def forget_places(db: Library, keys: Any) -> None:
         db.places_forgotten |= set(keys)
+
+    @staticmethod
+    def unwithdrawn_claims(db: Library, photo_keys: Any, kind: str) -> list[Any]:
+        gone = {c.get('withdraws_claim_id') for c in db.claims}
+        return [
+            c
+            for c in db.claims
+            if c['kind'] == kind and c['photo_key'] in set(photo_keys) and c['claim_id'] not in gone
+        ]
+
+    @staticmethod
+    def drop_releases(db: Library, rows: Any) -> None:
+        for row in rows:
+            del db.decisions[row['b_photo'], row['b_rule']]
 
     @staticmethod
     def append_claims(db: Library, rows: Any) -> None:
@@ -219,11 +267,14 @@ class Repo:
             [
                 {
                     'project_id': PROJECT,
+                    'photo_key': photo,
+                    'rule_key': rule,
                     'image_id': db.image_of(photo),
                     'rule_id': by_key[rule]['rule_id'],
                     'decision': decision,
                 }
                 for (photo, rule), decision in db.decisions.items()
+                if photo in db.photo_keys()  # a decision goes with its photo (the cascade)
             ]
         ]
 
@@ -248,6 +299,7 @@ class Repo:
                     'score': 0.5,
                 }
                 for rule, photo in sorted(db.candidates)
+                if photo in db.photo_keys()
             ]
         ]
 
@@ -271,6 +323,7 @@ class Repo:
                     'photo_key': db.photos[image]['photo_key'],
                 }
                 for album, image in sorted(db.members)
+                if image in db.photos
             ]
         ]
 
@@ -330,8 +383,11 @@ def test_the_restored_copy_hides_what_the_library_hides_now(
 ) -> None:
     live, copy = _pair()
 
-    _carry(monkeypatch, live, copy)
+    carried = _carry(monkeypatch, live, copy)
 
+    erased_at = copy.photos[F]['trashed_at']
+    assert erased_at is not None
+    assert carried.kept_in_trash == 1
     flags = {i: {f: p[f] for f in _SHOWN if p[f]} for i, p in copy.photos.items()}
     assert flags == {
         A: {'hidden': True},
@@ -339,11 +395,13 @@ def test_the_restored_copy_hides_what_the_library_hides_now(
         C: {'hidden': True, 'locked': True},
         D: {'archived': True},
         E: {},
-        F: {'hidden': True},  # the library holds no row for it: the copy's stays
+        # erased since the dump: back in the trash, out of sight
+        F: {'hidden': True, 'archived': True, 'trashed_at': erased_at},
     }
     kinds = {(c['photo_key'], c['kind']) for c in copy.claims}
     assert {(1, 'hidden_set'), (2, 'trashed'), (3, 'locked_set'), (4, 'archived_set')} <= kinds
-    assert [c['at'] for c in copy.claims if c['kind'] == 'trashed'] == [T0]
+    at = {c['photo_key']: c['at'] for c in copy.claims if c['kind'] == 'trashed'}
+    assert at == {2: T0, 6: erased_at}
 
 
 def _counted(photo: dict[str, Any]) -> Any:
@@ -358,6 +416,7 @@ def test_the_marks_written_move_the_counts_with_them(monkeypatch: pytest.MonkeyP
 
     _carry(monkeypatch, live, copy)
 
+    assert copy.photos[F]['trashed_at'] is not None
     moved = Counter(_counted(p) for p in copy.photos.values())
     moved.subtract(before)
     assert {k: n for k, n in copy.counts.items() if n} == {k: n for k, n in moved.items() if n}
@@ -380,6 +439,83 @@ def test_a_photo_moved_since_the_dump_shows_where_it_is_now_and_no_old_place_nam
     assert {f: copy.photos[A][f] for f in _AWAY} == _AWAY
     assert copy.places_forgotten == {1}
     assert 'capture_corrected' in {c['kind'] for c in copy.claims if c['photo_key'] == 1}
+
+
+def test_the_undo_keeps_what_was_added_after_the_dump_and_keeps_back_what_was_erased_since(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+    added = uuid.UUID(int=16)
+    live.photo(added, 8)
+
+    record = _carry(monkeypatch, live, copy).record
+
+    assert record[visibility.PHOTOS_ADDED] == [[str(PROJECT), str(added)]]
+    del copy.photos[D]  # erased after the restore
+    carried = _carry(monkeypatch, copy, live, record)
+
+    assert live.photos[added]['trashed_at'] is None
+    assert not live.photos[added]['hidden']
+    assert live.photos[D]['trashed_at'] is not None
+    assert live.photos[D]['hidden']
+    assert carried.kept_in_trash == 1
+
+
+def test_a_library_the_current_database_no_longer_holds_keeps_its_photos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its shares all end, and restoring a deleted library must not fill its trash."""
+    live, copy = _pair()
+    live.photos.clear()
+    live.projects = {OTHER}
+
+    assert _carry(monkeypatch, live, copy).kept_in_trash == 0
+    assert copy.photos[A]['trashed_at'] is None
+
+
+def test_a_release_undone_since_the_dump_does_not_come_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+    keys = {i: r['rule_key'] for i, r in copy.rules.items()}
+    release = {
+        'claim_id': 9,
+        'project_id': PROJECT,
+        'photo_key': 1,
+        'kind': 'exclusion_released',
+        'payload': {'rule_id': str(DATE_RULE)},
+    }
+    copy.claims = [release]
+    # released in the copy, no decision now; a forced one only the copy holds stays
+    copy.decisions = {(1, keys[DATE_RULE]): 'released', (4, keys[DATE_RULE]): 'forced'}
+
+    _carry(monkeypatch, live, copy)
+
+    assert (1, keys[DATE_RULE]) not in copy.decisions
+    assert copy.decisions[4, keys[DATE_RULE]] == 'forced'
+    assert [c['withdraws_claim_id'] for c in copy.claims if c['kind'] == 'withdraw'] == [9]
+
+
+def test_a_position_undone_since_the_dump_is_withdrawn_from_the_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+    live.photos[A].update(_HOME)
+    copy.photos[A].update(_AWAY)
+    copy.claims = [
+        {
+            'claim_id': 5,
+            'project_id': PROJECT,
+            'photo_key': 1,
+            'kind': 'capture_corrected',
+            'payload': _PLACED[0]['payload'],
+        }
+    ]
+
+    _carry(monkeypatch, live, copy)
+
+    assert {f: copy.photos[A][f] for f in _HOME} == _HOME
+    assert [c['withdraws_claim_id'] for c in copy.claims if c['kind'] == 'withdraw'] == [5]
 
 
 def test_the_restored_copy_takes_the_current_privacy_and_location_policies(
@@ -426,7 +562,7 @@ def test_a_photo_taken_out_of_a_shared_album_stays_out_and_the_undo_keeps_the_la
 ) -> None:
     live, copy = _pair()
 
-    record = _carry(monkeypatch, live, copy)
+    record = _carry(monkeypatch, live, copy).record
 
     # B was taken out since the dump; F the library no longer holds, so the copy's row stays
     assert copy.members == {(ALBUM, A), (ALBUM, F)}

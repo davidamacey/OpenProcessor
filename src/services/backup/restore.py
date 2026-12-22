@@ -88,13 +88,14 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.backup_runs import RunRow
     from src.db.repos.backup_targets import TargetRow
     from src.db.repos.jobs import CarriedJob
+    from src.domain.maintenance import PausedJob
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -153,9 +154,11 @@ class PrepareDeps:
     """``restic dump`` to scratch, then ``pg_restore`` and the migrations into the restore database."""
     copy_database_settings: Callable[[PrepareRequest], None]
     count: Callable[[PrepareRequest], dict[str, int]]
-    drain: Callable[[], None]
+    drain: Callable[[list[PausedJob]], None]
     """Wait for the requests in flight and stop running work (``swap.drain_running_work``), just before ``seed``
-    reads the live database."""
+    reads the live database; the list gets the jobs it paused."""
+    resume: Callable[[Sequence[PausedJob]], None]
+    """Run them again: the restore did not happen."""
     seed: Callable[[PrepareRequest], None]
     drop: Callable[[str], None]
     send_swap: Callable[[str], None]
@@ -262,13 +265,15 @@ def prepare(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
         writer.enter('read_only', REASON_RESTORE, str(request.run_id))
     except MaintenanceWriteError as exc:
         raise PrepareError('restore_running', words.ERROR_WORDS['restore_running']) from exc
+    paused: list[PausedJob] = []
     try:
-        journal = _beside_live(request, deps)
+        journal = _beside_live(request, deps, paused)
     except Exception:
         try:
             deps.drop(request.restore_db)
         finally:
             writer.leave()
+            deps.resume(paused)
         raise
     try:
         deps.send_swap(str(request.run_id))
@@ -318,7 +323,9 @@ def take_back_dead_prepare(run_id: str, remove: Callable[[], None]) -> bool:
     return True
 
 
-def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
+def _beside_live(
+    request: PrepareRequest, deps: PrepareDeps, paused: list[PausedJob]
+) -> RestoreJournal:
     if not manifest_complete(request.point.manifest):
         raise _no_manifest('the restore point has no manifest')
     deps.drop_leftovers()
@@ -340,7 +347,7 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
             for table, found, recorded in differing[:5]
         )
         raise PrepareError('verify_mismatch', f'the restored copy differs: {named}')
-    deps.drain()
+    deps.drain(paused)
     deps.seed(request)
     journal = RestoreJournal(
         run_id=str(request.run_id),
@@ -350,6 +357,7 @@ def _beside_live(request: PrepareRequest, deps: PrepareDeps) -> RestoreJournal:
         restore_db=request.restore_db,
         before_db=request.before_db,
         updated_at=now_iso(),
+        paused_jobs=paused,
     )
     writer.advance(0, 'read_only', journal)
     return journal
@@ -537,6 +545,7 @@ class LiveDeps:
             copy_database_settings=self.copy_database_settings,
             count=self.count,
             drain=swap.drain_running_work,
+            resume=swap.resume_jobs,
             seed=self.seed,
             drop=self.drop,
             send_swap=self.send_swap,

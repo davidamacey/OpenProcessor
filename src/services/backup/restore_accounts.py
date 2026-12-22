@@ -116,6 +116,8 @@ class AccountsCarried:
     keys_dropped: int = 0
     service_keys_revoked: int = 0
     audit_rows: int = 0
+    photos_in_trash: int = 0
+    """The photos erased since the copy was taken, which came back into the trash."""
     shares: restore_shares.SharesCarried = field(default_factory=restore_shares.SharesCarried)
 
     def as_detail(self) -> dict[str, Any]:
@@ -133,6 +135,7 @@ class AccountsCarried:
             'audit_rows': self.audit_rows,
             'shares_ended': self.shares.ended,
             'members_removed': self.shares.members_removed,
+            'photos_in_trash': self.photos_in_trash,
             'shares_since_the_dump': self.shares.since_the_dump,
         }
 
@@ -348,9 +351,9 @@ def copy_live_security_state(
     if not out.from_backup:
         out.keys_revoked += _revoke_keys_live_lacks(live, restored)
         out.shares = restore_shares.carry_shares(live, restored, key_map, since_the_dump)
-        out.shares.since_the_dump.update(
-            restore_visibility.carry_visibility(live, restored, key_map, since_the_dump)
-        )
+        shown = restore_visibility.carry_visibility(live, restored, key_map, since_the_dump)
+        out.shares.since_the_dump.update(shown.record)
+        out.photos_in_trash = shown.kept_in_trash
         _carry_sign_in(live, restored)
     repo.clear_auth_flows(restored)
     repo.clear_connect_codes(restored)

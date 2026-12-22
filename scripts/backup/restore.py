@@ -168,7 +168,7 @@ def run(args: argparse.Namespace) -> swap.Outcome:
         # stopped there is no request or job to drain.
         restore.prepare(
             request,
-            replace(live.deps(), drain=lambda: None, send_swap=lambda _run_id: None),
+            replace(live.deps(), drain=lambda _paused: None, send_swap=lambda _run_id: None),
         )
     outcome = swap.run(swap.swap_deps(settings))
     if outcome == 'done':

@@ -369,9 +369,23 @@ def features_not_carried(detail: Mapping[str, object] | None) -> str | None:
     )
 
 
+def photos_kept_in_trash(detail: Mapping[str, object] | None) -> str | None:
+    """What a restore says of the photos erased since its copy (``accounts.photos_in_trash``), or ``None``."""
+    accounts = (detail or {}).get('accounts')
+    count = accounts.get('photos_in_trash') if isinstance(accounts, dict) else None
+    if not isinstance(count, int) or count <= 0:
+        return None
+    came = 'photo that had been erased came' if count == 1 else 'photos that had been erased came'
+    return (
+        f'{count:,} {came} back with the restore. Find them in the Trash, hidden; '
+        'empty the Trash to erase them again.'
+    )
+
+
 def restore_left_out(detail: Mapping[str, object] | None) -> str | None:
     """Everything a restore's row says did not come over, or ``None``."""
-    said = [s for s in (originals_not_put_back(detail), features_not_carried(detail)) if s]
+    parts = (originals_not_put_back, features_not_carried, photos_kept_in_trash)
+    said = [s for s in (part(detail) for part in parts) if s]
     return ' '.join(said) or None
 
 

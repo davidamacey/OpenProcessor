@@ -78,7 +78,8 @@ nothing. A kill during the switch is carried on from the step it had reached.
 ## What a restore brings back
 
 A restore puts the library back as it was at the restore point, so **photos you erased since then come
-back**. Uploaded originals come back from the backup when the place copies them. When some cannot be
+back**. They come back in the Trash, hidden and archived, so no share shows them: empty the Trash to erase
+them again, or restore the ones you want. The finished restore says how many. Uploaded originals come back from the backup when the place copies them. When some cannot be
 put back, the finished restore says how many and names the first few, and the library health report
 lists them.
 
@@ -87,7 +88,7 @@ install that has been used, these stay as they are now: accounts, passwords, pas
 sign-in rules. A share, link, group membership, folder grant or comment that was ended or removed stays
 ended. A photo you hid, archived, locked, moved to the trash or took out of a shared album stays that way, a
 photo you moved stays where you put it (its place name returns once places are worked out again), and
-keep-out rules and the location and privacy settings keep their current values. Phones and other devices whose
+keep-out rules, the releases you undid and the location and privacy settings keep their current values. Phones and other devices whose
 key the current library does not hold must sign in again. A restore onto a new install brings the backup's
 accounts and sharing with it.
 
@@ -100,6 +101,12 @@ A restore point taken before the upgrade to 0.8.0 holds none of the settings the
 email and the rest) and project features, unless someone saved them again since, and region profiles
 and prompt packs. When a project's features were saved again, the finished restore says so: check them in the
 project's settings. The original values stay in `.env.pre-0.8.0`.
+
+## Work that is running
+
+A restore, and its undo, first wait for running work to finish. Work that can pause is paused and runs
+again if the restore does not happen. Nothing is canceled at this point: when some work does not stop in
+time, the restore is not done and says so.
 
 ## Limits
 

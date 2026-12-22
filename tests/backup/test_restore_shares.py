@@ -96,7 +96,11 @@ def test_shares_are_narrowed_unless_the_accounts_came_from_the_backup(
     rules: list[Any] = []
     monkeypatch.setattr(accounts, '_carry_sign_in', lambda *a: rules.append(a), raising=False)
     monkeypatch.setattr(accounts, '_revoke_keys_live_lacks', lambda *a: 0)
-    monkeypatch.setattr(accounts.restore_visibility, 'carry_visibility', lambda *a: {})
+    monkeypatch.setattr(
+        accounts.restore_visibility,
+        'carry_visibility',
+        lambda *a: accounts.restore_visibility.Carried(),
+    )
     monkeypatch.setattr(restore_shares, 'carry_shares', shares)
     since = {'share_links': [str(SINCE_ID)]}
     unused: Any = object()  # the carried steps are replaced
@@ -315,9 +319,9 @@ def test_keys_the_library_lacks_are_revoked_on_a_used_install_only(
 
     asked: list[str] = []
 
-    def narrow(*_args: Any) -> dict[str, list[Any]]:
+    def narrow(*_args: Any) -> Any:
         asked.append('visibility')
-        return {}
+        return accounts.restore_visibility.Carried()
 
     def revoke(*_args: Any) -> int:
         asked.append('keys')
@@ -495,7 +499,8 @@ def test_an_undo_whose_send_fails_leaves_the_journal_for_the_tick(state_file: Pa
         raise task_queue.QueueUnavailableError('the broker refused')
 
     deps = finish.FinishDeps(
-        drain=lambda: None,
+        drain=lambda _paused: None,
+        resume=lambda _paused: None,
         open_kept=lambda _n: None,
         seed_undo=lambda _r: None,
         send_swap=send,

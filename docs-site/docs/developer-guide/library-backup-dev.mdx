@@ -82,9 +82,14 @@ this build cannot read is `schema_too_new`); copy the live access list and role 
 (`verify_mismatch`); inside the restore database, keep the live `backup_targets` and the live accounts
 (`restore_accounts.py`: passwords, revoked keys, passkeys, people, sign-in rules, audit rows) over the restored
 copy; unless the accounts came from the backup, narrow the copy's shares and grants (`restore_shares.py`) and what a
-live share shows (`restore_visibility.py`: photo marks and positions, keep-out rules, shared-album members, location and privacy
-policies) to what the live database holds, and revoke the person keys it does not hold; the requests in flight and
-running work are drained first (`swap.drain_running_work`), here and in the undo; for a point
+live share shows (`restore_visibility.py`: photo marks and positions, keep-out rules and undone releases,
+shared-album members, location and privacy policies) to what the live database holds, and revoke the person keys it
+does not hold. A photo of a live library that only the copy holds was erased since: it comes back trashed, hidden and
+archived (`accounts.photos_in_trash`); the restore records the photos the copy lacks (`photos_added_since`) so the
+undo does not take those for erased. The requests in flight and running work are drained first
+(`swap.drain_running_work`), here and in the undo: a pausable job is paused, the others are waited for, none is
+canceled, and `jobs_still_running` stops the restore. What the drain paused is resumed when the prepare or undo
+fails, and, from the journal's `paused_jobs`, when the swap is rolled back. For a point
 older than revision `0104`, carry the settings the upgrade imported (`restore_settings.py`); write the journal and
 send `op.backup.swap` (a refused send leaves the journal for the stall tick). A prepare whose job loses its lease
 before the journal is taken back: the tick sends the executor, which drops the restore database and ends
