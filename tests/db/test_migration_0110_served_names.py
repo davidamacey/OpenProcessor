@@ -13,10 +13,12 @@ import pytest
 from alembic import command
 from fixtures.job_rows import insert_row, make_project, sql
 from psycopg.types.json import Jsonb
+from sqlalchemy.orm import Session
 
 from scripts.db import migrate
 from src.db.repos import config as config_repo, embedding_spaces, jobs, models, training_runs
 from src.db.session import async_session_factory, project_tx
+from src.services.embedding_spaces.catalog import sync_catalog
 
 
 if TYPE_CHECKING:
@@ -46,7 +48,7 @@ def _seed(pg: PgDatabase) -> dict[str, Any]:
     sql(
         pg,
         'INSERT INTO training_runs (id, project_id, job_id, spec, class_names, family, base_model, '
-        "artifact_prefix, manifest) VALUES (%s, %s, %s, '{}', '{car}', 'yolo', 'b', 'a', %s)",
+        "artifact_prefix, manifest) VALUES (%s, %s, %s, '{}', '{car}', 'yolo', 'b', 'models/cars/run', %s)",
         uuid.uuid4(),
         project,
         train,
@@ -56,7 +58,7 @@ def _seed(pg: PgDatabase) -> dict[str, Any]:
     sql(
         pg,
         'INSERT INTO models (id, project_id, name, version, origin, family, task, labels, artifact_storage_key, '
-        "created_by) VALUES (%s, %s, %s, 1, 'trained', 'yolo', 'detect', '{car}', 'k', 'test')",
+        "created_by) VALUES (%s, %s, %s, 1, 'trained', 'yolo', 'detect', '{car}', 'models/cars/1/model.onnx', 'test')",
         model,
         project,
         NAME,
@@ -203,6 +205,10 @@ async def _read_new_names(seeded: dict[str, Any], before: dict[str, list[tuple[A
 async def test_every_stored_old_name_is_renamed_and_the_downgrade_puts_it_back(
     pg: PgDatabase, job_env
 ) -> None:
+    # the encoder catalogue a deploy syncs: written at head (the sync speaks the new column names), then
+    # carried down with the rows
+    with Session(pg.engine('app')) as session:
+        sync_catalog(session)
     _move(pg, PREVIOUS, down=True)
     seeded = _seed(pg)
     before = _stored(pg)
