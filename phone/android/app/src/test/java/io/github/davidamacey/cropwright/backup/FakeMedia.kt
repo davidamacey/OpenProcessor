@@ -1,6 +1,7 @@
 package io.github.davidamacey.cropwright.backup
 
 import io.github.davidamacey.cropwright.core.BackupInterface
+import io.github.davidamacey.cropwright.core.BackupStatus
 import io.github.davidamacey.cropwright.core.ListSummary
 import io.github.davidamacey.cropwright.core.LocalResource
 import io.mockk.every
@@ -24,6 +25,9 @@ class FakeLibrary : MediaLibrary {
   )
 
   val volumes = mutableMapOf<String, Volume>()
+
+  /** Told of every read of a cursor, so a test can change the phone while it is being read. */
+  var onRead: (volume: String, rows: List<MediaItem>) -> Unit = { _, _ -> }
   val queries = mutableListOf<Triple<String, MediaKind, Long?>>()
 
   override fun volumes() = volumes.filterValues { it.version != null }.keys.toList()
@@ -46,7 +50,11 @@ class FakeLibrary : MediaLibrary {
         .map { it.item }
     var next = 0
     return object : MediaCursor {
-      override fun next(limit: Int): List<MediaItem> = rows.drop(next).take(limit).also { next += it.size }
+      override fun next(limit: Int): List<MediaItem> =
+        rows.drop(next).take(limit).also {
+          next += it.size
+          onRead(volume, it)
+        }
 
       override fun close() = Unit
     }
@@ -79,11 +87,16 @@ class RecordingCore {
   val listed = mutableListOf<List<LocalResource>>()
   val core: BackupInterface = mockk(relaxed = true)
 
+  /** The assets the store holds; a new or emptied store holds none. */
+  val known = mutableSetOf<String>()
+
   init {
     every { core.list(capture(listed)) } answers
       {
+        known += listed.last().map { it.localRef }
         ListSummary(added = listed.last().size.toULong(), changed = 0UL, unchanged = 0UL)
       }
+    every { core.status() } answers { BackupStatus(0UL, 0UL, known.size.toULong(), 0UL) }
   }
 
   val refs: List<String> get() = listed.flatten().map { it.localRef }

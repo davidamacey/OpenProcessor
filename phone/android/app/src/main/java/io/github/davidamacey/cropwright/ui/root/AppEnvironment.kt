@@ -41,6 +41,8 @@ data class AppEnvironment(
   val signIn: SignInStarter,
   /** The process's backup runs and reports; leaving a library stops them. */
   val backups: BackupGate = BackupGate(),
+  /** Ends a "Back up now" the system still holds; the gate only knows what already runs. */
+  val cancelQueuedBackups: () -> Unit,
   /** Runs once before the model reads what is stored (stub mode seeds its start state here). */
   val beforeStart: suspend () -> Unit = {},
   /** Holds the next step of a stubbed flow so its loading state can be looked at. */

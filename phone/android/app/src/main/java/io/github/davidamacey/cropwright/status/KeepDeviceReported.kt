@@ -25,7 +25,7 @@ fun KeepDeviceReported(model: AppModel) {
     val beat = StatusServices.heartbeat(context, env, core, library)
     owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       while (true) {
-        env.backups.run { beat.beatIfDue() }
+        env.backups.report { beat.beatIfDue() }
         delay(Heartbeat.LOOK_MS)
       }
     }

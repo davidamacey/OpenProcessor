@@ -5,7 +5,9 @@ import java.io.File
 import java.io.IOException
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 
 /** Why an original could not be copied; the code is what the core keeps and the Backup screen words. */
@@ -87,6 +89,8 @@ class ResourceReader(
         }
         target.setLastModified(stamp)
       } catch (error: IOException) {
+        // A read cut off by the cancel is no failure of the file.
+        currentCoroutineContext().ensureActive()
         throw error as? ExportFailed
           ?: ExportFailed(ExportProblem.Unreadable, "item ${item.id} cannot be read: ${error.message}", error)
       } catch (error: SecurityException) {
@@ -98,16 +102,20 @@ class ResourceReader(
       target
     }
 
+  /**
+   * The blocking copy, in [runInterruptible]: a cancel interrupts the thread, which ends a read that heeds it and is
+   * seen after one that does not.
+   */
   private suspend fun copy(
     item: MediaItem,
     part: File,
-  ) {
+  ) = runInterruptible(io) {
     opener.open(item).use { input ->
       part.outputStream().use { output ->
         val buffer = ByteArray(BUFFER_BYTES)
         while (true) {
-          coroutineContext.ensureActive()
           val read = input.read(buffer)
+          if (Thread.interrupted()) throw InterruptedException()
           if (read < 0) break
           output.write(buffer, 0, read)
         }
@@ -117,10 +125,14 @@ class ResourceReader(
 
   /** Removes a copy and the upload address kept beside it (the file is finished with, or was only needed to read). */
   fun discard(item: MediaItem) {
-    val target = fileOf(item)
-    target.delete()
-    File(folder, "${target.name}.tus").delete()
+    fileOf(item).delete()
+    addressOf(item).delete()
   }
+
+  /** Whether an upload of the item was started: the core keeps its address beside the copy. */
+  fun resumable(item: MediaItem): Boolean = addressOf(item).isFile
+
+  private fun addressOf(item: MediaItem) = File(folder, "${fileOf(item).name}.tus")
 
   /** Where the copy of an item lives. */
   fun fileOf(item: MediaItem) = File(folder, "${AssetRef.of(item)}-${item.kind.name.lowercase()}")
