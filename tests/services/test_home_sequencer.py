@@ -82,14 +82,20 @@ async def test_a_claim_unloads_every_base_model_even_a_preloaded_one_and_confirm
 
 
 @pytest.mark.asyncio
-async def test_a_promoted_model_is_never_unloaded() -> None:
-    triton = FakeTriton({OCR, PROMOTED})
+async def test_a_claim_takes_a_promoted_model_too_and_only_the_start_list_comes_back() -> None:
+    """Every model loads again on its next use, so the claim gets the whole card; a model outside the start list
+    is left to that call."""
+    triton = FakeTriton({DETECTOR, PROMOTED})
 
-    report = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
+    claimed = await rules.serve_claims(triton, claimed=True, preloaded=PRELOAD, off=())
 
-    assert triton.unloaded == [OCR]
-    assert PROMOTED in triton.ready
-    assert PROMOTED not in report.off
+    assert sorted(triton.unloaded) == sorted({DETECTOR, PROMOTED})
+    assert claimed.confirmed
+
+    released = await rules.serve_claims(triton, claimed=False, preloaded=PRELOAD, off=claimed.off)
+
+    assert triton.loaded == [DETECTOR]
+    assert released.off == ()
 
 
 @pytest.mark.asyncio

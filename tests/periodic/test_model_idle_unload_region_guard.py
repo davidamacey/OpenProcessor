@@ -83,10 +83,6 @@ def _profiles(monkeypatch: pytest.MonkeyPatch, **by_project: str) -> None:
     monkeypatch.setattr(model_idle_unload, 'active_region_profiles', active)
 
 
-def test_the_plate_detector_and_the_line_reader_are_on_the_allow_list() -> None:
-    assert {PLATES, 'plate_reader'} <= rules.BASE_MODELS
-
-
 @pytest.mark.asyncio
 async def test_a_profile_that_names_the_detector_keeps_it_loaded(world) -> None:
     _profiles(world, vehicles=PLATES)

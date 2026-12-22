@@ -21,9 +21,9 @@ is not hidden: the pass finishes the other models, keeps the marker of the one t
 :class:`IdleUnloadError` with every failure.
 
 **Claim actions (the home GPU sequencer).** On ``tiny`` and ``small`` a GPU job (train, probe, bake-off, render)
-shares the one card with the engine, so while a claim runs :func:`serve_claims` takes every model of :data:`BASE_MODELS`
-off it, the preloaded ones too, except what the claim needs. When the claims end it loads the preload list again; a
-model that was not preloaded comes back on the next call, as after an idle unload. The caller
+shares the one card with the engine, so while a claim runs :func:`serve_claims` takes every READY model off it, the
+preloaded and the protected ones too, except what the claim needs: each loads again on its next use. When the claims end
+it loads the start list again; a model outside it comes back on the next call, as after an idle unload. The caller
 (``src/services/periodic/home_sequencer.py``) holds the queues, records the confirmation and takes the advisory lock;
 this module only talks to the engine.
 
@@ -38,42 +38,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.clients.model_residency import loads_on_demand
-from src.config.faces import (
-    FRAME_ENGINE_FACE_BLENDSHAPES,
-    FRAME_ENGINE_FACE_DETECTOR,
-    FRAME_ENGINE_FACE_LANDMARKER,
-    FRAME_ENGINE_FACE_RECOGNISER,
-)
-from src.config.settings import DEFAULT_DETECTOR_MODEL, PREVIOUS_DETECTOR_MODEL, TritonModelConfig
 
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
-
-#: The models a claim takes off the card: those of ``scripts/lib/model_groups.sh`` (groups yolo, mobileclip, faces,
-#: ocr, pe, pose and the two plate groups). A test keeps the two lists equal.
-BASE_MODELS: frozenset[str] = frozenset(
-    {
-        'plate_detector',
-        'plate_reader',
-        TritonModelConfig.POSE_MODEL,
-        DEFAULT_DETECTOR_MODEL,
-        PREVIOUS_DETECTOR_MODEL,
-        TritonModelConfig.CLIP_IMAGE_MODEL,
-        TritonModelConfig.CLIP_TEXT_MODEL,
-        TritonModelConfig.FACE_DETECT_MODEL,
-        TritonModelConfig.ARCFACE_MODEL,
-        FRAME_ENGINE_FACE_DETECTOR,
-        FRAME_ENGINE_FACE_RECOGNISER,
-        FRAME_ENGINE_FACE_LANDMARKER,
-        FRAME_ENGINE_FACE_BLENDSHAPES,
-        'paddleocr_det_trt_uint8',
-        'paddleocr_rec_trt_uint8',
-        TritonModelConfig.PE_IMAGE_MODEL,
-        TritonModelConfig.PE_CROP_MODEL,
-        TritonModelConfig.PE_TEXT_MODEL,
-    }
-)
 
 
 class IdleUnloadError(RuntimeError):
@@ -254,12 +222,11 @@ async def serve_claims(
     preloaded: Collection[str],
     off: Collection[str],
     needed: Collection[str] = (),
-    allow: Collection[str] = BASE_MODELS,
 ) -> ClaimReport:
-    """One claim pass: with ``claimed`` take the allow-list models the claims do not need off the card; without
-    it put back the models the sequencer took that the preload list names.
+    """One claim pass: with ``claimed`` take the READY models the claims do not need off the card; without it put
+    back the models the sequencer took that the preload list names.
 
-    ``off`` is what the previous pass recorded. No claim kind calls a base model today, so ``needed`` is empty
+    ``off`` is what the previous pass recorded. No claim kind calls an engine model today, so ``needed`` is empty
     for every caller; it is the seam for the first one that does.
 
     Raises:
@@ -269,7 +236,7 @@ async def serve_claims(
     report = ClaimReport()
     still_off = set(off)
     if claimed:
-        for name in sorted((ready & set(allow)) - set(needed)):
+        for name in sorted(n for n in ready - set(needed) if loads_on_demand(n)):
             try:
                 await triton.unload(name)
             except ModelUnloadError as exc:

@@ -8,16 +8,11 @@ that fails surfaces.
 
 from __future__ import annotations
 
-import subprocess
-from pathlib import Path
-
 import pytest
 
-from src.config.settings import TritonModelConfig
 from src.domain.frame_engine_wire import MODEL_NAME as ENGINE_MODEL
 from src.services.models import idle_unload as rules
 from src.services.models.idle_unload import (
-    BASE_MODELS,
     IdleUnloadError,
     Marker,
     ModelUnloadError,
@@ -219,19 +214,3 @@ def test_a_marker_that_does_not_parse_is_dropped_not_trusted() -> None:
     raw = {'a': {'since': 5.0, 'count': 1}, 'b': {'since': 'x'}, 'c': 3}
     assert rules.markers_from_json(raw) == {'a': Marker(5.0, 1)}
     assert rules.markers_from_json(None) == {}
-
-
-def test_the_allow_list_is_the_installers_base_models() -> None:
-    """``scripts/lib/model_groups.sh`` lists what each export group loads; the opt-in groups are not base, except the two plate groups, which the plate reading plan lists, and the pose group."""
-    root = Path(__file__).resolve().parents[2]
-    groups = ('yolo', 'mobileclip', 'faces', 'ocr', 'pe', 'plate_reader', 'plate_detector', 'pose')
-    script = (
-        f'source scripts/lib/model_groups.sh; for g in {" ".join(groups)}; '
-        'do model_setup_group_models "$g"; done'
-    )
-    out = subprocess.run(
-        ['bash', '-c', script], cwd=root, capture_output=True, text=True, check=True, timeout=30
-    ).stdout
-    # the FP32 face pair is built but loaded only on demand (``make load-face-models``): idle unload still lets it go
-    on_demand = {TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL}
-    assert set(out.split()) | on_demand == set(BASE_MODELS)
