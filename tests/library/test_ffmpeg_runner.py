@@ -237,7 +237,12 @@ def test_the_child_dies_with_its_parent_thread_pdeathsig(tmp_path: Path) -> None
         'import subprocess, os\n'
         'cmd = ffmpeg.command_line(["--fake-sleep", "30", "--fake-pid", sys.argv[4]])\n'
         'subprocess.Popen(cmd, start_new_session=True, env=ffmpeg.child_env())\n'
-        'import time; time.sleep(1); os._exit(0)\n'
+        # die only once the child runs: a fixed wait raced its interpreter's start under load
+        'import time, pathlib\n'
+        'ran = pathlib.Path(sys.argv[4])\n'
+        'while not (ran.exists() and ran.read_text()):\n'
+        '    time.sleep(0.02)\n'
+        'os._exit(0)\n'
     )
     root = Path(__file__).resolve().parents[2]
     subprocess.run(  # nosec B603  the interpreter running these tests
