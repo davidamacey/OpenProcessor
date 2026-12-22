@@ -6,8 +6,8 @@ groups of three faces or more are persons, up to ten reference faces each, and e
 by its best cosine to a person's reference faces (0.45 assigns, 0.30 asks).
 
 A person's decisions are read first and win: a confirmed face anchors its person; a face of a
-person a person named, merged into, hid, pinned, gave a cover or a birth date, or rejected a face
-from anchors it too; a live
+person a person acted on (named, merged into, rejected a face from, named in an exclusion rule, or
+:attr:`~src.db.repos.person_faces.PersonRow.curated`) anchors it too; a live
 ``face_rejected`` refuses a person for good; merge chains are followed to their live end; a
 person whose forget is running is left alone (its faces are not touched and it gets no new
 face). ``face_state`` is
@@ -206,9 +206,10 @@ def place_decisions(
 ) -> tuple[dict[int, int], dict[int, int], set[int]]:
     """Each face's previous person and anchor (``face key -> person``, at chain ends) and the
     confirmed faces, faces in ``skip`` left out. A face anchors its person when it is
-    confirmed, or assigned to a person a person acted on: named, merged into, hidden, pinned,
-    given a cover or a birth date, or refused a face of (a reject, a split's reject: ruling 22 Nov). So a run never undoes a split: the rest of
-    the old person holds it and the merge keeps it apart from the faces split off."""
+    confirmed, or assigned to a person a person acted on (``anchored_persons``, see
+    :func:`read_decisions`) or refused a face of (a reject, a split's reject: ruling 22 Nov). So a run
+    never undoes a split: the rest of the old person holds it and the merge keeps it apart from the
+    faces split off."""
     acted = set(anchored_persons) | {p for persons in refused.values() for p in persons}
     previous: dict[int, int] = {}
     anchors: dict[int, int] = {}

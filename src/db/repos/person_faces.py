@@ -71,7 +71,8 @@ class PersonRow:
     named: bool
     merged_into: int | None
     curated: bool = False
-    """A person hid it, chose its cover, pinned it or gave it a birth date."""
+    """A person hid it, chose its cover, pinned it, gave it a birth date, marked it never to share,
+    decided a link of it or linked a birthday to it."""
 
 
 @dataclass(frozen=True)
@@ -115,12 +116,20 @@ _PEOPLE_OF_FACES = text(
     'WHERE project_id = :p AND face_key = ANY(:faces)'
 ).bindparams(bindparam('faces', type_=_KEYS))
 # The persons of the project, named or merged, and whether a person set anything else on them
-# (ix_entity_state_list on project and kind; person_details by primary key). Only a person's claim gives
-# a person a cover, so a set cover is never a machine's choice; a person_details row holds a pin or a
-# birth date.
+# (ix_entity_state_list on project and kind; person_details and person_share_optouts by primary key,
+# person_links by ix_person_links_person, calendar_events by the index of its person_entity_key). Only a
+# person's claim gives a person a cover, so a set cover is never a machine's choice; a person_details row
+# holds a pin or a birth date. A link is a person's once decided (a proposal is the match job's), and only
+# a person links a birthday entry to a person.
 _PERSONS = text(
     'SELECT es.entity_key, es.name IS NOT NULL AS named, es.merged_into, '
-    '(es.hidden OR es.cover_photo_key IS NOT NULL OR pd.entity_key IS NOT NULL) AS curated '
+    '(es.hidden OR es.cover_photo_key IS NOT NULL OR pd.entity_key IS NOT NULL '
+    'OR EXISTS (SELECT 1 FROM person_share_optouts o '
+    'WHERE o.project_id = es.project_id AND o.person_entity_key = es.entity_key) '
+    'OR EXISTS (SELECT 1 FROM person_links l WHERE l.project_id = es.project_id '
+    'AND l.person_entity_key = es.entity_key AND l.decided_at IS NOT NULL) '
+    'OR EXISTS (SELECT 1 FROM calendar_events c '
+    'WHERE c.project_id = es.project_id AND c.person_entity_key = es.entity_key)) AS curated '
     'FROM entity_state es LEFT JOIN person_details pd ON pd.entity_key = es.entity_key '
     "WHERE es.project_id = :p AND es.kind = 'person'"
 )

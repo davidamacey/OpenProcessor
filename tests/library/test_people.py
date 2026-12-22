@@ -9,6 +9,7 @@ database are marked ``db`` (pending the wave run).
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from collections import defaultdict
 
@@ -440,22 +441,123 @@ def test_an_unnamed_person_a_person_acted_on_anchors_its_faces_at_its_chain_end(
     assert decisions.anchored_persons == {1}
 
 
-_ACTS = {
-    'hidden': 'UPDATE entity_state SET hidden = true WHERE entity_key = %s',
+_LINK = (
+    'INSERT INTO person_links (project_id, person_entity_key, other_project_id, '
+    'other_person_entity_id, state, decided_at) '
+    "SELECT project_id, entity_key, project_id, gen_random_uuid(), '{state}', {decided} "
+    'FROM entity_state WHERE entity_key = %s'
+)
+_ACTS: dict[str, tuple[str, ...]] = {
+    'hidden': ('UPDATE entity_state SET hidden = true WHERE entity_key = %s',),
     'covered': (
-        'UPDATE entity_state SET cover_photo_key = (SELECT f.photo_key FROM face_state fs '
-        'JOIN faces f ON f.face_key = fs.face_key WHERE fs.person_entity_key = entity_state.entity_key '
-        'LIMIT 1) WHERE entity_key = %s'
+        (
+            'UPDATE entity_state SET cover_photo_key = (SELECT f.photo_key FROM face_state fs '
+            'JOIN faces f ON f.face_key = fs.face_key WHERE fs.person_entity_key = entity_state.entity_key '
+            'LIMIT 1) WHERE entity_key = %s'
+        ),
     ),
     'pinned': (
-        'INSERT INTO person_details (entity_key, project_id, pinned_at) '
-        'SELECT entity_key, project_id, now() FROM entity_state WHERE entity_key = %s'
+        (
+            'INSERT INTO person_details (entity_key, project_id, pinned_at) '
+            'SELECT entity_key, project_id, now() FROM entity_state WHERE entity_key = %s'
+        ),
     ),
     'birth-dated': (
-        'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day) '
-        'SELECT entity_key, project_id, 5, 17 FROM entity_state WHERE entity_key = %s'
+        (
+            'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day) '
+            'SELECT entity_key, project_id, 5, 17 FROM entity_state WHERE entity_key = %s'
+        ),
+    ),
+    'never-shared': (
+        (
+            'INSERT INTO person_share_optouts (project_id, person_entity_key) '
+            'SELECT project_id, entity_key FROM entity_state WHERE entity_key = %s'
+        ),
+    ),
+    'link-accepted': (_LINK.format(state='accepted', decided='now()'),),
+    'link-declined': (_LINK.format(state='refused', decided='now()'),),
+    'birthday-linked': (
+        (
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+            "SELECT project_id, 'ics_file', 'a', 'active' FROM entity_state WHERE entity_key = %s"
+        ),
+        (
+            'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone) '
+            "SELECT a.project_id, a.account_key, 'c', 't', 'UTC' FROM calendar_accounts a "
+            'JOIN entity_state es ON es.project_id = a.project_id WHERE es.entity_key = %s'
+        ),
+        (
+            'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_date, '
+            'time_zone, event_type, status, visibility, updated_at, person_entity_key) '
+            "SELECT s.project_id, s.source_key, 'b', 'x', '2026-05-17', 'UTC', 'birthday', 'confirmed', "
+            "'default', now(), es.entity_key FROM calendar_sources s "
+            'JOIN entity_state es ON es.project_id = s.project_id WHERE es.entity_key = %s'
+        ),
     ),
 }
+
+_PERSON_TABLES = (
+    (
+        'CREATE TABLE entity_state (entity_key INTEGER PRIMARY KEY, project_id TEXT, kind TEXT, '
+        'name TEXT, merged_into INTEGER, hidden INTEGER DEFAULT 0, cover_photo_key INTEGER)'
+    ),
+    'CREATE TABLE faces (face_key INTEGER PRIMARY KEY, photo_key INTEGER)',
+    'CREATE TABLE face_state (face_key INTEGER PRIMARY KEY, person_entity_key INTEGER)',
+    (
+        'CREATE TABLE person_details (entity_key INTEGER PRIMARY KEY, project_id TEXT, '
+        'pinned_at TEXT, birth_month INTEGER, birth_day INTEGER)'
+    ),
+    'CREATE TABLE person_share_optouts (project_id TEXT, person_entity_key INTEGER)',
+    (
+        'CREATE TABLE person_links (project_id TEXT, person_entity_key INTEGER, other_project_id TEXT, '
+        'other_person_entity_id TEXT, state TEXT, decided_at TEXT)'
+    ),
+    (
+        'CREATE TABLE calendar_accounts (account_key INTEGER PRIMARY KEY, project_id TEXT, '
+        'provider TEXT, display_name TEXT, status TEXT)'
+    ),
+    (
+        'CREATE TABLE calendar_sources (source_key INTEGER PRIMARY KEY, project_id TEXT, '
+        'account_key INTEGER, external_id TEXT, title TEXT, time_zone TEXT)'
+    ),
+    (
+        'CREATE TABLE calendar_events (project_id TEXT, source_key INTEGER, external_id TEXT, '
+        'summary TEXT, start_date TEXT, time_zone TEXT, event_type TEXT, status TEXT, '
+        'visibility TEXT, updated_at TEXT, person_entity_key INTEGER)'
+    ),
+)
+
+
+def _curated_after(*statements: str) -> set[int]:
+    """Run the statements on person 1 of two unnamed persons, then the repository's own person
+    read (plain SQL, so SQLite answers it): the persons it says a person acted on."""
+    db = sqlite3.connect(':memory:')
+    db.create_function('now', 0, lambda: '2026-05-17')
+    db.create_function('gen_random_uuid', 0, lambda: uuid.uuid4().hex)
+    for table in _PERSON_TABLES:
+        db.execute(table)
+    db.executemany(
+        "INSERT INTO entity_state (entity_key, project_id, kind) VALUES (?, 'p', 'person')",
+        [(1,), (2,)],
+    )
+    db.execute('INSERT INTO faces VALUES (1, 7)')
+    db.execute('INSERT INTO face_state VALUES (1, 1)')
+    for statement in statements:
+        db.execute(statement.replace('%s', '?'), (1,))
+    rows = db.execute(repo._PERSONS.text, {'p': 'p'}).fetchall()
+    db.close()
+    return {key for key, _named, _merged, curated in rows if curated}
+
+
+@pytest.mark.parametrize('act', sorted(_ACTS))
+def test_the_person_read_counts_every_act_of_a_person_on_an_unnamed_person(act: str) -> None:
+    """Each act names the person by key, so a regroup that moved its faces would drop it: a
+    never-share mark would no longer keep the person out of shares."""
+    assert _curated_after(*_ACTS[act]) == {1}
+
+
+def test_a_proposed_link_nobody_decided_is_no_act_of_a_person() -> None:
+    assert _curated_after(_LINK.format(state='proposed', decided='NULL')) == set()
 
 
 @pytest.mark.db
@@ -472,7 +574,8 @@ def test_a_regroup_keeps_an_unnamed_person_a_person_acted_on(
         w.assign(face, small)
     for face in put_faces(w, [(look(0), n) for n in range(4, 12)]):
         w.assign(face, large)
-    w.sql(_ACTS[act], small)
+    for statement in _ACTS[act]:
+        w.sql(statement, small)
     plan, analysers = w.run(lambda s: _plan(w, s))
     _write(w, plan, analysers)
     assert [w.state(f) for f in held] == [(small, 'assigned')] * 3

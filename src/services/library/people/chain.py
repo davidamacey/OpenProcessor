@@ -18,9 +18,9 @@ A full run never starts while face recognition is off for the library
 
 The job shares the exclusive group ``library_people`` with the assignment, so a start while one is
 live answers ``job_busy``; that is not an error and the next tick asks again. A run that fails is
-asked for again once an hour (the key carries the hour), not every tick. The run keeps every human
-decision (confirmed, named, merged, split, hidden, pinned, covered and birth-dated persons, refused
-faces: ``face_identity.grouping``), so starting it by itself loses none.
+asked for again once an hour (the key carries the hour), not every tick. The run keeps confirmed
+and refused faces, and the key of every person a person acted on (``face_identity.grouping`` says
+which acts), so starting it by itself moves none of their faces to another person.
 """
 
 from __future__ import annotations
