@@ -91,7 +91,8 @@ terminate other sessions; **one transaction on the cluster's `postgres` database
 `<before>` and the restored database to the live name**; check; the **post-restore transaction**
 (`post_restore.py`: empty `events`, settle `added_xid` columns, move phone sync marks); `read_only`; reconcile;
 restore missing files from the point (never overwriting); `off`; the health report of every library. Before
-the rename a failure is taken back; after it the executor only goes forward and the beat tick
+the rename a failure is taken back; after it the executor only goes forward (an undo goes on past a reconcile it
+cannot do, because it needs nothing from the repository; the next prune reconciles) and the beat tick
 `backup_maintenance` sends it again while the install is `offline`. The beat lock is on the cluster's
 `postgres` database so it survives the swap. Undo and discard of the kept database are the job
 `backup_restore_finish`.
