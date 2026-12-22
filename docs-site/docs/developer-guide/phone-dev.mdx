@@ -50,8 +50,12 @@ no built-in cancellation. Only `op_local_file` is a dependency of the core.
 
 `scripts/dev/mac_build.sh <name> [command]` runs a script on the Mac build host over ssh and cleans up after itself;
 the scripts call `build_core.sh`, which builds the Rust core for the targets, and nothing else holds a build
-recipe. The `gate_backup.sh` and `gate_space.sh` scripts of each app, and the Android `gate_offline.sh`, are the app's own gates (the iOS offline check is the UI test `OfflineReopenTests`, part of every UI run).
-The core's cargo tests run on Linux: `cd native && cargo test -p op_phone_core -p op_phone_ffi`. Server tests
+recipe. `gate_e2e.sh` of each app is the whole app end to end, with nobody watching: on an emulator (Android) or a
+simulator (iPhone) it pairs with a real test server and drives a first backup with kills and a lost network, edits,
+albums and favorites, offline browsing, deletes both ways, freeing up space, change library, forget, sign out and the
+upgrade from the last release's app, and compares every count with the server. Its header lists the inputs.
+`gate_backup.sh` exports the asset list `scripts/bench/phone_eval.py` reads.
+The core's cargo tests run on Linux: `cd engine && cargo test -p op_phone_core -p op_phone_ffi`. Server tests
 are `tests/phone/`.
 
 ## CI and release

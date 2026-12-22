@@ -1,0 +1,324 @@
+"""The iPhone app, end to end, on a simulator against a real server. Run by phone/ios/scripts/gate_e2e.sh.
+
+Every step runs one of the person's acts (phone/ios/CropwrightGate) with ``xcodebuild test-without-building`` and then
+asks the server what it holds. A step that fails is recorded and the next one runs. Results: ``<out>/steps.json`` and
+one line per step.
+
+A simulator uses the Mac's network, so the network loss is the server's: the step prints ``GATE server down`` or ``GATE
+server up`` and waits until it is so. Whoever runs the gate stops and starts the test server on those lines.
+"""
+
+import argparse
+import base64
+import json
+import subprocess
+import sys
+import urllib.error
+from pathlib import Path
+
+from gate import BACKUP_S, FIRST, SECOND, UPGRADED, PhoneGate, expect, hashes
+from server import RefusedError, Server
+
+
+APP = 'io.github.davidamacey.cropwright'
+ACT_S = 1800
+
+
+class IosGate(PhoneGate):
+    def __init__(self, given, server):
+        super().__init__(server, given.seed, given.out)
+        self.udid, self.products, self.old = given.udid, Path(given.products), given.old_products
+        self.held = {}
+        self.acts = 0
+
+    # --- the phone
+
+    def simctl(self, *args, check=True):
+        return subprocess.run(  # nosec B603 B607  fixed argv list, no shell; the tool is the Mac's own, found on PATH
+            ['xcrun', 'simctl', *args], capture_output=True, timeout=300, check=check
+        ).stdout
+
+    def act(self, test, products=None, **facts):
+        """One act of the person; answers what it wrote."""
+        self.acts += 1
+        name = f'{self.acts:02d}_{test.rsplit("/", 1)[-1]}'
+        report, log = self.out / f'{name}.json', self.out / f'{name}.log'
+        given = [
+            f'TEST_RUNNER_OP_GATE_{key.upper()}={value}'
+            for key, value in {'out': report, **facts}.items()
+        ]
+        run = next(Path(products or self.products).glob('CropwrightGate_*.xctestrun'))
+        command = [
+            'env',
+            *given,
+            'xcodebuild',
+            'test-without-building',
+            '-xctestrun',
+            str(run),
+            '-destination',
+            f'id={self.udid}',
+        ]
+        # Else the act's result bundle stays in the build user's own Library folder.
+        command += ['-derivedDataPath', str(self.products.parent.parent / 'acts')]
+        with log.open('wb') as said:
+            done = subprocess.run(  # nosec B603 B607  fixed argv list, no shell; the tool is the Mac's own, found on PATH
+                [*command, f'-only-testing:{test}'],
+                stdout=said,
+                stderr=said,
+                timeout=ACT_S,
+                check=False,
+            )
+        if done.returncode:
+            lines = [n for n in log.read_text(errors='replace').splitlines() if 'error:' in n]
+            raise AssertionError(
+                f'{name}: ' + ' | '.join(lines[-3:] or ['no error line; see its log'])
+            )
+        return json.loads(report.read_text()) if report.exists() else {}
+
+    def walk(self, test, **facts):
+        return self.act(f'CropwrightGateWalk/PhoneGateSteps/{test}', **facts)
+
+    def add(self, folder):
+        """Every photo and video of a folder into the Photos library; a still with a same-named .mov is a Live Photo."""
+        files = sorted(f for f in Path(folder).rglob('*') if f.is_file())
+        clips = {f.stem: f for f in files if f.suffix == '.mov'}
+        for file in files:
+            if file.suffix != '.mov':
+                self.simctl(
+                    'addmedia',
+                    self.udid,
+                    str(file),
+                    *([str(clips[file.stem])] if file.stem in clips else []),
+                )
+        return {
+            name: digest for name, digest in hashes(folder).items() if not name.endswith('.mov')
+        }
+
+    # --- the server
+
+    def note_failure(self, name):
+        self.simctl(
+            'io', self.udid, 'screenshot', str(self.out / f'FAILED_{name}.png'), check=False
+        )
+
+    def pair(self, slug, products=None):
+        def hand_over(code):
+            payload = base64.b64encode(code.encode()).decode()
+            self.act('CropwrightGateHosted/PairingGateTests', products, code=payload)
+
+        return self.pair_through(slug, hand_over)
+
+    def finish(self, slug):
+        """Backs up to the end: every file of every photo is backed up, by the phone's count and by the server's."""
+        self.walk('testBackUpToTheEnd')
+        self.settled(slug)
+        shown = self.walk('testReadTheCounts')
+        expect('waiting and failed on the phone', (shown['waiting'], shown['failed']), (0, 0))
+        expect(
+            'files backed up',
+            self.agreed(slug, shown['backed_up']),
+            self.walk('testCountThePhotos')['files'],
+        )
+
+    def reachable(self, wanted):
+        word = 'up' if wanted else 'down'
+        print(f'GATE server {word}', flush=True)
+
+        def answers():
+            try:
+                self.server.call('GET', '/curation/auth/status')
+            except RefusedError as error:
+                return error.status < 500
+            except (urllib.error.URLError, OSError):
+                return False
+            return True
+
+        self.server.wait(lambda: answers() == wanted, f'the server to be {word}', 240)
+
+    # --- the steps, in order
+
+    def step_pairing(self):
+        self.walk('testStartWithNoPhotos')
+        self.held = self.add(self.seed / 'ios_first')
+        name = self.pair(FIRST)
+        row = self.device(FIRST)
+        expect('name on the Phones page', row['name'], name)
+        return {'phone': name, 'app_version': row['app_version'], 'platform': row['platform']}
+
+    def step_photo_access(self):
+        self.walk('testAllowPhotoAccess')
+        return {}
+
+    def step_first_backup_with_kills_and_server_loss(self):
+        """A first run ended twice in the middle, then the server gone and back, then to the end."""
+        seen = []
+        for seconds in (6, 10):
+            self.walk('testBackUpAndEndTheApp', seconds=seconds)
+            seen.append(len(self.server.photos(FIRST)))
+        self.reachable(False)
+        try:
+            said = self.walk('testWhatTheBackupTabSays')
+        finally:
+            self.reachable(True)
+        self.finish(FIRST)
+        self.check_held(FIRST, self.held)
+        return {
+            'files': len(self.held),
+            'in_library_at_each_stop': seen,
+            'without_the_server': said['words'][:14],
+        }
+
+    def step_live_photos(self):
+        """A Live Photo is one photo and its clip, byte for byte."""
+        clips = list((self.seed / 'ios_first').rglob('*.mov'))
+        for clip in clips:
+            still = next(n for n in self.held if n.startswith(clip.stem + '.'))
+            image_id = self.id_of(FIRST, self.held[still])
+            self.server.wait(
+                lambda i=image_id: self.has_clip(FIRST, i), f'the clip of {still}', 180
+            )
+        return {'live_photos': len(clips)}
+
+    def step_second_run_sends_nothing(self):
+        self.finish(FIRST)
+        self.check_held(FIRST, self.held)
+        return {}
+
+    def step_favourite_and_edit(self):
+        """A heart and an edit made in Photos reach the library; the original stays as it was."""
+        oldest = self.id_of(FIRST, self.held[min(n for n in self.held if n.startswith('IMG_'))])
+        self.walk('testHeartTheOldestPhotoInPhotos')
+        self.walk('testEditTheOldestPhoto')
+        self.finish(FIRST)
+        self.check_held(FIRST, self.held)
+        tile = self.server.photos(FIRST)[oldest]
+        expect('favorite in the library', tile['favourite'], True)
+        files = self.server.wait(
+            lambda: 'edited' in json.dumps(self.server.detail(FIRST, oldest)['files']),
+            'the edit in the library',
+            180,
+        )
+        return {'edit': files}
+
+    def step_albums_and_favourites_on_the_phone(self):
+        self.album_on_the_web(FIRST, 'Made on the web')
+        self.walk('testBrowse', album='Made on the web')
+        before = self.favourites(FIRST)
+        self.walk('testHeartAPhoto')
+        changed = self.server.wait(
+            lambda: self.favourites(FIRST) ^ before,
+            'the heart to reach the library',
+        )
+        return {'hearts_changed': len(changed)}
+
+    def step_offline_browsing(self):
+        self.reachable(False)
+        try:
+            self.walk('testBrowse', album='Made on the web')
+        finally:
+            self.reachable(True)
+        return {}
+
+    def step_pause(self):
+        self.walk('testPauseSurvivesALaunchAndResumes')
+        return {}
+
+    def step_delete_on_the_phone(self):
+        self.walk('testChooseSevenDaysAndBothDeleteSwitches')
+        self.walk('testDeleteTheOldestPhotos', count=2)
+        self.walk('testBackUpAndEndTheApp', seconds=20)
+        expect('in the trash before the person decides', self.server.trash_count(FIRST), 0)
+        self.walk('testMoveTheDeletedToTheTrash', undo=1)
+        expect('in the trash after Undo', self.server.trash_count(FIRST), 0)
+        # Undo is an answer: those two are not offered again, so two others go for good.
+        self.walk('testDeleteTheOldestPhotos', count=2)
+        self.walk('testBackUpAndEndTheApp', seconds=20)
+        self.walk('testMoveTheDeletedToTheTrash')
+        expect('in the trash', self.server.trash_count(FIRST), 2)
+        return {}
+
+    def step_delete_in_the_library(self):
+        name = sorted(n for n in self.held if n.startswith('IMG_'))[12]
+        before = self.walk('testCountThePhotos')['photos']
+        self.server.trash(FIRST, [self.id_of(FIRST, self.held[name])])
+        self.walk('testDeleteHereWhatTheLibraryTrashed')
+        expect('photos on the phone', self.walk('testCountThePhotos')['photos'], before - 1)
+        return {}
+
+    def step_free_up_space(self):
+        held = len(self.server.photos(FIRST))
+        before = self.walk('testCountThePhotos')['photos']
+        offered = self.walk('testFreeUpSpace')['offered']
+        after = self.walk('testCountThePhotos')['photos']
+        expect('photos on the phone', after, before - offered)
+        expect('photos in the library', len(self.server.photos(FIRST)), held)
+        self.walk('testBackUpAndEndTheApp', seconds=15)
+        self.walk('testNothingToReview')
+        return {'offered': offered, 'left_on_the_phone': after}
+
+    def step_change_library_and_back(self):
+        held, on_phone = len(self.server.photos(FIRST)), self.walk('testCountThePhotos')['photos']
+        self.walk('testChangeLibrary', library=SECOND)
+        expect('phones left in the first library', self.server.devices(FIRST), [])
+        self.finish(SECOND)
+        expect('photos in the second library', len(self.server.photos(SECOND)), on_phone)
+        self.walk('testChangeLibrary', library=FIRST)
+        self.finish(FIRST)
+        expect('photos in the first library', len(self.server.photos(FIRST)), held)
+        expect('phones left in the second library', self.server.devices(SECOND), [])
+        return {}
+
+    def step_forget_on_the_web_and_connect_again(self):
+        held = len(self.server.photos(FIRST))
+        self.server.forget(FIRST, self.device(FIRST)['device_id'])
+        self.walk('testConnectAgain')
+        expect('phones of the library', self.server.devices(FIRST), [])
+        new = self.add(self.seed / 'upgrade_later')
+        self.pair(FIRST)
+        self.finish(FIRST)
+        expect('photos in the library', len(self.server.photos(FIRST)), held + len(new))
+        return {}
+
+    def step_sign_out(self):
+        held, on_phone = len(self.server.photos(FIRST)), self.walk('testCountThePhotos')['photos']
+        self.walk('testSignOut')
+        expect('phones of the library', self.server.devices(FIRST), [])
+        expect('photos in the library', len(self.server.photos(FIRST)), held)
+        expect('photos on the phone', self.walk('testCountThePhotos')['photos'], on_phone)
+        return {}
+
+    def step_upgrade_from_0_7_0(self):
+        """The 0.7.0 app, connected and backed up, is replaced by this one: still connected, nothing stored twice."""
+        if not self.old:
+            raise AssertionError('no build of the last release was given (--old-products)')
+        on_phone = self.walk('testCountThePhotos')['photos']
+        self.simctl('uninstall', self.udid, APP)
+        self.pair(UPGRADED, self.old)
+        self.simctl('privacy', self.udid, 'grant', 'photos', APP)
+        old = self.device(UPGRADED)
+        self.simctl('launch', self.udid, APP)
+        self.server.wait(lambda: self.server.photos(UPGRADED), 'the 0.7.0 app to back up', BACKUP_S)
+        self.simctl('terminate', self.udid, APP, check=False)
+        some = len(self.server.photos(UPGRADED))
+        self.finish(UPGRADED)
+        expect('photos in the library', len(self.server.photos(UPGRADED)), on_phone)
+        row = self.device(UPGRADED)
+        expect('the same phone', row['device_id'], old['device_id'])
+        return {
+            'from': old['app_version'],
+            'to': row['app_version'],
+            'stored_before_the_upgrade': some,
+        }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for name in ('udid', 'account', 'seed', 'products', 'out'):
+        parser.add_argument(f'--{name}', required=True)
+    parser.add_argument('--old-products')
+    given = parser.parse_args()
+    return IosGate(given, Server(given.account)).run()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -52,6 +52,16 @@ import Testing
     #expect(content(.finished, held) == .list(failure: nil))
   }
 
+  @Test func aPausedBackupWithNothingListedShowsTheListWithResume() {
+    let none = BackupStatus(backedUp: 0, onServer: 0, waiting: 0, failed: 0)
+    let paused = BackupContent.of(canRead: true, phase: .idle, status: none, statusRead: true, paused: true)
+    #expect(paused == .list(failure: nil), "the list carries Paused and Resume backup; the empty page has neither")
+    let left = WaitingTotals(count: 0, bytes: 0, unsizedCount: 0)
+    #expect(BackupWords.left(left, of: none) == nil, "photos that were not listed are not called backed up")
+    let held = BackupStatus(backedUp: 2, onServer: 0, waiting: 0, failed: 0)
+    #expect(BackupWords.left(left, of: held) == "Everything is backed up")
+  }
+
   @Test func aFailedFileSaysWhenItIsTriedAgainOnlyWhileThatIsAhead() {
     let now = Date(timeIntervalSince1970: 1_000_000)
     func next(_ retryAt: Int64) -> String? {

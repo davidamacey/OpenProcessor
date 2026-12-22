@@ -65,7 +65,7 @@ startup. The ones developers touch: `OP_FRAME_ENGINE_BUDGET_MIB` (device bytes a
 ## Build and test
 
 ```bash
-cd native
+cd engine
 cargo test -p frame_engine        # geometry, budget, transport, settings, branches, goldens: no GPU, no Docker
 cargo test -p op_phone_core       # the phone core on Linux
 cargo clippy --workspace --all-targets   # pedantic, run by pre-commit and CI

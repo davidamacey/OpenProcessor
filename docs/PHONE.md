@@ -228,6 +228,11 @@ must have been unlocked once at the Mac. Steps and the phone-side prerequisites 
 (see its header); one run per name, and the Mac's own Photos library is never touched (its signing key is used only for a device build, and only when the keychain was unlocked there). The scripts
 call `build_core.sh`, which builds the Rust core for the targets; nothing else holds a build recipe.
 
+`phone/android/scripts/gate_e2e.sh` and `phone/ios/scripts/gate_e2e.sh` run the whole app on an emulator or a simulator
+against a real test server, step by step and with nobody watching, and compare every count with the server (their
+headers list the inputs). A real phone is still needed for the camera's code scan, a mobile network and the moment iOS
+or Android itself chooses for a background run.
+
 ### CI
 
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same

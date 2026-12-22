@@ -13,14 +13,16 @@ enum BackupContent: Equatable {
   /// The counts, with the sentence of a pass that failed.
   case list(failure: String?)
 
-  /// `refused`: the server refused this iPhone's key, which the status card above the list says, with the way out.
+  /// `refused`: the server refused this iPhone's key; `paused`: the person paused the backup. The status card above the
+  /// list says either, and the list has the way out, so neither shows the empty page.
   static func of(
-    canRead: Bool, phase: BackupController.Phase, status: BackupStatus?, statusRead: Bool, refused: Bool = false
+    canRead: Bool, phase: BackupController.Phase, status: BackupStatus?, statusRead: Bool, refused: Bool = false,
+    paused: Bool = false
   ) -> BackupContent {
     guard canRead else { return .access }
     let failure: String? = if case .failed(let sentence) = phase { sentence } else { nil }
     if let status, !(status.isEmpty && phase == .running) {
-      return status.isEmpty && failure == nil && !refused ? .empty : .list(failure: failure)
+      return status.isEmpty && failure == nil && !refused && !paused ? .empty : .list(failure: failure)
     }
     if let failure { return .unavailable(failure) }
     return statusRead && phase != .running ? .unavailable(nil) : .loading
@@ -47,7 +49,7 @@ struct BackupScreen: View {
   private var shown: BackupContent {
     .of(
       canRead: controller.access.canRead, phase: controller.phase, status: controller.status, statusRead: statusRead,
-      refused: model.refusesKey(of: controller))
+      refused: model.refusesKey(of: controller), paused: controller.isPaused)
   }
 
   @ViewBuilder private var content: some View {
@@ -149,8 +151,8 @@ private struct BackupStatusList: View {
       }
       StatusCard(controller: controller, space: center.space, shownAbove: failure)
       Section {
-        if let left = controller.left {
-          Text(verbatim: BackupWords.left(count: left.count, bytes: left.bytes, unsized: left.unsizedCount))
+        if let left = controller.left, let words = BackupWords.left(left, of: status) {
+          Text(verbatim: words)
             .accessibilityIdentifier("backup.left")
         }
         countRow("Backed up", status.backedUp, symbol: "checkmark.icloud", id: "backup.count.backedUp")
@@ -210,7 +212,7 @@ private struct BackupStatusList: View {
 
 extension BackupStatus {
   /// Nothing listed yet: nothing backed up, waiting or failing.
-  fileprivate var isEmpty: Bool { backedUp + onServer + waiting + failed == 0 }
+  var isEmpty: Bool { backedUp + onServer + waiting + failed == 0 }
 }
 
 /// The words of a failure: the sentence the core holds (the server's for a refusal, this app's for an

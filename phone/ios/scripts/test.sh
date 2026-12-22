@@ -78,13 +78,13 @@ lint() {
     say "lint"
     cd "$IOS_DIR"
     if command -v swiftlint > /dev/null 2>&1; then
-        swiftlint lint --strict --quiet --config .swiftlint.yml Cropwright CropwrightTests CropwrightUITests
+        swiftlint lint --strict --quiet --config .swiftlint.yml Cropwright CropwrightTests CropwrightUITests CropwrightGate
         echo "swiftlint: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
     else
         echo "swiftlint: NOT RUN (not installed for the build user)" | tee -a "$OP_RESULTS_DIR/summary.txt"
     fi
     xcrun swift-format lint --strict --recursive --configuration .swift-format \
-        Cropwright CropwrightTests CropwrightUITests
+        Cropwright CropwrightTests CropwrightUITests CropwrightGate
     echo "swift-format: clean" | tee -a "$OP_RESULTS_DIR/summary.txt"
 }
 
