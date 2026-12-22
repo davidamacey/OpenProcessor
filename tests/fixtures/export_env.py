@@ -24,7 +24,7 @@ from src.services.models.native_export import ConvertedModel
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'export'))
 
 _NAMES = itertools.count(1)
-CONVERTED = ConvertedModel('yolo26', ('car', 'bus'), 640)
+CONVERTED = ConvertedModel('yolo26', ('car', 'bus'), 640, 'detect')
 
 
 @dataclass
@@ -40,7 +40,14 @@ class ExportEnv:
     converted: ConvertedModel = CONVERTED
     running: Any = None
 
-    def start_job(self, *, name: str | None = None, auto_load: bool = True) -> repo.JobRow:
+    def start_job(
+        self,
+        *,
+        name: str | None = None,
+        auto_load: bool = True,
+        purpose: str | None = None,
+        source_sha256: str | None = None,
+    ) -> repo.JobRow:
         engine = get_sync_engine()
         name = name or f'car{next(_NAMES)}'
         params = {
@@ -59,6 +66,8 @@ class ExportEnv:
                 family='yolo',
                 artifact_storage_key=f'models/pytorch_models/{name}.pt',
                 created_by='test',
+                purpose=purpose,
+                source_sha256=source_sha256,
             )
             return repo.insert_queued(
                 session,

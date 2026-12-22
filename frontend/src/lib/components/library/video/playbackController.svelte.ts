@@ -206,7 +206,7 @@ export class PlaybackController {
     await this.#ask();
   }
 
-  /** The person pressed the served Retry: prepare again, or repeat the failed request. */
+  /** The person pressed Retry: prepare again, repeat the failed request, or check again. */
   retry(): void {
     const p = this.plan;
     if (this.canRetry && p) {
@@ -219,6 +219,10 @@ export class PlaybackController {
       this.timedOut = false;
       void this.#post(p.mode as PlaybackRequest['mode']);
     } else if (this.status === 'failed') {
+      void this.#ask();
+    } else if (this.timedOut) {
+      this.#deadline = null;
+      this.timedOut = false;
       void this.#ask();
     }
   }
@@ -294,6 +298,7 @@ export class PlaybackController {
     this.plan = next;
     this.status = 'ready';
     this.error = null;
+    this.timedOut = false;
     if (next.state !== 'preparing') this.#deadline = null;
     if (!PREPARED.has(next.mode)) return;
     const mode = next.mode as PlaybackRequest['mode'];

@@ -1,16 +1,19 @@
 <script lang="ts">
   /**
    * Adds photos to a shared album the person may add to: from their own library (the shared
-   * picker, then the server copies them) or from this device (an upload to the share). The
-   * server decides what is accepted; its refusals are shown in its words. The dialog is shown
-   * only when the album's served `can_add` is true.
+   * picker, then the server copies them) or from this device (an upload to the share). Device
+   * photos go one per request, so the dialog can say how far it is and Stop; what was not sent
+   * stays chosen. The server decides what is accepted; its refusals are shown in its words. The
+   * page is told what was added when the dialog closes, because it reads the album again then.
+   * The dialog is shown only when the album's served `can_add` is true.
    */
   import { onDestroy } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import Modal from '$components/Modal.svelte';
   import PhotoPickDialog from '$components/library/PhotoPickDialog.svelte';
   import Button from '$components/ui/Button.svelte';
   import type { JobRefWire } from '$contracts/ts/libraryWire';
-  import { apiErrorText } from '$lib/api_errors';
+  import { ApiError, apiErrorText } from '$lib/api_errors';
   import { copyToSharedAlbum } from '$lib/api_sharing';
   import { formatBytes } from '$lib/format/bytes';
   import { plural } from '$lib/format/plural';
@@ -31,34 +34,71 @@
   let mode = $state<'choose' | 'library' | 'device'>('choose');
   let files = $state.raw<File[]>([]);
   let busy = $state(false);
+  /** Photos of the run in progress that have their answer. */
+  let progress = $state({ done: 0, total: 0 });
+  /** What a run that did not add every photo says, with the served reasons. */
+  let result = $state<string | null>(null);
   let error = $state<string | null>(null);
   let input = $state<HTMLInputElement | null>(null);
   const own = projectsStore.defaultProject;
-  const ctrl = new AbortController();
-  onDestroy(() => ctrl.abort());
+  let ctrl: AbortController | null = null;
+  onDestroy(() => ctrl?.abort());
+  /** Photos added by this device since the dialog opened, not yet told to the page. */
+  let added = 0;
+
+  // A limit, a gone share or a lost sign-in answers every photo after this one the same way.
+  const REFUSES_ALL = [401, 403, 404, 413];
+
+  function close(): void {
+    if (added > 0) ondone({ kind: 'upload', count: added });
+    added = 0;
+    onclose();
+  }
 
   function choose(): void {
     files = [...(input?.files ?? [])];
+    result = null;
     error = null;
   }
 
   async function upload(): Promise<void> {
     if (busy || files.length === 0) return;
     busy = true;
+    result = null;
     error = null;
-    try {
-      const out = await uploadToSharedAlbum(shareId, files, ctrl.signal);
-      if (out.accepted > 0) ondone({ kind: 'upload', count: out.accepted });
-      if (out.refused.length > 0) {
-        error = out.refused.join(' ');
-      } else {
-        onclose();
+    const queue = files;
+    const run = (ctrl = new AbortController());
+    const reasons = new SvelteSet<string>();
+    const unsent: File[] = [];
+    let accepted = 0;
+    progress = { done: 0, total: queue.length };
+    for (const [i, file] of queue.entries()) {
+      try {
+        const out = await uploadToSharedAlbum(shareId, [file], run.signal);
+        accepted += out.accepted;
+        for (const reason of out.refused) reasons.add(reason);
+      } catch (e) {
+        if (run.signal.aborted) {
+          unsent.push(...queue.slice(i));
+          break;
+        }
+        reasons.add(apiErrorText(e));
+        unsent.push(file);
+        if (e instanceof ApiError && REFUSES_ALL.includes(e.status)) {
+          unsent.push(...queue.slice(i + 1));
+          break;
+        }
       }
-    } catch (e) {
-      error = apiErrorText(e);
-    } finally {
-      busy = false;
+      progress = { done: i + 1, total: queue.length };
     }
+    busy = false;
+    added += accepted;
+    if (accepted === queue.length) return close();
+    files = unsent;
+    const rest = unsent.length > 0 ? `, ${unsent.length} not sent` : '';
+    const stopped = run.signal.aborted ? 'Stopped. ' : '';
+    result = `${stopped}${accepted} of ${queue.length} added${rest}.`;
+    error = reasons.size > 0 ? [...reasons].join(' ') : null;
   }
 </script>
 
@@ -75,14 +115,14 @@
         image_ids: ids,
       });
       ondone({ kind: 'copy', job });
-      onclose();
+      close();
     }}
-    {onclose}
+    onclose={close}
   />
 {:else}
   <Modal
     label="Add photos to this album"
-    onclose={busy ? undefined : onclose}
+    onclose={busy ? undefined : close}
     data-testid="contribute-dialog"
   >
     <h2 class="mb-3 text-title font-semibold text-fg-1">Add photos</h2>
@@ -106,7 +146,7 @@
         </Button>
       </div>
       <div class="mt-4 flex justify-end">
-        <Button variant="ghost" onclick={onclose}>Cancel</Button>
+        <Button variant="ghost" onclick={close}>Cancel</Button>
       </div>
     {:else}
       <input
@@ -120,7 +160,12 @@
         onchange={choose}
         data-testid="contribute-input"
       />
-      <Button icon="plus" onclick={() => input?.click()} data-testid="contribute-choose">
+      <Button
+        icon="plus"
+        disabled={busy}
+        onclick={() => input?.click()}
+        data-testid="contribute-choose"
+      >
         Choose photos
       </Button>
       {#if files.length > 0}
@@ -135,6 +180,24 @@
           {/each}
         </ul>
       {/if}
+      {#if busy}
+        <div class="mt-3 space-y-1" aria-live="polite" data-testid="contribute-progress">
+          <progress
+            class="block h-2 w-full"
+            max={progress.total}
+            value={progress.done}
+            aria-label="Photos sent"
+          ></progress>
+          <p class="text-meta text-fg-2 tabular-nums">
+            {progress.done.toLocaleString()} of {progress.total.toLocaleString()} sent
+          </p>
+        </div>
+      {/if}
+      {#if result}
+        <p class="mt-3 text-body text-fg-1" role="status" data-testid="contribute-result">
+          {result}
+        </p>
+      {/if}
       {#if error}
         <p
           class="mt-3 text-body text-danger-text"
@@ -145,9 +208,18 @@
         </p>
       {/if}
       <div class="mt-4 flex flex-wrap justify-end gap-2">
-        <Button variant="ghost" disabled={busy} onclick={() => (mode = 'choose')}>
-          Back
-        </Button>
+        {#if busy}
+          <Button icon="x" onclick={() => ctrl?.abort()} data-testid="contribute-stop">
+            Stop
+          </Button>
+        {/if}
+        {#if result}
+          <Button variant="ghost" onclick={close}>Close</Button>
+        {:else}
+          <Button variant="ghost" disabled={busy} onclick={() => (mode = 'choose')}>
+            Back
+          </Button>
+        {/if}
         <Button
           variant="primary"
           icon="upload"

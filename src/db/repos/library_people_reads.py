@@ -260,6 +260,32 @@ async def live_persons(
     return {i: None if k is None else cards.get(k) for i, k in ends.items()}
 
 
+async def persons_of_keys(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> dict[int, PersonRow]:
+    """Each person key followed along its merges to the live person, in two set reads; a key with
+    no live person is left out."""
+    if not keys:
+        return {}
+    ends = {
+        r.start_key: r.k
+        for r in await session.execute(
+            _CHAIN_ENDS, {'keys': sorted(set(keys)), 'max_depth': MERGE_CHAIN_MAX}
+        )
+    }
+    cards = {
+        m['entity_key']: person_row(m)
+        for m in (
+            r._mapping
+            for r in await session.execute(
+                _PERSONS,
+                {'ks': sorted(set(ends.values())), 'p': project, 'states': list(OWNING)},
+            )
+        )
+    }
+    return {start: cards[end] for start, end in ends.items() if end in cards}
+
+
 async def owned_face_photo(
     session: AsyncSession, project: uuid.UUID, person_key: int, face_id: uuid.UUID
 ) -> tuple[int, uuid.UUID] | None:

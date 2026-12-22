@@ -125,6 +125,29 @@ def test_the_inventory_lists_files_and_leaves_out_links_and_half_written_files(
     )
 
 
+def test_the_readable_tree_is_left_out_of_the_move_and_counted(tmp_path: Path) -> None:
+    root = _store_folder(tmp_path)
+    original = root / 'projects' / '7' / 'originals' / 'ab' / _sha(ORIGINAL)
+    link = root / 'readable' / 'cars' / '2024' / 'a.jpg'
+    link.parent.mkdir(parents=True)
+    link.hardlink_to(original)
+    # only the top folder of the store is the tree; a folder of that name further down is a file like any
+    deeper = root / 'projects' / '7' / 'derived' / 'readable' / 'b.json'
+    deeper.parent.mkdir()
+    deeper.write_bytes(b'{}')
+    store, client = _bucket_store(tmp_path)
+
+    result = move_store(root, store, install_id=INSTALL_ID, dry_run=False, switch=_Switch())
+
+    assert not [key for key in client.objects if key.startswith('readable/')]
+    assert 'projects/7/derived/readable/b.json' in client.objects
+    assert [k for k, data in client.objects.items() if data == ORIGINAL] == [
+        f'projects/7/originals/ab/{_sha(ORIGINAL)}'
+    ]
+    assert (result.files, result.copied, result.verified, result.skipped) == (4, 4, 4, 1)
+    assert inventory(root).skipped == ('readable/cars/2024/a.jpg',)
+
+
 def test_a_dry_run_counts_and_writes_nothing(tmp_path: Path) -> None:
     root = _store_folder(tmp_path)
     store, client = _bucket_store(tmp_path)

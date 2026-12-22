@@ -28,7 +28,8 @@ after a crash or a stall and carries on. ``journal.step`` is the last step done;
 Before step 4 a failure is taken back: the live database accepts connections again, the restore database is
 dropped (never while no live database exists), the failure is recorded in the live database and maintenance ends.
 From step 4 on the executor only goes forward: a failed step is tried ``FORWARD_TRIES`` times, then the install
-stays ``offline`` and the beat tick ``backup_maintenance`` sends the executor again. Exactly one database carries
+stays ``offline`` and the beat tick ``backup_maintenance`` sends the executor again. An undo needs nothing from the
+repository, so its step 8 is left to the next prune when the repository cannot be listed. Exactly one database carries
 the live name at every moment: PostgreSQL refuses a rename onto an existing name, and the two renames commit together.
 
 What a kill leaves at each journal step, and what the next executor does (it reads the journal and ``pg_database``;
@@ -430,7 +431,12 @@ def _forward(deps: SwapDeps, journal: RestoreJournal, step: int) -> RestoreJourn
     if step == STEP_READ_ONLY:
         return _advance(journal, step, 'read_only')
     if step == STEP_RECONCILE:
-        deps.reconcile(journal)
+        try:
+            deps.reconcile(journal)
+        except ResticError as exc:
+            if not is_undo(journal, deps.live):
+                raise
+            logger.warning('restore_undo_reconcile_skipped', error=str(exc))
         return _advance(journal, step, 'read_only')
     if step == STEP_FILES:
         deps.restore_files(journal)

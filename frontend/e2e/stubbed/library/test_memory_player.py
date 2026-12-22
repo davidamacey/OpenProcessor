@@ -402,7 +402,9 @@ def test_a_failed_render_says_so_and_offers_another_try(stub, page, app_url):
     page.get_by_test_id('memory-render').click()
     dialog = page.get_by_role('dialog', name='Make a video')
     dialog.get_by_test_id('render-start').click()
-    expect(dialog.get_by_test_id('render-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(dialog.get_by_test_id('render-failed')).to_have_text(
+        'The video was not made. Rendering took too long.', timeout=ACTION_TIMEOUT_MS
+    )
 
 
 def test_the_narrow_memory_page_has_no_sideways_scroll_in_view_and_edit(stub, page, app_url):

@@ -68,7 +68,7 @@ The whole install shows the **maintenance screen**: it follows the restore step 
 served (read-only) and every change is refused with a short "please wait". The restored library is
 built beside the live one and switched in at the end; any failure removes the copy and leaves the app
 as it was. Afterwards the previous library is kept: **undo** the restore, or **discard** the old library
-to free the space. The app never removes it by itself.
+to free the space. The app never removes it by itself. Undo works while the backup place is away.
 
 ## Limits
 
@@ -80,6 +80,9 @@ to free the space. The app never removes it by itself.
   keep running.
 - Originals on a bucket store are not copied by the backup (the bucket's own versioning protects them).
 - A backup made by a newer version cannot be restored by an older one.
+- A backup that failed is not offered as a restore point, also after a restore or on a new install. A backup that
+  failed in version 0.7.0 carries no such mark: after a restore or on a new install it can be listed as good.
+  Check the date against your failed backups before you restore one made with that version.
 - A restore is refused when another restore is running, a previous library is still kept, the backup
   queue is paused, or a connection pooler sits in front of the database.
 - Developer view: [Backup and restore, for developers](../developer-guide/library-backup-dev.mdx).

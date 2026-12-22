@@ -7,6 +7,7 @@
 import { apiFetch, qs, resolveApiUrl, scoped } from '$lib/api';
 import { ApiError, structuredErrorCode } from '$lib/api_errors';
 import type {
+  MemoryFromPromptRequest,
   Featured,
   JobRefWire,
   Memories,
@@ -62,6 +63,16 @@ export function buildMemories(kinds: string[] | null): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/memories/build`, {
     method: 'POST',
     headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
+
+/** `POST {L}/memories/from_prompt`: queues a memory made from a few words; the answer is the
+ *  job to follow. */
+export function memoryFromWords(body: MemoryFromPromptRequest): Promise<JobRefWire> {
+  return apiFetch<JobRefWire>(`${scoped()}/library/memories/from_prompt`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 }

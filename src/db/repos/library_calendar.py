@@ -775,6 +775,7 @@ class EntryRow:
     event_type: str
     visibility: str
     source_title: str
+    person_entity_key: int | None = None
 
 
 _SORT_AT = func.coalesce(
@@ -793,6 +794,7 @@ _ENTRY = (
     CalendarEvent.event_type,
     CalendarEvent.visibility,
     CalendarSource.title,
+    CalendarEvent.person_entity_key,
 )
 _SHOWN = (CalendarSource.enabled,)
 
@@ -812,6 +814,10 @@ def _starts_in(
     )
 
 
+def _of_type(event_type: str | None) -> tuple[ColumnElement[bool], ...]:
+    return () if event_type is None else (CalendarEvent.event_type == event_type,)
+
+
 def window_statement(
     project: uuid.UUID,
     lo: dt.datetime,
@@ -820,6 +826,7 @@ def window_statement(
     last: dt.date,
     after: tuple[dt.datetime, int] | None,
     limit: int,
+    event_type: str | None = None,
 ) -> Any:
     """The entries that start in ``[lo, hi)`` (or on ``first``..``last`` when all-day), switched-on
     calendars only, recurring entries themselves left out (their occurrences are stored entries), in
@@ -832,6 +839,7 @@ def window_statement(
             CalendarEvent.recurrence.is_(None),
             *_SHOWN,
             _starts_in(lo, hi, first, last),
+            *_of_type(event_type),
         )
     )
     if after is not None:
@@ -850,8 +858,11 @@ async def window_page(
     last: dt.date,
     after: tuple[dt.datetime, int] | None,
     limit: int,
+    event_type: str | None = None,
 ) -> list[EntryRow]:
-    rows = await session.execute(window_statement(project, lo, hi, first, last, after, limit))
+    rows = await session.execute(
+        window_statement(project, lo, hi, first, last, after, limit, event_type)
+    )
     return [_entry(r) for r in rows]
 
 
@@ -880,6 +891,7 @@ async def window_total(
     hi: dt.datetime,
     first: dt.date,
     last: dt.date,
+    event_type: str | None = None,
 ) -> int:
     """How many stored entries start in the window, counted to ``TOTAL_CAP + 1``."""
     inner = (
@@ -891,6 +903,7 @@ async def window_total(
             CalendarEvent.recurrence.is_(None),
             *_SHOWN,
             _starts_in(lo, hi, first, last),
+            *_of_type(event_type),
         )
         .limit(TOTAL_CAP + 1)
         .subquery()

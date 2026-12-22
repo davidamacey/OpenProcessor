@@ -140,8 +140,10 @@ async def test_the_upload_statements_read_the_deployment_model_key(uploads) -> N
                     created_by='plan',
                 )
             )
-            recorder.step('set the labels', ('pk_models', 'models_pkey'))
-            await session.run_sync(lambda s: model_uploads.set_model_labels(s, added.id, ['a']))
+            recorder.step('set the facts the conversion read', ('pk_models', 'models_pkey'))
+            await session.run_sync(
+                lambda s: model_uploads.set_model_facts(s, added.id, labels=['a'], task='detect')
+            )
             recorder.step('delete an unbuilt version', ('pk_models', 'models_pkey'))
             await session.run_sync(lambda s: model_uploads.delete_unbuilt_version(s, added.id))
             recorder.step('latest version', by_key)

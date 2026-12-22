@@ -1,7 +1,8 @@
 """``tests/gpu/test_gpu_core_routes.py`` fails by name when its input images are missing.
 
 A missing or empty ``OP_TEST_FACE_IMAGES`` must fail the GPU-tier run, never skip it or report
-success. The check needs no stack: the client is built before any request is sent.
+success. The check needs no stack: the conftest checks a module's ``REQUIRED_INPUTS`` before it calls the
+engine. The child gets a built environment, so nothing the parent run exports can change the answer.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ MODULE = Path(__file__).parent / 'gpu' / 'test_gpu_core_routes.py'
 
 
 def _run(images: str | None) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if k != 'OP_TEST_FACE_IMAGES'}
-    env.update(OP_API='http://127.0.0.1:9', OP_API_KEY='unused')
+    env = {k: os.environ[k] for k in ('PATH', 'HOME', 'PYTHONPATH') if k in os.environ}
+    env.update(OP_API='http://127.0.0.1:9', OP_API_KEY='unused', OP_TEST_MODEL_GRPC='127.0.0.1:9')
     if images is not None:
         env['OP_TEST_FACE_IMAGES'] = images
     return subprocess.run(

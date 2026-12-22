@@ -161,8 +161,10 @@ async def test_a_claim_the_arbiter_does_not_confirm_fails_the_run_before_any_inf
     monkeypatch.setattr(probe_job, 'claim_cards', AsyncMock(side_effect=GpuBusyError('gpu_busy')))
     monkeypatch.setattr(probe_job, 'release_cards', release)
 
-    with pytest.raises(GpuBusyError):
+    with pytest.raises(GpuBusyError) as failed:
         await probe_job.run_probe(FakeCtx(project, job.id, job.params))
+
+    assert failed.value.code == 'gpu_busy'
 
     inference.assert_not_called()
     release.assert_awaited_once()

@@ -1,9 +1,9 @@
 """The photo before and after one, in the list the viewer was opened from.
 
 ``GET {L}/photos/{image_id}/neighbours`` names the list by ``context``. A list the library filter
-describes (the timeline, an album, a person, a place, a keyword, Hidden) is read by
-:func:`src.services.library.timeline.neighbours` on the order's index; the two lists no filter
-describes are read here: the ranked ``search`` (:func:`src.services.library.search.search_neighbours`)
+describes (the timeline, a person, a place, a keyword, Hidden) is read by
+:func:`src.services.library.timeline.neighbours` on the order's index, and so is ``album:<id>``,
+the album in its own sort. The two lists no filter describes are read here: the ranked ``search`` (:func:`src.services.library.search.search_neighbours`)
 and the photos taken along a ``track:<id>``, oldest first (the statement of the track's own page, at
 most ``PHOTOS_ALONG_MAX`` photos, read once and walked in memory).
 """
@@ -21,7 +21,7 @@ from src.domain.neighbour_window import around
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import PhotoNeighbours
 from src.services.curation.image_facts import preview_url, thumbnail_url
-from src.services.library import search, timeline
+from src.services.library import albums, search, timeline
 from src.services.privacy.cover_redaction import covers_by_key, picture_of
 
 
@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 
     from src.schemas.curation.library_organise import NeighboursQuery
 
+ALBUM = 'album'
 SEARCH = 'search'
 TRACK = 'track'
 
@@ -52,6 +53,9 @@ async def neighbours(
             malformed value or a pending field (400).
     """
     name, _, arg = q.context.partition(':')
+    if name == ALBUM and arg:
+        listed = await albums.neighbour_list(session, project_id, arg)
+        return await timeline.neighbours(session, project_id, image_id, q, listed)
     if name == SEARCH and not arg:
         return await search.search_neighbours(session, project_id, image_id, q, encoder)
     if name == TRACK:

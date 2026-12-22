@@ -371,6 +371,20 @@ def album_specs(
     return query.ListSpec(members), query.ListSpec(members)
 
 
+async def neighbour_list(
+    session: AsyncSession, project: uuid.UUID, album_id: str
+) -> query.ListSpec:
+    """The list the album's page shows, for the viewer to walk in the same order.
+
+    Raises:
+        RequestRejectedError: no such album (404).
+    """
+    favourites = is_favourites(project, album_id)
+    async with project_tx(session, project):
+        row = None if favourites else await album_row(session, project, album_id)
+    return album_specs(album_id, row, favourites=favourites)[0]
+
+
 async def list_album_photos(
     session: AsyncSession, project: uuid.UUID, album_id: str, *, cursor: str | None, limit: int
 ) -> TimelinePhotos:
