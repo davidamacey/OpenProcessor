@@ -830,8 +830,15 @@ fn the_union_of_failures_names_both_partial_indexes() {
 
 fn freeing(store: &mut Store, of: &[&str]) {
     store
-        .write::<_, StoreError>(|tx| assets::set_freeing(tx, &refs(of)))
+        .write::<_, StoreError>(|tx| assets::start_freeing(tx, &refs(of)))
         .unwrap();
+}
+
+fn settled(store: &mut Store, still_here: &[&str]) {
+    store
+        .write::<_, StoreError>(|tx| assets::settle_freeing(tx, &refs(still_here)))
+        .unwrap();
+    assert!(assets::freeing(store.conn()).unwrap().is_empty());
 }
 
 /// The photos the person is asked about: deleted on the phone, still in the library.
@@ -873,14 +880,25 @@ fn a_photo_the_app_did_not_remove_after_all_is_the_persons_to_delete() {
         &mut store,
         &[("a", AssetState::Verified), ("b", AssetState::Verified)],
     );
-    // The person said no to the system's question: the app's removal is over.
+    // The person said no to the system's question for a: the app's removal is over.
+    freeing(&mut store, &["a", "b"]);
+    settled(&mut store, &["a"]);
+    assert!(row(&store, "b").is_none(), "gone, and by the app's hand");
+    deleted(&mut store, &["a"], 7);
+    assert_eq!(asked_about(&store), ["a"]);
+}
+
+#[test]
+fn a_removal_the_app_was_killed_in_stays_known_when_the_next_one_starts() {
+    let mut store = Store::open_in_memory().unwrap();
+    let three = ["a", "b", "c"].map(|r| (r, AssetState::Verified));
+    seed(&mut store, &three);
+    // Killed after the system deleted a; no backup pass came before the next removal.
     freeing(&mut store, &["a"]);
     freeing(&mut store, &["b"]);
-    deleted(&mut store, &["a"], 7);
-    assert_eq!(asked_about(&store), ["a"], "a new list replaces the old");
-    freeing(&mut store, &[]);
-    deleted(&mut store, &["b"], 8);
-    assert_eq!(asked_about(&store), ["a", "b"]);
+    assert_eq!(assets::freeing(store.conn()).unwrap(), ["a", "b"]);
+    deleted(&mut store, &["a", "b", "c"], 7);
+    assert_eq!(asked_about(&store), ["c"], "only what the person deleted");
 }
 
 #[test]

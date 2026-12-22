@@ -290,12 +290,24 @@ impl Backup {
         Ok(self.inner.local_ref_for_image(&image_id)?)
     }
 
-    /// The assets the shell is about to remove from the phone itself, to free space: the list replaces
-    /// the one of the call before, and an empty one says it is done. Call it before the system is asked
-    /// to delete a batch and `forget` after. Should the app be killed in between, an asset on the list
-    /// that is gone is forgotten instead of being offered as deleted by the person.
-    pub fn set_freeing(&self, local_refs: Vec<String>) -> Result<(), PhoneError> {
-        Ok(self.inner.set_freeing(&local_refs)?)
+    /// The assets the shell is about to remove from the phone itself, to free space; call it before the
+    /// system is asked. Until each is forgotten or settled, the core never takes it for a photo the person
+    /// deleted, also when the app is killed in between.
+    pub fn start_freeing(&self, local_refs: Vec<String>) -> Result<(), PhoneError> {
+        Ok(self.inner.start_freeing(&local_refs)?)
+    }
+
+    /// The assets of [`Self::start_freeing`] whose end the core has not heard of. The shell looks which of
+    /// them the phone still lists and answers with [`Self::settle_freeing`], before it removes others and
+    /// when it is done.
+    pub fn freeing(&self) -> Result<Vec<String>, PhoneError> {
+        Ok(self.inner.freeing()?)
+    }
+
+    /// The assets of [`Self::freeing`] that are still on the phone; the others are gone by the app's own
+    /// hand and are forgotten.
+    pub fn settle_freeing(&self, still_here: Vec<String>) -> Result<(), PhoneError> {
+        Ok(self.inner.settle_freeing(&still_here)?)
     }
 
     /// Forget these assets after the shell acted on them (it removed the server's copy, or the
