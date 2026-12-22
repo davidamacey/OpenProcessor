@@ -87,7 +87,8 @@ the Phones page: uploaded (the bytes are safe on the server), **processing on th
 holds them; the verify answer is `processing`), backed up (verify answers `kept`: the photo is in the library and its
 file is stored) or **not stored** (the server kept the file and could not make a photo of it; the sentence says why,
 and the file is safe there: a photo the server failed on is tried again by itself every day, and the phone shows it as
-backed up once it is stored). The phone deletes nothing on `uploaded` or `processing`, only on
+backed up once it is stored). A photo edited on an Android phone is backed up as a second photo and the
+first version stays in the library; an iPhone sends an edit as a part of its photo. The phone deletes nothing on `uploaded` or `processing`, only on
 `kept`; while something is processing it asks verify again after `recheck_after_s` (10 s while the uploads move, 60 s
 while one is held up, for example by a photo engine that is not running). `OP_PHONE_PROCESSING_MAX_PENDING` (default
 2,000, 50 to 100,000) bounds how many accepted uploads one library may hold unfinished: at that many, a new upload is
