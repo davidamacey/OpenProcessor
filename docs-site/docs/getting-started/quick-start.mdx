@@ -78,8 +78,9 @@ any image:
 
 ```bash
 export OP_API_KEY=...   # your key
+AUTH="Authorization: Bearer $OP_API_KEY"   # used by every curl on this page
 curl -X POST http://127.0.0.1:4603/detect \
-  -H "Authorization: Bearer $OP_API_KEY" -F "image=@your-image.jpg"
+  -H "$AUTH" -F "image=@your-image.jpg"
 ```
 
 Expected: JSON with a `detections` list. Coordinates are normalized to
@@ -225,15 +226,16 @@ A plain `restart` keeps the old mount because it does not re-read `.env`; recrea
 #### Step 4: create a project and its classes
 
 ```bash
+AUTH="Authorization: Bearer $OP_API_KEY"
 API=http://127.0.0.1:4603
 P=coco-sample
-curl -s -X POST "$API/curation/projects" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects" \
   -H 'content-type: application/json' \
   -d "{\"slug\": \"$P\", \"display_name\": \"COCO sample\"}"
 
 # Seed the classes from the detector's own labels. The default is a dry run;
 # "dry_run": false writes. Or create your own with POST .../classes.
-curl -s -X POST "$API/curation/projects/$P/classes/seed_from_detector" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/classes/seed_from_detector" \
   -H 'content-type: application/json' \
   -d '{"dry_run": false}'
 ```
@@ -263,7 +265,7 @@ when the run failed.
 Check the counts:
 
 ```bash
-curl -s "$API/curation/projects/$P/stats"
+curl -s -H "$AUTH" "$API/curation/projects/$P/stats"
 ```
 
 Expected: `counts.images` reaches 200 and `counts.items` is higher (one item
@@ -278,10 +280,10 @@ To ingest a large folder from a NAS, see
 The `curation` profile is already up. Cluster the items, then start an auto-label run:
 
 ```bash
-curl -s -X POST "$API/curation/projects/$P/clusters/runs" \
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/clusters/runs" \
   -H 'content-type: application/json' -d '{"target": "item"}'
-curl -s -X POST "$API/curation/projects/$P/pipeline/auto_label/start?run_vlm=true"
-curl -s "$API/curation/projects/$P/pipeline/auto_label/status"
+curl -s -H "$AUTH" -X POST "$API/curation/projects/$P/pipeline/auto_label/start?run_vlm=true"
+curl -s -H "$AUTH" "$API/curation/projects/$P/pipeline/auto_label/status"
 ```
 
 Expected: a job id from each, then the auto-label `status` moving to `completed`.

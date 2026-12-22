@@ -31,8 +31,14 @@ cd openprocessor
 Expected: the `/ready` JSON with `"status": "ready"`. The API listens on
 `127.0.0.1:4603`.
 
+Every route but the probes asks for a key. Set a password with the one-time link the installer printed
+(`./openprocessor user setup-link` makes a new one), create a key in Cropwright under Account, API
+keys (the [quick start](./quick-start.mdx) walks through it), then:
+
 ```bash
-curl -X POST http://127.0.0.1:4603/detect -F "image=@your-image.jpg"
+export OP_API_KEY=...   # your key
+curl -X POST http://127.0.0.1:4603/detect \
+  -H "Authorization: Bearer $OP_API_KEY" -F "image=@your-image.jpg"
 ```
 
 Expected: a `detections` list with normalized `0.0-1.0` boxes.
