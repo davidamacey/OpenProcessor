@@ -5,6 +5,8 @@
     reason = "each integration test uses a different subset of the helpers"
 )]
 
+pub mod wide_tower;
+
 use std::path::PathBuf;
 
 use yolors::arch::{Spec, Task, Template};

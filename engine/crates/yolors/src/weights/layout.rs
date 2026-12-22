@@ -15,7 +15,8 @@ use crate::arch::{WeightLayout, WeightPlan};
 
 /// The weight `plan` in the kernel's layout, each checkpoint tensor fetched with `get`. The parts of
 /// a fused convolution weight are each laid out whole and joined, which is the layout of the joined
-/// weight: the rows `[ky][kx][wc]` of the output channels are independent of each other.
+/// weight: the rows `[ky][kx][wc]` of the output channels are independent of each other. The output
+/// channels of a padded map ([`WeightPlan::zero_tail`]) follow as zeros.
 ///
 /// # Errors
 ///
@@ -28,6 +29,7 @@ pub fn relayout<'a, E>(
     for part in plan.parts() {
         out.extend(relayout_part(get(&part.name)?, plan, &part.shape));
     }
+    out.resize(out.len() + plan.zero_tail, 0.0);
     Ok(out)
 }
 

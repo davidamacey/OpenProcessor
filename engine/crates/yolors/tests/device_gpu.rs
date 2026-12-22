@@ -283,6 +283,45 @@ fn the_fp16_device_rows_are_the_host_fp16_rows_and_batch_invariant() {
     assert!(plain.run_at(Precision::Fp16, 1, &image[..one]).is_err());
 }
 
+/// A class tower of 100 channels, which is no whole number of 16-byte rows, in FP16 on the card: the lowering pads it
+/// with zero channels, so the rows are the host FP16 emulation's and an image alone is an image in a batch.
+/// A shipped pose model's trunk of 85 channels takes the same path.
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_hidden_width_off_a_multiple_of_8_runs_in_fp16_and_gives_the_host_rows() {
+    let card = card();
+    let model = common::wide_tower::WideTower::new(100);
+    let (dir, manifest, spec) = (model.dir.path(), &model.manifest, &model.spec);
+    let lowered = lower(spec, (64, 64)).expect("lowers");
+    let plan = weights::load(dir, manifest, &lowered.weights).expect("weights");
+    let (host, _) = HostSession::new(spec, (64, 64), plan).expect("a host session");
+    let image = pattern((64, 64), 2);
+    let want = host
+        .run_at(Precision::Fp16, 2, &image)
+        .expect("host FP16 run");
+    let mut device = DeviceSession::with_precision(
+        &card.runtime,
+        (&card.store, &ModelId::new("wide_tower")),
+        ModelFiles {
+            folder: dir,
+            manifest,
+            spec,
+        },
+        ((64, 64), 2),
+        (Precision::Fp16, &TuneTable::new()),
+    )
+    .expect("an FP16 device session");
+    let got = device.run_at(Precision::Fp16, 2, &image).expect("device");
+    let wanted = rows(&want.answers);
+    for (i, (g, w)) in rows(&got.answers).iter().zip(&wanted).enumerate() {
+        assert_same_fp16_rows(&format!("image {i}"), g, w);
+    }
+    let alone = device
+        .run_at(Precision::Fp16, 1, &image[..image.len() / 2])
+        .expect("one image");
+    assert_eq!(alone.answers[0], got.answers[0], "alone or in a batch");
+}
+
 #[test]
 #[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
 fn images_already_on_the_card_give_the_rows_of_the_uploaded_ones() {
