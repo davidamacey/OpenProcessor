@@ -87,7 +87,10 @@ class Server:
             self.ingested += 1
             return 200, {'accepted': 1}
 
-        def patch(payload: str):
+        def patch(payload: str, _query: dict, headers):
+            # as the API: confirming the password ends the sign-in's token
+            if 'st3pp3d' not in headers.get('Cookie', ''):
+                return 401, {'detail': {'error': 'session_expired'}}
             body = json.loads(payload)
             assert body['expected_revision'] == 3 + len(self.patches), body
             self.turned_off = body['models']['turned_off']
@@ -114,6 +117,9 @@ class Server:
         def login(_payload: str):
             return 200, {}, {'Set-Cookie': '__Host-op_session=s3ss10n; Path=/; Secure; HttpOnly'}
 
+        def reauth(_payload: str):
+            return 200, {}, {'Set-Cookie': '__Host-op_session=st3pp3d; Path=/; Secure; HttpOnly'}
+
         boxes = [
             {'kind': 'item', 'detector': d, 'class_name': None, 'label': 'Traffic Light'}
             for d in self.box_detectors
@@ -121,7 +127,7 @@ class Server:
         routes.update(
             {
                 ('POST', '/curation/auth/login'): (200, login),
-                ('POST', '/curation/auth/reauth'): (200, {}),
+                ('POST', '/curation/auth/reauth'): (200, reauth),
                 ('POST', '/models/upload'): (200, {'task_id': 't1', 'served_name': NAME}),
                 ('GET', '/models/export/t1'): (200, self.export),
                 ('GET', '/models/catalog'): (
