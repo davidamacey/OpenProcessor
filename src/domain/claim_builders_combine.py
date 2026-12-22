@@ -63,16 +63,16 @@ def carried_photo_values(
 ) -> list[ClaimDraft]:
     """The claims of a copied photo's values a person set (``said``, see
     :mod:`src.domain.person_capture`), read from the capture row the target gets, so a position its
-    location policy dropped is in no claim."""
+    location policy dropped is in no claim. A position is only marked as held by that row: no claim
+    names a coordinate."""
     taken = row['taken_local'] if 'time' in said else None
-    lat = row['lat'] if 'place' in said else None
+    placed = 'place' in said and row['lat'] is not None
     payloads: list[tuple[ClaimKind, Payload]] = []
-    if taken is not None or lat is not None:
+    if taken is not None or placed:
         corrected = CaptureCorrected(
             taken_local=taken,
             offset_minutes=None if taken is None else row['offset_minutes'],
-            lat=lat,
-            lon=None if lat is None else row['lon'],
+            place_held=placed,
             location_source='user',
         )
         payloads.append((ClaimKind.CAPTURE_CORRECTED, corrected))

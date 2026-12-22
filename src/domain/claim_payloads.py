@@ -305,6 +305,9 @@ class CaptureCorrected(Payload):
     lat: float | None = Field(default=None, ge=-90.0, le=90.0)
     lon: float | None = Field(default=None, ge=-180.0, le=180.0)
     altitude_m: float | None = None
+    place_held: bool = False
+    """A person's position that stands in the photo's capture row and not here (a copy into a project):
+    a claim is never changed, so coordinates in it would outlive a later location policy."""
     location_source: Literal['user', 'gpx', 'track']
     """Where the corrected position came from (a position read from the file is ``exif``)."""
 
@@ -322,7 +325,10 @@ class CaptureCorrected(Payload):
         if self.altitude_m is not None and self.lat is None:
             msg = 'an altitude rides with a position: name lat and lon with it'
             raise ValueError(msg)
-        if (self.taken_local, self.lat) == (None, None):
+        if self.place_held and self.lat is not None:
+            msg = 'a correction names the position or says the capture row holds it'
+            raise ValueError(msg)
+        if (self.taken_local, self.lat) == (None, None) and not self.place_held:
             msg = 'a correction sets a time or a position'
             raise ValueError(msg)
         return self

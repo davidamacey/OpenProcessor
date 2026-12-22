@@ -41,7 +41,7 @@ def claimed_fields(claims: Sequence[Claim]) -> frozenset[str]:
         payload = claim.payload
         if claim.kind is ClaimKind.CAPTURE_CORRECTED and isinstance(payload, CaptureCorrected):
             said |= {'time'} if payload.taken_local is not None else set()
-            said |= {'place'} if payload.lat is not None else set()
+            said |= {'place'} if payload.lat is not None or payload.place_held else set()
         elif claim.kind is ClaimKind.TEXT_SET and isinstance(payload, TextSet):
             said |= {k for k in ('title', 'caption') if getattr(payload, k) is not None}
     return frozenset(said)

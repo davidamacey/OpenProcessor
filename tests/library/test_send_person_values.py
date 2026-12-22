@@ -11,20 +11,21 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import pytest
+from pydantic import ValidationError
+
+from src.domain import import_fields
 from src.domain.claim_builders_combine import carried_photo_values
 from src.domain.claim_kinds import ActorKind, ClaimKind
+from src.domain.claim_payloads import CaptureCorrected
 from src.domain.claims import commit
 from src.domain.person_capture import claimed_fields
 from src.services.projects.combine.corrections import person_set
 from src.services.record import person_capture
 from src.services.source_backfill import capture as backfill
 from tests._fake_args import fake_session
-
-
-if TYPE_CHECKING:
-    import pytest
 
 
 PROJECT = uuid.UUID(int=3)
@@ -86,11 +87,9 @@ def test_the_copy_records_each_value_a_person_set_as_their_claim() -> None:
         (ClaimKind.TEXT_SET, ActorKind.COMBINE, ActorKind.HUMAN),
     ]
     time_and_place, texts = (c.payload for c in claims)
-    assert (time_and_place.taken_local, time_and_place.lat, time_and_place.lon) == (
-        SET_TIME,
-        10.0,
-        20.0,
-    )
+    assert (time_and_place.taken_local, time_and_place.place_held) == (SET_TIME, True)
+    # a claim is never changed, so a position in one would outlive a later location policy
+    assert (time_and_place.lat, time_and_place.lon) == (None, None)
     assert (texts.title, texts.caption) == ('', 'mine')  # a cleared title stays cleared
     assert claimed_fields(claims) == {'time', 'place', 'title', 'caption'}
 
@@ -98,6 +97,14 @@ def test_the_copy_records_each_value_a_person_set_as_their_claim() -> None:
 def test_a_position_the_project_dropped_is_in_no_claim() -> None:
     claims = _claims({'place'}, _row(lat=None, lon=None))
     assert claims == []
+
+
+def test_a_held_position_counts_as_set_for_an_import_and_names_no_coordinate() -> None:
+    (claim,) = _claims({'place'}, _set_row())
+    assert (claim.payload.place_held, claim.payload.lat) == (True, None)
+    assert import_fields._sets_place(claim.payload)
+    with pytest.raises(ValidationError):
+        CaptureCorrected(lat=1.0, lon=2.0, place_held=True, location_source='user')
 
 
 def test_what_the_library_folded_from_a_person_counts_as_set() -> None:

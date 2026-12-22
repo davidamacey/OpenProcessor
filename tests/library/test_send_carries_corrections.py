@@ -156,6 +156,12 @@ async def test_the_targets_capture_holds_what_the_person_set(
         ids[0],
     )
     assert claims == [('capture_corrected', 'combine', 'human'), ('text_set', 'combine', 'human')]
+    positions = sql(
+        world.pg,
+        "SELECT payload->>'lat', payload->>'lon' FROM claims WHERE project_id = %s",
+        _id(world, 'cars'),
+    )
+    assert set(positions) == {(None, None)}  # a claim is never changed, so none names a place
     await _reread_the_files(world, 'cars', policy)
     assert _captures(world, 'cars')[ids[0]] == got[ids[0]]
 
