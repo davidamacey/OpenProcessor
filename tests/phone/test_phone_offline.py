@@ -784,7 +784,7 @@ async def test_a_live_clip_is_verified_against_its_own_bytes_under_its_stills_im
     # the phone verifies a motion clip as (the still's image id, the clip's SHA-256): the still's own SHA-256
     # answered `different` for ever, so the clip was uploaded again at every pass and never freed
     held[uuid.UUID(_wire(7))] = repo.VerifyRow(
-        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+        SHA, 'store/still.heic', members=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
     )
     front = _Front({'store/still.heic': True, 'store/clip.mov': True})
     answered = await backup.verify(
@@ -804,7 +804,7 @@ async def test_a_clip_that_is_not_the_stored_one_still_answers_different(
     held: dict[uuid.UUID, repo.VerifyRow],
 ) -> None:
     held[uuid.UUID(_wire(7))] = repo.VerifyRow(
-        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+        SHA, 'store/still.heic', members=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
     )
     front = _Front({})
     answered = await backup.verify(
@@ -819,7 +819,7 @@ async def test_a_stored_clip_the_store_lost_is_not_stored_so_the_phone_sends_it_
     held: dict[uuid.UUID, repo.VerifyRow],
 ) -> None:
     held[uuid.UUID(_wire(7))] = repo.VerifyRow(
-        SHA, 'store/still.heic', clips=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
+        SHA, 'store/still.heic', members=(repo.VerifyFile(CLIP_SHA, 'store/clip.mov'),)
     )
     answered = await backup.verify(
         SESSION,
