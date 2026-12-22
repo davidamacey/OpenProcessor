@@ -3,6 +3,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import { setScopedPrefix } from '$lib/api';
 import type { LibrarySettings } from '$contracts/ts/libraryWire';
 import { librarySettings } from '$lib/test/fixtures/libraryWire';
+import { deferredJob, startedRef } from '$lib/test/jobFixture';
 import TidySettings from './TidySettings.svelte';
 
 const getLibrarySettings = vi.fn();
@@ -14,6 +15,8 @@ vi.mock('$lib/api_librarySettings', () => ({
   getLibrarySettings: (...a: unknown[]) => getLibrarySettings(...a),
   patchLibrarySettings: (...a: unknown[]) => patchLibrarySettings(...a),
 }));
+const getJob = vi.fn();
+vi.mock('$lib/api_jobs', () => ({ getJob: (...a: unknown[]) => getJob(...a) }));
 vi.mock('$lib/api_libraryTidy', () => ({
   getQuarantine: (...a: unknown[]) => getQuarantine(...a),
   getStorageTree: (...a: unknown[]) => getStorageTree(...a),
@@ -73,6 +76,7 @@ beforeEach(() => {
     getQuarantine,
     getStorageTree,
     postStorageTreeBuild,
+    getJob,
   ]) {
     m.mockReset();
   }
@@ -181,6 +185,24 @@ describe('TidySettings', () => {
     expect(
       el.querySelector('[data-testid="storage-tree-build-error"]')!.textContent,
     ).toContain('The tree could not be started.');
+    close();
+  });
+
+  it('follows the build and reads the tree again only once it ends, saying why it failed', async () => {
+    const job = deferredJob();
+    getJob.mockReturnValue(job.read);
+    postStorageTreeBuild.mockResolvedValue(startedRef('Build the folder tree'));
+    const { el, close } = open({ storage_tree: true });
+    await settle();
+    el.querySelector<HTMLButtonElement>('[data-testid="storage-tree-build"]')!.click();
+    await settle();
+    expect(el.querySelector('[data-testid="job-state"]')).not.toBeNull();
+    expect(getStorageTree).toHaveBeenCalledTimes(1);
+    job.end('failed', 'The disk is full.');
+    await vi.waitFor(() => expect(getStorageTree).toHaveBeenCalledTimes(2));
+    expect(el.querySelector('[data-testid="job-failure"]')!.textContent).toContain(
+      'The disk is full.',
+    );
     close();
   });
 
