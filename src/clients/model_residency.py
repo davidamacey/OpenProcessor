@@ -20,6 +20,9 @@ model is READY afterwards. Readiness is asked of the engine on every call (no pr
 model unloaded by hand or lost to an engine restart is loaded again; a model the engine is still loading is
 waited for (:func:`_ready_after_failed_load`), so concurrent callers need no lock here.
 
+A load the card cannot hold (``RESOURCE_EXHAUSTED``) is tried again after the caller's :class:`MakeRoom`
+policy unloaded an idle model, as long as it unloads one; then the refusal stands.
+
 Idle models are unloaded again by ``op.periodic.model_idle_unload`` (``OP_MODEL_IDLE_UNLOAD_S``,
 ``src/services/models/idle_unload.py``). A call that fails because its model went away is run once more
 after the model is loaded again (:func:`call_reloading`); a second failure fails the call.
@@ -142,16 +145,29 @@ def ensure_loaded_sync(
 ) -> None:
     """``client`` is a sync ``tritonclient.grpc`` client on the engine (the caller picks its address
     with :func:`src.services.sync_model.engine_client`); both calls are bounded by ``client_timeout``."""
-    del keep, make_room  # the signature only: no policy is called yet
     if not loads_on_demand(model_name):
         return
     if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
         return
-    try:
-        client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
-    except Exception:
-        if not client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
-            raise
+    unloaded: list[str] = []
+    while True:
+        try:
+            client.load_model(model_name, client_timeout=LOAD_TIMEOUT_S)
+            return
+        except Exception as exc:
+            if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
+                return
+            if make_room is None:
+                raise
+            from src.clients.engine_control import load_failure
+
+            refusal = load_failure(model_name, exc)
+            if not refusal.card_full:
+                raise
+            freed = make_room(model_name, keep)
+            if not freed:
+                raise refusal.still_short(unloaded) from exc
+            unloaded += freed
 
 
 async def _ready_after_failed_load(control: EngineControl, model_name: str) -> bool:
@@ -181,8 +197,10 @@ async def ensure_loaded(
     model_name: str, *, keep: Collection[str] = (), make_room: MakeRoom | None = None
 ) -> bool:
     """Make ``model_name`` READY on the engine when it loads on demand (:func:`loads_on_demand`); every
-    call is bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded."""
-    del keep, make_room  # the signature only: no policy is called yet
+    call is bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded.
+
+    A load the card cannot hold calls ``make_room`` and is tried again while that unloads a model; when it
+    unloads none the engine's refusal is raised, naming what was unloaded. ``keep`` is handed to it."""
     if not loads_on_demand(model_name):
         return False
     # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
@@ -192,12 +210,20 @@ async def ensure_loaded(
     control = EngineControl()
     if await control.is_ready(model_name):
         return False
-    try:
-        await control.load(model_name)
-    except EngineControlError:
-        if not await _ready_after_failed_load(control, model_name):
-            raise
-    return True
+    unloaded: list[str] = []
+    while True:
+        try:
+            await control.load(model_name)
+            return True
+        except EngineControlError as exc:
+            if await _ready_after_failed_load(control, model_name):
+                return True
+            if make_room is None or not exc.card_full:
+                raise
+            freed = await make_room(model_name, keep)
+            if not freed:
+                raise exc.still_short(unloaded) from exc
+            unloaded += freed
 
 
 async def load_unloaded(

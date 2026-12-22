@@ -106,6 +106,13 @@ class EngineControlError(RetryExhaustedError):
             return int(match[1]), max(int(match[3]) - int(match[2]), 0)
         return None
 
+    def still_short(self, unloaded: Sequence[str]) -> EngineControlError:
+        """This refusal as the one that stands: the engine's reason and what was unloaded for it."""
+        names = ', '.join(unloaded) or 'none'
+        return EngineControlError(
+            f'{self}; unloaded: {names}; still short', self.last_error, status=self.status
+        )
+
 
 def _failures() -> tuple[type[Exception], ...]:
     # tritonclient is imported on the first call, not at import: the Celery app imports this module
@@ -121,6 +128,11 @@ def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
     return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
+
+
+def load_failure(name: str, exc: Exception) -> EngineControlError:
+    """What a sync client's load raised, as the error :meth:`EngineControl.load` raises."""
+    return _fail('load', name, exc)
 
 
 @asynccontextmanager

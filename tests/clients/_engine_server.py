@@ -5,7 +5,9 @@ loads, unloads, reads and infers over a socket.
 It follows the engine (``engine/crates/frame_engine/src/repository/`` and ``front/tensor.rs``):
 a model never asked to load is listed UNAVAILABLE with the reason "unloaded", as Triton lists it; a load of a loaded model is
 ``FAILED_PRECONDITION``, of a model that is loading too; an unload of a model that is not loaded is
-accepted; a load over the card's budget is ``RESOURCE_EXHAUSTED`` with the reason in the text. ``ModelInfer``
+accepted; a load over the card's budget is ``RESOURCE_EXHAUSTED`` with the reason in the text (``capacity``
+models fit); an unload of a model with a call in flight is ``FAILED_PRECONDITION`` (``leased``); the
+statistics carry ``last_inference``, the last call or the load when none came since. ``ModelInfer``
 holds the request to the tensor rules of ``contracts/json/frame_engine_v1.json`` (``tensor_models``,
 ``tensor_request_rules``), so a call that would be refused by the real front is refused here.
 """
@@ -29,6 +31,13 @@ YOLO = 'yolo26_small_trt'
 CLIP_TEXT = 'mobileclip2_s2_text_encoder'
 PE_IMAGE = 'pe_image_encoder'
 PE_TEXT = 'pe_text_encoder'
+
+#: the governor's refusal of a load the card cannot hold (gpu_runtime::VramError::DeviceFull)
+DEVICE_FULL = (
+    'paddleocr_det_trt_uint8 workspace: 1513349200 bytes requested but the device reports '
+    '2345074688 free, of which 0 are leased to allocations still being made and 1073741824 must '
+    'stay free (memory no lease names: the CUDA context, library pools, other processes)'
+)
 
 CONTRACT = json.loads(
     (Path(__file__).resolve().parents[2] / 'contracts' / 'json' / 'frame_engine_v1.json').read_text(
@@ -84,6 +93,13 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self.calls: list[tuple[str, str]] = []
         self.load_error: dict[str, tuple[grpc.StatusCode, str]] = {}
         self.load_takes_s = 0.0
+        #: how many models fit on the card (READY or LOADING); None means any number
+        self.capacity: int | None = None
+        #: milliseconds since the epoch of each model's last call, or of its load
+        self.last_inference: dict[str, int] = {}
+        #: models with a call in flight, which the registry refuses to unload
+        self.leased: set[str] = set()
+        self.unload_error: dict[str, tuple[grpc.StatusCode, str]] = {}
         self.ready_delay_s = 0.0
         #: a model named here turns READY on the n-th index read from now, just before it is answered
         self.ready_on_index: dict[str, int] = {}
@@ -142,8 +158,15 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         if name in self.load_error:
             code, text = self.load_error[name]
             context.abort(code, text)
-        self.states[name] = 'LOADING'
+        with self.lock:
+            resident = sum(s in ('READY', 'LOADING') for s in self.states.values())
+            full = self.capacity is not None and resident >= self.capacity
+            if not full:
+                self.states[name] = 'LOADING'
+        if full:
+            context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, f'{name}: {DEVICE_FULL}')
         time.sleep(self.load_takes_s)
+        self.last_inference[name] = int(time.time() * 1000)
         self.states[name] = 'READY'
         return service_pb2.RepositoryModelLoadResponse()
 
@@ -153,6 +176,10 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         self._note('unload', name)
         if name not in self.states:
             context.abort(grpc.StatusCode.NOT_FOUND, f'unknown model {name!r}')
+        if name in self.leased:
+            context.abort(grpc.StatusCode.FAILED_PRECONDITION, f'{name}: still leased')
+        if name in self.unload_error:
+            context.abort(*self.unload_error[name])
         if self.states[name] == 'READY':
             self.states[name] = 'UNAVAILABLE'
             self.reasons[name] = 'unloaded'
@@ -177,7 +204,11 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
         stats = []
         for name in names:
             row = service_pb2.ModelStatistics(
-                name=name, version='1', inference_count=7, execution_count=3
+                name=name,
+                version='1',
+                inference_count=7,
+                execution_count=3,
+                last_inference=self.last_inference.get(name, 0),
             )
             row.inference_stats.compute_infer.count = 3
             row.inference_stats.compute_infer.ns = 2_500_000
