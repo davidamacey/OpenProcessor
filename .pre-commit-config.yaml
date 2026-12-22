@@ -182,7 +182,8 @@ repos:
     hooks:
       # The hook's own entry scans the staged diff (`--staged`), so under --all-files it reads nothing. The
       # second entry below (an alias, https://pre-commit.com/#hooks-alias) scans every commit of the history,
-      # the whole-repo check, at push (about 100 s on 16 cores, so not at every commit).
+      # the whole-repo check, about 100 s on 16 cores. It runs at the push stage; an actual push scans the commits
+      # the remote does not have yet (scripts/dev/gitleaks_history.sh).
       - id: gitleaks
         priority: 100
         args: [--verbose, --no-banner]
@@ -190,7 +191,7 @@ repos:
         priority: 100
         alias: gitleaks-history
         name: Detect hardcoded secrets (whole history)
-        entry: gitleaks git --redact --no-banner --log-level warn
+        entry: scripts/dev/gitleaks_history.sh
         stages: [pre-push]
         always_run: true
 
@@ -198,8 +199,11 @@ repos:
   - repo: https://github.com/PyCQA/bandit
     rev: 1.9.4
     hooks:
+      # bandit judges each file on its own, so the batches run side by side (upstream sets `require_serial`,
+      # which put the whole tree on one core)
       - id: bandit
         priority: 100
+        require_serial: false
         args: [-c, pyproject.toml]
         additional_dependencies: ["bandit[toml]"]
         exclude: ^(tests/|models/|frontend/)
@@ -208,9 +212,13 @@ repos:
   - repo: https://github.com/shellcheck-py/shellcheck-py
     rev: v0.11.0.1-1
     hooks:
+      # Upstream passes every script to one process so that a sourced file is among the inputs and is followed.
+      # `--external-sources` follows it wherever it is (https://www.shellcheck.net/wiki/SC1091), so each batch, and
+      # a commit of one script, is judged as the whole tree was, and the batches run side by side.
       - id: shellcheck
         priority: 100
-        args: [--severity=warning]
+        require_serial: false
+        args: [--severity=warning, --external-sources]
 
   # Shell formatting with shfmt (https://github.com/mvdan/sh, `shfmt --help`): 4-space indent, `case` branches
   # indented, a space after a redirect operator, a binary operator at the start of the continued line. The
@@ -447,11 +455,12 @@ repos:
       # mypy runs from the project interpreter so numpy, fastapi and pydantic types are
       # real (the isolated mirror hook saw none of them and passed vacuously). It falls
       # back to python3, where CI has the dependencies installed. Targets and the
-      # pydantic plugin are in [tool.mypy] in pyproject.toml.
+      # pydantic plugin are in [tool.mypy] in pyproject.toml. The script gives a checkout without a mypy cache
+      # a copy of another worktree's.
       - id: mypy
         priority: 100
         name: mypy
-        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -m mypy'
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/dev/run_mypy.py'
         language: system
         pass_filenames: false
         files: ^(src|scripts|docker|export|tests)/.*\.py$|^(pyproject\.toml|requirements/requirements-test\.txt)$
@@ -479,12 +488,15 @@ repos:
       # checkout's own gitignored .cache/, in a directory named by the lockfile hash, so a
       # dependency or plugin bump starts a fresh one and no worktree reads another's. The config
       # is the base (not type-aware) one: ESLint's cache does not track dependencies between
-      # files, which only rules that read other files (type-aware, import resolution) need.
+      # files, which only rules that read other files (type-aware, import resolution) need. One process with its
+      # own lint threads (https://eslint.org/docs/latest/use/command-line-interface#--concurrency), not one per
+      # batch: batches running side by side each wrote the one cache file, and the last one won.
       - id: frontend-eslint
         priority: 100
         name: frontend eslint (staged files)
-        entry: bash -c 'cd frontend && h=$(sha256sum package-lock.json | cut -c1-16) && exec node_modules/.bin/eslint --no-warn-ignored --cache --cache-strategy content --cache-location ".cache/eslint/$h/" "${@#frontend/}"' --
+        entry: bash -c 'cd frontend && h=$(sha256sum package-lock.json | cut -c1-16) && exec node_modules/.bin/eslint --no-warn-ignored --concurrency auto --cache --cache-strategy content --cache-location ".cache/eslint/$h/" "${@#frontend/}"' --
         language: system
+        require_serial: true
         files: ^frontend/.*\.(js|mjs|ts|svelte)$
       # `svelte-kit sync` writes .svelte-kit and node_modules/$app/tsconfig.json, which tsconfig.json extends
       # and vite.config.ts needs; without it knip cannot load the vite config, loses the $lib/$components/$stores
@@ -555,7 +567,7 @@ repos:
       - id: standards-guard-tests
         priority: 100
         name: Standards guard tests (tooling config, region scalars, fan-out, codegen)
-        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -m pytest tests/codegen tests/test_tooling_config.py tests/test_no_legacy_region_scalars.py tests/test_no_request_fan_out.py -q --no-cov -n 4 -p no:cacheprovider'
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" -m pytest tests/codegen tests/test_tooling_config.py tests/test_no_legacy_region_scalars.py tests/test_no_request_fan_out.py -q --no-cov -n 8 -p no:cacheprovider'
         language: system
         pass_filenames: false
         stages: [pre-push]

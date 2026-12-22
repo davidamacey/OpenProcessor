@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the globals are read by round.sh and the other libraries
 # Phase 1 of scripts/test/round.sh, the CPU tracks (plan 20 section 5.2): A offline Python, B database,
-# C hooks, Rust host and the other host Python tiers, D frontend. Each tier_<name> function runs the tier's
+# C Rust host and the other host Python tiers, D frontend and hooks. Each tier_<name> function runs the tier's
 # steps; what a tier selects (marker expression, paths) is read from scripts/test/tiers.toml, never written
 # twice. pytest: `-m` after the ini addopts wins (https://docs.pytest.org/en/stable/reference/reference.html,
 # addopts); OP_GATE_STRICT=1 is exported by round.sh.
@@ -103,11 +103,13 @@ tier_rust_host_data() {
     junit_nextest host-data
 }
 
+# prek (CONTRIBUTING.md, "Hooks") runs the hooks of one priority side by side on the track's cores; upstream pre-commit
+# ran the same hooks one after another. -v writes each hook's duration into the log.
 tier_precommit() {
     local skip
     skip=$(covered_hooks)
-    step all-files 7200 env "SKIP=$skip" "$(dirname "$PY")/pre-commit" run --all-files
-    step pre-push 7200 env "SKIP=$skip" "$(dirname "$PY")/pre-commit" run --all-files --hook-stage pre-push
+    step all-files 7200 env "SKIP=$skip" "$(dirname "$PY")/prek" run --all-files -v --no-progress
+    step pre-push 7200 env "SKIP=$skip" "$(dirname "$PY")/prek" run --all-files --hook-stage pre-push -v --no-progress
     junit_steps
 }
 
@@ -133,7 +135,7 @@ tier_release_checks() {
 
 tier_fe_unit() {
     CUR_DIR="$ROOT/frontend"
-    step vitest 3600 npx vitest run --maxWorkers=6 --reporter=junit --outputFile="$OUT/$(tier_get fe-unit junit)"
+    step vitest 3600 npx vitest run --maxWorkers=75% --reporter=junit --outputFile="$OUT/$(tier_get fe-unit junit)"
 }
 
 # The stubbed browser suite (plus whatever targets scripts/run-e2e.mjs names by default); it builds the app once
@@ -163,7 +165,6 @@ track_cpu_b() {
     tier_run py-db-events
 }
 track_cpu_c() {
-    tier_run precommit
     tier_run rust-host
     tier_run rust-host-data
     tier_run py-native
@@ -174,4 +175,5 @@ track_cpu_c() {
 track_cpu_d() {
     tier_run fe-unit
     tier_run fe-e2e
+    tier_run precommit
 }

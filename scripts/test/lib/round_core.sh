@@ -17,9 +17,10 @@ declare -A TRACK_PHASE=(
     [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
 )
 # Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned. Two nodes whose
-# sets overlap never run together: one waits for the other (NODE_AFTER).
+# sets overlap never run together: one waits for the other (NODE_AFTER). cpu-d needs nothing the round builds and cpu-c
+# waits for the archives, so the two take turns on one set instead of each leaving half of it idle.
 declare -A TRACK_CORES=(
-    ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-37 ['cpu-d']=38-47 [scale]=16-25
+    ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-47 ['cpu-d']=26-47 [scale]=16-25
     ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
 )
 # What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
@@ -32,7 +33,7 @@ declare -A NODE_AFTER=(
     [scan]="images" [sizes]="images"
     ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
     [partition]="archive-cpu" [build]="images"
-    ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin"
+    ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin cpu-d"
     [gpu0]="archive-gpu engines-0" [scale]="images scan test-images cpu-b"
     ['stack-gpu']="images scan test-images engines-1 archive-cpu cpu-a"
     ['stack-live']="images scan test-images archive-cpu cpu-c cpu-d"

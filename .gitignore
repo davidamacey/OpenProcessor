@@ -240,6 +240,8 @@ venv.bak/
 
 # mypy
 .mypy_cache/
+# the status files of `mypy --num-workers`, removed when it ends
+.mypy_worker.*.json
 .dmypy.json
 dmypy.json
 
