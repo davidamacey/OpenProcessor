@@ -621,12 +621,12 @@ def train(api: Any, prefix: str, spec: dict[str, Any], timeout_s: float) -> dict
 def promote(api: Any, prefix: str, job: str, name: str) -> str:
     """Promote without force; on a gate refusal (a 422 or a failed promote job) once more with force, as the walk does.
 
-    Returns the served Triton name.
+    Returns the served name.
     """
     for force in (False, True):
         resp = api.post(
             f'{prefix}/train/promote/{job}?force={str(force).lower()}',
-            data={'triton_name': name, 'force': force, 'overwrite': True},
+            data={'served_name': name, 'force': force, 'overwrite': True},
         )
         if not force and resp.status == 422:
             # the promote gate refuses a weak model synchronously (422 "promote gate failed")
@@ -643,7 +643,7 @@ def promote(api: Any, prefix: str, job: str, name: str) -> str:
 
         final = poll(f'promote {pid} to end', ended)
         if final['status'] == 'done':
-            return str(final['result']['triton_name'])
+            return str(final['result']['served_name'])
     raise AssertionError(f'forced promote failed: {final.get("error")}')
 
 

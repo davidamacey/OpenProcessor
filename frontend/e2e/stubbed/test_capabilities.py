@@ -45,7 +45,9 @@ CAPABILITIES = {
 
 def _serve(stub) -> None:
     stub.on(
-        'GET', r'/health$', {'status': 'ok', 'region_profile': None, 'triton': {'reachable': True}}
+        'GET',
+        r'/health$',
+        {'status': 'ok', 'region_profile': None, 'frame_engine': {'reachable': True}},
     )
     stub.on('GET', r'/system/status$', {'status': 'ready', 'version': '0.7.0', 'services': []})
     stub.on('GET', r'/system/capabilities$', CAPABILITIES)

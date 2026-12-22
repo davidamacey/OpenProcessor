@@ -90,14 +90,20 @@ describe('ModelCatalogTable', () => {
         refused: true,
         neededMib: 1600,
         freeMib: 300,
-        resident: ['scrfd', 'gone_model'],
+        resident: [
+          { name: 'scrfd', mib: 1200, heldBy: 'in_use' },
+          { name: 'gone_model', mib: null, heldBy: 'in_callers_list' },
+          { name: 'idle_model', mib: 300, heldBy: null },
+        ],
       },
     });
     const box = q('model-answer-plate_detector')!;
     expect(box.getAttribute('role')).toBe('alert');
     expect(box.textContent).toContain('No room on the card.');
     expect(box.textContent).toContain('Needs 1.6 GB; 300 MiB free.');
-    expect(box.textContent).toContain('Loaded now: Face finder, gone_model');
+    expect(box.textContent).toContain(
+      'Loaded now: Face finder (1.2 GB, in use), gone_model (needed by this call), idle_model (300 MiB)',
+    );
     expect(q('model-answer-scrfd')).toBeNull();
   });
 

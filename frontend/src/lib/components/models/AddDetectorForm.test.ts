@@ -23,13 +23,13 @@ const tick = async () => {
 const done = (over: Partial<ExportTaskStatus> = {}): ExportTaskStatus => ({
   task_id: 't1',
   model_name: 'plates',
-  triton_name: 'plates',
+  served_name: 'plates',
   status: 'completed',
   progress: 100,
   current_step: 'completed',
   message: 'Model ready',
   created_at: '2026-12-15T10:00:00Z',
-  triton_loaded: true,
+  frame_engine_loaded: true,
   class_names: ['widget', 'gadget'],
   ...over,
 });
@@ -145,7 +145,7 @@ describe('AddDetectorForm', () => {
         status: 'failed',
         error: 'These class names fold to the same name: Widget, widget.',
         error_code: 'class_names_invalid',
-        triton_loaded: false,
+        frame_engine_loaded: false,
       }),
     );
     const page = form();
@@ -160,7 +160,10 @@ describe('AddDetectorForm', () => {
 
   it('a finished job whose load was refused shows the load message', async () => {
     vi.mocked(api.getExportTask).mockResolvedValue(
-      done({ triton_loaded: false, load_message: 'No TensorRT engine for this model.' }),
+      done({
+        frame_engine_loaded: false,
+        load_message: 'No TensorRT engine for this model.',
+      }),
     );
     const page = form();
     await tick();

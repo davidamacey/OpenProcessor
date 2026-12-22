@@ -173,7 +173,7 @@ const CORE_CASES: [string, string[]][] = [
     keys({
       task_id: true,
       model_name: true,
-      triton_name: true,
+      served_name: true,
       status: true,
       message: true,
       created_at: true,
@@ -184,7 +184,7 @@ const CORE_CASES: [string, string[]][] = [
     keys({
       task_id: true,
       model_name: true,
-      triton_name: true,
+      served_name: true,
       status: true,
       progress: true,
       current_step: true,
@@ -195,7 +195,7 @@ const CORE_CASES: [string, string[]][] = [
       error: true,
       error_code: true,
       load_message: true,
-      triton_loaded: true,
+      frame_engine_loaded: true,
       task: true,
       class_names: true,
       num_classes: true,
@@ -217,7 +217,7 @@ const CORE_CASES: [string, string[]][] = [
     keys({
       model_name: true,
       deleted_files: true,
-      unloaded_from_triton: true,
+      unloaded_from_frame_engine: true,
       message: true,
     } satisfies Record<keyof M.ModelDeleteResponse, true>),
   ],

@@ -112,7 +112,15 @@ describe('ModelCatalogController', () => {
           message: 'No room on the card.',
           needed_mib: 1600,
           free_mib: 300,
-          resident: ['pe_image_encoder'],
+          resident: [
+            {
+              name: 'pe_image_encoder',
+              mib: 1200,
+              model_set: 'library',
+              evictable: false,
+              held_by: 'in_use',
+            },
+          ],
         }),
       ),
     });
@@ -124,7 +132,7 @@ describe('ModelCatalogController', () => {
       words: 'No room on the card.',
       neededMib: 1600,
       freeMib: 300,
-      resident: ['pe_image_encoder'],
+      resident: [{ name: 'pe_image_encoder', mib: 1200, heldBy: 'in_use' }],
     });
     expect(ctl.busy).toBeNull();
   });

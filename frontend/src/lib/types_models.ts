@@ -104,7 +104,7 @@ export interface ModelClassMappingResponse {
 
 export type ModelStatus =
   'ready' | 'not_ready' | 'unavailable' | 'not_configured' | 'not_installed';
-export type ModelKind = 'triton' | 'vlm' | 'external';
+export type ModelKind = 'frame_engine' | 'vlm' | 'external';
 
 export interface ModelInfo {
   name: string;
@@ -208,8 +208,8 @@ export interface ModelsStatus {
 }
 
 export interface UnloadModelResponse {
-  triton_name: string;
-  triton_unloaded: boolean;
+  served_name: string;
+  frame_engine_unloaded: boolean;
   directory_removed: boolean;
   forced: boolean;
   warning: string | null;
@@ -232,7 +232,7 @@ export type ExportStatus =
 export interface ExportTaskResponse {
   task_id: string;
   model_name: string;
-  triton_name: string;
+  served_name: string;
   status: ExportStatus;
   message: string;
   created_at: string;
@@ -244,7 +244,7 @@ export interface ExportTaskResponse {
 export interface ExportTaskStatus {
   task_id: string;
   model_name: string;
-  triton_name: string;
+  served_name: string;
   status: ExportStatus;
   progress: number;
   current_step: string;
@@ -255,7 +255,7 @@ export interface ExportTaskStatus {
   error?: string | null;
   error_code?: string | null;
   load_message?: string | null;
-  triton_loaded?: boolean;
+  frame_engine_loaded?: boolean;
   /** The task read from the model's head; null until the conversion finished. */
   task?: string | null;
   class_names?: string[] | null;
@@ -275,6 +275,6 @@ export interface ModelLoadResponse {
 export interface ModelDeleteResponse {
   model_name: string;
   deleted_files: string[];
-  unloaded_from_triton: boolean;
+  unloaded_from_frame_engine: boolean;
   message: string;
 }

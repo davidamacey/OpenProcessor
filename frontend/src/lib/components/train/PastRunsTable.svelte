@@ -130,7 +130,7 @@
                       type="button"
                       class="rounded border border-line-strong bg-surface-0 px-2 py-1 text-meta text-accent-text hover:border-accent hover:bg-accent/10"
                       onclick={() => actions.openPromote(r)}
-                      title="Promote to Triton"
+                      title="Promote to frame engine"
                     >
                       Promote<Icon name="arrow-up" size={14} class="ml-1 inline-block" />
                     </button>

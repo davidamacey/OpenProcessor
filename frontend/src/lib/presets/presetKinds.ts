@@ -24,7 +24,7 @@ export const PRESET_KINDS: readonly PresetKind[] = [
     title: 'Serving profiles',
     noun: 'serving profile',
     blurb:
-      'Which Triton servers run, which models stay resident on each, how many instances, image preparation and request priorities. One is active for the whole deployment.',
+      'Which frame engine servers run, which models stay resident on each, how many instances, image preparation and request priorities. One is active for the whole deployment.',
   },
   {
     id: 'cluster_profile',

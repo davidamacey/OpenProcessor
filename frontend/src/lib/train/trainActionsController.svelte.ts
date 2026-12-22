@@ -153,7 +153,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
       // answered by the server with the already-active job.
     }
     promoteJobId = r.job_id;
-    promoteDefaultName = r.suggested_triton_name ?? '';
+    promoteDefaultName = r.suggested_served_name ?? '';
     promoteOpen = true;
   }
 
@@ -169,7 +169,7 @@ export function createTrainActionsController(runs: TrainRunsController) {
     );
     if (hit) {
       promoteJobId = hit.runJobId;
-      promoteDefaultName = hit.promote.triton_name;
+      promoteDefaultName = hit.promote.served_name;
       promoteAttach = hit.promote;
       promoteOpen = true;
     }

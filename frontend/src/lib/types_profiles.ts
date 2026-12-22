@@ -196,7 +196,7 @@ export interface ProfileActivateResponse extends ActivateResponse {
 
 // -- GET /config/vocabulary (§7.4) ------------------------------------------
 
-/** A Triton or promoted model (the `detectors[]` and `ocr.*_models` entry). */
+/** A frame engine or promoted model (the `detectors[]` and `ocr.*_models` entry). */
 export interface VocabModel {
   name: string;
   choice: Choice;

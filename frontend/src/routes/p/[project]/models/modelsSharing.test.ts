@@ -23,7 +23,7 @@ const ACTIVE = projectsStore.current!;
 
 const BASE = {
   role: 'Promoted',
-  kind: 'triton',
+  kind: 'frame_engine',
   model_type: 'Promoted checkpoint',
   status: 'ready',
   version: '1',
@@ -32,7 +32,7 @@ const BASE = {
   inference_failed: 0,
   avg_latency_ms: null,
   last_error: null,
-  endpoint: 'http://triton:8000',
+  endpoint: 'http://frame-engine:8000',
   is_region_protected: false,
   requires_force_to_unload: false,
   unloadable: true,

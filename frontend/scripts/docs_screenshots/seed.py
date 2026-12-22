@@ -13,7 +13,7 @@ the five seeded ones, in which case seeding is skipped). A stack with any other
 project is refused, so this can never write beside someone's data.
 
 Needs the stack from ``docker/test/compose.yml`` + ``compose.docs-shots.yml``
-(no GPU, no Triton); see docs-site/docs/developer-guide/screenshots.mdx.
+(no GPU, no frame engine); see docs-site/docs/developer-guide/screenshots.mdx.
 """
 
 from __future__ import annotations

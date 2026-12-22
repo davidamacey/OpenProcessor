@@ -16,7 +16,7 @@ UP = {
     'status': 'ok',
     'region_profile': None,
     'version': '0.7.0',
-    'triton': {'reachable': True},
+    'frame_engine': {'reachable': True},
     'vlm': {'reachable': False, 'configured': False, 'detail': 'no VLM endpoint is configured'},
 }
 

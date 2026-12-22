@@ -2,7 +2,7 @@
  * Follow-up gap 2 (audit remediation plan
  * Appendix D item 3, 2026-09-11): before this module existed, `/models`
  * had no unload action at all — Phase 10's cleanup of a throwaway
- * promoted model required direct Triton API calls. These tests cover the
+ * promoted model required direct model server API calls. These tests cover the
  * button-visibility/confirmation logic that gates the new action,
  * particularly that the active model can never be unloaded with a single
  * plain confirmation.

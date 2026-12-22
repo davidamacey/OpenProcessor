@@ -268,7 +268,7 @@ describe('ingest policy page', () => {
     });
   });
   it('renders the backend-shaped 422 (short message, distinct reasons) as one line each', async () => {
-    const problem = "'det_v2' is not loaded and ready on Triton";
+    const problem = "'det_v2' is not loaded and ready on the frame engine";
     putResponse = () =>
       json(
         {

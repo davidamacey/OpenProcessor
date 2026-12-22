@@ -127,7 +127,7 @@ const ALLOWED: { file: string; rule: 'glyph' | 'colour' | 'mono' | 'h1'; why: st
     {
       file: 'lib/components/PromoteModal.svelte',
       rule: 'mono',
-      why: 'a code editor: this file edits a Triton model name',
+      why: 'a code editor: this file edits a served model name',
     },
     {
       file: 'lib/components/presets/PresetNewDialog.svelte',

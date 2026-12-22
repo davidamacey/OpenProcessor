@@ -133,9 +133,12 @@ def test_activate_posts_expected_active_and_refreshes_the_active_card(stub, page
 @pytest.mark.parametrize(
     ('code', 'message'),
     [
-        ('detector_model_not_ready', 'yolo11_large_trt is not loaded in Triton'),
+        ('detector_model_not_ready', 'yolo11_large_trt is not loaded in the frame engine'),
         ('detector_model_unusable', 'yolo11_large_trt has an output shape ingest cannot read'),
-        ('triton_unreachable', 'Triton did not answer, so the model cannot be checked'),
+        (
+            'frame_engine_unreachable',
+            'The frame engine did not answer, so the model cannot be checked',
+        ),
     ],
 )
 def test_a_refusal_shows_the_served_issue_messages(stub, page, app_url, code, message):

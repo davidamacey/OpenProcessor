@@ -71,7 +71,7 @@ describe('apiFetch during maintenance', () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ detail: 'Triton is unavailable' }), {
+        new Response(JSON.stringify({ detail: 'The frame engine is unavailable' }), {
           status: 503,
         }),
       )

@@ -10,11 +10,11 @@ import type { PromoteJobStatus, PromoteResponse } from '$lib/types_train';
 
 const RESULT: PromoteResponse = {
   job_id: 'run-1',
-  triton_name: 'run_1',
+  served_name: 'run_1',
   onnx_path: '/m/model.onnx',
   config_path: '/m/config.pbtxt',
   labels_path: '/m/labels.txt',
-  triton_loaded: true,
+  frame_engine_loaded: true,
   cold_start_expected_on_first_inference: false,
 };
 
@@ -23,14 +23,14 @@ function job(status: PromoteJobStatus['status'], extra: Partial<PromoteJobStatus
   return {
     promote_id: 'p1',
     job_id: 'run-1',
-    triton_name: 'run_1',
+    served_name: 'run_1',
     status,
     poll_after_s: active ? 3 : null,
     ...extra,
   } satisfies PromoteJobStatus;
 }
 
-const BODY = { triton_name: 'run_1' };
+const BODY = { served_name: 'run_1' };
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -80,16 +80,17 @@ describe('PromoteJobController', () => {
   it('failed: stops polling and exposes error + error_status', async () => {
     const c = new PromoteJobController({
       promote: vi.fn().mockResolvedValue(job('queued')),
-      getJob: vi
-        .fn()
-        .mockResolvedValue(
-          job('failed', { error: 'Triton refused the load', error_status: 502 }),
-        ),
+      getJob: vi.fn().mockResolvedValue(
+        job('failed', {
+          error: 'The frame engine refused the load',
+          error_status: 502,
+        }),
+      ),
     });
     await c.start('run-1', BODY);
     await vi.advanceTimersByTimeAsync(3000);
     expect(c.job?.status).toBe('failed');
-    expect(c.failureText).toBe('Triton refused the load (502)');
+    expect(c.failureText).toBe('The frame engine refused the load (502)');
     expect(c.active).toBe(false);
   });
 
@@ -114,7 +115,7 @@ describe('PromoteJobController', () => {
     });
     const getJob = vi
       .fn()
-      .mockResolvedValue(job('loading', { promote_id: 'p9', triton_name: 'other_name' }));
+      .mockResolvedValue(job('loading', { promote_id: 'p9', served_name: 'other_name' }));
     const c = new PromoteJobController({
       promote: vi.fn().mockRejectedValue(conflict),
       getJob,
@@ -122,7 +123,7 @@ describe('PromoteJobController', () => {
     await c.start('run-1', BODY);
     expect(c.error).toBeNull();
     expect(getJob).toHaveBeenCalledWith('run-1', 'p9', expect.anything());
-    expect(c.job?.triton_name).toBe('other_name');
+    expect(c.job?.served_name).toBe('other_name');
   });
 
   it('a synchronous ApiError is surfaced as a rejection for the caller (gate 422 handling)', async () => {

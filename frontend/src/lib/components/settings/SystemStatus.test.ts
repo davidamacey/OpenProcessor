@@ -107,7 +107,7 @@ function serve(patch: Partial<typeof healthStore> = {}): void {
     health: {
       status: 'ok',
       version: '0.7.0',
-      triton: { reachable: true },
+      frame_engine: { reachable: true },
       vlm: { reachable: true, model: 'qwen-vl' },
     },
     ...patch,

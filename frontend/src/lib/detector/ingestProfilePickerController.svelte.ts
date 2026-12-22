@@ -5,7 +5,7 @@
  * Thin: the list, the `active` flags and every refusal are the server's.
  * An activation pins the listed revision and sends `expected_active` as
  * last read; a 422 `validation_failed` keeps the served report (the
- * `detector_model_*` and `triton_unreachable` issues render as served), and
+ * `detector_model_*` and `frame_engine_unreachable` issues render as served), and
  * `force` is sent only when the caller retries after the report said
  * `force_allowed`.
  */

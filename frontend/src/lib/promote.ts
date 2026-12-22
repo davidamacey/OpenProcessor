@@ -1,5 +1,5 @@
 /**
- * Promote-to-Triton helpers.
+ * Promote-to-frame-engine helpers.
  *
  * `POST {API_PREFIX}/train/promote/{job_id}` answers every promote-blocking
  * failure with a 422 whose `detail` is `PromoteGateFailedDetail`:
@@ -75,9 +75,9 @@ export function gateFailureMessage(f: PromoteGateFailure): string {
 /** Success toast after a promote. Adds the slow-first-prediction note only
  *  when the server says a cold start is expected (OpenProcessor ffb88b8). */
 export function promoteSuccessMessage(
-  res: Pick<PromoteResponse, 'triton_name' | 'cold_start_expected_on_first_inference'>,
+  res: Pick<PromoteResponse, 'served_name' | 'cold_start_expected_on_first_inference'>,
 ): string {
-  const base = `Promoted ${res.triton_name} → Triton`;
+  const base = `Promoted ${res.served_name} → frame engine`;
   return res.cold_start_expected_on_first_inference
     ? `${base}. The first prediction will be slow while its engine builds.`
     : base;

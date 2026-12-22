@@ -58,7 +58,7 @@ describe('/admin/models', () => {
     vi.mocked(api.uploadDetector).mockResolvedValue({ task_id: 't1' } as never);
     vi.mocked(api.getExportTask).mockResolvedValue({
       task_id: 't1',
-      triton_name: 'widgets_v1',
+      served_name: 'widgets_v1',
       status: 'completed',
       message: 'Model ready',
       task: 'detect',

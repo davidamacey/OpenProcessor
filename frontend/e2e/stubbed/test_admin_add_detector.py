@@ -21,13 +21,13 @@ def _task(**over):
     return {
         'task_id': 't1',
         'model_name': 'plates',
-        'triton_name': 'plates',
+        'served_name': 'plates',
         'status': 'completed',
         'progress': 100,
         'current_step': 'completed',
         'message': 'The model is ready.',
         'created_at': '2026-12-15T10:00:00Z',
-        'triton_loaded': True,
+        'frame_engine_loaded': True,
         'class_names': ['plate', 'car'],
         **over,
     }
@@ -43,7 +43,7 @@ def _serve(stub, task, uploaded=None):
         or {
             'task_id': 't1',
             'model_name': 'plates',
-            'triton_name': 'plates',
+            'served_name': 'plates',
             'status': 'pending',
             'message': 'Queued',
             'created_at': '2026-12-15T10:00:00Z',
@@ -114,7 +114,7 @@ def test_a_refused_model_and_a_refused_load_show_the_servers_words(
             status='failed',
             error='This is a YOLOv9 model; the served families are YOLO11 and YOLO26.',
             error_code='family_not_served',
-            triton_loaded=False,
+            frame_engine_loaded=False,
         ),
     )
     page.goto(f'{app_url}/admin/models')
@@ -123,7 +123,9 @@ def test_a_refused_model_and_a_refused_load_show_the_servers_words(
         'YOLOv9', timeout=ACTION_TIMEOUT_MS
     )
     shot('add_detector_refused')
-    _serve(stub, _task(triton_loaded=False, load_message='No TensorRT engine for this model.'))
+    _serve(
+        stub, _task(frame_engine_loaded=False, load_message='No TensorRT engine for this model.')
+    )
     page.goto(f'{app_url}/admin/models')
     _add(page, tmp_path)
     expect(page.get_by_test_id('detector-load-message')).to_contain_text(

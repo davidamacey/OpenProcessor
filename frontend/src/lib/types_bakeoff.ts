@@ -116,7 +116,7 @@ export interface BakeoffProfile {
   op_iou: number;
   rank_metric: string;
   default_backend: string;
-  triton_model: string;
+  served_model: string;
   context_class_ids: number[];
   /**
    * Registry names for `context_class_ids`, same order/length, resolved
@@ -145,7 +145,7 @@ export interface BaselineModel {
   class_map?: Record<string, string> | null;
   backend_options?: Record<string, unknown>;
   training_data?: string | null;
-  triton_model?: string | null;
+  served_model?: string | null;
 }
 
 export interface BaselineModelList {
@@ -174,7 +174,7 @@ export interface CustomModelRef {
   name: string;
   backend: string;
   weights?: string | null;
-  triton_model?: string | null;
+  served_model?: string | null;
   imgsz?: number | null;
   mode?: BakeoffMode;
   class_map?: Record<string, string> | null;
