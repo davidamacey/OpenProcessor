@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from typing import TYPE_CHECKING, Any
+
+import pytest
 
 from scripts.bench import gpu_memory_budget as gmb
 
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 METRICS = """\
@@ -103,3 +104,20 @@ def test_a_profile_without_a_budget_fails_closed(
     profile.write_text('{}')
     code, _ = run(['--profile-json', str(profile)], capsys)
     assert code == 2
+
+
+def test_the_engine_of_a_container_with_init_is_the_process_on_the_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    top = subprocess.CompletedProcess([], 0, stdout='PID\n100\n4242\n')
+    monkeypatch.setattr(gmb.subprocess, 'run', lambda *_a, **_k: top)
+    assert gmb.engine_pid('engine', {4242: 3000, 999: 500}) == 4242
+
+
+@pytest.mark.parametrize(('budget', 'expected'), [(2999, 3), (3000, 0)])
+def test_a_bar_in_mib_stands_without_a_profile_file(
+    budget: int, expected: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, row = run(['--budget-mib', str(budget)], capsys)
+    assert code == expected
+    assert row['budget_mib'] == budget
