@@ -89,6 +89,8 @@ data class AppState(
   val librarySlug: String? = null,
   val deviceId: String = "",
   val signOutIssue: UiText? = null,
+  /** A sign-out is on its way: the library list says so and takes no choice. */
+  val signingOut: Boolean = false,
   val changeLibraryIssue: UiText? = null,
   val cacheIssue: UiText? = null,
 )
@@ -416,6 +418,7 @@ class AppModel(
   }
 
   private suspend fun chooseNow(library: ServerLibrary) {
+    if (mutableState.value.signingOut) return
     mutableState.update {
       it.copy(
         librarySlug = library.slug,
@@ -434,11 +437,8 @@ class AppModel(
   private suspend fun registerNow() {
     val slug = mutableState.value.librarySlug ?: return
     mutableState.update { it.copy(registration = RegistrationState.Working) }
-    // Admitted like any report: a sign-out waits for it or ends it, and none starts while the phone signs out. The
-    // list stays on screen while the server answers a sign-out, so a library can still be picked there.
-    if (env.backups.report { registerIn(slug) } == null) {
-      mutableState.update { if (it.phase == Phase.Registering) it.copy(phase = Phase.ChooseLibrary) else it }
-    }
+    // Admitted like any report: a sign-out waits for it or ends it.
+    env.backups.report { registerIn(slug) }
   }
 
   private suspend fun registerIn(slug: String) {
@@ -504,7 +504,16 @@ class AppModel(
    * any other failure leaves the person signed in and says why (`force` signs out anyway).
    */
   fun signOut(force: Boolean = false) {
-    scope.launch { signOutNow(force) }
+    if (mutableState.value.signingOut) return
+    // Said before the first suspension, so a tap that follows finds it.
+    mutableState.update { it.copy(signingOut = true, signOutIssue = null) }
+    scope.launch {
+      try {
+        signOutNow(force)
+      } finally {
+        mutableState.update { it.copy(signingOut = false) }
+      }
+    }
   }
 
   private suspend fun signOutNow(force: Boolean) {

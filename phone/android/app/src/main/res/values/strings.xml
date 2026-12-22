@@ -127,6 +127,7 @@
     <string name="library_none">You do not own a library on this server yet.</string>
     <string name="library_none_help">Create a library on the server\'s web page, then check again.</string>
     <string name="library_check_again">Check again</string>
+    <string name="library_signing_out">Signing out</string>
     <string name="sign_out">Sign out</string>
 
     <string name="register_title">This phone</string>

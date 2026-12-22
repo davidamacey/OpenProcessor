@@ -16,6 +16,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -765,6 +766,44 @@ class AppModelTest {
       assertEquals(0, reportedWhileLeaving)
       assertEquals(Phase.Connect, model.state.value.phase)
       assertNull(rig.plain.held["library_slug"])
+    }
+
+  @Test
+  fun aSignOutIsShownAsUnderWayUntilTheServerAnswers() =
+    runTest {
+      val model = model { signedInBefore() }
+      val ending = CompletableDeferred<Unit>()
+      rig.directory.onRevoke = { ending.await() }
+      rig.directory.revoke = Result.failure(PhoneException.Offline("unreachable"))
+
+      model.signOut()
+      advanceUntilIdle()
+      assertTrue(model.state.value.signingOut)
+
+      ending.complete(Unit)
+      advanceUntilIdle()
+      assertFalse(model.state.value.signingOut)
+      assertNotNull(model.state.value.signOutIssue)
+    }
+
+  @Test
+  fun aTapOnALibraryWhileSigningOutNeverShowsRegistering() =
+    runTest {
+      val model = model { signedInBefore() }
+      val ending = CompletableDeferred<Unit>()
+      rig.directory.onRevoke = { ending.await() }
+      model.signOut()
+      advanceUntilIdle()
+      val seen = mutableListOf<Phase>()
+      val watching = launch(UnconfinedTestDispatcher(testScheduler)) { model.state.collect { seen += it.phase } }
+
+      model.choose(FakeDirectory.FAMILY)
+      advanceUntilIdle()
+      ending.complete(Unit)
+      advanceUntilIdle()
+      watching.cancel()
+
+      assertFalse("$seen", Phase.Registering in seen)
     }
 
   @Test
