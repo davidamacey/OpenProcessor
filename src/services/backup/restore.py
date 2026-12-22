@@ -22,6 +22,9 @@ Chapter 11, ``INTERFACE.md`` section 6 ("Restore", the prepare) and card L-RS st
    copy, from a second connection to the live database (read only); the count of each goes into the restore's row.
 8. The journal (step 0, both names) and ``op.backup.swap``; the job ends ``prepared``.
 
+A point older than the settings' move into the app also gets the values the upgrade imported (``restore_settings``,
+step 7).
+
 ``prepare`` holds the order and takes its collaborators (:class:`PrepareDeps`), so it needs no database to be
 tested; ``run_restore_job`` supplies the real ones. ``start_restore`` is ``POST /curation/backup/restore``.
 """
@@ -68,6 +71,7 @@ from src.services.backup import (
     dump_restore,
     maintenance_writer as writer,
     restore_accounts,
+    restore_settings,
     swap,
     targets,
     verify,
@@ -368,6 +372,11 @@ def _restic_code(exc: ResticError) -> str | None:
     return None
 
 
+def _revision_of(point: RunRow) -> str | None:
+    """The schema revision of the point's dump: its row's, else its manifest's."""
+    return point.schema_revision or (point.manifest or {}).get('schema_revision')
+
+
 class LiveDeps:
     """The real collaborators of :func:`prepare` on the live server."""
 
@@ -405,9 +414,7 @@ class LiveDeps:
             )
         client = targets.restic_client_for(self.target)
         dump = dump_restore.dump_to_scratch(client, request.point, self.scratch)
-        revision = request.point.schema_revision or (request.point.manifest or {}).get(
-            'schema_revision'
-        )
+        revision = _revision_of(request.point)
         try:
             dump_restore.restore_into(
                 self.server,
@@ -445,12 +452,19 @@ class LiveDeps:
                 )
                 runs_repo.copy_targets(session, request.live_targets)
                 carried = restore_accounts.copy_live_security_state(live, session)
+                detail: dict[str, Any] = {
+                    'point': str(request.point.run_id),
+                    'accounts': carried.as_detail(),
+                }
+                revision = _revision_of(request.point)
+                if revision is not None and restore_settings.predates_settings(revision):
+                    detail['settings'] = restore_settings.copy_imported_settings(live, session)
                 written = runs_repo.insert_restore_running(
                     session,
                     run_id=request.run_id,
                     target_id=request.target.target_id,
                     started_at=swap.started_at(request.stamp),
-                    detail={'point': str(request.point.run_id), 'accounts': carried.as_detail()},
+                    detail=detail,
                     kind=swap.RESTORE_KIND,
                 )
                 if not written:
