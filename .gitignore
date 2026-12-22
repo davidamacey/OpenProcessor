@@ -1,4 +1,4 @@
-# =====================================================================# frame engine YOLO Inference Server - .gitignore
+# =====================================================================# OpenProcessor - .gitignore
 # =====================================================================
 # =====================================================================# Project-Specific (frame engine + YOLO)
 # =====================================================================
@@ -28,7 +28,7 @@ models/*/1/*.engine
 # DALI pipeline files (generated, can be recreated via scripts)
 models/*/1/*.dali
 
-# served model repository dynamic files
+# Served model repository dynamic files
 models/*/1/warmup/
 
 # The 0.7.0 weights folder, until the upgrade moves it into cache/ (a refused move or an OP_MODEL_CACHE_DIR
@@ -43,7 +43,7 @@ yolov*[0-9]/  # Matches yolov8/, yolov11/ etc. but not yolov11_small_trt/
 # =====================================================================# Benchmark and Test Results
 # =====================================================================
 # Go compiled binary (rebuilt via build.sh)
-benchmarks/frame_engine_bench
+benchmarks/triton_bench
 
 # Benchmark results (auto-generated)
 results/
@@ -66,7 +66,7 @@ security-reports/
 # Pipeline output (mosaics, clusters, visualizations)
 outputs/
 
-# frame engine Python backends (created by Docker at runtime, repo root only --
+# Frame engine Python backends (created by Docker at runtime, repo root only --
 # an unanchored `backends/` also hid source packages named backends/)
 /backends/
 # ...except the bake-off harness's `backends/` subpackage (source code,

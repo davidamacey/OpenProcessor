@@ -116,6 +116,11 @@ def _seed(pg: PgDatabase) -> dict[str, Any]:
                 'models': [
                     {'model': 'a', 'backend': 'triton', 'triton_model': NAME},
                     {'model': 'b', 'backend': 'ultralytics', 'triton_model': None},
+                    {
+                        'model': 'c',
+                        'backend': 'two-stage',
+                        'backend_options': {'secondary_backend': 'triton', 'secondary_imgsz': 640},
+                    },
                 ],
             }
         ),
@@ -185,6 +190,11 @@ async def _read_new_names(seeded: dict[str, Any], before: dict[str, list[tuple[A
     assert bakeoff.params['models'] == [
         {'model': 'a', 'backend': 'frame_engine', 'served_model': NAME},
         {'model': 'b', 'backend': 'ultralytics', 'served_model': None},
+        {
+            'model': 'c',
+            'backend': 'two-stage',
+            'backend_options': {'secondary_backend': 'frame_engine', 'secondary_imgsz': 640},
+        },
     ]
     assert run is not None
     assert run.manifest is not None

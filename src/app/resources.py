@@ -45,7 +45,7 @@ def get_shared_executor() -> ThreadPoolExecutor:
 
 def get_async_model_pool() -> AsyncModelPool:
     """
-    Get the high-throughput async the frame engine connection pool.
+    Get the high-throughput async connection pool to the frame engine.
 
     Use this for batch ingestion and high-concurrency operations.
     Features:

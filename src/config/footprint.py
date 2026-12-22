@@ -103,7 +103,7 @@ def frame_engine_on_demand() -> bool:
 
 
 def sequencer_enabled() -> bool:
-    """Whether the home GPU sequencer serves the GPU claims: a home footprint (``tiny``, ``small``) whose the frame engine
+    """Whether the home GPU sequencer serves the GPU claims: a home footprint (``tiny``, ``small``) whose frame engine
     loads on demand, because the models the sequencer takes off the card for a job come back on the next call.
     ``standard`` uses the Docker-socket arbiter when its overlay is on."""
     return footprint() in HOME_FOOTPRINTS and frame_engine_on_demand()

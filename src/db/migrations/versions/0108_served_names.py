@@ -79,22 +79,30 @@ JSON_KEYS: Final = (
     ('training_runs', 'manifest', None, ('promoted_to',), 'triton_model_name', 'served_name'),
 )
 
-#: The model list of a bake-off job: the key of each entry, and its backend value.
+#: The model list of a bake-off job: the key of each entry, its backend value, and the two-stage backend's
+#: stored option ``secondary_backend``.
 _BAKEOFF_MODELS: Final = """
 UPDATE jobs SET params = jsonb_set(params, '{models}', (
     SELECT coalesce(jsonb_agg(
-        CASE WHEN renamed.model ->> 'backend' = CAST(:old_backend AS text)
-             THEN jsonb_set(renamed.model, '{backend}', to_jsonb(CAST(:new_backend AS text)))
-             ELSE renamed.model END
-        ORDER BY renamed.position), '[]'::jsonb)
+        CASE WHEN backed.model #>> '{backend_options,secondary_backend}' = CAST(:old_backend AS text)
+             THEN jsonb_set(backed.model, '{backend_options,secondary_backend}',
+                            to_jsonb(CAST(:new_backend AS text)))
+             ELSE backed.model END
+        ORDER BY backed.position), '[]'::jsonb)
     FROM (
-        SELECT position,
-               CASE WHEN entry ? CAST(:old AS text)
-                    THEN (entry - CAST(:old AS text))
-                         || jsonb_build_object(CAST(:new AS text), entry -> CAST(:old AS text))
-                    ELSE entry END AS model
-        FROM jsonb_array_elements(params -> 'models') WITH ORDINALITY AS listed (entry, position)
-    ) AS renamed
+        SELECT renamed.position,
+               CASE WHEN renamed.model ->> 'backend' = CAST(:old_backend AS text)
+                    THEN jsonb_set(renamed.model, '{backend}', to_jsonb(CAST(:new_backend AS text)))
+                    ELSE renamed.model END AS model
+        FROM (
+            SELECT position,
+                   CASE WHEN entry ? CAST(:old AS text)
+                        THEN (entry - CAST(:old AS text))
+                             || jsonb_build_object(CAST(:new AS text), entry -> CAST(:old AS text))
+                        ELSE entry END AS model
+            FROM jsonb_array_elements(params -> 'models') WITH ORDINALITY AS listed (entry, position)
+        ) AS renamed
+    ) AS backed
 ))
 WHERE kind = 'bakeoff' AND jsonb_typeof(params -> 'models') = 'array'
 """

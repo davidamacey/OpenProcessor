@@ -102,6 +102,9 @@ PROFILE_BACKED_ARGS: dict[str, str] = {
     'op_iou': 'op_iou',
 }
 
+#: The fine stage of the two-stage backend: the flag's choices, and what a stored option may hold.
+SECONDARY_BACKENDS: tuple[str, ...] = ('ultralytics', 'frame_engine')
+
 # backend_options keys that set a built-in backend's CLI flag (argparse dest).
 # Every other key stays in ``args.backend_options`` for plugin backends.
 BACKEND_OPTION_ARGS: dict[str, str] = {
@@ -183,9 +186,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument('--primary-imgsz', type=int, default=None)
     p.add_argument('--primary-conf', type=float, default=None)
-    p.add_argument(
-        '--secondary-backend', choices=['ultralytics', 'frame_engine'], default='ultralytics'
-    )
+    p.add_argument('--secondary-backend', choices=SECONDARY_BACKENDS, default='ultralytics')
     p.add_argument(
         '--secondary-imgsz', type=int, default=640, help='Crop input size (two-stage fine stage)'
     )
@@ -240,6 +241,11 @@ def _apply_backend_options(args: argparse.Namespace) -> None:
         if key not in opts:
             continue
         value = opts[key]
+        if key == 'secondary_backend' and value not in SECONDARY_BACKENDS:
+            choices = ', '.join(SECONDARY_BACKENDS)
+            raise SystemExit(
+                f'--backend-options-json secondary_backend must be one of {choices}, not {value!r}'
+            )
         if key == 'primary_classes' and isinstance(value, list):
             value = ','.join(str(v) for v in value)
         setattr(args, dest, value)

@@ -127,3 +127,11 @@ def test_run_frame_engine_requires_a_model() -> None:
 def test_run_unknown_profile_exits() -> None:
     with pytest.raises(SystemExit, match='unknown bake-off profile'):
         _resolve('--profile', 'nope')
+
+
+def test_run_refuses_an_unknown_secondary_backend_option() -> None:
+    with pytest.raises(SystemExit, match=r"secondary_backend .* not 'nope'"):
+        _resolve(
+            '--backend', 'two-stage', '--served-model', 'm', '--dataset', '/x',
+            '--backend-options-json', '{"secondary_backend": "nope"}',
+        )  # fmt: skip

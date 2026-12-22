@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from src.schemas.renamed_fields import refuse_renamed_fields
+from src.schemas.renamed_fields import refuse_renamed_backends, refuse_renamed_fields
 
 
 MODEL_NAME_PATTERN = r'^[A-Za-z0-9_.\-]{1,64}$'
@@ -121,6 +121,11 @@ class BaselineModel(BaseModel):
     @classmethod
     def _a_renamed_field_names_its_replacement(cls, data: Any) -> Any:
         return refuse_renamed_fields(data)
+
+    @model_validator(mode='after')
+    def _a_renamed_backend_names_its_replacement(self) -> BaselineModel:
+        refuse_renamed_backends(self.backend, self.backend_options)
+        return self
 
 
 class BaselineModelList(BaseModel):

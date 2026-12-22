@@ -29,7 +29,7 @@ docker/bench/three_stacks/*	-	the bed of the dated three-stack comparison: stack
 scripts/research/bench3/*	-	the bed of the dated three-stack comparison: stacks A and B run the old server
 tests/research_scripts/test_bench3_*.py	-	tests of the three-stack comparison bed
 scripts/datasets/manifests/commons_events.json	Tritons[_ ](desde|en)	a public data file name that holds the word (7.2)
-src/schemas/renamed_fields.py	'triton_(name|model)'	the old request fields a 422 names with their replacement
+src/schemas/renamed_fields.py	'triton(_(name|model))?'	the old request fields and backend value a 422 names with their replacement
 tests/test_renamed_request_fields.py	-	sends the old request fields and expects the refusal
 src/db/migrations/versions/0108_served_names.py	-	the revision that renames the old names (7.3)
 tests/db/test_migration_0108_served_names.py	-	seeds the old names the revision renames
@@ -50,6 +50,7 @@ scripts/release/trivy-allowlist.txt	\(triton(, segmenter)?\)	the image an accept
 *	triton-face-recognition	a cited upstream repository
 tests/scripts/test_round_sh.py	== 'triton=0,vlm=0,trainer=0'	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
 scripts/test/lib/round_install.sh	`triton`|triton=\$	the GPU option of the 0.7.0 installer, the upgrade path (7.2)
+.gitignore	benchmarks/triton_bench	the ignore rule of a local build output that keeps its name
 scripts/codegen/check_backend_names.py	-	this guard
 tests/codegen/test_check_backend_names.py	-	the tests of this guard
 
@@ -60,7 +61,6 @@ LICENSE	-	pending: D1
 SECURITY.md	-	pending: D1
 contracts/json/frame_engine_v1.json	-	pending: T3
 docker/test/compose.docs-shots.yml	-	pending: T3
-docker/trainer/campaign.py	-	pending: T3
 docker/trainer/celery_tasks.py	-	pending: T3
 docker/trainer/incumbent_compare.py	-	pending: T3
 docker/trainer/subset_dataset.py	-	pending: T3
@@ -257,6 +257,5 @@ models/pe_text_encoder/config.pbtxt	-	pending: T3
 models/scrfd_10g_bnkps/config.pbtxt	-	pending: T3
 models/scrfd_10g_bnkps_uint8/config.pbtxt	-	pending: T3
 monitoring/README.md	-	pending: T3
-monitoring/dashboards/ingest-pipeline.json	-	pending: T3
 scripts/bench/immich_compare/op_cmp.py	-	pending: T3
 scripts/codegen/frame_engine_contract.py	-	pending: T3

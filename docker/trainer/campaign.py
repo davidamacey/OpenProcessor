@@ -82,7 +82,7 @@ def project_api_url(project: str | None) -> str | None:
     return f'{API_BASE_URL.rstrip("/")}{API_PREFIX}/projects/{project}'
 
 
-def _post_promote(project: str | None, job_id: str, triton_name: str) -> bool:
+def _post_promote(project: str | None, job_id: str, served_name: str) -> bool:
     """POST ``{api_prefix}/projects/{project}/train/promote/{job_id}``; return success.
 
     Errors are logged and swallowed so a flaky API doesn't cascade-fail the
@@ -99,7 +99,7 @@ def _post_promote(project: str | None, job_id: str, triton_name: str) -> bool:
         return False
     url = f'{base}/train/promote/{job_id}'
     payload = {
-        'triton_name': triton_name,
+        'served_name': served_name,
         # Conservative defaults matching the ONNX export below; an operator can
         # re-promote manually with different settings.
         'max_batch_size': DEFAULT_EXPORT_BATCH,
@@ -188,14 +188,14 @@ async def maybe_handle_campaign(ctx: JobContext, spec: JobSpec, state: StatusSta
         return
 
     best_job_id, best_map50 = max(candidates, key=lambda c: c[1])
-    triton_name = f'{campaign_id}_best'
-    ok = _post_promote(spec.project, best_job_id, triton_name)
+    served_name = f'{campaign_id}_best'
+    ok = _post_promote(spec.project, best_job_id, served_name)
     logger.info(
         'campaign: auto-promote',
         campaign_id=campaign_id,
         best_job_id=best_job_id,
         best_map50=best_map50,
-        triton_name=triton_name,
+        served_name=served_name,
         ok=ok,
     )
 

@@ -66,10 +66,10 @@ class FrameEngineClientFactory:
 
     @staticmethod
     async def close_all() -> None:
-        """Close all the frame engine connections."""
+        """Close all frame engine connections."""
         await ModelClientManager.close_all()
         app_state._frame_engine_async_client = None
-        logger.info('All the frame engine connections closed')
+        logger.info('All frame engine connections closed')
 
 
 # =============================================================================
