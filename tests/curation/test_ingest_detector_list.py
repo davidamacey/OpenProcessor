@@ -233,6 +233,21 @@ async def test_a_failed_later_detector_gives_the_others_boxes_and_the_error(
 
 
 @pytest.mark.asyncio
+async def test_a_box_the_detector_answers_under_two_classes_is_stored_once(
+    tmp_path: Path, record_rows: Record
+) -> None:
+    """A one-to-one head answers the best (anchor, class) pairs, so one box can come back twice."""
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
+    engine.detections = _rows((16, 56, 192, 200, 0.6, 1), (16, 56, 192, 200, 0.4, 0))
+    engine.det_source = np.array([0, 0], np.int32)
+    photo = register(sizes, _jpeg_bytes(SIZE, seed=35), SIZE)
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/two.jpg'])
+    [one] = result.results
+    assert (one.status, one.n_crops, one.n_filtered) == ('success', 1, 0)
+    assert len(record_rows.detections) == 1
+
+
+@pytest.mark.asyncio
 async def test_detect_file_sends_the_detector_list_and_reports_a_failed_one(
     tmp_path: Path,
 ) -> None:

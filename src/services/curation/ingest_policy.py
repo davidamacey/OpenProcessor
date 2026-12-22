@@ -28,7 +28,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from src.domain.embedding_state import DEFERRED, EMBEDDED, NOT_SELECTED
 from src.domain.fold_locks import is_locked_class
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
+from src.services.curation.item_doc import detector_crop_id
 from src.services.curation.name_match import name_matches, normalized_names
+from src.services.detection.geometry import bbox_norm
 from src.utils.class_names import normalize_class_name
 
 
@@ -172,13 +174,31 @@ def detect_keep_mask(cands: Sequence[Candidate], flt: DetectFilter) -> list[bool
     return mask
 
 
+def _one_per_object(
+    items: Sequence[DetectedItem], flt: DetectFilter, width: int, height: int
+) -> list[DetectedItem]:
+    """``items`` without the second readings of a box: of the detections that share an object id
+    (one box a detector answered under several classes) the best score the filter's criteria
+    let through stays. A one-to-one head answers (anchor, class) pairs, so it gives such rows."""
+    cands = [candidate_from_item(it, width, height) for it in items]
+    passes = detect_keep_mask(cands, flt.model_copy(update={'max_per_image': None}))
+    readings: dict[str, list[int]] = {}
+    for i, it in enumerate(items):
+        box = bbox_norm(it.bbox_pixel, width, height)
+        readings.setdefault(detector_crop_id('', box, it), []).append(i)
+    kept = {max(same, key=lambda i: (passes[i], cands[i].score, -i)) for same in readings.values()}
+    return [it for i, it in enumerate(items) if i in kept]
+
+
 def apply_detect_filter(
     items: list[DetectedItem], flt: DetectFilter, width: int, height: int
 ) -> tuple[list[DetectedItem], int]:
-    """``(kept items in their original order, number dropped)``."""
-    mask = detect_keep_mask([candidate_from_item(it, width, height) for it in items], flt)
-    kept = [it for it, ok in zip(items, mask, strict=True) if ok]
-    return kept, len(items) - len(kept)
+    """``(kept items in their original order, number of objects the filter dropped)``; a box a
+    detector answered under several classes is one object (:func:`_one_per_object`)."""
+    objects = _one_per_object(items, flt, width, height)
+    mask = detect_keep_mask([candidate_from_item(it, width, height) for it in objects], flt)
+    kept = [it for it, ok in zip(objects, mask, strict=True) if ok]
+    return kept, len(objects) - len(kept)
 
 
 def embedding_states(
