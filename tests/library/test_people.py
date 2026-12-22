@@ -416,6 +416,68 @@ def test_a_person_an_exclusion_rule_names_anchors_its_faces_at_its_chain_end(
     assert asyncio.run(read_decisions(fake_session(), uuid.UUID(int=1))).anchored_persons == set()
 
 
+def test_an_unnamed_person_a_person_acted_on_anchors_its_faces_at_its_chain_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hiding, pinning, a chosen cover or a birth date is a decision about the person: a regroup that
+    moved its faces to another key would show a hidden stranger again and lose the pin."""
+    import asyncio
+    from types import SimpleNamespace
+
+    class Session:
+        async def execute(self, *_: object) -> list[SimpleNamespace]:
+            return [
+                SimpleNamespace(entity_key=1, named=False, merged_into=None, curated=True),
+                SimpleNamespace(entity_key=2, named=False, merged_into=None, curated=False),
+            ]
+
+    async def none(_s: object, _p: object) -> set[int]:
+        return set()
+
+    monkeypatch.setattr(repo, 'persons_under_forget', none)
+    monkeypatch.setattr(repo, 'persons_named_by_rules', none)
+    decisions = asyncio.run(read_decisions(fake_session(Session()), uuid.UUID(int=1)))
+    assert decisions.anchored_persons == {1}
+
+
+_ACTS = {
+    'hidden': 'UPDATE entity_state SET hidden = true WHERE entity_key = %s',
+    'covered': (
+        'UPDATE entity_state SET cover_photo_key = (SELECT f.photo_key FROM face_state fs '
+        'JOIN faces f ON f.face_key = fs.face_key WHERE fs.person_entity_key = entity_state.entity_key '
+        'LIMIT 1) WHERE entity_key = %s'
+    ),
+    'pinned': (
+        'INSERT INTO person_details (entity_key, project_id, pinned_at) '
+        'SELECT entity_key, project_id, now() FROM entity_state WHERE entity_key = %s'
+    ),
+    'birth-dated': (
+        'INSERT INTO person_details (entity_key, project_id, birth_month, birth_day) '
+        'SELECT entity_key, project_id, 5, 17 FROM entity_state WHERE entity_key = %s'
+    ),
+}
+
+
+@pytest.mark.db
+@pytest.mark.parametrize('act', sorted(_ACTS))
+def test_a_regroup_keeps_an_unnamed_person_a_person_acted_on(
+    people_world: PeopleWorld, act: str
+) -> None:
+    """A small person joined to a larger one: without the anchor its faces would move to the larger
+    person's key (3 of 11 faces is below the overlap that keeps a key)."""
+    w = people_world
+    small, large = w.person(), w.person()
+    held = put_faces(w, [(look(0), n) for n in (1, 2, 3)])
+    for face in held:
+        w.assign(face, small)
+    for face in put_faces(w, [(look(0), n) for n in range(4, 12)]):
+        w.assign(face, large)
+    w.sql(_ACTS[act], small)
+    plan, analysers = w.run(lambda s: _plan(w, s))
+    _write(w, plan, analysers)
+    assert [w.state(f) for f in held] == [(small, 'assigned')] * 3
+
+
 @pytest.mark.db
 def test_a_regroup_keeps_the_key_of_a_person_a_rule_names(people_world: PeopleWorld) -> None:
     w = people_world

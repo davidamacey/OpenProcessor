@@ -6,7 +6,8 @@ groups of three faces or more are persons, up to ten reference faces each, and e
 by its best cosine to a person's reference faces (0.45 assigns, 0.30 asks).
 
 A person's decisions are read first and win: a confirmed face anchors its person; a face of a
-person a person named, merged into or rejected a face from anchors it too; a live
+person a person named, merged into, hid, pinned, gave a cover or a birth date, or rejected a face
+from anchors it too; a live
 ``face_rejected`` refuses a person for good; merge chains are followed to their live end; a
 person whose forget is running is left alone (its faces are not touched and it gets no new
 face). ``face_state`` is
@@ -171,12 +172,12 @@ async def read_decisions(session: AsyncSession, project: uuid.UUID) -> Decisions
     persons = await repo.persons(session, project)
     merged = {p.entity_key: p.merged_into for p in persons if p.merged_into is not None}
     ends = {chain_end(k, merged) for k in merged}
-    named = {chain_end(p.entity_key, merged) for p in persons if p.named}
+    kept = {chain_end(p.entity_key, merged) for p in persons if p.named or p.curated}
     # A rule names its person by key: were the faces regrouped under a new key, the rule would
     # cover nothing, so a person a rule names is one a person acted on, as a named one.
     ruled = {chain_end(k, merged) for k in await repo.persons_named_by_rules(session, project)}
     closed = {chain_end(k, merged) for k in await repo.persons_under_forget(session, project)}
-    return Decisions(merged, named | ends | ruled, closed)
+    return Decisions(merged, kept | ends | ruled, closed)
 
 
 async def refusals(
@@ -205,8 +206,8 @@ def place_decisions(
 ) -> tuple[dict[int, int], dict[int, int], set[int]]:
     """Each face's previous person and anchor (``face key -> person``, at chain ends) and the
     confirmed faces, faces in ``skip`` left out. A face anchors its person when it is
-    confirmed, or assigned to a person a person acted on: named, merged into, or refused a face
-    of (a reject, a split's reject: ruling 22 Nov). So a run never undoes a split: the rest of
+    confirmed, or assigned to a person a person acted on: named, merged into, hidden, pinned,
+    given a cover or a birth date, or refused a face of (a reject, a split's reject: ruling 22 Nov). So a run never undoes a split: the rest of
     the old person holds it and the merge keeps it apart from the faces split off."""
     acted = set(anchored_persons) | {p for persons in refused.values() for p in persons}
     previous: dict[int, int] = {}

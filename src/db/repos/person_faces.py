@@ -70,6 +70,8 @@ class PersonRow:
     entity_key: int
     named: bool
     merged_into: int | None
+    curated: bool = False
+    """A person hid it, chose its cover, pinned it or gave it a birth date."""
 
 
 @dataclass(frozen=True)
@@ -112,10 +114,15 @@ _PEOPLE_OF_FACES = text(
     'SELECT face_key, person_entity_key, person_state FROM face_state '
     'WHERE project_id = :p AND face_key = ANY(:faces)'
 ).bindparams(bindparam('faces', type_=_KEYS))
-# The persons of the project, named or merged (ix_entity_state_list on project and kind).
+# The persons of the project, named or merged, and whether a person set anything else on them
+# (ix_entity_state_list on project and kind; person_details by primary key). Only a person's claim gives
+# a person a cover, so a set cover is never a machine's choice; a person_details row holds a pin or a
+# birth date.
 _PERSONS = text(
-    'SELECT entity_key, name IS NOT NULL AS named, merged_into FROM entity_state '
-    "WHERE project_id = :p AND kind = 'person'"
+    'SELECT es.entity_key, es.name IS NOT NULL AS named, es.merged_into, '
+    '(es.hidden OR es.cover_photo_key IS NOT NULL OR pd.entity_key IS NOT NULL) AS curated '
+    'FROM entity_state es LEFT JOIN person_details pd ON pd.entity_key = es.entity_key '
+    "WHERE es.project_id = :p AND es.kind = 'person'"
 )
 # A person of the project that is not merged away, if there is one. It is read in the order of
 # ix_entity_state_list (project, kind, member_count DESC, entity_key) so that the first row is the first
@@ -309,9 +316,9 @@ async def people_of_faces(
 
 
 async def persons(session: AsyncSession, project: uuid.UUID) -> list[PersonRow]:
-    """Every person entity of the project: whether a person named it, and its merge target."""
+    """Every person entity of the project: whether a person named or curated it, and its merge target."""
     rows = await session.execute(_PERSONS, {'p': project})
-    return [PersonRow(r.entity_key, bool(r.named), r.merged_into) for r in rows]
+    return [PersonRow(r.entity_key, bool(r.named), r.merged_into, bool(r.curated)) for r in rows]
 
 
 async def has_persons(session: AsyncSession, project: uuid.UUID) -> bool:
