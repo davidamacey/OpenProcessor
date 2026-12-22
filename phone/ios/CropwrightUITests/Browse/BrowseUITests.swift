@@ -80,6 +80,47 @@ final class BrowseUITests: CropwrightUITestCase {
     XCTAssertTrue(element(app, "No photos yet").waitForExistence(timeout: 15), "the grid shows the library is empty")
   }
 
+  func testAFailedFavoriteSaysWhyUntilTheNextAct() {
+    fillTheStore()
+    let app = launch(stubTabs("offline"), reset: false)
+    openViewer(app)
+    app.buttons["viewer.favourite"].tap()
+    let issue = element(app, "viewer.issue")
+    XCTAssertTrue(issue.waitForExistence(timeout: 15), "the heart that did nothing says why")
+    XCTAssertEqual(issue.label, "You are offline. Photos you opened before are still here.")
+    app.buttons["viewer.info"].tap()
+    let close = app.buttons["info.close"]
+    XCTAssertTrue(close.waitForExistence(timeout: 15))
+    close.tap()
+    waitUntilGone(issue)
+  }
+
+  func testAnUnreadableCoverSaysSoAndOffersTryAgain() {
+    fillTheStore()
+    let app = launch(stubTabs("offline"), reset: false)
+    openViewer(app)
+    let failure = element(app, "viewer.cover.failure")
+    XCTAssertTrue(failure.waitForExistence(timeout: 20), "a photo that stays covered says why")
+    let retry = app.buttons["viewer.cover.retry"]
+    XCTAssertTrue(retry.exists)
+    retry.tap()
+    XCTAssertTrue(failure.waitForExistence(timeout: 15), "still offline, still said")
+  }
+
+  func testARefusedCameraSaysSoAndOffersSettingsAndTheTypedAddress() {
+    let app = launch(["-stub", "full", "-stub-camera", "denied"])
+    let scan = app.buttons["connect.scan"]
+    XCTAssertTrue(scan.waitForExistence(timeout: 15))
+    scan.tap()
+    XCTAssertTrue(element(app, "scan.denied").waitForExistence(timeout: 10), "not a black screen")
+    XCTAssertTrue(app.buttons["scan.settings"].exists)
+    let typed = app.buttons["scan.type"]
+    XCTAssertTrue(typed.exists)
+    typed.tap()
+    XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 10))
+    waitUntilGone(typed)
+  }
+
   /// Ten thousand tiles scrolled fast; the signpost metric is recorded, no bar is set.
   func testScrollingTenThousandTilesIsMeasured() {
     let app = launch(stubTabs("full", ["-stub-tiles", "10000"]))

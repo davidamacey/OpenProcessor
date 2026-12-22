@@ -8,6 +8,7 @@ import OPPhoneCore
 ///     -stub-stage status|libraries|register   the step of the connect flow that refuses or is offline
 ///     -stub-start connect|library|tabs        where the app starts (the state is seeded)
 ///     -stub-delay <seconds>                   hold each step, so its loading state can be seen
+///     -stub-camera denied                     the code scanner meets a refused camera
 ///     -reset                                  forget the device, the settings and the stored address first
 struct StubLaunch: Equatable {
   enum Stage: String {

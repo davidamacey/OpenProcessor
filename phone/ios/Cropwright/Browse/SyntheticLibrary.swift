@@ -1,4 +1,5 @@
 import OPPhoneCore
+import Synchronization
 import UIKit
 
 /// Stub mode with `-stub-tiles <n>`: a library of `n` photos made in memory, 250 to a month, so the grid can
@@ -78,4 +79,39 @@ final class SyntheticPictures: PictureSource, Sendable {
   }
 
   func picture(imageId: String, kind: PictureKind, cancel: CancelToken) async throws -> String { path }
+}
+
+/// Stub mode with `-stub-shared-failing`: the first read of the shared albums, and the first of an album's
+/// photos, fails as a store that cannot be read does, so the failure and its Try again can be looked at.
+final class FailingOnceShared: SharedSource {
+  struct Unreadable: LocalizedError {
+    var errorDescription: String? { "The stub store could not be read." }
+  }
+
+  private let real: any SharedSource
+  private let failed = Mutex(Set<String>())
+
+  init(_ real: any SharedSource) { self.real = real }
+
+  private func failOnce(_ read: String) throws {
+    if failed.withLock({ $0.insert(read).inserted }) { throw Unreadable() }
+  }
+
+  func albumsPage(after: String?, limit: UInt32) throws -> SharedAlbumPage {
+    try failOnce("albums")
+    return try real.albumsPage(after: after, limit: limit)
+  }
+
+  func album(shareId: String, albumId: String) throws -> SharedAlbum? {
+    try real.album(shareId: shareId, albumId: albumId)
+  }
+
+  func albumPage(shareId: String, albumId: String, after: String?, limit: UInt32) throws -> SharedPhotoPage {
+    try failOnce("photos")
+    return try real.albumPage(shareId: shareId, albumId: albumId, after: after, limit: limit)
+  }
+
+  func picture(shareId: String, imageId: String, kind: PictureKind, cancel: CancelToken) async throws -> String {
+    try await real.picture(shareId: shareId, imageId: imageId, kind: kind, cancel: cancel)
+  }
 }

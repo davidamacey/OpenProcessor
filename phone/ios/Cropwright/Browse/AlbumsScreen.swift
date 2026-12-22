@@ -8,6 +8,7 @@ struct AlbumsScreen: View {
   @State private var albums: [Album] = []
   @State private var sharedAlbums: [SharedAlbum] = []
   @State private var readFailure: String?
+  @State private var sharedFailure: String?
 
   private var state: ContentState {
     if let readFailure { return .failed(readFailure) }
@@ -25,8 +26,8 @@ struct AlbumsScreen: View {
         .accessibilityIdentifier("albums.favourites")
       }
       Section("Albums") { albumRows }
-      if !sharedAlbums.isEmpty {
-        Section("Shared with you") { SharedAlbumRows(albums: sharedAlbums) }
+      if sharedFailure != nil || !sharedAlbums.isEmpty {
+        Section("Shared with you") { sharedRows }
       }
     }
     .navigationTitle("Albums")
@@ -63,7 +64,27 @@ struct AlbumsScreen: View {
     }
   }
 
+  /// A read that failed says so and keeps what was read before.
+  @ViewBuilder private var sharedRows: some View {
+    if let sharedFailure {
+      Text(verbatim: sharedFailure).accessibilityIdentifier("shared.failure")
+      Button("Try again") { reloadShared() }
+        .accessibilityIdentifier("shared.retry")
+    }
+    SharedAlbumRows(albums: sharedAlbums)
+  }
+
+  private func reloadShared() {
+    do {
+      sharedAlbums = try SharedLists.albums(hub.sharedReader)
+      sharedFailure = nil
+    } catch {
+      sharedFailure = BrowseWords.sentence(for: error)
+    }
+  }
+
   private func reload() {
+    reloadShared()
     var found: [Album] = []
     var after: String?
     do {
@@ -74,7 +95,6 @@ struct AlbumsScreen: View {
       } while after != nil
       albums = found
       readFailure = nil
-      if let shared = try? SharedLists.albums(hub.sharedReader) { sharedAlbums = shared }
     } catch {
       readFailure = BrowseWords.sentence(for: error)
     }

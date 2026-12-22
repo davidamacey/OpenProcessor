@@ -43,6 +43,8 @@ final class PageModel {
   private(set) var sizeBytes: UInt64?
   /// What the server said to draw over the picture; unknown (covered whole) until the detail has been read.
   private(set) var cover: PictureCover = .unknown
+  /// Why the cover could not be read, while the picture stays covered for that reason.
+  private(set) var coverFailure: String?
   private let viewer: ViewerModel
   private let hdr: HdrContext
   private var token = CancelToken()
@@ -65,12 +67,21 @@ final class PageModel {
     }
   }
 
-  /// What to draw over the picture, from the photo's detail; a read that failed leaves the picture covered whole
-  /// and is tried again when the page next becomes the current one.
+  /// What to draw over the picture, from the photo's detail; a read that failed leaves the picture covered whole,
+  /// says why, and is tried again by the person or when the page next becomes the current one.
   func loadCover() async {
     if case .served(_, false) = cover { return }
-    guard let info = try? await viewer.info(for: imageId) else { return }
-    cover = .served(boxes: info.redact, pending: info.redactPending)
+    coverFailure = nil
+    do {
+      let info = try await viewer.info(for: imageId)
+      cover = .served(boxes: info.redact, pending: info.redactPending)
+    } catch PhoneError.Gone {
+      viewer.remove(imageId)
+    } catch PhoneError.Cancelled {
+      return
+    } catch {
+      coverFailure = BrowseWords.sentence(for: error)
+    }
   }
 
   /// The original's size, for the button; the info sheet asks the same call, which keeps its answer.
@@ -252,6 +263,12 @@ struct ViewerPage: View {
 
   @ViewBuilder private var controls: some View {
     VStack(spacing: 8) {
+      if let failure = page.coverFailure {
+        Text(verbatim: failure).font(.footnote).accessibilityIdentifier("viewer.cover.failure")
+        Button("Try again") { Task { await page.loadCover() } }
+          .buttonStyle(.bordered)
+          .accessibilityIdentifier("viewer.cover.retry")
+      }
       if case .failed(let sentence) = page.preview {
         Text(verbatim: sentence).font(.footnote).accessibilityIdentifier("viewer.failure")
       }
