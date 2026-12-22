@@ -1,18 +1,15 @@
-"""Load models on first use when the engine preloads only some of them.
+"""Load models on first use: the engine loads only its start list.
 
 The server is the frame engine: repository calls go through
 :class:`~src.clients.engine_control.EngineControl` (the sync text path through a sync ``tritonclient``
 channel on the same engine, the KServe v2 protocol the engine speaks).
 
 ``OP_MODEL_PRELOAD`` names the models the frame engine loads at start (compose hands the list to the
-engine as ``OP_FRAME_ENGINE_PRELOAD``; the engine loads only those).
-With ``OP_MODEL_ON_DEMAND=true`` every other model of the repository loads when a client is about to
-call it, which frees the GPU memory of the models a footprint does not use (the models of the embedding family
-``OP_CORE_ENCODER`` does not name and the opt-in models, the pose model, load this way whatever the switch says:
-:func:`inactive_encoder_models`, :func:`opt_in_models`). Every endpoint still
-answers: the client first makes sure the model is READY and asks the engine (the model control API,
-``RepositoryModelLoad``) to load it when it is not. A load that fails fails the
-call; nothing is skipped silently.
+engine as ``OP_FRAME_ENGINE_PRELOAD``; the engine loads only those). Every other model of the repository
+loads when a client is about to call it, so the models an install does not use take no GPU memory. Every
+endpoint still answers: the client first makes sure the model is READY and asks the engine (the model
+control API, ``RepositoryModelLoad``) to load it when it is not. A load that fails fails the call; nothing
+is skipped silently.
 
 The engine refuses a load of a loaded model (FAILED_PRECONDITION, "unload it first"), so a READY model is
 never asked for again, and a load that errors because another API worker's load won is accepted when the
@@ -35,8 +32,9 @@ import time
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.env import env_int, env_str
-from src.config.footprint import triton_on_demand
-from src.config.settings import TritonModelConfig
+from src.config.footprint import SMALL_MIN_FREE_MIB
+from src.domain import model_sets
+from src.domain.frame_engine_wire import MODEL_NAME as ENGINE_MODEL
 
 
 if TYPE_CHECKING:
@@ -84,56 +82,30 @@ class MakeRoomSync(Protocol):
     def __call__(self, wanted: str, keep: Collection[str]) -> list[str]: ...
 
 
-def on_demand() -> bool:
-    """``OP_MODEL_ON_DEMAND``. A value that is not a boolean is refused, never read as the default."""
-    return triton_on_demand()
-
-
-def inactive_encoder_models() -> frozenset[str]:
-    """The models of the embedding family ``OP_CORE_ENCODER`` does not name.
-
-    A default install preloads only the active family (``scripts/lib/compose_files.sh``), so the models of
-    the other one, which a library may still choose, sit unloaded until a call needs them. They load on
-    demand whatever ``OP_MODEL_ON_DEMAND`` says; every other model keeps the rule of that switch. A model
-    that was never installed fails to load and the call fails with the engine's answer, never silently.
-    """
-    models = TritonModelConfig
-    if models.CORE_ENCODER == 'pe':
-        return frozenset({models.CLIP_IMAGE_MODEL, models.CLIP_TEXT_MODEL})
-    return frozenset({models.PE_IMAGE_MODEL, models.PE_CROP_MODEL, models.PE_TEXT_MODEL})
-
-
-def opt_in_models() -> frozenset[str]:
-    """The models a choice may name that no install preloads: the pose model (``OP_POSE_MODEL``).
-
-    Like the inactive embedding family they sit unloaded until a call needs them, so they load on demand
-    whatever ``OP_MODEL_ON_DEMAND`` says; a model that was never installed fails to load and the call
-    fails with the engine's answer, never silently.
-    """
-    return frozenset({TritonModelConfig.POSE_MODEL})
-
-
 def loads_on_demand(model_name: str) -> bool:
-    """Whether a call to ``model_name`` first makes sure the engine has it loaded: every model under
-    ``OP_MODEL_ON_DEMAND``, the models of the inactive embedding family and the opt-in models always."""
-    return on_demand() or model_name in inactive_encoder_models() | opt_in_models()
+    """Whether a call to ``model_name`` first makes sure the engine has it loaded: every model of the
+    repository. The engine's own model (``frame_engine``) is not one, it serves as soon as the engine does."""
+    return model_name != ENGINE_MODEL
 
 
-#: ``OP_MODEL_IDLE_UNLOAD_S`` when it is unset: five minutes, long enough to ride out a pause between two uploads and short enough to free the card.
-DEFAULT_IDLE_UNLOAD_S = 300
+#: ``OP_MODEL_IDLE_UNLOAD_S`` when it is unset: no timer, as on a ``standard`` card. The installer writes 300 for
+#: the small cards, long enough to ride out a pause between two uploads and short enough to free the card.
+DEFAULT_IDLE_UNLOAD_S = 0
 
 
 def idle_unload_s() -> int:
     """``OP_MODEL_IDLE_UNLOAD_S``: seconds a base model may sit unused before it is unloaded; 0 turns the
-    tick off. A value that is not a whole number of at least 0 is refused, never read as the default."""
+    timer off. A value that is not a whole number of at least 0 is refused, never read as the default."""
     return env_int('OP_MODEL_IDLE_UNLOAD_S', DEFAULT_IDLE_UNLOAD_S, minimum=0)
 
 
-def preloaded_models() -> frozenset[str] | None:
-    """The models of ``OP_MODEL_PRELOAD``, or ``None`` when it is unset (the compose default, every
-    model of the stock list, applies and the API cannot tell which models were left out)."""
+def preloaded_models() -> frozenset[str]:
+    """The start list: the models of ``OP_MODEL_PRELOAD``. Unset or blank, the engine loads the compose file's
+    default, which is the PE library's list with faces on whatever this install's encoder and switches are."""
     names = [n.strip() for n in env_str('OP_MODEL_PRELOAD').split(',') if n.strip()]
-    return frozenset(names) if names else None
+    if names:
+        return frozenset(names)
+    return frozenset(model_sets.start_list(encoder='pe', faces=True, free_mib=SMALL_MIN_FREE_MIB))
 
 
 def ensure_loaded_sync(
@@ -170,6 +142,44 @@ def ensure_loaded_sync(
             unloaded += freed
 
 
+def call_reloading_sync[T](
+    client: _SyncClient,
+    model_name: str,
+    call: Callable[[], T],
+    *,
+    errors: tuple[type[Exception], ...],
+    make_room: MakeRoomSync | None = None,
+) -> T:
+    """:func:`call_reloading` for one model on the sync path: ``call`` runs as it is, and only when it
+    raises one of ``errors`` is the engine asked; a model that turns out not to be loaded is loaded and
+    ``call`` runs once more. A call that answers costs nothing extra."""
+    try:
+        return call()
+    except errors:
+        if not _loaded_after_failure_sync(client, model_name, make_room):
+            raise
+        return call()
+
+
+def _loaded_after_failure_sync(
+    client: _SyncClient, model_name: str, make_room: MakeRoomSync | None
+) -> bool:
+    """Whether ``model_name`` was not loaded and has been loaded now. An engine that cannot be asked is
+    no evidence of an unload."""
+    # Imported here: the Celery app imports this module, and tritonclient must stay out of it.
+    from tritonclient.utils import InferenceServerException
+
+    if not loads_on_demand(model_name):
+        return False
+    try:
+        if client.is_model_ready(model_name, client_timeout=READY_TIMEOUT_S):
+            return False
+    except InferenceServerException:
+        return False
+    ensure_loaded_sync(client, model_name, make_room=make_room)
+    return True
+
+
 def _settled(rows: list[dict[str, str]], model_name: str, deadline: float) -> bool | None:
     """What one index read says a refused load left behind: ``True`` the model serves, ``False`` it will
     not, ``None`` it is still loading and ``deadline`` has not passed."""
@@ -203,29 +213,26 @@ def _ready_after_failed_load_sync(client: _SyncClient, model_name: str) -> bool:
     return ready
 
 
-async def is_ready(model_name: str) -> bool:
-    """Whether ``model_name`` is READY on the engine. An engine that cannot be asked raises
-    :class:`~src.clients.engine_control.EngineControlError`."""
-    from src.clients.engine_control import EngineControl
-
-    return await EngineControl().is_ready(model_name)
-
-
 async def ensure_loaded(
-    model_name: str, *, keep: Collection[str] = (), make_room: MakeRoom | None = None
+    model_name: str,
+    *,
+    keep: Collection[str] = (),
+    make_room: MakeRoom | None = None,
+    url: str | None = None,
 ) -> bool:
     """Make ``model_name`` READY on the engine when it loads on demand (:func:`loads_on_demand`); every
     call is bounded by ``client_timeout``. ``True`` when the model was not READY and has been loaded.
 
     A load the card cannot hold calls ``make_room`` and is tried again while that unloads a model; when it
-    unloads none the engine's refusal is raised, naming what was unloaded. ``keep`` is handed to it."""
+    unloads none the engine's refusal is raised, naming what was unloaded. ``keep`` is handed to it.
+    ``url`` is the engine asked, else the configured one."""
     if not loads_on_demand(model_name):
         return False
     # Imported here: engine_control rests on ``src.utils.retry``, which imports tritonclient, and the
     # Celery app imports this module (tests/tasks/test_no_cuda_import.py).
     from src.clients.engine_control import EngineControl, EngineControlError
 
-    control = EngineControl()
+    control = EngineControl() if url is None else EngineControl(url)
     if await control.is_ready(model_name):
         return False
     unloaded: list[str] = []
@@ -245,10 +252,14 @@ async def ensure_loaded(
 
 
 async def load_unloaded(
-    models: Iterable[str], *, keep: Collection[str] = (), make_room: MakeRoom | None = None
+    models: Iterable[str],
+    *,
+    keep: Collection[str] = (),
+    make_room: MakeRoom | None = None,
+    url: str | None = None,
 ) -> list[str]:
-    """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked for a
-    model that does not load on demand (:func:`loads_on_demand`). A load that fails raises.
+    """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked for the
+    engine's own model (:func:`loads_on_demand`). A load that fails raises.
 
     ``make_room`` frees the card for a load that does not fit (:func:`ensure_loaded`); all of ``models``
     and of ``keep`` stay on it, so one job never evicts its own models."""
@@ -257,7 +268,8 @@ async def load_unloaded(
     return [
         name
         for name in wanted
-        if loads_on_demand(name) and await ensure_loaded(name, keep=held, make_room=make_room)
+        if loads_on_demand(name)
+        and await ensure_loaded(name, keep=held, make_room=make_room, url=url)
     ]
 
 
@@ -269,6 +281,7 @@ async def call_reloading[T](
     failed: Callable[[Any], bool],
     keep: Collection[str] = (),
     make_room: MakeRoom | None = None,
+    url: str | None = None,
 ) -> T:
     """Run ``call``; when it fails (raises one of ``errors`` that ``failed`` accepts, or returns a
     result ``failed`` rejects) and one of ``models`` turns out not to be READY, load it and run
@@ -277,15 +290,28 @@ async def call_reloading[T](
     The retry happens only when a model was actually loaded: that is the evidence that an idle
     unload took the model between the caller's readiness check and the server's use of it, so
     a photo that fails for any other reason fails once, as before. The second outcome, good or bad, is
-    the call's. A load that fails raises its own error.
+    the call's. A load the engine refuses raises its own error; an engine that cannot be asked is no
+    evidence of an unload, so the call's own outcome stands.
     """
     wanted = tuple(models)
+
+    async def reloaded() -> bool:
+        # Imported here for the reason given in ensure_loaded.
+        from src.clients.engine_control import EngineControlError
+
+        try:
+            return bool(await load_unloaded(wanted, keep=keep, make_room=make_room, url=url))
+        except EngineControlError as exc:
+            if exc.refused:
+                raise
+            return False
+
     try:
         result = await call()
     except errors as exc:
-        if not failed(exc) or not await load_unloaded(wanted, keep=keep, make_room=make_room):
+        if not failed(exc) or not await reloaded():
             raise
         return await call()
-    if failed(result) and await load_unloaded(wanted, keep=keep, make_room=make_room):
+    if failed(result) and await reloaded():
         return await call()
     return result

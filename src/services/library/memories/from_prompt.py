@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
 
+from src.config.frame_engine import frame_engine_url
 from src.core.logging import get_logger
 from src.db.queries.library_filter import rule_fields
 from src.db.repos import library_memory_views as views
@@ -49,6 +50,7 @@ from src.services.library.memories.job import memories_enabled
 from src.services.library.memories.labeler import active_labeler
 from src.services.library.memories.store import MemoryPlan, write_memory
 from src.services.library.memories.title_sources import title_of
+from src.services.models import residency
 from src.services.rejections import rejection
 
 
@@ -136,7 +138,7 @@ async def open_text_tower() -> TextTower:
     pool = await open_routed_pool(pool_size=1, max_concurrent=4)
     tower = TextTower(
         pool,
-        PEEncoder(triton_pool=pool),
+        PEEncoder(triton_pool=pool, make_room=residency.make_room_sync(frame_engine_url())),
         ThreadPoolExecutor(max_workers=1, thread_name_prefix='prompt-text-'),
     )
     try:

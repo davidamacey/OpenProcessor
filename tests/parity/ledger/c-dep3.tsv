@@ -12,5 +12,5 @@ tests/installer/test_cli_compose_files.py::test_faces_off_with_the_ingest_profil
 tests/installer/test_cli_compose_files.py::test_faces_on_does_not_load_the_overlay	python: tests/installer/test_compose_model_preload.py::test_the_default_encoder_preloads_the_pe_family_and_leaves_mobileclip_to_load_on_demand
 tests/installer/test_cli_compose_files.py::test_the_ingest_load_profile_adds_its_overlay_before_the_local_file	gone: OP_LOAD_PROFILE was refused by 0.7.0 and left the retired lists (plan 24 Q3b); its .env refusal test is deleted with the name
 tests/installer/test_cli_compose_files.py::test_without_the_ingest_profile_the_overlay_is_not_loaded	gone: there is no ingest profile overlay to leave out; tests/installer/test_compose_file_list.py checks the file list for every .env case (lane c-dep3)
-tests/test_model_residency.py::test_an_unknown_profile_is_refused	python: tests/test_model_residency.py::test_a_value_that_is_not_a_boolean_is_refused
-tests/test_model_residency.py::test_the_default_profile_loads_nothing_and_asks_nothing	python: tests/test_model_residency.py::test_the_default_loads_nothing_and_asks_nothing
+tests/test_model_residency.py::test_an_unknown_profile_is_refused	gone: the on-demand switch is retired; there is no value to read (lane v8-models-by-set)
+tests/test_model_residency.py::test_the_default_profile_loads_nothing_and_asks_nothing	gone: a model the engine did not preload now loads on first use (lane v8-models-by-set)

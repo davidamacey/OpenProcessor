@@ -24,6 +24,7 @@ from _region_profile_fixture import (
     reset_registered_profiles,
 )
 
+from curation.crop_encoder_index import crop_encoder_index
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import class_group_answer
 from scripts.curation.worker import runner as runner_mod
@@ -163,7 +164,7 @@ def _patch_worker_io(
     pool = MagicMock()
     pool.initialize = AsyncMock()
     pool.close = AsyncMock()
-    monkeypatch.setattr(runner_mod.model_residency, 'is_ready', AsyncMock(return_value=False))
+    monkeypatch.setattr(runner_mod, 'ModelControlService', crop_encoder_index())
     if seed_default_project:
         install_static_project_registry(monkeypatch)
     RecordStandIn({}).install(monkeypatch)

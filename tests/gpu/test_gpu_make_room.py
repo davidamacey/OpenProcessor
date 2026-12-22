@@ -83,7 +83,11 @@ async def _make_room_on_a_full_card() -> None:
                 control,
                 wanted,
                 keep,
-                rules.BASE_MODELS,
+                [
+                    row['name']
+                    for row in await control.index()
+                    if model_residency.loads_on_demand(row['name'])
+                ],
                 now=time.time() + rules.EVICT_IDLE_FLOOR_S,
             )
             evicted.extend(freed)
@@ -105,5 +109,4 @@ def test_a_full_card_makes_room_by_unloading_one_idle_model(
     url = os.environ.get('OP_TEST_MODEL_GRPC') or os.environ.get('OP_TEST_FRAME_ENGINE_GRPC')
     assert url, 'GPU tier needs the engine gRPC address in OP_TEST_FRAME_ENGINE_GRPC'
     monkeypatch.setenv('OP_FRAME_ENGINE_URL', url)
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     asyncio.run(_make_room_on_a_full_card())

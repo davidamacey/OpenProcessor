@@ -61,7 +61,7 @@ _stack_up() {
     local name=$1 base=$2 overlays=$3 services=${4:-} after=${5:-}
     local residency=''
     # A stack on a card runs the residency a fresh install picks for that card (card_residency.sh: the installer's
-    # footprint rule gives OP_MODEL_PRELOAD and OP_MODEL_ON_DEMAND; on the 12 GB GPU 1 the `small` footprint, #510).
+    # footprint rule gives OP_MODEL_PRELOAD; on the 12 GB GPU 1 the `small` footprint, #510).
     # An assignment, not `eval "$(...)"`, so that a failure to read them fails the step under `set -e`.
     [[ $overlays == *compose.real-engine.yml* ]] \
         && residency="residency=\$(scripts/test/lib/card_residency.sh $_GPU_STACK_CARD); eval \"\$residency\"; "
@@ -166,7 +166,7 @@ tier_py_gpu() {
 # stack; its photo list (OP_R1E_LIST) is an input of the host, the Python client's answers (OP_R1E_EXPECTED) are
 # written by the round from that same engine (scripts/bench/frame_engine_client_answers.py, one photo in flight)
 # into the out folder, just before the test reads them. The detector is the fused one the stack preloads.
-R1E_DETECTOR=yolov11_small_trt_end2end
+R1E_DETECTOR=yolo26_small_trt
 tier_rust_stack() {
     local extract
     extract=$(nextest_extract_dir "$CUR_TIER")

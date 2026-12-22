@@ -431,7 +431,7 @@ def test_faces_off_skips_the_faces_group(bash) -> None:
 
 def test_faces_off_leaves_the_face_models_out_of_the_required_list(bash) -> None:
     required = bash(_faces_off('model_setup_required_models "core"')).stdout.strip().split(',')
-    assert 'yolov11_small_trt_end2end' in required
+    assert 'yolo26_small_trt' in required
     assert not FACE_MODELS & set(required)
 
 
@@ -444,7 +444,7 @@ def test_faces_off_drops_exactly_the_face_models_from_the_setup_wait(bash) -> No
     )
     waited = bash(script).stdout.split()
     assert not FACE_MODELS & set(waited)
-    assert all(m.startswith(('yolov11', 'pe_', 'paddleocr')) for m in waited)
+    assert all(m.startswith(('yolo26', 'pe_', 'paddleocr')) for m in waited)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(waited)
     on = bash(script.replace('=false', '=true')).stdout.split()
     assert set(on) >= UINT8_FACE_MODELS
@@ -522,40 +522,34 @@ def test_the_fp32_face_pair_is_never_installed_loaded_or_required(bash) -> None:
     assert not FP32_FACE_MODELS & set(default_model_preload())
 
 
-def test_every_model_the_installer_loads_or_requires_is_in_the_default_preload(bash) -> None:
-    """A model the installer installs but the engine does not preload is not loaded after the
-    next restart; one it requires then keeps /health red. A model a frame-engine service loads
-    itself (the video service's object detector) and an opt-in model (the pose model, loaded on first use) are the
-    exceptions, and are never required."""
-    preload = set(default_model_preload())
+def test_every_model_of_the_start_list_is_installed_and_no_opt_in_model_is_required(bash) -> None:
+    """The engine refuses to start with a start-list model the install never put in the repository. Every other
+    installed model loads on its first call; an opt-in model (the pose model and the previous default detector) is
+    never required."""
     tiers = 'core curation'
-    self_loaded = set(bash(_source('model_setup_service_loaded_models')).stdout.split())
-    assert self_loaded == {'yolo26_small_trt'}
     opt_in = set(bash(_source('model_setup_opt_in_models')).stdout.split())
-    assert opt_in == {'yolo26_small_pose'}
-    loaded = (
-        set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
-        - self_loaded
-        - opt_in
-    )
+    assert opt_in == {'yolo26_small_pose', 'yolov11_small_trt_end2end'}
+    installed = set(bash(_source(f'model_setup_all_models "{tiers}"')).stdout.split())
     required = set(
         bash(_source(f'model_setup_required_models "{tiers}"')).stdout.strip().split(',')
     )
-    assert loaded <= preload, sorted(loaded - preload)
-    assert required <= preload, sorted(required - preload)
-    assert not (self_loaded | opt_in) & required
+    assert set(default_model_preload()) <= installed, sorted(
+        set(default_model_preload()) - installed
+    )
+    assert required <= installed, sorted(required - installed)
+    assert not opt_in & required
 
 
 def test_the_plate_reader_is_in_the_default_install_but_never_gates_readiness(bash) -> None:
     """Owner, 5 Dec 2026 (plate plan, "Owner answers"): the plate reader ships in the default install and reads
-    beside PP-OCR. Without it PP-OCR reads alone, so like the detector and OCR it never holds /health red, and
-    the engine preloads it so a restart keeps it (the standard footprint's preload is the compose default)."""
+    beside PP-OCR. Without it PP-OCR reads alone, so like the detector and OCR it never holds /health red. It is
+    an add-on outside the start list and loads on its first call."""
     groups = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
     assert 'plate_reader' in groups
     assert bash(_source('model_setup_group_models plate_reader')).stdout.split() == ['plate_reader']
     required = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
     assert 'plate_reader' not in required
-    assert 'plate_reader' in default_model_preload()
+    assert 'plate_reader' not in default_model_preload()
 
 
 def test_classify_failure_a_step_killed_with_137_is_out_of_memory(tmp_path: Path, bash) -> None:

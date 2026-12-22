@@ -101,15 +101,15 @@ NOT_ENV_KEYS = {
 }
 
 
-def _env_lines(name: str, free_gb: int, layout: str = '') -> dict[str, str]:
-    done = _foot(f'footprint_env_lines {name} {free_gb * 1024} {layout}')
+def _env_lines(name: str, free_mib: int, layout: str = '') -> dict[str, str]:
+    done = _foot(f'footprint_env_lines {name} {free_mib} {layout}')
     assert done.returncode == 0, done.stderr
     return dict(ln.split('=', 1) for ln in done.stdout.splitlines())
 
 
 @pytest.mark.parametrize('name', ['tiny', 'small'])
 def test_a_home_footprint_writes_its_whole_table_into_the_env(name: str) -> None:
-    lines = _env_lines(name, 12)
+    lines = _env_lines(name, 12206)
     assert lines['OP_FOOTPRINT'] == name
     for key in fp.TABLE:
         cell = fp.value(name, key)
@@ -120,21 +120,21 @@ def test_a_home_footprint_writes_its_whole_table_into_the_env(name: str) -> None
 
 
 def test_the_env_lines_carry_the_preload_list_of_the_card() -> None:
-    assert _env_lines('tiny', 4)['OP_MODEL_PRELOAD'] == 'yolov11_small_trt_end2end,pe_image_encoder'
-    assert 'paddleocr_det_trt_uint8' in _env_lines('small', 12)['OP_MODEL_PRELOAD']
-    assert 'paddleocr_det_trt_uint8' not in _env_lines('small', 8)['OP_MODEL_PRELOAD']
+    assert _env_lines('tiny', 4000)['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
+    assert _env_lines('standard', 8000)['OP_MODEL_PRELOAD'] == 'pe_text_encoder'
+    assert 'OP_MODEL_PRELOAD' not in _env_lines('small', 12206), 'the compose list, the ingest set'
 
 
 def test_standard_writes_only_its_name_because_the_host_sizing_and_compose_defaults_are_its_table() -> (
     None
 ):
-    assert _env_lines('standard', 24) == {'OP_FOOTPRINT': 'standard'}
-    assert _env_lines('standard', 24, 'scale') == {'OP_FOOTPRINT': 'standard'}
+    assert _env_lines('standard', 24000) == {'OP_FOOTPRINT': 'standard'}
+    assert _env_lines('standard', 24000, 'scale') == {'OP_FOOTPRINT': 'standard'}
 
 
 def test_standard_on_home_writes_its_home_cells_and_nothing_else() -> None:
     """A home install on a standard host is not sized as tiny (plan 07 section 5)."""
-    lines = _env_lines('standard', 24, 'home')
+    lines = _env_lines('standard', 24000, 'home')
     assert lines == {
         'OP_FOOTPRINT': 'standard',
         **{
@@ -148,8 +148,8 @@ def test_standard_on_home_writes_its_home_cells_and_nothing_else() -> None:
 
 @pytest.mark.parametrize('name', ['tiny', 'small'])
 def test_a_scale_layout_writes_no_home_cell_and_is_refused_below_standard(name: str) -> None:
-    assert _foot(f'footprint_env_lines {name} 12288 scale').returncode != 0
-    assert not [k for k in _env_lines('standard', 24, 'scale') if k.startswith('OP_HOME_')]
+    assert _foot(f'footprint_env_lines {name} 12206 scale').returncode != 0
+    assert not [k for k in _env_lines('standard', 24000, 'scale') if k.startswith('OP_HOME_')]
 
 
 def test_every_table_key_is_written_or_listed_as_not_written() -> None:
@@ -161,33 +161,21 @@ def test_every_table_key_is_written_or_listed_as_not_written() -> None:
     assert not listed & NOT_ENV_KEYS
 
 
-# --- residency of a library-only install (library GPU memory plan, mechanism 1) -------------------------
-
-
-def _residency(tiers: str) -> dict[str, str]:
-    done = _foot(f'residency_lines "{tiers}"')
-    assert done.returncode == 0, done.stderr
-    return dict(ln.split('=', 1) for ln in done.stdout.splitlines())
+# --- which installs are a library only ---------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    'tiers', ['core', 'core,cropwright,render', 'core cropwright render', 'core,vlm']
+    ('tiers', 'library_only'),
+    [
+        ('core', True),
+        ('core cropwright render', True),
+        ('core,curation_extra', True),
+        ('core,curation', False),
+        ('curation', False),
+        ('', False),
+    ],
 )
-def test_no_curation_tier_means_models_load_on_demand_and_unload_when_idle(tiers: str) -> None:
-    assert _residency(tiers) == {'OP_MODEL_ON_DEMAND': 'true', 'OP_MODEL_IDLE_UNLOAD_S': '300'}
-
-
-@pytest.mark.parametrize('tiers', ['core,curation', 'core curation cropwright', 'curation', ''])
-def test_the_curation_tier_or_no_recorded_tiers_leaves_the_footprint_cells_alone(
-    tiers: str,
+def test_a_recorded_tier_list_without_curation_is_a_library_install(
+    tiers: str, library_only: bool
 ) -> None:
-    assert _residency(tiers) == {}
-
-
-@pytest.mark.parametrize('tiers', ['core,cropwright', 'core,curation'])
-def test_the_python_twin_gives_the_same_lines(tiers: str) -> None:
-    assert fp.residency_for(tiers) == _residency(tiers)
-
-
-def test_a_tier_that_only_contains_the_word_curation_is_not_the_curation_tier() -> None:
-    assert _residency('core,curation_extra') == _residency('core')
+    assert (_foot(f'tiers_lack_curation "{tiers}"').returncode == 0) is library_only

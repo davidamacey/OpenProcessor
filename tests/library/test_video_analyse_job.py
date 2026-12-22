@@ -29,14 +29,16 @@ from _video_analyse_fakes import (
 
 from src.clients import video_engine as client
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
+from src.clients.engine_control import EngineControlError
 from src.config.job_kinds import KINDS
 from src.config.video_engine import video_object_model
 from src.db.repos.video_frames import WindowWrite
 from src.domain.job_failure import JobFailedError
 from src.domain.video_analysis import window_wait_bound_s
 from src.domain.wire_ids import to_wire
-from src.services.library.video import analyse_job, analyse_ports, storyboard_job
+from src.services.library.video import analyse_job, analyse_ports, dispatch, storyboard_job
 from src.services.library.video.analyse_stills import StillFailure
+from src.services.models import residency
 from src.tasks.runtime.context import JobResult, Paused, Yield
 from tests._fake_args import fake_job_context
 
@@ -826,6 +828,85 @@ async def test_a_second_model_not_loaded_refuses_the_video_as_rejected_tasks() -
     assert result.result['refused'] == 'video_tasks_rejected'
     assert w.refused_follow_ups_made == 0, 'a refusal of the tasks never read the file'
     assert w.db.windows == 0
+
+
+@pytest.mark.asyncio
+async def test_an_unloaded_face_model_is_loaded_and_the_video_finishes() -> None:
+    """The engine names any model it holds unloaded, not only the detector."""
+    gone = client.VideoEngineModelNotLoadedError('model_not_loaded: scrfd_10g_bnkps_uint8')
+    w = world(Script((), gone), Script(THREE_WINDOWS))
+    w.engine.set_status(TASKS_V2)
+    await run(w)
+    assert w.db.ledger == ('done', None)
+    assert w.prepared == [[video_object_model()], ['scrfd_10g_bnkps_uint8']]
+    assert w.engine.loaded == [video_object_model()], (
+        'the detector load is the one before the stream'
+    )
+
+
+@pytest.mark.asyncio
+async def test_each_unloaded_model_is_loaded_once_and_a_second_refusal_of_one_is_the_refusal() -> (
+    None
+):
+    face = client.VideoEngineModelNotLoadedError('model_not_loaded: scrfd_10g_bnkps_uint8')
+    detector = client.VideoEngineModelNotLoadedError('model_not_loaded: yolo26_small_trt')
+    w = world(Script((), face), Script((), detector), Script((), face))
+    w.engine.set_status(TASKS_V2)
+    await run(w)
+    assert w.db.ledger == ('failed', 'video_tasks_rejected')
+    model = video_object_model()
+    assert w.prepared == [[model], ['scrfd_10g_bnkps_uint8'], [model]], (
+        'each detector load is made room for first'
+    )
+    assert w.engine.loaded == [video_object_model()] * 2
+
+
+def _unloaded_engine(reason: str) -> pb.EngineStatus:
+    return pb.EngineStatus(
+        ready=False,
+        not_ready_reason=reason,
+        slots_total=16,
+        slots_free=3,
+        tasks_version=2,
+        models=[
+            pb.ModelStatus(name=video_object_model(), engine_built=True),
+            pb.ModelStatus(name='scrfd_10g_bnkps_uint8', engine_built=False),
+            pb.ModelStatus(name='pe_crop_encoder', engine_built=False),
+        ],
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_engine_whose_models_were_unloaded_has_them_loaded_and_takes_the_video() -> None:
+    w = world(Script(THREE_WINDOWS))
+    w.engine.set_status(_unloaded_engine('model scrfd_10g_bnkps_uint8 is not loaded'))
+    w.engine.ready_once_prepared = TASKS_V2
+    ctx = FakeCtx()
+    ctx.slice_after = 0
+    await run(w, ctx)
+    assert w.prepared[0] == ['scrfd_10g_bnkps_uint8', 'pe_crop_encoder']
+    assert w.kept[0] == [video_object_model()], 'what the engine holds stays for this video'
+    assert len(w.engine.requests) == 1
+
+
+def test_an_engine_that_only_has_models_to_load_counts_as_room_for_videos() -> None:
+    unloaded = client.ReplicaStatus('a', _unloaded_engine('model pe_crop_encoder is not loaded'))
+    broken = client.ReplicaStatus('b', _unloaded_engine('model pe_crop_encoder did not load: no'))
+    draining = client.ReplicaStatus('c', _unloaded_engine('the engine is draining'))
+    assert dispatch.capacity([unloaded]) == 16 + dispatch.WAITING_ROOM
+    assert dispatch.capacity([broken, draining]) == 0
+
+
+@pytest.mark.asyncio
+async def test_a_model_the_card_cannot_hold_now_is_the_engine_being_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def full(models: Any, *, keep: Any = ()) -> list[str]:
+        raise EngineControlError('engine load: the card is full', status='RESOURCE_EXHAUSTED')
+
+    monkeypatch.setattr(residency, 'prepare', full)
+    with pytest.raises(client.VideoEngineUnavailableError, match='the card is full'):
+        await analyse_ports.prepare_models(['scrfd_10g_bnkps_uint8'])
 
 
 @pytest.mark.asyncio

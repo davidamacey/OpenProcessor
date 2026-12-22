@@ -49,10 +49,9 @@ x-process-env: &process-env
   OP_SEGMENTER_URL: http://fake-segmenter:8000
   # The frame engine every photo of an ingest goes to: the native engine's stub pipeline below.
   OP_FRAME_ENGINE_URL: frame-engine:8001
-  # The engine's preload and the on-demand switch, as an install writes them for its card (unset: the defaults);
-  # the real-engine stack on a card sets both from scripts/test/lib/card_residency.sh.
+  # The engine's preload, as an install writes it for its card (unset: the default); the real-engine stack on a
+  # card sets it from scripts/test/lib/card_residency.sh.
   OP_MODEL_PRELOAD: ${OP_MODEL_PRELOAD:-}
-  OP_MODEL_ON_DEMAND: ${OP_MODEL_ON_DEMAND:-false}
   # The durable store (a folder; the landing folder is inside it) and the Rust front's internal
   # listener, which Python calls for photo paths. In the harness the Python API is `api`.
   OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}
@@ -68,7 +67,7 @@ x-process-env: &process-env
   # The deployment's primary item proposer (env.template documents this model as the default); the engine's stub serves it.
   # No secondary detector (OP_INGEST_SECONDARY_DETECTOR_MODEL), as an install: the engine loads every detector of an
   # ingest, and a name its repository does not hold answers every ingest 503 `engine_unavailable`.
-  OP_INGEST_PRIMARY_DETECTOR_MODEL: yolov11_small_trt_end2end
+  OP_INGEST_PRIMARY_DETECTOR_MODEL: yolo26_small_trt
   # A bulk-ingest run in the jobs worker sends its batches to the API over HTTP at this address
   # (as docker-compose.yml sets for the real worker).
   OP_API_LOOPBACK_URL: http://api:8000
@@ -132,7 +131,7 @@ services:
         # stub serves them from this repository, beside whatever a promote writes. A detector's classes are
         # named by its labels.txt (the ingest config, the class seed, the catalogue), and the catalogue offers
         # a detector only with its model.json, which an install's engine build writes: the harness's stand-in
-        # for each is model_manifests/<name>.json (model_manifests/yolov11_small_trt_end2end.json).
+        # for each is model_manifests/<name>.json (yolo26_small_trt.json, yolov11_small_trt_end2end.json).
         for d in /seed-models/*/; do
           n=$$(basename "$$d")
           [ -f "$$d/config.pbtxt" ] || continue
@@ -287,8 +286,8 @@ services:
       OP_FRAME_ENGINE_EXECUTOR: rust
       # The product's stock start list (docker-compose.yml's default of OP_MODEL_PRELOAD): the
       # engine loads only what this names, and the API's /ready (the front's healthcheck) is 503
-      # until every model it requires is READY, so without it the stack never passes `up --wait`.
-      OP_FRAME_ENGINE_PRELOAD: yolov11_small_trt_end2end,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,mobileclip2_s2_image_encoder,mobileclip2_s2_text_encoder,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_crop_encoder,pe_text_encoder,plate_detector,plate_reader
+      # until every required model of the list is READY; a required model outside it only has to be loadable.
+      OP_FRAME_ENGINE_PRELOAD: yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder
       OP_FRAME_ENGINE_LANDING_ROOT: /verify-data/store/landing
       OP_FRAME_ENGINE_SOURCE_ROOT: /data/keys
       OP_STORAGE_URL: ${OP_STORAGE_URL:-file:///verify-data/store}

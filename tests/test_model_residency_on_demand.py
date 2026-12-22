@@ -1,30 +1,17 @@
-"""The two settings that replace the ingest load profile: ``OP_MODEL_ON_DEMAND`` and ``OP_MODEL_PRELOAD``."""
+"""The start list: ``OP_MODEL_PRELOAD``."""
 
 from __future__ import annotations
 
 import pytest
 
 from src.clients import model_residency as residency
+from src.config.footprint import SMALL_MIN_FREE_MIB
+from src.domain import model_sets
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
     monkeypatch.delenv('OP_MODEL_PRELOAD', raising=False)
-
-
-@pytest.mark.parametrize(
-    ('value', 'expected'), [('true', True), ('1', True), ('false', False), ('', False)]
-)
-def test_on_demand_reads_a_boolean(
-    monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
-) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', value)
-    assert residency.on_demand() is expected
-
-
-def test_on_demand_is_off_when_unset() -> None:
-    assert residency.on_demand() is False
 
 
 def test_the_preload_list_is_split_on_commas_and_trimmed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -32,9 +19,10 @@ def test_the_preload_list_is_split_on_commas_and_trimmed(monkeypatch: pytest.Mon
     assert residency.preloaded_models() == frozenset({'a', 'b', 'c'})
 
 
-def test_an_unset_or_blank_preload_list_is_unknown_not_empty(
+def test_an_unset_or_blank_preload_list_is_the_start_list_of_a_large_card(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    assert residency.preloaded_models() is None
+    start = frozenset(model_sets.start_list(encoder='pe', faces=True, free_mib=SMALL_MIN_FREE_MIB))
+    assert residency.preloaded_models() == start
     monkeypatch.setenv('OP_MODEL_PRELOAD', ' ')
-    assert residency.preloaded_models() is None
+    assert residency.preloaded_models() == start

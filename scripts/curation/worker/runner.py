@@ -26,7 +26,6 @@ from scripts.curation.worker.pipeline import COMBINED_CHUNK, VISIBLE_CHUNK, Pipe
 from scripts.curation.worker.stage_a import stage_a_consumer, stage_a_vlm_visible
 from scripts.curation.worker.stage_b import stage_b_combined
 from scripts.curation.worker.stage_sam import stage_a_sam_consumer
-from src.clients import model_residency
 from src.clients.frame_engine import open_pool as open_engine_pool
 from src.core.logging import get_logger
 from src.services.curation.worker_liveness import heartbeat_loop
@@ -34,9 +33,11 @@ from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRe
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_factory import build_uncached_labeler as build_vlm_labeler
+from src.services.models.model_control import ModelControlService
+from src.services.models.model_readiness import installed_models
 from src.services.models.model_wait import wait_while_models_load
 from src.services.serving_router import open_routed_pool, sync_router
-from src.utils.retry import TRITON_CALL_ERRORS
+from src.utils.upstream_errors import UpstreamError
 
 
 logger = get_logger('curation_worker')
@@ -94,8 +95,8 @@ def _install_stop_signal_handlers() -> asyncio.Event:
 
 
 async def _build_region_embedder() -> Any:
-    """The frame-engine pool that embeds the boxes, or None when disabled or the crop encoder
-    is not ready on the server that serves it."""
+    """The frame-engine pool that embeds the boxes, or None when disabled or the crop encoder is not
+    installed. An installed one that is not loaded is loaded by the first flush (``call_engine``)."""
     region_embed_engine = None
     if os.environ.get('OP_REGION_EMBED_ENABLED', 'true').strip().lower() not in (
         '0',
@@ -106,15 +107,16 @@ async def _build_region_embedder() -> Any:
         from src.clients.pe_encoder import PE_CROP_MODEL
 
         try:
-            model_ready = await model_residency.is_ready(PE_CROP_MODEL)
-        except TRITON_CALL_ERRORS as exc:
+            index = await ModelControlService().get_repository_index()
+        except UpstreamError as exc:
+            # not known to be missing: each flush asks the engine again
             logger.warning('region_embed_readiness_probe_failed', error=str(exc))
-            model_ready = False
-        if model_ready:
+            index = None
+        if index is None or PE_CROP_MODEL in installed_models(index):
             region_embed_engine = get_frame_engine_pool()
         else:
             logger.warning(
-                'region_embed_disabled_model_not_ready',
+                'region_embed_disabled_model_not_installed',
                 model=PE_CROP_MODEL,
                 detail='box vectors will not be written this run',
             )

@@ -5808,7 +5808,7 @@
             "name": "model_name",
             "required": false,
             "schema": {
-              "default": "yolov11_small_trt_end2end",
+              "default": "yolo26_small_trt",
               "description": "Triton model name",
               "title": "Model Name",
               "type": "string"
@@ -5941,7 +5941,7 @@
             "name": "model_name",
             "required": false,
             "schema": {
-              "default": "yolov11_small_trt_end2end",
+              "default": "yolo26_small_trt",
               "description": "Triton model name",
               "title": "Model Name",
               "type": "string"

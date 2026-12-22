@@ -47,7 +47,7 @@ def test_every_v070_setting_has_exactly_one_upgrade_rule() -> None:
     assert {kinds[name] for name in JOB_SETTINGS} == {'drop'}
     assert kinds['OP_E2E_GATE'] == 'not a setting'
     assert kinds['OP_TRITON_PRELOAD'] == 'rename + reset'
-    assert kinds['OP_TRITON_ON_DEMAND'] == 'rename'
+    assert kinds['OP_TRITON_ON_DEMAND'] == 'drop'
 
 
 def test_the_settings_section_of_the_upgrade_ledger_is_current() -> None:

@@ -412,7 +412,7 @@ carry_env() {
     for line in OP_TRITON_PRELOAD "${UP_OLD_ENV[@]%%=*}"; do
         env_has_name "$line" "$old" || fail ".env.pre-0.8.0 has no ${line} line: it is not the old file"
     done
-    for key in OP_TRITON_PRELOAD OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT OP_REGION_DETECTION_PLATE_TEXT; do
+    for key in OP_TRITON_PRELOAD OP_TRITON_ON_DEMAND OP_MODEL_ON_DEMAND OP_INGEST_SECONDARY_DETECTOR_OUTPUT OP_TRT_WORKSPACE_GB OP_REGION_DETECTION_IDENTITY_TEXT OP_REGION_DETECTION_PLATE_TEXT; do
         ! env_has_name "$key" "$env" || fail "the upgraded .env still has ${key}: the upgrade must rename or remove it"
     done
     # A renamed value lives under its new name in the file that held it: .install/managed.env when the installer
@@ -423,7 +423,7 @@ carry_env() {
     in_managed="$(grep -E '^OP_MODEL_PRELOAD=' "$managed" 2> /dev/null | tail -n 1 || true)"
     [[ -n "$in_env" || -n "$in_managed" ]] || fail "OP_TRITON_PRELOAD was not renamed to OP_MODEL_PRELOAD in the upgraded .env or .install/managed.env"
     [[ -z "$in_env" || "$in_env" != "$in_managed" ]] || fail "OP_MODEL_PRELOAD is the same line in .env and .install/managed.env: the computed 0.7.0 value became a person's override"
-    for key in OP_TRITON_PRELOAD OP_TRITON_IMAGE TRITON_GPU_ID SEGMENTER_INSTANCES; do
+    for key in OP_TRITON_PRELOAD OP_TRITON_ON_DEMAND OP_MODEL_ON_DEMAND OP_TRITON_IMAGE TRITON_GPU_ID SEGMENTER_INSTANCES; do
         ! env_has_name "$key" "$managed" || fail "the upgraded .install/managed.env still has ${key}: every container loads it and refuses a retired name"
     done
     # OP_REGION_DETECTION_IDENTITY_TEXT is renamed to OP_REGION_DETECTION_PLATE_TEXT, which then moves into the region

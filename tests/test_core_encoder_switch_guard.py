@@ -69,28 +69,31 @@ def _unloaded() -> list[dict[str, str]]:
     ]
 
 
-async def test_unloaded_engines_pass_when_on_demand_is_on(
+async def test_unloaded_engines_outside_the_start_list_pass(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:  # smoke: unloaded engines pass when on demand is on
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
+) -> None:  # smoke: unloaded engines outside the start list pass
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolo11_small_trt_end2end')
     _index(monkeypatch, _unloaded())
     await core_library._require_engines_ready(core_library.install_encoder())
 
 
-async def test_unloaded_engines_refuse_when_on_demand_is_off(
+async def test_unloaded_engines_of_the_start_list_pass_and_loading_ones_refuse(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv('OP_MODEL_ON_DEMAND', raising=False)
+    """An idled or evicted model of the start list loads on its next use; one the engine is still
+    loading is waited for."""
+    monkeypatch.setenv('OP_MODEL_PRELOAD', ','.join(MOBILECLIP))
     _index(monkeypatch, _unloaded())
+    await core_library._require_engines_ready(core_library.install_encoder())
+
+    _index(monkeypatch, [{'name': n, 'version': '1', 'state': 'LOADING'} for n in MOBILECLIP])
     with pytest.raises(EmbeddingSpaceError):
         await core_library._require_engines_ready(core_library.install_encoder())
 
 
-async def test_missing_and_failed_engines_refuse_even_on_demand(
+async def test_missing_and_failed_engines_refuse_outside_the_start_list_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv('OP_MODEL_ON_DEMAND', 'true')
     monkeypatch.setenv('OP_MODEL_PRELOAD', 'yolo11_small_trt_end2end')
     failed = [{'name': MOBILECLIP[0], 'state': 'UNAVAILABLE', 'reason': 'failed to load'}]
     _index(monkeypatch, failed)

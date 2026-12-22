@@ -40,7 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from src.clients import frame_engine
-from src.clients.model_residency import call_reloading, ensure_loaded, load_unloaded
+from src.clients.model_residency import call_reloading, ensure_loaded
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
@@ -68,6 +68,7 @@ from src.services.curation.raw_preview import (
     is_raw_candidate_file,
 )
 from src.services.engine_faces import FACE_CONFIDENCE, face_result, face_spec
+from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.near_duplicates.candidates import unit_rows
 from src.utils import class_names
@@ -289,10 +290,11 @@ def engine_plan(
 
 
 def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
-    """The Triton models a plan calls, for the on-demand load (``OP_MODEL_ON_DEMAND``)."""
+    """Every model a plan calls, for the load before the call and the reload after an idle unload."""
     names: list[str] = []
     if plan.detector is not None:
         names.append(plan.detector.model)
+    names += [extra.model for extra in plan.more_detectors]
     if plan.embed is not None:
         names.append(plan.embed.model)
     if plan.crop_embed is not None:
@@ -303,6 +305,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.pose.model)
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
+    if plan.expressions is not None:
+        names += [plan.expressions.landmarker, plan.expressions.blendshapes]
     if plan.ocr is not None:
         reader = plan.ocr.line_reader
         names += [reader.model] if reader else [plan.ocr.detector, plan.ocr.recogniser]
@@ -344,7 +348,7 @@ async def _served_input(model_name: str) -> _Served:
     :data:`DETECTOR_SIZE_TTL_S`."""
     served = _kept(model_name)
     if served is None:
-        await ensure_loaded(model_name)
+        await ensure_loaded(model_name, make_room=residency.make_room)
         served = await _read_served(model_name)
     return served
 
@@ -452,7 +456,7 @@ async def process_reloading(
 ) -> frame_engine.EngineAnswer:
     """:func:`frame_engine.process`, with one more try after an idle unload.
 
-    With ``OP_MODEL_ON_DEMAND`` on, a model of the plan that the idle unload took between the
+    A model of the plan that the idle unload took between the
     readiness check and the engine's call makes the call fail (an unavailable engine, or a failed
     branch). The plan's models are then checked, the missing one is loaded, and the call runs once
     more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises.
@@ -463,6 +467,8 @@ async def process_reloading(
         lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
         errors=(frame_engine.EngineCallError,),
         failed=_call_failed,
+        keep=plan_models(plan),
+        make_room=residency.make_room,
     )
 
 
@@ -523,7 +529,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    await load_unloaded(plan_models(plan))
+    await residency.prepare(plan_models(plan))
     plan = await fit_batches(plan)
     try:
         decoded = await decode_input(photo)

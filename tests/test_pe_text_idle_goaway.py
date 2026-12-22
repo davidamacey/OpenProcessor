@@ -31,10 +31,14 @@ class _Result:
 
 
 class _Client:
-    """Fails its first ``failures`` calls with ``error``, then answers."""
+    """Fails its first ``failures`` inferences and its first ``ready_failures`` readiness checks with
+    ``error``, then answers."""
 
-    def __init__(self, failures: int, error: Exception = GOAWAY) -> None:
+    def __init__(
+        self, failures: int, error: Exception = GOAWAY, *, ready_failures: int = 0
+    ) -> None:
         self.failures = failures
+        self.ready_failures = ready_failures
         self.error = error
         self.infers = 0
         self.readiness = 0
@@ -45,9 +49,9 @@ class _Client:
             raise self.error
         return _Result()
 
-    def is_model_ready(self, _name: str) -> bool:
+    def is_model_ready(self, _name: str, client_timeout: float | None = None) -> bool:
         self.readiness += 1
-        if self.readiness <= self.failures:
+        if self.readiness <= self.ready_failures:
             raise self.error
         return True
 
@@ -83,12 +87,12 @@ def _encoder(client: _Client) -> PEEncoder:
 
 
 def test_a_goaway_on_the_readiness_check_does_not_make_the_text_model_not_ready() -> None:
-    client = _Client(failures=1)
+    client = _Client(0, ready_failures=1)
     assert _encoder(client)._triton_backend().model_name
     assert client.readiness == 2
 
 
 def test_a_readiness_check_that_fails_twice_is_not_ready() -> None:
-    client = _Client(failures=2)
+    client = _Client(0, ready_failures=2)
     with pytest.raises(PETextModelNotReadyError):
         _encoder(client)._triton_backend()

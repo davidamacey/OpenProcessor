@@ -13,6 +13,7 @@ from functools import cache
 
 import numpy as np
 
+from src.clients.engine_control import SyncEngineControl
 from src.clients.model_client_manager import ModelClientManager
 from src.clients.pe_encoder import _l2_normalize
 from src.config.frame_engine import frame_engine_url
@@ -43,13 +44,17 @@ class ClipTextEncoder:
         return self._text_model
 
     def ensure_text_ready(self) -> bool:
-        """Whether Triton reports the text model ready (reports, never raises)."""
+        """Whether the text model serves or can be loaded (reports, never raises; loads nothing)."""
         if self._ready:
             return True
         try:
             client = ModelClientManager.get_sync_client(frame_engine_url())
             self._ready = bool(
-                retry_sync(client.is_model_ready, self._text_model, max_retries=_READY_RETRIES)
+                retry_sync(
+                    SyncEngineControl(client).can_serve,
+                    self._text_model,
+                    max_retries=_READY_RETRIES,
+                )
             )
         except _PROBE_ERRORS as exc:
             logger.info('clip_text_model_not_ready', error=str(exc))

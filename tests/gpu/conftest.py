@@ -6,7 +6,7 @@ the engine is asked for anything, so a missing one is reported by name even when
 
 A module names the models it calls in ``ENGINE_MODELS``. The engine preloads what an install of its card preloads
 (``scripts/test/lib/card_residency.sh``; on a 12 GB card the ``small`` footprint's short list), so the module loads
-the others first, as a client of an ``OP_MODEL_ON_DEMAND`` install does (``src/clients/model_residency.py``). At its
+the others first, as a client does (``src/clients/model_residency.py``). At its
 end every model that became READY while it ran is unloaded again, whoever loaded it: the module, or the stack's API
 loading on demand for a route the module called (``/analyze`` loads the OCR pair). So each module, and the tier after
 ``py-gpu`` on the same stack, has the card the footprint leaves it (the idle unload of a home install, which comes only

@@ -6,9 +6,9 @@ the one reason and the sentence the screen shows (deployment profiles plan, sect
 serving inventory (``serving_reports``, which holds what each Triton server reports) and the card
 (``gpu_devices``).
 
-A model counts as built when a server reports it ``ready``, ``loading`` or ``unloading``, or, when
-Triton loads models on demand (``OP_MODEL_ON_DEMAND``), when it reports ``unavailable``: an idle
-unload leaves exactly that state, and the readiness rule of plan section 6.6 reads it the same way.
+A model counts as built when a server reports it ``ready``, ``loading``, ``unloading`` or
+``unavailable``: an unloaded model loads again on its first call, and the inventory records no row for a
+model with no version on disk, so a row is a built model (the readiness rule of plan section 6.6).
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.config import get_settings
-from src.config.env import env_bool, env_optional_str
+from src.config.env import env_optional_str
 from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.footprint import footprint, value
 from src.config.installed_tiers import TIER_ORDER, installed_tiers
@@ -41,8 +41,7 @@ if TYPE_CHECKING:
 
 # Every catalog row of the local VLM needs 15 GB or more (plan section 6.5).
 LOCAL_VLM_MIN_MEMORY_MIB: Final = 15 * 1024
-_BUILT_STATES: Final = frozenset({'ready', 'loading', 'unloading'})
-_ON_DEMAND_BUILT_STATE: Final = 'unavailable'
+_BUILT_STATES: Final = frozenset({'ready', 'loading', 'unloading', 'unavailable'})
 
 
 @dataclass(frozen=True)
@@ -340,20 +339,15 @@ def features(facts: Facts) -> list[CapabilityFeature]:
     return [rule(facts) for rule in _RULES]
 
 
-def built_models(states: set[tuple[str, str]], *, on_demand: bool) -> frozenset[str]:
-    """The models a server serves, or (on demand) can load again after an idle unload."""
-    built = _BUILT_STATES | ({_ON_DEMAND_BUILT_STATE} if on_demand else set())
-    return frozenset(model for model, state in states if state in built)
+def built_models(states: set[tuple[str, str]]) -> frozenset[str]:
+    """The models a server serves or can load: every one it reports in a built state."""
+    return frozenset(model for model, state in states if state in _BUILT_STATES)
 
 
 def _triton_position() -> int:
     raw = env_optional_str('FRAME_ENGINE_GPU_ID')
     first = (raw or '0').split(',')[0].strip()
     return int(first) if first.isdigit() else 0
-
-
-def _on_demand(name: str) -> bool:
-    return env_bool('OP_MODEL_ON_DEMAND', value(name, 'OP_MODEL_ON_DEMAND') == 'true')
 
 
 async def plate_text_status() -> PlateTextStatus:
@@ -363,7 +357,7 @@ async def plate_text_status() -> PlateTextStatus:
         deployment_tx(session, 'plate reading status: the serving inventory'),
     ):
         states = await session.run_sync(serving_reports.model_states)
-    return plate_text_status_of(built_models(states, on_demand=_on_demand(footprint())))
+    return plate_text_status_of(built_models(states))
 
 
 async def _read_facts() -> Facts:
@@ -388,7 +382,7 @@ async def _read_facts() -> Facts:
             compute_capability=card.compute_capability,
             budget_mib=int(value(name, 'MIN_FREE_VRAM_MIB')),
         ),
-        built_models=built_models(states, on_demand=_on_demand(name)),
+        built_models=built_models(states),
         endpoint_configured=await _endpoint_configured(),
         faces_enabled=faces_enabled(),
         video_analyse=VideoEngineSettings.from_env().analyse == 'on',
