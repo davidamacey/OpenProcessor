@@ -965,6 +965,7 @@ __op_define() {
     # backups/<UTC timestamp>/ and prints that directory
     backup_install() {
         local ts dest part rel
+        local -a files=()
         # stdout of this function is the backup directory; the dump logs to stderr
         dump_database_before_upgrade >&2 || return 1
         ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -976,11 +977,12 @@ __op_define() {
         rm -rf "$part"
         mkdir -p "$part" "${OP_DIR}/backups"
         chmod 700 "${OP_DIR}/backups" "$part"
-        while IFS= read -r rel; do
-            mkdir -p "${part}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${part}/${rel}" || {
-                rm -rf "$part"; return 1
-            }
-        done < <(manifest_installed_files "$OP_DIR")
+        # one cp for the whole list (a process or two per file was 2 s of an upgrade)
+        mapfile -t files < <(manifest_installed_files "$OP_DIR")
+        if ((${#files[@]})) && ! (cd "$OP_DIR" && cp -p --parents -- "${files[@]}" "$part"); then
+            rm -rf "$part"
+            return 1
+        fi
         for rel in .env .install/state.json .install/managed.env .install/groups.tsv; do
             if [[ -f "${OP_DIR}/${rel}" ]]; then
                 mkdir -p "${part}/$(dirname "$rel")" && cp -p "${OP_DIR}/${rel}" "${part}/${rel}" || {
@@ -1906,16 +1908,22 @@ __op_define() {
     }
 
     # _env_last_value KEY FILE... -> the value of the last line "KEY=..." over the files, in order (exact key, the
-    # text after the first "="), rc 1 when no line has it. The files are read into one string and cut by pattern
-    # expansion, so a lookup starts no process (it replaced one awk per read). A newline in front of each file keeps
-    # the first line of a file from joining the last of the one before.
+    # text after the first "="), rc 1 when no line has it. A lookup starts no process (it replaced one awk per read)
+    # and reads the lines from the end; a pattern cut over the whole text (${all##*KEY=}) took bash 20 ms a lookup.
     _env_last_value() {
-        local key="$1" all="" f
+        local key="$1" f i
+        local -a env_lines=() env_part=()
         shift
-        for f in "$@"; do all+=$'\n'"$(< "$f")"; done
-        [[ "$all" == *$'\n'"${key}="* ]] || return 1
-        all="${all##*$'\n'"${key}="}"
-        printf '%s\n' "${all%%$'\n'*}"
+        for f in "$@"; do
+            mapfile -t env_part < "$f"
+            env_lines+=("${env_part[@]}")
+        done
+        for ((i = ${#env_lines[@]} - 1; i >= 0; i--)); do
+            [[ "${env_lines[i]}" == "${key}="* ]] || continue
+            printf '%s\n' "${env_lines[i]#*=}"
+            return 0
+        done
+        return 1
     }
 
     # _read_env_file FILE KEY -> last value of KEY in that one file (exact key match, no regex)
