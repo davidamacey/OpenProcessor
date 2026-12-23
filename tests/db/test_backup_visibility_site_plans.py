@@ -15,9 +15,22 @@ from types import SimpleNamespace
 
 import pytest
 from _plan_seed import analyse
-from _site_plan import LIBRARY_SEED, assert_plan, library, plan_of_call, some
+from _site_plan import (
+    LIBRARY_SEED,
+    app_engine,
+    assert_plan,
+    captured_sync,
+    capturing,
+    check,
+    check_captured,
+    library,
+    plan_of_call,
+    some,
+    undone_sync_session,
+)
 
 from src.db.repos import (
+    backup_rules,
     backup_settings,
     backup_shares,
     backup_visibility as repo,
@@ -33,7 +46,7 @@ from src.domain.tallies import timeline_deltas, timeline_key
 pytestmark = pytest.mark.db
 
 PG_SEED = LIBRARY_SEED
-__all__ = ['PG_SEED', 'library']
+__all__ = ['PG_SEED', 'app_engine', 'library']
 ID = uuid.uuid4()
 KEY = 7
 NOW = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
@@ -42,7 +55,7 @@ NOW = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
 @pytest.fixture(scope='module')
 def decided(library):
     """The library with what its rules left behind, which the seed has none of: a decision on two photos in
-    five, one in ten of them a release, and 200 running jobs, half of them asked to pause."""
+    five, one in ten of them a release, and 200 running jobs, half of them asked to pause. One item in 200 is of the class ``kayak``."""
     conn, project = library
     conn.execute(
         'INSERT INTO photo_exclusions (photo_key, project_id, rule_key, decision) '
@@ -55,8 +68,44 @@ def decided(library):
         'CASE WHEN g %% 2 = 0 THEN now() END FROM generate_series(1, 200) g',
         (project,),
     )
-    analyse(conn, 'photo_exclusions', 'jobs')
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 1000) ON CONFLICT DO NOTHING',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "VALUES (%s, 999, 'kayak', 'kayak')",
+        (project,),
+    )
+    conn.execute(
+        'UPDATE item_state SET class_id = 999 WHERE project_id = %s AND item_key %% 200 = 0',
+        (project,),
+    )
+    analyse(conn, 'photo_exclusions', 'jobs', 'item_state', 'project_classes')
     return conn, project
+
+
+@pytest.fixture(scope='module')
+def shared_album(library):
+    """One shared album of 20,000 photos beside a small one."""
+    conn, project = library
+    for photos in (30, 20_000):
+        album = conn.execute(
+            "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') RETURNING entity_key",
+            (project,),
+        ).fetchone()[0]
+        conn.execute(
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+            "SELECT %s, project_id, 'photo', photo_key, 'human' FROM photos WHERE project_id = %s "
+            'ORDER BY photo_key LIMIT %s',
+            (album, project, photos),
+        )
+        conn.execute(
+            'INSERT INTO album_shares (project_id, album_entity_key, details) VALUES (%s, %s, %s)',
+            (project, album, 'keep'),
+        )
+    analyse(conn, 'entities', 'membership_state', 'album_shares')
+    return conn
 
 
 def _call(function, *args):
@@ -98,6 +147,7 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
     ('call', 'uses', 'never', 'small'),
     [
         (_paged(repo.photo_pages), ('pk_photo_state',), ('photo_state', 'photos'), False),
+        (_paged(repo.erased_photo_pages, ID, KEY), ('pk_phone_sync_marks',), (), True),
         (_call(repo.set_state, [_STATE]), ('pk_photo_state',), ('photo_state',), False),
         (_call(gallery_state.recount_persons_of_photos_sync, [KEY]), (), ('faces',), False),
         (
@@ -126,19 +176,6 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
             ('exclusion_candidates', 'photos'),
             True,
         ),
-        (
-            _paged(repo.shared_member_pages),
-            # the weight index leads with the same entity_key: the photos of the shared albums only
-            ('pk_membership_state|ix_membership_state_weight',),
-            ('membership_state', 'photos'),
-            True,
-        ),
-        (
-            _call(repo.members_held, [ID], [ID], [ID, uuid.uuid4()]),
-            ('uq_entities_entity_id',),
-            ('membership_state', 'photos'),
-            False,
-        ),
         (_call(repo.entity_keys, [ID], [ID]), ('uq_entities_entity_id',), ('entities',), False),
         (_call(repo.put_rules, [_RULE]), ('uq_exclusion_rules_rule_id',), (), False),
         (_call(repo.put_policies, [_POLICY]), ('pk_privacy_policies',), (), False),
@@ -152,6 +189,7 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
     ],
     ids=[
         'photo pages',
+        'erased photos',
         'set state',
         'recount persons',
         'album photos',
@@ -160,8 +198,6 @@ _LOCATION = {'project_id': ID, 'location_policy': 'drop', 'updated_by': 'restore
         'decisions of',
         'put decisions',
         'candidate pages',
-        'shared members',
-        'members held',
         'entity keys',
         'put rules',
         'put policies',
@@ -217,6 +253,80 @@ def test_a_restore_statement_that_names_rows_reads_them_by_their_key(
 
 
 @pytest.mark.parametrize(
+    ('kind', 'subject', 'index'),
+    [
+        ('class', {'class_name': 'kayak'}, 'ix_item_state_class_updated'),
+        ('text', {'text': 'passport'}, 'ix_photo_search_doc'),
+        ('date_range', {'from': '2019-06-01', 'to': '2019-06-01'}, 'ix_photo_state_taken'),
+        ('annual_date', {'month': 6, 'day': 1}, 'ix_photo_state_taken'),
+        ('place', {'country_code': 'FR'}, 'ix_photo_places_filter'),
+    ],
+)
+def test_what_a_rule_covers_is_read_through_its_own_index(
+    decided, app_engine, kind, subject, index
+) -> None:
+    """The photos the current library keeps out, then those of a page the copy's rule leaves alone."""
+    conn, project = decided
+    rule = {'rule_key': KEY, 'subject_kind': kind, 'level': 'block', 'subject': subject}
+    rule['entity_id'] = None
+    photos = some(conn, project, 'photo_key', 'photos')
+
+    def read(session):
+        scope = backup_rules.bind_library(session, project, ['kayak'])
+        capture.step('covered', (index,))
+        list(backup_rules.covered_photo_pages(session, scope, rule))
+        capture.step('left alone', ('pk_photo_state',))
+        backup_rules.not_covered(session, scope, rule, photos)
+
+    with capturing(app_engine) as capture, undone_sync_session(app_engine, project) as session:
+        read(session)
+    check_captured(
+        conn,
+        capture,
+        project=project,
+        large={'photos', 'photo_state', 'item_state', 'photo_places'},
+    )
+
+
+def test_the_pages_of_a_shared_album_each_read_their_own_members(shared_album, app_engine) -> None:
+    """The read of a page does not grow with the album: neither the page itself, wherever it starts, nor the
+    question which of its photos the other database's album holds."""
+    conn, page_size = shared_album, backup_shares.PAGE
+    pages = captured_sync(app_engine, _paged(repo.shared_member_pages))
+    of_members = [s for s in pages if 'FROM membership_state' in s.text]
+    assert len(of_members) > 20
+    for statement in (*of_members[:3], *of_members[-3:]):
+        check(
+            conn,
+            [statement],
+            None,
+            indexes=('pk_membership_state',),
+            bounded={'membership_state': 2 * page_size},
+        )
+
+    with undone_sync_session(app_engine, None) as session:
+        page = list(repo.shared_member_pages(session))[1]
+    assert len(page) == page_size
+    held = captured_sync(
+        app_engine,
+        _call(
+            repo.members_held,
+            {r['project_id'] for r in page},
+            {r['album_id'] for r in page},
+            {r['image_id'] for r in page},
+        ),
+    )
+    check(
+        conn,
+        held,
+        None,
+        indexes=('uq_photos_image_id', 'uq_entities_entity_id', 'pk_membership_state'),
+        never_scanned=('membership_state', 'photos', 'entities'),
+        bounded={'membership_state': 2 * page_size},
+    )
+
+
+@pytest.mark.parametrize(
     ('nth', 'uses', 'never'),
     [(0, 'pk_membership_state', 'membership_state'), (1, 'pk_entity_state', 'entity_state')],
     ids=['the membership', 'the album count'],
@@ -231,6 +341,7 @@ def test_taking_a_photo_out_of_a_shared_album_reads_the_keys(library, nth, uses,
     'call',
     [
         _call(repo.project_ids),
+        _call(repo.last_photo_key),
         _call(repo.policy_rows),
         _call(repo.location_rows),
         _call(repo.rule_rows),
@@ -243,6 +354,7 @@ def test_taking_a_photo_out_of_a_shared_album_reads_the_keys(library, nth, uses,
     ],
     ids=[
         'projects',
+        'last photo key',
         'policies',
         'locations',
         'rules',

@@ -254,6 +254,34 @@ def test_a_caught_up_device_is_not_reset_by_a_later_prune_and_a_stale_one_is(pg:
     assert (reset.type, reset.data.reason) == ('sync.reset.v1', 'pruned')
 
 
+def test_no_mark_of_an_erased_photo_goes_while_a_restore_can_be_undone(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helpers = _helpers()
+    project = helpers._library(pg)
+    gone, _kept = helpers._photos(project, 2)
+    sql(pg, 'DELETE FROM photos WHERE photo_key = %s', gone)
+    kept_library = [True]
+
+    async def kept() -> bool:
+        return kept_library[0]
+
+    monkeypatch.setattr(prune, 'restore_can_be_undone', kept)
+
+    def marks() -> Any:
+        return sql(
+            pg,
+            'SELECT count(*) FROM phone_sync_marks WHERE project_id = %s AND deleted',
+            project,
+        )
+
+    _run(prune.tick())
+    assert marks() == [(1,)]
+    kept_library[0] = False
+    _run(prune.tick())
+    assert marks() == [(0,)]
+
+
 def _raise_floor(pg: Any, project: uuid.UUID) -> None:
     """The library's floor at the settled horizon of now, as a prune that deleted something leaves it: above
     every transaction that wrote a mark before."""

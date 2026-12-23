@@ -94,13 +94,12 @@ keep-out rules, the releases you undid and the location and privacy settings kee
 key the current library does not hold must sign in again. A restore onto a new install brings the backup's
 accounts and sharing with it.
 
-One limit: a keep-out rule about a class, a text, a date or a place reads the restored photos. A photo that such
-a rule covered only through something added after the restore point (a label, a text line, a corrected date) can
-show in a share again. Check your shares after a restore.
+A keep-out rule about a class, a text, a date or a place keeps out what it kept out just before the restore, also
+where the restored photo lacks the label, the text line or the date it went by: such a photo is marked as covered
+by the rule, and you can release it on the rule's page.
 
-One limit of the undo: a photo that was added after the restore point, added again inside the restored library
-and then deleted there for good comes back with the undo, because nothing records the deletion of an upload.
-Delete it again afterwards.
+The undo also keeps back a photo that was added again inside the restored library and then deleted there for good:
+it comes back in the trash, hidden.
 
 A restore point taken before the upgrade to 0.8.0 holds none of the settings the upgrade moved from
 `.env` into the app. Restoring it keeps the values the upgrade imported: server settings (sign-in,

@@ -25,7 +25,7 @@ from src.clients.storage.s3 import s3_store
 from src.config.storage import scratch_root, store_is_bucket, store_s3_settings
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import backup_runs as runs_repo, backup_targets as repo
-from src.db.session import deployment_tx
+from src.db.session import async_session_factory, deployment_tx
 from src.domain import backup_words as words
 from src.domain.library_day import zone_names
 from src.domain.list_totals import TOTAL_CAP
@@ -323,6 +323,13 @@ def _target_id(raw: str) -> uuid.UUID:
     if parsed is None:
         raise rejection(404, 'not_found', f'There is no backup place {raw}.')
     return parsed
+
+
+async def restore_can_be_undone() -> bool:
+    """Whether the library from before the newest restore is still kept."""
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        newest = await runs_repo.newest_restore_step(session)
+    return newest is not None and newest.kind == 'restore'
 
 
 async def overview(

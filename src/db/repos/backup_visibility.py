@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from sqlalchemy import BigInteger, and_, bindparam, delete, exists, insert, select, text, update
+from sqlalchemy import BigInteger, and_, bindparam, delete, insert, select, text, update
 from sqlalchemy.dialects.postgresql import ARRAY, insert as pg_insert
 
 from src.db.models.claims import Claim
@@ -23,6 +23,7 @@ from src.db.models.library_advanced import (
     PhotoExclusion,
     PrivacyPolicy,
 )
+from src.db.models.phone import MARK_PHOTO, PhoneSyncMark
 from src.db.models.photos import Photo
 from src.db.models.sharing import AlbumShare
 from src.db.repos.backup_shares import keyset_pages
@@ -51,6 +52,7 @@ _MEMBERS: Final = cast('Table', MembershipState.__table__)
 _ALBUMS: Final = cast('Table', AlbumShare.__table__)
 _FACES: Final = cast('Table', Face.__table__)
 _FACE_STATE: Final = cast('Table', FaceState.__table__)
+_MARKS: Final = cast('Table', PhoneSyncMark.__table__)
 
 CARRIED: Final = (
     'hidden',
@@ -120,6 +122,31 @@ def photos_named(
         _PHOTOS.c.project_id.in_(list(projects)), _PHOTOS.c.image_id.in_(list(image_ids))
     )
     return _rows(session, statement)
+
+
+def last_photo_key(session: Session) -> int:
+    """The highest photo key the database has given out: every photo added from now on has a higher one."""
+    found = session.execute(
+        text(
+            "SELECT pg_sequence_last_value(pg_get_serial_sequence('photos', 'photo_key')::regclass)"
+        )
+    )
+    return found.scalar() or 0
+
+
+def erased_photo_pages(
+    session: Session, project: uuid.UUID, above: int
+) -> Iterator[list[dict[str, Any]]]:
+    """The photos with a key above ``above`` that the library held and holds no more: the mark their delete left
+    for the phones (``pk_phone_sync_marks``). ``op.periodic.phone_sync_prune`` keeps these marks for as long as a
+    restore can be undone."""
+    statement = select(_MARKS.c.key1, _MARKS.c.wire1).where(
+        _MARKS.c.project_id == project,
+        _MARKS.c.kind == MARK_PHOTO,
+        _MARKS.c.key1 > above,
+        _MARKS.c.deleted,
+    )
+    return keyset_pages(session, statement, _MARKS.c.key1)
 
 
 def set_state(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
@@ -363,8 +390,15 @@ def add_candidates(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:
 # --- the photos of a shared album ---------------------------------------------------------------------------
 
 
+def _shared_albums(session: Session) -> list[int]:
+    statement = select(_ALBUMS.c.album_entity_key).distinct().order_by(_ALBUMS.c.album_entity_key)
+    return list(session.execute(statement).scalars())
+
+
 def shared_member_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
-    """The photos of every album that has a share."""
+    """The photos of every album that has a share, album by album: a page of one album starts at its own place in
+    the members' primary key ``(entity_key, subject_kind, subject_key)``. Paging over all the albums at once by
+    ``(entity_key, subject_key)`` would read the album again from its start for every page."""
     statement = select(
         _MEMBERS.c.entity_key,
         _MEMBERS.c.subject_key,
@@ -377,11 +411,11 @@ def shared_member_pages(session: Session) -> Iterator[list[dict[str, Any]]]:
             _PHOTOS, _PHOTOS.c.photo_key == _MEMBERS.c.subject_key
         )
     )
-    statement = statement.where(
-        _MEMBERS.c.subject_kind == 'photo',
-        exists().where(_ALBUMS.c.album_entity_key == _MEMBERS.c.entity_key),
-    )
-    return keyset_pages(session, statement, _MEMBERS.c.entity_key, _MEMBERS.c.subject_key)
+    for album in _shared_albums(session):
+        of_album = statement.where(
+            _MEMBERS.c.entity_key == album, _MEMBERS.c.subject_kind == 'photo'
+        )
+        yield from keyset_pages(session, of_album, _MEMBERS.c.subject_key)
 
 
 def members_held(
@@ -390,22 +424,41 @@ def members_held(
     album_ids: Collection[uuid.UUID],
     image_ids: Collection[uuid.UUID],
 ) -> set[tuple[uuid.UUID, uuid.UUID]]:
-    """Which of these photos are in which of these albums, as ``(album id, image id)``."""
+    """Which of these photos are in which of these albums, as ``(album id, image id)``. The albums and the photos
+    are named first, so the members are read by their whole primary key and never as whole albums."""
     if not album_ids or not image_ids:
         return set()
-    statement = select(_ENTITIES.c.entity_id, _PHOTOS.c.image_id).select_from(
-        _ENTITIES.join(_MEMBERS, _MEMBERS.c.entity_key == _ENTITIES.c.entity_key).join(
-            _PHOTOS, _PHOTOS.c.photo_key == _MEMBERS.c.subject_key
-        )
+    named = select(_PHOTOS.c.photo_key, _PHOTOS.c.image_id).where(
+        _PHOTOS.c.project_id.in_(list(projects)), _PHOTOS.c.image_id.in_(list(image_ids))
     )
-    statement = statement.where(
-        _ENTITIES.c.project_id.in_(list(projects)),
-        _ENTITIES.c.entity_id.in_(list(album_ids)),
-        _MEMBERS.c.subject_kind == 'photo',
-        _PHOTOS.c.project_id.in_(list(projects)),
-        _PHOTOS.c.image_id.in_(list(image_ids)),
-    )
-    return {(r.entity_id, r.image_id) for r in session.execute(statement)}
+    photos = {r.photo_key: r.image_id for r in session.execute(named)}
+    albums = {key: album for (_p, album), key in entity_keys(session, projects, album_ids).items()}
+    return {
+        (albums[album], photos[photo])
+        for album, photo in _memberships(session, list(albums), list(photos))
+    }
+
+
+_MEMBERSHIPS: Final = text(
+    """SELECT a.k AS album, p.k AS photo
+FROM unnest(:albums) AS a(k) CROSS JOIN unnest(:photos) AS p(k)
+CROSS JOIN LATERAL (SELECT 1 AS held FROM membership_state m
+                    WHERE m.entity_key = a.k AND m.subject_kind = 'photo' AND m.subject_key = p.k LIMIT 1) x"""
+).bindparams(
+    bindparam('albums', type_=ARRAY(BigInteger())), bindparam('photos', type_=ARRAY(BigInteger()))
+)
+"""One probe of ``pk_membership_state`` a photo: the LIMIT keeps it one (PostgreSQL 18, 7.2.1.5 "LATERAL
+Subqueries"). As a plain join the planner reads a large album whole through ``ix_membership_state_weight``."""
+
+
+def _memberships(
+    session: Session, albums: Sequence[int], photos: Sequence[int]
+) -> list[tuple[int, int]]:
+    """The ``(album key, photo key)`` pairs that are members."""
+    if not albums or not photos:
+        return []
+    found = session.execute(_MEMBERSHIPS, {'albums': albums, 'photos': photos})
+    return [(r.album, r.photo) for r in found]
 
 
 def remove_members(session: Session, rows: Sequence[Mapping[str, Any]]) -> None:

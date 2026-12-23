@@ -696,6 +696,15 @@ def hidden_photos_sql(candidates: str, where: Sequence[str]) -> str:
     return f'SELECT xh.photo_key {_hidden_rows(candidates, where, "1 AS one")}'  # nosec B608  constant fragments
 
 
+def covered_photos_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) -> str:
+    """The keys of the photos ``rules`` cover, a person's decisions included, each once."""
+    project = _project_of(scope, b)
+    covered = ExclusionSql(scope, b).excluded(rules)
+    return hidden_photos_sql(
+        _union(_covering_reads(rules, scope, project, b)), (f's.project_id = {project}', covered)
+    )
+
+
 def left_out_fingerprint_sql(left_out: str) -> str:
     """How many photos the ``left_out`` statement names and the largest of their keys (0 for none):
     what a stored result computed under a view compares to see that what the rules hide moved."""

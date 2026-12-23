@@ -123,6 +123,11 @@ class Library:
         self.recounted: set[int] = set()
         self.places_forgotten: set[int] = set()
         self.projects = {PROJECT, OTHER}
+        self.erased: dict[int, uuid.UUID] = {}
+        """The mark each erased photo left, by its key."""
+        self.last_key = 8
+        self.covered: dict[uuid.UUID, set[uuid.UUID]] = {}
+        self.bound = False
 
     def photo(self, image: uuid.UUID, key: int, **flags: Any) -> None:
         self.photos[image] = {
@@ -174,6 +179,15 @@ class Repo:
     @staticmethod
     def photos_named(db: Library, _projects: Any, images: Any) -> list[Any]:
         return [dict(p) for i, p in db.photos.items() if i in set(images)]
+
+    @staticmethod
+    def last_photo_key(db: Library) -> int:
+        return db.last_key
+
+    @staticmethod
+    def erased_photo_pages(db: Library, project: uuid.UUID, above: int) -> list[Any]:
+        found = {k: i for k, i in db.erased.items() if project == PROJECT and k > above}
+        return [[{'key1': k, 'wire1': i} for k, i in found.items()]]
 
     @staticmethod
     def set_state(db: Library, rows: Any) -> None:
@@ -337,6 +351,35 @@ class Repo:
         db.members -= {(albums[r['b_entity']], db.image_of(r['b_photo'])) for r in rows}
 
 
+class Rules:
+    """``src.db.repos.backup_rules``: ``Library.covered`` holds the images each rule finds in the photos' own data."""
+
+    @staticmethod
+    def bind_library(db: Library, _project: uuid.UUID, _classes: Any = ()) -> None:
+        db.bound = True
+
+    @staticmethod
+    def _covers(db: Library, rule: Any) -> set[uuid.UUID]:
+        assert db.bound
+        decided = {
+            d: {
+                db.image_of(p)
+                for (p, r), v in db.decisions.items()
+                if r == rule['rule_key'] and v == d
+            }
+            for d in ('forced', 'released')
+        }
+        return (db.covered.get(rule['rule_id'], set()) - decided['released']) | decided['forced']
+
+    @staticmethod
+    def covered_photo_pages(db: Library, _scope: Any, rule: Any) -> list[Any]:
+        return [[dict(db.photos[i]) for i in sorted(Rules._covers(db, rule))]]
+
+    @staticmethod
+    def not_covered(db: Library, _scope: Any, rule: Any, keys: Any) -> set[int]:
+        return {k for k in keys if db.image_of(k) not in Rules._covers(db, rule)}
+
+
 def _pair() -> tuple[Library, Library]:
     """What the library holds now, and the copy of another day. Person keys differ on the two sides."""
     live, copy = Library(), Library()
@@ -375,6 +418,7 @@ def _carry(monkeypatch: pytest.MonkeyPatch, source: Any, onto: Any, since: Any =
     # the repository, and the two modules that keep the counts
     for name in ('repo', 'photo_state', 'gallery_state'):
         monkeypatch.setattr(visibility, name, Repo)
+    monkeypatch.setattr(visibility, 'rules_repo', Rules)
     return visibility.carry_visibility(source, onto, {5: 2}, since)
 
 
@@ -458,6 +502,28 @@ def test_the_undo_keeps_what_was_added_after_the_dump_and_keeps_back_what_was_er
     assert not live.photos[added]['hidden']
     assert live.photos[D]['trashed_at'] is not None
     assert live.photos[D]['hidden']
+    assert carried.kept_in_trash == 1
+
+
+def test_the_undo_keeps_back_a_photo_added_again_and_erased_in_the_restored_library(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both photos came after the dump, so the copy lacks them. One was put into the restored library again and
+    erased there; the other it erased before the dump, which says nothing of the copy the kept library has."""
+    live, copy = _pair()
+    again, before = uuid.UUID(int=16), uuid.UUID(int=17)
+    live.photo(again, 9)
+    live.photo(before, 10)
+    copy.erased = {7: before}
+
+    record = _carry(monkeypatch, live, copy).record
+    copy.erased[copy.last_key + 1] = again
+    carried = _carry(monkeypatch, copy, live, record)
+
+    assert record[visibility.LAST_PHOTO] == [8]
+    assert live.photos[again]['trashed_at'] is not None
+    assert live.photos[again]['hidden']
+    assert live.photos[before]['trashed_at'] is None
     assert carried.kept_in_trash == 1
 
 
@@ -585,6 +651,26 @@ def test_the_restored_copy_keeps_out_what_the_rules_keep_out_now(
         (2, keys[ALBUM_RULE]): 'released',
     }
     assert {c['kind'] for c in copy.claims} >= {'exclusion_forced', 'exclusion_released'}
+
+
+def test_a_photo_a_rule_finds_now_is_forced_where_the_copy_would_not_find_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    live, copy = _pair()
+    live.rules[DATE_RULE]['enabled'] = True
+    live.covered = {DATE_RULE: {A, C, D}, PERSON_RULE: {E}}
+    live.decisions[4, 4] = 'released'  # a person let D through
+    copy.covered = {DATE_RULE: {C}}
+
+    _carry(monkeypatch, live, copy)
+
+    key = copy.rules[DATE_RULE]['rule_key']
+    assert {p: d for (p, r), d in copy.decisions.items() if r == key} == {
+        1: 'forced',
+        4: 'released',
+    }
+    said = [(c['photo_key'], c['payload']) for c in copy.claims if c['kind'] == 'exclusion_forced']
+    assert (1, {'rule_id': str(DATE_RULE)}) in said
 
 
 def test_a_photo_taken_out_of_a_shared_album_stays_out_and_the_undo_keeps_the_later_adds(
