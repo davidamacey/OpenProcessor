@@ -271,6 +271,7 @@ def _label_ops_world(
     routes[('PUT', f'{P}/crops/batch_label')] = (200, batch)
     routes[('GET', f'{P}/label_ops')] = (200, listing)
     routes[('POST', f'{P}/label_ops/op1/undo')] = (200, undo)
+    routes[('GET', f'{P}/vlm/endpoints/active')] = (200, {'active': {'name': 'env'}})
     routes[('POST', f'{P}/vlm/label_batch')] = (202, {'job_id': 'lb1', 'status': 'queued'})
     routes[('GET', f'{P}/jobs/lb1')] = (200, {'job_id': 'lb1', 'status': 'completed', 'result': {}})
     routes[('GET', f'{P}/jobs/jb')] = (200, batch_job)
@@ -314,6 +315,42 @@ def test_label_ops_fails_when_the_vlm_job_fails(fake, tmp_path):
     _proc, data = run(fake(routes), tmp_path, '--only', 'label_ops', '--label-ops-crops', '4')
     assert by_name(data)['label_ops']['status'] == 'fail'
     assert 'job lb1 failed' in json.dumps(by_name(data)['label_ops']['evidence'])
+
+
+def _without_a_vlm(refusal='vlm_not_configured'):
+    routes, world = _label_ops_world()
+    routes[('GET', f'{P}/vlm/endpoints/active')] = (200, {'active': {'name': None}})
+    routes[('POST', f'{P}/vlm/label_batch')] = (409, {'detail': {'error': refusal}})
+    return routes, world
+
+
+_LABEL_OPS = ('--skip', 'vlm_label', '--label-ops-crops', '4')
+
+
+def test_label_ops_undoes_a_persons_labels_on_an_install_without_a_vlm(fake, tmp_path):
+    # the 12 GB install: no catalog VLM fits, the run skips vlm_label
+    routes, world = _without_a_vlm()
+    f = fake(routes)
+    _proc, data = run(f, tmp_path, *_LABEL_OPS)
+    ph = by_name(data)['label_ops']
+    assert ph['status'] == 'pass', ph
+    assert '409 vlm_not_configured' in json.dumps(ph['evidence'])
+    assert world['undone'] is True
+    assert world['items']['c0']['class_id'] == 0
+
+
+def test_label_ops_without_a_vlm_wants_the_named_refusal(fake, tmp_path):
+    routes, _world = _without_a_vlm(refusal='job_busy')
+    _proc, data = run(fake(routes), tmp_path, *_LABEL_OPS)
+    ph = by_name(data)['label_ops']
+    assert ph['status'] == 'fail'
+    assert 'not vlm_not_configured' in ph['message']
+
+
+def test_label_ops_fails_when_the_run_labels_with_a_vlm_and_none_is_active(fake, tmp_path):
+    routes, _world = _without_a_vlm()
+    _proc, data = run(fake(routes), tmp_path, '--only', 'vlm_label,label_ops')
+    assert by_name(data)['label_ops']['status'] == 'fail'
 
 
 def test_label_ops_fails_when_dry_run_writes(fake, tmp_path):

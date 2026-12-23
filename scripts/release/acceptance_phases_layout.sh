@@ -125,9 +125,20 @@ kill_member() {
     RESTART_S=$(($(date +%s) - t0))
 }
 
+# member_serving MEMBER PROGRAM: the member's process is its program, not its run script. A run script waits out its
+# back-off itself (docker/app/lib/member.sh), so while it waits s6 already reports the member up with the pid
+# the program keeps after `exec`: only the command line of that pid tells the two apart.
+member_serving() {
+    local pid cmd
+    pid="$(member_pid "$1")"
+    [[ -n "$pid" && "$pid" != 0 ]] || return 1
+    cmd="$(docker compose -p "$PROJECT_NAME" exec -T api cat "/proc/${pid}/cmdline" 2> /dev/null | tr '\0' ' ')"
+    [[ "$cmd" == *"$2"* ]]
+}
+
 # layout_supervision: rows E1-c to E1-e on the combined container of the home layout.
 layout_supervision() {
-    local cid0 beat_pid front_pid
+    local cid0 beat_pid front_pid t0 served_s pause
     cid0="$(app_cid)"
     [[ -n "$cid0" ]] || fail "no running api container in project ${PROJECT_NAME}"
     member_up front || fail "member front is not up"
@@ -149,11 +160,19 @@ layout_supervision() {
     # E1-c: a member that keeps dying backs off before its next start (docker/app/lib: 5 s after three
     # deaths in 60 s) and the container stays up.
     for _ in 1 2 3; do kill_member worker; done
+    t0=$(date +%s)
     kill_member worker
-    ((RESTART_S >= 4)) || fail "worker restarted after ${RESTART_S}s on the fourth death in a minute: no back-off"
+    _serving() { member_serving worker celery; }
+    poll "$PHASE_TIMEOUT" _serving || fail "worker did not serve again within ${PHASE_TIMEOUT}s of its fourth death in a minute"
+    served_s=$(($(date +%s) - t0))
+    # the pause the member itself announced; the time to serve again must hold it
+    pause="$(docker compose -p "$PROJECT_NAME" logs --no-log-prefix --since "$(date -u -d "@${t0}" +%FT%TZ)" api 2>&1 \
+        | sed -n 's/.*worker: [0-9]* exits in the last [0-9]*s, waiting \([0-9]*\)s before the next start.*/\1/p' | tail -n 1)"
+    [[ -n "$pause" ]] && ((pause >= 5 && served_s >= pause)) \
+        || fail "worker served again ${served_s}s after the fourth death in a minute (announced pause: ${pause:-none}): no back-off"
     [[ "$(app_cid)" == "$cid0" ]] || fail "the container was replaced by a member crash loop"
     wait_stack_ready "after the crash loop"
-    ev "crash loop: the fourth death took ${RESTART_S}s to restart (back-off); the container stayed up"
+    ev "crash loop: the worker served again ${served_s}s after the fourth death (back-off of ${pause}s); the container stayed up"
 
     # E1-c: what the runtime does on a cgroup OOM (read only; the forced-OOM row needs a test task, see the report)
     ev "memory.oom.group: $(docker compose -p "$PROJECT_NAME" exec -T api cat /sys/fs/cgroup/memory.oom.group 2> /dev/null | tr -d '[:space:]')"

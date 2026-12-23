@@ -120,7 +120,7 @@ chosen_state() { # chosen_state IDS_JSON
 # Batch-label crops, find the operation by id, dry-run then really undo it, and
 # prove a second undo is refused and that holdout and validated items never moved.
 ph_label_ops() {
-    local target ids n op_id job guard0 guard1 before after
+    local target ids n op_id job guard0 guard1 before after vlm
     api GET "${PROJECT_API}/label_ops?limit=1"
     [[ "$HTTP_CODE" != 404 ]] || skip "label operations not served by this build (GET label_ops -> 404)"
     expect 200
@@ -136,12 +136,25 @@ ph_label_ops() {
     ((n >= 2)) || skip "fewer than 2 unvalidated non-holdout crops to relabel (${n})"
     # The continuous VLM worker answers unlabelled crops in the background. An answer that lands
     # between the two reads is a machine opinion the undo rightly exposes (the person's label is
-    # withdrawn and the opinion decides), so the chosen crops get their VLM answer first.
+    # withdrawn and the opinion decides), so the chosen crops get their VLM answer first. A project without a
+    # VLM has no such worker: the installer offers no local VLM where no catalog model fits the card (12 GB), and
+    # a person labels and undoes there all the same. That is accepted only in a run without the vlm_label phase,
+    # which activates one, and the machine route must then refuse.
+    api GET "${PROJECT_API}/vlm/endpoints/active"
+    expect 200
+    vlm="$(jqb '.active.name // empty')"
     api_json POST "${PROJECT_API}/vlm/label_batch" "$(jq -nc --argjson i "$ids" '{crop_ids:$i}')"
-    expect 202
-    job="$(jqb '.job_id // empty')"
-    [[ -n "$job" ]] || fail "vlm/label_batch returned no job_id: $(snippet)"
-    poll "$PHASE_TIMEOUT" job_done "$job" || fail "vlm/label_batch job ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
+    if [[ -z "$vlm" ]] && { ! is_selected vlm_label || is_skipped vlm_label; }; then
+        expect 409
+        [[ "$(jqb '.detail.error')" == vlm_not_configured ]] \
+            || fail "vlm/label_batch without a VLM is 409 but not vlm_not_configured: $(snippet)"
+        ev "no VLM active for the project: vlm/label_batch -> 409 vlm_not_configured; a person's labels are checked alone"
+    else
+        expect 202
+        job="$(jqb '.job_id // empty')"
+        [[ -n "$job" ]] || fail "vlm/label_batch returned no job_id: $(snippet)"
+        poll "$PHASE_TIMEOUT" job_done "$job" || fail "vlm/label_batch job ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
+    fi
     before="$(chosen_state "$ids")"
     guard0="$(guard_snapshot "$ids")"
 

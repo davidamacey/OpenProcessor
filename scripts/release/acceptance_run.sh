@@ -66,6 +66,7 @@ CONFIRM_CROPS=40
 TRAIN_GPU="${ACC_TRAIN_GPU:-0}"
 TRAIN_EPOCHS=2
 TRAIN_TIMEOUT=3600
+EXPORT_TIMEOUT=2400
 PHASE_TIMEOUT=900
 HTTP_TIMEOUT=120
 REPORT="acceptance-report.json"
@@ -123,6 +124,9 @@ Options:
   --train-gpu IDS        CUDA_VISIBLE_DEVICES for the trainer (default $ACC_TRAIN_GPU or 0)
   --train-epochs N       probe-profile epochs (default 2)
   --train-timeout S      seconds to wait for the training run (default 3600)
+  --export-timeout S     seconds for a job that builds a model's TensorRT engines: the uploaded detector and the
+                         promote (default 2400, twice the 1216 s an uploaded YOLO26 took for its two engines on a
+                         12 GB card whose timing cache had not seen the network, at a host load of 110)
   --phase-timeout S      seconds for other long polls (default 900)
   --only a,b             run only these phases (they are then all required)
   --skip a,b             skip these phases
@@ -252,6 +256,9 @@ while (($#)); do
             ;;
         --train-timeout)
             TRAIN_TIMEOUT="${2:?}"; shift 2
+            ;;
+        --export-timeout)
+            EXPORT_TIMEOUT="${2:?}"; shift 2
             ;;
         --phase-timeout)
             PHASE_TIMEOUT="${2:?}"; shift 2

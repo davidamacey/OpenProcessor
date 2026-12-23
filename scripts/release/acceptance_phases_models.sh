@@ -303,7 +303,7 @@ _UP_SLUG_JQ='def slug: ascii_downcase | gsub("[^a-z0-9]+"; "_") | gsub("^_+|_+$"
 
 ph_uploaded_detector() {
     local checkpoint="$WORKDIR/uploaded_checkpoint.pt" name task_id classes builtin library="${SLUG}-models"
-    local photo image_id before turned_off
+    local photo image_id before turned_off began
     name="acc_up_${SLUG//-/_}"
     name="${name:0:64}"
     _models_photos
@@ -323,8 +323,11 @@ ph_uploaded_detector() {
         case "$(jqb '.status')" in completed | failed | cancelled) return 0 ;; esac
         return 1
     }
-    poll "$PHASE_TIMEOUT" _export_ended || fail "the export of ${name} did not end within ${PHASE_TIMEOUT}s: $(snippet)"
+    began=$(date +%s)
+    poll "$EXPORT_TIMEOUT" _export_ended \
+        || fail "the export of ${name} did not end within ${EXPORT_TIMEOUT}s, last step '$(jqb '.current_step')': $(snippet)"
     [[ "$(jqb '.status')" == completed ]] || fail "the export of ${name} ended $(jqb '.status'): $(jqb '.error_code'): $(jqb '.error')"
+    ev "export of ${name} completed after $(($(date +%s) - began)) s"
     [[ "$(jqb '.task')" == detect ]] || fail "the export of ${name} read the task $(jqb '.task'), wanted detect"
     classes="$(jq -c "$_UP_SLUG_JQ"' [.class_names[]? | slug]' "$BODY")"
     [[ "$classes" != '[]' ]] || fail "the export of ${name} read no class names: $(snippet)"
