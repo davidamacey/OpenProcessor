@@ -456,6 +456,7 @@ def _shared_album(conn: Any, project: Any) -> int:
         'FROM photos WHERE photo_key = ANY(%s)',
         (project, analyser[0], photos),
     )
+    analyse(conn, 'faces')
     conn.execute(
         'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
         "SELECT f.face_key, f.project_id, p.entity_key, 'assigned' FROM faces f "
@@ -482,6 +483,8 @@ def people_world(world):
             "SELECT entity_key, project_id, 'person', 'p' || entity_key, 'active', 1, now() FROM e",
             (project, PERSONS),
         )
+    # without it the planner takes the new persons for one row and joins them in a nested loop: 20,000 x 20,000
+    analyse(conn, 'entities')
     conn.execute(
         'INSERT INTO person_links (project_id, person_entity_key, other_project_id, other_person_entity_id, state) '
         "SELECT %s, m.entity_key, %s, o.entity_id, 'accepted' FROM "
@@ -1036,7 +1039,8 @@ def test_s18_the_due_rows_read_the_partial_index_and_the_person_by_key(world) ->
         'INSERT INTO notification_outbox (user_key, kind, payload, dedupe_key, send_after, sent_at) '
         "SELECT u.user_key, 'album_shared', '{}'::jsonb, 'sent-' || n, now() - interval '3 days', "
         "now() - interval '3 days' FROM generate_series(1, %s) n "
-        'JOIN LATERAL (SELECT user_key FROM users ORDER BY user_key OFFSET (n %% 1000) LIMIT 1) u ON true',
+        'JOIN (SELECT user_key, row_number() OVER (ORDER BY user_key) - 1 AS at FROM users '
+        'ORDER BY user_key LIMIT 1000) u ON u.at = n %% 1000',
         (OUTBOX_SENT,),
     )
     conn.execute(
