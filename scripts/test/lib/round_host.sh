@@ -24,9 +24,11 @@ _pytest() {
 }
 
 # The seed server (docker/test/compose.seed.yml, `make test-seed-server`) holds the database seeds the db tier copies;
-# `-o postgres-image` (make --old-file) leaves the image alone: it is the round's own, tagged in phase 0.
+# `-o postgres-image` (make --old-file) leaves the image alone: it is the round's own, tagged in phase 0. So does
+# OP_TEST_POSTGRES_IMAGE_BUILT for the test processes: a worker that builds it again moves the tag to another image id,
+# and the seed server is then refused (tests/fixtures/postgres.py, IMAGE_BUILT_ENV).
 _seed_server_env() {
-    printf '%s' "make -o postgres-image test-seed-server && export OP_TEST_SEED_SERVER_URL=\"\$(PYTHONPATH=tests $PY -m fixtures.seed_server url)\""
+    printf '%s' "make -o postgres-image test-seed-server && export OP_TEST_POSTGRES_IMAGE_BUILT=1 OP_TEST_SEED_SERVER_URL=\"\$(PYTHONPATH=tests $PY -m fixtures.seed_server url)\""
 }
 
 # The hooks the selected tiers (a green one of an earlier run too) do the work of; pre-commit skips them (SKIP, https://pre-commit.com/#temporarily-disabling-hooks).

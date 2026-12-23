@@ -331,7 +331,7 @@ SEED_SERVER_CONTAINER := op-test-seed-seed-pg-1
 
 .PHONY: test-db
 test-db: postgres-image ## Run the db tier (needs Docker for the test PostgreSQL, no GPU): tiers py-db and py-db-events side by side; uses the seed server when it is up (scripts/test/db_tier.sh)
-	scripts/test/db_tier.sh --workers $(DB_WORKERS)
+	OP_TEST_POSTGRES_IMAGE_BUILT=1 scripts/test/db_tier.sh --workers $(DB_WORKERS)
 
 DB_BASE ?= int/v080
 GATE_ARGS ?=
@@ -342,8 +342,8 @@ test-db-affected: postgres-image ## Run the db test files a change since DB_BASE
 	@mkdir -p $(dir $(DB_AFFECTED))
 	@$(V)/python scripts/test/affected_db_tests.py --base $(DB_BASE) > $(DB_AFFECTED)
 	@if [ ! -s $(DB_AFFECTED) ]; then echo "no db test can be affected"; \
-	elif [ "$$(cat $(DB_AFFECTED))" = tests/ ]; then scripts/test/db_tier.sh --workers $(DB_WORKERS); \
-	else scripts/test/db_tier.sh --workers $(DB_WORKERS) --files $(DB_AFFECTED); fi
+	elif [ "$$(cat $(DB_AFFECTED))" = tests/ ]; then OP_TEST_POSTGRES_IMAGE_BUILT=1 scripts/test/db_tier.sh --workers $(DB_WORKERS); \
+	else OP_TEST_POSTGRES_IMAGE_BUILT=1 scripts/test/db_tier.sh --workers $(DB_WORKERS) --files $(DB_AFFECTED); fi
 
 .PHONY: test-seed-server
 test-seed-server: postgres-image ## Start the persistent seed server (docker/test/compose.seed.yml, project op-test-seed, port 4620); a data folder whose server stopped without finishing its shutdown is cleared first; then prunes by age (by cap too when no run is live)
@@ -363,7 +363,7 @@ test-seed-prune: ## Clean the seed server between rounds: drop the seeds past th
 .PHONY: test-seed-warm
 test-seed-warm: test-seed-server ## Build every seed of the db tier on the seed server and run no test
 	OP_TEST_SEED_SERVER_URL="$$(PYTHONPATH=tests $(V)/python -m fixtures.seed_server url)" \
-	  $(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov --seed-warm
+	  OP_TEST_POSTGRES_IMAGE_BUILT=1 $(V)/python -m pytest tests/ -q -n $(DB_WORKERS) -m db --no-cov --seed-warm
 
 .PHONY: contracts
 contracts: ## Regenerate the committed API contracts under contracts/

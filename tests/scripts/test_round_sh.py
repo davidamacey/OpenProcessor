@@ -370,6 +370,9 @@ def test_the_db_tier_takes_its_workers_from_one_variable_and_keeps_loadfile(
     """`worksteal` splits a module over workers and each rebuilds its seed, so no --dist: the plugin picks loadfile."""
     line = _tier_pytest_line(sandbox, 'py-db').replace('\\', '')
     assert ' -n 12 ' in line
+    assert (
+        'export OP_TEST_POSTGRES_IMAGE_BUILT=1 ' in line
+    )  # else every worker refuses the seed server
     assert '--dist' not in line
     assert all(cap in line for cap in THREAD_CAP)
 
