@@ -25,6 +25,7 @@ from fixtures.seed_policy import SEED_SETUP_TIMEOUT_S
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from contextlib import AbstractContextManager
 
 
 @dataclass
@@ -62,15 +63,20 @@ def _restart(item: Any, settings: Any) -> None:
 
 
 @contextmanager
-def seed_setup_budget() -> Iterator[None]:
-    """Run the block under ``SEED_SETUP_TIMEOUT_S`` instead of the running test's timeout, then give the test
+def setup_budget(limit_s: float) -> Iterator[None]:
+    """Run the block under ``limit_s`` instead of the running test's timeout, then give the test
     its own timeout again. No timer running (a ``func_only`` timeout, or none): the block runs as it is."""
     item, settings = _RUNNING.item, _RUNNING.settings
-    if item is None or settings is None or settings.timeout >= SEED_SETUP_TIMEOUT_S:
+    if item is None or settings is None or settings.timeout >= limit_s:
         yield
         return
-    _restart(item, settings._replace(timeout=SEED_SETUP_TIMEOUT_S))
+    _restart(item, settings._replace(timeout=limit_s))
     try:
         yield
     finally:
         _restart(item, settings)
+
+
+def seed_setup_budget() -> AbstractContextManager[None]:
+    """:func:`setup_budget` at the limit of a seed build."""
+    return setup_budget(SEED_SETUP_TIMEOUT_S)
