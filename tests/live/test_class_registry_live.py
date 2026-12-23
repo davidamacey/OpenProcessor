@@ -5,7 +5,9 @@ state), so the cross-process race runs at the store level: 8 spawned processes c
 with distinct names and then ``ensure_class`` with one shared name, straight against the
 harness database. PostgreSQL is not published to the host, so the race runs inside the ``api``
 container (``docker compose exec``), which has the database settings and secrets of the stack; the
-test reads the result back from that run. Then one HTTP sequence checks the routes read the same
+test reads the result back from that run. A writer that waits over the application role's 2 s ``lock_timeout``
+(``src/db/roles.py``) is refused, which the API answers as 503 ``database_busy`` for the client to retry; the
+racers retry that one refusal as such a client does, and any other error fails the race. Then one HTTP sequence checks the routes read the same
 registry. Both work on a project of the module's own, so no other test shares the registry row.
 """
 
@@ -36,9 +38,24 @@ _RACE = r'''
 import asyncio, json, multiprocessing as mp, pathlib, sys, tempfile
 
 WORKER = """
-import asyncio
+import asyncio, random, time
+from sqlalchemy.exc import OperationalError
 from src.services.classes.registry import registry_for
 from src.services.projects.script_binding import bind_script_actor
+
+LOCK_NOT_AVAILABLE = '55P03'
+RETRY_FOR_S = 90  # under the parent's 120 s join
+
+
+async def through_busy(write, deadline):
+    while True:
+        try:
+            return await write()
+        except OperationalError as exc:
+            busy = getattr(exc.orig, 'sqlstate', None) == LOCK_NOT_AVAILABLE
+            if not busy or time.monotonic() >= deadline:
+                raise
+        await asyncio.sleep(random.uniform(0.1, 0.5))
 
 
 def work(slug, prefix, number, barrier):
@@ -47,8 +64,9 @@ def work(slug, prefix, number, barrier):
     async def run():
         store = registry_for(slug)
         barrier.wait()
-        await store.add_class(f'{prefix}_{number}')
-        await store.ensure_class(f'{prefix}_shared')
+        deadline = time.monotonic() + RETRY_FOR_S
+        await through_busy(lambda: store.add_class(f'{prefix}_{number}'), deadline)
+        await through_busy(lambda: store.ensure_class(f'{prefix}_shared'), deadline)
 
     asyncio.run(run())
 """
@@ -100,7 +118,7 @@ def _race(slug: str, prefix: str) -> dict[str, Any]:
         stdin=_RACE, check=False, timeout=240,
     )  # fmt: skip
     assert proc.returncode == 0, proc.stderr[-2000:]
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    return {**json.loads(proc.stdout.strip().splitlines()[-1]), 'stderr': proc.stderr[-4000:]}
 
 
 @pytest.mark.parametrize('repeat', range(REPEATS))
@@ -111,7 +129,7 @@ def test_eight_processes_add_eight_distinct_classes_and_one_shared(
 
     result = _race(project.slug, prefix)
 
-    assert all(code == 0 for code in result['exitcodes']), result['exitcodes']
+    assert result['exitcodes'] == [0] * PROCESSES, result['stderr']
     classes = result['classes']
     mine = [cid for cid, name in classes if name.startswith(prefix)]
     assert len(mine) == PROCESSES + 1, classes
