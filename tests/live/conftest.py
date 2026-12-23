@@ -459,9 +459,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
     ``-m 'live and not live_serial'`` is the part that may run on several xdist workers; see
     ``_classes.py``. Runs first so the ``-m`` expression sees the markers. A module that needs a stack
-    the run lacks is deselected by its tier's expression, never skipped.
+    the run lacks is deselected by its tier's expression, never skipped. The modules that leave the stack
+    scaled go last (``ON_SCALE_OVERLAY``).
     """
-    from tests.live._classes import ISOLATED, NEEDS_DIRECT_UPLOAD, NEEDS_MEDIA_GPU, NEEDS_S3_OVERLAY
+    from tests.live._classes import (
+        ISOLATED,
+        NEEDS_DIRECT_UPLOAD,
+        NEEDS_MEDIA_GPU,
+        NEEDS_S3_OVERLAY,
+        ON_SCALE_OVERLAY,
+    )
 
     live_dir = Path(__file__).parent
     for item in items:
@@ -473,6 +480,13 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.live_direct)
         if item.path.stem in NEEDS_MEDIA_GPU:
             item.add_marker(pytest.mark.live_burn)
+
+    def on_the_overlay(item: pytest.Item) -> int:
+        if item.path.parent != live_dir or item.path.stem not in ON_SCALE_OVERLAY:
+            return 0
+        return 1 + ON_SCALE_OVERLAY.index(item.path.stem)
+
+    items.sort(key=on_the_overlay)  # stable: every other test keeps its place
 
 
 @pytest.fixture(scope='session', autouse=True)

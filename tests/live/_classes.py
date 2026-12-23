@@ -13,6 +13,7 @@ from __future__ import annotations
 
 ISOLATED = frozenset(
     {
+        'test_class_registry_live',
         'test_live_bucket_media',
         'test_live_bucket_store',
         'test_live_combine',
@@ -57,11 +58,14 @@ STACK_ACTING = frozenset(
     }
 )
 
+# Leave the stack on the scale overlay (docker/test/compose.scale.yml) for each other. The conftest moves them to
+# the end of the run, in this order, and the session restores the base stack once after them.
+ON_SCALE_OVERLAY = ('test_one_vs_n', 'test_sse_across_replicas')
+
 # Works on the seeded `default` project (shared cohorts, class registry, settings) or starts a
 # container of its own; nothing here proves it safe beside other tests, so it stays serial.
 UNSURE = frozenset(
     {
-        'test_class_registry_live',
         'test_live_annotation',
         'test_live_capture_map',
         'test_live_classes',
@@ -129,6 +133,7 @@ STACK_ACTING_NAMES = frozenset(
         'engine_refuses',
         'engine_normal',
         'reconfigure',
+        'ensure_scaled',
         'restore_base_stack',
         'require_replicas',
         'kill',

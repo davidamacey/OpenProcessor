@@ -193,7 +193,7 @@ through `VERIFY_DATA_DIR`), gives each a share of `tests/live` by `pytest-split`
 tears every stack down on exit. Logs are `artifacts_local/live_shards/<i>.log`. The images must
 exist under the shared `VERIFY_CONTAINER_PREFIX` first. A test that changes the stack for a whole
 module (`test_one_vs_n.py`, `test_sse_across_replicas.py`) repeats that setup on each shard holding
-one of its tests.
+one of its tests; the two share one scaled stack when they run in one session.
 
 ## Testing the built images (`compose.built.yml`)
 

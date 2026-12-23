@@ -6,18 +6,23 @@ with distinct names and then ``ensure_class`` with one shared name, straight aga
 harness database. PostgreSQL is not published to the host, so the race runs inside the ``api``
 container (``docker compose exec``), which has the database settings and secrets of the stack; the
 test reads the result back from that run. Then one HTTP sequence checks the routes read the same
-registry.
+registry. Both work on a project of the module's own, so no other test shares the registry row.
 """
 
 from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from tests.live._compose import compose
+from tests.live._ingest_support import IngestProject, ingest_project
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 pytestmark = pytest.mark.live
@@ -36,11 +41,11 @@ from src.services.classes.registry import registry_for
 from src.services.projects.script_binding import bind_script_actor
 
 
-def work(prefix, number, barrier):
+def work(slug, prefix, number, barrier):
     bind_script_actor('live harness: class registry race')
 
     async def run():
-        store = registry_for('default')
+        store = registry_for(slug)
         barrier.wait()
         await store.add_class(f'{prefix}_{number}')
         await store.ensure_class(f'{prefix}_shared')
@@ -49,14 +54,14 @@ def work(prefix, number, barrier):
 """
 
 
-async def snapshot():
+async def snapshot(slug):
     from src.services.classes.registry import registry_for
 
-    return await registry_for('default').snapshot()
+    return await registry_for(slug).snapshot()
 
 
 if __name__ == '__main__':
-    prefix, processes = sys.argv[1], int(sys.argv[2])
+    slug, prefix, processes = sys.argv[1], sys.argv[2], int(sys.argv[3])
     tmp = pathlib.Path(tempfile.mkdtemp())
     (tmp / 'race_worker.py').write_text(WORKER)
     sys.path.insert(0, str(tmp))
@@ -67,13 +72,14 @@ if __name__ == '__main__':
     ctx = mp.get_context('spawn')
     barrier = ctx.Barrier(processes)
     procs = [
-        ctx.Process(target=race_worker.work, args=(prefix, i, barrier)) for i in range(processes)
+        ctx.Process(target=race_worker.work, args=(slug, prefix, i, barrier))
+        for i in range(processes)
     ]
     for p in procs:
         p.start()
     for p in procs:
         p.join(timeout=120)
-    doc = asyncio.run(snapshot())
+    doc = asyncio.run(snapshot(slug))
     print(json.dumps({
         'exitcodes': [p.exitcode for p in procs],
         'classes': [[c.class_id, c.class_name] for c in doc.classes],
@@ -81,10 +87,16 @@ if __name__ == '__main__':
 '''
 
 
-def _race(prefix: str) -> dict[str, Any]:
+@pytest.fixture(scope='module')
+def project(api: Any) -> Iterator[IngestProject]:
+    with ingest_project(api, 'classrace') as made:
+        yield made
+
+
+def _race(slug: str, prefix: str) -> dict[str, Any]:
     proc = compose(
-        'exec', '-T', 'api', 'sh', '-c', 'cat > /tmp/race.py && PYTHONPATH=/app python /tmp/race.py "$0" "$1"',
-        prefix, str(PROCESSES),
+        'exec', '-T', 'api', 'sh', '-c', 'cat > /tmp/race.py && PYTHONPATH=/app python /tmp/race.py "$0" "$1" "$2"',
+        slug, prefix, str(PROCESSES),
         stdin=_RACE, check=False, timeout=240,
     )  # fmt: skip
     assert proc.returncode == 0, proc.stderr[-2000:]
@@ -92,10 +104,12 @@ def _race(prefix: str) -> dict[str, Any]:
 
 
 @pytest.mark.parametrize('repeat', range(REPEATS))
-def test_eight_processes_add_eight_distinct_classes_and_one_shared(repeat: int) -> None:
+def test_eight_processes_add_eight_distinct_classes_and_one_shared(
+    project: IngestProject, repeat: int
+) -> None:
     prefix = f'live_race_{uuid.uuid4().hex[:8]}'
 
-    result = _race(prefix)
+    result = _race(project.slug, prefix)
 
     assert all(code == 0 for code in result['exitcodes']), result['exitcodes']
     classes = result['classes']
@@ -105,14 +119,14 @@ def test_eight_processes_add_eight_distinct_classes_and_one_shared(repeat: int) 
     assert len({cid for cid, _ in classes}) == len(classes), 'an id was handed out twice'
 
 
-def test_the_routes_read_and_write_the_same_registry(api_client: Any) -> None:
+def test_the_routes_read_and_write_the_same_registry(api: Any, project: IngestProject) -> None:
     name = f'live_doc_probe_{uuid.uuid4().hex[:8]}'
-    created = api_client.post('/classes', json={'name': name, 'group': 'harness'})
+    created = api.post(f'{project.prefix}/classes', json={'name': name, 'group': 'harness'})
     assert created.status_code == 201, created.text
     class_id = created.json()['class_id']
 
-    updated = api_client.put(f'/classes/{class_id}', json={'group': 'moved'})
+    updated = api.put(f'{project.prefix}/classes/{class_id}', json={'group': 'moved'})
     assert updated.status_code == 200, updated.text
-    listed = {c['class_id']: c for c in api_client.get('/classes').json()['classes']}
+    listed = {c['class_id']: c for c in api.get(f'{project.prefix}/classes').json()['classes']}
     assert listed[class_id]['group'] == 'moved'
     assert listed[class_id]['class_name'] == name

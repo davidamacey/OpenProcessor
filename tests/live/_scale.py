@@ -29,6 +29,12 @@ WAIT_TIMEOUT_S = 360
 PROCESS_MARGIN_S = 40
 
 
+SCALED = (4, 2, 2)
+"""The scaled configuration of the live checks: api workers, api replicas, jobs-worker replicas."""
+_left_at: list[tuple[int, int, int]] = []
+"""The counts this session left the stack scaled to (one entry), empty when it is not scaled."""
+
+
 def require_replicas() -> None:
     """Fail (not skip) with the start command when the overlay is not up."""
     for url in (REPLICA1_URL, REPLICA2_URL):
@@ -53,6 +59,7 @@ def reconfigure(*, workers: int, api_replicas: int, jobs_replicas: int) -> None:
     (``up --wait-timeout``); the process bound is a little above it, so a slow start ends in
     compose's message, not in a killed process with no output.
     """
+    _left_at.clear()  # a re-creation that fails leaves no configuration to reuse
     compose(
         'up', '-d', '--wait', '--wait-timeout', str(WAIT_TIMEOUT_S), '--no-build', '--no-deps',
         '--force-recreate', *SCALED_SERVICES,
@@ -64,6 +71,19 @@ def reconfigure(*, workers: int, api_replicas: int, jobs_replicas: int) -> None:
         ),
         timeout=WAIT_TIMEOUT_S + PROCESS_MARGIN_S,
     )  # fmt: skip
+    _left_at.append((workers, api_replicas, jobs_replicas))
+
+
+def ensure_scaled(*, workers: int, api_replicas: int, jobs_replicas: int) -> None:
+    """``reconfigure``, unless this session left the stack at these counts and both replicas answer."""
+    if _left_at == [(workers, api_replicas, jobs_replicas)]:
+        try:
+            require_replicas()
+        except AssertionError:
+            pass  # a healed or restarted stack: build it again
+        else:
+            return
+    reconfigure(workers=workers, api_replicas=api_replicas, jobs_replicas=jobs_replicas)
 
 
 def restore_base_stack() -> None:
@@ -73,6 +93,7 @@ def restore_base_stack() -> None:
     restart check in test_live_vlm.py) cannot bind it while the overlay's proxy is still there.
     ``front`` is re-created too, so it publishes the port again.
     """
+    _left_at.clear()
     env = _scale_env()
     proxy = compose('ps', '-q', 'proxy', extra_files=(SCALE_FILE,), env=env, timeout=60)
     if not proxy.stdout.strip():

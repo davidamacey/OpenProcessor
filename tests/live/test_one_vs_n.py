@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -31,7 +30,7 @@ import pytest
 
 from tests.live import _compose
 from tests.live._jobs import job_windows_disjoint, start_infra_job, wait_for_job
-from tests.live._scale import exec_json, reconfigure, restore_base_stack
+from tests.live._scale import SCALED, exec_json, reconfigure
 from tests.live._sse import SseCollector
 from tests.live.conftest import (
     API_PREFIX,
@@ -47,7 +46,7 @@ from tests.live.conftest import (
 
 pytestmark = pytest.mark.live
 
-CONFIGS = [(1, 1, 1), (4, 2, 2)]  # (API_WORKERS, api replicas, jobs-worker replicas)
+CONFIGS = [(1, 1, 1), SCALED]  # (API_WORKERS, api replicas, jobs-worker replicas)
 TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
 POOL_PROBE = (
     'import json; from src.config.api_pools import api_worker_count, db_pool_size, '
@@ -261,15 +260,13 @@ def _pool_facts(workers: int, replicas: int) -> dict[str, Any]:
 
 
 @pytest.fixture(scope='module')
-def runs() -> Iterator[dict[tuple[int, int, int], dict[str, Any]]]:
+def runs() -> dict[tuple[int, int, int], dict[str, Any]]:
     results: dict[tuple[int, int, int], dict[str, Any]] = {}
-    try:
-        _run_configs(results)
-        yield results
-    finally:
-        # Left scaled, the next file's `exec jobs-worker` names one replica while the other may
-        # claim the job (test_queue_delivery[jobs] failed that way).
-        restore_base_stack()
+    # The stack stays scaled for test_sse_across_replicas; the session restores it. The modules on the overlay
+    # run last (`_classes.ON_SCALE_OVERLAY`): on a scaled stack `exec jobs-worker` names one replica while the
+    # other may claim the job (test_queue_delivery[jobs] failed that way).
+    _run_configs(results)
+    return results
 
 
 def _run_configs(results: dict[tuple[int, int, int], dict[str, Any]]) -> None:

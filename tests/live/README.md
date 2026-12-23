@@ -60,6 +60,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 
 | Module | Class | Line that decides it |
 |---|---|---|
+| test_class_registry_live | a | module `ingest_project('classrace')`; `compose('exec', ...)` starts eight processes in the api container that write only that project's registry |
 | test_live_bucket_media | a | `ingest_project('s3media', kind='library')`; reads only its `projects/<key>/` prefix of the store bucket and its own video routes; needs both S3 overlays (marked `live_s3` or `live_direct`, run by tier `py-live-s3` and deselected from `py-live`) |
 | test_live_bucket_store | a | `ingest_project('bucket')` and a library project of its own; reads only their `projects/<key>/` prefixes of the bucket and a `probe/` key; needs both S3 overlays (`compose.s3.yml` and `compose.store-s3.yml`, named in `VERIFY_COMPOSE_OVERLAYS`): marked `live_s3` or `live_direct`, run by tier `py-live-s3` and deselected from `py-live` |
 | test_live_combine | a | `ingest_project` x2 plus a combine target; the project list is filtered to the target |
@@ -92,9 +93,8 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_training_set | b | `_compose.compose('restart', 'api', ...)` (l.49) |
 | test_live_upload_store | b | `_compose.compose('restart', 'front', 'api')` (l.155) |
 | test_live_vlm | b | `compose('up', '--force-recreate', 'api')` (l.273), `fake_vlm` mode |
-| test_one_vs_n | b | `reconfigure(...)` (l.277) |
-| test_sse_across_replicas | b | `reconfigure(...)` (l.51) |
-| test_class_registry_live | c | eight processes write the `default` registry (`compose('exec', ...)`, l.80) |
+| test_one_vs_n | b | `reconfigure(...)`; leaves the stack scaled for the next one, both run last (`_classes.ON_SCALE_OVERLAY`), the session restores it |
+| test_sse_across_replicas | b | `ensure_scaled(...)`: keeps the scaled stack, or builds it when run alone |
 | test_live_annotation, test_live_capture_map, test_live_classes, test_live_clusters, test_live_concurrent_claims, test_live_embedding_state, test_live_export, test_live_generic_detector, test_live_images, test_live_labels, test_live_ocr, test_live_open_vocab, test_live_paging, test_live_regions, test_live_seed_from_detector, test_live_served_facts | c | `api_client` / `INDEXES` / `PROJECT_PREFIX`: the seeded `default` project, which they read and several change (classes, labels, regions, holdout) |
 | test_video_burn_fallbacks, test_video_burn_packets, test_video_burn_pixels, test_video_burn_resume, test_video_burn_sync | c | ffmpeg in `media-transcode-worker` on its card, one report cache per session; marked `live_burn` (`_classes.NEEDS_MEDIA_GPU`), run by tier `py-live-burn` on the GPU stack with `compose.media-gpu.yml` and `VIDEO_SET_V_ROOT`, deselected from `py-live` and `py-live-serial` |
 | test_live_region_text | c | own project, but `compose('run', ...)` starts a detection worker container (l.55) |
