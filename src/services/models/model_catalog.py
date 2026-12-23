@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Final, get_args
 
+from src.clients import engine_needs
 from src.clients.engine_control import EngineControl, EngineControlError
 from src.clients.model_residency import preloaded_models
-from src.config.env import env_int, env_str
+from src.config.env import env_int
 from src.config.faces import FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.frame_engine import card_position
 from src.config.installed_tiers import installed_tiers
@@ -123,8 +124,8 @@ class _Folder:
     built: bool
     disk_mib: int | None
     record_mib: int | None
-    card_unknown: bool
-    """A model needs an engine built for the card, and the engine has not reported the card."""
+    unknown: str | None = None
+    """Why it is not known whether the model has the engine it needs, in words."""
 
 
 async def _read_records() -> _Records:
@@ -222,16 +223,14 @@ def _tree_mib(folder: Path) -> int | None:
     return -(-total // _MIB)
 
 
-def _folders(names: Sequence[str], card: EngineCard | None) -> dict[str, _Folder]:
+def _files(names: Sequence[str], card: EngineCard | None) -> dict[str, _Folder]:
     """The files of each model (blocking: run in a thread)."""
     root = model_repo_dir()
-    engine_required = env_str('OP_FRAME_ENGINE_EXECUTOR', 'auto') == 'tensorrt'
     out: dict[str, _Folder] = {}
     for name in names:
         model_dir = root / name
         versions = model_folder.existing_versions(model_dir)
         latest = model_dir / str(versions[-1]) if versions else None
-        built = latest is not None and model_folder.is_native_model(latest)
         record = (
             engine_records.engine_mib(
                 latest, card_name=card.name, compute_capability=card.compute_capability
@@ -239,9 +238,27 @@ def _folders(names: Sequence[str], card: EngineCard | None) -> dict[str, _Folder
             if latest is not None and card is not None
             else None
         )
-        if engine_required and card is not None and record is None:
-            built = False
-        out[name] = _Folder(built, _tree_mib(model_dir), record, engine_required and card is None)
+        built = latest is not None and model_folder.is_native_model(latest)
+        out[name] = _Folder(built, _tree_mib(model_dir), record)
+    return out
+
+
+async def _folders(names: Sequence[str], memory: EngineMemory | None) -> dict[str, _Folder]:
+    """The files of each model, and whether a model without an engine of this card can run: the frame engine
+    says which models it refuses without one (:func:`engine_needs.engine_required`)."""
+    card = None if memory is None else memory.card
+    out = await asyncio.to_thread(_files, names, card)
+    without = [name for name, f in out.items() if f.built and f.record_mib is None]
+    # the metrics port that did not answer for the memory is the one asked here
+    required = {} if memory is None else await engine_needs.engine_required(without)
+    for name in without:
+        needs = required.get(name)
+        if needs is None:
+            out[name] = replace(out[name], unknown=words.STATE_WORDS[None])
+        elif needs and card is None:
+            out[name] = replace(out[name], unknown=words.CARD_UNKNOWN_STATE)
+        elif needs:
+            out[name] = replace(out[name], built=False)
     return out
 
 
@@ -299,8 +316,8 @@ def _users(name: str, records: _Records) -> tuple[list[CatalogUser], int]:
 def _state_words(state: str | None, reason: str | None, *, folder: _Folder) -> str:
     if not folder.built:
         return words.NOT_BUILT_WORDS
-    if folder.card_unknown and state not in ('READY', 'LOADING', 'UNLOADING'):
-        return words.CARD_UNKNOWN_STATE
+    if folder.unknown is not None and state not in ('READY', 'LOADING', 'UNLOADING'):
+        return folder.unknown
     if reason is not None:
         return words.LOAD_FAILED
     return words.STATE_WORDS.get(state, words.STATE_WORDS[None])
@@ -424,8 +441,7 @@ async def catalog() -> ModelCatalogResponse:
     rows = _listed(records.uploaded, promoted)
     more = len(rows) > MAX_CATALOG_MODELS
     rows = rows[:MAX_CATALOG_MODELS]
-    card = None if engine.memory is None else engine.memory.card
-    folders = await asyncio.to_thread(_folders, [r.name for r in rows], card)
+    folders = await _folders([r.name for r in rows], engine.memory)
     conversions: dict[str, ExportTaskStatus] = {}
     for task in exports:  # newest first
         conversions.setdefault(task.served_name, task)

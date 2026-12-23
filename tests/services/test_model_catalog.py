@@ -5,11 +5,14 @@ from __future__ import annotations
 
 import json
 import uuid
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from clients._engine_server import Engine, Running
 
+from src.clients import engine_needs
 from src.config import DetectionProfile
 from src.config.settings import DEFAULT_DETECTOR_MODEL, ServedModels
 from src.db.repos.model_uploads import UploadedModel
@@ -23,13 +26,22 @@ from src.services.server_settings.model import ServerSettings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
     from src.schemas.model_catalog import CatalogModel, ModelCatalogResponse
 
 
 UPLOADED = 'my_parts_detector'
 FACE_DETECTOR = 'scrfd_10g_bnkps_uint8'
+REPO = Path(__file__).resolve().parents[2]
+#: Request lines as the engine prints them: the Rust writer is held to the same file, byte for byte
+#: (``engine/crates/frame_engine/src/models/trt/needed/tests.rs``).
+NEEDED_LINES = {
+    c['name']: c['line']
+    for c in json.loads(
+        (REPO / 'engine/crates/frame_engine/tests/golden/engines_needed_cases.json').read_text()
+    )['cases']
+}
+PREFERRED, REQUIRED = NEEDED_LINES['accepted'], NEEDED_LINES['accepted_required']
 CARD = EngineCard('GPU-0', 'Test card', '8.6', 12288)
 
 
@@ -42,6 +54,11 @@ class World:
         self.regions: dict[str, DetectionProfile] = {}
         self.users: dict[str, tuple[list[ModelUser], int]] = {}
         self.memory: EngineMemory | None = EngineMemory(0, {}, CARD)
+        #: what the engine answers at ``/engines/needed`` by model; none for every other one
+        self.needed: dict[str, httpx.Response] = {}
+
+    def needs(self, request: httpx.Request) -> httpx.Response:
+        return self.needed.get(request.url.params['model'], httpx.Response(200, text=''))
 
     def add_model(self, name: str, *, record_bytes: tuple[int, int] | None = None) -> None:
         version = self.repo / name / '1'
@@ -89,6 +106,12 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[World]:
     async def memory() -> EngineMemory | None:
         return made.memory
 
+    real_client = httpx.AsyncClient
+
+    def client(**kw: Any) -> httpx.AsyncClient:
+        return real_client(transport=httpx.MockTransport(lambda r: made.needs(r)), **kw)
+
+    monkeypatch.setattr(engine_needs.httpx, 'AsyncClient', client)
     monkeypatch.setattr(model_catalog, '_read_records', records)
     monkeypatch.setattr(store, 'current_loaded', loaded)
     monkeypatch.setattr(store, 'current', current)
@@ -238,12 +261,9 @@ async def test_a_region_profile_that_reads_with_a_pair_keeps_the_line_reader_on(
 
 
 @pytest.mark.asyncio
-async def test_an_unknown_card_is_not_called_not_installed(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_an_unknown_card_is_not_called_not_installed(world: World) -> None:
     world.add_model(UPLOADED)
-    monkeypatch.setenv('OP_FRAME_ENGINE_EXECUTOR', 'tensorrt')
-
+    world.needed[UPLOADED] = httpx.Response(200, text=REQUIRED + '\n')
     world.memory = EngineMemory(0, {})
 
     answer = await model_catalog.catalog()
@@ -254,6 +274,55 @@ async def test_an_unknown_card_is_not_called_not_installed(
         'The card is not known yet; the engine reports it after it starts.',
     )
     assert (row.built, row.state_words) == (True, 'Not known: the card is not known yet')
+
+
+@pytest.mark.parametrize('executor', ['auto', 'tensorrt'])
+@pytest.mark.asyncio
+async def test_a_model_is_built_unless_the_engine_requires_an_engine_it_has_not(
+    world: World, monkeypatch: pytest.MonkeyPatch, executor: str
+) -> None:
+    """Every model of the table and an uploaded one, installed: only the ones the engine names need an engine.
+
+    Found in the release round: with ``tensorrt`` the pose model, which has no TensorRT form, read as not built.
+    """
+    monkeypatch.setenv('OP_FRAME_ENGINE_EXECUTOR', executor)
+    line = REQUIRED if executor == 'tensorrt' else PREFERRED
+    names = {e.name for e in model_sets.catalogue(ServedModels.CORE_ENCODER)} | {UPLOADED}
+    with_form = {DEFAULT_DETECTOR_MODEL, FACE_DETECTOR, UPLOADED}
+    for name in names:
+        world.add_model(name, record_bytes=(1, 1) if name == DEFAULT_DETECTOR_MODEL else None)
+    for name in with_form:
+        world.needed[name] = httpx.Response(200, text=f'{line}\n{line}\n')
+
+    rows = _by_name(await model_catalog.catalog())
+
+    not_built = {name for name, row in rows.items() if not row.built}
+    assert not_built == ({FACE_DETECTOR, UPLOADED} if executor == 'tensorrt' else set())
+    assert rows[ServedModels.POSE_MODEL].built
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_refuses_to_say_what_a_model_needs_leaves_it_not_known(
+    world: World,
+) -> None:
+    world.add_model(UPLOADED)
+    world.add_model(FACE_DETECTOR)
+    world.needed[UPLOADED] = httpx.Response(500, text='model.json: unreadable')
+
+    rows = _by_name(await model_catalog.catalog())
+
+    assert rows[UPLOADED].state_words == 'Not known: the engine is not answering'
+    assert rows[FACE_DETECTOR].state_words == 'Not loaded'
+
+
+def test_no_python_code_decides_which_models_need_an_engine() -> None:
+    """The engine's answer is the one rule: the server code never reads the executor settings itself."""
+    readers = [
+        str(path.relative_to(REPO))
+        for path in (REPO / 'src').rglob('*.py')
+        if 'OP_FRAME_ENGINE_EXECUTOR' in path.read_text(encoding='utf-8')
+    ]
+    assert readers == []
 
 
 @pytest.mark.asyncio
