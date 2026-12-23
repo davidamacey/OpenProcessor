@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import json
 import os
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -29,6 +31,23 @@ class LiveAuthError(Exception):
 SESSION_COOKIE = '__Host-op_session'
 SIGN_IN_PATH = '/curation/auth/login'
 _SESSIONS: dict[str, str] = {}
+# A 503 sign-in says "try again" (the API refuses while its rate limiter does not answer): asks in all.
+SIGN_IN_ASKS = 10
+
+
+def _set_cookie(request: urllib.request.Request) -> str:
+    """The sign-in reply's cookie header, waiting out a 503 as its ``Retry-After`` says."""
+    for ask in range(1, SIGN_IN_ASKS + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as reply:
+                return reply.headers.get('set-cookie', '')
+        except OSError as exc:
+            busy = isinstance(exc, urllib.error.HTTPError) and exc.code == 503
+            if not busy or ask == SIGN_IN_ASKS:
+                raise LiveAuthError(f'the owner could not sign in: {exc}') from exc
+            after = exc.headers.get('Retry-After', '')
+            time.sleep(min(float(after), 10.0) if after.isdigit() else 1.0)
+    raise AssertionError('unreachable')
 
 
 def session_cookie(base_url: str, environ: dict[str, str] | None = None) -> str | None:
@@ -53,11 +72,7 @@ def session_cookie(base_url: str, environ: dict[str, str] | None = None) -> str 
                 'Origin': env.get('OP_LIVE_ORIGIN', base_url),
             },
         )
-        try:
-            with urllib.request.urlopen(request, timeout=60) as reply:
-                header = reply.headers.get('set-cookie', '')
-        except OSError as exc:
-            raise LiveAuthError(f'the owner could not sign in: {exc}') from exc
+        header = _set_cookie(request)
         token = header.split(';', 1)[0].split('=', 1)[1] if '=' in header else None
     if token is None:
         return None
