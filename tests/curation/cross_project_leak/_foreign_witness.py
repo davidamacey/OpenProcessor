@@ -11,6 +11,7 @@ that checked nothing can be failed on the counts (:meth:`assert_checked`).
 from __future__ import annotations
 
 import uuid
+import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -48,8 +49,9 @@ def projects_of(conninfo: str) -> dict[uuid.UUID, str]:
 class ForeignWitness:
     """``asker``'s view of the other projects: their ids to scan for and their rows to hold still."""
 
-    app: str
-    super: str
+    app: psycopg.Connection
+    super: psycopg.Connection
+    """The two connections it reads through, kept for its life: a sweep reads around each of 700 routes."""
     tables: tuple[ScopedTable, ...]
     asker: uuid.UUID
     others: dict[uuid.UUID, str]
@@ -70,17 +72,22 @@ class ForeignWitness:
         others = {pid: slug for pid, slug in projects.items() if pid != asker}
         tables = scoped_tables(super_conninfo)
         _touch_audit.install(super_conninfo, tables)
-        digests = {pid: snapshot(app_conninfo, tables, pid) for pid in projects}
-        return cls(
-            app_conninfo,
-            super_conninfo,
+        app = psycopg.connect(app_conninfo)
+        sup = psycopg.connect(super_conninfo, autocommit=True)
+        digests = {pid: snapshot(app, tables, pid) for pid in projects}
+        witness = cls(
+            app,
+            sup,
             tables,
             asker,
             others,
-            foreign_ids(app_conninfo, tables, asker, others),
+            foreign_ids(app, tables, asker, others),
             digests,
             armed=sum(1 for pid in others for count, _d in digests[pid].values() if count),
         )
+        for conn in (app, sup):
+            weakref.finalize(witness, conn.close)
+        return witness
 
     def _refresh(self) -> tuple[list[ScopedTable], Snapshots, Snapshots]:
         """Digest again the tables written to since the last call: ``(those tables, the digests held

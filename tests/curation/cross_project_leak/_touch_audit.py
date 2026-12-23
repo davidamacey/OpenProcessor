@@ -72,7 +72,7 @@ def install(super_conninfo: str, tables: Sequence[ScopedTable]) -> None:
     )
 
 
-def drain(super_conninfo: str) -> frozenset[str]:
-    """The labels (``schema.table``) of the tables written to since the last drain; the log is emptied."""
-    with psycopg.connect(super_conninfo, autocommit=True) as conn:
-        return frozenset(row[0] for row in conn.execute(_DRAIN))
+def drain(super_conn: psycopg.Connection) -> frozenset[str]:
+    """The labels (``schema.table``) of the tables written to since the last drain; the log is emptied
+    (``super_conn``: an autocommit connection of the superuser)."""
+    return frozenset(row[0] for row in super_conn.execute(_DRAIN))
