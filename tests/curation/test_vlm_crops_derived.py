@@ -123,7 +123,7 @@ async def test_chunk_crops_sends_the_derived_file_and_drops_an_item_whose_root_i
         return photo
 
     monkeypatch.setattr(vlm_class_batch, 'derived_photo', reachable)
-    ctx = SimpleNamespace(labeler=SimpleNamespace(_pack=GENERIC_ITEM_PACK))
+    ctx = SimpleNamespace(labeler=SimpleNamespace(_pack=GENERIC_ITEM_PACK, crop_max_side=None))
     crops_by_id = {'a': source(photo.image_id, BOX_A, 1), 'b': source('ff' * 16, BOX_B, 2)}
 
     crops = await chunk_crops(crops_by_id, fake_as(VlmContext, ctx))

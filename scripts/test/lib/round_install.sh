@@ -661,6 +661,17 @@ _ui_stage() {
         --junitxml="$report")"
 }
 
+# The hosted judge between the stages (--ui-judge anthropic). It refuses to start unless the inputs file says the photos
+# are public; the key file is named to it, never read here.
+_ui_judge() {
+    local run=$1 env_file
+    local -a args=(--run "$run/round3")
+    [[ $(input_value OP_UI_ACCEPTANCE_PUBLIC_DATA) == 1 ]] && args+=(--public-data)
+    env_file=$(input_value OP_UI_JUDGE_ENV_FILE)
+    [[ -z $env_file ]] || args+=(--env-file "$env_file")
+    stepn judge 1800 "$PY" "$ROOT/scripts/research/judge_ui_sheets.py" "${args[@]}"
+}
+
 tier_fe_ui_acceptance() {
     local run="$OUT/ui-acceptance" junit
     junit=$(tier_get fe-ui-acceptance junit)
@@ -669,7 +680,12 @@ tier_fe_ui_acceptance() {
     if [[ $DRY == 1 || $UI_STAGE != apply ]]; then
         _ui_stage prepare "$run" "$OUT/fe-ui-acceptance.prepare.xml"
     fi
-    if [[ $DRY == 1 || $UI_STAGE == apply ]]; then
+    local apply=$UI_STAGE
+    if [[ -n ${UI_JUDGE:-} && ($DRY == 1 || $TIER_RC == 0) ]]; then
+        _ui_judge "$run"
+        [[ $DRY != 1 && $TIER_RC != 0 ]] || apply=apply
+    fi
+    if [[ $DRY == 1 || $apply == apply ]]; then
         _ui_stage apply "$run" "$OUT/fe-ui-acceptance.apply.xml"
         if [[ $DRY != 1 ]]; then
             "$PY" "$ROOT/scripts/test/lib/round_junit.py" --out "$OUT/$junit" --suite fe-ui-acceptance \

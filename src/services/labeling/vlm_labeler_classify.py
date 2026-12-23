@@ -15,7 +15,7 @@ from src.services.labeling.vlm_labeler_core import (
     _RESULTS_ENVELOPE,
     CHAT_CALL_ERRORS,
     VlmLabelerCore,
-    _b64_jpeg,
+    class_call_content,
 )
 from src.services.labeling.vlm_models import ItemCrop, VlmClassPrediction
 from src.services.labeling.vlm_prompts import proposal_denied
@@ -26,6 +26,7 @@ from src.services.labeling.vlm_reply_parse import (
     _strip_markdown_fences,
     entries_by_index,
 )
+from src.services.labeling.vlm_sheet import answers_each_cell_once
 
 
 if TYPE_CHECKING:
@@ -61,8 +62,10 @@ class ClassifyOps(VlmLabelerCore):
         # Chunks run in parallel under a bound (run_chunks), not one after another.
         # The TokenBucket (requests_per_second) is the
         # actual global rate limit.
-        chunks = self._fit_chunks(crops, self.max_images_per_call)
-        chunk_results_list = await run_chunks([self._label_chunk(c, class_names) for c in chunks])
+        calls = self._plan_calls(crops, self.max_images_per_call)
+        chunk_results_list = await run_chunks(
+            [self._label_chunk(c, class_names, on_sheet=on_sheet) for c, on_sheet in calls]
+        )
         results: list[VlmClassPrediction] = []
         for cr in chunk_results_list:
             results.extend(cr)
@@ -72,18 +75,12 @@ class ClassifyOps(VlmLabelerCore):
         self,
         chunk: list[ItemCrop],
         class_names: list[str],
+        *,
+        on_sheet: bool = False,
     ) -> list[VlmClassPrediction]:
         user_text = self._pack.class_user_template.format(class_names_csv=', '.join(class_names))
         user_text = f'{user_text}\n{_RESULTS_ENVELOPE}'
-        user_content: list[dict[str, Any]] = [{'type': 'text', 'text': user_text}]
-        for crop in chunk:
-            b64 = _b64_jpeg(crop.jpeg_bytes)
-            user_content.append(
-                {
-                    'type': 'image_url',
-                    'image_url': {'url': f'data:image/jpeg;base64,{b64}'},
-                }
-            )
+        user_content = await class_call_content(user_text, chunk, on_sheet=on_sheet)
 
         payload = {
             'model': self.model,
@@ -110,13 +107,15 @@ class ClassifyOps(VlmLabelerCore):
             )
             return _request_failed(chunk)
 
-        return self._parse_class_reply(response, chunk)
+        return self._parse_class_reply(response, chunk, on_sheet=on_sheet)
 
     def _parse_class_reply(
         self,
         response: dict[str, Any],
         chunk: list[ItemCrop],
         specs: Sequence[AttributeSpec] = (),
+        *,
+        on_sheet: bool = False,
     ) -> list[VlmClassPrediction]:
         """Parse a class call's reply, falling back to the reasoning channel.
 
@@ -125,7 +124,11 @@ class ClassifyOps(VlmLabelerCore):
         """
         content = _strip_markdown_fences(extract_message_content(response))
         preds = self._parse_item_response(
-            content, chunk, denylist=self._pack.proposal_denylist, specs=specs
+            content,
+            chunk,
+            denylist=self._pack.proposal_denylist,
+            specs=specs,
+            on_sheet=on_sheet,
         )
         if any(p.failure is None for p in preds):
             return preds
@@ -138,6 +141,7 @@ class ClassifyOps(VlmLabelerCore):
             log_failures=False,
             denylist=self._pack.proposal_denylist,
             specs=specs,
+            on_sheet=on_sheet,
         )
         if any(p.failure is None for p in from_reasoning):
             logger.info(
@@ -156,12 +160,14 @@ class ClassifyOps(VlmLabelerCore):
         log_failures: bool = True,
         denylist: list[str] | tuple[str, ...] = (),
         specs: Sequence[AttributeSpec] = (),
+        on_sheet: bool = False,
     ) -> list[VlmClassPrediction]:
         """Parse the VLM's JSON-array response into one prediction per chunk crop.
 
         A crop with no usable entry comes back with ``class_name=''`` and
         ``failure='unparseable'`` -- distinct from a parsed entry whose
-        class is empty (``failure=None``).
+        class is empty (``failure=None``). A sheet's reply is used whole or not at all: one that misses,
+        repeats or invents a cell may have every other answer on the wrong crop.
         """
 
         # Even on parse failure we preserve the raw response so the
@@ -191,6 +197,11 @@ class ClassifyOps(VlmLabelerCore):
                     raw_len=len(raw),
                     chunk_size=len(chunk),
                 )
+            return fallback
+
+        if on_sheet and not answers_each_cell_once(parsed, len(chunk)):
+            if log_failures:
+                logger.warning('vlm_labeler.sheet_reply_refused', chunk_size=len(chunk))
             return fallback
 
         by_index = entries_by_index(parsed, len(chunk))
@@ -281,7 +292,7 @@ class ClassifyOps(VlmLabelerCore):
             per_call = images_per_call
         else:
             per_call = self.open_images_per_call
-        chunks = self._fit_chunks(crops, per_call)
+        calls = self._plan_calls(crops, per_call)
         chunk_results_list = await run_chunks(
             [
                 self._label_chunk_open(
@@ -289,8 +300,9 @@ class ClassifyOps(VlmLabelerCore):
                     class_names,
                     class_catalog=class_catalog,
                     cluster_hint=cluster_hint,
+                    on_sheet=on_sheet,
                 )
-                for c in chunks
+                for c, on_sheet in calls
             ]
         )
         results: list[VlmClassPrediction] = []
@@ -305,6 +317,7 @@ class ClassifyOps(VlmLabelerCore):
         *,
         class_catalog: str | None = None,
         cluster_hint: str | None = None,
+        on_sheet: bool = False,
     ) -> list[VlmClassPrediction]:
         if class_catalog:
             user_text = (
@@ -341,15 +354,7 @@ class ClassifyOps(VlmLabelerCore):
                 'clearly belongs to a different class.\n\n'
                 f'{user_text}'
             )
-        user_content: list[dict[str, Any]] = [{'type': 'text', 'text': user_text}]
-        for crop in chunk:
-            b64 = _b64_jpeg(crop.jpeg_bytes)
-            user_content.append(
-                {
-                    'type': 'image_url',
-                    'image_url': {'url': f'data:image/jpeg;base64,{b64}'},
-                }
-            )
+        user_content = await class_call_content(user_text, chunk, on_sheet=on_sheet)
         payload = {
             'model': self.model,
             'messages': [
@@ -370,4 +375,4 @@ class ClassifyOps(VlmLabelerCore):
                 error_type=type(exc).__name__,
             )
             return _request_failed(chunk)
-        return self._parse_class_reply(response, chunk)
+        return self._parse_class_reply(response, chunk, on_sheet=on_sheet)

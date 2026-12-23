@@ -113,9 +113,13 @@ async def crop_jpegs(
     return found
 
 
-async def vlm_crop_jpegs(requests: Sequence[CropRequest]) -> dict[str, bytes]:
-    """:func:`crop_jpegs` at the VLM payload size; a set cap below the minimum side wins over it."""
-    cap = vlm_crop_size()
+async def vlm_crop_jpegs(
+    requests: Sequence[CropRequest], *, at_most: int | None = None
+) -> dict[str, bytes]:
+    """:func:`crop_jpegs` at the VLM payload size, or ``at_most`` when that is smaller (the labeler's
+    ``crop_max_side``); a set cap below the minimum side wins over it."""
+    size = vlm_crop_size()
+    cap = size if at_most is None else min(size, at_most)
     return await crop_jpegs(requests, min_side=min(VLM_CROP_MIN_SIDE, cap), max_side=cap)
 
 

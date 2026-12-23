@@ -5,7 +5,7 @@
     visual_judge.py make-calibration --pool ... --out DIR       (same clusters at 5 layouts)
     visual_judge.py make-clusters --clusters c.json --out DIR   (real clusters, 50/50 split)
     visual_judge.py make-search --spec s.json --out DIR
-    visual_judge.py run --sheets DIR --backend local|sheet-file ...
+    visual_judge.py run --sheets DIR --backend local|sheet-file|anthropic ...
     visual_judge.py verify --sheets DIR --pool P/pool.jsonl
 
 Backends. ``local``: a local OpenAI-compatible VLM (this repo's ``vlm`` service, default
@@ -13,7 +13,8 @@ http://127.0.0.1:4612/v1); a non-local endpoint is refused. ``sheet-file``: a ho
 an API key in this process. ``run`` writes ``EXCHANGE/pending/<id>.png`` and ``<id>.prompt.txt``;
 a judge that can view image files (a Haiku subagent) writes ``EXCHANGE/verdicts/<id>.json`` with
 the JSON the prompt asks for; running the same command again reads the verdicts into the JSONL
-record. Face, plate-text and plate sheets are refused for any hosted backend. Every run
+record. ``anthropic``: the same judge over the Claude API (``--public-data``: the crops are public;
+``--env-file``: a file that holds ANTHROPIC_API_KEY). Face, plate-text and plate sheets are refused for any hosted backend. Every run
 reserves its call budget on disk before each call (``--max-calls``, ``--max-input-tokens``).
 """
 
@@ -34,6 +35,7 @@ if str(_REPO_ROOT) not in sys.path:
 
 from scripts.bench.scorecard import current_git_sha as _git_sha
 from scripts.research import judge_cases as jc, judge_sheetdir as sd
+from scripts.research.judge_anthropic import AnthropicBackend, make_client
 from scripts.research.judge_backends import LocalVlmBackend, SheetFileBackend
 from scripts.research.judge_run import Budget, VerdictCache, run_requests
 from src.services.labeling import contact_sheet as cs
@@ -294,9 +296,11 @@ def run(args: argparse.Namespace) -> None:
     sheets = Path(args.sheets)
     spec = sd.load_spec(sheets)
     if args.backend == 'local':
-        backend: LocalVlmBackend | SheetFileBackend = LocalVlmBackend(
+        backend: LocalVlmBackend | SheetFileBackend | AnthropicBackend = LocalVlmBackend(
             args.endpoint, model=args.model, max_tokens=args.max_output_tokens
         )
+    elif args.backend == 'anthropic':
+        backend = AnthropicBackend(make_client(args.env_file), model=args.model)
     else:
         backend = SheetFileBackend(Path(args.exchange_dir), model=args.model)
     requests = sd.load_requests(sheets, level=spec['level'], prefix=args.prefix, limit=args.limit)
@@ -390,7 +394,9 @@ def build_parser() -> argparse.ArgumentParser:
     ve.set_defaults(fn=verify)
     rn = sub.add_parser('run')
     rn.add_argument('--sheets', required=True)
-    rn.add_argument('--backend', choices=('local', 'sheet-file'), required=True)
+    rn.add_argument('--backend', choices=('local', 'sheet-file', 'anthropic'), required=True)
+    rn.add_argument('--public-data', action='store_true', help='the crops are public test data')
+    rn.add_argument('--env-file', type=Path, help='a file that holds ANTHROPIC_API_KEY')
     rn.add_argument('--model', required=True, help='served model name, or a label for sheet-file')
     rn.add_argument('--endpoint', default=DEFAULT_ENDPOINT)
     rn.add_argument('--exchange-dir')
@@ -411,6 +417,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.cmd == 'run' and args.backend == 'sheet-file' and not args.exchange_dir:
         build_parser().error('--exchange-dir is required for the sheet-file backend')
+    if args.cmd == 'run' and args.backend == 'anthropic' and not args.public_data:
+        build_parser().error('--public-data is required: only public crops go to a hosted model')
     args.fn(args)
     return 0
 

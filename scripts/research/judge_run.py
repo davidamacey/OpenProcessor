@@ -221,6 +221,8 @@ def _one(
         return
     budget.settle(ckey, raw.input_tokens)
     try:
+        if raw.error:
+            raise VerdictError(raw.error)
         verdict, error = parse_verdict(m, raw.text), None
     except VerdictError as exc:
         verdict, error = None, str(exc)

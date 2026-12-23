@@ -50,6 +50,7 @@ class RawReply:
     latency_ms: float | None = None
     request_id: str | None = None
     truncated: bool = False
+    error: str | None = None  # why the text is no complete answer
 
 
 def assert_may_send(kind: str, *, hosted: bool) -> None:

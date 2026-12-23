@@ -153,6 +153,7 @@ def build_sheet(
     manifest: dict[str, Any] = {
         **(meta or {}),
         'sheet_id': sheet_id,
+        'subject': subject,
         'grid': [cols, rows],
         'cells': [{'cell': i + 1, 'crop_id': cid} for i, (cid, _) in enumerate(crops)],
     }

@@ -38,6 +38,7 @@ export function bodyFixture(over: Partial<VlmEndpointBody> = {}): VlmEndpointBod
     temperature: 0,
     max_images_per_call: 8,
     open_images_per_call: 3,
+    crop_layout: 'separate',
     requests_per_second: 500,
     timeout_s: 240,
     ...over,

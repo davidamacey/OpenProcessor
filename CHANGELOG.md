@@ -61,6 +61,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Added
 
+- **Contact sheets for labeling.** A VLM endpoint has a new setting, `crop_layout`: `sheet` shows the model four crops on one image, each at its own size up to 936 px in a numbered cell. `separate`, one image per crop, stays the default. A reply that misses, repeats or invents a cell labels nothing. Where a model would shrink the sheet (the default catalog model, older Claude models with large crops, a model not in the catalog) the crops go as separate images and the endpoint form says so (`vlm_sheet_unsupported`). Labeling quality of a sheet against separate images is not measured yet.
 - **A Models screen, with a switch for every model.** Settings, Administration, Models lists the built-in models,
   the plate add-on and your detectors with their purpose, state and card memory; load, unload, delete, add a
   detector and use it in processing from the same screen. `GET /models/catalog` serves the list. A model turned

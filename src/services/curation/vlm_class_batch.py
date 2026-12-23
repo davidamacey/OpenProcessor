@@ -108,7 +108,7 @@ async def chunk_crops(crops: Mapping[str, CropSource], ctx: VlmContext) -> list[
             logger.warning('vlm_crop_root_unreachable', crop_id=crop_id)
             continue
         requests.append(CropRequest(crop_id, photo, crop.bbox))
-    jpegs = await vlm_crop_jpegs(requests)
+    jpegs = await vlm_crop_jpegs(requests, at_most=ctx.labeler.crop_max_side)
     return [
         hinted_crop(
             r.key,

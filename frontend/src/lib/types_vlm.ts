@@ -22,6 +22,8 @@ export type VlmLocality = 'compose' | 'host' | 'private' | 'external' | 'unknown
 export type VlmEndpointSource = 'env' | 'stored';
 export type VlmEndpointStatus = 'ready' | 'unprobed' | 'probe_failed' | 'unreachable';
 export type VlmJsonMode = 'auto' | 'on' | 'off';
+/** One image per crop, or four numbered cells on one image. */
+export type VlmCropLayout = 'separate' | 'sheet';
 export type VlmProvider = 'vllm' | 'ollama' | 'anthropic' | 'openai_compatible';
 
 /** `VlmEndpointBody` (strict). `api_key_ref` names a secret, never a key. */
@@ -37,6 +39,7 @@ export type VlmEndpointBody = {
   temperature: number | null;
   max_images_per_call: number;
   open_images_per_call: number | null;
+  crop_layout: VlmCropLayout;
   requests_per_second: number;
   timeout_s: number;
 };

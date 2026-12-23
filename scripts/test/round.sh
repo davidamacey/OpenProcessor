@@ -5,7 +5,7 @@
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
 #                         [--set NAME] [--scan always] [--true-fresh] [--snapshot-from DIR]
 #                         [--resume-green] [--no-reuse] [--keep NAME] [--final]
-#                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
+#                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply] [--ui-judge anthropic]
 #                         [--preflight] [--dry-run] [--help]
 #
 #   --out DIR         the round's folder (default artifacts_local/rounds/<utc>/): <tier>.xml (JUnit), <tier>.log (its
@@ -52,6 +52,8 @@
 #   --device-udid UDID, --team ID   the cabled phone and the signing team of tier ios-device
 #   --ui-stage STAGE  tier fe-ui-acceptance: `prepare` writes the contact sheets, `apply` (after the coordinator
 #                     wrote the verdicts) clicks them and trains; neither: prepare, and the tier stays NOT RUN
+#   --ui-judge anthropic  a hosted model writes the verdicts (scripts/research/judge_ui_sheets.py), so prepare, judge and apply run in
+#                     one go. Public photos only: the inputs file must say OP_UI_ACCEPTANCE_PUBLIC_DATA=1
 #   --preflight       only the preflight (about a minute: tools, inputs, disk, free ports, linked environments, nextest
 #                     profiles, scripts the plan calls, GPUs, the Mac); exit 3 when anything is wrong. A real round runs it first.
 #   --dry-run         print every command, run nothing and touch nothing; a command line that appears twice is an error
@@ -112,6 +114,7 @@ UPGRADE_CARD=${OP_ROUND_UPGRADE_CARD:-2}
 DEVICE_UDID=""
 TEAM_ID=""
 UI_STAGE=""
+UI_JUDGE=""
 DRY=0
 RESUME_GREEN=0
 REUSE=1
@@ -183,6 +186,12 @@ while [[ $# -gt 0 ]]; do
         --ui-stage)
             UI_STAGE=${2:?--ui-stage needs prepare or apply}; shift 2
             ;;
+        --ui-judge)
+            [[ ${2:-} == anthropic ]] || {
+                echo "round.sh: --ui-judge takes anthropic" >&2; exit 2
+            }
+            UI_JUDGE=$2; shift 2
+            ;;
         --preflight)
             PREFLIGHT_ONLY=1; shift
             ;;
@@ -200,6 +209,9 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -z $UI_STAGE || $UI_STAGE == prepare || $UI_STAGE == apply ]] || {
     echo "round.sh: --ui-stage takes prepare or apply" >&2; exit 2
+}
+[[ -z $UI_JUDGE || -z $UI_STAGE ]] || {
+    echo "round.sh: --ui-judge runs both stages; it does not go with --ui-stage" >&2; exit 2
 }
 # the scheduler blocks in `wait -n -p` (bash 5.1)
 ((BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1))) || {

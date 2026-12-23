@@ -44,6 +44,7 @@ from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError, resolve_api_key
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_pinning import AddressPin
+from src.services.labeling.vlm_sheet import documented_image_limit
 from src.services.labeling.vlm_url_policy import (
     compute_locality,
     parse_endpoint_url,
@@ -264,6 +265,9 @@ def _build(endpoint: VlmEndpoint, pack: PromptPack, usage_source: str | None) ->
         pin=pin,
         context_tokens=context_tokens,
         fixed_image_tokens=fixed_image_tokens,
+        sheet_limit=(
+            documented_image_limit(body, endpoint.model_id) if body.crop_layout == 'sheet' else None
+        ),
         usage_source=usage_source,
     )
 

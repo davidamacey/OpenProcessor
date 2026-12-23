@@ -62,6 +62,7 @@ const CASES: [string, string[]][] = [
       temperature: true,
       max_images_per_call: true,
       open_images_per_call: true,
+      crop_layout: true,
       requests_per_second: true,
       timeout_s: true,
     } satisfies Record<keyof T.VlmEndpointBody, true>),

@@ -6,6 +6,7 @@ combined) subclass :class:`VlmLabelerCore`; ``vlm_labeler.VlmLabeler`` composes 
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 from typing import TYPE_CHECKING, Any, Protocol, Self
@@ -16,6 +17,11 @@ from src.core.logging import get_logger
 from src.domain.jpeg_markers import jpeg_size
 from src.domain.vlm_image_budget import MIN_IMAGE_TOKENS, image_budget, image_tokens, pack_images
 from src.services.curation.ops_metrics import record_vlm_request
+from src.services.labeling.contact_sheet import (
+    LABEL_SHEET_COLUMNS,
+    build_label_sheet,
+    label_sheet_size,
+)
 from src.services.labeling.vlm_client import (
     DEFAULT_API_KEY,
     DEFAULT_BASE_URL,
@@ -36,6 +42,7 @@ from src.services.labeling.vlm_client import (
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
 from src.services.labeling.vlm_models import VlmHealth, VlmRequestRejectedError
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, PromptPack
+from src.services.labeling.vlm_sheet import SHEET_CELLS, SHEET_CROP_PX, sheet_text
 from src.services.labeling.vlm_usage import record_call
 from src.utils.upstream_errors import describe_upstream_error
 
@@ -43,6 +50,7 @@ from src.utils.upstream_errors import describe_upstream_error
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from src.domain.vlm_image_budget import ImageLimit
     from src.services.labeling.vlm_endpoint_body import Provider
     from src.services.labeling.vlm_pinning import AddressPin
 
@@ -79,6 +87,26 @@ class _HasJpeg(Protocol):
     def jpeg_bytes(self) -> bytes: ...
 
 
+def _image_part(jpeg: bytes) -> dict[str, Any]:
+    return {
+        'type': 'image_url',
+        'image_url': {'url': f'data:image/jpeg;base64,{_b64_jpeg(jpeg)}'},
+    }
+
+
+async def class_call_content[T: _HasJpeg](
+    text: str, chunk: list[T], *, on_sheet: bool
+) -> list[dict[str, Any]]:
+    """The user content of a class call: the text, then an image per crop or the one sheet of them."""
+    if not on_sheet:
+        return [{'type': 'text', 'text': text}, *(_image_part(c.jpeg_bytes) for c in chunk)]
+    sheet = await asyncio.to_thread(build_label_sheet, [c.jpeg_bytes for c in chunk])
+    return [
+        {'type': 'text', 'text': sheet_text(len(chunk), LABEL_SHEET_COLUMNS) + text},
+        _image_part(sheet),
+    ]
+
+
 class VlmLabelerCore:
     """Async client for an OpenAI-compatible vision-chat VLM endpoint."""
 
@@ -109,6 +137,7 @@ class VlmLabelerCore:
         pin: AddressPin | None = None,
         context_tokens: int | None = None,
         fixed_image_tokens: int | None = None,
+        sheet_limit: ImageLimit | None = None,
     ) -> None:
         if base_url and not model:
             raise ValueError(
@@ -152,6 +181,8 @@ class VlmLabelerCore:
         self.max_images_per_call = max_images_per_call
         self._image_budget = image_budget(context_tokens)
         self._fixed_image_tokens = fixed_image_tokens
+        # Set: class calls show four crops on one sheet, when the sheet is within it.
+        self._sheet_limit = sheet_limit
         self.requests_per_second = requests_per_second
         self.timeout_s = timeout_s
         self._pack = pack
@@ -187,6 +218,35 @@ class VlmLabelerCore:
             budget=self._image_budget,
         )
         return [crops[start:end] for start, end in slices]
+
+    @property
+    def crop_max_side(self) -> int | None:
+        """The long side the crops of a class call are to be cut at, so that four fit a sheet; ``None``
+        when they go as separate images."""
+        return SHEET_CROP_PX if self._sheet_limit is not None else None
+
+    def _fits_sheet[T: _HasJpeg](self, crops: list[T]) -> bool:
+        if self._sheet_limit is None or len(crops) < 2:
+            return False
+        try:
+            size = label_sheet_size([jpeg_size(c.jpeg_bytes) for c in crops])
+        except ValueError:
+            return False
+        return self._sheet_limit.holds(size) and image_tokens(size) <= self._image_budget
+
+    def _plan_calls[T: _HasJpeg](self, crops: list[T], per_call: int) -> list[tuple[list[T], bool]]:
+        """The crops of each class call and whether they go on one sheet. Crops whose sheet the model would
+        resize go as separate images: a cell is never made smaller."""
+        if self._sheet_limit is None:
+            return [(chunk, False) for chunk in self._fit_chunks(crops, per_call)]
+        calls: list[tuple[list[T], bool]] = []
+        for start in range(0, len(crops), SHEET_CELLS):
+            group = crops[start : start + SHEET_CELLS]
+            if self._fits_sheet(group):
+                calls.append((group, True))
+            else:
+                calls.extend((chunk, False) for chunk in self._fit_chunks(group, per_call))
+        return calls
 
     # ----- lifecycle -----
 

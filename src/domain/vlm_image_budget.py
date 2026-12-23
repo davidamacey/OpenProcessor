@@ -10,6 +10,7 @@ or down, to one budget costs that, whatever the size (``fixed_image_tokens`` of 
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 
@@ -21,6 +22,27 @@ PATCH_PX: Final = 28
 MIN_IMAGE_TOKENS: Final = 280
 #: The context assumed for an endpoint that never reported one: what every catalog model is served at.
 DEFAULT_CONTEXT_TOKENS: Final = 16384
+
+
+@dataclass(frozen=True)
+class ImageLimit:
+    """The largest image a model takes without resizing it, in :data:`PATCH_PX` patches."""
+
+    max_edge: int
+    max_tokens: int
+
+    def holds(self, size: tuple[int, int]) -> bool:
+        across, down = (math.ceil(side / PATCH_PX) for side in size)
+        return max(across, down) * PATCH_PX <= self.max_edge and across * down <= self.max_tokens
+
+
+#: https://platform.claude.com/docs/en/build-with-claude/vision-coordinates, "How Claude resizes and pads images":
+#: the high-resolution tier is Claude 4.7 and later (.../vision, "Resolution and token cost").
+CLAUDE_HIGH: Final = ImageLimit(max_edge=2576, max_tokens=4784)
+CLAUDE_STANDARD: Final = ImageLimit(max_edge=1568, max_tokens=1568)
+#: The catalog's dynamic-resolution models limit the area, not the side: ``max_pixels`` 12845056 of Qwen2.5-VL (16384
+#: patches), ``longest_edge`` 16777216 of Qwen3-VL (their ``preprocessor_config.json``); the smaller one.
+QWEN_VL: Final = ImageLimit(max_edge=16384 * PATCH_PX, max_tokens=16384)
 
 
 def image_tokens(size: tuple[int, int], fixed: int | None = None) -> int:
