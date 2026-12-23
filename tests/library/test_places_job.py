@@ -79,7 +79,9 @@ def w(pg, bound_async_engine) -> PeopleWorld:
     return world
 
 
-def _located(w: PeopleWorld, n: int, lat: float | None, lon: float | None) -> int:
+def _located(
+    w: PeopleWorld, n: int, lat: float | None, lon: float | None, precision: str = 'exact'
+) -> int:
     """Photo ``n`` with a capture position (or none), folded into ``photo_state``."""
     key = w.photo(n)
     w.sql(
@@ -90,9 +92,9 @@ def _located(w: PeopleWorld, n: int, lat: float | None, lon: float | None) -> in
     analyser = w.sql("SELECT analyser_id FROM analysers WHERE name = 'places-test'")[0][0]
     w.sql(
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, has_location, '
-        'lat, lon) VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (photo_key) DO UPDATE SET '
+        'lat, lon, location_precision) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (photo_key) DO UPDATE SET '
         'lat = excluded.lat, lon = excluded.lon, has_location = excluded.has_location',
-        key, w.project, analyser, 'ok', lat is not None, lat, lon,
+        key, w.project, analyser, 'ok', lat is not None, lat, lon, precision if lat is not None else None,
     )  # fmt: skip
     w.run(lambda s: store_photo_states(s, w.project, [key]))
     return key
@@ -360,10 +362,16 @@ def _city(gid: int, name: str, lat: str, lon: str, cc: str = 'ES') -> str:
 def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     w: PeopleWorld, tmp_path: Path
 ) -> None:
-    # off the 0.01 degree grid: a position on it was rounded by the policy, and its place is kept
-    key, rounded = _located(w, 1, 38.7123, -9.1234), _located(w, 2, 38.71, -9.12)
-    _run_batch(w, [key, rounded], 'store')
-    assert (_ledger(w, key), _ledger(w, rounded)) == ('done', 'done')
+    key = _located(w, 1, 38.7123, -9.1234)
+    # rounded to the 0.01 degree grid by the policy: its place came from the exact point and is kept
+    rounded = _located(w, 2, 38.71, -9.12, 'coarse')
+    # exact, and on that grid by chance: one near a town, one far from every town and known by its country
+    on_grid, no_town = _located(w, 3, 38.73, -9.15), _located(w, 4, -62.0, 101.0)
+    _run_batch(w, [key, on_grid, no_town], 'store')
+    _run_batch(w, [rounded], 'store_coarse')
+    keys = (key, rounded, on_grid, no_town)
+    assert {_ledger(w, k) for k in keys} == {'done'}
+    assert all(_place(w, k) for k in keys)
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')])
     done = _load(tmp_path)
     assert (done['version'], done['loaded'], done['removed']) == (
@@ -389,7 +397,7 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     assert w.sql('SELECT geonames_id, admin1_name, admin2_name FROM geo_places') == [
         (10, 'Madrid', 'Madrid')
     ]
-    assert (_ledger(w, key), _ledger(w, rounded)) == ('pending', 'done')
+    assert [_ledger(w, k) for k in keys] == ['pending', 'done', 'pending', 'pending']
 
 
 def test_a_malformed_shape_file_is_refused_before_anything_is_written(
