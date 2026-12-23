@@ -142,6 +142,7 @@ def test_a_place_that_went_wrong_links_to_the_runs(stub, page, app_url, viewport
 def test_every_restore_button_is_named_by_its_copy(stub, page, app_url):
     serve_backup(stub, n_points=3)
     _open(page, app_url)
+    expect(page.get_by_test_id('restore-open')).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
     names = [b.get_attribute('aria-label') for b in page.get_by_test_id('restore-open').all()]
     assert len(set(names)) == 3
     assert all(n.startswith('Restore the copy of ') for n in names)

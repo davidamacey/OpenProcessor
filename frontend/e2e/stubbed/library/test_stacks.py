@@ -378,7 +378,7 @@ def test_culling_failure_is_the_served_sentence(stub, page, app_url):
     page.set_viewport_size(DESKTOP)
     page.goto(f'{app_url}{CULLING_URL}')
     expect(page.get_by_test_id('error-state-message')).to_contain_text(
-        'The suggestions could not be read.'
+        'The suggestions could not be read.', timeout=ACTION_TIMEOUT_MS
     )
 
 
