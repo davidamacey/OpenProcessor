@@ -125,7 +125,10 @@ def test_combine_conflict_filter_from_the_url_is_sent(stub, page, app_url):
 
 def test_queue_filter_the_queue_does_not_serve_is_not_sent(stub, page, app_url):
     seen = serve_review(stub, served_queues())
-    page.goto(review_url(app_url, 'check_machine', combine_conflict='true'))
+    with page.expect_response(
+        lambda r: '/review/check_machine' in r.url, timeout=ACTION_TIMEOUT_MS
+    ):
+        page.goto(review_url(app_url, 'check_machine', combine_conflict='true'))
     page.get_by_test_id('queue-counter').first.wait_for(timeout=ACTION_TIMEOUT_MS)
     page.wait_for_load_state('networkidle', timeout=ACTION_TIMEOUT_MS)
     reqs = review_requests(seen, 'check_machine')
