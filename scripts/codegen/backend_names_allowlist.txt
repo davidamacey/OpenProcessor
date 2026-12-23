@@ -15,7 +15,6 @@ tests/test_no_triton.py	-	the guard that the removed server stays removed; it na
 scripts/release/acceptance_phases_upgrade.sh	-	the 0.7.0 upgrade path (7.2)
 scripts/release/acceptance_run.sh	OP_TRITON_PRELOAD	the 0.7.0 upgrade path seeds the retired name (7.2)
 tests/release/test_acceptance_upgrade.py	-	the 0.7.0 upgrade path (7.2)
-tests/release/test_acceptance_layout_phases.py	OP_TRITON_PRELOAD	the compose file and .env of a fake 0.7.0 install (7.2)
 tests/installer/test_env_upgrade*.py	-	the 0.7.0 upgrade path (7.2)
 tests/installer/fixtures/v070_env_keys.txt	-	the setting names of a 0.7.0 install, read by the upgrade tests (7.2)
 src/db/migrations/versions/00*.py	-	released revisions are frozen (7.2)
