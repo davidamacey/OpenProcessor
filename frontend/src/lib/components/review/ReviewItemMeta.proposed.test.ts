@@ -23,7 +23,6 @@ function render(overrides: Partial<ReviewItem>): HTMLElement {
     props: {
       current,
       activeSlot: null,
-      isMultiBoxSlot: false,
       opinion: { kind: 'none', showAccept: false },
       searchScores: new Map<string, number>(),
       acceptModelClass: async () => {},

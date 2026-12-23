@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import Icon from '$components/ui/Icon.svelte';
+  import { retryThumb } from '$lib/actions/retryThumb';
   import { resolveApiUrl } from '$lib/api';
   import type { SortOption } from '$lib/types_cursor';
   import type { CellTone, TableColumn, TableRow } from '$lib/types_table';
@@ -136,6 +137,7 @@
                   src={resolveApiUrl(r.thumbnail_url)}
                   alt=""
                   loading="lazy"
+                  {@attach retryThumb()}
                   class="h-8 w-8 rounded border border-line object-cover"
                 />
               {:else}

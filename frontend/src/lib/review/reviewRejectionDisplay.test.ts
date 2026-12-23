@@ -6,6 +6,10 @@
  * header comment for the established precedent).
  */
 import { describe, expect, it } from 'vitest';
+import type { SlotSpec } from '$lib/annotations/types';
+import { paneRejection } from '$lib/review/paneRejection';
+import { widgetTagServedSlot } from '$lib/test/fixtures/regionSlot';
+import type { Crop } from '$lib/types';
 import { reviewSource } from '$lib/testing/reviewPageSources';
 
 const panelSrc = reviewSource('lib/components/review/ReviewSlotPanel.svelte');
@@ -19,19 +23,28 @@ describe("a box's bbox_correct verdict folded into the Status row", () => {
 });
 
 describe('per-item reason wording — region_rejection_reason wins over the generic reason string', () => {
-  it('currentSlotRejectionReason reads the first rejected box (W8 multi-box) or the item-level field (tier-2 single-box)', () => {
-    expect(metaSrc).toMatch(
-      /const currentSlotRejectionReason = \$derived<string \| null>\(/,
-    );
-    // the
-    // machine reason moved off the item onto each rejected SlotBox.
-    expect(metaSrc).toMatch(
-      /slotOf\(current, activeSlot\)\?\.subBoxes\?\.find\(\(b\) => b\.state === 'rejected'\)\s*\?\.rejectionReason \?\? null/,
-    );
-    // Tier-2 single-box fallback, unchanged.
-    expect(metaSrc).toMatch(
-      /slotOf\(current, activeSlot\)\?\.lifecycle\?\.rejectionReason \?\? null/,
-    );
+  it('paneRejection reads the first rejected box of a box list, never the field of the item', () => {
+    const multi = widgetTagServedSlot;
+    expect(multi.capabilities.subBox?.listField).toBeTruthy();
+    const item = {
+      slots: {
+        [multi.key]: {
+          present: true,
+          subBoxes: [
+            { state: 'accepted', rejectionReason: null },
+            { state: 'rejected', rejectionReason: 'too_small' },
+          ],
+          lifecycle: { rejectionReason: 'a note' },
+        },
+      },
+    } as unknown as Crop;
+    expect(paneRejection(item, multi)).toEqual({ slot: multi.key, reason: 'too_small' });
+    const single = {
+      ...multi,
+      capabilities: { ...multi.capabilities, subBox: undefined },
+    } as unknown as SlotSpec;
+    expect(paneRejection(item, single)?.reason).toBe('a note');
+    expect(paneRejection(item, null)).toBeNull();
   });
 
   it('the Reason row falls back to current.reason ONLY when there is no currentSlotRejectionReason', () => {

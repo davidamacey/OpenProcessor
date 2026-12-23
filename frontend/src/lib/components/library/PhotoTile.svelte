@@ -32,6 +32,7 @@
   import type { PhotoTile as Tile, VideoMoment } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { abortUnfinished } from '$lib/actions/abortUnfinished';
+  import { retryThumb } from '$lib/actions/retryThumb';
   import { releasesMedia } from '$lib/library/mediaRelease';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { pictureSet } from '$lib/library/thumbnailSet';
@@ -147,6 +148,7 @@
         draggable="false"
         {@attach firstScreen}
         {@attach abortUnfinished}
+        {@attach retryThumb()}
         class="size-full object-cover transition duration-200 ease-out {loaded
           ? 'opacity-100'
           : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"

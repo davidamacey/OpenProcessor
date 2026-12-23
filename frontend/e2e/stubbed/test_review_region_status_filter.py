@@ -18,6 +18,8 @@ served `rejection_reasons` vocabulary, never the generic per-item
 
 from __future__ import annotations
 
+import re
+
 from fixtures.wire import REGION_CLASS, REGION_TAB_LABEL, REGION_TAB_URL_ID, make_item
 from harness.constants import ACTION_TIMEOUT_MS, review_url
 from harness.waits import expect_handled
@@ -269,3 +271,25 @@ def test_region_status_from_the_url_reaches_the_queue_request(stub, page, app_ur
     assert 'region_status=verify_rejected' in region_calls[-1], region_calls
     select = page.locator('label:has-text("Status") select')
     expect(select).to_have_value('verify_rejected', timeout=ACTION_TIMEOUT_MS)
+
+
+def test_the_review_pane_and_the_details_panel_do_not_both_show_the_rejection(stub, page, app_url):
+    # The live server repeats the box's reason on the item, so both panels had a "Needs review" row.
+    item = {**needs_human_item(), 'region_rejection_reason': 'verifier_no_verdict'}
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': CLASSES})
+    stub.on('GET', r'/review/tabs(\?|$)', REVIEW_TABS)
+    stub.on('GET', r'/regions/vocabulary(\?|$)', VOCABULARY)
+    stub.on('GET', r'/images/[^/]+/file$', (200, b'', 'image/jpeg'))
+    stub.on('GET', r'/crops/tag-needs-human-1$', (200, item))
+    stub.on(
+        'GET',
+        r'/review/regions(\?|$)',
+        {'items': [item], 'total': 1, 'next_cursor': None, 'limit': 30},
+    )
+    page.set_viewport_size({'width': 1600, 'height': 1000})
+    page.goto(review_url(app_url, REGION_TAB_URL_ID))
+    details = page.get_by_test_id('details-panel')
+    expect(details.locator('dt', has_text='Validation')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    row = page.locator('dt', has_text=re.compile(r'^\s*(Needs review|Rejection)\s*$'))
+    expect(row).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('review-meta-pane').locator(row)).to_have_count(1)

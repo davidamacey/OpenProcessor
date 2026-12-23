@@ -1,7 +1,7 @@
 /**
  * Cluster card thumbnails are decorative (the card's text names the cluster),
  * so they carry an empty alt: a thumbnail the server cannot serve must not
- * spill the filename-ish alt text into the grid. A failed load dims the tile.
+ * spill the filename-ish alt text into the grid. A failed load is asked again, then dims the tile.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
@@ -9,6 +9,7 @@ import { flushSync, mount, unmount } from 'svelte';
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 import ClusterGridCard from './ClusterGridCard.svelte';
+import { THUMB_RETRY_DELAYS_MS } from '$lib/thumbnailRetry';
 import type { Cluster } from '$lib/types';
 
 let instance: ReturnType<typeof mount> | null = null;
@@ -59,10 +60,27 @@ describe('ClusterGridCard thumbnails', () => {
     for (const img of imgs) expect(img.getAttribute('alt')).toBe('');
   });
 
-  it('dim a tile whose image fails to load', () => {
-    const img = render().querySelector('img') as HTMLImageElement;
-    img.dispatchEvent(new Event('error'));
-    expect(img.style.opacity).toBe('0.2');
+  it('ask again for a picture a busy server refused, and dim the tile only after the last try', () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const img = render().querySelector('img') as HTMLImageElement;
+      const set = vi.spyOn(img, 'setAttribute');
+      for (const wait of THUMB_RETRY_DELAYS_MS) {
+        img.dispatchEvent(new Event('error'));
+        expect(img.style.opacity).toBe('');
+        set.mockClear();
+        vi.advanceTimersByTime(wait);
+        expect(set).toHaveBeenCalledExactlyOnceWith('src', img.getAttribute('src'));
+      }
+      img.dispatchEvent(new Event('error'));
+      expect(img.style.opacity).toBe('0.2');
+      img.dispatchEvent(new Event('load'));
+      expect(img.style.opacity).toBe('');
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });
 

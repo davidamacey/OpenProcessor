@@ -8,8 +8,8 @@
   import ConfirmationChip from '$lib/components/labelConfirmation/ConfirmationChip.svelte';
   import DetectorClass from '$lib/components/labelConfirmation/DetectorClass.svelte';
   import ScoreChip from '$lib/components/ScoreChip.svelte';
-  import { slotOf } from '$lib/annotations/cropSlots';
   import type { SlotSpec } from '$lib/annotations/types';
+  import { paneRejection } from '$lib/review/paneRejection';
   import { NO_OPINION_TEXT } from '$lib/review/probeOpinion';
   import { kg } from '$lib/review/reviewKeys';
   import { NO_CLASS_YET, vlmEmptyReasonText } from '$lib/review/reviewCopy';
@@ -21,7 +21,6 @@
   interface Props {
     current: ReviewItem;
     activeSlot: SlotSpec | null;
-    isMultiBoxSlot: boolean;
     opinion: ReviewItemActions['opinion'];
     /** Match score of each text-search result, by item id. */
     searchScores: Map<string, number>;
@@ -29,15 +28,8 @@
     keepLabel: () => Promise<void>;
   }
 
-  let {
-    current,
-    activeSlot,
-    isMultiBoxSlot,
-    opinion,
-    searchScores,
-    acceptModelClass,
-    keepLabel,
-  }: Props = $props();
+  let { current, activeSlot, opinion, searchScores, acceptModelClass, keepLabel }: Props =
+    $props();
 
   // The authoritative, kind-styled
   // explanation for the "Reason" row — the generic per-item `reason`
@@ -49,13 +41,8 @@
   // first rejected box's reason; a tier-2 single-box slot still reads
   // the item-level field. Only falls back to `current.reason` when
   // neither is present (core tabs, e.g. the mismatches preset).
-  const currentSlotRejectionReason = $derived<string | null>(
-    activeSlot && current
-      ? isMultiBoxSlot
-        ? (slotOf(current, activeSlot)?.subBoxes?.find((b) => b.state === 'rejected')
-            ?.rejectionReason ?? null)
-        : (slotOf(current, activeSlot)?.lifecycle?.rejectionReason ?? null)
-      : null,
+  const currentSlotRejectionReason = $derived(
+    paneRejection(current, activeSlot)?.reason ?? null,
   );
   // DQ-M8: served role (classSourcesStore, GET {API_PREFIX}/class_sources), not
   // a hardcoded string match — mirrors sourceBadge.ts's

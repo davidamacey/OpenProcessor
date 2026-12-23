@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { retryThumb } from '$lib/actions/retryThumb';
   import { getThumbUrl } from '$lib/api_cropRead';
   import {
     cardHoverText,
@@ -55,9 +56,8 @@
           src={getThumbUrl(url)}
           alt=""
           loading="lazy"
-          onerror={(e) => {
-            (e.currentTarget as HTMLImageElement).style.opacity = '0.2';
-          }}
+          {@attach retryThumb((img) => (img.style.opacity = '0.2'))}
+          onload={(e) => ((e.currentTarget as HTMLImageElement).style.opacity = '')}
           class="aspect-square w-full bg-surface-0 object-contain"
         />
       {/each}

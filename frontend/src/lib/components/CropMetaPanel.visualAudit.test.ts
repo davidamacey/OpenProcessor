@@ -27,6 +27,7 @@ import { regionStatusesStore } from '$stores/regionStatuses.svelte';
 import {
   installServedRegionProfile,
   resetDeploymentSlots,
+  slotRegistry,
 } from '$lib/annotations/registeredSlots';
 import { WIDGET_TAG_PROFILE } from '$lib/test/fixtures/regionSlot';
 import type { Crop } from '$lib/types';
@@ -115,6 +116,47 @@ describe('R11: embedded Details drops rows the review panel already shows', () =
     expect(rowValue(el, 'Confidence')).toBeNull();
     expect(rowValue(el, 'VLM confidence')).toBeNull();
     expect(rowValue(el, 'Cluster')).toMatch(/^0b9f9a38/);
+  });
+});
+
+describe('a rejection the Review pane shows is not repeated in Details', () => {
+  beforeAll(() => installServedRegionProfile(WIDGET_TAG_PROFILE));
+  afterAll(() => resetDeploymentSlots());
+
+  const rejected = () =>
+    crop({
+      slots: mapCropSlots(
+        {
+          region_status: 'verify_rejected',
+          region_bbox_norm: [0.4, 0.4, 0.6, 0.6],
+          region_rejection_reason: 'verifier_no_verdict',
+        },
+        [0, 0, 1, 1],
+      ),
+    });
+  const slotKey = () => slotRegistry.all[0]!.key;
+
+  it('hides the row whose reason the pane shows', () => {
+    const el = render({
+      crop: rejected(),
+      embedded: true,
+      paneRejection: { slot: slotKey(), reason: 'verifier_no_verdict' },
+    });
+    expect(rowValue(el, 'Status')).not.toBeNull();
+    expect(rowValue(el, 'Rejection')).toBeNull();
+  });
+
+  it('keeps it when the pane shows none, or another reason', () => {
+    const el = render({ crop: rejected(), embedded: true, paneRejection: null });
+    expect(rowValue(el, 'Rejection')).not.toBeNull();
+    unmount(instance as never);
+    target.remove();
+    const other = render({
+      crop: rejected(),
+      embedded: true,
+      paneRejection: { slot: slotKey(), reason: 'too_small' },
+    });
+    expect(rowValue(other, 'Rejection')).not.toBeNull();
   });
 });
 

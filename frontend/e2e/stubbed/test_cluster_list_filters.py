@@ -12,7 +12,7 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 from fixtures.contract import cluster_card, cluster_list, fill
-from harness.constants import ACTION_TIMEOUT_MS
+from harness.constants import ACTION_TIMEOUT_MS, TRANSPARENT_GIF
 from harness.waits import wait_for_url_state
 from playwright.sync_api import expect
 
@@ -54,7 +54,14 @@ def card(cid: int, size: int, review: int, flags: list[str]) -> dict:
         label_agreement=None,
         labelled_share=None,
         is_unlabeled=True,
-        representatives=[fill('ClusterRepresentative', crop_id=f'crop-{cid}', cluster_score=0.9)],
+        representatives=[
+            fill(
+                'ClusterRepresentative',
+                crop_id=f'crop-{cid}',
+                cluster_score=0.9,
+                thumbnail_url=f'/curation/projects/default/crops/crop-{cid}/thumbnail?v=1',
+            )
+        ],
         detector_top_class='widget_x',
         detector_top_share=0.9,
         detector_conf_mean=0.8,
@@ -239,3 +246,26 @@ def test_unrelated_item_filters_keep_the_cluster_filter_in_the_url(stub, page, a
     assert card_ids(page) == ['#2', '#1']
     assert requests[0]['flag'] == ['unvalidated']
     assert requests[0]['sort'] == ['size_asc']
+
+
+def test_card_pictures_a_busy_server_refused_load_by_themselves(stub, page, app_url):
+    requests: list[dict] = []
+    asked: dict[str, int] = {}
+    serve(stub, requests)
+
+    def thumbnail(request, _match):
+        asked[request.url] = asked.get(request.url, 0) + 1
+        if asked[request.url] == 1:
+            return (503, {'detail': 'The database is busy; retry shortly', 'code': 'database_busy'})
+        return (200, TRANSPARENT_GIF, 'image/gif')
+
+    stub.on('GET', r'/crops/[^/]+/thumbnail(\?|$)', thumbnail)
+    page.goto(f'{app_url}/p/default/workspace?view=clusters')
+    page.wait_for_function(
+        """() => {
+          const imgs = [...document.querySelectorAll('[data-testid=cluster-grid] img')];
+          return imgs.length === 3 && imgs.every((i) => i.complete && i.naturalWidth > 0);
+        }""",
+        timeout=ACTION_TIMEOUT_MS,
+    )
+    assert sorted(asked.values()) == [2, 2, 2], asked

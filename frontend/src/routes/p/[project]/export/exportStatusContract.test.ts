@@ -110,6 +110,18 @@ function makeFetchMock(
   },
 ): ReturnType<typeof vi.fn> {
   return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+    if (url.includes('/test_holdout/freeze/preview')) {
+      return Promise.resolve(
+        jsonResponse({
+          n_frozen: 42,
+          moved_by_near_dup: 0,
+          n_photos_moved: 40,
+          n_photos_total: 300,
+          percent: 10,
+          min_per_class: 5,
+        }),
+      );
+    }
     if (url.includes('/test_holdout/freeze')) {
       freezeCalls.push({
         url,
@@ -370,6 +382,9 @@ describe('/export — freeze modal (OpenProcessor df01309: no seed)', () => {
     );
     expect(freezeButton).toBeTruthy();
     freezeButton?.click();
+    flushSync();
+    // Freeze waits for the preview of what it moves.
+    await flushMicrotasks();
     flushSync();
 
     // No Seed field anywhere in the modal.

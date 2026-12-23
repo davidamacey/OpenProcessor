@@ -7,9 +7,13 @@
   import { regionVocabularyStore } from '$stores/regionVocabulary.svelte';
   import { regionStatusesStore, toneChipClass } from '$stores/regionStatuses.svelte';
   import { pct } from '$lib/cropMeta/pct';
+  import type { PaneRejection } from '$lib/review/paneRejection';
   import PlateTextReading from '$components/plateText/PlateTextReading.svelte';
 
-  let { crop }: { crop: Crop } = $props();
+  let {
+    crop,
+    paneRejection = null,
+  }: { crop: Crop; paneRejection?: PaneRejection | null } = $props();
 
   // DQ-m7: this used to be
   // `slotRegistry.forClass(crop.class_id, ...)` — slots bound to the
@@ -275,7 +279,7 @@
           <dd class="text-fg-2">{data.text.engineVersion}</dd>
         {/if}
 
-        {#if data?.lifecycle?.rejectionReason}
+        {#if data?.lifecycle?.rejectionReason && !(paneRejection?.slot === spec.key && paneRejection.reason === data.lifecycle.rejectionReason)}
           {@const rejectionKind = regionVocabularyStore.rejectionReasonKind(
             data.lifecycle.rejectionReason,
           )}
