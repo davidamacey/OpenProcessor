@@ -187,7 +187,6 @@ def serve_loop(stub, status: str) -> None:
         r'/assist/loops/loop_abc123/nodes/r1/members(\?|$)',
         {'crop_ids': ['c1', 'c2'], 'next_cursor': None},
     )
-    stub.on('GET', r'/crops/[^/]+/thumbnail', (200, b'', 'image/png'))
     stub.on('GET', r'/assist/loops/loop_abc123/metrics$', METRICS)
     stub.on(
         'GET',

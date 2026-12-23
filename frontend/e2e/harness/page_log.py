@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from harness.constants import ACTION_TIMEOUT_MS, ROOT
+from playwright.sync_api import expect
 
 
 if TYPE_CHECKING:
@@ -100,13 +101,16 @@ def page(page: Any, request: Any) -> Any:
     timeout (a `.click()`/`.fill()`/etc. call with no explicit `timeout=`)
     gets the same generous, documented budget as the explicit
     `timeout=ACTION_TIMEOUT_MS` calls, instead of Playwright's own 30s
-    default living as a second, undocumented number.
+    default living as a second, undocumented number. `expect(...)` gets it
+    too: its own 5 s default ran out on a busy host while the next page of the
+    app was still loading.
 
     On a failed test it also writes a screenshot, the console, every
     request with its status and timing, the stub's unhandled list and the
     DOM to `artifacts_local/e2e-failures/<test id>/`, so an intermittent
     failure explains itself instead of only reporting a timeout."""
     page.set_default_timeout(ACTION_TIMEOUT_MS)
+    expect.set_options(timeout=ACTION_TIMEOUT_MS)
     rate = float(os.environ.get('E2E_CPU_THROTTLE', '1'))
     if rate > 1:
         # Stress knob: a slow CI runner on demand (4 = the page runs 4x slower).

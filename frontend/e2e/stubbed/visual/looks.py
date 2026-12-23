@@ -24,6 +24,15 @@ THRESHOLD = 0.1
 MOVING = ['video', '[role=progressbar]', '[data-testid=video-analysis-progress]', '.animate-spin']
 
 
+# A picture the browser gave up on. A tile asks for it again after a few seconds and dims at the end, so what
+# the screen looks like then depends on when the picture is taken.
+# `decode()` tells it: the 1x1 picture of the stub in a `srcset` has a natural width that rounds to 0.
+BROKEN_IMAGES = """Promise.all([...document.images]
+    .filter(i => i.checkVisibility() && i.getBoundingClientRect().top < innerHeight)
+    .map(i => i.decode().then(() => null, () => i.src)))
+    .then(srcs => srcs.filter(Boolean))"""
+
+
 def settle(page) -> None:
     """Fonts loaded, every image loaded and decoded, every video sized and two frames painted, so a picture
     is taken of a finished screen. An image's own size can set its box (the review crop), so a picture taken
@@ -44,4 +53,6 @@ def settle(page) -> None:
 def compare(assert_snapshot, page, name: str) -> None:
     """Settle the page, then compare it with the reference `name`, the moving parts masked."""
     settle(page)
+    broken = page.evaluate(BROKEN_IMAGES)
+    assert broken == [], f'the stub serves no picture for {broken}'
     assert_snapshot(page, name=name, threshold=THRESHOLD, mask_elements=MOVING)

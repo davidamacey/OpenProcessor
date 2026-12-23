@@ -173,6 +173,15 @@ _TOP_PHOTO = """() => {
 }"""
 
 
+def _top_photo_once_drawn(page) -> str:
+    """The photo at the top, read once every month near the screen has its photos: a month just scrolled to
+    is placeholder tiles until its page answers."""
+    page.wait_for_function(
+        f"""() => !document.querySelector('[data-testid=tile-placeholder]') && ({_TOP_PHOTO})() !== null"""
+    )
+    return page.evaluate(_TOP_PHOTO)
+
+
 def _visible(page, image_id: str) -> bool:
     """The tile is below the top of its scroller and above the bottom of the window."""
     return page.evaluate(
@@ -192,10 +201,7 @@ def test_the_photo_at_the_top_stays_on_screen_when_the_timeline_tiles_change_siz
     _open_timeline(stub, page, app_url)
     grid = page.get_by_test_id('timeline-grid')
     page.evaluate('el => { el.scrollTop = 5200 }', grid.element_handle())
-    page.wait_for_load_state('networkidle')
-    page.wait_for_timeout(300)
-    before = page.evaluate(_TOP_PHOTO)
-    assert before
+    before = _top_photo_once_drawn(page)
     slider = _slider(page)
     slider.focus()
     page.keyboard.press('Home')
@@ -217,10 +223,7 @@ def test_the_photo_at_the_top_stays_on_screen_when_search_tiles_change_size(stub
            while (el && el.scrollHeight <= el.clientHeight + 1) el = el.parentElement; return el }"""
     )
     page.evaluate('el => { el.scrollTop = 2500 }', scroller)
-    page.wait_for_load_state('networkidle')
-    page.wait_for_timeout(400)
-    before = page.evaluate(_TOP_PHOTO)
-    assert before
+    before = _top_photo_once_drawn(page)
     slider = _slider(page)
     slider.focus()
     page.keyboard.press('End')

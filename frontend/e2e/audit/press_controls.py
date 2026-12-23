@@ -37,6 +37,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 collect_controls = importlib.import_module('collect_controls')
 
 CHANGE_WAIT_MS = 1000
+# The click itself waits for the control to stand still for two painted frames. A busy host paints few, so
+# this is a bound for a control that never does, not a measure of the app.
+CLICK_WAIT_MS = 45_000
 ESCAPE_WAIT_MS = 1000
 DESTINATION_WAIT_MS = 5000
 # A cover that is not a dialog is a strip or list still loading in; it goes away in a moment or it
@@ -338,7 +341,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         downloads.append(download)
 
     page.on('download', on_download)
-    target.click(timeout=CHANGE_WAIT_MS * 3)
+    target.click(timeout=CLICK_WAIT_MS)
     if control['role'] == 'link' and _opens_another_screen(page.url, href):
         # A client-side router moves the address after it has loaded the next screen.
         with contextlib.suppress(collect_controls.PlaywrightError):
