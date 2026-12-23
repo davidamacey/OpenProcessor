@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -10,7 +11,7 @@ from starlette.requests import Request
 
 from src.clients.engine_control import CardClaimedError
 from src.core.error_handlers import engine_unavailable_response
-from src.core.exceptions import EngineUnavailableError
+from src.core.exceptions import EngineUnavailableError, ModelLoadFailure
 from src.domain.job_failure import JobFailedError
 from src.services.models import model_wait
 from src.services.models.model_wait import (
@@ -291,6 +292,27 @@ async def test_the_503_of_a_request_names_the_models_still_loading(
     assert 'models still loading (5 of 7 READY)' in body
     assert '"code":"engine_unavailable"' in body
     assert '"required":7' in body
+
+
+@pytest.mark.asyncio
+async def test_the_503_of_a_model_that_did_not_load_says_so_and_not_that_it_is_loading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def state(timeout_s: float = 0) -> ModelsState:
+        return LOADING
+
+    monkeypatch.setattr(model_wait, 'read_models_state', state)
+    failure = ModelLoadFailure('my_det', 'too big', card_full=True, needed_mib=900, free_mib=100)
+    response = await engine_unavailable_response(
+        fake_as(Request, _Request()), EngineUnavailableError('x', load_failure=failure)
+    )
+    body = json.loads(bytes(response.body))
+    assert (response.status_code, body['code']) == (503, 'engine_unavailable')
+    assert body['load_failed'] == {'model': 'my_det', 'card_full': True}
+    assert body['detail'] == (
+        'The GPU has no room for the model my_det. It needs 900 MiB and 100 MiB are free.'
+    )
+    assert 'models' not in body
 
 
 @pytest.mark.asyncio

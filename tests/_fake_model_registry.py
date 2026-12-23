@@ -29,6 +29,7 @@ class FakeModelRegistry:
         self.live: dict[str, repo.LiveModel] = {}
         self.shares: dict[str, set[str]] = {}
         self.retired: list[str] = []
+        self.building: set[str] = set()
 
     def promote(
         self,
@@ -86,6 +87,9 @@ class FakeModelRegistry:
     async def all_live(self) -> list[repo.LiveModel]:
         return [m for _, m in sorted(self.live.items())]
 
+    async def names_being_built(self) -> set[str]:
+        return set(self.building)
+
     async def shared_with(self, slug: str) -> list[repo.LiveModel]:
         return [m for name, m in sorted(self.live.items()) if slug in self.shares.get(name, ())]
 
@@ -140,6 +144,7 @@ def install(monkeypatch: pytest.MonkeyPatch) -> FakeModelRegistry:
         'owned_live',
         'owned_names',
         'all_live',
+        'names_being_built',
         'shared_with',
         'consumers',
         'retire',

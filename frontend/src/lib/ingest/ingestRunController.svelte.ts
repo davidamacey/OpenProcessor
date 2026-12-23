@@ -8,7 +8,8 @@
  * (done | cancelled | error)`, where `error` is a run that ended with
  * files not sent. `waiting` is a 503 with `Retry-After` (the models are loading, the
  * engine or the database is busy): nothing of the chunk was stored, so the run sends it
- * again by itself until the server takes it. `enumerating` is owned by the caller (file-picker/drop
+ * again by itself until the server takes it, or pauses with the server's reason when a model does not
+ * load or the wait gets too long (`serverPatience.ts`). `enumerating` is owned by the caller (file-picker/drop
  * collection happens before `start()`); this controller's own state
  * starts at `prefiltering`.
  *
@@ -48,6 +49,7 @@ import {
 } from './uploadPlanner';
 import { PROXY_BODY_TOO_LARGE_CODE, type ResolvedIngestConfig } from './ingestConfig';
 import { createIngestResults, type IngestResults } from './ingestResults.svelte';
+import { createServerPatience, ENGINE_NOT_READY, SERVER_BUSY } from './serverPatience';
 import { toastStore } from '$stores/toast.svelte';
 
 export type IngestRunState =
@@ -141,20 +143,6 @@ const TRANSIENT_KINDS: ReadonlySet<string> = new Set([
   'changed_meanwhile',
 ]);
 
-const GOES_ON = 'Your upload goes on by itself.';
-
-const SERVER_BUSY = `The server is busy. ${GOES_ON}`;
-const ENGINE_NOT_READY = `The server's photo engine is not ready yet. ${GOES_ON}`;
-
-/** Why the server asked to be tried again, from the served body of its 503. */
-function waitWords(e: ApiError): string {
-  const body = e.body as { code?: unknown; models?: unknown } | null;
-  if (body?.code !== 'engine_unavailable') return SERVER_BUSY;
-  return body.models
-    ? `The server is still getting its photo models ready. ${GOES_ON}`
-    : ENGINE_NOT_READY;
-}
-
 const bytesOf = (chunk: Chunk): number => chunk.reduce((n, f) => n + f.size, 0);
 
 function emptyTotals(): IngestTotals {
@@ -196,6 +184,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   let waitTimer: ReturnType<typeof setTimeout> | null = null;
   /** Waits in a row with no chunk taken in between; each one doubles the next. */
   let waitsInARow = 0;
+  const patience = createServerPatience();
   /** How often each file was sent again after a transient failure of its own. */
   let resends: Partial<Record<string, number>> = {};
   let cancelRequested = false;
@@ -223,6 +212,11 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     releasePauseGate?.();
     pauseGate = null;
     releasePauseGate = null;
+  }
+
+  function startPatienceAgain(): void {
+    waitsInARow = 0;
+    patience.reset();
   }
 
   function stopWaiting(): void {
@@ -351,7 +345,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       totals.uploaded_bytes += f.size;
       recordResult(f.id, id, r);
     }
-    if (again.length < chunk.length) waitsInARow = 0;
+    if (again.length < chunk.length) startPatienceAgain();
     if (again.length > 0) {
       queue.splice(cursor, 0, again);
       waitForServer(engineNotReady ? ENGINE_NOT_READY : SERVER_BUSY, RESEND_SECONDS);
@@ -466,6 +460,28 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     }
   }
 
+  function pauseFor(reason: string): void {
+    stopWaiting();
+    state = 'paused';
+    pauseReason = reason;
+    armPauseGate();
+    toastStore.warn(`Upload paused — ${reason}`);
+  }
+
+  /** A 503: nothing of the chunk was stored, so it is sent again, by itself or on Resume. */
+  function handleNotNow(chunk: Chunk, e: ApiError): void {
+    queue.splice(cursor, 0, chunk);
+    if (e.retryAfterSeconds === null || e instanceof MaintenanceError) {
+      pauseFor(e.detail ?? 'backend unavailable');
+      return;
+    }
+    // The other sender's refusal already decided for this chunk too.
+    if (state === 'paused' || waitTimer !== null) return;
+    const verdict = patience.refused(e);
+    if ('wait' in verdict) waitForServer(verdict.wait, e.retryAfterSeconds);
+    else pauseFor(verdict.pause);
+  }
+
   function handleUploadError(chunk: Chunk, e: unknown): void {
     if (e instanceof ApiError && e.status === 413) {
       handleTooLarge(chunk, e);
@@ -477,17 +493,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       !proxyRefused &&
       !cancelRequested
     ) {
-      // Requeue this exact chunk: the end of the wait, or Resume, sends it again.
-      queue.splice(cursor, 0, chunk);
-      if (e.retryAfterSeconds !== null && !(e instanceof MaintenanceError)) {
-        waitForServer(waitWords(e), e.retryAfterSeconds);
-        return;
-      }
-      stopWaiting();
-      state = 'paused';
-      pauseReason = e.detail ?? 'backend unavailable';
-      armPauseGate();
-      toastStore.warn(`Upload paused — ${pauseReason}`);
+      handleNotNow(chunk, e);
     } else {
       // A network failure, any other refusal, or an abort: the files stay "not sent" and a
       // retry resumes through server-side content dedup (§A.4). Only the person's own
@@ -572,7 +578,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   /** What a new run and a retry both start from. */
   function arm(): void {
     stopWaiting();
-    waitsInARow = 0;
+    startPatienceAgain();
     resends = {};
     cancelRequested = false;
     proxyRefused = false;
@@ -647,6 +653,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     resume() {
       if (state !== 'paused') return;
       pauseReason = null;
+      startPatienceAgain();
       state = 'uploading';
       // The workers spawned by the original dispatch() are still alive,
       // blocked inside `waitIfPaused()` — releasing the gate wakes them

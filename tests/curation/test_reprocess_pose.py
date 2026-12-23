@@ -292,8 +292,8 @@ def one_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     seen: dict[str, Any] = {'calls': 0}
     spec = wire.PoseSpec('pose_model', 640, 114)
 
-    async def ready(_service: Any) -> bool:
-        return True
+    async def ready(_service: Any) -> None:
+        return None
 
     async def pose_spec(**_k: Any) -> wire.PoseSpec:
         return spec
@@ -302,7 +302,7 @@ def one_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         seen.update(calls=seen['calls'] + 1, plan=plan, derived=kw['derived'], boxes=boxes)
         return engine_answer(plan, 640, 480, poses=[PERSON, PERSON], derived=kw['derived'])
 
-    monkeypatch.setattr(engine_detect, 'engine_ready', ready)
+    monkeypatch.setattr(engine_detect, 'require_ready_engine', ready)
     monkeypatch.setattr(engine_detect, 'pose_spec', pose_spec)
     monkeypatch.setattr(engine_detect, 'call_engine', call)
     monkeypatch.setattr(engine_detect, 'resolve_class_name', lambda *_a: 'person', raising=False)

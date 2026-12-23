@@ -33,7 +33,8 @@ BODY=""
 # api METHOD PATH [extra curl args...]: sets HTTP_CODE and BODY (a file). A 503 with the code engine_unavailable means
 # the models are loading and nothing was stored: as every client of the product does, the call waits the answer's
 # Retry-After and is sent again, until MODELS_WAIT_S have passed since the first answer. Then the 503 stands, so the
-# phase fails when the server never becomes ready. The time it took is evidence.
+# phase fails when the server never becomes ready. The time it took is evidence. An answer that names a model that does
+# not load (load_failed, and not for a full card) is no wait: it stands at once.
 api() {
     local began now
     _api_once "$@"
@@ -53,7 +54,7 @@ api() {
 RETRY_AFTER=""
 _models_loading() {
     [[ "$HTTP_CODE" == 503 && "$RETRY_AFTER" =~ ^[0-9]+$ ]] \
-        && [[ "$(jq -r '.code? // empty' "$BODY" 2> /dev/null)" == engine_unavailable ]]
+        && jq -e '.code? == "engine_unavailable" and .load_failed?.card_full != false' "$BODY" > /dev/null 2>&1
 }
 _api_once() {
     local method="$1" path="$2" headers="$WORKDIR/headers.$RANDOM$RANDOM"

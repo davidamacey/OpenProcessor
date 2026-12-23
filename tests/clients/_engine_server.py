@@ -183,6 +183,11 @@ class Engine(service_pb2_grpc.GRPCInferenceServiceServicer):
             context.abort(grpc.StatusCode.FAILED_PRECONDITION, f'{name}: still leased')
         if name in self.unload_error:
             context.abort(*self.unload_error[name])
+        if self.states[name] == 'LOADING':
+            context.abort(
+                grpc.StatusCode.FAILED_PRECONDITION,
+                f'{name} is loading; unload it when it is ready',
+            )
         if self.states[name] == 'READY':
             self.states[name] = 'UNAVAILABLE'
             self.reasons[name] = 'unloaded'

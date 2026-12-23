@@ -620,6 +620,72 @@ describe('createIngestRun — response handling', () => {
       warn.mockRestore();
     });
 
+    const notLoaded = (card_full: boolean) =>
+      notReady({
+        code: 'engine_unavailable',
+        detail: 'The model my_det could not be loaded: bad weights',
+        load_failed: { model: 'my_det', card_full },
+      });
+
+    it('pauses with the reason when a model does not load, after one more try', async () => {
+      const upload = vi.fn(async (req: IngestUploadRequest) => {
+        if (upload.mock.calls.length <= 4) throw notLoaded(false);
+        return successResponse(req.identifiers);
+      });
+      const oneEach = { ...config, uploadMaxImages: 1 };
+      const run = createIngestRun(baseDeps({ upload, config: oneEach }));
+      const done = run.start([mkFile('a.jpg'), mkFile('b.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(run.state).toBe('waiting');
+      expect(run.waitReason).not.toContain('getting its photo models ready');
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(run.state).toBe('paused');
+      expect(run.pauseReason).toBe('The model my_det could not be loaded: bad weights');
+      await vi.advanceTimersByTimeAsync(60 * 60_000);
+      expect(upload).toHaveBeenCalledTimes(4);
+      run.resume();
+      await done;
+      expect(run.totals).toMatchObject({ successful: 2, failed: 0 });
+    });
+
+    it('waits a while for room on the card and then pauses', async () => {
+      const upload = vi.fn(async () => {
+        throw notLoaded(true);
+      });
+      const run = createIngestRun(baseDeps({ upload, concurrency: 1 }));
+      void run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(4 * 60_000);
+      expect(run.state).toBe('waiting');
+      expect(run.waitReason).toContain('no room');
+      await vi.advanceTimersByTimeAsync(2 * 60_000);
+      expect(run.state).toBe('paused');
+      run.cancel();
+    });
+
+    it('finishes by itself after a reload of a few minutes', async () => {
+      const start = Date.now();
+      const upload = vi.fn(async (req: IngestUploadRequest) => {
+        if (Date.now() - start < 3 * 60_000) throw loading();
+        return successResponse(req.identifiers);
+      });
+      const run = createIngestRun(baseDeps({ upload, concurrency: 1 }));
+      const done = run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      await done;
+      expect(run.state).toBe('done');
+    });
+
+    it('does not wait for ever for a server that is never ready', async () => {
+      const { run } = refusedRun(Infinity);
+      void run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(29 * 60_000);
+      expect(run.state).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(3 * 60_000);
+      expect(run.state).toBe('paused');
+      expect(run.pauseReason).toContain('models still loading');
+      run.cancel();
+    });
+
     it('keeps every photo when both senders are refused at once', async () => {
       const upload = vi.fn(async (req: IngestUploadRequest) => {
         if (upload.mock.calls.length <= 2) throw loading();

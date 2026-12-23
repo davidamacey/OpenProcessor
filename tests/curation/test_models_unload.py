@@ -20,6 +20,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
+from src.routers.curation.models import RELEASE_WAIT_S
 from src.services.models.model_unload_guard import (
     core_pipeline_models,
     external_service_model_names,
@@ -410,10 +411,27 @@ def test_a_running_promote_is_stopped_before_the_model_is_removed(
     mock = _mock_unload(monkeypatch)
     mock.side_effect = ModelNotPromotedError('my_detector_v1')
     stopped_promotes.side_effect = lambda *_a, **_k: mock.await_count == 0
+    release = AsyncMock(return_value=True)
+    monkeypatch.setattr('src.routers.curation.models.release_withdrawn_model', release)
     resp = app_client.delete('/curation/projects/default/models/my_detector_v1')
     assert resp.status_code == 200, resp.text
     assert resp.json()['directory_removed'] is True
+    assert resp.json()['frame_engine_unloaded'] is True
+    release.assert_awaited_once_with('my_detector_v1', wait_s=RELEASE_WAIT_S)
     assert stopped_promotes.await_args.args[:2] == ('promote', 'my_detector_v1')
+
+
+def test_a_stopped_promote_the_engine_did_not_let_go_of_is_said(
+    app_client, monkeypatch, stopped_promotes
+):
+    _mock_unload(monkeypatch).side_effect = ModelNotPromotedError('my_detector_v1')
+    stopped_promotes.return_value = True
+    monkeypatch.setattr(
+        'src.routers.curation.models.release_withdrawn_model', AsyncMock(return_value=False)
+    )
+    body = app_client.delete('/curation/projects/default/models/my_detector_v1').json()
+    assert body['frame_engine_unloaded'] is False
+    assert 'GPU' in body['warning']
 
 
 def test_a_refused_unload_stops_no_promote(app_client, monkeypatch, stopped_promotes):

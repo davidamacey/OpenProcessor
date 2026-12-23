@@ -20,8 +20,9 @@ warms and serves it through its repository API (``src/clients/engine_control.py`
 6. The engine loads the model, and two warm-up inferences (batch 1 and the max batch) run.
 
 A promote that cannot complete leaves the repository as it found it: the rows are withdrawn, the
-new version directory goes, a model with no earlier version loses its whole folder (never a
-config-only folder the engine lists but cannot serve) and an earlier version gets its files back.
+model is unloaded if anything loaded it meanwhile, the new version directory goes, a model with no
+earlier version loses its whole folder (never a config-only folder the engine lists but cannot
+serve) and an earlier version gets its files back.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ from src.domain.onnx_head import nms_free_head_problem
 from src.services.models import model_folder
 from src.services.models.model_repository import REPOSITORY_NAME_RE
 from src.services.training import model_registry
-from src.services.training.model_load import ModelLoadControl
+from src.services.training.model_load import ModelLoadControl, release_withdrawn_model
 from src.services.training.promote_errors import (
     CheckpointNotFoundError,
     EngineBuildError,
@@ -291,6 +292,9 @@ class ModelPromoter(ModelLoadControl):
                 saved,
                 keep_folder=bool(existing_versions),
             )
+            # After the files: nothing can load the withdrawn version again. The periodic reload brings an
+            # earlier version back.
+            await release_withdrawn_model(served_name)
             raise
 
         logger.info(

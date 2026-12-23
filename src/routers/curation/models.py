@@ -46,6 +46,7 @@ from src.services.models.model_unload_guard import (
     models_run_by_other_projects,
 )
 from src.services.models.server_status import probe_engine
+from src.services.training.model_load import release_withdrawn_model
 from src.services.training.model_promote import UnloadResult, unload_promoted_model
 from src.services.training.promote_errors import ModelNotPromotedError, PromoteError
 from src.services.training.promote_job import KIND as PROMOTE_KIND
@@ -266,6 +267,15 @@ async def models_status(
 from src.routers.curation import _models_sharing  # noqa: E402,F401  # bottom-of-module import breaks a circular import; imported for its side effect
 
 
+#: How long a delete waits for the engine to let go of a model whose promote it stopped (the promote
+#: already waited for a load in progress).
+RELEASE_WAIT_S = 10.0
+NOT_RELEASED = (
+    '{name!r} was deleted, but the frame engine did not confirm that it was unloaded. It may hold GPU '
+    'memory until the frame engine is restarted.'
+)
+
+
 class UnloadModelResponse(BaseModel):
     served_name: str
     frame_engine_unloaded: bool
@@ -345,11 +355,13 @@ async def unload_model(
         result: UnloadResult = await unload_promoted_model(model_name)
     except ModelNotPromotedError as exc:
         if promote_stopped:  # its first version: the stopped promote took it back out itself
+            released = await release_withdrawn_model(model_name, wait_s=RELEASE_WAIT_S)
             return UnloadModelResponse(
                 served_name=model_name,
-                frame_engine_unloaded=True,
+                frame_engine_unloaded=released,
                 directory_removed=True,
                 forced=force,
+                warning=None if released else NOT_RELEASED.format(name=model_name),
             )
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PromoteError as exc:

@@ -36,14 +36,14 @@ async def _run_with_checkpoint(run_env, checkpoint: str | None) -> str:
     return job_id
 
 
-async def _promote(run_env, name: str, run_job_id: str | None) -> None:
+async def _promote(run_env, name: str, run_job_id: str | None, status: str = 'completed') -> None:
     promote_job = (
         None
         if run_job_id is None
         else insert_row(
             run_env.pg,
             run_env.project,
-            'completed',
+            status,
             kind='promote',
             params=Jsonb({'run_job_id': run_job_id}),
         )
@@ -101,3 +101,12 @@ async def test_a_promotion_with_no_job_gives_no_path_and_a_name_nobody_promoted_
     assert found is not None
     assert (found.checkpoint_path, found.run_job_id) == (None, None)
     assert await model_registry.promoted_source('never_promoted') is None
+
+
+async def test_only_a_promotion_whose_job_still_runs_is_being_built(run_env) -> None:
+    run = await _run_with_checkpoint(run_env, None)
+    await _promote(run_env, 'cars__done', run)
+    await _promote(run_env, 'cars__building', run, 'running')
+    await _promote(run_env, 'cars__noone', None)
+
+    assert await model_registry.names_being_built() == {'cars__building'}

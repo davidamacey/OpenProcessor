@@ -4,6 +4,7 @@ engine's repository API and tensor front: a real gRPC engine
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,8 +20,9 @@ from curation.model_promote._helpers import (
     write_float_image_onnx,
 )
 
+from src.clients.engine_control import EngineControl
 from src.config.model_repo import model_repo_dir
-from src.services.training import model_registry, model_reload
+from src.services.training import model_load, model_registry, model_reload
 from src.services.training.job_models import TrainJobStatus
 from src.services.training.model_promote import ModelPromoter
 from src.services.training.promote_errors import (
@@ -175,6 +177,76 @@ async def test_an_engine_that_refuses_the_model_fails_the_promote_and_rolls_it_b
         await _promote(repo, status, FakeConverter(), recorder=recorder)
 
     assert err.value.status_code == 502
+    assert recorder.withdrawn == 1
+    assert not (repo / NAME).exists()
+
+
+async def _stopped_while_building(
+    engine: Running, repo: Path, status: TrainJobStatus, loader: Any, **kw: Any
+) -> FakeRecorder:
+    """A promote stopped during its engine build, after ``loader`` had something else load the placed model."""
+
+    class Stopped(FakeEngines):
+        async def __call__(self, *_a: Any, **_k: Any) -> None:
+            await loader()
+
+    recorder = FakeRecorder(CLASS_MAP)
+    with pytest.raises(EngineBuildError, match='was stopped'):
+        await _promoter(repo).promote(
+            status=status,
+            served_name=NAME,
+            recorder=recorder,
+            native_converter=FakeConverter(),
+            engine_builder=Stopped(),
+            **kw,
+        )
+    return recorder
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_first_promote_leaves_nothing_loaded_on_the_engine(
+    engine: Running, repo: Path, status: TrainJobStatus
+) -> None:
+    """The model had been loaded while its engines were built; its rows and folder went and it stayed on the GPU."""
+
+    async def loader() -> None:
+        await EngineControl().load(NAME)
+
+    recorder = await _stopped_while_building(engine, repo, status, loader)
+
+    assert recorder.withdrawn == 1
+    assert not (repo / NAME).exists()
+    assert engine.engine.states[NAME] == 'UNAVAILABLE'
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_promote_waits_for_a_load_in_progress_and_then_unloads_it(
+    engine: Running, repo: Path, status: TrainJobStatus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model_load, 'UNLOAD_RETRY_S', 0.01)
+    engine.engine.load_takes_s = 0.3
+    loads: list[asyncio.Task[None]] = []
+
+    async def loader() -> None:
+        loads.append(asyncio.create_task(EngineControl().load(NAME)))
+        while engine.engine.states[NAME] != 'LOADING':  # the fake engine has no event
+            await asyncio.sleep(0.005)
+
+    await _stopped_while_building(engine, repo, status, loader)
+
+    await loads[0]
+    assert engine.engine.states[NAME] == 'UNAVAILABLE'
+
+
+@pytest.mark.asyncio
+async def test_a_rollback_goes_through_when_the_engine_is_down(
+    engine: Running, repo: Path, status: TrainJobStatus
+) -> None:
+    async def loader() -> None:
+        engine.stop()
+
+    recorder = await _stopped_while_building(engine, repo, status, loader)
+
     assert recorder.withdrawn == 1
     assert not (repo / NAME).exists()
 

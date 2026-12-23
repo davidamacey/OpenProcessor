@@ -11,6 +11,7 @@ supplies the attribute declared below.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -28,6 +29,33 @@ if TYPE_CHECKING:
 
 
 logger = get_logger(__name__)
+
+#: How long a withdrawn model that the engine is still loading, or that calls still hold, is waited for,
+#: and how often the unload is asked for meanwhile.
+RELEASE_WAIT_S = 120.0
+UNLOAD_RETRY_S = 1.0
+
+
+async def release_withdrawn_model(served_name: str, *, wait_s: float = RELEASE_WAIT_S) -> bool:
+    """Take a model whose promotion was withdrawn off the engine; whether the engine confirmed it.
+
+    Something may have loaded it while it was being built. The engine lists only the models that have a
+    folder, so a withdrawn one left loaded could be neither seen nor unloaded until the engine restarts. The
+    engine refuses to unload a model that is loading or in use (``FAILED_PRECONDITION``), which is waited for.
+    """
+    deadline = time.monotonic() + wait_s
+    while True:
+        try:
+            await EngineControl().unload(served_name)
+        except EngineControlError as exc:
+            if 'NOT_FOUND' in exc.status:
+                return True
+            if 'FAILED_PRECONDITION' in exc.status and time.monotonic() < deadline:
+                await asyncio.sleep(UNLOAD_RETRY_S)
+                continue
+            logger.warning('withdrawn_model_not_unloaded', served_name=served_name, error=str(exc))
+            return False
+        return True
 
 
 class ModelLoadControl:

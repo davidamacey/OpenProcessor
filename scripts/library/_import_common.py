@@ -25,6 +25,7 @@ import httpx
 
 from scripts.bench._eval_api import Api, HttpApi
 from scripts.lib import api_auth
+from scripts.lib.engine_answer import load_failure_words
 from src.services.curation.ingest_models import TRANSIENT_ERROR_KINDS
 from src.utils.http_download import sha256_file
 
@@ -171,7 +172,8 @@ def _batches(
 
 def _why(exc: httpx.HTTPStatusError | httpx.TransportError) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
-        return f'HTTP {exc.response.status_code}'
+        words = load_failure_words(exc.response)
+        return f'HTTP {exc.response.status_code}' + (f': {words}' if words else '')
     return type(exc).__name__
 
 

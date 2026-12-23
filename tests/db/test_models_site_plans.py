@@ -99,6 +99,8 @@ async def test_the_model_statements_read_their_indexes(world) -> None:
             await models.withdraw_promotion(session, promotion.id)
             recorder.step('latest promote job', None)
             await models.latest_promote_job_id(session, 'run-1')
+            recorder.step('promotions being built', None)
+            await models.names_being_built(session)
             recorder.step('share consumers', None)
             await models.share_consumers(session, model_id)
             recorder.step('lock a model', None)

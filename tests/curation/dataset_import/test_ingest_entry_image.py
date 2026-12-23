@@ -56,10 +56,10 @@ def world(tmp_path: Path, photo_front: Any, monkeypatch: pytest.MonkeyPatch) -> 
     svc, _frame_engine, engine, _sizes = engine_service(tmp_path)
     engine.read_sizes = True
 
-    async def ready(_service: Any) -> bool:
-        return True
+    async def ready(_service: Any) -> None:
+        return None
 
-    monkeypatch.setattr(engine_detect, 'engine_ready', ready)
+    monkeypatch.setattr(engine_detect, 'require_ready_engine', ready)
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     curation_accessors.base_curation_config.cache_clear()
     return SimpleNamespace(svc=svc, engine=engine, front=photo_front, tmp=tmp_path)

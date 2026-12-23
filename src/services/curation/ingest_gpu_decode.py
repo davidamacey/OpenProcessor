@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients import frame_engine
+from src.clients.engine_control import EngineControlError
 from src.clients.pe_encoder import (
     PE_CROP_MODEL,
     PE_CROP_SIZE,
@@ -300,6 +301,7 @@ _PROBE_ERRORS: tuple[type[Exception], ...] = (*MODEL_CALL_ERRORS, RuntimeError)
 #: takes longer than the 60 s after which a client gives up. A job that meets the refusal waits for the load itself
 #: (``src.services.models.model_wait``).
 MODEL_LOAD_WAIT_S = frame_engine.SYNC_DEADLINE_SECONDS
+NOT_READY = 'the image engine is not ready; retry later'
 _READY: dict[tuple[tuple[str, int, int], ...], float] = {}
 
 
@@ -403,16 +405,30 @@ def require_engine_stage(service: CurationIngestService) -> None:
 
 
 async def engine_ready(service: CurationIngestService) -> bool:
-    """Whether the engine can take photos now: it is ready and the detector and PE encoder (for a
+    """:func:`require_ready_engine` as a yes or no."""
+    try:
+        await require_ready_engine(service)
+    except EngineUnavailableError:
+        return False
+    return True
+
+
+async def require_ready_engine(service: CurationIngestService) -> None:
+    """Refuse unless the engine can take photos now: it is ready and the detector and PE encoder (for a
     library with faces on, also the two face models) are loaded in the frame engine (explicit model control:
     they are loaded here when they are not), so a model that is still loading after
     :data:`MODEL_LOAD_WAIT_S` refuses the batch (503 with ``Retry-After``; the engine goes on loading
     it) and is never stored as a failed face row. A ready
     verdict is kept per detector shape per process for :data:`READY_TTL_S` seconds; a failed probe
-    is not kept, and a failed engine call drops the verdicts (:func:`call_engine`)."""
+    is not kept, and a failed engine call drops the verdicts (:func:`call_engine`).
+
+    Raises:
+        EngineUnavailableError: it cannot; ``load_failure`` is set when a model did not load, which is not a
+            model that is still loading.
+    """
     det = detector_spec(service)
     if det is None or service.frame_engine is None:
-        return False
+        raise EngineUnavailableError(NOT_READY)
     specs: tuple[wire.DetectorSpec | wire.ExtraDetectorSpec, ...] = (
         det,
         *later_detector_specs(service, embed_crops=False),
@@ -426,7 +442,7 @@ async def engine_ready(service: CurationIngestService) -> bool:
     key += tuple((model, 0, 0) for model in face_models)
     verdict = _READY.get(key)
     if verdict is not None and time.monotonic() - verdict < READY_TTL_S:
-        return True
+        return
     readiness = await frame_engine.probe_ready(service.frame_engine)
     count_engine_probe(readiness.outcome)
     if readiness.outcome == frame_engine.PROBE_NOT_READY:
@@ -442,23 +458,25 @@ async def engine_ready(service: CurationIngestService) -> bool:
         logger.info('ingest_engine_probe_recovered', attempts=readiness.attempts)
     if not readiness.ready:
         _READY.pop(key, None)
-        return False
+        raise EngineUnavailableError(NOT_READY)
     try:
         wanted = [*(model for model, _size, _fill in key), *service.recipe.models]
         missing = [m for m in wanted if not await service.model_pool.is_model_ready(m)]
         if missing:
             async with asyncio.timeout(MODEL_LOAD_WAIT_S):
                 await service.load_models(missing, keep=wanted)
-    except TimeoutError:
+    except TimeoutError as exc:
         logger.warning('ingest_models_still_loading', missing=missing, waited_s=MODEL_LOAD_WAIT_S)
         _READY.pop(key, None)
-        return False
+        raise EngineUnavailableError(NOT_READY) from exc
     except _PROBE_ERRORS as exc:
         logger.warning('ingest_engine_unavailable', error=str(exc))
         _READY.pop(key, None)
-        return False
+        failure = exc.load_failure if isinstance(exc, EngineControlError) else None
+        raise EngineUnavailableError(
+            NOT_READY if failure is None else failure.sentence(), load_failure=failure
+        ) from exc
     _READY[key] = time.monotonic()
-    return True
 
 
 def _call_failure(exc: frame_engine.EngineCallError, caller: str) -> EngineFailure:

@@ -172,6 +172,9 @@ conversion needs PyTorch, so it runs on the
 model-export worker (`model-export-worker`, which `--profile training` starts
 with the trainer); while it is down the call answers `503`.
 
+A promote that is stopped or fails leaves nothing behind: its rows and files go, and the model is unloaded from the
+engine. Nothing else loads a model while its promote is still building it.
+
 That takes minutes, so the call validates the request (gate, class remap,
 name) and returns `202` with a `promote_id`. Poll
 `GET .../train/promote/{job_id}/jobs/{promote_id}`: `status` moves through
