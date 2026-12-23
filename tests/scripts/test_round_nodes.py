@@ -383,6 +383,19 @@ def lib_shell(script: str, **env: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def test_a_cold_small_install_has_the_time_to_build_its_engines_and_a_failed_one_is_not_waited_for(
+    tmp_path: Path,
+) -> None:
+    # a loaded host built eight of the nine engines of the 12 GB card in 90 minutes
+    done = lib_shell(
+        'ROOT=$PWD; source scripts/test/lib/round_core.sh; source scripts/test/lib/round_install.sh;'
+        f' OUT={tmp_path}; CUR_TIER=installs-small; DRY=0; LOCAL_REPO=local; ROUND_IMAGE_TAG=t; SMALL_EXTRA_ARGS=();'
+        ' register_down() { :; }; _inst_down_text() { :; }; install_alive() { return 1; }; small_url() { echo u; };'
+        ' _model_cache_args() { :; }; stepn() { echo "$1 $2"; LAST_RC=124; }; _setup_small'
+    )
+    assert done.stdout.split() == ['install', '10800'], done.stdout + done.stderr
+
+
 def test_the_kept_key_set_of_the_fresh_install_holds_names_and_no_value(tmp_path: Path) -> None:
     install = tmp_path / 'inst' / 'fresh'
     (install / '.install').mkdir(parents=True)
