@@ -60,6 +60,7 @@ pytest_plugins = [
     'fixtures.postgres',
     'fixtures.seed_timeout',
     'fixtures.timeout_budgets',
+    'fixtures.interrupted_queries',
     'fixtures.db_marker_policy',
     'fixtures.db_xdist_grouping',
     'fixtures.collection_gc',
