@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
 from _default_record import DEFAULT_RECORD
+from _torch_threads import keep_the_thread_cap
 
 
 # Seed, world and fake modules that tests in several folders import by bare name. Their folders go on
@@ -712,10 +713,9 @@ def no_other_projects(monkeypatch: pytest.MonkeyPatch) -> None:
 def pg_registry(pg: Any, pg_env: Any, bound_async_engine: Any, api_async_engine: Any) -> Any:
     """The real project registry on a migrated PostgreSQL, empty at the start of each test.
 
-    Services called from the test use the engine of ``bound_async_engine`` and the
-    app driven through ``TestClient`` uses the ``api_async_engine`` double, so the tests that call
-    ``asyncio.run`` several times never reuse a connection from a closed loop. Test modules that
-    use it carry ``pytest.mark.db``.
+    Services called from the test use the engine of ``bound_async_engine`` and the app driven through
+    ``TestClient`` uses the ``api_async_engine`` double; both work over the several event loops of a test.
+    Test modules that use it carry ``pytest.mark.db``.
     """
     import psycopg
 
@@ -855,6 +855,7 @@ def _clean_process(
     _no_real_dns(monkeypatch)
     _projects_data_root(tmp_path_factory, monkeypatch)
     _reachability_valkey(monkeypatch)
+    keep_the_thread_cap(monkeypatch)
     if not db:
         _core_library_ready(monkeypatch)
         _default_project_features(monkeypatch)
