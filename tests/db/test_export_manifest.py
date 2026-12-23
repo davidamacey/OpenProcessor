@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 PHOTOS = 200_000
+LATE_LABELS = 500
 
 
 def _seed(conn: psycopg.Connection) -> dict[str, str]:
@@ -105,8 +106,13 @@ async def test_an_export_during_labelling_reflects_one_snapshot(
         if not labelled['done']:
             labelled['done'] = True
             with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+                # a small write: it runs while the export's transaction sits idle, and the role
+                # ends an idle transaction after 60 s
                 conn.execute(
-                    'UPDATE item_state SET class_validated = true WHERE project_id = %s', (project,)
+                    'UPDATE item_state SET class_validated = true WHERE project_id = %s AND item_key IN '
+                    '(SELECT item_key FROM item_state WHERE project_id = %s AND NOT class_validated '
+                    'ORDER BY item_key DESC LIMIT %s)',
+                    (project, project, LATE_LABELS),
                 )
         return original(row)
 
@@ -117,7 +123,7 @@ async def test_an_export_during_labelling_reflects_one_snapshot(
     after = _scalar(
         pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
     )
-    assert after == PHOTOS > written
+    assert after == before + LATE_LABELS
 
 
 def _own_project(pg: Any, photos: int = 200) -> uuid.UUID:
