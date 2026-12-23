@@ -258,6 +258,7 @@ class TestVlmLabelBatchHumanGuard:
         fake_labeler = AsyncMock()
         fake_labeler.identity = VlmIdentity('env@None', 'test-vlm')
         fake_labeler._pack = GENERIC_ITEM_PACK
+        fake_labeler.crop_max_side = None
         fake_labeler.label_or_propose_batch = AsyncMock(return_value=[])
 
         result = await run_label_batch(fake_labeler, [crop_id])

@@ -31,6 +31,7 @@ async def test_label_batch_stores_one_class_opinion_per_answer(
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(
             self, crops: list[Any], _names: list[str], **_k: Any
@@ -73,6 +74,7 @@ async def test_label_batch_with_no_classes_is_a_409_not_a_500(
     class _NeverCalled:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(self, *_a: Any, **_k: Any) -> Any:
             raise AssertionError('the VLM must not be called with no classes')

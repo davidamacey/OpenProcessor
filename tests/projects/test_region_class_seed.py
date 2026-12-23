@@ -103,6 +103,7 @@ async def test_label_batch_with_only_the_region_class_is_no_classes(
     class _NeverCalled:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(self, *_a: object, **_k: object) -> None:
             raise AssertionError('the VLM must not be called with only the region class')
