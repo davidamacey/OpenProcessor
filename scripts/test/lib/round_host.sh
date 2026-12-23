@@ -49,11 +49,14 @@ tier_py_offline() {
 
 # No `--dist` here: worksteal would split a module over workers and each would rebuild its seed; the plugin in
 # tests/fixtures picks loadfile. The worker count is `make test-db`'s default.
+# The order of the files comes from what earlier runs recorded in the main checkout (scripts/test/db_tier.sh writes the
+# seconds per test; the seed builds are recorded by both). A round does not store its own seconds: its seed cache is cold,
+# so they hold the waits for seed builds.
 tier_py_db() {
-    local junit expr
+    local junit expr cache=$MAIN_ROOT/.claude/cache
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     expr=$(tier_get "$CUR_TIER" select)
-    step_sh_pinned pytest 14400 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec env $ROUND_THREAD_CAP \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n ${ROUND_DB_WORKERS:-12} --junitxml='$junit'"
+    step_sh_pinned pytest 14400 "mkdir -p '$cache' && $(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec env $ROUND_THREAD_CAP OP_TEST_DB_SIZE_LOG='$cache/test_seed_builds.jsonl' \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n ${ROUND_DB_WORKERS:-12} --durations-path='$cache/test_durations_db.json' --junitxml='$junit'"
 }
 
 # The event-cursor tests own a server's LISTEN channel: one process, no xdist (pyproject marker events_server).

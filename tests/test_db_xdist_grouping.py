@@ -9,6 +9,9 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+
+from fixtures.db_xdist_grouping import first_file_per_recipe
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -199,6 +202,30 @@ def test_the_first_file_of_each_recipe_goes_before_the_rest_heaviest_first(tmp_p
     assert result.returncode == 0, result.stdout + result.stderr
     # by weight: c e d b a; the first file of 'two' is c, of 'one' is b: they lead, c before b
     assert _received_order(tmp_path) == ['db_c', 'db_b', 'db_e', 'db_d', 'db_a']
+
+
+def test_a_warm_run_does_not_hide_how_long_the_seed_takes_to_build(tmp_path: Path) -> None:
+    _plant_seeded(tmp_path, {'a': "PG_SEED = _Seed('one')", 'b': "PG_SEED = _Seed('two')"})
+    _plant_durations(tmp_path, {'a': 9, 'b': 1})
+    _plant_size_log(tmp_path, {'b': 300})
+    with (tmp_path / 'size.jsonl').open('a') as log:
+        log.write(json.dumps({'module': 'test_db_b', 'result': 'hit', 'build_s': 0.0}) + '\n')
+    result = _run(tmp_path, '-n', '1', '-m', 'db', '-q')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _received_order(tmp_path) == ['db_b', 'db_a']
+
+
+def test_the_other_files_of_a_slow_recipe_wait_behind_work_that_needs_no_build() -> None:
+    one = SimpleNamespace(recipe_id='one', on=None)
+    seconds = {'a': 400.0, 'b': 350.0, 'c': 200.0, 'd': 150.0, 'e': 5.0}
+    order = [
+        first_file_per_recipe(
+            list(seconds), {'a': [one], 'b': [one]}, {'a': 300.0}, seconds.__getitem__, workers
+        )
+        for workers in (1, 2, 3)
+    ]
+    # c and d fill the 300 s the second worker has while 'one' is built; a third worker takes e too
+    assert order == [list('abcde'), list('acdbe'), list('acdeb')]
 
 
 def test_a_layered_file_counts_under_its_parent_until_the_parent_has_a_file(tmp_path: Path) -> None:
