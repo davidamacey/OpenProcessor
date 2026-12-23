@@ -16,11 +16,12 @@ use gpu_frame::CallSuppression;
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{DeviceSource, shared_arena_bytes};
 use gpu_nn::net::fp16::Precision;
+use gpu_nn::reference::nms::overlap;
 use gpu_nn::shape::{Suppress, SuppressParams};
 use gpu_runtime::{DeviceBackend, Fault};
 use yolors::arch::{Spec, Task, lower};
 use yolors::manifest::Manifest;
-use yolors::{Answer, AnswerShape, SpecError};
+use yolors::{Answer, AnswerShape, Detection, SpecError};
 
 use super::job::{InferJob, Outputs};
 use super::wired::{
@@ -316,7 +317,8 @@ impl DetectRun for Box<dyn DetectRun> {
 }
 
 /// How a batch's suppression is settled: the model's own, a row per image for the session's
-/// suppression, or (a session with none to set) a floor and a row limit applied to its answers.
+/// suppression, or (a session with none to set) a floor, one row per object and a row limit applied
+/// to its answers.
 enum Setting {
     Own,
     Device(Vec<SuppressParams>),
@@ -335,21 +337,53 @@ fn resolved(defaults: SuppressParams, ask: &CallSuppression) -> SuppressParams {
     }
 }
 
-/// `answer` with the rows at or below `conf` dropped and at most `max_det` kept (rows are best
-/// first, and greedy suppression keeps the same boxes whatever floor is applied after it).
+/// Overlap above which an end-to-end head's row repeats a better row of its own class. The head is
+/// trained to give one row per object and often gives two (a pair above this in 40 of 200 COCO
+/// val2017 photos at the 0.25 floor). At this value no labelled object of those photos was lost, at
+/// 0.6 one was; it is also Ultralytics' default `iou` for the heads that suppress.
+const REPEAT_IOU: f32 = 0.7;
+
+/// Overlap above which a row repeats a better row of another class: one object read as two classes
+/// (car and truck). All 11 such pairs in the same photos were above 0.98; over all of val2017's
+/// labels no person overlaps another object (the couch they lie on) by more than this.
+const REPEAT_IOU_ANY_CLASS: f32 = 0.95;
+
+/// `answer` with the rows at or below `conf` dropped, one row kept per object
+/// ([`one_per_object`]) and at most `max_det` rows (rows are best first).
 fn narrowed(mut answer: Answer, ask: &CallSuppression) -> Answer {
     match &mut answer {
-        Answer::Detections(d) => keep_asked(&mut d.rows, ask, |r| r.score),
-        Answer::Posed(p) => keep_asked(&mut p.rows, ask, |r| r.detection.score),
+        Answer::Detections(d) => keep_asked(&mut d.rows, ask, |r| r),
+        Answer::Posed(p) => keep_asked(&mut p.rows, ask, |r| &r.detection),
         _ => {}
     }
     answer
 }
 
-fn keep_asked<R>(rows: &mut Vec<R>, ask: &CallSuppression, score: impl Fn(&R) -> f32) {
+/// Drops each row that repeats a better kept row; `rows` are best first.
+fn one_per_object<R>(rows: &mut Vec<R>, detection: impl Fn(&R) -> &Detection) {
+    let mut kept: Vec<Detection> = Vec::with_capacity(rows.len());
+    rows.retain(|r| {
+        let d = detection(r);
+        let repeats = kept.iter().any(|k| {
+            let limit = if k.class == d.class {
+                REPEAT_IOU
+            } else {
+                REPEAT_IOU_ANY_CLASS
+            };
+            overlap(&k.bbox, &d.bbox) > limit
+        });
+        if !repeats {
+            kept.push(*d);
+        }
+        !repeats
+    });
+}
+
+fn keep_asked<R>(rows: &mut Vec<R>, ask: &CallSuppression, detection: impl Fn(&R) -> &Detection) {
     if let Some(conf) = ask.conf {
-        rows.retain(|r| score(r) > conf);
+        rows.retain(|r| detection(r).score > conf);
     }
+    one_per_object(rows, detection);
     if let Some(max) = ask.max_det {
         rows.truncate(max as usize);
     }
@@ -385,10 +419,10 @@ impl<R: DetectRun> YoloForward<R> {
         jobs: &[&InferJob],
         rows: &[usize],
     ) -> Result<Setting, Fault> {
-        if jobs.iter().all(|j| j.suppression == CallSuppression::NONE) {
+        let defaults = self.run.suppression_defaults(hw)?;
+        if defaults.is_some() && jobs.iter().all(|j| j.suppression == CallSuppression::NONE) {
             return Ok(Setting::Own);
         }
-        let defaults = self.run.suppression_defaults(hw)?;
         let mut device = Vec::new();
         let mut narrow = Vec::new();
         for (at, (job, &n)) in jobs.iter().zip(rows).enumerate() {

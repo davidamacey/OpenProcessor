@@ -4,7 +4,8 @@ One vocabulary for the stored per-model settings, the per-request values of ``/d
 engine receives. Every field is optional: a missing one means the model's own value (the recipe its
 ``model.json`` records). Heads that keep their top rows with no suppression (YOLO26's one-to-one head) take
 only ``conf`` and ``max_det``; ``iou`` and ``agnostic`` have nothing to act on there and are refused, never
-ignored.
+ignored. The rows such a head repeats for one object are dropped by the engine at fixed overlaps
+(``one_per_object`` in ``frame_engine``'s ``models/yolo.rs``).
 """
 
 from __future__ import annotations

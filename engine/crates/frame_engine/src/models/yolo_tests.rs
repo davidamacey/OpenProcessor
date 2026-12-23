@@ -594,6 +594,125 @@ fn an_end_to_end_head_takes_a_floor_and_a_row_limit_on_its_rows() {
     );
 }
 
+/// A session that answers `rows` for every image and has no suppression of its own (or `own`).
+struct Fixed {
+    rows: Vec<([f32; 4], f32, u32)>,
+    own: Option<SuppressParams>,
+}
+
+impl DetectRun for Fixed {
+    fn suppression_defaults(
+        &mut self,
+        _hw: (usize, usize),
+    ) -> Result<Option<SuppressParams>, Fault> {
+        Ok(self.own)
+    }
+
+    fn detect(
+        &mut self,
+        _hw: (usize, usize),
+        batch: usize,
+        _parts: &[DeviceSource],
+        _suppression: Option<&[SuppressParams]>,
+    ) -> Result<Vec<Answer>, Fault> {
+        Ok(vec![answer(&self.rows); batch])
+    }
+}
+
+/// The scores of the rows a forward pass over `rows` (best first) answers for a call asking `ask`.
+fn served(
+    rows: &[([f32; 4], f32, u32)],
+    own: Option<SuppressParams>,
+    ask: CallSuppression,
+) -> Vec<f32> {
+    let rows = rows.to_vec();
+    let mut forward = YoloForward::new(Fixed { rows, own });
+    let outputs = forward
+        .forward(&[&asking(call(1, &[1, 3, 64, 64]), ask)])
+        .expect("runs");
+    let mut found = scores(&outputs);
+    found.retain(|&s| s > 0.0);
+    found
+}
+
+const FLOOR: CallSuppression = CallSuppression {
+    conf: Some(0.25),
+    ..CallSuppression::NONE
+};
+
+#[test]
+fn an_end_to_end_head_answers_one_row_per_object() {
+    let (car, truck, person) = (2, 7, 0);
+    let whole = [0.0, 0.0, 100.0, 100.0];
+    for (what, other, class, kept) in [
+        ("the same box as another class", whole, truck, false),
+        (
+            "nearly the same box as another class",
+            [0.0, 0.0, 100.0, 96.0],
+            truck,
+            false,
+        ),
+        (
+            "a person who fills most of the car's box",
+            [0.0, 0.0, 100.0, 94.0],
+            person,
+            true,
+        ),
+        (
+            "the same class at another extent",
+            [0.0, 0.0, 100.0, 71.0],
+            car,
+            false,
+        ),
+        (
+            "a neighbour of the same class",
+            [0.0, 0.0, 100.0, 69.0],
+            car,
+            true,
+        ),
+    ] {
+        let rows = [(whole, 0.6, car), (other, 0.4, class)];
+        let expected: &[f32] = if kept { &[0.6, 0.4] } else { &[0.6] };
+        for ask in [FLOOR, CallSuppression::NONE] {
+            assert_eq!(served(&rows, None, ask), expected, "{what}, asking {ask:?}");
+        }
+    }
+}
+
+#[test]
+fn a_repeated_row_takes_no_place_of_the_row_limit_and_hides_no_third_object() {
+    let row = |bottom: f32, score: f32| ([0.0, 0.0, 100.0, bottom], score, 2);
+    let limit = CallSuppression {
+        max_det: Some(2),
+        ..FLOOR
+    };
+    // 75 repeats 100; 55 overlaps the dropped 75 above the limit but not the kept 100
+    let rows = [row(100.0, 0.9), row(75.0, 0.8), row(55.0, 0.7)];
+    assert_eq!(served(&rows, None, limit), [0.9, 0.7]);
+}
+
+#[test]
+fn a_head_with_suppression_of_its_own_keeps_what_its_settings_kept() {
+    let rows = [
+        ([0.0, 0.0, 9.0, 9.0], 0.6, 2),
+        ([0.0, 0.0, 9.0, 9.0], 0.4, 7),
+    ];
+    for ask in [FLOOR, CallSuppression::NONE] {
+        assert_eq!(served(&rows, Some(own()), ask), [0.6, 0.4]);
+    }
+}
+
+#[test]
+fn a_person_the_pose_model_finds_twice_is_answered_once_with_the_better_rows_key_points() {
+    let (better, worse) = ([(7.0, 8.0, Some(0.9))], [(1.0, 2.0, Some(0.3))]);
+    let people = posed(&[
+        ([0.0, 0.0, 10.0, 20.0], 0.8, 0, &better),
+        ([0.0, 0.0, 10.0, 19.0], 0.3, 0, &worse),
+    ]);
+    let only = posed(&[([0.0, 0.0, 10.0, 20.0], 0.8, 0, &better)]);
+    assert_eq!(narrowed(people, &FLOOR), only);
+}
+
 #[test]
 fn an_end_to_end_head_refuses_iou_and_agnostic_naming_the_field() {
     let (mut forward, _) = settable(None);
