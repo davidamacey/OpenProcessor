@@ -266,6 +266,71 @@ def test_a_seed_server_on_another_image_is_refused_for_the_run() -> None:
     assert 'sha:new' in choice.header()
 
 
+def _image(**change: Any) -> dict[str, Any]:
+    config = {
+        'Env': ['PG_MAJOR=18'], 'Cmd': ['postgres'],
+        'Labels': {'org.opencontainers.image.revision': change.pop('revision', 'aaa')},
+    }  # fmt: skip
+    config.update(change.pop('config', {}))
+    return {'Id': change.pop('id', 'sha256:1'), 'Os': 'linux', 'Architecture': 'amd64',
+            'RootFS': {'Layers': change.pop('layers', ['sha256:l1', 'sha256:l2'])}, 'Config': config}  # fmt: skip
+
+
+def test_an_image_built_again_for_another_commit_keeps_its_content_id() -> None:
+    again = _image(id='sha256:2', revision='bbb')
+    assert seed_cache.image_content_id(again) == seed_cache.image_content_id(_image())
+
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'layers': ['sha256:l1', 'sha256:other']},
+        {'layers': ['sha256:l2', 'sha256:l1']},
+        {'config': {'Env': ['PG_MAJOR=19']}},
+        {'config': {'Cmd': ['postgres', '-c', 'jit=off']}},
+    ],
+    ids=['layer', 'layer order', 'environment', 'command'],
+)
+def test_an_image_that_runs_something_else_has_another_content_id(change: dict[str, Any]) -> None:
+    assert seed_cache.image_content_id(_image(**change)) != seed_cache.image_content_id(_image())
+
+
+def test_an_image_record_without_layers_is_refused() -> None:
+    with pytest.raises(ValueError, match='no layers'):
+        seed_cache.image_content_id(_image(layers=[]))
+
+
+def _docker(monkeypatch: pytest.MonkeyPatch, images: dict[str, dict[str, Any]]) -> None:
+    """``docker`` with one container ``seed`` of image ``sha256:1`` and the images named."""
+
+    def run(argv: list[str], **_kw: Any) -> types.SimpleNamespace:
+        if argv[1] == 'inspect':
+            out = 'sha256:1' if images else ''
+        else:
+            out = json.dumps([images[argv[-1]]]) if argv[-1] in images else ''
+        return types.SimpleNamespace(
+            returncode=0 if out else 1, stdout=out, stderr='' if out else 'no daemon'
+        )
+
+    monkeypatch.setattr(seed_cache.subprocess, 'run', run)
+
+
+def test_the_container_and_the_tag_match_across_a_rebuild_for_another_commit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _docker(monkeypatch, {'sha256:1': _image(), 'pg:test': _image(id='sha256:2', revision='bbb')})
+    running, current = seed_cache.docker_image_ids('seed', 'pg:test')
+    assert running == current
+    assert running.startswith('content:')
+
+
+def test_images_that_cannot_be_read_never_match(monkeypatch: pytest.MonkeyPatch) -> None:
+    _docker(monkeypatch, {})
+    ids = seed_cache.docker_image_ids('seed', 'pg:test')
+    assert all(i.startswith('unavailable: ') and 'no daemon' in i for i in ids)
+    assert _choose(URL, ids=ids).url is None
+
+
 # --- what a module reads ------------------------------------------------------------------------------
 
 

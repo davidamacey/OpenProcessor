@@ -68,7 +68,8 @@ def _gib(size: int) -> str:
 
 
 def status(connect: Connect = _connect, docker_ids: DockerIds = docker_image_ids) -> str:
-    """The cache size and entry count, and the image ids of the running container and the current tag.
+    """The cache size and entry count, and what the running container and the current tag
+    run (``seed_cache.image_content_id``: layers and start settings, not labels).
 
     A mismatch of the two ids means the persistent cache is refused for a run (plan 5.3, "The base key").
     """
