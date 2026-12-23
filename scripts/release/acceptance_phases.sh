@@ -534,7 +534,7 @@ promote_once() { # promote_once FORCE(true|false): leaves final status in BODY/H
         case "$(jqb '.status')" in done | failed) return 0 ;; esac
         return 1
     }
-    poll "$PHASE_TIMEOUT" _promoted || {
+    poll "$EXPORT_TIMEOUT" _promoted || {
         ev "promote job ${pid} never finished"; return 1
     }
     ev "promote job ${pid} phases ended in: $(jqb '.status')"

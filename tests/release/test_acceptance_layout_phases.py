@@ -87,10 +87,20 @@ case "$1" in
           /command/s6-svc)
             f="$(pidfile "$3")"; n=$(cat "$S/kills" 2>/dev/null || echo 0); echo $((n+1)) > "$S/kills"
             cur=$(cat "$f" 2>/dev/null || echo 100)
-            if (( n >= 3 )) && [[ "$f" == *worker ]]; then (sleep 4; echo $((cur+1)) > "$f") &
-            else echo $((cur+1)) > "$f"; fi ;;
+            # as s6: a new pid at once, also while the run script waits out its back-off
+            echo $((cur+1)) > "$f"
+            if (( n >= 3 )) && [[ "$f" == *worker && ! -e "$S/no-backoff" ]]; then
+              echo $(( $(date +%s) + 5 )) > "$S/serves-at"
+              echo "worker: 4 exits in the last 60s, waiting 5s before the next start" >> "$S/containerlog"
+            fi ;;
+          cat)
+            case "$2" in
+              /proc/*/cmdline)
+                if (( $(date +%s) < $(cat "$S/serves-at" 2>/dev/null || echo 0) )); then printf 'sh\\0./run\\0'
+                else printf 'python\\0/usr/local/bin/celery\\0-A\\0'; fi ;;
+              *) echo 0 ;;
+            esac ;;
           getent) echo "10.0.0.2 STREAM api-py" ;;
-          cat) echo 0 ;;
         esac ;;
     esac ;;
 esac
@@ -286,6 +296,24 @@ def test_layout_home_without_the_supervision_checks_the_container_set_alone(
     assert by_name(data)['layout']['status'] == 'fail'
 
 
+def test_layout_home_times_the_worker_program_and_not_its_waiting_run_script(
+    fake, stack, images
+) -> None:
+    """rr18: s6 showed the run script's pid at once, 2 s after the kill, while the script waited out its back-off."""
+    proc, data = _run_layout(fake, stack, images, 'home')
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'pass', (ph['message'], ph['evidence'], proc.stderr)
+    assert any('back-off of 5s' in e for e in ph['evidence']), ph['evidence']
+
+
+def test_layout_home_fails_without_a_back_off(fake, stack, images) -> None:
+    (stack['state'] / 'no-backoff').touch()
+    _proc, data = _run_layout(fake, stack, images, 'home')
+    ph = by_name(data)['layout']
+    assert ph['status'] == 'fail', ph['evidence']
+    assert 'no back-off' in ph['message']
+
+
 def test_layout_home_proves_both_refusals_of_a_retired_variable(fake, stack, images) -> None:
     proc, data = _run_layout(fake, stack, images, 'home')
     ph = by_name(data)['layout']
@@ -306,7 +334,7 @@ def test_layout_fails_when_the_container_starts_with_a_retired_variable(
     fake, stack, images
 ) -> None:
     (stack['state'] / 'no-settings-check').touch()
-    # every wait of the phase has this bound, and the fake holds back the fourth restart of the worker for 4 s
+    # every wait of the phase has this bound, and the fake's worker waits 5 s after its fourth death
     _proc, data = _run_layout(fake, stack, images, 'home', args=('--phase-timeout', '15'))
     ph = by_name(data)['layout']
     assert ph['status'] == 'fail'

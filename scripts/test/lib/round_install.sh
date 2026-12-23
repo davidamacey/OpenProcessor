@@ -346,8 +346,9 @@ _fresh_acceptance() {
     local -a flags=()
     mapfile -t flags < <(_acceptance_flags)
     if [[ $name == op-r3-small ]]; then
-        flags=(--skip vlm_label)
-        omit+=,vlm_label,vlm_switch,vlm_live
+        # no VLM (SMALL_TIERS), and the inputs of the video, VLM and metrics phases belong to the fresh install
+        flags=(--with-library --exclude-class person --skip 'vlm_label,loop')
+        omit+=,video,vlm_label,vlm_switch,vlm_live,loop
     elif tier_selected acceptance-small; then
         # kills, refusals, stop order and restarts of the same home container: once a round, on the small install,
         # which no other tier waits for

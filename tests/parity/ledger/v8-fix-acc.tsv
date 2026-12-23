@@ -1,0 +1,2 @@
+# Lane v8-fix-acc: the 12 GB install test moved beside the other tests of that install (test file size cap), name unchanged.
+tests/scripts/test_round_sh.py::test_the_12_gb_install_asks_for_no_local_vlm_and_labels_without_one	python: tests/scripts/test_round_nodes.py::test_the_12_gb_install_asks_for_no_local_vlm_and_labels_without_one

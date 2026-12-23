@@ -4,6 +4,7 @@ workspace's ingest beside the default detector, is refused while turned off, and
 from __future__ import annotations
 
 import json
+import time
 from typing import Any, cast
 
 import pytest
@@ -171,7 +172,7 @@ class Server:
         return routes
 
 
-def _walk(fake, tmp_path, images, env: dict[str, str], server: Server):
+def _walk(fake, tmp_path, images, env: dict[str, str], server: Server, *args: str):
     f = fake(server.routes())
     workdir = tmp_path / 'work'
     workdir.mkdir()
@@ -183,6 +184,7 @@ def _walk(fake, tmp_path, images, env: dict[str, str], server: Server):
         'uploaded_detector',
         '--images-dir',
         str(images),
+        *args,
         extra_env=dict(env),
         workdir=workdir,
     )
@@ -220,6 +222,38 @@ def test_boxes_from_the_default_detector_alone_fail_the_phase(
     assert phase['status'] == 'fail'
     assert f'no box of the photo comes from {NAME}' in '\n'.join(phase['evidence'])
     assert f.count('DELETE', f'/models/{NAME}') == 1, 'the failed walk still removes its model'
+
+
+BUILDING = {'status': 'exporting', 'progress': 40.0, 'current_step': 'Building the engines'}
+
+
+def test_an_engine_build_may_outlast_the_other_polls(fake, tmp_path, images, owner) -> None:
+    polls: list[float] = []
+
+    class Slow(Server):
+        def routes(self):
+            routes = super().routes()
+
+            def export(_payload: str):
+                polls.append(time.monotonic())
+                done = polls[-1] - polls[0] > 3
+                return 200, self.export if done else BUILDING
+
+            routes[('GET', '/models/export/t1')] = (200, export)
+            return routes
+
+    server = Slow()
+    _f, proc, phase = _walk(fake, tmp_path, images, owner, server, '--phase-timeout', '1')
+    assert phase['status'] == 'pass', proc.stdout + proc.stderr
+    assert any('completed after' in e for e in phase['evidence'])
+
+
+def test_an_export_that_never_ends_fails_with_its_last_step(fake, tmp_path, images, owner) -> None:
+    server = Server(export=BUILDING)
+    f, _proc, phase = _walk(fake, tmp_path, images, owner, server, '--export-timeout', '1')
+    assert phase['status'] == 'fail'
+    assert "did not end within 1s, last step 'Building the engines'" in phase['message']
+    assert f.count('DELETE', f'/models/{NAME}') == 1
 
 
 def test_a_refused_export_fails_the_phase_with_its_code(fake, tmp_path, images, owner) -> None:

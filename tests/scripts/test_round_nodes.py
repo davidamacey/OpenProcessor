@@ -336,6 +336,19 @@ def test_the_small_install_is_a_fresh_one_on_the_12_gb_card_and_goes_down_before
     assert 'library_ingest' in ingest
 
 
+def test_the_12_gb_install_asks_for_no_local_vlm_and_labels_without_one(full_plan: str) -> None:
+    """No catalog VLM fits a 12 GB card: the installer refuses the tier there."""
+    install = next(ln for ln in plan_lines(full_plan, 'installs-small') if '] install:' in ln)
+    assert 'vlm' not in _flag(install, '--tiers')
+    assert 'vlm=' not in _flag(install, '--gpu-plan')
+    run = next(ln for ln in plan_lines(full_plan, 'acceptance-small') if '] acceptance:' in ln)
+    assert '--skip vlm_label,loop' in run.replace('\\', '')
+    # the photos come in through a library, as on the fresh install (rr18: three phases skipped themselves)
+    assert '--with-library' in run
+    assert '--vlm-switch-id' not in run
+    assert '--vlm-live' not in run
+
+
 def test_each_install_track_sets_up_and_keys_its_install_in_order(full_plan: str) -> None:
     heads = [ln for ln in full_plan.splitlines() if ln.startswith('== stage installs-')]
     assert [ln.split()[2] for ln in heads] == [
