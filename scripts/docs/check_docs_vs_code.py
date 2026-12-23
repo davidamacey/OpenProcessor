@@ -37,6 +37,7 @@ Exit status is 1 when any check finds a miss.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import runpy
@@ -237,16 +238,18 @@ def check_routes() -> list[str]:
     return errors
 
 
-def _env_corpus() -> str:
+@functools.cache
+def _env_corpus(root: Path) -> str:
+    """The text of every file that reads a variable, read once for each ``root`` (:data:`REPO_ROOT`)."""
     parts = []
     for name in (*_CODE_ENV_FILES, *_TEST_ENV_FILES):
-        p = REPO_ROOT / name
+        p = root / name
         if p.is_file():
             parts.append(p.read_text(encoding='utf-8', errors='replace'))
-    for root in _CODE_ENV_ROOTS:
-        base = REPO_ROOT / root
+    for top in _CODE_ENV_ROOTS:
+        base = root / top
         for p in base.rglob('*'):
-            if not p.is_file() or set(p.relative_to(REPO_ROOT).parts) & _SKIP_DIR_NAMES:
+            if not p.is_file() or set(p.relative_to(root).parts) & _SKIP_DIR_NAMES:
                 continue
             if p.suffix in {'.py', '.rs', '.sh', '.mjs', '.yml', '.yaml', '.json', '.toml', ''}:
                 parts.append(p.read_text(encoding='utf-8', errors='replace'))
@@ -261,7 +264,7 @@ def _words(text: str) -> frozenset[str]:
 
 
 def check_env() -> list[str]:
-    corpus = _env_corpus()
+    corpus = _env_corpus(REPO_ROOT)
     errors: list[str] = []
     for doc in doc_files():
         if _is_design_doc(doc) or {'releases', 'research'} & set(doc.parts):
@@ -451,14 +454,19 @@ def check_screenshots() -> list[str]:
     return errors
 
 
-def check_envfiles() -> list[str]:
-    corpus = _env_corpus()
-    live = REPO_ROOT / 'tests' / 'live'
+@functools.cache
+def _envfiles_known(root: Path) -> frozenset[str]:
+    corpus = _env_corpus(root)
+    live = root / 'tests' / 'live'
     if live.is_dir():
         corpus += '\n'.join(
             p.read_text(encoding='utf-8', errors='replace') for p in live.rglob('*.py')
         )
-    known = _words(corpus)
+    return _words(corpus)
+
+
+def check_envfiles() -> list[str]:
+    known = _envfiles_known(REPO_ROOT)
     errors: list[str] = []
     for doc in _user_docs():
         doc_text = doc.read_text(encoding='utf-8', errors='replace')
@@ -493,24 +501,21 @@ _FOREIGN_ENV_NAMES = frozenset(
 )
 
 
-def check_env_names() -> list[str]:
-    """A non-``OP_`` variable a doc names as a variable (an inline code span on a line that says
-    env, environment, variable, export or assigns it) must be read by a compose file, script or
-    code, or be a known foreign name. Fenced ``NAME=`` lines are ``envfiles``; ``OP_`` names are
-    ``env``."""
+@functools.cache
+def _envnames_known(root: Path) -> frozenset[str]:
     parts = [
-        _env_corpus(),
-        (REPO_ROOT / 'src' / 'config' / 'env_catalog.toml').read_text(
+        _env_corpus(root),
+        (root / 'src' / 'config' / 'env_catalog.toml').read_text(
             encoding='utf-8', errors='replace'
         ),
     ]
-    for root in _NAME_EXTRA_ROOTS:
-        base = REPO_ROOT / root
+    for top in _NAME_EXTRA_ROOTS:
+        base = root / top
         parts.extend(
             p.read_text(encoding='utf-8', errors='replace')
             for p in base.rglob('*')
             if p.is_file()
-            and not set(p.relative_to(REPO_ROOT).parts) & _SKIP_DIR_NAMES
+            and not set(p.relative_to(root).parts) & _SKIP_DIR_NAMES
             and p.suffix
             in {
                 '.py',
@@ -526,7 +531,15 @@ def check_env_names() -> list[str]:
                 '',
             }
         )
-    known = _words('\n'.join(parts).lower())
+    return _words('\n'.join(parts).lower())
+
+
+def check_env_names() -> list[str]:
+    """A non-``OP_`` variable a doc names as a variable (an inline code span on a line that says
+    env, environment, variable, export or assigns it) must be read by a compose file, script or
+    code, or be a known foreign name. Fenced ``NAME=`` lines are ``envfiles``; ``OP_`` names are
+    ``env``."""
+    known = _envnames_known(REPO_ROOT)
     errors: list[str] = []
     for doc in _user_docs():
         if 'releases' in doc.parts:  # historical notes name variables of their day

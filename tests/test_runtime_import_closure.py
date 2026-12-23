@@ -20,6 +20,7 @@ in ``sys.modules`` makes the import raise ``ModuleNotFoundError``/``ImportError`
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import os
 import re
@@ -93,7 +94,8 @@ _NOT_IMPORTED = {
 }
 
 _CHILD = """
-import importlib, importlib.util, json, sys
+import gc, importlib, importlib.util, json, sys
+gc.disable()  # a process that imports and exits: nothing to collect
 blocked = json.loads(sys.argv[1])
 for name in blocked:
     sys.modules[name] = None
@@ -138,6 +140,7 @@ def _compose_modules() -> set[str]:
     return {m for m in found if m.startswith(('src.', 'scripts.'))}
 
 
+@functools.cache
 def _task_modules() -> tuple[str, ...]:
     out = subprocess.run(  # nosec B603 - fixed argv
         [sys.executable, '-c', 'from src.tasks.app import TASK_MODULES; print(*TASK_MODULES)'],

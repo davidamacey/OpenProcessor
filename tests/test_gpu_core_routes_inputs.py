@@ -33,6 +33,9 @@ def _run(images: str | None) -> subprocess.CompletedProcess[str]:
             '--no-cov',
             '-m',
             'gpu',
+            # the conftest under test only; the suite's own imports the whole app (24 s of CPU a run)
+            '--confcutdir',
+            str(MODULE.parent),
             '-p',
             'no:cacheprovider',
             '-k',
