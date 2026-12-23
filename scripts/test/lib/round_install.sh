@@ -103,7 +103,7 @@ needs_install() {
     local tier
     while IFS= read -r tier; do
         tier_selected "$tier" && return 0
-    done < <(tiers_json | jq -r --arg n "install:$1" '.[] | select((.needs // []) | index($n)) | .name')
+    done < <(tiers_where needs "install:$1")
     return 1
 }
 

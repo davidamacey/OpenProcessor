@@ -183,6 +183,17 @@ _COMPOUND_RES = (
     ),
     re.compile(rf'(?<![\w./:#$@\\`-])({_ALTERNATION})(-(?:{_PARTNER_AFTER}))(?![\w/@\\`-])', re.I),
 )
+# What every pattern above needs somewhere in a file, spaces and hyphens aside: the cheap test before a file is parsed.
+# A substring search is many times faster than the alternation, so it goes first ("coloured" is found by "colour").
+_NEEDLES = tuple(w for w in _WORDS if not any(other in w for other in _WORDS if other != w))
+_BARE_RE = re.compile(rf'\b(?:{_ALTERNATION})\b')
+# A Python string that runs over a line: a triple-quoted f-string, or a backslash at the end of a line.
+_PY_MULTILINE_RE = re.compile(r"""\b(?:f|rf|fr)(?:\"{3}|'{3})|\\\n""")
+_PY_FSTRING_RE = re.compile(r"""\b(?:f|rf|fr)["']""")
+# A line up to a point inside a string: code and whole strings, then an opening quote whose string has not ended.
+_PY_IN_STRING_RE = re.compile(
+    r"""(?:[^"'#]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*+(?:"(?:[^"\\]|\\.)*|'(?:[^'\\]|\\.)*)"""
+)
 _CODE_RE = re.compile(
     r'\b(SELECT|FROM|WHERE|INSERT|UPDATE|JOIN|NULL|AS|ORDER BY|GROUP BY|CREATE|ALTER|DROP|INDEX|TABLE'
     r'|CASE|WHEN|VALUES|CONFLICT|INTO|SET|BETWEEN|CHECK|REFERENCES|PRIMARY|ANALYZE|ANALYSE|Seq Scan|AND|END|ELSE|IN)\b'
@@ -499,14 +510,38 @@ def _spans(path: str, text: str) -> Iterator[Span]:
     elif name == 'strings.xml':
         yield from _android_spans(text)
     elif suffix == '.py':
-        doc = path.startswith(('src/schemas/', 'src/routers/'))
-        yield from _py_spans(text, docstrings=doc)
+        yield from _py_spans(text, docstrings=_reads_docstrings(path))
     elif suffix in {'.md', '.mdx'}:
         yield from _md_spans(text)
 
 
+def _reads_docstrings(path: str) -> bool:
+    return path.startswith(('src/schemas/', 'src/routers/'))
+
+
+def _may_have_findings(path: str, text: str) -> bool:
+    """False only for a file :func:`fixed_text` would leave as it is: most of the tree, told without parsing it.
+
+    Outside the two folders whose docstrings are read, a Python file's text is in strings of one line, so a
+    word in one comes after its opening quote on the same line; any other is in a comment, a docstring or a name."""
+    lowered = text.lower()
+    if not any(needle in lowered for needle in _NEEDLES):
+        return False
+    words = _BARE_RE.finditer(lowered)
+    if Path(path).suffix != '.py' or _reads_docstrings(path) or _PY_MULTILINE_RE.search(lowered):
+        return next(words, None) is not None
+    for word in words:
+        before = lowered[lowered.rfind('\n', 0, word.start()) + 1 : word.start()]
+        # an f-string may hold strings of its own quote in its braces, so any word after the start of one counts
+        if _PY_IN_STRING_RE.fullmatch(before) or _PY_FSTRING_RE.search(before):
+            return True
+    return False
+
+
 def fixed_text(path: str, text: str) -> str:
     """The file text with every user-visible UK spelling replaced."""
+    if not _may_have_findings(path, text):
+        return text
     spans = list(_spans(path, text))
     literals: dict[int, list[str]] = {}
     for a, b, lit in spans:
@@ -514,8 +549,8 @@ def fixed_text(path: str, text: str) -> str:
     prose = {lit for lit, parts in literals.items() if lit == TEXT or _is_prose('\0'.join(parts))}
     edits: set[tuple[int, int, str]] = set()
     for a, b, lit in spans:
-        if lit in prose:
-            body = text[a:b]
+        body = text[a:b]
+        if lit in prose and _BARE_RE.search(body.lower()):
             new = _fix_prose(body, text, a)
             if new != body:
                 edits.add((a, b, new))

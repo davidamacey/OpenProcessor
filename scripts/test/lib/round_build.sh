@@ -208,10 +208,16 @@ build_engines_1() { _build_engines 1; }
 # The image tier py-export runs in (build_test_images).
 export_test_image() { printf 'op-local/openprocessor-export-test:%s' "$ROUND_IMAGE_TAG"; }
 
+# _selects KIND: the `select` of every tier of the kind.
+_selects() {
+    local tier
+    while IFS= read -r tier; do tier_get "$tier" select; done < <(tiers_where kind "$1")
+}
+
 # The features every CPU-side Rust tier builds with, from the `features=` of their `select` in tiers.toml (the one
 # list; the GPU tier's own list is GPU_FEATURES below).
 cpu_features() {
-    tiers_json | jq -r '.[] | select(.kind == "nextest") | .select' | rg -o 'features=\S+' | cut -d= -f2 | tr ',' '\n' | sort -u | paste -sd, -
+    _selects nextest | rg -o 'features=\S+' | cut -d= -f2 | tr ',' '\n' | sort -u | paste -sd, -
 }
 
 # One debug archive holds every CPU-side test binary with every CPU feature on, built once; each tier runs its own
@@ -242,7 +248,7 @@ build_archive_native_bin() {
 # the ignored ones. scripts/dev/gate_verdict.py --round reads `ids_universe-pytest.txt` and `ids_universe-nextest.txt`.
 partition_expression() {
     local markers
-    markers=$(tiers_json | jq -r '.[] | select(.kind == "pytest") | .select' | rg -o '[A-Za-z_][A-Za-z_0-9]*' | rg -vx 'and|or|not' | sort -u | paste -sd' ' - | sed 's/ / or /g')
+    markers=$(_selects pytest | rg -o '[A-Za-z_][A-Za-z_0-9]*' | rg -vx 'and|or|not' | sort -u | paste -sd' ' - | sed 's/ / or /g')
     printf 'not no_such_marker or %s' "$markers"
 }
 

@@ -307,6 +307,14 @@ def copy_one(
         return int(sink.rowcount)
 
 
+def commit_with_stats(write: Any, table: str) -> None:
+    """Commit the rows just copied into ``table`` with fresh statistics: the next select joins them, and with
+    statistics from before the copy the planner takes the target for empty and loops over every pair of rows
+    (https://www.postgresql.org/docs/18/populate.html, "Run ANALYZE Afterwards")."""
+    write.execute(sql.SQL('ANALYZE {}').format(sql.Identifier(table)))
+    write.commit()
+
+
 def project_row(conn: Any, slug: str) -> tuple[uuid.UUID, str, int]:
     """``(project id, kind, photo count)`` of ``slug``."""
     row = conn.execute('SELECT id, kind FROM projects WHERE slug = %s', (slug,)).fetchone()
@@ -382,7 +390,7 @@ def copy_people(
         cols = copy_columns(read, table)
         select = build_person_select(table, cols, copy=copy, source=source, target=target)
         written[table] += copy_one(read, write, select, table, cols)
-        write.commit()
+        commit_with_stats(write, table)
     cols = copy_columns(read, 'face_state')
     select = build_face_state_select(cols, copy=copy, source=source, target=target)
     written['face_state'] += copy_one(read, write, select, 'face_state', cols)
@@ -451,8 +459,9 @@ def build(
             )
             written[spec.table] += copy_one(read, write, select, spec.table, columns[spec.table])
             if index == 0:
-                write.commit()  # the dependants find the replica photos by id on the other connection
-        write.commit()
+                # the dependants find the replica photos by id on the other connection
+                commit_with_stats(write, PHOTO_TABLE)
+        commit_with_stats(write, 'faces')
         copy_people(read, write, copy=copy, source=source, target=target, written=written)
         for kind, from_table, to_table in pairs:
             select = build_vector_select(kind, from_table, copy=copy, source=source, target=target)

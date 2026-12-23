@@ -277,6 +277,9 @@ def test_a_build_copies_the_still_faces_and_a_share_of_the_people(pg) -> None:
     ):
         src = _seed_source(read, 'lib-faces')
         dst = _seed_source(read, 'bench-faces')
+        # What autovacuum can do at any moment: statistics that know neither library (both estimated at one row).
+        _fill(read, _seed_source(read, 'lib-other'))
+        read.execute('ANALYZE photos, photo_state, photo_capture, photo_search')
         _fill(read, src)
         analyser = _one(read, "SELECT analyser_id FROM analysers WHERE name = 'p'")[0]
         read.execute(

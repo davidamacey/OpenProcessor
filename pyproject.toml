@@ -553,9 +553,8 @@ timeout = 120
 # The signal method (the default where SIGALRM exists) fails the test where it stands and the worker goes
 # on; stated here because the thread method would end the whole worker. pytest-timeout README, "Signal".
 timeout_method = "signal"
-# A test of the 400 s budget still running at 300 s also dumps every thread's stack (once, nothing is
-# killed), so a hang names the frame it waits in.
-faulthandler_timeout = 300
+# It also prints the stack of every thread. ``faulthandler_timeout`` stays unset: its dump of a thread that is
+# inside a SQLAlchemy greenlet crashed the process, which is a lost xdist worker for a test that was only slow.
 markers = [
     "integration: tests that exercise several components together (no live stack required)",
     "gpu: parity tests that drive a running frame engine with GPU models from the host venv (docker/test/README.md, GPU tier); an unreachable frame engine fails them; run with -m gpu",

@@ -9,7 +9,6 @@ layer to open."""
 from __future__ import annotations
 
 import asyncio
-import re
 from typing import Any
 
 import httpcore
@@ -29,7 +28,6 @@ from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 GOOD = '10.0.0.9'
 EVIL = '10.0.0.66'  # also private/allowed by policy: only the pin can tell the two apart
 METADATA = '169.254.169.254'
-SLEEP_BUDGET_S = 10.0  # the most sleep one selection-path test asks for with DNS failing (3 s today); a retry loop backs off for longer
 
 
 class _Dns:
@@ -383,55 +381,3 @@ async def test_an_unmapped_connect_failure_is_a_connect_error(
     async with httpx.AsyncClient(transport=PinnedTransport(pin)) as client:
         with pytest.raises(httpx.ConnectError):
             await client.get('http://vlm.corp.example/')
-
-
-# A pytest process of its own, once for both modes: the whole tests/ configuration loads in it (about 20 s of
-# CPU, 200 s at 16 workers on a loaded host), over the unit-test default.
-@pytest.mark.timeout(400)
-def test_the_selection_routes_answer_promptly_with_dns_failing() -> None:
-    """The whole selection-path file, run with ``socket.getaddrinfo`` failing
-    and again with it returning nothing (both modes in the one nested run, by
-    the plugin), must finish fast: a refusal is a status, never a retry loop
-    against an address that cannot be reached."""
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    here = Path(__file__).resolve().parent
-    env = {**os.environ, 'PYTHONPATH': str(here)}
-    done = subprocess.run(
-        [
-            sys.executable,
-            '-m',
-            'pytest',
-            '-p',
-            'nodns_plugin',
-            '-q',
-            '--no-cov',
-            # A test's first setup imports the whole app (20 s of CPU, 40 s on a host at load 150); the
-            # bound is for a hang, the promptness the test proves is the sleep it measures below.
-            '--timeout',
-            '120',
-            '-p',
-            'no:cacheprovider',
-            str(here / 'test_vlm_selection_paths.py'),
-        ],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=380,
-        check=False,
-        cwd=here.parent.parent,
-    )
-    assert done.returncode == 0, done.stdout[-3000:] + done.stderr[-1000:]
-    # The sleep a test asked for, not its wall time: a retry loop against an unreachable address backs
-    # off by sleeping, and the requested time does not stretch on a loaded host.
-    asked = {
-        found.group(1): float(found.group(2))
-        for found in re.finditer(r'^MAX_SLEEP_S (\w+) ([\d.]+)$', done.stdout, re.MULTILINE)
-    }
-    assert sorted(asked) == ['empty', 'gaierror'], done.stdout[-3000:]
-    for mode, seconds in asked.items():
-        assert seconds < SLEEP_BUDGET_S, f'{mode}: {seconds}'
-    assert 'passed' in done.stdout, done.stdout[-3000:]

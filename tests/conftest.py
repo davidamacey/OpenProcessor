@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -108,7 +109,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 
-@pytest.fixture(autouse=True)
 def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The startup gate finds every dependency up and the schema current.
 
@@ -121,12 +121,9 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)
 
 
-@pytest.fixture(autouse=True)
-def _no_stored_suppression(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_stored_suppression(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Docker-free suite has no table of per-model suppression settings: a service that reads them
     finds none (the model's own values). A `db` test reads the real table."""
-    if request.node.get_closest_marker('db') is not None:
-        return
     from src.services.models import suppression
 
     async def none(_models: object) -> dict[str, object]:
@@ -135,8 +132,8 @@ def _no_stored_suppression(request: pytest.FixtureRequest, monkeypatch: pytest.M
     monkeypatch.setattr(suppression, 'stored_for', none)
 
 
-@pytest.fixture(autouse=True)
-def _counter_watch_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
+@contextmanager
+def _counter_watch_per_test(db: bool) -> Iterator[None]:
     """Every test starts with a fresh process snapshot of the revision counters and empty revision-keyed caches.
 
     A test with no database gets a watch whose read fails, so the caches under it serve nothing (the
@@ -163,29 +160,22 @@ def _counter_watch_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
         msg = 'no database in an offline test'
         raise OSError(msg)
 
-    install_watch(
-        None if request.node.get_closest_marker('db') is not None else CounterWatch(_no_database)
-    )
+    install_watch(None if db else CounterWatch(_no_database))
     _clear()
     yield
     install_watch(None)
     _clear()
 
 
-@pytest.fixture(autouse=True)
-def _default_project_features(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _default_project_features(monkeypatch: pytest.MonkeyPatch) -> None:
     """A test with no database reads the defaults as the features of its bound project; a ``db`` test reads its own
     database. A test that changes a feature calls ``fixtures.project_features.serve_features``."""
-    if request.node.get_closest_marker('db') is not None:
-        return
     from fixtures.project_features import serve_features
 
     serve_features(monkeypatch)
 
 
-@pytest.fixture(autouse=True)
+@contextmanager
 def _structlog_config_restored() -> Iterator[None]:
     """A test that reconfigures structlog leaves it as it found it, down to the same processors list.
 
@@ -207,7 +197,6 @@ def _maintenance_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return tmp_path_factory.mktemp('maintenance')
 
 
-@pytest.fixture(autouse=True)
 def _maintenance_off(_maintenance_folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The install is not in maintenance: its folder exists and holds no file.
 
@@ -219,13 +208,10 @@ def _maintenance_off(_maintenance_folder: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(maintenance_state, 'state_path', lambda: _maintenance_folder / 'state.json')
 
 
-@pytest.fixture(autouse=True)
-def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+def _core_library_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The API finds the built-in ``core`` library complete (``db-migrate`` makes it in the
     database, which the Docker-free suite has none of). A ``db`` test runs the real code; a test
     about the check in the lifespan or in ``/ready`` replaces this name again with its own."""
-    if request.node.get_closest_marker('db') is not None:
-        return
     from src.services import core_library
 
     async def complete() -> None:
@@ -234,13 +220,10 @@ def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.Monk
     monkeypatch.setattr(core_library, 'core_library_problem', complete)
 
 
-@pytest.fixture(autouse=True)
-def _no_model_turned_off(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+def _no_model_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Docker-free suite has no stored server settings: a call that names a model finds none turned off. A
     test about the switch serves its own settings (``serve_models_off``, which gives the real reader back). A
     `db` test reads the real row."""
-    if request.node.get_closest_marker('db') is not None:
-        return
     from src.services.models import residency
 
     async def none() -> frozenset[str]:
@@ -249,7 +232,6 @@ def _no_model_turned_off(request: pytest.FixtureRequest, monkeypatch: pytest.Mon
     monkeypatch.setattr(residency, 'turned_off', none)
 
 
-@pytest.fixture(autouse=True)
 def _models_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The served models are all READY, so the code that waits for them (the region worker's
     start, a 503's "n of m" line) finds nothing to wait for; the Docker-free suite has no frame engine.
@@ -263,7 +245,6 @@ def _models_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(model_wait, 'read_models_state', ready)
 
 
-@pytest.fixture(autouse=True)
 def _front_settings_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The start of ``api-py`` and of a ``jobs`` worker requires ``OP_PHOTO_PATH_URL`` and
     ``OP_STORAGE_URL``; the Docker-free suite sets neither (a test about the check itself calls
@@ -283,7 +264,6 @@ def export_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return store
 
 
-@pytest.fixture(autouse=True)
 def _reachability_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
     """The settings routes read the published service reachability from Valkey; the Docker-free
     suite has none, so they read an empty one (every service ``unknown``). A test about the
@@ -293,7 +273,6 @@ def _reachability_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr('src.services.resource_links.valkey_client', FakeValkey)
 
 
-@pytest.fixture(autouse=True)
 def _projects_data_root(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -335,7 +314,6 @@ def project_export_root(export_store: Path) -> Path:
     return root
 
 
-@pytest.fixture(autouse=True)
 def _in_memory_class_registries(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every project's class registry is an in-memory stand-in unless a test installs its own
     (the real one is PostgreSQL; the offline tier has no database, the ``db`` tier does)."""
@@ -586,7 +564,7 @@ def _clear_process_caches() -> None:
         policy.reset_policy_caches()
 
 
-@pytest.fixture(autouse=True)
+@contextmanager
 def _fresh_process_caches() -> Iterator[None]:
     """No test inherits (or leaves behind) a module TTL cache."""
     _clear_process_caches()
@@ -594,7 +572,6 @@ def _fresh_process_caches() -> Iterator[None]:
     _clear_process_caches()
 
 
-@pytest.fixture(autouse=True)
 def _no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     """The VLM URL policy resolves hostnames; no test may hit real DNS (an
     unresolvable name is what the policy sees). A test that needs answers
@@ -604,7 +581,6 @@ def _no_real_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(policy, '_resolve', lambda _host: [])
 
 
-@pytest.fixture(autouse=True)
 def _detector_config_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Profile validation reads a loaded detector's output names and an OCR model's input type
     from the frame engine (#362); no test reaches a real server, and a stubbed repository lists usable
@@ -623,7 +599,6 @@ def _detector_config_is_usable(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ModelControlService, 'get_model_config', _config)
 
 
-@pytest.fixture(autouse=True)
 def _ephemeral_worker_metrics_port(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests that run ``worker.run()`` start its real /metrics HTTP server. On the
     default fixed port, two of them running at once (xdist workers, or two suites on
@@ -737,7 +712,7 @@ def no_other_projects(monkeypatch: pytest.MonkeyPatch) -> None:
 def pg_registry(pg: Any, pg_env: Any, bound_async_engine: Any, api_async_engine: Any) -> Any:
     """The real project registry on a migrated PostgreSQL, empty at the start of each test.
 
-    Services called from the test use the ``NullPool`` engine of ``bound_async_engine`` and the
+    Services called from the test use the engine of ``bound_async_engine`` and the
     app driven through ``TestClient`` uses the ``api_async_engine`` double, so the tests that call
     ``asyncio.run`` several times never reuse a connection from a closed loop. Test modules that
     use it carry ``pytest.mark.db``.
@@ -760,7 +735,6 @@ def pg_registry(pg: Any, pg_env: Any, bound_async_engine: Any, api_async_engine:
     return pg_env
 
 
-@pytest.fixture(autouse=True)
 def _forget_resolved_project_ids() -> None:
     """A test that makes its own ``default`` project row must not meet the id an earlier test of the
     same worker resolved for that slug (the cache is per process and the earlier row is gone)."""
@@ -771,16 +745,11 @@ def _forget_resolved_project_ids() -> None:
         module._IDS.clear()  # test-only cache reset
 
 
-@pytest.fixture(autouse=True)
-def _stream_claims_without_database(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def _stream_claims_without_database(monkeypatch: pytest.MonkeyPatch) -> None:
     """The stream workers claim their projects in the database; a test with no database serves them all.
 
     A test marked ``db`` (``tests/workers/test_stream_claims.py``) gets the real claims.
     """
-    if request.node.get_closest_marker('db') is not None:
-        return
     from src.services.jobs import stream_claims
 
     async def select(_self: object, records: Any, *, busy: Any = ()) -> list[Any]:
@@ -793,16 +762,13 @@ def _stream_claims_without_database(
     monkeypatch.setattr(stream_claims.ProjectClaims, 'arelease_all', arelease_all)
 
 
-@pytest.fixture(autouse=True)
-def _signed_in_as_owner(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Any:
+@contextmanager
+def _signed_in_as_owner(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Every route test runs signed in as the install owner with every scope, so the suite that calls
     routes without signing in keeps testing the route, not the sign-in. The app's ``authenticate`` is
     replaced for apps made while the test runs (``create_app``) and overridden on ``src.main.app`` when
     it was imported at collection. A test of the sign-in itself is marked ``real_auth`` and builds its
     own app with ``create_app()``."""
-    if request.node.get_closest_marker('real_auth') is not None:
-        yield
-        return
     import sys
 
     from _signed_in import as_owner
@@ -833,7 +799,7 @@ def _system_actor_for_wide_fixtures() -> Iterator[None]:
         yield
 
 
-@pytest.fixture(autouse=True)
+@contextmanager
 def _system_actor_by_default() -> Iterator[None]:
     """Every test body acts as the system, as a tick or a script does: each transaction it begins binds an
     actor (chapter 13 INTERFACE section 7), so a database test needs no person. A test that proves isolation
@@ -851,7 +817,7 @@ def _system_actor_by_default() -> Iterator[None]:
         session_mod._PROCESS.actor = None  # test-only reset
 
 
-@pytest.fixture(autouse=True)
+@contextmanager
 def _process_config_caches_cleared() -> Iterator[None]:
     """A test starts and ends without the per-process config caches (``functools.cache``) another test filled from its env."""
     from src.config.curation_accessors import base_curation_config
@@ -862,6 +828,48 @@ def _process_config_caches_cleared() -> Iterator[None]:
     yield
     base_curation_config.cache_clear()
     get_gpu_arbiter_config.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _clean_process(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory,
+    _maintenance_folder: Path,
+) -> Iterator[None]:
+    """The process state every test starts from: the helpers above, entered in one fixture.
+
+    One fixture, not one per helper: pytest resolves every autouse fixture for every test function while it
+    collects (https://docs.pytest.org/en/stable/reference/fixtures.html, "Autouse fixtures are executed first
+    within their scope"), and each xdist worker collects the whole suite, so 22 of them were a large part of
+    a worker's collection time. A state a test asks for by name, or replaces, stays a fixture of its own."""
+    db = request.node.get_closest_marker('db') is not None
+    _control_plane_ready(monkeypatch)
+    _detector_config_is_usable(monkeypatch)
+    _ephemeral_worker_metrics_port(monkeypatch)
+    _forget_resolved_project_ids()
+    _front_settings_ready(monkeypatch)
+    _in_memory_class_registries(monkeypatch)
+    _maintenance_off(_maintenance_folder, monkeypatch)
+    _models_ready(monkeypatch)
+    _no_real_dns(monkeypatch)
+    _projects_data_root(tmp_path_factory, monkeypatch)
+    _reachability_valkey(monkeypatch)
+    if not db:
+        _core_library_ready(monkeypatch)
+        _default_project_features(monkeypatch)
+        _no_model_turned_off(monkeypatch)
+        _no_stored_suppression(monkeypatch)
+        _stream_claims_without_database(monkeypatch)
+    with ExitStack() as states:
+        states.enter_context(_counter_watch_per_test(db))
+        states.enter_context(_fresh_process_caches())
+        states.enter_context(_process_config_caches_cleared())
+        if request.node.get_closest_marker('real_auth') is None:
+            states.enter_context(_signed_in_as_owner(monkeypatch))
+        states.enter_context(_structlog_config_restored())
+        states.enter_context(_system_actor_by_default())
+        yield
 
 
 @pytest.fixture

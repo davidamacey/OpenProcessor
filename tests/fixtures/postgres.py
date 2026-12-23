@@ -12,6 +12,7 @@ When a database is needed and none can be reached the fixture raises
 
 from __future__ import annotations
 
+import asyncio
 import itertools
 import os
 import re
@@ -30,6 +31,7 @@ from fixtures.seed_timeout import seed_setup_budget
 from psycopg import sql
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import Session
 
 from scripts.db import migrate
@@ -42,6 +44,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncEngine
+    from sqlalchemy.pool import PoolResetState
 
 # The product's own PostgreSQL (docker/postgres: the pinned pgvector image plus VectorChord), the image
 # of the postgres service in docker-compose.yml. It is built, not pulled: ``ensure_postgres_image``
@@ -874,36 +877,80 @@ def point_settings_at(
     db_engine._engines.clear()
 
 
-@pytest.fixture
-def bound_async_engine(pg_env: PgDatabase) -> Iterator[AsyncEngine]:
-    """The engine a worker's entry point binds, for a test that calls a service directly.
+# ``DISCARD ALL`` without its ``DISCARD PLANS`` and ``DEALLOCATE ALL`` (the list is on the page of the command,
+# https://www.postgresql.org/docs/18/sql-discard.html): the session's state goes, the planned statements stay,
+# as they do in the product's own pool.
+SESSION_RESET = (
+    'CLOSE ALL; SET SESSION AUTHORIZATION DEFAULT; RESET ALL; UNLISTEN *; '
+    'SELECT pg_advisory_unlock_all(); DISCARD TEMP; DISCARD SEQUENCES'
+)
 
-    ``NullPool``, so a test that runs several event loops never reuses a connection from a
-    closed one.
-    """
+
+def reused_async_engine(application_name: str) -> AsyncEngine:
+    """The test double of ``new_task_async_engine``: the same settings, but a returned connection is reused.
+
+    A new connection for each of a test's transactions (``NullPool``) is a new server process and an empty
+    catalogue cache each time, which was most of the work of a test that calls a service a thousand times.
+    A connection goes back as new: rolled back, then :data:`SESSION_RESET` (settings, temporary tables, advisory
+    locks, LISTEN), sent from the pool's ``reset`` event as SQLAlchemy documents it
+    (https://docs.sqlalchemy.org/en/21/core/pooling.html, "Reset On Return").
+
+    The connections outlive an event loop: a test calls ``asyncio.run`` many times. psycopg asks for the running
+    loop at each wait and keeps none, and the pool has no overflow limit, so nothing waits on its queue (the
+    one place it would hold a loop). The caller disposes the engine before its database is dropped."""
     from src.db import engine as db_engine
 
-    engine = db_engine.new_task_async_engine('op-test')
-    with db_engine.bind_async_engine(engine):
-        yield engine
-    engine.sync_engine.dispose()
+    settings = DatabaseSettings.from_env()
+    engine = create_async_engine(
+        db_engine.database_url(settings, application_name=application_name),
+        connect_args=db_engine._connect_args(settings, job_limits=True),
+        hide_parameters=db_engine.HIDE_PARAMETERS,
+        pool_size=4,
+        max_overflow=-1,
+        pool_pre_ping=True,
+        pool_reset_on_return=None,
+        pool_use_lifo=True,
+    )
+
+    @event.listens_for(engine.sync_engine, 'reset')
+    def as_new(dbapi_connection: Any, _record: Any, state: PoolResetState) -> None:
+        if state.terminate_only:
+            return
+        dbapi_connection.rollback()
+        dbapi_connection.autocommit = True  # DISCARD TEMP cannot run in a transaction
+        dbapi_connection.run_async(lambda conn: conn.execute(SESSION_RESET, prepare=False))
+        dbapi_connection.autocommit = False
+
+    return engine
 
 
 @pytest.fixture
-def api_async_engine(pg_env: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+def bound_async_engine(pg_env: PgDatabase) -> Iterator[AsyncEngine]:
+    """The engine a worker's entry point binds, for a test that calls a service directly
+    (:func:`reused_async_engine`)."""
+    from src.db import engine as db_engine
+
+    engine = reused_async_engine('op-test')
+    with db_engine.bind_async_engine(engine):
+        yield engine
+    asyncio.run(engine.dispose())
+
+
+@pytest.fixture
+def api_async_engine(pg_env: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """A test double for the API's request-path engine, for tests that drive the app.
 
     ``TestClient`` and ``ASGITransport`` run the app on a portal thread or loop that does not
-    inherit the test's bound engine, so the app reaches ``get_async_engine``. The double is a
-    ``NullPool`` engine (no ``WEB_CONCURRENCY`` needed, no connection reused across the test's
-    several event loops). A test of the real API pool sets ``WEB_CONCURRENCY`` and uses
-    ``get_async_engine`` itself.
+    inherit the test's bound engine, so the app reaches ``get_async_engine``. The double needs no
+    ``WEB_CONCURRENCY`` and works over the test's several event loops (:func:`reused_async_engine`). A test of
+    the real API pool sets ``WEB_CONCURRENCY`` and uses ``get_async_engine`` itself.
     """
     from src.db import engine as db_engine
 
-    monkeypatch.setattr(
-        db_engine, 'get_async_engine', lambda: db_engine.new_task_async_engine('op-test-api')
-    )
+    engine = reused_async_engine('op-test-api')
+    monkeypatch.setattr(db_engine, 'get_async_engine', lambda: engine)
+    yield
+    asyncio.run(engine.dispose())
 
 
 @pytest.fixture

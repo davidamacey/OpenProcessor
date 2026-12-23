@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,7 @@ from psycopg import sql
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
 #: A project's columns that name a project; a table with one of them is a "direct" table, a table
 #: with none is a child that reaches its project through a parent row.
@@ -100,15 +101,26 @@ def scoped_tables(conninfo: str) -> tuple[ScopedTable, ...]:
     return tuple(ScopedTable(schema, name, column) for schema, name, column in rows)
 
 
+@contextmanager
+def _session(where: str | psycopg.Connection) -> Iterator[psycopg.Connection]:
+    """A transaction on ``where``: a connection the caller keeps, or a conninfo to open one for this read."""
+    if isinstance(where, str):
+        with psycopg.connect(where) as conn:
+            yield conn
+        return
+    with where.transaction():
+        yield where
+
+
 def _scoped(conn: psycopg.Connection, project: uuid.UUID) -> None:
     conn.execute(_SCOPE, (str(project),))
 
 
 def snapshot(
-    conninfo: str, tables: Sequence[ScopedTable], project: uuid.UUID
+    where: str | psycopg.Connection, tables: Sequence[ScopedTable], project: uuid.UUID
 ) -> dict[str, tuple[int, str]]:
     """Per table, the count of the rows ``project`` owns and an md5 of them in text order
-    (``conninfo``: the application role's, read under the project's scope)."""
+    (``where``: the application role's, read under the project's scope)."""
     parts = [
         sql.SQL(
             'SELECT {label}, count(*), '
@@ -117,7 +129,7 @@ def snapshot(
         ).format(label=sql.Literal(table.label), table=table.ident, owned=table.owned_by(project))
         for table in tables
     ]
-    with psycopg.connect(conninfo) as conn:
+    with _session(where) as conn:
         _scoped(conn, project)
         rows = conn.execute(sql.SQL(' UNION ALL ').join(parts)).fetchall()
     return {label: (count, digest) for label, count, digest in rows}
@@ -174,14 +186,18 @@ _ID_SQL = sql.SQL(
 
 
 def visible_ids(
-    conninfo: str, tables: Sequence[ScopedTable], project: uuid.UUID, *, owned: bool
+    where: str | psycopg.Connection,
+    tables: Sequence[ScopedTable],
+    project: uuid.UUID,
+    *,
+    owned: bool,
 ) -> frozenset[str]:
     """Every public id (a uuid, or 32 lowercase hex) in ``project``'s rows, plus the project's own
     id; each uuid is also kept in its undashed wire form. ``owned`` keeps the rows the project owns;
     otherwise every row its scope shows (a model another project shared with it included)."""
     pattern = f'{_UUID}|{_HEX32}'
     found: set[str] = {str(project)}
-    with psycopg.connect(conninfo) as conn:
+    with _session(where) as conn:
         _scoped(conn, project)
         for table in tables:
             query = _ID_SQL.format(
@@ -197,12 +213,15 @@ def ids_in(text: str) -> set[str]:
 
 
 def foreign_ids(
-    conninfo: str, tables: Sequence[ScopedTable], asker: uuid.UUID, others: Iterable[uuid.UUID]
+    where: str | psycopg.Connection,
+    tables: Sequence[ScopedTable],
+    asker: uuid.UUID,
+    others: Iterable[uuid.UUID],
 ) -> frozenset[str]:
     """The public ids of the rows ``others`` own that ``asker`` cannot see itself (an id the asker
     may read, such as a model shared with it, is not a leak when the asker serves it)."""
-    mine = visible_ids(conninfo, tables, asker, owned=False)
+    mine = visible_ids(where, tables, asker, owned=False)
     out: set[str] = set()
     for other in others:
-        out |= visible_ids(conninfo, tables, other, owned=True)
+        out |= visible_ids(where, tables, other, owned=True)
     return frozenset(out - mine)

@@ -21,10 +21,13 @@ worker's next file is one of those the worker idles. After the sort, the first f
 earlier file declares goes to the front, in scheduled order, but only when the size log of an earlier run
 (``OP_TEST_DB_SIZE_LOG``, ``build_s`` per module) says its seed took ``SLOW_BUILD_S`` or more to build; a
 file with no such record keeps its place, so a light file never jumps ahead of a heavy one and a run with no
-log (or a warm cache, whose last lines say 0 s) keeps the heaviest-first order. A layered seed (``Seed.on``) counts
+log keeps the heaviest-first order. Only a line that built its seed (``result`` ``miss``) says how long that
+takes: a warm run in between, whose lines are hits of 0 s, changes nothing. A layered seed (``Seed.on``) counts
 under its parent until the parent has an earlier file: its file builds the parent on the way, so a later file
-of the parent has nothing to start. The order is a pure function of the collected modules and the durations
-file, so every worker computes the same one.
+of the parent has nothing to start. The other files of a slow recipe wait behind files that need none of these
+builds, until those hold as many seconds as the other workers spend while the longest build runs: next in line,
+they would idle every worker that took one. The order is a pure function of the collected modules, the durations
+file and the size log, so every worker computes the same one.
 
 ``loadgroup`` with an ``xdist_group`` mark per file would leave plain tests on ``load``, but
 pytest-xdist 3.8 writes the group into ``item._nodeid`` and pytest 9.2 reads ``nodeid`` from ``_id``:
@@ -46,7 +49,7 @@ from __future__ import annotations
 import json
 import os
 import statistics
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -107,7 +110,7 @@ def _file_seconds(config: pytest.Config) -> dict[str, float]:
 
 
 def _build_seconds(config: pytest.Config) -> dict[str, float]:
-    """``build_s`` of the latest size-log line of each module, by the module's name; empty without a log."""
+    """``build_s`` of each module's latest build in the size log, by the module's name; empty without a log."""
     log = os.environ.get(SIZE_LOG_ENV)
     if not log or not Path(log).is_file():
         return {}
@@ -117,7 +120,7 @@ def _build_seconds(config: pytest.Config) -> dict[str, float]:
             entry = json.loads(line)
         except ValueError:
             continue
-        if 'build_s' in entry and 'module' in entry:
+        if 'build_s' in entry and 'module' in entry and entry.get('result') != 'hit':
             latest[entry['module']] = float(entry['build_s'])
     return latest
 
@@ -163,12 +166,18 @@ def _chain(seed: Any) -> Iterator[Any]:
 
 
 def first_file_per_recipe(
-    files: list[str], declared: dict[str, list[Any]], build_s: dict[str, float]
+    files: list[str],
+    declared: dict[str, list[Any]],
+    build_s: dict[str, float],
+    seconds: Callable[[str], float] = lambda _file: 0.0,
+    workers: int = 1,
 ) -> list[str]:
     """``files`` (in their scheduled order) with the first file of each recipe moved to the front, in
     scheduled order, when its seed is slow (``build_s`` of the file is ``SLOW_BUILD_S`` or more); the rest
-    keep their places. A file claims the recipes of its seeds and of the parents of those; it leads when
-    one of its own seeds is not claimed yet and it is slow."""
+    keep their places, but for the files that need a recipe of a leading file: those stand behind files that do
+    not, enough of them (``seconds``) to fill the longest build on every worker but the one that builds. A file
+    claims the recipes of its seeds and of the parents of those; it leads when one of its own seeds is not
+    claimed yet and it is slow."""
     claimed: set[str] = set()
     leading: list[str] = []
     for file in files:
@@ -179,7 +188,21 @@ def first_file_per_recipe(
             leading.append(file)
         claimed.update(layer.recipe_id for seed in seeds for layer in _chain(seed))
     lead = set(leading)
-    return [*leading, *(file for file in files if file not in lead)]
+    needs = {
+        file: {layer.recipe_id for seed in declared.get(file, []) for layer in _chain(seed)}
+        for file in files
+    }
+    slow = {recipe for file in leading for recipe in needs[file]}
+    busy = (workers - 1) * max((build_s[file] for file in leading), default=0.0)
+    ahead: list[str] = []
+    for file in files:
+        if busy <= 0:
+            break
+        if file not in lead and needs[file].isdisjoint(slow):
+            ahead.append(file)
+            busy -= seconds(file)
+    placed = lead | set(ahead)
+    return [*leading, *ahead, *(file for file in files if file not in placed)]
 
 
 @pytest.hookimpl(trylast=True)
@@ -187,14 +210,19 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if not selects_db(config.option.markexpr):
         return
     timed = _file_seconds(config)
-    if timed:
-        median = statistics.median(timed.values())
-        items.sort(key=lambda item: -timed.get(item.nodeid.split('::', 1)[0], median))
+    median = statistics.median(timed.values()) if timed else 0.0
+
+    def seconds(file: str) -> float:
+        return timed.get(file, median)
+
+    items.sort(key=lambda item: -seconds(item.nodeid.split('::', 1)[0]))
     files = list(dict.fromkeys(item.nodeid.split('::', 1)[0] for item in items))
     declared: dict[str, list[Any]] = {}
     for item in items:
         declared.setdefault(item.nodeid.split('::', 1)[0], _declared_seeds(item))
     by_module = _build_seconds(config)
     build_s = {file: _file_build_seconds(file, by_module) for file in files}
-    place = {file: n for n, file in enumerate(first_file_per_recipe(files, declared, build_s))}
+    workers = int(os.environ.get('PYTEST_XDIST_WORKER_COUNT', '1'))
+    order = first_file_per_recipe(files, declared, build_s, seconds, workers)
+    place = {file: n for n, file in enumerate(order)}
     items.sort(key=lambda item: place[item.nodeid.split('::', 1)[0]])

@@ -13,9 +13,10 @@
 # With the seed server healthy (make test-seed-server) seeded modules copy cached seeds; a caller's
 # OP_TEST_SEED_SERVER_URL wins; with neither, each worker builds its seeds in its own server.
 #
-# Each run leaves two files in the main checkout's .claude/cache, shared by every worktree: the seconds of each test,
-# which put the longest files first next time (tests/fixtures/db_xdist_grouping.py), and the functions each test file
-# ran, which scripts/test/affected_db_tests.py reads (tests/fixtures/db_code_map.py).
+# Each run leaves three files in the main checkout's .claude/cache, shared by every worktree: the seconds of each test
+# and of each seed build, which put the longest files first next time (tests/fixtures/db_xdist_grouping.py; the db tier
+# of scripts/test/round.sh reads them too), and the functions each test file ran, which
+# scripts/test/affected_db_tests.py reads (tests/fixtures/db_code_map.py).
 set -euo pipefail
 
 misuse() {
@@ -48,6 +49,7 @@ if [[ -z ${OP_TEST_SEED_SERVER_URL:-} && $seed_health == healthy ]]; then
     export OP_TEST_SEED_SERVER_URL
 fi
 export OP_TEST_DB_CODE_MAP=$cache/db_code_map.json
+export OP_TEST_DB_SIZE_LOG=${OP_TEST_DB_SIZE_LOG:-$cache/test_seed_builds.jsonl}
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 
 # An option that takes a path is written with "=": pytest looks for its root folder before it knows every option, and a
