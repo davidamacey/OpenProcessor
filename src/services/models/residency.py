@@ -20,7 +20,7 @@ from src.config.settings import ServedModels
 from src.core.exceptions import RequestRejectedError
 from src.domain import model_sets
 from src.schemas.curation.config_common import ResidentModel, error_body
-from src.services.models import idle_unload as rules
+from src.services.models import card_claim, idle_unload as rules
 from src.services.models.server_status import read_engine_memory
 from src.services.server_settings import store as server_settings_store
 
@@ -101,24 +101,39 @@ def refuse_off(models: Iterable[str], off: Collection[str]) -> None:
         raise RequestRejectedError(409, error_body('model_disabled', message, model=named))
 
 
-async def prepare(models: Iterable[str], *, keep: Collection[str] = ()) -> list[str]:
+def load_rule(*, for_person: bool) -> model_residency.MayLoad | None:
+    """What is asked before a load: nothing for a call a person makes, whether a job holds the card for
+    everything else (:func:`src.services.models.card_claim.may_load`)."""
+    return None if for_person else card_claim.may_load
+
+
+async def prepare(
+    models: Iterable[str], *, keep: Collection[str] = (), for_person: bool = False
+) -> list[str]:
     """Each of ``models`` READY on the engine; the names that were loaded. None of them, and none of ``keep``,
     is unloaded to make room for another. A load that fails raises. It does not ask which models
-    are off: a call for a person is refused before it (:func:`refuse_off`), a job leaves their stages out at its start."""
-    return await model_residency.load_unloaded(tuple(models), keep=keep, make_room=make_room)
+    are off: a call for a person is refused before it (:func:`refuse_off`), a job leaves their stages out at its start.
+
+    Raises:
+        CardClaimedError: a job holds the card and this is not a person's call (``for_person``).
+        EngineControlError: the engine refused a load or could not be asked.
+    """
+    return await model_residency.load_unloaded(
+        tuple(models), keep=keep, make_room=make_room, may_load=load_rule(for_person=for_person)
+    )
 
 
-async def prepare_for_call(models: Iterable[str]) -> list[str]:
+async def prepare_for_call(models: Iterable[str], *, for_person: bool) -> list[str]:
     """:func:`prepare` for a call that is about to run on the engine.
 
     Raises:
-        EngineUnavailableError: the engine could not be asked (it is down).
+        EngineUnavailableError: the engine could not be asked (it is down), or a job holds the card.
         EngineControlError: it refused a load (the card is full).
     """
     from src.core.exceptions import EngineUnavailableError  # src.core imports this package
 
     try:
-        return await prepare(models)
+        return await prepare(models, for_person=for_person)
     except engine_control.EngineControlError as exc:
         if exc.refused:
             raise

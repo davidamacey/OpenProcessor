@@ -84,6 +84,14 @@ class MakeRoomSync(Protocol):
     def __call__(self, wanted: str, keep: Collection[str]) -> list[str]: ...
 
 
+class MayLoad(Protocol):
+    """Asked right before each load of ``wanted``; raises
+    :class:`~src.clients.engine_control.CardClaimedError` when the card is not the caller's to load on.
+    Injected by the caller, as :class:`MakeRoom` is."""
+
+    async def __call__(self, wanted: str) -> None: ...
+
+
 def loads_on_demand(model_name: str) -> bool:
     """Whether a call to ``model_name`` first makes sure the engine has it loaded: every model of the
     repository. The engine's own model (``frame_engine``) is not one, it serves as soon as the engine does."""
@@ -229,6 +237,7 @@ async def ensure_loaded(
     *,
     keep: Collection[str] = (),
     make_room: MakeRoom | None = None,
+    may_load: MayLoad | None = None,
     url: str | None = None,
 ) -> bool:
     """Make ``model_name`` READY on the engine when it loads on demand (:func:`loads_on_demand`); every
@@ -236,6 +245,7 @@ async def ensure_loaded(
 
     A load the card cannot hold calls ``make_room`` and is tried again while that unloads a model; when it
     unloads none the engine's refusal is raised, naming what was unloaded. ``keep`` is handed to it.
+    ``may_load`` is asked first, and only when the model has to be loaded (:class:`MayLoad`).
     ``url`` is the engine asked, else the configured one."""
     if not loads_on_demand(model_name):
         return False
@@ -246,6 +256,8 @@ async def ensure_loaded(
     control = EngineControl() if url is None else EngineControl(url)
     if await control.is_ready(model_name):
         return False
+    if may_load is not None:
+        await may_load(model_name)
     unloaded: list[str] = []
     while True:
         try:
@@ -267,6 +279,7 @@ async def load_unloaded(
     *,
     keep: Collection[str] = (),
     make_room: MakeRoom | None = None,
+    may_load: MayLoad | None = None,
     url: str | None = None,
 ) -> list[str]:
     """Load each of ``models`` that is not READY; the names that were loaded. Nothing is asked for the
@@ -280,7 +293,7 @@ async def load_unloaded(
         name
         for name in wanted
         if loads_on_demand(name)
-        and await ensure_loaded(name, keep=held, make_room=make_room, url=url)
+        and await ensure_loaded(name, keep=held, make_room=make_room, may_load=may_load, url=url)
     ]
 
 
@@ -292,6 +305,7 @@ async def call_reloading[T](
     failed: Callable[[Any], bool],
     keep: Collection[str] = (),
     make_room: MakeRoom | None = None,
+    may_load: MayLoad | None = None,
     url: str | None = None,
 ) -> T:
     """Run ``call``; when it fails (raises one of ``errors`` that ``failed`` accepts, or returns a
@@ -301,18 +315,23 @@ async def call_reloading[T](
 
     Both are evidence that the model was not there when the call used it, so a photo that fails for any
     other reason fails once. The second outcome, good or bad, is the call's. A load the engine refuses
-    raises its own error; an engine that cannot be asked is no evidence, so the call's own outcome stands.
+    raises its own error, and so does a load ``may_load`` holds back; an engine that cannot be asked is no
+    evidence, so the call's own outcome stands.
     """
     wanted = tuple(models)
 
     async def worth_another_run(failure: object) -> bool:
         # Imported here for the reason given in ensure_loaded.
-        from src.clients.engine_control import EngineControlError
+        from src.clients.engine_control import CardClaimedError, EngineControlError
         from src.utils.retry import is_not_ready_refusal
 
         try:
-            if await load_unloaded(wanted, keep=keep, make_room=make_room, url=url):
+            if await load_unloaded(
+                wanted, keep=keep, make_room=make_room, may_load=may_load, url=url
+            ):
                 return True
+        except CardClaimedError:
+            raise
         except EngineControlError as exc:
             if exc.refused:
                 raise

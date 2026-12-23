@@ -17,6 +17,7 @@ from src.clients.model_pool import AsyncModelPool
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.services import engine_faces, engine_inference
 from src.services.curation.raw_preview import DecodeInput
+from src.services.models import card_claim
 from tests._fake_args import fake_as
 
 
@@ -291,3 +292,25 @@ async def test_an_engine_that_cannot_be_asked_leaves_the_calls_own_error_standin
         await _reload(calls)
 
     assert calls.runs == 1
+
+
+@pytest.mark.asyncio
+async def test_a_photo_whose_model_was_taken_for_a_job_can_be_sent_again_and_is_not_failed_for_good(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The failed branch alone would read as a verdict on the photo."""
+    model_server = _ModelServer().install(monkeypatch)
+
+    async def held(wanted: str) -> None:
+        raise engine_control.CardClaimedError(wanted)
+
+    monkeypatch.setattr(card_claim, 'may_load', held)
+    _wire_the_call(monkeypatch, [_Answer({'faces': ('failed', 'no versions')})])
+
+    with pytest.raises(frame_engine.EngineCallError) as failed:
+        await engine_inference.process_reloading(
+            fake_as(AsyncModelPool, object()), b'jpeg', _plan()
+        )
+
+    assert not failed.value.refused
+    assert model_server.loads == []

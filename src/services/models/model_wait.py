@@ -38,7 +38,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.clients.engine_control import UNLOADED_REASON
+from src.clients.engine_control import UNLOADED_REASON, CardClaimedError
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.job_failure import JobFailedError
@@ -167,7 +167,11 @@ async def read_models_state(timeout_s: float = 10.0) -> ModelsState:
 
 async def load_unloaded_models(names: Sequence[str]) -> None:
     """Make each of the models a job needs READY on the engine, none of them evicted for another. A load
-    that fails raises: the work meets a fault, it is not hidden."""
+    that fails raises: the work meets a fault, it is not hidden.
+
+    Raises:
+        CardClaimedError: a job holds the card.
+    """
     await residency.prepare(names)
 
 
@@ -186,6 +190,10 @@ async def retry_while_models_load[T](
     record the wait in the job's progress (``done`` and ``total`` are the job's own, so the bar
     does not move) and run it again after a bounded backoff.
 
+    While a job holds the card of a home footprint nothing is loaded and the work waits for it. That wait has
+    no bound of its own (a training run takes hours; its end, or its death, frees the card) and is not
+    counted against ``WAIT_BUDGET_S``.
+
     ``work`` must be safe to run again from its start: it is the unit the job already redoes
     after a crash (a slice before its checkpoint, a chunk whose ledger rows are still pending).
 
@@ -199,6 +207,7 @@ async def retry_while_models_load[T](
     deadline = clock() + WAIT_BUDGET_S
     delay = BACKOFF_START_S
     while True:
+        card_claimed = False
         try:
             return await work()
         except EngineUnavailableError:
@@ -206,15 +215,19 @@ async def retry_while_models_load[T](
             if state.all_ready:
                 if not state.unloaded or clock() >= deadline:
                     raise
-                await load(state.unloaded)
-                continue
+                try:
+                    await load(state.unloaded)
+                    continue
+                except CardClaimedError:
+                    card_claimed = True
             if state.broken:
                 raise ModelsNotLoadableError(state) from None
-            if clock() >= deadline:
+            if not card_claimed and clock() >= deadline:
                 raise ModelsStillLoadingError(state, WAIT_BUDGET_S) from None
         if reporter.cancelled():
             raise ModelWaitCancelledError
-        logger.warning('job_waiting_for_models', summary=state.summary(), retry_in_s=delay)
+        summary = 'a job holds the GPU' if card_claimed else state.summary()
+        logger.warning('job_waiting_for_models', summary=summary, retry_in_s=delay)
         await reporter.progress(
             done,
             total,
@@ -222,7 +235,11 @@ async def retry_while_models_load[T](
             {'models_ready': state.ready, 'models_required': state.required},
             force=True,
         )
-        await sleep(min(delay, max(deadline - clock(), 0.0)))
+        if card_claimed:
+            await sleep(delay)
+            deadline += delay
+        else:
+            await sleep(min(delay, max(deadline - clock(), 0.0)))
         delay = min(delay * 2, BACKOFF_CAP_S)
 
 

@@ -89,12 +89,22 @@ while a missing or failed one still refuses.
 
 ## The home sequencer
 
-On the `tiny` and `small` footprints a training, probe, bake-off or render job shares the one card with the frame
-engine. While such a job runs, every loaded model that the job does not need is unloaded; when it ends the models
-an ingest needs are loaded again, then the rest of the start list, one at a time over as many passes as it takes. An
-ingest that arrives meanwhile waits up to 30 seconds for its models and is then answered 503 `engine_unavailable` with
-`Retry-After`; the load goes on. A call a person makes in between may load a model, and fails with `model_memory_full` when
-the job has the card.
+On the `tiny` and `small` footprints a training, probe or bake-off job, or the engine build of an export or a promote,
+shares the one card with the frame engine. Such a job reserves the card, and starts once every loaded model that it does
+not need is off it, one that was still loading included. When it ends the models an ingest needs are loaded again, then
+the rest of the start list, one at a time over as many passes as it takes.
+
+While a job holds the card, background work loads no model:
+
+- An ingest is answered 503 `engine_unavailable` with `Retry-After`. Once the card is free again it waits up to 30
+  seconds for its models before that answer, and the load goes on.
+- A dataset import, a reprocess or another job that needs a model shows that it is waiting for models and goes on when
+  the card is free. That wait has no limit of its own.
+- A call a person makes, such as a search or a detection, may still load its model, and fails with `model_memory_full`
+  when the job has the card. The next pass unloads the model again.
+
+An unload waits for the calls that hold the model. When they do not end in time the model stays, and the job waits for
+the next pass.
 
 ## Unloading models that sit idle
 
@@ -115,9 +125,9 @@ through the repository calls when all of this holds:
   model nobody has called, from the first pass that saw it loaded, whichever is later.
 - It served no call since the previous pass (its `inference_count` is the one the last pass recorded).
 
-The next call that needs the model loads it again. A call in flight at
-the moment its model is unloaded may fail, so a call that fails because of it is run once more after the model is loaded
-again (a second failure fails the call). `/ready` stays green across an unload, because an unloaded model counts as
+The next call that needs the model loads it again. An unload waits for the calls that hold the model, and a call that
+arrives after it began is refused; that call is run once more after the model is loaded again (a second failure fails
+the call). `/ready` stays green across an unload, because an unloaded model counts as
 loadable.
 
 The load marker (when a pass first saw each model loaded, and its count at the last pass) is the one document
