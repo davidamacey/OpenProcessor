@@ -94,12 +94,14 @@ private struct ActivityRow: View {
 
 /// When the last backup ended, kept current as the screen stays open ("2 minutes ago" goes on to "3 minutes ago").
 private struct LastBackupTime: View {
+  @Environment(\.clockStandsStill) private var clockStandsStill
   let date: Date?
 
   var body: some View {
     if let date {
       TimelineView(.periodic(from: .now, by: 15)) { _ in
-        Text(verbatim: date.formatted(.relative(presentation: .named)))
+        let ended = clockStandsStill ? Date.now.addingTimeInterval(-60) : date
+        Text(verbatim: ended.formatted(.relative(presentation: .named)))
       }
     } else {
       Text("Not yet")

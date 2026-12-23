@@ -122,16 +122,16 @@ private struct SettingsForm: View {
         Text("About")
       }
     }
-    .confirmationDialog(
-      "Sign out of this library?", isPresented: $confirmingSignOut, titleVisibility: .visible
+    .alert(
+      "Sign out of this library?", isPresented: $confirmingSignOut
     ) {
       Button("Sign out", role: .destructive) { Task { await model.signOut() } }
       Button("Cancel", role: .cancel) {}
     } message: {
       Text("This iPhone is removed from the library's Phones page. Photos on this iPhone and in the library stay.")
     }
-    .confirmationDialog(
-      "Change library?", isPresented: $confirmingChange, titleVisibility: .visible
+    .alert(
+      "Change library?", isPresented: $confirmingChange
     ) {
       Button("Change library", role: .destructive) { Task { await model.changeLibrary() } }
         .accessibilityIdentifier("settings.changelibrary.confirm")

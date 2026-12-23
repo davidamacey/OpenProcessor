@@ -171,6 +171,7 @@ struct DeleteSyncReview: View {
   var body: some View {
     content
       .navigationTitle("Deleting")
+      .navigationBarTitleDisplayMode(.inline)
       .task { await controller.refresh() }
       .onChange(of: syncUp) { Task { await controller.refresh() } }
       .onChange(of: syncDown) { Task { await controller.refresh() } }
@@ -180,6 +181,7 @@ struct DeleteSyncReview: View {
     switch controller.load {
     case .loading:
       ProgressView("Reading what was deleted")
+        .loadingCaption()
         .accessibilityIdentifier("deleting.loading")
     case .failed(let sentence):
       ContentUnavailableView {
@@ -229,9 +231,8 @@ struct DeleteSyncReview: View {
       }
     }
     .disabled(controller.working)
-    .confirmationDialog(
-      "Move these \(controller.deletedHere.count) photos to the server's trash too?", isPresented: $trashing,
-      titleVisibility: .visible
+    .alert(
+      "Move these \(controller.deletedHere.count) photos to the server's trash too?", isPresented: $trashing
     ) {
       Button("Move \(controller.deletedHere.count) photos to the trash", role: .destructive) {
         Task { await controller.trashOnServer() }
@@ -240,9 +241,8 @@ struct DeleteSyncReview: View {
     } message: {
       Text("The trash can be undone. Nothing is erased from the library.")
     }
-    .confirmationDialog(
-      "Delete \(controller.deletedThere.count) photos from this iPhone", isPresented: $deleting,
-      titleVisibility: .visible
+    .alert(
+      "Delete \(controller.deletedThere.count) photos from this iPhone", isPresented: $deleting
     ) {
       Button("Delete \(controller.deletedThere.count) photos", role: .destructive) {
         Task { await controller.deleteHere() }

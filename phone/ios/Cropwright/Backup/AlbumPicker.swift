@@ -86,6 +86,7 @@ struct AlbumPicker: View {
       }
     }
     .navigationTitle("What to back up")
+    .navigationBarTitleDisplayMode(.inline)
     .task { albums = await controller.albums() }
     .sheet(item: $review) { estimate in
       ConfirmScope(

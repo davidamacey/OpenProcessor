@@ -57,6 +57,7 @@ struct GridScreen: View {
       ProgressView {
         Text("Reading your library")
       }
+      .loadingCaption()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .failed(let sentence):
       ContentUnavailableView {

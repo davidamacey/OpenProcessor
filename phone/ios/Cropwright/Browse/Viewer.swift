@@ -126,19 +126,9 @@ struct ViewerScreen: View {
   }
 
   private var pager: some View {
-    ScrollView(.horizontal) {
-      LazyHStack(spacing: 0) {
-        ForEach(model.ids, id: \.self) { imageId in
-          ViewerPage(viewer: model, imageId: imageId)
-            .containerRelativeFrame(.horizontal)
-            .id(imageId)
-        }
-      }
-      .scrollTargetLayout()
+    PicturePager(items: model.ids, id: \.self, current: $model.current) { imageId in
+      ViewerPage(viewer: model, imageId: imageId)
     }
-    .scrollTargetBehavior(.paging)
-    .scrollPosition(id: $model.current)
-    .scrollIndicators(.hidden)
   }
 
   @ToolbarContentBuilder private var toolbar: some ToolbarContent {

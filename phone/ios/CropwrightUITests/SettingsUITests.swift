@@ -33,10 +33,24 @@ final class SettingsUITests: CropwrightUITestCase {
     let signOut = app.buttons["settings.signout"]
     reveal(signOut, in: app)
     signOut.tap()
-    let confirm = app.sheets.buttons["Sign out"]
+    // As the release gate finds it: the question's button has no identifier, the row that opened it has one.
+    let confirm = app.buttons.matching(NSPredicate(format: "label == 'Sign out' AND identifier == ''")).firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the confirmation")
     confirm.tap()
     XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 15))
+  }
+
+  func testChangingTheLibraryAsksThenOffersTheLibraries() {
+    let app = launch(["-stub", "full", "-stub-start", "tabs"])
+    openSettings(app)
+    let change = app.buttons["settings.changelibrary"]
+    reveal(change, in: app)
+    change.tap()
+    // The system gives the identifier to the button and to a view inside it.
+    let confirm = app.alerts.buttons.matching(identifier: "settings.changelibrary.confirm").firstMatch
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the confirmation")
+    confirm.tap()
+    XCTAssertTrue(app.buttons["library.row.family"].waitForExistence(timeout: 20), "the libraries to choose from")
   }
 
   func testSigningOutFromTheLibraryListSaysSoWhileItRunsThenReturnsToConnect() {

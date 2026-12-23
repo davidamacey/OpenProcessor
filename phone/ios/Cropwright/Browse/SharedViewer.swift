@@ -32,19 +32,9 @@ struct SharedViewerScreen: View {
 
   var body: some View {
     NavigationStack {
-      ScrollView(.horizontal) {
-        LazyHStack(spacing: 0) {
-          ForEach(photos, id: \.imageId) { photo in
-            SharedPage(hub: hub, photo: photo)
-              .containerRelativeFrame(.horizontal)
-              .id(photo.imageId)
-          }
-        }
-        .scrollTargetLayout()
+      PicturePager(items: photos, id: \.imageId, current: $current) { photo in
+        SharedPage(hub: hub, photo: photo)
       }
-      .scrollTargetBehavior(.paging)
-      .scrollPosition(id: $current)
-      .scrollIndicators(.hidden)
       .background(Color.black)
       .navigationTitle(title)
       .navigationBarTitleDisplayMode(.inline)
@@ -70,8 +60,7 @@ private struct SharedPage: View {
       picture
         .frame(maxWidth: .infinity, maxHeight: .infinity)
       caption
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(PageBar(alignment: .leading))
         .background(.ultraThinMaterial)
     }
     .task(id: photo.imageId) {

@@ -10,6 +10,7 @@ struct CropwrightApp: App {
       RootView()
         .environment(model)
         .preferredColorScheme(.dark)
+        .modifier(StillScreen(still: model.environment.stub?.still == true))
     }
   }
 }

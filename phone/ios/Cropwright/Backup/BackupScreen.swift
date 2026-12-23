@@ -58,6 +58,7 @@ struct BackupScreen: View {
       AccessNeeded(controller: controller)
     case .loading:
       ProgressView("Reading this iPhone's photos")
+        .loadingCaption()
         .accessibilityIdentifier("backup.loading")
     case .unavailable(let sentence):
       ContentUnavailableView {
@@ -254,7 +255,7 @@ private struct BackUpNowButton: View {
     .buttonStyle(.borderedProminent)
     .disabled(controller.phase == .running || controller.isPaused)
     .accessibilityIdentifier("backup.now")
-    .confirmationDialog("Back up \(pending) photos and videos?", isPresented: $asking, titleVisibility: .visible) {
+    .alert("Back up \(pending) photos and videos?", isPresented: $asking) {
       Button("Back up \(pending)") { BackUpNow.start(controller) }
         .accessibilityIdentifier("backup.now.confirm")
       Button("Cancel", role: .cancel) {}

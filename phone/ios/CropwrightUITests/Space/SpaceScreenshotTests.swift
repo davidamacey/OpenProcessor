@@ -78,12 +78,7 @@ final class SpaceScreenshotTests: ScreenshotUITestCase {
           link.tap()
         }
         shot.prepare(self, app)
-        Thread.sleep(forTimeInterval: 1.0)
-        save(app, "\(shot.name)_\(sizeName)_portrait")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 1.0)
-        save(app, "\(shot.name)_\(sizeName)_landscape")
-        XCUIDevice.shared.orientation = .portrait
+        saveBothWays(app, "\(shot.name)_\(sizeName)")
         app.terminate()
       }
     }

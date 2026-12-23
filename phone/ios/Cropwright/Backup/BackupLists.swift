@@ -33,6 +33,7 @@ struct LeftToBackUpList: View {
       }
     }
     .navigationTitle("Left to back up")
+    .navigationBarTitleDisplayMode(.inline)
     .task { loadMore() }
     .onChange(of: controller.status?.waiting) { readAgain() }
     .task(id: items.map(\.localRef)) {
@@ -106,6 +107,7 @@ struct FailedList: View {
       }
     }
     .navigationTitle("Not backed up yet")
+    .navigationBarTitleDisplayMode(.inline)
     .task(id: controller.failures.map(\.localRef)) { await resolve() }
   }
 
