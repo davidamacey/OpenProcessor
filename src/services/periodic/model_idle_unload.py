@@ -30,9 +30,11 @@ from typing import Any
 from src.clients import model_residency
 from src.config.advisory_locks import MODEL_IDLE_UNLOAD
 from src.config.footprint import sequencer_enabled
+from src.config.settings import ServedModels
 from src.core.logging import get_logger
 from src.db.repos import model_residency as repo
 from src.db.session import async_session_factory, deployment_tx
+from src.domain import model_sets
 from src.services.config_store.project_usage import (
     UnreadableRegionProfileError,
     active_region_profiles,
@@ -42,6 +44,7 @@ from src.services.models.model_control import ModelControlService
 from src.services.models.model_unload_guard import region_detector_models
 from src.services.periodic import home_sequencer
 from src.services.periodic.runner import tick_lock
+from src.utils.retry import RetryExhaustedError
 
 
 logger = get_logger(__name__)
@@ -68,9 +71,11 @@ class _ModelServer:
             raise rules.ModelUnloadError(message)
 
     async def load(self, name: str) -> None:
-        done, message = await self._control.load_model(name)
-        if not done:
-            raise rules.ModelLoadError(message)
+        # not ``load_model``, which unloads a READY model first: a call may have loaded it since the pass read the index
+        try:
+            await residency.prepare([name])
+        except RetryExhaustedError as exc:
+            raise rules.ModelLoadError(str(exc)) from exc
 
 
 class _DatabaseMarkers:
@@ -102,10 +107,14 @@ async def tick() -> dict[str, Any]:
         logger.info('model_turned_off_unloaded', unloaded=gone)
         result['turned_off'] = gone
     # a model turned off is not held by the start list, nor put back when a claim gives the card up
-    preloaded = model_residency.preloaded_models() - off
+    start = model_residency.start_list()
+    preloaded = frozenset(start) - off
+    back = model_sets.put_back_list(start, encoder=ServedModels.CORE_ENCODER)
     frame_engine = _ModelServer()
     if sequencer_enabled():
-        served = await home_sequencer.serve(frame_engine, preloaded=preloaded)
+        served = await home_sequencer.serve(
+            frame_engine, put_back=[name for name in back if name not in off]
+        )
         result['sequencer'] = served
         if served.get('claims') or served.get('skipped'):
             return result  # a claim holds the card (or the lock): the idle clock waits

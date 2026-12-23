@@ -156,6 +156,11 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **An ingest that meets models still loading is answered within its timeout.** On a one-card install that had just trained a model, a batch of 16 photos waited 76 seconds, longer than its client. The models an ingest needs, the box encoder included, now come back first; a request waits at most 30 seconds for them and is then told to retry (503 with `Retry-After`) while the load goes on; and a model a request has just loaded is no longer unloaded and loaded again.
+- **A photo with many objects is stored several times faster on a slow disk.** Its crops and thumbnails were written and synced one after the other: a photo with 40 objects took 11 seconds on a RAID of hard disks. They are now written together.
+- **The PE encoders start faster.** Their weights are checked and converted on up to eight threads instead of one.
+- **A dataset import works on eight photos at a time** instead of one, and an import that had to wait for a model does not import the finished photos of that chunk again.
+- **A thumbnail that fails while the database is busy is asked for again after the wait the server names**, twice, before the tile says it has no preview.
 - **The phone apps say in plain words why a call failed.** With the server away the Backup tab said "error sending request". The apps now say that the server could not be reached, did not answer in time, or that the connection was lost.
 - **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
 - **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.

@@ -45,6 +45,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util import Retry
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -64,6 +68,9 @@ CLASS_NAME = 'wheel'
 PARENT_CLASS = 'car'
 STEPS = ('fetch', 'teacher', 'export', 'train', 'promote', 'compare', 'infer', 'results')
 TIMEOUT = 60
+#: Times a request the API refuses for now is sent again; an ingest that meets the models loading is
+#: told 5 s each time, after waiting up to 30 s for them.
+BUSY_RETRIES = 10
 POLL_SECONDS = 5.0
 BATCH = 16
 # The seeds are part of the pins: the same seed picks the same ids.
@@ -139,6 +146,26 @@ class Runtime:
             if self.clock() >= deadline:
                 raise WheelError(f'{what} did not finish in {timeout:.0f} s')
             self.sleep(POLL_SECONDS)
+
+
+def api_session() -> requests.Session:
+    """A session that sends a request again when the API refuses it for now: 503 with ``Retry-After``
+    (an ingest while a model loads, a busy database), where nothing was stored. urllib3 waits as long
+    as the header says (https://urllib3.readthedocs.io/en/stable/reference/urllib3.util.html)."""
+    retry = Retry(
+        total=BUSY_RETRIES,
+        connect=0,
+        read=0,
+        status_forcelist=(503,),
+        allowed_methods=None,
+        backoff_factor=1,
+        backoff_max=10,
+        raise_on_status=False,
+    )
+    session = requests.Session()
+    for scheme in ('http://', 'https://'):
+        session.mount(scheme, HTTPAdapter(max_retries=retry))
+    return session
 
 
 def example_body(kind: str) -> dict[str, Any]:
@@ -548,8 +575,6 @@ def run(cfg: Config, rt: Runtime) -> dict[str, Any]:
 
 
 def main() -> int:
-    import requests
-
     from scripts.lib import api_auth
 
     ap = argparse.ArgumentParser(
@@ -604,7 +629,7 @@ def main() -> int:
             print(f'FAILED {exc}', file=sys.stderr)
             return 1
         return 0
-    session = requests.Session()
+    session = api_session()
     session.headers.update(api_auth.headers_for(args.api, args))
     try:
         run(cfg, Runtime(session=session, fetch=fetch_with_script))

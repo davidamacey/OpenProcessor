@@ -23,7 +23,9 @@ is not hidden: the pass finishes the other models, keeps the marker of the one t
 **Claim actions (the home GPU sequencer).** On ``tiny`` and ``small`` a GPU job (train, probe, bake-off, render)
 shares the one card with the engine, so while a claim runs :func:`serve_claims` takes every READY model off it, the
 preloaded and the protected ones too, except what the claim needs: each loads again on its next use. When the claims end
-it loads the start list again; a model outside it comes back on the next call, as after an idle unload. The caller
+it puts back what an ingest needs and then the rest of the start list
+(:func:`src.domain.model_sets.put_back_list`), within :data:`RESTORE_BUDGET_S` a pass,
+because the engine loads one model at a time and a call's own load waits its turn; any other model comes back on the next call, as after an idle unload. The caller
 (``src/services/periodic/home_sequencer.py``) holds the queues, records the confirmation and takes the advisory lock;
 this module only talks to the engine.
 
@@ -34,6 +36,7 @@ load when none was answered since). It reads the engine and nothing else: no mar
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -43,13 +46,17 @@ from src.core.metrics import OP_MODEL_EVICTIONS_TOTAL
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
 logger = get_logger(__name__)
 
 #: A model used, or loaded, less than this long ago is never unloaded to make room, so two callers cannot
 #: take each other's fresh load off the card.
 EVICT_IDLE_FLOOR_S = 30.0
+
+#: A pass that puts models back starts no further load after this long: the rest stay on the record for the next pass.
+#: Below the tick's soft time limit (``src/tasks/periodic.py``), so that the outcome of a slow pass is recorded.
+RESTORE_BUDGET_S = 30.0
 
 
 class IdleUnloadError(RuntimeError):
@@ -201,7 +208,11 @@ async def run_pass(
 
 class SequencedServer(ResidencyServer, Protocol):
     async def load(self, name: str) -> None:
-        """Raises :class:`ModelLoadError` when the server does not load the model."""
+        """Make the model READY; one that a call loaded in the meantime is left as it is.
+
+        Raises:
+            ModelLoadError: the server does not load the model.
+        """
         ...
 
 
@@ -227,12 +238,13 @@ async def serve_claims(
     frame_engine: SequencedServer,
     *,
     claimed: bool,
-    preloaded: Collection[str],
+    put_back: Sequence[str],
     off: Collection[str],
     needed: Collection[str] = (),
+    clock: Callable[[], float] = time.monotonic,
 ) -> ClaimReport:
     """One claim pass: with ``claimed`` take the READY models the claims do not need off the card; without it put
-    back the models the sequencer took that the preload list names.
+    back the models the sequencer took that ``put_back`` names, in its order.
 
     ``off`` is what the previous pass recorded. No claim kind calls an engine model today, so ``needed`` is empty
     for every caller; it is the seam for the first one that does.
@@ -253,19 +265,18 @@ async def serve_claims(
             report.unloaded.append(name)
             still_off.add(name)
     else:
-        for name in sorted(still_off):
-            if name in ready:
-                still_off.discard(name)
-            elif name not in preloaded:
-                still_off.discard(name)  # not preloaded: the next call loads it
-            else:
-                try:
-                    await frame_engine.load(name)
-                except ModelLoadError as exc:
-                    report.failures[name] = str(exc)
-                    continue
-                report.loaded.append(name)
-                still_off.discard(name)
+        still_off &= set(put_back) - ready  # any other model: the next call loads it
+        started = clock()
+        for name in [n for n in put_back if n in still_off]:
+            if clock() - started >= RESTORE_BUDGET_S:
+                break
+            try:
+                await frame_engine.load(name)
+            except ModelLoadError as exc:
+                report.failures[name] = str(exc)
+                continue
+            report.loaded.append(name)
+            still_off.discard(name)
     report.off = tuple(sorted(still_off))
     return report
 

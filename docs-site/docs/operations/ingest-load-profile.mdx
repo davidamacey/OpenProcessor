@@ -90,8 +90,10 @@ while a missing or failed one still refuses.
 ## The home sequencer
 
 On the `tiny` and `small` footprints a training, probe, bake-off or render job shares the one card with the frame
-engine. While such a job runs, every loaded model that the job does not need is unloaded; when it ends the start
-list is loaded again. A call a person makes in between may load a model, and fails with `model_memory_full` when
+engine. While such a job runs, every loaded model that the job does not need is unloaded; when it ends the models
+an ingest needs are loaded again, then the rest of the start list, one at a time over as many passes as it takes. An
+ingest that arrives meanwhile waits up to 30 seconds for its models and is then answered 503 `engine_unavailable` with
+`Retry-After`; the load goes on. A call a person makes in between may load a model, and fails with `model_memory_full` when
 the job has the card.
 
 ## Unloading models that sit idle

@@ -28,6 +28,7 @@ died later and one that came back.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -294,6 +295,11 @@ def engine_failure_kind(failure: EngineFailure) -> str:
 
 #: What a readiness probe can raise besides the model client errors: a pool not initialized.
 _PROBE_ERRORS: tuple[type[Exception], ...] = (*MODEL_CALL_ERRORS, RuntimeError)
+#: How long an ingest request waits for the engine to load its models before it answers 503 with ``Retry-After``
+#: (``engine_unavailable``): a small model loads in a second or two and needs no resend, but one queued behind others
+#: takes longer than the 60 s after which a client gives up. A job that meets the refusal waits for the load itself
+#: (``src.services.models.model_wait``).
+MODEL_LOAD_WAIT_S = frame_engine.SYNC_DEADLINE_SECONDS
 _READY: dict[tuple[tuple[str, int, int], ...], float] = {}
 
 
@@ -399,8 +405,9 @@ def require_engine_stage(service: CurationIngestService) -> None:
 async def engine_ready(service: CurationIngestService) -> bool:
     """Whether the engine can take photos now: it is ready and the detector and PE encoder (for a
     library with faces on, also the two face models) are loaded in the frame engine (explicit model control:
-    they are loaded here when they are not), so a model that is still loading refuses the batch
-    (503 with ``Retry-After``) and is never stored as a failed face row. A ready
+    they are loaded here when they are not), so a model that is still loading after
+    :data:`MODEL_LOAD_WAIT_S` refuses the batch (503 with ``Retry-After``; the engine goes on loading
+    it) and is never stored as a failed face row. A ready
     verdict is kept per detector shape per process for :data:`READY_TTL_S` seconds; a failed probe
     is not kept, and a failed engine call drops the verdicts (:func:`call_engine`)."""
     det = detector_spec(service)
@@ -440,7 +447,12 @@ async def engine_ready(service: CurationIngestService) -> bool:
         wanted = [*(model for model, _size, _fill in key), *service.recipe.models]
         missing = [m for m in wanted if not await service.model_pool.is_model_ready(m)]
         if missing:
-            await service.load_models(missing, keep=wanted)
+            async with asyncio.timeout(MODEL_LOAD_WAIT_S):
+                await service.load_models(missing, keep=wanted)
+    except TimeoutError:
+        logger.warning('ingest_models_still_loading', missing=missing, waited_s=MODEL_LOAD_WAIT_S)
+        _READY.pop(key, None)
+        return False
     except _PROBE_ERRORS as exc:
         logger.warning('ingest_engine_unavailable', error=str(exc))
         _READY.pop(key, None)

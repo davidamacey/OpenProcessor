@@ -101,13 +101,18 @@ def idle_unload_s() -> int:
     return env_int('OP_MODEL_IDLE_UNLOAD_S', DEFAULT_IDLE_UNLOAD_S, minimum=0)
 
 
-def preloaded_models() -> frozenset[str]:
-    """The start list: the models of ``OP_MODEL_PRELOAD``. Unset or blank, the engine loads the compose file's
+def start_list() -> tuple[str, ...]:
+    """The start list in the order the engine loads it: the models of ``OP_MODEL_PRELOAD``. Unset or blank, the engine loads the compose file's
     default, which is the PE library's list with faces on whatever this install's encoder and switches are."""
     names = [n.strip() for n in env_str('OP_MODEL_PRELOAD').split(',') if n.strip()]
     if names:
-        return frozenset(names)
-    return frozenset(model_sets.start_list(encoder='pe', faces=True, free_mib=SMALL_MIN_FREE_MIB))
+        return tuple(dict.fromkeys(names))
+    return model_sets.start_list(encoder='pe', faces=True, free_mib=SMALL_MIN_FREE_MIB)
+
+
+def preloaded_models() -> frozenset[str]:
+    """The models of :func:`start_list`, for a membership test."""
+    return frozenset(start_list())
 
 
 def ensure_loaded_sync(

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -453,3 +455,34 @@ def test_the_committed_manifests_pin_disjoint_sets_with_hashes() -> None:
         assert all(len(r['sha256']) == 64 for r in rows)
         sets[which] = {r['image_id'] for r in rows}
     assert not sets['train'] & sets['heldout']
+
+
+def test_a_busy_answer_is_asked_again_after_its_retry_after() -> None:
+    """An ingest answers 503 with ``Retry-After`` while a model loads: nothing was stored, so the
+    same request is sent again instead of ending the run (rr18)."""
+    asked: list[str] = []
+
+    class Busy(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            asked.append(self.path)
+            self.rfile.read(int(self.headers['Content-Length']))
+            body = b'{"ok": true}'
+            self.send_response(503 if len(asked) < 3 else 200)
+            self.send_header('Retry-After', '0')
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args: Any) -> None:
+            return None
+
+    server = HTTPServer(('127.0.0.1', 0), Busy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        runtime = w.Runtime(session=w.api_session(), fetch=lambda *_a: None)
+        url = f'http://127.0.0.1:{server.server_port}/ingest/batch'
+        assert runtime.call('POST', url, json={}) == {'ok': True}
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert len(asked) == 3

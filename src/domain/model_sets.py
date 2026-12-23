@@ -28,7 +28,7 @@ from src.domain.processing_choice import STAGE_REQUIRES, STAGE_REQUIRES_ANY
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Sequence
 
     from src.domain.processing_choice import ProcessingStage
 
@@ -197,6 +197,18 @@ def start_list(*, encoder: EncoderFamily, faces: bool, free_mib: int) -> tuple[s
         for e in catalogue(encoder)
         if e.model_set == 'library_ingest' and (faces or e.name not in FACE_MODELS)
     )
+
+
+def put_back_list(start: Sequence[str], *, encoder: EncoderFamily) -> tuple[str, ...]:
+    """The models to load again after they were all taken off the card, in order: the ones an ingest calls first (the
+    box encoder too, which the start list leaves to its first use), then the rest of ``start`` (the text tower). The
+    engine loads one model at a time, so a waiting ingest pays for every model that goes before its own."""
+    ingest = tuple(
+        e.name
+        for e in catalogue(encoder)
+        if e.stages and (e.name in start or e.model_set == 'box_vectors')
+    )
+    return tuple(dict.fromkeys((*ingest, *start)))
 
 
 def models_of(stages: Collection[ProcessingStage], *, encoder: EncoderFamily) -> tuple[str, ...]:
