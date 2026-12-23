@@ -7751,7 +7751,7 @@
     },
     "/models/{model_name}": {
       "delete": {
-        "description": "Delete a model from the repository and unload it from the frame engine.\n\nRemoves:\n- the stored weights (pytorch_models/{name}.pt or .onnx)\n- the directory named ``name`` and the export family it expands to\n  (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)\n\nAlso unloads it from the engine, through the shared unload guard first (403\ndetector / OCR, 409 core without ``force``); nothing is deleted when any is\nrefused. A project-promoted model is a 409 ``project_owned_model``.",
+        "description": "Delete a model from the repository and unload it from the frame engine.\n\nRemoves:\n- the stored weights (pytorch_models/{name}.pt or .onnx)\n- the directory named ``name`` and the export family it expands to\n  (``_trt``, ``_trt_end2end``, the ONNX intermediate ``_end2end``)\n\nAlso unloads it from the engine, through the shared unload guard first (403\ndetector / OCR, 409 core without ``force``); nothing is deleted when any is\nrefused. A project-promoted model is a 409 ``project_owned_model``.\n\nAn export of the model that is queued or running is cancelled first, and nothing is deleted\nuntil it has ended (409 ``job_busy`` when it is still stopping after a minute).",
         "operationId": "delete_model_models__model_name__delete",
         "parameters": [
           {

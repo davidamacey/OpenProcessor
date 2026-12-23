@@ -122,6 +122,22 @@ def test_a_cancel_while_waiting_starts_no_build_for_a_caller_that_passes_no_canc
     assert card.events == ['claim', 'release']
 
 
+def test_the_builder_of_a_job_stops_at_the_jobs_own_cancel(
+    card: Card, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A promote passes no ``cancelled``: its build must still end when the job is cancelled."""
+    asked: list[bool] = []
+
+    async def run_convert(_cmd: Any, *, cancelled: Any, **_kw: Any) -> SimpleNamespace:
+        card.cancelled = True
+        asked.append(cancelled())
+        return SimpleNamespace(cancelled=True, returncode=-1, tail=[])
+
+    monkeypatch.setattr(convert_run, 'run_convert', run_convert)
+    assert asyncio.run(card.builder()('wheels', Path('/models'))) is None
+    assert asked == [True]
+
+
 def test_a_cancel_while_waiting_for_the_card_starts_no_build(card: Card) -> None:
     card.cancelled = True
 

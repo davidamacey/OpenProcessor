@@ -219,6 +219,25 @@ def outputs_to_rows(
     return rows
 
 
+def with_sigmoid_inputs(
+    onnx_path: Path, cuts: Sequence[CutTensor]
+) -> tuple[onnx.ModelProto, dict[str, str]]:
+    """The graph of ``onnx_path`` with the raw values under each sigmoid row buffer of ``cuts`` as extra outputs, and
+    the raw tensor of each such buffer (a buffer no ``Sigmoid`` node makes is not in it)."""
+    model = onnx.load(str(onnx_path))
+    wanted = {c.tensor for c in cuts}
+    raw = {
+        node.output[0]: node.input[0]
+        for node in model.graph.node
+        if node.op_type == 'Sigmoid' and node.output[0] in wanted
+    }
+    kinds = {o.name: o.type.tensor_type.elem_type for o in model.graph.output}
+    model.graph.output.extend(
+        helper.make_tensor_value_info(source, kinds[buffer], None) for buffer, source in raw.items()
+    )
+    return model, raw
+
+
 def output_description(model: onnx.ModelProto, tensor: str) -> tuple[str, tuple[int, ...]]:
     """The dtype name and shape of a graph output (``-1`` for an axis without a fixed size)."""
     for out in model.graph.output:

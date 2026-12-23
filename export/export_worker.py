@@ -224,7 +224,9 @@ async def build_model(
         await on_stage('building')
         engines: EngineBuild | None = None
         try:
-            engines = await _engines(name, models_dir, build_engines, cancelled)
+            built_engines = await _engines(name, models_dir, build_engines, cancelled)
+            # a cancel that came as the last engine finished still takes the model back out
+            engines = None if cancelled() else built_engines
         finally:
             # a refused, failed or cancelled engine build takes the placed version back out
             if engines is None:

@@ -9,9 +9,11 @@ export-worker check of the route is a broker call, answered here as "a worker li
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib
 import uuid
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
@@ -22,6 +24,7 @@ from src.db.repos import models as repo
 from src.db.session import async_session_factory, project_tx
 from src.schemas.train_promote import PromoteResponse
 from src.services.training import promote_job
+from tests._fake_args import fake_job_context
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -243,6 +246,40 @@ async def test_a_failing_promote_fails_the_job_and_leaves_no_promotion(
     assert status == 'failed'
     assert 'The frame engine refused the load' in message
     assert live_rows(pg, 'cars__bad') == []
+
+
+async def test_a_cancel_during_the_engine_build_ends_cancelled_not_failed(monkeypatch) -> None:
+    from src.services.training import promote_handler
+
+    plan, payload = make_plan('cars__stop', run=str(uuid.uuid4()))
+    asked: list[bool] = []
+
+    def cancelled() -> bool:
+        asked.append(True)
+        return len(asked) > 1  # not before the work starts, then while the engines build
+
+    async def stopped(*_a, **_k):
+        raise RequestRejectedError(500, 'the TensorRT engine build of cars__stop was stopped')
+
+    async def lookup(slug):
+        return SimpleNamespace(slug=slug)
+
+    monkeypatch.setattr('src.services.training.promote_run.execute_promote', stopped)
+    monkeypatch.setattr(promote_handler, 'bind_project', lambda _r: contextlib.nullcontext())
+    monkeypatch.setattr(
+        'src.services.projects.registry.get_project_registry',
+        lambda: SimpleNamespace(lookup=lookup),
+    )
+    ctx = SimpleNamespace(
+        project_id=uuid.uuid4(),
+        project_slug='cars',
+        job_id=uuid.uuid4(),
+        params=promote_job.plan_to_params(plan, payload),
+        session=None,
+        cancelled=cancelled,
+    )
+    result = await promote_handler.run_promote(fake_job_context(ctx), AsyncMock(), AsyncMock())
+    assert result == {'cancelled': True}
 
 
 async def test_cancel_while_queued_cancels_the_job(pg, job_env, producer, wakes) -> None:

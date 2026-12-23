@@ -45,6 +45,15 @@ def app_client():
 
 
 @pytest.fixture(autouse=True)
+def stopped_promotes(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """No promote is running unless a test says so."""
+    stop = AsyncMock(return_value=False)
+    monkeypatch.setattr('src.routers.curation.models.stop_active_job', stop)
+    monkeypatch.setattr('src.routers.curation.models.current_project_id', lambda: None)
+    return stop
+
+
+@pytest.fixture(autouse=True)
 def _no_other_projects(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _none() -> dict[str, frozenset[str]]:
         return {}
@@ -392,3 +401,23 @@ def test_delete_of_a_different_model_ignores_the_ingest_detector(app_client, mon
     resp = app_client.delete('/curation/projects/default/models/other_model')
     assert resp.status_code == 200, resp.text
     mock.assert_awaited_once()
+
+
+def test_a_running_promote_is_stopped_before_the_model_is_removed(
+    app_client, monkeypatch, stopped_promotes
+):
+    """The stopped promote of a first version takes the model out itself, which is what was asked for."""
+    mock = _mock_unload(monkeypatch)
+    mock.side_effect = ModelNotPromotedError('my_detector_v1')
+    stopped_promotes.side_effect = lambda *_a, **_k: mock.await_count == 0
+    resp = app_client.delete('/curation/projects/default/models/my_detector_v1')
+    assert resp.status_code == 200, resp.text
+    assert resp.json()['directory_removed'] is True
+    assert stopped_promotes.await_args.args[:2] == ('promote', 'my_detector_v1')
+
+
+def test_a_refused_unload_stops_no_promote(app_client, monkeypatch, stopped_promotes):
+    _mock_unload(monkeypatch)
+    resp = app_client.delete('/curation/projects/default/models/paddleocr_det_trt_uint8')
+    assert resp.status_code == 403
+    stopped_promotes.assert_not_awaited()

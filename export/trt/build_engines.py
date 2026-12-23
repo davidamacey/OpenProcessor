@@ -45,8 +45,9 @@ shapes) and, when there is none (or ``--rebuild``), takes it from the model cach
 The model cache keeps that work for the next install or reinstall (``engine_cache.py``): the cut graph of step 1 and
 the FP16 graphs of step 2 under ``prepared/``, each built engine under ``engines/``. ``--rebuild`` reads neither.
 
-One progress line per engine goes to the log: ``engine 4 of 15 <model>: reused`` (or ``current``, ``built in 41 s``,
-``failed``).
+Progress goes to the log as each engine starts and ends: ``engine 4 of 15 <model>: building fp16``, then ``engine 4 of
+15 <model>: reused`` (or ``current``, ``built in 41 s``, ``failed``). ``src/services/models/engine_build.py`` reads the
+first for the page of an export.
 
 ``required`` is true when the settings name ``tensorrt`` for the family (the engine refuses the model without the
 engine). An engine that fails is a ``failed`` line with the model, the precision and the reason, and the next engine
@@ -829,6 +830,7 @@ def run(
                 lines.append({**line, 'status': status, 'reason': reason})
                 whole = False
                 continue
+            logger.info('%s: building %s', progress, item.precision)
             began = time.monotonic()
             done = build_one(item, ctx, backend, cache)
             status = 'reused' if done.reused else 'built'

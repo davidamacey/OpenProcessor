@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -84,7 +85,10 @@ def test_other_lifecycle_routes_refuse_bad_names(repo: Path, name: str) -> None:
     assert (repo / 'keep.txt').exists()
 
 
-def test_normal_delete_removes_only_that_models_directories(client: TestClient, repo: Path) -> None:
+def test_normal_delete_removes_only_that_models_directories(
+    client: TestClient, repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(models_lifecycle, 'stop_active_job', AsyncMock(return_value=False))
     (repo / 'pytorch_models' / 'good.pt').write_text('x')
     resp = client.delete(f'{models_router.router.prefix}/good')
     assert resp.status_code == 200, resp.text

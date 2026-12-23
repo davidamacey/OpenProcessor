@@ -199,9 +199,10 @@ class Outbox:
             await _dispatch_after_commit(session, project, job, fail_on_broker_error=False)
 
 
-def _transaction(
+def transaction(
     session: AsyncSession, project: uuid.UUID | None
 ) -> AbstractAsyncContextManager[AsyncSession]:
+    """The transaction job control of ``project`` runs in (``None``: a deployment-wide job)."""
     if project is None:
         return deployment_tx(session, 'job control for a deployment-wide job')
     return project_tx(session, project)
@@ -253,7 +254,7 @@ async def start_job(
         if result.created:
             outbox.add(result.job)
         return result
-    async with _transaction(session, project):
+    async with transaction(session, project):
         result = await _insert(
             session,
             kind,
@@ -321,7 +322,7 @@ async def _dispatch_after_commit(
             logger.warning('dispatch_deferred_to_reaper job_id=%s', job.id)
             return
         reason = str(exc)
-        async with _transaction(session, project):
+        async with transaction(session, project):
             failed = await session.run_sync(lambda sync: _fail_after_commit(sync, job.id, reason))
         wake(project)
         logger.error('queue_unavailable job_id=%s kind=%s', job.id, job.kind)
@@ -332,7 +333,7 @@ async def _dispatch_after_commit(
             job_id=str(job.id),
             job_status=None if failed is None else failed.status,
         ) from exc
-    async with _transaction(session, project):
+    async with transaction(session, project):
         await session.run_sync(lambda sync: repo.mark_dispatched(sync, job.id))
 
 
@@ -361,7 +362,7 @@ async def cancel_job(
 
     409 ``job_finished`` for a terminal job; a repeat on ``cancelling`` changes nothing.
     """
-    async with _transaction(session, project):
+    async with transaction(session, project):
         before = await _locked(session, job_id)
         if before.status in js.TERMINAL:
             raise rejection(409, 'job_finished', f'job {job_id} already {before.status}')
@@ -385,7 +386,7 @@ async def pause_job(
     reason: str = 'user',
 ) -> ControlResult:
     """Pause a pausable kind: ``queued`` pauses at once, ``running`` is asked to (``pausing``)."""
-    async with _transaction(session, project):
+    async with transaction(session, project):
         before = await _locked(session, job_id)
         if not _kind(before.kind).pausable:
             raise rejection(409, 'job_not_pausable', f'{before.kind} jobs cannot be paused')
@@ -411,7 +412,7 @@ async def withdraw_pause(
     session: AsyncSession, job_id: uuid.UUID, project: uuid.UUID | None
 ) -> bool:
     """Take back a pause a running job has not obeyed yet; whether there was one."""
-    async with _transaction(session, project):
+    async with transaction(session, project):
         moved = await session.run_sync(lambda sync: repo.withdraw_pause(sync, job_id))
         if moved is None:
             return False
@@ -429,7 +430,7 @@ async def resume_job(
     unavailable; 409 ``job_busy`` when another job of the group became active. A broker
     failure leaves the row ``queued`` for reaper rule c and still answers success.
     """
-    async with _transaction(session, project):
+    async with transaction(session, project):
         before = await _locked(session, job_id)
         if before.status not in (js.PAUSED, js.INTERRUPTED):
             raise rejection(

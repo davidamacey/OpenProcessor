@@ -40,6 +40,7 @@ from src.tasks.runtime.register import register_job
 
 
 if TYPE_CHECKING:
+    from src.services.models.engine_build import EngineStarted
     from src.services.models.native_export import ConvertedModel
     from src.tasks.runtime.context import JobContext
 
@@ -147,6 +148,17 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
     async def on_stage(stage: str) -> None:
         await _stage(ctx, stage, step_times=step_times)
 
+    async def on_engine(engine: EngineStarted) -> None:
+        span = _PROGRESS['loading'] - _PROGRESS['building']
+        done = _PROGRESS['building'] + span * (engine.number - 1) // engine.total
+        step = (
+            f'Building TensorRT engine {engine.number} of {engine.total} '
+            f'({engine.precision.upper()}) on the frame engine card'
+        )
+        await ctx.progress(
+            done, 100, 'building', {'step': step, 'step_times': step_times}, force=True
+        )
+
     try:
         models_dir = model_repo_dir()
         built = await build_model(
@@ -154,7 +166,7 @@ async def export_model(ctx: JobContext) -> dict[str, Any]:
             models_dir,
             cancelled=ctx.cancelled,
             on_stage=on_stage,
-            build_engines=engine_builder(ctx),
+            build_engines=engine_builder(ctx, on_engine),
         )
     except BaseException:
         await asyncio.shield(_drop_unbuilt_version(ctx))

@@ -376,3 +376,64 @@ def test_a_cut_graph_with_the_rows_laid_out_wrongly_is_refused_by_the_identity_p
         onnx.save(model, bad)
     with pytest.raises(yolo_source.IdentityError, match='not the weights'):
         yolo_source.prove_identity(bad, rows, folder, spec, prepared.size)
+
+
+@pytest.fixture(scope='module')
+def finds_nothing(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, onnx_cut.Prepared]:
+    """A detector whose best score on the public photos is under 1e-3, as one trained for two epochs has on a photo
+    without its class: the class biases of a synthetic model, 14 lower."""
+    root = tmp_path_factory.mktemp('finds_nothing')
+    model = _synthetic('yolo26n.yaml')
+    head = model.model[-1]
+    for branch in (*head.cv3, *head.one2one_cv3):
+        branch[-1].bias.data -= 14.0
+    pt = _save(model, root / 'weak.pt')
+    folder = root / 'model'
+    src = yolo.load_pt(pt, 'https://example.test/weak.pt')
+    yolo.convert(src, folder, 'weak', 1)
+    yolo.verify(folder, src, 'weak', 1, _images())
+    return pt, folder, yolo_source.prepare(folder, pt, root / 'work', [(SIZE, SIZE)])
+
+
+def test_a_detector_that_finds_nothing_on_the_photos_is_proved_by_its_raw_scores(
+    finds_nothing: tuple[Path, Path, onnx_cut.Prepared],
+) -> None:
+    """Found in the release test: a promoted model got no engine because ONNX Runtime's sigmoid rounding (about 1e-7)
+    was divided by a best score of about 6e-4, which read as a difference of 2.3e-4."""
+    _pt, folder, prepared = finds_nothing
+    (rows,) = [c.tensor for c in prepared.cut if c.role == 'cls']
+    session = ort.InferenceSession(str(prepared.onnx_path), providers=['CPUExecutionProvider'])
+    best = [
+        float(session.run([rows], {prepared.input_name: image})[0].max())
+        for image in yolo.public_images(SIZE).values()
+    ]
+    assert max(best) < 1e-3, 'the case under test'
+    errors = yolo_source.prove_identity(
+        prepared.onnx_path,
+        list(prepared.cut),
+        folder,
+        common.load_manifest(folder).spec,
+        prepared.size,
+    )
+    assert max(errors.values()) < 1e-5
+
+
+def test_changed_class_weights_are_refused_even_when_the_detector_finds_nothing(
+    finds_nothing: tuple[Path, Path, onnx_cut.Prepared], tmp_path: Path
+) -> None:
+    """Every probability moves by less than 1e-5 here, so a bar on the probabilities themselves would pass this."""
+    _pt, folder, prepared = finds_nothing
+    model = onnx.load(str(prepared.onnx_path))
+    biases = [
+        i for i in model.graph.initializer if 'one2one_cv3' in i.name and i.name.endswith('.2.bias')
+    ]
+    assert biases
+    for bias in biases:
+        moved = numpy_helper.to_array(bias) + np.float32(0.01)
+        bias.CopyFrom(numpy_helper.from_array(moved, bias.name))
+    bad = tmp_path / 'bad.onnx'
+    onnx.save(model, bad)
+    with pytest.raises(yolo_source.IdentityError, match='not the weights'):
+        yolo_source.prove_identity(
+            bad, list(prepared.cut), folder, common.load_manifest(folder).spec, prepared.size
+        )

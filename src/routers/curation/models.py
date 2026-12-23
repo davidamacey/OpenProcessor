@@ -19,6 +19,7 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
+from src.config.project_context import current_project_id
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._models_class_mapping import (
@@ -36,6 +37,7 @@ from src.services.detection.segmenter_health import (
     build_segmenter_entry,
     build_standalone_segmenter_entry,
 )
+from src.services.jobs.stop import stop_active_job
 from src.services.models.model_unload_guard import (
     UnloadRefusedError,
     check_unload,
@@ -46,6 +48,7 @@ from src.services.models.model_unload_guard import (
 from src.services.models.server_status import probe_engine
 from src.services.training.model_promote import UnloadResult, unload_promoted_model
 from src.services.training.promote_errors import ModelNotPromotedError, PromoteError
+from src.services.training.promote_job import KIND as PROMOTE_KIND
 from src.services.training.promoted_models import (
     _core_models,
     discover_promoted_models,
@@ -296,6 +299,9 @@ async def unload_model(
     - The model this project's own ingest policy runs as its detector is a
       409 ``detector_in_use`` without ``force=true``: deleting it makes every
       later ingest fail until another detector is set.
+
+    A promote of the model that is queued or running is cancelled first, and nothing is deleted
+    until it has ended (409 ``job_busy`` when it is still stopping after a minute).
     """
     if not await project_owns_model(model_name):
         raise HTTPException(
@@ -332,9 +338,19 @@ async def unload_model(
                 'ingest profile first, or pass force=true.',
             )
 
+    promote_stopped = await stop_active_job(
+        PROMOTE_KIND, model_name, current_project_id(), requested_by='model_delete'
+    )
     try:
         result: UnloadResult = await unload_promoted_model(model_name)
     except ModelNotPromotedError as exc:
+        if promote_stopped:  # its first version: the stopped promote took it back out itself
+            return UnloadModelResponse(
+                served_name=model_name,
+                frame_engine_unloaded=True,
+                directory_removed=True,
+                forced=force,
+            )
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except PromoteError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

@@ -380,3 +380,14 @@ def test_one_line_of_progress_per_engine(ctx: be.Context, caplog: pytest.LogCapt
     fresh_install(ctx)
     be.run([need()], ctx, backend)
     assert f'engine 1 of 1 {MODEL}: reused' in caplog.text
+
+
+def test_an_engine_that_starts_is_said_in_the_words_the_export_page_is_fed_from(
+    ctx: be.Context, caplog: pytest.LogCaptureFixture
+) -> None:
+    from src.services.models.engine_build import EngineStarted, started
+
+    caplog.set_level('INFO', logger=be.logger.name)
+    be.run([need(), need()], ctx, FakeBackend())
+    said = [found for message in caplog.messages if (found := started(message)) is not None]
+    assert said[0] == EngineStarted(1, 2, need().precision)

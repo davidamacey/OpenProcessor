@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
@@ -31,12 +32,14 @@ from src.services.models import convert_run
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Awaitable, Callable, Sequence
     from contextlib import AbstractAsyncContextManager
     from pathlib import Path
 
 BUILD_SCRIPT = convert_run.EXPORT_DIR / 'trt' / 'build_engines.py'
 FAILED = 'failed'
+#: The line the script logs as it starts an engine: ``engine 1 of 2 <model>: building fp16``.
+_STARTED = re.compile(r'\bengine (\d+) of (\d+) \S+: building (\w+)$')
 
 
 class EngineBuildFailedError(Exception):
@@ -60,6 +63,21 @@ class EngineBuild:
             'no TensorRT engine was built, so the frame engine serves the model on rust: '
             + '; '.join(f'{s.get("precision")}: {s.get("reason")}' for s in failed)
         )
+
+
+@dataclass(frozen=True)
+class EngineStarted:
+    """The build of engine ``number`` of ``total`` (counted from 1) has started."""
+
+    number: int
+    total: int
+    precision: str
+
+
+def started(line: str) -> EngineStarted | None:
+    """What a printed line of the script says about an engine that starts, else ``None``."""
+    found = _STARTED.search(line)
+    return None if found is None else EngineStarted(int(found[1]), int(found[2]), found[3])
 
 
 class EngineBuilder(Protocol):
@@ -98,11 +116,12 @@ async def build_model_engines(
     *,
     cancelled: Callable[[], bool] | None = None,
     card: Callable[[], AbstractAsyncContextManager[bool | None]] = contextlib.nullcontext,
+    on_engine: Callable[[EngineStarted], Awaitable[None]] | None = None,
 ) -> EngineBuild | None:
     """Build the engines the frame engine needs for the model ``name`` placed in ``models_dir``.
 
     ``card`` is held around the build, and only when there is an engine to build; it yields True when
-    the job was cancelled while waiting for the card.
+    the job was cancelled while waiting for the card. ``on_engine`` is told as each engine starts.
 
     Returns:
         The status line of each engine (none when the settings need none), or ``None`` when cancelled.
@@ -111,6 +130,12 @@ async def build_model_engines(
         EngineNeedsUnavailableError: The frame engine did not say which engines the model needs.
         EngineBuildFailedError: An engine the settings require failed, or the build crashed.
     """
+
+    async def on_line(line: str) -> None:
+        engine = started(line)
+        if engine is not None and on_engine is not None:
+            await on_engine(engine)
+
     lines = await engine_needs.needed_lines(name)
     if not lines:
         return EngineBuild()
@@ -118,7 +143,10 @@ async def build_model_engines(
         if cancelled_waiting or (cancelled is not None and cancelled()):
             return None
         result = await convert_run.run_convert(
-            build_command(models_dir), cancelled=cancelled, stdin='\n'.join(lines) + '\n'
+            build_command(models_dir),
+            cancelled=cancelled,
+            stdin='\n'.join(lines) + '\n',
+            on_line=on_line,
         )
     if result.cancelled:
         return None

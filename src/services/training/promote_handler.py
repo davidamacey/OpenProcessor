@@ -8,8 +8,8 @@ image registers this handler with its builder (``export/promote_tasks.py``). The
 (httpx, the ONNX tools) stay inside the handler so importing this module loads none of them.
 
 The phases the promoter reports (``exporting``, ``building``, ``loading``, ``warming``) become
-``progress.stage`` values; cancel is checked before the work starts (the build and the model
-load are not interruptible without leaving a half-placed model; a failure rolls back).
+``progress.stage`` values; cancel is honoured before the work starts and while the engines build (the
+repository and the promotion rows are rolled back, as for a failure), not once the model is loading.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import bind_project
+from src.core.exceptions import RequestRejectedError
 
 
 if TYPE_CHECKING:
@@ -73,7 +74,12 @@ async def run_promote(
             await ctx.progress(promote_job.RUNNING_PHASES.index(phase), steps, phase)
 
     with bind_project(record):
-        response = await execute_promote(
-            plan, payload, recorder, native_converter, engine_builder, on_phase
-        )
+        try:
+            response = await execute_promote(
+                plan, payload, recorder, native_converter, engine_builder, on_phase
+            )
+        except RequestRejectedError:
+            if ctx.cancelled():  # the stopped engine build was rolled back
+                return {'cancelled': True}
+            raise
     return response.model_dump()

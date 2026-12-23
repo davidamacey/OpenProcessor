@@ -45,6 +45,14 @@ FLOAT32 = 'float32'
 SIGMOID_ROLES = frozenset({'cls'})
 
 
+#: How far ONNX Runtime's float32 ``Sigmoid`` may be from the exact one, as an absolute probability: four times
+#: ``2**-23``. Measured on YOLO26n and YOLO11s at 640 px over both public photos and class biases 0 to 12 lower: 1.1e-7
+#: to 1.8e-7, whatever the scores are. It is a rounding error of the operator, so it does not shrink with the scores: relative to
+#: the best score of a photo a detector finds nothing on (under 1e-3) it alone is above ``reference.RTOL``. The weights
+#: are therefore compared before the sigmoid, and the sigmoid on its own.
+SIGMOID_ATOL = 4 * float(np.finfo(np.float32).eps)
+
+
 class IdentityError(CutError):
     """The cut graph does not carry the weights of ``model.safetensors``."""
 
@@ -156,19 +164,29 @@ def prove_identity(
     """ONNX Runtime on the cut graph against the NumPy forward of the written weights, in the layout the tail reads.
 
     Each engine output is the flat anchor buffer of one role, ``[B, anchors, C]`` with the levels' rows one after
-    another (``y * W + x`` within a level): the box buffer holds the raw box maps, the class buffer their sigmoid.
-    The NumPy forward holds ``[B, C, anchors]`` raw maps in the same level order, so it is transposed (and, for the
-    classes, passed through ``yolo_numpy.sigmoid``) the same way. A wrong level order or a missing transpose changes
-    the numbers, and this is where it is caught.
+    another (``y * W + x`` within a level): the box buffer holds the raw box maps, the class buffer the sigmoid of the
+    raw class maps. The NumPy forward holds ``[B, C, anchors]`` raw maps in the same level order, so it is transposed
+    the same way. A wrong level order or a missing transpose changes the numbers, and this is where it is caught.
+
+    The raw values are held to ``reference.RTOL``, the bar the converter held the same weights to; the class buffer is
+    then held to the sigmoid of the graph's own raw values (``SIGMOID_ATOL``). Both run on the CPU before any TensorRT
+    build: this says which weights the graph carries, not how precise an engine is.
 
     Raises:
-        IdentityError: A cut map differs from the NumPy forward by more than ``reference.RTOL``.
+        IdentityError: A raw map differs from the NumPy forward by more than ``reference.RTOL``, or the class buffer is
+            not the sigmoid of its raw maps.
     """
     import onnxruntime as ort
 
-    session = ort.InferenceSession(str(cut_path), providers=['CPUExecutionProvider'])
+    model, raw_of = onnx_cut.with_sigmoid_inputs(cut_path, cuts)
+    for cut in cuts:
+        if cut.role in SIGMOID_ROLES and cut.tensor not in raw_of:
+            raise IdentityError(
+                f'{cut_path}: the cut graph is not the weights of {folder}: {cut.tensor} is not a sigmoid'
+            )
+    session = ort.InferenceSession(model.SerializeToString(), providers=['CPUExecutionProvider'])
     input_name = session.get_inputs()[0].name
-    names = [c.tensor for c in cuts]
+    names = [*(c.tensor for c in cuts), *raw_of.values()]
     tensors = load_file(str(folder / common.MODEL_FILE))
     forward = yolo_numpy.YoloNumpy(spec, tensors)
     expected: dict[str, np.ndarray] = {}
@@ -177,11 +195,17 @@ def prove_identity(
         mine = forward.run(image)
         theirs = dict(zip(names, session.run(names, {input_name: image}), strict=True))
         for cut in cuts:
-            raw = mine['head.boxes' if cut.role == 'box' else 'head.scores'].transpose(0, 2, 1)
-            expected[f'{photo}.{cut.role}'] = (
-                yolo_numpy.sigmoid(raw) if cut.role in SIGMOID_ROLES else raw
-            )
-            actual[f'{photo}.{cut.role}'] = theirs[cut.tensor]
+            name = f'{photo}.{cut.role}'
+            maps = mine['head.boxes' if cut.role == 'box' else 'head.scores']
+            expected[name] = maps.transpose(0, 2, 1)
+            actual[name] = theirs[raw_of.get(cut.tensor, cut.tensor)]
+            if cut.tensor in raw_of:
+                off = np.abs(theirs[cut.tensor] - yolo_numpy.sigmoid(actual[name])).max()
+                if not off <= SIGMOID_ATOL:
+                    raise IdentityError(
+                        f'{cut_path}: the cut graph is not the weights of {folder}: {name} is {off:.3g} from '
+                        f'the sigmoid of its raw maps, above {SIGMOID_ATOL:.3g}'
+                    )
     try:
         return reference.compare_final_outputs(expected, actual)
     except reference.ReferenceMismatchError as exc:
