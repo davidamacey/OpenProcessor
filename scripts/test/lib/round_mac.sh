@@ -68,7 +68,11 @@ _gradle_junit() {
     [[ $DRY == 1 ]] && return 0
     local -a files
     mapfile -t files < <(rg --files "$OUT/$CUR_TIER.d" | rg '/test-results/.*\.xml$')
-    "$PY" scripts/test/lib/round_junit.py --out "$OUT/$1" --suite "$CUR_TIER" --merge "${files[@]}"
+    if ((${#files[@]} == 0)); then
+        stepn junit-none 10 bash -c 'echo "no test result file came back from the Mac" >&2; exit 1'
+        return 0
+    fi
+    stepn junit-merge 300 "$PY" scripts/test/lib/round_junit.py --out "$OUT/$1" --suite "$CUR_TIER" --merge "${files[@]}"
 }
 
 tier_android_unit_core_device() {

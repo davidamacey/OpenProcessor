@@ -81,8 +81,10 @@ PY
 summarise() {
     local label=$1 dir=$2 total=0 failed=0 skipped=0 t f s file
     [[ -d $dir ]] || die "no test results in $dir" 6
+    mkdir -p "$OP_RESULTS_DIR/test-results/$label"
     for file in "$dir"/*.xml; do
         [[ -e $file ]] || continue
+        cp "$file" "$OP_RESULTS_DIR/test-results/$label/"
         t=$(grep -o 'tests="[0-9]*"' "$file" | head -1 | tr -dc 0-9)
         f=$(grep -o 'failures="[0-9]*"' "$file" | head -1 | tr -dc 0-9)
         f=$((${f:-0} + $(grep -o 'errors="[0-9]*"' "$file" | head -1 | tr -dc 0-9)))

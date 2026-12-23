@@ -66,3 +66,54 @@ def test_a_run_that_brought_no_tests_document_back_fails_the_tier(tmp_path: Path
     assert 'TIER_RC=0' not in done.stdout
     assert 'TIER_RC=1' in done.stdout
     assert not (tmp_path / 'ios-unit-ui.xml').exists()
+
+
+GRADLE_HARNESS = HARNESS.replace('_ios_junit ios-unit-ui.xml', '_gradle_junit android.xml')
+
+SUITE_XML = (
+    '<testsuite name="s" tests="1" failures="0" errors="0" skipped="0">'
+    '<testcase classname="GridTest" name="opens"/></testsuite>\n'
+)
+
+SUMMARISE_HARNESS = r"""
+set -euo pipefail
+die() { echo "$1" >&2; exit "$2"; }
+eval "$(sed -n '/^summarise()/,/^}/p' phone/android/scripts/lib.sh)"
+summarise unit "$SUITE_DIR"
+"""
+
+
+def run_bash(script: str, **env: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ['bash', '-c', script],
+        cwd=REPO,
+        env={**os.environ, 'PY': sys.executable, 'DRY': '0', **env},
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+
+def test_an_android_group_leaves_its_result_files_in_the_results_folder(tmp_path: Path) -> None:
+    suite = tmp_path / 'intermediates' / 'results'
+    suite.mkdir(parents=True)
+    (suite / 'TEST-grid.xml').write_text(SUITE_XML)
+    results = tmp_path / 'out' / 'android-screens.d'
+    results.mkdir(parents=True)
+    done = run_bash(SUMMARISE_HARNESS, SUITE_DIR=str(suite), OP_RESULTS_DIR=str(results))
+    assert done.returncode == 0, done.stderr
+    assert (results / 'test-results' / 'unit' / 'TEST-grid.xml').read_text() == SUITE_XML
+    merged = run_bash(GRADLE_HARNESS, OUT=str(results.parent), CUR_TIER='android-screens')
+    assert 'TIER_RC=0' in merged.stdout, merged.stderr
+    root = ET.parse(results.parent / 'android.xml').getroot()
+    assert ('GridTest', 'opens') in {
+        (c.get('classname'), c.get('name')) for c in root.iter('testcase')
+    }
+
+
+def test_an_android_run_that_brought_no_result_file_back_fails_the_tier(tmp_path: Path) -> None:
+    (tmp_path / 'android-screens.d').mkdir()
+    done = run_bash(GRADLE_HARNESS, OUT=str(tmp_path), CUR_TIER='android-screens')
+    assert 'TIER_RC=1' in done.stdout, done.stdout + done.stderr
+    assert not (tmp_path / 'android.xml').exists()
