@@ -264,6 +264,7 @@ async def run_import_job(
             outcome.cancelled = True
             return outcome
         number = chunks_done + len(outcome.failed_chunks)
+        finished: dict[str, ImportReport] = {}
         try:
             chunk_report = await retry_while_models_load(
                 partial(
@@ -272,6 +273,7 @@ async def run_import_job(
                     [by_key[c.key] for c in batch],
                     {c.key: c.prior for c in batch},
                     after_image=after_image,
+                    done=finished,
                 ),
                 job,
                 done=done,

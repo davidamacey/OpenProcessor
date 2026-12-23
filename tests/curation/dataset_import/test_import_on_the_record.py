@@ -180,16 +180,24 @@ async def test_the_near_duplicate_enqueue_is_one_call_per_chunk(
     async def enqueue(ids: list[str]) -> None:
         calls.append(ids)
 
-    async def one(ctx: Any, entry: Any, _prior: Any) -> Any:
+    async def load(_ctx: Any, entry: Any) -> Any:
+        content = SimpleNamespace(sha256=entry.rel_path)
+        return SimpleNamespace(content=content), entry.rel_path
+
+    async def one(ctx: Any, entry: Any, _photo: Any, _prior: Any) -> Any:
         ctx.added_to_existing.add(entry.rel_path)
         return SimpleNamespace(add=None)
 
     ctx: Any = SimpleNamespace(
-        source_format='yolo', added_to_existing=set(), enqueue_pending=enqueue
+        source_format='yolo',
+        added_to_existing=set(),
+        enqueue_pending=enqueue,
+        stem_resolutions={},
     )
     monkeypatch.setattr(chunk, '_import_one', one)
+    monkeypatch.setattr(chunk, 'load_photo', load)
     monkeypatch.setattr(chunk, 'ImportReport', lambda: SimpleNamespace(add=lambda _r: None))
-    entries: Any = [SimpleNamespace(rel_path=n) for n in ('img-b', 'img-a')]
+    entries: Any = [SimpleNamespace(rel_path=n, source_stem=n) for n in ('img-b', 'img-a')]
     await chunk.import_chunk(ctx, entries, {})
     assert calls == [['img-a', 'img-b']]
     await chunk.import_chunk(ctx, [], {})
