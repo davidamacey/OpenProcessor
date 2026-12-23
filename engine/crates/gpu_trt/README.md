@@ -18,7 +18,7 @@ The engine runs on the caller's CUDA stream and reads and writes the caller's de
 | `src/allocator.rs` | The weights allocator: a VRAM governor lease and caller device memory per allocation. A refused lease fails the load as `LoadError::Vram`. Any power-of-two alignment up to 2 MiB is served (TensorRT 11.5 asked for 512 bytes on the card) |
 | `src/fake.rs` | `FakeTrt`, which stands in for TensorRT at the shim's level, so the tests need no card and no TensorRT |
 
-`unsafe` code appears only in `ffi.rs` and `library.rs`. The crate depends on `gpu_runtime`, `libloading`, `thiserror` and `tracing`. It does not depend on cudakit: streams and device addresses are raw `u64` values.
+`unsafe` code appears only in `ffi.rs` and `library.rs`. The crate depends on `gpu_runtime`, `gpu_ctx_gate` (making or destroying a runtime, engine or context takes turns with a stream capture), `libloading`, `thiserror` and `tracing`. It does not depend on cudakit: streams and device addresses are raw `u64` values.
 
 ## Deviations from plan 09 section 3.6
 

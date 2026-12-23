@@ -108,7 +108,13 @@ class _DatabaseMarkers:
 
 
 async def tick() -> dict[str, Any]:
-    """One pass; returns what it did for the task's log line. An idle unload that fails raises."""
+    """One pass; returns what it did for the task's log line.
+
+    Raises:
+        ClaimActionError: the sequencer could not unload or load a model. The idle pass runs first, so a model
+            that never loads does not keep the idle ones on the card.
+        IdleUnloadError: an idle unload failed.
+    """
     idle_s = model_residency.idle_unload_s()
     off = await residency.turned_off()
     result: dict[str, Any] = {}
@@ -120,23 +126,32 @@ async def tick() -> dict[str, Any]:
     preloaded = frozenset(start) - off
     back = model_sets.put_back_list(start, encoder=ServedModels.CORE_ENCODER)
     frame_engine = _ModelServer()
+    served: dict[str, Any] = {}
     if sequencer_enabled():
         served = await home_sequencer.serve(
             frame_engine, put_back=[name for name in back if name not in off]
         )
         result['sequencer'] = served
-        if served.get('claims') or served.get('skipped'):
-            return result  # a claim holds the card (or the lock): the idle clock waits
-    if idle_s == 0:
-        return result
+    # with a claim on the card (or the lock held elsewhere) the idle clock waits
+    if idle_s and not (served.get('claims') or served.get('skipped')):
+        result |= await _idle_pass(frame_engine, preloaded=preloaded, idle_s=idle_s)
+    if failures := served.get('failures'):
+        raise rules.ClaimActionError(failures)
+    return result
+
+
+async def _idle_pass(
+    frame_engine: _ModelServer, *, preloaded: frozenset[str], idle_s: int
+) -> dict[str, Any]:
+    """Unload the models that nobody has called for ``idle_s`` seconds."""
     try:
         protected = region_detector_models((await active_region_profiles()).values())
     except UnreadableRegionProfileError as exc:
         logger.warning('model_idle_unload_refused', reason=str(exc))
-        return {**result, 'skipped': f'{exc}, so the models a profile runs are not known'}
+        return {'skipped': f'{exc}, so the models a profile runs are not known'}
     async with tick_lock(MODEL_IDLE_UNLOAD, 0) as held:
         if not held:
-            return {**result, 'skipped': 'busy'}
+            return {'skipped': 'busy'}
         report = await rules.run_pass(
             frame_engine,
             _DatabaseMarkers(),
@@ -147,4 +162,4 @@ async def tick() -> dict[str, Any]:
         )
     if report.unloaded:
         logger.info('model_idle_unload_done', unloaded=report.unloaded)
-    return {**result, **report.as_dict()}
+    return report.as_dict()

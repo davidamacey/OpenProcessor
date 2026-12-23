@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+# Creating or destroying a TensorRT object takes turns with a CUDA stream capture (src/lib.rs).
+gpu_ctx_gate = { path = "../gpu_ctx_gate" }
 # The VRAM governor every weight allocation is leased from, the model id and the load error (plan 09 section 3.3).
 gpu_runtime = { path = "../gpu_runtime" }
 # libnvinfer.so.11 is opened at run time, so the crate builds and its tests run with no TensorRT installed

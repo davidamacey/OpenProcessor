@@ -197,7 +197,7 @@ impl RuntimeInner {
 
 impl Drop for RuntimeInner {
     fn drop(&mut self) {
-        self.shim.runtime_destroy(&self.raw);
+        gpu_ctx_gate::context_wide(|| self.shim.runtime_destroy(&self.raw));
     }
 }
 
@@ -233,7 +233,7 @@ impl Runtime {
             errors: Mutex::default(),
         });
         state.begin();
-        let raw = shim.runtime_create(&Callbacks::new(&state));
+        let raw = gpu_ctx_gate::context_wide(|| shim.runtime_create(&Callbacks::new(&state)));
         let errors = state.take();
         let Some(raw) = raw else {
             let mut errors = errors;

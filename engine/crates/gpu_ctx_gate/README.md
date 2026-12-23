@@ -8,7 +8,11 @@ the capturing thread itself may call.
 
 Every site that captures calls [`capture`]; every site that synchronizes the whole context, or does a
 call that does (the first stream of a new cudarc context object, which `cudakit::Gpu::open` makes), calls
-[`context_wide`]. Captures run together, context-wide calls run together, the two kinds never overlap.
+[`context_wide`]. TensorRT's library is closed and its documentation does not say which of its calls
+synchronize, so every call that makes or destroys a runtime, an engine or an execution context
+(`gpu_trt`) counts as one, and so does the end of a model's runner thread, which frees the sessions of
+an unloaded model: the unload of a TensorRT model beside the load of a captured one invalidated the
+load's capture. Captures run together, context-wide calls run together, the two kinds never overlap.
 `tests/call_sites.rs` fails when product source calls one of those driver paths outside the wrappers.
 
 ## What was measured (GPU 1, a capture of 300 memsets on a non-blocking stream, another thread in a loop)

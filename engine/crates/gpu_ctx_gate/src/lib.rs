@@ -5,8 +5,10 @@
 //! (`CUDA_ERROR_STREAM_CAPTURE_INVALIDATED`), whatever capture mode the capture used. The calls that
 //! synchronize the context are not only the explicit ones: cudarc's `CudaContext::new_stream` does it
 //! for the first stream of each context object (`cudakit::Gpu::open` makes one), and nvJPEG's free
-//! callbacks of `gpu_frame` do it on every decode. The gate is the process's one rule that the two
-//! kinds of call take turns:
+//! callbacks of `gpu_frame` do it on every decode. TensorRT's calls that make or destroy a runtime, an
+//! engine or an execution context (`gpu_trt`), and the end of a model's runner, which frees its
+//! sessions, are held to the same rule: an unload beside a load invalidated the load's capture. The gate
+//! is the process's one rule that the two kinds of call take turns:
 //!
 //! * [`capture`] holds the gate for the whole capture; any number of captures hold it together.
 //! * [`context_wide`] holds it for one such call; any number of those hold it together.
@@ -18,7 +20,10 @@
 //!
 //! The crate has no CUDA type: the driver's rule is the whole reason for it, and the layering check
 //! keeps it that way. Docs read: CUDA Programming Guide, "CUDA Graphs", "Stream Capture", "Prohibited
-//! and Unhandled Operations"; Rust `std::sync::Condvar`.
+//! and Unhandled Operations" ("It is also invalid to query the execution status of or synchronize a
+//! broader handle ... such as a device or context handle when any associated stream is in capture
+//! mode",
+//! <https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/cuda-graphs.html>); Rust `std::sync::Condvar`.
 #![forbid(unsafe_code)]
 
 use std::cell::Cell;

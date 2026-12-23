@@ -79,6 +79,43 @@ fn shutdown_runs_everything_queued_before_it_stops_and_refuses_new_work() {
     ));
 }
 
+/// Says when it is freed, as a model's sessions are when its runner ends.
+struct Freed(mpsc::Sender<()>);
+
+impl Drop for Freed {
+    fn drop(&mut self) {
+        let _ = self.0.send(());
+    }
+}
+
+#[test]
+fn an_unloaded_model_is_freed_only_after_a_stream_capture_of_another_load() {
+    let (freed_tx, freed) = mpsc::channel();
+    let model = Freed(freed_tx);
+    let runner = ModelRunner::spawn(
+        ModelId::new("m"),
+        core(Duration::from_millis(1)),
+        Arc::new(SystemClock),
+        Duration::from_secs(5),
+        move || {
+            Ok(move |_: Batch<TestJob, u32>| {
+                let _ = &model;
+            })
+        },
+    )
+    .unwrap();
+    let early = gpu_ctx_gate::capture(|| {
+        drop(runner); // the thread ends on its own
+        freed.recv_timeout(Duration::from_millis(100))
+    });
+    assert_eq!(
+        early,
+        Err(mpsc::RecvTimeoutError::Timeout),
+        "the model was freed beside a stream capture"
+    );
+    freed.recv_timeout(Duration::from_secs(5)).unwrap();
+}
+
 #[test]
 fn a_setup_that_fails_is_reported_and_no_thread_is_left_serving() {
     let result = ModelRunner::<TestJob, u32>::spawn(

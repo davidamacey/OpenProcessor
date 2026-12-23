@@ -1604,6 +1604,7 @@ name = "gpu_trt"
 version = "0.8.0"
 dependencies = [
  "cc",
+ "gpu_ctx_gate",
  "gpu_runtime",
  "gpu_trt",
  "libloading 0.9.1",

@@ -14,6 +14,9 @@
 //! - **Failing closed.** A call fails when TensorRT answers failure or records an error meanwhile; the
 //!   error names the call and carries TensorRT's codes and text ([`TrtError`]). Callbacks never unwind
 //!   into C++.
+//! - **Captures.** Making or destroying a TensorRT object takes turns with every CUDA stream capture of
+//!   the process ([`gpu_ctx_gate::context_wide`]). `enqueueV3` and the setters before it are not
+//!   gated: they run on the session's own stream, `enqueueV3` inside the capture itself.
 //! - **Tests.** [`TrtApi`] is implemented by [`Library`] and by [`fake::FakeTrt`], which stands in for
 //!   TensorRT at the level of the shim, so every rule above the FFI runs without a card or TensorRT.
 

@@ -99,8 +99,10 @@ def _record_outcome(session: Any, intent: _Intent, report: rules.ClaimReport) ->
 async def serve(frame_engine: rules.SequencedServer, *, put_back: Sequence[str]) -> dict[str, Any]:
     """One sequencer pass; what it did for the tick's log line.
 
+    A model that could not be unloaded or loaded is under ``failures`` (the pass is recorded and did the others; the
+    caller raises them once its tick is done).
+
     Raises:
-        ClaimActionError: a model could not be unloaded or loaded (the pass is recorded first).
         UpstreamError: the frame engine cannot be asked (the hold stays, the claim stays unconfirmed).
     """
     async with tick_lock(GPU_ARBITER, 0) as held:
@@ -126,7 +128,11 @@ async def serve(frame_engine: rules.SequencedServer, *, put_back: Sequence[str])
             await session.run_sync(lambda s: _record_outcome(s, intent, report))
     if report.failures:
         logger.warning('home_sequencer_failed', failures=report.failures, claims=len(intent.claims))
-        raise rules.ClaimActionError(report.failures)
+        return {
+            'claims': len(intent.claims),
+            **report.as_dict(),
+            'failures': dict(report.failures),
+        }
     if not intent.claims and report.loaded and report.off:
         # Stopped at its time budget: the rest follows with no idle card.
         await sequencer_pass.ask_for_pass()
