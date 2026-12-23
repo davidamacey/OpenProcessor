@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import api_get, is_allowlisted_bad_response, page_path
-from fixtures import live_axe, live_page, live_routes
+from fixtures import host_network, live_axe, live_page, live_routes
 from fixtures.wire import REGION_TAB_URL_ID
 
 
@@ -354,14 +354,21 @@ def test_every_app_route_mounts_with_real_ids(
     _wire_response_recorder(gp)
     console, failed = _record_console_and_network(gp)
 
-    page.goto(f'{live_url}{route.path}', wait_until='domcontentloaded')
-    if route.redirects_to:
-        page.wait_for_url(lambda url: route.redirects_to in url, timeout=15_000)
-    live_page.wait_for_screen(page)
-    findings = [] if route.redirects_to else _run_axe(page)
-    axe_report.append({'route': pattern, 'path': route.path, 'findings': findings})
-    _assert_route_clean(gp, route.path, screenshot_run_dir)
+    def visit() -> None:
+        page.goto(f'{live_url}{route.path}', wait_until='domcontentloaded')
+        if route.redirects_to:
+            page.wait_for_url(lambda url: route.redirects_to in url, timeout=15_000)
+        live_page.wait_for_screen(page)
+        findings = [] if route.redirects_to else _run_axe(page)
+        axe_report.append({'route': pattern, 'path': route.path, 'findings': findings})
+        _assert_route_clean(gp, route.path, screenshot_run_dir)
 
-    assert console == [], f'{route.path}: console error(s): {console}'
-    assert failed == [], f'{route.path}: failed request(s): {failed}'
-    assert live_axe.blocking(findings) == [], json.dumps(live_axe.blocking(findings), indent=2)
+        assert console == [], f'{route.path}: console error(s): {console}'
+        assert failed == [], f'{route.path}: failed request(s): {failed}'
+        assert live_axe.blocking(findings) == [], json.dumps(live_axe.blocking(findings), indent=2)
+
+    def reset() -> None:
+        for records in (console, failed, gp.bad_responses):
+            records.clear()
+
+    host_network.visit_again_after_a_network_change(visit, failed, reset)
