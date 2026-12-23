@@ -3,6 +3,17 @@ import OPPhoneCore
 import Observation
 import SwiftUI
 
+extension AVURLAsset {
+  /// A downloaded clip. The core keeps it without an extension, and the player picks its parser by extension unless it is
+  /// told the type; the server may have sent none, or a general one.
+  static func playing(_ file: OriginalFile) -> AVURLAsset {
+    let served = file.contentType ?? ""
+    let type = served.hasPrefix("video/") ? served : "video/mp4"
+    return AVURLAsset(
+      url: URL(fileURLWithPath: file.path), options: [AVURLAssetOverrideMIMETypeKey: type])
+  }
+}
+
 /// Hears the core's download progress on whatever thread it runs on.
 private final class ProgressRelay: TransferListener, Sendable {
   let handler: @Sendable (UInt64, UInt64?) -> Void
@@ -161,7 +172,7 @@ final class PageModel {
   /// Play a video, or a Live Photo's clip, from its downloaded file.
   func play(_ part: MediaPart) async {
     guard !cover.coversAnything, let file = await download(part) else { return }
-    let player = AVPlayer(url: URL(fileURLWithPath: file.path))
+    let player = AVPlayer(playerItem: AVPlayerItem(asset: AVURLAsset.playing(file)))
     self.player = player
     player.play()
   }
