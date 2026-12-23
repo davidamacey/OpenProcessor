@@ -18,6 +18,7 @@ import os
 import re
 import sys
 import uuid
+import warnings
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
@@ -27,6 +28,7 @@ import greenlet
 import psycopg
 import pytest
 from fixtures import db_xdist_grouping, seed_cache, seed_policy
+from fixtures.containers import DOCKER_CLIENT, remove_container
 from fixtures.seed_timeout import seed_setup_budget
 from psycopg import sql
 from sqlalchemy import create_engine, event
@@ -53,6 +55,12 @@ if TYPE_CHECKING:
 POSTGRES_IMAGE = 'openprocessor-postgres:test'
 POSTGRES_CONTEXT = Path(__file__).resolve().parents[2] / 'docker' / 'postgres'
 BUILD_TIMEOUT_S = 600
+IMAGE_BUILT_ENV = 'OP_TEST_POSTGRES_IMAGE_BUILT'
+"""Set (``1``) by a runner that has already put the image under ``POSTGRES_IMAGE``: no process builds it again.
+A second builder gives the same Dockerfile another image id (the round's is BuildKit's, the Docker SDK's build is
+the classic builder's) and moves the tag to it, away from the image the seed server runs, and
+``seed_cache.choose_cache_server`` then refuses the seed server: in the rounds up to 22 Dec 2026 every worker built
+every seed for itself, on an image that was not the round's."""
 # The server's start-up, as the postgres service of docker-compose.yml where it shapes a plan or
 # a limit (``random_page_cost``, ``max_connections``, ``shared_buffers``, ``shm_size``, below), and the
 # settings PostgreSQL's own guide gives for a database that may be lost
@@ -141,6 +149,10 @@ class DatabaseUnavailable(RuntimeError):  # noqa: N818  # named for the conditio
     """The ``db`` tier needs a PostgreSQL and none can be reached."""
 
 
+class SeedServerRefusedWarning(UserWarning):
+    """``OP_TEST_SEED_SERVER_URL`` is set and this process builds its seeds in its own server."""
+
+
 @dataclass(frozen=True)
 class PgServer:
     host: str
@@ -164,7 +176,10 @@ class PgServer:
 
 def ensure_postgres_image() -> str:
     """Build ``POSTGRES_IMAGE`` from ``docker/postgres`` and return its tag (testcontainers'
-    ``DockerImage``, https://testcontainers-python.readthedocs.io/en/latest/core/README.html)."""
+    ``DockerImage``, https://testcontainers-python.readthedocs.io/en/latest/core/README.html), or return the tag
+    as it is when the runner has built it (``IMAGE_BUILT_ENV``)."""
+    if os.environ.get(IMAGE_BUILT_ENV) == '1':
+        return POSTGRES_IMAGE
     from testcontainers.core.image import DockerImage
 
     DockerImage(
@@ -195,6 +210,7 @@ class _ContainerHolder:
                     dbname='postgres',
                     driver=None,
                     shm_size=SHM_SIZE,
+                    docker_client_kw=DOCKER_CLIENT,
                 )
                 .with_command(SERVER_COMMAND)
                 .with_tmpfs_mount(PG_VOLUME)
@@ -222,7 +238,8 @@ class _ContainerHolder:
 
     def stop(self) -> None:
         if self.container is not None:
-            self.container.stop()
+            with seed_setup_budget():
+                remove_container(self.container)
             self.container = None
 
 
@@ -247,7 +264,8 @@ def pg_server() -> Iterator[PgServer]:
         server = _server_from_url(url)
     else:
         holder = _ContainerHolder()
-        holder.start()
+        with seed_setup_budget():
+            holder.start()
         if holder.server is None:
             raise DatabaseUnavailable(holder.error or 'no PostgreSQL available')
         server = holder.server
@@ -531,7 +549,7 @@ def pytest_report_header(config: pytest.Config) -> str | None:
 
     if not selects_db(config.option.markexpr):
         return None
-    if os.environ.get(SEED_DATABASE_ENV) or os.environ.get(GATE_PROJECT_ENV):
+    if seed_cache.cache_off():
         return 'db seed cache: off (the chapter 2 gate variables are set)'
     return seed_cache.choose_cache_server(
         os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
@@ -692,7 +710,7 @@ GATE_PROJECT_ENV = 'OP_CH2_SEED_PROJECT'
 def _declared_seed(request: pytest.FixtureRequest, attribute: str) -> seed_cache.Seed | None:
     """The module's declared seed, unless the chapter 2 gate's variables are set: the gate reads its own
     database and project, so the cache is not used at all."""
-    if os.environ.get(SEED_DATABASE_ENV) or os.environ.get(GATE_PROJECT_ENV):
+    if seed_cache.cache_off():
         return None
     return seed_cache.declared_seed(request.module, attribute)
 
@@ -770,6 +788,13 @@ def _seed_host(_pg_template: tuple[PgServer, str, Path]) -> _SeedHost:
     choice = seed_cache.choose_cache_server(
         os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
     )
+    if choice.url is None and os.environ.get(seed_cache.SERVER_URL_ENV):
+        # the header is the controller's answer; a worker that differs builds every seed for itself
+        warnings.warn(
+            f'the seed server is not used by this process: {choice.reason}',
+            SeedServerRefusedWarning,
+            stacklevel=2,
+        )
     return build_seed_host(
         server,
         template,

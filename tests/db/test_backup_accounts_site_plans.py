@@ -21,6 +21,7 @@ from src.db.repos import backup_accounts as repo
 
 pytestmark = pytest.mark.db
 
+PG_SEED = world.PG_SEED
 planner = world.planner
 NOW = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
 ID = uuid.uuid4()

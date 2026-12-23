@@ -18,6 +18,7 @@ from src.db.repos import calendar_albums as albums
 
 pytestmark = pytest.mark.db
 
+PG_SEED = album_world.PG_SEED
 planner = album_world.planner
 calendars = album_world.calendars
 ID = uuid.uuid4()

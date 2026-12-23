@@ -22,6 +22,7 @@ from src.db.repos import account_pin, account_usage, accounts, api_keys, audit_e
 
 pytestmark = pytest.mark.db
 
+PG_SEED = world.PG_SEED
 planner = world.planner
 NOW = dt.datetime(2026, 12, 1, tzinfo=dt.UTC)
 LATER = NOW + dt.timedelta(hours=1)

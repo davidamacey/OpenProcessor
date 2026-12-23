@@ -21,9 +21,7 @@ Statement PP1 (lane L-PP), the pinned people first, is B9's. Statements J1 (lane
 reaper's rules c and d with the held-queue test, the status counts of the queues page, the stage's open
 ledger rows and the narrowed retention delete.
 
-
-Statement PP1 (lane L-PP), the pinned people first, is planned twice: its shape on the frame's 30,000 people (B9),
-and the statement the people list sends (``reads.pinned_people_statement``) on the library of ``seed_people``.
+The statement the people list sends for it is planned in ``test_library9_people_plans.py``.
 """
 
 from __future__ import annotations
@@ -33,22 +31,17 @@ import re
 import uuid
 from typing import Any
 
-import _library_query_seed as seed
-import psycopg
 import pytest
 from _library9_frame import (
     LIBRARY_TABLES,
     library_frame,
     named as _named,
     planner_frame,
-    psycopg_style as _psycopg,
     seed_library,
     seed_planner,
     seeded_registry,
 )
-from _library9_people_frame import count_and_name_people, settle_entity_state
-from _library_people_seed import SEED_TIMEOUT_S, seed_people
-from _plan_seed import analyse
+from _library_people_seed import SEED_TIMEOUT_S
 from _site_plan import assert_statement_plan, explain, explain_sql as _explain, queued_backlog
 from _storage_seed import analyser
 from fixtures.seed_cache import Seed
@@ -57,7 +50,6 @@ from src.db.queries.library_filter import LibraryScope
 from src.db.repos import (
     jobs,
     jobs_reaper,
-    library_people_reads as reads,
     library_photo_reads as reads_photo,
     library_stage_runs,
     queue_controls,
@@ -258,13 +250,7 @@ def test_a_size_range_walks_the_timeline_index_and_probes_photos_by_key(library_
     assert re.search(r'photos_pkey|pk_photos', plan), plan
 
 
-UTILITY_MEANINGS = 10
-UTILITY_MEMBER_EVERY = 200
-"""One photo in 200 is a member of each of the ten utility meanings (a screenshot, a document, a receipt...): five
-photos in a hundred are utility photos, as in a library people shoot rather than scan."""
-
-
-def _rule_statement(project: Any, field: str, value: bool) -> tuple[str, dict[str, Any]]:
+def rule_statement(project: Any, field: str, value: bool) -> tuple[str, dict[str, Any]]:
     rule = {'match': 'all', 'rules': [{'field': field, 'op': 'is', 'value': value}]}
     scope = LibraryScope(project_id=project, location_policy='store')
     built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule))
@@ -282,7 +268,7 @@ def test_not_in_album_probes_the_photos_memberships_by_the_subject_index(
     library_planner, value: bool
 ) -> None:
     conn, project = library_planner
-    plan = _explain(conn, *_rule_statement(project, 'not_in_album', value))
+    plan = _explain(conn, *rule_statement(project, 'not_in_album', value))
     assert 'ix_photo_state_taken' in plan, plan
     _assert_probes_by_index(plan, 'ix_membership_state_subject')
 
@@ -318,66 +304,9 @@ def test_has_keyword_probes_the_photos_memberships_by_the_subject_index(
     library_planner, value: bool
 ) -> None:
     conn, project = library_planner
-    plan = _explain(conn, *_rule_statement(project, 'has_keyword', value))
+    plan = _explain(conn, *rule_statement(project, 'has_keyword', value))
     assert 'ix_photo_state_taken' in plan, plan
     _assert_probes_by_index(plan, 'ix_membership_state_subject')
-
-
-@pytest.fixture(scope='module')
-def utility_library(pg):
-    """``(connection, project)``: a library of 100,000 photos holding ten active utility meanings."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        project = seed.seed_library_query(conn)
-        det = analyser(conn, 'meanings', 'meaning_set', '1')
-        with seed.seed.unchecked_loading(conn):
-            conn.execute(
-                'INSERT INTO entities (project_id, kind, analyser_id) '
-                "SELECT %s, 'meaning', %s FROM generate_series(1, %s)",
-                (project, det, UTILITY_MEANINGS),
-            )
-            conn.execute(
-                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
-                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
-                "'m' || entity_key, 'm' || entity_key, 'active', 0, 1, now() FROM entities "
-                "WHERE project_id = %s AND kind = 'meaning'",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
-                "document_revision) SELECT entity_key, project_id, 'utility', 'photo', true, 1 "
-                "FROM entities WHERE project_id = %s AND kind = 'meaning'",
-                (project,),
-            )
-            conn.execute(
-                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
-                "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', 0.9 "
-                'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS i FROM entities '
-                "WHERE project_id = %s AND kind = 'meaning') m "
-                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% %s = 0',
-                (project, project, UTILITY_MEMBER_EVERY),
-            )
-        analyse(conn, 'entity_state', 'meaning_details', 'membership_state')
-        yield conn, project
-
-
-@pytest.mark.parametrize('value', [True, False])
-def test_utility_reads_the_memberships_of_the_utility_meanings_by_index(
-    utility_library, value: bool
-) -> None:
-    """The utility test is one sub-plan of the rule (an ``OR`` with the metadata flag keeps it from becoming a
-    join). The planner hashes it: the memberships of the few utility meanings are read once through an index
-    of ``membership_state`` instead of being probed photo by photo. Either way the work is bounded by the
-    utility members and the page walks the timeline index; nothing is read in sequence."""
-    conn, project = utility_library
-    plan = _explain(conn, *_rule_statement(project, 'utility', value))
-    assert 'ix_photo_state_taken' in plan, plan
-    assert re.search(
-        r'Index (Only )?Scan using (ix_membership_state_\w+|pk_membership_state)', plan
-    ), plan
-    assert 'Seq Scan on photo_state' not in plan, plan
-    assert 'Seq Scan on membership_state' not in plan, plan
 
 
 # --- J1: the queues page, the claim and the reaper (lane L-JB) ---------------------------------
@@ -506,106 +435,6 @@ def test_j1_a_hold_reads_the_running_jobs_of_a_queue_by_the_live_index(planner) 
     )
     assert 'ix_jobs_live' in found, found
     assert 'Seq Scan on jobs' not in found, found
-
-
-# --- lane L-PP: what waits for the person (the library of ``seed_people``) -----------------------------
-
-
-@pytest.fixture(scope='module')
-def people_planner(pg):
-    """``(connection, params)``: the 100,000-face library of ``seed_people``, 2,000 people, beside a
-    neighbour of 200,000 photos."""
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        people = seed_people(conn, app_role=pg.settings.user('app'))
-        conn.execute(
-            'INSERT INTO person_details (entity_key, project_id, pinned_at) '
-            'SELECT entity_key, project_id, CASE WHEN entity_key % 100 = 0 THEN now() END '
-            "FROM entities WHERE kind = 'person' ON CONFLICT DO NOTHING"
-        )
-        conn.execute('ANALYZE person_details')
-        count_and_name_people(conn)
-        settle_entity_state(conn, people.project)
-        yield (
-            conn,
-            {
-                'p': people.project,
-                'states': list(reads.OWNING),
-                'cap': 10_001,
-            },
-        )
-
-
-def _assert_bounded(plan: str, *, probes: str) -> None:
-    assert probes in plan, f'{probes} is not used:\n{plan}'
-    assert 'Seq Scan on entity_state' not in plan, plan
-    assert 'Limit' in plan, f'the count does not stop at its cap:\n{plan}'
-
-
-def test_the_unnamed_people_count_uses_the_people_list_index(people_planner) -> None:
-    conn, params = people_planner
-    statement = _psycopg(reads.people_total_statement(include_hidden=False, named=False))
-    _assert_bounded(
-        explain(conn, statement, params, project=params['p']), probes='ix_entity_state_list'
-    )
-
-
-def test_the_review_faces_count_reads_the_review_index_and_the_listed_people_by_index(
-    people_planner,
-) -> None:
-    """The count walks the partial review index (the faces in review only) and stops at its cap. The listed
-    people are read through an index too: the planner merges them with the faces in review (people sorted by
-    key) or probes each by its key, whichever it prices lower; neither reads a table in sequence."""
-    conn, params = people_planner
-    statement = _psycopg(reads.review_faces_statement())
-    plan = explain(conn, statement, params, project=params['p'])
-    _assert_bounded(plan, probes='ix_face_state_review')
-    assert 'pk_entity_state' in plan or 'ix_entity_state_list' in plan, plan
-    assert 'Seq Scan on face_state' not in plan, plan
-
-
-def test_the_unassigned_faces_count_stops_at_its_cap(people_planner) -> None:
-    conn, params = people_planner
-    plan = explain(conn, _psycopg(reads._FACES_UNASSIGNED), params, project=params['p'])
-    assert 'uq_faces_face_id' in plan or 'pk_face_state' in plan, plan
-    assert 'Limit' in plan, plan
-
-
-def test_the_review_person_walks_the_people_list_in_order_and_probes_each_person(
-    people_planner,
-) -> None:
-    conn, params = people_planner
-    plan = explain(conn, _psycopg(reads.review_person_statement()), params, project=params['p'])
-    assert 'ix_entity_state_list' in plan, plan
-    assert 'ix_face_state_review' in plan, plan
-    assert 'Seq Scan on entity_state' not in plan, plan
-    assert 'Seq Scan on face_state' not in plan, plan
-
-
-def test_the_faces_held_count_of_a_purge_reads_the_project_face_range_once(people_planner) -> None:
-    """Both counts are one pass over the project's range of ``ix_faces_project_key`` (revision 0055); no
-    other library's face is read. The neighbour holds twice the faces, so a walk of ``ix_faces_photo_key`` in
-    full (the order ``count(DISTINCT photo_key)`` wants) or a scan of ``faces`` would read them."""
-    conn, params = people_planner
-    plan = explain(conn, _psycopg(reads._FACES_HELD), params, project=params['p'])
-    assert 'ix_faces_project_key' in plan, plan
-    assert plan.count('on faces') == 1, plan
-    assert 'ix_faces_photo_key' not in plan, plan
-    assert 'Seq Scan on faces' not in plan, plan
-    assert 'Seq Scan on photos' not in plan, plan
-
-
-def test_pp1_the_pinned_block_of_the_people_list_reads_the_pinned_index_and_each_person_by_key(
-    people_planner,
-) -> None:
-    conn, params = people_planner
-    statement = _psycopg(reads.pinned_people_statement(include_hidden=False, named=None))
-    plan = explain(conn, statement, {**params, 'pinned_max': reads.PINNED_MAX}, project=params['p'])
-    assert 'ix_person_details_pinned' in plan, plan
-    assert 'pk_entity_state' in plan, plan
-    assert 'Seq Scan on entity_state' not in plan, plan
-    assert 'Seq Scan on person_details' not in plan, plan
 
 
 def test_the_running_faces_purge_probe_reads_the_active_jobs_of_the_kind(planner) -> None:
@@ -1194,86 +1023,6 @@ def test_h5_the_ingest_records_of_listed_files_are_read_by_the_primary_key(plann
     ).fetchone()[0]
     statement = _health(H5_INGEST_KNOWN_SQL, source=f"'{source}'", keys="'{/photos/1\\x1f1:1}'")
     assert_statement_plan(conn, params, statement, 'ingest_source_files', 'pk_ingest_source_files')
-
-
-# --- lane L-FR: face regions of files (the library of ``seed_people``) -------------------------------
-
-
-def _photo_keys(conn: Any, project: uuid.UUID, n: int = 200) -> list[int]:
-    rows = conn.execute(
-        'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s',
-        (project, n),
-    ).fetchall()
-    return [r[0] for r in rows]
-
-
-def test_f1_the_regions_walk_reads_the_next_photos_by_key_and_probes_each_ledger_row(
-    people_planner,
-) -> None:
-    from src.db.repos import face_regions
-
-    conn, params = people_planner
-    named = {'project': params['p'], 'after': 0, 'limit': 200}
-    plan = explain(conn, _named(face_regions.PHOTOS_PAGE), named, project=params['p'])
-    assert 'Seq Scan on photos' not in plan, plan
-    assert 'Seq Scan on analysis_ledger' not in plan, plan
-    assert 'Limit' in plan, plan
-
-
-def test_f2_the_faces_of_a_page_of_photos_use_the_photo_index(people_planner) -> None:
-    from src.db.repos import face_regions
-
-    conn, params = people_planner
-    named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'])}
-    plan = explain(conn, _named(face_regions.FACES), named, project=params['p'])
-    assert 'ix_faces_photo_key' in plan, plan
-    assert 'Seq Scan on faces' not in plan, plan
-
-
-def test_f3_the_people_of_a_page_of_names_read_the_people_list_index_not_the_table(
-    people_planner,
-) -> None:
-    from src.db.repos import face_regions
-
-    conn, params = people_planner
-    named = {'project': params['p'], 'names': ['ada', 'bea', 'cyd']}
-    plan = explain(conn, _named(face_regions.PEOPLE_BY_NAME), named, project=params['p'])
-    assert 'ix_entity_state_list' in plan, plan
-    assert 'Seq Scan on entity_state' not in plan, plan
-
-
-def test_f4_the_walk_of_named_photos_reaches_the_faces_by_index(people_planner) -> None:
-    """The export's walk: the next photos with a confirmed named face, a page by key. The planner reads the
-    cheaper side: the faces in photo order when many are named, the named people's faces first (then sorted)
-    when few are; both reach ``faces`` by an index and never scan it."""
-    from src.db.repos import face_regions
-
-    conn, params = people_planner
-    named = {'project': params['p'], 'after': 0, 'limit': 512}
-    plan = explain(conn, _named(face_regions.NAMED_PHOTOS), named, project=params['p'])
-    assert 'ix_faces_photo_key' in plan or 'pk_faces' in plan, plan
-    assert 'Seq Scan on faces' not in plan, plan
-    assert 'Seq Scan on face_state' not in plan, plan
-    assert 'Limit' in plan, plan
-
-
-def test_f5_the_named_faces_of_a_chunk_of_photos_use_the_photo_index(people_planner) -> None:
-    from src.db.repos import face_regions
-
-    conn, params = people_planner
-    named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
-    plan = explain(conn, _named(face_regions.NAMED_FACES), named, project=params['p'])
-    assert 'ix_faces_photo_key' in plan, plan
-    assert 'Seq Scan on faces' not in plan, plan
-
-
-def test_f6_the_sizes_of_a_chunk_of_photos_are_read_by_primary_key(people_planner) -> None:
-    from src.db.repos import face_regions
-
-    conn, params = people_planner
-    named = {'project': params['p'], 'keys': _photo_keys(conn, params['p'], 512)}
-    plan = explain(conn, _named(face_regions.SIZES), named, project=params['p'])
-    assert 'Seq Scan on photos' not in plan, plan
 
 
 COLOUR_PHOTOS = 100_000

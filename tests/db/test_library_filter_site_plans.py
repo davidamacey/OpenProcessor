@@ -46,6 +46,7 @@ from src.domain.colours import ColourHit
 
 pytestmark = pytest.mark.db
 
+PG_SEED = timeline.PG_SEED
 planner = timeline.planner
 SORT = ORDERS['taken'].sort
 BASE = ['s.project_id = :project', 's.taken_local IS NOT NULL']

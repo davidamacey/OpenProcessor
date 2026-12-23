@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.db]
 
+PG_SEED = sharing.PG_SEED
 world = sharing.world
 people_world = sharing.people_world
 

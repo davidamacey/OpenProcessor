@@ -60,8 +60,8 @@ def kept_library(request, pg):
         ).fetchone()
         assert middle is not None
         yield conn, project, every, middle[0]
-        conn.execute('DELETE FROM photos WHERE project_id = ANY(%s)', ([project, other],))
-        vacuum(conn, 'photos')
+        # the database is the module's own; a DELETE runs every foreign key's trigger for each of the 200,000 rows
+        conn.execute('TRUNCATE photos CASCADE')
 
 
 def _page(after: int) -> str:

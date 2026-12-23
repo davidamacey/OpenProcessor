@@ -13,14 +13,19 @@ import types
 from typing import Any, ClassVar
 
 import pytest
+from docker.errors import APIError, NotFound
+from fixtures.containers import DOCKER_CLIENT, ContainerNotRemovedWarning, remove_container
 from fixtures.postgres import (
+    IMAGE_BUILT_ENV,
     POSTGRES_IMAGE,
     SERVER_COMMAND,
     URL_ENV,
     DatabaseUnavailable,
     _ContainerHolder,
+    ensure_postgres_image,
     pg_server,
 )
+from requests.exceptions import ReadTimeout
 
 
 class _FailingContainer:
@@ -57,11 +62,13 @@ def test_a_container_that_fails_to_start_is_stopped(monkeypatch: pytest.MonkeyPa
 
 class _RecordingContainer(_FailingContainer):
     args: tuple[Any, ...]
+    kwargs: dict[str, Any]
     command: list[str]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         type(self).args = args
+        type(self).kwargs = kwargs
 
     def with_command(self, command: list[str]) -> _RecordingContainer:
         type(self).command = command
@@ -86,6 +93,7 @@ def test_the_container_runs_the_products_image_built_first_and_preloads_vchord(
 
     assert built == ['x']
     assert _RecordingContainer.args[0] == POSTGRES_IMAGE
+    assert _RecordingContainer.kwargs['docker_client_kw'] == DOCKER_CLIENT
     assert 'shared_preload_libraries=vchord,pg_stat_statements' in ' '.join(SERVER_COMMAND)
 
 
@@ -105,6 +113,73 @@ def test_an_image_that_cannot_be_built_is_reported_as_unavailable(
     assert holder.error is not None
     assert 'no docker daemon' in holder.error
     assert _StartedContainer.instances == []
+
+
+class _RecordingImage:
+    built: ClassVar[list[str]] = []
+
+    def __init__(self, *_args: Any, tag: str, **_kwargs: Any) -> None:
+        self.tag = tag
+
+    def build(self) -> None:
+        type(self).built.append(self.tag)
+
+
+@pytest.mark.parametrize(('given', 'builds'), [(None, [POSTGRES_IMAGE]), ('1', [])])
+def test_an_image_the_runner_has_built_is_not_built_again(
+    monkeypatch: pytest.MonkeyPatch, given: str | None, builds: list[str]
+) -> None:
+    """A second build moves the tag to another image id, and the seed server, on the first one, is refused."""
+    monkeypatch.delenv(IMAGE_BUILT_ENV, raising=False)
+    if given:
+        monkeypatch.setenv(IMAGE_BUILT_ENV, given)
+    monkeypatch.setattr(_RecordingImage, 'built', [])
+    monkeypatch.setattr('testcontainers.core.image.DockerImage', _RecordingImage)
+
+    assert ensure_postgres_image() == POSTGRES_IMAGE
+    assert _RecordingImage.built == builds
+
+
+class _SlowDaemonContainer:
+    """Its ``stop`` raises the given errors in turn, then succeeds."""
+
+    def __init__(self, *errors: Exception) -> None:
+        self.errors = list(errors)
+        self.calls = 0
+
+    def stop(self) -> None:
+        self.calls += 1
+        if self.errors:
+            raise self.errors.pop(0)
+
+
+@pytest.mark.filterwarnings('error')
+@pytest.mark.parametrize(
+    ('errors', 'calls'),
+    [
+        ((), 1),
+        ((ReadTimeout('60 s'),), 2),
+        ((APIError('did not receive an exit event'), NotFound('gone')), 2),
+    ],
+)
+def test_a_removal_the_daemon_did_not_finish_is_asked_again(
+    errors: tuple[Exception, ...], calls: int
+) -> None:
+    container = _SlowDaemonContainer(*errors)
+    remove_container(container)
+    assert container.calls == calls
+
+
+def test_a_container_that_cannot_be_removed_is_a_warning_and_no_failed_test() -> None:
+    container = _SlowDaemonContainer(*(ReadTimeout('60 s') for _ in range(9)))
+    with pytest.warns(ContainerNotRemovedWarning, match='60 s'):
+        remove_container(container)
+    assert container.calls == 3
+
+
+def test_an_error_that_is_not_the_daemons_is_raised() -> None:
+    with pytest.raises(TypeError):
+        remove_container(_SlowDaemonContainer(TypeError('a defect of the harness')))
 
 
 class _StartedContainer(_FailingContainer):

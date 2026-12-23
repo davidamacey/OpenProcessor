@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import os
 import subprocess
 import time
 from collections import defaultdict
@@ -40,6 +41,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 SERVER_URL_ENV = 'OP_TEST_SEED_SERVER_URL'
+GATE_ENVS = ('OP_CH2_SEED_DATABASE', 'OP_CH2_SEED_PROJECT')
 DEFAULT_CACHE_GB = 110.0
 """1.25 times the working set of one run after plan 27's lane D2 (about 86 GiB: 105 seeds, the identical
 worlds built once). Never below 1.25 times the working set: every full run touches every seed once, so a cap
@@ -151,6 +153,11 @@ class Seed:
     def chain(self) -> tuple[Seed, ...]:
         """The seeds this one stands on, root first, itself last."""
         return (*(self.on.chain() if self.on else ()), self)
+
+
+def cache_off() -> bool:
+    """The chapter 2 gate's variables are set: it reads its own database and project, never the cache."""
+    return any(os.environ.get(name) for name in GATE_ENVS)
 
 
 def declared_seed(module: ModuleType, attribute: str) -> Seed | None:
@@ -660,9 +667,15 @@ class _SeededDatabase(Protocol):
 
 def seed_handle(database: _SeededDatabase, seed: Seed) -> Mapping[str, Any]:
     """The handle of a module's seed: the cache's, or, where the cache is off (the chapter 2 gate runs
-    on its own database), the recipe run on that database as it always was."""
+    on its own database), the recipe run on that database as it always was.
+
+    With the cache on, a database without a handle belongs to a module that took the fixture of a seeded module
+    and not its seed: it would build the whole world again in its own database, unseen, so it is refused."""
     if database.seed:
         return database.seed
+    if not cache_off():
+        msg = f'{seed.recipe_id}: the module that reads this seed must declare it (PG_SEED or PG_MODULE_OWN_SEED)'
+        raise TypeError(msg)
     handle: Mapping[str, Any] | None = None
     with recipe_connection(database.conninfo('super')) as conn:
         for layer in seed.chain():  # a layered seed runs on the one database, parents first

@@ -166,6 +166,7 @@ def test_the_chain_of_a_layered_seed_is_its_ancestors_root_first_then_itself() -
 def test_the_gates_database_gets_the_whole_chain_run_on_it_when_the_cache_is_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv('OP_CH2_SEED_DATABASE', 'openprocessor')
     ran: list[str] = []
 
     def root(conn: Any) -> dict[str, Any]:
@@ -287,10 +288,21 @@ def test_a_cached_database_hands_its_handle_over_and_runs_nothing() -> None:
     assert ran == []
 
 
+def test_a_module_that_borrows_a_seeded_fixture_without_its_seed_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It would build the world again in its own database: eight modules did, for up to 200 s each."""
+    for name in seed_cache.GATE_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(TypeError, match='must declare it'):
+        seed_cache.seed_handle(_Database({}), Seed(_recipe))
+
+
 def test_a_database_the_cache_did_not_build_has_the_recipe_run_on_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The chapter 2 gate's database: the recipe runs there as it always did."""
+    monkeypatch.setenv('OP_CH2_SEED_DATABASE', 'openprocessor')
     connections: list[Any] = []
 
     class _Connection:
