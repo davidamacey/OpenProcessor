@@ -1297,12 +1297,16 @@ def test_an_interrupt_stops_every_node_that_is_running(rnd: Round) -> None:
     )
     try:
         deadline = time.monotonic() + 120
-        while not (log.is_file() and len(log.read_text().splitlines()) == 2):
+
+        # a node writes its log line before the round has written its step's pid file
+        def pids() -> list[str]:
+            return [text for p in (rnd.out / '.pids').glob('*') if (text := p.read_text().strip())]
+
+        while not (log.is_file() and len(log.read_text().splitlines()) == 2 and len(pids()) == 2):
             assert proc.poll() is None, proc.communicate()
             assert time.monotonic() < deadline, 'the two nodes never ran together'
             time.sleep(0.5)
-        steps = [int(p.read_text().split()[0]) for p in (rnd.out / '.pids').iterdir()]
-        assert len(steps) == 2
+        steps = [int(text.split()[0]) for text in pids()]
         proc.send_signal(signal.SIGTERM)
         proc.communicate(timeout=120)
     finally:

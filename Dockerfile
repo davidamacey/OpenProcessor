@@ -779,7 +779,7 @@ COPY --chown=appuser:appuser scripts/purge_face_data.py scripts/purge_text_data.
 COPY --chown=appuser:appuser scripts/lib/api_auth.py scripts/lib/api_auth_httpx.py scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/env_generator.sh scripts/lib/gpu.sh \
      scripts/lib/footprint.sh scripts/lib/host_sizing.sh \
-     scripts/lib/ffmpeg_run.py scripts/lib/skip_stages.py ./scripts/lib/
+     scripts/lib/engine_answer.py scripts/lib/ffmpeg_run.py scripts/lib/skip_stages.py ./scripts/lib/
 # GET /curation/about/license and /about/notices serve these two files (src/services/about.py).
 COPY --chown=appuser:appuser VERSION LICENSE ATTRIBUTION.md ./
 COPY --chown=appuser:appuser config_templates/ ./config_templates/

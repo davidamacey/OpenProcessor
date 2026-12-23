@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import threading
 from typing import Any
 
 import pytest
@@ -149,7 +150,7 @@ def test_a_handler_refused_mid_run_fails_the_job_with_the_code(
     monkeypatch.setattr(job_task, '_fail', fail)
     claim = fake_as(job_task._Claim, SimpleNamespace(job=SimpleNamespace(fencing_token=1)))
     no_kind = fake_as(JobKind, None)
-    no_beat = fake_as(JobHeartbeat, None)
+    no_beat = fake_as(JobHeartbeat, SimpleNamespace(lost=threading.Event(), may_write=lambda: True))
     ran = job_task._Ran('error', error=_refusal(code))
     _moved, dispatch = job_task._write_terminal(object_session, no_kind, claim, no_beat, ran)
     assert failed == [f'{code}:failed']

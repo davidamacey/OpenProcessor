@@ -11,6 +11,7 @@ it, so only the wrapper step is shown for it.
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -71,7 +72,7 @@ def _record(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> dict[str, 
         fake_as(Session, None),
         KINDS['embedding_reindex'],
         claim,
-        fake_as(JobHeartbeat, None),
+        fake_as(JobHeartbeat, SimpleNamespace(lost=threading.Event(), may_write=lambda: True)),
         job_task._Ran('error', error=error),
     )
     return written
