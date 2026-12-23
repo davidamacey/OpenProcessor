@@ -35,7 +35,7 @@ use super::{SERVED, TrtHost, expected_of, precision_name};
 use crate::engine::native::default_ocr_shapes;
 use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
-use crate::models::faces::manifest_hw;
+use crate::models::faces::{self, manifest_hw};
 use crate::models::families::{Family, Folder, detector_shapes};
 use crate::models::yolo::has_tensorrt_form;
 use crate::repository::{ServingConfig, read_config, versions};
@@ -125,7 +125,7 @@ type Served = (Vec<ShapeRange>, PrecisionChoice, Option<Rows>);
 /// chooses its engines: one fixed profile per input shape (photos and video share the detectors'
 /// shape set, the face recogniser serves its one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
 /// settings, as the detectors and the face networks do. `None` for a model the executor builds no
-/// engine of (a text tower).
+/// engine of (a text tower, a pose network, a landmark model).
 fn served_shapes(
     family: Family,
     (architecture, manifest): (&str, &str),
@@ -146,8 +146,7 @@ fn served_shapes(
                 None,
             )))
         }
-        // the landmark models have no TensorRT form: the engine serves them on the rust executor
-        Family::Faces if matches!(architecture, "facemesh_v2" | "blendshape_v2") => Ok(None),
+        Family::Faces if !faces::has_tensorrt_form(architecture) => Ok(None),
         Family::Faces => {
             let m = faces_rs::manifest::Manifest::parse(manifest).map_err(|e| e.to_string())?;
             let own = manifest_hw(&m).map_err(|e| e.to_string())?;

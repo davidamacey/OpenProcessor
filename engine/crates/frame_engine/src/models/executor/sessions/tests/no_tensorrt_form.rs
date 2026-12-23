@@ -1,4 +1,4 @@
-//! Models that have no TensorRT form (a text tower, a pose network) run on the `rust` executor under every
+//! Models that have no TensorRT form (a text tower, a pose network, the face landmarker pair) run on the `rust` executor under every
 //! executor setting (plan 09 section 4.4, plan 13 section 4.6).
 
 use super::*;
@@ -93,5 +93,39 @@ fn a_text_tower_runs_on_rust_whatever_the_executor_setting() {
                 "op_frame_engine_model_executor{{model=\"clip_text\",executor=\"rust\",reason=\"{reason}\"}} 1"
             )
         );
+    }
+}
+
+#[test]
+fn a_landmark_model_runs_on_rust_whatever_the_executor_setting() {
+    let named = ExecutorChoices {
+        default: ExecutorChoice::Auto,
+        families: vec![(Family::Faces, ExecutorChoice::TensorRt)],
+    };
+    for (choices, reason) in [
+        (every(ExecutorChoice::TensorRt), "landmark_model"),
+        (every(ExecutorChoice::Auto), "landmark_model"),
+        (named, "landmark_model"),
+        (every(ExecutorChoice::Rust), "chosen"),
+    ] {
+        for folder in ["tiny_facemesh", "tiny_blendshape"] {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../faces_rs/tests/fixtures")
+                .join(folder);
+            let manifest = faces_rs::manifest::Manifest::read(&dir).expect("the manifest");
+            let hw = faces::manifest_hw(&manifest).expect("a size");
+            let at = Folder {
+                dir,
+                max_batch: MAX_BATCH,
+            };
+            let f = fixture_card();
+            let (s, _) = sessions(&f, Ok(host()), choices.clone());
+            let placement = s
+                .place_faces(folder, &at, &manifest, &[hw], &f.governor)
+                .expect("placed on rust");
+            assert_eq!(placement.resolution.executor, Executor::Rust);
+            assert_eq!(placement.resolution.reason.name(), reason, "{folder}");
+            assert!(placement.trt.is_none() && placement.lease().is_none());
+        }
     }
 }

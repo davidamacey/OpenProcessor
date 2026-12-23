@@ -59,7 +59,7 @@ stills share the signals analyzer and get no grid; photos stored before it have 
 (selector `analysis_absent`) makes it for them.
 
 **Blinks and smiles.** The `expressions` branch (`engine/crates/frame_engine/src/branches/expressions.rs`) runs the face
-landmarker and the blendshape model on the engine's own executor, on each face the `faces` branch found, and answers two
+landmarker and the blendshape model on the engine's own executor (under every executor setting; gauge reason `landmark_model`), on each face the `faces` branch found, and answers two
 scores per face (`face_expressions`: `eyes_closed`, the lower of the two blink scores, and `smile`, each 0 to 1;
 `face_expressed` says which faces were judged, and a face that was not has no score, never zero). With `given` faces it
 judges stored faces instead and runs no `faces` branch, which is how the reprocess works. The scores are stored on the

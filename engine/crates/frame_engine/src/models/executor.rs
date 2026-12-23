@@ -169,6 +169,9 @@ pub enum Reason {
     /// A pose network: its head has key points the TensorRT executor's detector tail does not read, so
     /// it has no TensorRT form and every setting but `rust` runs it on `rust` (plan 13 section 4.6).
     PoseHead,
+    /// A model of the face landmarker: the TensorRT executor has no tail for it, so it has no TensorRT form
+    /// and every setting but `rust` runs it on `rust`.
+    LandmarkModel,
 }
 
 impl Reason {
@@ -182,6 +185,7 @@ impl Reason {
             Self::EngineStale => "engine_stale",
             Self::TextTower => "text_tower",
             Self::PoseHead => "pose_head",
+            Self::LandmarkModel => "landmark_model",
         }
     }
 }

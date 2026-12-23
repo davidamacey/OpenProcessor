@@ -281,7 +281,7 @@ _ms_engines_build_from() {
 }
 
 # _ms_engines_keep FILE MODEL...: FILE's request lines that are MODEL's (a line begins `{"model": "NAME", `), in
-# place. Returns 1 when none is left (every family of the models runs on the rust executor, or a text tower).
+# place. Returns 1 when none is left (every family of the models runs on the rust executor, or they have no TensorRT form).
 _ms_engines_keep() {
     local file="$1" patterns kept rc=0 m
     shift

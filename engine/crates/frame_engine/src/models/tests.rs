@@ -940,6 +940,7 @@ fn line_value(text: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("{series} missing:\n{text}"))
 }
 
+mod engine_parity;
 pub(crate) mod family;
 mod reid;
 mod slot_release;

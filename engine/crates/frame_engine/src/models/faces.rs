@@ -45,6 +45,14 @@ pub enum Network {
     Blendshapes(Box<BlendshapeSpec>),
 }
 
+/// Whether the TensorRT executor can serve the face network of `architecture`: its tails read SCRFD's cells and
+/// `ArcFace`'s embedding ([`super::trt::faces::FaceTails`]). Every other one, the landmark models today, runs on
+/// the `rust` executor only; the build's list and the load both ask here.
+#[must_use]
+pub fn has_tensorrt_form(architecture: &str) -> bool {
+    matches!(architecture, "scrfd" | "iresnet")
+}
+
 /// The memory plan of one face network's session: which network it is and its program at each input
 /// shape it serves.
 pub struct FacesPlan {
