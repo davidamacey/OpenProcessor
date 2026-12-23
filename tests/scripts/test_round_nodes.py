@@ -522,7 +522,9 @@ def installed(folder: Path, footprint: str, profile: str, executor: str | None) 
         f'{{"footprint": "{footprint}", "gpu_plan": "engine=1,vlm=1,profile={profile}"}}\n'
     )
     line = f'OP_FRAME_ENGINE_EXECUTOR={executor}\n' if executor else ''
-    (folder / '.env').write_text(f'HF_TOKEN=secret-value\n{line}')
+    # the installer keeps the settings it computes in managed.env; .env is what a person sets
+    (folder / '.install' / 'managed.env').write_text(f'OP_FRAME_ENGINE_LANES=1\n{line}')
+    (folder / '.env').write_text('HF_TOKEN=secret-value\n')
     return folder
 
 
@@ -547,6 +549,15 @@ def test_the_cell_check_reads_the_record_of_the_install(
     assert 'secret-value' not in done.stdout + done.stderr
     if not ok:
         assert have[1] in done.stderr, 'the message says what the install records'
+
+
+def test_the_cell_check_takes_a_persons_setting_over_the_installers(tmp_path: Path) -> None:
+    folder = installed(tmp_path / 'install', 'standard', 'small', 'rust')
+    (folder / '.env').write_text('OP_FRAME_ENGINE_EXECUTOR=auto\n')
+    done = lib_shell(
+        f'source scripts/test/lib/cell_state.sh && cell_state {folder} standard small auto'
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
 
 
 def test_the_two_fresh_installs_keep_separate_model_caches(sandbox: Path, tmp_path: Path) -> None:

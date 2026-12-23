@@ -11,7 +11,8 @@ cell_state() {
     footprint=$(jq -r '.footprint // ""' "$dir/.install/state.json") || return 1
     profile=$(jq -r '.gpu_plan // "" | split(",") | map(select(startswith("profile="))) | .[0] // "" | ltrimstr("profile=")' \
         "$dir/.install/state.json") || return 1
-    executor=$(sed -n 's/^OP_FRAME_ENGINE_EXECUTOR=//p' "$dir/.env" | tail -1) || return 1
+    # the installer keeps what it computes in managed.env and a person's .env wins, the order compose reads them in
+    executor=$(cat "$dir/.install/managed.env" "$dir/.env" | sed -n 's/^OP_FRAME_ENGINE_EXECUTOR=//p' | tail -1) || return 1
     echo "cell_state: footprint=$footprint profile=$profile executor=${executor:-auto}"
     [[ $footprint == "$want_footprint" && $profile == "$want_profile" && ${executor:-auto} == "$want_executor" ]] || {
         echo "cell_state: $dir records footprint=$footprint profile=$profile executor=${executor:-auto}," \
