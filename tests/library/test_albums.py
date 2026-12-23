@@ -10,6 +10,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 import pytest
 
 from src.core.exceptions import RequestRejectedError
@@ -151,6 +152,13 @@ def _remove(world: OrganiseWorld, album_id: str, *indexes: int) -> Any:
     return _run(
         album_members.change_members(world.project, album_id, 'remove', _selection(world, *indexes))
     )
+
+
+def _fresh_statistics(world: OrganiseWorld) -> None:
+    """What autovacuum does for a live table that grows (once a minute at most, so too late here): the prune of old
+    operations keeps the plan of an empty table until the table is analysed, and reads it once per row."""
+    with psycopg.connect(world.conninfo, autocommit=True) as conn:
+        conn.execute('ANALYZE label_operations')
 
 
 def _photos(world: OrganiseWorld, album_id: str, limit: int = 200) -> list[str]:
@@ -295,14 +303,14 @@ def test_a_reorder_stays_stable_over_a_thousand_moves(world: OrganiseWorld) -> N
         revision = done.revision
         at = 0 if after is None else rest.index(after) + 1
         model = [*rest[:at], moved, *rest[at:]]
+        if move % 100 == 0:
+            _fresh_statistics(world)
         if move % 250 == 0:
             assert _photos(world, album.album_id, limit=7) == model, f'after {move} moves'
     assert _photos(world, album.album_id) == model
 
 
 def _album_ops(world: OrganiseWorld) -> list[str]:
-    import psycopg
-
     with psycopg.connect(world.conninfo, autocommit=True) as conn:
         rows = conn.execute(
             "SELECT id FROM label_operations WHERE project_id = %s AND kind = 'album_edit' "
@@ -330,6 +338,8 @@ def test_a_thousand_inserts_into_one_gap_never_refuse_and_undo_restores_the_orde
         revision = done.revision
         rest = [m for m in model if m != moved]
         model = [rest[0], moved, *rest[1:]]
+        if move % 100 == 0:
+            _fresh_statistics(world)
         if move % 250 == 0:
             assert _photos(world, album.album_id, limit=5) == model, f'after {move} moves'
     assert _photos(world, album.album_id) == model
