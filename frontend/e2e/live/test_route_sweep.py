@@ -171,6 +171,7 @@ def _wire_response_recorder(gp: Any) -> None:
             return
         status = response.status
         if status < 400:
+            gp.busy_reads.answered(url)
             return
         method = response.request.method
         # Strip origin + query for the allow-list match.
@@ -179,6 +180,8 @@ def _wire_response_recorder(gp: Any) -> None:
         if is_allowlisted_bad_response(method, bare_path, status):
             return
         if _is_busy_thumbnail(bare_path, status, response.headers):
+            return
+        if gp.busy_reads.refused(method, url, bare_path, status, response.headers):
             return
         gp.bad_responses.append((method, bare_path, status))
 
@@ -269,6 +272,14 @@ def _assert_route_clean(gp: Any, path: str, screenshot_run_dir: Path) -> None:
     assert 'NaN' not in body_text, f"{path}: literal 'NaN' rendered in body text"
     assert 'undefined' not in body_text, f"{path}: literal 'undefined' rendered in body text"
 
+    # The app asks a busy read again after its Retry-After (at most three times, `frontend/src/lib/api.ts`).
+    for _ in range(100):
+        if not gp.busy_reads.unanswered():
+            break
+        page.wait_for_timeout(200)
+    assert gp.busy_reads.unanswered() == [], (
+        f'{path}: the server stayed busy: {gp.busy_reads.unanswered()}'
+    )
     assert gp.bad_responses == [], (
         f'{path}: unexpected >=400 {{API_PREFIX}} response(s) (not on the '
         f'allow-list): {gp.bad_responses}'
@@ -376,7 +387,7 @@ def test_every_app_route_mounts_with_real_ids(
         assert live_axe.blocking(findings) == [], json.dumps(live_axe.blocking(findings), indent=2)
 
     def reset() -> None:
-        for records in (console, failed, gp.bad_responses):
+        for records in (console, failed, gp.bad_responses, gp.busy_reads):
             records.clear()
 
     host_network.visit_again_after_a_network_change(visit, failed, reset)

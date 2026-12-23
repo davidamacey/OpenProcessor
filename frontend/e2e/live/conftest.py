@@ -50,6 +50,7 @@ from typing import Any
 
 import pytest
 from fixtures import ca_trust, live_auth, live_routes
+from fixtures.busy_reads import BusyReads
 from fixtures.read_only_posts import (
     REFUSED_STATUS,
     is_allowed_request,
@@ -348,6 +349,7 @@ class GuardedPage:
         self.write_attempts: list[tuple[str, str]] = []
         self.page_errors: list[str] = []
         self.bad_responses: list[tuple[str, int]] = []
+        self.busy_reads = BusyReads()
 
 
 @pytest.fixture
