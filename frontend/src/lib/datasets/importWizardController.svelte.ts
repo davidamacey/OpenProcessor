@@ -124,13 +124,33 @@ export class ImportWizard {
 
   /** Copy the served suggestion into an explicit choice. */
   useSuggestion(row: DatasetClassRow): void {
-    const s = row.suggestion;
-    if (!s) return;
-    this.setChoice(row.dataset_class, {
-      action: s.action,
-      class_id: s.class_id,
-      new_class_name: s.action === 'create' ? (s.class_name ?? row.dataset_class) : '',
-    });
+    this.#useSuggestions([row]);
+  }
+
+  /** The rows still to map that have a served suggestion and no choice of the person's. */
+  get suggestedRows(): DatasetClassRow[] {
+    return this.unmappedRows.filter(
+      (r) => r.suggestion && !this.choiceFor(r.dataset_class).action,
+    );
+  }
+
+  /** The suggestion of every row in `suggestedRows`, as if each had been pressed. */
+  useAllSuggestions(): void {
+    this.#useSuggestions(this.suggestedRows);
+  }
+
+  #useSuggestions(rows: DatasetClassRow[]): void {
+    const next = { ...this.choices };
+    for (const { dataset_class, suggestion: s } of rows) {
+      if (!s) continue;
+      next[dataset_class] = {
+        action: s.action,
+        class_id: s.class_id,
+        new_class_name: s.action === 'create' ? (s.class_name ?? dataset_class) : '',
+      };
+    }
+    this.choices = next;
+    this.#changed();
   }
 
   setOption<K extends keyof DatasetImportOptions>(

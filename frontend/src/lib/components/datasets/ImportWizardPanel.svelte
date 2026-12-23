@@ -218,6 +218,17 @@
                 />
                 Accept suggestions
               </label>
+              {#if wizard.suggestedRows.length > 0}
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  data-testid="use-all-suggestions"
+                  title="Fill in the suggestion of every class that has no action yet; you can still change each one"
+                  onclick={() => wizard.useAllSuggestions()}
+                >
+                  Use all suggestions ({wizard.suggestedRows.length.toLocaleString()})
+                </button>
+              {/if}
               {#if previousImports.length > 0}
                 <label class="inline-flex items-center gap-2">
                   <span class="text-fg-2">Use the mapping from</span>
