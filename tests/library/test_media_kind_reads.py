@@ -211,6 +211,12 @@ _put(
     'ORIGINALS_SQL',
 )
 _put(
+    _repo('backup_rules'),
+    'both',
+    'a rule hides a video as it hides a photo, so a restore keeps both away',
+    'covered_photo_pages',
+)
+_put(
     _repo('phone_devices'),
     'both',
     'a phone backs up its videos as well as its photos: the presence and verify reads take either (chapter 16)',

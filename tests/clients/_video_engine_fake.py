@@ -47,6 +47,9 @@ class Script:
     )
     requests: list[pb.AnalyseRequest] = field(default_factory=list)
     cancel_calls: list[str] = field(default_factory=list)
+    #: The call hangs now: a cancel from here on ends the hang and sets ``client_cancelled``. One that lands
+    #: while an event is still being sent is raised in the gRPC server, where the script never sees it.
+    stalled: asyncio.Event = field(default_factory=asyncio.Event)
     client_cancelled: asyncio.Event = field(default_factory=asyncio.Event)
 
 
@@ -72,6 +75,7 @@ class _Servicer(VideoEngineServicer):
             await self._stall(context)
 
     async def _stall(self, context: Any) -> None:
+        self._script.stalled.set()
         try:
             await asyncio.sleep(STALL_CAP_S)
         except asyncio.CancelledError:

@@ -9,6 +9,7 @@ from _full_app import build_count, full_app, full_openapi
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from fixtures.timeout_budgets import LONG_BUDGET_S
 
 from src.app import factory
 from src.config import get_settings
@@ -114,6 +115,8 @@ def test_the_settings_object_the_app_captured_is_the_one_a_test_reads() -> None:
     assert build_count() >= 1
 
 
+# two builds of the document: 35 s of CPU on an idle core, over the 120 s default when the workers share cores
+@pytest.mark.timeout(LONG_BUDGET_S)
 def test_the_shared_openapi_document_equals_a_fresh_builds_and_is_a_copy() -> None:
     from src.app.factory import create_app
 

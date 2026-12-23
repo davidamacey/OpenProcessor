@@ -153,6 +153,8 @@ def _wire_label_batch(
 
 
 class _RecordingLabeler:
+    crop_max_side = None
+
     def __init__(self, pack: PromptPack, crops: list[Any]) -> None:
         from src.services.labeling.vlm_client import VlmIdentity
 

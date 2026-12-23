@@ -465,13 +465,15 @@ def test_prepare_only_installs_the_old_release_from_its_published_installer(
     rel = tmp_path / 'rel'
     rel.mkdir()
     installer = rel / 'setup-openprocessor.sh'
-    # the old installer leaves a model repository, an .env and the cached checkpoint, which --prepare-only seeds
+    # the old installer leaves a model repository, an .env, a compose file with the default model list and the
+    # cached checkpoint, which --prepare-only seeds
     installer.write_text(
         f'#!/bin/bash\necho "$@" > {tmp_path}/installer.args\n'
         'while (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\n'
         'mkdir -p "$d/models/yolo26_small_trt" "$d/pytorch_models"\n'
         'echo \'name: "yolo26_small_trt"\' > "$d/models/yolo26_small_trt/config.pbtxt"\n'
         'echo OP_FOOTPRINT=tiny > "$d/.env"\n'
+        'echo "      - OP_TRITON_PRELOAD=\\${OP_TRITON_PRELOAD:-det,face_a}" > "$d/docker-compose.yml"\n'
         'echo cached > "$d/pytorch_models/acc_legacy_up.pt"\n'
     )
     digest = subprocess.run(
@@ -502,6 +504,10 @@ def test_prepare_only_installs_the_old_release_from_its_published_installer(
     ):
         assert part in args
     assert KEY not in proc.stdout + proc.stderr
+    assert (
+        'OP_TRITON_PRELOAD=det,face_a,acc_legacy_up,acc_legacy_pr,acc_legacy_gone'
+        in (inst / '.env').read_text().splitlines()
+    )
 
 
 def test_prepare_only_refuses_a_tampered_installer(fake, tmp_path) -> None:

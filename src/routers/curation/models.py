@@ -300,7 +300,7 @@ async def unload_model(
       409 ``detector_in_use`` without ``force=true``: deleting it makes every
       later ingest fail until another detector is set.
 
-    A promote of the model that is queued or running is cancelled first, and nothing is deleted
+    A promote of the model that is queued or running is canceled first, and nothing is deleted
     until it has ended (409 ``job_busy`` when it is still stopping after a minute).
     """
     if not await project_owns_model(model_name):

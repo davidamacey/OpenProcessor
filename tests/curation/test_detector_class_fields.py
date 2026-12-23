@@ -41,6 +41,7 @@ async def test_a_vlm_answer_leaves_the_detector_fields_alone(
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
             return [

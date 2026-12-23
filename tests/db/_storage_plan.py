@@ -443,6 +443,10 @@ ADDED_COLUMNS_0092 = {'box_state': ('text_key',)}
 # revision 0108: how far an erasure reached and who asked (its foreign key is compared with 0036's)
 ADDED_COLUMNS_0108 = erasure_redrive.ADDED_COLUMNS
 FOREIGN_KEYS_0108 = erasure_redrive.FOREIGN_KEYS
+# revision 0111: the person a regroup gave a person's faces to, with its foreign key and partial index
+ADDED_COLUMNS_0111 = {'entities': ('successor_key',)}
+FOREIGN_KEYS_0111 = {('entities', 'successor_key', 'entities', 'n')}
+FOREIGN_KEY_INDEXES_0111 = {'ix_entities_successor_key'}
 # stored generated columns: the database writes them, no writer puts them in an insert
 GENERATED_COLUMNS = {'box_state': ('text_key',)}
 
@@ -472,6 +476,7 @@ def _after_0041(table: str, columns: tuple[str, ...]) -> tuple[str, ...]:
         *ADDED_COLUMNS_0088.get(table, ()),  # 0088
         *ADDED_COLUMNS_0092.get(table, ()),  # 0092
         *ADDED_COLUMNS_0108.get(table, ()),  # 0108
+        *ADDED_COLUMNS_0111.get(table, ()),  # 0111
     )
     dropped = (
         *video14.DROPPED_COLUMNS_0037B.get(table, ()),
