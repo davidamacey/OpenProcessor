@@ -227,49 +227,17 @@ def test_update_writes_the_references_and_replaces_the_old_ones(pair: tuple[Path
     _picture(run, 'a_portrait.png', (99, 99, 99))
     assert cs.update(run, reference) == 1
     assert sorted(p.name for p in reference.glob('*.png')) == ['a_portrait.png']
-    assert json.loads((reference / cs.REFERENCE_INFO).read_text()) == {
-        **SIM,
-        'scroll_dependent': [],
-    }
+    assert json.loads((reference / cs.REFERENCE_INFO).read_text()) == SIM
     assert cs.compare(run, reference).ok
 
 
-def _scroll_dependent(reference: Path, *prefixes: str) -> None:
-    (reference / cs.REFERENCE_INFO).write_text(
-        json.dumps({**SIM, 'scroll_dependent': list(prefixes)})
-    )
-
-
-def test_a_scroll_dependent_picture_is_not_compared_pixel_by_pixel(pair: tuple[Path, Path]) -> None:
-    run, reference = pair
-    _scroll_dependent(reference, 'b_')
-    _picture(run, 'b_portrait.png', (0, 0, 0))
-    assert cs.compare(run, reference).ok
-
-
-def test_a_scroll_dependent_picture_is_still_checked_for_existence_and_size(
+def test_no_list_in_the_references_exempts_a_picture_from_the_comparison(
     pair: tuple[Path, Path],
 ) -> None:
     run, reference = pair
-    _scroll_dependent(reference, 'b_')
-    _picture(run, 'b_portrait.png', (200, 200, 200), size=(61, 120))
-    assert cs.compare(run, reference).resized == ['b_portrait.png']
-    (run / 'b_portrait.png').unlink()
-    assert cs.compare(run, reference).missing == ['b_portrait.png']
-
-
-def test_a_malformed_scroll_dependent_list_is_not_comparable(pair: tuple[Path, Path]) -> None:
-    run, reference = pair
-    (reference / cs.REFERENCE_INFO).write_text(json.dumps({**SIM, 'scroll_dependent': 'b_'}))
-    with pytest.raises(cs.NotComparableError):
-        cs.compare(run, reference)
-
-
-def test_update_keeps_the_scroll_dependent_list(pair: tuple[Path, Path]) -> None:
-    run, reference = pair
-    _scroll_dependent(reference, 'b_')
-    cs.update(run, reference)
-    assert json.loads((reference / cs.REFERENCE_INFO).read_text())['scroll_dependent'] == ['b_']
+    (reference / cs.REFERENCE_INFO).write_text(json.dumps({**SIM, 'scroll_dependent': ['b_']}))
+    _picture(run, 'b_portrait.png', (0, 0, 0))
+    assert list(cs.compare(run, reference).differing) == ['b_portrait.png']
 
 
 def test_verify_checks_only_the_references(pair: tuple[Path, Path], tmp_path: Path) -> None:

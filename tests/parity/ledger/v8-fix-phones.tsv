@@ -1,0 +1,4 @@
+tests/scripts/test_compare_screens.py::test_a_malformed_scroll_dependent_list_is_not_comparable	gone: the scroll_dependent list is removed, every picture is compared (test_no_list_in_the_references_exempts_a_picture_from_the_comparison)
+tests/scripts/test_compare_screens.py::test_a_scroll_dependent_picture_is_not_compared_pixel_by_pixel	gone: the scroll_dependent list is removed, every picture is compared (test_no_list_in_the_references_exempts_a_picture_from_the_comparison)
+tests/scripts/test_compare_screens.py::test_a_scroll_dependent_picture_is_still_checked_for_existence_and_size	gone: the scroll_dependent list is removed, every picture is compared (test_no_list_in_the_references_exempts_a_picture_from_the_comparison)
+tests/scripts/test_compare_screens.py::test_update_keeps_the_scroll_dependent_list	gone: the scroll_dependent list is removed, every picture is compared (test_no_list_in_the_references_exempts_a_picture_from_the_comparison)
