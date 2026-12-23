@@ -83,7 +83,7 @@ def test_pinned_cores_of_nodes_that_can_run_together_never_overlap() -> None:
 CARD_NODES = {
     0: ['engines-0', 'gpu0'],
     1: ['engines-1', 'stack-gpu', 'inst-small', 'inst-v070-card12'],
-    2: ['fresh-setup', 'inst-fresh', 'inst-v070'],
+    2: ['fresh-setup', 'inst-fresh', 'v070-setup', 'inst-v070'],
 }
 
 
@@ -128,8 +128,9 @@ def test_the_upgrade_install_follows_the_card_it_is_given(
     assert _flag(upgrade, '--train-gpu') == card
     budget = next(ln for ln in plan_lines(out, 'upgrade-card-48') if '] budget:' in ln)
     assert _flag(budget, '--gpu') == card
-    waits = node_lines(out)['inst-v070']
-    assert ('gpu0' in waits) == follows_device_tests, waits
+    line = node_lines(out)['v070-setup']
+    assert ('gpu0' in line) == follows_device_tests, line
+    assert 'v070-setup' in waits(out, 'inst-v070')
 
 
 @pytest.mark.parametrize('chosen', ['1', '3', 'two'])
@@ -172,11 +173,17 @@ def v070_track(
     return done.stdout.split()
 
 
+def v070_tracks(tmp_path: Path, card: int, *marks: str, card12: bool = False) -> list[str]:
+    """The 0.7.0 install's setup, then its tiers: the two nodes in the order the scheduler gives them."""
+    setup = v070_track(tmp_path, 'track_v070_setup', card, *marks, card12=card12)
+    return setup + v070_track(tmp_path, 'track_inst_v070', card, *marks, card12=card12)
+
+
 @pytest.mark.parametrize('mark', ['.keep-installs', '.keep/inst-op-r3-inst'])
 def test_a_fresh_install_that_is_still_wanted_comes_back_after_the_upgrade(
     tmp_path: Path, mark: str
 ) -> None:
-    ran = v070_track(tmp_path, 'track_inst_v070', 2, '.up/op-r3-inst', mark)
+    ran = v070_tracks(tmp_path, 2, '.up/op-r3-inst', mark)
     assert ran[0] == 'installs-fresh-stop'
     assert ran[-2:] == ['installs-v070-stop', 'installs-fresh-start']
 
@@ -185,7 +192,7 @@ def test_the_12_gb_cell_ends_the_upgrade_before_the_fresh_install_comes_back(
     tmp_path: Path,
 ) -> None:
     marks = ('.up/op-r3-inst', '.keep-installs')
-    first = v070_track(tmp_path, 'track_inst_v070', 2, *marks, card12=True)
+    first = v070_tracks(tmp_path, 2, *marks, card12=True)
     assert first[0] == 'installs-fresh-stop'
     assert 'installs-fresh-start' not in first
     last = v070_track(tmp_path, 'track_inst_v070_card12', 2, *marks, card12=True)
@@ -193,7 +200,7 @@ def test_the_12_gb_cell_ends_the_upgrade_before_the_fresh_install_comes_back(
 
 
 def test_a_fresh_install_nobody_waits_for_stays_stopped(tmp_path: Path) -> None:
-    ran = v070_track(tmp_path, 'track_inst_v070', 2, '.up/op-r3-inst')
+    ran = v070_tracks(tmp_path, 2, '.up/op-r3-inst')
     assert ran[0] == 'installs-fresh-stop'
     assert 'installs-fresh-start' not in ran
 
@@ -202,7 +209,7 @@ def test_a_fresh_install_nobody_waits_for_stays_stopped(tmp_path: Path) -> None:
 def test_an_upgrade_that_shares_no_card_stops_nothing(
     tmp_path: Path, card: int, marks: tuple[str, ...]
 ) -> None:
-    ran = v070_track(tmp_path, 'track_inst_v070', card, *marks)
+    ran = v070_tracks(tmp_path, card, *marks)
     assert not [stage for stage in ran if stage.endswith(('-stop', '-start'))], ran
 
 
@@ -249,6 +256,39 @@ def test_every_node_that_runs_the_images_waits_for_their_scan() -> None:
         assert 'scan' in needs[node], node
 
 
+def test_an_install_is_made_beside_the_scan_and_its_tiers_wait_for_it() -> None:
+    """A setup runs no tier, so nothing is proven on images whose scan has not passed (rr18: 9 minutes)."""
+    after = bash_table('NODE_AFTER')
+    for setup, tiers in (('fresh-setup', 'inst-fresh'), ('v070-setup', 'inst-v070')):
+        assert 'scan' not in after[setup], setup
+        assert not [t['name'] for t in ROUND_TIERS if t['round'] == setup]
+        assert {'scan', setup} <= set(after[tiers]), tiers
+    assert 'scan' not in before(after, 'fresh-setup')
+
+
+def test_the_stack_of_the_12_gb_card_waits_for_no_core_set(full_plan: str) -> None:
+    """None of its steps is pinned; rr17 held the card back 33 minutes for the cores of py-offline."""
+    assert 'stack-gpu' not in bash_table('TRACK_CORES')
+    assert not {n for n in before(bash_table('NODE_AFTER'), 'stack-gpu') if n.startswith('cpu-')}
+    for tier in (t['name'] for t in ROUND_TIERS if t['round'] == 'stack-gpu'):
+        assert not [ln for ln in plan_lines(full_plan, tier) if 'taskset' in ln], tier
+
+
+def test_the_0_7_0_install_on_its_own_card_is_made_beside_the_fresh_one(
+    sandbox: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its tiers still wait for the fresh install, whose key names the key-set check reads."""
+    monkeypatch.setenv('OP_ROUND_UPGRADE_CARD', '0')
+    monkeypatch.setenv('OP_ROUND_DEVICE_CARD', '2')
+    only = 'rust-gpu-device,acceptance,acceptance-upgrade'
+    plan = run_round(sandbox, '--dry-run', '--only', only, check_returncode=True).stdout
+    assert waits(plan, 'v070-setup') == ['images', 'bundle']
+    assert {'scan', 'fresh-setup', 'v070-setup'} <= set(waits(plan, 'inst-v070'))
+    monkeypatch.setenv('OP_ROUND_UPGRADE_CARD', '2')
+    shared = run_round(sandbox, '--dry-run', '--only', only, check_returncode=True).stdout
+    assert 'inst-fresh' in waits(shared, 'v070-setup')
+
+
 def test_nothing_waits_for_the_size_check(full_plan: str) -> None:
     """It gates nothing (an image past its budget is reported), so it runs beside the tiers."""
     assert node_lines(full_plan)['sizes'].endswith('(phase 0, unpinned, after: images)')
@@ -279,14 +319,14 @@ def test_the_dry_run_prints_what_each_node_waits_for(full_plan: str) -> None:
     nodes = node_lines(full_plan)
     assert nodes['images'].endswith('(phase 0, unpinned, after: nothing)')
     assert nodes['stack-gpu'].endswith(
-        '(phase 2, cores 0-15, after: images, scan, test-images, engines-1, archive-cpu, cpu-a)'
+        '(phase 2, unpinned, after: images, scan, test-images, engines-1, archive-cpu)'
     )
     assert nodes['inst-small'].endswith(
         '(phase 3, unpinned, after: images, scan, bundle, stack-gpu)'
     )
     plain = {'partition', 'gpu0', 'scale', 'mac', 'image', 'bundle'}
     tracks = {'cpu-a', 'cpu-b', 'cpu-c', 'cpu-d', 'stack-live', 'fresh-setup'}
-    installs = {'inst-fresh', 'inst-v070', 'inst-v070-card12'}
+    installs = {'inst-fresh', 'v070-setup', 'inst-v070', 'inst-v070-card12'}
     assert plain | tracks | installs <= set(nodes)
 
 
@@ -298,6 +338,14 @@ def test_a_node_that_is_not_part_of_the_run_passes_its_waits_on(sandbox: Path) -
     nodes = node_lines(out)
     assert list(nodes) == ['images', 'scan', 'sizes', 'bundle', 'inst-small']
     assert nodes['inst-small'].endswith('after: images, scan, bundle)')
+
+
+def test_an_archive_a_node_does_not_read_never_holds_it_back(sandbox: Path) -> None:
+    """With the stack's tiers green already, the small install waited for the Rust archive that only they read."""
+    only = 'py-offline,rust-host,acceptance-small'
+    plan = run_round(sandbox, '--dry-run', '--only', only, check_returncode=True).stdout
+    assert 'archive-cpu' in node_lines(plan)
+    assert waits(plan, 'inst-small') == ['images', 'scan', 'bundle']
 
 
 def test_a_phase_runs_the_nodes_of_that_phase_alone(sandbox: Path) -> None:

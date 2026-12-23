@@ -14,33 +14,38 @@ declare -A TRACK_PHASE=(
     [build]=0 [speed]=speed
     ['cpu-a']=1 ['cpu-b']=1 ['cpu-c']=1 ['cpu-d']=1 [gpu0]=1 [scale]=1 [mac]=1
     ['stack-gpu']=2 ['stack-live']=2 [image]=2
-    [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
+    [bundle]=3 ['fresh-setup']=3 ['inst-fresh']=3 ['v070-setup']=3 ['inst-v070']=3 ['inst-small']=3 ['inst-v070-card12']=3
 )
 # Host cores a track's host processes are pinned to (taskset(1)); a track with no entry is not pinned. Two nodes whose
 # sets overlap never run together: one waits for the other (NODE_AFTER). cpu-d needs nothing the round builds and cpu-c
-# waits for the archives, so the two take turns on one set instead of each leaving half of it idle.
+# waits for the archives, so the two take turns on one set instead of each leaving half of it idle. stack-gpu has no
+# entry: its work is in containers and on the card, and none of its steps is pinned, so it waits for no core set.
 declare -A TRACK_CORES=(
     ['cpu-a']=0-15 ['cpu-b']=16-25 ['cpu-c']=26-47 ['cpu-d']=26-47 [scale]=16-25
-    ['stack-gpu']=0-15 ['stack-live']=26-47 [image]=26-47
+    ['stack-live']=26-47 [image]=26-47
 )
 # What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
 # card it takes over. Cards: GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2 engines-0 and gpu0
-# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then inst-v070 (OP_ROUND_UPGRADE_CARD). A node with no entry waits for nothing; one that is not part of a run passes its waits
-# on to the nodes behind it (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup`
-# is the fresh install and its key, which the 0.7.0 track's key-set check reads. Every node that runs the images waits
-# for `scan`, the vulnerability scan of the images: a scan that fails leaves them NOT RUN.
+# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then v070-setup, inst-v070 (OP_ROUND_UPGRADE_CARD). A
+# node with no entry waits for nothing; one that is not part of a run passes its waits on to the nodes behind it
+# (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup` is the fresh install and
+# its key, which the 0.7.0 track's key-set check reads; `v070-setup` is the 0.7.0 install and its key, before anything of
+# this version touches it.
+# Every node that runs a tier on the images waits for `scan`, the vulnerability scan of the images: a scan that fails
+# leaves them NOT RUN. The two setups run no tier, so they start beside the scan; the tiers behind them wait for it.
 declare -A NODE_AFTER=(
     [scan]="images" [sizes]="images"
     ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
     [partition]="archive-cpu" [build]="images"
     ['cpu-b']="archive-postgres-image" ['cpu-c']="archive-cpu archive-native-bin cpu-d"
     [gpu0]="archive-gpu engines-0" [scale]="images scan test-images cpu-b"
-    ['stack-gpu']="images scan test-images engines-1 archive-cpu cpu-a"
+    ['stack-gpu']="images scan test-images engines-1 archive-cpu"
     ['stack-live']="images scan test-images archive-cpu cpu-c cpu-d"
     [image]="images scan test-images cpu-c cpu-d stack-live"
-    ['fresh-setup']="images scan bundle"
+    ['fresh-setup']="images bundle"
     ['inst-fresh']="images scan bundle fresh-setup"
-    ['inst-v070']="images scan bundle fresh-setup inst-fresh"
+    ['v070-setup']="images bundle fresh-setup inst-fresh"
+    ['inst-v070']="images scan bundle fresh-setup v070-setup"
     ['inst-small']="images scan bundle stack-gpu"
     ['inst-v070-card12']="images scan bundle inst-v070 inst-small"
 )
@@ -51,7 +56,8 @@ declare -A NODE_NEEDS=(
     ['test-images']="images" ['engines-0']="images" ['engines-1']="images" ['archive-postgres-image']="images"
     [partition]="archive-cpu" [scale]="images scan"
     ['stack-gpu']="images scan test-images" ['stack-live']="images scan test-images" [image]="images scan"
-    ['fresh-setup']="images scan bundle" ['inst-fresh']="images scan bundle" ['inst-v070']="images scan bundle"
+    ['fresh-setup']="images bundle" ['v070-setup']="images bundle"
+    ['inst-fresh']="images scan bundle" ['inst-v070']="images scan bundle"
     ['inst-small']="images scan bundle" ['inst-v070-card12']="images scan bundle"
 )
 # A node that takes a card over from a stack or an install does not run while that one is still up: its recipe stays in

@@ -786,10 +786,15 @@ _fresh_back() {
     stage_run installs-fresh-start _fresh_start
 }
 
-track_inst_v070() {
+# The 0.7.0 install and its key: nothing of this version runs in it yet, so on a card of its own it needs neither the
+# fresh install nor the scan of the images (NODE_AFTER).
+track_v070_setup() {
     ! _shares_card || stage_run installs-fresh-stop _fresh_stop
     stage_run installs-v070 _setup_v070 op-r3-v070
     stage_run installs-v070-key _key_v070
+}
+
+track_inst_v070() {
     [[ -z $(_model_cache_root) ]] || stage_run installs-v070-cache _v070_cache_in
     tier_run acceptance-upgrade
     tier_run upgrade-card-48
