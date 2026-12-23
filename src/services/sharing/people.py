@@ -49,7 +49,7 @@ from src.services.sharing import credentials, guard
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -72,6 +72,20 @@ async def _offered(
     return {k: i for k, i in shareable.items() if k not in ruled and k not in closed}
 
 
+async def _linkable(
+    session: AsyncSession, library: uuid.UUID, offered: Mapping[int, uuid.UUID]
+) -> dict[int, list[uuid.UUID]]:
+    """The ids a link to each of the ``offered`` persons may name: its own first, then those of the persons whose
+    faces a regroup gave it, the nearest first, less the ones kept out of sharing."""
+    earlier = await links.earlier_persons(session, library, list(offered))
+    open_too = await _offered(session, library, [e.entity_key for e in earlier]) if earlier else {}
+    out = {k: [i] for k, i in offered.items()}
+    for e in earlier:
+        if e.entity_key in open_too:
+            out[e.person].append(e.entity_id)
+    return out
+
+
 async def linked_names(
     recipient_project_id: uuid.UUID,
     owner_project_id: uuid.UUID,
@@ -81,7 +95,9 @@ async def linked_names(
 
     A person answers a name only when the recipient accepted the link and the owner's person is neither
     marked never-share nor named by an exclusion rule of the owner's library; an unnamed person of the
-    recipient answers none. A person with no answer is absent: the caller shows no name for them.
+    recipient answers none. A person with no answer is absent: the caller shows no name for them. A person
+    that took over another's faces in a regroup of the owner's library answers to the link to that one, unless
+    one names it itself.
     """
     keys = sorted(set(person_entity_keys))
     if not keys:
@@ -89,13 +105,18 @@ async def linked_names(
     with system_actor('shared people: names of linked persons'):
         async with async_session_factory()() as session, project_tx(session, owner_project_id):
             offered = await _offered(session, owner_project_id, keys)
+            linkable = await _linkable(session, owner_project_id, offered)
         if not offered:
             return {}
         async with async_session_factory()() as session, project_tx(session, recipient_project_id):
             names = await links.linked_person_names(
-                session, recipient_project_id, owner_project_id, list(offered.values())
+                session,
+                recipient_project_id,
+                owner_project_id,
+                [i for ids in linkable.values() for i in ids],
             )
-    return {k: names[i] for k, i in offered.items() if i in names}
+    found = {k: next((names[i] for i in ids if i in names), None) for k, ids in linkable.items()}
+    return {k: name for k, name in found.items() if name is not None}
 
 
 # --- the proposals job ---------------------------------------------------------------------------
@@ -169,7 +190,8 @@ class _Candidates:
     """The persons of another library that the recipient sees in a shared photo, and their reference faces."""
 
     side: _Side
-    ids: dict[int, uuid.UUID]
+    ids: dict[int, list[uuid.UUID]]
+    """Each person's own id, then those of the persons it took over in a regroup."""
 
 
 async def _their_side(
@@ -197,7 +219,10 @@ async def _their_side(
         if not offered:
             return None
         side = await _references(session, library, set(offered), decisions, face_space=face_space)
-    return _Candidates(side, offered) if side.persons else None
+        ids = {k: [i] for k, i in offered.items()}
+        for e in await links.earlier_persons(session, library, list(offered)):
+            ids[e.person].append(e.entity_id)
+    return _Candidates(side, ids) if side.persons else None
 
 
 def best_person(mine: _Side, theirs: _Side) -> tuple[int, float] | None:
@@ -288,18 +313,19 @@ async def match_person(
 
 
 async def _propose(
-    project: uuid.UUID, person: int, library: uuid.UUID, other_person: uuid.UUID
+    project: uuid.UUID, person: int, library: uuid.UUID, other_ids: Sequence[uuid.UUID]
 ) -> int:
-    """Write the proposal unless the person already has a link to that person or an open one into that library."""
+    """Write the proposal unless the person already has a link to that person (by any of ``other_ids``, the
+    person's own id first) or an open one into that library."""
     async with async_session_factory()() as session, project_tx(session, project):
         known = await links.links_of_person(session, project, person)
         if any(
             k.other_project_id == library
-            and (k.other_person_entity_id == other_person or k.state == 'proposed')
+            and (k.other_person_entity_id in other_ids or k.state == 'proposed')
             for k in known
         ):
             return 0
-        await links.propose(session, project, person, library, other_person)
+        await links.propose(session, project, person, library, other_ids[0])
     return 1
 
 
@@ -360,7 +386,8 @@ async def _seen(library: uuid.UUID, reach: _Reach, other_person: uuid.UUID) -> _
         key = (await links.person_keys(session, library, [other_person])).get(other_person)
         if key is None:
             return None
-        kept_in = bool(await _offered(session, library, [key]))
+        linked, key = key, await links.person_now(session, library, key)
+        kept_in = len(await _offered(session, library, [linked, key])) == len({linked, key})
         crop = None
         if reach.partner is not None:
             image = await links.photo_of_person_in_library(

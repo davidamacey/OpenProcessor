@@ -74,6 +74,7 @@ class Entity(Base):
     __table_args__ = (
         UniqueConstraint('project_id', 'entity_id', name='uq_entities_entity_id'),
         fk_index('entities', 'cluster_uid', partial=True),
+        fk_index('entities', 'successor_key', partial=True),
         check('kind', in_list('kind', ENTITY_KINDS)),
     )
 
@@ -90,6 +91,10 @@ class Entity(Base):
     machine_name: Mapped[str | None]
     """The name a machine gave the entity, written once with the row (``0019a``); ``NULL`` for a
     person's entity."""
+    successor_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('entities.entity_key', ondelete='SET NULL')
+    )
+    """The person a full grouping run gave this person's faces to, when it left this one with none (``0111``)."""
 
 
 class EntityEdge(Base):

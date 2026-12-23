@@ -184,6 +184,43 @@ async def test_no_face_moves_and_no_person_changes(world: dict[str, Any]) -> Non
     ]
 
 
+def _regrouped(world: dict[str, Any], old: int) -> int:
+    """A person that took over the faces of ``old`` in a regroup."""
+    new, _ = _entity_person(world['conn'], world['owner'], None)
+    world['conn'].execute(
+        'UPDATE entities SET successor_key = %s WHERE entity_key = %s', (new, old)
+    )
+    return new
+
+
+@pytest.mark.asyncio
+async def test_the_name_follows_the_person_through_regroups_of_the_owners_library(
+    world: dict[str, Any],
+) -> None:
+    _link(world['conn'], world, world['mine'], world['theirs_id'])
+    last = _regrouped(world, _regrouped(world, world['theirs']))
+    assert await _names(world, last) == {last: 'Anna'}
+    # a link of the person's own wins over one of the person before it
+    newer, _ = _entity_person(world['conn'], world['recipient'], 'Annie')
+    own_id = _one(world['conn'], 'SELECT entity_id FROM entities WHERE entity_key = %s', last)
+    _link(world['conn'], world, newer, own_id)
+    assert await _names(world, last) == {last: 'Annie'}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('closed', ['old', 'new'])
+async def test_a_person_kept_out_of_sharing_serves_no_name_through_a_regroup(
+    world: dict[str, Any], closed: str
+) -> None:
+    _link(world['conn'], world, world['mine'], world['theirs_id'])
+    new = _regrouped(world, world['theirs'])
+    world['conn'].execute(
+        'INSERT INTO person_share_optouts (project_id, person_entity_key) VALUES (%s, %s)',
+        (world['owner'], new if closed == 'new' else world['theirs']),
+    )
+    assert await _names(world, new) == {}
+
+
 # --- the proposals job ---------------------------------------------------------------------------------------
 
 

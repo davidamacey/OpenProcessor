@@ -62,6 +62,57 @@ ORDER BY l.other_person_entity_id, l.link_key"""
 ).bindparams(bindparam('ids', type_=ARRAY(UUID(as_uuid=True))))
 
 
+MAX_REGROUPS = 64
+"""How many regroups back (or on) a person is followed: a bound on the recursion, not a rule."""
+# The persons whose faces a regroup gave to some persons, and so on back (ix_entities_successor_key, one probe per
+# person found), the nearest first.
+EARLIER_PERSONS = text(
+    """WITH RECURSIVE earlier AS (
+  SELECT e.entity_key, e.entity_id, e.successor_key AS person, 1 AS depth FROM entities e
+  WHERE e.project_id = :p AND e.successor_key = ANY(:keys)
+  UNION ALL
+  SELECT e.entity_key, e.entity_id, b.person, b.depth + 1 FROM earlier b
+  JOIN entities e ON e.successor_key = b.entity_key AND e.project_id = :p WHERE b.depth < :max_depth)
+SELECT entity_key, entity_id, person FROM earlier ORDER BY person, depth, entity_key"""
+).bindparams(bindparam('keys', type_=_KEYS))
+# The person that holds the faces of a person now (the primary key of entities, one probe per regroup).
+PERSON_NOW = text(
+    """WITH RECURSIVE later AS (
+  SELECT e.entity_key, e.successor_key, 0 AS depth FROM entities e
+  WHERE e.entity_key = :key AND e.project_id = :p
+  UNION ALL
+  SELECT e.entity_key, e.successor_key, l.depth + 1 FROM later l
+  JOIN entities e ON e.entity_key = l.successor_key AND e.project_id = :p WHERE l.depth < :max_depth)
+SELECT entity_key FROM later ORDER BY depth DESC LIMIT 1"""
+)
+
+
+@dataclass(frozen=True)
+class EarlierPerson:
+    """A person that a regroup left without faces, which are ``person``'s now."""
+
+    entity_key: int
+    entity_id: uuid.UUID
+    person: int
+
+
+async def earlier_persons(
+    session: AsyncSession, project: uuid.UUID, person_keys: Sequence[int]
+) -> list[EarlierPerson]:
+    """The persons each of ``person_keys`` took over in a regroup, the nearest first."""
+    if not person_keys:
+        return []
+    params = {'p': project, 'keys': sorted(set(person_keys)), 'max_depth': MAX_REGROUPS}
+    rows = await session.execute(EARLIER_PERSONS, params)
+    return [EarlierPerson(r.entity_key, r.entity_id, r.person) for r in rows]
+
+
+async def person_now(session: AsyncSession, project: uuid.UUID, person: int) -> int:
+    """The person that holds ``person``'s faces after every regroup since (itself when none moved them)."""
+    params = {'p': project, 'key': person, 'max_depth': MAX_REGROUPS}
+    return (await session.execute(PERSON_NOW, params)).scalar() or person
+
+
 async def shareable_persons(
     session: AsyncSession, project: uuid.UUID, person_keys: Sequence[int]
 ) -> dict[int, uuid.UUID]:

@@ -18,12 +18,19 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
-from db._library_people_seed import PeopleWorld, new_people_world, put_faces
+from db._library_people_seed import PeopleWorld, blend, look, new_people_world, put_faces
 
 from src.db.repos import person_faces as repo
 from src.db.repos.analysers import FACE_GROUPING_CONFIG
 from src.db.session import async_session_factory, project_tx
-from src.services.face_identity.grouping import Plan, World, plan_people, run_grouping
+from src.services.face_identity.grouping import (
+    Plan,
+    PlannedEdge,
+    World,
+    plan_people,
+    run_grouping,
+    successions,
+)
 from tests._fake_args import fake_job_context
 
 
@@ -199,3 +206,53 @@ def test_a_full_run_writes_one_person_of_a_pose_split_and_records_its_digest(
         keys,
     )
     assert held == [(1, len(keys))]
+
+
+@pytest.mark.db
+def test_a_person_a_growing_library_regroups_names_the_person_that_took_its_faces(
+    people_world: PeopleWorld,
+) -> None:
+    """Three faces are a person; ten more of the same face make the group too different for the key to stay."""
+    w = people_world
+
+    def group() -> None:
+        async def go() -> None:
+            with w.bound():
+                await run_grouping(fake_job_context(_Ctx(w)), w.project, w.record.lock_key)
+
+        asyncio.run(go())
+
+    def person_of(face: int) -> int:
+        return w.sql('SELECT person_entity_key FROM face_state WHERE face_key = %s', face)[0][0]
+
+    def successor(person: int) -> int | None:
+        return w.sql('SELECT successor_key FROM entities WHERE entity_key = %s', person)[0][0]
+
+    first = put_faces(w, [(blend(look(0), look(1), 0.97), n) for n in range(3)])
+    group()
+    before = person_of(first[0])
+    assert successor(before) is None
+
+    put_faces(w, [(blend(look(0), look(1), 0.97), n) for n in range(3, 13)])
+    group()
+
+    after = person_of(first[0])
+    assert after != before
+    assert (successor(before), successor(after)) == (after, None)
+
+
+def test_faces_scattered_by_a_regroup_name_no_successor_and_a_person_with_faces_never_does() -> (
+    None
+):
+    lib = Library()
+    world = World(
+        lib.rows, np.zeros((0, 1), np.float32), previous=dict.fromkeys(range(4), 7) | {8: 9, 10: 11}
+    )
+    edges = [
+        PlannedEdge(f, slot, 'face_grouping', 1.0)
+        for f, slot in ((0, 0), (1, 0), (2, 1), (3, 1), (8, 0), (10, 2))
+    ]
+    edges.append(PlannedEdge(8, 1, 'face_review', 0.4))
+    plan = Plan({0: 20, 1: 21, 2: 11}, edges, [])
+
+    assert successions(world, plan) == ({9: 20}, {20, 21, 11})

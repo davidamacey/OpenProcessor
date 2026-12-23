@@ -22,6 +22,7 @@ under the people lock (:func:`write_chunk`).
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -591,6 +592,28 @@ async def write_chunk(
     return changed
 
 
+def successions(world: World, plan: Plan) -> tuple[dict[int, int], set[int]]:
+    """The persons the run left without a face, each with the person more than half of its faces went to, and
+    the persons that hold faces. Faces scattered over several persons name no successor."""
+    now = {f: p for f, p in world.anchors.items() if f in world.confirmed}
+    for e in plan.edges:
+        person = plan.keys.get(e.slot)
+        if e.analyser == 'face_grouping' and person is not None:
+            now[e.face_key] = person
+    standing = set(now.values())
+    went: defaultdict[int, Counter[int]] = defaultdict(Counter)
+    sizes = Counter(world.previous.values())
+    for face, person in world.previous.items():
+        if person not in standing and face in now:
+            went[person][now[face]] += 1
+    out: dict[int, int] = {}
+    for person, to in went.items():
+        successor, faces = to.most_common(1)[0]
+        if faces * 2 > sizes[person]:
+            out[person] = successor
+    return out, standing
+
+
 async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> dict[str, int | str]:
     """One full grouping run of the bound project; the counts and the grouping digest for the job
     result."""
@@ -605,6 +628,9 @@ async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> di
         async with ctx.session() as session:
             changed += await write_chunk(session, project, lock_key, plan, chunk, analysers)
         await ctx.progress(done, len(parts), 'write')
+    async with ctx.session() as session:
+        await repo.lock_person_assign(session, lock_key, wait=True)
+        await repo.store_successors(session, project, *successions(world, plan))
     persons = {plan.keys.get(e.slot) for e in plan.edges if e.analyser == 'face_grouping'}
     persons.discard(None)  # a slot whose every edge a chunk dropped made no person
     return {

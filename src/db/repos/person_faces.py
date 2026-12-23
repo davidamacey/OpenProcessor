@@ -24,7 +24,7 @@ from src.domain.wire_ids import to_wire
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Collection, Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -328,6 +328,36 @@ async def persons(session: AsyncSession, project: uuid.UUID) -> list[PersonRow]:
     """Every person entity of the project: whether a person named or curated it, and its merge target."""
     rows = await session.execute(_PERSONS, {'p': project})
     return [PersonRow(r.entity_key, bool(r.named), r.merged_into, bool(r.curated)) for r in rows]
+
+
+_FOLLOW = text(
+    'UPDATE entities e SET successor_key = v.successor '
+    'FROM unnest(CAST(:persons AS bigint[]), CAST(:successors AS bigint[])) AS v(person, successor) '
+    'JOIN entities n ON n.entity_key = v.successor AND n.project_id = :p '
+    'WHERE e.entity_key = v.person AND e.project_id = :p '
+    'AND e.successor_key IS DISTINCT FROM v.successor'
+)
+_STANDS_AGAIN = text(
+    'UPDATE entities SET successor_key = NULL WHERE entity_key = ANY(CAST(:persons AS bigint[])) '
+    'AND project_id = :p AND successor_key IS NOT NULL'
+)
+
+
+async def store_successors(
+    session: AsyncSession,
+    project: uuid.UUID,
+    successors: Mapping[int, int],
+    standing: Collection[int],
+) -> None:
+    """Each person a grouping run left without faces names the one that took them (one that is gone by now is
+    named by nobody); a person of ``standing`` holds faces and names none (the primary key of ``entities``)."""
+    if standing:
+        await session.execute(_STANDS_AGAIN, {'p': project, 'persons': sorted(standing)})
+    if successors:
+        await session.execute(
+            _FOLLOW,
+            {'p': project, 'persons': list(successors), 'successors': list(successors.values())},
+        )
 
 
 async def has_persons(session: AsyncSession, project: uuid.UUID) -> bool:
