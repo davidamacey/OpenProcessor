@@ -324,8 +324,7 @@ class ModelPromoter(ModelLoadControl):
 
         Raises:
             EngineBuildError: An engine the settings require could not be built, or the frame engine did
-                not say which engines it needs (a promote is not interrupted mid-build: see the handler), or the job was
-                cancelled while it waited for the card.
+                not say which engines it needs, or the job was cancelled before the engines were built.
         """
         from src.clients.engine_needs import EngineNeedsUnavailableError
         from src.services.models.engine_build import EngineBuildFailedError
@@ -334,7 +333,7 @@ class ModelPromoter(ModelLoadControl):
             built = await engine_builder(served_name, self.engine_models_dir)
         except (EngineBuildFailedError, EngineNeedsUnavailableError) as exc:
             raise EngineBuildError(str(exc), status_code=502) from exc
-        if built is None:  # the job was cancelled while it waited for the card
+        if built is None:  # the job was cancelled
             raise EngineBuildError(f'the TensorRT engine build of {served_name} was stopped')
         if built.message:
             logger.warning(

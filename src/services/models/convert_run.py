@@ -19,7 +19,7 @@ from src.config.env import child_env
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
 APP_DIR = Path(__file__).resolve().parents[3]
 EXPORT_DIR = APP_DIR / 'export'
@@ -77,10 +77,14 @@ def convert_command(
 
 
 async def run_convert(
-    cmd: list[str], *, cancelled: Callable[[], bool] | None = None, stdin: str | None = None
+    cmd: list[str],
+    *,
+    cancelled: Callable[[], bool] | None = None,
+    stdin: str | None = None,
+    on_line: Callable[[str], Awaitable[None]] | None = None,
 ) -> ConvertResult:
     """Run ``cmd`` from ``export/`` with the repository root on ``PYTHONPATH``, as the converter's
-    docstring says, with ``stdin`` as its input (none when ``None``); stop it when ``cancelled()``
+    docstring says, with ``stdin`` as its input (none when ``None``) and each printed line given to ``on_line``; stop it when ``cancelled()``
     turns true (checked every ``POLL_S`` seconds and on each printed line). A cancelled job, or the
     kind's time limit, never leaves it running."""
     proc = await asyncio.create_subprocess_exec(
@@ -110,6 +114,8 @@ async def run_convert(
                 if not raw:
                     break
                 tail.append(raw.decode(errors='replace').rstrip())
+                if on_line is not None:
+                    await on_line(tail[-1])
             if cancelled is not None and cancelled():
                 stopped = True
                 break

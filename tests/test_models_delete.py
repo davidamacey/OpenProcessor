@@ -4,6 +4,7 @@ the frame engine)."""
 
 from __future__ import annotations
 
+import shutil
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -11,6 +12,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.core.exceptions import RequestRejectedError
 from src.routers import models as models_router, models_lifecycle
 
 
@@ -35,6 +37,11 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(
         'src.services.models.model_unload_guard.ingest_models_by_project', _no_other_projects
     )
+
+    async def _no_job(*_a: object, **_k: object) -> bool:
+        return False
+
+    monkeypatch.setattr(models_lifecycle, 'stop_active_job', _no_job)
     app = FastAPI()
     app.include_router(models_router.router)
     return TestClient(app)
@@ -166,3 +173,40 @@ def test_global_load_resolves_the_same_names(
     _dirs(tmp_path, 'm_trt')
     assert client.post(f'{models_router.router.prefix}/alpha__wheels_v1/load').status_code == 200
     assert client.post(f'{models_router.router.prefix}/m/load').json()['model_name'] == 'm_trt'
+
+
+def test_a_running_export_is_stopped_before_anything_is_removed(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found in the release test: the export of a deleted model held the GPU for five more minutes, then put the
+    model's folder and weights back."""
+    _dirs(tmp_path, 'm', 'other')
+    stopped: list[tuple[str, list[str]]] = []
+
+    async def stop(group: str, scope: str, project: object, *, requested_by: str) -> bool:
+        assert (group, project, requested_by) == ('model_export', None, 'model_delete')
+        stopped.append((scope, _names(tmp_path)))
+        shutil.rmtree(tmp_path / 'models' / 'm')  # the job takes back what it placed
+        return True
+
+    monkeypatch.setattr(models_lifecycle, 'stop_active_job', stop)
+    resp = client.delete(f'{models_router.router.prefix}/m')
+
+    assert resp.status_code == 200, resp.text
+    assert stopped == [('m', ['m', 'other'])]
+    assert 'export was stopped' in resp.json()['message']
+    assert _names(tmp_path) == ['other']
+
+
+def test_nothing_is_removed_while_the_export_is_still_stopping(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dirs(tmp_path, 'm')
+
+    async def busy(*_a: object, **_k: object) -> bool:
+        raise RequestRejectedError(409, {'error': 'job_busy', 'message': 'still stopping'})
+
+    monkeypatch.setattr(models_lifecycle, 'stop_active_job', busy)
+    with pytest.raises(RequestRejectedError):
+        client.delete(f'{models_router.router.prefix}/m')
+    assert _names(tmp_path) == ['m']

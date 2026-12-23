@@ -24,9 +24,10 @@ from src.schemas.models import (
     ModelLoadResponse,
 )
 from src.services.engine_inference import forget_detector_size
+from src.services.jobs.stop import stop_active_job
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_export import PYTORCH_MODELS_DIR, SOURCE_SUFFIXES, stored_source
-from src.services.models.model_export_jobs import list_export_tasks
+from src.services.models.model_export_jobs import KIND as EXPORT_KIND, list_export_tasks
 from src.services.models.model_repository import (
     checked_model_name,
     inside_repository,
@@ -201,6 +202,9 @@ async def delete_model(
     Also unloads it from the engine, through the shared unload guard first (403
     detector / OCR, 409 core without ``force``); nothing is deleted when any is
     refused. A project-promoted model is a 409 ``project_owned_model``.
+
+    An export of the model that is queued or running is cancelled first, and nothing is deleted
+    until it has ended (409 ``job_busy`` when it is still stopping after a minute).
     """
     _valid_name(model_name)
     frame_engine = ModelControlService()
@@ -222,6 +226,14 @@ async def delete_model(
             await check_unload(model_dir.name, force=force)
     except UnloadRefusedError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+
+    export_stopped = False
+    for scope in sorted({model_name, *(model_dir.name for model_dir in model_dirs)}):
+        export_stopped |= await stop_active_job(
+            EXPORT_KIND, scope, None, requested_by='model_delete'
+        )
+    if export_stopped:  # the stopped export took back what it had placed
+        model_dirs = resolve_model_dirs(ENGINE_MODELS_DIR, model_name)
 
     # Delete the stored weights
     for suffix in SOURCE_SUFFIXES:
@@ -248,14 +260,15 @@ async def delete_model(
         shutil.rmtree(model_dir)
         logger.info(f'Deleted model directory: {model_dir}')
 
-    if not deleted_files:
+    if not deleted_files and not export_stopped:
         raise HTTPException(status_code=404, detail=f'Model {model_name} not found')
 
     return ModelDeleteResponse(
         model_name=model_name,
         deleted_files=deleted_files,
         unloaded_from_frame_engine=unloaded,
-        message=f'Model {model_name} deleted successfully',
+        message=f'Model {model_name} deleted successfully'
+        + (', and its export was stopped' if export_stopped else ''),
     )
 
 

@@ -142,6 +142,30 @@ def test_a_run_that_fails_is_refused_with_each_failed_engines_reason(
         _build(tmp_path)
 
 
+def test_each_engine_that_starts_is_told_while_the_script_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _needs(monkeypatch, [LINE, LINE])
+    script = tmp_path / 'two.py'
+    script.write_text(
+        'import sys\nsys.stdin.read()\n'
+        "print('2026-12-23 | INFO     | engine 1 of 2 wheels: building fp16', file=sys.stderr, flush=True)\n"
+        "print('2026-12-23 | INFO     | engine 1 of 2 wheels: built in 41 s', file=sys.stderr, flush=True)\n"
+        "print('2026-12-23 | INFO     | engine 2 of 2 wheels: building fp32', file=sys.stderr, flush=True)\n"
+    )
+    monkeypatch.setattr(engine_build, 'build_command', lambda _d: [sys.executable, str(script)])
+    told: list[engine_build.EngineStarted] = []
+
+    async def on_engine(engine: engine_build.EngineStarted) -> None:
+        told.append(engine)
+
+    asyncio.run(engine_build.build_model_engines('wheels', tmp_path, on_engine=on_engine))
+    assert told == [
+        engine_build.EngineStarted(1, 2, 'fp16'),
+        engine_build.EngineStarted(2, 2, 'fp32'),
+    ]
+
+
 def test_a_cancelled_build_stops_the_script(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -249,9 +273,49 @@ def test_the_export_job_builds_with_this_builder_and_reports_what_was_not_built(
     result = asyncio.run(export_tasks.export_model(fake_job_context(_Ctx())))
 
     assert seen['build_engines'].func is engine_build.build_model_engines
-    assert set(seen['build_engines'].keywords) == {'card'}
+    assert set(seen['build_engines'].keywords) == {'cancelled', 'card', 'on_engine'}
     assert result['engines'] == [failed]
     assert 'serves the model on rust' in result['engine_message']
+
+
+def test_the_export_page_is_told_which_engine_of_how_many_is_being_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found in the release test: the page showed 40% and "Building" for up to 20 minutes with no count."""
+    import export_tasks
+    import export_worker
+
+    from src.services.models.native_export import ConvertedModel
+    from tests._fake_args import fake_job_context
+
+    shown: list[tuple[int, str]] = []
+
+    class Ctx(_Ctx):
+        async def progress(self, *args: Any, **_k: Any) -> None:
+            done, _total, _stage, counters = args
+            shown.append((done, counters['step']))
+
+    async def build_model(_job: Any, _models_dir: Path, **kw: Any) -> Any:
+        on_engine = kw['build_engines'].keywords['on_engine']
+        await kw['on_stage']('building')
+        await on_engine(engine_build.EngineStarted(1, 2, 'fp16'))
+        await on_engine(engine_build.EngineStarted(2, 2, 'fp32'))
+        return export_worker.BuiltModel(
+            1, ConvertedModel('yolo26', ('car',), 64, 'detect'), engine_build.EngineBuild()
+        )
+
+    async def nothing(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(export_tasks, 'build_model', build_model)
+    monkeypatch.setattr(export_tasks, '_sweep_staged_uploads', nothing)
+    monkeypatch.setattr(export_tasks, '_set_model_facts', nothing)
+    asyncio.run(export_tasks.export_model(fake_job_context(Ctx())))
+
+    assert shown[-2:] == [
+        (40, 'Building TensorRT engine 1 of 2 (FP16) on the frame engine card'),
+        (65, 'Building TensorRT engine 2 of 2 (FP32) on the frame engine card'),
+    ]
 
 
 def test_the_promote_job_builds_with_this_builder() -> None:

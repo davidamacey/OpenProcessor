@@ -23,7 +23,7 @@ from src.tasks.runtime.gpu_claim import claim_cards, release_cards
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from src.tasks.runtime.context import JobContext
 
@@ -53,8 +53,15 @@ async def card_held(ctx: JobContext) -> AsyncIterator[bool]:
             logger.error('engine_build_card_release_failed', job_id=str(ctx.job_id), error=str(exc))
 
 
-def engine_builder(ctx: JobContext) -> engine_build.EngineBuilder:
-    """The product's engine builder for the job of ``ctx``, holding the card."""
+def engine_builder(
+    ctx: JobContext,
+    on_engine: Callable[[engine_build.EngineStarted], Awaitable[None]] | None = None,
+) -> engine_build.EngineBuilder:
+    """The product's engine builder for the job of ``ctx``, holding the card and stopped by the job's cancel;
+    ``on_engine`` is told as each engine starts."""
     return functools.partial(
-        engine_build.build_model_engines, card=functools.partial(card_held, ctx)
+        engine_build.build_model_engines,
+        cancelled=ctx.cancelled,
+        card=functools.partial(card_held, ctx),
+        on_engine=on_engine,
     )

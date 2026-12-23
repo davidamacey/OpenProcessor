@@ -262,6 +262,31 @@ def test_a_job_cancelled_during_the_engine_build_leaves_nothing_behind(
     assert not staged.exists()
 
 
+def test_a_cancel_that_comes_as_the_last_engine_finishes_places_nothing(
+    tiny_pt: Path, tmp_path: Path
+) -> None:
+    stored, models = tmp_path / 'car.pt', tmp_path / 'models'
+    staged = tmp_path / '.upload-abc.pt'
+    staged.write_bytes(tiny_pt.read_bytes())
+    engines = _Engines()
+
+    built = asyncio.run(
+        export_worker.build_model(
+            _job(stored, staged),
+            models,
+            cancelled=lambda: bool(engines.seen),
+            on_stage=_stage,
+            build_engines=engines,
+        )
+    )
+
+    assert built is None
+    assert engines.seen, 'the engines were built'
+    assert not (models / 'car').exists()
+    assert not stored.exists()
+    assert not staged.exists()
+
+
 def test_an_uploaded_onnx_export_becomes_a_verified_pair_too(
     tiny_onnx: Path, tmp_path: Path
 ) -> None:
