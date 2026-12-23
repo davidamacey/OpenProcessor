@@ -1,0 +1,3 @@
+# Lane v8-seed-reject: the seed no longer rejects a region as a person.
+tests/scripts/test_round_seed.py::test_when_no_item_has_a_box_the_seed_draws_one_and_rejects_it	gone: a person's rejection closes the region set, so the list of rejected regions never holds it; only the verifier's counts (test_a_rejected_region_the_seed_cannot_get_fails_the_step)
+tests/scripts/test_round_seed.py::test_when_the_verifier_rejects_nothing_the_seed_rejects_one_region_as_a_person	gone: a person's rejection closes the region set, so the list of rejected regions never holds it; only the verifier's counts (test_a_rejected_region_the_seed_cannot_get_fails_the_step)

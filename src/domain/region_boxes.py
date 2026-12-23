@@ -383,6 +383,16 @@ def _best(boxes: Sequence[RegionBox]) -> RegionBox | None:
     return max(boxes, key=lambda b: b.score if b.score is not None else -1.0)
 
 
+def item_rejection_reason(boxes: Sequence[RegionBox]) -> str | None:
+    """The item-level ``rejection_reason``: the best rejected box's. ``None`` while a box is accepted
+    or false_positive: such an item is not rejected, and a rejected sibling's reason on it would
+    render a "Rejection" row on an item that needs confirmation."""
+    if any(b.state in ('accepted', RegionStatus.FALSE_POSITIVE.value) for b in boxes):
+        return None
+    best = _best([b for b in boxes if b.state == 'rejected'])
+    return best.rejection_reason if best else None
+
+
 def boxes_write_fields(
     boxes: Sequence[RegionBox],
     *,
@@ -421,17 +431,7 @@ def boxes_write_fields(
         'region_revision': int(current_src.get('region_revision') or 0) + 1,
         'region_box_seq': max(current_seq, max_id_seen),
     }
-    # `rejection_reason` mirrors the highest-scoring REJECTED box, but only
-    # when the item has no accepted or false_positive box:
-    # such an item is `detected`/`false_positive`, not rejected, and must not
-    # carry a rejection reason from a rejected sibling box -- that would
-    # make the labeler render a red "Rejection" row on an item that
-    # actually needs human confirmation.
-    has_live_box = any(b.state in ('accepted', RegionStatus.FALSE_POSITIVE.value) for b in boxes)
-    rejected_rep = _best([b for b in boxes if b.state == 'rejected'])
-    doc['region_rejection_reason'] = (
-        rejected_rep.rejection_reason if (not has_live_box and rejected_rep) else None
-    )
+    doc['region_rejection_reason'] = item_rejection_reason(boxes)
     if set_complete is not _UNCHANGED:
         doc['region_set_complete'] = set_complete
     return doc
@@ -457,6 +457,7 @@ __all__ = [
     'has_human_text',
     'is_human_owned',
     'is_locked_box',
+    'item_rejection_reason',
     'merge_boxes_for_write',
     'new_box_placeholder',
     'next_box_id',

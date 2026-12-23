@@ -18,8 +18,8 @@ seed queues them as a person would (`POST .../reprocess`, items with no region s
 worker. The VLM judges each proposed box (combined stage, `scripts/curation/worker/combined_resolve.py`; all
 boxes wrong while the region is visible is `verify_rejected`). The seed's profile asks for wheels on vehicles
 with the general detector, whose boxes inside a vehicle are the vehicle or its neighbours, so the verifier
-honestly finds them wrong. If it rejects none, the seed rejects one region as a person does
-(`PATCH .../crops/{id}/region_meta`), which reads the same `verify_rejected`.
+honestly finds them wrong. Only its own rejection counts: a person's decision closes the item's region set, and
+the review list of rejected regions holds open sets only.
 """
 
 from __future__ import annotations
@@ -109,44 +109,34 @@ def send_step(
     return ('send_to_workspace', send)
 
 
+def rejected_items(api: LiveApi, prefix: str) -> list[dict[str, Any]]:
+    """The first page of the review list of rejected regions."""
+    page = api.get(f'{prefix}/review/regions?region_status={REJECTED}&limit=50')
+    return list(page.get('items') or ())
+
+
 def has_rejected_region(api: LiveApi, prefix: str) -> bool:
     """A rejected item that carries a reason: the screen's reason label is what the data test reads."""
-    page = api.get(f'{prefix}/review/regions?region_status={REJECTED}&limit=50')
-    return any(row.get('region_rejection_reason') for row in page.get('items') or ())
+    return any(row.get('region_rejection_reason') for row in rejected_items(api, prefix))
 
 
 def region_step(api: LiveApi, prefix: str, wait_region: Callable[[], None]) -> Step:
-    """The region stage over the items the send brought, then one region that reads `verify_rejected`
+    """The region stage over the items the send brought, which must leave a region the verifier rejected
     (`wait_region` returns when the region worker has nothing left)."""
 
-    def rejected() -> bool:
-        return has_rejected_region(api, prefix)
-
-    def reject_one() -> None:
-        for query in ('box_state=proposed&', ''):  # a box still open, else one the verifier kept
-            rows = api.get(f'{prefix}/regions?{query}limit=50').get('items') or []
-            boxed = next((row for row in rows if row.get('region_boxes')), None)
-            if boxed is None and rows and not query:
-                # no detector drew a box: a person draws one, for a reason is kept on a box only
-                boxed = rows[0]
-                box = {'boxes': [{'bbox_norm': [0.25, 0.25, 0.75, 0.75]}], 'frame': 'parent'}
-                api.request('PUT', f'{prefix}/crops/{boxed["crop_id"]}/regions', box)
-            if boxed is not None:
-                body = {'region_status': REJECTED, 'region_rejection_reason': 'human'}
-                api.request('PATCH', f'{prefix}/crops/{boxed["crop_id"]}/region_meta', body)
-                return
-        raise RuntimeError('the region stage left no item to reject on the sent items')
-
     def step() -> None:
-        if rejected():
+        if has_rejected_region(api, prefix):
             return
         body = {'targets': {'filter': {'missing_status': True}}, 'scopes': ['region']}
         api.post(f'{prefix}/reprocess', {**body, 'dry_run': False})
         wait_region()
-        if rejected():
+        if has_rejected_region(api, prefix):
             return
-        reject_one()
-        if not rejected():
-            raise RuntimeError(f"a person's rejection does not read as {REJECTED}")
+        rows = rejected_items(api, prefix)
+        if rows:
+            raise RuntimeError(
+                f'{len(rows)} rejected items are served without a region_rejection_reason'
+            )
+        raise RuntimeError('the verifier rejected no region of the sent items')
 
     return ('rejected_region', step)
