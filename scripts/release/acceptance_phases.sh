@@ -571,15 +571,15 @@ ph_promote() {
 }
 
 ph_infer() {
-    local name img n
+    local name img
     name="$(st_get promoted_name)"
     [[ -n "$name" ]] || fail "no promoted model (promote did not run in this session)"
     img="$(first_image)" || fail "no image"
-    for n in 1 2 3 4 5; do # first inference may cold-start the engine
+    _inferred() {
         api POST "/detect?model_name=${name}" -F "image=@${img}"
-        [[ "$HTTP_CODE" == 200 ]] && break
-        sleep "$POLL_S"
-    done
+        [[ "$HTTP_CODE" == 200 ]]
+    }
+    poll 60 _inferred || true # the first inference may cold-start the engine
     expect 200
     ev "POST /detect?model_name=${name} -> 200, detections=$(jqb '(.detections // []) | length')"
 }

@@ -3,8 +3,8 @@
 # The test round: every tier of scripts/test/tiers.toml run once on the merged tree, then one verdict.
 #
 #   scripts/test/round.sh [--out DIR] [--expect-head SHA] [--inputs FILE] [--only TIER,...] [--phase 0|1|2|3|4]
-#                         [--set NAME] [--scan always] [--snapshot-from DIR]
-#                         [--resume-green] [--keep NAME] [--final]
+#                         [--set NAME] [--scan always] [--true-fresh] [--snapshot-from DIR]
+#                         [--resume-green] [--no-reuse] [--keep NAME] [--final]
 #                         [--mac-host HOST] [--device-udid UDID --team ID] [--ui-stage prepare|apply]
 #                         [--preflight] [--dry-run] [--help]
 #
@@ -23,11 +23,21 @@
 #   --only TIERS      only these tiers (comma list), plus the builds and stacks they need
 #   --set NAME        only the tiers of a named set (the `[sets]` table of scripts/test/tiers.toml); not with --only
 #   --scan always     a final round: the image scan runs whatever its inputs did (exports ROUND_SCAN, read by
-#                     scripts/test/lib/round_build.sh); refused while scripts/test/known_red.tsv has a row
+#                     scripts/test/lib/round_build.sh) and every tier runs, as with --no-reuse; refused while
+#                     scripts/test/known_red.tsv has a row
+#   --true-fresh      the round before a publish: the installs of this version start from nothing. No model cache, no
+#                     converted models and no engines of an earlier round are used (exports ROUND_TRUE_FRESH, read by
+#                     scripts/test/lib/round_install.sh), and no tier result is reused. The frozen 0.7.0 install may
+#                     still come from its snapshot
 #   --snapshot-from DIR  where the round takes the snapshot of the earlier release from (exports ROUND_SNAPSHOT_FROM,
 #                     read by scripts/test/lib/round_install.sh)
 #   --resume-green    on an --out of the same head: a tier whose last status.tsv row is 0 and whose JUnit file exists is
 #                     not run again, and no stack or install is brought up for it alone
+#   --no-reuse        run every selected tier. Without it a tier whose recorded green result is of the same content (its
+#                     files, its command, its inputs outside the repository) is not run: its report is copied into the
+#                     --out and status.tsv says `reused` and the head it was proven on (lib/round_reuse.sh). Which files
+#                     a tier depends on: scripts/test/tier_inputs.toml; which tiers a change reaches:
+#                     `make tiers-affected DB_BASE=<ref>`. An install named by --keep is brought up, so its tiers run
 #   --keep NAME       leave the install NAME (inst-op-r3-inst or inst-op-r3-v070) and its images up after the round;
 #                     repeatable, and remembered in the --out until `--phase cleanup`
 #   --final           the last round on this host: the cleanup also stops the shared seed server when no other project
@@ -50,7 +60,7 @@
 # it are in scripts/test/tiers.toml, read through tiers.py. A tier is one function
 # `tier_<name>` in scripts/test/lib/round_*.sh. The groups (plan docs/design/v080_rust/20_test_integrity_plan.md,
 # section 5; the scheduler: 32_release_completion_plan.md section 5.4): 0 builds everything once (images, nextest
-# archives, the release binary, the video engine's ctest); 1 the CPU tracks (A cores 0-15, B 16-25, C 26-37, D 38-47,
+# archives, the release binary, the video engine's ctest); 1 the CPU tracks (A cores 0-15, B 16-25, D then C 26-47,
 # each pinned with taskset), GPU 0 and the two long tracks, db-scale and the Mac, which nothing waits for before the
 # verdict; 2 the stacks (each its own compose project op-r3-*, its own 147xx ports, its own owner key); 3 the three
 # install tracks (a fresh one on GPU 2, the 0.7.0 upgrade on OP_ROUND_UPGRADE_CARD, a fresh small one on GPU 1; ports
@@ -64,7 +74,8 @@
 # device tests.
 # OP_ROUND_UPGRADE_CARD=N (environment, 2 or 0, default 2) is the card of the 0.7.0 install and of the upgrade tiers.
 # On 2 it takes turns with the fresh install: the upgrade waits for the fresh install's tiers, stops it, and starts it
-# again where something still needs it (a pending UI stage, --keep). The 48 GB cell needs a 48 GB card.
+# again where something still needs it (a pending UI stage, --keep). On 0 the two run at the same time, which is the
+# faster round; two of these installs never fit one 48 GB card. The snapshot of the 0.7.0 install is per card number.
 # Environment set for every tier: OP_GATE_STRICT=1 (an unlisted skip fails), CARGO_TARGET_DIR (the round's own
 # folder: <cargo cache folder>/round3, the folder is ROUND_CARGO_ROOT or git config op.cargoScratch), OP_SECRETS_DIR (the main checkout's secrets). Every step has a timeout.
 # A red is never retried into green: it goes to the fix lane and the next round runs what it touched. A tier with a
@@ -103,6 +114,7 @@ TEAM_ID=""
 UI_STAGE=""
 DRY=0
 RESUME_GREEN=0
+REUSE=1
 KEEP=()
 FINAL=0
 FULL_ROUND='# full round' # the first line of the tier list of a round that ran every tier
@@ -130,7 +142,12 @@ while [[ $# -gt 0 ]]; do
             [[ ${2:-} == always ]] || {
                 echo "round.sh: --scan takes always" >&2; exit 2
             }
-            export ROUND_SCAN=always; shift 2
+            export ROUND_SCAN=always
+            REUSE=0; shift 2
+            ;;
+        --true-fresh)
+            export ROUND_TRUE_FRESH=1
+            REUSE=0; shift
             ;;
         --snapshot-from)
             ROUND_SNAPSHOT_FROM=$(cd "${2:?--snapshot-from needs a folder}" && pwd) || exit 2
@@ -138,6 +155,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --resume-green)
             RESUME_GREEN=1; shift
+            ;;
+        --no-reuse)
+            REUSE=0; shift
             ;;
         --keep)
             [[ ${2:-} =~ ^inst-op-r3-[a-z0-9-]+$ ]] || {
@@ -215,6 +235,8 @@ export OP_SECRETS_DIR
 
 # shellcheck source=lib/round_core.sh
 source "$LIB/round_core.sh"
+# shellcheck source=lib/round_reuse.sh
+source "$LIB/round_reuse.sh"
 # shellcheck source=lib/round_build.sh
 source "$LIB/round_build.sh"
 # shellcheck source=lib/round_host.sh
@@ -296,6 +318,7 @@ record_tiers() {
 if ((RESUME_GREEN == 1)) && [[ -f $OUT/head.txt && $(head -1 "$OUT/head.txt") == "$HEAD_SHA"* ]]; then
     mark_green
 fi
+[[ -n $PHASE && -n ${EXTRA_PHASES[$PHASE]:-} ]] || mark_reused
 
 # -- the scheduler ---------------------------------------------------------------------------------------------
 # A node is a build item or a track. It starts as soon as what it waits for (NODE_AFTER, round_core.sh) has ended; the
@@ -714,6 +737,7 @@ preflight || exit 3
 # a new round first removes the image tags the rounds before it left
 [[ -f $OUT/tiers.txt ]] || remove_round_images earlier
 record_tiers
+restore_reused
 if [[ ! -e $OUT/head.txt ]]; then
     {
         git -C "$ROOT" log -1 --format='%H %s'

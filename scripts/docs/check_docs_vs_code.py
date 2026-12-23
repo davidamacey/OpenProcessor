@@ -254,6 +254,12 @@ def _env_corpus() -> str:
     return '\n'.join(parts)
 
 
+def _words(text: str) -> frozenset[str]:
+    """Every maximal run of word characters: `name in _words(text)` is `\\bname\\b` found in `text`, without a
+    pass over the whole text for each name."""
+    return frozenset(re.findall(r'\w+', text))
+
+
 def check_env() -> list[str]:
     corpus = _env_corpus()
     errors: list[str] = []
@@ -452,6 +458,7 @@ def check_envfiles() -> list[str]:
         corpus += '\n'.join(
             p.read_text(encoding='utf-8', errors='replace') for p in live.rglob('*.py')
         )
+    known = _words(corpus)
     errors: list[str] = []
     for doc in _user_docs():
         doc_text = doc.read_text(encoding='utf-8', errors='replace')
@@ -463,7 +470,7 @@ def check_envfiles() -> list[str]:
                     not name.startswith('OP_')
                     and name not in _FOREIGN_ENV_NAMES
                     and not local
-                    and not re.search(rf'\b{name}\b', corpus)
+                    and name not in known
                 ):
                     errors.append(
                         f'{_rel(doc)}: {name}= is not read by any code'
@@ -519,7 +526,7 @@ def check_env_names() -> list[str]:
                 '',
             }
         )
-    corpus = '\n'.join(parts)
+    known = _words('\n'.join(parts).lower())
     errors: list[str] = []
     for doc in _user_docs():
         if 'releases' in doc.parts:  # historical notes name variables of their day
@@ -535,7 +542,7 @@ def check_env_names() -> list[str]:
             if name.startswith('OP_') or name in _FOREIGN_ENV_NAMES:
                 continue
             # Case-insensitive: pydantic settings read slow_request_threshold_ms as SLOW_REQUEST_THRESHOLD_MS.
-            if not re.search(rf'\b{name}\b', corpus, re.I):
+            if name.lower() not in known:
                 errors.append(
                     f'{_rel(doc)}: {name} is not read by any code'
                 )  # formatted message built next to its check

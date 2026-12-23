@@ -368,6 +368,30 @@ pf_gpus() {
     )
 }
 
+# The MiB the installer's GPU plan asks for on a card of the round (engine and VLM): a card cell on a card where other
+# programs hold the rest is refused by the installer, hours into the round.
+PF_ROOM_STANDARD=34304
+PF_ROOM_FULL=39424
+pf_card_room() {
+    local tier card need used total
+    # an install of this round that is up already is on its card
+    [[ -z $(compgen -G "$OUT/.up/op-r3-*") ]] || return 0
+    while read -r tier card need; do
+        tier_selected "$tier" || continue
+        IFS=', ' read -r used total < <(nvidia-smi -i "$card" --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2> /dev/null)
+        [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || continue
+        ((total - used >= need)) || {
+            pf_fail "GPU $card has $((total - used)) MiB free and $tier needs $need: other programs hold $used MiB (free the card, or leave the tier out)"
+            return 0
+        }
+    done << EOF
+install-trt 2 $PF_ROOM_FULL
+upgrade-card-48 $UPGRADE_CARD $PF_ROOM_FULL
+fresh-card-24 2 $PF_ROOM_STANDARD
+acceptance-upgrade $UPGRADE_CARD $PF_ROOM_STANDARD
+EOF
+}
+
 pf_mac() {
     pf_tier_selected_any ios-unit-ui ios-screens ios-device android-unit-core-device android-screens || return 0
     ssh -o BatchMode=yes -o ConnectTimeout=15 "$MAC_HOST" true > /dev/null 2>&1 || pf_fail "the Mac $MAC_HOST is not reachable over ssh"
@@ -422,6 +446,7 @@ preflight() {
     pf_scripts
     pf_nextest
     pf_gpus
+    pf_card_room
     pf_mac
     pf_release
     pf_veth_rule

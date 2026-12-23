@@ -81,6 +81,7 @@ VLM_SWITCH_FORCE=0
 VLM_LIVE_ID=""
 UPGRADE_VERSION=""
 LAYOUT=""
+LAYOUT_SUPERVISION=1
 UPGRADE_FROM=""
 PREPARE_ONLY=0
 OLD_INSTALL_ARGS=""
@@ -168,6 +169,8 @@ Options:
   --layout home|scale    the container layout the stack was installed with (passed to the installer phases);
                          enables the layout phase (container set; on home the s6 supervision, stop order and
                          restart/reload checks), which is then required
+  --no-layout-supervision  with --layout home: check the recorded layout and its container set only; for a second
+                         home install of the same images, when another run does the supervision checks
   --upgrade-from vX.Y.Z  the stack under test is an install of that older release: the upgrade_seed phase fills
                          it (a library of public photos, an ingest profile with a raw detector, a share link, a
                          phone, a paused job, searches to compare; the legacy models and .env lines come from
@@ -304,6 +307,9 @@ while (($#)); do
         --layout)
             LAYOUT="${2:?}"; shift 2
             ;;
+        --no-layout-supervision)
+            LAYOUT_SUPERVISION=0; shift
+            ;;
         --upgrade-from)
             UPGRADE_FROM="${2:?}"; shift 2
             ;;
@@ -337,6 +343,7 @@ while (($#)); do
 done
 
 case "$LAYOUT" in '' | home | scale) ;; *) die_usage "--layout must be home or scale" ;; esac
+((LAYOUT_SUPERVISION)) || [[ "$LAYOUT" == home ]] || die_usage "--no-layout-supervision needs --layout home"
 [[ -z "$UPGRADE_FROM" || "$UPGRADE_FROM" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die_usage "--upgrade-from must look like v0.7.0"
 ((PREPARE_ONLY == 0)) || [[ -n "$UPGRADE_FROM" ]] || die_usage "--prepare-only needs --upgrade-from"
 command -v curl > /dev/null || die_usage "curl is required"

@@ -136,18 +136,27 @@ if (isLive || process.env.E2E_APP_URL) {
   }
   const url = `http://localhost:${port}`;
   await waitForServer(url, preview);
+  // A worker (pytest, the Playwright driver, Chromium) keeps about one core busy, so a big host gets one per
+  // core of its affinity mask; a small CI runner keeps half, so that a page is not starved into its timeouts.
+  // `worksteal` spreads single tests: the slowest files take minutes and no fixture outlives a test but the
+  // browser and this server (https://pytest-xdist.readthedocs.io/en/stable/distribution.html).
+  const cores = availableParallelism();
   const workers =
     process.env.E2E_WORKERS ??
-    String(Math.min(6, Math.max(1, Math.floor(availableParallelism() / 2))));
+    String(cores < 8 ? Math.max(1, Math.floor(cores / 2)) : Math.min(24, cores));
   console.log(
     `[test:e2e] running pytest ${targets.join(' ')} with ${workers} workers against ${url} …`,
   );
   // Async (not spawnSync) so signal handlers can run while pytest is going.
-  pytest = spawnGroup(VENV_PYTEST, [...pytestArgs, '-n', workers, '--dist', 'loadfile'], {
-    stdio: 'inherit',
-    cwd: ROOT,
-    env: { ...process.env, E2E_APP_URL: url },
-  });
+  pytest = spawnGroup(
+    VENV_PYTEST,
+    [...pytestArgs, '-n', workers, '--dist', 'worksteal'],
+    {
+      stdio: 'inherit',
+      cwd: ROOT,
+      env: { ...process.env, E2E_APP_URL: url },
+    },
+  );
   const status = await new Promise((resolve) => {
     pytest.once('error', () => resolve(1));
     pytest.once('exit', (code, signal) => resolve(code ?? (signal ? 1 : 1)));

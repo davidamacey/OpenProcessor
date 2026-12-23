@@ -1,7 +1,7 @@
 """Tests for scripts/release/preflight.sh and scripts/release/post_release_verify.sh.
 
 Nothing real runs: each test builds a throwaway repo, copies the script under test into it and puts
-fake `gh`, `docker`, `curl`, `trivy`, pre-commit and Python shims in front of the real tools, so the
+fake `gh`, `docker`, `curl`, `trivy`, prek and Python shims in front of the real tools, so the
 control flow, the image list and the exit codes are checked without a network, a registry or Trivy.
 """
 
@@ -74,18 +74,18 @@ def pf_repo(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def pf_env(tmp_path: Path) -> dict[str, str]:
-    """Shims for pre-commit, Python and trivy; each records its argv in calls.log."""
+    """Shims for prek, Python and trivy; each records its argv in calls.log."""
     bin_dir = tmp_path / 'bin'
     bin_dir.mkdir()
     log = tmp_path / 'calls.log'
     body = f'echo "$(basename "$0") $*" >> {log}; [[ "${{FAIL_STEP:-}}" == "$(basename "$0")" ]] && exit 3; exit 0'
-    for name in ('pre-commit', 'python', 'trivy'):
+    for name in ('prek', 'python', 'trivy'):
         _shim(bin_dir / name, body)
     env = dict(os.environ)
     env.update(
         PATH=f'{bin_dir}:{env["PATH"]}',
         PY=str(bin_dir / 'python'),
-        PRE_COMMIT=str(bin_dir / 'pre-commit'),
+        PREK=str(bin_dir / 'prek'),
     )
     return env
 
@@ -143,7 +143,7 @@ def test_preflight_runs_every_step_and_passes(
         assert (out / f'{step}.log').exists()
     calls = (tmp_path / 'calls.log').read_text()
     assert 'python scripts/release/check_release_ancestry.py' in calls
-    assert 'pre-commit run --all-files --hook-stage pre-push' in calls
+    assert 'prek run --all-files --hook-stage pre-push' in calls
     assert '--skip-dirs node_modules --skip-dirs .venv' in calls
 
 

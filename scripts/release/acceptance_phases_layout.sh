@@ -283,6 +283,10 @@ ph_layout() {
         ev "scale: one container per queue; the s6 supervision rows (E1-c to E1-e) apply to home only"
         return 0
     fi
+    if ((! LAYOUT_SUPERVISION)); then
+        ev "the container set only (--no-layout-supervision): another run does the supervision rows"
+        return 0
+    fi
     layout_supervision
 }
 

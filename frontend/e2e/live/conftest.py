@@ -81,8 +81,13 @@ def apply_failure_evidence(option: Any) -> None:
             setattr(option, name, value)
 
 
+RUN_STAMP_VARIABLE = 'OP_LIVE_RUN_STAMP'
+
+
 def pytest_configure(config: pytest.Config) -> None:
     apply_failure_evidence(config.option)
+    # one stamp a run: pytest-xdist's workers inherit the environment, so their pictures land in one folder
+    os.environ.setdefault(RUN_STAMP_VARIABLE, dt.datetime.now(tz=dt.UTC).strftime('%Y%m%dT%H%M%S'))
 
 
 def steady_problems(url: str) -> list[str]:
@@ -268,8 +273,7 @@ def screenshot_run_dir() -> Path:
     the saved PNGs after each run — the sweep only proves a route mounted
     without erroring, never that it looks right.
     """
-    ts = dt.datetime.now(tz=dt.UTC).strftime('%Y%m%dT%H%M%S')
-    d = SCREENSHOT_ROOT / ts
+    d = SCREENSHOT_ROOT / os.environ[RUN_STAMP_VARIABLE]
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -502,13 +506,16 @@ def live_app_routes(live_url: str) -> dict[str, live_routes.LiveRoute]:
 
 
 @pytest.fixture(scope='session')
-def axe_report(screenshot_run_dir: Path) -> Any:
+def axe_report(screenshot_run_dir: Path, worker_id: str) -> Any:
     """The axe findings of every route the sweep visits, written once at the end of the session to
     `OP_LIVE_AXE_OUT` (else `axe.json` beside the sweep's pictures): the gate's evidence file, with
-    every finding of every level; only `serious` and `critical` fail a route."""
+    every finding of every level; only `serious` and `critical` fail a route. Each pytest-xdist worker
+    writes the routes it opened to a file of its own (`axe-gw0.json`)."""
     rows: list[dict[str, Any]] = []
     yield rows
     out = Path(os.environ.get('OP_LIVE_AXE_OUT') or screenshot_run_dir / 'axe.json')
+    if worker_id != 'master':
+        out = out.with_stem(f'{out.stem}-{worker_id}')
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({'results': rows}, indent=2))
 

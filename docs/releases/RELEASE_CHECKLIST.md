@@ -158,7 +158,11 @@ of any command (`--dry-run`) prints its steps and runs nothing.
 
 The 0.7.0 upgrade install of a round runs on card `OP_ROUND_UPGRADE_CARD` (2 by default, or 0). On card 2 it takes
 turns with the fresh install: the round stops the fresh one for the upgrade and starts it again where it is still
-wanted. The owner's stack takes card `OWNER_GPU` (2 by default).
+wanted. The owner's stack takes card `OWNER_GPU` (2 by default). With a second free 48 GB card, set it to 0 and the
+upgrade runs beside the fresh install's tiers.
+
+A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
+with `--true-fresh`, so its installs of this version start from nothing.
 
 ## CI parity: every gate, run locally before the release PR
 
@@ -176,7 +180,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 | `ci.yml` `families` | `$PY tests/_ultralytics_weights.py fetch`, then `$PY -m pytest tests/ -q -m families --no-cov` (network) |
 | `ci.yml` `native` | in `engine/`: `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --locked`; `cargo test --workspace --locked`; `cargo deny check licenses bans sources`; `cargo shear --deny-warnings --locked`; `cargo deny check advisories` (network); `cargo build --workspace --release --locked`; then `$PY -m pytest tests/ -q --no-cov -m native` (path-wide). `scripts/dev/native_cargo.sh` is the wrapper the hooks use; take a per-lane `CARGO_TARGET_DIR`. |
 | `ci.yml` `rust-s3` | a Silo S3 server from the image of `docker/test/compose.s3.yml` with a bucket, `AWS_*`, `OP_TEST_S3_ENDPOINT` and `OP_TEST_S3_BUCKET` set, then in `engine/`: `cargo nextest run -p op_storage --features op_storage/s3-tests --profile s3-tests --locked` |
-| `ci.yml` `pre-commit` | `.venv/bin/pre-commit run --all-files` with `SKIP=cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear` (the cargo hooks are the `native` job), then `.venv/bin/pre-commit run --all-files --hook-stage pre-push`; needs `go`, `golangci-lint`, `hadolint`, `actionlint`, `shellcheck`, `shfmt` and Docker |
+| `ci.yml` `pre-commit` | `.venv/bin/prek run --all-files` with `SKIP=cargo-fmt,cargo-clippy,cargo-doc,cargo-test,cargo-deny,cargo-deny-advisories,cargo-shear` (the cargo hooks are the `native` job), then `.venv/bin/prek run --all-files --hook-stage pre-push`; needs `go`, `golangci-lint`, `hadolint`, `actionlint`, `shellcheck`, `shfmt` and Docker |
 | `ci.yml` `changelog` | `CHANGELOG.md` must be in the diff when `src/ scripts/ docker/ export/ models/` change |
 | `frontend.yml` `check` | in `frontend/`: `npm ci && npm run check && npm run lint && npx knip && npm test`, then `npm run build 2>&1 \| tee build.log; ! grep -qi deprecated build.log` (ruff, in pre-commit, already parses every `frontend/e2e/**/*.py`) |
 | `frontend.yml` e2e | in `frontend/`: `python3 -m venv e2e/.venv && e2e/.venv/bin/pip install -r e2e/requirements.txt && e2e/.venv/bin/playwright install --with-deps chromium && xvfb-run -a npm run test:e2e` (the map needs WebGL2) |

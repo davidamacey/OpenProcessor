@@ -52,6 +52,7 @@ def make_sandbox(root: Path) -> Path:
     )
     # what round.sh reads besides scripts/test: the version, the pytest -m expression, the image table
     (root / 'VERSION').write_text('9.9.9\n')
+    (root / '.gitignore').write_text('__pycache__/\n.claude/cache/\n')
     shutil.copy(REPO / 'pyproject.toml', root / 'pyproject.toml')
     # the product flag a `feature:` need reads (scripts/test/tiers.py FEATURES): its source file, parsed never imported
     (root / 'src' / 'domain').mkdir(parents=True)
@@ -492,8 +493,8 @@ def test_a_planted_repeated_command_is_refused(sandbox: Path) -> None:
     lib = sandbox / 'scripts' / 'test' / 'lib' / 'round_host.sh'
     lib.write_text(
         lib.read_text().replace(
-            'tier_py_native() { _pytest 3600; }',
-            'tier_py_native() { _pytest 3600; _pytest 3600; }',
+            'tier_py_families() { _pytest 3600; }',
+            'tier_py_families() { _pytest 3600; _pytest 3600; }',
         )
     )
     done = run_round(sandbox, '--dry-run')

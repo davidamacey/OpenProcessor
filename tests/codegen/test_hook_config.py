@@ -101,10 +101,8 @@ def test_ci_runs_both_stages_on_all_files() -> None:
 
 def test_the_round_runs_every_stage_on_all_files() -> None:
     body = ROUND_HOST.split('tier_precommit()', 1)[1].split('\n}\n', 1)[0]
-    assert re.search(r'pre-commit"? run --all-files(?!\s+--hook-stage)', body), (
-        'round: no stage-one run'
-    )
-    assert re.search(r'pre-commit"? run --all-files --hook-stage pre-push', body), (
+    assert re.search(r'prek"? run --all-files(?!\s+--hook-stage)', body), 'round: no stage-one run'
+    assert re.search(r'prek"? run --all-files --hook-stage pre-push', body), (
         'round: no pre-push run'
     )
 
@@ -286,7 +284,7 @@ def test_lane_check_runs_both_stages_over_the_lane_range() -> None:
     """`--print` lists the two commands it would run: the same range, once per stage."""
     result = _lane_check('--base', 'HEAD', '--print')
     assert result.returncode == 0, result.stderr
-    runs = [line for line in result.stdout.splitlines() if 'pre-commit run' in line]
+    runs = [line for line in result.stdout.splitlines() if 'prek run' in line]
     assert len(runs) == 2, result.stdout
     assert all('--from-ref' in line and '--to-ref HEAD' in line for line in runs)
     assert sum('--hook-stage pre-push' in line for line in runs) == 1

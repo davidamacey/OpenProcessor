@@ -67,8 +67,9 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    pre-push) from `default_install_hook_types`, so a `git merge --no-ff` runs the commit-stage hooks too. Run it once in
    each clone (worktrees share the hooks of their repository); a clone that already has pre-commit's hooks replaces them
    with `.venv/bin/prek install --force`. [prek](https://prek.j178.dev) reads `.pre-commit-config.yaml` and runs the
-   hooks of one `priority` side by side; upstream `pre-commit` (CI, the round, `lane_check.sh`) reads the same file,
-   runs them one by one and warns about the `priority` key. The frontend hooks need step 3; the Rust hooks need step 4.
+   hooks of one `priority` side by side; upstream `pre-commit` (CI) reads the same file, runs them one by
+   one and warns about the `priority` key. A new worktree's first mypy run starts from a copy of another worktree's
+   cache (`scripts/dev/run_mypy.py`), so it takes seconds, not minutes. The frontend hooks need step 3; the Rust hooks need step 4.
    How code is written here, and which checks run when: [docs/development/code_standards.md](docs/development/code_standards.md).
 
 6. **Check the checkout.** Run the offline suite ("Running the offline test suite" below), then the native tier:
@@ -295,6 +296,11 @@ field the ones that ran any importer of the file, a test helper or a script the 
 shared fixture, a dependency pin or a file it cannot place selects the whole tier. `--json` says which changed file
 chose each test. It narrows the lane's run only; the merged tree always runs the whole tier.
 
+**The fast loop:** `make test-changed` (`DB_BASE=<ref>`) first prints which tiers of the release round the committed
+change can affect, then runs the gate's tracks narrowed to it: the offline test files that import or name a changed file
+plus the guards that walk the tree (`scripts/test/affected_offline_tests.py`), the affected db test files, Rust or the
+frontend only when touched, and the hooks of the changed files. It is never recorded as a green gate.
+
 **The merged tree:** `make gate` (`scripts/test/gate.sh`, `GATE_ARGS="--cores 24"` on a shared host) runs the offline
 suite, the db tier, the Rust checks (engine changes only), the frontend checks (frontend or contract changes only), the
 contracts and docs checks and every other hook at the same time, then prints one table and exits non-zero on any red.
@@ -310,6 +316,13 @@ failed, or skipped a test that the skip list (`scripts/dev/gate_skips.txt`) does
 expression of a pytest tier from `scripts/test/tiers.py` (`python3 scripts/test/tiers.py marker py-offline`), so
 `make test`, `make test-db` and the CI jobs cannot drift from the tier list. `OP_GATE_STRICT=1` (set by the round
 and by the CI test jobs) turns a skip that no list line covers into a failure.
+
+A round runs only what changed: a tier whose last green result is of the same content (the files it reads, its command,
+its inputs outside the repository) is reused, and `status.tsv` says `reused` and the head it was proven on.
+`scripts/test/tier_inputs.toml` says which files each tier does **not** read; everything else is an input. A new folder
+must be put in an area there: until then every tier runs and `tests/scripts/test_tier_inputs.py` fails.
+`make tiers-affected DB_BASE=<ref>` prints the tiers a change reaches and why, without running them. `--no-reuse` runs
+everything, and the final round (`--scan always`) does so by itself.
 
 CI also runs on pushes to the `int/**` integration branches, not only on pull requests and `main`.
 
@@ -342,9 +355,9 @@ worktree on its own branch, and no two writers share a worktree. Never use `git 
 the stash is shared by every worktree of a repository, so one lane can pop another's work.
 Commit work in progress to your own branch instead and amend or rework it before the merge.
 Before it hands back, a lane runs `scripts/dev/lane_check.sh [--base <ref>]` (default base `int/v080`): both hook
-stages over every file the lane changed since its base ([`pre-commit run --from-ref/--to-ref`](https://pre-commit.com/#pre-commit-run)),
+stages over every file the lane changed since its base ([`prek run --from-ref/--to-ref`](https://prek.j178.dev/reference/cli/)),
 non-zero on any red, one summary line. After each merge batch, and before any test round, the integration branch runs
-`.venv/bin/pre-commit run --all-files` and `.venv/bin/pre-commit run --all-files --hook-stage pre-push`; a red one
+`.venv/bin/prek run --all-files` and `.venv/bin/prek run --all-files --hook-stage pre-push`; a red one
 blocks the next wave. If a merge is refused by the `pre-merge-commit` hook, fix the files, `git add` them and
 `git commit` to finish the merge (or `git merge --abort`).
 A worktree installs nothing of its own: it links `.venv`, `frontend/node_modules` and
@@ -432,7 +445,7 @@ Open Images); no real hostnames, secrets or private product names
 
 Every language in the tree has a formatter, a linter and, where a tool exists, an unused-code check. Each
 runs as a pre-commit hook scoped to the files of that language, with its version pinned in
-`.pre-commit-config.yaml`, and `.venv/bin/pre-commit run --all-files` runs them all. A finding is fixed, not
+`.pre-commit-config.yaml`, and `.venv/bin/prek run --all-files` runs them all. A finding is fixed, not
 recorded: a suppression carries a written reason at the site (`#[expect(.., reason = "..")]`,
 `# noqa: CODE  # why`, `// periphery:ignore - why`), and a rule switched off for the whole tree says why next
 to its setting. The developer page [Code quality gates](docs-site/docs/developer-guide/code-quality.md) explains
@@ -464,7 +477,7 @@ wrapper script are not reformatted.
 
 ## Guards and baselines
 
-`.venv/bin/pre-commit run --all-files` runs the guards below, and `--hook-stage pre-push` the push-stage ones (the
+`.venv/bin/prek run --all-files` runs the guards below, and `--hook-stage pre-push` the push-stage ones (the
 guard tests, svelte-check, the history secret scan); both are the standard on the whole repo, see
 [docs/development/code_standards.md](docs/development/code_standards.md) section 4. Each guard is a script in
 `scripts/codegen/` with unit tests in `tests/codegen/`. The ratchets keep a baseline of

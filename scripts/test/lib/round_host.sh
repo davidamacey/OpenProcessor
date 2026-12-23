@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # the globals are read by round.sh and the other libraries
 # Phase 1 of scripts/test/round.sh, the CPU tracks (plan 20 section 5.2): A offline Python, B database,
-# C hooks, Rust host and the other host Python tiers, D frontend. Each tier_<name> function runs the tier's
+# C Rust host and the other host Python tiers, D frontend and hooks. Each tier_<name> function runs the tier's
 # steps; what a tier selects (marker expression, paths) is read from scripts/test/tiers.toml, never written
 # twice. pytest: `-m` after the ini addopts wins (https://docs.pytest.org/en/stable/reference/reference.html,
 # addopts); OP_GATE_STRICT=1 is exported by round.sh.
@@ -29,12 +29,12 @@ _seed_server_env() {
     printf '%s' "make -o postgres-image test-seed-server && export OP_TEST_SEED_SERVER_URL=\"\$(PYTHONPATH=tests $PY -m fixtures.seed_server url)\""
 }
 
-# The hooks the selected tiers do the work of; pre-commit skips them (SKIP, https://pre-commit.com/#temporarily-disabling-hooks).
+# The hooks the selected tiers (a green one of an earlier run too) do the work of; pre-commit skips them (SKIP, https://pre-commit.com/#temporarily-disabling-hooks).
 covered_hooks() {
     local tier
     {
         while IFS= read -r tier; do
-            tier_selected "$tier" && [[ -n $(tier_track "$tier") ]] && tier_get "$tier" covers_hooks
+            { tier_selected "$tier" || [[ -n ${GREEN[$tier]:-} ]]; } && [[ -n $(tier_track "$tier") ]] && tier_get "$tier" covers_hooks
         done < <(tier_names)
     } | sort -u | paste -sd, -
 }
@@ -106,15 +106,24 @@ tier_rust_host_data() {
     junit_nextest host-data
 }
 
+# prek (CONTRIBUTING.md, "Hooks") runs the hooks of one priority side by side on the track's cores; upstream pre-commit
+# ran the same hooks one after another. -v writes each hook's duration into the log.
 tier_precommit() {
     local skip
     skip=$(covered_hooks)
-    step all-files 7200 env "SKIP=$skip" "$(dirname "$PY")/pre-commit" run --all-files
-    step pre-push 7200 env "SKIP=$skip" "$(dirname "$PY")/pre-commit" run --all-files --hook-stage pre-push
+    step all-files 7200 env "SKIP=$skip" "$(dirname "$PY")/prek" run --all-files -v --no-progress
+    step pre-push 7200 env "SKIP=$skip" "$(dirname "$PY")/prek" run --all-files --hook-stage pre-push -v --no-progress
     junit_steps
 }
 
-tier_py_native() { _pytest 3600; }
+# The engine is built before the tests: built by their session fixture it had the first test's time limit, and a
+# cold build of a loaded host took longer. The fixture's own build is then a no-op.
+tier_py_native() {
+    CUR_DIR="$ROOT/engine"
+    step build-engine 3600 env CARGO_BUILD_JOBS=12 cargo build --release --locked -p frame_engine
+    CUR_DIR="$ROOT"
+    _pytest 3600
+}
 tier_py_families() { _pytest 3600; }
 # Video set V is the folder the Rust device tests call OP_VIDEO_SET_V and the set's own script VIDEO_SET_V_ROOT; the caption
 # test reads the second name, the inputs file holds the first.
@@ -136,7 +145,7 @@ tier_release_checks() {
 
 tier_fe_unit() {
     CUR_DIR="$ROOT/frontend"
-    step vitest 3600 npx vitest run --maxWorkers=6 --reporter=junit --outputFile="$OUT/$(tier_get fe-unit junit)"
+    step vitest 3600 npx vitest run --maxWorkers=75% --reporter=junit --outputFile="$OUT/$(tier_get fe-unit junit)"
 }
 
 # The stubbed browser suite (plus whatever targets scripts/run-e2e.mjs names by default); it builds the app once
@@ -166,7 +175,6 @@ track_cpu_b() {
     tier_run py-db-events
 }
 track_cpu_c() {
-    tier_run precommit
     tier_run rust-host
     tier_run rust-host-data
     tier_run py-native
@@ -177,4 +185,5 @@ track_cpu_c() {
 track_cpu_d() {
     tier_run fe-unit
     tier_run fe-e2e
+    tier_run precommit
 }

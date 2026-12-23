@@ -21,6 +21,8 @@ test:
 \t@echo "offline $(TEST_WORKERS)" >>"$$CALLS"; echo "FAILED tests/test_x.py::test_y"; [ "$$RED" != offline ]
 test-db:
 \t@echo "db $(DB_WORKERS)" >>"$$CALLS"; [ "$$RED" != db ]
+test-db-affected:
+\t@echo "db-affected $(DB_WORKERS) $(DB_BASE)" >>"$$CALLS"
 contracts-check:
 \t@echo contracts >>"$$CALLS"; [ "$$RED" != contracts ]
 """
@@ -143,6 +145,30 @@ def test_uncommitted_changes_and_unknown_tracks_are_refused(sandbox: Sandbox) ->
     assert refused.returncode == 2
     assert 'commit first' in refused.stderr
     assert sandbox.called() == ''
+
+
+def test_the_fast_loop_narrows_the_tests_and_the_hooks_and_is_no_green_gate(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.change('engine/a.txt')
+    done = sandbox.gate('--changed', '--base', sandbox.base, '--cores', '20')
+    assert done.returncode == 0, done.stdout + done.stderr
+    called = sandbox.called()
+    assert f'affected_offline_tests.py --base {sandbox.base}' in called
+    assert re.search(rf'^db-affected 6 {sandbox.base}$', called, re.M)
+    assert re.search(
+        rf'^prek \S*/gate-hooks-\d+ run --from-ref {sandbox.base} --to-ref', called, re.M
+    )
+    assert not re.search(r'^(offline|db) ', called, re.M)
+    assert not list((sandbox.root / '.claude/cache/gate').glob('*.green'))
+
+
+def test_the_fast_loop_runs_every_hook_when_a_file_was_deleted(sandbox: Sandbox) -> None:
+    sandbox.git('rm', '-q', 'engine/a.txt')
+    sandbox.commit('delete')
+    done = sandbox.gate('--changed', '--base', sandbox.base, '--only', 'precommit')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert re.search(r'^prek \S*/gate-hooks-\d+ run --all-files', sandbox.called(), re.M)
 
 
 def test_the_hooks_it_moves_to_other_tracks_exist() -> None:

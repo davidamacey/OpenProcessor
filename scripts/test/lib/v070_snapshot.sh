@@ -70,6 +70,19 @@ _v070_relocate() {
     done
 }
 
+# _v070_stop INSTALL_DIR PROJECT: the whole install is down, by its own CLI (it keeps the volumes). `docker compose -p` from
+# another folder would read that folder's compose file, and a service it does not name (0.7.0's model server, a worker
+# of a profile) would go on writing while the volumes are copied.
+_v070_stop() {
+    local left
+    env -u OP_SECRETS_DIR "$1/openprocessor" stop || return 1
+    left=$(docker ps -q --filter "label=com.docker.compose.project=$2") || return 1
+    [[ -z $left ]] || {
+        echo "v070_snapshot: containers of $2 are still running after the stop, so nothing is saved: ${left//$'\n'/ }" >&2
+        return 1
+    }
+}
+
 # v070_save STORE KEY INSTALL_DIR KEYS_DIR PROJECT IMAGE URL: the snapshot of the running install, replacing any
 # other. The stack is stopped for it and started again, also when a copy failed.
 v070_save() {
@@ -83,7 +96,11 @@ v070_save() {
     rm -rf -- "$new"
     (umask 077 && mkdir -p "$new/volumes" "$new/keys") || return 1
     mapfile -t volumes < <(docker volume ls -q --filter "label=com.docker.compose.project=$project")
-    docker compose -p "$project" stop || return 1
+    _v070_stop "$install" "$project" || {
+        rm -rf -- "$new"
+        v070_start "$install" "$url"
+        return 1
+    }
     docker run --rm --network none --user 0 -v "$install:/src:ro" -v "$new:/dst" --entrypoint tar "$image" \
         --numeric-owner -C /src -cpf /dst/install.tar . || rc=1
     for volume in "${volumes[@]}"; do
