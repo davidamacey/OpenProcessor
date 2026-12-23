@@ -23,6 +23,7 @@ from server import RefusedError, Server
 
 APP = 'io.github.davidamacey.cropwright'
 ACT_S = 1800
+MEDIA_ACTS = ('testLoseTheServerWhileSending', 'testShowTheAppOnePhotoAndOneVideo', 'testPlay')
 # The library of the phone that shows the app only a few of its photos; only this gate has one.
 LIMITED = f'phone-d-{RUN}'
 
@@ -79,7 +80,8 @@ class IosGate(PhoneGate):
         return json.loads(report.read_text()) if report.exists() else {}
 
     def walk(self, test, **facts):
-        return self.act(f'CropwrightGateWalk/PhoneGateSteps/{test}', **facts)
+        suite = 'PhoneGateMediaSteps' if test in MEDIA_ACTS else 'PhoneGateSteps'
+        return self.act(f'CropwrightGateWalk/{suite}/{test}', **facts)
 
     def add(self, folder):
         """Every photo and video of a folder into the Photos library; a still with a same-named .mov is a Live Photo."""
