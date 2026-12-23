@@ -6,6 +6,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
+use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{NoSink, PinnedPool, WeightStore};
 use gpu_sched::{BatchItem, Class};
 
@@ -40,7 +41,7 @@ fn an_arena_on_the_card_is_not_counted_a_second_time_by_the_rest_of_its_load() {
             card.set_free(CARD - ARENA);
             ctx.weights.workspace_allocated(ctx.id);
             ctx.weights
-                .load_f32(ctx.id, "w", &[0.0; 1024])
+                .load_host(ctx.id, "w", &HostTensor::f32(&[0.0; 1024]))
                 .map_err(LoadError::Weights)?;
             let forward = EmbedForward::new(rows_of_run(4).0, "image_embeddings");
             Ok(Box::new(forward) as Box<dyn Forward>)

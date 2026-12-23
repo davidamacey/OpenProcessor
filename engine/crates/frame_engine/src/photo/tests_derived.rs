@@ -4,7 +4,11 @@
 use std::path::{Path, PathBuf};
 
 use object_store::memory::InMemory;
-use object_store::{ObjectStore, ObjectStoreExt};
+use object_store::path::Path as StorePath;
+use object_store::{
+    CopyOptions, GetOptions, GetResult, ListResult, MultipartUpload, ObjectMeta, ObjectStore,
+    ObjectStoreExt, PutMultipartOptions, PutOptions, PutPayload, PutResult,
+};
 use op_config::Env;
 use op_storage::durable::{Backend, Durable, STORAGE_URL_KEY};
 
@@ -539,4 +543,129 @@ async fn a_request_without_derived_makes_and_answers_no_placeholder() {
         1,
         "the one job of the plan"
     );
+}
+
+/// A store whose writes each wait until as many as the barrier counts are under way at once; one
+/// that waits in vain fails.
+#[derive(Debug)]
+struct Together {
+    inner: InMemory,
+    barrier: tokio::sync::Barrier,
+}
+
+impl std::fmt::Display for Together {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Together")
+    }
+}
+
+type BoxStream<T> = std::pin::Pin<Box<dyn tokio_stream::Stream<Item = T> + Send>>;
+type Boxed<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = object_store::Result<T>> + Send + 'a>>;
+
+impl ObjectStore for Together {
+    fn put_opts<'a, 'b, 'c>(
+        &'a self,
+        location: &'b StorePath,
+        payload: PutPayload,
+        opts: PutOptions,
+    ) -> Boxed<'c, PutResult>
+    where
+        'a: 'c,
+        'b: 'c,
+        Self: 'c,
+    {
+        Box::pin(async move {
+            let wait = std::time::Duration::from_secs(5);
+            tokio::time::timeout(wait, self.barrier.wait())
+                .await
+                .map_err(|e| object_store::Error::Generic {
+                    store: "together",
+                    source: Box::new(e),
+                })?;
+            self.inner.put_opts(location, payload, opts).await
+        })
+    }
+
+    fn put_multipart_opts<'a, 'b, 'c>(
+        &'a self,
+        location: &'b StorePath,
+        opts: PutMultipartOptions,
+    ) -> Boxed<'c, Box<dyn MultipartUpload>>
+    where
+        'a: 'c,
+        'b: 'c,
+        Self: 'c,
+    {
+        self.inner.put_multipart_opts(location, opts)
+    }
+
+    fn get_opts<'a, 'b, 'c>(
+        &'a self,
+        location: &'b StorePath,
+        options: GetOptions,
+    ) -> Boxed<'c, GetResult>
+    where
+        'a: 'c,
+        'b: 'c,
+        Self: 'c,
+    {
+        self.inner.get_opts(location, options)
+    }
+
+    fn delete_stream(
+        &self,
+        locations: BoxStream<object_store::Result<StorePath>>,
+    ) -> BoxStream<object_store::Result<StorePath>> {
+        self.inner.delete_stream(locations)
+    }
+
+    fn list(&self, prefix: Option<&StorePath>) -> BoxStream<object_store::Result<ObjectMeta>> {
+        self.inner.list(prefix)
+    }
+
+    fn list_with_delimiter<'a, 'b, 'c>(
+        &'a self,
+        prefix: Option<&'b StorePath>,
+    ) -> Boxed<'c, ListResult>
+    where
+        'a: 'c,
+        'b: 'c,
+        Self: 'c,
+    {
+        self.inner.list_with_delimiter(prefix)
+    }
+
+    fn copy_opts<'a, 'b, 'c, 'd>(
+        &'a self,
+        from: &'b StorePath,
+        to: &'c StorePath,
+        options: CopyOptions,
+    ) -> Boxed<'d, ()>
+    where
+        'a: 'd,
+        'b: 'd,
+        'c: 'd,
+        Self: 'd,
+    {
+        self.inner.copy_opts(from, to, options)
+    }
+}
+
+/// A photo with 40 objects took 11 s when each synced crop waited for the one before it.
+#[tokio::test]
+async fn the_crops_of_one_photo_are_written_at_the_same_time_and_named_in_detection_order() {
+    let store = Arc::new(Together {
+        inner: InMemory::new(),
+        barrier: tokio::sync::Barrier::new(ROWS.len()),
+    });
+    let durable = bucket_over(store as Arc<dyn ObjectStore>);
+    let derived = derived_json(7, r#""crops": true, "cuts": [], "renditions": []"#);
+    let answer = bed_over_durable(durable)
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("answer");
+    assert_eq!(answer.status, "ok");
+    assert_eq!(names_of(&answer), detected_names());
 }

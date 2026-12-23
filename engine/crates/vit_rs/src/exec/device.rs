@@ -31,7 +31,8 @@ pub use gpu_nn::net::cuda::Outcome;
 use gpu_nn::net::cuda::{Bound, CudaRunError, DeviceArena, DeviceInput, LoadCounts, Runner};
 pub use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::host::Arena;
-use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore};
+use gpu_runtime::weights::HostTensor;
+use gpu_runtime::{CudaDevice, ModelId, ResidentTensor, WeightError, WeightStore, parallel};
 
 use crate::SpecError;
 use crate::arch::{PeSpec, Stop, WeightSource, expected_tensors, lower};
@@ -130,10 +131,13 @@ impl EagerSet {
     ) -> Result<Self, DeviceError> {
         let mut lowered = Vec::with_capacity(items.len());
         for item in items {
-            let mut resident = Vec::with_capacity(item.weights.len());
-            for (name, values) in &item.weights {
-                resident.push(store.load_f32(owner, name, values)?);
-            }
+            let tensors = parallel::map(item.weights, |(name, values)| {
+                (name, HostTensor::f32(&values))
+            });
+            let resident = tensors
+                .iter()
+                .map(|(name, tensor)| store.load_host(owner, name, tensor))
+                .collect::<Result<Vec<_>, _>>()?;
             lowered.push((item.key, item.program, resident));
         }
         let mut plans: Vec<Vec<Arena>> = Vec::with_capacity(lowered.len());

@@ -6,15 +6,18 @@
 //! job and encoded on the finish pool).
 //!
 //! The files are made by the jobs the flow already has (the crop and rendition jobs) or, for a
-//! variant cut, by [`Device::cut_jpeg`]; each is written when its job is collected, one after the
-//! other inside the photo's own work, so the writes in flight never pass the engine's workers.
-//! A failed write fails the photo with `derived_failed` and the others go on.
+//! variant cut, by [`Device::cut_jpeg`]; the files of one kind are written together once their jobs
+//! are collected, at most [`WRITES_PER_PHOTO`] at a time: each write waits for the disk to have it
+//! (a sync of the file and of its folder), so one after the other a photo with 40 objects held its
+//! place in the engine for 11 s on a RAID of hard disks.
+//! A failed write fails the photo with `derived_failed` and the other photos go on.
 
 use std::sync::Arc;
 
 use bytes::Bytes;
 use gpu_frame::{Chroma, JobHandle};
 use op_storage::keys::DerivedKind;
+use tokio::task::JoinSet;
 
 use super::clock::{CROP_COPY, CROP_JPEG, DERIVATIVE_RENDER};
 use super::cut::{self, Cut};
@@ -33,13 +36,17 @@ use crate::wire::plan::RenditionSpec;
 /// The output that names the files a photo wrote.
 pub const DERIVED_NAMES: &str = "derived_names";
 
+/// Files of one photo being written at a time. Syncs that wait together share a journal commit: 214
+/// small files of 16 photos took 13 to 24 s one at a time per photo and 1 to 2 s with 16.
+const WRITES_PER_PHOTO: usize = 16;
+
 /// The variant cuts in flight, each with the file name it is written under.
 pub(super) type CutsInFlight = Vec<(String, JobHandle<Result<CropJpeg, GpuFault>>)>;
 
 /// One photo's derived files while its flow runs.
 pub(super) struct DerivedWork {
     store: Arc<DerivedStore>,
-    request: DerivedRequest,
+    request: Arc<DerivedRequest>,
     /// The normalised boxes the plain crops are named by, in the order of the crop jobs.
     plain: Vec<[f64; 4]>,
     /// The names written so far, by group, in the order the answer lists them.
@@ -54,7 +61,7 @@ impl DerivedWork {
     fn new(store: Arc<DerivedStore>, request: DerivedRequest) -> Self {
         Self {
             store,
-            request,
+            request: Arc::new(request),
             plain: Vec::new(),
             crops: Vec::new(),
             cuts: Vec::new(),
@@ -68,15 +75,33 @@ impl DerivedWork {
         self.request.jpeg.chroma()
     }
 
-    /// Write one file; a store failure is the photo's `derived_failed`.
-    async fn write(&self, kind: DerivedKind, name: &str, bytes: Bytes) -> Result<(), Stop> {
-        match self.store.write(&self.request, kind, name, bytes).await {
-            Ok(()) => Ok(()),
-            Err(e @ WriteError::Store(_)) => {
-                tracing::warn!("{e}");
-                Err(Stop::Status("derived_failed"))
+    /// Write `files`, at most [`WRITES_PER_PHOTO`] at a time, and answer their names in the order
+    /// given; a store failure is the photo's `derived_failed`, and ends the writes under way.
+    async fn write(
+        &self,
+        kind: DerivedKind,
+        files: Vec<(String, Bytes)>,
+    ) -> Result<Vec<String>, Stop> {
+        let names = files.iter().map(|(name, _)| name.clone()).collect();
+        let mut waiting = files.into_iter();
+        let mut writes = JoinSet::new();
+        loop {
+            while writes.len() < WRITES_PER_PHOTO
+                && let Some((name, bytes)) = waiting.next()
+            {
+                let (store, request) = (Arc::clone(&self.store), Arc::clone(&self.request));
+                writes.spawn(async move { store.write(&request, kind, &name, bytes).await });
             }
-            Err(e @ WriteError::Key(_)) => Err(engine(e)),
+            match writes.join_next().await {
+                None => return Ok(names),
+                Some(Ok(Ok(()))) => {}
+                Some(Ok(Err(e @ WriteError::Store(_)))) => {
+                    tracing::warn!("{e}");
+                    return Err(Stop::Status("derived_failed"));
+                }
+                Some(Ok(Err(e @ WriteError::Key(_)))) => return Err(engine(e)),
+                Some(Err(e)) => return Err(engine(e)),
+            }
         }
     }
 
@@ -159,6 +184,7 @@ impl<D: Device> Work<'_, D> {
     /// Finish: write each cut under its variant name.
     pub(super) async fn finish_cuts(&mut self, jobs: CutsInFlight) -> Result<(), Stop> {
         let (mut copy, mut encode) = (0.0, 0.0);
+        let mut files = Vec::with_capacity(jobs.len());
         for (name, job) in jobs {
             let cut = job
                 .wait()
@@ -166,14 +192,13 @@ impl<D: Device> Work<'_, D> {
                 .map_err(|e| Stop::Fail(job_failed(CROP_JPEG, &e)))??;
             copy += cut.copy_seconds;
             encode += cut.encode_seconds;
-            let Some(d) = self.derived.as_mut() else {
-                continue;
-            };
-            d.write(DerivedKind::Crops, &name, cut.data).await?;
-            d.cuts.push(name);
+            files.push((name, cut.data));
         }
         self.clock.add(CROP_COPY, copy);
         self.clock.add(CROP_JPEG, encode);
+        if let Some(d) = self.derived.as_mut() {
+            d.cuts = d.write(DerivedKind::Crops, files).await?;
+        }
         Ok(())
     }
 
@@ -189,11 +214,9 @@ impl<D: Device> Work<'_, D> {
                 d.plain.len()
             )));
         }
-        for (bbox, bytes) in d.plain.iter().zip(data) {
-            let name = crop_name(*bbox, 0.0, 0, 0);
-            d.write(DerivedKind::Crops, &name, bytes).await?;
-            d.crops.push(name);
-        }
+        let names = d.plain.iter().map(|bbox| crop_name(*bbox, 0.0, 0, 0));
+        let files = names.zip(data).collect();
+        d.crops = d.write(DerivedKind::Crops, files).await?;
         Ok(())
     }
 
@@ -226,11 +249,9 @@ impl<D: Device> Work<'_, D> {
                 d.request.renditions.len()
             )));
         }
-        for (rendition, bytes) in d.request.renditions.iter().zip(jpegs) {
-            let name = rendition_file_name(rendition);
-            d.write(DerivedKind::Thumbs, &name, bytes).await?;
-            d.thumbs.push(name);
-        }
+        let names = d.request.renditions.iter().map(rendition_file_name);
+        let files = names.zip(jpegs).collect();
+        d.thumbs = d.write(DerivedKind::Thumbs, files).await?;
         Ok(())
     }
 }

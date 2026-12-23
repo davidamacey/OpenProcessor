@@ -10,7 +10,8 @@
 
 use std::sync::Arc;
 
-use gpu_runtime::{DeviceBackend, ModelId, ResidentTensor, WeightStore};
+use gpu_runtime::weights::HostTensor;
+use gpu_runtime::{DeviceBackend, ModelId, ResidentTensor, WeightStore, parallel};
 
 use super::PrecisionError;
 use crate::net::fp16::Fp16Program;
@@ -42,12 +43,13 @@ pub fn resident_weights<D: DeviceBackend>(
             .into());
         }
     };
+    let tensors = parallel::map(stored, |stored| match stored {
+        Stored::F16(bits) => HostTensor::f16(&bits),
+        Stored::F32(values) => HostTensor::f32(&values),
+    });
     labels
         .iter()
-        .zip(stored)
-        .map(|(label, stored)| match stored {
-            Stored::F16(bits) => Ok(store.load_f16(owner, label, &bits)?),
-            Stored::F32(values) => Ok(store.load_f32(owner, label, &values)?),
-        })
+        .zip(&tensors)
+        .map(|(label, tensor)| Ok(store.load_host(owner, label, tensor)?))
         .collect()
 }
