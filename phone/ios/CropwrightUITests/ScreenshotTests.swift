@@ -87,7 +87,7 @@ final class ScreenshotTests: ScreenshotUITestCase {
         let button = app.buttons["settings.signout"]
         test.reveal(button, in: app)
         button.tap()
-        return app.sheets.firstMatch
+        return app.alerts.firstMatch
       },
     ]
   }

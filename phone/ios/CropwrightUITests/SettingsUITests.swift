@@ -33,7 +33,7 @@ final class SettingsUITests: CropwrightUITestCase {
     let signOut = app.buttons["settings.signout"]
     reveal(signOut, in: app)
     signOut.tap()
-    let confirm = app.sheets.buttons["Sign out"]
+    let confirm = app.alerts.buttons["Sign out"]
     XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the confirmation")
     confirm.tap()
     XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 15))

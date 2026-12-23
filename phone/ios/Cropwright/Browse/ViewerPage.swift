@@ -233,6 +233,7 @@ private struct LiveTextTrigger: Hashable {
 }
 
 struct ViewerPage: View {
+  @Environment(\.pageSides) private var sides
   @State private var page: PageModel
 
   init(viewer: ViewerModel, imageId: String) {
@@ -303,6 +304,7 @@ struct ViewerPage: View {
         .padding(.vertical, 2)
         .background(.ultraThinMaterial, in: Capsule())
         .padding(8)
+        .padding(sides)
         .accessibilityLabel(Text("This photo is shown in high dynamic range"))
         .accessibilityIdentifier("viewer.hdr")
     }
@@ -325,8 +327,7 @@ struct ViewerPage: View {
         actions
       }
     }
-    .padding()
-    .frame(maxWidth: .infinity)
+    .modifier(PageBar(alignment: .center))
   }
 
   private func running(_ fraction: Double?) -> some View {

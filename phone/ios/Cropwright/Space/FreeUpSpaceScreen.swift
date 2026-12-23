@@ -152,8 +152,8 @@ private struct OfferList: View {
         .accessibilityIdentifier("space.free")
       }
     }
-    .confirmationDialog(
-      "Delete \(offer.refs.count) photos from this iPhone", isPresented: $confirming, titleVisibility: .visible
+    .alert(
+      "Delete \(offer.refs.count) photos from this iPhone", isPresented: $confirming
     ) {
       Button("Delete \(offer.refs.count) photos", role: .destructive) {
         Task { await controller.deleteOffered() }

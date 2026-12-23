@@ -83,7 +83,12 @@ enum HdrDecoding {
   @concurrent
   static func decode(data: Data, maxPixel: CGFloat = 4096) async -> UIImage? {
     var configuration = UIImageReader.Configuration()
-    configuration.prefersHighDynamicRange = true
+    #if targetEnvironment(simulator)
+      // The simulator cannot make the surface an HDR decode needs (IOSurfaceCreate fails) and hands back a black picture.
+      configuration.prefersHighDynamicRange = false
+    #else
+      configuration.prefersHighDynamicRange = true
+    #endif
     // A thumbnail is made by ImageIO's scaler, which drops a gain map: only a file too large to hold whole is cut.
     if longSide(of: data) > maxPixel {
       configuration.preferredThumbnailSize = CGSize(width: maxPixel, height: maxPixel)

@@ -229,9 +229,8 @@ struct DeleteSyncReview: View {
       }
     }
     .disabled(controller.working)
-    .confirmationDialog(
-      "Move these \(controller.deletedHere.count) photos to the server's trash too?", isPresented: $trashing,
-      titleVisibility: .visible
+    .alert(
+      "Move these \(controller.deletedHere.count) photos to the server's trash too?", isPresented: $trashing
     ) {
       Button("Move \(controller.deletedHere.count) photos to the trash", role: .destructive) {
         Task { await controller.trashOnServer() }
@@ -240,9 +239,8 @@ struct DeleteSyncReview: View {
     } message: {
       Text("The trash can be undone. Nothing is erased from the library.")
     }
-    .confirmationDialog(
-      "Delete \(controller.deletedThere.count) photos from this iPhone", isPresented: $deleting,
-      titleVisibility: .visible
+    .alert(
+      "Delete \(controller.deletedThere.count) photos from this iPhone", isPresented: $deleting
     ) {
       Button("Delete \(controller.deletedThere.count) photos", role: .destructive) {
         Task { await controller.deleteHere() }
