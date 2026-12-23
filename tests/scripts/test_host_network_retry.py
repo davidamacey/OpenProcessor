@@ -1,4 +1,4 @@
-"""The route sweep loads a page once more when only the host's network changed under it."""
+"""The route sweep loads a page again, a bounded number of times, when only the host's network changed."""
 
 from __future__ import annotations
 
@@ -48,9 +48,13 @@ def test_any_other_failed_request_fails_at_once(failures: list[str]) -> None:
         run(failures, [])
 
 
-def test_a_second_network_change_fails() -> None:
+def test_a_second_network_change_is_waited_out() -> None:
+    assert run([CHANGED], [CHANGED], []) == 3
+
+
+def test_a_network_that_never_settles_fails() -> None:
     with pytest.raises(AssertionError):
-        run([CHANGED], [CHANGED])
+        run(*[[CHANGED]] * host_network.MAX_VISITS)
 
 
 def test_a_failure_with_no_failed_request_is_not_retried() -> None:
