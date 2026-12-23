@@ -57,7 +57,7 @@ def test_a_file_read_as_all_db_carries_the_mark_on_its_module() -> None:
     """The text is read in every worker; here the same files are parsed, so that a mark inside a string, one
     replaced further down or one behind a condition leaves no other test out of the offline run."""
     found = [p for p in Path(__file__).parent.rglob('test_*.py') if db_files.is_all_db(p)]
-    assert len(found) > 500, 'the files of the db tier are no longer recognised'
+    assert len(found) > 500, 'the files of the db tier are no longer found'
     wrong = []
     for path in found:
         marks = [

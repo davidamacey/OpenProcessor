@@ -31,4 +31,4 @@ def test_a_wait_the_timeout_ends_cancels_the_query_and_reads_its_end(
     with pytest.raises(pytest.fail.Exception, match='from pytest-timeout'):
         psycopg.Connection.wait(conn, query)
     assert cancelled, 'the server still runs the query'
-    assert waits == [query, query], 'the end of the cancelled query was not read'
+    assert waits == [query, query], 'the end of the query was not read'
