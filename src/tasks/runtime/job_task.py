@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 
 import structlog
 from celery.exceptions import SoftTimeLimitExceeded
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.db.engine import bind_async_engine, get_sync_engine, new_task_async_engine
@@ -433,6 +433,16 @@ def _finalize(
         return moved
 
 
+def _gave_up_the_lease(beat: JobHeartbeat, ran: _Ran) -> bool:
+    """The holder stopped because it could not renew its lease, so how its handler ended says nothing about the
+    work: ``ctx.cancelled()`` turned true and the handler returned early, or its last write outlasted the
+    outage budget (``context.DB_OUTAGE_BUDGET_S``). The row may still be ours when the database is back before
+    the reaper has run."""
+    if beat.lost.is_set():
+        return True
+    return isinstance(ran.error, OperationalError) and not beat.may_write()
+
+
 def _write_terminal(
     session: Session, kind: JobKind, claim: _Claim, beat: JobHeartbeat, ran: _Ran
 ) -> tuple[repo.JobRow | None, bool]:
@@ -445,6 +455,8 @@ def _write_terminal(
         return _fail(
             session, job, 'time_limit', 'the soft time limit was reached', 'time_limit'
         ), False
+    if _gave_up_the_lease(beat, ran):  # what the reaper would write; the job can resume
+        return repo.interrupt(session, job.id, token), False
     if ran.how == 'cancelled':
         return repo.finish(session, job.id, token, status=js.CANCELLED, outcome='cancelled'), False
     if ran.how == 'error':

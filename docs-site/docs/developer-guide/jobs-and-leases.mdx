@@ -90,7 +90,9 @@ and `worker-fast` (`deploy/compose/docker-compose.home.yml`).
    member fails the job at once (`not_a_member`, `user_not_active`), with no retry.
 5. Run the handler in an event loop of its own, with a cooperative soft-limit timer. Celery's limits stay the
    backstop.
-6. Write the **one fenced terminal write**; zero rows means the lease was lost and nothing is written.
+6. Write the **one fenced terminal write**; zero rows means the lease was lost and nothing is written. A holder
+   that gave its lease up by itself (below) and still owns the row writes `interrupted`, never `completed`: its
+   handler stopped early.
 
 `may_write()` is the self-fence for writes outside the database (files, HTTP): false once the last good renew
 is older than `OP_JOB_LEASE_TTL_S - OP_JOB_FENCE_MARGIN_S` (90 s at the defaults), so a holder that cannot reach
