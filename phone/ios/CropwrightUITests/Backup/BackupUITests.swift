@@ -64,6 +64,12 @@ final class BackupUITests: CropwrightUITestCase {
     resume.tap()
     XCTAssertTrue(element(app, "backup.pause").waitForExistence(timeout: 10))
     XCTAssertFalse(element(app, "backup.paused").exists)
+    // Ended at once: the resumed state is with the system as soon as it is set.
+    app.terminate()
+
+    app = openBackup(Self.full, reset: false)
+    XCTAssertTrue(element(app, "backup.left").waitForExistence(timeout: 30), "the counts")
+    XCTAssertFalse(element(app, "backup.paused").exists, "still resumed after a restart")
   }
 
   func testWaitingOpensTheFilesLeftToBackUp() {

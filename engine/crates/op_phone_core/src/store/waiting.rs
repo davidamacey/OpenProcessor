@@ -16,7 +16,7 @@ use super::browse::{Keyed, Page, decode, invalid, read_page};
 /// The resources left to back up, their size and how many have no size yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct WaitingTotals {
-    /// Resources left.
+    /// Photos and videos with a file left (the count of `backup_counts`).
     pub count: u64,
     /// The sum of the sizes that are known.
     pub bytes: u64,
@@ -39,9 +39,11 @@ pub struct WaitingItem {
 
 /// The totals of [`waiting_totals`].
 pub const WAITING_TOTALS_SQL: &str = concat!(
-    "SELECT COUNT(*), COALESCE(SUM(size), 0), COALESCE(SUM(size IS NULL), 0)
-     FROM local_assets WHERE ",
-    "state NOT IN ('verified', 'server_deleted', 'uploaded', 'present') AND local_deleted_ms IS NULL"
+    "SELECT COUNT(*), COALESCE(SUM(bytes), 0), COALESCE(SUM(unsized), 0)
+     FROM (SELECT SUM(size) AS bytes, SUM(size IS NULL) AS unsized
+           FROM local_assets WHERE ",
+    "state NOT IN ('verified', 'server_deleted', 'uploaded', 'present') AND local_deleted_ms IS NULL",
+    " GROUP BY local_ref)"
 );
 
 /// The first page of [`waiting`] (`?1` limit).

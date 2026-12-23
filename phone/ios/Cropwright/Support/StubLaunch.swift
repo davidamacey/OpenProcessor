@@ -60,6 +60,8 @@ struct StubLaunch: Equatable {
 
   /// The secret the stub's code exchange returns (the core's stub transport serves it).
   static let seededSecret = "op_stub_0000_stub"
+  /// Settings shows the first half: the same in every run, so its picture is too.
+  static let deviceID = "5e1f0000-0000-4000-8000-000000000001"
   static let seededServer = "https://stub.example.org"
   static let seededLibrary = "family"
 }

@@ -2909,6 +2909,17 @@
         }
       }
     },
+    "Everything is sent. The server is still processing.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everything is sent. The server is still processing."
+          }
+        }
+      }
+    },
     "Everything is backed up": {
       "extractionState": "manual",
       "localizations": {

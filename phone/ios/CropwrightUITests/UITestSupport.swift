@@ -25,13 +25,15 @@ class CropwrightUITestCase: XCTestCase {
   }
 
   /// Brings a control into view in a long form: down the list first, then back up for a row that lies above the screen
-  /// (a lazy list keeps only the rows near the screen in the accessibility tree).
-  func reveal(_ element: XCUIElement, in app: XCUIApplication) {
+  /// (a lazy list keeps only the rows near the screen in the accessibility tree). Answers whether it had to scroll.
+  @discardableResult
+  func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
     // A row far down a list may not exist until it is scrolled near (largest text sizes), so scroll first.
     _ = element.waitForExistence(timeout: 3)
     // A slow swipe leaves the list where the finger lifts; a default one flings it on, and a row measured or tapped
     // while the list still coasts is no longer where it was found.
     let shown = { element.exists && element.isHittable && self.isClearOfTabBar(element, in: app) }
+    if shown() { return false }
     var swipes = 0
     while !shown() && swipes < 10 {
       app.swipeUp(velocity: .slow)
@@ -43,6 +45,7 @@ class CropwrightUITestCase: XCTestCase {
       swipes += 1
     }
     XCTAssertTrue(shown(), "\(element)")
+    return true
   }
 
   /// A list draws under the translucent tab bar, and on a short screen (an iPhone 14 Pro) `isHittable` stays true for a
@@ -97,6 +100,45 @@ class ScreenshotUITestCase: CropwrightUITestCase {
     // https://developer.apple.com/documentation/xctest/xcuielement/waitforexistence(timeout:)
     expectShown(app.windows.firstMatch, "the app's window", timeout: 30)
     return app
+  }
+
+  /// Two swipes never leave a list at the same point, so a row that had to be scrolled to is then put at a fixed one:
+  /// two runs take the same picture.
+  @discardableResult
+  override func reveal(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+    guard super.reveal(element, in: app) else { return false }
+    park(element, in: app)
+    return true
+  }
+
+  /// Drags the list until the row's top is at two fifths of the screen, or the list is at its end. The finger rests
+  /// before it lifts, so the list does not coast. A drag moves the list by its length less the few points the system
+  /// needs to tell it from a tap; that share is measured from each drag and added to the next.
+  private func park(_ element: XCUIElement, in app: XCUIApplication) {
+    let height = app.windows.firstMatch.frame.height
+    let target = (height * 0.4).rounded()
+    var slack: CGFloat = 10
+    var rests: Set<CGFloat> = []
+    for _ in 0..<12 {
+      let before = element.frame.minY
+      let left = target - before
+      // Back at a point where it rested before, the list is at its end and goes no nearer.
+      guard abs(left) >= 0.1, rests.insert(before.rounded()).inserted else { return }
+      // A correction shorter than the slack moves nothing: step away first and come back with a full drag.
+      let longest = (height * 0.3).rounded()
+      let wanted = abs(left) < 30 ? (left < 0 ? 60 : -60) : max(-longest, min(longest, left))
+      let drag = wanted + (wanted < 0 ? -slack : slack)
+      // A touch is rounded to a whole pixel at both ends, so it starts on a whole point: the drag is then exact.
+      let start = app.coordinate(withNormalizedOffset: .zero)
+        .withOffset(CGVector(dx: (app.frame.width / 2).rounded(), dy: ((height - drag) / 2).rounded()))
+      start.press(
+        forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: drag)), withVelocity: .slow,
+        thenHoldForDuration: 0.3)
+      let moved = element.frame.minY - before
+      if abs(moved) < 1 { return }
+      slack = abs(drag) - abs(moved)
+    }
+    XCTFail("\(element) did not come to rest at \(target)")
   }
 
   /// Attaches the screenshot to the result and writes it to `OP_SHOT_DIR` as `<name>.png`. The folder is the

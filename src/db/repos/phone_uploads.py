@@ -208,9 +208,10 @@ LIVE_COUNT_SQL = text(
 )
 
 DEVICE_COUNTS_SQL = text(
-    """SELECT device_key, state, count(*) AS n FROM phone_uploads
+    """SELECT device_key, (state = 'failed') AS failed, count(DISTINCT COALESCE(of_image_id, image_id)) AS n
+FROM phone_uploads
 WHERE project_id = :project AND device_key = ANY(CAST(:keys AS bigint[]))
-GROUP BY device_key, state"""
+GROUP BY device_key, (state = 'failed')"""
 ).bindparams(bindparam('keys', type_=_KEYS))
 
 DEVICE_NOTES_SQL = text(
@@ -301,8 +302,8 @@ class Reset:
 
 @dataclass(frozen=True)
 class DeviceUploads:
-    """What one device has handed over and the server holds: the rows still to finish, the rows that failed, and the
-    latest sentence of each (a held-up note, a refusal)."""
+    """What one device has handed over and the server holds: the photos and videos with a file still to finish, those
+    with a file that failed (a Live Photo's two files are one photo), and the latest sentence of each (a held-up note, a refusal)."""
 
     processing: int = 0
     processing_note: str | None = None
@@ -580,9 +581,7 @@ async def device_summaries(
     processing: dict[int, int] = {}
     failed: dict[int, int] = {}
     for r in await session.execute(DEVICE_COUNTS_SQL, params):
-        (failed if r.state == FAILED else processing)[r.device_key] = (
-            failed if r.state == FAILED else processing
-        ).get(r.device_key, 0) + int(r.n)
+        (failed if r.failed else processing)[r.device_key] = int(r.n)
     process_note: dict[int, str] = {}
     failed_note: dict[int, str] = {}
     for r in await session.execute(DEVICE_NOTES_SQL, params):

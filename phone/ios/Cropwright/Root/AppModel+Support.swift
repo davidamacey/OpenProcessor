@@ -15,7 +15,7 @@ extension AppModel {
 
   var deviceID: String {
     if let held = environment.secrets.read(SecretAccount.deviceID) { return held }
-    let made = UUID().uuidString.lowercased()
+    let made = environment.stub == nil ? UUID().uuidString.lowercased() : StubLaunch.deviceID
     try? environment.secrets.write(made, account: SecretAccount.deviceID)
     return made
   }

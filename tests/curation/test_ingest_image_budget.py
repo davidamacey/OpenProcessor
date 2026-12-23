@@ -24,6 +24,7 @@ from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import PhotoFile
 from src.routers.curation import ingest as route
+from src.services.curation.ingest_batch import run_ingest_batch
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 
@@ -104,3 +105,14 @@ async def test_a_workers_photo_keeps_the_long_budget(world: Any) -> None:
     assert result.error_kind == ERROR_KIND_ENGINE_UNAVAILABLE
     assert result.stage_timeout is not None
     assert frame_engine.SYNC_DEADLINE_SECONDS < waited <= frame_engine.DEADLINE_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_a_batch_the_engine_did_not_answer_in_time_says_so(world: Any) -> None:
+    path = world.front.put('three.jpg', _jpeg_bytes(seed=4))
+    [file] = await route._fingerprints([path])
+    assert isinstance(file, PhotoFile)
+    with pytest.raises(EngineUnavailableError) as caught:
+        await run_ingest_batch(world.svc, [file], [path], 'test')
+    assert caught.value.stage_timeout is not None
+    assert caught.value.stage_timeout.startswith('stage=engine cause=slab')

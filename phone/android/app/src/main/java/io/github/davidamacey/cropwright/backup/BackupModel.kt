@@ -37,10 +37,20 @@ data class LeftToBackUp(
   val unsized: Long,
 )
 
-/** The words of an empty queue: `left` is null until the phone's photos were listed. */
+/**
+ * The words of an empty queue: `left` is null until the phone's photos were listed; `onServer` is how many the server
+ * holds and has not proved yet, which are sent and not backed up.
+ */
 @StringRes
-fun emptyQueueWords(left: LeftToBackUp?): Int =
-  if (left == null) R.string.backup_left_nothing else R.string.backup_left_none
+fun emptyQueueWords(
+  left: LeftToBackUp?,
+  onServer: Long,
+): Int =
+  when {
+    left == null -> R.string.backup_left_nothing
+    onServer > 0 -> R.string.backup_left_processing
+    else -> R.string.backup_left_none
+  }
 
 /** One file left to back up; `item` is its photo in the media store, for the thumbnail, when it is still there. */
 data class LeftRow(

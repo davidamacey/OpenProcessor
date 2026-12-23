@@ -206,6 +206,28 @@ def _hand_over(
         )
 
 
+def test_a_live_photo_is_one_photo_on_the_device_row_while_its_two_files_wait(pg: Any) -> None:
+    project = _library(pg)
+    caller, device = uuid.uuid4(), uuid.uuid4()
+    _report_as(project, device, caller)
+    key = _device_key(pg, device)
+    _hand_over(pg, project, key, 'queued', 1, None)
+    sql(
+        pg,
+        'INSERT INTO phone_uploads (project_id, device_key, role, content_sha256, imohash, size_bytes, kept_key, '
+        "of_image_id, state) SELECT project_id, device_key, 'motion', sha256('clip'), md5('clip'), 10, 'store/y', "
+        "image_id, 'waiting' FROM phone_uploads WHERE project_id = %s",
+        project,
+    )
+
+    async def listed() -> Any:
+        async with async_session_factory()() as session:
+            return await devices.list_devices(session, project, cursor=None, limit=10, now=NOW)
+
+    [served] = _run(listed()).devices
+    assert (served.processing, served.not_stored) == (1, 0)
+
+
 def test_the_device_row_counts_what_the_server_holds_of_its_uploads_and_a_forget_drops_the_failed_ones(
     pg: Any,
 ) -> None:

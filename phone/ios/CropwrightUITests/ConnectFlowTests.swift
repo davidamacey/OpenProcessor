@@ -46,6 +46,18 @@ final class ConnectFlowTests: CropwrightUITestCase {
     }
   }
 
+  func testAChosenLibraryIsKeptWhenTheAppIsEndedAtOnce() {
+    var app = launch(["-stub", "full", "-stub-start", "library"])
+    let family = app.buttons["library.row.family"]
+    XCTAssertTrue(family.waitForExistence(timeout: 15), "the library list")
+    family.tap()
+    XCTAssertTrue(app.tabBars.buttons["Backup"].waitForExistence(timeout: 15), "the tabs")
+    app.terminate()
+
+    app = launch(["-stub", "full"], reset: false)
+    XCTAssertTrue(app.tabBars.buttons["Backup"].waitForExistence(timeout: 15), "the tabs, with no question")
+  }
+
   func testLibraryStatesAreAllReachable() {
     var app = launch(["-stub", "empty", "-stub-start", "library"])
     XCTAssertTrue(app.staticTexts["library.empty"].waitForExistence(timeout: 15), "empty")

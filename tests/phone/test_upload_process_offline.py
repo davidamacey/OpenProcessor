@@ -27,7 +27,11 @@ from src.services.curation.ingest_models import (
     IngestResult,
     IngestSummary,
 )
-from src.services.models.model_wait import ModelWaitCancelledError
+from src.services.models.model_wait import (
+    ModelsState,
+    ModelsStillLoadingError,
+    ModelWaitCancelledError,
+)
 from src.services.phone import upload_outcome, upload_process, upload_tracks
 from src.tasks.runtime.context import Paused, Yield
 from tests._fake_args import fake_job_context
@@ -334,6 +338,39 @@ async def test_the_engine_not_ready_after_the_model_wait_holds_every_row_of_the_
     ((_, keys, pause, code, message),) = calls(world, 'defer')
     assert (keys, pause, code) == ([1, 2], 30.0, 'engine_unavailable')
     assert 'photo engine is not running' in message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('whole_call', [True, False])
+async def test_an_engine_that_did_not_answer_in_time_is_called_slow_not_stopped(
+    world: World, whole_call: bool
+) -> None:
+    first = row(1)
+    world.batches = [[first]]
+    spent = 'stage=engine cause=slab attempts=7 waited_s=30.1'
+    if whole_call:
+        world.engine_error = EngineUnavailableError('none', stage_timeout=spent)
+    else:
+        world.results[first.content_sha256.hex()] = IngestResult(
+            status='failed', error_kind='engine_unavailable', stage_timeout=spent
+        )
+    await upload_process.run_job(fake_job_context(Ctx(world)))
+    assert calls(world, 'defer') == [
+        (JOB, [1], 30.0, 'engine_unavailable', phone_processing.ENGINE_SLOW_NOTE)
+    ]
+    assert 'not running' not in phone_processing.ENGINE_SLOW_NOTE
+
+
+@pytest.mark.asyncio
+async def test_models_that_still_load_when_the_wait_ends_are_said_to_be_starting(
+    world: World,
+) -> None:
+    world.batches = [[row(1)]]
+    world.engine_error = ModelsStillLoadingError(ModelsState(3), 600.0)
+    await upload_process.run_job(fake_job_context(Ctx(world)))
+    assert calls(world, 'defer') == [
+        (JOB, [1], 30.0, 'engine_unavailable', phone_processing.ENGINE_STARTING_NOTE)
+    ]
 
 
 @pytest.mark.asyncio

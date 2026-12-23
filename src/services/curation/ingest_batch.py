@@ -248,7 +248,8 @@ async def run_ingest_batch(
         stored.update(zip(wave, await service.ingest_photos(jobs), strict=True))
     if non_dup and all(stored[i].error_kind == ERROR_KIND_ENGINE_UNAVAILABLE for i in non_dup):
         msg = 'the image engine took none of the new photos of this request'
-        raise EngineUnavailableError(msg)
+        spent = next((t for i in non_dup if (t := stored[i].stage_timeout)), None)
+        raise EngineUnavailableError(msg, stage_timeout=spent)
     retry = _copies_to_retry(batch_dup_of, stored, image_paths, source_identifiers)
     for again in _rounds(retry, hashes):
         jobs = [job(i) for i in again]

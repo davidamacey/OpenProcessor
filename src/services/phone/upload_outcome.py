@@ -48,14 +48,23 @@ def failed(row: UploadRow, code: str, message: str) -> Outcome:
     return Outcome(row.upload_key, 'fail', code, message)
 
 
-def deferred(row: UploadRow, error_kind: str) -> Outcome:
-    """Held up by ``error_kind`` (one of the ingest's transient kinds): it waits that kind's pause with its note."""
+def deferred(row: UploadRow, error_kind: str, note: str | None = None) -> Outcome:
+    """Held up by ``error_kind`` (one of the ingest's transient kinds): it waits that kind's pause with ``note``, or
+    with the kind's own."""
     pause = retry_pause_s(error_kind)
     if pause is None:
         msg = f'{error_kind!r} is not a transient kind'
         raise ValueError(msg)
-    note = phone_processing.TRANSIENT_NOTES.get(error_kind, phone_processing.BUSY_NOTE)
+    note = note or phone_processing.TRANSIENT_NOTES.get(error_kind, phone_processing.BUSY_NOTE)
     return Outcome(row.upload_key, 'defer', error_kind, note, pause)
+
+
+def engine_held(row: UploadRow, stage_timeout: str | None) -> Outcome:
+    """Held up by the engine. One that did not answer within the call's budget (``stage_timeout``) is running and slow;
+    only one that could not be reached is called not running."""
+    return deferred(
+        row, ENGINE_UNAVAILABLE, phone_processing.ENGINE_SLOW_NOTE if stage_timeout else None
+    )
 
 
 def stopped(row: UploadRow) -> Outcome:
@@ -76,6 +85,8 @@ def of_result(row: UploadRow, result: IngestResult) -> Outcome:
     kind = result.error_kind or ''
     if kind == ERROR_KIND_KEEP_FAILED:
         return deferred(row, BUSY)
+    if kind == ENGINE_UNAVAILABLE:
+        return engine_held(row, result.stage_timeout)
     if retry_pause_s(kind) is not None:
         return deferred(row, kind)
     if kind == ERROR_KIND_TOO_LARGE:

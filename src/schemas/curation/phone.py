@@ -770,16 +770,17 @@ class PhoneDevice(LibraryResponse):
     failed: int = Field(ge=0)
     processing: int = Field(
         ge=0,
-        description='Uploads of this phone the server holds and has not finished (queued, waiting for their '
-        'original, or being processed), counted by the server.',
+        description='Photos and videos of this phone with a file the server holds and has not finished (queued, '
+        'waiting for its original, or being processed), counted by the server.',
     )
     processing_note: str | None = Field(
-        description='The latest sentence that says why that work is held up (the photo engine is not running, '
-        'the database is busy); null while it is moving.'
+        description='The latest sentence that says why that work is held up (the photo engine is slow or '
+        'not running, the database is busy); null while it is moving.'
     )
     not_stored: int = Field(
         ge=0,
-        description='Uploads of this phone the server kept and could not store as a photo, counted by the server.',
+        description='Photos and videos of this phone with a file the server kept and could not store, counted by the '
+        'server.',
     )
     not_stored_note: str | None = Field(
         description='The latest sentence that says why a file was not stored; null when none failed.'
