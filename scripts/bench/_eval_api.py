@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 import time
@@ -67,6 +68,8 @@ class HttpApi:
 
     A ``503`` that names a ``Retry-After`` in seconds (the engine's or the pool's "busy, try again") is
     sent again after that wait, at most ``RETRIES_503`` times and ``RETRY_TOTAL_SECONDS`` of waiting in all.
+    ``busy_wait_s`` replaces both bounds for a caller that must not lose a photo to a server whose models are
+    loading: it sends again until that much waiting is spent.
     """
 
     def __init__(
@@ -76,7 +79,10 @@ class HttpApi:
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
         headers: dict[str, str] | None = None,
+        busy_wait_s: float | None = None,
     ) -> None:
+        self._retries = RETRIES_503 if busy_wait_s is None else None
+        self._wait_total = RETRY_TOTAL_SECONDS if busy_wait_s is None else busy_wait_s
         self._client = httpx.Client(
             base_url=base_url, timeout=timeout, transport=transport, headers=headers
         )
@@ -84,10 +90,10 @@ class HttpApi:
 
     def _send(self, method: str, path: str, **kwargs: Any) -> Any:
         waited = 0.0
-        for attempt in range(RETRIES_503 + 1):
+        for attempt in itertools.count():
             r = self._client.request(method, self._prefix + path, **kwargs)
             wait = retry_after(r)
-            if wait is None or attempt == RETRIES_503 or waited + wait > RETRY_TOTAL_SECONDS:
+            if wait is None or attempt == self._retries or waited + wait > self._wait_total:
                 r.raise_for_status()
                 return r.json() if r.content else None  # a 204 has no body
             time.sleep(wait)

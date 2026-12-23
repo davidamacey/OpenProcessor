@@ -285,3 +285,49 @@ def test_without_the_owners_login_the_phase_fails_before_it_uploads(fake, tmp_pa
     assert phase['status'] == 'fail'
     assert 'OP_LIVE_OWNER_EMAIL' in '\n'.join(phase['evidence'])
     assert f.count('POST', '/models/upload') == 0
+
+
+class Loading(Server):
+    """While the models load the upload is answered 503 ``engine_unavailable``, ``refusals`` times."""
+
+    def __init__(self, refusals: int) -> None:
+        super().__init__()
+        self.refusals = refusals
+        self.sent: list[float] = []
+
+    def routes(self):
+        routes = super().routes()
+        key = ('POST', f'{L}/ingest/upload')
+        accept = cast('Any', routes[key][1])
+
+        def upload(payload: str):
+            self.sent.append(time.monotonic())
+            if len(self.sent) > self.refusals:
+                return accept(payload)
+            body = {'code': 'engine_unavailable', 'detail': 'models still loading (4 of 5 READY)'}
+            return 503, body, {'Retry-After': '1'}
+
+        routes[key] = (200, upload)
+        return routes
+
+
+def test_an_upload_waits_out_loading_models_and_records_how_long(
+    fake, tmp_path, images, owner
+) -> None:
+    server = Loading(refusals=2)
+    _f, proc, phase = _walk(fake, tmp_path, images, owner, server)
+    assert phase['status'] == 'pass', proc.stdout + proc.stderr
+    assert len(server.sent) == 3
+    assert server.sent[1] - server.sent[0] >= 1, 'the served Retry-After was not waited'
+    waited = [e for e in phase['evidence'] if 'more for the models, then HTTP 200' in e]
+    assert len(waited) == 1, phase['evidence']
+
+
+def test_models_that_never_load_still_fail_the_phase(fake, tmp_path, images, owner) -> None:
+    server = Loading(refusals=10_000)
+    env = {**owner, 'ACC_MODELS_WAIT_S': '3'}
+    _f, _proc, phase = _walk(fake, tmp_path, images, env, server)
+    assert phase['status'] == 'fail'
+    assert 'HTTP 503' in phase['message']
+    assert any('still loading after' in e for e in phase['evidence'])
+    assert 2 <= len(server.sent) <= 4

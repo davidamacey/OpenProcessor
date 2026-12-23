@@ -95,7 +95,8 @@ its deadline. **Nothing of that request was stored.** Send it again after the `R
 bulk ingest (folder, S3, watched source) does this itself, waits, and does not count it as a failed
 attempt. When only some photos of a request meet the engine's trouble, those photos answer
 `failed` with the same code and the rest are stored; resend the failed ones. A photo is stored
-whole or not at all.
+whole or not at all. The web upload says that the server is getting ready and does both by itself, and so do the
+command-line uploader and the import scripts.
 
 Before a batch the API asks the engine whether it is ready. If the call itself is refused by the
 transport (a connection reset, a `GOAWAY`), the probe is asked again on another channel, up to

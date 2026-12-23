@@ -92,12 +92,15 @@ while a missing or failed one still refuses.
 On the `tiny` and `small` footprints a training, probe or bake-off job, or the engine build of an export or a promote,
 shares the one card with the frame engine. Such a job reserves the card, and starts once every loaded model that it does
 not need is off it, one that was still loading included. When it ends the models an ingest needs are loaded again, then
-the rest of the start list, one at a time over as many passes as it takes.
+the rest of the start list, one at a time over as many passes as it takes. The loads start as soon as the job lets go
+of the card and follow each other without a pause. On a small card the whole set takes about a minute; the two image
+encoders are most of it.
 
 While a job holds the card, background work loads no model:
 
 - An ingest is answered 503 `engine_unavailable` with `Retry-After`. Once the card is free again it waits up to 30
-  seconds for its models before that answer, and the load goes on.
+  seconds for its models before that answer, and the load goes on. The web upload, the phone apps, the command-line
+  uploader and the import scripts wait as asked and send the photos again by themselves.
 - A dataset import, a reprocess or another job that needs a model shows that it is waiting for models and goes on when
   the card is free. That wait has no limit of its own.
 - A call a person makes, such as a search or a detection, may still load its model, and fails with `model_memory_full`

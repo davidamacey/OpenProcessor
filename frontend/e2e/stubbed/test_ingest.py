@@ -275,6 +275,35 @@ def test_503_pauses_with_detail(stub, page, app_url):
     assert page.get_by_role('button', name='Resume', exact=True).is_visible()
 
 
+def test_a_503_while_the_models_load_waits_calmly_and_then_finishes(stub, page, app_url):
+    _base_ingest_stubs(stub)
+    stub.on('POST', r'/ingest/path_lookup', {'known_paths': {}})
+    tries = []
+
+    def upload(request, match):
+        tries.append(1)
+        if len(tries) > 2:
+            return _ingested(request, match)
+        body = {
+            'code': 'engine_unavailable',
+            'detail': 'models still loading (4 of 5 READY): pe_image_encoder (LOADING)',
+            'models': {'ready': 4, 'required': 5, 'not_ready': []},
+        }
+        return 503, body, 'application/json', {'Retry-After': '3'}
+
+    stub.on('POST', r'/ingest/upload', upload)
+    _select_folder(page, app_url)
+    page.wait_for_selector('text=3 files selected')
+    page.get_by_role('button', name='Start', exact=True).click()
+
+    waiting = page.get_by_test_id('ingest-run-waiting')
+    expect(waiting).to_contain_text('Your upload goes on by itself', timeout=ACTION_TIMEOUT_MS)
+    assert 'LOADING' not in page.locator('body').inner_text()
+    shot(page, 'ingest-waiting', widths=(1440, 430), height=1400)
+    expect(page.get_by_text('successful 3')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(waiting).to_have_count(0)
+
+
 def test_nginx_style_413_html_stops_run(stub, page, app_url):
     _base_ingest_stubs(stub)
     stub.on('POST', r'/ingest/path_lookup', {'known_paths': {}})

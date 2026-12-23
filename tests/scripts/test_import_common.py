@@ -84,6 +84,31 @@ def test_a_file_the_product_refuses_is_named_with_its_reason_and_the_rest_come_i
     assert done[batch[2][0]][0] is not None
 
 
+def test_a_photo_the_engine_could_not_take_is_sent_again_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[int] = []
+    inner = Product('takeout')
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        answer = inner.handler(request)
+        if not request.url.path.endswith('/ingest/upload'):
+            return answer
+        body = answer.json()
+        sent.append(len(body['results']))
+        if len(sent) == 1:
+            body['results'][0] |= {'status': 'failed', 'error_kind': 'engine_unavailable'}
+        return httpx.Response(200, json=body)
+
+    slept: list[float] = []
+    monkeypatch.setattr(common.time, 'sleep', slept.append)
+    api = HttpApi('http://x', 'p', 5, transport=httpx.MockTransport(handler))
+    batch = files(tmp_path, 3)
+    done = common.ingest_files(api, batch, 's')
+    assert all(done[ident][0] for ident, _ in batch), done
+    assert (sent, slept) == ([3, 1], [5.0])
+
+
 def test_a_failed_call_marks_its_files_and_the_next_call_still_goes(tmp_path: Path) -> None:
     calls = {'n': 0}
     inner = Product('takeout', max_images=2)

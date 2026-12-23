@@ -238,6 +238,7 @@ def test_a_busy_engine_is_503_never_an_empty_200(client):
     resp = _post(client, _image())
     assert resp.status_code == 503
     assert resp.json()['detail']['error'] == 'image_encoder_unavailable'
+    assert resp.headers['Retry-After'] == '5'
     assert client.calls.spaces_searched == []
 
 

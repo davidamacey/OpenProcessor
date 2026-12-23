@@ -55,7 +55,8 @@ logger = get_logger(__name__)
 #: take each other's fresh load off the card.
 EVICT_IDLE_FLOOR_S = 30.0
 
-#: A pass that puts models back starts no further load after this long: the rest stay on the record for the next pass.
+#: A pass that puts models back starts no further load after this long: the rest stay on the record for the next pass,
+#: which the caller asks for at once.
 #: Below the tick's soft time limit (``src/tasks/periodic.py``), so that the outcome of a slow pass is recorded.
 RESTORE_BUDGET_S = 30.0
 

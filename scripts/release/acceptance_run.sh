@@ -69,6 +69,9 @@ TRAIN_TIMEOUT=3600
 EXPORT_TIMEOUT=2400
 PHASE_TIMEOUT=900
 HTTP_TIMEOUT=120
+# How long one call waits, by its Retry-After, for a server that says its models are loading. A small card loads the
+# whole set again after a job in about 90 s.
+MODELS_WAIT_S="${ACC_MODELS_WAIT_S:-600}"
 REPORT="acceptance-report.json"
 ONLY=""
 SKIP=""

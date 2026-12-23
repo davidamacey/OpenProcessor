@@ -25,6 +25,7 @@ from src.config.footprint import sequencer_enabled
 from src.db.repos import gpu_arbiter as arbiter_repo, gpu_reservations as reservations
 from src.domain import gpu_arbiter_state as state
 from src.domain.job_failure import JobFailedError
+from src.tasks.runtime import sequencer_pass
 
 
 if TYPE_CHECKING:
@@ -140,9 +141,10 @@ async def claim_cards(
 
 
 async def release_cards(ctx: JobContext) -> None:
-    """Free every card the job holds; the arbiter starts the services (the sequencer loads the models) after the
-    next pass."""
+    """Free every card the job holds. The arbiter starts the services at its next pass; the sequencer is asked to
+    load the models at once."""
     if not claims_served():
         return
     async with ctx.session() as session:
         await session.run_sync(lambda s: reservations.release(s, ctx.job_id))
+    await sequencer_pass.ask_for_pass()

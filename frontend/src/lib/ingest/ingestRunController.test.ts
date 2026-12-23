@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api_errors';
 import type { CurationBatchIngestResponse } from '$contracts/ts/curationWire';
 import type {
@@ -562,6 +562,149 @@ describe('createIngestRun — response handling', () => {
     await startP;
     expect(run.state).toBe('done');
     expect(run.totals.successful).toBe(1);
+  });
+
+  describe('a 503 that says when to try again', () => {
+    const opts = { source: 'src', identifierPrefix: 'src/', skipLookup: true };
+
+    function notReady(body: Record<string, unknown>, seconds = 5): ApiError {
+      const e = new ApiError(503, 'x', body);
+      e.retryAfterSeconds = seconds;
+      return e;
+    }
+    const loading = () =>
+      notReady({
+        code: 'engine_unavailable',
+        detail: 'models still loading (4 of 5 READY): pe_image_encoder (LOADING)',
+        models: { ready: 4, required: 5, not_ready: [] },
+      });
+
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
+
+    /** A run whose first `refusals` sends are refused while the models load. */
+    function refusedRun(refusals: number, concurrency = 1) {
+      let calls = 0;
+      const upload = vi.fn(async (req: IngestUploadRequest) => {
+        if (calls++ < refusals) throw loading();
+        return successResponse(req.identifiers);
+      });
+      return { upload, run: createIngestRun(baseDeps({ upload, concurrency })) };
+    }
+
+    it('waits, says so calmly and sends the same photos again by itself', async () => {
+      const warn = vi.spyOn(toastStore, 'warn');
+      const { upload, run } = refusedRun(2);
+      const done = run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(run.state).toBe('waiting');
+      expect(run.waitReason).toBe(
+        'The server is still getting its photo models ready. Your upload goes on by itself.',
+      );
+      expect(run.pauseReason).toBeNull();
+      expect(run.totals.failed).toBe(0);
+
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(upload).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(upload).toHaveBeenCalledTimes(2);
+      expect(run.state).toBe('waiting');
+      await vi.advanceTimersByTimeAsync(10_000); // the second wait in a row is twice as long
+      await done;
+
+      expect(run.state).toBe('done');
+      expect(run.waitReason).toBeNull();
+      expect(run.totals).toMatchObject({ queued: 1, successful: 1, failed: 0 });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
+
+    it('keeps every photo when both senders are refused at once', async () => {
+      const upload = vi.fn(async (req: IngestUploadRequest) => {
+        if (upload.mock.calls.length <= 2) throw loading();
+        return successResponse(req.identifiers);
+      });
+      const oneEach = { ...config, uploadMaxImages: 1 };
+      const run = createIngestRun(baseDeps({ upload, config: oneEach }));
+      const done = run.start([mkFile('a.jpg'), mkFile('b.jpg'), mkFile('c.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await done;
+      expect(run.state).toBe('done');
+      expect(run.totals.successful).toBe(3);
+    });
+
+    /** Every photo fails on its own with `engine_unavailable` for the first `rounds` sends. */
+    function photosRefused(rounds: number) {
+      return vi.fn(async (req: IngestUploadRequest) => {
+        const res = successResponse(req.identifiers);
+        if (upload.mock.calls.length > rounds) return res;
+        const [first, ...rest] = res.results;
+        const failed = {
+          status: 'failed',
+          error: 'engine',
+          error_kind: 'engine_unavailable',
+        };
+        return { ...res, results: [{ ...first!, ...failed }, ...rest] } as typeof res;
+      });
+    }
+    let upload: ReturnType<typeof photosRefused>;
+
+    it('sends only the photo the engine could not take again', async () => {
+      upload = photosRefused(1);
+      const run = createIngestRun(baseDeps({ upload, concurrency: 1 }));
+      const done = run.start([mkFile('a.jpg'), mkFile('b.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(run.state).toBe('waiting');
+      expect(run.totals).toMatchObject({ successful: 1, failed: 0 });
+      await vi.advanceTimersByTimeAsync(5_000);
+      await done;
+      expect(upload.mock.calls.map(([req]) => req.identifiers)).toEqual([
+        ['src/a.jpg', 'src/b.jpg'],
+        ['src/a.jpg'],
+      ]);
+      expect(run.totals).toMatchObject({ successful: 2, failed: 0 });
+      expect(run.totals.uploaded_bytes).toBe(run.totals.queued_bytes);
+    });
+
+    it('shows a photo as failed when the engine never takes it', async () => {
+      upload = photosRefused(99);
+      const run = createIngestRun(baseDeps({ upload, concurrency: 1 }));
+      const done = run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      await done;
+      expect(upload).toHaveBeenCalledTimes(7);
+      expect(run.results.get('a.jpg')).toMatchObject({
+        kind: 'failed',
+        error_kind: 'engine_unavailable',
+      });
+    });
+
+    it('can be paused and resumed while it waits', async () => {
+      const { upload, run } = refusedRun(1);
+      const done = run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(0);
+      run.pause();
+      expect(run.state).toBe('paused');
+      expect(run.waitReason).toBeNull();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(upload).toHaveBeenCalledTimes(1);
+      run.resume();
+      await done;
+      expect(run.totals.successful).toBe(1);
+    });
+
+    it('stops at once on Cancel while it waits', async () => {
+      const { upload, run } = refusedRun(9);
+      const done = run.start([mkFile('a.jpg')], opts);
+      await vi.advanceTimersByTimeAsync(0);
+      run.cancel();
+      await done;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(run.state).toBe('cancelled');
+      expect(run.results.countOf('not_sent')).toBe(1);
+      expect(upload).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('halves the chunk once on a backend-style (JSON) 413', async () => {

@@ -27,7 +27,7 @@ from harness.assets import serve_app_through_harness
 from harness.constants import API_PREFIX, TRANSPARENT_GIF
 
 
-HandlerResult = Any  # dict/list (-> 200 json) | tuple[int, Any] | tuple[int, Any, str]
+HandlerResult = Any  # dict/list (-> 200 json) | tuple[int, Any] | tuple[int, Any, str] | tuple[int, Any, str, dict[str, str]]
 Handler = Callable[[Any, 're.Match[str]'], HandlerResult]
 
 REPROCESS_VOCABULARY: dict = {
@@ -676,19 +676,19 @@ class Stub:
         status = 200
         content_type = 'application/json'
         body: Any = result
+        headers: dict[str, str] = {}
         if isinstance(result, tuple):
-            if len(result) == 3:
+            if len(result) == 4:
+                status, body, content_type, headers = result
+            elif len(result) == 3:
                 status, body, content_type_override = result
                 if content_type_override:
                     content_type = content_type_override
             elif len(result) == 2:
                 status, body = result
         if content_type == 'application/json' or content_type.endswith('+json'):
-            route.fulfill(
-                status=status, content_type=content_type, body=json.dumps(_with_class_words(body))
-            )
-        else:
-            route.fulfill(status=status, content_type=content_type, body=body)
+            body = json.dumps(_with_class_words(body))
+        route.fulfill(status=status, headers={**headers, 'content-type': content_type}, body=body)
 
     def assert_fail_closed(self) -> None:
         assert self.handler_errors == [], f'a stub handler raised: {self.handler_errors}'

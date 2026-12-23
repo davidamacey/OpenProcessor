@@ -4,9 +4,11 @@
  * `reviewController` (Ingest UI plan
  * §A.4).
  *
- * States: `idle → enumerating → prefiltering → uploading ⇄ paused →
+ * States: `idle → enumerating → prefiltering → uploading ⇄ (paused | waiting) →
  * (done | cancelled | error)`, where `error` is a run that ended with
- * files not sent. `enumerating` is owned by the caller (file-picker/drop
+ * files not sent. `waiting` is a 503 with `Retry-After` (the models are loading, the
+ * engine or the database is busy): nothing of the chunk was stored, so the run sends it
+ * again by itself until the server takes it. `enumerating` is owned by the caller (file-picker/drop
  * collection happens before `start()`); this controller's own state
  * starts at `prefiltering`.
  *
@@ -26,6 +28,7 @@
  * marks it, the backend's own 413 has none.
  */
 
+import { MaintenanceError } from '$lib/api';
 import { ApiError, apiErrorText } from '$lib/api_errors';
 import type { UploadProgress } from '$lib/api_xhr';
 import { formatBytes } from '$lib/format/bytes';
@@ -48,7 +51,14 @@ import { createIngestResults, type IngestResults } from './ingestResults.svelte'
 import { toastStore } from '$stores/toast.svelte';
 
 export type IngestRunState =
-  'idle' | 'prefiltering' | 'uploading' | 'paused' | 'done' | 'cancelled' | 'error';
+  | 'idle'
+  | 'prefiltering'
+  | 'uploading'
+  | 'waiting'
+  | 'paused'
+  | 'done'
+  | 'cancelled'
+  | 'error';
 
 export interface IngestTotals {
   queued: number;
@@ -99,6 +109,8 @@ export interface IngestRun {
   readonly results: IngestResults;
   /** Set while `state === 'paused'` from a served 503, else `null`. */
   readonly pauseReason: string | null;
+  /** Set while `state === 'waiting'`: what the server is busy with, in plain words. */
+  readonly waitReason: string | null;
   /** Set once `state === 'error'`: how many files were not sent, and why. */
   readonly errorReason: string | null;
   start(files: IngestFile[], opts: IngestRunStartOpts): Promise<void>;
@@ -113,6 +125,35 @@ type Chunk = (IngestFile | OversizeFile)[];
 const PROXY_REFUSED =
   'Upload rejected by the Cropwright proxy — request larger than ' +
   'OP_CROPWRIGHT_INGEST_MAX_REQUEST_MB';
+
+/** The longest pause between two tries while the server is not ready: each try sends the chunk again. */
+const MAX_WAIT_SECONDS = 60;
+
+/** The wait before a photo the server could not take now is sent again; the answer names none. */
+const RESEND_SECONDS = 5;
+/** How often one photo is sent again by itself: after that it is a failure the person sees. */
+const MAX_RESENDS = 6;
+/** Per-photo failures that say nothing about the photo (the server's `TRANSIENT_ERROR_KINDS`). */
+const TRANSIENT_KINDS: ReadonlySet<string> = new Set([
+  'engine_unavailable',
+  'database_busy',
+  'busy',
+  'changed_meanwhile',
+]);
+
+const GOES_ON = 'Your upload goes on by itself.';
+
+const SERVER_BUSY = `The server is busy. ${GOES_ON}`;
+const ENGINE_NOT_READY = `The server's photo engine is not ready yet. ${GOES_ON}`;
+
+/** Why the server asked to be tried again, from the served body of its 503. */
+function waitWords(e: ApiError): string {
+  const body = e.body as { code?: unknown; models?: unknown } | null;
+  if (body?.code !== 'engine_unavailable') return SERVER_BUSY;
+  return body.models
+    ? `The server is still getting its photo models ready. ${GOES_ON}`
+    : ENGINE_NOT_READY;
+}
 
 const bytesOf = (chunk: Chunk): number => chunk.reduce((n, f) => n + f.size, 0);
 
@@ -139,6 +180,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   const totals = $state<IngestTotals>(emptyTotals());
   const results = createIngestResults();
   let pauseReason = $state<string | null>(null);
+  let waitReason = $state<string | null>(null);
   let errorReason = $state<string | null>(null);
 
   const concurrency = deps.concurrency ?? 2;
@@ -151,6 +193,11 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   let inFlight = 0;
   let pauseGate: Promise<void> | null = null;
   let releasePauseGate: (() => void) | null = null;
+  let waitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Waits in a row with no chunk taken in between; each one doubles the next. */
+  let waitsInARow = 0;
+  /** How often each file was sent again after a transient failure of its own. */
+  let resends: Partial<Record<string, number>> = {};
   let cancelRequested = false;
   /** The proxy's 413: no later request can succeed, so the workers stop. */
   let proxyRefused = false;
@@ -176,6 +223,28 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     releasePauseGate?.();
     pauseGate = null;
     releasePauseGate = null;
+  }
+
+  function stopWaiting(): void {
+    if (waitTimer !== null) clearTimeout(waitTimer);
+    waitTimer = null;
+    waitReason = null;
+  }
+
+  /** Hold every worker for the served `Retry-After` (longer each time in a row), then go on. */
+  function waitForServer(words: string, retryAfterSeconds: number): void {
+    // The person's own pause stands; the other worker's wait already covers this chunk.
+    if (state === 'paused' || waitTimer !== null) return;
+    const seconds = Math.min(retryAfterSeconds * 2 ** waitsInARow, MAX_WAIT_SECONDS);
+    waitsInARow++;
+    state = 'waiting';
+    waitReason = words;
+    armPauseGate();
+    waitTimer = setTimeout(() => {
+      stopWaiting();
+      state = 'uploading';
+      releasePause();
+    }, seconds * 1000);
   }
 
   async function runPrefilter(files: IngestFile[]): Promise<IngestFile[]> {
@@ -264,6 +333,8 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     // signal a result genuinely didn't come back at all.
     const canFallBackToRequestOrder = res.results.length === chunk.length;
     addSummaryTotals(res.summary);
+    const again: Chunk = [];
+    let engineNotReady = false;
     for (let i = 0; i < chunk.length; i++) {
       const f = chunk[i]!;
       const id = identifierFor(f);
@@ -272,9 +343,31 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
         const positional = res.results[i];
         if (positional && positional.source_identifier == null) r = positional;
       }
+      if (r && mayResend(f.id, r)) {
+        again.push(f);
+        engineNotReady ||= r.error_kind === 'engine_unavailable';
+        continue;
+      }
       totals.uploaded_bytes += f.size;
       recordResult(f.id, id, r);
     }
+    if (again.length < chunk.length) waitsInARow = 0;
+    if (again.length > 0) {
+      queue.splice(cursor, 0, again);
+      waitForServer(engineNotReady ? ENGINE_NOT_READY : SERVER_BUSY, RESEND_SECONDS);
+    }
+  }
+
+  /** Whether this photo's failure passes by itself and the photo is sent again (counted here). */
+  function mayResend(
+    fileId: string,
+    r: CurationBatchIngestResponse['results'][number],
+  ): boolean {
+    if (r.status !== 'failed' || !TRANSIENT_KINDS.has(r.error_kind ?? '')) return false;
+    const sent = resends[fileId] ?? 0;
+    if (cancelRequested || sent >= MAX_RESENDS) return false;
+    resends[fileId] = sent + 1;
+    return true;
   }
 
   function addSummaryTotals(
@@ -378,9 +471,19 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
       handleTooLarge(chunk, e);
     } else if (e instanceof ApiError && e.status === 422) {
       markChunk(chunk, 'failed', e.detail ?? 'validation failed');
-    } else if (e instanceof ApiError && e.status === 503 && !proxyRefused) {
-      // Requeue this exact chunk so Resume retries it.
+    } else if (
+      e instanceof ApiError &&
+      e.status === 503 &&
+      !proxyRefused &&
+      !cancelRequested
+    ) {
+      // Requeue this exact chunk: the end of the wait, or Resume, sends it again.
       queue.splice(cursor, 0, chunk);
+      if (e.retryAfterSeconds !== null && !(e instanceof MaintenanceError)) {
+        waitForServer(waitWords(e), e.retryAfterSeconds);
+        return;
+      }
+      stopWaiting();
       state = 'paused';
       pauseReason = e.detail ?? 'backend unavailable';
       armPauseGate();
@@ -407,6 +510,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
         markChunk(waiting, 'not_sent', PROXY_REFUSED);
       }
       queue = queue.slice(0, cursor);
+      stopWaiting();
       releasePause();
     } else if (!halvedOnce.has(chunk) && chunk.length > 1) {
       halvedOnce.add(chunk);
@@ -467,6 +571,9 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
 
   /** What a new run and a retry both start from. */
   function arm(): void {
+    stopWaiting();
+    waitsInARow = 0;
+    resends = {};
     cancelRequested = false;
     proxyRefused = false;
     pauseReason = null;
@@ -504,6 +611,9 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     get pauseReason() {
       return pauseReason;
     },
+    get waitReason() {
+      return waitReason;
+    },
     get errorReason() {
       return errorReason;
     },
@@ -528,7 +638,8 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     },
 
     pause() {
-      if (state !== 'uploading') return;
+      if (state !== 'uploading' && state !== 'waiting') return;
+      stopWaiting();
       state = 'paused';
       armPauseGate();
     },
@@ -546,6 +657,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
     cancel() {
       cancelRequested = true;
       abortController.abort();
+      stopWaiting();
       releasePause();
       for (let i = cursor; i < queue.length; i++) {
         markChunk(queue[i]!, 'not_sent');

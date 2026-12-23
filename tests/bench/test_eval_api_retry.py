@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
 from typing import TYPE_CHECKING, Any
@@ -11,6 +12,7 @@ import pytest
 
 from scripts.bench import _eval_api
 from scripts.bench._eval_api import HttpApi, ingest, ingest_failure_lines
+from scripts.library._import_common import http_api_factory
 from tests.scripts.identity_reference_fakes import stamped
 
 
@@ -89,6 +91,22 @@ def test_the_total_wait_is_bounded_and_one_wait_is_capped(sleeps: list[float]) -
     assert all(s <= _eval_api.RETRY_WAIT_MAX_SECONDS for s in sleeps)
     assert sum(sleeps) <= _eval_api.RETRY_TOTAL_SECONDS
     assert calls == len(sleeps) + 1
+
+
+def test_an_import_waits_for_loading_models_past_the_evals_bounds(sleeps: list[float]) -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return _busy('5') if calls <= 40 else httpx.Response(200, json={'ok': True})
+
+    make = http_api_factory(
+        argparse.Namespace(api_key='k', allow_insecure_http=True),
+        transport=httpx.MockTransport(handler),
+    )
+    assert make('http://stack', 'p', 5.0).post('/x', {}) == {'ok': True}
+    assert sleeps == [5] * 40
 
 
 @pytest.mark.parametrize('header', [None, 'soon', 'Wed, 21 Oct 2026 07:28:00 GMT', '-3'])

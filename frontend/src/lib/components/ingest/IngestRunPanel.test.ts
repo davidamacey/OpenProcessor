@@ -607,3 +607,40 @@ describe('IngestRunPanel, a run that did not send everything', () => {
     expect(target.textContent).not.toContain('Identifier prefix');
   });
 });
+
+describe('IngestRunPanel while the server gets its models ready', () => {
+  it('says calmly that the upload goes on by itself, with Pause and Cancel and no Resume', async () => {
+    vi.mocked(getProcessing).mockResolvedValue(processingView());
+    vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
+    const refusal = new ApiError(503, 'x', {
+      code: 'engine_unavailable',
+      detail: 'models still loading (4 of 5 READY): pe_image_encoder (LOADING)',
+      models: { ready: 4, required: 5, not_ready: [] },
+    });
+    refusal.retryAfterSeconds = 5;
+    vi.mocked(ingestUpload).mockRejectedValue(refusal);
+    instance = mount(IngestRunPanel, {
+      target,
+      props: {
+        files: [mkFile('a.jpg')],
+        config: resolveIngestConfig(servedIngestConfig()),
+      },
+    });
+    flushSync();
+    const button = (name: string) =>
+      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+    button('Start')!.click();
+    await vi.waitFor(() =>
+      expect(
+        target.querySelector('[data-testid="ingest-run-waiting"]')?.textContent?.trim(),
+      ).toBe(
+        'The server is still getting its photo models ready. Your upload goes on by itself.',
+      ),
+    );
+    expect(button('Pause')).toBeDefined();
+    expect(button('Resume')).toBeUndefined();
+    expect(target.textContent).not.toContain('LOADING');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+    button('Cancel')!.click();
+  });
+});

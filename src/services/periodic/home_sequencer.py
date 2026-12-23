@@ -39,6 +39,7 @@ from src.domain import gpu_arbiter_state as state
 from src.services.models import idle_unload as rules
 from src.services.periodic import gpu_arbiter
 from src.services.periodic.runner import tick_lock
+from src.tasks.runtime import sequencer_pass
 
 
 if TYPE_CHECKING:
@@ -126,4 +127,7 @@ async def serve(frame_engine: rules.SequencedServer, *, put_back: Sequence[str])
     if report.failures:
         logger.warning('home_sequencer_failed', failures=report.failures, claims=len(intent.claims))
         raise rules.ClaimActionError(report.failures)
+    if not intent.claims and report.loaded and report.off:
+        # Stopped at its time budget: the rest follows with no idle card.
+        await sequencer_pass.ask_for_pass()
     return {'claims': len(intent.claims), **report.as_dict()}
