@@ -257,7 +257,7 @@ _storage_move() {
         return "$rc"
     fi
     log_success "the store is now ${to}"
-    log_info "The old local store ($(_storage_old_folder)) is kept until you remove it yourself; the product no longer reads it."
+    log_info "The old local store ($(_storage_old_folder)) is kept until you remove it yourself; the product no longer reads it, and erases from it what it erases from the bucket."
 }
 
 cmd_storage() {

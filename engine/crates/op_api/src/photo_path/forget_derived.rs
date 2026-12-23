@@ -13,6 +13,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use http::StatusCode;
+use op_storage::erase;
 use op_storage::error::StorageError;
 use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,10 @@ use crate::state::AppState;
 const CALL: &str = "forget_derived";
 /// The kinds of file a photo has: its folders are erased with the photo.
 const PHOTO_KINDS: [DerivedKind; 2] = [DerivedKind::Crops, DerivedKind::Thumbs];
+/// The folders of a photo that Python removes from the store itself (`projects/<id>/derived/...`,
+/// then the image id): the versions of a video and the burned copies. Python cannot reach the
+/// folder a bucket store moved from, so this call removes them there.
+const PYTHON_KINDS: [&str; 2] = ["video", "exports/outbound"];
 
 /// The route of the call, merged into [`crate::photo_path::router`].
 pub fn route() -> Router<AppState> {
@@ -316,6 +321,14 @@ async fn remove(state: &AppState, project: ProjectId, form: Form) -> Result<u64,
             derived.delete_prefix(&prefix).await
         }
         Form::Photos(images) => {
+            for image in &images {
+                for kind in PYTHON_KINDS {
+                    let prefix =
+                        StorageKey::parse(&format!("projects/{project}/derived/{kind}/{image}"))
+                            .map_err(StorageError::Key)?;
+                    erase::delete_former_prefix(&state.durable, &prefix).await?;
+                }
+            }
             let prefixes: Vec<StorageKey> = images
                 .iter()
                 .flat_map(|image| {
