@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from scripts.curation.worker.state import region_outcome, stamp_outcome
+from scripts.curation.worker.state import region_outcome, stamp_outcome, tasks_by_project
 from src.config.project_context import current_project_id, project_api_base
 from src.config.region_state import NO_PROFILE_ANALYSER
 from src.core.logging import get_logger
@@ -118,19 +118,10 @@ async def _bulk_update(tasks: list[_ItemTask]) -> tuple[int, int]:
 
     if not tasks:
         return 0, 0
-    by_project: dict[str, list[_ItemTask]] = {}
-    projects_by_slug: dict[str, Any] = {}
-    for t in tasks:
-        if t.project is None:
-            msg = f'item task {t.crop_id!r} has no project'
-            raise ValueError(msg)
-        by_project.setdefault(t.project.slug, []).append(t)
-        projects_by_slug[t.project.slug] = t.project
-
     n_written = 0
     n_skipped = 0
-    for slug, group in by_project.items():
-        with bind_project(projects_by_slug[slug]):
+    for project, group in tasks_by_project(tasks):
+        with bind_project(project):
             w, s = await _bulk_update_one_project(group)
         n_written += w
         n_skipped += s

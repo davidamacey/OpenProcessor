@@ -21,6 +21,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.services.curation.reprocess_models import ReprocessRequest
 
 
@@ -99,7 +100,7 @@ class FakeApi:
         if path == f'{WS}/map' and self.sent():
             return {'available': not self.held}
         if path.startswith(f'{WS}/review/regions?') and self.sent():
-            return {'items': [{'crop_id': 'c1', 'region_rejection_reason': 'human'}]}
+            return {'items': [{'crop_id': 'c1', 'region_rejection_reason': REJECT_REASON_VERIFIER}]}
         if path == '/curation/shared':
             return {'albums': [{'share_id': 's'}] if self.shared else []}
         if path == '/curation/shared/partners':
@@ -323,54 +324,24 @@ def test_a_send_that_leaves_the_workspace_without_a_map_fails_naming_the_duplica
 
 
 class RegionApi(FakeApi):
-    """A workspace whose items a send brought: the region worker is done after `busy` reads of the drain."""
+    """A workspace whose items a send brought: the region worker is done after `busy` reads of the drain and
+    leaves `rejected`, the rows of the review list of rejected regions."""
 
-    def __init__(
-        self,
-        *,
-        verifier: bool = False,
-        boxes: bool = True,
-        sticks: bool = True,
-        busy: int = 2,
-        empty_first: bool = False,
-    ) -> None:
+    def __init__(self, *, rejected: tuple[dict[str, Any], ...] = (), busy: int = 2) -> None:
         super().__init__()
-        self.verifier, self.boxes, self.sticks, self.busy = verifier, boxes, sticks, busy
-        #: items the stage left without any box (no detector for them): `boxed` says which have one
-        self.empty_first, self.boxed = empty_first, set() if empty_first else {'c7'}
-        self.puts: list[tuple[str, dict[str, Any]]] = []
-        self.rejected, self.drain_reads = False, 0
-        self.patches: list[tuple[str, dict[str, Any]]] = []
+        self.rejected, self.busy, self.drain_reads = rejected, busy, 0
 
     def get(self, path: str) -> Any:
         if path == f'{WS}/review/regions?region_status=verify_rejected&limit=50':
-            row = {'crop_id': 'c1', 'region_rejection_reason': 'human'}
-            return {'items': [row] if self.rejected else []}
+            return {'items': list(self.rejected) if self.drain_reads > self.busy else []}
         if path == f'{WS}/ingest/region_drain':
             assert any(p == f'{WS}/reprocess' for p, _b in self.posts)
             self.drain_reads += 1
-            done = self.drain_reads > self.busy
-            self.rejected = self.rejected or (done and self.verifier)
-            return {'drained': done}
-        if path.startswith(f'{WS}/regions?'):
-            assert self.drain_reads > self.busy  # the worker's pass is over
-            if 'box_state' in path or not self.boxes:
-                return {'items': []}
-            boxes = [{'box_id': 'b1'}] if 'c7' in self.boxed else []
-            return {'items': [{'crop_id': 'c7', 'region_boxes': boxes}]}
+            return {'drained': self.drain_reads > self.busy}
         return super().get(path)
 
-    def request(self, method: str, path: str, body: dict[str, Any]) -> Any:
-        crop = path.split('/crops/')[1].split('/', maxsplit=1)[0]
-        if method == 'PUT':
-            self.puts.append((path, body))
-            self.boxed.add(crop)
-            return {}
-        assert method == 'PATCH'
-        self.patches.append((path, body))
-        # as the API: a rejection's reason is kept on a box, so an item without one reads no reason
-        self.rejected = self.sticks and crop in self.boxed
-        return {}
+    def request(self, method: str, path: str, _body: dict[str, Any]) -> Any:
+        raise AssertionError(f'the seed edits no region: {method} {path}')
 
 
 def region_report(api: RegionApi, timeout_s: float = 5.0) -> str:
@@ -381,40 +352,26 @@ def region_report(api: RegionApi, timeout_s: float = 5.0) -> str:
 def test_the_seed_runs_the_region_stage_over_the_sent_items_and_keeps_the_verifiers_verdict() -> (
     None
 ):
-    api = RegionApi(verifier=True)
+    api = RegionApi(
+        rejected=({'crop_id': 'c1', 'region_rejection_reason': REJECT_REASON_VERIFIER},)
+    )
     assert region_report(api) == 'ok'
     body = {'targets': {'filter': {'missing_status': True}}, 'scopes': ['region'], 'dry_run': False}
     assert api.posts == [(f'{WS}/reprocess', body)]
     ReprocessRequest.model_validate(body)
     assert_contract_bodies(api)
     assert api.drain_reads == 3
-    assert api.patches == []
-
-
-def test_when_the_verifier_rejects_nothing_the_seed_rejects_one_region_as_a_person() -> None:
-    api = RegionApi()
-    assert region_report(api) == 'ok'
-    ((path, body),) = api.patches
-    assert path == f'{WS}/crops/c7/region_meta'
-    assert body == {'region_status': 'verify_rejected', 'region_rejection_reason': 'human'}
-    assert problems(body, request_schema(path, 'patch')) == []
-
-
-def test_when_no_item_has_a_box_the_seed_draws_one_and_rejects_it() -> None:
-    api = RegionApi(empty_first=True)
-    assert region_report(api) == 'ok'
-    ((path, body),) = api.puts
-    assert path == f'{WS}/crops/c7/regions'
-    assert body == {'boxes': [{'bbox_norm': [0.25, 0.25, 0.75, 0.75]}], 'frame': 'parent'}
-    assert problems(body, request_schema(path, 'put')) == []
-    assert [p for p, _b in api.patches] == [f'{WS}/crops/c7/region_meta']
 
 
 @pytest.mark.parametrize(
     ('api', 'timeout_s', 'reason'),
     [
-        (RegionApi(boxes=False), 5.0, 'no item to reject'),
-        (RegionApi(sticks=False), 5.0, 'does not read as verify_rejected'),
+        (RegionApi(), 5.0, 'the verifier rejected no region'),
+        (
+            RegionApi(rejected=({'crop_id': 'c1', 'region_rejection_reason': None},)),
+            5.0,
+            '1 rejected items are served without a region_rejection_reason',
+        ),
         (RegionApi(busy=10**9), 0.0, 'the region stage is still working'),
     ],
 )
@@ -554,7 +511,7 @@ class CheckApi(FakeApi):
             return {'items': [{'id': 'j'}] if self.job_reads <= self.busy else []}
         if path.endswith('/health'):
             return {'region_profile': {'region_class_name': 'wheel'} if self.profile else None}
-        rows = [{'region_rejection_reason': 'human'}]
+        rows = [{'region_rejection_reason': REJECT_REASON_VERIFIER}]
         full = {'videos': [1], 'available': True, 'total': 1, 'items': rows}
         return {**full, 'clusters': {'cluster_count': 1}}
 

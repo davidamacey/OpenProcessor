@@ -18,7 +18,7 @@ from src.domain.ingest_class_sources import (
 from src.domain.item_geometry import NOT_AN_OBJECT, crop_revision
 from src.domain.item_labels import clarity_label, exposure_label, rank_label
 from src.domain.item_text import item_text_lines_to_wire
-from src.domain.region_boxes import RegionBox, box4
+from src.domain.region_boxes import RegionBox, box4, item_rejection_reason
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.project_features import DEFAULT_PROBE_ACTIONABLE_MIN_CONFIDENCE
 from src.services.curation.assist.item_wire import assist_to_wire
@@ -207,11 +207,12 @@ def _record_box(box: BoxRecord) -> RegionBox:
     )
 
 
-def _record_region(record: ItemRecord) -> dict[str, Any]:
+def _record_region(record: ItemRecord, boxes: Sequence[RegionBox]) -> dict[str, Any]:
     s, r = record.state, record.region_result
     values: dict[str, Any] = {
         'region_status': s.region_status,
         'region_reason': r.reason if r else None,
+        'region_rejection_reason': item_rejection_reason(boxes),
         'region_validated': s.region_validated,
         'region_auto_confirmed': r.auto_confirmed if r else None,
         'region_verified': r.verified if r else None,
@@ -466,7 +467,7 @@ def serialize_record(
         'audit_sample': True if s.audit_sample else None,
         'audit_outcome': s.audit_outcome,
         **audit_provenance(record),
-        **_record_region(record),
+        **_record_region(record, boxes),
         'region_count': s.region_count,
         'region_rejected_count': s.region_rejected_count,
         'region_max_score': s.region_max_score,

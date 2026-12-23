@@ -25,8 +25,11 @@ from src.services.jobs.gpu_pause import vlm_paused
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
+    from src.config.projects import ProjectRecord
     from src.domain.region_boxes import RegionBox
     from src.services.curation.assist.slot_write import RunMeta
     from src.services.curation.item_cuts import ItemCuts
@@ -251,6 +254,18 @@ def bind_task_project(task: _ItemTask) -> None:
         msg = f'item task {task.crop_id!r} has no project'
         raise ValueError(msg)
     set_bound_project(task.project)
+
+
+def tasks_by_project(tasks: Sequence[_ItemTask]) -> list[tuple[ProjectRecord, list[_ItemTask]]]:
+    """``tasks`` grouped by their own project, for work done bound to one project at a time
+    (projects_plan.md §5.1). A task without a project is a producer bug and raises."""
+    groups: dict[str, tuple[ProjectRecord, list[_ItemTask]]] = {}
+    for t in tasks:
+        if t.project is None:
+            msg = f'item task {t.crop_id!r} has no project'
+            raise ValueError(msg)
+        groups.setdefault(t.project.slug, (t.project, []))[1].append(t)
+    return list(groups.values())
 
 
 async def bound_class_catalog() -> tuple[list[str], dict[str, int]]:

@@ -202,6 +202,28 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
     assert wired['clarity_label'] is not None
 
 
+def _box(box_id: str, state: str, score: float, reason: str | None) -> BoxRecord:
+    return BoxRecord(
+        box_id=box_id, box_key=70, bbox=[0.1, 0.1, 0.2, 0.2], state=state, score=score,
+        detector='d', detector_version='1', source=None, bbox_correct=None, confidence=None,
+        rejection_reason=reason, text=None, text_source=None, text_choice=None,
+        text_disagreement=None, text_fold=None, ordinal=0, detected_at=NOW,
+    )  # fmt: skip
+
+
+def test_a_rejected_item_serves_the_reason_of_its_best_rejected_box() -> None:
+    low = _box('b1', 'rejected', 0.4, 'verifier_no_verdict')
+    best = _box('b2', 'rejected', 0.9, 'region_visible_elsewhere')
+    state = _state(region_status='verify_rejected', region_rejected_count=2)
+    wired = serialize_record(_record(state=state, boxes=(low, best)), api_prefix='')
+    assert wired['region_rejection_reason'] == 'region_visible_elsewhere'
+
+    kept = _box('b3', 'accepted', 0.5, None)
+    state = _state(region_status='detected', region_count=1, region_rejected_count=1)
+    wired = serialize_record(_record(state=state, boxes=(best, kept)), api_prefix='')
+    assert wired['region_rejection_reason'] is None
+
+
 def test_region_status_and_the_assist_answer_come_from_their_rows() -> None:
     result = RegionResultRecord(
         5,

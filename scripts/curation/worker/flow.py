@@ -15,7 +15,8 @@ from scripts.curation.worker.fairness import (
     write_liveness,
 )
 from scripts.curation.worker.region_embed_stage import embed_written_regions
-from scripts.curation.worker.state import _ItemTask, _wait_while_gpu_claimed
+from scripts.curation.worker.state import _ItemTask, _wait_while_gpu_claimed, tasks_by_project
+from src.config.project_context import bind_project
 from src.core.logging import get_logger
 from src.services.curation.ops_metrics import OP_DETECTION_WORKER_ITEMS_TOTAL
 from src.services.jobs.stream_claims import ProjectClaims
@@ -199,17 +200,21 @@ async def _produce(
 async def _embed_regions_best_effort(flushing: list[_ItemTask], pe: Any) -> None:
     """Region vectors for a flush, never at the cost of the flush: ``pending`` is already
     cleared, so an exception here would kill the writer with these items never marked
-    done (#374). Their boxes then go without a vector and the backfill picks them up."""
-    try:
-        await embed_written_regions(flushing, pe)
-    except Exception as exc:
-        logger.warning(
-            'region_embed_stage_failed',
-            n=len(flushing),
-            error_type=type(exc).__name__,
-            error=str(exc),
-            exc_info=True,
-        )
+    done (#374). Their boxes then go without a vector and the backfill picks them up. Each
+    project's items are embedded bound to it: the encoder is the project's."""
+    for project, group in tasks_by_project(flushing):
+        try:
+            with bind_project(project):
+                await embed_written_regions(group, pe)
+        except Exception as exc:
+            logger.warning(
+                'region_embed_stage_failed',
+                project=project.slug,
+                n=len(group),
+                error_type=type(exc).__name__,
+                error=str(exc),
+                exc_info=True,
+            )
 
 
 async def writer(ctx: PipelineContext) -> None:
