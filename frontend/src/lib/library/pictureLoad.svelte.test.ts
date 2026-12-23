@@ -71,6 +71,25 @@ describe('PictureLoad', () => {
     expect(load.failure?.message).toBe(BUSY.message);
   });
 
+  it('retries a busy database after its Retry-After', async () => {
+    vi.useFakeTimers();
+    const body = { detail: 'The database is busy; retry shortly', code: 'database_busy' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(JSON.stringify(body), {
+          status: 503,
+          headers: { 'Retry-After': '2' },
+        }),
+      ),
+    );
+    const load = new PictureLoad();
+    await load.failed('/p.jpg');
+    expect(load.failure?.message).toBe(body.detail);
+    vi.advanceTimersByTime(2000);
+    expect(load.attempt).toBe(1);
+  });
+
   it('says so when the server cannot be reached at all', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network')));
     const load = new PictureLoad();

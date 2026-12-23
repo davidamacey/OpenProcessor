@@ -7,10 +7,7 @@
    */
   import Icon from '$components/ui/Icon.svelte';
   import { resolveApiUrl } from '$lib/api';
-
-  /** Waits before each new ask after a failed load (the face's crop is cut on its first request
-   *  when the thumbnail job has not reached it, and a busy image engine answers 503). */
-  const RETRY_DELAYS_MS = [1_500, 4_000];
+  import { THUMB_RETRY_DELAYS_MS } from '$lib/thumbnailRetry';
 
   interface Props {
     /** The served thumbnail route of the face, content key included; null shows the glyph only. */
@@ -33,7 +30,7 @@
   });
 
   function failed(): void {
-    const wait = RETRY_DELAYS_MS[attempt];
+    const wait = THUMB_RETRY_DELAYS_MS[attempt];
     if (wait === undefined) return;
     timer = setTimeout(() => (attempt += 1), wait);
   }

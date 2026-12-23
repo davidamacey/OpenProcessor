@@ -8,6 +8,7 @@
    */
   import { pictureSet } from '$lib/library/thumbnailSet';
   import { fetchSourceMissing, type SourceMissing } from '$lib/sourceMissing';
+  import { THUMB_RETRY_DELAYS_MS } from '$lib/thumbnailRetry';
   import SourceMissingBadge from '$components/SourceMissingBadge.svelte';
   import type { ImageCardWire } from '$lib/types_images';
   import BoxLayer from '$components/boxes/BoxLayer.svelte';
@@ -29,15 +30,16 @@
   const aspect = $derived(card.width && card.height ? card.width / card.height : 4 / 3);
   const shot = $derived(pictureSet(card.thumbnail_url, aspect, tileWidth));
 
-  // A thumbnail that fails is asked for once more after a second; a second failure asks the
-  // server why and shows its answer.
-  const RETRY_AFTER_MS = 1000;
+  // A thumbnail that still fails after its retries asks the server why and shows the answer.
   let attempt = $state(0);
   let missing = $state<SourceMissing | null>(null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(timer));
 
   function thumbFailed(e: Event): void {
-    if (attempt === 0) {
-      setTimeout(() => (attempt = 1), RETRY_AFTER_MS);
+    const wait = THUMB_RETRY_DELAYS_MS[attempt];
+    if (wait !== undefined) {
+      timer = setTimeout(() => (attempt += 1), wait);
       return;
     }
     void fetchSourceMissing((e.currentTarget as HTMLImageElement).src).then(
