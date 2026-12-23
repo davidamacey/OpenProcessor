@@ -145,6 +145,22 @@ asyncio.run(main())
 """
 
 
+# The resume the family routes call, for a deployment-wide job (no generic resume route exists).
+_RESUME = """
+import asyncio, uuid
+from src.db.session import async_session_factory
+from src.services.projects.script_binding import bind_script_actor
+from src.services.jobs.service import resume_job
+
+async def main():
+    async with async_session_factory()() as session:
+        await resume_job(session, uuid.UUID({job_id!r}), None)
+
+bind_script_actor('live harness: resume an interrupted job as the system')
+asyncio.run(main())
+"""
+
+
 class StartFailedError(RuntimeError):
     """The in-container start raised (database or queue unavailable...); ``stderr`` says why."""
 
@@ -219,6 +235,15 @@ def cancel_job_in_container(job_id: str) -> dict[str, Any]:
         raise StartFailedError(proc.stderr)
     result: dict[str, Any] = json.loads(proc.stdout.strip().splitlines()[-1])
     return result
+
+
+def resume_infra_job(job_id: str) -> None:
+    """Resume an interrupted deployment-wide job through the job service; raises when it is refused."""
+    proc = compose(
+        'exec', '-T', 'api', 'python', '-', stdin=_RESUME.format(job_id=job_id), check=False, timeout=90
+    )  # fmt: skip
+    if proc.returncode != 0:
+        raise StartFailedError(proc.stderr)
 
 
 def send_task(task: str, task_id: str) -> None:
