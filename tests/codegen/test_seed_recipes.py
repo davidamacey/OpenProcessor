@@ -206,7 +206,7 @@ def _forbidden_imports(tree: ast.Module) -> list[str]:
 
 
 HelperSource = Callable[[str], str | None]
-MAX_HOPS = 4
+MAX_HOPS = 5  # a three-layer seed that a test module passes on takes five
 
 
 def _helper(
@@ -350,6 +350,27 @@ def test_the_parent_of_a_layered_seed_may_be_declared_in_the_same_module() -> No
     assert violations(source) == []
     broken = source.replace('def _world(conn)', 'def _world(conn, n)')
     assert any('exactly one parameter' in p for p in violations(broken))
+
+
+def test_a_three_layer_seed_passed_on_by_a_test_module_is_followed_to_its_root() -> None:
+    helpers = {
+        '_root': 'def seed_root(conn):\n    return {"k": 1}\nROOT = Seed(seed_root)\n',
+        '_query': (
+            'from _root import ROOT\ndef seed_query(conn, handle):\n    return handle\n'
+            'QUERY = Seed(seed_query, on=ROOT)\n'
+        ),
+        '_plans': (
+            'import _query\ndef seed_plans(conn, handle):\n    return handle\n'
+            'PG_SEED = Seed(seed_plans, on=_query.QUERY)\n'
+        ),
+    }
+    assert violations('import _plans\nPG_SEED = _plans.PG_SEED\n', helpers.get) == []
+
+
+def test_seeds_that_pass_each_other_on_without_end_are_refused() -> None:
+    helpers = {'_a': 'import _b\nSEED = _b.SEED\n', '_b': 'import _a\nSEED = _a.SEED\n'}
+    problems = violations('import _a\nPG_SEED = _a.SEED\n', helpers.get)
+    assert any('too many modules' in p for p in problems), problems
 
 
 def test_a_layered_seed_whose_parent_no_helper_defines_is_refused() -> None:
