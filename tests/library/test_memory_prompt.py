@@ -236,6 +236,19 @@ def test_too_few_photos_is_no_memory_and_says_why(world: World) -> None:
     assert world.written == []
 
 
+def test_one_scene_shot_many_times_is_no_memory_and_counts_the_distinct_photos(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Many photos match, but they are one burst: the thinning leaves one, which is not a memory."""
+
+    async def burst(_s: Any, _p: Any, keys: list[int], *_a: Any) -> Pool:
+        return Pool(tuple(Shot(k, TAKEN + dt.timedelta(seconds=k / 10), 0.9) for k in keys), {})
+
+    monkeypatch.setattr(fp.shots, 'shots_of', burst)
+    assert _make() == {'created': 0, 'photos': 1, 'skipped': 'too_few_photos'}
+    assert world.written == []
+
+
 def test_a_job_that_runs_again_finds_its_memory_and_makes_no_second_one(world: World) -> None:
     world.stored = SimpleNamespace(entity_id=uuid.UUID(int=5), name='Your memory')
     result = _make()

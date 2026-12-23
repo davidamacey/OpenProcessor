@@ -1814,7 +1814,7 @@ When the project has an active VLM endpoint, the model is also asked, with your 
 for a filter (`library_rule/1`) over the photo's date, year, objects, keywords and text; a filter that follows the
 rule schema narrows the photos to those it keeps, ranked by the same vector. No endpoint, no answer, an answer that
 does not follow the schema, or a filter that keeps fewer than 6 photos leaves the meaning of the words alone. The
-small title model is never asked for a filter. With fewer than 6 eligible photos the job ends without a memory and
+small title model is never asked for a filter. With fewer than 6 distinct photos (look-alikes and bursts count once) the job ends without a memory and
 its result says `skipped: too_few_photos`; otherwise its result holds the new `memory_id`. A job that is started
 again after it was killed finds the memory it made and makes no second one; two requests make two memories.
 

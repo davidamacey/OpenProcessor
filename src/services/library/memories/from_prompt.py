@@ -78,7 +78,8 @@ LENGTHS: Final[Mapping[str, float]] = {'short': 0.5, 'standard': 1.0, 'long': 2.
 """The photos of a memory of each length, as a share of the profile's ``selection.photos``."""
 MAX_PHOTOS: Final = 200
 MIN_PHOTOS: Final = 6
-"""Fewer eligible photos than this are not a memory: the job ends without one and says so."""
+"""Fewer distinct photos than this (look-alikes and bursts thinned) are not a memory: the job ends without one
+and says so."""
 SUBTITLE_CHARS: Final = 200
 TITLE_CHARS: Final = 48
 PAGE: Final = 100
@@ -322,14 +323,14 @@ async def make_memory(
         profile = await load_profile(session, project)
         hits, used_rule = await _find(session, project, space, vector.literal, e, rule)
         pool = await shots.shots_of(session, project, [h.item_key for h in hits], e, profile)
-        if len(pool.shots) < MIN_PHOTOS:
-            return {'created': 0, 'photos': len(pool.shots), 'skipped': 'too_few_photos'}
+        cut = curate(pool.shots, 1, profile, frame_space=pool.frame_space)
+        if len(cut.moments) < MIN_PHOTOS:
+            return {'created': 0, 'photos': len(cut.moments), 'skipped': 'too_few_photos'}
         n = profile.selection
         floor = profile.minimums.person_photos
         important = frozenset(
             k for k, p in pool.people.items() if p.name and p.photo_count >= floor
         )
-        cut = curate(pool.shots, 1, profile, frame_space=pool.frame_space)
         chosen = select(
             cut.moments,
             total=min(_total(n.photos, length), len(cut.moments)),
