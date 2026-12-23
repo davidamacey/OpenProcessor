@@ -224,3 +224,131 @@ async def test_an_erased_photo_and_an_undone_release_do_not_come_back_into_a_sha
     _switch(pg, pair)
 
     assert await _served(shared) == before
+
+
+def _rule(pg: Any, project: uuid.UUID, kind: str, subject: dict[str, Any]) -> None:
+    _sql(
+        pg,
+        'INSERT INTO exclusion_rules (project_id, subject_kind, subject, level, revision) '
+        "VALUES (%s, %s, %s, 'block', 1)",
+        project,
+        kind,
+        Jsonb(subject),
+    )
+
+
+def _object(pg: Any, project: uuid.UUID, photo: int, class_id: int) -> None:
+    ((item, crop),) = _sql(
+        pg,
+        'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid()) '
+        'RETURNING item_key, crop_id',
+        project,
+        photo,
+    )
+    _sql(
+        pg,
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, region_revision, class_id, created_at, updated_at) '
+        "VALUES (%s, %s, %s, %s, '{0.1,0.1,0.3,0.3}', 0.04, 0, 'detector', 1, 1, %s, now(), now())",
+        item,
+        project,
+        photo,
+        crop,
+        class_id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_what_a_rule_reads_in_a_photo_now_stays_kept_out_after_a_restore(
+    pg: Any, pair: Pair, world: dict[str, Any], served_real: None
+) -> None:
+    """The copy lacks what the rules read: the object, the text, the date and the place came after the dump."""
+    project, keys = world['project'], world['keys']
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        shared = make_share(world, conn)
+        _used_owner(conn)
+    _sql(
+        pg,
+        'INSERT INTO class_registries (project_id) VALUES (%s) ON CONFLICT DO NOTHING',
+        project,
+    )
+    _sql(
+        pg,
+        "INSERT INTO project_classes (project_id, class_id, name, name_key) VALUES (%s, 901, 'kayak', 'kayak')",
+        project,
+    )
+    with _server(pg) as conn:
+        _alone(conn, pair.live_name)
+    pair.snapshot()  # what the dump holds
+
+    _object(pg, project, keys[0], 901)
+    _rule(pg, project, 'class', {'class_name': 'kayak'})
+    _sql(pg, 'DELETE FROM photo_search WHERE photo_key = %s', keys[1])
+    _sql(
+        pg,
+        "INSERT INTO photo_search (photo_key, project_id, doc) VALUES (%s, %s, to_tsvector('simple', 'passport'))",
+        keys[1],
+        project,
+    )
+    _rule(pg, project, 'text', {'text': 'passport'})
+    _sql(
+        pg,
+        "UPDATE photo_state SET taken_local = '2001-02-03 10:00' WHERE photo_key = %s",
+        keys[2],
+    )
+    _rule(pg, project, 'date_range', {'from': '2001-02-03', 'to': '2001-02-03'})
+    _sql(
+        pg,
+        'INSERT INTO photo_places (photo_key, project_id, analyser_id, country_code) '
+        "VALUES (%s, %s, %s, 'FR')",
+        keys[3],
+        project,
+        _analyser(pg, 'capture_parser'),
+    )
+    _rule(pg, project, 'place', {'country_code': 'FR'})
+    before = await _served(shared)
+    assert list(before) == shared.ids([4, 5])
+
+    pair.carry()
+    # each of the four by a decision of its own, and no photo beside them
+    assert pair.restored(
+        "SELECT photo_key, count(*) FROM photo_exclusions WHERE decision = 'forced' GROUP BY 1 ORDER BY 1"
+    ) == [(k, 1) for k in keys[:4]]
+    _switch(pg, pair)
+
+    assert await _served(shared) == before
+
+
+@pytest.mark.asyncio
+async def test_the_undo_does_not_bring_back_a_photo_added_again_and_erased_since(
+    pg: Any, pair: Pair, world: dict[str, Any], served_real: None
+) -> None:
+    project, keys = world['project'], world['keys']
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        shared = make_share(world, conn)
+        _used_owner(conn)
+    everything = await _served(shared)
+    with _server(pg) as conn:
+        _alone(conn, pair.live_name)
+    pair.snapshot()
+    # the photo came after the dump: the copy does not hold it, and never did
+    pair.restored('DELETE FROM photos WHERE photo_key = %s', keys[0])
+    pair.restored('DELETE FROM phone_sync_marks WHERE key1 = %s', keys[0])
+
+    carried = pair.carry()
+    _switch(pg, pair)
+    added = _sql(
+        pg,
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) VALUES (%s, %s, decode(md5('again'), 'hex'), 'p/again', 10, 4, "
+        "3, 1, 'gpu', 'upload') RETURNING photo_key",
+        project,
+        shared.ids([0])[0],
+    )[0][0]
+    _sql(pg, 'DELETE FROM photos WHERE photo_key = %s', added)
+
+    undone = pair._carry(pair.live_name, pair.restored_name, carried.shares.since_the_dump)
+    _switch(pg, pair)
+
+    assert undone.photos_in_trash == 1
+    assert list(await _served(shared)) == list(everything)[1:]

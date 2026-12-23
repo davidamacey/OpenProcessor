@@ -110,7 +110,10 @@ async fn link_originals(
             };
             link(&state, request.project_key, root, tree, links).await
         }
-        (None, Some(paths), None) => remove(&state, tree, paths).await,
+        (None, Some(paths), None) => {
+            let tree = held_root(&state).map(|root| root.join(READABLE).join(&request.slug));
+            remove(&state, tree, paths).await
+        }
         _ => refuse(body_field_refusal(
             "links",
             None,
@@ -120,10 +123,20 @@ async fn link_originals(
     }
 }
 
+/// The folder a tree can be in: the local store, or the one a bucket store moved from, whose tree
+/// is only ever removed.
+fn held_root(state: &AppState) -> Option<PathBuf> {
+    let durable = &state.durable;
+    durable
+        .local_root()
+        .or_else(|| durable.former_root())
+        .map(Path::to_path_buf)
+}
+
 /// Delete the project's whole tree: its link files and folders, never an original (a link is a
 /// second name for the inode, and `remove_dir_all` does not follow a symbolic link).
 async fn remove_tree(state: &AppState, slug: &str) -> Result<Json<ItemResults>, ApiError> {
-    let Some(root) = state.durable.local_root().map(Path::to_path_buf) else {
+    let Some(root) = held_root(state) else {
         state.metrics.photo_path_call(CALL, CallOutcome::Ok);
         return Ok(Json(ItemResults {
             results: vec![json!({"removed": false})],
@@ -228,7 +241,7 @@ async fn link(
     .await
 }
 
-/// Delete link files; `tree` is `None` for a store with no local folder, which holds no link.
+/// Delete link files; `tree` is `None` for a bucket that never was a local folder: it holds no link.
 async fn remove(
     state: &AppState,
     tree: Option<PathBuf>,

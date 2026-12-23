@@ -67,6 +67,66 @@ async fn delete_by_prefix_covers_whole_segments_and_twice_is_a_no_op() {
 }
 
 #[tokio::test]
+async fn a_store_that_moved_from_a_folder_is_erased_in_both() {
+    let w = world();
+    let (store, durable) = memory();
+    let durable = durable.with_former(w.base.clone()).unwrap();
+    let keys = [
+        "projects/1/originals/ab/cd",
+        "projects/1/derived/thumbs/4/a.jpg",
+        "projects/1/derived/crops/4/x_1.jpg",
+        "projects/1/derived/crops/4/y_1.jpg",
+    ];
+    for key in keys {
+        put(&store, key).await;
+        let path = w.base.join(key);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"photo").unwrap();
+    }
+    let key = |k: &str| StorageKey::parse(k).unwrap();
+
+    erase::delete(&durable, &key(keys[0])).await.unwrap();
+    let thumbs = erase::delete_prefix(&durable, &key("projects/1/derived/thumbs/4")).await;
+    let crops = erase::delete_where(&durable, &key("projects/1/derived/crops/4"), |n| {
+        n.starts_with("x_")
+    })
+    .await;
+
+    assert_eq!((thumbs.unwrap(), crops.unwrap().len()), (1, 1));
+    let left: Vec<bool> = keys.iter().map(|k| w.base.join(k).exists()).collect();
+    assert_eq!(left, [false, false, false, true]);
+    // a file only the folder still holds goes too, and a folder the owner removed is no error
+    put(&store, keys[0]).await;
+    std::fs::remove_dir_all(w.base.join("projects")).unwrap();
+    erase::delete(&durable, &key(keys[0])).await.unwrap();
+    erase::delete_prefix(&durable, &key("projects/1"))
+        .await
+        .unwrap();
+    assert!(!durable.exists(&key(keys[3])).await.unwrap());
+}
+
+#[test]
+fn a_bucket_store_knows_the_folder_it_moved_from_by_its_landing_folder() {
+    let w = world();
+    let env = |url: &str| {
+        op_config::Env::from_pairs([
+            ("OP_STORAGE_URL", url),
+            ("OP_STORAGE_S3_REGION", "us-east-1"),
+        ])
+    };
+    let bucket = env("s3://a-bucket");
+    let never_moved = Durable::from_settings(&bucket, &w.roots).unwrap();
+    assert_eq!(never_moved.former_root(), None);
+
+    std::fs::create_dir(w.base.join("projects")).unwrap();
+    let moved = Durable::from_settings(&bucket, &w.roots).unwrap();
+    assert_eq!(moved.former_root(), Some(w.base.as_path()));
+    let local = env(&format!("file://{}", w.base.display()));
+    let local = Durable::from_settings(&local, &w.roots).unwrap();
+    assert_eq!(local.former_root(), None);
+}
+
+#[tokio::test]
 async fn source_and_landing_keys_are_never_erased() {
     let (_, durable) = memory();
     for key in ["source/a/b.jpg", "landing/1/x"] {

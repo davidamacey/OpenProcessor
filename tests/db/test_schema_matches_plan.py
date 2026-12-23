@@ -531,6 +531,10 @@ TRIGGERS -= unused.DROPPED_TRIGGERS_0099
 POLICIES -= unused.DROPPED_POLICIES_0099
 FOREIGN_KEYS -= unused.DROPPED_FOREIGN_KEYS_0099
 
+# 0111: a person names the person a regroup gave its faces to
+PARTIAL_INDEXES |= {'ix_entities_successor_key'}
+FOREIGN_KEYS |= {('entities', 'successor_key', 'entities', 'n')}
+
 
 @pytest.fixture(scope='module')
 def catalog(pg: PgDatabase):

@@ -98,6 +98,26 @@ pub struct Durable {
     remote: bool,
     local_root: Option<PathBuf>,
     bucket: Option<String>,
+    former: Option<Former>,
+}
+
+/// The local folder that was the store before it moved into a bucket. Nothing reads or writes it;
+/// what is erased from the bucket is erased there too, so the folder keeps no erased photo.
+#[derive(Debug, Clone)]
+struct Former {
+    store: Arc<dyn ObjectStore>,
+    root: PathBuf,
+}
+
+/// The folder a bucket store moved from. A local store's landing folder is inside it
+/// (`<store>/landing`) and stays there after the move, so the store was the landing folder's
+/// parent when that still holds `projects/`.
+fn former_root(roots: &LocalRoots) -> Option<PathBuf> {
+    if roots.landing.file_name()? != "landing" {
+        return None;
+    }
+    let root = roots.landing.parent()?;
+    root.join("projects").is_dir().then(|| root.to_path_buf())
 }
 
 enum Outcome {
@@ -125,10 +145,39 @@ impl Durable {
         let url: String = env
             .require(STORAGE_URL_KEY)
             .map_err(StorageError::Setting)?;
-        match local_store_dir(&url)? {
-            Some(root) => Self::local(root, roots),
-            None => Self::s3(env, url.strip_prefix("s3://").unwrap_or_default()),
+        if let Some(root) = local_store_dir(&url)? {
+            return Self::local(root, roots);
         }
+        let durable = Self::s3(env, url.strip_prefix("s3://").unwrap_or_default())?;
+        match former_root(roots) {
+            Some(root) => durable.with_former(root),
+            None => Ok(durable),
+        }
+    }
+
+    /// This store, moved here from the local folder `root`: the erase calls remove from both.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Config`] when `root` cannot be opened as a store.
+    pub fn with_former(mut self, root: PathBuf) -> Result<Self, StorageError> {
+        let store = LocalFileSystem::new_with_prefix(&root).map_err(|e| config(&e.to_string()))?;
+        self.former = Some(Former {
+            store: Arc::new(store),
+            root,
+        });
+        Ok(self)
+    }
+
+    /// The folder this store moved from ([`Durable::with_former`]), `None` for a store that did
+    /// not move.
+    #[must_use]
+    pub fn former_root(&self) -> Option<&FsPath> {
+        self.former.as_ref().map(|f| f.root.as_path())
+    }
+
+    pub(crate) fn former_store(&self) -> Option<&Arc<dyn ObjectStore>> {
+        self.former.as_ref().map(|f| &f.store)
     }
 
     fn local(root: PathBuf, roots: &LocalRoots) -> Result<Self, StorageError> {
@@ -184,6 +233,7 @@ impl Durable {
             remote,
             local_root: None,
             bucket,
+            former: None,
         }
     }
 

@@ -9,12 +9,15 @@ being replaced holds now; where that database has no row, the copy's stays:
   month and people counts move with it.
 - A photo erased since comes back trashed, hidden and archived (its library is still there, and it was not added
   after the dump: the restore records, as runs of photo keys, the photos the copy does not hold), so no share
-  serves it.
+  serves it. The undo treats a photo of those runs the same way when it was added to the restored library again and
+  erased there: the mark its delete left for the phones says so.
 - A photo moved since takes the position it has now; the copy's own claims of another position are withdrawn, and
   its place words go until the place job computes them again.
 - A release the copy holds and the current database does not (undone since) is dropped, with its claim.
 - A keep-out rule is made or written over, naming the copy's own person or album. A person rule also takes, as
   candidates, the photos that hold the person's faces now; an album rule takes the photos that joined the album since as covered.
+  A rule about a class, a text, a date or a place reads the copy's own older labels, texts and positions, so each
+  photo it covers now and would not cover in the copy is written as forced under it.
 - A photo taken out of a shared album stays out. The undo keeps the ones put in between the dump and the restore
   (the restore's record).
 """
@@ -28,7 +31,12 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
-from src.db.repos import backup_visibility as repo, gallery_state, photo_state
+from src.db.repos import (
+    backup_rules as rules_repo,
+    backup_visibility as repo,
+    gallery_state,
+    photo_state,
+)
 from src.db.repos.claim_rows import draft_row
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_builders_entity import member_removed
@@ -63,6 +71,9 @@ PHOTOS_ADDED: Final = 'photos_added_since'
 """The key of that record's ``[first, last]`` runs of photo keys: the photos the copy does not hold, added after
 the dump or while it ran. Runs, because the record sits in the restore's own row, which every list of backup runs
 reads."""
+LAST_PHOTO: Final = 'last_photo_key'
+"""The key of that record's one number, the highest photo key the copy had given out: a photo erased from the copy
+with a higher key was added to it after the restore."""
 _ALBUM_RULE: Final = 'album'
 _RULE_COLUMNS: Final = (
     'project_id',
@@ -178,6 +189,7 @@ def _targets(
     page: Sequence[Mapping[str, Any]],
     libraries: set[uuid.UUID],
     added: Sequence[Sequence[int]],
+    erased_again: set[tuple[uuid.UUID, uuid.UUID]],
 ) -> tuple[list[tuple[Mapping[str, Any], Mapping[str, Any]]], int]:
     """``(the copy's photo, the marks it takes)`` of the page's photos that differ, and how many were erased."""
     current = _named_in(live, page)
@@ -188,7 +200,9 @@ def _targets(
         project, image = was['project_id'], was['image_id']
         now = current.get((project, image))
         if now is None:
-            if project not in libraries or _in_runs(was['photo_key'], added):
+            if project not in libraries:
+                continue
+            if _in_runs(was['photo_key'], added) and (project, image) not in erased_again:
                 continue
             now = _erased(was, at)
             erased += 1
@@ -204,13 +218,31 @@ def _placed(restored: Session, keys: Sequence[int]) -> defaultdict[int, list[Map
     return out
 
 
+def _erased_again(
+    live: Session, libraries: set[uuid.UUID], last_key: Sequence[int]
+) -> set[tuple[uuid.UUID, uuid.UUID]]:
+    """The photos added to ``live`` since the restore (``last_key``: its record) and erased from it."""
+    return {
+        (project, row['wire1'])
+        for above in last_key
+        for project in libraries
+        for page in repo.erased_photo_pages(live, project, above)
+        for row in page
+    }
+
+
 def _carry_photos(
-    live: Session, restored: Session, libraries: set[uuid.UUID], added: Sequence[Sequence[int]]
+    live: Session,
+    restored: Session,
+    libraries: set[uuid.UUID],
+    since: Mapping[str, Sequence[Any]],
 ) -> int:
     """The marks and positions of ``live`` onto the copy's photos; how many erased photos were kept back."""
     kept_back = 0
+    added = since.get(PHOTOS_ADDED, ())
+    erased_again = _erased_again(live, libraries, since.get(LAST_PHOTO, ()))
     for page in repo.photo_pages(restored):
-        changes, erased = _targets(live, page, libraries, added)
+        changes, erased = _targets(live, page, libraries, added, erased_again)
         kept_back += erased
         moved = [
             w['photo_key'] for w, now in changes if (now['lat'], now['lon']) != (w['lat'], w['lon'])
@@ -309,14 +341,15 @@ def _carry_rules(
     return rules
 
 
+def _in_force(rule: Mapping[str, Any]) -> bool:
+    return rule['enabled'] and rule['level'] in CREATED_LEVELS
+
+
 def _keeping_out(rules: Iterable[Mapping[str, Any]], kind: str) -> list[Mapping[str, Any]]:
     return [
         r
         for r in rules
-        if r['subject_kind'] == kind
-        and r['enabled']
-        and r['level'] in CREATED_LEVELS
-        and r['entity_id'] is not None
+        if r['subject_kind'] == kind and _in_force(r) and r['entity_id'] is not None
     ]
 
 
@@ -427,6 +460,35 @@ def _carry_coverage(live: Session, restored: Session, rules: Sequence[Mapping[st
         _put_candidates(restored, page, keys)
 
 
+def _carry_covered(live: Session, restored: Session, rules: Sequence[Mapping[str, Any]]) -> None:
+    """The photos the rules that read a photo's own data cover now, forced under the copy's rule where that does not
+    cover them itself. Call it when the copy has its decisions, positions and policies."""
+    by_library: defaultdict[uuid.UUID, list[Mapping[str, Any]]] = defaultdict(list)
+    for rule in rules:
+        if _in_force(rule) and rule['subject_kind'] not in {PERSON_RULE, _ALBUM_RULE}:
+            by_library[rule['project_id']].append(rule)
+    own = {(r['project_id'], r['rule_id']): r for r in repo.rule_rows(restored)}
+    keys = {name: r['rule_key'] for name, r in own.items()}
+    for project, of_library in by_library.items():
+        classes = [
+            r['subject']['class_name']
+            for r in of_library
+            if r['subject_kind'] == 'class' and 'class_name' in r['subject']
+        ]
+        now = rules_repo.bind_library(live, project, classes)
+        then = rules_repo.bind_library(restored, project, classes)
+        for rule in of_library:
+            copy_rule = own[project, rule['rule_id']]
+            for page in rules_repo.covered_photo_pages(live, now, rule):
+                held = {p['photo_key']: p for p in _named_in(restored, page).values()}
+                shown = rules_repo.not_covered(restored, then, copy_rule, list(held))
+                forced = [
+                    {**held[key], 'rule_id': rule['rule_id'], 'decision': 'forced'}
+                    for key in sorted(shown)
+                ]
+                _put_decisions(restored, forced, keys)
+
+
 def _drop_releases(live: Session, restored: Session) -> None:
     """A release only the copy holds, of a photo and rule ``live`` has, was undone since: it goes, with its claim."""
     rules = repo.rule_keys(live)
@@ -528,13 +590,16 @@ def carry_visibility(
     projects = repo.project_ids(restored)
     out = Carried()
     libraries = repo.project_ids(live)
-    out.kept_in_trash = _carry_photos(live, restored, libraries, since.get(PHOTOS_ADDED, ()))
+    out.kept_in_trash = _carry_photos(live, restored, libraries, since)
     _carry_policies(live, restored, projects, key_map)
-    _carry_coverage(live, restored, _carry_rules(live, restored, projects))
+    rules = _carry_rules(live, restored, projects)
+    _carry_coverage(live, restored, rules)
     _drop_releases(live, restored)
+    _carry_covered(live, restored, rules)
     _narrow_members(live, restored, {(a, i) for a, i in since.get(ALBUM_MEMBERS, ())})
     if missing := _members_left_out(live, restored):
         out.record[ALBUM_MEMBERS] = missing
     if added := _photos_added(live, restored):
         out.record[PHOTOS_ADDED] = added
+        out.record[LAST_PHOTO] = [repo.last_photo_key(restored)]
     return out

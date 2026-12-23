@@ -277,6 +277,16 @@ async def class_names_of(
     return {r.class_id: r.name for r in rows}
 
 
+def live_class_ids(classes: Sequence[Any]) -> dict[str, int]:
+    """The class each name key stands for (rows of ``project_classes``; a deprecated class answers to none)."""
+    return {r.name_key: r.class_id for r in classes if not r.deprecated}
+
+
+def class_family(classes: Sequence[Any], roots: set[int]) -> tuple[int, ...]:
+    """``roots`` and every class merged into one of them."""
+    return tuple(sorted(roots | {r.class_id for r in classes if r.merged_into in roots}))
+
+
 async def resolve_scope(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -313,10 +323,7 @@ async def resolve_scope(
             ).where(ProjectClass.project_id == project_id)
         )
     ).all()
-    class_id_by_name = {r.name_key: r.class_id for r in rows if not r.deprecated}
-
-    def family(roots: set[int]) -> tuple[int, ...]:
-        return tuple(sorted(roots | {r.class_id for r in rows if r.merged_into in roots}))
+    class_id_by_name = live_class_ids(rows)
 
     def resolve(names: Sequence[str]) -> tuple[set[int], tuple[str, ...]]:
         known = {n: class_id_by_name.get(normalize_class_name(n)) for n in names}
@@ -327,10 +334,10 @@ async def resolve_scope(
     named, proposals = resolve(f.class_names)
     excluded, _ = resolve(f.exclude_class_names)
     return FilterScope(
-        class_family=family(named),
+        class_family=class_family(rows, named),
         proposal_names=proposals,
-        exclude_family=family(excluded),
-        class_id_family=family({f.class_id}) if f.class_id is not None else (),
+        exclude_family=class_family(rows, excluded),
+        class_id_family=class_family(rows, {f.class_id}) if f.class_id is not None else (),
         location_policy=policy,
         project_id=project_id,
         **space,

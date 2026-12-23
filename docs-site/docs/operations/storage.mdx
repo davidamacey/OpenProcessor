@@ -91,8 +91,8 @@ What it does, in order, and stops at the first step that fails (the install then
    so the command hashes the bytes itself;
 5. only after a clean verify, writes the bucket settings to `.env` and to the installer's own record, starts the
    stack again and prints where the old folder is. **The old folder is kept until you remove it yourself.**
-   Erasing a photo after the move removes it from the bucket only: the old folder, its `readable/` tree included,
-   still holds it until you remove the folder.
+   Erasing a photo after the move removes it from the bucket and from the old folder, its `readable/` tree
+   included; when the folder cannot be written the erase says so and is tried again.
    The switch is one way: files written after it exist only in the bucket, and the installer refuses a bucket back
    to a folder.
 

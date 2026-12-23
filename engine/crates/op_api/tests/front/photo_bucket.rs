@@ -42,6 +42,15 @@ struct Bucketed {
 
 impl Bucketed {
     async fn new() -> Self {
+        Self::with(|durable, _| durable).await
+    }
+
+    /// [`Bucketed::new`] for a store that moved into the bucket from the local folder.
+    async fn moved() -> Self {
+        Self::with(|durable, folder| durable.with_former(folder).unwrap()).await
+    }
+
+    async fn with(shape: impl FnOnce(Durable, PathBuf) -> Durable) -> Self {
         let store = Store::new(&[]);
         let mut state = AppState::new(&store.settings).await.unwrap();
         let bucket = Arc::new(InMemory::new());
@@ -51,6 +60,8 @@ impl Bucketed {
             true,
             Some("test-bucket".to_owned()),
         );
+        let folder = store.settings.roots.landing.parent().unwrap().to_path_buf();
+        let durable = shape(durable, folder);
         state.derived = Arc::new(Derived::new(durable.clone(), None));
         state.durable = durable;
         let front =
@@ -113,6 +124,15 @@ impl Bucketed {
             .await
             .unwrap()
             .len()
+    }
+
+    /// Put a file in the local folder at `rel`; its path.
+    fn on_disk(&self, rel: &str) -> PathBuf {
+        let folder = self.store.settings.roots.landing.parent().unwrap();
+        let path = folder.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"a photo").unwrap();
+        path
     }
 
     /// Where the landing key's file stands on disk.
@@ -341,6 +361,50 @@ async fn forget_originals_all_removes_the_projects_originals_and_leaves_another_
         assert_eq!(answer.json(), json!({"deleted": 2}));
         assert!(b.stored(&one).await.is_none() && b.stored(&two).await.is_none());
         assert!(b.stored(&other).await.is_some());
+        b.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_erase_after_the_move_to_a_bucket_empties_the_old_folder_too() {
+    bounded("bucket_moved_erase", async {
+        const PROJECT: i64 = 9_712;
+        let image = "aa000000000000000000000000000001";
+        let other = "bb000000000000000000000000000002";
+        let b = Bucketed::moved().await;
+        let key = b.place(PROJECT, &bytes_of(77, 900)).await;
+        let derived = format!("projects/{PROJECT}/derived");
+        let mut gone = vec![
+            b.on_disk(&key),
+            b.on_disk("readable/moved-erase/2024/a.jpg"),
+        ];
+        for kind in ["crops", "thumbs", "video", "exports/outbound"] {
+            gone.push(b.on_disk(&format!("{derived}/{kind}/{image}/x.jpg")));
+        }
+        let kept = b.on_disk(&format!("{derived}/video/{other}/x.jpg"));
+
+        for (call, body) in [
+            (
+                "forget_originals",
+                json!({"project_key": PROJECT, "keys": [key]}),
+            ),
+            (
+                "forget_derived",
+                json!({"project_key": PROJECT, "image_ids": [image]}),
+            ),
+            (
+                "link_originals",
+                json!({"project_key": PROJECT, "slug": "moved-erase", "remove": ["2024/a.jpg"]}),
+            ),
+        ] {
+            assert_eq!(b.post(call, body).await.status, StatusCode::OK, "{call}");
+        }
+
+        assert_eq!(b.stored(&key).await, None);
+        let left: Vec<_> = gone.iter().filter(|p| p.exists()).collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert!(kept.exists(), "another photo's file stays");
         b.stop().await;
     })
     .await;
