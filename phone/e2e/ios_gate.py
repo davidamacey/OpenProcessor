@@ -14,14 +14,18 @@ import json
 import subprocess
 import sys
 import urllib.error
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from gate import BACKUP_S, FIRST, SECOND, UPGRADED, PhoneGate, expect, hashes
+from gate import BACKUP_S, FIRST, RUN, SECOND, UPGRADED, PhoneGate, expect, hashes, sha256
 from server import RefusedError, Server
 
 
 APP = 'io.github.davidamacey.cropwright'
 ACT_S = 1800
+MEDIA_ACTS = ('testLoseTheServerWhileSending', 'testShowTheAppOnePhotoAndOneVideo', 'testPlay')
+# The library of the phone that shows the app only a few of its photos; only this gate has one.
+LIMITED = f'phone-d-{RUN}'
 
 
 class IosGate(PhoneGate):
@@ -76,7 +80,8 @@ class IosGate(PhoneGate):
         return json.loads(report.read_text()) if report.exists() else {}
 
     def walk(self, test, **facts):
-        return self.act(f'CropwrightGateWalk/PhoneGateSteps/{test}', **facts)
+        suite = 'PhoneGateMediaSteps' if test in MEDIA_ACTS else 'PhoneGateSteps'
+        return self.act(f'CropwrightGateWalk/{suite}/{test}', **facts)
 
     def add(self, folder):
         """Every photo and video of a folder into the Photos library; a still with a same-named .mov is a Live Photo."""
@@ -93,6 +98,20 @@ class IosGate(PhoneGate):
         return {
             name: digest for name, digest in hashes(folder).items() if not name.endswith('.mov')
         }
+
+    def heic(self, photo):
+        """The photo as Apple's own encoder writes it, a file of the kind an iPhone takes."""
+        folder = self.out / 'heic' / Path(photo).stem
+        folder.mkdir(parents=True, exist_ok=True)
+        made = folder / (Path(photo).stem + '.heic')
+        subprocess.run(  # nosec B603 B607  fixed argv list, no shell; the tool is the Mac's own, found on PATH
+            ['sips', '-s', 'format', 'heic', str(photo), '--out', str(made)],
+            capture_output=True,
+            timeout=60,
+            check=True,
+        )
+        expect('kind of the made file', made.read_bytes()[4:8], b'ftyp')
+        return made
 
     # --- the server
 
@@ -135,6 +154,41 @@ class IosGate(PhoneGate):
 
         self.server.wait(lambda: answers() == wanted, f'the server to be {word}', 240)
 
+    def lose_the_server_while_sending(self, slug, total):
+        """Takes the server away once the phone sends, and ends the app before the server is back. Fails when every
+        file was through by then: such a run says nothing about a transfer that was cut."""
+        signals = self.out / 'server_loss'
+        signals.mkdir(parents=True, exist_ok=True)
+        sending, gone = signals / 'sending', signals / 'gone'
+        for old in (sending, gone):
+            if old.exists():
+                old.unlink()
+        with ThreadPoolExecutor(1) as beside:
+            act = beside.submit(self.walk, 'testLoseTheServerWhileSending', signals=signals)
+            self.server.wait(
+                lambda: act.done() or sending.exists(), 'the phone to send a file', 600, every=0.2
+            )
+            if not sending.exists():
+                act.result()
+                raise AssertionError('the phone never said that it was sending')
+            held = len(self.server.photos(slug))
+            try:
+                self.reachable(False)
+                gone.touch()
+                seen = act.result()
+            finally:
+                self.reachable(True)
+        if held >= total or seen['waiting'] < 1:
+            raise AssertionError(
+                f'no transfer was cut: the library held {held} of {total} and {seen["waiting"]} files waited on the '
+                'phone when the server was gone; the seed needs a larger film'
+            )
+        return {
+            'in_library': held,
+            'waiting_on_the_phone': seen['waiting'],
+            'said': seen['sending'],
+        }
+
     # --- the steps, in order
 
     def step_pairing(self):
@@ -150,7 +204,9 @@ class IosGate(PhoneGate):
         return {}
 
     def step_first_backup_with_kills_and_server_loss(self):
-        """A first run ended twice in the middle, then the server gone and back, then to the end."""
+        """A first run whose server goes away while files are on their way, where the app is ended too; then the app
+        ended twice more, the server gone once more, and to the end."""
+        cut = self.lose_the_server_while_sending(FIRST, len(self.held))
         seen = []
         for seconds in (6, 10):
             self.walk('testBackUpAndEndTheApp', seconds=seconds)
@@ -164,6 +220,7 @@ class IosGate(PhoneGate):
         self.check_held(FIRST, self.held)
         return {
             'files': len(self.held),
+            'cut': cut,
             'in_library_at_each_stop': seen,
             'without_the_server': said['words'][:14],
         }
@@ -171,18 +228,48 @@ class IosGate(PhoneGate):
     def step_live_photos(self):
         """A Live Photo is one photo and its clip, byte for byte."""
         clips = list((self.seed / 'ios_first').rglob('*.mov'))
+        if not clips:
+            raise AssertionError('the seed has no Live Photo')
         for clip in clips:
-            still = next(n for n in self.held if n.startswith(clip.stem + '.'))
-            image_id = self.id_of(FIRST, self.held[still])
+            image_id = self.id_of_live_photo(clip)
             self.server.wait(
-                lambda i=image_id: self.has_clip(FIRST, i), f'the clip of {still}', 180
+                lambda i=image_id: self.has_clip(FIRST, i), f'the clip {clip.name}', 180
+            )
+            expect(
+                f'SHA-256 of {clip.name}', self.server.clip_sha256(FIRST, image_id), sha256(clip)
             )
         return {'live_photos': len(clips)}
+
+    def id_of_live_photo(self, clip):
+        still = next(n for n in self.held if n.startswith(clip.stem + '.'))
+        return self.id_of(FIRST, self.held[still])
+
+    def step_play_a_video_and_a_live_photo(self):
+        """The library's own copy moves on the screen, not only its Play button."""
+        clip = min((self.seed / 'ios_first').rglob('*.mov'))
+        played = {
+            'video': self.id_of(FIRST, self.held['CLIP_1.mp4']),
+            'live': self.id_of_live_photo(clip),
+        }
+        return {
+            kind: self.walk('testPlay', photo=image_id, kind=kind)
+            for kind, image_id in played.items()
+        }
 
     def step_second_run_sends_nothing(self):
         self.finish(FIRST)
         self.check_held(FIRST, self.held)
         return {}
+
+    def step_a_new_photo_while_paired(self):
+        """A photo taken after the first backup, a HEIC file as an iPhone takes it, is sent by the pairing there is."""
+        phone = self.device(FIRST)['device_id']
+        photo = self.heic(min((self.seed / 'upgrade_later').rglob('*.jpg')))
+        self.held.update(self.add(photo.parent))
+        self.finish(FIRST)
+        self.check_held(FIRST, self.held)
+        expect('the same phone', self.device(FIRST)['device_id'], phone)
+        return {'photo': photo.name}
 
     def step_favourite_and_edit(self):
         """A heart and an edit made in Photos reach the library; the original stays as it was."""
@@ -309,6 +396,34 @@ class IosGate(PhoneGate):
             'to': row['app_version'],
             'stored_before_the_upgrade': some,
         }
+
+    def step_limited_access(self):
+        """The person shows the app one photo and one video of three: those two are backed up, and nothing else."""
+        self.simctl('uninstall', self.udid, APP)
+        self.walk('testStartWithNoPhotos')
+        folder = self.out / 'limited'
+        folder.mkdir(parents=True, exist_ok=True)
+        for photo in sorted((self.seed / 'upgrade_later').rglob('*.jpg'))[:2]:
+            made = self.heic(photo)
+            made.replace(folder / made.name)
+        film = next((self.seed / 'ios_first').rglob('CLIP_1.mp4'))
+        (folder / film.name).write_bytes(film.read_bytes())
+        on_phone = self.add(folder)
+        expect('photos and videos on the phone', self.walk('testCountThePhotos')['photos'], 3)
+        self.server.make_library(LIMITED, f'Phone D {RUN}')
+        self.pair(LIMITED)
+        self.simctl('privacy', self.udid, 'reset', 'photos', APP)
+        shown = self.walk('testShowTheAppOnePhotoAndOneVideo')
+        expect('waiting and failed on the phone', (shown['waiting'], shown['failed']), (0, 0))
+        self.settled(LIMITED)
+        stored = self.server.originals(LIMITED)
+        names = {digest: name for name, digest in on_phone.items()}
+        kinds = sorted(
+            Path(names.get(digest, 'not from this phone')).suffix for digest in stored.values()
+        )
+        expect('kinds of the files in the library', kinds, ['.heic', '.mp4'])
+        video = next(i for i, digest in stored.items() if digest == on_phone[film.name])
+        return {'frames': self.walk('testPlay', photo=video, kind='video')['frames']}
 
 
 def main():

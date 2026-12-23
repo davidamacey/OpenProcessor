@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # The iPhone app end to end on a simulator, against a real server (phone/e2e/ios_gate.py holds the steps): pairing, a
-# first backup with kills and a server loss, Live Photos, an edit, the counts against the server, albums and favorites,
-# offline browsing, deletes both ways, free up space, change library, forget and connect again, sign out, and the
-# upgrade from the last release's app. No step needs a person.
+# first backup with kills and a server loss, Live Photos, playing them, a new photo, an edit, the counts against the server, albums and favorites,
+# offline browsing, deletes both ways, free up space, change library, forget and connect again, sign out, the
+# upgrade from the last release's app, and access to chosen photos only. No step needs a person.
 #
 #   phone/ios/scripts/gate_e2e.sh --account DIR --seed DIR [--old DIR]
 #
 #   --account  a folder with account.json ({"base_url", "email", "password", "ca"}) of a TEST server's owner and the
 #              CA file it names; the run makes three new libraries there
-#   --seed     the photos: ios_first/ and upgrade_later/ (a NAME.jpg beside a NAME.mov is one Live Photo)
+#   --seed     the photos: ios_first/ and upgrade_later/ (a NAME.jpg beside a NAME.mov is one Live Photo). ios_first/ needs
+#              a Live Photo, CLIP_1.mp4 (a few seconds of moving picture) and a film of about 0.9 GB: the server is taken
+#              away while files are sent, and a run where all of them were through by then fails. upgrade_later/ needs two
+#              JPEG files, which the run also turns into HEIC (`sips`)
 #   --old      the last release's source tree (phone/, its Rust workspace, contracts/): its app is built with this
 #              tree's CropwrightGate and upgraded in the last step; without it that step fails
 # Runs on the Mac build host through scripts/dev/mac_build.sh, the folders as --input. The run prints `GATE server down`

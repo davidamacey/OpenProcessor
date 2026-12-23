@@ -157,6 +157,11 @@ class Server:
         path = f'{self.library(slug)}/phone/photos/{image_id}/original'
         return hashlib.sha256(self.call('GET', path, raw=True)).hexdigest()
 
+    def clip_sha256(self, slug, image_id):
+        """SHA-256 of a Live Photo's clip as the library stores it."""
+        path = f'{self.library(slug)}/phone/photos/{image_id}/members/motion'
+        return hashlib.sha256(self.call('GET', path, raw=True)).hexdigest()
+
     def originals(self, slug):
         """SHA-256 of every stored original, by image id."""
         return {image_id: self.original_sha256(slug, image_id) for image_id in self.photos(slug)}

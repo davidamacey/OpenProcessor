@@ -143,7 +143,8 @@ final class PhoneGateSteps: PhoneGateCase {
     if allow.waitForExistence(timeout: 15) { allow.tap() }
     let granted = await access
     XCTAssertEqual(granted, .authorized)
-    let all = oldest(Int.max)
+    let found = PHAsset.fetchAssets(with: nil)
+    let all = (0..<found.count).map(found.object(at:))
     if !all.isEmpty { try await delete(all) }
     XCTAssertEqual(PHAsset.fetchAssets(with: nil).count, 0)
   }
