@@ -223,6 +223,26 @@ describe('IngestPolicyEditor', () => {
     expect(ed.conflict).toBe(false);
   });
 
+  it('an answer for the draft before the edit does not pass as the preview of the new one', async () => {
+    let answerFirst!: (p: IngestPolicyPreview) => void;
+    const newer = { ...PREVIEW, would_embed: PREVIEW.would_embed + 1 };
+    const previewPolicy = vi
+      .fn()
+      .mockReturnValueOnce(new Promise((resolve) => (answerFirst = resolve)))
+      .mockResolvedValueOnce(newer);
+    const ed = new IngestPolicyEditor(deps({ previewPolicy }));
+    await ed.load();
+    ed.schedulePreview();
+    await vi.advanceTimersByTimeAsync(400);
+    ed.schedulePreview();
+    answerFirst(PREVIEW);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ed.previewStale).toBe(true);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(ed.preview).toEqual(newer);
+    expect(ed.previewStale).toBe(false);
+  });
+
   it('a failed preview shows the served error and keeps no stale result', async () => {
     const previewPolicy = vi
       .fn()

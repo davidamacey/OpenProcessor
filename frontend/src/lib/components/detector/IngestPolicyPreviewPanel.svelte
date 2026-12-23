@@ -55,7 +55,7 @@
       </p>
     {/if}
     <p
-      class="text-body text-fg-1 {editor.previewStale ? 'opacity-40' : ''}"
+      class="text-body {editor.previewStale ? 'text-fg-3' : 'text-fg-1'}"
       data-testid="policy-preview-summary"
     >
       {summary}

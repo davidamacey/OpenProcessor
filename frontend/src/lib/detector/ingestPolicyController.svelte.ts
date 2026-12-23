@@ -168,12 +168,13 @@ export class IngestPolicyEditor {
    *  previous request aborted. */
   schedulePreview(): void {
     this.previewStale = true;
+    // An answer still on its way is for the draft before this edit.
+    this.#abort?.abort();
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = setTimeout(() => void this.#runPreview(), this.#deps.debounceMs);
   }
 
   async #runPreview(): Promise<void> {
-    this.#abort?.abort();
     const ctl = new AbortController();
     this.#abort = ctl;
     this.previewing = true;

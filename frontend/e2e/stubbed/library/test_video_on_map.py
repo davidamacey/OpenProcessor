@@ -11,6 +11,7 @@ import pytest
 from fixtures import video_pictures
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
+from harness.waits import settled_box
 from playwright.sync_api import expect
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL
 from stub_video import GPX_ID, GPX_NAME, NOTES, VIDEO_ID, VIDEO_URL, serve_track_page, serve_video
@@ -91,9 +92,20 @@ def test_dragging_the_marker_seeks_and_the_marker_does_not_jump_back(stub, page,
     _loaded(page)
     _play(page)
     page.wait_for_function("document.querySelector('video').currentTime > 0.3")
+    # A playing video moves the marker away from a point read a moment ago, so it is pressed while it
+    # is still; the video plays again before the pointer moves, so the drag starts on a playing one.
+    page.evaluate("document.querySelector('video').pause()")
+    settled_box(page, page.locator(MARKER))
     x, y = _centre(page)
     page.mouse.move(x, y)
     page.mouse.down()
+    pressed = _t(page)
+    _play(page)
+    page.wait_for_function(
+        '([sel, from]) => parseFloat(document.querySelector(sel).dataset.t) > from',
+        arg=[MARKER, pressed],
+        timeout=ACTION_TIMEOUT_MS,
+    )
     canvas = page.locator(CANVAS).bounding_box()
     # The route runs left to right across the fitted map: drag to three quarters of its width.
     page.mouse.move(canvas['x'] + canvas['width'] * 0.7, y, steps=12)

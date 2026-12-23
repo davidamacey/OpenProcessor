@@ -151,6 +151,22 @@ def serve_long_policy_preview(stub) -> None:
     stub.on('POST', r'/ingest/policy/preview(\?|$)', {**PREVIEW, 'by_class': classes})
 
 
+def show_settled_policy_preview(page) -> None:
+    page.get_by_test_id('policy-mode').select_option('selected')
+    expect(page.get_by_test_id('policy-preview-classes')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    # The edit asks for a second preview; until it answers the page shows the first one as stale.
+    expect(page.get_by_test_id('policy-preview-stale')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+
+
+def show_stale_policy_preview(page) -> None:
+    expect(page.get_by_test_id('policy-preview-classes')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_load_state('networkidle')
+    # The preview of the edit never answers, so the page stays in its stale state.
+    page.route('**/ingest/policy/preview', lambda _route: None)
+    page.get_by_test_id('policy-mode').select_option('selected')
+    expect(page.get_by_test_id('policy-preview-stale')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
 def serve_prompt_packs(stub) -> None:
     serve_packs(stub)
     stub.on('GET', r'/scores/coverage(\?|$)', {'coverage': {}})
@@ -452,12 +468,14 @@ PAGES = [
         '/p/default/settings/ingest-policy',
         serve_long_policy_preview,
         '[data-testid="ingest-policy-form"]',
-        lambda page: (
-            page.get_by_test_id('policy-mode').select_option('selected'),
-            expect(page.get_by_test_id('policy-preview-classes')).to_be_visible(
-                timeout=ACTION_TIMEOUT_MS
-            ),
-        ),
+        show_settled_policy_preview,
+    ),
+    (
+        'settings-ingest-policy-preview-stale',
+        '/p/default/settings/ingest-policy',
+        serve_long_policy_preview,
+        '[data-testid="ingest-policy-form"]',
+        show_stale_policy_preview,
     ),
     (
         'settings-system',
