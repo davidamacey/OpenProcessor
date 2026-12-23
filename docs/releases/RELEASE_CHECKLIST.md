@@ -164,6 +164,19 @@ upgrade runs beside the fresh install's tiers.
 A round reuses the downloads, converted models and engines in `OP_R3_MODEL_CACHE`. The last round before a publish runs
 with `--true-fresh`, so its installs of this version start from nothing.
 
+### Hard rule: the model cache does not change during release testing
+
+A full round takes hours, and building the engines is the largest part of an install (the two PE encoder engines
+alone take more than 30 minutes). From the first round of a release until the tag:
+
+- Never delete, reset or prune the model cache (downloads, converted weights, prepared graphs, built engines). No
+  cleanup step touches it, also when the disk is short: free something else.
+- Never change a model, its weights or a pinned library of the export image.
+- Never edit `export/**` or the `uint8` input writer between rounds. Each such edit rebuilds every engine in every
+  install. A fix that has to is batched with the other export fixes and lands before the next full run, and the
+  person cutting the release is told it costs a full engine rebuild.
+- `--true-fresh`, which builds without the cache, runs once: the last round before the publish.
+
 ## CI parity: every gate, run locally before the release PR
 
 CI runs on pull requests to `main` and on pushes to `main` and `int/**`; the client workflows (`frontend.yml`, `phone-*.yml`) keep their path filters. Run each gate here first. `scripts/test/round.sh` runs every tier of `scripts/test/tiers.toml` once; the `ci` field of each tier names the job below that runs it, and the `-m` expressions come from `scripts/test/tiers.py`. Take the

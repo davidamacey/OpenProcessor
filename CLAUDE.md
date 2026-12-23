@@ -310,6 +310,10 @@ are still checked.
 
 ## Testing
 
+**Hard rule, release testing:** the model cache is frozen from the first release round until the tag. Do not delete
+or prune it, do not change models or export-image libraries, and do not edit `export/**` between rounds (it rebuilds
+every engine). See [the release checklist](docs/releases/RELEASE_CHECKLIST.md#hard-rule-the-model-cache-does-not-change-during-release-testing).
+
 ```bash
 .venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'   # offline suite
 .venv/bin/python -m pytest tests/ -q --no-cov -m native   # path-wide; needs the built native engine binary (no GPU)
