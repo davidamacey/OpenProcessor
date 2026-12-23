@@ -18,6 +18,7 @@ from src.db.repos import album_shares as repo
 
 pytestmark = pytest.mark.db
 
+PG_SEED = sharing.PG_SEED
 world = sharing.world
 GRANT = uuid.uuid4()
 SHARE_PK = 'album_shares_pkey|pk_album_shares'

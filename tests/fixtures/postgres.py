@@ -549,7 +549,7 @@ def pytest_report_header(config: pytest.Config) -> str | None:
 
     if not selects_db(config.option.markexpr):
         return None
-    if os.environ.get(SEED_DATABASE_ENV) or os.environ.get(GATE_PROJECT_ENV):
+    if seed_cache.cache_off():
         return 'db seed cache: off (the chapter 2 gate variables are set)'
     return seed_cache.choose_cache_server(
         os.environ.get(seed_cache.SERVER_URL_ENV), image_ids=_seed_image_ids
@@ -710,7 +710,7 @@ GATE_PROJECT_ENV = 'OP_CH2_SEED_PROJECT'
 def _declared_seed(request: pytest.FixtureRequest, attribute: str) -> seed_cache.Seed | None:
     """The module's declared seed, unless the chapter 2 gate's variables are set: the gate reads its own
     database and project, so the cache is not used at all."""
-    if os.environ.get(SEED_DATABASE_ENV) or os.environ.get(GATE_PROJECT_ENV):
+    if seed_cache.cache_off():
         return None
     return seed_cache.declared_seed(request.module, attribute)
 

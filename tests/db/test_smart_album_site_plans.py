@@ -21,6 +21,7 @@ from src.db.repos import library_smart_albums
 
 pytestmark = pytest.mark.db
 
+PG_SEED = world.PG_SEED
 planner = world.planner
 ID = str(uuid.uuid4())
 ROW = {

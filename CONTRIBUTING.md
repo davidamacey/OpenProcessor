@@ -198,6 +198,11 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
 - **Layered recipes.** `Seed(recipe, on=<Seed>)` builds from the parent seed's cached database, and the recipe
   takes `(conn, parent_handle)`: a world shared by many modules is built once and each module adds its own rows.
   The parent's database name is part of the child's key, so a parent that changed makes its children stale.
+- **Borrowed worlds.** A module that takes the fixture of a seeded module declares its seed too
+  (`PG_SEED = world.PG_SEED`); one that does not is refused, because it would build the world again for itself.
+- **One image.** The runners set `OP_TEST_POSTGRES_IMAGE_BUILT=1` once `openprocessor-postgres:test` exists: a test
+  process that builds it again moves the tag to another image id, and the seed server, which runs the first one, is
+  then refused by every worker (a `SeedServerRefusedWarning` in the summary).
 - **File order.** The first file of each seed recipe starts first (`tests/fixtures/db_xdist_grouping.py`), then
   the longest files of the last run (`make test-db` keeps the timings in the main checkout's
   `.claude/cache/test_durations_db.json`, read and refreshed by every run).

@@ -23,6 +23,7 @@ from src.db.repos import backup_databases, backup_runs as runs, backup_targets a
 
 pytestmark = pytest.mark.db
 
+PG_MODULE_OWN_SEED = world.PG_MODULE_OWN_SEED
 planner = world.planner
 RUN = uuid.uuid4()
 RUNS = 'backup_runs'

@@ -20,6 +20,7 @@ from src.db.repos import backup_shares as repo
 
 pytestmark = pytest.mark.db
 
+PG_SEED = sharing.PG_SEED
 world = sharing.world
 ID = uuid.uuid4()
 KEY = 7
