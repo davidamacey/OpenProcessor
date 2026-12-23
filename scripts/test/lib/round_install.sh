@@ -238,7 +238,7 @@ _setup_fresh() {
     _weights_step seed
     # a seeded models/ makes the folder one the installer did not create
     [[ -z $(_model_cache_root) ]] || extra+=(--force-existing-dir)
-    stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
+    stepn install 10800 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
         --project op-r3-inst --port-base "$INST_BASE" --executor rust --layout home --footprint small --tiers "$INST_TIERS" \
         "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
@@ -477,9 +477,11 @@ _setup_small() {
     local -a extra=()
     mapfile -t extra < <(_model_cache_args small)
     extra+=(${SMALL_EXTRA_ARGS[@]+"${SMALL_EXTRA_ARGS[@]}"})
-    stepn install 5400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
+    # a cold model cache builds every engine of the card here: 90 minutes did not hold it on a loaded host
+    stepn install 10800 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR small)" \
         --project op-r3-small --port-base "$SMALL_BASE" --executor auto --layout home --footprint auto --tiers "$SMALL_TIERS" \
         "${extra[@]}" --gpu-plan "$SMALL_GPU_PLAN" --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
+    [[ $DRY == 1 ]] || ((LAST_RC == 0)) || return 0
     stepn health 900 curl -fsS --max-time 60 --retry 10 --retry-delay 30 --retry-connrefused "$(small_url)/ready"
 }
 
