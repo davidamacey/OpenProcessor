@@ -5,7 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import spec from '$contracts/openapi/curation.json';
-import type { TestHoldoutFreezeResult } from '$lib/types_export';
+import type {
+  TestHoldoutFreezePreview,
+  TestHoldoutFreezeResult,
+} from '$lib/types_export';
 
 type Schema = { properties?: Record<string, unknown> };
 const schemas = (spec as unknown as { components: { schemas: Record<string, Schema> } })
@@ -25,6 +28,19 @@ describe('near-duplicate contract', () => {
         percent: true,
         min_per_class: true,
         moved_by_near_dup: true,
+      }),
+    );
+  });
+
+  it('the freeze preview carries exactly the served keys', () => {
+    expect(served('TestHoldoutFreezePreview')).toEqual(
+      keys<keyof TestHoldoutFreezePreview>({
+        n_frozen: true,
+        moved_by_near_dup: true,
+        n_photos_moved: true,
+        n_photos_total: true,
+        percent: true,
+        min_per_class: true,
       }),
     );
   });

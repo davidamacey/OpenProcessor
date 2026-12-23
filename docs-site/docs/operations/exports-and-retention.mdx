@@ -22,7 +22,10 @@ AUTH="Authorization: Bearer $OP_API_KEY"
 
 `POST /curation/projects/{project}/test_holdout/freeze` marks a per-class test split once, so
 every later export and every model comparison scores against the same
-frozen items. `GET /curation/projects/{project}/test_holdout/stats` shows it. Items in the
+frozen items. A photo with one held-out object is exported to `test` with all its objects, and every
+class holds out at least 5 objects, so a small sample can move many photos:
+`GET /curation/projects/{project}/test_holdout/freeze/preview?percent=10` says how many, and the web app
+shows it before you confirm. `GET /curation/projects/{project}/test_holdout/stats` shows the result. Items in the
 holdout are protected: a class merge that would move them is refused.
 
 ## Multi-class YOLO export

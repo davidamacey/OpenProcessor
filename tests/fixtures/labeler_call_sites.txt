@@ -99,6 +99,7 @@
 /stats/classes
 /stats/dataset
 /test_holdout/freeze
+/test_holdout/freeze/preview
 /test_holdout/stats
 /train/cancel/{param}
 /train/cancel_campaign/{param}

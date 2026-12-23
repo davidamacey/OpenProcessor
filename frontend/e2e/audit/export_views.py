@@ -47,6 +47,18 @@ def build() -> list[Any]:
         """The same export with a frozen test set of five objects."""
         mount(stub)
         stub.on('GET', r'/test_holdout/stats(\?|$)', sync.HOLDOUT_STATS)
+        stub.on(
+            'GET',
+            r'/test_holdout/freeze/preview(\?|$)',
+            fixtures.fill(
+                'TestHoldoutFreezePreview',
+                n_frozen=148,
+                n_photos_moved=98,
+                n_photos_total=217,
+                percent=10,
+                min_per_class=5,
+            ),
+        )
         stub.on('GET', r'/stats/dataset(\?|$)', sync.STATS_DATASET)
 
     def export_empty(stub: Any) -> None:

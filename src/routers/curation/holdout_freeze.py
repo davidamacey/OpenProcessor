@@ -9,10 +9,17 @@ from fastapi import Depends, HTTPException, Query
 
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
-from src.routers.curation._holdout_models import TestHoldoutFreezeRequest, TestHoldoutFreezeResponse
+from src.routers.curation._holdout_models import (
+    TestHoldoutFreezePreview,
+    TestHoldoutFreezeRequest,
+    TestHoldoutFreezeResponse,
+)
 from src.routers.curation.near_dup_gate import require_near_dup_freezable
 from src.schemas.curation.holdout import HoldoutStats
 from src.services.curation import holdout_freeze as svc
+
+
+_EXISTS = 'test holdout already exists; pass ?force=true to re-run'
 
 
 @router.post(
@@ -48,14 +55,36 @@ async def freeze_test_holdout(
     try:
         result = await svc.freeze_test_holdout(session, percent=payload.percent, force=force)
     except svc.HoldoutExistsError as exc:
-        raise HTTPException(
-            status_code=409, detail='test holdout already exists; pass ?force=true to re-run'
-        ) from exc
+        raise HTTPException(status_code=409, detail=_EXISTS) from exc
     except svc.FreezeInProgressError as exc:
         raise HTTPException(status_code=409, detail='freeze in progress') from exc
     except svc.EmptyHoldoutCohortError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return TestHoldoutFreezeResponse(**asdict(result))
+
+
+@router.get(
+    '/test_holdout/freeze/preview',
+    response_model=TestHoldoutFreezePreview,
+    dependencies=[Depends(require_near_dup_freezable)],
+)
+async def preview_test_holdout_freeze(
+    session: DbSessionDep,
+    percent: int = Query(10, ge=1, le=50, description="As the freeze body's percent."),
+    force: bool = Query(False, description='Preview a re-run of an existing freeze.'),
+) -> TestHoldoutFreezePreview:
+    """What ``POST /test_holdout/freeze`` would hold out, in objects and in photos, writing nothing.
+
+    A photo with one held-out object is exported to ``test`` with all its objects, so a small
+    sample of objects can move many photos. Refuses as the freeze does (409, 422).
+    """
+    try:
+        result = await svc.preview_freeze(session, percent=percent, force=force)
+    except svc.HoldoutExistsError as exc:
+        raise HTTPException(status_code=409, detail=_EXISTS) from exc
+    except svc.EmptyHoldoutCohortError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return TestHoldoutFreezePreview(**asdict(result))
 
 
 @router.get('/test_holdout/stats', response_model=HoldoutStats)

@@ -258,6 +258,17 @@ export interface TestHoldoutFreezeResult {
   moved_by_near_dup: number;
 }
 
+/** Server response from `GET {API_PREFIX}/test_holdout/freeze/preview`: what a freeze would do now. */
+export interface TestHoldoutFreezePreview {
+  n_frozen: number;
+  moved_by_near_dup: number;
+  /** Photos an export would then file under `test`, with all their objects. */
+  n_photos_moved: number;
+  n_photos_total: number;
+  percent: number;
+  min_per_class: number;
+}
+
 /** Server response from `GET {API_PREFIX}/test_holdout/stats`. */
 export interface TestHoldoutStats {
   total: number;

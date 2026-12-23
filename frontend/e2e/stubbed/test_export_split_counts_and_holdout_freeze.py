@@ -122,6 +122,15 @@ EXPORT_YOLO_RESULT = {
     'finished_at': '2026-09-24T21:00:05Z',
 }
 
+FREEZE_PREVIEW = {
+    'n_frozen': 148,
+    'moved_by_near_dup': 0,
+    'n_photos_moved': 98,
+    'n_photos_total': 217,
+    'percent': 10,
+    'min_per_class': 5,
+}
+
 FREEZE_RESPONSE = {
     'n_frozen': 25,
     'n_classes_covered': 2,
@@ -138,6 +147,7 @@ def register_export_mount(stub):
     stub.on('GET', r'/stats/classes(\?|$)', STATS_CLASSES)
     stub.on('GET', r'/stats/dataset(\?|$)', STATS_DATASET)
     stub.on('GET', r'/test_holdout/stats(\?|$)', HOLDOUT_STATS_EMPTY)
+    stub.on('GET', r'/test_holdout/freeze/preview(\?|$)', FREEZE_PREVIEW)
     stub.on('GET', r'/export/status(\?|$)', EXPORT_STATUS_SUCCESS)
     stub.on('GET', r'/export/datasets(\?|$)', {'datasets': []})
     stub.on(
@@ -180,6 +190,30 @@ def test_export_status_renders_served_split_counts_and_highlights_zero_classes(s
 
     errors = [c for c in stub.console_errors if c.startswith('pageerror')]
     assert not errors, f'no pageerror expected: {errors[:3]}'
+
+
+def test_the_freeze_modal_says_how_many_photos_move_before_it_can_be_confirmed(stub, page, app_url):
+    register_export_mount(stub)
+    asked: list[str] = []
+
+    def preview(request, _match):
+        asked.append(request.url)
+        moved = 98 if 'percent=10' in request.url else 150
+        return (200, {**FREEZE_PREVIEW, 'n_photos_moved': moved})
+
+    stub.on('GET', r'/test_holdout/freeze/preview(\?|$)', preview)
+    page.goto(f'{app_url}/p/default/export')
+    page.get_by_role('button', name='Freeze test set', exact=True).click()
+    shown = page.get_by_test_id('freeze-preview')
+    expect(shown).to_contain_text(
+        '98 of 217 photos will move to the test set.', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(shown).to_contain_text('148 objects')
+    expect(page.get_by_role('button', name='Freeze', exact=True)).to_be_enabled()
+
+    page.get_by_label('Percent of validated objects').fill('30')
+    expect(shown).to_contain_text('150 of 217 photos', timeout=ACTION_TIMEOUT_MS)
+    assert 'percent=30' in asked[-1], asked
 
 
 def test_freeze_modal_has_no_seed_field_and_posts_percent_only(stub, page, app_url):

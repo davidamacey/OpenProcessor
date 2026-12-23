@@ -4,7 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '$lib/api_errors';
-import { exportYolo, freezeTestHoldout } from '$lib/api_export';
+import { exportYolo, freezeTestHoldout, previewTestHoldoutFreeze } from '$lib/api_export';
 import { toastStore } from '$stores/toast.svelte';
 import { createExportRunController } from './exportRunController.svelte';
 import { createFreezeHoldoutController } from './freezeHoldoutController.svelte';
@@ -13,6 +13,7 @@ vi.mock('$lib/api_export', () => ({
   exportYolo: vi.fn(),
   exportStatus: vi.fn(),
   freezeTestHoldout: vi.fn(),
+  previewTestHoldoutFreeze: vi.fn(),
 }));
 
 const stale = new ApiError(409, '/x', {
@@ -22,17 +23,30 @@ const stale = new ApiError(409, '/x', {
   },
 });
 
+const settled = () => new Promise((r) => setTimeout(r, 0));
+
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(previewTestHoldoutFreeze).mockResolvedValue({} as never);
   vi.spyOn(toastStore, 'error').mockImplementation(() => undefined as never);
   vi.spyOn(toastStore, 'success').mockImplementation(() => undefined as never);
 });
 
 describe('freeze', () => {
+  it('a preview refused as stale shows the same panel', async () => {
+    vi.mocked(previewTestHoldoutFreeze).mockRejectedValue(stale);
+    const freeze = createFreezeHoldoutController(async () => {});
+    freeze.openFreeze();
+    await settled();
+    expect(freeze.nearDup.stale.map((l) => l.level)).toEqual(['item']);
+    expect(freeze.previewError).toBeNull();
+  });
+
   it('shows the stale levels without an error toast and keeps the modal open', async () => {
     vi.mocked(freezeTestHoldout).mockRejectedValue(stale);
     const freeze = createFreezeHoldoutController(async () => {});
     freeze.openFreeze();
+    await settled();
     await freeze.submitFreeze();
     expect(freeze.nearDup.stale.map((l) => l.level)).toEqual(['item']);
     expect(freeze.freezeOpen).toBe(true);
@@ -45,6 +59,7 @@ describe('freeze', () => {
     );
     const freeze = createFreezeHoldoutController(async () => {});
     freeze.openFreeze();
+    await settled();
     await freeze.submitFreeze();
     expect(freeze.nearDup.stale).toEqual([]);
     expect(toastStore.error).toHaveBeenCalledTimes(1);
@@ -63,6 +78,7 @@ describe('freeze', () => {
     });
     const freeze = createFreezeHoldoutController(async () => {});
     freeze.openFreeze();
+    await settled();
     await freeze.submitFreeze();
     expect(vi.mocked(toastStore.success).mock.calls[0]![0]).toContain(
       '3 pulled in as near-duplicates',
