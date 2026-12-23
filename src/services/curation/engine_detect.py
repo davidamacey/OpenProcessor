@@ -43,8 +43,8 @@ from src.services.curation.ingest_gpu_decode import (
     crop_rows,
     detector_spec,
     engine_failure_kind,
-    engine_ready,
     later_detector_specs,
+    require_ready_engine,
 )
 from src.services.curation.ingest_items import DetectResult
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, IngestResult
@@ -148,11 +148,6 @@ def _raise_failure(failure: EngineFailure) -> NoReturn:
     raise ValueError(failure.detail)
 
 
-async def _ready_engine(service: CurationIngestService) -> None:
-    if not await engine_ready(service):
-        raise EngineUnavailableError('the image engine is not ready; retry later')
-
-
 async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDetection:
     """The project's detector over the photo ``file`` and the detect filter, class names resolved.
 
@@ -160,9 +155,9 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
         EngineUnavailableError: the engine cannot take the photo now.
         ValueError: the engine cannot read the photo or its detector failed.
     """
-    await _ready_engine(service)
+    await require_ready_engine(service)
     det = detector_spec(service)
-    assert det is not None  # engine_ready answers False without one
+    assert det is not None  # require_ready_engine refuses without one
     plan = wire.EnginePlan(
         branches=('detect',),
         detector=det,
@@ -195,7 +190,7 @@ async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: s
         EngineUnavailableError: the engine cannot take the photo now, or does not serve the pose model.
         ValueError: the engine cannot read the photo, its pose branch failed or it answered the wrong number of rows.
     """
-    await _ready_engine(service)
+    await require_ready_engine(service)
     try:
         spec = await pose_spec(may_load=card_claim.may_load)
     except UpstreamError as exc:
@@ -257,7 +252,7 @@ async def size_of_file(service: CurationIngestService, file: PhotoFile, image_id
         EngineUnavailableError: the engine cannot take the photo now.
         ValueError: the engine cannot read the photo.
     """
-    await _ready_engine(service)
+    await require_ready_engine(service)
     derived = wire.DerivedSpec(
         project_key=current_project_key(), image_id=image_id, renditions=(GRID_RENDITION,)
     )

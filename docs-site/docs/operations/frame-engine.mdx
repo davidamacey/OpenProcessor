@@ -98,6 +98,14 @@ attempt. When only some photos of a request meet the engine's trouble, those pho
 whole or not at all. The web upload says that the server is getting ready and does both by itself, and so do the
 command-line uploader and the import scripts.
 
+**A model that does not load is not a model that is loading.** When the engine tried to load a model the request
+needs and failed, the answer carries `load_failed` (`model`, and `card_full` when the GPU had no room for it), and
+`detail` says why in words. The web upload then tries once more and pauses with that reason; for a full card it
+waits five minutes first, and for any server that stays not ready 30 minutes. Fix the cause (free the card, repair
+or replace the detector) and press Resume. The command-line uploader and the import scripts give up on a broken
+model after a few tries, and wait up to an hour for room on the card. A bulk run keeps waiting and shows the
+reason.
+
 Before a batch the API asks the engine whether it is ready. If the call itself is refused by the
 transport (a connection reset, a `GOAWAY`), the probe is asked again on another channel, up to
 3 times, 0.1 s and 0.2 s apart and 2 s each; only an answer counts as a verdict. An engine that

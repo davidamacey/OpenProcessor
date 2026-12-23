@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 import httpx
 
 from scripts.bench._eval_stats import rate
+from scripts.lib.engine_answer import model_is_broken
 from src.config.curation import CURATION_PREFIX
 from src.utils.http_download import parse_retry_after
 
@@ -69,7 +70,8 @@ class HttpApi:
     A ``503`` that names a ``Retry-After`` in seconds (the engine's or the pool's "busy, try again") is
     sent again after that wait, at most ``RETRIES_503`` times and ``RETRY_TOTAL_SECONDS`` of waiting in all.
     ``busy_wait_s`` replaces both bounds for a caller that must not lose a photo to a server whose models are
-    loading: it sends again until that much waiting is spent.
+    loading: it sends again until that much waiting is spent. A model that does not load is not waited for so
+    long: ``RETRIES_503`` stands for it.
     """
 
     def __init__(
@@ -93,7 +95,9 @@ class HttpApi:
         for attempt in itertools.count():
             r = self._client.request(method, self._prefix + path, **kwargs)
             wait = retry_after(r)
-            if wait is None or attempt == self._retries or waited + wait > self._wait_total:
+            retries = RETRIES_503 if model_is_broken(r) else self._retries
+            spent = retries is not None and attempt >= retries
+            if wait is None or spent or waited + wait > self._wait_total:
                 r.raise_for_status()
                 return r.json() if r.content else None  # a 204 has no body
             time.sleep(wait)

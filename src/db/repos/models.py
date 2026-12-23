@@ -27,6 +27,7 @@ from sqlalchemy.orm import aliased
 from src.db.models.jobs import Job
 from src.db.models.projects import Project
 from src.db.models.training import Model, ModelEngine, ModelShare, Promotion
+from src.domain import job_states as js
 from src.domain.storage_keys import make_key
 
 
@@ -285,6 +286,16 @@ async def list_live(
     if owner_project_id is not None:
         stmt = stmt.where(Promotion.project_id == owner_project_id)
     return [_live(found) for found in (await session.execute(stmt)).all()]
+
+
+async def names_being_built(session: AsyncSession) -> set[str]:
+    """The served names whose live promotion was recorded by a job that has not ended yet."""
+    stmt = (
+        select(Promotion.served_name)
+        .join(Job, Job.id == Promotion.job_id)
+        .where(Promotion.superseded_at.is_(None), Job.status.in_(sorted(js.ACTIVE)))
+    )
+    return set((await session.execute(stmt)).scalars())
 
 
 async def list_live_shared_with(

@@ -44,7 +44,7 @@ from src.core.logging import get_logger
 from src.domain.photo_refresh import PathIdentity
 from src.services.curation import staged_followup
 from src.services.curation.ingest_finish import PhotoJob
-from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
+from src.services.curation.ingest_gpu_decode import require_engine_stage, require_ready_engine
 from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     TRANSIENT_ERROR_KINDS,
@@ -219,9 +219,8 @@ async def run_ingest_batch(
 
     require_engine_stage(service)
     needs_engine = [i for i in non_dup if resolved[i].identity is not PathIdentity.REFUSED]
-    if needs_engine and not await engine_ready(service):
-        msg = 'the image engine is not ready'
-        raise EngineUnavailableError(msg)
+    if needs_engine:
+        await require_ready_engine(service)
 
     def job(i: int, looked_up: Resolved | None = None) -> PhotoJob:
         # Clients match results to request entries by source_identifier, so

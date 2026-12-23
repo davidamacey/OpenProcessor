@@ -12,7 +12,7 @@ import pytest
 
 from scripts.bench import _eval_api
 from scripts.bench._eval_api import HttpApi, ingest, ingest_failure_lines
-from scripts.library._import_common import http_api_factory
+from scripts.library._import_common import _why, http_api_factory
 from tests.scripts.identity_reference_fakes import stamped
 
 
@@ -107,6 +107,23 @@ def test_an_import_waits_for_loading_models_past_the_evals_bounds(sleeps: list[f
     )
     assert make('http://stack', 'p', 5.0).post('/x', {}) == {'ok': True}
     assert sleeps == [5] * 40
+
+
+def test_an_import_gives_up_soon_on_a_model_that_does_not_load(sleeps: list[float]) -> None:
+    body = {
+        'detail': 'The model my_det could not be loaded: bad weights',
+        'load_failed': {'card_full': False},
+    }
+    transport = httpx.MockTransport(
+        lambda _r: httpx.Response(503, headers={'Retry-After': '5'}, json=body)
+    )
+    make = http_api_factory(
+        argparse.Namespace(api_key='k', allow_insecure_http=True), transport=transport
+    )
+    with pytest.raises(httpx.HTTPStatusError) as refused:
+        make('http://stack', 'p', 5.0).post('/x', {})
+    assert len(sleeps) == _eval_api.RETRIES_503
+    assert _why(refused.value).endswith('my_det could not be loaded: bad weights')
 
 
 @pytest.mark.parametrize('header', [None, 'soon', 'Wed, 21 Oct 2026 07:28:00 GMT', '-3'])

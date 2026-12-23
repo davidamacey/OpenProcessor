@@ -304,6 +304,37 @@ def test_a_503_while_the_models_load_waits_calmly_and_then_finishes(stub, page, 
     expect(waiting).to_have_count(0)
 
 
+def test_a_503_of_a_model_that_does_not_load_pauses_with_the_servers_reason(stub, page, app_url):
+    _base_ingest_stubs(stub)
+    stub.on('POST', r'/ingest/path_lookup', {'known_paths': {}})
+    broken = [True]
+    reason = 'The model my_det could not be loaded: a tensor is missing'
+
+    def upload(request, match):
+        if not broken:
+            return _ingested(request, match)
+        body = {
+            'code': 'engine_unavailable',
+            'detail': reason,
+            'load_failed': {'model': 'my_det', 'card_full': False},
+        }
+        return 503, body, 'application/json', {'Retry-After': '1'}
+
+    stub.on('POST', r'/ingest/upload', upload)
+    _select_folder(page, app_url)
+    page.wait_for_selector('text=3 files selected')
+    page.get_by_role('button', name='Start', exact=True).click()
+
+    resume = page.get_by_role('button', name='Resume', exact=True)
+    expect(resume).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text(f'Paused — {reason}', exact=True)).to_be_visible()
+    expect(page.get_by_test_id('ingest-run-waiting')).to_have_count(0)
+    shot(page, 'ingest-model-not-loaded', widths=(1440, 430), height=1400)
+    broken.clear()
+    resume.click()
+    expect(page.get_by_text('successful 3')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
 def test_nginx_style_413_html_stops_run(stub, page, app_url):
     _base_ingest_stubs(stub)
     stub.on('POST', r'/ingest/path_lookup', {'known_paths': {}})

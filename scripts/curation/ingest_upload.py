@@ -92,6 +92,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.lib import api_auth
+from scripts.lib.engine_answer import load_failure_words, model_is_broken
 from scripts.lib.skip_stages import add_skip_argument, skipped_stages
 from src.domain.processing_choice import STAGES
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
@@ -116,8 +117,9 @@ BUSY_PAUSE_MAX_S = 60.0
 
 def busy_pause(resp: httpx.Response, waits: int) -> float | None:
     """The seconds to wait before sending again after a 503 that names a ``Retry-After``, doubled for each of the
-    ``waits`` before it (every try sends the photos again); ``None`` for any other answer."""
-    if resp.status_code != 503:
+    ``waits`` before it (every try sends the photos again); ``None`` for any other answer, one about a model that
+    does not load included: that is a failure, not a wait."""
+    if resp.status_code != 503 or model_is_broken(resp):
         return None
     asked = parse_retry_after(resp.headers.get('Retry-After'), http_date=False)
     return None if asked is None else min(asked * 2**waits, BUSY_PAUSE_MAX_S)
@@ -417,12 +419,14 @@ class UploadRunner:
                     return resp
                 pause = None if secret_url else busy_pause(resp, busy)
                 if pause is not None and waited + pause <= self.cfg.busy_wait_s:
-                    logger.info('%s: the server is not ready, trying again in %.0f s', what, pause)
+                    why = load_failure_words(resp) or 'the server is not ready'
+                    logger.info('%s: %s; trying again in %.0f s', what, why, pause)
                     await asyncio.sleep(pause)
                     waited += pause
                     busy += 1
                     continue
-                logger.warning('%s HTTP %d (attempt %d)', what, resp.status_code, attempt)
+                why = '' if secret_url else load_failure_words(resp)
+                logger.warning('%s HTTP %d (attempt %d) %s', what, resp.status_code, attempt, why)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
                 logger.error('%s rejected: HTTP %d %s', what, status, _snippet(exc, secret_url))

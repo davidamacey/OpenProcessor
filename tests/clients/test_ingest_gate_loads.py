@@ -6,11 +6,13 @@ import asyncio
 import time
 from typing import TYPE_CHECKING
 
+import grpc
 import pytest
+from clients._engine_server import DEVICE_FULL
 from curation.engine_fakes import Engine
 from curation.ingest_fakes import _make_service
 
-from src.clients.engine_control import CardClaimedError
+from src.clients.engine_control import CardClaimedError, EngineControlError
 from src.clients.model_pool import AsyncModelPool
 from src.core.exceptions import EngineUnavailableError
 from src.services.curation import ingest_gpu_decode
@@ -81,6 +83,49 @@ async def test_a_long_model_load_refuses_the_request_instead_of_holding_it(
         await pool.close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('error', 'card_full', 'words'),
+    [
+        (
+            (grpc.StatusCode.INTERNAL, 'primary_end2end: a tensor is missing'),
+            False,
+            'tensor is missing',
+        ),
+        ((grpc.StatusCode.RESOURCE_EXHAUSTED, DEVICE_FULL), True, 'no room for the model'),
+    ],
+)
+async def test_a_model_that_does_not_load_is_named_and_is_not_one_still_loading(
+    engine: Running, error: tuple[grpc.StatusCode, str], card_full: bool, words: str
+) -> None:
+    """A broken detector, or a card another program fills, was answered as "still loading" for ever."""
+    ingest_gpu_decode._READY.clear()
+    service, _frame_engine = _make_service()
+    service.frame_engine = Engine('ok', {})
+    pool = AsyncModelPool(url=engine.url, pool_size=1)
+    await pool.initialize()
+    service.model_pool = pool
+    engine.engine.states.update(dict.fromkeys(NEEDED, ''))
+    engine.engine.load_error['primary_end2end'] = error
+    try:
+        with pytest.raises(EngineUnavailableError, match=words) as refused:
+            await ingest_gpu_decode.require_ready_engine(service)
+    finally:
+        await pool.close()
+    failure = refused.value.load_failure
+    assert failure is not None
+    assert (failure.model, failure.card_full) == ('primary_end2end', card_full)
+
+
+@pytest.mark.asyncio
+async def test_an_engine_that_is_away_is_no_failed_load(engine: Running) -> None:
+    engine.engine.states[IDLE] = ''
+    engine.engine.load_error[IDLE] = (grpc.StatusCode.UNAVAILABLE, 'shutting down')
+    with pytest.raises(EngineControlError) as refused:
+        await residency.prepare([IDLE])
+    assert refused.value.load_failure is None
+
+
 @pytest.fixture
 def card_held(monkeypatch: pytest.MonkeyPatch) -> None:
     async def held(wanted: str) -> None:
@@ -102,7 +147,9 @@ async def test_an_ingest_loads_nothing_while_a_job_holds_the_card(engine: Runnin
     service.model_pool = pool
     engine.engine.states.update(dict.fromkeys(NEEDED, ''))
     try:
-        assert await ingest_gpu_decode.engine_ready(service) is False
+        with pytest.raises(EngineUnavailableError) as refused:
+            await ingest_gpu_decode.require_ready_engine(service)
+        assert refused.value.load_failure is None  # the job's end brings the models back
         assert [name for call, name in engine.engine.calls if call == 'load'] == []
     finally:
         await pool.close()

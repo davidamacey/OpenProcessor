@@ -290,9 +290,10 @@ def test_without_the_owners_login_the_phase_fails_before_it_uploads(fake, tmp_pa
 class Loading(Server):
     """While the models load the upload is answered 503 ``engine_unavailable``, ``refusals`` times."""
 
-    def __init__(self, refusals: int) -> None:
+    def __init__(self, refusals: int, **more: Any) -> None:
         super().__init__()
         self.refusals = refusals
+        self.more = more
         self.sent: list[float] = []
 
     def routes(self):
@@ -305,6 +306,7 @@ class Loading(Server):
             if len(self.sent) > self.refusals:
                 return accept(payload)
             body = {'code': 'engine_unavailable', 'detail': 'models still loading (4 of 5 READY)'}
+            body |= self.more
             return 503, body, {'Retry-After': '1'}
 
         routes[key] = (200, upload)
@@ -331,3 +333,10 @@ def test_models_that_never_load_still_fail_the_phase(fake, tmp_path, images, own
     assert 'HTTP 503' in phase['message']
     assert any('still loading after' in e for e in phase['evidence'])
     assert 2 <= len(server.sent) <= 4
+
+
+def test_a_model_that_does_not_load_fails_the_phase_at_once(fake, tmp_path, images, owner) -> None:
+    server = Loading(refusals=10_000, load_failed={'model': 'my_det', 'card_full': False})
+    _f, _proc, phase = _walk(fake, tmp_path, images, owner, server)
+    assert phase['status'] == 'fail'
+    assert len(server.sent) == 1

@@ -42,7 +42,8 @@ async def reload_promoted_models(
     from ``op.periodic.reload_promoted`` (every 15 s) and from ``POST /train/reload_promoted``,
     so an engine restart doesn't silently strand every previously-promoted model.
 
-    A model the server settings turned off is not loaded by either caller.
+    A model the server settings turned off is not loaded by either caller, nor is one whose promote is still
+    building its engines: the promote loads it itself, or withdraws it when it is stopped.
 
     A model an operator unloaded on purpose (``UNLOADED_MARKER``) stays
     unloaded unless ``honor_unloaded`` is false (the explicit
@@ -55,6 +56,8 @@ async def reload_promoted_models(
     p = promoter or ModelPromoter()
     try:
         live = await model_registry.all_live()
+        # read second: a promotion in ``live`` whose job is not in here has been built or withdrawn
+        building = await model_registry.names_being_built()
     except SQLAlchemyError as exc:
         logger.warning('reload_promoted_models_scan_failed', error=str(exc))
         return {'status': 'error', 'error': str(exc), 'reloaded': [], 'failed': []}
@@ -64,6 +67,7 @@ async def reload_promoted_models(
         name
         for name in (m.promotion.served_name for m in live)
         if name not in off
+        and name not in building
         and (p.engine_models_dir / name).is_dir()
         and not (honor_unloaded and (p.engine_models_dir / name / UNLOADED_MARKER).exists())
     ]

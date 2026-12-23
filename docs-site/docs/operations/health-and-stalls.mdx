@@ -52,7 +52,8 @@ load failed ends the wait at once with its reason.
 
 Work started while the models load is not lost. A request (an upload, an ingest
 batch) is refused with `503` and `Retry-After`; its body says
-`models still loading (n of m READY)` and lists them under `models`. A job
+`models still loading (n of m READY)` and lists them under `models`; when a model did not load it says that instead, under
+`load_failed` ([what a 503 means](./frame-engine.mdx#what-a-503-engine_unavailable-means)). A job
 (reprocess, dataset import, re-index, open-vocabulary drain) waits and runs its
 current slice again, and its progress stage is `waiting_for_models`. The region
 worker claims no crop meanwhile. A model that cannot load fails the job at once

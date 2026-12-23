@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.frame_engine import frame_engine_url
+from src.core.exceptions import ModelLoadFailure
 from src.utils.retry import RetryExhaustedError
 
 
@@ -54,6 +55,22 @@ INFER_TIMEOUT_S: Final = 120.0
 #: unreachable or busy and is worth asking again.
 REFUSAL_STATUSES: Final = frozenset(
     {'INVALID_ARGUMENT', 'NOT_FOUND', 'FAILED_PRECONDITION', 'RESOURCE_EXHAUSTED'}
+)
+
+
+#: The status of a load that ran past its call's deadline and then stopped without serving.
+STOPPED_LOADING: Final = 'FAILED'
+#: The statuses of a load that waiting does not fix (``RepositoryError`` in the engine): a folder it cannot
+#: read or does not have, a family it does not run, weights that do not load, a card without room.
+LOAD_FAILURE_STATUSES: Final = frozenset(
+    {
+        'INVALID_ARGUMENT',
+        'NOT_FOUND',
+        'UNIMPLEMENTED',
+        'INTERNAL',
+        'RESOURCE_EXHAUSTED',
+        STOPPED_LOADING,
+    }
 )
 
 
@@ -97,6 +114,8 @@ class EngineControlError(RetryExhaustedError):
     ) -> None:
         super().__init__(message, last_error)
         self.status = status
+        #: The model whose load this was; empty for any other call.
+        self.load_of = ''
         #: The models of the refused call itself, which no eviction for it may take.
         self.keep: frozenset[str] = frozenset()
 
@@ -108,6 +127,25 @@ class EngineControlError(RetryExhaustedError):
     def card_full(self) -> bool:
         """Whether the engine refused because the card cannot hold what was asked."""
         return 'RESOURCE_EXHAUSTED' in self.status
+
+    @property
+    def load_failure(self) -> ModelLoadFailure | None:
+        """The load the engine tried or refused, as what waiting does not fix; ``None`` for any other call and
+        for a load that says nothing of the model (an engine that is away or busy, a model already loading)."""
+        if not self.load_of or self.status.rpartition('.')[2] not in LOAD_FAILURE_STATUSES:
+            return None
+        from tritonclient.utils import InferenceServerException
+
+        reason = str(self)
+        if self.status != STOPPED_LOADING and isinstance(self.last_error, InferenceServerException):
+            reason = str(self.last_error.message())
+        return ModelLoadFailure(
+            self.load_of,
+            reason,
+            card_full=self.card_full,
+            needed_mib=self.needed_mib,
+            free_mib=self.free_mib,
+        )
 
     @property
     def needed_mib(self) -> int | None:
@@ -138,6 +176,7 @@ class EngineControlError(RetryExhaustedError):
             f'{self}; unloaded: {names}; still short', self.last_error, status=self.status
         )
         stands.keep = frozenset(keep)
+        stands.load_of = self.load_of
         return stands
 
 
@@ -164,7 +203,10 @@ def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
 
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
-    return EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
+    error = EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
+    if call == 'load':
+        error.load_of = model
+    return error
 
 
 def load_failure(name: str, exc: Exception) -> EngineControlError:
@@ -302,9 +344,13 @@ class EngineControl:
                 return
             if not any(row['state'] == 'LOADING' for row in rows):
                 reason = next((row['reason'] for row in rows if row['reason']), 'it is not loading')
-                raise EngineControlError(
-                    f'engine load {name}: stopped without serving: {reason}', cause, status='FAILED'
+                stopped = EngineControlError(
+                    f'engine load {name}: stopped without serving: {reason}',
+                    cause,
+                    status=STOPPED_LOADING,
                 )
+                stopped.load_of = name
+                raise stopped
             if time.monotonic() >= deadline:
                 raise _fail('load', name, cause)
             await asyncio.sleep(LOAD_POLL_S)

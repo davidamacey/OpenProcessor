@@ -147,12 +147,19 @@ async def engine_unavailable_response(
         'code': 'engine_unavailable',
         'request_id': req_id,
     }
-    # A fresh install or a model-server restart loads the models for minutes: say so, with the
-    # count, instead of a bare "unavailable". An unreadable index keeps the plain answer.
-    state = await read_models_state(timeout_s=MODELS_PROBE_TIMEOUT_S)
-    if state.waiting and not state.unreadable:
-        content['detail'] = f'{state.summary()}; retry shortly'
-        content['models'] = state.detail()
+    if exc.load_failure is not None:
+        content['detail'] = exc.load_failure.sentence()
+        content['load_failed'] = {
+            'model': exc.load_failure.model,
+            'card_full': exc.load_failure.card_full,
+        }
+    else:
+        # A fresh install or a model-server restart loads the models for minutes: say so, with the
+        # count, instead of a bare "unavailable". An unreadable index keeps the plain answer.
+        state = await read_models_state(timeout_s=MODELS_PROBE_TIMEOUT_S)
+        if state.waiting and not state.unreadable:
+            content['detail'] = f'{state.summary()}; retry shortly'
+            content['models'] = state.detail()
     return JSONResponse(
         status_code=503,
         content=content,

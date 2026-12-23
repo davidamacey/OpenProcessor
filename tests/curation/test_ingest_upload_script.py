@@ -7,9 +7,10 @@ import asyncio
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import httpx
+import pytest
 
 from scripts.curation.ingest_upload import (
     UploadConfig,
@@ -18,10 +19,6 @@ from scripts.curation.ingest_upload import (
     parse_path_map,
 )
 from src.services.curation.bulk_ingest.walk import iter_image_paths
-
-
-if TYPE_CHECKING:
-    import pytest
 
 
 API_BASE = 'http://x/curation'
@@ -187,6 +184,39 @@ def _loading_server(refusals: int, sent: list[int]) -> Any:
         return inner(request)
 
     return handler
+
+
+@pytest.mark.parametrize(('card_full', 'sends'), [(False, 3), (True, 9)])
+def test_the_driver_gives_up_on_a_model_that_does_not_load_and_waits_for_a_full_card(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    card_full: bool,
+    sends: int,
+) -> None:
+    sent: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/ingest/path_lookup'):
+            return httpx.Response(200, json={'known_paths': {}})
+        sent.append(1)
+        body = {
+            'code': 'engine_unavailable',
+            'detail': 'my_det says why',
+            'load_failed': {'model': 'my_det', 'card_full': card_full},
+        }
+        return httpx.Response(503, headers={'Retry-After': '5'}, json=body)
+
+    async def sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr('scripts.curation.ingest_upload.asyncio.sleep', sleep)
+    with caplog.at_level('INFO', logger='ingest_upload'):
+        counts = _run(cast('Any', handler), _tree(tmp_path / 'c', 1), busy_wait_s=200.0)
+
+    assert (counts.successful, counts.failed) == (0, 1)
+    assert len(sent) == sends
+    assert 'my_det says why' in caplog.text
 
 
 def test_the_driver_waits_out_loading_models_and_drops_no_photo(

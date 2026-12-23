@@ -29,8 +29,8 @@ from src.services.curation.ingest_gpu_decode import (
     crop_embed_spec,
     embed_spec,
     engine_failure_kind,
-    engine_ready,
     require_engine_stage,
+    require_ready_engine,
 )
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.curation.ops_metrics import count_decode_route
@@ -78,9 +78,7 @@ async def gpu_embed_route(service: CurationIngestService) -> GpuEmbedRoute:
             engine that is not ready.
     """
     require_engine_stage(service)
-    if not await engine_ready(service):
-        msg = 'the image engine is not ready; retry later'
-        raise EngineUnavailableError(msg)
+    await require_ready_engine(service)
     return GpuEmbedRoute(service.frame_engine)
 
 

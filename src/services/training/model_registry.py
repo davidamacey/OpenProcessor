@@ -129,6 +129,12 @@ async def all_live() -> list[repo.LiveModel]:
     return await _read('every live promotion', repo.list_live)
 
 
+async def names_being_built() -> set[str]:
+    """The served names whose live promotion is still being built: a promote records its row and places the
+    folder before it builds the engines, and withdraws both when it is stopped or fails."""
+    return await _read('promotions being built', repo.names_being_built)
+
+
 async def shared_with(slug: str) -> list[repo.LiveModel]:
     """Live promotions of other projects that are shared with ``slug``."""
 

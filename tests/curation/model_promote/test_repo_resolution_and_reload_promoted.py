@@ -126,6 +126,31 @@ async def test_reload_promoted_models_reloads_unavailable_promoted_models(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('honor_unloaded', [True, False])
+async def test_reload_promoted_models_leaves_a_promotion_that_is_still_being_built(
+    scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch, honor_unloaded: bool
+) -> None:
+    """The row is live and the folder is placed minutes before the engines are built."""
+    import _fake_model_registry
+
+    from src.services.training.model_reload import reload_promoted_models
+
+    _make_promoted_model_dir(scratch_models_dir, 'op_building_v1')
+    _make_promoted_model_dir(scratch_models_dir, 'op_stranded_v1')
+    registry = _fake_model_registry.current()
+    assert registry is not None
+    registry.building.add('op_building_v1')
+    engine = FakeEngineControl().install(monkeypatch)
+
+    result = await reload_promoted_models(
+        _promoter(scratch_models_dir), honor_unloaded=honor_unloaded
+    )
+
+    assert result == {'status': 'ok', 'reloaded': ['op_stranded_v1'], 'failed': []}
+    assert engine.load_calls == ['op_stranded_v1']
+
+
+@pytest.mark.asyncio
 async def test_reload_promoted_models_ignores_non_promoted_model_dirs(
     scratch_models_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
