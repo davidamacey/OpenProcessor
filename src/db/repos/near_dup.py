@@ -295,16 +295,21 @@ def without_vector_sql(level: str, vector_table: str) -> str:
     The absence is a correlated scalar subquery tested ``IS NULL``, not an anti-join predicate: the
     planner may turn the latter into a hashed anti join that reads the whole vector table, while a
     scalar subquery cannot be hashed, so each project row probes the vector table's primary key
-    (same pattern as the ``embedding_state`` filter, 78b997d91)."""
+    (same pattern as the ``embedding_state`` filter, 78b997d91).
+
+    Photos are walked in key order: every index that leads with ``project_id`` costs the planner
+    the same to within its page count, and without the order it may walk ``uq_photos_image_id``,
+    whose random ids read the table's pages in random order."""
     source, subject = (
         ('photos s', 's.photo_key') if level == 'image' else ('item_state s', 's.item_key')
     )
     # a video joins no stack or burst: its poster vector is for search and meanings (fact 15)
     stills = " AND s.media_kind = 'photo'" if level == 'image' else ''
+    order = ' ORDER BY s.photo_key' if level == 'image' else ''
     vec = checked_table(vector_table)
     return (
         f'SELECT 1 FROM {source} WHERE s.project_id = :project{stills} '  # nosec B608 - validated table name, bound values
-        f'AND (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject} LIMIT 1) IS NULL LIMIT :cap'
+        f'AND (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject} LIMIT 1) IS NULL{order} LIMIT :cap'
     )
 
 
