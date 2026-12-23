@@ -156,6 +156,12 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **Your name for a shared person stays when the owner's library regroups faces.** A regroup that gave the person a new identity in the owner's library broke the link you had accepted, and the name was gone from the shared photos. The link now follows the person. A person kept out of sharing still shows no name.
+- **A photo erased after a move to a bucket is erased from the old folder too.** The folder is kept until you remove it, and until now it kept the original, the pictures made from it and its entry in the `readable/` tree.
+- **A restore keeps out what your keep-out rules kept out just before it.** A rule about a class, a text, a date or a place read the restored photos, so a photo it had covered by a newer label, text line or date could show in a share again.
+- **Undoing a restore does not bring back a photo you added again and then erased.** It comes back in the trash, hidden, as other erased photos do.
+- **Restoring a very large shared album takes time in step with its size.** The album was read again from its start for every 1,000 photos.
+- **A photo that lies exactly on the 0.01 degree grid gets its new place name.** After new places data it was taken for a rounded position and kept the old one.
 - **The phone apps say in plain words why a call failed.** With the server away the Backup tab said "error sending request". The apps now say that the server could not be reached, did not answer in time, or that the connection was lost.
 - **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
 - **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.
