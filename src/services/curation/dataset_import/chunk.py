@@ -12,11 +12,13 @@ that re-run.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.core.logging import get_logger
-from src.services.curation.dataset_import import reconcile, record_write
+from src.services.curation.dataset_import import limits, reconcile, record_write
 from src.services.curation.dataset_import.image_load import ImageLoadError, load_photo
 from src.services.curation.dataset_import.image_plan import (
     ImagePlan,
@@ -73,6 +75,14 @@ class _Rejected:
     message: str = ''
 
 
+@dataclasses.dataclass(frozen=True)
+class _Photo:
+    """An entry's file in the project and the name its images doc carries."""
+
+    file: PhotoFile
+    name: str
+
+
 @dataclasses.dataclass
 class _Loaded:
     """An entry's photo, identified and sized by the engine: ``detections`` are the project's
@@ -83,17 +93,20 @@ class _Loaded:
     detections: list[DetectedItem]
 
 
-async def _ingest_entry_image(
-    ctx: ImportContext, entry: ScanEntry, stored: dict[str, Any] | None
-) -> _Loaded | _Rejected:
-    """Load, identify and size the entry's image; a load error, an unreadable image or a declared
-    size that disagrees with the engine's rejects the entry. ``stored`` is the image already known
-    to hold this content, when the caller has it."""
+async def _load(ctx: ImportContext, entry: ScanEntry) -> _Photo | _Rejected:
     try:
-        file, name = await load_photo(ctx, entry)
+        return _Photo(*await load_photo(ctx, entry))
     except ImageLoadError as exc:
         return _Rejected('failed', exc.kind, str(exc))
 
+
+async def _ingest_entry_image(
+    ctx: ImportContext, entry: ScanEntry, photo: _Photo, stored: dict[str, Any] | None
+) -> _Loaded | _Rejected:
+    """Identify and size the entry's image; an unreadable image or a declared size that disagrees
+    with the engine's rejects the entry. ``stored`` is the image already known to hold this
+    content, when the caller has it."""
+    file, name = photo.file, photo.name
     service = ctx.service
     identity = await service.identify(
         file.content,
@@ -212,6 +225,7 @@ def _frozen_ids(
 async def _import_one(
     ctx: ImportContext,
     entry: ScanEntry,
+    photo: _Photo | _Rejected,
     prior: dict[str, Any] | None,
     stored: dict[str, Any] | None = None,
 ) -> ImportReport:
@@ -223,13 +237,14 @@ async def _import_one(
         'label_state': entry.label_state,
         'froze_test': bool(ctx.freeze_test and entry.split == 'test'),
     }
-    entry = _resolve_stem(ctx, entry)
     boxes = split_boxes(ctx, entry)
     state = entry.label_state
     if state == 'labeled' and not boxes.items and not boxes.regions:
         state = 'unlabeled'  # every box was skipped: says nothing about the frame
 
-    loaded = await _ingest_entry_image(ctx, entry, stored)
+    if isinstance(photo, _Rejected):
+        return await _reject(ctx, base, photo, report)
+    loaded = await _ingest_entry_image(ctx, entry, photo, stored)
     if isinstance(loaded, _Rejected):
         return await _reject(ctx, base, loaded, report)
     img = loaded.img
@@ -261,7 +276,7 @@ async def _import_one(
         img, new.all(), import_origin=ImportOrigin(ctx.import_id)
     )
     if outcome.result.status == 'duplicate':
-        return await _import_onto_stored(ctx, entry, prior, img, base)
+        return await _import_onto_stored(ctx, entry, photo, prior, img, base)
     if outcome.result.status == 'failed':
         return await _failed(
             ctx,
@@ -329,6 +344,7 @@ async def _import_one(
 async def _import_onto_stored(
     ctx: ImportContext,
     entry: ScanEntry,
+    photo: _Photo,
     prior: dict[str, Any] | None,
     img: ImageContext,
     base: dict[str, Any],
@@ -341,7 +357,7 @@ async def _import_onto_stored(
     if stored is None:
         message = f'images doc {img.image_id} was refused as existing but cannot be read'
         return await _failed(ctx, base, 'bulk_index', message, ImportReport())
-    return await _import_one(ctx, entry, prior, stored)
+    return await _import_one(ctx, entry, photo, prior, stored)
 
 
 def _seen_copy(ctx: ImportContext, content: ContentRef) -> dict[str, Any] | None:
@@ -429,18 +445,60 @@ async def import_chunk(
     priors: dict[str, dict[str, Any] | None],
     *,
     after_image: Callable[[ImportReport, int], Awaitable[None]] | None = None,
+    done: dict[str, ImportReport] | None = None,
 ) -> ImportReport:
-    """Import one chunk of claimed images; returns its report. ``priors`` maps an image's
-    ``rel_path`` to the write-ahead row an earlier attempt left on it; ``after_image`` is awaited after
-    each image with the chunk's report so far and how many of its images are done."""
+    """Import one chunk of claimed images, :data:`~.limits.IMPORT_CONCURRENCY` at a time; returns its
+    report. ``priors`` maps an image's ``rel_path`` to the write-ahead row an earlier attempt left on it;
+    ``after_image`` is awaited after each image with the chunk's report so far and how many of its images
+    are done. ``done`` collects the finished images' reports: the same dict given to a second call for
+    the chunk (the first met a model still loading) leaves those images alone.
+
+    Entries with the same content follow each other in scan order: the later one plans on the items
+    the earlier one stored. An error starts no further image and is raised once the images under way
+    have ended, so none stops between its write-ahead row and its result."""
+    reports = {} if done is None else done
     total = ImportReport()
+    for report in reports.values():
+        total.add(report)
     if ctx.source_format == 'openprocessor_export':
         ctx.stem_resolutions = await resolve_stems(entries)
-    ctx.added_to_existing.clear()
-    for finished, entry in enumerate(entries, start=1):
-        total.add(await _import_one(ctx, entry, priors.get(entry.rel_path)))
-        if after_image is not None:
-            await after_image(total, finished)
+    if not reports:
+        ctx.added_to_existing.clear()
+    slots = asyncio.Semaphore(limits.IMPORT_CONCURRENCY)
+    # asyncio.Lock wakes its waiters first come, first served, so the images reach the lock of their
+    # content in scan order (https://docs.python.org/3/library/asyncio-sync.html#asyncio.Lock)
+    loading, showing = asyncio.Lock(), asyncio.Lock()
+    same_content: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+    failed = asyncio.Event()
+
+    async def run(entry: ScanEntry) -> None:
+        async with slots:
+            if failed.is_set():
+                return
+            try:
+                async with loading:
+                    resolved = _resolve_stem(ctx, entry)
+                    photo = await _load(ctx, resolved)
+                key = photo.file.content.sha256 if isinstance(photo, _Photo) else entry.rel_path
+                async with same_content[key]:
+                    report = await _import_one(ctx, resolved, photo, priors.get(entry.rel_path))
+                async with showing:
+                    reports[entry.rel_path] = report
+                    total.add(report)
+                    if after_image is not None:
+                        await after_image(total, len(reports))
+            except BaseException:
+                failed.set()
+                raise
+
+    waiting = [run(entry) for entry in entries if entry.rel_path not in reports]
+    for ended in await asyncio.gather(*waiting, return_exceptions=True):
+        if ended is not None:
+            raise ended
+    # summed again in scan order: the samples a report keeps do not depend on which image was quicker
+    total = ImportReport()
+    for entry in entries:
+        total.add(reports[entry.rel_path])
     if ctx.enqueue_pending is not None and ctx.added_to_existing:
         await ctx.enqueue_pending(sorted(ctx.added_to_existing))
     return total

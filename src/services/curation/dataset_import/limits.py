@@ -10,6 +10,12 @@ def import_chunk_size() -> int:
     return env_int('OP_DATASET_IMPORT_CHUNK', 64, minimum=1)
 
 
+#: Images of a chunk imported at the same time. An image is one photo's round trip (detect, crop,
+#: a few short transactions), so one at a time the engine and the database wait on each other; each
+#: image in flight can hold a database connection of its own, which is why it is not the 16 of a batch.
+IMPORT_CONCURRENCY = 8
+
+
 def import_max_pending() -> int:
     return env_int('OP_DATASET_IMPORT_MAX_PENDING', 2000, minimum=1)
 

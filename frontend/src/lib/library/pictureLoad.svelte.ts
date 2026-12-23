@@ -3,14 +3,16 @@
  * status or body (MDN, HTMLImageElement `error` event), so the failed URL is asked once more
  * with `fetch` to read the typed error the backend serves (`{detail: {error, message}}`).
  * The words are the backend's; only a server that cannot be reached at all is worded here.
- * A busy image engine (`image_engine_busy`, 503) is retried after its `Retry-After` seconds
+ * A busy image engine or database (`image_engine_busy`, `database_busy`, 503) is retried after its `Retry-After` seconds
  * (MDN, Retry-After header), at most `AUTO_RETRIES` times; every other failure waits for Retry.
  */
 import { probePicture } from '$lib/api_images';
 import { apiErrorText, ApiError, structuredErrorCode } from '$lib/api_errors';
 
-/** Automatic retries of a busy engine before the person is left with the Retry button. */
+/** Automatic retries of a busy server before the person is left with the Retry button. */
 export const AUTO_RETRIES = 3;
+/** The answers that ask for the same picture again after `Retry-After`. */
+const BUSY_CODES = new Set(['image_engine_busy', 'database_busy']);
 /** The longest a served `Retry-After` is honoured (seconds). */
 const MAX_WAIT_S = 10;
 const DEFAULT_WAIT_S = 5;
@@ -52,10 +54,10 @@ export class PictureLoad {
       return;
     }
     const body = await res.json().catch(() => null);
-    const code = structuredErrorCode(body);
+    const code = structuredErrorCode(body) ?? (body?.code as string | undefined) ?? null;
     const message = apiErrorText(new ApiError(res.status, url, body));
     this.failure = { code, message };
-    if (code === 'image_engine_busy' && this.#auto < AUTO_RETRIES) {
+    if (code !== null && BUSY_CODES.has(code) && this.#auto < AUTO_RETRIES) {
       this.#auto += 1;
       this.#timer = setTimeout(() => this.#reload(), waitMs(res));
     }

@@ -44,6 +44,13 @@ def _entry(path: Path, rel: str, declared: tuple[int, int] | None = None) -> Sca
     )
 
 
+async def _ingest(ctx: Any, entry: ScanEntry) -> chunk._Loaded | chunk._Rejected:
+    photo = await chunk._load(ctx, entry)
+    if isinstance(photo, chunk._Rejected):
+        return photo
+    return await chunk._ingest_entry_image(ctx, entry, photo, None)
+
+
 @pytest.fixture
 def world(tmp_path: Path, photo_front: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     svc, _frame_engine, engine, _sizes = engine_service(tmp_path)
@@ -65,7 +72,7 @@ async def test_five_images_are_fingerprinted_and_sized_by_key_with_no_byte_path(
     paths = [world.front.put(f'i{n}.jpg', _jpeg_bytes(SIZE, seed=n)) for n in range(5)]
     ctx = _ctx(world.svc, world.tmp)
 
-    loaded = [await chunk._ingest_entry_image(ctx, _entry(Path(p), p), None) for p in paths]
+    loaded = [await _ingest(ctx, _entry(Path(p), p)) for p in paths]
 
     assert all(isinstance(item, chunk._Loaded) for item in loaded)
     assert [(i.img.width, i.img.height) for i in loaded if isinstance(i, chunk._Loaded)] == [
@@ -82,10 +89,10 @@ async def test_five_images_are_fingerprinted_and_sized_by_key_with_no_byte_path(
 async def test_a_declared_size_that_differs_from_the_engines_skips_the_image(world: Any) -> None:
     path = world.front.put('a.jpg', _jpeg_bytes(SIZE))
     ctx = _ctx(world.svc, world.tmp)
-    rejected = await chunk._ingest_entry_image(ctx, _entry(Path(path), 'a.jpg', (99, 99)), None)
+    rejected = await _ingest(ctx, _entry(Path(path), 'a.jpg', (99, 99)))
     assert isinstance(rejected, chunk._Rejected)
     assert (rejected.outcome, rejected.kind) == ('skipped', 'image_size_mismatch')
-    ok = await chunk._ingest_entry_image(ctx, _entry(Path(path), 'a.jpg', SIZE), None)
+    ok = await _ingest(ctx, _entry(Path(path), 'a.jpg', SIZE))
     assert isinstance(ok, chunk._Loaded)
 
 
@@ -93,7 +100,7 @@ async def test_a_declared_size_that_differs_from_the_engines_skips_the_image(wor
 async def test_an_image_the_front_cannot_find_is_a_failed_image(world: Any) -> None:
     ctx = _ctx(world.svc, world.tmp)
     gone = Path(world.front.root) / 'gone.jpg'
-    rejected = await chunk._ingest_entry_image(ctx, _entry(gone, 'gone.jpg'), None)
+    rejected = await _ingest(ctx, _entry(gone, 'gone.jpg'))
     assert isinstance(rejected, chunk._Rejected)
     assert (rejected.outcome, rejected.kind) == ('failed', 'image_unreadable')
     assert world.engine.calls == []
@@ -108,7 +115,7 @@ async def test_an_export_root_image_is_copied_once_then_ingested_by_its_key(worl
     ctx = _ctx(world.svc, world.tmp)
     entry = _entry(source, 'x.jpg')
 
-    first = await chunk._ingest_entry_image(ctx, entry, None)
+    first = await _ingest(ctx, entry)
     assert isinstance(first, chunk._Loaded)
     copy = ctx.upload_root / 'datasets' / ('a' * 16) / 'x.jpg'
     assert copy.is_file()
@@ -119,7 +126,7 @@ async def test_an_export_root_image_is_copied_once_then_ingested_by_its_key(worl
     )
     stamp = copy.stat().st_mtime_ns
 
-    again = await chunk._ingest_entry_image(ctx, entry, None)
+    again = await _ingest(ctx, entry)
     assert isinstance(again, chunk._Loaded)
     assert copy.stat().st_mtime_ns == stamp  # copied once
 
@@ -131,7 +138,7 @@ async def test_with_a_detector_the_detect_call_sizes_the_image_and_gives_its_box
     path = world.front.put('d.jpg', _jpeg_bytes(SIZE))
     world.engine.detections = np.array([[16, 16, 192, 192, 0.9, 1]], np.float32)
     ctx = _ctx(world.svc, world.tmp, detector=True)
-    loaded = await chunk._ingest_entry_image(ctx, _entry(Path(path), 'd.jpg'), None)
+    loaded = await _ingest(ctx, _entry(Path(path), 'd.jpg'))
     assert isinstance(loaded, chunk._Loaded)
     assert (loaded.img.width, loaded.img.height) == SIZE
     assert len(loaded.detections) == 1

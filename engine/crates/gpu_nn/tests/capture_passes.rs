@@ -37,6 +37,7 @@ use gpu_nn::net::{
     BufferId, Conv, FirstConv, Program, ProgramInput, Step, WeightId, heads::Softmax,
 };
 use gpu_nn::shape::Activation;
+use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -302,8 +303,11 @@ fn eager(
             .into_iter()
             .zip(&names)
             .map(|(stored, label)| match stored {
-                Stored::F16(bits) => card.store.load_f16(&owner, label, &bits),
-                Stored::F32(values) => card.store.load_f32(&owner, label, &values),
+                Stored::F16(bits) => card.store.load_host(&owner, label, &HostTensor::f16(&bits)),
+                Stored::F32(values) => {
+                    card.store
+                        .load_host(&owner, label, &HostTensor::f32(&values))
+                }
             })
             .collect::<Result<Vec<_>, _>>()
             .expect("tensors");
@@ -321,7 +325,10 @@ fn eager(
         tensors = names
             .iter()
             .zip(weights(program))
-            .map(|(label, values)| card.store.load_f32(&owner, label, &values))
+            .map(|(label, values)| {
+                card.store
+                    .load_host(&owner, label, &HostTensor::f32(&values))
+            })
             .collect::<Result<Vec<_>, _>>()
             .expect("tensors");
     }

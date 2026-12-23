@@ -14,7 +14,7 @@ Each pass is two short transactions around the model calls:
 1. intent: release dead holders, read the claims, and with a claim write the sequencer's hold (the bulk queues
    that reach frame engine, ``SEQUENCER_QUEUES``), so no queued job starts and loads a model back while the pass works;
 2. The frame engine: :func:`src.services.models.idle_unload.serve_claims` unloads every READY model, or, once no claim is left,
-   loads the preload list again;
+   loads what an ingest needs and the start list again (``put_back``, in its order);
 3. outcome: write the confirmed claims (a claim is acknowledged only once every model is off the card), the models
    still off, and the release of the hold. A queue that is released starts its jobs' queue wait again, as a person's
    resume does, so a job is not failed for the time the card was claimed.
@@ -29,7 +29,7 @@ does not have to spare.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config.advisory_locks import GPU_ARBITER
 from src.core.logging import get_logger
@@ -40,6 +40,9 @@ from src.services.models import idle_unload as rules
 from src.services.periodic import gpu_arbiter
 from src.services.periodic.runner import tick_lock
 
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 logger = get_logger(__name__)
 
@@ -91,9 +94,7 @@ def _record_outcome(session: Any, intent: _Intent, report: rules.ClaimReport) ->
         queue_controls.restart_waits(session, queue)
 
 
-async def serve(
-    frame_engine: rules.SequencedServer, *, preloaded: frozenset[str]
-) -> dict[str, Any]:
+async def serve(frame_engine: rules.SequencedServer, *, put_back: Sequence[str]) -> dict[str, Any]:
     """One sequencer pass; what it did for the tick's log line.
 
     Raises:
@@ -113,7 +114,7 @@ async def serve(
         report = await rules.serve_claims(
             frame_engine,
             claimed=bool(intent.claims),
-            preloaded=preloaded,
+            put_back=put_back,
             off=intent.record.unloaded,
         )
         async with (

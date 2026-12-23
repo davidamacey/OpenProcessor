@@ -37,7 +37,7 @@ DETECTOR = 'yolov11_small_trt_end2end'
 FACES = 'arcface_w600k_r50'
 OCR = 'paddleocr_rec_trt_uint8'
 PROMOTED = 'cropwright_vehicles_v3'
-PRELOAD = {DETECTOR, FACES}
+PRELOAD = (DETECTOR, FACES)
 
 
 class FakeModelServer:
@@ -47,6 +47,8 @@ class FakeModelServer:
         self.loaded: list[str] = []
         self.refuse_unload: set[str] = set()
         self.refuse_load: set[str] = set()
+        self.clock = 0.0
+        self.load_s = 0.0
 
     async def ready_models(self) -> frozenset[str]:
         return frozenset(self.ready)
@@ -65,6 +67,7 @@ class FakeModelServer:
             raise rules.ModelLoadError('refused')
         self.ready.add(name)
         self.loaded.append(name)
+        self.clock += self.load_s
 
 
 # --- the claim actions ----------------------------------------------------------------------
@@ -74,7 +77,7 @@ class FakeModelServer:
 async def test_a_claim_unloads_every_base_model_even_a_preloaded_one_and_confirms() -> None:
     frame_engine = FakeModelServer({DETECTOR, FACES, OCR})
 
-    report = await rules.serve_claims(frame_engine, claimed=True, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=True, put_back=PRELOAD, off=())
 
     assert sorted(frame_engine.unloaded) == sorted({DETECTOR, FACES, OCR})
     assert report.confirmed
@@ -87,13 +90,13 @@ async def test_a_claim_takes_a_promoted_model_too_and_only_the_start_list_comes_
     is left to that call."""
     frame_engine = FakeModelServer({DETECTOR, PROMOTED})
 
-    claimed = await rules.serve_claims(frame_engine, claimed=True, preloaded=PRELOAD, off=())
+    claimed = await rules.serve_claims(frame_engine, claimed=True, put_back=PRELOAD, off=())
 
     assert sorted(frame_engine.unloaded) == sorted({DETECTOR, PROMOTED})
     assert claimed.confirmed
 
     released = await rules.serve_claims(
-        frame_engine, claimed=False, preloaded=PRELOAD, off=claimed.off
+        frame_engine, claimed=False, put_back=PRELOAD, off=claimed.off
     )
 
     assert frame_engine.loaded == [DETECTOR]
@@ -105,7 +108,7 @@ async def test_a_model_the_claim_needs_stays_on_the_card() -> None:
     frame_engine = FakeModelServer({DETECTOR, OCR})
 
     await rules.serve_claims(
-        frame_engine, claimed=True, preloaded=PRELOAD, off=(), needed=frozenset({DETECTOR})
+        frame_engine, claimed=True, put_back=PRELOAD, off=(), needed=frozenset({DETECTOR})
     )
 
     assert frame_engine.unloaded == [OCR]
@@ -116,7 +119,7 @@ async def test_a_failed_unload_confirms_nothing_and_the_other_models_are_still_u
     frame_engine = FakeModelServer({DETECTOR, FACES, OCR})
     frame_engine.refuse_unload = {FACES}
 
-    report = await rules.serve_claims(frame_engine, claimed=True, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=True, put_back=PRELOAD, off=())
 
     assert not report.confirmed
     assert set(report.failures) == {FACES}
@@ -127,9 +130,7 @@ async def test_a_failed_unload_confirms_nothing_and_the_other_models_are_still_u
 @pytest.mark.asyncio
 async def test_a_second_pass_during_the_claim_unloads_what_came_back_and_keeps_the_record() -> None:
     frame_engine = FakeModelServer({OCR})  # a search call loaded the text model again on demand
-    report = await rules.serve_claims(
-        frame_engine, claimed=True, preloaded=PRELOAD, off=(DETECTOR,)
-    )
+    report = await rules.serve_claims(frame_engine, claimed=True, put_back=PRELOAD, off=(DETECTOR,))
 
     assert frame_engine.unloaded == [OCR]
     assert set(report.off) == {DETECTOR, OCR}
@@ -140,7 +141,7 @@ async def test_when_the_claims_end_the_preload_list_is_loaded_again_and_the_reco
     frame_engine = FakeModelServer(set())
 
     report = await rules.serve_claims(
-        frame_engine, claimed=False, preloaded=PRELOAD, off=(DETECTOR, FACES, OCR)
+        frame_engine, claimed=False, put_back=PRELOAD, off=(DETECTOR, FACES, OCR)
     )
 
     assert sorted(frame_engine.loaded) == sorted(
@@ -156,7 +157,7 @@ async def test_a_reload_that_fails_keeps_that_model_on_the_record_for_the_next_p
     frame_engine.refuse_load = {FACES}
 
     report = await rules.serve_claims(
-        frame_engine, claimed=False, preloaded=PRELOAD, off=(DETECTOR, FACES)
+        frame_engine, claimed=False, put_back=PRELOAD, off=(DETECTOR, FACES)
     )
 
     assert frame_engine.loaded == [DETECTOR]
@@ -169,7 +170,7 @@ async def test_a_model_that_is_ready_again_is_not_loaded_a_second_time() -> None
     frame_engine = FakeModelServer({DETECTOR})
 
     report = await rules.serve_claims(
-        frame_engine, claimed=False, preloaded=PRELOAD, off=(DETECTOR,)
+        frame_engine, claimed=False, put_back=PRELOAD, off=(DETECTOR,)
     )
 
     assert frame_engine.loaded == []
@@ -180,10 +181,74 @@ async def test_a_model_that_is_ready_again_is_not_loaded_a_second_time() -> None
 async def test_without_a_record_the_release_asks_nothing_of_frame_engine() -> None:
     frame_engine = FakeModelServer(set())
 
-    report = await rules.serve_claims(frame_engine, claimed=False, preloaded=PRELOAD, off=())
+    report = await rules.serve_claims(frame_engine, claimed=False, put_back=PRELOAD, off=())
 
     assert frame_engine.loaded == []
     assert report.off == ()
+
+
+@pytest.mark.asyncio
+async def test_the_models_come_back_in_the_order_they_are_named() -> None:
+    """rr18: restored by name, the detector came last, and an ingest batch waited for the text tower first."""
+    frame_engine = FakeModelServer(set())
+
+    await rules.serve_claims(
+        frame_engine, claimed=False, put_back=(DETECTOR, OCR, FACES), off=(FACES, OCR, DETECTOR)
+    )
+
+    assert frame_engine.loaded == [DETECTOR, OCR, FACES]
+
+
+@pytest.mark.asyncio
+async def test_a_slow_restore_stops_in_time_and_records_what_is_left() -> None:
+    """rr18: the pass ran into the task's time limit, so its outcome was never recorded."""
+    frame_engine = FakeModelServer(set())
+    frame_engine.load_s = rules.RESTORE_BUDGET_S + 1
+
+    first = await rules.serve_claims(
+        frame_engine,
+        claimed=False,
+        put_back=PRELOAD,
+        off=(DETECTOR, FACES),
+        clock=lambda: frame_engine.clock,
+    )
+    assert (first.loaded, first.off, first.failures) == ([DETECTOR], (FACES,), {})
+
+    second = await rules.serve_claims(
+        frame_engine,
+        claimed=False,
+        put_back=PRELOAD,
+        off=first.off,
+        clock=lambda: frame_engine.clock,
+    )
+    assert (second.loaded, second.off) == ([FACES], ())
+
+
+@pytest.mark.asyncio
+async def test_putting_a_model_back_never_unloads_one_a_call_loaded_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """rr18: the restore unloaded the detector an ingest batch had just loaded, and loaded it again."""
+    calls: list[tuple[str, str]] = []
+
+    class Engine:
+        def __init__(self, _url: str | None = None) -> None: ...
+
+        async def is_ready(self, _name: str) -> bool:
+            return True
+
+        async def load(self, name: str) -> None:
+            calls.append(('load', name))
+
+        async def unload(self, name: str) -> None:
+            calls.append(('unload', name))
+
+    monkeypatch.setattr('src.clients.engine_control.EngineControl', Engine)
+    monkeypatch.setattr('src.services.models.model_control.EngineControl', Engine)
+
+    await model_idle_unload._ModelServer().load(DETECTOR)
+
+    assert calls == []
 
 
 # --- the two hold sources -----------------------------------------------------------------------

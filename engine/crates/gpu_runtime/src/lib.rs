@@ -41,6 +41,7 @@ pub mod graphs;
 pub mod manifest;
 pub mod model;
 pub mod nvml;
+pub mod parallel;
 pub mod planner;
 pub mod plans;
 pub mod registry;

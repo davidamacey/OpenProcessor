@@ -23,6 +23,7 @@ use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{Bound, Runner, graphs_captured};
 use gpu_nn::net::session::arena;
 use gpu_nn::net::{Program, Step};
+use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -92,7 +93,11 @@ fn eager(
     let owner = ModelId::new("eager");
     let tensors: Vec<_> = weights
         .iter()
-        .map(|(name, values)| card.store.load_f32(&owner, name, values).expect("a weight"))
+        .map(|(name, values)| {
+            card.store
+                .load_host(&owner, name, &HostTensor::f32(values))
+                .expect("a weight")
+        })
         .collect();
     let buffers: Vec<_> = tensors.iter().map(|t| t.buffer()).collect();
     let mut staged = runner.alloc_input(input.len()).expect("an input");

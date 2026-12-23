@@ -30,6 +30,43 @@ use crate::device::DeviceBackend;
 use crate::governor::{EvictingGovernor, Lease, ModelId, VramError};
 use crate::staging::{PinnedPool, TransferSink, Upload};
 
+/// A tensor a family made at load, as the bytes the card gets and their digest. Making one hashes
+/// it, which is most of the host's work for a large model, so a family makes its tensors on several
+/// threads ([`crate::parallel::map`]) and hands them to [`WeightStore::load_host`] one by one.
+#[derive(Debug)]
+pub struct HostTensor {
+    dtype: Dtype,
+    len: usize,
+    bytes: Vec<u8>,
+    digest: Sha256Digest,
+}
+
+impl HostTensor {
+    /// `values` as an F32 tensor.
+    #[must_use]
+    pub fn f32(values: &[f32]) -> Self {
+        let bytes = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        Self::new(Dtype::F32, values.len(), bytes)
+    }
+
+    /// `bits` (FP16 values as `u16` bits) as an F16 tensor.
+    #[must_use]
+    pub fn f16(bits: &[u16]) -> Self {
+        let bytes = bits.iter().flat_map(|v| v.to_le_bytes()).collect();
+        Self::new(Dtype::F16, bits.len(), bytes)
+    }
+
+    fn new(dtype: Dtype, len: usize, bytes: Vec<u8>) -> Self {
+        let digest = Sha256Digest::of(&bytes);
+        Self {
+            dtype,
+            len,
+            bytes,
+            digest,
+        }
+    }
+}
+
 /// Why a tensor did not load.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -222,51 +259,26 @@ impl<D: DeviceBackend> WeightStore<D> {
         self.gov.settle(owner);
     }
 
-    /// `values` as the F32 tensor `name`, resident on the card: for the weights a family computes
-    /// at load (re-laid, tables) rather than reads from a file. The digest is of the bytes given,
-    /// so the tensor is keyed, shared and freed like one of a file.
+    /// The tensor `name` a family made at load (re-laid, converted, a table) rather than read from a
+    /// file, resident on the card. Its digest is of the bytes it holds, so it is keyed, shared and
+    /// freed like one of a file.
     ///
     /// # Errors
     ///
     /// As [`Self::load`].
-    pub fn load_f32(
+    pub fn load_host(
         &self,
         owner: &ModelId,
         name: &str,
-        values: &[f32],
+        tensor: &HostTensor,
     ) -> Result<Arc<ResidentTensor<D>>, WeightError> {
-        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let view = TensorView::new(Dtype::F32, vec![values.len()], &bytes).map_err(|e| {
+        let view = TensorView::new(tensor.dtype, vec![tensor.len], &tensor.bytes).map_err(|e| {
             WeightError::Format {
                 path: PathBuf::from(name),
                 message: e.to_string(),
             }
         })?;
-        let digest = Sha256Digest::of(&bytes);
-        self.resident_or_upload(owner, name, &view, digest)
-    }
-
-    /// `bits` (FP16 values as `u16` bits) as the F16 tensor `name`, resident on the card: the
-    /// weights a family converts to FP16 at load. Keyed, shared and freed like [`Self::load_f32`]'s.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::load`].
-    pub fn load_f16(
-        &self,
-        owner: &ModelId,
-        name: &str,
-        bits: &[u16],
-    ) -> Result<Arc<ResidentTensor<D>>, WeightError> {
-        let bytes: Vec<u8> = bits.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let view = TensorView::new(Dtype::F16, vec![bits.len()], &bytes).map_err(|e| {
-            WeightError::Format {
-                path: PathBuf::from(name),
-                message: e.to_string(),
-            }
-        })?;
-        let digest = Sha256Digest::of(&bytes);
-        self.resident_or_upload(owner, name, &view, digest)
+        self.resident_or_upload(owner, name, &view, tensor.digest)
     }
 
     /// The tensor `name` of `view`, resident on the card, verified against `declared`.
@@ -299,7 +311,7 @@ impl<D: DeviceBackend> WeightStore<D> {
 
     /// The resident copy of the tensor of `view` whose bytes hash to `digest`, uploaded when none
     /// is held. The caller has the digest of these very bytes: [`Self::load`] by checking a file's
-    /// claim, [`Self::load_f32`] and [`Self::load_f16`] by computing it, so the bytes are hashed
+    /// claim, a [`HostTensor`] by computing it, so the bytes are hashed
     /// once (a second hash of bytes just hashed proves nothing, and a new OCR shape re-supplies
     /// every weight of its network: about 0.5 s of SHA-256 per load on a CPU without SHA
     /// instructions).

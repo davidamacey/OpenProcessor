@@ -104,23 +104,24 @@ def plain(seen: Seen) -> dict[str, Any]:
 
 async def ensure_operation(ctx: ImportContext) -> uuid.UUID:
     """The import's label operation, opened once (a resumed import finds it)."""
-    if ctx.operation_id is not None:
-        return ctx.operation_id
-    project = await bound_project_id()
-    op_id = uuid.UUID(ctx.import_id)
-    async with async_session_factory()() as session, project_tx(session, project):
-        if await get_label_operation(session, project, op_id) is None:
-            await open_operation(
-                session,
-                project,
-                kind=OPERATION_KIND,
-                created_by=ctx.writer,
-                params={'import_id': ctx.import_id},
-                op_id=op_id,
-                dataset_import_id=op_id,
-            )
-    ctx.operation_id = op_id
-    return op_id
+    async with ctx.operation_lock:
+        if ctx.operation_id is not None:
+            return ctx.operation_id
+        project = await bound_project_id()
+        op_id = uuid.UUID(ctx.import_id)
+        async with async_session_factory()() as session, project_tx(session, project):
+            if await get_label_operation(session, project, op_id) is None:
+                await open_operation(
+                    session,
+                    project,
+                    kind=OPERATION_KIND,
+                    created_by=ctx.writer,
+                    params={'import_id': ctx.import_id},
+                    op_id=op_id,
+                    dataset_import_id=op_id,
+                )
+        ctx.operation_id = op_id
+        return op_id
 
 
 async def finish_operation(ctx: ImportContext, *, count: int) -> None:

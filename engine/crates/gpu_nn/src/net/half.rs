@@ -10,6 +10,7 @@
 //! weight above 65504 would become infinity and poison every output it reaches, so the tensor is named
 //! and the caller decides (the FP32 path serves it).
 
+use gpu_runtime::parallel;
 use half::f16;
 
 use super::fp16::{Format, Fp16Program};
@@ -116,15 +117,13 @@ pub fn for_program(
             planned,
         });
     }
-    names
-        .iter()
-        .zip(host)
-        .zip(&fp.weight_formats)
-        .map(|((name, values), format)| match format {
-            Format::F16 => to_bits(name, &values).map(Stored::F16),
-            Format::F32 => Ok(Stored::F32(values)),
-        })
-        .collect()
+    let work = names.iter().zip(host).zip(&fp.weight_formats).collect();
+    parallel::map(work, |((name, values), format)| match format {
+        Format::F16 => to_bits(name, &values).map(Stored::F16),
+        Format::F32 => Ok(Stored::F32(values)),
+    })
+    .into_iter()
+    .collect()
 }
 
 #[cfg(test)]

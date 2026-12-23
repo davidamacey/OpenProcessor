@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import TYPE_CHECKING
 
@@ -49,4 +50,29 @@ async def test_a_full_card_does_not_leave_the_ingest_gate_closed(
         assert ('unload', IDLE) in engine.engine.calls
     finally:
         ingest_gpu_decode._READY.clear()
+        await pool.close()
+
+
+@pytest.mark.asyncio
+async def test_a_long_model_load_refuses_the_request_instead_of_holding_it(
+    engine: Running, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """rr18: a batch waited 69 s for a load queued behind others, and its client had given up at 60 s."""
+    ingest_gpu_decode._READY.clear()
+    monkeypatch.setattr(ingest_gpu_decode, 'MODEL_LOAD_WAIT_S', 0.05)
+    service, _frame_engine = _make_service()
+    service.frame_engine = Engine('ok', {})
+    pool = AsyncModelPool(url=engine.url, pool_size=1)
+    await pool.initialize()
+    service.model_pool = pool
+    engine.engine.states.update(dict.fromkeys(NEEDED, ''))
+
+    async def never_ends(*_models: object, **_keep: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(service, 'load_models', never_ends)
+    try:
+        assert await asyncio.wait_for(ingest_gpu_decode.engine_ready(service), 10) is False
+        assert ingest_gpu_decode._READY == {}
+    finally:
         await pool.close()

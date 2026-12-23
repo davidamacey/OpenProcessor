@@ -60,10 +60,10 @@ async def test_a_model_turned_off_is_not_put_back_after_a_claim(
 ) -> None:
     from src.services.periodic import model_idle_unload
 
-    seen: list[frozenset[str]] = []
+    seen: list[list[str]] = []
 
-    async def serve(_frame_engine: object, *, preloaded: frozenset[str]) -> dict[str, list[str]]:
-        seen.append(preloaded)
+    async def serve(_frame_engine: object, *, put_back: list[str]) -> dict[str, list[str]]:
+        seen.append(put_back)
         return {}
 
     monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '0')
@@ -79,7 +79,7 @@ async def test_a_model_turned_off_is_not_put_back_after_a_claim(
 
     await model_idle_unload.tick()
 
-    assert seen == [frozenset({'a_model'})]
+    assert seen == [['pe_crop_encoder', 'a_model']]
 
 
 @pytest.fixture

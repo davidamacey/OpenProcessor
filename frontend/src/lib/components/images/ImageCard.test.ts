@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as sourceMissing from '$lib/sourceMissing';
+import { THUMB_RETRY_DELAYS_MS } from '$lib/thumbnailRetry';
 import { flushSync, mount, unmount } from 'svelte';
 import { imageCard } from '$lib/test/fixtures/imagePage';
 import { imageBox } from '$lib/test/fixtures/imageDetail';
@@ -130,7 +131,7 @@ describe('ImageCard', () => {
     ).toBe(`Details of ${card.file_name}`);
   });
 
-  it('retries a failed thumbnail once, then shows the served source-missing badge', async () => {
+  it('retries a failed thumbnail after each wait, then shows the served source-missing badge', async () => {
     vi.useFakeTimers();
     const spy = vi.spyOn(sourceMissing, 'fetchSourceMissing').mockResolvedValue({
       alias: 'photos',
@@ -139,15 +140,17 @@ describe('ImageCard', () => {
     });
     try {
       const el = render({ card: imageCard() });
-      const first = el.querySelector('img')!;
-      first.dispatchEvent(new Event('error'));
-      flushSync();
-      expect(spy).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1000);
-      flushSync();
-      const second = el.querySelector('img')!;
-      expect(second).not.toBe(first);
-      second.dispatchEvent(new Event('error'));
+      let last = el.querySelector('img')!;
+      for (const wait of THUMB_RETRY_DELAYS_MS) {
+        last.dispatchEvent(new Event('error'));
+        flushSync();
+        expect(spy).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(wait);
+        flushSync();
+        expect(el.querySelector('img')).not.toBe(last);
+        last = el.querySelector('img')!;
+      }
+      last.dispatchEvent(new Event('error'));
       await vi.advanceTimersByTimeAsync(0);
       flushSync();
       expect(spy).toHaveBeenCalledOnce();

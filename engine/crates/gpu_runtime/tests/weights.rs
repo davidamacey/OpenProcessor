@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use gpu_runtime::fake::FakeDevice;
+use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{ModelId, Sha256Digest, VramError, WeightError, WeightFile};
 
 #[expect(dead_code, reason = "each test binary uses part of the fixtures")]
@@ -206,11 +207,11 @@ fn computed_f32_values_are_resident_once_whatever_the_model_that_made_them() {
     let values: Vec<f32> = (0..250).map(|i| i as f32 / 8.0).collect();
     let a = s
         .store
-        .load_f32(&ModelId::new("a"), "table@336", &values)
+        .load_host(&ModelId::new("a"), "table@336", &HostTensor::f32(&values))
         .unwrap();
     let b = s
         .store
-        .load_f32(&ModelId::new("b"), "table@224", &values)
+        .load_host(&ModelId::new("b"), "table@224", &HostTensor::f32(&values))
         .unwrap();
     assert!(
         Arc::ptr_eq(&a, &b),
@@ -219,7 +220,11 @@ fn computed_f32_values_are_resident_once_whatever_the_model_that_made_them() {
     assert_eq!(s.dev.live_bytes(), 1000);
     let other = s
         .store
-        .load_f32(&ModelId::new("a"), "other", &values[..100])
+        .load_host(
+            &ModelId::new("a"),
+            "other",
+            &HostTensor::f32(&values[..100]),
+        )
         .unwrap();
     assert_eq!(s.store.resident_tensors(), 2);
     drop((a, b, other));
@@ -232,17 +237,20 @@ fn computed_f16_values_are_resident_once_at_two_bytes_each() {
     let bits: Vec<u16> = (0..250).map(|i| 0x3c00 + i).collect();
     let a = s
         .store
-        .load_f16(&ModelId::new("a"), "dense", &bits)
+        .load_host(&ModelId::new("a"), "dense", &HostTensor::f16(&bits))
         .unwrap();
     let b = s
         .store
-        .load_f16(&ModelId::new("b"), "dense@copy", &bits)
+        .load_host(&ModelId::new("b"), "dense@copy", &HostTensor::f16(&bits))
         .unwrap();
     assert!(Arc::ptr_eq(&a, &b));
     assert_eq!(s.dev.live_bytes(), 500);
     // The same bytes read as F32 are another tensor: the dtype is part of the key.
     let wide: Vec<f32> = vec![f32::from_bits(0x3c00_3c01); 125];
-    let c = s.store.load_f32(&ModelId::new("a"), "wide", &wide).unwrap();
+    let c = s
+        .store
+        .load_host(&ModelId::new("a"), "wide", &HostTensor::f32(&wide))
+        .unwrap();
     assert!(!Arc::ptr_eq(&a, &c));
     assert_eq!(s.store.resident_tensors(), 2);
 }

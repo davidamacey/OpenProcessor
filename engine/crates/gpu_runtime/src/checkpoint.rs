@@ -15,6 +15,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 
 use crate::manifest::{TableError, TensorEntry, check_tensor_table};
+use crate::parallel;
 use crate::weights::{Dtype, Sha256Digest, WeightError, WeightFile};
 
 /// Why a model's weights were refused: the one error of every family's loader.
@@ -208,7 +209,7 @@ pub fn read<'a, S>(
             "the file holds it but the manifest does not list it".to_owned(),
         ));
     }
-    let mut out = BTreeMap::new();
+    let mut found = Vec::new();
     for (name, shape) in wanted {
         let view = tensors
             .tensor(name)
@@ -230,14 +231,22 @@ pub fn read<'a, S>(
             .ok_or_else(|| WeightError::Missing(name.to_owned()))?
             .sha256
             .parse()?;
+        found.push((name, view, declared));
+    }
+    let read = parallel::map(found, |(name, view, declared)| {
         let actual = Sha256Digest::of(view.data());
-        if actual != declared {
-            return Err(LoadError::tensor(
+        let values = (actual == declared).then(|| f32_le(view.data()));
+        (name, values, declared, actual)
+    });
+    let mut out = BTreeMap::new();
+    for (name, values, declared, actual) in read {
+        let values = values.ok_or_else(|| {
+            LoadError::tensor(
                 name,
                 format!("manifest declares sha256 {declared}, the file holds {actual}"),
-            ));
-        }
-        out.insert(name.to_owned(), f32_le(view.data()));
+            )
+        })?;
+        out.insert(name.to_owned(), values);
     }
     Ok(Checkpoint(out, PhantomData))
 }

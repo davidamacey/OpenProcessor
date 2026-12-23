@@ -30,6 +30,7 @@ use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::session::arena;
 use gpu_nn::net::tune::{Tiles, TuneTable};
 use gpu_nn::net::{Program, ProgramInput};
+use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -136,7 +137,7 @@ fn eager(card: &Card, program: &Program, math: Math, batch: usize, input: &[u8])
         .zip(weights(program))
         .map(|(label, values)| {
             card.store
-                .load_f32(&owner, label, &values)
+                .load_host(&owner, label, &HostTensor::f32(&values))
                 .expect("a weight")
         })
         .collect();

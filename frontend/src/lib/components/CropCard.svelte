@@ -8,6 +8,7 @@
   import { classSourcesStore } from '$stores/classSources.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
   import { fetchSourceMissing, type SourceMissing } from '$lib/sourceMissing';
+  import { THUMB_RETRY_DELAYS_MS } from '$lib/thumbnailRetry';
   import SourceMissingBadge from './SourceMissingBadge.svelte';
   import { reprocessVocabularyStore } from '$lib/stores/reprocessVocabulary.svelte';
   import type { BBoxNorm, Crop } from '$lib/types';
@@ -82,19 +83,23 @@
   let expanded = $state<boolean>(false);
   let sourceMissing = $state<SourceMissing | null>(null);
   let editorOpen = $state<boolean>(false);
-  // A thumbnail that fails is asked for once more (a worker may have been busy); a second
-  // failure leaves a neutral "No preview" tile instead of a black square.
+  // A thumbnail that still fails after its retries leaves a neutral "No preview" tile instead of
+  // a black square.
   let thumbTries = $state(0);
+  let noPreview = $state(false);
+  let thumbTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => () => clearTimeout(thumbTimer));
   const thumbSrc = $derived.by(() => {
     const url = getThumbUrl(crop.thumbnail_url, tileSizeStore.cropSide());
     return url === undefined || thumbTries === 0 ? url : `${url}&retry=${thumbTries}`;
   });
   function onThumbError(e: Event): void {
-    if (thumbTries === 0) {
-      thumbTries = 1;
+    const wait = THUMB_RETRY_DELAYS_MS[thumbTries];
+    if (wait !== undefined) {
+      thumbTimer = setTimeout(() => (thumbTries += 1), wait);
       return;
     }
-    thumbTries = 2;
+    noPreview = true;
     void fetchSourceMissing((e.currentTarget as HTMLImageElement).src).then(
       (m) => (sourceMissing = m),
     );
@@ -272,13 +277,13 @@
       class="block h-full w-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       aria-pressed={selected}
       data-crop-id={crop.id}
-      aria-label={thumbTries >= 2
+      aria-label={noPreview
         ? `Select crop ${crop.id}, no preview`
         : `Select crop ${crop.id}`}
       title="Select this crop"
       onclick={(e) => onclick?.(crop, e)}
     >
-      {#if thumbTries >= 2}
+      {#if noPreview}
         <span
           class="flex h-full w-full items-center justify-center text-meta text-fg-3"
           data-testid="no-preview"

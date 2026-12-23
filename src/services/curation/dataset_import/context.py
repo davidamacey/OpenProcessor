@@ -3,6 +3,7 @@ process-local ingest service a worker rebuilds."""
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -44,6 +45,8 @@ class ImportContext:
     and their items itself)."""
     operation_id: uuid.UUID | None = None
     """The import's label operation, once opened (:func:`~.record_write.ensure_operation`)."""
+    operation_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    """Held while the operation is opened: the images of a chunk are imported several at a time."""
     added_to_existing: set[str] = field(default_factory=set)
     """Wire ids of photos the project already held that this chunk added items to."""
     after_chunk: Callable[[int], Awaitable[None]] | None = None

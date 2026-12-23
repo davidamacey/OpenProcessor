@@ -21,6 +21,7 @@ use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::Program;
 use gpu_nn::net::cuda::{Bound, DeviceSource, Runner, graphs_captured};
 use gpu_nn::net::session::arena;
+use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
@@ -95,7 +96,11 @@ fn eager(
         .zip(host)
         .map(|(plan, values)| {
             card.store
-                .load_f32(&owner, &format!("{:?}", plan.source), values)
+                .load_host(
+                    &owner,
+                    &format!("{:?}", plan.source),
+                    &HostTensor::f32(values),
+                )
                 .expect("a weight")
         })
         .collect();
