@@ -61,8 +61,9 @@ def start(service: str) -> None:
     compose('start', service)
 
 
-def stop(service: str, *, grace_s: int = 10) -> None:
-    compose('stop', '-t', str(grace_s), service)
+def stop(service: str) -> None:
+    """An orderly stop, with the service's own ``stop_grace_period`` as an install has."""
+    compose('stop', service)
 
 
 def remove_with_volumes(service: str) -> None:

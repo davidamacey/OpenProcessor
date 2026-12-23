@@ -28,6 +28,7 @@ from tests.live._heal import heal_stack
 from tests.live._jobs import (
     StartFailedError,
     get_job,
+    resume_infra_job,
     start_infra_job,
     start_infra_job_undispatched,
     wait_for_job,
@@ -48,6 +49,9 @@ TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interr
 INTERRUPT_WITHIN_S = 80
 REAPER_TICK_S = 10
 SSE_TICK_S = 2
+# The same file: a holder stops itself once its last good heartbeat is OP_JOB_LEASE_TTL_S - OP_JOB_FENCE_MARGIN_S
+# (40 - 10) old, and it beats every OP_JOB_HEARTBEAT_TICK_S (4), so no outage under 26 s may interrupt a job.
+SHORTEST_INTERRUPTING_OUTAGE_S = 26
 
 
 def _ready(api: httpx.Client) -> tuple[int, dict[str, Any]]:
@@ -209,14 +213,21 @@ def test_step8_broker_loss_is_survived_and_recovered(api: httpx.Client, intact_s
         sse.close()
 
 
+@pytest.mark.timeout(
+    900
+)  # two healed stacks, the restart, and the job run twice when it is resumed
 def test_step9_postgres_restart_mid_job(api: httpx.Client, intact_stack: None) -> None:
     """T2 step 9: restart Postgres under a running sleep_noop.
 
     During the outage a start fails, the DB-backed routes answer 503, /ready names the database
-    and /live stays 200; afterwards the database is ready and the job completes.
+    and /live stays 200; afterwards the database is ready and the job completes or is resumed
+    (02b step 9). An outage the lease covers must not touch the job: it completes in its first
+    attempt. A longer one interrupts it (``sleep_noop`` does not resume by itself), and a resume
+    runs it to its full result. How long the outage is depends on the host's disk.
     """
     job_id = start_infra_job('sleep_noop', seconds=45)
     _running_with_progress(api, job_id)
+    stopped_at = time.monotonic()
     _compose.stop('postgres')
     try:
         assert _wait_service(api, 'database', False, 30), 'database stayed ready while stopped'
@@ -232,9 +243,24 @@ def test_step9_postgres_restart_mid_job(api: httpx.Client, intact_stack: None) -
     finally:
         _compose.start('postgres')
     assert _wait_service(api, 'database', True, 90), 'database not ready after restart'
+    outage_s = time.monotonic() - stopped_at
     assert api.get('/live', timeout=20.0).status_code == 200
     job = wait_for_job(api, job_id, TERMINAL, timeout_s=120)
-    _assert_status(job, 'completed', 'neither completed nor resumed after the restart')
+    attempts = 1
+    if job is not None and job['status'] == 'interrupted':
+        assert outage_s >= SHORTEST_INTERRUPTING_OUTAGE_S, (
+            f'an outage of {outage_s:.0f} s, which the lease covers, interrupted the job: {job}'
+        )
+        resume_infra_job(job_id)
+        attempts = 2
+        job = wait_for_job(api, job_id, TERMINAL, timeout_s=120)
+    note = f'neither completed nor resumed after an outage of {outage_s:.0f} s'
+    _assert_status(job, 'completed', note)
+    assert job is not None
+    assert job['result'] == {'slept': 45, 'cancelled': False}, (
+        f'completed with part of its work: {job}'
+    )
+    assert job['attempt'] == attempts, job
 
 
 def test_step11_sse_resume_without_loss_or_duplicates_then_reset(api: httpx.Client) -> None:

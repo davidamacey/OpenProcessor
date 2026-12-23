@@ -20,10 +20,14 @@ from typing import Any, Final
 import pytest
 
 from tests.live._compose import compose, psql
-from tests.live.conftest import VERIFY_DATA_DIR, wait_job, wait_until
+from tests.live.conftest import VERIFY_DATA_DIR, request_when_free, wait_job, wait_until
 
 
-pytestmark = pytest.mark.live
+ITEM_TIMEOUT_S: Final = 1800
+"""One test may wait for a scheduled check, a restore and its undo. The check alone, which restores the same library
+on the scratch server, took 132 s on a host at load 200 (rr20), so the live tier's 400 s do not hold all three."""
+
+pytestmark = [pytest.mark.live, pytest.mark.timeout(ITEM_TIMEOUT_S)]
 
 RESTORE_S: Final = 3600.0
 """The longest a restore of the gate's library may take, prepare and swap together."""
@@ -38,6 +42,26 @@ def _overview(api: Any) -> dict[str, Any]:
     resp = api.get('/curation/backup')
     assert resp.status_code == 200, resp.text
     return resp.json()
+
+
+def _start(api: Any, path: str, body: dict[str, Any] | None = None) -> Any:
+    """Start a backup job, after the one that is running.
+
+    Every job of the group excludes the others, and the ten-minute tick starts the check and the prune of a finished
+    backup by itself (``src/services/backup/schedule.py``), so any start here can meet the documented 409
+    ``job_busy``. The job it names must end well; then the start is sent again.
+    """
+
+    def follow_up_ends(job_id: str) -> None:
+        job = wait_job(api, job_id, timeout=BACKUP_S, prefix='/curation', through_maintenance=True)
+        assert job['status'] == 'completed', job
+
+    return request_when_free(
+        lambda: api.post(path, json=body),
+        busy='job_busy',
+        on_active=follow_up_ends,
+        timeout=BACKUP_S,
+    )
 
 
 def _maintenance(api: Any) -> str:
@@ -68,7 +92,7 @@ def backed_up(api: Any) -> None:
     assert DEFAULT_TARGET in targets, (
         f'backup init made no place {DEFAULT_TARGET!r}: {sorted(targets)}'
     )
-    resp = api.post(f'/curation/backup/targets/{targets[DEFAULT_TARGET]["target_id"]}/run')
+    resp = _start(api, f'/curation/backup/targets/{targets[DEFAULT_TARGET]["target_id"]}/run')
     assert resp.status_code == 202, resp.text
     job = wait_job(api, resp.json()['id'], timeout=BACKUP_S, prefix='/curation')
     assert job['status'] == 'completed', job
@@ -89,7 +113,7 @@ def _point(api: Any) -> tuple[str, dict[str, Any]]:
 def _restore(api: Any) -> set[str]:
     target_id, point = _point(api)
     body = {'target_id': target_id, 'run_id': point['run_id'], 'confirm': point['confirm_phrase']}
-    resp = api.post('/curation/backup/restore', json=body)
+    resp = _start(api, '/curation/backup/restore', body)
     assert resp.status_code == 202, resp.text
     job = wait_job(
         api, resp.json()['id'], timeout=RESTORE_S, prefix='/curation', through_maintenance=True
@@ -126,7 +150,7 @@ def _assert_vector_and_text_tables_have_their_owner() -> None:
 
 
 def _finish(api: Any, action: str) -> None:
-    resp = api.post(f'/curation/backup/restore/{action}')
+    resp = _start(api, f'/curation/backup/restore/{action}')
     assert resp.status_code == 202, resp.text
     job = wait_job(
         api, resp.json()['id'], timeout=RESTORE_S, prefix='/curation', through_maintenance=True

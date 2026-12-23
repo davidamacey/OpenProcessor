@@ -164,6 +164,8 @@ services:
       - POSTGRES_PASSWORD_FILE=/run/secrets/op_pg/super_password
     volumes:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+    # The product's: the shutdown checkpoint takes over 10 s on a busy disk, and a killed server recovers for minutes.
+    stop_grace_period: 60s
     # The product's own timing (docker-compose.yml `postgres`; tests/compose/test_harness_postgres_health.py keeps
     # them equal): a first init on a busy disk takes minutes, and a harness that gives up sooner than an install
     # fails for nothing (RR3: both stacks marked unhealthy at 2 min while the 1M-row scale load shared the disk).
