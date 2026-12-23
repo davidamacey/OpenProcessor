@@ -30,6 +30,7 @@ import pytest
 import yaml
 
 from ._run import run_logged
+from ._totals import KnownTotalsClient
 
 
 if TYPE_CHECKING:
@@ -563,7 +564,7 @@ def live_sign_in_headers() -> dict[str, str]:
 
 def signed_in_client() -> httpx.Client:
     """An HTTP client bound to the harness API (synchronous by design), signed in as the owner."""
-    return httpx.Client(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers())
+    return KnownTotalsClient(base_url=API_URL, timeout=180.0, headers=live_sign_in_headers())
 
 
 @pytest.fixture(scope='session')
