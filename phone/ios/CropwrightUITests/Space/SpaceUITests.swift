@@ -63,13 +63,7 @@ final class SpaceUITests: CropwrightUITestCase {
     reveal(free, in: app)
     free.tap()
     XCTAssertTrue(app.buttons["Delete 3 photos"].waitForExistence(timeout: 5), "the confirmation names the count")
-    // The dialog is anchored to the list and has no Cancel button on this iOS: tapping outside it dismisses it.
-    let outside = app.otherElements["PopoverDismissRegion"]
-    if outside.waitForExistence(timeout: 3) {
-      outside.tap()
-    } else {
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
-    }
+    app.alerts.buttons["Cancel"].tap()
     XCTAssertTrue(free.waitForExistence(timeout: 5), "cancelling deletes nothing")
     XCTAssertTrue(app.buttons["Delete 3 photos"].waitForNonExistence(timeout: 5), "the dialog is gone")
   }
