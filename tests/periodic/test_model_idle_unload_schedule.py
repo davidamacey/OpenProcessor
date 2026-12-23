@@ -13,7 +13,7 @@ from src.clients import model_residency
 from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 from src.services.models import model_switch, model_unload_guard
-from src.services.models.idle_unload import PassReport
+from src.services.models.idle_unload import ClaimActionError, PassReport
 from src.tasks.beat_schedule import build_schedule
 from tests._server_settings_fake import serve_models_off
 
@@ -80,6 +80,40 @@ async def test_a_model_turned_off_is_not_put_back_after_a_claim(
     await model_idle_unload.tick()
 
     assert seen == [['pe_crop_encoder', 'a_model']]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(('claims', 'idle_passes'), [(0, 1), (1, 0)])
+async def test_a_model_that_does_not_load_again_fails_the_tick_after_the_idle_pass(
+    monkeypatch: pytest.MonkeyPatch, claims: int, idle_passes: int
+) -> None:
+    """A put-back model that never loads must not keep the idle models on the card; with a claim there is none to do."""
+    from src.services.periodic import model_idle_unload
+
+    ran: list[int] = []
+
+    async def serve(_frame_engine: object, *, put_back: list[str]) -> dict[str, object]:
+        return {'claims': claims, 'failures': {'a_model': 'capture invalidated'}}
+
+    async def idle_pass(_frame_engine: object, **_k: object) -> dict[str, list[str]]:
+        ran.append(1)
+        return {}
+
+    async def unload(names: list[str], *, idle_only: bool) -> list[str]:
+        return []
+
+    monkeypatch.setenv('OP_MODEL_IDLE_UNLOAD_S', '300')
+    monkeypatch.setenv('OP_MODEL_PRELOAD', 'a_model')
+    monkeypatch.setattr(model_idle_unload, 'sequencer_enabled', lambda: True)
+    monkeypatch.setattr(model_idle_unload.home_sequencer, 'serve', serve)
+    monkeypatch.setattr(model_idle_unload, '_idle_pass', idle_pass)
+    monkeypatch.setattr(model_switch, 'unload', unload)
+    serve_models_off(monkeypatch)
+
+    with pytest.raises(ClaimActionError, match='a_model: capture invalidated'):
+        await model_idle_unload.tick()
+
+    assert len(ran) == idle_passes
 
 
 @pytest.fixture

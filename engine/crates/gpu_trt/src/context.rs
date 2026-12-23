@@ -61,7 +61,8 @@ impl fmt::Debug for Context {
 
 impl Drop for Context {
     fn drop(&mut self) {
-        self.engine.runtime.shim.context_destroy(&self.raw);
+        let shim = &self.engine.runtime.shim;
+        gpu_ctx_gate::context_wide(|| shim.context_destroy(&self.raw));
     }
 }
 
@@ -95,7 +96,7 @@ impl Context {
         let rt = &inner.runtime;
         let mut made = None;
         let answer = rt.call("createExecutionContext(kUSER_MANAGED)", || {
-            made = rt.shim.context_create(&inner.raw);
+            made = gpu_ctx_gate::context_wide(|| rt.shim.context_create(&inner.raw));
             made.as_ref().map(|_| ())
         });
         // Owned before the answer is checked: a context made while an error was recorded is destroyed.

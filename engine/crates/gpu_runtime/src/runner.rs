@@ -276,10 +276,13 @@ impl<J: Job, K: Clone + Eq + Hash + Send + 'static> ModelRunner<J, K> {
                 let built = catch_unwind(AssertUnwindSafe(setup))
                     .unwrap_or_else(|_| Err(LoadError::Failed("the setup panicked".to_owned())));
                 match built {
-                    Ok(exec) => {
+                    Ok(mut exec) => {
                         // The spawner may have given up; the loop then sees `closing` and ends.
                         let _ = ready_tx.send(None);
-                        run(&worker, exec);
+                        run(&worker, &mut exec);
+                        // An unload runs beside other models' loads: freeing this model's sessions
+                        // must not overlap a load's stream capture, which it would invalidate.
+                        gpu_ctx_gate::context_wide(|| drop(exec));
                     }
                     Err(e) => {
                         let _ = ready_tx.send(Some(e));
@@ -359,7 +362,7 @@ impl<J, K> Drop for ModelRunner<J, K> {
 }
 
 /// The thread's loop: dispatch what is due, sleep until the next deadline or a submission.
-fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, mut exec: impl Executor<J, K>) {
+fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, exec: &mut impl Executor<J, K>) {
     let mut st = shared.lock();
     // What the executor spent on the batch it last finished, launch and wait together.
     let mut spent = Duration::ZERO;

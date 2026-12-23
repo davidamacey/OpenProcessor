@@ -124,7 +124,7 @@ pub(crate) struct EngineInner {
 
 impl Drop for EngineInner {
     fn drop(&mut self) {
-        self.runtime.shim.engine_destroy(&self.raw);
+        gpu_ctx_gate::context_wide(|| self.runtime.shim.engine_destroy(&self.raw));
     }
 }
 
@@ -178,7 +178,7 @@ impl Engine {
         }
         let mut made = None;
         let answer = rt.call("deserializeCudaEngine", || {
-            made = rt.shim.engine_deserialize(&rt.raw, plan);
+            made = gpu_ctx_gate::context_wide(|| rt.shim.engine_deserialize(&rt.raw, plan));
             made.as_ref().map(|_| ())
         });
         // Owned before the answer is checked: an engine made while an error was recorded is destroyed.

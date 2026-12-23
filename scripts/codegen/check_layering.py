@@ -235,7 +235,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'faces_rs': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
     'vit_rs': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
     'ppocr_rs': frozenset({'gpu_runtime', 'gpu_nn', 'gpu_parity'}),
-    'gpu_trt': frozenset({'gpu_runtime'}),
+    # `gpu_ctx_gate`: making or destroying a TensorRT object takes turns with a capture.
+    'gpu_trt': frozenset({'gpu_runtime', 'gpu_ctx_gate'}),
     # `gpu_parity` is the dev-dependency every device test reads its inputs through (`gpu_parity::inputs`).
     'gpu_video': frozenset({'gpu_ctx_gate', 'gpu_parity'}),
     # The core (kalman, assoc, lifecycle, config, sort) names no workspace crate; the NvDCF-equivalent's

@@ -21,6 +21,12 @@ const RAW_CALLS: &[&str] = &[
     ".capture_nonempty::<",
     ".begin_capture(",
     ".prepare(Library::",
+    "shim.runtime_create(",
+    "shim.runtime_destroy(",
+    "shim.engine_deserialize(",
+    "shim.engine_destroy(",
+    "shim.context_create(",
+    "shim.context_destroy(",
 ];
 
 /// Files that make such a call, each inside the gate, and why.
@@ -36,6 +42,18 @@ const GATED_FILES: &[(&str, &str)] = &[
     (
         "gpu_video/src/session.rs",
         "the first stream of the decoder's context (gpu_video names no other engine crate)",
+    ),
+    (
+        "gpu_trt/src/runtime.rs",
+        "TensorRT's runtime, made and destroyed",
+    ),
+    (
+        "gpu_trt/src/engine.rs",
+        "TensorRT's engine, deserialized and destroyed",
+    ),
+    (
+        "gpu_trt/src/context.rs",
+        "TensorRT's execution context, made and destroyed",
     ),
 ];
 
