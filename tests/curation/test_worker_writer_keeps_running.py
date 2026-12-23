@@ -21,6 +21,7 @@ import scripts.curation.worker.region_embed_stage as stage
 from curation.test_region_embed_stage import _box, _FakeEngine, _make_task
 from scripts.curation.worker import flow
 from scripts.curation.worker.no_verdict import NoVerdictCounter
+from src.config.project_context import current_project
 
 
 if TYPE_CHECKING:
@@ -58,6 +59,7 @@ def _record_writes(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 async def _run_two_flushes(ctx: SimpleNamespace, first: _ItemTask, second: _ItemTask) -> None:
     """One flush on the interval, then one at shutdown, with the writer alive between."""
+    first.project = second.project = SimpleNamespace(slug='p', kind='workspace')
     writer = asyncio.create_task(flow.writer(cast('PipelineContext', ctx)))
     await ctx.out_q.put(first)
     await asyncio.wait_for(ctx.out_q.join(), timeout=5)
@@ -114,3 +116,30 @@ async def test_a_photo_the_decoder_cannot_read_never_stops_the_writer(
     assert written == [['c1'], ['c2']]
     assert first.box_vectors == {}
     assert set(second.box_vectors) == {'b2'}
+
+
+@pytest.mark.asyncio
+async def test_the_boxes_of_a_flush_are_embedded_under_the_project_of_their_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The writer serves every project and binds none itself, and the engine plan is the bound
+    project's: unbound, no box of a live pass ever got a vector."""
+    _record_writes(monkeypatch)
+    seen: list[tuple[str, list[str]]] = []
+
+    async def embed(tasks: list[_ItemTask], _pe: Any) -> None:
+        slug = current_project().record.slug
+        seen.append((slug, [t.crop_id for t in tasks]))
+        if slug == 'one':
+            msg = 'region stage blew up'
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(flow, 'embed_written_regions', embed)
+    one, two = SimpleNamespace(slug='one'), SimpleNamespace(slug='two')
+    tasks = [_make_task(crop_id='c1'), _make_task(crop_id='c2'), _make_task(crop_id='c3')]
+    for task, project in zip(tasks, (one, two, one), strict=True):
+        task.project = project
+
+    await flow._embed_regions_best_effort(tasks, None)
+
+    assert seen == [('one', ['c1', 'c3']), ('two', ['c2'])]
