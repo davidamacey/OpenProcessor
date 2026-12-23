@@ -9,6 +9,8 @@
   import { page } from '$app/state';
   import { keymapStore } from '$stores/keymap.svelte';
   import { editorHref } from '$lib/editor/editorUrl';
+  import { paneRejection } from '$lib/review/paneRejection';
+  import { REVIEW_TABS, tabForQueue } from '$lib/reviewTabs';
   import type { WorkspaceController } from '$lib/workspace/workspaceController.svelte';
 
   let {
@@ -33,6 +35,12 @@
       });
     return () => ctrl.abort();
   });
+  // The slot of the open queue, as the Review pane beside this panel reads it.
+  const queueSlot = $derived(
+    embedded
+      ? (REVIEW_TABS.find((t) => t.id === tabForQueue(ws.url.queue))?.slot ?? null)
+      : null,
+  );
   const status = $derived(error ? 'error' : crop ? 'ready' : id ? 'loading' : 'empty');
 </script>
 
@@ -51,6 +59,7 @@
     <CropMetaPanel
       {crop}
       {embedded}
+      paneRejection={paneRejection(crop, queueSlot)}
       onopencrop={embedded ? (c) => ws.openReviewItem(c.id) : undefined}
       onreprocessed={(c) => {
         crop = c;

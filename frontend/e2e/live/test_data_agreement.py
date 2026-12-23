@@ -302,7 +302,8 @@ def test_rejection_reason_label_renders_for_a_live_item(
     path = review_queue_path(REGION_TAB_URL_ID, region_status='verify_rejected')
     page.goto(f'{live_url}{page_path(live_project, path)}', wait_until='domcontentloaded')
     page.wait_for_selector(COUNTER, timeout=15_000)
-    reason_dd = page.locator(
+    # The pane's own row: the details panel beside it leaves out a reason the pane shows.
+    reason_dd = page.get_by_test_id('review-meta-pane').locator(
         'xpath=//dt[contains(text(),"Needs review") or contains(text(),"Rejection")]'
         '/following-sibling::dd[1]'
     )

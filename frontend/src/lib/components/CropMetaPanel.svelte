@@ -20,6 +20,7 @@
   import CropSourceContext from '$components/cropMeta/CropSourceContext.svelte';
   import { createCropMetaLoader } from '$lib/cropMeta/cropMetaLoader.svelte';
   import { pct } from '$lib/cropMeta/pct';
+  import type { PaneRejection } from '$lib/review/paneRejection';
   import { getCrop } from '$lib/api_cropRead';
   import { apiErrorText } from '$lib/api_errors';
   import { classSourcesStore } from '$stores/classSources.svelte';
@@ -32,6 +33,8 @@
     /** Beside the Review pane, which already shows the class, label source, scores, VLM answer,
      *  assist suggestions and the source image: leave those out here, so each fact shows once. */
     embedded?: boolean;
+    /** The rejection the Review pane shows beside this panel: its row is left out here too. */
+    paneRejection?: PaneRejection | null;
     /** The served post-write crop after a Reprocess, for the host to
      *  adopt in place of `crop`. */
     onreprocessed?: (crop: Crop) => void;
@@ -39,7 +42,13 @@
     onopencrop?: (crop: Crop) => void;
   }
 
-  let { crop, embedded = false, onreprocessed, onopencrop }: Props = $props();
+  let {
+    crop,
+    embedded = false,
+    paneRejection = null,
+    onreprocessed,
+    onopencrop,
+  }: Props = $props();
 
   // An assist run may have written suggestions on this crop; adopt the served item.
   async function adoptAfterAssist(): Promise<void> {
@@ -283,7 +292,7 @@
   }}
 />
 
-<CropMetaSlots {crop} />
+<CropMetaSlots {crop} {paneRejection} />
 
 <CropItemText {crop} />
 

@@ -24,6 +24,7 @@
    */
   import ProvenanceChip from './ProvenanceChip.svelte';
   import ReprocessControl from './datasets/ReprocessControl.svelte';
+  import { retryThumb } from '$lib/actions/retryThumb';
   import { resolveApiUrl } from '$lib/api';
   import { getThumbUrl } from '$lib/api_cropRead';
   import type { RegionBrowseItem } from '$lib/api_regions';
@@ -137,6 +138,7 @@
         alt={slot.label.singular}
         loading="lazy"
         decoding="async"
+        {@attach retryThumb()}
         class="h-full w-full object-contain"
       />
       {#if box?.locked}

@@ -8,6 +8,7 @@
    * component renders it, naming regions by `gallery.slot.label`.
    */
   import { displayNoText } from '$lib/clusters/clusterCardText';
+  import { retryThumb } from '$lib/actions/retryThumb';
   import { infiniteScroll } from '$lib/actions/infiniteScroll';
   import { resolveApiUrl } from '$lib/api';
   import SlotBboxEditor from '$lib/components/SlotBboxEditor.svelte';
@@ -344,6 +345,7 @@
                   src={resolveApiUrl(url)}
                   alt={label.singular}
                   loading="lazy"
+                  {@attach retryThumb()}
                   class="aspect-[2/1] w-full bg-surface-0 object-contain"
                 />
               {/each}

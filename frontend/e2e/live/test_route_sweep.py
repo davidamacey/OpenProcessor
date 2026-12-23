@@ -42,6 +42,7 @@ tests that check the UI's numbers actually match the API's.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 from typing import TYPE_CHECKING, Any
@@ -50,6 +51,7 @@ import pytest
 from conftest import api_get, is_allowlisted_bad_response, page_path
 from fixtures import host_network, live_axe, live_page, live_routes
 from fixtures.wire import REGION_TAB_URL_ID
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 
 if TYPE_CHECKING:
@@ -77,6 +79,20 @@ _IN_VIEWPORT_IMAGES_SETTLED = """
   return inViewport.every((img) => img.complete);
 }
 """
+
+_IN_VIEWPORT_IMAGES_NOT_LOADED = """
+() => {
+  const vw = window.innerWidth, vh = window.innerHeight;
+  return Array.from(document.querySelectorAll('img'))
+    .filter((img) => {
+      const r = img.getBoundingClientRect();
+      return img.checkVisibility() && r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0
+        && r.top < vh && r.left < vw;
+    })
+    .filter((img) => !img.complete || img.naturalWidth === 0)
+    .map((img) => img.src);
+}
+""".strip()
 
 # True once no line of the page reads as a bare loading placeholder. The
 # review queue counter renders before its first page lands, so the ready
@@ -140,6 +156,12 @@ def _bad_responses(gp: Any) -> list[tuple[str, str, int]]:
     return gp.bad_responses
 
 
+def _is_busy_thumbnail(path: str, status: int, headers: dict[str, str]) -> bool:
+    """A busy server's answer to a picture: 503 with ``Retry-After``. The tile asks again by itself, and
+    the sweep checks the outcome: every picture on the screen must load in the end."""
+    return status == 503 and 'retry-after' in headers and path.endswith('thumbnail')
+
+
 def _wire_response_recorder(gp: Any) -> None:
     page = gp.page
 
@@ -155,6 +177,8 @@ def _wire_response_recorder(gp: Any) -> None:
         bare_path = url.split('://', 1)[-1].split('/', 1)[-1]
         bare_path = '/' + bare_path.split('?')[0]
         if is_allowlisted_bad_response(method, bare_path, status):
+            return
+        if _is_busy_thumbnail(bare_path, status, response.headers):
             return
         gp.bad_responses.append((method, bare_path, status))
 
@@ -232,29 +256,13 @@ def _assert_route_clean(gp: Any, path: str, screenshot_run_dir: Path) -> None:
         f'see {screenshot_run_dir / f"{slug}-800.png"}'
     )
 
-    # Give in-flight `{API_PREFIX}` fetches issued on mount a chance to
-    # land and their images to start loading, without a fixed sleep or
-    # `wait_until="load"` — wait for the concrete condition we actually
-    # care about (every in-viewport image either loaded or still
-    # legitimately pending offscreen never blocks us).
-    page.wait_for_function(_IN_VIEWPORT_IMAGES_SETTLED, timeout=15_000)
-
-    broken = page.evaluate(
-        """
-        () => {
-          const vw = window.innerWidth, vh = window.innerHeight;
-          const imgs = Array.from(document.querySelectorAll('img'));
-          return imgs
-            .filter((img) => {
-              const r = img.getBoundingClientRect();
-              return img.checkVisibility() && r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0
-                && r.top < vh && r.left < vw;
-            })
-            .filter((img) => img.complete && img.naturalWidth === 0)
-            .map((img) => img.src);
-        }
-        """
-    )
+    # Every picture on the screen loads, those a busy server refused once or twice included: the
+    # wait covers the tile's own retries (`frontend/src/lib/thumbnailRetry.ts`).
+    with contextlib.suppress(PlaywrightTimeoutError):
+        page.wait_for_function(
+            f'() => ({_IN_VIEWPORT_IMAGES_NOT_LOADED})().length === 0', timeout=25_000
+        )
+    broken = page.evaluate(_IN_VIEWPORT_IMAGES_NOT_LOADED)
     assert broken == [], f'{path}: in-viewport image(s) failed to load: {broken}'
 
     body_text = page.locator('body').inner_text()

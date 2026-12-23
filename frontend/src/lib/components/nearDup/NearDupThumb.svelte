@@ -5,6 +5,7 @@
   `fill` is the compare tile's picture: the whole frame, as wide as its tile.
 -->
 <script lang="ts">
+  import { retryThumb } from '$lib/actions/retryThumb';
   import { resolveApiUrl } from '$lib/api';
 
   let {
@@ -31,7 +32,7 @@
     src={resolveApiUrl(url)}
     alt={label}
     loading="lazy"
-    onerror={() => (failed = true)}
+    {@attach retryThumb(() => (failed = true))}
     class="{box} rounded border border-line bg-surface-2"
     data-testid="near-dup-thumb"
   />
