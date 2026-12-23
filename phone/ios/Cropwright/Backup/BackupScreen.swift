@@ -58,6 +58,7 @@ struct BackupScreen: View {
       AccessNeeded(controller: controller)
     case .loading:
       ProgressView("Reading this iPhone's photos")
+        .loadingCaption()
         .accessibilityIdentifier("backup.loading")
     case .unavailable(let sentence):
       ContentUnavailableView {

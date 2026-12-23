@@ -35,6 +35,7 @@ struct InfoSheet: View {
       ProgressView {
         Text("Reading the photo's details")
       }
+      .loadingCaption()
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     case .failed(let sentence):
       ContentUnavailableView {

@@ -171,6 +171,7 @@ struct DeleteSyncReview: View {
   var body: some View {
     content
       .navigationTitle("Deleting")
+      .navigationBarTitleDisplayMode(.inline)
       .task { await controller.refresh() }
       .onChange(of: syncUp) { Task { await controller.refresh() } }
       .onChange(of: syncDown) { Task { await controller.refresh() } }
@@ -180,6 +181,7 @@ struct DeleteSyncReview: View {
     switch controller.load {
     case .loading:
       ProgressView("Reading what was deleted")
+        .loadingCaption()
         .accessibilityIdentifier("deleting.loading")
     case .failed(let sentence):
       ContentUnavailableView {

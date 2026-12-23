@@ -10,6 +10,7 @@ struct FreeUpSpaceScreen: View {
   var body: some View {
     content
       .navigationTitle("Free up space")
+      .navigationBarTitleDisplayMode(.inline)
       .task { await controller.check() }
       .onChange(of: scenePhase) { _, phase in
         if phase == .active { Task { await controller.becameActive() } }
@@ -39,6 +40,7 @@ struct FreeUpSpaceScreen: View {
             .foregroundStyle(.secondary)
         }
       }
+      .loadingCaption()
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("space.loading")
     case .nothing(let notProven):
@@ -61,6 +63,7 @@ struct FreeUpSpaceScreen: View {
         ProgressView()
         Text("Deleting from this iPhone")
       }
+      .loadingCaption()
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("space.deleting")
     case .done(let deleted, let bytes, let declined, let notProven):
@@ -204,6 +207,7 @@ struct KeepAlbumPicker: View {
       }
     }
     .navigationTitle("Keep on this iPhone")
+    .navigationBarTitleDisplayMode(.inline)
     .task {
       await controller.loadAlbums()
       chosen = controller.keep.albums

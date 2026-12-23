@@ -39,6 +39,18 @@ final class SettingsUITests: CropwrightUITestCase {
     XCTAssertTrue(app.textFields["connect.address"].waitForExistence(timeout: 15))
   }
 
+  func testChangingTheLibraryAsksThenOffersTheLibraries() {
+    let app = launch(["-stub", "full", "-stub-start", "tabs"])
+    openSettings(app)
+    let change = app.buttons["settings.changelibrary"]
+    reveal(change, in: app)
+    change.tap()
+    let confirm = app.alerts.buttons["settings.changelibrary.confirm"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 5), "the confirmation")
+    confirm.tap()
+    XCTAssertTrue(app.buttons["library.row.family"].waitForExistence(timeout: 20), "the libraries to choose from")
+  }
+
   func testSigningOutFromTheLibraryListSaysSoWhileItRunsThenReturnsToConnect() {
     let app = launch(["-stub", "full", "-stub-start", "library", "-stub-delay", "3"])
     let signOut = app.buttons["library.signout"]
