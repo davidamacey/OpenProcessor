@@ -13,7 +13,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-from _scan import parsed, sources
+from _scan import parsed, sources, text
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -63,7 +63,7 @@ def test_no_module_parses_or_renders_an_id_by_hand() -> None:
     bad = [
         f'{path.relative_to(ROOT)}:{line}: {why}'
         for path in sources(SRC)
-        if path != OWNER
+        if path != OWNER and any(name in text(path) for name in ('UUID(', '.hex'))
         for line, why in _offences(parsed(path))
     ]
     assert not bad, '\n'.join(bad)

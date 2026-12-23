@@ -23,6 +23,7 @@ from typing import Any
 import grpc
 import httpx
 import numpy as np
+from fixtures.seed_timeout import setup_budget
 from tritonclient.grpc import InferInput, service_pb2, service_pb2_grpc
 from tritonclient.utils import serialize_byte_tensor
 
@@ -38,6 +39,7 @@ from tests._sharpness_grid import grid_rects, grid_shape
 
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'engine' / 'target'))
+BUILD_TIMEOUT_S = 1800.0
 START_TIMEOUT_S = 30.0
 STOP_TIMEOUT_S = 15.0
 DETECTIONS = 2
@@ -49,11 +51,13 @@ def build_binary(package: str = 'frame_engine', binary: str = 'op-frame-engine')
     never skips them."""
     cargo = shutil.which('cargo') or str(Path.home() / '.cargo' / 'bin' / 'cargo')
     if Path(cargo).exists():
-        done = subprocess.run(  # fixed argument list, no shell
-            [cargo, 'build', '--release', '--locked', '-p', package],
-            cwd=ROOT / 'engine',  # rustup picks the toolchain from engine/rust-toolchain.toml here
-            capture_output=True, text=True, timeout=1800, check=False,
-        )  # fmt: skip
+        # a compile is no part of the first test's time: it has its own limit, and ends at it with cargo named
+        with setup_budget(BUILD_TIMEOUT_S + 60):
+            done = subprocess.run(  # fixed argument list, no shell
+                [cargo, 'build', '--release', '--locked', '-p', package],
+                cwd=ROOT / 'engine',  # rustup picks the toolchain from engine/rust-toolchain.toml here
+                capture_output=True, text=True, timeout=BUILD_TIMEOUT_S, check=False,
+            )  # fmt: skip
         if done.returncode != 0:
             raise RuntimeError(f'cargo build failed:\n{done.stdout}\n{done.stderr}')
     path = TARGET / 'release' / binary

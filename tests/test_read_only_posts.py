@@ -40,9 +40,9 @@ VISITOR_SESSION_POSTS = ('/curation/s/open',)
 
 @pytest.fixture(scope='module')
 def paths() -> dict[str, Any]:
-    from src.main import app
+    from _full_app import full_openapi
 
-    return app.openapi()['paths']
+    return full_openapi()['paths']
 
 
 def _flagged(paths: dict[str, Any]) -> set[tuple[str, str]]:

@@ -94,8 +94,14 @@ def test_a_word_the_quick_check_could_miss_is_rewritten(path: str, before: str, 
     assert scan.fixed_text(path, before) == after
 
 
-def test_the_tree_has_no_uk_spelling_in_user_visible_text() -> None:
-    assert scan.findings(scan.tracked_files()) == []
+PARTS = 4  # one scan of the whole tree is 25 s of CPU, too near the unit budget on a loaded host
+
+
+@pytest.mark.parametrize('part', range(PARTS))
+def test_the_tree_has_no_uk_spelling_in_user_visible_text(part: int) -> None:
+    files = scan.tracked_files()[part::PARTS]
+    assert files
+    assert scan.findings(files) == []
 
 
 def test_the_phone_apps_string_catalogs_are_scanned() -> None:

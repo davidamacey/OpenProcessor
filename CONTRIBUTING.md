@@ -186,7 +186,7 @@ checkout's `.claude/cache/test-seed-pg/`, shared by every worktree) that keeps t
 of the plan tests between runs. `make test-db` passes its URL as `OP_TEST_SEED_SERVER_URL` when the service
 is healthy, or uses the value you set; `make test-seed-warm` builds every seed and runs no test, so a
 morning run starts warm. `PYTHONPATH=tests python -m fixtures.seed_server url|status|reset|prune` prints the URL, the cache
-size and both image ids, drops every cached database (SQL only), or prunes (below).
+size and what both images run, drops every cached database (SQL only), or prunes (below).
 Unset, a run builds its seeds in its own server, the path CI takes. Port `OP_TEST_SEED_SERVER_PORT`
 changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 are these:
 
@@ -201,13 +201,15 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
 - **Borrowed worlds.** A module that takes the fixture of a seeded module declares its seed too
   (`PG_SEED = world.PG_SEED`); one that does not is refused, because it would build the world again for itself.
 - **One image.** The runners set `OP_TEST_POSTGRES_IMAGE_BUILT=1` once `openprocessor-postgres:test` exists: a test
-  process that builds it again moves the tag to another image id, and the seed server, which runs the first one, is
-  then refused by every worker (a `SeedServerRefusedWarning` in the summary).
+  process that builds it again can move the tag to other content, and the seed server, which runs the first one, is
+  then refused by every worker (a `SeedServerRefusedWarning` in the summary). Images are compared, and seeds keyed,
+  by layers and start settings and not by the image id: the commit label of a build does not empty the cache.
 - **File order.** The first file of each seed recipe starts first (`tests/fixtures/db_xdist_grouping.py`), then
   the longest files of the last run (`make test-db` keeps the timings in the main checkout's
   `.claude/cache/test_durations_db.json`, read and refreshed by every run).
 - **What is collected.** A db run imports only the test files that write `mark.db` (`tests/fixtures/db_files.py`);
-  a file that marks its tests another way stops the collection.
+  a file that marks its tests another way stops the collection. A run that selects no db test leaves out the files
+  that open with `pytestmark = pytest.mark.db`, or a list that starts with it.
 - **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
   limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
   seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is

@@ -7,6 +7,7 @@ is not a start. A route added without the header fails here.
 
 from __future__ import annotations
 
+from _full_app import full_openapi
 from fastapi.routing import iter_route_contexts
 
 from src.main import app
@@ -81,7 +82,7 @@ def test_the_exemptions_name_real_routes() -> None:
 
 
 def test_the_shared_header_is_bounded() -> None:
-    op = app.openapi()['paths']['/curation/projects/{project}/library/encoder/re_embed']['post']
+    op = full_openapi()['paths']['/curation/projects/{project}/library/encoder/re_embed']['post']
     header = next(p for p in op['parameters'] if p['name'] == HEADER)
     assert (
         header['schema']['anyOf'][0]['minLength'],

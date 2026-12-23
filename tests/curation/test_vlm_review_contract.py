@@ -11,8 +11,9 @@ if TYPE_CHECKING:
     import pytest
 
 
+from _full_app import full_openapi
+
 from curation.conftest import ACTIVE, GLOBAL_VLM, SCOPED
-from src.main import app
 
 
 EXTERNAL = {'base_url': 'https://api.example.com/v1', 'allow_external': True}
@@ -37,7 +38,7 @@ def _property_enum(schema: dict, model: str, prop: str) -> set[str]:
 def test_every_served_enum_value_has_a_served_label(vlm_api) -> None:
     """The enums are Literals in OpenAPI; a client must never hardcode the
     words for them, so each value has a label in the listing."""
-    schema = app.openapi()
+    schema = full_openapi()
     listing = vlm_api.client.get(GLOBAL_VLM).json()
     labels = listing['labels']
     assert _property_enum(schema, 'VlmEndpointSummary', 'status') == set(labels['status'])
@@ -49,7 +50,7 @@ def test_every_served_enum_value_has_a_served_label(vlm_api) -> None:
 
 
 def test_the_new_error_and_validation_codes_are_in_the_contract() -> None:
-    schema = app.openapi()
+    schema = full_openapi()
     errors = _property_enum(schema, 'ConfigErrorDetail', 'error')
     codes = _property_enum(schema, 'ValidationIssue', 'code')
     for code in (
@@ -218,7 +219,7 @@ def test_the_active_response_is_the_shared_activation_shape(vlm_api) -> None:
 
 
 def test_every_new_route_is_in_the_openapi_document() -> None:
-    paths = app.openapi()['paths']
+    paths = full_openapi()['paths']
     for path in (
         '/curation/vlm/endpoints',
         '/curation/vlm/endpoints/schema',

@@ -170,10 +170,16 @@ def _area(box: Box) -> float:
 SEEDS = range(40)
 
 
+# in quarters: forty layouts in one test passed the unit budget on a loaded host
+@pytest.mark.parametrize(
+    'seeds', [SEEDS[i : i + 10] for i in range(0, len(SEEDS), 10)], ids=lambda s: f'seeds-{s.start}'
+)
 @pytest.mark.parametrize('page_size', [A4, A4_WIDE])
 @pytest.mark.parametrize('n', [10, 13, 16, 17, 20, 33, 47, 60])
-def test_a_collage_covers_at_least_nine_tenths_of_the_live_area(n: int, page_size) -> None:
-    for seed in SEEDS:
+def test_a_collage_covers_at_least_nine_tenths_of_the_live_area(
+    n: int, page_size, seeds: range
+) -> None:
+    for seed in seeds:
         out = ps.layout_collage(_camera_mix(n, seed * 100 + n), OFFICE, page_size)
         [page] = out.pages
         covered = sum(_area(s.box_mm) for s in page.slots) / _area(_live(page))

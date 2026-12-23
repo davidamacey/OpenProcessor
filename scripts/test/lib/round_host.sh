@@ -122,7 +122,7 @@ tier_precommit() {
 # cold build of a loaded host took longer. The fixture's own build is then a no-op.
 tier_py_native() {
     CUR_DIR="$ROOT/engine"
-    step build-engine 3600 env CARGO_BUILD_JOBS=12 cargo build --release --locked -p frame_engine
+    step build-engine 3600 env CARGO_BUILD_JOBS=12 cargo build --release --locked -p frame_engine -p op_print
     CUR_DIR="$ROOT"
     _pytest 3600
 }

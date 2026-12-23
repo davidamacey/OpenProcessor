@@ -749,9 +749,9 @@ def test_a_plan_in_the_query_string_is_422_not_ignored(
 
 
 def test_the_plan_field_carries_the_plan_schema_in_the_contract() -> None:
-    from src.main import app
+    from _full_app import full_openapi
 
-    spec = app.openapi()
+    spec = full_openapi()
     for path in ('/analyze', '/analyze/batch'):
         body = spec['paths'][path]['post']['requestBody']['content']['multipart/form-data']
         schema = spec['components']['schemas'][body['schema']['$ref'].rsplit('/', 1)[1]]

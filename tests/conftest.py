@@ -60,6 +60,7 @@ pytest_plugins = [
     'fixtures.postgres',
     'fixtures.seed_timeout',
     'fixtures.timeout_budgets',
+    'fixtures.interrupted_queries',
     'fixtures.db_marker_policy',
     'fixtures.db_xdist_grouping',
     'fixtures.collection_gc',
@@ -786,6 +787,16 @@ def _signed_in_as_owner(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
     if app is not None:
         app.dependency_overrides.pop(auth.authenticate, None)
+
+
+@pytest.fixture(scope='session', autouse=True)
+def _results_shared_by_the_workers(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """``_run_shared.once`` builds once for all xdist workers of this run: the parent of their base temp
+    directories is one folder, unique per run."""
+    import _run_shared
+
+    if 'PYTEST_XDIST_WORKER' in os.environ:
+        _run_shared.share_in(tmp_path_factory.getbasetemp().parent / 'run_shared')
 
 
 @pytest.fixture(scope='session', autouse=True)

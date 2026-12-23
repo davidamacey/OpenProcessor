@@ -602,7 +602,7 @@ class CacheChoice:
     """The seed server's URL, or ``None``: the worker's own server, for this run only."""
     reason: str
     image_id: str = ''
-    """The image the seed server runs, when it is used."""
+    """The content id of the image the seed server runs, when it is used."""
 
     def header(self) -> str:
         if self.url is None:
@@ -610,18 +610,46 @@ class CacheChoice:
         return f'db seed cache: persistent {self.reason}'
 
 
+def image_content_id(inspected: Mapping[str, Any]) -> str:
+    """What an image runs, from its ``docker image inspect`` record: the file system layers and the settings a
+    container starts with. The labels are left out: a round stamps its commit into
+    ``org.opencontainers.image.revision``, so the image id changes with every commit while the server is the
+    same, and a cache keyed by the id never served a second round."""
+    layers = (inspected.get('RootFS') or {}).get('Layers')
+    if not layers:
+        msg = 'the image record names no layers'
+        raise ValueError(msg)
+    config = {k: v for k, v in (inspected.get('Config') or {}).items() if k != 'Labels'}
+    platform = [inspected.get('Os'), inspected.get('Architecture')]
+    payload = json.dumps([layers, config, platform], sort_keys=True)
+    return f'content:{hashlib.sha256(payload.encode()).hexdigest()}'
+
+
 def docker_image_ids(container: str, image: str) -> tuple[str, str]:
-    """The image id of the running seed container and of the current ``image`` tag."""
+    """What the running seed container and the current ``image`` tag run (:func:`image_content_id`). One that
+    cannot be read answers a text of its own, so two failures never look like one image."""
 
     def inspect(argv: list[str]) -> str:
         done = subprocess.run(
             argv, capture_output=True, text=True, timeout=_DOCKER_TIMEOUT_S, check=False
         )  # fixed argv
-        return done.stdout.strip() or f'unavailable: {done.stderr.strip() or "no output"}'
+        if done.returncode != 0 or not done.stdout.strip():
+            raise ValueError(done.stderr.strip() or 'no output')
+        return done.stdout.strip()
+
+    def content(what: str, ref: Callable[[], str]) -> str:
+        try:
+            [record] = json.loads(inspect(['docker', 'image', 'inspect', ref()]))
+            return image_content_id(record)
+        except ValueError as exc:
+            return f'unavailable: {what}: {exc}'
 
     return (
-        inspect(['docker', 'inspect', '--format', '{{.Image}}', container]),
-        inspect(['docker', 'image', 'inspect', '--format', '{{.Id}}', image]),
+        content(
+            f'container {container}',
+            lambda: inspect(['docker', 'inspect', '--format', '{{.Image}}', container]),
+        ),
+        content(f'image {image}', lambda: image),
     )
 
 

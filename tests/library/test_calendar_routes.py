@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _full_app import full_openapi
 from _route_helpers import api_routes
 from fastapi import APIRouter, FastAPI
 from fastapi.testclient import TestClient
@@ -96,7 +97,7 @@ def test_other_bad_bodies_do_not_echo_either(body: dict[str, str]) -> None:
 
 
 def test_the_disconnect_takes_purge_and_dry_run() -> None:
-    schema = app.openapi()['paths'][f'{PREFIX}/{{account_id}}'.replace('{project}', '{project}')][
+    schema = full_openapi()['paths'][f'{PREFIX}/{{account_id}}'.replace('{project}', '{project}')][
         'delete'
     ]
     names = {p['name'] for p in schema['parameters']}

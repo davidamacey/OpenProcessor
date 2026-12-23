@@ -5,6 +5,10 @@ tests sit in a third of them. A run whose ``-m`` expression needs the ``db`` (or
 therefore leaves out each test file whose text has no ``mark.db``. ``db_marker_policy`` keeps that true: it stops
 a collection that finds a db test in a file without the text.
 
+A run whose expression selects no ``db`` test (the offline suite) leaves out the other way round each file whose
+module mark puts the marker on all its tests: 800 of 3,900 files, which every worker imported only to deselect. A
+file named as an argument is still collected, so pytest says what it deselected.
+
 ``--db-files=FILE`` narrows the run to the test files FILE lists, one per line (``make test-db-affected``). Write it
 with the ``=``: pytest looks for its root folder before it knows this option and would take a separate FILE for one
 of the paths to run (https://docs.pytest.org/en/stable/reference/customize.html#finding-the-rootdir). A list
@@ -16,6 +20,7 @@ Hook: https://docs.pytest.org/en/stable/reference/reference.html#pytest.hookspec
 from __future__ import annotations
 
 import re
+from functools import cache
 from itertools import combinations
 from pathlib import Path
 
@@ -24,6 +29,8 @@ from _pytest.mark.expression import Expression
 
 
 DB_MARK_TEXT = re.compile(r'\bmark\.db\b')
+#: The module mark, at the start of a line and with ``db`` first; ``test_db_code_map`` holds it to the parsed files.
+ALL_DB_TEXT = re.compile(r'^pytestmark = \[?\s*pytest\.mark\.db\b', re.MULTILINE)
 _TIER_MARKS = frozenset({'db', 'events_server'})
 _LISTED = pytest.StashKey[frozenset[Path] | None]()
 
@@ -35,31 +42,52 @@ _EXPRESSION_WORDS = frozenset({'and', 'or', 'not'})
 _MAX_OTHER_MARKS = 12
 
 
-def needs_db_mark(markexpr: str) -> bool:
-    """Whether ``-m`` selects no test that carries neither the ``db`` nor the ``events_server`` marker.
+def _selects_any(markexpr: str, tier_marks: frozenset[str]) -> bool:
+    """Whether ``-m`` selects some test whose tier markers are ``tier_marks``, or may (too many names to try).
 
     Every combination of the other markers the expression names is tried: ``live and not live_serial``
     is true for a test with ``live`` alone, which neither none nor all of the markers would show.
     """
-    if not markexpr:
-        return False
     expression = Expression.compile(markexpr)
     others = sorted(set(_MARKER_NAME.findall(markexpr)) - _EXPRESSION_WORDS - set(_TIER_MARKS))
     if len(others) > _MAX_OTHER_MARKS:
-        return False
+        return True
 
     def selects(marked: frozenset[str]) -> bool:
         return bool(expression.evaluate(lambda name, /, **_kwargs: name in marked))
 
-    return not any(
-        selects(frozenset(chosen))
+    return any(
+        selects(tier_marks | frozenset(chosen))
         for count in range(len(others) + 1)
         for chosen in combinations(others, count)
     )
 
 
+@cache
+def needs_db_mark(markexpr: str) -> bool:
+    """Whether ``-m`` selects no test that carries neither the ``db`` nor the ``events_server`` marker."""
+    return bool(markexpr) and not _selects_any(markexpr, frozenset())
+
+
+@cache
+def excludes_db_mark(markexpr: str) -> bool:
+    """Whether ``-m`` selects no test that carries the ``db`` marker."""
+    return bool(markexpr) and not (
+        _selects_any(markexpr, frozenset({'db'})) or _selects_any(markexpr, _TIER_MARKS)
+    )
+
+
 def has_db_mark(path: Path) -> bool:
     return DB_MARK_TEXT.search(path.read_text(encoding='utf-8')) is not None
+
+
+def is_all_db(path: Path) -> bool:
+    return ALL_DB_TEXT.search(path.read_text(encoding='utf-8')) is not None
+
+
+def _is_argument(path: Path, config: pytest.Config) -> bool:
+    base = config.invocation_params.dir
+    return any(base / arg.partition('::')[0] == path for arg in config.args)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -91,5 +119,11 @@ def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool 
     if listed is not None and collection_path not in listed:
         return True
     if needs_db_mark(config.option.markexpr) and not has_db_mark(collection_path):
+        return True
+    if (
+        excludes_db_mark(config.option.markexpr)
+        and is_all_db(collection_path)
+        and not _is_argument(collection_path, config)
+    ):
         return True
     return None

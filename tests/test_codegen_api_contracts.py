@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import _run_shared
 import pytest
 from pydantic import BaseModel, Field
 
@@ -43,7 +44,11 @@ def mod() -> ModuleType:
 
 @pytest.fixture(scope='module')
 def rendered(mod: ModuleType) -> dict[Path, str]:
-    return mod.render()
+    """Every contract as this tree renders it, built by one worker of the run."""
+    text = _run_shared.once(
+        'rendered api contracts', lambda: json.dumps({str(k): v for k, v in mod.render().items()})
+    )
+    return {Path(k): v for k, v in json.loads(text).items()}
 
 
 def test_umbrella_check_passes_on_committed_output_despite_env_overrides() -> None:
@@ -351,12 +356,12 @@ def test_committed_item_wire_ts_declares_nested_models() -> None:
 
 
 def _app_operations() -> set[tuple[str, str]]:
-    from src.main import app
+    from _full_app import full_openapi
 
     methods = {'get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'}
     return {
         (method, path)
-        for path, item in app.openapi()['paths'].items()
+        for path, item in full_openapi()['paths'].items()
         for method in item
         if method in methods
     }

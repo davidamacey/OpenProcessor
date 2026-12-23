@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -119,6 +120,68 @@ def test_the_s3_modules_are_marked_for_their_tier_and_never_skip_for_a_missing_o
         assert ('live_s3' in marks) is (name in classes.NEEDS_S3_OVERLAY), name
         assert ('live_direct' in marks) is (name in classes.NEEDS_DIRECT_UPLOAD), name
         assert 'skip' not in marks, name
+
+
+def test_the_modules_that_leave_the_stack_scaled_run_last_and_one_after_the_other(
+    pytestconfig: pytest.Config,
+) -> None:
+    """test_queue_delivery fails on a scaled stack, and it sorts between the two by name."""
+    from tests.live import conftest
+
+    conftest.pytest_configure(pytestconfig)
+
+    class Item:
+        def __init__(self, path: Path, number: int) -> None:
+            self.path, self.number = path, number
+
+        def add_marker(self, marker: pytest.MarkDecorator) -> None:
+            del marker
+
+    paths = [LIVE_DIR / f'{stem}.py' for stem in sorted(live_modules())]
+    paths.append(
+        LIVE_DIR.parent / 'zz' / 'test_one_vs_n.py'
+    )  # another folder's file of the same name
+    items = [Item(path, n) for path in paths for n in (1, 2)]
+    before = list(items)
+    conftest.pytest_collection_modifyitems(fake_as(list, items))
+    tail = [(i.path.stem, i.number) for i in items[-4:]]
+    assert tail == [(stem, n) for stem in classes.ON_SCALE_OVERLAY for n in (1, 2)]
+    rest = [i for i in before if i.path.parent != LIVE_DIR or i.path.stem not in tail[0] + tail[2]]
+    assert items[:-4] == rest
+    assert set(classes.ON_SCALE_OVERLAY) <= classes.STACK_ACTING
+
+
+def test_a_scaled_stack_is_kept_only_at_the_same_counts_and_with_both_replicas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.live import _scale
+
+    built: list[tuple[Any, ...]] = []
+    answers = [True]
+
+    def fake_compose(*args: Any, **_kw: Any) -> Any:
+        built.append(args)
+        return SimpleNamespace(stdout='')
+
+    def replicas() -> None:
+        assert answers[0]
+
+    monkeypatch.setattr(_scale, 'compose', fake_compose)
+    monkeypatch.setattr(_scale, 'require_replicas', replicas)
+    monkeypatch.setattr(_scale, '_left_at', [])
+    counts = {'workers': 4, 'api_replicas': 2, 'jobs_replicas': 2}
+    _scale.ensure_scaled(**counts)
+    _scale.ensure_scaled(**counts)
+    assert len(built) == 1, 'the same stack was built twice'
+    _scale.ensure_scaled(**{**counts, 'workers': 1})
+    assert len(built) == 2, 'other counts need another stack'
+    answers[0] = False
+    _scale.ensure_scaled(**{**counts, 'workers': 1})
+    assert len(built) == 3, 'a replica that does not answer needs another stack'
+    answers[0] = True
+    _scale.restore_base_stack()
+    _scale.ensure_scaled(**{**counts, 'workers': 1})
+    assert [b[0] for b in built[3:]] == ['ps', 'up'], 'a restored stack is not scaled'
 
 
 def test_a_live_module_carries_no_skipif_on_the_overlays() -> None:

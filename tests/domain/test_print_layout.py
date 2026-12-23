@@ -316,21 +316,26 @@ def test_every_chapter_starts_on_a_new_page_after_its_chapter_page() -> None:
         assert len({chapter_of[s.photo_key] for s in page.slots}) <= 1
 
 
-def test_the_page_count_meets_the_range_and_step_or_is_refused_for_20_to_900_photos() -> None:
-    for profile_id in ('office', 'shop_bleed', 'prodigi_book', 'lulu_interior'):
-        profile = CAT.profile(profile_id)
-        fixed = 1 + (2 if profile.cover_pages == 'first_last' else 0)
-        for n in (20, 21, 23, 24, 40, 100, 333, 900):
-            photos = _photos(n, seed=n)
-            if fixed + n < profile.min_pages:
-                with pytest.raises(pl.PrintLayoutError) as caught:
-                    pl.layout_book(photos, profile, A4, _opts())
-                assert caught.value.code == 'print_too_few_photos'
-                assert caught.value.sentence
-                continue
-            book = pl.layout_book(photos, profile, A4, _opts())
-            assert profile.page_count_ok(len(book.pages)), (profile_id, n, len(book.pages))
-            assert _body_keys(book) == [p.photo_key for p in photos]
+@pytest.mark.parametrize(
+    'counts', [(20, 21, 23, 24, 40, 100), (333,), (900,)], ids=['20-100', '333', '900']
+)
+@pytest.mark.parametrize('profile_id', ['office', 'shop_bleed', 'prodigi_book', 'lulu_interior'])
+def test_the_page_count_meets_the_range_and_step_or_is_refused_for_20_to_900_photos(
+    profile_id: str, counts: tuple[int, ...]
+) -> None:
+    profile = CAT.profile(profile_id)
+    fixed = 1 + (2 if profile.cover_pages == 'first_last' else 0)
+    for n in counts:
+        photos = _photos(n, seed=n)
+        if fixed + n < profile.min_pages:
+            with pytest.raises(pl.PrintLayoutError) as caught:
+                pl.layout_book(photos, profile, A4, _opts())
+            assert caught.value.code == 'print_too_few_photos'
+            assert caught.value.sentence
+            continue
+        book = pl.layout_book(photos, profile, A4, _opts())
+        assert profile.page_count_ok(len(book.pages)), (profile_id, n, len(book.pages))
+        assert _body_keys(book) == [p.photo_key for p in photos]
 
 
 def test_too_few_photos_is_refused_with_its_sentence() -> None:
