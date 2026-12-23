@@ -8,6 +8,7 @@
 # largest accessibility text size, in portrait and landscape; `BrowseScreenshotTests` does the same for the
 # browse screens, `BackupScreenshotTests` for the Backup tab and its album picker, `HdrScreenshotTests` for the
 # viewer of an HDR photo and `SpaceScreenshotTests` for the status card, free up space and the deleting review.
+# `LandscapeScreenshotTests` proves that a landscape picture is upright and whole.
 # Output: $OP_RESULTS_DIR/screens/<device>/<state>_<text size>_<orientation>.png, simulator.json (the device and runtime
 # the pictures came from) and a count per device. `python3 scripts/dev/compare_screens.py` compares a device's folder
 # with the reference pictures (the folder named by OP_PHONE_REFS_IOS, not in git; checksums in

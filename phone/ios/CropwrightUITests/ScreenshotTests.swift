@@ -103,13 +103,7 @@ final class ScreenshotTests: ScreenshotUITestCase {
         let app = launch(shot.arguments + sizeArguments)
         XCUIDevice.shared.orientation = .portrait
         expectShown(shot.show(self, app), "\(shot.name) \(sizeName): its screen is shown")
-        // Let the screen settle (a navigation transition, a list filling in).
-        Thread.sleep(forTimeInterval: 1.0)
-        save(app, "\(shot.name)_\(sizeName)_portrait")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 1.0)
-        save(app, "\(shot.name)_\(sizeName)_landscape")
-        XCUIDevice.shared.orientation = .portrait
+        saveBothWays(app, "\(shot.name)_\(sizeName)")
         app.terminate()
       }
     }

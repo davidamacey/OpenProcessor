@@ -6,12 +6,13 @@ import json
 from typing import TYPE_CHECKING
 
 import pytest
-from PIL import Image
+from PIL import ExifTags, Image
 
 from scripts.dev import compare_screens as cs
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -86,6 +87,37 @@ def test_a_resized_picture_fails(pair: tuple[Path, Path]) -> None:
     run, reference = pair
     _picture(run, 'a_portrait.png', (10, 20, 30), size=(61, 120))
     assert cs.compare(run, reference).resized == ['a_portrait.png']
+
+
+def _tagged_as_turned(folder: Path, name: str) -> None:
+    exif = Image.Exif()
+    exif[ExifTags.Base.Orientation] = 8
+    Image.new('RGB', (120, 60), (1, 2, 3)).save(folder / name, exif=exif)
+
+
+def _portrait_pixels(folder: Path, name: str) -> None:
+    _picture(folder, name, (1, 2, 3), size=(60, 120))
+
+
+@pytest.mark.parametrize('spoil', [_tagged_as_turned, _portrait_pixels])
+def test_a_landscape_picture_that_is_not_upright_fails_even_when_the_reference_has_the_same_fault(
+    pair: tuple[Path, Path], spoil: Callable[[Path, str], None]
+) -> None:
+    run, reference = pair
+    for folder in pair:
+        spoil(folder, 'a_landscape.png')
+    verdict = cs.compare(run, reference)
+    assert verdict.sideways == ['a_landscape.png']
+    assert not verdict.differing
+    assert not verdict.ok
+    with pytest.raises(cs.NotComparableError, match='not upright'):
+        cs.update(run, reference)
+
+
+def test_an_upright_landscape_picture_passes(pair: tuple[Path, Path]) -> None:
+    for folder in pair:
+        _picture(folder, 'a_landscape.png', (1, 2, 3), size=(120, 60))
+    assert cs.compare(*pair).ok
 
 
 def test_only_limits_the_comparison_to_a_prefix(pair: tuple[Path, Path]) -> None:

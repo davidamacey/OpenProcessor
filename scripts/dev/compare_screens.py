@@ -17,7 +17,11 @@ Every picture is compared: a state reached by scrolling a list is parked at a fi
     compare_screens.py --run DIR --update      write the references from a run, and the checksum list
     compare_screens.py --verify                only check the references folder against the checksum list
 
-Exit codes: 0 every picture is within tolerance; 1 a picture differs, is missing or has no reference; 2 the run
+A picture named ``*_landscape`` must be wider than tall, one named ``*_portrait`` taller than wide, and neither may carry
+an orientation tag that asks the viewer to turn it: its pixels would not be upright. Such a run fails, and ``--update``
+refuses it.
+
+Exit codes: 0 every picture is within tolerance; 1 a picture differs, is sideways, is missing or has no reference; 2 the run
 cannot be compared (no ``simulator.json``, another device or runtime, no reference folder, the references do not
 match the checksum list); 3 misuse.
 
@@ -41,7 +45,7 @@ from pathlib import Path
 from typing import Final
 
 import numpy as np
-from PIL import Image, ImageChops
+from PIL import ExifTags, Image, ImageChops
 
 
 _ROOT = Path(__file__).resolve().parents[2]
@@ -73,10 +77,13 @@ class Verdict:
     resized: list[str]  # pictures whose size changed
     missing: list[str]  # references with no picture in the run
     unreferenced: list[str]  # pictures in the run with no reference
+    sideways: list[str]  # pictures of the run that are not upright in the shape their name says
 
     @property
     def ok(self) -> bool:
-        return not (self.differing or self.resized or self.missing or self.unreferenced)
+        return not (
+            self.differing or self.resized or self.missing or self.unreferenced or self.sideways
+        )
 
 
 def _tree(root: Path) -> dict[str, str]:
@@ -136,6 +143,17 @@ def _pictures(folder: Path, only: str) -> dict[str, Path]:
     return {p.name: p for p in sorted(folder.glob('*.png')) if p.name.startswith(only)}
 
 
+def _is_sideways(path: Path) -> bool:
+    with Image.open(path) as shot:
+        width, height = shot.size
+        turned = shot.getexif().get(ExifTags.Base.Orientation, 1) != 1
+    shape = path.stem.rpartition('_')[2]
+    wrong_shape = (shape == 'landscape' and width <= height) or (
+        shape == 'portrait' and height <= width
+    )
+    return turned or wrong_shape
+
+
 def differing_pixels(reference: Image.Image, shot: Image.Image, tolerance: int) -> np.ndarray:
     """Boolean mask, True where the largest channel difference of the two same-sized pictures is above tolerance."""
     delta = np.asarray(ImageChops.difference(reference.convert('RGB'), shot.convert('RGB')))
@@ -186,6 +204,7 @@ def compare(
         resized=resized,
         missing=sorted(wanted.keys() - taken.keys()),
         unreferenced=sorted(taken.keys() - wanted.keys()),
+        sideways=[name for name, path in taken.items() if _is_sideways(path)],
     )
 
 
@@ -195,6 +214,11 @@ def update(run: Path, reference: Path, *, only: str = '') -> int:
     pictures = _pictures(run, only)
     if not pictures:
         raise NotComparableError(f'no picture in {run}')
+    sideways = [name for name, path in pictures.items() if _is_sideways(path)]
+    if sideways:
+        raise NotComparableError(
+            f'{len(sideways)} pictures are not upright in the shape their name says ({", ".join(sideways[:3])})'
+        )
     reference.mkdir(parents=True, exist_ok=True)
     if not only:
         for stale in reference.glob('*.png'):
@@ -216,6 +240,8 @@ def _report(verdict: Verdict) -> None:
         print(f'DIFFERS    {name}: {fraction:.3%} of the pixels')
     for name in verdict.resized:
         print(f'RESIZED    {name}')
+    for name in verdict.sideways:
+        print(f'SIDEWAYS   {name}: not upright in the shape its name says')
     for name in verdict.missing:
         print(f'MISSING    {name}: a reference with no picture in the run')
     for name in verdict.unreferenced:

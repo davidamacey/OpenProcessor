@@ -92,7 +92,7 @@ class ScreenshotUITestCase: CropwrightUITestCase {
   }
 
   override func launch(_ arguments: [String], reset: Bool = true) -> XCUIApplication {
-    let app = super.launch(arguments, reset: reset)
+    let app = super.launch(arguments + ["-stub-still"], reset: reset)
     XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "the app in the foreground")
     // The first screenshot request of a cold simulator can time out ("Timed out while requesting screenshot") while
     // the app is still drawing its first frames. A query for the window makes XCTest read the app's hierarchy, which it
@@ -141,12 +141,37 @@ class ScreenshotUITestCase: CropwrightUITestCase {
     XCTFail("\(element) did not come to rest at \(target)")
   }
 
-  /// Attaches the screenshot to the result and writes it to `OP_SHOT_DIR` as `<name>.png`. The folder is the
+  /// Saves the state the app shows as `<name>_portrait` and `<name>_landscape`; `settle` is the time a transition or a
+  /// list filling in needs before the first.
+  func saveBothWays(_ app: XCUIApplication, _ name: String, settle: TimeInterval = 1.0) {
+    Thread.sleep(forTimeInterval: settle)
+    save(app, name, .portrait)
+    turn(app, to: .landscape)
+    Thread.sleep(forTimeInterval: 1.0)
+    save(app, name, .landscape)
+    XCUIDevice.shared.orientation = .portrait
+  }
+
+  /// Turns the device and waits until the app's window has that shape.
+  func turn(_ app: XCUIApplication, to shape: ScreenPicture.Shape) {
+    XCUIDevice.shared.orientation = shape == .landscape ? .landscapeLeft : .portrait
+    let window = app.windows.firstMatch
+    let turned = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in MainActor.assumeIsolated { shape.fits(window.frame.size) } }, object: nil)
+    XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: 10), .completed, "the app did not turn to \(shape)")
+  }
+
+  /// Attaches the picture to the result and writes it to `OP_SHOT_DIR` as `<name>_<shape>.png`. The folder is the
   /// picture's whole purpose (`scripts/test.sh` and `scripts/screens.sh` set it, `scripts/dev/compare_screens.py`
-  /// reads it), so a run that has none, or cannot write there, fails.
-  func save(_ app: XCUIApplication, _ name: String) {
-    let screenshot = app.screenshot()
-    let attachment = XCTAttachment(screenshot: screenshot)
+  /// reads it), so a run that has none, or cannot write there, fails; so does a picture that is not the whole screen,
+  /// upright, in the shape its name says.
+  private func save(_ app: XCUIApplication, _ stem: String, _ shape: ScreenPicture.Shape) {
+    let name = "\(stem)_\(shape)"
+    let picture = ScreenPicture.take()
+    if let fault = picture.fault(expecting: shape, window: app.windows.firstMatch.frame.size) {
+      XCTFail("\(name): \(fault)")
+    }
+    let attachment = XCTAttachment(image: picture.image)
     attachment.name = name
     attachment.lifetime = .keepAlways
     add(attachment)
@@ -157,7 +182,7 @@ class ScreenshotUITestCase: CropwrightUITestCase {
     let url = URL(fileURLWithPath: folder, isDirectory: true)
     do {
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-      try screenshot.pngRepresentation.write(to: url.appendingPathComponent(name + ".png"))
+      try XCTUnwrap(picture.image.pngData()).write(to: url.appendingPathComponent(name + ".png"))
     } catch {
       XCTFail("the picture \(name) could not be written to \(folder): \(error)")
     }

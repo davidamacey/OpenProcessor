@@ -107,12 +107,7 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
         let app = launch(stubTabs(shot.scenario, shot.extra) + sizeArguments, reset: !shot.afterFill)
         XCUIDevice.shared.orientation = .portrait
         expectShown(shot.show(self, app), "\(shot.name) \(sizeName): its screen is shown", timeout: 30)
-        Thread.sleep(forTimeInterval: 1.5)
-        save(app, "\(shot.name)_\(sizeName)_portrait")
-        XCUIDevice.shared.orientation = .landscapeLeft
-        Thread.sleep(forTimeInterval: 1.0)
-        save(app, "\(shot.name)_\(sizeName)_landscape")
-        XCUIDevice.shared.orientation = .portrait
+        saveBothWays(app, "\(shot.name)_\(sizeName)", settle: 1.5)
         app.terminate()
       }
     }

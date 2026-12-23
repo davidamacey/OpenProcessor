@@ -10,6 +10,7 @@ struct CropwrightApp: App {
       RootView()
         .environment(model)
         .preferredColorScheme(.dark)
+        .modifier(SpinnerStillness(still: model.environment.stub?.stillSpinners == true))
     }
   }
 }
