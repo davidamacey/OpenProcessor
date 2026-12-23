@@ -398,12 +398,14 @@ def test_a_merge_waits_for_the_people_lock_without_a_row_lock_so_a_grouping_chun
             return _undo(w, op_id)
         return _call(w, edits.merge_people(w.project, merge))
 
-    async def chunk(future: concurrent.futures.Future[Any]) -> None:
+    async def chunk(pool: concurrent.futures.Executor) -> concurrent.futures.Future[Any]:
         async with _session(w) as session:
             await session.execute(text("SET LOCAL lock_timeout = '3s'"))
             assert w.record.lock_key is not None
             await repo.lock_person_assign(session, w.record.lock_key, wait=True)
             locked = await lock_faces(session, of_ada)
+            # only now: a merge started earlier can finish before this session holds the lock
+            future = pool.submit(caller.run, act)
             with pytest.raises(concurrent.futures.TimeoutError):
                 future.result(timeout=2)  # the merge is waiting for the people lock
             await lock_entities(session, [ada, bea])  # the chunk's next step: no cycle
@@ -412,11 +414,12 @@ def test_a_merge_waits_for_the_people_lock_without_a_row_lock_so_a_grouping_chun
                 text('UPDATE entity_state SET member_count = member_count WHERE entity_key = :k'),
                 {'k': ada},
             )
+        return future
 
+    caller = contextvars.copy_context()  # the merge thread is not bound to the project by the chunk
     with concurrent.futures.ThreadPoolExecutor(1) as pool:
-        future = pool.submit(contextvars.copy_context().run, act)
         with w.bound():
-            asyncio.run(chunk(future))
+            future = asyncio.run(chunk(pool))
         future.result(timeout=60)
     merged_into = w.sql('SELECT merged_into FROM entity_state WHERE entity_key = %s', ada)[0][0]
     assert merged_into == (None if undo else bea)
