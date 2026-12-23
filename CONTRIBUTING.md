@@ -208,7 +208,8 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
   the longest files of the last run (`make test-db` keeps the timings in the main checkout's
   `.claude/cache/test_durations_db.json`, read and refreshed by every run).
 - **What is collected.** A db run imports only the test files that write `mark.db` (`tests/fixtures/db_files.py`);
-  a file that marks its tests another way stops the collection.
+  a file that marks its tests another way stops the collection. A run that selects no db test leaves out the files
+  that open with `pytestmark = pytest.mark.db`, or a list that starts with it.
 - **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
   limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
   seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is

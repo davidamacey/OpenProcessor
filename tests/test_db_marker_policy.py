@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = ROOT / 'tests'
@@ -84,4 +86,6 @@ def test_default_selection_contains_no_db_test() -> None:
     assert 'lack @pytest.mark.db' not in output, output
     selected = [ln for ln in result.stdout.splitlines() if '::' in ln]
     assert selected == []
-    assert 'deselected' in result.stdout
+    # The collection ran to its end and selected nothing. The files it leaves out by their module mark hold db tests
+    # only (test_db_code_map.py parses each of them).
+    assert result.returncode == pytest.ExitCode.NO_TESTS_COLLECTED, output

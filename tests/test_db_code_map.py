@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 from pathlib import Path
 
@@ -32,6 +33,42 @@ def test_only_an_expression_that_needs_the_marker_leaves_files_out(
     expression: str, needed: bool
 ) -> None:
     assert db_files.needs_db_mark(expression) is needed
+
+
+@pytest.mark.parametrize(
+    ('expression', 'excluded'),
+    [
+        ('not live and not families and not db and not native and not differential', True),
+        ('live and not db', True),
+        ('not live', False),
+        ('', False),
+        ('db', False),
+        ('events_server', False),
+        ('not db or events_server', False),
+    ],
+)
+def test_only_an_expression_that_selects_no_db_test_leaves_the_all_db_files_out(
+    expression: str, excluded: bool
+) -> None:
+    assert db_files.excludes_db_mark(expression) is excluded
+
+
+def test_a_file_read_as_all_db_carries_the_mark_on_its_module() -> None:
+    """The text is read in every worker; here the same files are parsed, so that a mark inside a string, one
+    replaced further down or one behind a condition leaves no other test out of the offline run."""
+    found = [p for p in Path(__file__).parent.rglob('test_*.py') if db_files.is_all_db(p)]
+    assert len(found) > 500, 'the files of the db tier are no longer recognised'
+    wrong = []
+    for path in found:
+        marks = [
+            node.value
+            for node in ast.parse(path.read_text(encoding='utf-8')).body
+            if isinstance(node, ast.Assign) and ast.unparse(node.targets[0]) == 'pytestmark'
+        ]
+        listed = marks[0].elts if marks and isinstance(marks[0], ast.List) else marks
+        if len(marks) != 1 or 'pytest.mark.db' not in map(ast.unparse, listed):
+            wrong.append(str(path))
+    assert not wrong
 
 
 @pytest.fixture
@@ -85,6 +122,19 @@ def test_the_list_narrows_the_run_and_a_missing_file_stops_it(
     result = project.runpytest_subprocess(*_PLUGINS, '-m', 'db', f'--db-files={listed}')
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(['*test_gone.py*'])
+
+
+def test_a_run_without_db_tests_imports_no_all_db_file_unless_it_is_named(
+    project: pytest.Pytester,
+) -> None:
+    project.makepyfile(
+        test_one='import pytest\npytestmark = [pytest.mark.db]\nraise RuntimeError("not to be imported")\n',
+        test_plain='import pytest\n@pytest.mark.db\ndef test_c():\n    assert 0\ndef test_d():\n    pass\n',
+    )
+    result = project.runpytest_subprocess(*_PLUGINS, '-m', 'not db')
+    result.assert_outcomes(passed=1, deselected=1)
+    result = project.runpytest_subprocess(*_PLUGINS, '-m', 'not db', 'test_two.py')
+    result.assert_outcomes(deselected=1)
 
 
 def test_a_failed_file_keeps_what_it_ran_before(tmp_path: Path) -> None:
