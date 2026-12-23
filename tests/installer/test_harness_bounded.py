@@ -28,7 +28,10 @@ GRANDCHILD_SCRIPTS = {
 def _alive(pid: int) -> bool:
     try:
         state = (Path('/proc') / str(pid) / 'stat').read_text().rsplit(')', 1)[1].split()[0]
-    except FileNotFoundError:
+    except (
+        FileNotFoundError,
+        ProcessLookupError,
+    ):  # ESRCH: it went away between the open and the read
         return False
     return state != 'Z'
 
