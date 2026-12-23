@@ -542,6 +542,13 @@ def test_each_card_cell_checks_the_profile_its_install_records(full_plan: str, t
     assert re.search(rf'cell_state \S*/{folder} {wanted}\b', check), check
 
 
+def test_the_tensorrt_install_names_its_footprint(full_plan: str) -> None:
+    """``fresh-card-24`` moves the same install to ``standard``, and a re-run keeps what it finds."""
+    lines = [ln.replace('\\', '') for ln in plan_lines(full_plan, 'install-trt')]
+    line = next(ln for ln in lines if '] reinstall:' in ln)
+    assert '--footprint small' in line, line
+
+
 def installed(folder: Path, footprint: str, profile: str, executor: str | None) -> Path:
     (folder / '.install').mkdir(parents=True)
     (folder / '.install' / 'state.json').write_text(
