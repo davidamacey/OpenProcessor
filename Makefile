@@ -308,6 +308,8 @@ test-api-health: ## Test API health
 	@curl -sf http://localhost:$(API_PORT)/ready && echo " OK" || echo " FAILED"
 
 TEST_WORKERS ?= 16
+TEST_FILES ?=
+TIERS_ARGS ?=
 
 .PHONY: test
 test: ## Run the Docker-free pytest suite: TEST_WORKERS workers (default 16), --dist worksteal (CONTRIBUTING.md, "Parallel runs"); one thread per numeric library per worker; the -m expression is tier py-offline's (scripts/test/tiers.toml)

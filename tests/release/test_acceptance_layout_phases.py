@@ -306,7 +306,8 @@ def test_layout_fails_when_the_container_starts_with_a_retired_variable(
     fake, stack, images
 ) -> None:
     (stack['state'] / 'no-settings-check').touch()
-    _proc, data = _run_layout(fake, stack, images, 'home', args=('--phase-timeout', '5'))
+    # every wait of the phase has this bound, and the fake holds back the fourth restart of the worker for 4 s
+    _proc, data = _run_layout(fake, stack, images, 'home', args=('--phase-timeout', '15'))
     ph = by_name(data)['layout']
     assert ph['status'] == 'fail'
     assert f'a retired variable ({RETIRED}) did not stop the container' in ph['message']
