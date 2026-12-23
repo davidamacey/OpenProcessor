@@ -15,6 +15,7 @@ use super::{
 use crate::models::accuracy::{self, Evidence, Served};
 use crate::models::clip::TextRun;
 use crate::models::config::{PrecisionChoice, RowsPrecisions};
+use crate::models::faces;
 use crate::models::families::{Family, Folder, Sessions};
 use crate::models::metrics::ModelMetrics;
 use crate::models::rows::RowsRun;
@@ -180,26 +181,33 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
 }
 
 impl<D: DeviceBackend> ExecutorSessions<D> {
-    /// The placement of a pose network `name` (folder `at`): the `rust` executor under every setting. Its head
-    /// has key points the TensorRT executor's detector tail does not read, so the build requests no engine
-    /// of it and no setting sends it there or refuses it; the log says so once per load and the gauge carries
-    /// the reason `pose_head` (plan 13 section 4.6).
-    fn pose_head(&self, name: &str, at: &Folder) -> Placement {
-        let resolution = if self.choices.of(Family::Yolo) == ExecutorChoice::Rust {
+    /// The placement of `name` (folder `at`), a network of `family` with no TensorRT form: the `rust` executor
+    /// at `precision` under every setting. The build requests no engine of it ([`crate::models::trt::needed`]),
+    /// so no setting sends it to TensorRT or refuses it; the log says so once per load and the gauge carries
+    /// `reason` (a pose network's head has key points the detector tail does not read, plan 13 section 4.6;
+    /// the landmark models have no tail).
+    fn rust_only(
+        &self,
+        (family, name): (Family, &str),
+        (at, precision): (&Folder, Precision),
+        reason: Reason,
+    ) -> Placement {
+        let resolution = if self.choices.of(family) == ExecutorChoice::Rust {
             Resolution::rust_chosen()
         } else {
             tracing::info!(
                 model = %name,
-                "a pose network has no TensorRT engine: the rust executor serves it under every executor setting"
+                reason = reason.name(),
+                "the model has no TensorRT engine: the rust executor serves it under every executor setting"
             );
             Resolution {
                 executor: Executor::Rust,
-                reason: Reason::PoseHead,
+                reason,
                 detail: None,
             }
         };
         Placement {
-            served: Some(self.served(at, Executor::Rust, Some(self.rust.yolo_precision()))),
+            served: Some(self.served(at, Executor::Rust, Some(precision))),
             resolution,
             ..Placement::rust()
         }
@@ -350,7 +358,11 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             .first()
             .is_some_and(|&hw| !has_tensorrt_form(AnswerShape::of(spec, hw).task))
         {
-            return Ok(self.pose_head(name, at));
+            return Ok(self.rust_only(
+                (Family::Yolo, name),
+                (at, self.rust.yolo_precision()),
+                Reason::PoseHead,
+            ));
         }
         let tails = || DetectorTails::of(spec, shapes).map(|t| PlacedTails::Detector(Arc::new(t)));
         self.place(
@@ -369,6 +381,13 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         shapes: &[(usize, usize)],
         governor: &Arc<EvictingGovernor>,
     ) -> Result<Placement, LoadError> {
+        if !faces::has_tensorrt_form(&manifest.architecture) {
+            return Ok(self.rust_only(
+                (Family::Faces, name),
+                (at, self.rust.faces_precision()),
+                Reason::LandmarkModel,
+            ));
+        }
         let tails = || FaceTails::of(manifest, shapes).map(|t| PlacedTails::Faces(Arc::new(t)));
         self.place(
             (Family::Faces, name),

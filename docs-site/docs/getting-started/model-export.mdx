@@ -72,8 +72,8 @@ The frame engine runs each family's networks on one of two executors, chosen by
 `OP_FRAME_ENGINE_EXECUTOR` (`auto`, `rust` or `tensorrt`) and per family by
 `OP_FRAME_ENGINE_EXECUTOR_FAMILIES` (`yolo=rust,faces=auto`). The `rust` executor is the engine's own
 kernels. The `tensorrt` executor runs a TensorRT engine for the network and the same decode and
-suppression kernels after it, inside the frame engine's process. This build serves the detectors
-(`yolo`) on TensorRT; the other families run on `rust`.
+suppression kernels after it, inside the frame engine's process. Every family has TensorRT
+engines, except the five models named below the table, which run on `rust`.
 
 An engine is built for one model version, one card model and one TensorRT version, and lives beside the
 weights in `models/<name>/<version>/trt/<key>/` (`engine.plan` and `engine.json`). The engine checks
@@ -88,6 +88,8 @@ every engine before it runs it and never runs a stale one:
 The two text towers (`pe_text_encoder` and `mobileclip2_s2_text_encoder`, which embed search queries) have
 no TensorRT engine and the install builds none: they stay FP32 and run on the `rust` executor under every
 setting, `tensorrt` included. The log says so once at each load, and the gauge reason is `text_tower`.
+The two face landmarker models (`facemesh_v2` and `blendshape_v2`, reason `landmark_model`) and the pose model
+(`yolo26_small_pose`, reason `pose_head`) have none either and run on `rust` the same way.
 
 The OCR networks (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) run on TensorRT under `auto`, each
 from one FP32 engine with one range of input sizes (detector sides 32 to 1920 in steps of 32, recognizer widths

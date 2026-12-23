@@ -526,7 +526,7 @@ tier_install_trt() {
     local -a extra=()
     mapfile -t extra < <(_fresh_args)
     stepn reinstall 14400 env "OP_IMAGE_REPO=$LOCAL_REPO" "$OUT/release/setup-openprocessor.sh" --unattended --dir "$(INST_DIR fresh)" \
-        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --profile full "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
+        --project op-r3-inst --port-base "$INST_BASE" --executor tensorrt --footprint small --profile full "${extra[@]}" --gpu-plan "$INST_GPU_PLAN" \
         --release-dir "$OUT/release" --version "v$(< "$ROOT/VERSION")" --image-tag "$ROUND_IMAGE_TAG"
     _card_checks op-r3-inst "$(INST_DIR fresh)" "$(inst_url)" "$INST_BASE" "$INST_GPU" 46000 'small full tensorrt'
     junit_steps
