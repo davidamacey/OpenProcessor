@@ -464,12 +464,16 @@ def test_a_persons_start_list_is_kept_on_upgrade(tmp_path: Path) -> None:
     ``.install/managed.env`` holds the list 0.7.0 computed."""
     env = tmp_path / '.env'
     env.write_text('OP_FOOTPRINT=standard\n')
+    (tmp_path / 'docker-compose.yml').write_text(
+        '      - OP_TRITON_PRELOAD=${OP_TRITON_PRELOAD:-det,face_a}\n'
+    )
     computed = subprocess.run(
         [
             'bash', '-c',
             ('INSTALL_DIR="$1"; source "$2"; '
-             'env_list_add OP_TRITON_PRELOAD "$UP_PRELOAD_DEFAULT" "${UP_LEGACY_MODELS[@]}"; '
-             'printf %s "$UP_PRELOAD_DEFAULT"'),
+             'list="$(up_preload_default)"; '
+             'env_list_add OP_TRITON_PRELOAD "$list" "${UP_LEGACY_MODELS[@]}"; '
+             'printf %s "$list"'),
             'x', str(tmp_path), str(UPGRADE_PHASES),
         ],
         capture_output=True, text=True, check=True, timeout=30,

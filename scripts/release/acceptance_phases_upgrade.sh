@@ -34,7 +34,6 @@ UP_PROFILE=acc-raw-up
 # A custom share address needs a password (0.7.0 and now). A public test value.
 UP_SHARE_PASSWORD=acceptance-share-passphrase
 UP_RAW_NOTE='"output": "raw" removed from detector 2'
-UP_PRELOAD_DEFAULT=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder
 UP_RUN_DIR=/var/lib/openprocessor/training_runs/acc-legacy
 # The settings of 0.7.0 that 0.8.0 renames or refuses, as the old stack read them (name=value).
 UP_OLD_ENV=(
@@ -62,6 +61,21 @@ UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_SMTP_FROM=photos@acceptance.t
 UP_SECRET_NAME=OP_VLM_API_KEY
 UP_SECRET_VALUE=acceptance-secret-value-never-printed
 UP_KEPT_ENV=OP_STOP_GRACE_JOBS=75
+
+# up_preload_default: the list the old release runs when its .env names none, as compose resolves it: the list the
+# installer computed (.install/managed.env), else the default of the old compose file. The snapshot restarts the
+# old stack with the seeded line, so a list without a model that release requires never gets ready.
+up_preload_default() {
+    local list="" managed="${INSTALL_DIR}/.install/managed.env" compose="${INSTALL_DIR}/docker-compose.yml"
+    [[ -f "$managed" ]] && list="$(sed -n -E 's/^OP_TRITON_PRELOAD=//p' "$managed" | tail -n 1 | tr -d "\"'")"
+    [[ -n "$list" || ! -f "$compose" ]] \
+        || list="$(sed -n -E 's/.*OP_TRITON_PRELOAD=\$\{OP_TRITON_PRELOAD:-([^}]*)\}.*/\1/p' "$compose" | head -n 1)"
+    [[ -n "$list" ]] || {
+        echo "acceptance_run.sh: the old install names no OP_TRITON_PRELOAD list (${managed}, ${compose})" >&2
+        return 1
+    }
+    printf '%s\n' "$list"
+}
 
 # env_list_add KEY DEFAULT NAME...: add whole names to the comma list of the last KEY= line of the install's .env;
 # without such a line, a line with DEFAULT and the names.
@@ -113,7 +127,7 @@ upgrade_fetch_checkpoint() {
 # after the old release is installed and healthy, and edits only files: the old stack is not restarted, so it never
 # loads the stub engines.
 upgrade_seed_files() {
-    local weights model config labels models="${INSTALL_DIR}/models"
+    local weights model config labels preload models="${INSTALL_DIR}/models"
     weights="$(weights_dir old)"
     config="${models}/yolo26_small_trt/config.pbtxt"
     labels="${_ACC_DIR}/../../models/yolov11_small_trt_end2end/labels.txt"
@@ -131,7 +145,8 @@ upgrade_seed_files() {
         sed "s/yolo26_small_trt/${model}/g" "$config" > "${models}/${model}/config.pbtxt"
         cp -- "$labels" "${models}/${model}/labels.txt"
     done
-    env_list_add OP_TRITON_PRELOAD "$UP_PRELOAD_DEFAULT" "${UP_LEGACY_MODELS[@]}"
+    preload="$(up_preload_default)" || return 1
+    env_list_add OP_TRITON_PRELOAD "$preload" "${UP_LEGACY_MODELS[@]}"
     printf '%s\n' "${UP_OLD_ENV[@]}" >> "${INSTALL_DIR}/.env"
     echo "seeded the old install: legacy models ${UP_LEGACY_MODELS[*]} (model.plan only, in OP_TRITON_PRELOAD), the source weights of ${UP_MODEL_UPLOADED}, and the .env lines ${UP_OLD_ENV[*]%%=*}."
     upgrade_seed_settings

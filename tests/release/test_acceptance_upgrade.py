@@ -444,7 +444,9 @@ def test_the_seeded_server_settings_are_a_set_the_real_import_takes(
 # --- prepare: the files 0.7.0 had no API for -----------------------------------------------------------------
 
 
-def _prepare(tmp_path: Path, fake, *, env: str, checkpoint: bool, curl_body: str = ''):
+def _prepare(
+    tmp_path: Path, fake, *, env: str, checkpoint: bool, curl_body: str = '', managed: str = ''
+):
     bindir, rel, inst = tmp_path / 'bin', tmp_path / 'rel', tmp_path / 'newinst'
     bindir.mkdir()
     rel.mkdir()
@@ -455,6 +457,12 @@ def _prepare(tmp_path: Path, fake, *, env: str, checkpoint: bool, curl_body: str
         'mkdir -p "$d/models/yolo26_small_trt" "$d/pytorch_models"\n'
         'printf \'name: "yolo26_small_trt"\\nplatform: "tensorrt_plan"\\n\' > "$d/models/yolo26_small_trt/config.pbtxt"\n'
         f'printf \'{env}\' > "$d/.env"\n'
+        'printf \'      - OP_TRITON_PRELOAD=${OP_TRITON_PRELOAD:-det,face_a,face_b}\\n\' > "$d/docker-compose.yml"\n'
+        + (
+            f'mkdir -p "$d/.install"\nprintf \'{managed}\' > "$d/.install/managed.env"\n'
+            if managed
+            else ''
+        )
         + ('echo cached > "$d/pytorch_models/acc_legacy_up.pt"\n' if checkpoint else '')
     )
     digest = hashlib.sha256(installer.read_bytes()).hexdigest()
@@ -508,8 +516,20 @@ def test_prepare_writes_the_preload_line_when_the_old_env_has_none(fake, tmp_pat
         x for x in (inst / '.env').read_text().splitlines() if x.startswith('OP_TRITON_PRELOAD=')
     ]
     assert preload == [
-        'OP_TRITON_PRELOAD=yolov11_small_trt_end2end,pe_image_encoder,pe_crop_encoder,pe_text_encoder,acc_legacy_up,acc_legacy_pr,acc_legacy_gone'
+        'OP_TRITON_PRELOAD=det,face_a,face_b,acc_legacy_up,acc_legacy_pr,acc_legacy_gone'
     ]
+
+
+def test_prepare_starts_from_the_list_the_old_install_computed(fake, tmp_path) -> None:
+    proc, inst = _prepare(
+        tmp_path, fake, env='OP_FOOTPRINT=tiny\\n', checkpoint=True,
+        managed='OP_TRITON_PRELOAD=det,face_a\\n',
+    )  # fmt: skip
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (
+        'OP_TRITON_PRELOAD=det,face_a,acc_legacy_up,acc_legacy_pr,acc_legacy_gone'
+        in (inst / '.env').read_text().splitlines()
+    )
 
 
 def test_prepare_refuses_a_checkpoint_that_does_not_match_its_pin(fake, tmp_path) -> None:
