@@ -156,6 +156,9 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **The phone apps say "Everything is backed up" only when it is.** Both said it as soon as the last file was sent, while the server was still working on it. They now say that everything is sent and the server is still processing, until the server has proved every file.
+- **The iPhone's backup counts photos, not files.** A Live Photo counted as two and an edited one as up to four, in the app and on the Phones page. Each is now one, backed up when all its files are.
+- **The Phones page no longer calls a slow photo engine stopped.** An engine that did not answer in time, or was still loading its models, was reported as "not running". The page and the phone now say that it is slow or still starting.
 - **The phone apps say in plain words why a call failed.** With the server away the Backup tab said "error sending request". The apps now say that the server could not be reached, did not answer in time, or that the connection was lost.
 - **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
 - **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.

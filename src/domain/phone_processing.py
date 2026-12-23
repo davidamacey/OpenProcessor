@@ -46,6 +46,10 @@ ORIGINAL_NOT_STORED_WORDS: Final = (
 BUSY_NOTE: Final = (
     'The server is busy with other work. Your photos are safe and will be processed shortly.'
 )
+ENGINE_SLOW_NOTE: Final = "The server's photo engine is taking longer than usual. Your photos are safe and will be processed shortly."
+"""The engine was reached and did not answer in time (busy with other photos): it is running."""
+ENGINE_STARTING_NOTE: Final = "The server's photo engine is still starting. Your photos are safe and will be processed when it is ready."
+"""The engine's models were still loading when the job's wait for them ended."""
 TRANSIENT_NOTES: Final = {
     'engine_unavailable': (
         "The server's photo engine is not running. Your photos are safe and will be processed when it is back."

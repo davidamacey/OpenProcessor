@@ -13,7 +13,7 @@ import Testing
     await rig.runWithoutUploading()
     rig.controller.refreshStatus()
     let left = try #require(rig.controller.left)
-    #expect(left.count == 3, "a still, a Live Photo's still and its clip")
+    #expect(left.count == 2, "a photo and a Live Photo, whose still and clip are one")
     #expect(left.count == rig.controller.status?.waiting)
   }
 
@@ -64,6 +64,14 @@ import Testing
     #expect(BackupWords.emptyQueue(of: held) == "Everything is backed up")
   }
 
+  @Test func anEmptyQueueIsNotCalledBackedUpWhileTheServerIsStillProcessing() {
+    let left = WaitingTotals(count: 0, bytes: 0, unsizedCount: 0)
+    let held = BackupStatus(backedUp: 2, onServer: 3, waiting: 0, failed: 0)
+    let words = "Everything is sent. The server is still processing."
+    #expect(BackupWords.left(left, of: held) == words)
+    #expect(BackupWords.emptyQueue(of: held) == words)
+  }
+
   @Test func aFailedFileSaysWhenItIsTriedAgainOnlyWhileThatIsAhead() {
     let now = Date(timeIntervalSince1970: 1_000_000)
     func next(_ retryAt: Int64) -> String? {
@@ -85,6 +93,5 @@ import Testing
     #expect(partly.contains("at least 18.4 GB"))
     let unknown = BackupWords.left(count: 40, bytes: 0, unsized: 40)
     #expect(unknown == "40 photos and videos left to back up")
-    #expect(BackupWords.left(count: 0, bytes: 0, unsized: 0) == "Everything is backed up")
   }
 }

@@ -53619,7 +53619,7 @@
             "type": "string"
           },
           "not_stored": {
-            "description": "Uploads of this phone the server kept and could not store as a photo, counted by the server.",
+            "description": "Photos and videos of this phone with a file the server kept and could not store, counted by the server.",
             "minimum": 0.0,
             "title": "Not Stored",
             "type": "integer"
@@ -53677,7 +53677,7 @@
             "type": "string"
           },
           "processing": {
-            "description": "Uploads of this phone the server holds and has not finished (queued, waiting for their original, or being processed), counted by the server.",
+            "description": "Photos and videos of this phone with a file the server holds and has not finished (queued, waiting for its original, or being processed), counted by the server.",
             "minimum": 0.0,
             "title": "Processing",
             "type": "integer"
@@ -53691,7 +53691,7 @@
                 "type": "null"
               }
             ],
-            "description": "The latest sentence that says why that work is held up (the photo engine is not running, the database is busy); null while it is moving.",
+            "description": "The latest sentence that says why that work is held up (the photo engine is slow or not running, the database is busy); null while it is moving.",
             "title": "Processing Note"
           },
           "settings": {

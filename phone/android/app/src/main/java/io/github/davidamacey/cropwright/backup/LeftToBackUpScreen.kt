@@ -85,7 +85,7 @@ fun LeftToBackUpScreen(
     if (loaded && rows.isEmpty()) {
       Box(Modifier.fillMaxSize().padding(padding)) {
         Text(
-          stringResource(emptyQueueWords(state.left)),
+          stringResource(emptyQueueWords(state.left, state.onServer)),
           modifier = Modifier.padding(16.dp).testTag("backup.left.empty"),
         )
       }

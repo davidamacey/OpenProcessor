@@ -313,14 +313,19 @@ async def test_an_empty_set_sends_no_statement() -> None:
     assert session.calls == []
 
 
+def test_the_uploads_of_a_device_are_counted_by_photo_not_by_file() -> None:
+    sql = str(repo.DEVICE_COUNTS_SQL)
+    assert 'count(DISTINCT COALESCE(of_image_id, image_id))' in sql
+    assert "GROUP BY device_key, (state = 'failed')" in sql, 'one photo in two live states is one'
+
+
 @pytest.mark.asyncio
 async def test_a_page_of_devices_is_two_reads_whatever_its_size() -> None:
     session = _Session(
         _Rows(
             [
-                SimpleNamespace(device_key=1, state='queued', n=2),
-                SimpleNamespace(device_key=1, state='processing', n=1),
-                SimpleNamespace(device_key=2, state='failed', n=4),
+                SimpleNamespace(device_key=1, failed=False, n=3),
+                SimpleNamespace(device_key=2, failed=True, n=4),
             ]
         ),
         _Rows(

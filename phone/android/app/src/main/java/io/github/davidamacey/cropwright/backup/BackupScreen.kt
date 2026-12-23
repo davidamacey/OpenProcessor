@@ -119,7 +119,7 @@ private fun Counts(
     }
     state.left?.let { left ->
       Text(
-        leftWords(left),
+        leftWords(left, state.onServer),
         style = MaterialTheme.typography.bodyMedium,
         modifier = Modifier.testTag("backup.left"),
       )
@@ -140,8 +140,11 @@ private fun Counts(
 
 /** "1,240 photos and videos, 18.4 GB left to back up"; "at least" when some sizes are not known yet. */
 @Composable
-private fun leftWords(left: LeftToBackUp): String {
-  if (left.count == 0L) return stringResource(R.string.backup_left_none)
+private fun leftWords(
+  left: LeftToBackUp,
+  onServer: Long,
+): String {
+  if (left.count == 0L) return stringResource(emptyQueueWords(left, onServer))
   val number = NumberFormat.getInstance().format(left.count)
   if (left.bytes == 0L) return stringResource(R.string.backup_left_nosize, number)
   val size = Formatter.formatFileSize(LocalContext.current, left.bytes)

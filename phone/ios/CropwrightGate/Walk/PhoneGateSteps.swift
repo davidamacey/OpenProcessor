@@ -293,8 +293,9 @@ final class PhoneGateSteps: PhoneGateCase {
     putThePhoneAway()
   }
 
-  /// The next act ends the app. iOS writes a setting to disk a moment after the app sets it, so an act that ends on a
-  /// changed setting goes to the Home Screen first, as a person does.
+  /// The next act installs the app again, which drops what the system has not written to disk yet (it writes a setting a
+  /// moment after the app sets it; ending the app alone loses nothing). An act that ends on a changed setting therefore
+  /// goes to the Home Screen first.
   /// https://developer.apple.com/documentation/foundation/userdefaults
   private func putThePhoneAway() {
     XCUIDevice.shared.press(.home)

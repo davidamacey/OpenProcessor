@@ -157,7 +157,16 @@ async def _ingest_originals(
         batch = await retry_while_models_load(work, reporter, done=done, total=total)
     except ModelWaitCancelledError:
         return [upload_outcome.stopped(r) for r in rows]
-    except (EngineUnavailableError, ModelsNotLoadableError, ModelsStillLoadingError):
+    except EngineUnavailableError as exc:
+        return [upload_outcome.engine_held(r, exc.stage_timeout) for r in rows]
+    except ModelsStillLoadingError:
+        return [
+            upload_outcome.deferred(
+                r, upload_outcome.ENGINE_UNAVAILABLE, phone_processing.ENGINE_STARTING_NOTE
+            )
+            for r in rows
+        ]
+    except ModelsNotLoadableError:
         return [upload_outcome.deferred(r, upload_outcome.ENGINE_UNAVAILABLE) for r in rows]
     return [
         upload_outcome.of_result(row, result)

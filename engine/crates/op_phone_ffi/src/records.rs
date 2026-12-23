@@ -615,7 +615,7 @@ impl From<Page<CoreFailure>> for FailurePage {
 /// What is left to back up, from the local queue (no server needed).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct WaitingTotals {
-    /// Resources left.
+    /// Photos and videos with a file left (a Live Photo is one).
     pub count: u64,
     /// The sum of the sizes that are known.
     pub bytes: u64,
@@ -907,7 +907,7 @@ impl From<CoreDescribe> for DescribeSummary {
     }
 }
 
-/// Counts of this device's backup, from the local store.
+/// Counts of this device's backup, from the local store: photos and videos, not files.
 #[derive(Debug, Clone, Copy, uniffi::Record)]
 pub struct BackupStatus {
     /// Verified byte for byte.

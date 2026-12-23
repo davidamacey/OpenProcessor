@@ -516,8 +516,13 @@ class BackupModelTest {
 
   @Test
   fun anEmptyQueueSaysBackedUpOnlyAfterTheFirstListing() {
-    assertEquals(R.string.backup_left_nothing, emptyQueueWords(null))
-    assertEquals(R.string.backup_left_none, emptyQueueWords(LeftToBackUp(count = 0, bytes = 0, unsized = 0)))
+    assertEquals(R.string.backup_left_nothing, emptyQueueWords(null, onServer = 0))
+    assertEquals(R.string.backup_left_none, emptyQueueWords(LeftToBackUp(0, 0, 0), onServer = 0))
+  }
+
+  @Test
+  fun anEmptyQueueIsNotCalledBackedUpWhileTheServerIsStillProcessing() {
+    assertEquals(R.string.backup_left_processing, emptyQueueWords(LeftToBackUp(0, 0, 0), onServer = 3))
   }
 
   @Test

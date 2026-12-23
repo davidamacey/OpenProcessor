@@ -11,8 +11,10 @@ use op_phone_core::planner::{
     apply_check, apply_verify, check_batch, list_assets, record_hashes, verify_batch,
 };
 use op_phone_core::store::assets::{AssetKey, LocalAsset, ResourceKind};
-use op_phone_core::store::counts::backup_counts;
-use op_phone_core::store::waiting::{WAITING_FIRST_SQL, waiting, waiting_totals};
+use op_phone_core::store::counts::{COUNTS_SQL, backup_counts};
+use op_phone_core::store::waiting::{
+    WAITING_FIRST_SQL, WAITING_TOTALS_SQL, waiting, waiting_totals,
+};
 use op_phone_core::store::{Store, StoreError};
 use op_phone_core::wire::{BackupPresence, CheckResult, VerifyOutcome, VerifyResult};
 
@@ -164,6 +166,78 @@ fn the_first_page_is_read_in_key_order_without_a_sort() {
         .collect();
     let joined = plan.join(" | ");
     assert!(!joined.contains("TEMP B-TREE"), "no sort: {joined}");
+}
+
+/// An iPhone photo is one to four files: a still, a Live Photo's clip, an edit's render and its recipe.
+#[test]
+fn a_photo_of_several_files_is_counted_once_by_the_file_furthest_behind() {
+    let mut store = Store::open_in_memory().unwrap();
+    let live = [ResourceKind::Photo, ResourceKind::PairedVideo];
+    let mut all = Vec::new();
+    for name in ["waits", "half", "processing", "done", "erased_clip"] {
+        all.extend(live.map(|kind| listed(name, kind, 1, Some(100))));
+    }
+    list_assets(&mut store, &all).unwrap();
+    let state = |name: &str, kind: ResourceKind, state: &str| {
+        let changed = store
+            .conn()
+            .execute(
+                "UPDATE local_assets SET state = ?3 WHERE local_ref = ?1 AND resource_kind = ?2",
+                rusqlite::params![name, kind.as_str(), state],
+            )
+            .unwrap();
+        assert_eq!(changed, 1, "{name}");
+    };
+    state("half", ResourceKind::Photo, "verified");
+    state("processing", ResourceKind::Photo, "verified");
+    state("processing", ResourceKind::PairedVideo, "uploaded");
+    for name in ["done", "erased_clip"] {
+        state(name, ResourceKind::Photo, "verified");
+    }
+    state("done", ResourceKind::PairedVideo, "verified");
+    state("erased_clip", ResourceKind::PairedVideo, "server_deleted");
+    store
+        .conn()
+        .execute(
+            "UPDATE local_assets SET export_attempts = 1 WHERE local_ref = 'waits'",
+            [],
+        )
+        .unwrap();
+
+    let counts = backup_counts(store.conn()).unwrap();
+    assert_eq!(
+        (
+            counts.backed_up,
+            counts.on_server,
+            counts.waiting,
+            counts.failed
+        ),
+        (2, 1, 2, 1)
+    );
+    let totals = waiting_totals(store.conn()).unwrap();
+    assert_eq!(
+        (totals.count, totals.bytes),
+        (2, 300),
+        "two photos, the bytes of the three files still to send"
+    );
+}
+
+#[test]
+fn the_counts_read_the_photos_in_key_order_without_a_sort() {
+    let store = Store::open_in_memory().unwrap();
+    for sql in [COUNTS_SQL, WAITING_TOTALS_SQL] {
+        let mut stmt = store
+            .conn()
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let plan: Vec<String> = stmt
+            .query_map([], |row| row.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let joined = plan.join(" | ");
+        assert!(!joined.contains("TEMP B-TREE"), "no sort: {joined}");
+    }
 }
 
 fn set_state(store: &Store, local_ref: &str, state: &str) {
