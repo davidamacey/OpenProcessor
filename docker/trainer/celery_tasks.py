@@ -44,6 +44,7 @@ from src.db.repos import gpu_devices, gpu_reservations as reservations, training
 from src.domain.gpu_order import parse_order, position_of
 from src.domain.storage_keys import STORE_ROOT, parse_key, store_kind_key
 from src.domain.training_keys import RUN_ARTIFACT_WHITELIST, RUN_LOG_NAME, run_object_key
+from src.tasks.runtime import sequencer_pass
 from src.tasks.runtime.gpu_app import make_app, visible_devices
 from src.tasks.runtime.gpu_claim import wait_for_arbiter
 from src.tasks.runtime.register import register_job
@@ -178,6 +179,7 @@ async def _reserve_cards(ctx: JobContext, spec: JobSpec) -> list[str]:
 async def _release_cards(ctx: JobContext) -> None:
     async with ctx.session() as session:
         await session.run_sync(lambda sync: reservations.release(sync, ctx.job_id))
+    await sequencer_pass.ask_for_pass()
 
 
 def _export_key(artifact_prefix: str, name: Path) -> str:

@@ -50,6 +50,27 @@ describe('searchImageCrops', () => {
     expect(fd.has('box')).toBe(false);
   });
 
+  it('asks again when the photo engine is not ready yet: a picture search stores nothing', async () => {
+    const page = { total: 0, page: 1, page_size: 30, items: [] };
+    const busy = { detail: { error: 'image_encoder_unavailable', message: 'busy' } };
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(busy), {
+          status: 503,
+          headers: { 'Retry-After': '0' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify(page), {
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    expect((await searchImageCrops({ imageId: 'img-1' })).items).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('maps the matched box of a box-target page', async () => {
     stubFetch({
       total: 2,

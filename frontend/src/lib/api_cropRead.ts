@@ -190,6 +190,7 @@ export async function searchImageCrops(
     `${scoped()}/search/image${qs({ page, page_size: pageSize, ...filter })}`,
     { method: 'POST', body },
     signal,
+    { readOnly: true },
   );
   return mapSearchPage(raw, page, pageSize);
 }

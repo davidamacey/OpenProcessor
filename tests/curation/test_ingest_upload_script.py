@@ -7,7 +7,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import httpx
 
@@ -18,6 +18,10 @@ from scripts.curation.ingest_upload import (
     parse_path_map,
 )
 from src.services.curation.bulk_ingest.walk import iter_image_paths
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 API_BASE = 'http://x/curation'
@@ -167,3 +171,81 @@ def test_the_upload_client_takes_every_extension_the_folder_ingest_takes() -> No
 
     assert set(ingest_upload.DEFAULT_EXTENSIONS) == set(DEFAULT_EXTENSIONS)
     assert {'.heic', '.heif'} <= set(ingest_upload.DEFAULT_EXTENSIONS)
+
+
+def _loading_server(refusals: int, sent: list[int]) -> Any:
+    """The API while its models load: the first ``refusals`` uploads are answered 503 with ``Retry-After``."""
+    inner = FakeUploadServer()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not request.url.path.endswith('/ingest/path_lookup'):
+            sent.append(1)
+            if len(sent) <= refusals:
+                return httpx.Response(
+                    503, headers={'Retry-After': '5'}, json={'code': 'engine_unavailable'}
+                )
+        return inner(request)
+
+    return handler
+
+
+def test_the_driver_waits_out_loading_models_and_drops_no_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[int] = []
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr('scripts.curation.ingest_upload.asyncio.sleep', sleep)
+    counts = _run(_loading_server(6, sent), _tree(tmp_path / 'c', 1))
+
+    assert (counts.successful, counts.failed) == (1, 0)
+    assert slept == [5, 10, 20, 40, 60, 60]
+
+
+def test_the_driver_gives_up_when_the_models_never_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+
+    monkeypatch.setattr('scripts.curation.ingest_upload.asyncio.sleep', sleep)
+    counts = _run(_loading_server(10_000, []), _tree(tmp_path / 'c', 1), busy_wait_s=100.0)
+
+    assert counts.failed == 1
+    assert sum(slept) <= 100.0
+
+
+def test_a_photo_the_engine_could_not_take_is_sent_again_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[list[str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith('/ingest/path_lookup'):
+            return httpx.Response(200, json={'known_paths': {}})
+        found = IDENTIFIERS.search(request.content)
+        assert found is not None
+        idents = json.loads(found.group(1))
+        sent.append(idents)
+        rows = [{'status': 'success', 'source_identifier': i, 'image_path': i} for i in idents]
+        if len(sent) == 1:
+            rows[0] |= {'status': 'failed', 'error_kind': 'engine_unavailable'}
+        failed = sum(r['status'] == 'failed' for r in rows)
+        summary = {'successful': len(rows) - failed, 'failed': failed}
+        return httpx.Response(200, json={'summary': summary, 'results': rows})
+
+    async def sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr('scripts.curation.ingest_upload.asyncio.sleep', sleep)
+    failed_log = tmp_path / 'failed.jsonl'
+    counts = _run(cast('Any', handler), _tree(tmp_path / 'c', 2), failed_log=failed_log)
+
+    assert sent[1] == sent[0][:1]
+    assert (counts.successful, counts.failed) == (2, 0)
+    assert not failed_log.exists() or not failed_log.read_text()

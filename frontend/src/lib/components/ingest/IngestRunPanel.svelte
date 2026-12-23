@@ -100,7 +100,9 @@
     onStateChange?.(run.state);
   });
 
-  const isRunning = $derived(run.state === 'uploading' || run.state === 'prefiltering');
+  const isRunning = $derived(
+    run.state === 'uploading' || run.state === 'prefiltering' || run.state === 'waiting',
+  );
   const isPaused = $derived(run.state === 'paused');
 
   /** Land on a tab that has rows: a duplicate-only re-upload would otherwise open on an
@@ -265,6 +267,11 @@
   {#if run.pauseReason}
     <p class="text-meta text-warn-text">Paused — {run.pauseReason}</p>
   {/if}
+  {#if run.waitReason}
+    <p class="text-meta text-fg-2" role="status" data-testid="ingest-run-waiting">
+      {run.waitReason}
+    </p>
+  {/if}
   {#if run.errorReason}
     <p class="text-meta text-danger-text" role="alert" data-testid="ingest-run-error">
       {run.errorReason}
@@ -301,7 +308,7 @@
     </div>
     {#if run.totals.queued_bytes > 0}
       <p class="text-meta text-fg-2" data-testid="ingest-progress-text">
-        {formatBytes(run.totals.uploaded_bytes)} of {formatBytes(run.totals.queued_bytes)} sent{#if isRunning && allSent}.
+        {formatBytes(run.totals.uploaded_bytes)} of {formatBytes(run.totals.queued_bytes)} sent{#if run.state === 'uploading' && allSent}.
           Waiting for the server to read it.{/if}
       </p>
     {/if}

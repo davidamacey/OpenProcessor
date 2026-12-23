@@ -189,10 +189,29 @@ def test_a_multipart_id_the_store_does_not_know_is_not_found(
         http_status_code=404,
         expected_params=_upload(),
     )
+    _expect_gone(store, 0)
     _expect_delete(store)
     assert _answer(_finish(_multipart_file(0, (1, 'e1')))) == [(0, 'not_found')]
     store.assert_no_pending_responses()
     assert ingested == []
+
+
+def test_a_finish_sent_again_after_a_503_ingests_the_file_the_first_one_completed(
+    store: Stubber, ingested: list[list[ObjectRef]]
+) -> None:
+    """The first finish completed the multipart upload, then the engine's models were still loading (503):
+    the store no longer lists the upload, but the photo is there and must not be dropped."""
+    store.add_client_error(
+        'list_parts',
+        service_error_code='NoSuchUpload',
+        http_status_code=404,
+        expected_params=_upload(),
+    )
+    _expect_head(store, 0, 20 * MIB)
+    _expect_delete(store, 0)
+    assert _answer(_finish(_multipart_file(0, (1, 'e1')))) == []
+    store.assert_no_pending_responses()
+    assert [r.key for r in ingested[0]] == [_key(0)]
 
 
 def test_a_part_above_the_signed_size_aborts_the_upload(

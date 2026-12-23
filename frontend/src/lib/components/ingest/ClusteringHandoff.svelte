@@ -29,6 +29,7 @@
   const gate = $derived.by(() => {
     if (
       runState === 'uploading' ||
+      runState === 'waiting' ||
       runState === 'paused' ||
       runState === 'prefiltering'
     ) {

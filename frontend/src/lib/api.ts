@@ -301,6 +301,8 @@ export interface ApiFetchOptions {
   /** A GLOBAL route (`/projects*`, global `/health`): never dropped as
    *  stale when the active project changes mid-request. */
   global?: boolean;
+  /** A write by method only (a picture sent as a query): nothing is stored, so it is retried as a GET is. */
+  readOnly?: boolean;
   /** Report how much of the body has been sent (the request then goes by XMLHttpRequest). */
   onUploadProgress?: UploadProgress;
 }
@@ -384,8 +386,8 @@ export async function apiFetch<T>(
   // already have been executed server-side (a 504 or a lost response), so it
   // is sent exactly once.
   const method = (init.method ?? 'GET').toUpperCase();
-  const maxAttempts =
-    method === 'GET' || method === 'HEAD' ? RETRY_DELAYS_MS.length + 1 : 1;
+  const isRead = method === 'GET' || method === 'HEAD' || opts.readOnly === true;
+  const maxAttempts = isRead ? RETRY_DELAYS_MS.length + 1 : 1;
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const result = await attemptFetch<T>(
       url,

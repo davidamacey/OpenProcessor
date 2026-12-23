@@ -29,6 +29,7 @@ from src.db.session import project_tx
 from src.domain import frame_engine_outputs as engine_out
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import Target, require_encoder
+from src.schemas.curation.config_common import error_body
 from src.schemas.curation.search_target import SearchTarget
 from src.services import engine_inference
 from src.services.curation.image_serving import find_photo
@@ -52,6 +53,9 @@ if TYPE_CHECKING:
     from src.services.core_encoder import CoreEncoder
 
 logger = get_logger(__name__)
+
+ENCODER_RETRY_AFTER_S = 5
+"""Sent when the engine cannot take the picture now; the web client asks again after it."""
 
 Box = tuple[float, float, float, float]
 Photo = bytes | PhotoFile
@@ -138,8 +142,13 @@ async def _query_vector(photo: Photo, box: Box | None, encoder: CoreEncoder | No
         engine.require('embed_crops')
     except EngineUnavailableError as exc:
         logger.warning('search_image_engine_unavailable', error=str(exc))
-        raise rejection(
-            503, 'image_encoder_unavailable', 'the image engine is busy or down'
+        raise RequestRejectedError(
+            503,
+            error_body(
+                'image_encoder_unavailable',
+                'The photo engine is busy or still getting ready. Try again in a moment.',
+            ),
+            headers={'Retry-After': str(ENCODER_RETRY_AFTER_S)},
         ) from exc
     except engine_inference.ImageRejectedError as exc:
         if exc.too_large:

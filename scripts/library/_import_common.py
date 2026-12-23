@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from dataclasses import asdict, dataclass, field
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol
@@ -24,6 +25,7 @@ import httpx
 
 from scripts.bench._eval_api import Api, HttpApi
 from scripts.lib import api_auth
+from src.services.curation.ingest_models import TRANSIENT_ERROR_KINDS
 from src.utils.http_download import sha256_file
 
 
@@ -41,11 +43,21 @@ def http_api_factory(
 
     def make(base: str, project: str, timeout: float) -> HttpApi:
         headers = api_auth.headers_for(base, args)
-        return HttpApi(base, project, timeout, transport=transport, headers=headers)
+        return HttpApi(
+            base,
+            project,
+            timeout,
+            transport=transport,
+            headers=headers,
+            busy_wait_s=BUSY_WAIT_S,
+        )
 
     return make
 
 
+BUSY_WAIT_S = 3600.0
+"""How long one call waits, in all, for a server that answers 503 with ``Retry-After`` (its models are loading, or a
+job holds the GPU) before the import stops: the bound ``./openprocessor start`` waits by."""
 BATCH_MAX = 500
 """The most items one batch route call takes (``MAX_IMPORT_ITEMS`` of the wire)."""
 EXIT_FAILED = 1
@@ -54,6 +66,9 @@ EXIT_PRECONDITION = 3
 """The exit codes of every import script: something failed (the report says what), a bad option, a missing
 precondition."""
 REFUSALS_SHOWN = 20
+MAX_RESENDS = 4
+RESEND_PAUSE_S = 5.0
+"""How often, and after what first pause (doubled each time), a photo the server could not take now is sent again."""
 
 
 @dataclass
@@ -160,7 +175,9 @@ def _why(exc: httpx.HTTPStatusError | httpx.TransportError) -> str:
     return type(exc).__name__
 
 
-def _upload(api: ImportApi, batch: list[tuple[str, Path]], source: str) -> dict[str, Outcome]:
+def _upload(
+    api: ImportApi, batch: list[tuple[str, Path]], source: str, resends: int = 0
+) -> dict[str, Outcome]:
     out: dict[str, Outcome] = {}
     sent: list[str] = []
     files: list[tuple[str, tuple[str, bytes]]] = []
@@ -181,6 +198,15 @@ def _upload(api: ImportApi, batch: list[tuple[str, Path]], source: str) -> dict[
     except (httpx.HTTPStatusError, httpx.TransportError) as exc:
         return {**out, **dict.fromkeys(sent, (None, _why(exc)))}
     by_identifier = {r.get('source_identifier'): r for r in body.get('results', [])}
+    held = [
+        i for i in sent if (by_identifier.get(i) or {}).get('error_kind') in TRANSIENT_ERROR_KINDS
+    ]
+    # The engine or the database was busy: nothing is wrong with these files.
+    if held and resends < MAX_RESENDS:
+        time.sleep(RESEND_PAUSE_S * 2**resends)
+        again = [entry for entry in batch if entry[0] in held]
+        out |= _upload(api, again, source, resends + 1)
+        sent = [i for i in sent if i not in held]
     for ident in sent:
         found = by_identifier.get(ident)
         if found is None:

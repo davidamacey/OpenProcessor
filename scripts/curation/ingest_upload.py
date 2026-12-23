@@ -96,7 +96,9 @@ from scripts.lib.skip_stages import add_skip_argument, skipped_stages
 from src.domain.processing_choice import STAGES
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
+from src.services.curation.ingest_models import TRANSIENT_ERROR_KINDS
 from src.services.projects.script_binding import add_project_argument, bind_script_project
+from src.utils.http_download import parse_retry_after
 
 
 if TYPE_CHECKING:
@@ -107,6 +109,44 @@ logger = logging.getLogger('ingest_upload')
 
 PATH_LOOKUP_CHUNK = 2000
 MAX_BATCH = 128  # the server's upload_max_images_per_request default
+
+
+BUSY_PAUSE_MAX_S = 60.0
+
+
+def busy_pause(resp: httpx.Response, waits: int) -> float | None:
+    """The seconds to wait before sending again after a 503 that names a ``Retry-After``, doubled for each of the
+    ``waits`` before it (every try sends the photos again); ``None`` for any other answer."""
+    if resp.status_code != 503:
+        return None
+    asked = parse_retry_after(resp.headers.get('Retry-After'), http_date=False)
+    return None if asked is None else min(asked * 2**waits, BUSY_PAUSE_MAX_S)
+
+
+TRANSIENT_RESENDS = 6
+TRANSIENT_PAUSE_S = 5.0
+
+
+def _held_up(result: dict[str, Any] | None) -> set[str]:
+    """The identifiers of the photos that failed for a reason that passes by itself."""
+    rows = (result or {}).get('results') or []
+    return {
+        r['source_identifier']
+        for r in rows
+        if r.get('status') == 'failed'
+        and r.get('error_kind') in TRANSIENT_ERROR_KINDS
+        and r.get('source_identifier')
+    }
+
+
+def _merged(result: dict[str, Any], more: dict[str, Any], held: set[str]) -> dict[str, Any]:
+    """One answer of a batch and of the second send of its ``held`` photos: their later results count."""
+    kept = [r for r in result.get('results') or [] if r.get('source_identifier') not in held]
+    dropped = len(result.get('results') or []) - len(kept)
+    before, after = result.get('summary') or {}, more.get('summary') or {}
+    summary = {k: int(before.get(k, 0)) + int(after.get(k, 0)) for k in {**before, **after}}
+    summary['failed'] = summary.get('failed', 0) - dropped
+    return {**result, 'summary': summary, 'results': kept + (more.get('results') or [])}
 
 
 @dataclass
@@ -121,6 +161,7 @@ class UploadConfig:
     path_map: tuple[str, str] | None = None
     retries: int = 3
     retry_backoff_s: float = 2.0
+    busy_wait_s: float = 3600.0
     request_timeout_s: float = 300.0
     progress_file: Path | None = None
     failed_log: Path | None = None
@@ -360,13 +401,27 @@ class UploadRunner:
         """Send ``request`` with bounded retries: a 5xx or a transport error is retried with a growing
         pause, a 4xx is not (the same payload would fail again). ``None`` when it was refused or the
         retries ran out. ``secret_url`` is set for a request to the store: its URL is a credential,
-        so only the status and the error type are logged."""
-        for attempt in range(1, self.cfg.retries + 1):
+        so only the status and the error type are logged.
+
+        A 503 with ``Retry-After`` from the API is not a failure: its models are loading or a job holds the GPU, and
+        nothing was stored. The request waits as asked (longer each time) and is sent again, using no retry, until
+        ``busy_wait_s`` of waiting is spent."""
+        attempt = 1
+        busy = 0
+        waited = 0.0
+        while attempt <= self.cfg.retries:
             try:
                 resp = await request()
                 if resp.status_code < 500:
                     resp.raise_for_status()
                     return resp
+                pause = None if secret_url else busy_pause(resp, busy)
+                if pause is not None and waited + pause <= self.cfg.busy_wait_s:
+                    logger.info('%s: the server is not ready, trying again in %.0f s', what, pause)
+                    await asyncio.sleep(pause)
+                    waited += pause
+                    busy += 1
+                    continue
                 logger.warning('%s HTTP %d (attempt %d)', what, resp.status_code, attempt)
             except httpx.HTTPStatusError as exc:
                 status = exc.response.status_code
@@ -381,7 +436,28 @@ class UploadRunner:
                 )
             if attempt < self.cfg.retries:
                 await asyncio.sleep(self.cfg.retry_backoff_s * attempt)
+            attempt += 1
         return None
+
+    async def _post_settled(self, batch: list[tuple[str, bytes]]) -> dict[str, Any] | None:
+        """:meth:`_post_batch`, with the photos the server could not take now (its engine or database was busy:
+        nothing wrong with the file) sent again after a pause, at most ``TRANSIENT_RESENDS`` times."""
+        result = await self._post_batch(batch)
+        for waits in range(TRANSIENT_RESENDS):
+            held = _held_up(result)
+            again = [entry for entry in batch if entry[0] in held]
+            if result is None or not again:
+                break
+            pause = min(TRANSIENT_PAUSE_S * 2**waits, BUSY_PAUSE_MAX_S)
+            logger.info(
+                '%d photos were not taken yet, trying them again in %.0f s', len(again), pause
+            )
+            await asyncio.sleep(pause)
+            more = await self._post_batch(again)
+            if more is None:
+                break
+            result = _merged(result, more, held)
+        return result
 
     async def _post_batch(self, batch: list[tuple[str, bytes]]) -> dict[str, Any] | None:
         if self.cfg.direct:
@@ -508,7 +584,7 @@ class UploadRunner:
                 if batch is None:
                     return
                 try:
-                    result = await self._post_batch(batch)
+                    result = await self._post_settled(batch)
                 except Exception as exc:
                     # Anything unexpected (e.g. a non-JSON 2xx body) must not
                     # kill this task: the bounded queue would then fill and

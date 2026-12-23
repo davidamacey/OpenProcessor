@@ -189,9 +189,14 @@ def _complete_multipart(
     client: Any, bucket: str, key: str, file: DirectUploadFinishFile, max_bytes: int
 ) -> None:
     """Check the store's own part list against the request, then complete the upload. A rejection
-    that leaves the upload open aborts it (an open upload keeps its parts, and is billed)."""
+    that leaves the upload open aborts it (an open upload keeps its parts, and is billed).
+
+    An upload the store no longer lists is left to the caller's look at the object: an earlier finish that
+    was answered 503 (the models were loading) completed it, and the client sends the same finish again."""
     upload = {'Bucket': bucket, 'Key': key, 'UploadId': file.multipart_id}
     listed = _list_parts(client, upload)
+    if listed is None:
+        return
     try:
         _check_parts(listed, file, max_bytes)
     except _RejectError:
@@ -215,9 +220,9 @@ def _complete_multipart(
         _fail(exc)
 
 
-def _list_parts(client: Any, upload: dict[str, Any]) -> dict[int, dict[str, Any]]:
+def _list_parts(client: Any, upload: dict[str, Any]) -> dict[int, dict[str, Any]] | None:
     """The store's parts of this multipart upload by number (at most one more than a file may
-    have, so a runaway list is cut short)."""
+    have, so a runaway list is cut short); ``None`` when the store has no such upload open."""
     listed: dict[int, dict[str, Any]] = {}
     pages = client.get_paginator('list_parts').paginate(
         **upload, PaginationConfig={'MaxItems': MAX_PARTS_PER_FILE + 1}
@@ -228,7 +233,7 @@ def _list_parts(client: Any, upload: dict[str, Any]) -> dict[int, dict[str, Any]
                 listed[int(part['PartNumber'])] = part
     except ClientError as exc:
         if _code(exc) == 'NoSuchUpload' or isinstance(classify_client_error(exc), ObjectGoneError):
-            raise _RejectError('not_found') from None
+            return None
         _fail(exc)
     except BotoCoreError as exc:
         _fail(exc)
