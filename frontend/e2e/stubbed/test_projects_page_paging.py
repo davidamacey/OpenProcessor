@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlparse
 
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled, scroll_to_end
 from playwright.sync_api import expect
 
 
@@ -49,7 +50,8 @@ def test_projects_page_pages_searches_and_sorts(stub, page, app_url):
     if shots:
         page.screenshot(path=f'{shots}/projects_page_{width}.png', full_page=True)
 
-    page.get_by_test_id('projects-more').click()
+    # The foot reads the next page by itself as it nears the screen, and leaves with the last page.
+    scroll_to_end(page, 'projects-more')
     page.get_by_test_id('project-row-survey-59').wait_for(timeout=ACTION_TIMEOUT_MS)
     assert 'Showing 61 of 61' in pager.inner_text()
     assert page.get_by_test_id('projects-more').count() == 0
@@ -66,7 +68,8 @@ def test_projects_page_pages_searches_and_sorts(stub, page, app_url):
     )
     assert SEEN[-1]['sort'] == ['updated_at:desc']
 
-    page.get_by_test_id('projects-status-filter').select_option('archived')
+    with expect_handled(page, lambda r: 'status=archived' in r.url, timeout=ACTION_TIMEOUT_MS):
+        page.get_by_test_id('projects-status-filter').select_option('archived')
     expect(page.get_by_test_id('projects-status-filter')).to_have_value('archived')
     assert SEEN[-1]['status'] == ['archived']
     if shots:
