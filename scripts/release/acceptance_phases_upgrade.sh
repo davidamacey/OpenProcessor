@@ -9,7 +9,8 @@
 #   prepare_old_install (acceptance_phases_layout.sh) calls upgrade_seed_files: the files of the old install that have
 #       no API (the three legacy model folders, the source weights, the .env lines). No API key, no restart.
 #   ph_upgrade_seed   (before upgrade_layout) seeds the old install through its own API: a library with photos, an ingest
-#       profile with a raw detector, the searches to compare, a share link, a phone device, a paused job.
+#       profile with a raw detector, the searches to compare, a share link, a phone device, a paused project with a
+#       job that waits in a held queue.
 #   ph_upgrade_layout runs the upgrade (acceptance_phases_layout.sh).
 #   ph_upgrade_carry  (after it) runs one check per ledger row. A check that fails does not stop the others: the phase
 #       fails with the first sentence, and the evidence lists every check.
@@ -61,6 +62,8 @@ UP_MOVED_ENV=(OP_SMTP_HOST=smtp.acceptance.test OP_SMTP_FROM=photos@acceptance.t
 UP_SECRET_NAME=OP_VLM_API_KEY
 UP_SECRET_VALUE=acceptance-secret-value-never-printed
 UP_KEPT_ENV=OP_STOP_GRACE_JOBS=75
+# the queue held over the upgrade with a job in it
+UP_HELD_QUEUE=library
 
 # up_preload_default: the list the old release runs when its .env names none, as compose resolves it: the list the
 # installer computed (.install/managed.env), else the default of the old compose file. The snapshot restarts the
@@ -298,38 +301,59 @@ upgrade_seed_device() {
     ev "old install: phone ${device} reported and listed"
 }
 
+# upgrade_plates_waiting API: how many photos of the library still wait for plate reading (the `plates` stage of the
+# queues page, the same shape in 0.7.0 and now). Not the plate groups route: that one is a workspace's, and a library
+# gets 409 project_is_library from it.
+upgrade_plates_waiting() {
+    api GET "${1}/library/queues"
+    expect 200
+    jqb '.stages[] | select(.stage == "plates") | .n_missing'
+}
+
 upgrade_seed_plate_and_jobs() {
-    local lib_api="$1" src="" ext groups counts
+    local lib_api="$1" src="" ext waiting counts
     for ext in onnx pt; do
         [[ -f "$(weights_dir old)/identity_text_detector/identity_text_detector.${ext}" ]] \
             && src="$(weights_dir old)/identity_text_detector/identity_text_detector.${ext}"
     done
     st_set upgrade_plate_src "$src"
-    api GET "${lib_api}/identity_text/groups?limit=1"
-    groups="none"
-    [[ "$HTTP_CODE" == 200 ]] && groups="$(jqb '.total // 0')"
-    st_set upgrade_plate_groups "$groups"
+    waiting="$(upgrade_plates_waiting "$lib_api")"
+    [[ "$waiting" =~ ^[0-9]+$ ]] || fail "the old install does not say how many photos wait for plate reading (got '${waiting}'): $(snippet)"
+    st_set upgrade_plates_waiting "$waiting"
     counts="$(upgrade_job_counts "$lib_api")"
     st_set upgrade_job_counts "$counts"
-    ev "old install: plate source ${src:-<none: the plate check will be skipped>}; plate read groups ${groups}; jobs ${counts}"
+    ev "old install: plate source ${src:-<none: only the plate reading state is compared>}; photos waiting for plate reading ${waiting}; jobs ${counts}"
 }
 
+# A library's own long job, held the way 0.7.0 holds one: the library queue is paused, so the job stays queued. A
+# reprocess cannot stand here: it is a workspace route (409 project_is_library), a workspace refuses its `ocr` scope,
+# up to 20 photos run inside the request with no job, and a paused project does not hold a job of the queue. The hold is
+# for every library of the server, so it is the last thing seeded, and carry_paused_job always releases it.
 upgrade_seed_paused_job() {
-    local lib_api="$1" job status
+    local lib_api="$1" job status ids
+    ids="$(jq -Rc 'split(",")[:3]' <<< "$(upgrade_library_top "$lib_api")")"
     api POST "${lib_api}/pause"
     expect 200
-    api POST "${lib_api}/reprocess" -H 'Content-Type: application/json' -H "Idempotency-Key: ${SLUG}-upgrade-paused" \
-        --data '{"targets":{"limit":3},"scopes":["ocr"],"dry_run":false}'
-    expect 200 202
-    job="$(jqb '.job.job_id')"
-    [[ -n "$job" && "$job" != null ]] || fail "the old install started no reprocess job while the project was paused: $(snippet)"
-    api GET "${lib_api}/reprocess/jobs/${job}"
+    [[ "$(jqb '.paused')" == true ]] || fail "the old install did not pause the project: $(snippet)"
+    api POST "${lib_api}/library/queues/${UP_HELD_QUEUE}/pause"
+    expect 200
+    [[ "$(upgrade_queue_paused)" == true ]] || fail "the old install did not hold the queue ${UP_HELD_QUEUE}: $(snippet)"
+    api POST "${lib_api}/library/exports/zip" -H 'Content-Type: application/json' -H "Idempotency-Key: ${SLUG}-upgrade-held" \
+        --data "$(jq -nc --argjson ids "$ids" '{parts:[{image_ids:$ids}], location:"keep", sidecars:false}')"
+    expect 202
+    job="$(jqb '.id')"
+    [[ -n "$job" && "$job" != null ]] || fail "the old install started no zip job: $(snippet)"
+    api GET "${lib_api}/jobs/${job}"
     expect 200
     status="$(jqb '.status')"
-    case "$status" in completed | completed_with_errors | failed | cancelled) fail "the reprocess job ${job} is ${status} before the upgrade: nothing was left paused" ;; esac
+    [[ "$status" == queued ]] || fail "the zip job ${job} is ${status} while its queue is held: no job waits for the upgrade"
     st_set upgrade_paused_job "$job"
-    ev "old install: project paused, reprocess job ${job} is ${status}"
+    st_set upgrade_paused_photos "$(jq 'length' <<< "$ids")"
+    ev "old install: project paused, queue ${UP_HELD_QUEUE} held, zip job ${job} is ${status}"
 }
+
+# upgrade_queue_paused: whether the last answer (a queues page) says the held queue is paused.
+upgrade_queue_paused() { jqa --arg q "$UP_HELD_QUEUE" '.queues[] | select(.queue == $q) | .paused'; }
 
 # upgrade_seed_legacy_models LIB: the registry and the run output of the promoted legacy model, and the checks that
 # prepare did its part.
@@ -493,9 +517,12 @@ carry_settings() {
 
 carry_plate() {
     local lib_api="$1" src before after weights ext
+    before="$(st_get upgrade_plates_waiting)"
+    after="$(upgrade_plates_waiting "$lib_api")"
+    [[ "$after" == "$before" ]] || fail "${before} photos waited for plate reading before the upgrade and ${after:-an unknown number} after: the plate reads were redone or lost"
     src="$(st_get upgrade_plate_src)"
     if [[ -z "$src" ]]; then
-        ev "plate: the old install held no plate detector source (no <weights>/identity_text_detector/identity_text_detector.{onnx,pt}); nothing to carry"
+        ev "plate: ${after} photos wait for plate reading, as before; the old install held no plate detector source (no <weights>/identity_text_detector/identity_text_detector.{onnx,pt}); nothing to carry"
         return 0
     fi
     weights="$(weights_dir)"
@@ -507,14 +534,7 @@ carry_plate() {
         || fail "the old copy ${weights}/identity_text_detector/identity_text_detector.${ext} is gone: the upgrade must copy, not move, the detector"
     [[ -n "$(env_value OP_MODEL_CACHE_DIR)" || ! -e "${INSTALL_DIR}/pytorch_models" ]] \
         || fail "${INSTALL_DIR}/pytorch_models is still there: the upgrade must move it to ${weights}"
-    before="$(st_get upgrade_plate_groups)"
-    if [[ "$before" != none ]]; then
-        api GET "${lib_api}/plate_text/groups?limit=1"
-        expect 200
-        after="$(jqb '.total // 0')"
-        [[ "$after" == "$before" ]] || fail "plate read groups were ${before} before the upgrade and are ${after} after: the plate reads were redone or lost"
-    fi
-    ev "plate: models status shows plate_detector, the detector is copied and the old copy stays, plate read groups unchanged (${before})"
+    ev "plate: models status shows plate_detector, the detector is copied and the old copy stays, photos waiting for plate reading unchanged (${before})"
 }
 
 carry_search() {
@@ -618,21 +638,37 @@ carry_legacy_models() {
 }
 
 carry_paused_job() {
-    local lib_api="$1" job status
+    local lib_api="$1" job status paused held
     job="$(st_get upgrade_paused_job)"
-    api GET "${lib_api}/reprocess/jobs/${job}"
-    [[ "$HTTP_CODE" == 200 ]] || fail "the reprocess job ${job} paused before the upgrade answers HTTP ${HTTP_CODE} after it"
+    api GET "${lib_api}/pause"
+    paused="$(jqb '.paused')"
+    api GET "${lib_api}/library/queues"
+    held="$(upgrade_queue_paused)"
+    api GET "${lib_api}/jobs/${job}"
+    status="$(jqb '.status')"
+    [[ "$HTTP_CODE" == 200 ]] || status="HTTP ${HTTP_CODE}"
+    # release both before any verdict: the hold is for every library, and later phases need the queue
+    api POST "${lib_api}/library/queues/${UP_HELD_QUEUE}/resume"
+    expect 200
+    [[ "$(upgrade_queue_paused)" == false ]] || fail "the queue ${UP_HELD_QUEUE} is still held after its resume: $(snippet)"
     api POST "${lib_api}/resume"
     expect 200
+    [[ "$paused" == true ]] || fail "the project paused in 0.7.0 is not paused after the upgrade (paused is '${paused}')"
+    [[ "$held" == true ]] || fail "the queue ${UP_HELD_QUEUE} held in 0.7.0 is not held after the upgrade (paused is '${held}')"
+    [[ "$status" == queued ]] || fail "the job ${job} that waited in a held queue is not queued after the upgrade: ${status}"
     _job_done() {
-        api GET "${lib_api}/reprocess/jobs/${job}"
+        api GET "${lib_api}/jobs/${job}"
         [[ "$HTTP_CODE" == 200 ]] || return 1
         status="$(jqb '.status')"
-        case "$status" in failed | cancelled) fail "the reprocess job ${job} ended ${status} after the upgrade: $(jqb '.error // ""')" ;; esac
-        [[ "$status" == completed || "$status" == completed_with_errors ]]
+        case "$status" in failed | cancelled) fail "the job ${job} ended ${status} after the upgrade: $(jqb '.error_message // ""')" ;; esac
+        [[ "$status" == completed ]]
     }
-    poll "$PHASE_TIMEOUT" _job_done || fail "the reprocess job ${job} paused before the upgrade did not finish within ${PHASE_TIMEOUT}s after the project was resumed (last status ${status:-unknown})"
-    ev "paused job: ${job} resumed after the upgrade and finished (${status})"
+    poll "$PHASE_TIMEOUT" _job_done || fail "the job ${job} held before the upgrade did not finish within ${PHASE_TIMEOUT}s after its queue was resumed (last status ${status:-unknown})"
+    api GET "${lib_api}/library/exports/${job}"
+    expect 200
+    [[ "$(jqb '.n_photos')" == "$(st_get upgrade_paused_photos)" && "$(jqb '.file_url // ""')" != "" ]] \
+        || fail "the zip of the job ${job} is not ready with its $(st_get upgrade_paused_photos) photos: $(snippet)"
+    ev "paused job: the pause and the hold were carried; ${job} finished after the resume and its zip of $(st_get upgrade_paused_photos) photos can be downloaded"
 }
 
 ph_upgrade_carry() {
@@ -648,7 +684,7 @@ ph_upgrade_carry() {
     run_check "plates: plate_detector is installed and no plate was read again" carry_plate "$lib_api"
     run_check "share: a link made in 0.7.0 still opens" carry_share "$lib_api"
     run_check "phone: the device is still listed and a 0.7.0 report is accepted" carry_phone "$lib_api"
-    run_check "paused job: it resumes after the upgrade" carry_paused_job "$lib_api"
+    run_check "paused job: the pause and the hold are kept, the job finishes after the resume" carry_paused_job "$lib_api"
     run_check "ingest profile: a raw detector lists as valid, ingests, history has the note" carry_ingest_profile "$lib_api"
     run_check "legacy models: converted in place, summary, repair, second repair" carry_legacy_models
 }

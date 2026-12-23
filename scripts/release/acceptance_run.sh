@@ -180,7 +180,7 @@ Options:
                          home install of the same images, when another run does the supervision checks
   --upgrade-from vX.Y.Z  the stack under test is an install of that older release: the upgrade_seed phase fills
                          it (a library of public photos, an ingest profile with a raw detector, a share link, a
-                         phone, a paused job, searches to compare; the legacy models and .env lines come from
+                         phone, a held job, searches to compare; the legacy models and .env lines come from
                          --prepare-only), upgrade_layout ingests, runs the upgrade with --installer-args and
                          checks the layout the footprint maps to, no leftover container, one api-py address, one
                          beat and the photos kept, and upgrade_carry checks one ledger row each (docs/releases/

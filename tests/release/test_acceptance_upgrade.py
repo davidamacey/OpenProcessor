@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.core import csrf
+from src.routers.curation._library_routes import library_may_use
 from src.services.settings_import import importer
 from src.services.settings_import.registry import ServerField, handlers as registered
 from tests.release.test_acceptance_layout_phases import (
@@ -96,7 +97,7 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     """The old-then-new API of one library. `upgraded` is read from the install's files, so a route answers the way the
     stack would on either side of the upgrade; `flaws` names what the upgraded API loses."""
     routes = _lib_routes(LIB)
-    life: dict[str, Any] = {'total': 0, 'paused': False, 'resumed': False}
+    life: dict[str, Any] = {'total': 0, 'paused': False, 'held': False, 'zip': None}
     projects: set[str] = set()
     up = f'{SLUG}-up'
     # where the old library's photos sit on the timeline: a month, the undated bucket, or nowhere
@@ -169,16 +170,53 @@ def _routes(inst: Path, **flaws: Any) -> dict:
         note = NOTE if upgraded() and not flaws.get('note') else ''
         return 200, {'revisions': [{'revision': 1, 'description': f'first save {note}'}]}
 
-    def reprocess_job(_payload: str):
-        done = life['resumed']
-        return 200, {'status': 'completed' if done else 'paused'}
+    def pause(_payload: str):
+        life['paused'] = True
+        return 200, {'paused': True}
+
+    def paused(_payload: str):
+        return 200, {'paused': life['paused'] and not (upgraded() and flaws.get('pause'))}
 
     def resume(_payload: str):
-        life['resumed'] = True
+        life['paused'] = False
         return 200, {'paused': False}
 
-    def groups(_payload: str):
-        return 200, {'total': 7 if flaws.get('plates') and upgraded() else 0}
+    def queues(_payload: str = ''):
+        held = life['held'] and not (upgraded() and flaws.get('hold'))
+        waiting = life['total'] if flaws.get('plates') and upgraded() else 2
+        return 200, {
+            'queues': [
+                {'queue': 'media_remux', 'paused': False},
+                {'queue': 'library', 'paused': held},
+            ],
+            'stages': [
+                {'stage': 'places', 'n_missing': 9},
+                {'stage': 'plates', 'n_missing': waiting},
+            ],
+        }
+
+    def hold(value: bool):
+        def change(_payload: str):
+            life['held'] = value
+            return queues()
+
+        return change
+
+    def zip_start(payload: str):
+        life['zip'] = json.loads(payload)
+        return 202, {'id': 'jz', 'kind': 'library_zip'}
+
+    def zip_job(_payload: str):
+        # a paused project does not hold a job of the queue: only the queue's own hold does (0.7.0 and now)
+        if life['zip'] is None or (upgraded() and flaws.get('job')):
+            return 404, {'detail': 'nf'}
+        if life['held']:
+            return 200, {'status': 'queued'}
+        return 200, {'status': flaws.get('job_ends', 'completed'), 'error_message': 'why'}
+
+    def zip_export(_payload: str):
+        ids = life['zip']['parts'][0]['image_ids']
+        return 200, {'n_photos': len(ids), 'file_url': None if flaws.get('zip') else '/f'}
 
     def jobs(_payload: str):
         plate = 'library_plates' if upgraded() else 'library_identity_text'
@@ -309,14 +347,28 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     )
     routes[('PUT', f'{L}/library/phone/devices/{DEVICE}')] = (200, device_report)
     routes[('GET', f'{L}/library/phone/devices')] = (200, devices)
-    routes[('GET', f'{L}/identity_text/groups')] = (200, groups)
-    routes[('GET', f'{L}/plate_text/groups')] = (200, groups)
     routes[('GET', f'{L}/jobs')] = (200, jobs)
-    routes[('POST', f'{L}/pause')] = (200, {'paused': True})
-    routes[('POST', f'{L}/reprocess')] = (202, {'job': {'job_id': 'jr'}})
-    routes[('GET', f'{L}/reprocess/jobs/jr')] = (200, reprocess_job)
+    routes[('POST', f'{L}/pause')] = (200, pause)
+    routes[('GET', f'{L}/pause')] = (200, paused)
     routes[('POST', f'{L}/resume')] = (200, resume)
+    routes[('GET', f'{L}/library/queues')] = (200, queues)
+    routes[('POST', f'{L}/library/queues/library/pause')] = (200, hold(True))
+    routes[('POST', f'{L}/library/queues/library/resume')] = (200, hold(False))
+    routes[('POST', f'{L}/library/exports/zip')] = (202, zip_start)
+    routes[('GET', f'{L}/jobs/jz')] = (200, zip_job)
+    routes[('GET', f'{L}/library/exports/jz')] = (200, zip_export)
     routes[('GET', '/models/')] = (200, models)
+    # the seeded project is a library: a workspace route refuses it, by the product's own table
+    refused = (409, {'detail': {'error': 'project_is_library'}})
+    for method, path in (
+        ('GET', '/identity_text/groups'),
+        ('GET', '/plate_text/groups'),
+        ('POST', '/reprocess'),
+    ):
+        routes[(method, f'{L}{path}')] = refused
+    for method, path in list(routes):
+        if path.startswith(f'{L}/') and not library_may_use(path.removeprefix(L)):
+            routes[(method, path)] = refused
     return routes
 
 
@@ -654,11 +706,16 @@ def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project
         ('POST', f'{L}/ingest_profiles'),
         ('POST', f'{L}/library/shares/links'),
         ('PUT', f'{L}/library/phone/devices/{DEVICE}'),
-        ('POST', f'{L}/reprocess'),
+        ('POST', f'{L}/library/exports/zip'),
     ]
     for call in seed_calls:
         assert call in seq, call
-    assert seq.index(('POST', f'{L}/reprocess')) < seq.index(('GET', f'{L}/plate_text/groups'))
+    # the queue is held before the job starts, and the hold ends in the checks after the upgrade
+    held, zipped, released = (
+        seq.index(('POST', f'{L}/library/{x}'))
+        for x in ('queues/library/pause', 'exports/zip', 'queues/library/resume')
+    )
+    assert held < zipped < seq.index(('GET', '/curation/admin/settings')) < released
     for c in world['log'].read_text().splitlines():
         assert c.startswith((f'compose -p {NAME} ', 'ps ', 'inspect ')), c
 
@@ -685,6 +742,11 @@ def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0
         ({'search': True}, 'text search top five'),
         ({'ingest': True}, 'photos were ingested again'),
         ({'plates': True}, 'plate reads were redone'),
+        ({'pause': True}, 'the project paused in 0.7.0 is not paused'),
+        ({'hold': True}, 'the queue library held in 0.7.0 is not held'),
+        ({'job': True}, 'is not queued after the upgrade: HTTP 404'),
+        ({'job_ends': 'failed'}, 'ended failed after the upgrade: why'),
+        ({'zip': True}, 'is not ready with its 3 photos'),
         ({'share': True}, 'share link'),
         ({'share_password': True}, 'does not take its 0.7.0 password'),
         ({'device': True}, 'is not listed after the upgrade'),
@@ -733,10 +795,16 @@ def test_the_phone_report_of_0_7_0_is_refused_by_a_server_that_wants_pass_fields
 
 
 def test_the_paused_job_must_finish_after_the_resume(fake, world) -> None:
-    routes = _routes(world['inst'])
-    routes[('GET', f'{L}/reprocess/jobs/jr')] = (200, lambda _p: (200, {'status': 'paused'}))
-    _proc, data = _whole(world, fake(routes))
+    _proc, data = _whole(world, fake(_routes(world['inst'], job_ends='running')))
     assert 'did not finish' in _carry_failure(data)
+
+
+@pytest.mark.parametrize('flaw', ['pause', 'hold', 'job'])
+def test_a_failed_check_still_releases_the_queue_hold(fake, world, flaw) -> None:
+    """The hold is for every library of the server: left on, it stops the library jobs of every later phase."""
+    f = fake(_routes(world['inst'], **{flaw: True}))
+    _whole(world, f)
+    assert ('POST', f'{L}/library/queues/library/resume') in [r[:2] for r in f.raw]
 
 
 def test_repair_converts_the_third_model_once_and_a_second_repair_changes_nothing(
