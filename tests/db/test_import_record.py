@@ -195,6 +195,7 @@ class _Imported:
             options=SimpleNamespace(label_trust='validated'),
             negative_for=['car'],
             operation_id=None,
+            operation_lock=asyncio.Lock(),
         )
 
     def state(self, n: int) -> tuple[Any, ...]:
@@ -481,6 +482,7 @@ def _newer_import(w: _Imported) -> Any:
         )
     ctx = SimpleNamespace(**vars(w.ctx))
     ctx.import_id, ctx.writer, ctx.operation_id = str(newer), f'import:{newer}', None
+    ctx.operation_lock = asyncio.Lock()
     return ctx
 
 
