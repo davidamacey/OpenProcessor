@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from _full_app import full_openapi
 from fastapi.routing import iter_route_contexts
 
 from src.main import app
@@ -129,5 +130,5 @@ def test_no_path_is_served_under_the_v1_prefix() -> None:
 
 
 def test_ocr_batch_has_no_max_workers_parameter() -> None:
-    parameters = app.openapi()['paths']['/ocr/batch']['post'].get('parameters', [])
+    parameters = full_openapi()['paths']['/ocr/batch']['post'].get('parameters', [])
     assert [p['name'] for p in parameters if p['name'] == 'max_workers'] == []

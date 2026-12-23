@@ -88,9 +88,9 @@ def test_the_cluster_result_is_404_before_the_first_run(
 
 
 def test_the_cluster_route_no_longer_declares_the_two_query_parameters() -> None:
-    from src.main import app
+    from _full_app import full_openapi
 
-    schema = app.openapi()['paths']['/persons/cluster']['post']
+    schema = full_openapi()['paths']['/persons/cluster']['post']
     # the only parameter left is the header of an idempotent write
     assert [(p['in'], p['name']) for p in schema.get('parameters', [])] == [
         ('header', 'Idempotency-Key')

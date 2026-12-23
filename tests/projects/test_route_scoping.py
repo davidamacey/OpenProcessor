@@ -284,9 +284,9 @@ def test_no_route_is_hidden_from_openapi() -> None:
 
 
 def test_openapi_documents_only_scoped_or_global_paths() -> None:
-    from src.main import app
+    from _full_app import full_openapi
 
-    paths = app.openapi()['paths']
+    paths = full_openapi()['paths']
     for path, ops in paths.items():
         if not path.startswith(f'{API}/'):
             continue

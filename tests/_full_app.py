@@ -21,9 +21,11 @@ with Overrides": ``dependency_overrides`` is a plain ``dict``, reset by emptying
 
 from __future__ import annotations
 
-import copy
+import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+import _run_shared
 
 from src.app import factory
 from src.config import get_settings
@@ -48,7 +50,6 @@ class _Built:
     routes: int
     middleware: int
     openapi: Any = field(default=None)
-    document: dict[str, Any] | None = field(default=None)
 
     @classmethod
     def build(cls) -> _Built:
@@ -114,16 +115,23 @@ def full_app() -> FastAPI:
 
 
 def full_openapi() -> dict[str, Any]:
-    """A copy of the OpenAPI document of the real app (the build of it costs seconds, once per worker).
+    """A copy of the OpenAPI document of the real app (the build of it costs half a minute of CPU, once per run).
 
-    The document depends on the routes alone, which ``_borrow`` holds fixed, so it is the document
-    a fresh ``create_app().openapi()`` gives; a copy, so a test that edits it edits nothing shared.
+    The document depends on the routes, the sign-in dependency and the served version, which the key names, so
+    it is the document a fresh ``create_app().openapi()`` gives (``tests/test_full_app_shared.py``); it is parsed for
+    each caller, so a test that edits it edits nothing shared.
     """
-    built = _borrow()
-    if built.document is None:
-        built.document = built.app.openapi()
-    built.app.openapi_schema = built.openapi
-    return copy.deepcopy(built.document)
+    sign_in = factory.authenticate
+    key = f'openapi {sign_in.__module__}.{sign_in.__qualname__} {get_settings().api_version}'
+
+    def build() -> str:
+        built = _borrow()
+        document = built.app.openapi()
+        built.app.openapi_schema = built.openapi
+        return json.dumps(document)
+
+    document: dict[str, Any] = json.loads(_run_shared.once(key, build))
+    return document
 
 
 def build_count() -> int:

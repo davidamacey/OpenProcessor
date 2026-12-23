@@ -645,9 +645,9 @@ class TestPreview:
         assert workspace.post(f'{URL}/preview', json=body).status_code == 422
 
     def test_it_is_declared_read_only(self) -> None:
-        from src.main import app
+        from _full_app import full_openapi
 
-        spec = app.openapi()
+        spec = full_openapi()
         op = spec['paths']['/curation/projects/{project}/processing/preview']['post']
         assert op.get('x-read-only') is not None or 'x-op-read-only' in op or op.get('x-readonly')
 

@@ -790,6 +790,16 @@ def _signed_in_as_owner(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.fixture(scope='session', autouse=True)
+def _results_shared_by_the_workers(tmp_path_factory: pytest.TempPathFactory) -> None:
+    """``_run_shared.once`` builds once for all xdist workers of this run: the parent of their base temp
+    directories is one folder, unique per run."""
+    import _run_shared
+
+    if 'PYTEST_XDIST_WORKER' in os.environ:
+        _run_shared.share_in(tmp_path_factory.getbasetemp().parent / 'run_shared')
+
+
+@pytest.fixture(scope='session', autouse=True)
 def _system_actor_for_wide_fixtures() -> Iterator[None]:
     """A module- or session-scoped fixture is set up before any function-scoped one, so it would begin its
     transactions with no actor; it acts as the system too, as a script that seeds a database does. Each test
