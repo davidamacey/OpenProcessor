@@ -43,6 +43,7 @@ async def _run(
         identity = VlmIdentity('env@None', 'test-vlm')
         model = 'fake-vlm'
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
             return [answers[c.img_id] for c in crops]

@@ -13,7 +13,7 @@ from typing import Any, cast
 
 import pytest
 
-from tests.release.test_acceptance_run import KEY, SCRIPT, SLUG, _happy_routes, by_name, run
+from tests.release.test_acceptance_run import SCRIPT, SLUG, _happy_routes, by_name, run
 
 
 NAME = 'op-acc-test'
@@ -454,73 +454,6 @@ def test_upgrade_layout_refuses_an_install_that_is_not_the_old_release(fake, sta
     ph = by_name(data)['upgrade_layout']
     assert ph['status'] == 'fail'
     assert 'v0.7.0' in ph['message']
-
-
-@pytest.mark.parametrize('with_key', [True, False], ids=['key-set', 'no-key'])
-def test_prepare_only_installs_the_old_release_from_its_published_installer(
-    fake, tmp_path, with_key
-) -> None:
-    bindir = tmp_path / 'bin'
-    bindir.mkdir()
-    rel = tmp_path / 'rel'
-    rel.mkdir()
-    installer = rel / 'setup-openprocessor.sh'
-    # the old installer leaves a model repository, an .env and the cached checkpoint, which --prepare-only seeds
-    installer.write_text(
-        f'#!/bin/bash\necho "$@" > {tmp_path}/installer.args\n'
-        'while (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\n'
-        'mkdir -p "$d/models/yolo26_small_trt" "$d/pytorch_models"\n'
-        'echo \'name: "yolo26_small_trt"\' > "$d/models/yolo26_small_trt/config.pbtxt"\n'
-        'echo OP_FOOTPRINT=tiny > "$d/.env"\n'
-        'echo cached > "$d/pytorch_models/acc_legacy_up.pt"\n'
-    )
-    digest = subprocess.run(
-        ['sha256sum', str(installer)], capture_output=True, text=True, check=True
-    ).stdout.split()[0]
-    (rel / 'SHA256SUMS').write_text(f'{digest}  setup-openprocessor.sh\n')
-    _exe(
-        bindir / 'gh',
-        f'echo "$@" > {tmp_path}/gh.args\n'
-        'while (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\n'
-        f'cp {rel}/* "$d"/\n',
-    )
-    inst = tmp_path / 'newinst'
-    proc, _ = run(
-        fake(), tmp_path, '--upgrade-from', 'v0.7.0', '--prepare-only', '--install-dir', str(inst),
-        '--project-name', NAME, '--old-install-args', '--footprint tiny --port-base 4700',
-        path_prefix=f'{bindir}:', extra_env=None if with_key else {'OP_API_KEY': None},
-    )  # fmt: skip
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert 'release download v0.7.0' in (tmp_path / 'gh.args').read_text()
-    args = (tmp_path / 'installer.args').read_text()
-    for part in (
-        '--unattended',
-        '--version v0.7.0',
-        f'--dir {inst}',
-        f'--project {NAME}',
-        '--footprint tiny',
-    ):
-        assert part in args
-    assert KEY not in proc.stdout + proc.stderr
-
-
-def test_prepare_only_refuses_a_tampered_installer(fake, tmp_path) -> None:
-    bindir = tmp_path / 'bin'
-    bindir.mkdir()
-    rel = tmp_path / 'rel'
-    rel.mkdir()
-    (rel / 'setup-openprocessor.sh').write_text('#!/bin/bash\n')
-    (rel / 'SHA256SUMS').write_text(f'{"0" * 64}  setup-openprocessor.sh\n')
-    _exe(
-        bindir / 'gh',
-        f'while (( $# )); do [[ "$1" == --dir ]] && d="$2"; shift; done\ncp {rel}/* "$d"/\n',
-    )
-    proc, _ = run(
-        fake(), tmp_path, '--upgrade-from', 'v0.7.0', '--prepare-only',
-        '--install-dir', str(tmp_path / 'i'), '--project-name', NAME, path_prefix=f'{bindir}:',
-    )  # fmt: skip
-    assert proc.returncode == 2
-    assert 'SHA256SUMS' in proc.stderr
 
 
 VID = f'{SLUG}-vid'

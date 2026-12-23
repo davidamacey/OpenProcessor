@@ -420,15 +420,20 @@ def test_deleting_the_model_the_active_profile_names_is_refused(
     client, *_ = world
     unload = AsyncMock(return_value=UnloadResult('wheel_det', True, True))
     monkeypatch.setattr('src.routers.curation.models.unload_promoted_model', unload)
+    stop = AsyncMock(return_value=False)  # no promote of the model is running
+    monkeypatch.setattr('src.routers.curation.models.stop_active_job', stop)
+    monkeypatch.setattr('src.routers.curation.models.current_project_id', lambda: None)
     _activate(client, 'mine', 'wheel_det')
 
     refused = client.delete('/curation/projects/default/models/wheel_det')
     assert refused.status_code == 409, refused.text
     assert refused.json()['detail']['error'] == 'detector_in_use'
     unload.assert_not_awaited()
+    stop.assert_not_awaited()  # a refused delete leaves a running promote alone
 
     forced = client.delete('/curation/projects/default/models/wheel_det', params={'force': 'true'})
     assert forced.status_code == 200, forced.text
+    stop.assert_awaited_once()
     unload.assert_awaited_once()
 
 

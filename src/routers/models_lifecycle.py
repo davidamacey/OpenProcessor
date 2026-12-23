@@ -203,7 +203,7 @@ async def delete_model(
     detector / OCR, 409 core without ``force``); nothing is deleted when any is
     refused. A project-promoted model is a 409 ``project_owned_model``.
 
-    An export of the model that is queued or running is cancelled first, and nothing is deleted
+    An export of the model that is queued or running is canceled first, and nothing is deleted
     until it has ended (409 ``job_busy`` when it is still stopping after a minute).
     """
     _valid_name(model_name)

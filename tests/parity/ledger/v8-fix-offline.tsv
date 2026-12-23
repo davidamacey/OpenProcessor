@@ -1,0 +1,2 @@
+tests/release/test_acceptance_layout_phases.py::test_prepare_only_installs_the_old_release_from_its_published_installer	gone: moved, same name, to tests/release/test_acceptance_upgrade.py with the other --prepare-only tests (lane v8-fix-offline)
+tests/release/test_acceptance_layout_phases.py::test_prepare_only_refuses_a_tampered_installer	gone: moved, same name, to tests/release/test_acceptance_upgrade.py with the other --prepare-only tests (lane v8-fix-offline)

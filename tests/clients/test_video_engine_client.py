@@ -88,6 +88,8 @@ async def test_closing_the_stream_early_cancels_the_call_on_the_engine(tmp_path:
         try:
             async with aclosing(engine.analyse(url, REQUEST, event_wait_s=WAIT_S)) as events:
                 first = await anext(events)
+                async with asyncio.timeout(5):
+                    await script.stalled.wait()
             async with asyncio.timeout(5):
                 await script.client_cancelled.wait()
         finally:

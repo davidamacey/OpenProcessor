@@ -268,7 +268,9 @@ def test_the_model_foreign_key_indexes_are_the_plans() -> None:
                 names.add(index.name)
     # 0037 adds a foreign key and its index to two of these tables (planned in ``_video_plan.py``)
     assert (
-        names - video14.PARTIAL_INDEXES == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
+        names - video14.PARTIAL_INDEXES
+        == (plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011)
+        | plan.FOREIGN_KEY_INDEXES_0111
     )
 
 
@@ -281,7 +283,10 @@ def test_the_model_foreign_keys_are_the_plans() -> None:
             found.add((name, element.parent.name, element.column.table.name, action[fk.ondelete]))
     assert found - video14.FOREIGN_KEYS == plan.FOREIGN_KEYS | {
         fk
-        for fk in plan.FOREIGN_KEYS_0011 | plan.FOREIGN_KEYS_0036 | plan.FOREIGN_KEYS_0108
+        for fk in plan.FOREIGN_KEYS_0011
+        | plan.FOREIGN_KEYS_0036
+        | plan.FOREIGN_KEYS_0108
+        | plan.FOREIGN_KEYS_0111
         if fk[0] in plan.TABLES
     }
 
@@ -365,6 +370,7 @@ def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> 
             *plan.ADDED_COLUMNS_0088.get(table, ()),
             *plan.ADDED_COLUMNS_0092.get(table, ()),
             *plan.ADDED_COLUMNS_0108.get(table, ()),
+            *plan.ADDED_COLUMNS_0111.get(table, ()),
             *plan.NULLABLE_SINCE_0031.get(table, ()),
         ):
             continue  # a later revision's, tested against its own render

@@ -167,7 +167,7 @@ layout_supervision() {
     served_s=$(($(date +%s) - t0))
     # the pause the member itself announced; the time to serve again must hold it
     pause="$(docker compose -p "$PROJECT_NAME" logs --no-log-prefix --since "$(date -u -d "@${t0}" +%FT%TZ)" api 2>&1 \
-        | sed -n 's/.*worker: [0-9]* exits in the last [0-9]*s, waiting \([0-9]*\)s before the next start.*/\1/p' | tail -n 1)"
+        | sed -n 's/.*worker: [0-9]* exits in the last [0-9]*s, waiting \([0-9]*\)s before the next start.*/\1/p' | tail -n 1)" # layout-ok: "worker:" is the member's name in the log text; the service is api
     [[ -n "$pause" ]] && ((pause >= 5 && served_s >= pause)) \
         || fail "worker served again ${served_s}s after the fourth death in a minute (announced pause: ${pause:-none}): no back-off"
     [[ "$(app_cid)" == "$cid0" ]] || fail "the container was replaced by a member crash loop"

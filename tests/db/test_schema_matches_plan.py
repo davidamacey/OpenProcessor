@@ -532,8 +532,8 @@ POLICIES -= unused.DROPPED_POLICIES_0099
 FOREIGN_KEYS -= unused.DROPPED_FOREIGN_KEYS_0099
 
 # 0111: a person names the person a regroup gave its faces to
-PARTIAL_INDEXES |= {'ix_entities_successor_key'}
-FOREIGN_KEYS |= {('entities', 'successor_key', 'entities', 'n')}
+PARTIAL_INDEXES |= storage.FOREIGN_KEY_INDEXES_0111
+FOREIGN_KEYS |= storage.FOREIGN_KEYS_0111
 
 
 @pytest.fixture(scope='module')

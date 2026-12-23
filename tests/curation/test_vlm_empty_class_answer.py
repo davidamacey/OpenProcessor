@@ -158,6 +158,7 @@ async def _run_label_batch(
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(
             self, crops: list[Any], _names: list[str], **_k: Any
@@ -244,6 +245,7 @@ async def test_pipeline_vlm_stage_empty_answer_is_an_empty_opinion(
         identity = VlmIdentity('env@None', 'test-vlm')
         model = 'fake-vlm'
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
             return [answers[c.img_id] for c in crops]
