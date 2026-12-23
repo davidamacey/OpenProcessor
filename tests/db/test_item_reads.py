@@ -272,8 +272,10 @@ def test_the_planner_estimate_of_a_filter_is_near_its_actual_count(plan_db) -> N
         out = []
         for f in filters:
             where = item_filter_sql(f, scope, extra=EXTRA)
-            estimate = await estimate_matches(session, project, where)
-            # the count is the truth the estimate is held to, not a measured statement: no budget
+            # what is measured is the size of the estimate, not how fast it comes: over the product's
+            # budget it answers None by design (test_totals_rule), which a busy host can cause for a
+            # plan of a millisecond. The count is the truth the estimate is held to.
+            estimate = await estimate_matches(session, project, where, budget_ms=120_000)
             actual = await count_items(session, project, where, cap=10**9, budget_ms=120_000)
             out.append((f, estimate, actual.n))
         return out

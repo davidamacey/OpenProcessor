@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from curation.cross_project_leak._constants import RECORD_ITEMS, crop_wire_id, image_id
+from curation.cross_project_leak._record_world import ITEM_STATES
 
 
 if TYPE_CHECKING:
@@ -19,6 +20,8 @@ if TYPE_CHECKING:
 
     Check = Callable[[httpx.Response, str], bool]
     Refusal = Callable[[httpx.Response], bool]
+
+VALIDATED_ITEMS = sum(validated for *_, validated in ITEM_STATES.values())
 
 
 def _json(response: httpx.Response) -> Any:
@@ -72,6 +75,9 @@ OWN_SERVES: dict[tuple[str, str], Check] = {
         r.status_code == 200 and (_json(r) or {}).get('available') is True
     ),
     ('GET', '/map/cells'): _field('features', lambda v: bool(v)),
+    # both projects hold as many validated items of the same class id: a cohort that read the other
+    # project's too would hold out twice as many
+    ('GET', '/test_holdout/freeze/preview'): _field('n_frozen', lambda v: v == VALIDATED_ITEMS),
     ('GET', '/table'): _field('total', lambda v: isinstance(v, int) and v >= 1),
 }
 

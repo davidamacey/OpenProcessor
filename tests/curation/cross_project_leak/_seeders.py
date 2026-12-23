@@ -468,6 +468,29 @@ def _no_text_write_job(env: LeakEnv, slug: str) -> None:
         )
 
 
+def _current_item_run(env: LeakEnv, slug: str) -> None:
+    """A current item-level near-duplicate run (a copy of the seeded image-level one): without one a
+    first freeze and its preview are refused (409 ``near_dup_stale``) before they read an item."""
+    with psycopg.connect(env.pg_conninfo, autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+            'algorithm_version, profile_config_id, profile_revision, finished_at) '
+            "SELECT project_id, 'item', mode, status, params, space, algorithm_version, "
+            'profile_config_id, profile_revision, finished_at FROM near_dup_runs '
+            "WHERE project_id = %s AND level = 'image' AND status = 'current'",
+            (env.records[slug].id,),
+        )
+
+
+def _no_item_run(env: LeakEnv, slug: str) -> None:
+    """Drop the run :func:`_current_item_run` made, so the routes after it meet the seeded state."""
+    with psycopg.connect(env.pg_conninfo, autocommit=True) as conn:
+        conn.execute(
+            "DELETE FROM near_dup_runs WHERE project_id = %s AND level = 'item'",
+            (env.records[slug].id,),
+        )
+
+
 def _region_claim(env: Any, slug: str) -> None:
     """Item 3 holds a live region claim to undo: a whole-set verdict written the way the region
     routes record one (``set_region_status`` through ``run_act``, as one operation of its own)."""
@@ -531,6 +554,7 @@ PREPARE: dict[tuple[str, str], Any] = {
     ),
     **dict.fromkeys(_VLM_KEYS, _prepare_vlm),
     ('GET', '/models/{model_name}/class_mapping'): _promoted_model,
+    ('GET', '/test_holdout/freeze/preview'): _current_item_run,
     ('POST', '/crops/{crop_id}/label/undo'): _stage('PUT', '/label', 3, json={'class_id': 1}),
     ('POST', '/crops/label/undo_batch'): _stage('PUT', '/label', 3, json={'class_id': 1}),
     ('POST', '/crops/{crop_id}/vlm_dismiss/undo'): _stage('POST', '/vlm_dismiss', 5),
@@ -571,15 +595,18 @@ PREPARE: dict[tuple[str, str], Any] = {
 }
 
 # Run right after the route (after its writes are compared): the routes that leave the bound project with no
-# active region profile, which every later region route of the pass needs.
-RESTORE: dict[tuple[str, str], Any] = dict.fromkeys(
-    [
-        ('POST', '/region_profiles/active/rollback'),
-        ('POST', '/region_profiles/deactivate'),
-        ('PUT', '/region_profiles/{name}'),
-        ('DELETE', '/region_profiles/{name}'),
-        ('POST', '/region_profiles/{name}/activate'),
-        ('POST', '/region_profiles/{name}/clone'),
-    ],
-    _reference_region_profile_again,
-)
+# active region profile, which every later region route of the pass needs, and the read that needs an item run.
+RESTORE: dict[tuple[str, str], Any] = {
+    **dict.fromkeys(
+        [
+            ('POST', '/region_profiles/active/rollback'),
+            ('POST', '/region_profiles/deactivate'),
+            ('PUT', '/region_profiles/{name}'),
+            ('DELETE', '/region_profiles/{name}'),
+            ('POST', '/region_profiles/{name}/activate'),
+            ('POST', '/region_profiles/{name}/clone'),
+        ],
+        _reference_region_profile_again,
+    ),
+    ('GET', '/test_holdout/freeze/preview'): _no_item_run,
+}
