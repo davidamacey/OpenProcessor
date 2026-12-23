@@ -61,6 +61,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Added
 
+- **Contact sheets for labeling.** A VLM endpoint has a new setting, `crop_layout`: `sheet` shows the model four crops on one image, each at its own size up to 936 px in a numbered cell. `separate`, one image per crop, stays the default. A reply that misses, repeats or invents a cell labels nothing. Where a model would shrink the sheet (the default catalog model, older Claude models with large crops, a model not in the catalog) the crops go as separate images and the endpoint form says so (`vlm_sheet_unsupported`). Labeling quality of a sheet against separate images is not measured yet.
 - **A Models screen, with a switch for every model.** Settings, Administration, Models lists the built-in models,
   the plate add-on and your detectors with their purpose, state and card memory; load, unload, delete, add a
   detector and use it in processing from the same screen. `GET /models/catalog` serves the list. A model turned
@@ -156,6 +157,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **The vision model sees the crops in detail.** A crop was reduced to 224 px before a model named it, too small for a badge or a lamp shape. It is now sent at its source size up to 1024 px (`OP_VLM_CROP_MAX_SIDE`), and one under 256 px is enlarged to 256. A request carries fewer images when large crops would not fit the model's context. A model that takes images at their own size (Qwen, hosted models) uses more tokens per crop. The crop details and the review of the auto-label loop also show the crop large, up to 1024 px, in place of a small thumbnail.
 - **The phone apps say in plain words why a call failed.** With the server away the Backup tab said "error sending request". The apps now say that the server could not be reached, did not answer in time, or that the connection was lost.
 - **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
 - **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.

@@ -45,7 +45,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function render(): HTMLDivElement {
+function render(over: Partial<Crop> = {}): HTMLDivElement {
   // CropMetaPanel and SourceImageOverlay both fire fetches on mount; this
   // test only looks at the modal's own layout classes.
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in test')));
@@ -53,7 +53,7 @@ function render(): HTMLDivElement {
   document.body.appendChild(target);
   instance = mount(CropDetailModal, {
     target,
-    props: { crop: crop(), onclose: () => {} },
+    props: { crop: crop(over), onclose: () => {} },
   } as never);
   flushSync();
   return target;
@@ -72,9 +72,19 @@ describe('CropDetailModal narrow-viewport layout (visual-audit follow-up)', () =
     const el = render();
     const box = el.querySelector('[data-testid="source-box"]') as HTMLElement | null;
     expect(box).not.toBeNull();
-    expect(box!.className).toContain('h-[50vh]');
-    expect(box!.className).toContain('lg:h-[62vh]');
+    expect(box!.className).toContain('h-[34vh]');
+    expect(box!.className).toContain('lg:h-[42vh]');
     expect(box!.className).not.toContain('bg-black');
     expect(box!.className).not.toMatch(/\bflex-1\b/);
+  });
+
+  it('shows the crop alone at full detail, not a small thumbnail', () => {
+    const el = render({
+      thumbnail_url: '/crops/c/thumbnail?c=1',
+      preview_url: '/crops/c/preview?c=1',
+    });
+    const src = el.querySelector('img[alt="crop"]')!.getAttribute('src')!;
+    expect(src).toContain('/crops/c/preview');
+    expect(src).toContain('pad=0');
   });
 });

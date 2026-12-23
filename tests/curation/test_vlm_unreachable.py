@@ -40,6 +40,7 @@ async def _call_route(
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(
             self, crops: list[Any], _names: list[str], **_k: Any

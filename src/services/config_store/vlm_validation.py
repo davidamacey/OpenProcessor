@@ -23,6 +23,7 @@ from src.services.labeling.vlm_endpoints import (
     SECRET_REF_RE,
     api_key_present,
 )
+from src.services.labeling.vlm_sheet import FULL_SHEET, documented_image_limit
 from src.services.labeling.vlm_url_policy import (
     Locality,
     UrlSyntaxError,
@@ -221,6 +222,22 @@ def check_probe_for_activation(
     return out
 
 
+def check_crop_layout(body: VlmEndpointBody, probe: VlmProbeRecord | None) -> list[ValidationIssue]:
+    """Says when a contact sheet cannot be used, or only for small crops: labeling then sends separate images."""
+    if body.crop_layout != 'sheet':
+        return []
+    limit = documented_image_limit(body, (probe.root if probe else None) or body.model)
+    if limit is not None and limit.holds(FULL_SHEET):
+        return []
+    message = (
+        'This model is not known to take a contact sheet at full size, so each crop is sent as its own image.'
+        if limit is None
+        else 'This model reduces large images, so only crops small enough share a contact sheet; larger '
+        'ones are sent as their own images.'
+    )
+    return [issue('vlm_sheet_unsupported', 'warning', message, field='crop_layout')]
+
+
 async def validate_vlm_endpoint(
     body: VlmEndpointBody,
     *,
@@ -250,6 +267,7 @@ async def validate_vlm_endpoint(
                 field='catalog_id',
             )
         )
+    issues.extend(check_crop_layout(body, probe))
     issues.extend(check_external(body, locality, is_env=is_env))
     if for_activation:
         issues.extend(check_probe_for_activation(probe, is_env=is_env))

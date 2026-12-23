@@ -21,6 +21,9 @@ JsonMode = Literal['auto', 'on', 'off']
 #: vLLM: vLLM OpenAI-compatible server docs. Ollama: docs.ollama.com/api/openai-compatibility
 #: (``response_format`` and ``temperature`` supported). Anthropic: platform.claude.com/docs/en/api/openai-sdk
 #: (``json_object`` and, on current models, ``temperature`` return 400; ``anthropic-version`` header).
+#: How a class call shows its crops: one image each, or four numbered cells on one image
+#: (:mod:`src.services.labeling.vlm_sheet`).
+CropLayout = Literal['separate', 'sheet']
 Provider = Literal['vllm', 'ollama', 'anthropic', 'openai_compatible']
 ANTHROPIC_VERSION = '2023-06-01'
 
@@ -53,6 +56,7 @@ class VlmEndpointBody(BaseModel):
     api_key_ref: str | None = None
     max_images_per_call: int = 8
     open_images_per_call: int | None = 3
+    crop_layout: CropLayout = 'separate'
     timeout_s: float = 240.0
     requests_per_second: float = 500.0
     json_mode: JsonMode = 'auto'
@@ -112,6 +116,7 @@ __all__ = [
     'ANTHROPIC_VERSION',
     'FIELD_RANGES',
     'PROVIDER_DEFAULTS',
+    'CropLayout',
     'JsonMode',
     'Provider',
     'VlmEndpointBody',

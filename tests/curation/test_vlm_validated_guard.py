@@ -38,6 +38,7 @@ async def test_label_batch_never_sends_a_validated_class_and_records_a_miss_on_t
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
         _pack = GENERIC_ITEM_PACK
+        crop_max_side = None
 
         async def label_or_propose_batch(
             self, crops: list[Any], _names: list[str], **_k: Any

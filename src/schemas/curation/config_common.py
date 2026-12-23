@@ -524,6 +524,7 @@ ValidationCode = Literal[
     'vlm_reads_text_unverified',
     'vlm_json_mode_off',
     'vlm_open_images_clamped',
+    'vlm_sheet_unsupported',
 ]
 
 

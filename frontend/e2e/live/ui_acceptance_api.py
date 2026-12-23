@@ -21,6 +21,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 
 if TYPE_CHECKING:
@@ -31,8 +32,8 @@ API_PREFIX = '/curation'
 DEFAULT_MANIFEST_NAME = 'manifests/setp200.txt'
 UPLOAD_CHUNK = 10
 UPLOAD_TIMEOUT_S = 300.0
-MAX_SHEETS = 20
-SHEET_CROPS = 24
+MAX_CLUSTERS = 20
+CROPS_PAGE = 500
 PHASE_TIMEOUT_S = 900.0
 MAX_SHOT_HEIGHT_PX = 8000
 # The periodic cluster refresh: `OP_CLUSTER_REFRESH_INTERVAL_S` of the backend (default 120 s, the
@@ -390,23 +391,31 @@ def ensure_clusters(
     return served, 'harness'
 
 
-def largest_clusters(listed: dict[str, Any], limit: int = MAX_SHEETS) -> list[dict[str, Any]]:
+def largest_clusters(listed: dict[str, Any], limit: int = MAX_CLUSTERS) -> list[dict[str, Any]]:
     return sorted(listed['items'], key=lambda c: (-int(c['size']), c['cluster_uid']))[:limit]
 
 
-def cluster_crops(
-    api: Any, prefix: str, uid: str, limit: int = SHEET_CROPS
-) -> list[dict[str, Any]]:
-    """The first crops of a cluster in the order the cluster screen lists them."""
-    page = _json(api.get(f'{prefix}/crops?cluster_uid={uid}&limit={limit}'), 'cluster crops', 200)
-    return list(page['crops'])
+def cluster_crops(api: Any, prefix: str, uid: str) -> list[dict[str, Any]]:
+    """Every crop of a cluster: labelling the cluster labels them all, so the judge sees them all."""
+    crops: list[dict[str, Any]] = []
+    after = ''
+    while True:
+        url = f'{prefix}/crops?cluster_uid={uid}&limit={CROPS_PAGE}{after}'
+        page = _json(api.get(url), 'cluster crops', 200)
+        crops.extend(page['crops'])
+        if not page['next_cursor']:
+            return crops
+        after = f'&cursor={quote(page["next_cursor"], safe="")}'
 
 
-def crop_image(api: Any, prefix: str, crop_id: str) -> bytes:
-    """The crop itself (never the whole photo), at most 256 px on its long edge."""
-    resp = api.get(f'{prefix}/crops/{crop_id}/thumbnail?size=256')
+def crop_image(api: Any, prefix: str, crop_id: str, min_side: int, max_side: int) -> bytes:
+    """The crop itself (`pad=0`: never the photo around it), cut from the source by the server: its own
+    size when its long side is between the two, else enlarged or reduced to the nearer one."""
+    resp = api.get(
+        f'{prefix}/crops/{crop_id}/preview?pad=0&min_side={min_side}&max_side={max_side}'
+    )
     if resp.status != 200:
-        raise AssertionError(f'crop thumbnail {crop_id}: HTTP {resp.status}')
+        raise AssertionError(f'crop picture {crop_id}: HTTP {resp.status}')
     return bytes(resp.body())
 
 

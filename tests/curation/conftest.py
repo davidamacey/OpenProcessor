@@ -224,7 +224,7 @@ def fake_photo_jpegs(unreadable: tuple[str, ...] = ()) -> Any:
     """Stands in for ``vlm_batch._photo_jpegs`` (the crops of one photo): every crop reads as a
     tiny JPEG, except for a photo whose path holds one of ``unreadable`` (its file is gone)."""
 
-    async def fake(group: Any, _max_side: int) -> dict[str, bytes]:
+    async def fake(group: Any, _min_side: int, _max_side: int) -> dict[str, bytes]:
         path = group[0].photo.image_path
         if any(marker in path for marker in unreadable):
             raise FileNotFoundError(path)

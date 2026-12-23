@@ -86,6 +86,7 @@ The response has `validation` (`ok`, `errors`, `warnings`, `force_allowed`), `lo
 | `api_key_ref` | null | `secret:<slug>` (1 to 64 of `a-z0-9_`) |
 | `max_images_per_call` | 8 | 1 to 64; must not exceed the server's own limit |
 | `open_images_per_call` | 3 | 1 to 64; chunk size for open-vocabulary labeling |
+| `crop_layout` | `separate` | `separate`: one image per crop. `sheet`: class labeling shows four crops, each at its own size up to 936 px, on one numbered [contact sheet](#contact-sheets) |
 | `timeout_s` | 240 | 5 to 900 |
 | `requests_per_second` | 500 | 0.1 to 10000 |
 | `provider` | `vllm` | `vllm`, `ollama`, `anthropic`, `openai_compatible`; sets the defaults of the next two fields and the headers sent (see [Providers](#providers)) |
@@ -201,6 +202,22 @@ model that fits and writes `VLM_CATALOG_ID`, `VLM_MODEL`, `OP_VLM_URL` and
 `COMPOSE_PROFILES`, run `docker compose --profile vlm up -d vlm`, then
 `openprocessor vlm use <id>`.
 
+## Contact sheets
+
+With `crop_layout: sheet` a class call carries one image of four crops in numbered cells. The cells take the size
+of the crops; nothing is shrunk to fit. Whether a model takes such a sheet unreduced decides what is sent:
+
+| Model | A sheet of four |
+|---|---|
+| Qwen3-VL, Qwen2.5-VL | Yes, up to four 936 px crops |
+| Claude 4.7 and later | Yes, up to four 936 px crops |
+| Earlier Claude models | Only when the crops are small (about 500 px); larger ones go one image each |
+| A model that gives every image the same small budget (the default catalog model), or one that is not in the catalog | No: one image per crop. A cell would get a quarter of that budget |
+
+The endpoint form shows the warning `vlm_sheet_unsupported` for the last two rows. A reply that misses, repeats or
+invents a cell is refused as a whole, and its crops stay unlabeled. Whether a sheet labels as well as separate images
+has not been measured; compare both on your own classes before you switch.
+
 ## Errors
 
 | Status | `error` | When |
@@ -220,7 +237,7 @@ model that fits and writes `VLM_CATALOG_ID`, `VLM_MODEL`, `OP_VLM_URL` and
 Validation issue codes start with `vlm_` (for example `vlm_url_denied_internal_service`,
 `vlm_unreachable`, `vlm_auth_failed`, `vlm_model_not_listed`, `vlm_no_vision`,
 `vlm_json_mode_unsupported`, `vlm_max_images_exceeds_server`, `vlm_not_probed`,
-`vlm_context_too_small`).
+`vlm_context_too_small`, `vlm_sheet_unsupported`).
 
 ## Providers
 

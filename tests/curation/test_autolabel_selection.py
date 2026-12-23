@@ -370,6 +370,7 @@ class _Labeler:
     identity = VlmIdentity('env@None', 'test-vlm')
     model = 'fake-vlm'
     _pack = GENERIC_ITEM_PACK
+    crop_max_side = None
 
     def __init__(self) -> None:
         self.sent: list[str] = []

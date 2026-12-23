@@ -91178,7 +91178,8 @@
               "vlm_multi_box_unverified",
               "vlm_reads_text_unverified",
               "vlm_json_mode_off",
-              "vlm_open_images_clamped"
+              "vlm_open_images_clamped",
+              "vlm_sheet_unsupported"
             ],
             "title": "Code",
             "type": "string"
@@ -95912,6 +95913,15 @@
               }
             ],
             "title": "Catalog Id"
+          },
+          "crop_layout": {
+            "default": "separate",
+            "enum": [
+              "separate",
+              "sheet"
+            ],
+            "title": "Crop Layout",
+            "type": "string"
           },
           "json_mode": {
             "default": "auto",

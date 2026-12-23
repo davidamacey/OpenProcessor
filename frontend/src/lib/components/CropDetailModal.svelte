@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '$components/ui/Icon.svelte';
-  import { getThumbUrl } from '$lib/api_cropRead';
+  import { getPreviewUrl } from '$lib/api_cropRead';
   import type { Crop } from '$lib/types';
   import CropMetaPanel from './CropMetaPanel.svelte';
   import SourceImageOverlay from './SourceImageOverlay.svelte';
@@ -40,7 +40,7 @@
            percentages, which collapse under an auto-height parent and left the
            boxes off the picture. No stretched background either — a flex-1 box
            taller than the image read as black bars under it. -->
-    <div class="h-[50vh] w-full lg:h-[62vh]" data-testid="source-box">
+    <div class="h-[34vh] w-full lg:h-[42vh]" data-testid="source-box">
       {#if crop.image_id}
         <SourceImageOverlay
           imageId={crop.image_id}
@@ -50,13 +50,14 @@
         />
       {/if}
     </div>
-    <div class="flex items-center gap-3">
-      <div class="text-meta text-fg-3">Crop</div>
+    <div class="flex flex-col gap-2">
+      <div class="text-meta text-fg-2 font-semibold">Crop</div>
+      <!-- The box alone, up to 1024 px: a badge or a lamp shape has to be readable here. -->
       <img
-        src={getThumbUrl(crop.thumbnail_url, 192)}
+        src={getPreviewUrl(crop.preview_url, 'tight')}
         alt="crop"
         loading="lazy"
-        class="h-24 w-24 rounded border border-line bg-surface-1 object-contain"
+        class="h-[24vh] w-full rounded border border-line bg-surface-1 object-contain lg:h-[34vh]"
       />
     </div>
   </div>

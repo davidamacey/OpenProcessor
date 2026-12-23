@@ -127,6 +127,7 @@ class FakeVlm:
         self.seed = seed
         self.answers = dict(answers or {})
         self._pack = GENERIC_ITEM_PACK
+        self.crop_max_side = None
         self.identity = VlmIdentity(endpoint_ref=f'{model}@1', model=model)
         self.asked: list[str] = []
         self.requests = 0

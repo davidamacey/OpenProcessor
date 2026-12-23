@@ -191,6 +191,22 @@ def endpoint_schema() -> VlmEndpointSchema:
             help='Smaller chunks for the denser open-vocabulary prompt; empty uses min(3, cap).',
         ),
         VlmEndpointFieldSchema(
+            field='crop_layout',
+            label='Crops in a labeling call',
+            group='limits',
+            type='enum',
+            default='separate',
+            enum=[
+                VlmChoice(id='separate', label='One image per crop'),
+                VlmChoice(id='sheet', label='Contact sheet of 4 crops'),
+            ],
+            advanced=True,
+            help=(
+                'A sheet shows four crops at full size on one image. Where the model would shrink it, '
+                'the crops are sent one image each.'
+            ),
+        ),
+        VlmEndpointFieldSchema(
             field='timeout_s',
             label='Request timeout (seconds)',
             group='limits',

@@ -95,6 +95,11 @@ scikit-learn==1.9.1
 # (docker/test/Dockerfile.export-test) installs this pin with the pytest family
 jsonschema-rs==0.63.2
 
+# scripts/research/judge_anthropic.py: the hosted judge of contact sheets (release round, --ui-judge anthropic) on the
+# Claude API. Its tests use a fake client; the key is read with python-dotenv (same pin as requirements.txt).
+anthropic==2.25.0
+python-dotenv==1.2.4
+
 # Test runner
 pytest==9.2.0
 pytest-cov==7.1.0

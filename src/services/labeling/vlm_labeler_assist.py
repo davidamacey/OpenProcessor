@@ -9,7 +9,7 @@ Class parsing is shared with :mod:`~src.services.labeling.vlm_labeler_classify`.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
 
@@ -23,7 +23,7 @@ from src.services.labeling.vlm_attributes import (
 )
 from src.services.labeling.vlm_client import extract_message_content, extract_reasoning_content
 from src.services.labeling.vlm_labeler_classify import ClassifyOps
-from src.services.labeling.vlm_labeler_core import _RESULTS_ENVELOPE, _b64_jpeg
+from src.services.labeling.vlm_labeler_core import _RESULTS_ENVELOPE, class_call_content
 from src.services.labeling.vlm_models import ItemCrop, VlmAttributesPrediction, VlmClassPrediction
 from src.services.labeling.vlm_reply_parse import (
     _class_reply_entries,
@@ -45,25 +45,14 @@ class PackAttributesError(ValueError):
     asked for, or its prompt for the call is blank."""
 
 
-def _user_content(text: str, chunk: list[ItemCrop]) -> list[dict[str, Any]]:
-    content: list[dict[str, Any]] = [{'type': 'text', 'text': text}]
-    content.extend(
-        {
-            'type': 'image_url',
-            'image_url': {'url': f'data:image/jpeg;base64,{_b64_jpeg(crop.jpeg_bytes)}'},
-        }
-        for crop in chunk
-    )
-    return content
-
-
 class AssistOps(ClassifyOps):
     """Classify-with-attributes and attributes-only calls."""
 
     def _chunks(self, crops: list[ItemCrop], per_call: int | None) -> list[list[ItemCrop]]:
-        size = self.open_images_per_call if per_call is None else per_call
-        size = max(1, min(size, self.max_images_per_call))
-        return [crops[i : i + size] for i in range(0, len(crops), size)]
+        return self._fit_chunks(crops, self._per_call(per_call))
+
+    def _per_call(self, asked: int | None) -> int:
+        return self.open_images_per_call if asked is None else asked
 
     def _declared(self, applies_to: AppliesTo, *prompts: str) -> list[AttributeSpec]:
         specs = specs_for(self._pack.attributes, applies_to)
@@ -95,8 +84,8 @@ class AssistOps(ClassifyOps):
             raise ValueError('class_names or class_catalog must be supplied')
         results = await asyncio.gather(
             *[
-                self._assist_chunk(c, class_names, class_catalog, specs)
-                for c in self._chunks(crops, images_per_call)
+                self._assist_chunk(c, class_names, class_catalog, specs, on_sheet=on_sheet)
+                for c, on_sheet in self._plan_calls(crops, self._per_call(images_per_call))
             ]
         )
         return [p for chunk in results for p in chunk]
@@ -107,17 +96,20 @@ class AssistOps(ClassifyOps):
         class_names: list[str],
         class_catalog: str | None,
         specs: list[AttributeSpec],
+        *,
+        on_sheet: bool = False,
     ) -> list[VlmClassPrediction]:
         text = self._pack.assist_user_template.format(
             class_list=class_catalog or ', '.join(class_names),
             attribute_block=render_attribute_block(specs),
             n_images=len(chunk),
         )
+        content = await class_call_content(f'{text}\n{_RESULTS_ENVELOPE}', chunk, on_sheet=on_sheet)
         payload = {
             'model': self.model,
             'messages': [
                 {'role': 'system', 'content': self._pack.assist_system},
-                {'role': 'user', 'content': _user_content(f'{text}\n{_RESULTS_ENVELOPE}', chunk)},
+                {'role': 'user', 'content': content},
             ],
             **self._sampling_kwargs(),
             'max_tokens': 1024,
@@ -133,7 +125,7 @@ class AssistOps(ClassifyOps):
                 error_type=type(exc).__name__,
             )
             return _request_failed(chunk)
-        return self._parse_class_reply(response, chunk, specs)
+        return self._parse_class_reply(response, chunk, specs, on_sheet=on_sheet)
 
     async def attributes_batch(
         self,
@@ -158,11 +150,14 @@ class AssistOps(ClassifyOps):
         text = self._pack.attributes_user_template.format(
             attribute_block=render_attribute_block(specs), n_images=len(chunk)
         )
+        user_content = await class_call_content(
+            f'{text}\n{_RESULTS_ENVELOPE}', chunk, on_sheet=False
+        )
         payload = {
             'model': self.model,
             'messages': [
                 {'role': 'system', 'content': self._pack.attributes_system},
-                {'role': 'user', 'content': _user_content(f'{text}\n{_RESULTS_ENVELOPE}', chunk)},
+                {'role': 'user', 'content': user_content},
             ],
             **self._sampling_kwargs(),
             'max_tokens': 768,

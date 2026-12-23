@@ -2193,10 +2193,13 @@ class = "B"
 group = "VLM and segmenter"
 kind = "tuning"
 default = "0"
-summary = "Long-side cap in pixels of the crop sent to the VLM; 0 uses 224."
+summary = "Long-side cap in pixels of the crop sent to the VLM; 0 uses 1024."
 detail = """
-Long-side cap in pixels for the crop sent to the VLM. 0 (the default) uses the built-in 224. Set it from the
-active VLM's processor input size.
+Long-side cap in pixels for the crop sent to the VLM. A crop is sent at its source size up to the cap; 0 (the
+default) uses the built-in 1024. A crop whose long side is under 256 is enlarged to 256 (or to the cap when that is
+lower). A larger crop costs more vision tokens on models that take images at their own size (Qwen, hosted models), so
+a request then carries fewer images; a model of the catalog with `fixed_image_tokens` resizes every image to that number of tokens. Lower it to save
+tokens, raise it only for a model that reads larger images.
 """
 service = "api"
 

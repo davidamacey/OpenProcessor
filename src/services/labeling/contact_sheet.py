@@ -4,7 +4,7 @@ A sheet is one PNG of numbered thumbnails that a judge (a hosted model, a local 
 looks at in a single call. This module is pure: the caller supplies crop bytes, nothing here reads
 the database or the network. Three layouts share one renderer: a cluster sheet (members of one
 group), a pair sheet (one pair per row, labelled A1/B1 ...) and a search sheet (the query in the
-first cell, then the results).
+first cell, then the results). ``build_label_sheet`` is the fourth, for labeling: crops unscaled.
 
 Everything is deterministic. Selection and cell order come from ``random.Random`` seeded with a
 string built from the seed and the sheet id, over members sorted by id, so input order never
@@ -43,6 +43,9 @@ _LABEL_BG = (24, 24, 24)
 _LABEL_FG = (255, 255, 255)
 _GLYPH_SCALE = 2
 _GLYPH_PAD = 2
+LABEL_SHEET_COLUMNS = 2
+_LABEL_SHEET_GLYPH_SCALE = 4
+LABEL_STRIP_PX = 7 * _LABEL_SHEET_GLYPH_SCALE + 2 * _GLYPH_PAD
 
 GLYPHS: dict[str, tuple[str, ...]] = {
     '0': ('01110', '10001', '10011', '10101', '11001', '10001', '01110'),
@@ -149,22 +152,20 @@ def select_members(
     return sorted(chosen.values(), key=lambda t: (t[0].item_id, t[0].box_id))
 
 
-def _draw_label(img: Image.Image, text: str, x: int, y: int) -> None:
-    glyph_w = 5 * _GLYPH_SCALE
-    width = len(text) * (glyph_w + _GLYPH_SCALE) - _GLYPH_SCALE + 2 * _GLYPH_PAD
-    height = 7 * _GLYPH_SCALE + 2 * _GLYPH_PAD
+def _draw_label(img: Image.Image, text: str, x: int, y: int, scale: int = _GLYPH_SCALE) -> None:
+    glyph_w = 5 * scale
+    width = len(text) * (glyph_w + scale) - scale + 2 * _GLYPH_PAD
+    height = 7 * scale + 2 * _GLYPH_PAD
     draw = ImageDraw.Draw(img)
     draw.rectangle((x, y, x + width - 1, y + height - 1), fill=_LABEL_BG)
     for i, ch in enumerate(text):
-        ox = x + _GLYPH_PAD + i * (glyph_w + _GLYPH_SCALE)
+        ox = x + _GLYPH_PAD + i * (glyph_w + scale)
         for row, bits in enumerate(GLYPHS[ch]):
             for col, bit in enumerate(bits):
                 if bit == '1':
-                    px = ox + col * _GLYPH_SCALE
-                    py = y + _GLYPH_PAD + row * _GLYPH_SCALE
-                    draw.rectangle(
-                        (px, py, px + _GLYPH_SCALE - 1, py + _GLYPH_SCALE - 1), fill=_LABEL_FG
-                    )
+                    px = ox + col * scale
+                    py = y + _GLYPH_PAD + row * scale
+                    draw.rectangle((px, py, px + scale - 1, py + scale - 1), fill=_LABEL_FG)
 
 
 def _thumb(data: bytes, thumb_px: int) -> Image.Image:
@@ -189,6 +190,47 @@ def _render(
         _draw_label(sheet, label, x, y)
     buf = io.BytesIO()
     sheet.save(buf, 'PNG', optimize=False, compress_level=6)
+    return buf.getvalue()
+
+
+def _label_sheet_tracks(sizes: Sequence[tuple[int, int]]) -> tuple[list[int], list[int]]:
+    """The width of each column and the height of each row (its number strip included)."""
+    cols = min(LABEL_SHEET_COLUMNS, len(sizes))
+    widths = [max(w for w, _ in sizes[c::cols]) for c in range(cols)]
+    heights = [
+        LABEL_STRIP_PX + max(h for _, h in sizes[start : start + cols])
+        for start in range(0, len(sizes), cols)
+    ]
+    return widths, heights
+
+
+def label_sheet_size(sizes: Sequence[tuple[int, int]]) -> tuple[int, int]:
+    """The size of :func:`build_label_sheet` for crops of ``sizes``, without drawing it."""
+    widths, heights = _label_sheet_tracks(sizes)
+    return (
+        sum(widths) + (len(widths) + 1) * GUTTER_PX,
+        sum(heights) + (len(heights) + 1) * GUTTER_PX,
+    )
+
+
+def build_label_sheet(images: Sequence[bytes]) -> bytes:
+    """A JPEG of the crops in their order, pixel for pixel, each with its number (from 1) above it. The cells
+    take the size of the crops, never the other way round. 4:4:4, so small coloured detail keeps its colour."""
+    crops = []
+    for data in images:
+        with Image.open(io.BytesIO(data)) as src:
+            crops.append(src.convert('RGB'))
+    sizes = [c.size for c in crops]
+    widths, heights = _label_sheet_tracks(sizes)
+    sheet = Image.new('RGB', label_sheet_size(sizes), GREY)
+    for i, crop in enumerate(crops):
+        row, col = divmod(i, len(widths))
+        x = GUTTER_PX + sum(widths[:col]) + col * GUTTER_PX
+        y = GUTTER_PX + sum(heights[:row]) + row * GUTTER_PX
+        _draw_label(sheet, str(i + 1), x, y, _LABEL_SHEET_GLYPH_SCALE)
+        sheet.paste(crop, (x, y + LABEL_STRIP_PX))
+    buf = io.BytesIO()
+    sheet.save(buf, 'JPEG', quality=95, subsampling=0)
     return buf.getvalue()
 
 

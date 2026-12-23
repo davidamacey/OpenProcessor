@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The VLM endpoint form offers the served setting "Crops in a labeling call": one image per crop, or a contact sheet of four.
 - **Models** (Settings, Administration; it replaces the "Add a detector" page) lists every model of the server with what it is for, the stages that use it, its state and card memory, and a switch that turns it on or off, beside a bar of the card's memory. A model that cannot be turned off says why. **Add a detector** is a button on the same screen, and an uploaded or trained detector has **Use in processing**, which opens the ingest profile of the chosen library or project with that detector picked.
 - Albums in your own order can select all, select a Shift range and use the favorite, trash and flag keys.
 - Reconnecting a CalDAV calendar fills in the server and user name, and the person picker can be searched.
@@ -20,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Crop details shows the crop large, up to 1024 px, and the review of the auto-label loop shows it at 384 px from a
+  1024 px picture, so small details such as a badge can be read. Both used a small thumbnail.
 - The app reads the API's new names for the model server: `served_name`, `suggested_served_name`, `served_model`, the `frame_engine_*` fields, the `frame_engine` health key, model kind and detector source, and the `frame_engine_unreachable` issue code. It needs the backend of the same release. Screens say "frame engine" and "served model name" (the promote dialog is now **Promote to frame engine**).
 - A refusal for a full card lists the loaded models again, each with its size and why it stays ("in use", "needed by this call"). It needs the backend of the same release, which serves them as objects.
 - **Add a detector** asks what the model is for, a required line of up to 256 characters. The upload sends it as `purpose`, which the server now requires; without the field every upload from the page was refused.
