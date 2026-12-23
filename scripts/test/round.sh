@@ -281,15 +281,18 @@ case $DEVICE_CARD in
         ;;
     2) NODE_AFTER['fresh-setup']+=" gpu0" ;;
 esac
-# round_core.sh has the 0.7.0 install on the fresh install's card; on card 0 it waits for the device tests, which may
-# be told onto that card, instead of for the fresh install's tiers
-((UPGRADE_CARD != 0)) || NODE_AFTER['inst-v070']="images scan bundle gpu0 fresh-setup"
+# round_core.sh has the 0.7.0 install on the fresh install's card; on card 0 it is made beside the fresh one, after the
+# device tests when they are told onto that card too
+if ((UPGRADE_CARD == 0)); then
+    NODE_AFTER['v070-setup']="images bundle"
+    ((DEVICE_CARD != 0)) || NODE_AFTER['v070-setup']+=" gpu0"
+fi
 
 declare -A PHASE_TRACKS=(
     [0]="build"
     [1]="cpu-a cpu-b cpu-c cpu-d gpu0 scale mac"
     [2]="stack-gpu stack-live image"
-    [3]="bundle fresh-setup inst-fresh inst-v070 inst-small inst-v070-card12"
+    [3]="bundle fresh-setup inst-fresh v070-setup inst-v070 inst-small inst-v070-card12"
     [speed]="speed" # no full round walks it: `--phase speed` (lib/round_release.sh)
 )
 
@@ -365,7 +368,7 @@ node_has_work() {
         images | scan | sizes) is_build_item "$node" && { grep -qx -- "$node" <<< "$items" || installs_needed; } ;;
         bundle) installs_needed ;;
         fresh-setup) needs_install op-r3-inst ;;
-        inst-v070) needs_install op-r3-v070 ;;
+        v070-setup | inst-v070) needs_install op-r3-v070 ;;
         inst-small) needs_install op-r3-small || tier_selected installs-small ;;
         *)
             if is_build_item "$node"; then grep -qx -- "$node" <<< "$items"; else track_selected "$node"; fi
@@ -395,11 +398,19 @@ select_nodes() {
     done
 }
 
-# node_waits NODE: the nodes of this run it waits for, one per line (a name may repeat).
+# node_waits NODE: the nodes of this run it waits for, one per line (a name may repeat). A node that is not part of the
+# run passes on what holds its card or cores. An archive holds neither, so it is not passed on: a node that reads one
+# names it itself.
 node_waits() {
-    local before
+    local before passed
     for before in ${NODE_AFTER[$1]:-}; do
-        if [[ -n ${NODE_ACTIVE[$before]:-} ]]; then echo "$before"; else node_waits "$before"; fi
+        if [[ -n ${NODE_ACTIVE[$before]:-} ]]; then
+            echo "$before"
+        else
+            while IFS= read -r passed; do
+                [[ -z $passed || $passed == archive-* ]] || echo "$passed"
+            done < <(node_waits "$before")
+        fi
     done
 }
 
