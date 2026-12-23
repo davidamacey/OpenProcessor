@@ -77,6 +77,12 @@ final class PageModel {
     }.map(\.element)
   }
 
+  /// Whether the bar under the picture has something to say or offer; an empty bar would only hide the picture's edge.
+  var hasControls: Bool {
+    if case .running = transfer { return true }
+    return !failures.isEmpty || player != nil || original == nil || photo?.media == .video || photo?.media == .live
+  }
+
   init(viewer: ViewerModel, imageId: String) {
     self.viewer = viewer
     self.imageId = imageId
@@ -237,10 +243,14 @@ struct ViewerPage: View {
     ZStack(alignment: .bottom) {
       picture
         .overlay(alignment: .topLeading) { hdrBadge }
-      controls
-        .padding()
-        .frame(maxWidth: .infinity)
+      if page.hasControls {
+        // Held sideways at the largest text size, two sentences and their buttons are taller than the screen.
+        ViewThatFits(in: .vertical) {
+          controls
+          ScrollView { controls }
+        }
         .background(.ultraThinMaterial)
+      }
     }
     .task { await page.loadPreview() }
     .task(id: page.isCurrent) { await page.loadCover() }
@@ -301,7 +311,8 @@ struct ViewerPage: View {
   @ViewBuilder private var controls: some View {
     VStack(spacing: 8) {
       ForEach(page.failures) { failure in
-        Text(verbatim: failure.sentence).font(.footnote).accessibilityIdentifier(failure.id)
+        Text(verbatim: failure.sentence).font(.footnote).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier(failure.id)
       }
       if page.coverFailure != nil {
         Button("Try again") { Task { await page.retry() } }
@@ -314,6 +325,8 @@ struct ViewerPage: View {
         actions
       }
     }
+    .padding()
+    .frame(maxWidth: .infinity)
   }
 
   private func running(_ fraction: Double?) -> some View {

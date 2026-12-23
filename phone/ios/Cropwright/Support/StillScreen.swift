@@ -1,13 +1,18 @@
 import SwiftUI
 
-/// Stub mode with `-stub-still`: every activity spinner below is one fixed picture. The system's spinner turns by the
-/// clock, so two screenshots of a loading state never show the same frame.
-struct SpinnerStillness: ViewModifier {
+extension EnvironmentValues {
+  /// A time told as "3 seconds ago" shows one fixed answer.
+  @Entry var clockStandsStill = false
+}
+
+/// Stub mode with `-stub-still`: what the clock moves stands still, so two screenshots of a state are the same. The
+/// system's spinner turns by the clock, and "3 seconds ago" depends on how fast the test got there.
+struct StillScreen: ViewModifier {
   let still: Bool
 
   func body(content: Content) -> some View {
     if still {
-      content.progressViewStyle(StillSpinnerStyle())
+      content.progressViewStyle(StillSpinnerStyle()).environment(\.clockStandsStill, true)
     } else {
       content
     }

@@ -76,6 +76,8 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
       },
       Shot(name: "viewer-full", scenario: "full") { test, app in
         test.openViewer(app)
+        // The phone's own copy takes the place of the preview, and the button that asks for the original goes.
+        test.waitUntilGone(app.buttons["viewer.original"], timeout: 30)
         return app.buttons["viewer.close"]
       },
       Shot(name: "viewer-failed", scenario: "offline", afterFill: true) { test, app in
@@ -85,12 +87,12 @@ final class BrowseScreenshotTests: ScreenshotUITestCase {
       Shot(name: "info-full", scenario: "full") { test, app in
         test.openViewer(app)
         app.buttons["viewer.info"].tap()
-        return app.navigationBars["Info"]
+        return test.element(app, "info.list")
       },
       Shot(name: "info-failed", scenario: "offline", afterFill: true) { test, app in
         test.openViewer(app)
         app.buttons["viewer.info"].tap()
-        return app.navigationBars["Info"]
+        return app.buttons["info.retry"]
       },
     ]
   }

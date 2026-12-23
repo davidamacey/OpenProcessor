@@ -71,6 +71,15 @@ class CropwrightUITestCase: XCTestCase {
     XCTAssertTrue(element.waitForExistence(timeout: timeout), what)
   }
 
+  /// Turns the device and waits until the app's window has that shape.
+  func turn(_ app: XCUIApplication, to shape: ScreenPicture.Shape) {
+    XCUIDevice.shared.orientation = shape == .landscape ? .landscapeLeft : .portrait
+    let window = app.windows.firstMatch
+    let turned = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in MainActor.assumeIsolated { shape.fits(window.frame.size) } }, object: nil)
+    XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: 10), .completed, "the app did not turn to \(shape)")
+  }
+
   func openSettings(_ app: XCUIApplication) {
     let tab = app.tabBars.buttons["Settings"]
     XCTAssertTrue(tab.waitForExistence(timeout: 15), "the Settings tab")
@@ -150,15 +159,6 @@ class ScreenshotUITestCase: CropwrightUITestCase {
     Thread.sleep(forTimeInterval: 1.0)
     save(app, name, .landscape)
     XCUIDevice.shared.orientation = .portrait
-  }
-
-  /// Turns the device and waits until the app's window has that shape.
-  func turn(_ app: XCUIApplication, to shape: ScreenPicture.Shape) {
-    XCUIDevice.shared.orientation = shape == .landscape ? .landscapeLeft : .portrait
-    let window = app.windows.firstMatch
-    let turned = XCTNSPredicateExpectation(
-      predicate: NSPredicate { _, _ in MainActor.assumeIsolated { shape.fits(window.frame.size) } }, object: nil)
-    XCTAssertEqual(XCTWaiter().wait(for: [turned], timeout: 10), .completed, "the app did not turn to \(shape)")
   }
 
   /// Attaches the picture to the result and writes it to `OP_SHOT_DIR` as `<name>_<shape>.png`. The folder is the
