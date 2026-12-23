@@ -108,8 +108,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   install (`upgrade_seed`, and the files `--prepare-only` writes) and `upgrade_carry` checks each row of the upgrade
   ledger that the upgrade carries: the raw-detector profile, the retired `.env` names, plate reads, search results, a
   share link, a paired phone, a paused job and the converted legacy models.
-- Every model runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO detectors (detect,
-  segment, pose, oriented boxes, classify), SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
+- Every model runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO box detectors
+  and the YOLO pose model, SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
   PP-OCRv6 and the plate reader. Nothing is compiled for your card at install.
 - Model upload and export accept YOLO26, YOLO11, YOLOv8, YOLOv5u and original YOLOv5 checkpoints (`.pt`) and ONNX exports of the
   Ultralytics families. An original YOLOv5 `.pt` is read with PyTorch's restricted loader and a short list of safe classes; a
@@ -325,8 +325,8 @@ that need you.
 - **An uploaded detector is a model like any other.** The upload takes what it is for, the server reads its task from the file, and it loads, unloads and stores results as the built-in models do. Only detectors can be uploaded. On a `tiny` or `small` footprint an upload or a promote holds the card while its engines build, and a job that waits for a busy card ends as `gpu_busy`.
 - **A refused load makes room and tries again.** Idle models are unloaded for the one a task needs; a refusal that stands is a typed 503 `model_memory_full` with the memory asked for and free, and a `Retry-After`.
 - **Your promoted and uploaded detectors run on TensorRT.** A model promoted from a training run, uploaded (`POST /models/upload`, Settings, Administration, Add a detector) or converted by the upgrade from 0.7.0 now gets its TensorRT engines from the same build as the shipped models (`export/trt/build_engines.py`), on the frame engine's card: the conversion keeps the checkpoint beside the weights (`models/<name>/<version>/source.pt` or `source.onnx`), the export worker builds the engines the frame engine asks for before it loads the model, and the installer's engines step, `--repair`, the upgrade and `./openprocessor models engines` rebuild them for a new card or TensorRT version. Under `yolo=tensorrt` an engine that cannot be built refuses the promote or upload (`engine_build_failed`, nothing is added); under `auto` the model runs on `rust` and the export status or the promote result (`engine_message`) says why. The `model-export-worker` now reserves `FRAME_ENGINE_GPU_ID` instead of `API_GPU_ID`.
-- Every model except the optional segmenter and VLM runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO detectors (detect,
-  segment, pose, oriented boxes, classify), SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
+- Every model except the optional segmenter and VLM runs inside the frame engine, in process, on GPU kernels written in Rust (cuda-oxide): the YOLO box detectors
+  and the YOLO pose model, SCRFD and ArcFace faces, PE-Core and MobileCLIP2-S2 encoders and text towers,
   PP-OCRv6 and the plate reader.
 - Model upload and export accept YOLO26, YOLO11, YOLOv8, YOLOv5u and original YOLOv5 checkpoints (`.pt`) and ONNX exports of the
   Ultralytics families. An original YOLOv5 `.pt` is read with PyTorch's restricted loader and a short list of safe classes; a
@@ -569,6 +569,9 @@ that need you.
 - **Grouping faces again keeps the people you acted on:** hidden, pinned and edited people, never-share marks, decided links and birthday links, and people that a saved album or search, an automation rule or a print document names.
 - **A smart album whose landmark is no longer in the loaded places is listed as broken,** with the reason, instead of failing the whole list.
 - **A common word no longer hides videos from search.**
+- **Freezing a test set says how many photos will move before you confirm.** A photo with one held-out object is exported to the test set with all its objects, and each class holds out at least 5, so a 10 percent sample can move many photos. `GET /curation/projects/{project}/test_holdout/freeze/preview` serves the counts.
+- **A memory from your words is no longer made from one scene.** The minimum of 6 photos is counted after look-alikes and bursts are left out; with fewer, the job says how many matched.
+- **Importing a dataset into a new project maps all its classes with one press** (Use all suggestions), instead of one press per class.
 - **Phone backup.** A phone can leave an archived or read-only library and keeps its sign-in key, and signing out ends the key. A photo the phone still holds is not offered for deletion, and a server that asks the phone to wait is not taken for a lost connection. On Android one backup runs at a time and leaving or signing out stops it, a scan no longer misses photos, a server error mid-transfer keeps the upload, and unused upload copies are removed. The iPhone app now shows the setup sentence for a server that is not set up yet.
 - **An erasure that stops part way is finished or says it failed.** The daily trash check removes the files left on disk, and a person whose forget failed can be forgotten, renamed or merged again. A photo added again since keeps its files.
 - **The "stop these emails" link in a notification email opens a page that unsubscribes you.** It opened the API's raw JSON, so a person who clicked it was not unsubscribed (only the one-click button of a mail client worked). The link now opens Cropwright's `/unsubscribe/<token>` page, which says what will be switched off and does it on one button. The one-click header keeps the API address.

@@ -91,6 +91,22 @@ describe('preview', () => {
     ]);
   });
 
+  it('"Use all" fills every row still to map, keeps a choice already made, and previews once', async () => {
+    const { w, deps } = wizard();
+    w.setSource('/data/widgets');
+    w.setChoice('Widget', { action: 'skip' });
+    await settle();
+    expect(w.suggestedRows.map((r) => r.dataset_class)).toEqual(['sprocket']);
+    w.useAllSuggestions();
+    await settle();
+    expect(w.mappingEntries()).toEqual([
+      { dataset_class: 'Widget', action: 'skip' },
+      { dataset_class: 'sprocket', action: 'create', new_class_name: 'sprocket' },
+    ]);
+    expect(w.suggestedRows).toEqual([]);
+    expect(deps.previewDataset).toHaveBeenCalledTimes(2);
+  });
+
   it('force is sent only while the served preview allows it', async () => {
     const { w } = wizard(previewFixture({ blocking: true, force_allowed: false }));
     w.setSource('/data/widgets');

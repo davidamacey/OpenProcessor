@@ -11,6 +11,7 @@ import type {
   ExportStatus,
   SingleClassExportResult,
   SingleClassExportStatus,
+  TestHoldoutFreezePreview,
   TestHoldoutFreezeResult,
   TestHoldoutStats,
   TrainingDetectorsUpdate,
@@ -181,6 +182,18 @@ export function freezeTestHoldout(
   return apiFetch<TestHoldoutFreezeResult>(
     `${scoped()}/test_holdout/freeze${qs({ force: payload.force ? true : undefined })}`,
     { method: 'POST', body: JSON.stringify({ percent: payload.percent }) },
+    signal,
+  );
+}
+
+/** `GET {API_PREFIX}/test_holdout/freeze/preview`: the objects and photos that freeze would move. */
+export function previewTestHoldoutFreeze(
+  params: { percent: number; force?: boolean },
+  signal?: AbortSignal,
+): Promise<TestHoldoutFreezePreview> {
+  return apiFetch<TestHoldoutFreezePreview>(
+    `${scoped()}/test_holdout/freeze/preview${qs({ percent: params.percent, force: params.force ? true : undefined })}`,
+    {},
     signal,
   );
 }

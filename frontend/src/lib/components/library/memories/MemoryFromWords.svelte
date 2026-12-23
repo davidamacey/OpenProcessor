@@ -46,7 +46,7 @@
       const path = libraryHref(`/library/memories/${encodeURIComponent(made)}`);
       await goto(resolve(path as '/'));
     } else if (skipped === 'too_few_photos' && typeof photos === 'number') {
-      status = `Only ${plural(photos, 'photo')} matched, too few for a memory. Try other words.`;
+      status = `Only ${plural(photos, 'photo')} matched once look-alikes are left out, too few for a memory. Try other words.`;
     } else if (skipped === 'memories_disabled') {
       failure = 'Memories are switched off in the library settings';
     } else {

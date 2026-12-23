@@ -450,6 +450,35 @@ def test_import_with_mapping_starts_and_follows_the_job(stub, page, app_url):
     assert not errors, errors[:3]
 
 
+def test_one_press_maps_every_class_that_has_no_action_yet(stub, page, app_url):
+    """A new project has no classes, so each of a dataset's classes is a `create` suggestion."""
+    serve_import_page(stub)
+    serve_ingest_page(stub)
+    stub.on(
+        'GET', r'/datasets/imports(\?|$)', {'items': [], 'total': 0, 'page': 1, 'page_size': 50}
+    )
+    previews: list[dict[str, Any]] = []
+
+    def preview_handler(request: Any, _match: Any):
+        previews.append(request.post_data_json)
+        return (200, preview_for(previews[-1]))
+
+    stub.on('POST', r'/datasets/preview$', preview_handler)
+    page.goto(f'{app_url}/p/default/ingest')
+    page.locator('[data-tab="import"]').click(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('import-path').fill('/data/source/widgets/yolo')
+    every = page.get_by_test_id('use-all-suggestions')
+    expect(every).to_have_text('Use all suggestions (2)', timeout=ACTION_TIMEOUT_MS)
+    every.click()
+
+    expect(page.get_by_role('button', name='Start import')).to_be_enabled(timeout=ACTION_TIMEOUT_MS)
+    expect(every).to_have_count(0)
+    assert previews[-1]['mapping'] == [
+        {'dataset_class': 'Widget', 'action': 'map', 'class_id': 2},
+        {'dataset_class': 'sprocket', 'action': 'create', 'new_class_name': 'sprocket'},
+    ]
+
+
 def test_job_progresses_to_done(stub, page, app_url):
     serve_import_page(stub)
     serve_ingest_page(stub)

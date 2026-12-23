@@ -11,7 +11,8 @@ import { runModeFor } from '$lib/nearDup/staleRefusal';
 import type { JobView } from '$lib/types_jobs';
 import type { NearDupStaleLevel } from '$lib/nearDup/wireTypes';
 
-export function createNearDupRefreshController() {
+/** `onCurrent` runs once every stale level has been brought up to date. */
+export function createNearDupRefreshController(onCurrent?: () => void) {
   let stale = $state<NearDupStaleLevel[]>([]);
   let busy = $state<boolean>(false);
   let message = $state<string | null>(null);
@@ -61,6 +62,7 @@ export function createNearDupRefreshController() {
       }
       stale = [];
       message = 'Near-duplicate groups are up to date. Run the action again.';
+      onCurrent?.();
     } catch (e) {
       if (!mine.signal.aborted) error = apiErrorText(e);
     } finally {

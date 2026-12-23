@@ -7,22 +7,23 @@ own transaction, so a database error refuses the freeze.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import and_, func, not_, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from src.db.models.datasets import HoldoutFreeze
 from src.db.models.near_dup import HoldoutNearDupMove
 from src.db.models.projects import Project
-from src.db.repos.upserts import upsert_distinct
+from src.db.repos.upserts import any_of, upsert_distinct
 from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Collection, Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _LOCK_NOT_AVAILABLE = '55P03'
@@ -110,6 +111,38 @@ async def cohort_page(
 async def holdout_total(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Items held out now, from the summary (``sum_items_now``, its primary-key range)."""
     return int((await session.execute(_HOLDOUT_TOTAL_SQL, {'project': project_id})).scalar_one())
+
+
+@dataclass(frozen=True)
+class PhotoReach:
+    n_photos_moved: int
+    n_photos_total: int
+
+
+async def photo_reach(
+    session: AsyncSession, cohort: Select[Any], held_keys: Collection[int]
+) -> PhotoReach:
+    """What holding ``held_keys`` out does to the photos of ``cohort`` (``export_cohort``): how many go
+    to the test set that are not in it now, and how many there are. An export files a photo with any
+    held-out object under ``test`` with all its objects, so photos move, not objects."""
+    c = cohort.subquery('c')
+    photo = (
+        select(
+            func.bool_or(any_of(c.c.item_key, sorted(held_keys))).label('moves'),
+            func.bool_or(c.c.holdout).label('held'),
+        )
+        .group_by(c.c.photo_key)
+        .subquery('p')
+    )
+    row = (
+        await session.execute(
+            select(
+                func.count().filter(and_(photo.c.moves, not_(photo.c.held))).label('moved'),
+                func.count().label('total'),
+            ).select_from(photo)
+        )
+    ).one()
+    return PhotoReach(row.moved, row.total)
 
 
 async def queue_on_project(session: AsyncSession, project_id: uuid.UUID) -> None:

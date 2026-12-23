@@ -2672,6 +2672,7 @@ classes are reported.
 | GET | `/stats/classes` | per-class counts with `thresholds`, `adequacy`, `trainable`, `trainable_gap`, `aug_target`, `aug_gap` |
 | GET | `/stats/dataset` | the dashboard roll-up |
 | POST | `/test_holdout/freeze` | `{percent}` (1 to 50, default 10), query `force` |
+| GET | `/test_holdout/freeze/preview` | what that freeze would do, writing nothing: query `percent`, `force`; `n_frozen`, `moved_by_near_dup`, `n_photos_moved`, `n_photos_total`, `percent`, `min_per_class` |
 | GET | `/test_holdout/stats` | per-class holdout counts, `min_test_per_class`, `deficient` |
 | GET | `/training_cohorts` | see [Cohorts](#cohorts) |
 

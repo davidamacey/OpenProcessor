@@ -27,16 +27,20 @@ from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_id
 from src.config.storage import storage_root_paths
 from src.db.repos.class_counts import class_count_rows
+from src.db.repos.export_reads import export_cohort
+from src.db.repos.items import item_keys_by_crop_id
 from src.db.repos.near_dup_holdout import (
     FreezeBusyError,
     cohort_page,
     hold_freeze,
     holdout_total,
+    photo_reach,
     queue_on_project,
 )
 from src.db.repos.records import current_holdout_freeze, freeze_holdout, get_label_operation
 from src.db.session import project_tx
 from src.services.curation.dataset_thresholds import MIN_TEST_CROPS_PER_CLASS
+from src.services.curation.export_choice import resolve_export_choice
 from src.services.curation.holdout import (
     MIN_TEST_PER_CLASS,
     compute_holdout_sha,
@@ -103,6 +107,25 @@ class _Plan:
     closure: Closure
 
 
+@dataclass(frozen=True)
+class FreezePreview:
+    """What a freeze would hold out, and the photos an export would then file under ``test``."""
+
+    n_frozen: int
+    moved_by_near_dup: int
+    n_photos_moved: int
+    n_photos_total: int
+    percent: float
+    min_per_class: int
+
+
+@dataclass(frozen=True)
+class _Choice:
+    chosen: list[str]
+    per_class: dict[str, int]
+    closure: Closure
+
+
 async def _writing_freeze(session: AsyncSession, project_id: uuid.UUID) -> HoldoutFreezeRow | None:
     """The current freeze when its operation is still ``writing`` (a crashed or running freeze)."""
     freeze = await current_holdout_freeze(session, project_id)
@@ -122,27 +145,35 @@ async def _cohort(session: AsyncSession, project_id: uuid.UUID) -> dict[int, lis
     return by_class
 
 
-async def _select(
+async def _choose(
     session: AsyncSession, project_id: uuid.UUID, *, percent: float, force: bool
-) -> _Plan:
+) -> _Choice:
+    """The selection and its near-duplicates; writes nothing."""
     async with project_tx(session, project_id):
         if not force and await holdout_total(session, project_id) > 0:
             raise HoldoutExistsError
         by_class = await _cohort(session, project_id)
-    fraction = percent / 100.0
-    chosen, per_class = select_test_holdout(by_class, fraction=fraction)
+    chosen, per_class = select_test_holdout(by_class, fraction=percent / 100.0)
     if not chosen:
         raise EmptyHoldoutCohortError(sum(len(v) for v in by_class.values()), len(by_class))
     async with project_tx(session, project_id):
         closure = await leak_closure(session, project_id, chosen)
-    held_ids = sorted({*chosen, *closure.moved_ids})
+    return _Choice(chosen, per_class, closure)
+
+
+async def _select(
+    session: AsyncSession, project_id: uuid.UUID, *, percent: float, force: bool
+) -> _Plan:
+    choice = await _choose(session, project_id, percent=percent, force=force)
+    closure = choice.closure
+    held_ids = sorted({*choice.chosen, *closure.moved_ids})
     cohort_spec = {
         'cohort': 'class_validated',
         'selection': SELECTION,
         'percent': percent,
-        'fraction': fraction,
+        'fraction': percent / 100.0,
         'force': force,
-        'selected': len(chosen),
+        'selected': len(choice.chosen),
         'moved_by_near_dup': len(closure.moves),
     }
     key = await asyncio.to_thread(
@@ -150,7 +181,7 @@ async def _select(
         crop_ids=held_ids,
         sha=compute_holdout_sha(held_ids),
         cohort_spec=cohort_spec,
-        per_class_counts=per_class,
+        per_class_counts=choice.per_class,
     )
     return _Plan(held_ids, key, closure)
 
@@ -244,6 +275,29 @@ async def freeze_test_holdout(
     else:
         freeze_id = running.id
     return await _continue(session, project_id, freeze_id)
+
+
+async def preview_freeze(session: AsyncSession, *, percent: float, force: bool) -> FreezePreview:
+    """What :func:`freeze_test_holdout` would do now, counted in photos too; writes nothing.
+
+    Raises :class:`HoldoutExistsError` and :class:`EmptyHoldoutCohortError` as the freeze does.
+    """
+    project_id = current_project_id()
+    choice = await _choose(session, project_id, percent=percent, force=force)
+    moves = choice.closure.moves
+    async with project_tx(session, project_id):
+        keys = await item_keys_by_crop_id(session, project_id, choice.chosen)
+        export = await resolve_export_choice(session, project_id, None)
+        cohort = await export_cohort(session, project_id, excluded_detector_ids=export.analyser_ids)
+        reach = await photo_reach(session, cohort, {*keys.values(), *(m.item_id for m in moves)})
+    return FreezePreview(
+        n_frozen=len({*choice.chosen, *choice.closure.moved_ids}),
+        moved_by_near_dup=len(moves),
+        n_photos_moved=reach.n_photos_moved,
+        n_photos_total=reach.n_photos_total,
+        percent=percent,
+        min_per_class=MIN_TEST_PER_CLASS,
+    )
 
 
 async def holdout_stats(session: AsyncSession) -> dict[str, Any]:

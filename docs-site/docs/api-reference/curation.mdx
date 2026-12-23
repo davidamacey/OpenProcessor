@@ -330,6 +330,7 @@ See [Keymaps](../guides/keymaps.mdx).
 | GET | `/review/raw_label_clusters` | Raw VLM answers that matched no class, clustered |
 | GET | `/review/unmatched_terms` | The same answers, aggregated by term |
 | POST | `/test_holdout/freeze` | Freeze a per-class test split before exporting |
+| GET | `/test_holdout/freeze/preview` | How many objects and photos that freeze would move |
 | GET | `/test_holdout/stats` | Per-class test counts |
 | POST | `/audit/start` | Draw a stratified accuracy-audit sample of machine-labeled crops (`min_per_class`, `sample_size`); `409 audit_no_candidates` when none are eligible |
 | GET | `/audit/report` | Detector and VLM precision per class with Wilson 95% intervals, the confusion matrix and `insufficient_sample` flags (`min_per_class`) |

@@ -93,7 +93,7 @@ connection pooler for PostgreSQL.
 
 | Service | Profile | Port | Role |
 |---|---|---|---|
-| `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame; mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (`engine/crates/frame_engine/`; preload `OP_MODEL_PRELOAD`, on-demand loading `OP_MODEL_ON_DEMAND`, idle unload `OP_MODEL_IDLE_UNLOAD_S`); runs on `FRAME_ENGINE_GPU_ID`; ingest answers 503 `engine_unavailable` while it is down |
+| `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame; mounts the model repository read-only at `/models` and serves every model itself over gRPC 8001 (`engine/crates/frame_engine/`; every model loads on first use; `OP_MODEL_PRELOAD` names what is warm at start; idle unload `OP_MODEL_IDLE_UNLOAD_S`); runs on `FRAME_ENGINE_GPU_ID`; ingest answers 503 `engine_unavailable` while it is down |
 | `video-engine-0`, `video-engine-1` | `video`, `video-second-gpu` | 4618, 4619 metrics (gRPC 50051 internal) | Analyses many videos at once on one card (`engine/video_engine/`, C++ on DeepStream 9.2): NVDEC decode, detector and faces on TensorRT, tracker, GPU JPEG stills, gRPC stream per video. Image built locally from a checkout, never pulled or pushed (`docker/video-engine/README.md`); builds its TensorRT engines on first start. Stays until the native video path passes its gate; the frame engine already holds the native video code, not yet the default |
 | `api` | none | 4603 | Scale layout: the Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py`. Home layout: the combined container (see "Layouts" below) |
 | `api-py` | none (scale) | | Scale layout: the Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service. On home it is a member of `api` (and an alias of it) |
@@ -316,7 +316,7 @@ are still checked.
 OP_API=... OP_API_KEY=... OP_TEST_FACE_IMAGES=... .venv/bin/python -m pytest tests/gpu/test_gpu_core_routes.py -q --no-cov -m gpu   # needs the running stack
 .venv/bin/python scripts/validation/render_visual_results.py   # annotated images in test_results/
 make test-db                                                   # the db tier, -n $(DB_WORKERS) (default 12), then the events_server tests once; needs Docker, no GPU
-make gate                                                      # the quick tiers through scripts/test/round.sh (all tiers: scripts/test/round.sh; list: scripts/test/tiers.toml)
+make gate                                                      # the check of the merged tree (scripts/test/gate.sh); the release runs every tier with scripts/test/round.sh (list: scripts/test/tiers.toml)
 make test-seed-server                                          # opt-in: the persistent seed server (port 4620, compose project op-test-seed)
 make test-seed-warm                                            # build every seed on it, run no test
 ```

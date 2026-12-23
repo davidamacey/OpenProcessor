@@ -23,6 +23,7 @@ from test_audit_reads import _machine_label
 from test_label_writes import CARS, TRUCKS, Seeded, _label
 
 from src.db.repos import near_dup_holdout as holdout_repo
+from src.db.repos.export_reads import export_cohort
 from src.db.repos.items import lock_items
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import holdout_freeze as svc
@@ -160,6 +161,55 @@ def test_the_route_freezes_refuses_a_second_freeze_and_a_force_rerun_selects_the
     assert first.json()['n_frozen'] == forced.json()['n_frozen'] == 3
     assert [row[1] for row in _freeze_rows(cohort)] == [False, True], 'one current freeze'
     assert _held(cohort) == [0, 1, 2]
+
+
+def test_the_preview_counts_whole_photos_and_writes_nothing(
+    cohort: Seeded, client: TestClient
+) -> None:
+    """An export files a photo under ``test`` with all its objects, so the preview counts photos: here
+    every object of a photo moves with the first one held out."""
+    photos = {
+        _one(cohort, 'SELECT photo_key FROM item_state WHERE item_key = %s', cohort.items[n])
+        for n in range(3)
+    }
+
+    r = client.get(f'{URL}/preview', params={'percent': 20})
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body['n_frozen'], body['moved_by_near_dup']) == (3, 0)
+    assert (body['n_photos_moved'], body['n_photos_total']) == (len(photos), len(photos))
+    assert (_freeze_rows(cohort), _frozen_claims(cohort), _held(cohort)) == ([], 0, [])
+
+    _freeze()
+    assert client.get(f'{URL}/preview').status_code == 409
+    again = client.get(f'{URL}/preview', params={'percent': 20, 'force': 'true'}).json()
+    assert (again['n_photos_moved'], again['n_photos_total']) == (0, len(photos)), (
+        'photos already in the test set do not move again'
+    )
+
+
+def test_a_photo_moves_once_however_many_of_its_objects_are_held_out(cohort: Seeded) -> None:
+    async def reach(keys: set[int]) -> holdout_repo.PhotoReach:
+        async with async_session_factory()() as session, project_tx(session, cohort.project):
+            rows = await export_cohort(session, cohort.project, excluded_detector_ids=())
+            return await holdout_repo.photo_reach(session, rows, keys)
+
+    with _connect(cohort) as conn:
+        conn.execute(
+            'UPDATE item_state SET photo_key = (SELECT photo_key FROM item_state WHERE item_key = %s) '
+            'WHERE item_key = %s',
+            (cohort.items[0], cohort.items[1]),
+        )
+    total = _one(
+        cohort,
+        'SELECT count(DISTINCT photo_key) FROM item_state WHERE item_key = ANY(%s)',
+        cohort.items[:3],
+    )
+
+    assert asyncio.run(reach(set())) == holdout_repo.PhotoReach(0, total)
+    assert asyncio.run(reach({cohort.items[0]})).n_photos_moved == 1
+    assert asyncio.run(reach({cohort.items[0], cohort.items[1]})).n_photos_moved == 1
 
 
 def test_a_freeze_of_an_empty_cohort_writes_nothing(seeded: Seeded, client: TestClient) -> None:

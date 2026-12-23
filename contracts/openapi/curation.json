@@ -86158,6 +86158,51 @@
         "title": "TemplateText",
         "type": "object"
       },
+      "TestHoldoutFreezePreview": {
+        "description": "What a freeze with the same ``percent`` and ``force`` would do now.",
+        "properties": {
+          "min_per_class": {
+            "description": "Floor per class (all of a class smaller than this is frozen).",
+            "title": "Min Per Class",
+            "type": "integer"
+          },
+          "moved_by_near_dup": {
+            "description": "Objects of n_frozen pulled in as near-duplicates of a selected object.",
+            "title": "Moved By Near Dup",
+            "type": "integer"
+          },
+          "n_frozen": {
+            "description": "Objects the freeze would hold out: the selection plus its near-duplicates.",
+            "title": "N Frozen",
+            "type": "integer"
+          },
+          "n_photos_moved": {
+            "description": "Photos an export would file under test that it does not now: a photo with one held-out object goes to test with all its objects.",
+            "title": "N Photos Moved",
+            "type": "integer"
+          },
+          "n_photos_total": {
+            "description": "Photos an export of this project holds now.",
+            "title": "N Photos Total",
+            "type": "integer"
+          },
+          "percent": {
+            "description": "Target holdout percent per class (from the request).",
+            "title": "Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n_frozen",
+          "moved_by_near_dup",
+          "n_photos_moved",
+          "n_photos_total",
+          "percent",
+          "min_per_class"
+        ],
+        "title": "TestHoldoutFreezePreview",
+        "type": "object"
+      },
       "TestHoldoutFreezeRequest": {
         "additionalProperties": false,
         "description": "Selection is deterministic (SHA1 of each ``crop_id``, per class — see\n``src/services/curation/holdout.py``), so there is no seed: an unknown\nfield such as ``seed`` is a ``422`` rather than silently ignored.",
@@ -172039,6 +172084,75 @@
           }
         },
         "summary": "Freeze Test Holdout",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/test_holdout/freeze/preview": {
+      "get": {
+        "description": "What ``POST /test_holdout/freeze`` would hold out, in objects and in photos, writing nothing.\n\nA photo with one held-out object is exported to ``test`` with all its objects, so a small\nsample of objects can move many photos. Refuses as the freeze does (409, 422).",
+        "operationId": "preview_test_holdout_freeze_curation_projects__project__test_holdout_freeze_preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "As the freeze body's percent.",
+            "in": "query",
+            "name": "percent",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "description": "As the freeze body's percent.",
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Percent",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Preview a re-run of an existing freeze.",
+            "in": "query",
+            "name": "force",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Preview a re-run of an existing freeze.",
+              "title": "Force",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestHoldoutFreezePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Test Holdout Freeze",
         "tags": [
           "Curation"
         ]

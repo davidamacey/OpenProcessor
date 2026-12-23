@@ -36,3 +36,23 @@ class TestHoldoutFreezeResponse(BaseModel):
     min_per_class: int = Field(
         description='Floor per class (all of a class smaller than this is frozen).'
     )
+
+
+class TestHoldoutFreezePreview(BaseModel):
+    """What a freeze with the same ``percent`` and ``force`` would do now."""
+
+    n_frozen: int = Field(
+        description='Objects the freeze would hold out: the selection plus its near-duplicates.'
+    )
+    moved_by_near_dup: int = Field(
+        description='Objects of n_frozen pulled in as near-duplicates of a selected object.'
+    )
+    n_photos_moved: int = Field(
+        description='Photos an export would file under test that it does not now: a photo with one '
+        'held-out object goes to test with all its objects.'
+    )
+    n_photos_total: int = Field(description='Photos an export of this project holds now.')
+    percent: int = Field(description='Target holdout percent per class (from the request).')
+    min_per_class: int = Field(
+        description='Floor per class (all of a class smaller than this is frozen).'
+    )
