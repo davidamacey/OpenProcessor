@@ -32,4 +32,9 @@ describe('NavigationProgress', () => {
     const bar = render().querySelector('[role="progressbar"]');
     expect(bar?.getAttribute('aria-label')).toBe('Loading page');
   });
+
+  it('has its live region on the page before the bar appears', () => {
+    state.navigating.to = null;
+    expect(render().querySelector('[aria-live="polite"]')).not.toBeNull();
+  });
 });

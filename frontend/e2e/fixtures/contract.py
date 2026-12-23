@@ -171,7 +171,14 @@ def cluster_card(uid: str = 'cl-fixture-0001', **over: Any) -> dict[str, Any]:
         'labelled_share': 1.0,
         'validation_state': 'none',
         'review_counts': {'all': 0},
-        'representatives': [fill('ClusterRepresentative', crop_id='crop-0', class_name='ducati')],
+        'representatives': [
+            fill(
+                'ClusterRepresentative',
+                crop_id='crop-0',
+                class_name='ducati',
+                thumbnail_url='/curation/projects/default/crops/crop-0/thumbnail',
+            )
+        ],
     }
     base.update(over)
     return fill('ClusterCard', cluster_uid=uid, **base)

@@ -12,7 +12,7 @@ from test_assist_loop_panel import METRICS, PENDING, open_panel, serve_loop
 
 
 SERVED_AT = '2026-12-16T10:00:00+00:00'
-THUMB = '/p/default/crops/{id}/thumbnail?v=1&c=aaaaaaaaaaaa'
+THUMB = '/curation/projects/default/crops/{id}/thumbnail?v=1&c=aaaaaaaaaaaa'
 
 
 def item(crop_id: str, *, klass: str | None, source: str | None) -> dict:

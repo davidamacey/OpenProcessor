@@ -556,3 +556,26 @@ def test_page_has_no_axe_violations_at_width(
         '() => ({sw: document.documentElement.scrollWidth, vw: window.innerWidth})'
     )
     assert sizes['sw'] <= sizes['vw'], f'page scrolls sideways at {width} px: {sizes}'
+
+
+def test_the_loading_bar_of_a_page_on_its_way_has_no_axe_violations(stub, page, app_url):
+    """The bar shows between a click and the next page, which on a fast host is too short for the sweep
+    above to see. The next page's script files are held, so it stays."""
+    show_page(
+        stub, page, app_url, REVIEW_REGION_PATH, serve_review, '[data-testid="queue-counter"]', None
+    )
+    page.wait_for_load_state('networkidle')
+    held = []
+
+    def hold(route):
+        held.append(route)
+
+    page.route('**/_app/immutable/**', hold)
+    page.get_by_role('link', name='Settings', exact=True).click()
+    expect(page.get_by_role('progressbar', name='Loading page')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    found = axe_violations(page)
+    for route in held:
+        route.abort()
+    assert found == [], json.dumps(found, indent=2)

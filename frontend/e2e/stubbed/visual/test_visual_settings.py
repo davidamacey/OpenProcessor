@@ -56,6 +56,17 @@ def test_processing_photo_and_video_sections(stub, page, app_url, assert_snapsho
     page.get_by_test_id('video-processing-custom').wait_for(timeout=ACTION_TIMEOUT_MS)
     compare(assert_snapshot, page, f'photo-{look["width"]}.png')
     page.get_by_test_id('video-processing-custom').scroll_into_view_if_needed()
+    # The browser moves what it drew before the scroll or draws it again, as it finds time, and the text of
+    # a select differs by a pixel between the two. Taken out and put back, the page is always drawn again.
+    page.evaluate(
+        """async () => {
+          const main = document.querySelector('main'), top = main.scrollTop;
+          main.style.display = 'none';
+          await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          main.style.display = '';
+          main.scrollTop = top;
+        }"""
+    )
     compare(assert_snapshot, page, f'video-{look["width"]}.png')
 
 

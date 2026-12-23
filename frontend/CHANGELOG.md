@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The bar that shows while a page loads is announced by screen readers; it lay outside every landmark and live region.
 - Pictures on cluster cards, photo tiles, region tiles, the table and near-duplicate groups that a busy server refused are asked for again by themselves (after about 2 and 5 seconds) instead of staying blank.
 - Review: the details panel no longer repeats the rejection reason the review pane beside it shows.
 - The docs screenshot capture follows the current pages and fails a picture that shows an error page, a not-found page, the sign-in page, a document that did not load or a request its read-only guard blocked. `docs_screenshot_fixtures.py` needs no container: it uploads public photos (`--images`), and `life` makes the project the ingest and open-vocabulary pictures need.
