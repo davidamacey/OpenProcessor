@@ -82,7 +82,7 @@ async def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
     )
     try:
         engine = await engine_inference.run(
-            data, plan, deadline_s=engine_inference.REQUEST_DEADLINE_S
+            data, plan, deadline_s=engine_inference.REQUEST_DEADLINE_S, for_person=True
         )
     except engine_inference.ImageRejectedError as exc:
         if exc.too_large:

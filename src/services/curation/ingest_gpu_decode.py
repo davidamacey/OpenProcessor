@@ -92,7 +92,7 @@ from src.services.engine_inference import (
     process_decoded,
 )
 from src.services.library.people.face_switch import faces_on
-from src.services.models import model_wait
+from src.services.models import card_claim, model_wait
 from src.utils.class_names import normalize_class_name
 from src.utils.retry import MODEL_CALL_ERRORS
 from src.utils.upstream_errors import UpstreamError
@@ -729,7 +729,9 @@ async def run_engine_stage(
     (``image_id`` names them). ``deadline_s`` is the request's budget for the engine call."""
     library = is_library()
     try:
-        pose = await pose_spec() if service.recipe.runs('pose') else None
+        pose = (
+            await pose_spec(may_load=card_claim.may_load) if service.recipe.runs('pose') else None
+        )
     except UpstreamError as exc:  # the pose model is not served now: a later try can find it
         return EngineFailure(CALL_FAILED, str(exc))
     called = await call_engine_decoded(

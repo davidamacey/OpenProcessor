@@ -295,7 +295,7 @@ def one_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     async def ready(_service: Any) -> bool:
         return True
 
-    async def pose_spec() -> wire.PoseSpec:
+    async def pose_spec(**_k: Any) -> wire.PoseSpec:
         return spec
 
     async def call(_pool: Any, file: Any, plan: Any, boxes: Any = None, **kw: Any) -> Any:

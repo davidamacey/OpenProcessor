@@ -40,6 +40,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.clients.engine_control import CardClaimedError
 from src.clients.model_residency import loads_on_demand
 from src.core.logging import get_logger
 from src.core.metrics import OP_MODEL_EVICTIONS_TOTAL
@@ -207,10 +208,15 @@ async def run_pass(
 
 
 class SequencedServer(ResidencyServer, Protocol):
+    async def on_card(self) -> frozenset[str]:
+        """The names that hold card memory: READY, on their way up (LOADING) or on their way down (UNLOADING)."""
+        ...
+
     async def load(self, name: str) -> None:
         """Make the model READY; one that a call loaded in the meantime is left as it is.
 
         Raises:
+            CardClaimedError: a job reserved the card meanwhile.
             ModelLoadError: the server does not load the model.
         """
         ...
@@ -224,11 +230,14 @@ class ClaimReport:
     loaded: list[str] = field(default_factory=list)
     off: tuple[str, ...] = ()
     failures: dict[str, str] = field(default_factory=dict)
+    still_on: tuple[str, ...] = ()
+    """The models a claim does not need that hold card memory after its pass: a load or an unload still running, or
+    one a call loaded during the pass. The next pass takes them."""
 
     @property
     def confirmed(self) -> bool:
-        """Every model the claims do not need is off the card (a failed unload leaves one on it)."""
-        return not self.failures
+        """Every model the claims do not need is off the card."""
+        return not self.failures and not self.still_on
 
     def as_dict(self) -> dict[str, list[str]]:
         return {'unloaded': self.unloaded, 'loaded': self.loaded}
@@ -264,6 +273,8 @@ async def serve_claims(
                 continue
             report.unloaded.append(name)
             still_off.add(name)
+        left = await frame_engine.on_card() - set(needed) - set(report.failures)
+        report.still_on = tuple(sorted(n for n in left if loads_on_demand(n)))
     else:
         still_off &= set(put_back) - ready  # any other model: the next call loads it
         started = clock()
@@ -272,6 +283,8 @@ async def serve_claims(
                 break
             try:
                 await frame_engine.load(name)
+            except CardClaimedError:
+                break  # the next pass serves that claim; what is left stays on the record
             except ModelLoadError as exc:
                 report.failures[name] = str(exc)
                 continue

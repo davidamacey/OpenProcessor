@@ -10,8 +10,11 @@ import pytest
 from curation.engine_fakes import Engine
 from curation.ingest_fakes import _make_service
 
+from src.clients.engine_control import CardClaimedError
 from src.clients.model_pool import AsyncModelPool
+from src.core.exceptions import EngineUnavailableError
 from src.services.curation import ingest_gpu_decode
+from src.services.models import card_claim, residency
 
 
 if TYPE_CHECKING:
@@ -76,3 +79,40 @@ async def test_a_long_model_load_refuses_the_request_instead_of_holding_it(
         assert ingest_gpu_decode._READY == {}
     finally:
         await pool.close()
+
+
+@pytest.fixture
+def card_held(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def held(wanted: str) -> None:
+        raise CardClaimedError(wanted)
+
+    monkeypatch.setattr(card_claim, 'may_load', held)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('card_held')
+async def test_an_ingest_loads_nothing_while_a_job_holds_the_card(engine: Running) -> None:
+    """An import loaded its models onto the card an engine build had claimed; the sequencer took them off again
+    every pass and one load failed with a CUDA error."""
+    ingest_gpu_decode._READY.clear()
+    service, _frame_engine = _make_service()
+    service.frame_engine = Engine('ok', {})
+    pool = AsyncModelPool(url=engine.url, pool_size=1)
+    await pool.initialize()
+    service.model_pool = pool
+    engine.engine.states.update(dict.fromkeys(NEEDED, ''))
+    try:
+        assert await ingest_gpu_decode.engine_ready(service) is False
+        assert [name for call, name in engine.engine.calls if call == 'load'] == []
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('card_held')
+async def test_a_call_a_person_makes_may_still_load_its_model(engine: Running) -> None:
+    engine.engine.states[IDLE] = ''
+
+    with pytest.raises(EngineUnavailableError):
+        await residency.prepare_for_call([IDLE], for_person=False)
+    assert await residency.prepare_for_call([IDLE], for_person=True) == [IDLE]

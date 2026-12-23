@@ -15,7 +15,7 @@ Each pass is two short transactions around the model calls:
    that reach frame engine, ``SEQUENCER_QUEUES``), so no queued job starts and loads a model back while the pass works;
 2. The frame engine: :func:`src.services.models.idle_unload.serve_claims` unloads every READY model, or, once no claim is left,
    loads what an ingest needs and the start list again (``put_back``, in its order);
-3. outcome: write the confirmed claims (a claim is acknowledged only once every model is off the card), the models
+3. outcome: write the confirmed claims (a claim is acknowledged only once every model is off the card, one that is still loading or unloading too), the models
    still off, and the release of the hold. A queue that is released starts its jobs' queue wait again, as a person's
    resume does, so a job is not failed for the time the card was claimed.
 
@@ -67,7 +67,8 @@ def _read_intent(session: Any) -> _Intent:
 
 
 def _error(report: rules.ClaimReport) -> str | None:
-    return '; '.join(f'{m}: {why}' for m, why in report.failures.items()) or None
+    held = {**dict.fromkeys(report.still_on, 'still on the card'), **report.failures}
+    return '; '.join(f'{m}: {why}' for m, why in held.items()) or None
 
 
 def _record_outcome(session: Any, intent: _Intent, report: rules.ClaimReport) -> None:

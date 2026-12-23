@@ -19,6 +19,7 @@ from fixtures.job_rows import deployment_session, insert_row, make_project, sql
 from fixtures.reaper_support import Broker, environment, reaper, status
 from sqlalchemy.orm import Session
 
+from src.clients.engine_control import CardClaimedError
 from src.config.advisory_locks import GPU_ARBITER
 from src.config.footprint import sequencer_enabled
 from src.db.engine import get_sync_engine
@@ -26,7 +27,8 @@ from src.db.repos import gpu_arbiter as arbiter_repo, jobs as jobs_repo, jobs_re
 from src.db.session import async_session_factory
 from src.domain import gpu_arbiter_state as state
 from src.services.jobs import blockers, queue_controls as person
-from src.services.models import idle_unload as rules
+from src.services.models import card_claim, idle_unload as rules
+from src.services.models.model_control import ModelControlService
 from src.services.periodic import model_idle_unload
 from src.services.periodic.runner import run_periodic
 from src.tasks.runtime import gpu_claim
@@ -47,11 +49,16 @@ class FakeModelServer:
         self.loaded: list[str] = []
         self.refuse_unload: set[str] = set()
         self.refuse_load: set[str] = set()
+        self.moving: set[str] = set()
+        self.claimed_after: int | None = None
         self.clock = 0.0
         self.load_s = 0.0
 
     async def ready_models(self) -> frozenset[str]:
         return frozenset(self.ready)
+
+    async def on_card(self) -> frozenset[str]:
+        return frozenset(self.ready | self.moving)
 
     async def model_use(self, name: str) -> rules.ModelUse:
         return rules.ModelUse(0, 0)
@@ -63,6 +70,8 @@ class FakeModelServer:
         self.unloaded.append(name)
 
     async def load(self, name: str) -> None:
+        if self.claimed_after is not None and len(self.loaded) >= self.claimed_after:
+            raise CardClaimedError(name)
         if name in self.refuse_load:
             raise rules.ModelLoadError('refused')
         self.ready.add(name)
@@ -249,6 +258,54 @@ async def test_putting_a_model_back_never_unloads_one_a_call_loaded_meanwhile(
     await model_idle_unload._ModelServer().load(DETECTOR)
 
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_model_still_loading_leaves_the_claim_unconfirmed_until_it_is_off_the_card() -> (
+    None
+):
+    """A pass that saw only READY models told the job the card was free while a load went on."""
+    frame_engine = FakeModelServer({DETECTOR})
+    frame_engine.moving = {FACES}
+
+    first = await rules.serve_claims(frame_engine, claimed=True, put_back=PRELOAD, off=())
+
+    assert not first.confirmed
+    assert first.failures == {}
+
+    frame_engine.moving, frame_engine.ready = set(), {FACES}
+    second = await rules.serve_claims(frame_engine, claimed=True, put_back=PRELOAD, off=first.off)
+
+    assert second.confirmed
+    assert set(second.off) == {DETECTOR, FACES}
+
+
+@pytest.mark.asyncio
+async def test_a_claim_made_while_models_come_back_stops_the_rest_without_a_failure() -> None:
+    frame_engine = FakeModelServer(set())
+    frame_engine.claimed_after = 1
+
+    report = await rules.serve_claims(
+        frame_engine, claimed=False, put_back=PRELOAD, off=(DETECTOR, FACES)
+    )
+
+    assert (report.loaded, report.off, report.failures) == ([DETECTOR], (FACES,), {})
+
+
+@pytest.mark.asyncio
+async def test_the_models_on_the_card_are_the_ready_ones_and_those_on_their_way(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    states = {'a': 'READY', 'b': 'LOADING', 'c': 'UNLOADING', 'd': 'UNAVAILABLE'}
+
+    async def index(_self: object) -> list[dict[str, str]]:
+        return [{'name': n, 'state': s} for n, s in states.items()]
+
+    monkeypatch.setattr(ModelControlService, 'get_repository_index', index)
+    server = model_idle_unload._ModelServer()
+
+    assert await server.on_card() == {'a', 'b', 'c'}
+    assert await server.ready_models() == {'a'}
 
 
 # --- the two hold sources -----------------------------------------------------------------------
@@ -547,3 +604,18 @@ def test_a_person_pause_and_a_sequencer_hold_end_separately_through_a_whole_clai
 
     assert sql(pg, "SELECT paused_by FROM queue_controls WHERE queue = 'library'") == [('api',)]
     assert not state.sequencer_holds(document(pg), 'library')
+
+
+@db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_background_work_loads_nothing_from_the_reservation_until_its_job_ends(world) -> None:
+    pg, project = world
+    await card_claim.may_load(DETECTOR)
+    claim_card(pg, project)
+
+    with pytest.raises(CardClaimedError):
+        await card_claim.may_load(DETECTOR)
+
+    sql(pg, "UPDATE jobs SET status = 'completed', finished_at = now() WHERE kind = 'probe'")
+    await card_claim.may_load(DETECTOR)

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from starlette.requests import Request
 
+from src.clients.engine_control import CardClaimedError
 from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
 from src.domain.job_failure import JobFailedError
@@ -373,3 +374,32 @@ async def test_the_state_lists_the_on_demand_models_that_are_not_ready(
     state = await read_models_state()
     assert state.unloaded == ('b',)
     assert [m['name'] for m in state.waiting] == ['c']
+
+
+@pytest.mark.asyncio
+async def test_a_job_waits_as_long_as_another_job_holds_the_card() -> None:
+    held_until = model_wait.WAIT_BUDGET_S * 3
+    work, reporter, clock = Work(failures=10**6), Reporter(), Clock()
+
+    async def load(_names: Any) -> None:
+        if clock.now < held_until:
+            raise CardClaimedError('pe_crop_encoder')
+        work.failures = 0
+
+    assert await run(work, States(UNLOADED), reporter, clock, load=load) == 'done'
+    assert held_until <= clock.now <= held_until + model_wait.BACKOFF_CAP_S
+    assert reporter.calls
+
+
+@pytest.mark.asyncio
+async def test_a_cancel_ends_the_wait_for_the_card() -> None:
+    reporter = Reporter()
+    reporter.cancel = True
+    with pytest.raises(ModelWaitCancelledError):
+        await run(
+            Work(failures=9),
+            States(UNLOADED),
+            reporter,
+            Clock(),
+            load=Loader(error=CardClaimedError('pe_crop_encoder')),
+        )

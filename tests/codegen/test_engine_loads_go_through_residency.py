@@ -24,7 +24,6 @@ ALLOWED = {
         'src/routers/models_lifecycle.py',
         'frame_engine.load_model',
     ),  # ModelControlService, through residency
-    ('src/services/periodic/model_idle_unload.py', 'self._control.load_model'),  # the same service
     (
         'src/services/models/idle_unload.py',
         'frame_engine.load',

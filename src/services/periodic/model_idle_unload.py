@@ -28,6 +28,7 @@ import time
 from typing import Any
 
 from src.clients import model_residency
+from src.clients.engine_control import CardClaimedError
 from src.config.advisory_locks import MODEL_IDLE_UNLOAD
 from src.config.footprint import sequencer_enabled
 from src.config.settings import ServedModels
@@ -56,11 +57,17 @@ class _ModelServer:
     def __init__(self) -> None:
         self._control = ModelControlService()
 
-    async def ready_models(self) -> frozenset[str]:
+    async def _in_state(self, *states: str) -> frozenset[str]:
         index = await self._control.get_repository_index()
         return frozenset(
-            str(e['name']) for e in index if e.get('name') and e.get('state') == 'READY'
+            str(e['name']) for e in index if e.get('name') and e.get('state') in states
         )
+
+    async def ready_models(self) -> frozenset[str]:
+        return await self._in_state('READY')
+
+    async def on_card(self) -> frozenset[str]:
+        return await self._in_state('READY', 'LOADING', 'UNLOADING')
 
     async def model_use(self, name: str) -> rules.ModelUse:
         return rules.use_from_statistics(await self._control.get_model_statistics(name))
@@ -74,6 +81,8 @@ class _ModelServer:
         # not ``load_model``, which unloads a READY model first: a call may have loaded it since the pass read the index
         try:
             await residency.prepare([name])
+        except CardClaimedError:
+            raise
         except RetryExhaustedError as exc:
             raise rules.ModelLoadError(str(exc)) from exc
 

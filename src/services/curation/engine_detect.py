@@ -51,6 +51,7 @@ from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, I
 from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
 from src.services.detection.geometry import bbox_norm
 from src.services.engine_inference import pose_spec
+from src.services.models import card_claim
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -196,7 +197,7 @@ async def pose_file(service: CurationIngestService, file: PhotoFile, image_id: s
     """
     await _ready_engine(service)
     try:
-        spec = await pose_spec()
+        spec = await pose_spec(may_load=card_claim.may_load)
     except UpstreamError as exc:
         raise EngineUnavailableError(str(exc)) from exc
     recipe = service.recipe

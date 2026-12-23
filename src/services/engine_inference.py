@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from src.clients import frame_engine
+from src.clients.engine_control import CardClaimedError
 from src.clients.model_residency import call_reloading, ensure_loaded
 from src.config.faces import faces_enabled
 from src.config.settings import ServedModels
@@ -80,6 +81,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from src.clients.model_pool import AsyncModelPool
+    from src.clients.model_residency import MayLoad
 
 logger = logging.getLogger(__name__)
 
@@ -328,17 +330,22 @@ async def detector_spec(
     )
 
 
-async def pose_spec(suppression: SuppressionSettings | None = None) -> wire.PoseSpec:
+async def pose_spec(
+    suppression: SuppressionSettings | None = None, *, may_load: MayLoad | None = None
+) -> wire.PoseSpec:
     """The key-point model (``OP_POSE_MODEL``) at the square input size it serves, read as
     :func:`detector_spec` reads a detector's, asking the engine for ``suppression`` (``None``: the default floor
     of a head that keeps its top rows, which the pose model has). The model is outside the preload, so it is
-    loaded first.
+    loaded first; ``may_load`` is asked before that.
 
     Raises:
-        UpstreamError: the engine cannot say what the model's input is.
+        UpstreamError: the engine cannot say what the model's input is, or ``may_load`` held the load back.
     """
     model = ServedModels.POSE_MODEL
-    served = await _served_input(model)
+    try:
+        served = await _served_input(model, may_load)
+    except CardClaimedError as exc:
+        raise UpstreamError('frame_engine', 'engine_unavailable') from exc
     return wire.PoseSpec(
         model,
         served.input_size,
@@ -347,12 +354,12 @@ async def pose_spec(suppression: SuppressionSettings | None = None) -> wire.Pose
     )
 
 
-async def _served_input(model_name: str) -> _Served:
+async def _served_input(model_name: str, may_load: MayLoad | None = None) -> _Served:
     """What the engine serves of ``model_name`` (loaded first when it loads on demand), kept for
     :data:`DETECTOR_SIZE_TTL_S`."""
     served = _kept(model_name)
     if served is None:
-        await ensure_loaded(model_name, make_room=residency.make_room)
+        await ensure_loaded(model_name, make_room=residency.make_room, may_load=may_load)
         served = await _read_served(model_name)
     return served
 
@@ -457,23 +464,29 @@ async def process_reloading(
     derived: wire.DerivedSpec | None = None,
     *,
     deadline_s: float | None = None,
+    for_person: bool = False,
 ) -> frame_engine.EngineAnswer:
     """:func:`frame_engine.process`, with one more try after an idle unload.
 
     A model of the plan that the idle unload took between the
     readiness check and the engine's call makes the call fail (an unavailable engine, or a failed
     branch). The plan's models are then checked, the missing one is loaded, and the call runs once
-    more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises.
+    more; a second failure is the call's failure. Raises what :func:`frame_engine.process` raises, also when a
+    job holds the card and the model may not come back yet: the photo can be sent again later.
     """
     extra = () if derived is None else (derived,)
-    return await call_reloading(
-        plan_models(plan),
-        lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
-        errors=(frame_engine.EngineCallError,),
-        failed=_call_failed,
-        keep=plan_models(plan),
-        make_room=residency.make_room,
-    )
+    try:
+        return await call_reloading(
+            plan_models(plan),
+            lambda: frame_engine.process(pool, photo, plan, boxes, *extra, deadline_s=deadline_s),
+            errors=(frame_engine.EngineCallError,),
+            failed=_call_failed,
+            keep=plan_models(plan),
+            make_room=residency.make_room,
+            may_load=residency.load_rule(for_person=for_person),
+        )
+    except CardClaimedError as exc:
+        raise frame_engine.EngineCallError(str(exc), overloaded=False, code='UNAVAILABLE') from exc
 
 
 async def process_decoded(
@@ -485,12 +498,13 @@ async def process_decoded(
     derived: wire.DerivedSpec | None = None,
     *,
     deadline_s: float | None = None,
+    for_person: bool = False,
 ) -> tuple[frame_engine.EngineAnswer, DecodeInput]:
     """:func:`process_reloading` for what :func:`decode_input` decided, with the one retry a damaged preview gets:
     when the engine cannot read the JPEG inside a camera RAW (a Leaf ``.MOS`` preview), the same call is sent once
     more with the RAW itself, reason ``preview_unreadable``. The input the answer came from is returned with it."""
     answer = await process_reloading(
-        pool, decoded.photo, plan, boxes, derived, deadline_s=deadline_s
+        pool, decoded.photo, plan, boxes, derived, deadline_s=deadline_s, for_person=for_person
     )
     if (
         answer.status in UNREADABLE_PICTURE_STATUSES
@@ -499,7 +513,7 @@ async def process_decoded(
     ):
         decoded = full_decode(original, PREVIEW_UNREADABLE, decoded.preview_size, decoded.full_size)
         answer = await process_reloading(
-            pool, original, plan, boxes, derived, deadline_s=deadline_s
+            pool, original, plan, boxes, derived, deadline_s=deadline_s, for_person=for_person
         )
     return answer, decoded
 
@@ -516,15 +530,17 @@ async def run(
     *,
     pool: AsyncModelPool | None = None,
     deadline_s: float = frame_engine.DEADLINE_SECONDS,
+    for_person: bool = False,
 ) -> Engine:
     """One engine call for ``photo`` (the client's bytes, or a file the engine reads by its key).
 
     ``deadline_s`` is the caller's whole budget for the call: a worker keeps the long default, a
-    route a person waits on passes :data:`~src.clients.frame_engine.SYNC_DEADLINE_SECONDS`.
+    route a person waits on passes :data:`~src.clients.frame_engine.SYNC_DEADLINE_SECONDS`. ``for_person``
+    lets the call load its models while a job holds the card (:mod:`src.services.models.card_claim`).
 
     Raises:
         EngineUnavailableError: the engine is down, or busy past its deadline (the app answers
-            503 with ``Retry-After``).
+            503 with ``Retry-After``), or a job holds the card.
         EngineControlError: the engine refused to load a model of the plan (the card is full).
         ImageRejectedError: the engine could not decode the picture, or refused its size.
     """
@@ -534,7 +550,7 @@ async def run(
         from src.app.resources import get_frame_engine_pool
 
         pool = get_frame_engine_pool()
-    await residency.prepare_for_call(plan_models(plan))
+    await residency.prepare_for_call(plan_models(plan), for_person=for_person)
     plan = await fit_batches(plan)
     try:
         decoded = await decode_input(photo)
@@ -544,7 +560,7 @@ async def run(
         raise ImageRejectedError(exc.kind, exc.detail) from exc
     try:
         answer, _decoded = await process_decoded(
-            pool, photo, decoded, plan, boxes, deadline_s=deadline_s
+            pool, photo, decoded, plan, boxes, deadline_s=deadline_s, for_person=for_person
         )
     except frame_engine.EngineCallError as exc:
         logger.warning(
@@ -566,7 +582,7 @@ async def run_for_person(
     """A :func:`run` a person waits on: refused (409 ``model_disabled``) before anything loads when a model of
     ``plan`` is turned off. A worker's calls are gated by its job's stages instead."""
     residency.refuse_off(plan_models(plan), await residency.turned_off())
-    return await run(photo, plan, boxes, deadline_s=REQUEST_DEADLINE_S)
+    return await run(photo, plan, boxes, deadline_s=REQUEST_DEADLINE_S, for_person=True)
 
 
 # --- the products ------------------------------------------------------------------------------

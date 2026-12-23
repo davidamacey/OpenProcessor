@@ -105,7 +105,7 @@ def test_the_unload_route_records_the_marker(repo: Path, monkeypatch: pytest.Mon
         async def unload_model(self, name: str) -> tuple[bool, str]:
             return True, f'{name} unloaded'
 
-        async def load_model(self, name: str) -> tuple[bool, str]:
+        async def load_model(self, name: str, *, for_person: bool = False) -> tuple[bool, str]:
             return True, f'{name} loaded'
 
     monkeypatch.setattr(models_lifecycle, 'ModelControlService', _ModelServer)

@@ -143,7 +143,7 @@ def test_the_region_detector_asks_for_its_profiles_floor_until_the_user_saves_on
 
 
 def test_the_pose_model_asks_for_the_same_floor(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def served(_model: str) -> Any:
+    async def served(_model: str, _may_load: object = None) -> Any:
         return SimpleNamespace(input_size=640)
 
     monkeypatch.setattr(engine_inference, '_served_input', served)

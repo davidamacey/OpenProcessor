@@ -143,7 +143,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     model_name = model_dir.name
 
     frame_engine = ModelControlService()
-    success, message = await frame_engine.load_model(model_name)
+    success, message = await frame_engine.load_model(model_name, for_person=True)
 
     if not success:
         raise HTTPException(status_code=500, detail=message)

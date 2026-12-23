@@ -21,9 +21,10 @@ logger = logging.getLogger(__name__)
 class ModelControlService:
     """Service for controlling the engine's model repository."""
 
-    async def load_model(self, model_name: str) -> tuple[bool, str]:
+    async def load_model(self, model_name: str, *, for_person: bool = False) -> tuple[bool, str]:
         """Load a model into the engine; a READY model is unloaded first, because the engine
-        refuses a load of a loaded model.
+        refuses a load of a loaded model. A job's load is refused while another job holds the card; the model
+        then loads on its first use.
 
         Raises:
             RequestRejectedError: 409 ``model_disabled`` for a model that is turned off.
@@ -33,7 +34,7 @@ class ModelControlService:
         try:
             if await control.is_ready(model_name):
                 await control.unload(model_name)
-            await residency.prepare([model_name])
+            await residency.prepare([model_name], for_person=for_person)
         except RetryExhaustedError as e:
             return False, f'Load refused: {e}'
         logger.info(f'Loaded model {model_name} into the frame engine')

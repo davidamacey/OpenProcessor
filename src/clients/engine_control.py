@@ -141,6 +141,16 @@ class EngineControlError(RetryExhaustedError):
         return stands
 
 
+class CardClaimedError(EngineControlError):
+    """No model is loaded for this caller now: a job holds the card (``src/services/models/card_claim.py``). It
+    counts as an engine that cannot take the work yet, not as a refusal: waiting ends it."""
+
+    def __init__(self, model: str) -> None:
+        super().__init__(
+            f'{model} is not loaded now: a job holds the GPU', status='StatusCode.UNAVAILABLE'
+        )
+
+
 def _failures() -> tuple[type[Exception], ...]:
     # tritonclient is imported on the first call, not at import: the Celery app imports this module
     # and must stay free of it (tests/tasks/test_no_cuda_import.py).
