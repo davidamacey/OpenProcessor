@@ -32,10 +32,13 @@ def asked_for(expression: str, marker: str) -> bool:
 def deselect_unless_asked(config: pytest.Config, items: list[pytest.Item], marker: str) -> None:
     if asked_for(config.getoption('markexpr') or '', marker):
         return
-    dropped = [i for i in items if i.get_closest_marker(marker) is not None]
+    kept: list[pytest.Item] = []
+    dropped: list[pytest.Item] = []
+    for item in items:
+        (kept if item.get_closest_marker(marker) is None else dropped).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
-        items[:] = [i for i in items if i.get_closest_marker(marker) is None]
+        items[:] = kept
 
 
 _TIERS_SCRIPT: Final = Path(__file__).resolve().parents[1] / 'scripts' / 'test' / 'tiers.py'
