@@ -514,4 +514,4 @@ def test_the_allowed_edges_between_the_new_crates_pass() -> None:
 
 def test_gpu_trt_is_a_workspace_crate_with_its_row() -> None:
     assert 'gpu_trt' not in guard.PLANNED_CRATES
-    assert guard.CRATE_DEPENDENCIES['gpu_trt'] == frozenset({'gpu_runtime'})
+    assert guard.CRATE_DEPENDENCIES['gpu_trt'] == frozenset({'gpu_runtime', 'gpu_ctx_gate'})
