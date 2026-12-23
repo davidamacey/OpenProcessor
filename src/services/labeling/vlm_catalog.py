@@ -51,6 +51,7 @@ COLUMNS = (
     'text_reading_verified',
     'revision',
     'display_name',
+    'fixed_image_tokens',
 )
 
 _REVISION = re.compile(r'[0-9a-f]{40}')
@@ -80,6 +81,7 @@ class CatalogEntry:
     text_reading_verified: bool | None
     revision: str
     display_name: str
+    fixed_image_tokens: int | None
 
     @property
     def license_url(self) -> str:
@@ -130,6 +132,7 @@ def _entry(row: dict[str, str]) -> CatalogEntry:
         text_reading_verified=_opt_bool(row['text_reading_verified']),
         revision=_revision(row),
         display_name=row['display_name'].strip(),
+        fixed_image_tokens=int(row['fixed_image_tokens']) or None,
     )
 
 

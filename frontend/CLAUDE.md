@@ -343,8 +343,8 @@ Under `src/lib/contract/`:
 - **UI acceptance (`e2e/live/test_ui_label_train.py`, marker `ui_acceptance`):** the click-through
   label-and-train check on a throwaway project, at a chapter gate; off by default (`e2e/pytest.ini`)
   and not read-only, so it drives the plain `page`, not `guarded_page`. Stages by
-  `OP_UI_ACCEPTANCE_STAGE` (`prepare` or `apply`; else skips): prepare ingests the sample and writes one contact sheet per cluster to
-  `<run>/pending/`; a hosted model writes `<run>/verdicts/<sheet_id>.json`; apply labels the clusters by clicks, trains on the created classes,
+  `OP_UI_ACCEPTANCE_STAGE` (`prepare` or `apply`; else skips): prepare ingests the sample and writes each cluster's crops to
+  `<run>/pending/` (four 512 px cells a sheet, every member); a hosted model writes `<run>/verdicts/<sheet_id>.json` for every sheet; apply labels the clusters by clicks, trains on the created classes,
   promotes, infers, checks the served model's class names equal the trained classes by name, and
   deletes. Needs `OP_CROPWRIGHT_LIVE_URL`, `OP_UI_ACCEPTANCE_RUN`, `OP_UI_ACCEPTANCE_DIR` and, to
   prepare, `OP_UI_ACCEPTANCE_DATA_ROOT`. Optional: `_TRAIN_GPU` (default: what `GET /train/gpus`

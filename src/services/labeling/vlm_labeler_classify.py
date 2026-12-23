@@ -61,10 +61,7 @@ class ClassifyOps(VlmLabelerCore):
         # Chunks run in parallel under a bound (run_chunks), not one after another.
         # The TokenBucket (requests_per_second) is the
         # actual global rate limit.
-        chunks = [
-            crops[i : i + self.max_images_per_call]
-            for i in range(0, len(crops), self.max_images_per_call)
-        ]
+        chunks = self._fit_chunks(crops, self.max_images_per_call)
         chunk_results_list = await run_chunks([self._label_chunk(c, class_names) for c in chunks])
         results: list[VlmClassPrediction] = []
         for cr in chunk_results_list:
@@ -284,8 +281,7 @@ class ClassifyOps(VlmLabelerCore):
             per_call = images_per_call
         else:
             per_call = self.open_images_per_call
-        per_call = max(1, min(per_call, self.max_images_per_call))
-        chunks = [crops[i : i + per_call] for i in range(0, len(crops), per_call)]
+        chunks = self._fit_chunks(crops, per_call)
         chunk_results_list = await run_chunks(
             [
                 self._label_chunk_open(

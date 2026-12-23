@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import base64
 import time
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 
 import httpx
 
 from src.core.logging import get_logger
+from src.domain.jpeg_markers import jpeg_size
+from src.domain.vlm_image_budget import MIN_IMAGE_TOKENS, image_budget, image_tokens, pack_images
 from src.services.curation.ops_metrics import record_vlm_request
 from src.services.labeling.vlm_client import (
     DEFAULT_API_KEY,
@@ -72,6 +74,11 @@ def _b64_jpeg(data: bytes) -> str:
     return base64.b64encode(data).decode('ascii')
 
 
+class _HasJpeg(Protocol):
+    @property
+    def jpeg_bytes(self) -> bytes: ...
+
+
 class VlmLabelerCore:
     """Async client for an OpenAI-compatible vision-chat VLM endpoint."""
 
@@ -100,6 +107,8 @@ class VlmLabelerCore:
         identity: VlmIdentity | None = None,
         egress_check: Callable[[], Awaitable[None]] | None = None,
         pin: AddressPin | None = None,
+        context_tokens: int | None = None,
+        fixed_image_tokens: int | None = None,
     ) -> None:
         if base_url and not model:
             raise ValueError(
@@ -141,6 +150,8 @@ class VlmLabelerCore:
         self.model = model
         self.api_key = api_key
         self.max_images_per_call = max_images_per_call
+        self._image_budget = image_budget(context_tokens)
+        self._fixed_image_tokens = fixed_image_tokens
         self.requests_per_second = requests_per_second
         self.timeout_s = timeout_s
         self._pack = pack
@@ -157,6 +168,25 @@ class VlmLabelerCore:
         self._bucket = _TokenBucket(rate=requests_per_second)
         self._client = client or build_http_client(timeout_s, pin=pin)
         self._owns_client = client is None
+
+    # ----- batching -----
+
+    def _image_cost(self, jpeg: bytes) -> int:
+        try:
+            size = jpeg_size(jpeg)
+        except ValueError:  # not a JPEG: the server refuses it, whatever it is counted as
+            return MIN_IMAGE_TOKENS
+        return image_tokens(size, self._fixed_image_tokens)
+
+    def _fit_chunks[T: _HasJpeg](self, crops: list[T], per_call: int) -> list[list[T]]:
+        """``crops`` in calls of at most ``per_call`` images (never above the endpoint's limit) whose
+        vision tokens fit the served context: a large crop lowers the count, it is not shrunk."""
+        slices = pack_images(
+            [self._image_cost(c.jpeg_bytes) for c in crops],
+            max_images=max(1, min(per_call, self.max_images_per_call)),
+            budget=self._image_budget,
+        )
+        return [crops[start:end] for start, end in slices]
 
     # ----- lifecycle -----
 

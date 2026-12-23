@@ -62,8 +62,7 @@ class AssistOps(ClassifyOps):
 
     def _chunks(self, crops: list[ItemCrop], per_call: int | None) -> list[list[ItemCrop]]:
         size = self.open_images_per_call if per_call is None else per_call
-        size = max(1, min(size, self.max_images_per_call))
-        return [crops[i : i + size] for i in range(0, len(crops), size)]
+        return self._fit_chunks(crops, size)
 
     def _declared(self, applies_to: AppliesTo, *prompts: str) -> list[AttributeSpec]:
         specs = specs_for(self._pack.attributes, applies_to)

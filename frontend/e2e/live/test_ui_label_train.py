@@ -9,8 +9,8 @@ and optionally `OP_UI_ACCEPTANCE_MANIFEST`, `OP_UI_ACCEPTANCE_TRAIN_GPU`,
 `OP_UI_ACCEPTANCE_TRAIN_EPOCHS`, `OP_UI_ACCEPTANCE_TRAIN_TIMEOUT_S` and `OP_BASE_URL` (the API
 front `/detect` is called on). See `ui_acceptance_api.run_config`.
 
-  prepare  makes a throwaway project, ingests the sample, waits for clusters and writes one
-           contact sheet per cluster (largest first) to `<run>/pending/`.
+  prepare  makes a throwaway project, ingests the sample, waits for clusters and writes the
+           contact sheets of each cluster (largest first, every crop) to `<run>/pending/`.
   (between) a hosted model reads each sheet and writes `<run>/verdicts/<sheet_id>.json` with
            `class_name`, `outliers` and `split`. It stands in for the person; it never writes labels.
   apply    applies each verdict with clicks on the cluster screen (ignore the outliers, label the
@@ -45,7 +45,7 @@ from conftest import _auth_headers
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from ui_acceptance_api import (
-    MAX_SHEETS,
+    MAX_CLUSTERS,
     check_model_class_names,
     class_photo_spread,
     cluster_crops,
@@ -78,7 +78,7 @@ from ui_acceptance_api import (
     validated_in_cluster,
     wait_ingested,
 )
-from ui_acceptance_sheets import build_sheet, read_verdict, write_sheet
+from ui_acceptance_sheets import CELL_PX, MIN_CROP_PX, build_sheets, read_verdict, write_sheet
 
 
 if TYPE_CHECKING:
@@ -146,11 +146,23 @@ def _write_sheets(
     for rank, card in enumerate(clusters, start=1):
         uid = card['cluster_uid']
         crops = cluster_crops(api, prefix, uid)
-        cells = [(c['crop_id'], crop_image(api, prefix, c['crop_id'])) for c in crops]
+        cells = [
+            (c['crop_id'], crop_image(api, prefix, c['crop_id'], MIN_CROP_PX, CELL_PX))
+            for c in crops
+        ]
         words = {k: v for k, v in (('level', cfg.level), ('subject', cfg.subject)) if v}
-        sheet = build_sheet(f'c{rank:02d}-{uid[:8]}', cells, {'cluster_uid': uid}, **words)
-        write_sheet(cfg.run_dir, sheet)
-        sheets.append({'sheet_id': sheet.sheet_id, 'cluster_uid': uid, 'size': card['size']})
+        tag = f'c{rank:02d}-{uid[:8]}'
+        pages = build_sheets(tag, cells, {'cluster_uid': uid}, **words)
+        for page in pages:
+            write_sheet(cfg.run_dir, page)
+        sheets.append(
+            {
+                'tag': tag,
+                'cluster_uid': uid,
+                'size': card['size'],
+                'sheet_ids': [page.sheet_id for page in pages],
+            }
+        )
     return sheets
 
 
@@ -169,7 +181,7 @@ def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
         with clock('cluster'):
             seed_and_auto_label(api, prefix)
             listed, clusters_served_by = ensure_clusters(api, prefix)
-        clusters = largest_clusters(listed, MAX_SHEETS)
+        clusters = largest_clusters(listed, MAX_CLUSTERS)
         assert len(listed['items']) >= MIN_CLUSTERS, (
             f'{len(listed["items"])} clusters: fewer than {MIN_CLUSTERS}; '
             'run again with the larger sample manifest (setp2k.txt)'
@@ -189,7 +201,8 @@ def test_prepare(prepare_config: RunConfig, api: Any, live_url: str) -> None:
                     'boxes': boxes,
                     'clusters': len(listed['items']),
                     'clusters_served_by': clusters_served_by,
-                    'sheets': len(sheets),
+                    'clusters_on_sheets': len(sheets),
+                    'sheets': sum(len(s['sheet_ids']) for s in sheets),
                     'seconds': clock.seconds,
                 },
             },
@@ -222,10 +235,21 @@ def _crop(page: Any, crop_id: str) -> Any:
     return page.locator(f'[data-crop-id="{crop_id}"]')
 
 
+def _load_card(page: Any, crop_id: str) -> Any:
+    """The card of a crop, scrolling the grid on until its page of cards is loaded."""
+    cards, card = page.locator('[data-crop-id]'), _crop(page, crop_id)
+    while card.count() == 0:
+        loaded = cards.count()
+        cards.last.scroll_into_view_if_needed()
+        # a grid that has no more cards fails here, by the assertion's own timeout
+        expect(cards.nth(loaded)).to_be_attached()
+    return card
+
+
 def _ignore_outliers(page: Any, crop_ids: tuple[str, ...], shots: Path, tag: str) -> None:
     n = len(crop_ids)
     for crop_id in crop_ids:
-        _crop(page, crop_id).click(modifiers=['ControlOrMeta'])
+        _load_card(page, crop_id).click(modifiers=['ControlOrMeta'])
     expect(page.get_by_test_id('bulk-count')).to_have_text(f'{n} selected')
     _shot(page, shots, f'{tag}-1-outliers-selected')
     page.get_by_test_id('ignore-selected').click()
@@ -276,7 +300,7 @@ def _apply_verdict(
     verdict: Verdict,
     shots: Path,
 ) -> dict[str, Any]:
-    slug, prefix, uid, tag = state['slug'], state['prefix'], sheet['cluster_uid'], sheet['sheet_id']
+    slug, prefix, uid, tag = state['slug'], state['prefix'], sheet['cluster_uid'], sheet['tag']
     start = time.monotonic()
     _open_cluster(page, live_url, slug, uid)
     _shot(page, shots, f'{tag}-0-opened')
@@ -291,7 +315,7 @@ def _apply_verdict(
     _shot(page, shots, f'{tag}-3-labelled')
     assert validated_in_cluster(api, prefix, uid) == labelled, f'{tag}: validated count differs'
     return {
-        'sheet_id': tag,
+        'cluster': tag,
         'labelled': labelled,
         'outliers_excluded': len(verdict.outlier_crop_ids),
         'class_created': not exists,
@@ -355,7 +379,7 @@ def _trainable(
 def _verdicts(cfg: RunConfig, state: dict[str, Any]) -> list[tuple[dict[str, Any], Verdict]]:
     found = []
     for sheet in state['sheets']:
-        verdict = read_verdict(cfg.run_dir, sheet['sheet_id'])
+        verdict = read_verdict(cfg.run_dir, sheet['sheet_ids'])
         if verdict is not None:
             found.append((sheet, verdict))
     if not found:

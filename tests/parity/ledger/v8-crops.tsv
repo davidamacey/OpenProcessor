@@ -1,0 +1,2 @@
+# Lane v8-crops: the contact sheets of the UI acceptance run draw the served crop unscaled.
+frontend/e2e/stubbed/test_ui_acceptance_sheets.py::test_a_small_crop_is_enlarged_to_fill_its_cell_and_a_large_one_is_reduced	python: tests/scripts/test_ui_acceptance_sheets_paging.py::test_a_crop_is_drawn_pixel_for_pixel_and_the_judge_never_gets_a_resized_sheet

@@ -120,9 +120,7 @@ class VerifyOps(VlmLabelerCore):
             return []
 
         per_call = images_per_call if images_per_call is not None else self.max_images_per_call
-        per_call = max(1, min(per_call, self.max_images_per_call))
-
-        chunks = [crops[i : i + per_call] for i in range(0, len(crops), per_call)]
+        chunks = self._fit_chunks(crops, per_call)
         chunk_results_list = await run_chunks([self._verify_region_chunk(c) for c in chunks])
         results: list[VlmRegionVerdict] = []
         for cr in chunk_results_list:

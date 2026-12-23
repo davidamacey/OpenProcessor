@@ -39,6 +39,7 @@ from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
+from src.services.labeling.vlm_catalog import catalog_entry, catalog_entry_for_root
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError, resolve_api_key
 from src.services.labeling.vlm_labeler import VlmLabeler
@@ -219,6 +220,16 @@ def _egress_check(endpoint: VlmEndpoint, pin: AddressPin | None) -> Callable[[],
     return check
 
 
+def image_limits(endpoint: VlmEndpoint) -> tuple[int | None, int | None]:
+    """``(context tokens, fixed tokens per image)`` of the served model, from the probe and the catalog;
+    ``None`` for what neither says."""
+    entry = catalog_entry(endpoint.body.catalog_id) or catalog_entry_for_root(endpoint.model_id)
+    probed = endpoint.last_probe.max_model_len if endpoint.last_probe else None
+    if entry is None:
+        return probed, None
+    return probed or entry.max_model_len, entry.fixed_image_tokens
+
+
 def _build(endpoint: VlmEndpoint, pack: PromptPack, usage_source: str | None) -> VlmLabeler:
     body = endpoint.body
     is_env = endpoint.source == 'env'
@@ -232,6 +243,7 @@ def _build(endpoint: VlmEndpoint, pack: PromptPack, usage_source: str | None) ->
     if key is None and body.api_key_ref is not None and not is_env:
         msg = f'endpoint {endpoint.name!r}: the secret {body.api_key_ref!r} is missing or empty'
         raise VlmEndpointUnavailableError(msg)
+    context_tokens, fixed_image_tokens = image_limits(endpoint)
     return VlmLabeler(
         base_url=body.base_url,
         model=body.model,
@@ -250,6 +262,8 @@ def _build(endpoint: VlmEndpoint, pack: PromptPack, usage_source: str | None) ->
         identity=VlmIdentity(endpoint_ref=endpoint.ref, model=endpoint.model_id),
         egress_check=_egress_check(endpoint, pin),
         pin=pin,
+        context_tokens=context_tokens,
+        fixed_image_tokens=fixed_image_tokens,
         usage_source=usage_source,
     )
 

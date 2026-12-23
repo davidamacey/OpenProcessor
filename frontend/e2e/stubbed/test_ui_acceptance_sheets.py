@@ -39,7 +39,7 @@ sheets = _load('ui_acceptance_sheets')
 api = _load('ui_acceptance_api')
 
 
-def _png(colour: tuple[int, int, int], size: tuple[int, int] = (80, 60)) -> bytes:
+def _png(colour: tuple[int, int, int], size: tuple[int, int] = (320, 240)) -> bytes:
     buf = io.BytesIO()
     Image.new('RGB', size, colour).save(buf, format='PNG')
     return buf.getvalue()
@@ -50,22 +50,22 @@ def _crops(n: int) -> list[tuple[str, bytes]]:
 
 
 def _manifest(n: int = 8) -> dict:
-    return sheets.build_sheet('c01-abcd', _crops(n), {'cluster_uid': 'cl-1'}).manifest
+    return {'cells': [{'cell': i, 'crop_id': f'crop-{i}'} for i in range(1, n + 1)]}
 
 
 # -- the sheet ----------------------------------------------------------------
 
 
 def test_sheet_has_one_cell_per_crop_and_a_prompt_that_asks_the_three_questions():
-    sheet = sheets.build_sheet('c01-abcd', _crops(8), {'cluster_uid': 'cl-1'})
+    sheet = sheets.build_sheet('c01-abcd', _crops(4), {'cluster_uid': 'cl-1'})
 
-    assert [c['cell'] for c in sheet.manifest['cells']] == list(range(1, 9))
-    assert [c['crop_id'] for c in sheet.manifest['cells']] == [f'crop-{i}' for i in range(1, 9)]
+    assert [c['cell'] for c in sheet.manifest['cells']] == list(range(1, 5))
+    assert [c['crop_id'] for c in sheet.manifest['cells']] == [f'crop-{i}' for i in range(1, 5)]
     assert sheet.manifest['sheet_id'] == 'c01-abcd'
     assert sheet.manifest['cluster_uid'] == 'cl-1'
     for ask in ('object type', 'outliers', 'split'):
         assert ask in sheet.prompt
-    assert '8 numbered cells' in sheet.prompt
+    assert '4 numbered cells' in sheet.prompt
     for key in ('"class_name"', '"outliers"', '"split"'):
         assert key in sheet.prompt
 
@@ -81,28 +81,17 @@ def test_the_default_prompt_names_no_image_domain_and_the_configured_level_repla
     assert 'object type' not in custom
 
 
-def test_a_small_crop_is_enlarged_to_fill_its_cell_and_a_large_one_is_reduced():
-    small = sheets._thumb('s', _png((200, 10, 10), (20, 40)))
-    # the cell is square; the enlarged crop is pasted in the middle, so its coloured area is the
-    # part that is not the background
-    box = small.point(lambda v: 255 if v else 0).convert('L').getbbox()
-    assert box is not None
-    width, height = box[2] - box[0], box[3] - box[1]
-    assert height >= sheets.THUMB_PX - 2
-    assert width >= 96
-
-    large = sheets._thumb('l', _png((10, 200, 10), (900, 600)))
-    assert large.size == (sheets.THUMB_PX, sheets.THUMB_PX)
-
-
-@pytest.mark.parametrize('n', [1, 5, 6, 7, 24])
+@pytest.mark.parametrize('n', [1, 2, 3, 4])
 def test_sheet_image_holds_exactly_the_grid_the_manifest_names(n):
     sheet = sheets.build_sheet('c01-abcd', _crops(n))
     cols, rows = sheet.manifest['grid']
 
     assert cols * rows >= n > cols * (rows - 1)
     with Image.open(io.BytesIO(sheet.png)) as img:
-        assert img.size == (cols * sheets.THUMB_PX, rows * sheets.THUMB_PX)
+        assert img.size == (
+            cols * sheets.CELL_PX,
+            rows * (sheets.CELL_PX + sheets.LABEL_PX),
+        )
 
 
 def test_sheet_refuses_no_crops_too_many_crops_and_bytes_that_are_not_an_image():
@@ -185,20 +174,20 @@ def test_read_verdict_waits_for_the_judge_then_reads_the_file_and_refuses_a_bad_
     sheet = sheets.build_sheet('c01-abcd', _crops(4), {'cluster_uid': 'cl-1'})
     sheets.write_sheet(tmp_path, sheet)
 
-    assert sheets.read_verdict(tmp_path, 'c01-abcd') is None
+    assert sheets.read_verdict(tmp_path, ['c01-abcd']) is None
 
     (tmp_path / 'verdicts').mkdir()
     (tmp_path / 'verdicts' / 'c01-abcd.json').write_text(
         '{"class_name": "Kia Rio", "outliers": [4], "split": false}'
     )
-    verdict = sheets.read_verdict(tmp_path, 'c01-abcd')
+    verdict = sheets.read_verdict(tmp_path, ['c01-abcd'])
     assert verdict is not None and verdict.outlier_crop_ids == ('crop-4',)
 
     (tmp_path / 'verdicts' / 'c01-abcd.json').write_text(
         '{"class_name": "Kia Rio", "outliers": [5], "split": false}'
     )
     with pytest.raises(sheets.VerdictError, match='c01-abcd'):
-        sheets.read_verdict(tmp_path, 'c01-abcd')
+        sheets.read_verdict(tmp_path, ['c01-abcd'])
 
 
 def test_class_slug_is_the_registry_name_rule():

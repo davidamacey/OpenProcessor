@@ -40,8 +40,17 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-#: Long edge of the crops sent to a VLM by the label and region routes.
-VLM_CROP_SIZE = 224
+#: Cap of the long side of the crops sent to a VLM: a crop goes at its source size up to it. The largest
+#: square no pinned or hosted model reduces much or at all: 1,369 tokens at Claude's 28 px patch (its standard
+#: tier resizes above 1,568, https://platform.claude.com/docs/en/build-with-claude/vision-coordinates), 1,024 of
+#: the 2,500 patches of OpenAI's `high` detail (https://developers.openai.com/api/docs/guides/images-vision), and
+#: about what the catalog's fixed-budget models resize every image to (280 tokens of 48 px, a 3:2 crop at 983 x 655).
+VLM_CROP_SIZE = 1024
+#: A crop with a shorter long side is enlarged to this by the engine. Enlarging adds no detail; it is for the
+#: models that do not enlarge themselves: Claude's page warns of images "under 200 pixels", and Qwen2.5-VL and the
+#: OpenAI models take a small image as a handful of patches. Qwen3-VL enlarges to 256 x 256 pixels in area
+#: (`shortest_edge` 65536) and a fixed-budget model to its budget, so for them it changes little.
+VLM_CROP_MIN_SIDE = 256
 #: Why a photo's crops could not be made: a file that is gone or unreadable, or a box the key rule
 #: refuses. A busy engine is not in the list: it is the caller's retry, never a missing crop.
 _UNREADABLE = (FileNotFoundError, DerivedRenderError, ValueError, OSError)
@@ -65,25 +74,32 @@ def _read_all(keys: Sequence[str]) -> list[bytes]:
     return [derived_bytes(key) for key in keys]
 
 
-async def _photo_jpegs(group: Sequence[CropRequest], max_side: int) -> dict[str, bytes]:
+async def _photo_jpegs(
+    group: Sequence[CropRequest], min_side: int, max_side: int
+) -> dict[str, bytes]:
     """The crops of one photo: one engine call for the files that are missing."""
     keys = await crop_store_keys(
         group[0].photo,
-        [CropCut((r.box[0], r.box[1], r.box[2], r.box[3]), max_side=max_side) for r in group],
+        [
+            CropCut((r.box[0], r.box[1], r.box[2], r.box[3]), min_side=min_side, max_side=max_side)
+            for r in group
+        ],
     )
     blobs = await asyncio.to_thread(_read_all, keys)
     return {r.key: blob for r, blob in zip(group, blobs, strict=True)}
 
 
-async def crop_jpegs(requests: Sequence[CropRequest], *, max_side: int) -> dict[str, bytes]:
+async def crop_jpegs(
+    requests: Sequence[CropRequest], *, max_side: int, min_side: int = 0
+) -> dict[str, bytes]:
     """The JPEG of each requested crop, by its request key, long side at most ``max_side`` (0 = the
-    source size). The crops of one photo are one ``crop_store_keys`` call. A crop that cannot be
+    source size) and enlarged to ``min_side`` when shorter. The crops of one photo are one ``crop_store_keys`` call. A crop that cannot be
     made is left out and logged; a busy engine raises :class:`DerivedBusyError`."""
     by_photo: dict[str, list[CropRequest]] = {}
     for request in requests:
         by_photo.setdefault(request.photo.image_id, []).append(request)
     groups = list(by_photo.values())
-    outcomes = await run_settled([_photo_jpegs(group, max_side) for group in groups])
+    outcomes = await run_settled([_photo_jpegs(group, min_side, max_side) for group in groups])
     found: dict[str, bytes] = {}
     for group, outcome in zip(groups, outcomes, strict=True):
         if isinstance(outcome, dict):
@@ -98,8 +114,9 @@ async def crop_jpegs(requests: Sequence[CropRequest], *, max_side: int) -> dict[
 
 
 async def vlm_crop_jpegs(requests: Sequence[CropRequest]) -> dict[str, bytes]:
-    """:func:`crop_jpegs` at the VLM payload size."""
-    return await crop_jpegs(requests, max_side=vlm_crop_size())
+    """:func:`crop_jpegs` at the VLM payload size; a set cap below the minimum side wins over it."""
+    cap = vlm_crop_size()
+    return await crop_jpegs(requests, min_side=min(VLM_CROP_MIN_SIDE, cap), max_side=cap)
 
 
 def unanswered(predictions: Sequence[Any]) -> bool:

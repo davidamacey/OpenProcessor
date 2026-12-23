@@ -156,6 +156,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **The vision model sees the crops in detail.** A crop was reduced to 224 px before a model named it, too small for a badge or a lamp shape. It is now sent at its source size up to 1024 px (`OP_VLM_CROP_MAX_SIDE`), and one under 256 px is enlarged to 256. A request carries fewer images when large crops would not fit the model's context. A model that takes images at their own size (Qwen, hosted models) uses more tokens per crop. The crop details and the review of the auto-label loop also show the crop large, up to 1024 px, in place of a small thumbnail.
 - **The phone apps say in plain words why a call failed.** With the server away the Backup tab said "error sending request". The apps now say that the server could not be reached, did not answer in time, or that the connection was lost.
 - **The iPhone's backup ends on the screen when it has ended.** An upload that finished just as the app was opened again was counted twice: the Backup tab stayed at "Backing up 33 of 42" and never named the last backup, although every photo was on the server.
 - **A favorite or an edit made on the iPhone is not lost when the backup is ended early.** The list of changed photos was kept only in memory; it is now on the phone's disk before the first of them is read, and the next backup goes on with it.

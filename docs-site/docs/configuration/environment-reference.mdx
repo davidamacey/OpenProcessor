@@ -675,7 +675,7 @@ Rust server only (engine/crates/op_ingest): the upload receiver's bounds. Photos
 | `OP_SEGMENTER_HTTPX_MAX_CONNECTIONS` | `512` | tuning | workers | Most connections open to the segmenter at once. |
 | `OP_SEGMENTER_SKIP_VERIFY_SCORE` | `0.95` | tuning | workers | Segmenter score at or above which the VLM check is skipped. |
 | `OP_SEGMENTER_URLS` | unset | tuning | compose | Segmenter addresses (comma separated) when more than one runs. |
-| `OP_VLM_CROP_MAX_SIDE` | `0` | tuning | api | Long-side cap in pixels of the crop sent to the VLM; 0 uses 224. |
+| `OP_VLM_CROP_MAX_SIDE` | `0` | tuning | api | Long-side cap in pixels of the crop sent to the VLM; 0 uses 1024. |
 | `OP_VLM_EXTERNAL_POLICY` | `ack` | tuning | api | Whether crops may go to a VLM outside this deployment: ack (default) or deny. |
 | `OP_VLM_HTTPX_KEEPALIVE` | `128` | tuning | api | Idle connections kept open to the VLM. |
 | `OP_VLM_HTTPX_MAX_CONNECTIONS` | `512` | tuning | api | Most connections open to the VLM at once. |
@@ -689,7 +689,7 @@ Rust server only (engine/crates/op_ingest): the upload receiver's bounds. Photos
 
 **`OP_VLM_CROP_MAX_SIDE`**
 
-Long-side cap in pixels for the crop sent to the VLM. 0 (the default) uses the built-in 224. Set it from the active VLM's processor input size.
+Long-side cap in pixels for the crop sent to the VLM. A crop is sent at its source size up to the cap; 0 (the default) uses the built-in 1024. A crop whose long side is under 256 is enlarged to 256 (or to the cap when that is lower). A larger crop costs more vision tokens on models that take images at their own size (Qwen, hosted models), so a request then carries fewer images; a model of the catalog with `fixed_image_tokens` resizes every image to that number of tokens. Lower it to save tokens, raise it only for a model that reads larger images.
 
 **`OP_VLM_EXTERNAL_POLICY`**
 

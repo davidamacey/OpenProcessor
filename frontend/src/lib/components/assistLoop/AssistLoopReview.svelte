@@ -161,20 +161,20 @@
     <div class="flex flex-col gap-3 sm:flex-row" data-testid="review-card">
       {#if item.thumbnail_url}
         <img
-          src={getThumbUrl(item.thumbnail_url, 320)}
+          src={getThumbUrl(item.thumbnail_url, 1024)}
           alt="Crop {item.crop_id}"
-          width="240"
-          height="240"
-          class="h-60 w-60 max-w-full rounded bg-surface-2 object-contain"
+          width="384"
+          height="384"
+          class="h-96 w-96 max-w-full shrink-0 rounded bg-surface-2 object-contain"
         />
       {:else}
         <p
-          class="flex h-60 w-60 max-w-full items-center justify-center rounded bg-surface-2 text-fg-2"
+          class="flex h-96 w-96 max-w-full shrink-0 items-center justify-center rounded bg-surface-2 text-fg-2"
         >
           This crop is gone.
         </p>
       {/if}
-      <div class="flex flex-col gap-2">
+      <div class="flex min-w-0 flex-col gap-2">
         {#if review.showsClass && item.proposed_class_name}
           <p class="text-body text-fg-1" data-testid="review-proposed">
             Proposed class: <strong>{item.proposed_class_name}</strong>
