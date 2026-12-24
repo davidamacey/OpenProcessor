@@ -355,6 +355,7 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 | `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS` | `4` | tuning | engine | Seconds a photo waits for room in the input region before the overload answer. |
 | `OP_FRAME_ENGINE_STAGE_SYNC` | `0` | tuning | engine | 1 makes each kernel stage wait for its stream, for timing runs only. |
 | `OP_FRAME_ENGINE_VRAM_RESERVE_MIB` | `1024` | tuning | engine | Card memory the engine's ledger leaves out and keeps free at every load, in MiB. |
+| `OP_FRAME_ENGINE_WAIT` | `auto` | tuning | engine | How the engine's threads wait for the card: auto, block or spin. |
 | `OP_FRAME_ENGINE_YOLO_PRECISION` | `auto` | tuning | engine | Precision of the detector networks: auto, fp16 or fp32. |
 
 **`OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`**
@@ -392,6 +393,10 @@ The engine's own size gates. Below the minimum, and for any image nvJPEG does no
 **`OP_FRAME_ENGINE_STAGE_SYNC`**
 
 Attribution runs only: a kernel stage waits for its stream so its GPU time lands in it.
+
+**`OP_FRAME_ENGINE_WAIT`**
+
+auto: the driver's own choice, which spins, so a waiting thread keeps a CPU core busy. block: a waiting thread sleeps, which frees the core and adds the wake-up to each wait. spin: always spins. A few waits on a single event (the video's frame conversion, uploads to the card) spin in every mode.
 
 ### Integrations
 

@@ -29,10 +29,12 @@ use crate::kernels::{KernelArg, LaunchConfig};
 
 mod error;
 mod event;
+mod wait_mode;
 
 use error::driver;
 pub use error::{CUresult, CudaError, Fault, STICKY, fault_of};
 pub use event::Event;
+pub use wait_mode::WaitMode;
 
 /// One device's primary context, retained for the life of this value, and whether it was lost.
 ///

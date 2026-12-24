@@ -55,8 +55,9 @@ pub const MAX_IN_FLIGHT: usize = 2;
 /// can go on with the others.
 pub trait Executor<J, K>: Send + 'static {
     /// Queue `batch` on the card. It returns without waiting for the outputs when it can; the
-    /// batch is then in flight until [`Self::complete_oldest`] reaches it. An error answers the
-    /// batch's own jobs, never the ones in flight.
+    /// batch is then in flight until [`Self::complete_oldest`] reaches it. A batch that is finished
+    /// when the launch returns may be answered by it, but never before one launched earlier. An
+    /// error answers the batch's own jobs, never the ones in flight.
     fn launch(&mut self, batch: Batch<J, K>);
 
     /// Wait for the oldest batch in flight and answer its jobs; nothing when none is.

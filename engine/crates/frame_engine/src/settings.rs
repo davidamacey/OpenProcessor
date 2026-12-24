@@ -17,6 +17,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use gpu_frame::WaitMode;
 use op_config::formats;
 use op_config::retired::{Retired, RetiredEnv, RetiredError};
 use op_storage::durable::{STORAGE_URL_KEY, local_store_dir};
@@ -30,6 +31,7 @@ use crate::video::settings::VideoSettings;
 const LANDING_ROOT: &str = "OP_FRAME_ENGINE_LANDING_ROOT";
 /// The directory a `source/...` key is read under.
 const SOURCE_ROOT: &str = "OP_FRAME_ENGINE_SOURCE_ROOT";
+const WAIT: &str = "OP_FRAME_ENGINE_WAIT";
 
 /// The text of a refusal, naming the variable.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +113,8 @@ pub struct Settings {
     pub crop_max_side: u32,
     /// Whether kernel stages wait for their stream so stage seconds are exact, `OP_FRAME_ENGINE_STAGE_SYNC`.
     pub stage_sync: bool,
+    /// How a thread waits for the card, `OP_FRAME_ENGINE_WAIT`: `auto`, `block` or `spin`.
+    pub wait: WaitMode,
     /// TCP port of the gRPC service, `OP_FRAME_ENGINE_PORT`.
     pub port: u16,
     /// TCP port of the metrics endpoint, `OP_FRAME_ENGINE_METRICS_PORT`.
@@ -173,6 +177,7 @@ impl Settings {
             jpeg_quality: 90,
             crop_max_side: 0,
             stage_sync: false,
+            wait: WaitMode::Auto,
             port: 8001,
             metrics_port: 8002,
             max_message_mib: 256,
@@ -262,6 +267,7 @@ impl Settings {
             jpeg_quality: env.int("OP_FRAME_ENGINE_JPEG_QUALITY", d.jpeg_quality, 1, 100)?,
             crop_max_side: env.int("OP_FRAME_ENGINE_CROP_MAX_SIDE", d.crop_max_side, 0, 65_535)?,
             stage_sync: env.boolean("OP_FRAME_ENGINE_STAGE_SYNC", d.stage_sync)?,
+            wait: read_wait(&env)?,
             port: env.int("OP_FRAME_ENGINE_PORT", d.port, 1, 65_535)?,
             metrics_port: env.int("OP_FRAME_ENGINE_METRICS_PORT", d.metrics_port, 1, 65_535)?,
             max_message_mib: env.int(
@@ -410,6 +416,20 @@ fn read_host_decode_mib(env: &Env<'_>) -> Result<Option<u32>, SettingsError> {
     }
     env.int(NAME, 0, HOST_DECODE_MIB_RANGE.0, HOST_DECODE_MIB_RANGE.1)
         .map(Some)
+}
+
+/// `OP_FRAME_ENGINE_WAIT`.
+fn read_wait(env: &Env<'_>) -> Result<WaitMode, SettingsError> {
+    let raw = env.raw(WAIT).unwrap_or_default();
+    match raw.to_lowercase().as_str() {
+        "" | "auto" => Ok(WaitMode::Auto),
+        "block" => Ok(WaitMode::Block),
+        "spin" => Ok(WaitMode::Spin),
+        _ => refuse(format!(
+            "{WAIT}={}: expected auto, block or spin",
+            repr_str(&raw)
+        )),
+    }
 }
 
 /// A PCI bus id (`domain:bus:device.function`, hex, as CUDA's `0000:65:00.0` and nvidia-smi's
@@ -642,6 +662,19 @@ mod tests {
         assert_eq!(s.colour_tables, 5);
         assert_eq!(s.budget_wait_seconds, 10.0);
         assert_eq!(s.health_seconds, 2.0, "an empty variable is an unset one");
+    }
+
+    #[test]
+    fn the_wait_mode_is_the_drivers_unless_named_and_an_unknown_one_refuses_the_start() {
+        let wait = |value: &str| read(&[(WAIT, value)]).map(|s| s.wait);
+        assert_eq!(read(&[]).map(|s| s.wait), Ok(WaitMode::Auto));
+        assert_eq!(wait("auto"), Ok(WaitMode::Auto));
+        assert_eq!(wait(" Block "), Ok(WaitMode::Block));
+        assert_eq!(wait("spin"), Ok(WaitMode::Spin));
+        assert_eq!(
+            refusal(&[(WAIT, "sleep")]),
+            "OP_FRAME_ENGINE_WAIT='sleep': expected auto, block or spin"
+        );
     }
 
     #[test]

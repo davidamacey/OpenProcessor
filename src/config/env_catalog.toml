@@ -1248,6 +1248,20 @@ summary = "Card memory the engine's ledger leaves out and keeps free at every lo
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_WAIT"
+class = "B"
+group = "Frame engine"
+kind = "tuning"
+default = "auto"
+summary = "How the engine's threads wait for the card: auto, block or spin."
+detail = """
+auto: the driver's own choice, which spins, so a waiting thread keeps a CPU core busy. block: a waiting thread
+sleeps, which frees the core and adds the wake-up to each wait. spin: always spins. A few waits on a single
+event (the video's frame conversion, uploads to the card) spin in every mode.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_YOLO_PRECISION"
 class = "B"
 group = "Frame engine"
