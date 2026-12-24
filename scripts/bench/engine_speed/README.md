@@ -1,0 +1,167 @@
+# Engine speed benchmark kit
+
+The kit measures the frame engine alone, for photos and for video: one engine container on one card, no API
+and no database. The figures compare one build or setting with another. They are not whole-ingest figures and
+not product claims. The first pass (24 Dec 2026) is written up in
+[`33_engine_speed_baseline.md`](../../../docs/design/v080_rust/33_engine_speed_baseline.md).
+
+| File | What it does |
+|---|---|
+| `engine_up.sh` | starts and removes the benchmark engine |
+| `photo_rows.sh` | the photo rows, full or `--short` |
+| `video_rows.sh` | the video rows |
+| `settings_ab.sh` | the short rows once per settings variant, and the two-engine test |
+| `make_plans.py` | the plan files, from the API's own plan builder |
+| `make_clips.py` | the video clip lists |
+| `report.py` | tables, per-model figures and the comparison of two passes |
+| `lib.sh` | shared by the shell scripts |
+
+## Rules
+
+- One engine container on one card. The only exception is the two-engine test.
+- Photos are public sets (COCO val2017, Wikimedia Commons). A private list is optional, given with
+  `--extra-list NAME=PATH`, and never enters the repository.
+- The model folder is mounted read-only. Never change the engines of an install. To test other engines, build
+  them into a private copy of the model folders and mount the copy with `--overlay`.
+- Results go to `artifacts_local/reports/engine_baseline_<date>/`, which git ignores.
+- Note the host load with every result. A loaded host moves the CPU-bound rows most.
+
+## Run a pass
+
+All commands run from the repository root.
+
+1. Build the load client (`op-fe-loadgen`). The binary is `release/op-fe-loadgen` in the cargo target folder,
+   which the header of `native_cargo.sh` names. `BIN` below is its path.
+
+   ```bash
+   scripts/dev/native_cargo.sh cargo build --release -p frame_engine_loadgen
+   ```
+
+2. Name the results folder and write the plans.
+
+   ```bash
+   RESULTS=artifacts_local/reports/engine_baseline_$(date +%F)
+   .venv/bin/python scripts/bench/engine_speed/make_plans.py $RESULTS/plans
+   ```
+
+3. Make the photo lists in `$RESULTS/lists`: `coco_0.3mp.txt`, `commons_3mp.txt` and `commons_12mp.txt`, one
+   absolute path a line. To compare with an older pass, copy that pass's `lists` folder. A new list of other
+   photos gives rows that cannot be compared with older ones.
+
+   ```bash
+   mkdir -p $RESULTS/lists
+   cp artifacts_local/reports/engine_baseline_2026-12-24/lists/*.txt $RESULTS/lists/
+   ```
+
+4. Make the video clip lists (needs `ffprobe`).
+
+   ```bash
+   .venv/bin/python scripts/bench/engine_speed/make_clips.py VIDEO_DATA $RESULTS/video/clips
+   ```
+
+5. Start the engine. Check first that the card has room and that nobody else is using it.
+
+   ```bash
+   export BENCH_IMAGE=... BENCH_GPU=... BENCH_MODELS=... BENCH_PHOTO_DATA=... BENCH_VIDEO_DATA=...
+   scripts/bench/engine_speed/engine_up.sh up
+   ```
+
+6. Run the photo rows, then the video rows. The large-photo rows run once per `--extra-list`. To compare with
+   the 24 Dec pass, use as `NAME` the set name that the baseline table has for its 20 MP set.
+
+   ```bash
+   scripts/bench/engine_speed/photo_rows.sh --tag loaded --loadgen BIN --results $RESULTS --extra-list NAME=PATH
+   scripts/bench/engine_speed/video_rows.sh --tag loaded --results $RESULTS
+   ```
+
+7. Run the settings tests. The 24 Dec variants were these. `FP16_DET` and `FP16_REC` are private copies of the
+   two text model folders with FP16 engines built in.
+
+   ```bash
+   scripts/bench/engine_speed/settings_ab.sh --loadgen BIN --results $RESULTS --extra-list NAME=PATH \
+       base \
+       "conn32=--env CUDA_DEVICE_MAX_CONNECTIONS=32" \
+       "admit32=--env OP_FRAME_ENGINE_WORKERS=32 --env OP_FRAME_ENGINE_INPUT_MIB=2048 --env OP_FRAME_ENGINE_BUDGET_MIB=6144 --env OP_FRAME_ENGINE_POOL_MIB=10240" \
+       "ocrfp16=--env OP_FRAME_ENGINE_OCR_PRECISION=fp16 --overlay paddleocr_det_trt_uint8=FP16_DET --overlay paddleocr_rec_trt_uint8=FP16_REC"
+   scripts/bench/engine_speed/settings_ab.sh --loadgen BIN --results $RESULTS two-engines coco_0.3mp library_full 16
+   ```
+
+8. Report, then remove the engine.
+
+   ```bash
+   .venv/bin/python scripts/bench/engine_speed/report.py rows $RESULTS/rows/photos_loaded.jsonl
+   scripts/bench/engine_speed/engine_up.sh down
+   ```
+
+## The photo rows
+
+A row is `set|plan|photos in flight`. The load client keeps that many photos in flight, warms up for 8 s and
+measures 20 s. CPU is the engine container's cgroup, GPU busy is sampled from the card. A row already in the
+file is skipped.
+
+| Plan | What runs |
+|---|---|
+| `frame` | detector and frame vector |
+| `workspace_full` | `frame` plus a vector per detected box |
+| `library_full` | `workspace_full` plus faces, face vectors, expressions, text and photo signals |
+| `library_photo_library` | the library plan without box vectors |
+| `only_detect` | detector |
+| `only_embed_frame` | frame vector |
+| `only_faces` | face detector and face vectors |
+| `only_faces_expressions` | the same plus expressions |
+| `only_ocr` | text detection and recognition |
+| `only_signals` | no model: decode and photo signals |
+| `only_detect_crops` | detector and box vectors |
+
+The full pass runs these rows, in this order:
+
+| Set | Plans | In flight |
+|---|---|---|
+| `coco_0.3mp` | `frame`, `workspace_full`, `library_full` | 1, 8, 32 |
+| `commons_3mp`, `commons_12mp` | `frame`, `library_full` | 8 |
+| each extra list | `frame`, `library_full` | 1, 8, 32 |
+| each extra list | `workspace_full`, `library_photo_library` | 8 |
+| `coco_0.3mp` | `library_photo_library` | 8 |
+| `coco_0.3mp` | every `only_*` | 32 |
+| each extra list | every `only_*` | 8 |
+| each extra list | `only_signals`, `only_detect`, `only_ocr`, `only_faces` | 32 |
+
+The short set (`--short`, 32 in flight) is `frame`, `library_full`, `only_embed_frame`, `only_detect_crops` and
+`only_ocr` on `coco_0.3mp`, then `frame`, `library_full` and `only_ocr` on each extra list.
+
+## The video rows
+
+A row is `clip set|videos at once|options`. The value is video hours per wall hour. The detector and tracker
+run on every video, and faces run only with `--want-faces`.
+
+| Clip set | What it is | Videos at once |
+|---|---|---|
+| `h264_1080p30_phone16`, `hevc_1080p30_phone16` | 16 phone-style 1080p30 clips | 1, 4, 16 |
+| `hevc10_1080p_2` | two 10-bit HEVC clips | 2 |
+| `h264_1080p60_10` | ten 1080p60 clips | 4 |
+| `h264_1080p30_phone16` with `--want-faces` | the cost of faces | 4 |
+| `h264_720p24_film`, `h264_1080p24_film`, `h264_4k24_film`, `h264_4k60_film` | one open film each | 1 |
+| `h264_720p24_film_x4` | the 720p film four times | 4 |
+
+## Compare with an older pass
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/report.py compare OLD/rows/photos_loaded.jsonl NEW/rows/photos_loaded.jsonl
+```
+
+It prints every row both files hold: photos per second in A and B, the ratio B/A, p50 and failed photos. A
+ratio within about 3 % of 1 is the spread seen on 24 Dec. The 20 MP rows move more with the host's load. Video
+rows have no comparison command: compare the `value` of equal labels.
+
+`report.py markdown ROWS.jsonl ROW_NAME ...` prints the tables of the baseline document. A `ROW_NAME` such as
+`coco_0.3mp_library_full_32` adds the per-model figures of that row from its snapshots.
+
+## Traps we hit
+
+- A plan with no confidence floor for the detector makes about 135 boxes a photo and ruins every row.
+  `make_plans.py` sends the floor the product sends.
+- The box encoder (`pe_crop_encoder`) must be in the preload list, or every photo fails. `engine_up.sh` has it.
+- The engine refuses an empty plan, so decode alone is measured with `only_signals`.
+- `--cpu-stat` needs the container's cgroup file. The default is the path of Docker's cgroupfs driver. Another
+  cgroup driver puts it elsewhere: pass `--cpu-stat PATH` to `photo_rows.sh`.
+- GPU busy says a kernel was running, not that the card was full.

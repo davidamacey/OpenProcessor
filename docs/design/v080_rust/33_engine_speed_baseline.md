@@ -24,8 +24,9 @@
   (1-minute load 95 to 185, last column); the quiet pass is still to run. Expect the CPU-bound rows (decode of
   20 MP photos) to move most.
 - **Files.** Rows, the engine's `/metrics` before and after each row, plans and lists:
-  `artifacts_local/reports/engine_baseline_2026-12-24/` (git-ignored). The scripts are throwaway; the commands are
-  `op-fe-loadgen engine --address ... --list ... --plan ... --in-flight N --warmup-s 8 --window-s 20`.
+  `artifacts_local/reports/engine_baseline_2026-12-24/` (git-ignored). The scripts are kept as a kit (see "How to run these rows
+  again"); the load command is `op-fe-loadgen engine --url ... --list ... --plan-file ... --in-flight N
+  --warmup-s 8 --window-s 20`.
 
 ## Photos, loaded host
 
@@ -290,6 +291,21 @@ TensorRT's engine inspector on the served engines (11.5.0.63, built for this car
 259 layers with 25 `mha` nodes, `pe_crop_encoder` FP16 262 layers with 25. The FP32 builds of the same two models
 that sit beside them on disk (not served) have 1 `mha` node, 149 separate `MatMul` and 25 `Erf` nodes: attention
 is fused only in the FP16 builds. Layer timings are not in the engines (built without detailed profiling).
+
+## How to run these rows again
+
+The kit is [`scripts/bench/engine_speed/`](../../../scripts/bench/engine_speed/README.md). Its README has the
+commands, the rows and how to compare a new pass with this one. The result files of this pass, under
+`artifacts_local/reports/engine_baseline_2026-12-24/`, hold these sections:
+
+| Section of this document | Result file |
+|---|---|
+| Photos, loaded host | `rows/photos_loaded.jsonl` |
+| Per-model figures of chosen rows | `rows/photos_loaded.metrics/` |
+| Video, loaded host | `video/video_loaded.jsonl` |
+| Settings only, on the same image | `rows/photos_ab_base.jsonl`, `rows/photos_ab_conn32.jsonl`, `rows/photos_ab_admit32.jsonl` |
+| FP16 text networks | `rows/photos_ab_ocrfp16.jsonl` against `rows/photos_ab_base.jsonl` |
+| Two engine processes on one card | `rows/photos_two_engines.jsonl` |
 
 ## Quiet host
 
