@@ -253,6 +253,13 @@ host's load (their decode is CPU-bound) and need the quiet pass. More stream con
 do not help a card that is already full of model work; admission can still matter for a mix with HEIC and RAW
 photos, which these JPEG rows do not hold.
 
+## Engine check: fused attention
+
+TensorRT's engine inspector on the served engines (11.5.0.63, built for this card): `pe_image_encoder` FP16 has
+259 layers with 25 `mha` nodes, `pe_crop_encoder` FP16 262 layers with 25. The FP32 builds of the same two models
+that sit beside them on disk (not served) have 1 `mha` node, 149 separate `MatMul` and 25 `Erf` nodes: attention
+is fused only in the FP16 builds. Layer timings are not in the engines (built without detailed profiling).
+
 ## Quiet host
 
 Pending: the same photo and video rows on a quiet host.

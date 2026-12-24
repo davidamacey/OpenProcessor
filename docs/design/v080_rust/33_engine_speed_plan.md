@@ -86,8 +86,9 @@ What the first pass (loaded host) changes in this plan:
      resolution before the full one is a third option; none is built.
   2. *Box vectors* are 41 % on small photos: 6.4 boxes a photo at 2.6 ms each. Fewer boxes (a size or class
      rule) or a smaller crop encoder is a product choice.
-  3. *The frame encoder* at 5.8 ms a photo in full batches: check that its engine has fused attention (`07`,
-     item 2: a lost fusion cost 16.7 % in NVIDIA's own note) before anything else.
+  3. *The frame encoder* (PE at 336 x 336) costs 5.8 ms a photo in full batches. Its served FP16 engine and the
+     crop encoder's both have fused attention (25 `mha` nodes each in the engine inspector, 24 Dec), so the
+     known TensorRT loss (`07`, item 2) is not there; what is left is the network's size.
   4. *A second card* doubles a full plan; the engine runs on one today.
 - **The text detector is still where photos queue** (one per batch on one thread, about 440 ms), which starves
   the other models' batches. `speed-trt-inflight` and the batcher's fill rule shorten a photo's time on a busy
