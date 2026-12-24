@@ -72,27 +72,28 @@ run again after every wave; a wave is judged on these rows.
 
 What the first pass (loaded host) changes in this plan:
 
-- **On the full library plan this card is already at the sum of its models' own costs.** The one-model rows add
-  up to the full-plan row (35.7 ms a photo predicted, 28.0 photos/s; 28.3 measured), and two settings tests
-  (more stream connections; twice the workers and three times the budget) moved nothing. So on a full plan the
-  engine's plumbing is not where a multiple is: wave 1 buys latency, CPU and the mixes this baseline does not
-  hold (HEIC and RAW, many small requests), not photos per second on JPEGs.
-- **A multiple on the full plan can only come from the model work itself**, which is the owner's ground because
-  each item changes an answer or needs an engine build:
-  1. *The text detector* is about two thirds of a 20 MP photo's card time (38.7 ms at 1440 x 1920, FP32). FP16
-     is 1.6x on it on an idle card with no loss against ground truth on small photos (the decision below). Its
-     input size is the larger lever: 960 on the long side is about a quarter of the work and finds less small
-     text (`08` D3.2), so it could be an owner-chosen fast profile. A cheap "is there text" pass at low
-     resolution before the full one is a third option; none is built.
+- **The full library plan holds near one figure whatever was tried on the built image:** about 28 photos/s on
+  small photos and 18 on 20 MP photos, with more stream connections, a larger admission, FP16 text networks and
+  a second process on the card. Wave 1's admission and settings items therefore buy latency, CPU and the mixes
+  this baseline does not hold (HEIC and RAW, many small requests), not photos per second on JPEGs.
+- **What holds it is not settled.** The one-model rows add up to the full row (35.7 ms a photo predicted,
+  28.0 photos/s; 28.3 measured), which says the card is full of model work. But the photos per second also equal
+  1000 / the text detector's wall time per call in every row, and FP16 made that network 1.3x faster alone
+  without changing its 57 ms call in the mix, which says its one thread is the pace and waits for something
+  other than its own arithmetic. The first measurements after the compile wave are therefore: the detector's
+  call split into graph time, read and host copies (`08`, open question 3), on a quiet host, before and after
+  `speed-ocr` item 4; then two detector calls in flight (`speed-trt-inflight`, first in wave 2).
+- **If the card is the limit, a multiple can only come from the model work itself**, which is the owner's ground
+  because each item changes an answer or needs an engine build:
+  1. *The text detector's input size*: 960 on the long side is about a quarter of the work of 1920 and finds
+     less small text (`08` D3.2); it could be an owner-chosen fast profile. A cheap "is there text" pass at low
+     resolution before the full one is another option. FP16 alone gave nothing on the full plan (measured).
   2. *Box vectors* are 41 % on small photos: 6.4 boxes a photo at 2.6 ms each. Fewer boxes (a size or class
      rule) or a smaller crop encoder is a product choice.
   3. *The frame encoder* (PE at 336 x 336) costs 5.8 ms a photo in full batches. Its served FP16 engine and the
      crop encoder's both have fused attention (25 `mha` nodes each in the engine inspector, 24 Dec), so the
      known TensorRT loss (`07`, item 2) is not there; what is left is the network's size.
   4. *A second card* doubles a full plan; the engine runs on one today.
-- **The text detector is still where photos queue** (one per batch on one thread, about 440 ms), which starves
-  the other models' batches. `speed-trt-inflight` and the batcher's fill rule shorten a photo's time on a busy
-  engine; on a full card they do not add photos per second.
 - **At 20 MP the decode sets the pace of every cheap plan** (85 photos/s with no model at all, on a host with no
   free core). The quiet pass says how much of that is the loaded host.
 
@@ -304,10 +305,12 @@ its measured gain before it joins the batch.
 
 Both run FP32 today because FP16 misses a bar of *agreement with FP32* (mask overlap 0.889 against 0.95), not an
 accuracy bar. Against ground truth the committed scores show no loss (`contracts/json/precision_accuracy.json`:
-detector line score 0.5431 against 0.5426, recogniser word accuracy 0.9569 against 0.9564), and the detector ran
-1.6x faster at FP16 on an idle card. It needs the existing setting `OP_FRAME_ENGINE_OCR_PRECISION=fp16` and an
-engine build per install, no export change. Missing evidence: the scores are from small photos; a score on public
-high-resolution photos with text comes first (`08` D3.1). Until the owner decides, nothing changes.
+detector line score 0.5431 against 0.5426, recogniser word accuracy 0.9569 against 0.9564). It needs the existing
+setting `OP_FRAME_ENGINE_OCR_PRECISION=fp16` and an engine build per install, no export change. **Measured on
+24 Dec (baseline, "FP16 text networks"): 1.3x on text-only work, nothing on the full library plan.** So it is
+not urgent: decide it together with the detector's input size, after the wave 1 measurements say what paces the
+detector in the mix. Missing evidence for the accuracy side: a score on public high-resolution photos with text
+(`08` D3.1). Until the owner decides, nothing changes.
 
 ### Not planned here
 

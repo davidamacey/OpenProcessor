@@ -74,19 +74,27 @@
 
 ### What the rows say
 
-1. **On the full plan the card is at the sum of its models' own costs.** Take each `only_*` row at 32 in flight
-   as that branch's cost per photo (1000 / photos per second) and count the shared decode once: detector with box
-   vectors 16.8 ms, text 14.3, frame vector 6.0, faces with expressions 2.2, less three decodes of 1.2 = 35.7 ms,
-   which is 28.0 photos/s. Measured on `library_full`: 28.3. The same sum on the 20 MP photos gives 15 to 16
-   against 18.1 measured. So the full plan loses little to the engine's plumbing on this card: it is paying for
-   the networks.
-2. **Where that cost is.** Small photos: box vectors 41 % (6.4 boxes a photo at 2.6 ms each), text 40 %, frame
-   vector 17 %, detector and faces 6 % each (of the 35.7 ms, the shares counted before the shared decode is taken
-   off). 20 MP photos: the text detector alone is 38.7 ms a photo at 1440 x 1920 in FP32, about two thirds of the
-   photo's card time.
-   The text detector is also where photos queue (one photo per batch on one runner thread, about 440 ms of wait
-   in the full plan), and while they queue there the other models run nearly empty batches (1.2 to 1.5 rows) at 25
-   to 50 ms of wall time each; that hurts the time a photo takes, not the photos per second of a full card.
+1. **The full plan sits near one figure whatever is tried on this image:** about 28 photos/s on small photos
+   and 18 on 20 MP photos, at 8 and at 32 in flight, with more stream connections, with twice the workers and
+   three times the budget, with FP16 text networks, and with a second engine process on the same card (the
+   sections below).
+2. **Two readings fit most of it, and the rows do not yet separate them.**
+   - *The card is full of model work.* The one-model rows add up: detector with box vectors 16.8 ms a photo,
+     text 14.3, frame vector 6.0, faces with expressions 2.2, less three shared decodes of 1.2 = 35.7 ms, which
+     is 28.0 photos/s against 28.3 measured (15 to 16 against 18.1 on 20 MP). A second process adds nothing.
+   - *The text detector's one thread is the pace.* It runs one photo per batch, and the photos per second equal
+     1000 / its wall milliseconds per call in every row: 34.9 ms and 28.3/s, 53.9 ms and 18.1/s in the full plan;
+     14.0 ms and 69.7/s, 38.7 ms and 25.3/s alone. A photo waits about 440 ms in its queue, its runner is busy
+     all the time, and the other models' runners are busy 40 to 75 % of the time on batches of 1.2 to 1.5 rows.
+   - *What speaks against the first alone:* FP16 made the text networks 1.3x faster alone and changed nothing in
+     the full plan, where the detector's call still took 57 ms of wall time against 28 ms alone. So in the mix
+     its call is not paced by its own arithmetic; what it waits for there (other streams' kernels on the card,
+     or its own host-side waits and copies) is not measured.
+   - What separates them: the quiet-host pass, and the first change that lets two text-detector calls run at
+     once or takes host work off that thread (plan 33, `speed-ocr` and `speed-trt-inflight`).
+   Where the cost of the models is, from the one-model rows: on small photos box vectors 41 % (6.4 boxes a photo
+   at 2.6 ms each), text 40 %, frame vector 17 %; on 20 MP photos the text detector's call is 38.7 ms at
+   1440 x 1920 in FP32.
 3. **One model at a time, small photos, 32 in flight:** photo signals with no model 835 photos/s; detector 498;
    faces 494 (461 with expressions); frame vector 168; text 70; detector with box vectors 60.
 4. **At 20 MP the decode sets the pace of the cheap plans.** With no model at all the engine does 48 photos/s at
@@ -250,8 +258,31 @@ shows the spread: within 3 % of it on every row.
 
 Photos per second. Neither setting moves a row beyond the spread on small photos; the 20 MP rows move with the
 host's load (their decode is CPU-bound) and need the quiet pass. More stream connections and a larger admission
-do not help a card that is already full of model work; admission can still matter for a mix with HEIC and RAW
-photos, which these JPEG rows do not hold.
+are not what holds these rows; admission can still matter for a mix with HEIC and RAW photos, which these JPEG
+rows do not hold.
+
+## FP16 text networks (measured on a private copy; the install's engines are unchanged)
+
+`OP_FRAME_ENGINE_OCR_PRECISION=fp16` with FP16 engines of the text detector and recogniser built into a scratch
+copy of the two models; photos per second at 32 in flight, loaded host, `base` from the settings table.
+
+| Row | `base` (FP32) | FP16 | Ratio |
+|---|---|---|---|
+| coco_0.3mp `only_ocr` | 73.3 | 96.6 | 1.32 |
+| setp_20mp `only_ocr` | 27.2 | 34.7 | 1.27 |
+| coco_0.3mp `library_full` | 27.6 | 28.0 | 1.01 |
+| setp_20mp `library_full` | 17.9 | 18.0 | 1.00 |
+
+Text detector, wall ms per call: alone 14.0 to 10.2 (small) and 38.7 to 28.2 (20 MP); in the full plan on 20 MP
+53.9 (FP32) and 57.4 (FP16). Recogniser alone: 2.9 to 2.3 ms a row (small). No non-finite output was counted. So
+FP16 is worth about 1.3x where text is the only work, and nothing on the full plan as it runs today.
+
+## Two engine processes on one card
+
+`library_full` on small photos, 16 in flight each, both at once: 18.1 and 6.6 photos/s (24.7 together); one
+process alone right after: 22.4 (and 30.6 in the short warm row before). A second process on the card does not
+raise the total. Without MPS two processes take turns on the card, so this does not show what two text-detector
+calls inside one process would do.
 
 ## Engine check: fused attention
 
