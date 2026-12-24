@@ -72,17 +72,26 @@ run again after every wave; a wave is judged on these rows.
 
 What the first pass (loaded host) changes in this plan:
 
-- **The text detector is the ceiling of the full library plan.** One photo per batch on one runner thread:
-  28 photos/s on small photos and 18 on 20 MP photos are exactly 1000 / its ms per batch, and a photo waits about
-  440 ms in its queue. So the changes that raise the whole plan are the ones that let more than one text-detector
-  call run at a time or make each one shorter: the TensorRT launch and finish split (`speed-trt-inflight`, first
-  in wave 2), the host copies on its runner thread (`speed-ocr` item 4, wave 1), FP16 for the text networks (an
-  owner decision, below; 1.6x on that model on an idle card), and a detector batch above 1 (`08` D3.3, wave 4,
-  now worth its measurement).
-- **Small batches waste the card.** A batch costs about the same wall time at 1 row and at 10 (frame encoder:
-  32 ms per row at 1.5 rows per batch, 5.8 ms at 10). Once the text detector no longer holds the photos back,
-  the batcher's fill rule (`speed-runtime` item 3) and the wave 0 test of `CUDA_DEVICE_MAX_CONNECTIONS` decide
-  how full the other models' batches are.
+- **On the full library plan this card is already at the sum of its models' own costs.** The one-model rows add
+  up to the full-plan row (35.7 ms a photo predicted, 28.0 photos/s; 28.3 measured), and two settings tests
+  (more stream connections; twice the workers and three times the budget) moved nothing. So on a full plan the
+  engine's plumbing is not where a multiple is: wave 1 buys latency, CPU and the mixes this baseline does not
+  hold (HEIC and RAW, many small requests), not photos per second on JPEGs.
+- **A multiple on the full plan can only come from the model work itself**, which is the owner's ground because
+  each item changes an answer or needs an engine build:
+  1. *The text detector* is about two thirds of a 20 MP photo's card time (38.7 ms at 1440 x 1920, FP32). FP16
+     is 1.6x on it on an idle card with no loss against ground truth on small photos (the decision below). Its
+     input size is the larger lever: 960 on the long side is about a quarter of the work and finds less small
+     text (`08` D3.2), so it could be an owner-chosen fast profile. A cheap "is there text" pass at low
+     resolution before the full one is a third option; none is built.
+  2. *Box vectors* are 41 % on small photos: 6.4 boxes a photo at 2.6 ms each. Fewer boxes (a size or class
+     rule) or a smaller crop encoder is a product choice.
+  3. *The frame encoder* at 5.8 ms a photo in full batches: check that its engine has fused attention (`07`,
+     item 2: a lost fusion cost 16.7 % in NVIDIA's own note) before anything else.
+  4. *A second card* doubles a full plan; the engine runs on one today.
+- **The text detector is still where photos queue** (one per batch on one thread, about 440 ms), which starves
+  the other models' batches. `speed-trt-inflight` and the batcher's fill rule shorten a photo's time on a busy
+  engine; on a full card they do not add photos per second.
 - **At 20 MP the decode sets the pace of every cheap plan** (85 photos/s with no model at all, on a host with no
   free core). The quiet pass says how much of that is the loaded host.
 
@@ -349,3 +358,23 @@ spread, and the rows the wave aimed at are faster. The result table goes into `3
 - The split of `decode` seconds by route (needs the label of `speed-admit` item 2).
 - Whether blocking waits cost latency at one photo in flight (the setting of `speed-runtime` item 3 gives the A/B).
 - The worker and lane counts once the permit is smaller (sweep 16, 24, 32).
+
+## 8. State of the work (24 Dec 2026)
+
+Wave 1 is **written, not compiled and not committed**: each lane's changes sit uncommitted in its worktree
+(`.claude/worktrees/speed-{admit,runtime,ocr,crops,video}`, branches `lane/speed-*`, all cut from the commit that
+added this plan). The only file two lanes touch is `frame_engine/src/engine/mod.rs` (`speed-runtime` near the
+context, `speed-crops` at the pool constructor). The next step is the compile pass of section 3 and then the wave
+of section 6; nothing of wave 1 is measured.
+
+| Lane | Written | Left out or changed against the card | Look first when compiling |
+|---|---|---|---|
+| `speed-admit` | Permit shrink (`Permit::shrink_to` on `OwnedSemaphorePermit::split`, trait `FrameHold`, target = frame plus the scratch of the widest later output; a whole-budget photo is never shrunk). One wait rule: `min(setting, time left - RUN_MARGIN)` for the host and the frame budget together; the overload text prints the wait given | The photo count does not fall on a shrink (the photo is still in work). `RUN_MARGIN` is 5 s by judgement: with less than 9 s left the default 4 s wait is shorter than today. A text-line reader plan is charged the reader's width | Timings in `photo/tests_admit.rs` on a loaded host; `gpu_memory` answers and the pool peak (rendition buffers and two jobs of one photo are charged to no permit, as before, with less slack now) |
+| `speed-runtime` | Units finished inside their launch are answered there, front first. `OP_FRAME_ENGINE_WAIT=auto\|block\|spin` (default `auto`, no driver call) through `Context::set_wait_mode` in `gpu_frame/src/cuda/wait_mode.rs`. The batcher: a group leaves early at its least preferred size or the cap, and the batch that leaves takes whole calls up to `max_batch` | A finished unit behind a queued one is answered when that one completes. `block` does not cover waits on events made without the blocking flag (`gpu_runtime/src/cuda.rs:232`, the video convert) | `settings.rs` is at 986 lines; the two rewritten batcher tests; rows the coordinator adds: `env_catalog.toml` and `settings_cases.json` for the new setting |
+| `speed-ocr` | The detector map read in place and scanned in one pass (`08` D3.5); the call limit counted from the start of the call's own batch (D5 points 1, 2); a one-batch session answers its first use with a plain pass and captures on the second (D2 point 5, new `trunk/pass.rs`); the best-class read with buffers kept and one pinned read-back (D6); the two shape-load counters on TensorRT (D0); one upload per recogniser call (D4) | The arg-max is still launched after the graph, not captured in it. One upload per launch job needs `engine/gpu.rs`. `bytemuck` is a new direct dependency of `frame_engine` (already in the lock file), and tokio's `test-util` for tests: `ATTRIBUTION.md` needs the row | `trunk/session.rs` `queue_pass` and `load_in` (borrows; `load_in` is near the 100-line lint); `trunk/pass.rs` `capture` (the existing `unsafe` capture, now also run while serving: review its `SAFETY` text); `run/best_read.rs` `read_best_into`; texts that still say the limit covers the queue (`docs-site` frame-engine and environment pages, `env_catalog.toml`, `settings.rs:72`) |
+| `speed-crops` | `FramePool::upload_ordered` for the resample weights (one stream; pageable source staged by the driver, the contract of `Stream::copy_from_host`); `FramePool::with_lane_budget` (release threshold = cap plus the lanes' bytes); signals start first after round 1 and are collected in `finish` | The driver still synchronises the stream before a copy from pageable memory ("API synchronization behavior"), so only a measured row shows the gain; pinned weights are a wave 2 item. The threshold counts the most lanes that can start, which is too many on a small card | `photo/phases.rs` `finish<D: Device<Input = I>>` (`Later` became `Later<I>`); the `signals` stage seconds now mean max(job time, wait in finish) |
+| `speed-video` | `analyser.rs` split into `analyser/decode.rs` and `analyser/track.rs`; `Event::order` (the one new `unsafe`) so each tracker's stream waits for the convert on the card; `peak_maps_at` on every frame (260 floats a target instead of 516); `FrameSink::wants` before `make_room`; one descriptor block per writer | Map on demand saves nothing on the default tracker profile (the correlation filter reads every picture). Interlaced sequences still map every picture. **The added charge of 06:V9 is left out**: with it the smallest profile (762 MB at 1080p) admits 13 videos instead of 17, and one 8K video never fits; only "a reduction never falls below what the decoder needs" is in. Decision for wave 2: a larger cap, fewer default slots, or the documented under-count | `gpu_video/src/session.rs` `Core::show` (a damaged picture may be counted less often); `gpu_nn/src/kernels/vprep.rs` `DescriptorBlock` (borrow order, drop on another thread); `analyser/tests/golden.rs` is at 999 lines |
+
+Added to wave 2 from the lanes: resample weights uploaded from pinned memory (removes the driver's own stream
+synchronisation, `speed-small`); the arg-max inside the recogniser's captured graph; one upload per launch job for
+the line warps; the video charge decision above.

@@ -74,16 +74,19 @@
 
 ### What the rows say
 
-1. **On the full library plan the text detector is the ceiling.** It runs one photo per batch on one runner
-   thread. Its time per batch in the full plan is 34.9 ms on small photos and 53.9 ms on 20 MP photos, and
-   1000 / 34.9 = 28.6 and 1000 / 53.9 = 18.5 photos/s: the measured 28.3 and 18.1. A photo waits about 440 ms in
-   that queue. The same holds alone: `only_ocr` gives 69.7 photos/s at 14.0 ms per batch and 25.3 at 38.7 ms.
-   While photos queue there, every other model runs nearly empty batches (1.2 to 1.5 rows).
-2. **Batches cost about the same whatever their size, so small batches waste the card.** The frame encoder takes
-   32 ms per row at 1.5 rows per batch in the full plan, and 5.8 ms per row at 10 rows per batch alone. The box
-   encoder: 5.4 ms per row at 9 rows, 2.6 at 27. The detector and the face detector take 25 and 19 ms per row in
-   the full plan against 3 to 7 ms with one photo in flight. Whether that is contention between the models'
-   streams or real compute is the first thing the settings test of wave 0 answers.
+1. **On the full plan the card is at the sum of its models' own costs.** Take each `only_*` row at 32 in flight
+   as that branch's cost per photo (1000 / photos per second) and count the shared decode once: detector with box
+   vectors 16.8 ms, text 14.3, frame vector 6.0, faces with expressions 2.2, less three decodes of 1.2 = 35.7 ms,
+   which is 28.0 photos/s. Measured on `library_full`: 28.3. The same sum on the 20 MP photos gives 15 to 16
+   against 18.1 measured. So the full plan loses little to the engine's plumbing on this card: it is paying for
+   the networks.
+2. **Where that cost is.** Small photos: box vectors 41 % (6.4 boxes a photo at 2.6 ms each), text 40 %, frame
+   vector 17 %, detector and faces 6 % each (of the 35.7 ms, the shares counted before the shared decode is taken
+   off). 20 MP photos: the text detector alone is 38.7 ms a photo at 1440 x 1920 in FP32, about two thirds of the
+   photo's card time.
+   The text detector is also where photos queue (one photo per batch on one runner thread, about 440 ms of wait
+   in the full plan), and while they queue there the other models run nearly empty batches (1.2 to 1.5 rows) at 25
+   to 50 ms of wall time each; that hurts the time a photo takes, not the photos per second of a full card.
 3. **One model at a time, small photos, 32 in flight:** photo signals with no model 835 photos/s; detector 498;
    faces 494 (461 with expressions); frame vector 168; text 70; detector with box vectors 60.
 4. **At 20 MP the decode sets the pace of the cheap plans.** With no model at all the engine does 48 photos/s at
@@ -195,7 +198,60 @@ Stage ms per photo (wall time inside the stage, waits included): `decode` 117, `
 
 ## Video, loaded host
 
-Pending: the rows are running (clips of 720p to 4K, H.264 and HEVC, 24 to 60 fps, 1 to 16 videos at once).
+The engine's video service, one gRPC stream per video, from `scripts/research/bench3/clients/video.py`: the
+detector and tracker on every video, stills cut, faces off unless the row says so. "Videos at once" is the
+client's slot count. The clips are public: 16 phone-style 1080p30 clips in H.264 (686 s in all) and 16 in HEVC (870 s), two
+10-bit HEVC clips (120 s), ten 1080p60 clips (492 s), and open films at 720p, 1080p and 4K.
+
+| Clips | Videos at once | Options | Video hours per wall hour | Frames decoded per s | Clips | Video s | Wall s | Host load |
+|---|---|---|---|---|---|---|---|---|
+| h264_1080p30_phone16 | 1 | default | 24.4 | 731 | 16 | 686 | 28.2 | 113 |
+| h264_1080p30_phone16 | 4 | default | 36.4 | 1092 | 16 | 686 | 18.9 | 105 |
+| h264_1080p30_phone16 | 16 | default | 40.1 | 1203 | 16 | 686 | 17.1 | 99 |
+| hevc_1080p30_phone16 | 1 | default | 28.5 | 855 | 16 | 870 | 30.5 | 116 |
+| hevc_1080p30_phone16 | 4 | default | 35.6 | 1069 | 16 | 870 | 24.4 | 170 |
+| hevc_1080p30_phone16 | 16 | default | 40.8 | 1225 | 16 | 870 | 21.3 | 203 |
+| hevc10_1080p_2 | 2 | default | 22.3 | 935 | 2 | 120 | 5.4 | 192 |
+| h264_1080p60_10 | 4 | default | 18.7 | 1125 | 10 | 492 | 26.2 | 186 |
+| h264_1080p30_phone16 | 4 | --want-faces | 27.3 | 818 | 16 | 686 | 25.2 | 195 |
+| h264_720p24_film | 1 | default | 37.9 | 909 | 1 | 734 | 19.4 | 198 |
+| h264_1080p24_film | 1 | default | 26.5 | 635 | 1 | 888 | 33.6 | 196 |
+| h264_4k24_film | 1 | default | 6.8 | 163 | 1 | 372 | 54.9 | 181 |
+| h264_4k60_film | 1 | default | 3.4 | 205 | 1 | 719 | 210.6 | 169 |
+| h264_720p24_film_x4 | 4 | default | 48.0 | 1152 | 4 | 2937 | 61.2 | 115 |
+
+### What the rows say
+
+1. **1080p tops out near 1,200 decoded frames per second** (40 video hours per wall hour at 30 fps), with 4 videos
+   at once already at 1,070 to 1,090. One video alone runs at 730 to 910 frames per second.
+2. **4K is the weak row:** one 4K video decodes 163 to 205 frames per second, 6.8 hours per hour at 24 fps and
+   3.4 at 60 fps. A 4K picture is four 1080p pictures, so this is about the 1080p single-video rate per pixel.
+3. **60 fps halves the hours per hour** (18.7 against 36.4 at 4 videos): the work follows decoded frames, not
+   media time (06:V2).
+4. **Faces cost a quarter** at 4 videos (27.3 against 36.4).
+5. Over the whole pass the decode thread spent 823 s inside decode and 548 s inside the colour convert for
+   234,028 pictures (3.5 and 2.3 ms a picture), and the track thread 670 s waiting for detector answers on
+   117,034 detector frames (5.7 ms each): the convert wait is the host wait of 06:V4.
+
+## Settings only, on the same image (loaded host)
+
+Seven rows at 32 photos in flight, the engine restarted for each variant. `base` repeats the first pass and
+shows the spread: within 3 % of it on every row.
+
+| Row | `base` | `CUDA_DEVICE_MAX_CONNECTIONS=32` | 32 workers, input 2048, budget 6144, pool 10240 MiB |
+|---|---|---|---|
+| coco_0.3mp `frame` | 152.1 | 153.0 | 157.4 |
+| coco_0.3mp `library_full` | 27.6 | 27.9 | 27.3 |
+| coco_0.3mp `only_embed_frame` | 166.5 | 166.6 | 165.5 |
+| coco_0.3mp `only_detect_crops` | 58.3 | 59.1 | 58.0 |
+| coco_0.3mp `only_ocr` | 73.3 | 74.9 | 69.9 |
+| setp_20mp `frame` | 82.6 | 91.5 | 74.0 |
+| setp_20mp `library_full` | 17.9 | 19.4 | 18.4 |
+
+Photos per second. Neither setting moves a row beyond the spread on small photos; the 20 MP rows move with the
+host's load (their decode is CPU-bound) and need the quiet pass. More stream connections and a larger admission
+do not help a card that is already full of model work; admission can still matter for a mix with HEIC and RAW
+photos, which these JPEG rows do not hold.
 
 ## Quiet host
 
