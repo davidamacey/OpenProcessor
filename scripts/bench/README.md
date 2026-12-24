@@ -7,6 +7,11 @@ Every route except the probes needs an API key: `export OP_API_KEY=...` (Cropwri
 targets and the tools below read it from the environment and stop without one. `curl` gets it as a header file on stdin
 (`curl -H @-`), so it stays out of the process list; `ab` has no such option and takes it on its command line.
 
+## Engine speed (`engine_speed/`)
+
+The frame engine alone, photos and video, with a comparison of two passes:
+[engine_speed/README.md](engine_speed/README.md).
+
 ## Go ingest benchmarks (`ingest_go/`)
 
 ```bash
