@@ -69,6 +69,7 @@ gets a row here, not a new issue; an issue number is listed only where the issue
 | One engine for both PE image encoders, and an FP16 text tower | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
 | The old default detector left out of a fresh install | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
 | Faster upgrades and builds: weight streaming, side-by-side image builds | later | One native engine | [plan](v080_rust/32_release_completion_plan.md) | n/a |
+| A faster photo and video engine: the speed review, its baseline and the change waves | later | One native engine | [plan](v080_rust/33_engine_speed_plan.md) | n/a |
 | Uploads written to disk as they arrive | later | Storage and scale | [plan](v080_rust/32_release_completion_plan.md) | n/a |
 | Kernel runs on newer GPU generations | later | One native engine | no plan yet | n/a |
 | Weighted box fusion for the face tile merge | later | One native engine | [plan](v080_rust/12_native_fusion_plan.md) | n/a |
