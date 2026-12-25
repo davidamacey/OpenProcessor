@@ -128,8 +128,8 @@ never waits for the card for a convert.
    pass) is written by one `vprep_letterbox_u8` launch (`VideoKernels::write_inputs`, eight canvases to a launch): the
    window gets the frame resampled with the cached weight sets, every other byte the fill. The bytes equal the photo
    path's fill and two resample passes (`tests/video_letterbox_device.rs`). An input that is not whole canvases of
-   its resamples is refused, never written the old way. The launch's descriptor words are a block of their own,
-   allocated, copied and freed in order on the stream, so no later frame refills a block an earlier launch reads.
+   its resamples is refused, never written the old way. The launch's descriptor words are a block each side
+   of the video allocates once; every launch's words are written behind the launch before it, in the stream's order.
 
 The count of host waits for the card per thread is `blocking_calls` of the stage clock; the decode thread's is the number
 of stills, and the track thread's one wait for each detector frame's answers and one per tracker step.

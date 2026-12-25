@@ -5,8 +5,12 @@
 //! so is named by its device address, into interleaved RGB; [`Vprep::letterbox`] fills up to eight
 //! model-input canvases from one RGB frame in one launch.
 
+use std::sync::Arc;
+
 use cudakit::Error;
-use cudakit::cudarc::driver::{CudaFunction, CudaStream, CudaView, LaunchConfig, PushKernelArg};
+use cudakit::cudarc::driver::{
+    CudaFunction, CudaSlice, CudaStream, CudaView, LaunchConfig, PushKernelArg,
+};
 
 use super::launch::{u32_of, unsupported};
 use super::track::SpanMut;
@@ -122,6 +126,57 @@ impl CanvasPlan {
             return Err(unsupported(context, "a null address"));
         }
         Ok(())
+    }
+}
+
+/// The device memory of a letterbox launch's descriptors, allocated once with room for
+/// [`MAX_CANVASES`] and filled again for each launch on its stream.
+#[derive(Debug)]
+pub struct DescriptorBlock {
+    words: CudaSlice<u64>,
+}
+
+impl DescriptorBlock {
+    /// A block for the launches of `stream`. It must be dropped before a borrowed `stream`'s owner.
+    ///
+    /// # Errors
+    ///
+    /// The card has no memory for it.
+    pub fn new(stream: &Arc<CudaStream>) -> Result<Self, Error> {
+        Ok(Self {
+            words: stream.alloc_zeros(MAX_CANVASES * CANVAS_WORDS)?,
+        })
+    }
+
+    /// Queues the write of the descriptors of `canvases` and gives them for [`Vprep::letterbox`],
+    /// to be launched on the block's stream. The copy runs behind the launches already queued there,
+    /// so none of them reads words of a later one; a pageable host copy is staged before the call
+    /// returns, so the host waits for nothing (CUDA Driver API, "API synchronization behavior").
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BufferLength`] for more than [`MAX_CANVASES`] canvases; a failed copy.
+    pub fn fill(&mut self, canvases: &[CanvasPlan]) -> Result<CudaView<'_, u64>, Error> {
+        let words: Vec<u64> = canvases.iter().flat_map(CanvasPlan::words).collect();
+        let too_many = Error::BufferLength {
+            context: "vprep_descriptors",
+            expected: self.words.len(),
+            actual: words.len(),
+        };
+        let stream = Arc::clone(self.words.stream());
+        let Some(mut front) = self.words.try_slice_mut(..words.len()) else {
+            return Err(too_many);
+        };
+        stream.memcpy_htod(&words, &mut front)?;
+        self.words.try_slice(..words.len()).ok_or(too_many)
+    }
+}
+
+impl Drop for DescriptorBlock {
+    fn drop(&mut self) {
+        // the block's memory is freed right after this, on a thread that may never have used the
+        // card; without the context the driver releases it with the context
+        let _ = self.words.context().bind_to_thread();
     }
 }
 
@@ -286,7 +341,8 @@ impl Vprep {
 
     /// Fills every canvas of `canvases` from `frame` in one launch: the window of each canvas gets
     /// the frame rectangle resampled with the canvas's weights, the rest the fill byte.
-    /// `descriptors` is the canvases' [`CanvasPlan::words`] in order, uploaded by the caller.
+    /// `descriptors` is the canvases' [`CanvasPlan::words`] in order, uploaded by the caller
+    /// ([`DescriptorBlock::fill`]).
     ///
     /// # Safety
     ///

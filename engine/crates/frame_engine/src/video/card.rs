@@ -39,7 +39,7 @@ use tokio::runtime::Handle;
 use super::analyser::{DeviceCall, EmbedCall, FrontCard, TrackCard};
 use super::analysers::PixelsFactory;
 use super::encoders::CallCut;
-use super::kernel::{InputWrite, VideoKernels};
+use super::kernel::{InputWrite, InputWriter, VideoKernels};
 use super::ring::{Fence, Lease, Release, RingError, SlotMemory, rgb_bytes};
 use super::sampling::{FrameSize, Geometry};
 use super::service::AnalyseError;
@@ -48,7 +48,7 @@ use super::stills::STILL_QUALITY;
 use crate::branches::InputSpec;
 use crate::branches::faces::warp::{FaceWarpKernel, FaceWarps};
 use crate::fault::GpuFault;
-use crate::kernels::{FrameRef, PrepKernels, Resample, WEIGHT_CACHE_BYTES, WeightCache};
+use crate::kernels::{FrameRef, PrepKernels, Resample};
 use gpu_frame::Kernels;
 
 /// How long an input slot is waited for when the region is full.
@@ -355,11 +355,10 @@ impl<C: VideoCalls> Card<C> {
     }
 }
 
-/// What writes the inputs of calls from a shown frame: a stream, the weight sets its resamples
-/// need, and the round-robin key its calls queue under.
+/// What writes the inputs of calls from a shown frame, and the round-robin key its calls queue
+/// under.
 struct Writer {
-    weights: WeightCache<DeviceBuf>,
-    stream: Arc<Stream>,
+    inputs: InputWriter,
     owner: [u8; 16],
 }
 
@@ -405,8 +404,7 @@ impl<C: VideoCalls> GpuPixels<C> {
         let stream = Stream::new(ctx).map_err(fault)?;
         Ok(Self {
             writer: Writer {
-                weights: WeightCache::new(WEIGHT_CACHE_BYTES),
-                stream: Arc::clone(&stream),
+                inputs: InputWriter::new(Arc::clone(&stream)).map_err(fault)?,
                 owner: card.next_owner(),
             },
             slots: Arc::new(GpuSlots {
@@ -432,19 +430,19 @@ impl<C: VideoCalls> GpuPixels<C> {
             let event = usize::try_from(frame.ready_event).map_err(fault)?;
             // SAFETY: the decoder's event, live for the length of the sink call that handed `frame`
             // over, made in the device's primary context, which is this stream's
-            unsafe { self.writer.stream.wait_raw_event(event) }.map_err(fault)?;
+            unsafe { self.writer.inputs.stream().wait_raw_event(event) }.map_err(fault)?;
         }
         self.card
             .video
             .convert(
-                &self.writer.stream,
+                self.writer.inputs.stream(),
                 frame,
                 geometry,
                 self.rotation_deg,
                 into,
             )
             .map_err(fault)?;
-        let done = Arc::new(self.writer.stream.record().map_err(fault)?);
+        let done = Arc::new(self.writer.inputs.stream().record().map_err(fault)?);
         into.ready = Some(Arc::clone(&done));
         Ok(Some(Box::new(ConvertDone(done))))
     }
@@ -467,7 +465,7 @@ impl<C: VideoCalls> FrontCard for GpuPixels<C> {
         let queued = self.queue_convert(frame, geometry, into);
         if queued.is_err() {
             // what was queued before the failure reads the surface the decoder unmaps next
-            let _ = self.writer.stream.synchronize();
+            let _ = self.writer.inputs.stream().synchronize();
         }
         queued
     }
@@ -574,7 +572,7 @@ fn submit_jobs<C: VideoCalls>(
         .collect::<Result<Vec<_>, _>>()?;
     // declared after the slots, so dropped before them: a failed launch leaves the earlier
     // ones writing the slots, which go back to the region only once the stream is waited for
-    let mut wait = WaitOnDrop::new(Arc::clone(&writer.stream));
+    let mut wait = WaitOnDrop::new(Arc::clone(writer.inputs.stream()));
     let resampled: Vec<(usize, DeviceCall<'_>)> = jobs
         .iter()
         .enumerate()
@@ -602,9 +600,8 @@ fn submit_jobs<C: VideoCalls>(
     card.video
         .write_inputs(
             &card.prep,
-            &mut writer.weights,
+            &mut writer.inputs,
             &card.parts.frames,
-            &writer.stream,
             frame,
             &writes,
         )
@@ -612,11 +609,17 @@ fn submit_jobs<C: VideoCalls>(
     for (job, slot) in jobs.iter().zip(&slots) {
         if let JobCut::Warps(warps) = job.cut {
             card.face_warp
-                .launch(&card.parts.frames, &writer.stream, frame, slot, warps)
+                .launch(
+                    &card.parts.frames,
+                    writer.inputs.stream(),
+                    frame,
+                    slot,
+                    warps,
+                )
                 .map_err(stage_fault)?;
         }
     }
-    let ready = Arc::new(writer.stream.record().map_err(stage_fault)?);
+    let ready = Arc::new(writer.inputs.stream().record().map_err(stage_fault)?);
     wait.disarm();
     let answers = jobs
         .iter()
@@ -673,9 +676,9 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         let card = Arc::clone(&self.card);
         card.parts.ctx.bind().map_err(stage_fault)?;
         if self.writer.is_none() {
+            let stream = Stream::new(&card.parts.ctx).map_err(stage_fault)?;
             self.writer = Some(Writer {
-                weights: WeightCache::new(WEIGHT_CACHE_BYTES),
-                stream: Stream::new(&card.parts.ctx).map_err(stage_fault)?,
+                inputs: InputWriter::new(stream).map_err(stage_fault)?,
                 owner: card.next_owner(),
             });
         }
@@ -685,7 +688,11 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         // this stream reads the slot the prep stream converted into: it waits, on the card, for
         // the convert's event (CUDA Programming Guide 13, `cudaStreamWaitEvent`)
         if let Some(ready) = &from.buf().ready {
-            writer.stream.wait_event(ready).map_err(stage_fault)?;
+            writer
+                .inputs
+                .stream()
+                .wait_event(ready)
+                .map_err(stage_fault)?;
         }
         let jobs: Vec<Job<'_>> = calls
             .iter()

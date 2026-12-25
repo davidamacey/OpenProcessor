@@ -18,7 +18,7 @@ use frame_engine::kernels::{
 };
 use frame_engine::video::analyser::DeviceCall;
 use frame_engine::video::convert::Planes;
-use frame_engine::video::kernel::{InputWrite, VideoKernels};
+use frame_engine::video::kernel::{InputWrite, InputWriter, VideoKernels};
 use frame_engine::video::sampling::{FrameSize, Geometry, displayed_size};
 
 /// Bytes from a fixed-seed xorshift, so a failure repeats.
@@ -65,7 +65,9 @@ struct Rig {
     pool: FramePool,
     prep: PrepKernels,
     video: VideoKernels,
+    /// The weight sets of the two-pass path; the letterbox has its writer's own.
     weights: WeightCache<DeviceBuf>,
+    writer: InputWriter,
 }
 
 impl Rig {
@@ -75,6 +77,7 @@ impl Rig {
         let pool = FramePool::new(&ctx, DeviceCap::new(512 << 20)).expect("pool");
         let loader = Kernels::new(&ctx).expect("kernel loader");
         Self {
+            writer: InputWriter::new(Arc::clone(&stream)).expect("an input writer"),
             stream,
             pool,
             prep: PrepKernels::load(&loader).expect("prep kernels"),
@@ -183,9 +186,8 @@ impl Rig {
         self.video
             .write_inputs(
                 &self.prep,
-                &mut self.weights,
+                &mut self.writer,
                 &self.pool,
-                &self.stream,
                 frame,
                 &[InputWrite {
                     call: &call,
@@ -331,9 +333,8 @@ fn both_detectors_inputs_of_a_frame_in_one_launch_equal_the_two_pass_bytes() {
     rig.video
         .write_inputs(
             &rig.prep,
-            &mut rig.weights,
+            &mut rig.writer,
             &rig.pool,
-            &rig.stream,
             &frame,
             &[
                 InputWrite {
@@ -381,9 +382,8 @@ fn an_input_the_kernel_cannot_write_whole_is_refused() {
     };
     let refused = rig.video.write_inputs(
         &rig.prep,
-        &mut rig.weights,
+        &mut rig.writer,
         &rig.pool,
-        &rig.stream,
         &frame,
         &[InputWrite {
             call: &call,
