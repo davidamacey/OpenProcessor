@@ -11,7 +11,7 @@
 //!    the decoder's post-processing (its `ready_event`); the host waits for nothing: an event
 //!    recorded after the convert goes back to the decoder, which unmaps its surface once the event
 //!    is over, and stays with the slot for the readers on other streams (the still encoder's
-//!    stream waits for it on the card, the tracker's thread on the host);
+//!    stream and the trackers' streams wait for it on the card);
 //! 2. [`FrontCard::submit`]: every call of the frame takes its input slot from the region, and one
 //!    letterbox launch writes every canvas of every call ([`VideoKernels::write_inputs`]); one
 //!    event after the writes hands
@@ -707,12 +707,18 @@ impl<C: VideoCalls> TrackCard for GpuTrack<C> {
         Ok(answers)
     }
 
-    fn await_convert(&self, slot: &Lease<GpuSlots>) -> Result<(), AnalyseError> {
-        // the tracker's backend runs on a stream of its own that this crate cannot order on the
-        // card (lane E1 gives it an event wait); the thread of the track side waits instead, and
-        // the decode side does not
+    fn await_convert(
+        &self,
+        slot: &Lease<GpuSlots>,
+        backend: &GpuBackend,
+    ) -> Result<(), AnalyseError> {
+        // every read of the slot runs on the backend's one stream, queued after this wait (CUDA
+        // Programming Guide 13.x, "Streams": work on a stream runs in order), and the fence of the
+        // step (`release_of_step`) is recorded behind them
         match &slot.buf().ready {
-            Some(ready) => ready.synchronize().map_err(fault),
+            Some(ready) => ready
+                .order(&self.card.parts.ctx, backend.stream())
+                .map_err(fault),
             None => Ok(()),
         }
     }

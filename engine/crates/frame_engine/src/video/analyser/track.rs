@@ -253,7 +253,9 @@ impl<T: TrackCard> TrackHalf<T> {
         }
         let from =
             from.ok_or_else(|| AnalyseError("the visual tracker has no frame to read".into()))?;
-        self.card.await_convert(from)?;
+        for dcf in self.visuals.iter().flatten() {
+            self.card.await_convert(from, dcf.backend())?;
+        }
         let (trackers, visuals) = (&mut self.trackers, &mut self.visuals);
         let result = self.card.step_with(from, |frame| {
             let mut views: Vec<_> = visuals

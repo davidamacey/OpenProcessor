@@ -431,7 +431,11 @@ impl TrackCard for HostTrack {
         Ok(answers)
     }
 
-    fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {
+    fn await_convert(
+        &self,
+        _slot: &Lease<HostSlots>,
+        _backend: &CpuBackend,
+    ) -> Result<(), AnalyseError> {
         Ok(())
     }
 

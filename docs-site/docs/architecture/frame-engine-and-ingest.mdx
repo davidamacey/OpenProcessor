@@ -121,9 +121,8 @@ never waits for the card for a convert.
    sink that finished its reads before returning answers `None` and the picture is unmapped at once.
    The second output surface costs one more surface of the decoder (3.1 MB at 1080p NV12, 12.4 MB at 4K).
 2. **Readers of the converted slot.** The detector inputs are written on the same stream (stream order). The still
-   encoder's stream waits for the convert's event on the card (`cuStreamWaitEvent`). The visual tracker runs on a stream
-   of its own that this crate cannot order on the card, so the track thread waits for the event on the host before a
-   step (`TrackCard::await_convert`; free once the event is over). A step of the decode side that fails after the
+   encoder's stream waits for the convert's event on the card (`cuStreamWaitEvent`), and so does each visual tracker's
+   stream before a step (`TrackCard::await_convert`); the host waits for neither. A step of the decode side that fails after the
    convert waits for the event itself before it returns the error, because the decoder unmaps as it returns.
 3. **Inputs.** Every canvas of every call of the frame (the object detector's letterbox, the face detector's whole-frame
    pass) is written by one `vprep_letterbox_u8` launch (`VideoKernels::write_inputs`, eight canvases to a launch): the
