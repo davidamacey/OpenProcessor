@@ -6,6 +6,9 @@ the registry is a value and ``update_class`` runs against stubbed reads."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import dataclasses
+import random
 import uuid
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
@@ -22,16 +25,19 @@ from src.domain.label_ops import UndoOutcome
 from src.domain.results import ItemInputs, RegistryClass, RegistrySnapshot
 from src.services.curation.label_ops.undo import _outcome_of
 from tests.domain.fold_support import (
+    IDS,
     REGISTRY,
     SETTINGS,
     VIEW,
     Log,
+    RefusedError,
     detection,
     folded,
     inputs,
     opinion,
 )
-from tests.domain.test_fold_properties import human_world, machine_writes
+from tests.domain.fold_world import FoldWorld
+from tests.domain.world_acts import CLASS_NAMES, random_act
 
 
 IMPORT_ID = str(uuid.UUID(int=3))
@@ -400,21 +406,80 @@ def _renamed_registry(variant: str) -> RegistrySnapshot:
     return RegistrySnapshot(tuple(renamed))
 
 
-def _decided(inp: ItemInputs, registry: RegistrySnapshot) -> tuple[Any, ...]:
+def _seeded_item(seed: int) -> ItemInputs:
+    """A history of an audited item: people and machines in turn, each machine answer carrying the
+    id of the class it named."""
+    rng = random.Random(seed)
+    world = FoldWorld('van' if seed % 2 else None)
+    world.log.add(
+        cb.audit_sample(
+            world.view(), batch_id='a', label_name=CLASS_NAMES[seed % 4], label_source='vlm',
+            op_id='audit',
+        )
+    )  # fmt: skip
+    imported = False
+    for _ in range(14):
+        act = random_act(rng, machine_share=0.5)
+        if act[0] == 'region_write' or (act[0] == 'import_label' and imported):
+            continue
+        imported = imported or act[0] == 'import_label'
+        with contextlib.suppress(RefusedError):
+            world.apply(act)
+    inp = world.inputs()
+    hinted = tuple(
+        dataclasses.replace(o, class_id_hint=IDS.get(o.class_name or '')) for o in inp.opinions
+    )
+    return dataclasses.replace(inp, opinions=hinted)
+
+
+def _by_class(inp: ItemInputs, registry: RegistrySnapshot) -> tuple[Any, ...]:
+    """The whole folded item, every class name in it replaced by the id of the class it means."""
     fold = fold_item(inp, registry, SETTINGS)
     assert fold is not None
-    s = fold.state
-    return (s.class_id, s.class_validated, s.class_unresolved, s.label_locked)
+
+    def meant(name: str | None) -> str | None:
+        found = None if name is None else registry.class_of_label(name)
+        return name if found is None else f'#{found.class_id}'
+
+    state = dataclasses.replace(
+        fold.state,
+        class_name=meant(fold.state.class_name),
+        vlm_suggestion_name=meant(fold.state.vlm_suggestion_name),
+    )
+    return state, fold.boxes
 
 
-@pytest.mark.parametrize('seed', range(120))
-def test_a_rename_changes_no_seeded_items_class(seed: int) -> None:
-    world = human_world(seed)
-    machine_writes(world, seed, count=5)
-    inp = world.inputs()
-    before = _decided(inp, REGISTRY)
+SEEDED = range(400)
+
+
+@pytest.mark.parametrize('seed', SEEDED)
+def test_a_rename_changes_nothing_but_the_names_of_a_seeded_item(seed: int) -> None:
+    inp = _seeded_item(seed)
+    before = _by_class(inp, REGISTRY)
     for variant in ('alone', 'chain', 'back'):
-        assert _decided(inp, _renamed_registry(variant)) == before, variant
+        assert _by_class(inp, _renamed_registry(variant)) == before, variant
+
+
+@pytest.mark.parametrize('seed', SEEDED)
+def test_no_item_with_an_id_changes_class_when_every_old_name_is_taken(seed: int) -> None:
+    inp = _seeded_item(seed)
+    taken = RegistrySnapshot(
+        _renamed_registry('alone').classes
+        + tuple(RegistryClass(100 + c.class_id, c.name) for c in REGISTRY.classes)
+    )
+    before, after = (fold_item(inp, r, SETTINGS) for r in (REGISTRY, taken))
+    assert before is not None
+    assert after is not None
+    decided = ('class_id', 'class_validated', 'class_unresolved', 'label_locked')
+    assert [getattr(after.state, f) for f in decided] == [getattr(before.state, f) for f in decided]
+
+
+def test_the_seeded_items_cover_what_a_rename_could_change() -> None:
+    states = [folded(_seeded_item(seed)).state for seed in SEEDED]
+    assert any(s.vlm_suggestion_dismissed and s.vlm_suggestion_class_id is None for s in states)
+    assert any(s.audit_outcome is not None for s in states)
+    assert any(s.class_validated for s in states)
+    assert any(s.holdout for s in states)
 
 
 # ---- the rename records the old name --------------------------------------------------------
