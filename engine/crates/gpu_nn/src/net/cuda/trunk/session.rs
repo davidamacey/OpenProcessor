@@ -33,8 +33,8 @@ use crate::kernels::linear::Math;
 use crate::net::cuda::dual::runner_for;
 use crate::net::cuda::graph::{BatchOutOfRange, PerBatch, ReadMode};
 use crate::net::cuda::run::{
-    BestRead, Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput, DeviceSource, Readback,
-    RowsRead, RowsReadSpec, Runner, expect_total,
+    BestBuffers, BestRead, Bound, CompactRead, CudaRunError, DeviceArena, DeviceInput,
+    DeviceSource, Readback, RowsRead, RowsReadSpec, Runner, expect_total,
 };
 use crate::net::cuda::suppression::SuppressionSlot;
 use crate::net::cuda::views::{Alias, alias_buffers};
@@ -133,8 +133,9 @@ pub struct TrunkLoad<'a> {
     pub sink: Arc<dyn TransferSink>,
 }
 
-/// The arena, the input buffer and the pinned read-back block of several sessions of one engine
-/// (a range engine's `(shape, batch)` groups), allocated once for the largest of them. Clones
+/// The arena, the input buffer, the pinned read-back block and the best-class read's buffers of
+/// several sessions of one engine (a range engine's `(shape, batch)` groups), allocated once for the
+/// largest of them (the best-class read's on its first use, from the arena's size). Clones
 /// share the allocations. The sessions run one after another on the runtime's one stream, so they
 /// never use the buffers at the same time; each run takes the input and the block for its
 /// own duration.
@@ -144,6 +145,7 @@ pub struct TrunkBuffers {
     arena: DeviceArena,
     input: Arc<Mutex<DeviceInput>>,
     readback: Arc<Mutex<Readback>>,
+    best: Arc<Mutex<BestBuffers>>,
 }
 
 impl std::fmt::Debug for TrunkBuffers {
@@ -175,12 +177,13 @@ impl TrunkBuffers {
         let runner = Runner::load(runtime)?;
         let arena = runner.alloc_arena(sizes.arena)?;
         let input = runner.alloc_input(sizes.input)?;
-        let readback = Readback::new(runner.stream(), sizes.read, sink)?;
+        let readback = Readback::new(runner.stream(), sizes.read, Arc::clone(&sink))?;
         Ok(Self {
             stream: Arc::clone(runner.stream()),
             arena,
             input: Arc::new(Mutex::new(input)),
             readback: Arc::new(Mutex::new(readback)),
+            best: Arc::new(Mutex::new(BestBuffers::new(sink))),
         })
     }
 
@@ -195,7 +198,8 @@ impl TrunkBuffers {
     }
 
     /// The bytes the buffers hold (the read-back block rounded up to its allocation granule, zero
-    /// when the buffers were made for pageable sessions alone).
+    /// when the buffers were made for pageable sessions alone), less the best-class read's two words
+    /// per row.
     #[must_use]
     pub fn sizes(&self) -> SharedSizes {
         SharedSizes {
@@ -254,6 +258,7 @@ pub struct TrunkSession {
     input: Arc<Mutex<DeviceInput>>,
     empty: DeviceInput,
     readback: Arc<Mutex<Readback>>,
+    best: Arc<Mutex<BestBuffers>>,
     read: ReadMode,
     rows: Option<RowsRead>,
     layout: TrunkLayout,
@@ -386,6 +391,10 @@ impl TrunkSession {
         }
         let flag_bytes = if guard.is_some() { 4 * max_batch } else { 0 };
         let read = pinned_bytes(read_mode, reads + flag_bytes);
+        let best = shared.map_or_else(
+            || Arc::new(Mutex::new(BestBuffers::new(Arc::clone(&sink)))),
+            |shared| Arc::clone(&shared.best),
+        );
         let readback = readback_for(shared, &runner, &layout, (read, sink))?;
         let input_per_image = shapes.iter().map(|s| s.input_bytes).collect();
         Ok(Self {
@@ -394,6 +403,7 @@ impl TrunkSession {
             input,
             empty,
             readback,
+            best,
             read: read_mode,
             rows: None,
             layout,
@@ -545,7 +555,7 @@ impl TrunkSession {
     /// [`Self::run_from_device`] reading, for every row of `columns` values of the tail's output,
     /// its maximum and the lowest index of it instead of the rows: the arg-max runs on the card
     /// after the pass (`norm_argmax_f32`, [`Bound::read_best`]) and two words per row are copied
-    /// back. The read of a classifier
+    /// back, with the guard's flags, into a pinned block with one wait. The read of a classifier
     /// whose host wants each row's best class only (the OCR recogniser's rows on the TensorRT
     /// executor, 18,712 classes per time step); a row with
     /// nothing comparable answers `(u32::MAX, -inf)`. With the guard the images whose trunk
@@ -579,15 +589,12 @@ impl TrunkSession {
             .copy_input_from_device(parts, &mut held(&self.input))?;
         self.queue_pass(key)?;
         let bound = &context_of(&self.contexts, key)?.bound;
-        if let Some(g) = &self.guard {
-            return Ok(bound.read_best_flagged(&self.runner, columns, &g.flags)?);
-        }
-        let (index, value) = bound.read_best(&self.runner, columns)?;
-        Ok(BestRead {
-            index,
-            value,
-            flagged: Vec::new(),
-        })
+        Ok(bound.read_best_into(
+            &self.runner,
+            columns,
+            &mut held(&self.best),
+            self.guard.as_ref().map(|g| &g.flags),
+        )?)
     }
 
     /// The layout the session was built on.
