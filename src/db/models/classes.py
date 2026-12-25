@@ -93,6 +93,11 @@ class ProjectClassFormerName(Base):
         check('name_key', "name_key ~ '^[a-z0-9_]+$'"),
         check('name', 'length(name) BETWEEN 1 AND 200 AND name = btrim(name)'),
         check('source', in_list('source', FORMER_NAME_SOURCES)),
+        Index(
+            'ix_project_class_former_names_to_rebuild',
+            'project_id',
+            postgresql_where=text("source = 'repair' AND rebuilt_at IS NULL"),
+        ),
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -103,3 +108,5 @@ class ProjectClassFormerName(Base):
     name: Mapped[str]
     source: Mapped[str]
     renamed_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    rebuilt_at: Mapped[dt.datetime | None]
+    """A repaired name only: when a rebuild of the project had read it."""

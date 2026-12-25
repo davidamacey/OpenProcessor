@@ -14,12 +14,12 @@ UNPROTECTED: set[str] = set()
 
 COLUMNS = {
     'project_class_former_names': (
-        'project_id', 'class_id', 'name_key', 'name', 'source', 'renamed_at',
+        'project_id', 'class_id', 'name_key', 'name', 'source', 'renamed_at', 'rebuilt_at',
     ),
 }  # fmt: skip
 
 # the primary key leads with (project_id, class_id), the columns of both foreign keys
-PARTIAL_INDEXES: set[str] = set()
+PARTIAL_INDEXES = {'ix_project_class_former_names_to_rebuild'}
 PLAIN_INDEXES: set[str] = set()
 POLICIES = {('project_class_former_names', 'p_project_class_former_names_project')}
 

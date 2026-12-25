@@ -166,3 +166,6 @@ LIBRARY_CAPTIONS_TICK = 116
 # ingest or region profile is activated, each held from its check to its commit: a model is never turned off under a
 # profile that is being activated, nor a profile activated over a model that is being turned off.
 MODEL_CHOICE = 117
+# pg_try_advisory_xact_lock(118, 0): the one-minute tick that finishes reading for the repair of old class renames; then
+# pg_try_advisory_xact_lock(118, <project lock_key>) while it queues one project's rebuild.
+CLASS_RENAME_REPAIR = 118

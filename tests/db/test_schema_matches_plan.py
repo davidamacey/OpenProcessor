@@ -350,6 +350,7 @@ UNPROTECTED |= captions.UNPROTECTED
 FOREIGN_KEYS |= captions.FOREIGN_KEYS
 # 0112: the names a rename took from a class
 TABLES |= former_names.TABLES
+PARTIAL_INDEXES |= former_names.PARTIAL_INDEXES
 NAMED_CHECKS |= former_names.NAMED_CHECKS
 POLICIES |= former_names.POLICIES
 FOREIGN_KEYS |= former_names.FOREIGN_KEYS

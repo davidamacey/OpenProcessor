@@ -4,12 +4,13 @@ The names are written out here and never imported from the live code, whose valu
 revision must keep doing what it did. What is added (``docs/design/class_rename_resolution_plan.md``):
 
 * ``project_class_former_names``: one row per name a rename took from a class, ``(project_id, class_id, name_key)`` its
-  key. A label refers to its class by name, so these rows let the old name still mean the class.
+  key. A label refers to its class by name, so these rows let the old name still mean the class. ``rebuilt_at`` is set
+  on a name the upgrade's repair recorded once a rebuild of the project has read it.
 * ``deployment_settings`` accepts ``class_rename_repair``, where the upgrade keeps how far its repair of earlier
   renames has read.
 
 The primary key leads with ``(project_id, class_id)``, the columns of both foreign keys, so neither needs an index of
-its own. An empty table is built with ``CREATE TABLE`` (nothing to lock).
+its own. An empty table and its index are built with ``CREATE TABLE`` and ``CREATE INDEX`` (nothing to lock).
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ PROJECT_CLASS_FORMER_NAMES: Final = Table(
         'name text NOT NULL',
         'source text NOT NULL',
         'renamed_at timestamptz NOT NULL DEFAULT now()',
+        'rebuilt_at timestamptz',
     ),
     (
         pk('project_id', 'class_id', 'name_key'),
@@ -43,6 +45,12 @@ PROJECT_CLASS_FORMER_NAMES: Final = Table(
     ),
 )
 TABLES: Final = (PROJECT_CLASS_FORMER_NAMES,)
+# the repaired names no rebuild has read: the beat asks every minute which projects have one
+TO_REBUILD_INDEX_SQL: Final = (
+    'CREATE INDEX IF NOT EXISTS ix_project_class_former_names_to_rebuild '
+    'ON project_class_former_names (project_id) '
+    "WHERE source = 'repair' AND rebuilt_at IS NULL"
+)
 
 KEYS_0111: Final = (
     'local_vlm_desired',

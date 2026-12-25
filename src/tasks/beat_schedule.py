@@ -91,6 +91,7 @@ memories build 3), so the meanings and the exclusion check come before the memor
 results, in every time zone."""
 HOURLY_EXPIRES_S = 60 * 60
 BACKUP_TICK_S = 10 * 60
+CLASS_RENAME_REPAIR_INTERVAL_S = 60
 BACKUP_MAINTENANCE_TICK_S = 60
 """The restore's stall tick: a stalled executor is sent again within a minute of ``EXECUTOR_STALL_S``."""
 
@@ -146,6 +147,9 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     refresh = env_int(REFRESH_INTERVAL_ENV, DEFAULT_REFRESH_INTERVAL_S, minimum=0)
     if refresh > 0:
         schedule['cluster_refresh'] = _every('op.periodic.cluster_refresh', refresh)
+    schedule['class_rename_repair'] = _every(
+        'op.periodic.class_rename_repair', CLASS_RENAME_REPAIR_INTERVAL_S
+    )
     schedule['backup'] = _every('op.periodic.backup', BACKUP_TICK_S)
     schedule['backup_maintenance'] = _every(
         'op.periodic.backup_maintenance', BACKUP_MAINTENANCE_TICK_S

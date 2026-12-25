@@ -1,6 +1,6 @@
 """The repair of class renames made before former names were recorded, against a real PostgreSQL
-(pending the wave run): what it records and refuses, resume, the queued rebuilds, the labels after
-the rebuild, and the plans of its statements."""
+(pending the wave run): what it records and refuses, resume, the tick that reads again and queues the
+rebuilds, the job that marks them read, and the plans of its statements."""
 
 from __future__ import annotations
 
@@ -18,15 +18,17 @@ from _research_seed import make_project
 from _site_plan import captured, check, explain_sql
 
 from src.config.database import DatabaseSettings
-from src.db.repos import class_rename_repair as repair, state
+from src.db.repos import class_former_names, class_rename_repair as repair, state
 from src.db.schema_upgrade import owner_connection
 from src.db.session import async_session_factory, project_tx
 from src.domain.fold_state import FoldSettings
 from src.domain.results import DEFAULT_PRECEDENCE
 from src.services.classes import rename_repair
-from src.services.jobs.service import Outbox, start_job
+from src.services.jobs import service as jobs_service
+from src.services.periodic import class_rename_repair as tick
+from src.services.record import rebuild
 from src.services.record.apply import FoldContext
-from src.services.record.rebuild import rebuild_states
+from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.db]
 
 CONTEXT = FoldContext(FoldSettings('primary', DEFAULT_PRECEDENCE), lambda _readings: None)
+TO_REBUILD = 'ix_project_class_former_names_to_rebuild'
 AUTOMOBILE, TRUCK, NEW_CAR, VAN, LORRY = 1, 2, 9, 3, 4
 CLASSES = (
     (AUTOMOBILE, 'automobile', None),  # renamed from car
@@ -132,14 +135,48 @@ def _former(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
 def _rebuilds(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
     return _rows(
         pg,
-        "SELECT status, last_dispatched_at FROM jobs WHERE project_id = %s AND kind = 'fold_rebuild'",
+        "SELECT status FROM jobs WHERE project_id = %s AND kind = 'fold_rebuild'",
         project,
     )
 
 
 def _scan(**options: Any) -> tuple[Any, bool]:
     with owner_connection(DatabaseSettings.from_env()) as conn:
-        return rename_repair.scan(conn, **options)
+
+        @contextlib.contextmanager
+        def transaction() -> Any:
+            with conn.begin():
+                yield conn
+
+        return rename_repair.scan(transaction, **options)
+
+
+@pytest.fixture
+def no_broker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A start sends its message to a broker this tier does not run."""
+    monkeypatch.setattr(jobs_service.dispatching, 'dispatch', lambda _kind, _job_id: None)
+
+
+class _Job:
+    """What the body of ``fold_rebuild`` reads of its job, over the project's real sessions."""
+
+    def __init__(self, project: uuid.UUID) -> None:
+        self.project_id, self.resume_from = project, None
+
+    def session(self) -> Any:
+        return _session(self.project_id)
+
+    def cancelled(self) -> bool:
+        return False
+
+    def paused(self) -> bool:
+        return False
+
+    async def checkpoint(self, _cursor: Any) -> None:
+        return None
+
+    async def progress(self, *_counts: Any) -> None:
+        return None
 
 
 def test_a_proven_rename_is_recorded_and_nothing_else(pg, world: World) -> None:
@@ -164,42 +201,77 @@ def test_a_run_stopped_midway_resumes_and_a_second_run_changes_nothing(pg, world
     assert _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY) == mark
 
 
-def test_the_step_leaves_one_queued_rebuild_and_queues_it_once(pg, world: World) -> None:
-    rename_repair.repair_renamed_classes()
-    assert _rebuilds(pg, world.project) == [('queued', None)]
-    [(mark,)] = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
-    assert str(world.project) in mark['refolds_queued']
-    rename_repair.repair_renamed_classes()
-    assert len(_rebuilds(pg, world.project)) == 1
-
-
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('bound_async_engine')
-async def test_a_project_with_an_active_rebuild_is_not_marked(pg, world: World) -> None:
-    async with async_session_factory()() as s, project_tx(s, world.project):
-        await start_job(s, 'fold_rebuild', world.project, outbox=Outbox())
+@pytest.mark.usefixtures('bound_async_engine', 'no_broker')
+async def test_the_tick_queues_one_rebuild_of_a_repaired_project(pg, world: World) -> None:
     await asyncio.to_thread(rename_repair.repair_renamed_classes)
-    assert len(_rebuilds(pg, world.project)) == 1
-    [(mark,)] = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
-    assert str(world.project) not in mark['refolds_queued']
+    assert _rebuilds(pg, world.project) == []
+    await tick.tick()
+    assert _rebuilds(pg, world.project) == [('queued',)]
+    await tick.tick()  # a rebuild of the project is live
+    assert _rebuilds(pg, world.project) == [('queued',)]
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures('bound_async_engine')
-async def test_after_the_rebuild_the_old_labels_are_in_the_renamed_class(pg, world: World) -> None:
-    async def rebuilt() -> dict[int, int | None]:
-        await rebuild_states(lambda: _session(world.project), world.project, CONTEXT)
+@pytest.mark.usefixtures('bound_async_engine', 'no_broker')
+async def test_the_tick_reads_again_an_hour_after_the_first_reading(pg, world: World) -> None:
+    await asyncio.to_thread(rename_repair.repair_renamed_classes)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        photo, _ = world.items['merged']
+        # a label under a name 'truck' had: an old process renamed it after the first reading
+        _claim(conn, world.project, photo, 'merged2', 'pickup', TRUCK)
+    await tick.tick()
+    assert (TRUCK, 'pickup', 'pickup', 'repair') not in _former(pg, world.project)
+    _rows(
+        pg,
+        "UPDATE deployment_settings SET updated_at = now() - interval '2 hours' "
+        'WHERE key = %s RETURNING key',
+        repair.KEY,
+    )
+    await tick.tick()  # on the application role, over every project
+    assert (TRUCK, 'pickup', 'pickup', 'repair') in _former(pg, world.project)
+    [(mark,)] = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
+    assert mark['passes_done'] == rename_repair.PASSES
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine', 'no_broker')
+async def test_the_rebuild_job_moves_the_labels_and_ends_the_ticks_work(pg, world: World) -> None:
+    async def classes() -> dict[int, int | None]:
         rows = _rows(
             pg, 'SELECT item_key, class_id FROM item_state WHERE project_id = %s', world.project
         )
         return dict(rows)
 
     old, new = world.items['old'][1], world.items['new'][1]
-    before = await rebuilt()
+    await rebuild.run(fake_job_context(_Job(world.project)))
+    before = await classes()
     await asyncio.to_thread(_scan)
-    after = await rebuilt()
+    async with _session(world.project) as s:
+        assert await class_former_names.unrebuilt_repairs(s, world.project) == [(AUTOMOBILE, 'car')]
+    await rebuild.run(fake_job_context(_Job(world.project)))
+    after = await classes()
     assert (before[old], after[old]) == (NEW_CAR, AUTOMOBILE)
     assert (before[new], after[new]) == (NEW_CAR, NEW_CAR)
+    async with _session(world.project) as s:
+        assert await class_former_names.unrebuilt_repairs(s, world.project) == []
+    await tick.tick()
+    assert _rebuilds(pg, world.project) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_waiting_names_are_read_and_marked_by_index(pg, world: World) -> None:
+    await asyncio.to_thread(_scan)
+    project = world.project
+    reads = await captured(lambda s: class_former_names.unrebuilt_repairs(s, project), project)
+    writes = await captured(
+        lambda s: class_former_names.mark_rebuilt(s, project, [(AUTOMOBILE, 'car')]), project
+    )
+    either = f'pk_project_class_former_names|{TO_REBUILD}'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for statements in (reads, writes):
+            check(conn, statements, project, indexes=(either,), count=1, small=True)
 
 
 def _many_classes(conn: Any, projects: int = 200, classes: int = 100) -> uuid.UUID:
@@ -240,7 +312,10 @@ def test_the_batch_reads_use_their_indexes(pg, world: World) -> None:
             {'projects': [world.project], 'class_ids': [1], 'keys': ['a'], 'names': ['a']},
             **options,
         )
-        explain_sql(conn, repair.REPAIRED_SQL, {}, **options)
+        waiting = explain_sql(conn, repair.UNREBUILT_SQL, {}, **options)
+        assert TO_REBUILD in waiting, waiting
+        age = explain_sql(conn, repair.MARK_AGE_SQL, {'key': repair.KEY}, **options)
+        assert 'pk_deployment_settings' in age, age
         bump = explain_sql(conn, repair.BUMP_SQL, {'projects': [world.project]}, **options)
         assert 'pk_class_registries' in bump
         limits = {'lock': '5s', 'statement': '60s'}
@@ -249,12 +324,13 @@ def test_the_batch_reads_use_their_indexes(pg, world: World) -> None:
 
 def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: World) -> None:
     with owner_connection(DatabaseSettings.from_env()) as conn, conn.begin():
-        assert repair.read_mark(conn) is None
+        assert (repair.read_mark(conn), repair.mark_age_s(conn)) == (None, 0.0)
         repair.limit_waits(conn)
         repair.bump_registries(conn, [world.project])
         repair.write_mark(conn, {'claims_after': 1}, by='system')
         repair.write_mark(conn, {'claims_after': 2}, by='system')
         assert repair.read_mark(conn) == {'claims_after': 2}
+        assert 0.0 <= repair.mark_age_s(conn) < 60.0
         assert repair.last_claim_id(conn) > 0
         assert repair.last_opinion_item(conn) >= world.items['combined'][1]
         found = repair.claim_pairs(conn, 0, repair.last_claim_id(conn))
@@ -269,7 +345,7 @@ def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: Wo
         rows = [repair.FormerNameRow(world.project, TRUCK, 'rig', 'rig')]
         assert repair.record_former_names(conn, rows) == [world.project]
         assert repair.record_former_names(conn, rows) == []
-        assert world.project in repair.repaired_projects(conn)
+        assert world.project in repair.unrebuilt_projects(conn)
 
 
 @pytest.mark.asyncio

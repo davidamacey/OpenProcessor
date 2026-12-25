@@ -1,9 +1,10 @@
 """The statements of the repair of class renames made before former names were recorded
 (``docs/design/class_rename_resolution_plan.md``, section 5).
 
-Run by ``db-migrate`` on the owner connection, which reads every project's rows: a former name is
-proven by a stored pair of name and class id (a ``class_set`` claim or a machine opinion). Claims are
-read by ``claim_id`` range and opinions by ``item_key`` range, one short transaction per range.
+Run on a connection that reads every project's rows (``db-migrate``'s owner connection, or the beat
+tick's deployment scope): a former name is proven by a stored pair of name and class id (a
+``class_set`` claim or a machine opinion). Claims are read by ``claim_id`` range and opinions by
+``item_key`` range, one short transaction per range.
 """
 
 from __future__ import annotations
@@ -65,9 +66,13 @@ BUMP_SQL: Final = (
     'UPDATE class_registries SET revision = revision + 1, updated_at = now() '
     'WHERE project_id = ANY(CAST(:projects AS uuid[]))'
 )
-REPAIRED_SQL: Final = (
-    "SELECT DISTINCT project_id FROM project_class_former_names WHERE source = 'repair' "
-    'ORDER BY project_id'
+# read by ``ix_project_class_former_names_to_rebuild``, which holds nothing once every project is rebuilt
+UNREBUILT_SQL: Final = (
+    'SELECT DISTINCT project_id FROM project_class_former_names '
+    "WHERE source = 'repair' AND rebuilt_at IS NULL ORDER BY project_id"
+)
+MARK_AGE_SQL: Final = (
+    'SELECT extract(epoch FROM now() - updated_at) FROM deployment_settings WHERE key = :key'
 )
 _READ_MARK = text('SELECT value FROM deployment_settings WHERE key = :key')
 _WRITE_MARK = text(
@@ -121,6 +126,12 @@ def read_mark(conn: Connection) -> dict[str, Any] | None:
     return None if value is None else dict(value)
 
 
+def mark_age_s(conn: Connection) -> float:
+    """Seconds since the mark was written, by the database's clock; 0 before there is one."""
+    age = conn.execute(text(MARK_AGE_SQL), {'key': KEY}).scalar_one_or_none()
+    return 0.0 if age is None else float(age)
+
+
 def write_mark(conn: Connection, value: dict[str, Any], *, by: str) -> None:
     conn.execute(_WRITE_MARK, {'key': KEY, 'value': json.dumps(value), 'by': by})
 
@@ -171,9 +182,9 @@ def record_former_names(conn: Connection, rows: Sequence[FormerNameRow]) -> list
     return [r.project_id for r in conn.execute(text(RECORD_SQL), params)]
 
 
-def repaired_projects(conn: Connection) -> list[uuid.UUID]:
-    """The projects holding a name the repair recorded."""
-    return [r.project_id for r in conn.execute(text(REPAIRED_SQL))]
+def unrebuilt_projects(conn: Connection) -> list[uuid.UUID]:
+    """The projects holding a repaired name no rebuild has read."""
+    return [r.project_id for r in conn.execute(text(UNREBUILT_SQL))]
 
 
 __all__ = [
@@ -188,9 +199,10 @@ __all__ = [
     'last_claim_id',
     'last_opinion_item',
     'limit_waits',
+    'mark_age_s',
     'opinion_pairs',
     'read_mark',
     'record_former_names',
-    'repaired_projects',
+    'unrebuilt_projects',
     'write_mark',
 ]

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from sqlalchemy import delete, literal, select
+from sqlalchemy import delete, func, literal, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.classes import ProjectClassFormerName
@@ -16,6 +16,7 @@ from src.db.models.classes import ProjectClassFormerName
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -67,6 +68,37 @@ async def former_names(session: AsyncSession, project_id: uuid.UUID) -> dict[int
     return found
 
 
+async def unrebuilt_repairs(session: AsyncSession, project_id: uuid.UUID) -> list[tuple[int, str]]:
+    """``(class_id, name_key)`` of each name the upgrade's repair recorded that no rebuild of the
+    project has read yet."""
+    n = ProjectClassFormerName
+    rows = await session.execute(
+        select(n.class_id, n.name_key)
+        .where(n.project_id == project_id, n.source == 'repair', n.rebuilt_at.is_(None))
+        .order_by(n.class_id, n.name_key)
+    )
+    return [(row.class_id, row.name_key) for row in rows]
+
+
+async def mark_rebuilt(
+    session: AsyncSession, project_id: uuid.UUID, names: Sequence[tuple[int, str]]
+) -> None:
+    """A finished rebuild of the project read these repaired names."""
+    if not names:
+        return
+    n = ProjectClassFormerName
+    await session.execute(
+        update(n)
+        .where(
+            n.project_id == project_id,
+            n.source == 'repair',
+            n.rebuilt_at.is_(None),
+            tuple_(n.class_id, n.name_key).in_([tuple(pair) for pair in names]),
+        )
+        .values(rebuilt_at=func.now())
+    )
+
+
 async def delete_for_project(session: AsyncSession, project_id: uuid.UUID) -> None:
     """Forget every former name of the project (before its classes are replaced)."""
     n = ProjectClassFormerName
@@ -76,7 +108,7 @@ async def delete_for_project(session: AsyncSession, project_id: uuid.UUID) -> No
 async def copy(session: AsyncSession, source_project: uuid.UUID, target_project: uuid.UUID) -> None:
     """Give the target's classes (copied from the source, same ids) the source's former names."""
     n = ProjectClassFormerName
-    columns = (n.class_id, n.name_key, n.name, n.source, n.renamed_at)
+    columns = (n.class_id, n.name_key, n.name, n.source, n.renamed_at, n.rebuilt_at)
     await session.execute(
         pg_insert(n).from_select(
             ['project_id', *(c.key for c in columns)],

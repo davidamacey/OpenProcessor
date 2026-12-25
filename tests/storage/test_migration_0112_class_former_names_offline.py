@@ -99,6 +99,16 @@ def test_the_key_the_foreign_keys_and_the_checks_are_named() -> None:
     assert "source IN ('rename', 'repair')" in created
 
 
+def test_the_names_waiting_for_a_rebuild_have_their_partial_index() -> None:
+    [name] = plan.PARTIAL_INDEXES
+    assert (
+        f'CREATE INDEX IF NOT EXISTS {name} ON {TABLE} (project_id) '
+        "WHERE source = 'repair' AND rebuilt_at IS NULL"
+    ) in _render('upgrade')
+    [index] = Base.metadata.tables[TABLE].indexes
+    assert (index.name, [c.name for c in index.columns]) == (name, ['project_id'])
+
+
 def test_the_upgrade_bounds_its_lock_wait_and_adds_the_repair_key() -> None:
     up = _render('upgrade')
     assert up.startswith("SET LOCAL lock_timeout = '60s'")

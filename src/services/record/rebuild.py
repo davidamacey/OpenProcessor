@@ -24,6 +24,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+from src.db.repos import class_former_names
 from src.db.repos.gallery_state import rebuild_person_counts
 from src.db.repos.items import item_keys_after, photo_keys_of_items
 from src.db.repos.photo_locks import lock_photos
@@ -110,6 +111,11 @@ STAGE: Final = 'rebuilding state'
 async def run(ctx: JobContext) -> JobResult | Paused:
     """The body of job kind ``fold_rebuild``: refold every item above the checkpoint, pausable.
 
+    A finished walk marks the repaired class names it read
+    (:mod:`src.services.periodic.class_rename_repair`): the ones waiting when the walk began, which
+    the checkpoint carries. A checkpoint without them was written by a process that does not know
+    them, so a walk with names waiting starts over.
+
     The context is built once, from the project's active profile; a project without one refuses the job
     with the error that names it (fail closed).
     """
@@ -117,16 +123,21 @@ async def run(ctx: JobContext) -> JobResult | Paused:
     if project is None:
         raise ValueError('fold_rebuild runs for one project')
     saved: dict[str, Any] = dict(ctx.resume_from or {})
-    before_rows, before_seen = int(saved.get('rows_written', 0)), int(saved.get('items_seen', 0))
     async with ctx.session() as session:
         context = await fold_context(session, project)
+        waiting = await class_former_names.unrebuilt_repairs(session, project)
+    if waiting and 'repair_names' not in saved:
+        saved = {}
+    carried = saved.get('repair_names', []) if saved else waiting
+    names = [(int(class_id), str(key)) for class_id, key in carried]
+    before_rows, before_seen = int(saved.get('rows_written', 0)), int(saved.get('items_seen', 0))
 
     async def note(outcome: RebuildOutcome) -> None:
         counters = {
             'rows_written': before_rows + outcome.rows_written,
             'items_seen': before_seen + outcome.items_seen,
         }
-        await ctx.checkpoint({'after': outcome.last_key, **counters})
+        await ctx.checkpoint({'after': outcome.last_key, 'repair_names': names, **counters})
         await ctx.progress(counters['items_seen'], None, STAGE, counters)
 
     outcome = await rebuild_states(
@@ -148,4 +159,5 @@ async def run(ctx: JobContext) -> JobResult | Paused:
     async with ctx.session() as session:
         await rebuild_person_counts(session, project)
         counters['class_unresolved'] = await count_unresolved(session, project)
+        await class_former_names.mark_rebuilt(session, project, names)
     return JobResult(counters)

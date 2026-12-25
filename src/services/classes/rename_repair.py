@@ -1,18 +1,19 @@
-"""Repair classes renamed before former names were recorded, then refold their projects
+"""Repair classes renamed before former names were recorded
 (``docs/design/class_rename_resolution_plan.md``, section 5).
 
 No event records a class edit, so the proof of an old name is a stored pair of name and class id
 whose class holds another name now: every counted writer took both from one registry entry. A pair
 a merge explains is not a rename. ``db-migrate`` runs :func:`repair_renamed_classes` after the
 schema is at head. An error is logged and the upgrade goes on; a run stops after :data:`BUDGET_S`
-and the next resumes at its mark. The rows are read :data:`PASSES` times over separate runs: an old
-process still serving during the upgrade may rename a class after the first pass read past it.
-Nothing is sent: the queued rebuilds are dispatched by the reaper once the workers run.
+and leaves its mark. The beat tick (:mod:`src.services.periodic.class_rename_repair`) continues
+from the mark, reads the rows once more (:data:`PASSES` readings: an old process still serving
+during the upgrade may rename a class after the first one read past it) and queues the rebuild of
+each repaired project.
 """
 
 from __future__ import annotations
 
-import asyncio
+import contextlib
 import time
 import uuid
 from collections import Counter
@@ -21,23 +22,21 @@ from typing import TYPE_CHECKING, Any, Final
 
 from src.config.database import DatabaseSettings
 from src.core.logging import get_logger
-from src.db.engine import run_with_engine
-from src.db.repos import class_rename_repair as repo, config as config_repo
-from src.db.repos.class_rename_repair import KEY
+from src.db.repos import class_rename_repair as repo
 from src.db.repos.config_base import actor_label
 from src.db.schema_upgrade import owner_connection
-from src.db.session import async_session_factory, project_tx
 from src.domain.results import RegistryClass, RegistrySnapshot
 from src.services.curation.vlm_rows import COMBINED_VIA
-from src.services.jobs.service import Outbox, start_job
-from src.services.rejections import RequestRejectedError
 from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from sqlalchemy import Connection
+
+type Transaction = Callable[[], contextlib.AbstractContextManager[Connection]]
+"""Each call is one short transaction over every project's rows."""
 
 
 logger = get_logger(__name__)
@@ -102,48 +101,37 @@ def proven_names(
     return [repo.FormerNameRow(*at, spelled) for at, (_, spelled) in newest.items()]
 
 
-def _record(
-    conn: Connection, pairs: Sequence[repo.NamedPair], mark: dict[str, Any], report: ScanReport
-) -> None:
-    """Record what one range proves and, in the same transaction, the mark that passes it."""
-    if pairs:
-        projects = sorted({p.project_id for p in pairs})
-        found = proven_names(pairs, repo.classes_of(conn, projects), report)
-        new = repo.record_former_names(conn, found)
-        if new:
-            report.recorded.update(new)
-            changed = sorted(set(new))
-            repo.bump_registries(conn, changed)
-            stale = {str(p) for p in changed}  # their rebuild ran, or waits, without these names
-            mark['refolds_queued'] = [p for p in mark['refolds_queued'] if p not in stale]
-    repo.write_mark(conn, mark, by=actor_label())
-    report.batches += 1
+def _record(conn: Connection, pairs: Sequence[repo.NamedPair], report: ScanReport) -> None:
+    """Record what one range proves."""
+    projects = sorted({p.project_id for p in pairs})
+    found = proven_names(pairs, repo.classes_of(conn, projects), report)
+    new = repo.record_former_names(conn, found)
+    if new:
+        report.recorded.update(new)
+        repo.bump_registries(conn, sorted(set(new)))
 
 
 def scan(
-    conn: Connection,
+    transaction: Transaction,
     *,
     batch: int = BATCH,
     budget_s: float = BUDGET_S,
+    settle_s: float = 0.0,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[ScanReport, bool]:
     """One pass at most over the claims, then the opinions, above the mark, one transaction per
-    range: ``(report, whether this run left nothing unread)``. Nothing is read after
-    :data:`PASSES` passes."""
+    range: ``(report, whether this run read all it had to)``. A pass after the first begins only
+    ``settle_s`` after the one before it ended, and nothing is read after :data:`PASSES` passes."""
     report = ScanReport()
     deadline = clock() + budget_s
-    with conn.begin():
-        mark = repo.read_mark(conn) or {
-            'claims_after': 0,
-            'opinions_after': 0,
-            'passes_done': 0,
-            'refolds_queued': [],
-        }
+    with transaction() as conn:
+        mark = repo.read_mark(conn) or {'claims_after': 0, 'opinions_after': 0, 'passes_done': 0}
         report.passes_done = mark['passes_done']
         if mark['passes_done'] >= PASSES:
             return report, True
-        if mark['passes_done'] and not (mark['claims_after'] or mark['opinions_after']):
-            mark['refolds_queued'] = []  # an old worker may have run the first rebuilds
+        begins_again = mark['passes_done'] and not (mark['claims_after'] or mark['opinions_after'])
+        if begins_again and repo.mark_age_s(conn) < settle_s:
+            return report, True
         ends = {
             'claims_after': repo.last_claim_id(conn),
             'opinions_after': repo.last_opinion_item(conn),
@@ -154,7 +142,7 @@ def scan(
                 return report, False
             after = mark[cursor]
             through = min(after + batch, last)
-            with conn.begin():
+            with transaction() as conn:
                 repo.limit_waits(conn)
                 pairs = (
                     repo.claim_pairs(conn, after, through)
@@ -162,68 +150,41 @@ def scan(
                     else repo.opinion_pairs(conn, after, through, refused_via=COMBINED_VIA)
                 )
                 mark[cursor] = through
-                _record(conn, pairs, mark, report)
+                if pairs:
+                    _record(conn, pairs, report)
+                repo.write_mark(conn, mark, by=actor_label())
+                report.batches += 1
     report.passes_done = mark['passes_done'] + 1
     mark.update(claims_after=0, opinions_after=0, passes_done=report.passes_done)
-    with conn.begin():
+    with transaction() as conn:
         repo.write_mark(conn, mark, by=actor_label())
     return report, True
 
 
-async def _queue_refold(project: uuid.UUID) -> None:
-    """Queue the project's ``fold_rebuild`` and mark it, in one transaction; nothing is sent."""
-    async with async_session_factory()() as session, project_tx(session, project):
-        await start_job(session, 'fold_rebuild', project, outbox=Outbox())
-        held = await config_repo.get_deployment_setting(session, KEY)
-        assert held is not None
-        await config_repo.put_deployment_setting(
-            session,
-            key=KEY,
-            value={**held.value, 'refolds_queued': [*held.value['refolds_queued'], str(project)]},
-            expected_revision=held.revision,
-        )
+def log_report(report: ScanReport, done: bool) -> None:
+    logger.info(
+        'class_rename_repair',
+        batches=report.batches,
+        scan_done=done,
+        passes_done=report.passes_done,
+        recorded={str(p): n for p, n in report.recorded.items()},
+        merged=report.merged,
+        refused=report.refused,
+    )
 
 
-async def queue_refolds(projects: Sequence[uuid.UUID]) -> None:
-    """A rebuild for each project. One that cannot be queued now is logged and left unmarked, so
-    the next run tries it again."""
-    for project in projects:
-        try:
-            await _queue_refold(project)
-        except RequestRejectedError as exc:  # e.g. a rebuild of the project is already active
-            logger.warning(
-                'class_rename_refold_not_queued', project=str(project), error=str(exc.detail)
-            )
-        except Exception:
-            logger.exception('class_rename_refold_failed', project=str(project))
+@contextlib.contextmanager
+def _in_transaction(conn: Connection) -> Iterator[Connection]:
+    with conn.begin():
+        yield conn
 
 
 def repair_renamed_classes() -> None:
-    """The repair step of ``db-migrate``. Any error is logged and the upgrade goes on; the next
-    run continues from the mark."""
+    """The repair step of ``db-migrate``. Any error is logged and the upgrade goes on; the beat
+    tick continues from the mark."""
     try:
         with owner_connection(DatabaseSettings.from_env()) as conn:
-            report, done = scan(conn)
-            with conn.begin():
-                mark = repo.read_mark(conn) or {}
-                queued = set(mark.get('refolds_queued', ()))
-                due = [p for p in repo.repaired_projects(conn) if str(p) not in queued]
-        logger.info(
-            'class_rename_repair',
-            batches=report.batches,
-            scan_done=done,
-            passes_done=report.passes_done,
-            recorded={str(p): n for p, n in report.recorded.items()},
-            merged=report.merged,
-            refused=report.refused,
-        )
-        if not done or report.passes_done < PASSES:
-            logger.warning(
-                'class_rename_repair_needs_another_start',
-                next_step='run "openprocessor start" again once the services are up',
-            )
-        if due:
-            asyncio.run(run_with_engine(queue_refolds(due), 'op-migrate-rename', one_shot=True))
+            log_report(*scan(lambda: _in_transaction(conn)))
     except Exception:
         logger.exception('class_rename_repair_failed')
 
@@ -233,8 +194,9 @@ __all__ = [
     'BUDGET_S',
     'PASSES',
     'ScanReport',
+    'Transaction',
+    'log_report',
     'proven_names',
-    'queue_refolds',
     'repair_renamed_classes',
     'scan',
 ]

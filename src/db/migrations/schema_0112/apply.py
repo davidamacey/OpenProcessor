@@ -16,6 +16,7 @@ from src.db.migrations.schema_0112 import changes
 def upgrade_all() -> None:
     op.execute(f"SET LOCAL lock_timeout = '{changes.LOCK_TIMEOUT}'")
     create_missing(changes.TABLES)
+    op.execute(changes.TO_REBUILD_INDEX_SQL)
     for statement in swap_check('deployment_settings', 'key', 'key', changes.KEYS_0112):
         op.execute(statement)
 
