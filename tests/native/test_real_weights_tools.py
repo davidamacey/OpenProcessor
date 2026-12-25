@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -20,6 +20,10 @@ from scripts.native_parity import (
     run_real,
 )
 from scripts.native_parity._common import load_profile, save_npz
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _rows(n_images: int = 2) -> np.ndarray:
@@ -392,3 +396,46 @@ def test_each_task_row_judges_its_fp16_run_and_makes_its_own_input_size() -> Non
         assert rows[name]['env']['OP_REAL_HW'] == f'{size}x{size}'
         spec = table['input'][rows[name]['input']]
         assert any(size in arg for arg in spec['args']), name
+
+
+def test_the_committed_fp16_bars_are_the_precision_profiles() -> None:
+    """Where each bar of ``fp16_checks`` comes from, in the ``precision`` profile of parity_gates.json: no unmatched
+    row of score 0.5 or more (P-box-confident), the share of images with every row matched (P-box), the score or
+    probability delta of 0.02 and the matched IoU of 0.95 (P-box's note), and the same best class (P-label)."""
+    precision = {check['id']: check for check in load_profile(name='precision')['checks']}
+    assert 'IoU >= 0.95 and confidence delta <= 0.02' in precision['P-box']['note']
+    delta, iou = 0.02, 0.95
+    boxes = {
+        ('fp16.unmatched_confident', '<=', precision['P-box-confident']['value']),
+        ('fp16.score_max_abs', '<=', delta),
+        ('fp16.min_iou', '>=', iou),
+        ('fp16.images_all_matched_share', '>=', precision['P-box']['value']),
+    }
+    classes = {
+        ('fp16.top1_identical_share', '>=', precision['P-label']['value']),
+        ('fp16.prob_max_abs', '<=', delta),
+    }
+    checks = load_profile()['fp16_checks']
+    got: dict[str, set[tuple[str, str, float]]] = {}
+    for check in checks:
+        got.setdefault(check['family'], set()).add((check['metric'], check['op'], check['value']))
+    assert got == {'pose': boxes, 'obb': boxes, 'classify': classes}
+    assert len({check['id'] for check in checks}) == len(checks)
+
+
+@pytest.mark.parametrize(
+    ('task', 'make', 'at'),
+    [
+        ('pose', _rows, (0, 0, 4)),
+        ('obb', _oriented, (0, 0, 4)),
+        ('classify', _probabilities, (0, 1)),
+    ],
+)
+def test_an_fp16_run_is_judged_by_the_committed_bars(
+    tmp_path: Path, task: str, make: Callable[[], np.ndarray], at: tuple[int, ...]
+) -> None:
+    ref = make()
+    assert _judge(tmp_path, ref, ref.copy(), task, '--precision', 'fp16') == 0
+    far = ref.copy()
+    far[at] -= 0.03  # past the delta of 0.02, the rows and the best class unchanged
+    assert _judge(tmp_path, ref, far, task, '--precision', 'fp16') == 1
