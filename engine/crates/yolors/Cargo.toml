@@ -49,6 +49,10 @@ required-features = ["kernels"]
 name = "device_planted_overflow_gpu"
 required-features = ["kernels"]
 
+[[test]]
+name = "device_tasks_fp16_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The crate's own `test-support` items, for its integration tests.
 yolors = { path = ".", features = ["test-support"] }
