@@ -1,0 +1,157 @@
+# The kernel functions that may keep stack (local) memory, read by `cargo xtask kernels check`
+# (ptx_lint.rs). Every function of a committed PTX module that declares `.local` memory needs a row
+# here, and a row whose function declares none fails, so the list only shrinks.
+#
+# - `file`: the module, relative to engine/.
+# - `entry`: the PTX name of the `.entry` or `.func`. A `.func` name carries the crate hash and the
+#   const generics of its instantiation, so a toolchain or pin change renames it.
+# - `reason`: what is on the stack and why, read from the PTX and the source. A depot is not always
+#   a register spill: an array indexed at run time makes one too.
+#
+# A new kernel should not need a row. Keep its arrays in registers (unroll the loops that index
+# them) before adding one.
+
+# Level tables: small per-level arrays indexed by a level chosen at run time.
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm75/ptx/anchor.sm75.ptx"
+entry = "anchor_decode_f32"
+reason = "Not a spill: widths, offsets and strides of the four levels, indexed at run time."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm75/ptx/yolo.sm75.ptx"
+entry = "yolo_boxes_f32"
+reason = "Not a spill: widths, offsets and strides of the four levels, indexed at run time."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm75/ptx/yolo.sm75.ptx"
+entry = "yolo_decode_rows_f32"
+reason = "Not a spill: widths, offsets and strides of the three levels, indexed at run time."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm75/ptx/yolo.sm75.ptx"
+entry = "yolo_kpts_f32"
+reason = "Not a spill: widths, offsets and strides of the three levels, indexed at run time."
+
+# Oriented boxes: the level tables, and the scratch of the trigonometry's large-argument reduction.
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm75/ptx/obb.sm75.ptx"
+entry = "obb_decode_f32"
+reason = "Not a spill: the three level tables indexed at run time, sharing bytes with the seven-word scratch that sin and cos use for angles above about 1e5."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm75/ptx/obb.sm75.ptx"
+entry = "obb_suppress_f32"
+reason = "Not a spill: the seven-word scratch that sin and cos use for angles above about 1e5, an array indexed at run time on that slow path only."
+
+# Block-tile convolution bodies (`conv_mma::body::run`): the FP32 accumulator tile is indexed by mma
+# loop counters that are not unrolled, so it is stored to the stack after each K step and read back
+# by the epilogue. This is inner-loop traffic, and a row to remove, not to keep.
+
+# Tile 64 x 64, four warps.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj40_KB1Q_Kj2_KB20_KB20_Kj4_KB20_Kj3_EB8_"
+reason = "The accumulator tile (128 bytes), indexed at run time: written in the mainloop."
+
+# Tile 64 x 64, eight warps.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj40_KB1Q_Kj2_Kj4_KB20_KB20_Kj1_Kj3_EB8_"
+reason = "The accumulator tile (64 bytes), indexed at run time: written in the mainloop."
+
+# Tile 64 x 32.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj40_Kj20_Kj2_KB20_KB20_KB20_KB20_Kj3_EB8_"
+reason = "The accumulator tile (64 bytes), indexed at run time: written in the mainloop."
+
+# Tile 64 x 128.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj40_Kj80_Kj2_Kj4_KB20_KB24_Kj1_Kj3_EB8_"
+reason = "The accumulator tile (128 bytes), indexed at run time: written in the mainloop."
+
+# Tile 128 x 128.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj80_KB1Q_Kj2_KB20_Kj4_Kj8_KB29_KB29_EB8_"
+reason = "The accumulator tile (512 bytes), written in the mainloop, and the four im2col slot tables read at each stage load, all indexed at run time."
+
+# Tile 128 x 256.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj80_Kj100_Kj2_Kj4_KB25_Kj8_KB21_KB25_EB8_"
+reason = "The accumulator tile (512 bytes), indexed at run time: written in the mainloop."
+
+# Tile 128 x 64.
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "_RINvNtNtNtCsb9JCR1wjM4M_13op_nn_kernels7convmma8conv_mma4body52cuda_oxide_codegen_v1_cuda_oxide_device_246e25db_runKj80_Kj40_Kj2_KB20_Kj4_KB29_KB29_KB29_EB8_"
+reason = "The accumulator tile (256 bytes), written in the mainloop, and the four im2col slot tables read at each stage load, all indexed at run time."
+
+# The fused attention body (`attn_flash::body::run`).
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "run"
+reason = "The FP32 context accumulator (128 bytes), indexed by loops that are not unrolled: loaded and stored for every key tile. Inner-loop traffic, and a row to remove, not to keep."
+
+# Output handles: an entry passes its `DisjointSlice` (pointer and length) by address to a body that
+# was not inlined. Not a spill and not an array.
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_attn_f16"
+reason = "The two output handles, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t128x256"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t128x128"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t128x64"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t64x128"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t64x64w8"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t64x64w4"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t64x32"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/convmma.sm80.ptx"
+entry = "convmma_f16_t32x32"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/vit16.sm80.ptx"
+entry = "vit16_attn_h64_f16"
+reason = "The output handle, passed by address to the body."
+
+[[allow]]
+file = "crates/gpu_kernels_ptx_sm80/ptx/vit16.sm80.ptx"
+entry = "vit16_attn_h32_f16"
+reason = "The output handle, passed by address to the body."
