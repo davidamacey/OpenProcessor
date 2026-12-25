@@ -187,7 +187,16 @@ impl<'a> Outputs<'a> {
 
     /// A matrix of vectors; `[0, 0]` (nothing picked) is the empty matrix.
     pub(super) fn matrix(&self, name: &'static str) -> Result<Matrix, AnswerError> {
-        let (data, shape) = self.values::<f32>(name)?;
+        let (rows, dim, data) = self.table::<f32>(name)?;
+        Ok(Matrix { rows, dim, data })
+    }
+
+    /// A two-dimensional output of any width: its rows, its width and the values, row after row.
+    pub(super) fn table<T: Element>(
+        &self,
+        name: &'static str,
+    ) -> Result<(usize, usize, Vec<T>), AnswerError> {
+        let (data, shape) = self.values::<T>(name)?;
         let [rows, dim] = shape else {
             return Err(AnswerError::Shape {
                 name,
@@ -198,7 +207,7 @@ impl<'a> Outputs<'a> {
             usize::try_from(*rows).unwrap_or(0),
             usize::try_from(*dim).unwrap_or(0),
         );
-        Ok(Matrix { rows, dim, data })
+        Ok((rows, dim, data))
     }
 
     /// The elements of a BYTES output, as slices of the response (no copy).

@@ -27,16 +27,16 @@ pub mod retry;
 pub mod settings;
 
 pub use answer::{
-    Answer, AnswerError, BranchError, BranchName, BranchState, CpuReason, CropEmbeddings,
-    DecodeRoute, Detections, DetectorError, FaceEmbeddings, FaceExpressions, Faces, FrameSize,
-    Letterbox, Matrix, PhotoStatus, Poses, QualitySums, Regions, TextLines,
+    Answer, AnswerError, BranchError, BranchName, BranchState, CpuReason, CropClasses,
+    CropEmbeddings, DecodeRoute, Detections, DetectorError, FaceEmbeddings, FaceExpressions, Faces,
+    FrameSize, Letterbox, Matrix, PhotoStatus, Poses, QualitySums, Regions, TextLines,
 };
 pub use client::{EngineClient, MODEL, Readiness};
 pub use error::{ConfigError, EngineError};
 pub use input::PhotoInput;
 pub use observer::{CallObserver, ProbeOutcome};
 pub use plan::{
-    Branch, CROP_FILL, CropEmbedSpec, CropRecipe, CropVectors, CropsMode,
+    Branch, CROP_FILL, CropClassifySpec, CropEmbedSpec, CropRecipe, CropVectors, CropsMode,
     DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec, EmbedSpec, EncoderModels, EnginePlan,
     ExpressionSpec, ExtraDetectorSpec, FaceSpec, FrameRecipe, GivenFace, IngestPlan,
     LineReaderSpec, OcrSpec, PoseSpec, ProtocolVersion, RegionDetectorSpec, RenditionFormat,

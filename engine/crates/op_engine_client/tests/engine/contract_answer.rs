@@ -9,7 +9,7 @@ use op_engine_client::{
 };
 use serde_json::Value;
 
-use crate::answers::{cases, response_of, response_with};
+use crate::answers::{cases, classify_response, response_of, response_with};
 use crate::support::repo_json;
 
 const CONTRACT: &str = "contracts/json/frame_engine_v1.json";
@@ -110,8 +110,15 @@ fn every_output_of_the_contract_is_read_by_the_goldens_of_the_python_answers() {
     let mut seen: BTreeSet<String> = ["status", "decode_route", "branch_status"]
         .map(str::to_owned)
         .into();
-    for case in cases()["cases"].as_array().unwrap() {
-        let response = response_of(case);
+    // the goldens' answers, then the hand-written one of a branch they predate
+    let golden = cases();
+    let responses = golden["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(response_of)
+        .chain([classify_response([2, 2])]);
+    for response in responses {
         for output in &response.outputs {
             // the datatype and shape each one carries are the contract's
             let spec = contract["outputs"]
