@@ -12,6 +12,15 @@ targets and the tools below read it from the environment and stop without one. `
 The frame engine alone, photos and video, with a comparison of two passes:
 [engine_speed/README.md](engine_speed/README.md).
 
+## Text reading at FP16 against FP32
+
+The two text networks through the running engine, on public photos. Run each arm with `ocr_precision_run.py` (FP32
+three times, FP16 twice, the last run of each with `--reverse`), judge them with `ocr_precision_compare.py`, and make
+the evidence rows with `ocr_precision_rows.py`. Each script's header holds its command line. The method and the four
+sets are in
+[`10_fp16_ocr_accuracy.md`](../../docs/design/v080_rust/33_engine_speed_review/10_fp16_ocr_accuracy.md). Keep the
+answers under `artifacts_local/`: they hold the photos' text.
+
 ## Go ingest benchmarks (`ingest_go/`)
 
 ```bash

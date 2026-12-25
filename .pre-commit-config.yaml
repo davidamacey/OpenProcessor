@@ -941,7 +941,7 @@ repos:
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/precision_accuracy_contract.py --check'
         language: system
         pass_filenames: false
-        files: ^(contracts/json/precision_accuracy\.json|docs/benchmarks/precision_accuracy/.*|scripts/codegen/(precision_accuracy_contract|_case_file)\.py)$
+        files: ^(contracts/json/precision_accuracy\.json|docs/benchmarks/precision_accuracy/.*|scripts/codegen/(precision_accuracy_contract|_precision_rows|_case_file)\.py)$
 
   # The Android app (chapter 17): ktlint through the Gradle plugin, the version pinned in
   # phone/android/gradle/libs.versions.toml. detekt waits for a stable release built for Kotlin 2.4 (RN17 note,
