@@ -87,7 +87,7 @@ pub fn bytes(values: &[f32]) -> Vec<u8> {
 /// An engine that copies the uploaded input into map `a` and a prepared source into map `b`, on
 /// the stream it is given.
 struct Copier {
-    enqueues: Arc<AtomicUsize>,
+    counts: Counts,
     stream: Arc<CudaStream>,
     shapes: Vec<ShapeProfile>,
     b: CudaSlice<f32>,
@@ -123,7 +123,8 @@ impl Trunk for Copier {
             key,
             reason: e.to_string(),
         };
-        self.enqueues.fetch_add(1, Ordering::Relaxed);
+        self.counts.enqueues.fetch_add(1, Ordering::Relaxed);
+        let mut fault = self.counts.fault.lock().expect("lock").take();
         let at = &self.bound[&(key.shape, key.batch)];
         let (b, _guard) = self.b.device_ptr(&self.stream);
         let bytes = key.batch * PER_IMAGE * 4;
@@ -133,18 +134,54 @@ impl Trunk for Copier {
             // for the copy; the stream is the session's own.
             unsafe { result::memcpy_dtod_async(dst, src, bytes, stream as usize as sys::CUstream) }
                 .map_err(fail)?;
+            // halfway: one map is copied, the other is not
+            if let Some(fault) = fault.take() {
+                fault.happen(key, stream)?;
+            }
         }
         Ok(())
     }
 }
 
-/// What a session asked of its engine and of its pinned blocks. Clones share the counts.
+/// What goes wrong halfway through an enqueue of the stand-in engine.
+#[derive(Debug, Clone, Copy)]
+pub enum Fault {
+    /// It returns an error.
+    Refuses,
+    /// It waits for its own stream, which a capture forbids, and carries on.
+    Synchronizes,
+    /// It panics.
+    Panics,
+}
+
+impl Fault {
+    fn happen(self, key: ContextKey, stream: u64) -> Result<(), TrunkError> {
+        match self {
+            Self::Refuses => Err(TrunkError::Enqueue {
+                key,
+                reason: "refused halfway".to_owned(),
+            }),
+            Self::Synchronizes => {
+                // SAFETY: the stream is the session's own, alive for the call.
+                let _refused =
+                    unsafe { result::stream::synchronize(stream as usize as sys::CUstream) };
+                Ok(())
+            }
+            Self::Panics => panic!("the stand-in engine panicked"),
+        }
+    }
+}
+
+/// What a session asked of its engine and of its pinned blocks, and what goes wrong in the engine's
+/// next enqueue. Clones share both.
 #[derive(Clone, Default)]
 pub struct Counts {
     /// Every enqueue, the one inside a capture included.
     pub enqueues: Arc<AtomicUsize>,
     /// The bytes of every copy back through a pinned block, in order.
     pub copies: Arc<Mutex<Vec<u64>>>,
+    /// Taken by the next enqueue.
+    pub fault: Arc<Mutex<Option<Fault>>>,
 }
 
 impl Counts {
@@ -218,7 +255,7 @@ pub fn session_counted(
         })
         .to_vec();
     let engine = Copier {
-        enqueues: Arc::clone(&counts.enqueues),
+        counts: counts.clone(),
         stream,
         shapes: vec![ShapeProfile {
             min_batch: 1,
