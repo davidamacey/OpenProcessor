@@ -21,12 +21,16 @@ a fourth level at stride 64, a 1 x 1 map at 64 px:
   and ``small/masks`` (Ultralytics' ``process_mask(upsample=True)`` of the 8 leading rows of each image, 0 or 1,
   ``scripts/native_parity/oracle_yolo_task.py``), a pose model ``small/head.kpts`` (raw keypoints) and the decoded
   ones in the rows;
+- segment: ``mask_grid.bin``, the mask grid of the 8 leading rows of each image as PyTorch computes it
+  (:func:`mask_grid`), with the prototypes and rows it was computed from (:func:`write_mask_grid`);
 - ``meta.json``: task, family, scale and the number of rows that hold detections.
 
 The existing fixtures (`make_fixtures.py`) are not touched: these use their own seeds.
 
 Docs read: Ultralytics 8.4.220 ``nn/modules/head.py`` (`OBB`, `OBB26`, `Classify`), ``nn/tasks.py``
-(`OBBModel`, `ClassificationModel`), ``utils/nms.py``; safetensors 0.8.0 ``safetensors.torch.save_file``.
+(`OBBModel`, `ClassificationModel`), ``utils/nms.py``; safetensors 0.8.0 ``safetensors.torch.save_file``;
+PyTorch 2.15 ``torch.nn.functional.grid_sample`` (its docstring, in the installed
+``torch/nn/functional.py``).
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import struct
+from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -42,6 +48,7 @@ import ultralytics
 import yaml
 from make_fixtures import converter, randomise
 from safetensors.torch import save_file
+from torch.nn import functional
 from ultralytics.nn.tasks import (
     ClassificationModel,
     DetectionModel,
@@ -55,6 +62,10 @@ SEED = 20261209
 SCALE = [0.5, 0.03125, 1024]
 SIZE = 64
 MASK_ROWS = 8  # leading rows whose masks are goldens
+GRID = 160  # side of the mask grid of a row, in bits (plan 34, "The mask form")
+# A grid value this close to zero, as a share of the absolute sum of its terms, may round either way in
+# FP32: 256 units of 2^-24, above the rounding of 32 products, four taps and the sample position.
+GRID_TIE = 2.0**-16
 
 CASES = [
     # name, yaml, model class, task, classes, family
@@ -138,6 +149,75 @@ def golden_input() -> torch.Tensor:
     return torch.randint(0, 256, (2, 3, SIZE, SIZE), generator=g, dtype=torch.uint8)
 
 
+def mask_grid(protos: torch.Tensor, rows: torch.Tensor, size: int) -> tuple[np.ndarray, np.ndarray]:
+    """The mask grid of every row of one image, from PyTorch alone and in float64.
+
+    The logits are the rows' coefficients times the prototypes ``[nm, mh, mw]``. ``grid_sample`` (bilinear,
+    ``align_corners=False``, border padding) samples them at the points ``x1 + (j + 0.5) * (x2 - x1) / GRID``,
+    ``y1 + (i + 0.5) * (y2 - y1) / GRID`` of each row's box (``rows`` ``[n, 6 + nm]``, input pixels of a
+    ``size`` x ``size`` input). Returns ``(bits, sure)``, both uint8 ``[n, GRID * GRID // 8]``, row by row,
+    least significant bit first: ``bits`` is ``value > 0`` (Ultralytics' ``gt_(0.0)``: an exact zero is not
+    set), ``sure`` marks the points farther from zero than FP32 rounding reaches (``GRID_TIE``).
+    """
+    nm, mh, mw = protos.shape
+    n = len(rows)
+    coeffs, flat = rows[:, 6:].double(), protos.double().reshape(nm, -1)
+    logits = (coeffs @ flat).reshape(n, 1, mh, mw)
+    terms = (coeffs.abs() @ flat.abs()).reshape(n, 1, mh, mw)
+    at = (torch.arange(GRID, dtype=torch.float64) + 0.5) / GRID
+    x1, y1, x2, y2 = rows[:, :4].double().unbind(1)
+    # grid_sample's coordinate g runs from -1 to 1 over the input; with align_corners=False it reads the map at
+    # ((g + 1) * mw - 1) / 2, which for g = 2 * x / size - 1 is x * mw / size - 0.5.
+    gx = 2.0 * (x1[:, None] + at * (x2 - x1)[:, None]) / size - 1.0
+    gy = 2.0 * (y1[:, None] + at * (y2 - y1)[:, None]) / size - 1.0
+    points = torch.stack(
+        [gx[:, None, :].expand(-1, GRID, -1), gy[:, :, None].expand(-1, -1, GRID)], dim=-1
+    )
+    sample = partial(
+        functional.grid_sample,
+        grid=points,
+        mode='bilinear',
+        padding_mode='border',
+        align_corners=False,
+    )
+    value = sample(logits)[:, 0]
+    sure = value.abs() > GRID_TIE * sample(terms)[:, 0]
+    bits, known = (
+        np.packbits(on.reshape(n, -1).numpy(), axis=1, bitorder='little')
+        for on in (value > 0, sure)
+    )
+    return bits, known
+
+
+def write_mask_grid(path: Path, runs: list[dict[str, np.ndarray]], size: int) -> None:
+    """The grid oracle of the host reference as one little-endian file, read without a tensor library.
+
+    Six ``u32``: images, rows per image, row width ``6 + nm``, prototype map height and width, input side.
+    Then ``f32`` prototypes ``[images][map height * width][nm]`` (the program's NHWC layout), ``f32`` rows
+    ``[images][rows][6 + nm]``, and ``u8`` ``bits`` and ``sure`` (:func:`mask_grid`), each
+    ``[images][rows][GRID * GRID // 8]``.
+    """
+    protos = np.stack([r['head.protos'][0] for r in runs]).astype(np.float32)
+    rows = np.stack([r['output'][0, :MASK_ROWS] for r in runs]).astype(np.float32)
+    if not (rows[..., 4] > 0).all():
+        raise ValueError(f'{path}: every one of the {MASK_ROWS} leading rows must hold a detection')
+    images, count, width = rows.shape
+    _, nm, mh, mw = protos.shape
+    if width - 6 != nm:
+        raise ValueError(f'{path}: rows of {width} values do not carry {nm} coefficients')
+    grids = [
+        mask_grid(torch.from_numpy(p), torch.from_numpy(r), size)
+        for p, r in zip(protos, rows, strict=True)
+    ]
+    path.write_bytes(
+        struct.pack('<6I', images, count, width, mh, mw, size)
+        + protos.transpose(0, 2, 3, 1).astype('<f4').tobytes()
+        + rows.astype('<f4').tobytes()
+        + b''.join(bits.tobytes() for bits, _ in grids)
+        + b''.join(sure.tobytes() for _, sure in grids)
+    )
+
+
 def write(out: Path, case: tuple, model) -> None:
     common, yolo, yolo_spec = converter()
     from scripts.native_parity import oracle_yolo_task
@@ -170,6 +250,7 @@ def write(out: Path, case: tuple, model) -> None:
                 ]
             ).astype(np.float32)
         )
+        write_mask_grid(out / 'mask_grid.bin', runs, SIZE)
     save_file({k: v.contiguous() for k, v in golden.items()}, str(out / 'golden.safetensors'))
     src = yolo.Loaded(
         spec=spec,
