@@ -74,6 +74,9 @@ class ClassDecision:
     detector: str | None = None
     detector_version: str | None = None
     suggestion: tuple[int | None, str | None] = (None, None)
+    suggested_class: int | None = None
+    """The class a name-only suggestion names, where the registry knows one: what a dismissal of
+    its earlier name is read against."""
     by_freeze: bool = False
 
 
@@ -135,10 +138,10 @@ def _vlm_suggestion(
 
 def _target_suggestion(
     target: ClassOpinion, ref: ClassRef | None, vlm: ClassOpinion, registry: RegistrySnapshot
-) -> tuple[int | None, str | None]:
-    """The name a VLM answer suggests on an open-vocabulary target: the class it matched (by the
-    name the class holds now), the new class it proposed or the raw class it gave; none when it is
-    empty or agrees with the target (``ref``, the target's class). Both sides are compared as
+) -> tuple[str | None, int | None]:
+    """The name a VLM answer suggests on an open-vocabulary target, and the class it matched: that
+    class by the name it holds now, else the new class it proposed or the raw class it gave; no
+    name when the answer is empty or agrees with the target (``ref``, the target's class). Both sides are compared as
     classes where the registry can tell, so a rename between the two never reads as a
     disagreement."""
     answer = vlm.class_name or vlm.proposed_class or vlm.raw_class
@@ -152,7 +155,9 @@ def _target_suggestion(
         same = meant.class_id == ref.class_id
     if same:
         return None, None
-    return None, answer if matched is None else matched.name
+    if matched is None:
+        return answer, None
+    return matched.name, matched.class_id
 
 
 def machine_class(
@@ -205,11 +210,13 @@ def machine_class(
                 op_id=op.op_id,
             )
         suggestion = _vlm_suggestion(op, ref, wire)
+        suggested_class = None
         vlm = opinions.get('vlm')
         if source == 'open_vocab_target' and vlm is not None:
             # The target class stays; the VLM's answer, whatever its outcome, is the name-only
             # suggestion unless it names the target's own class.
-            suggestion = _target_suggestion(op, ref, vlm, registry)
+            name, suggested_class = _target_suggestion(op, ref, vlm, registry)
+            suggestion = (None, name)
         return ClassDecision(
             ref,
             wire,
@@ -218,6 +225,7 @@ def machine_class(
             op_id=op.op_id,
             opinion_source=op.source,
             suggestion=suggestion,
+            suggested_class=suggested_class,
         )
     return ClassDecision(None, None)
 

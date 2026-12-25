@@ -90,7 +90,12 @@ def _needs_new_class(inp: ItemInputs, live: Sequence[Claim]) -> bool:
     )
 
 
-def _vlm_dismissed(live: Sequence[Claim], decision: ClassDecision) -> bool:
+def _vlm_dismissed(
+    live: Sequence[Claim], decision: ClassDecision, registry: RegistrySnapshot
+) -> bool:
+    """A person rejected the suggestion now shown. A suggestion with a class id is compared by it;
+    a name-only one by name, where the dismissed name may be an earlier name of the class the
+    suggestion names."""
     claim = _newest(live, ClaimKind.VLM_DISMISSED)
     suggested_id, suggested_name = decision.suggestion
     if claim is None or (suggested_id is None and suggested_name is None) or decision.validated:
@@ -99,7 +104,15 @@ def _vlm_dismissed(live: Sequence[Claim], decision: ClassDecision) -> bool:
     assert isinstance(payload, VlmDismissed)
     if suggested_id is not None:
         return payload.class_id_hint == suggested_id
-    return payload.class_name == suggested_name
+    if payload.class_name == suggested_name:
+        return True
+    hint = payload.class_id_hint
+    if hint is None:
+        hint = decision.suggested_class
+    return (
+        payload.class_name is not None
+        and registry.present_name(payload.class_name, hint) == suggested_name
+    )
 
 
 def _audit(
@@ -312,7 +325,7 @@ def fold_item(
         class_detector_version=decision.detector_version,
         vlm_suggestion_class_id=decision.suggestion[0],
         vlm_suggestion_name=decision.suggestion[1],
-        vlm_suggestion_dismissed=_vlm_dismissed(live, decision),
+        vlm_suggestion_dismissed=_vlm_dismissed(live, decision, registry),
         needs_new_class=_needs_new_class(inp, live),
         probe_dismissed_class=None if probe is None else _probe_class(probe),
         excluded=excluded,

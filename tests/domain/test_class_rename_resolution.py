@@ -324,6 +324,40 @@ def test_a_vlm_answer_naming_the_targets_own_class_is_no_suggestion(
     assert state.vlm_suggestion_name == suggested
 
 
+@pytest.mark.parametrize(
+    'registry',
+    [
+        _registry(_class(1, 'car'), TRUCK),
+        _registry(RENAMED, TRUCK),
+        _registry(RENAMED, TRUCK, _class(9, 'car')),  # a new class takes the old name
+    ],
+    ids=['before', 'renamed', 'renamed-and-reused'],
+)
+def test_a_dismissed_name_only_suggestion_stays_dismissed_through_a_rename(
+    registry: RegistrySnapshot,
+) -> None:
+    log = Log()
+    log.add(cb.vlm_dismiss(VIEW, class_name='car', class_id_hint=None, op_id='o'))
+    opinions = [
+        opinion('open_vocab_target', 'truck', class_id_hint=2),
+        opinion('vlm', 'car', class_id_hint=1),
+    ]
+    state = folded(inputs(log.claims, opinions=opinions), registry).state
+    assert state.vlm_suggestion_dismissed is True
+
+
+def test_a_dismissal_of_one_suggestion_does_not_hide_another() -> None:
+    log = Log()
+    log.add(cb.vlm_dismiss(VIEW, class_name='car', class_id_hint=None, op_id='o'))
+    opinions = [
+        opinion('open_vocab_target', 'truck', class_id_hint=2),
+        opinion('vlm', 'bus', class_id_hint=3),
+    ]
+    registry = _registry(RENAMED, TRUCK, _class(3, 'bus'))
+    state = folded(inputs(log.claims, opinions=opinions), registry).state
+    assert (state.vlm_suggestion_name, state.vlm_suggestion_dismissed) == ('bus', False)
+
+
 # ---- undo ------------------------------------------------------------------------------------
 
 
