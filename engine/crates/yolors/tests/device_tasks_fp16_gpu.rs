@@ -13,19 +13,14 @@ mod common;
 mod device_support;
 
 use std::f32::consts::PI;
-use std::path::Path;
 
-use common::wide_tower::noise;
-use common::{assert_close, bytes, task_dir, task_golden, task_model, widened_spec};
+use common::{assert_close, bytes, task_dir, task_golden, task_model, widened};
 use device_support::{Card, card};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
-use gpu_runtime::{ModelId, Sha256Digest};
-use safetensors::Dtype;
-use safetensors::tensor::TensorView;
-use yolors::arch::{Spec, WeightPlan, expected_tensors, lower};
+use gpu_runtime::ModelId;
+use yolors::arch::lower;
 use yolors::exec::{DeviceSession, HostSession, ModelFiles};
-use yolors::manifest::Manifest;
 use yolors::{Answer, Detection, weights};
 
 /// One FP16 step of a score or a probability.
@@ -34,66 +29,6 @@ const STEP: f32 = 1.0 / 1024.0;
 const PIXELS: f32 = 64.0 * STEP;
 /// One FP16 step of a raw keypoint offset below 8 cells (1/256) at stride 32, doubled by YOLO11's decode.
 const KEYPOINT: f32 = 2.0 * 32.0 / 256.0;
-
-/// A fixture's architecture widened ([`widened_spec`]), as a model folder on disk (deleted on drop).
-struct Widened {
-    dir: tempfile::TempDir,
-    manifest: Manifest,
-    spec: Spec,
-}
-
-fn widened(name: &str) -> Widened {
-    let (_, spec) = widened_spec(name);
-    let dir = tempfile::tempdir().expect("a folder");
-    let text = std::fs::read_to_string(task_dir(name).join("model.json")).expect("model.json");
-    let mut json: serde_json::Value = serde_json::from_str(&text).expect("json");
-    json["tensors"] = write_weights(&spec, &dir.path().join("model.safetensors")).into();
-    let manifest = Manifest::parse(&json.to_string()).expect("a manifest");
-    Widened {
-        dir,
-        manifest,
-        spec,
-    }
-}
-
-/// Writes every tensor `spec` reads, with fixed pseudo-random values, and returns the manifest's table of them.
-fn write_weights(spec: &Spec, path: &Path) -> serde_json::Map<String, serde_json::Value> {
-    let plan = expected_tensors(spec).expect("the tensors");
-    let tensors: Vec<(String, Vec<usize>, Vec<u8>)> = plan
-        .iter()
-        .flat_map(WeightPlan::parts)
-        .enumerate()
-        .map(|(at, part)| {
-            let taps: usize = part.shape.iter().skip(1).product();
-            // A one-to-many head keeps only the rows above a score floor: class biases near zero keep some.
-            let scale = if part.shape.len() == 1 && part.name.contains(".cv3.") {
-                0.5
-            } else {
-                1.5 / (taps as f32).sqrt()
-            };
-            let data = noise(part.shape.iter().product(), at as u32 * 7919 + 1)
-                .flat_map(|v| (v * scale).to_le_bytes())
-                .collect();
-            (part.name, part.shape, data)
-        })
-        .collect();
-    let views = tensors.iter().map(|(name, shape, data)| {
-        let view = TensorView::new(Dtype::F32, shape.clone(), data).expect("a tensor view");
-        (name.as_str(), view)
-    });
-    safetensors::serialize_to_file(views, None, path).expect("the weights file");
-    tensors
-        .iter()
-        .map(|(name, shape, data)| {
-            let entry = serde_json::json!({
-                "shape": shape,
-                "precision": "fp32",
-                "sha256": Sha256Digest::of(data).to_string(),
-            });
-            (name.clone(), entry)
-        })
-        .collect()
-}
 
 /// An answer as rows of `(value, how far it may differ between two FP16 runs)`; a segmented row's mask is not
 /// among them ([`assert_same_answer`]).

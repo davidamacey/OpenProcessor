@@ -14,11 +14,14 @@
 
 mod common;
 
-use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model, widened_spec};
-use gpu_nn::net::Step;
+use common::{
+    assert_close, bytes, same_rows, served_rows, task_dir, task_model, widened, widened_spec,
+};
 use gpu_nn::net::cuda::{Op, launches, launches_fp16};
-use gpu_nn::net::fp16::{Fp16Program, Precision};
+use gpu_nn::net::fp16::{Cast, Format, Fp16Program, Precision};
+use gpu_nn::net::host::{HostError, run_fp16, run_walked};
 use gpu_nn::net::tune::{Tiles, TuneTable};
+use gpu_nn::net::{BufferId, Program, Step};
 use gpu_nn::shape::KeypointForm;
 use yolors::arch::{Module, Spec, Task, expected_tensors, lower};
 use yolors::exec::HostSession;
@@ -152,6 +155,104 @@ fn no_other_task_has_an_upsample_step_and_each_keeps_its_fp16_form() {
             .count();
         assert_eq!(upsamples, 0, "{name}");
         assert!(Fp16Program::new(&lowered.program).is_ok(), "{name}");
+    }
+}
+
+/// The buffer the masks read their prototypes from, and the mask step's index.
+fn prototypes_of(program: &Program) -> (BufferId, usize) {
+    let found = program
+        .steps
+        .iter()
+        .enumerate()
+        .find_map(|(at, step)| match step {
+            Step::Masks(masks) => Some((masks.protos.buf, at)),
+            _ => None,
+        });
+    found.expect("a segmentation program has a mask step")
+}
+
+fn bits(values: &[f32]) -> Vec<u32> {
+    values.iter().map(|v| v.to_bits()).collect()
+}
+
+/// The buffer of each anchor's mask coefficients: what the step that builds the answer's rows copies from.
+fn coefficients_of(program: &Program) -> BufferId {
+    let found = program.steps.iter().find_map(|step| match step {
+        Step::RowsExtra(rows) => Some(rows.extra),
+        Step::Nms(nms) => nms.extra,
+        _ => None,
+    });
+    found.expect("a segmentation program carries coefficients")
+}
+
+/// Asserts every value of `half` within 4 units of FP16 (2^-11) of the largest value of `full` (a chosen bar:
+/// the branch has no derived one).
+fn assert_near(what: &str, half: &[f32], full: &[f32]) {
+    let widest = full.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+    assert!(widest > 0.1, "{what}: values to compare");
+    assert_eq!(half.len(), full.len(), "{what}");
+    for (at, (half, full)) in half.iter().zip(full).enumerate() {
+        assert!(
+            (half - full).abs() <= widest / 512.0,
+            "{what} value {at}: {half} against {full}, largest {widest}"
+        );
+    }
+}
+
+#[test]
+fn the_lowered_fp16_program_of_a_segmentation_model_walks_as_the_fp16_emulation_and_near_fp32() {
+    // The FP16 emulation runs a program before its rewrite for the card, so it never met a twin
+    // or a cast, and the missing cast behind the FP32 upsample was seen by no host test.
+    for name in SEG {
+        let model = widened(name);
+        let lowered = lower(&model.spec, (64, 64)).expect("lowers");
+        let loaded = weights::load(model.dir.path(), &model.manifest, &lowered.weights)
+            .expect("verified weights");
+        let fp = Fp16Program::new(&lowered.program).expect("an FP16 form");
+        let input = bytes(golden_of(name).get("small/input"));
+        let (protos, masks_at) = prototypes_of(&lowered.program);
+        let coefficients = coefficients_of(&lowered.program);
+        let walk = |casts: &[Cast], batch: usize| {
+            let program = (&fp.program, casts, &fp.fp16_steps[..]);
+            let images = &input[..input.len() / 2 * batch];
+            run_walked(program, &loaded, (batch, images), &[protos, coefficients])
+        };
+        let walked = walk(&fp.casts, 2).expect("the walk");
+
+        let arena = plan::arena(&lowered.program, 2, Precision::Fp32).expect("a plan");
+        let plain = run_fp16(&lowered.program, &loaded, &arena, 2, &input).expect("a run");
+        assert_eq!(bits(&walked[0]), bits(&plain), "{name}");
+
+        // The mask step reads the prototypes through a cast from their FP16 twin. The walk sees
+        // that cast left out, or run after its reader.
+        let at = fp
+            .casts
+            .iter()
+            .position(|c| c.to == Format::F32 && c.dst.buf == protos)
+            .expect("a cast of the prototypes");
+        let mut late = fp.casts.clone();
+        late[at].at = masks_at + 1;
+        let mut without = fp.casts.clone();
+        without.remove(at);
+        let alone = walk(&fp.casts, 1).expect("the walk of one image");
+        for (what, casts) in [("without", without), ("late", late)] {
+            match walk(&casts, 1) {
+                Err(HostError::Operands(why)) => {
+                    assert!(why.contains("before it is written"), "{name} {what}: {why}");
+                }
+                Ok(out) => assert_ne!(bits(&out[0]), bits(&alone[0]), "{name} {what}"),
+                Err(other) => panic!("{name} {what}: {other}"),
+            }
+        }
+
+        // The mask branch's two results, the prototypes and each anchor's coefficients: the step that
+        // puts them together is FP32 at both precisions. The kept rows are not compared: they are
+        // the detector's, and on random weights the YOLO11 suppression keeps other boxes of a tie.
+        let program = (&lowered.program, &[][..], &[][..]);
+        let reference = run_walked(program, &loaded, (2, &input), &[protos, coefficients])
+            .expect("the FP32 reference");
+        assert_near(&format!("{name} prototypes"), &walked[1], &reference[1]);
+        assert_near(&format!("{name} coefficients"), &walked[2], &reference[2]);
     }
 }
 
