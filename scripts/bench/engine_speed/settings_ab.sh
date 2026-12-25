@@ -91,7 +91,8 @@ two_engines() { # SET PLAN IN_FLIGHT_EACH
     mkdir -p "$results/rows" "$results/logs"
 
     run() { # URL LABEL WARMUP_S WINDOW_S
-        timeout 600 "$loadgen" engine --url "$1" --list "$list" --plan-file "$plans/$plan.json" \
+        # --foreground: without it a finished child can leave the wrapper stopped on the terminal (timeout(1)).
+        timeout --foreground 600 "$loadgen" engine --url "$1" --list "$list" --plan-file "$plans/$plan.json" \
             --in-flight "$n" --warmup-s "$3" --window-s "$4" --label "$2" \
             --out "$results/rows/photos_two_engines.jsonl" --no-stats --no-gpu --allow-failures \
             > "$results/logs/two_$2.log" 2>&1 || echo "  FAILED $2 (exit $?)"
