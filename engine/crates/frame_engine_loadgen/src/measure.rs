@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::answers::Answers;
 use crate::arith::{self, Counters};
 use crate::cgroup::{self, Cgroup, CpuStat};
 use crate::client::Client;
@@ -118,8 +119,8 @@ impl Probe for Edges<'_> {
     }
 }
 
-/// Run the loop and build the row.
-pub async fn measure<E: Exchange>(setup: Setup, exchange: Arc<E>) -> Row {
+/// Run the loop and build the row; with it, what each photo was answered.
+pub async fn measure<E: Exchange>(setup: Setup, exchange: Arc<E>) -> (Row, Answers) {
     let started = host::unix_ms();
     let load_start = host::load1();
     let mut edges = Edges {
@@ -138,14 +139,15 @@ pub async fn measure<E: Exchange>(setup: Setup, exchange: Arc<E>) -> Row {
     let load_end = host::load1();
     let ended = host::unix_ms();
     let (open, close) = (edges.open, edges.close);
-    build_row(
+    let row = build_row(
         &setup,
         &result,
         &open,
         &close,
         (load_start, load_end),
         (started, ended),
-    )
+    );
+    (row, result.answers)
 }
 
 fn gpu_evidence(g: &Gpu, open: &Reads, close: &Reads) -> GpuEvidence {
@@ -264,6 +266,7 @@ fn build_row(
         } else {
             result.response_bytes as f64 / ok as f64
         },
+        answers: result.answers.evidence(setup.list.photos.len()),
         cpu,
         gpu,
         model_server,
@@ -389,6 +392,7 @@ mod tests {
             routes: BTreeMap::from([("gpu".to_string(), 4)]),
             response_bytes: 4_000,
             window_seconds: 2.0,
+            answers: Answers::default(),
         }
     }
 
@@ -431,12 +435,18 @@ mod tests {
             "p50_ms",
             "p99_ms",
             "decode_routes",
+            "answers",
             "cpu",
             "gpu",
             "model_server",
         ] {
             assert!(v.get(key).is_some(), "the row lacks {key}");
         }
+        assert_eq!(v["schema"], "op-fe-loadgen/2");
+        assert_eq!(v["answers"]["photos"], 0);
+        assert_eq!(v["answers"]["list_photos"], 3);
+        assert_eq!(v["answers"]["unstable"], 0);
+        assert!(v["answers"]["discrete"].is_null() && v["answers"]["all"].is_null());
         assert_eq!(v["list"]["sha256"], "ab".repeat(32));
         assert_eq!(v["host"]["load1_start"], 1.5);
         assert_eq!(v["engine"]["address"], "127.0.0.1:4621");

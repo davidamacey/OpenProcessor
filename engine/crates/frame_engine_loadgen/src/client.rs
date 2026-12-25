@@ -19,7 +19,8 @@ use op_engine_client::codec::{pack_bytes, unpack_bytes};
 use serde_json::Value;
 use tonic::transport::{Channel, Endpoint};
 
-use crate::exchange::{Exchange, Outcome};
+use crate::answers::Digests;
+use crate::exchange::{Exchange, Outcome, Reply};
 use crate::list::sha256_hex;
 use crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use crate::proto::model_infer_request::InferInputTensor;
@@ -128,6 +129,9 @@ pub fn outcome_of(response: &ModelInferResponse, id: usize) -> Outcome {
     if response.id != id.to_string() {
         return failed(format!("protocol:id_echo:{}", response.id));
     }
+    if response.raw_output_contents.len() != response.outputs.len() {
+        return failed("protocol:raw_contents".into());
+    }
     let Some(status) = first_element(response, "status") else {
         return failed("protocol:no_status".into());
     };
@@ -156,6 +160,18 @@ pub fn outcome_of(response: &ModelInferResponse, id: usize) -> Outcome {
         .map(|c| c.len() as u64)
         .sum();
     Outcome::Ok { route, bytes }
+}
+
+/// The reply for a response to photo `id`: its outcome, and the response itself as an answer to
+/// digest when it is this photo's and whole, whether or not it succeeded.
+fn reply_of(response: ModelInferResponse, id: usize) -> Reply<ModelInferResponse> {
+    let outcome = outcome_of(&response, id);
+    let whole = response.id == id.to_string()
+        && response.raw_output_contents.len() == response.outputs.len();
+    Reply {
+        outcome,
+        answer: whole.then_some(response),
+    }
 }
 
 /// `ResourceExhausted` as `RESOURCE_EXHAUSTED`: the names the plan's status table uses.
@@ -251,7 +267,13 @@ impl EngineClient {
 }
 
 impl Exchange for EngineClient {
-    async fn exchange(&self, index: usize) -> Outcome {
+    type Answer = ModelInferResponse;
+
+    fn digests(answer: &ModelInferResponse) -> Digests {
+        Digests::of(answer)
+    }
+
+    async fn exchange(&self, index: usize) -> Reply<ModelInferResponse> {
         let mut request = tonic::Request::new(infer_request(
             index,
             self.input,
@@ -261,14 +283,14 @@ impl Exchange for EngineClient {
         ));
         request.set_timeout(self.timeout);
         let mut client = self.channel();
-        match tokio::time::timeout(self.timeout, client.model_infer(request)).await {
-            Ok(Ok(response)) => outcome_of(&response.into_inner(), index),
-            Ok(Err(status)) => Outcome::Failed {
-                key: grpc_key(&status),
-            },
-            Err(_) => Outcome::Failed {
-                key: "client:timeout".into(),
-            },
+        let key = match tokio::time::timeout(self.timeout, client.model_infer(request)).await {
+            Ok(Ok(response)) => return reply_of(response.into_inner(), index),
+            Ok(Err(status)) => grpc_key(&status),
+            Err(_) => "client:timeout".into(),
+        };
+        Reply {
+            outcome: Outcome::Failed { key },
+            answer: None,
         }
     }
 }
@@ -337,6 +359,21 @@ mod tests {
             outcome_of(&response, 7),
             Outcome::Ok { ref route, .. } if route == "device"
         ));
+    }
+
+    #[test]
+    fn an_output_without_its_contents_is_a_failure_and_no_answer() {
+        let mut response = answer(r#"{"detect": {"status": "ok"}}"#);
+        response.outputs.push(InferOutputTensor {
+            name: "det_classes".into(),
+            ..Default::default()
+        });
+        let reply = reply_of(response, 7);
+        assert!(matches!(
+            reply.outcome,
+            Outcome::Failed { ref key } if key == "protocol:raw_contents"
+        ));
+        assert!(reply.answer.is_none());
     }
 
     #[test]

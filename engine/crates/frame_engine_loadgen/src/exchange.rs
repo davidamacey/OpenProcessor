@@ -9,7 +9,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use tokio::task::{JoinError, JoinHandle};
 use tokio::time::Instant;
+
+use crate::answers::{Answers, Digests};
 
 /// How one photo ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,10 +33,27 @@ pub enum Outcome {
     },
 }
 
+/// What one round trip gave back.
+#[derive(Debug)]
+pub struct Reply<A> {
+    /// How the photo ended.
+    pub outcome: Outcome,
+    /// The answer to this photo; `None` when there is none (a refusal, a timeout, an answer
+    /// that is not whole or is for another photo).
+    pub answer: Option<A>,
+}
+
 /// One photo's round trip.
 pub trait Exchange: Send + Sync + 'static {
+    /// An answer as received, before it is digested.
+    type Answer: Send + 'static;
+
     /// Send photo `index` of the list and wait for its answer.
-    fn exchange(&self, index: usize) -> impl Future<Output = Outcome> + Send;
+    fn exchange(&self, index: usize) -> impl Future<Output = Reply<Self::Answer>> + Send;
+
+    /// The digests of an answer. It is CPU work: the loop runs it on the blocking pool, after
+    /// the photo's latency is taken.
+    fn digests(answer: &Self::Answer) -> Digests;
 }
 
 /// The loop's shape: `in_flight` photos at all times, a warm-up that is not measured, then a
@@ -74,6 +94,8 @@ pub struct LoopResult {
     pub routes: BTreeMap<String, u64>,
     /// Bytes of the answers to those photos, summed.
     pub response_bytes: u64,
+    /// Every answered photo's digests, over the warm-up, the window and after it.
+    pub answers: Answers,
     /// The window's length on the loop's clock.
     pub window_seconds: f64,
 }
@@ -96,13 +118,54 @@ struct Done {
     outcome: Outcome,
 }
 
+/// What one of the loop's tasks did: its photos, and the digests of their answers by list index.
+type Driven = (Vec<Done>, Vec<(usize, Digests)>);
+
+/// One of the `in_flight` tasks: send a photo, wait for the answer, send the next, until `close`.
+///
+/// Digesting runs one photo behind: an answer is hashed while the next photo is in flight, so it
+/// holds no send back and is in no latency.
+async fn drive<E: Exchange>(
+    exchange: Arc<E>,
+    next: Arc<AtomicUsize>,
+    list_len: usize,
+    close: Instant,
+) -> Result<Driven, JoinError> {
+    let mut done = Vec::new();
+    let mut answers = Vec::new();
+    let mut digesting: Option<(usize, JoinHandle<Digests>)> = None;
+    while Instant::now() < close {
+        let index = next.fetch_add(1, Ordering::Relaxed) % list_len;
+        let sent = Instant::now();
+        let reply = exchange.exchange(index).await;
+        let finished = Instant::now();
+        done.push(Done {
+            finished,
+            latency: finished - sent,
+            outcome: reply.outcome,
+        });
+        let started = reply.answer.map(|answer| {
+            let digest = tokio::task::spawn_blocking(move || E::digests(&answer));
+            (index, digest)
+        });
+        if let Some((index, digest)) = std::mem::replace(&mut digesting, started) {
+            answers.push((index, digest.await?));
+        }
+    }
+    if let Some((index, digest)) = digesting {
+        answers.push((index, digest.await?));
+    }
+    Ok((done, answers))
+}
+
 /// Run the closed loop. Each of `in_flight` tasks sends a photo, waits for the answer and sends
 /// the next, so exactly `in_flight` are outstanding until the window closes. A photo counts in the
 /// window by when it completed.
 ///
 /// # Panics
 ///
-/// Panics when an exchange task itself panicked, so a defective instrument reports no rate.
+/// Panics when an exchange task or a digest task panicked, so a defective instrument reports no
+/// rate.
 pub async fn run<E: Exchange, P: Probe>(
     exchange: Arc<E>,
     config: LoopConfig,
@@ -114,23 +177,12 @@ pub async fn run<E: Exchange, P: Probe>(
     let next = Arc::new(AtomicUsize::new(0));
     let tasks: Vec<_> = (0..config.in_flight)
         .map(|_| {
-            let exchange = Arc::clone(&exchange);
-            let next = Arc::clone(&next);
-            tokio::spawn(async move {
-                let mut done = Vec::new();
-                while Instant::now() < close {
-                    let index = next.fetch_add(1, Ordering::Relaxed) % config.list_len;
-                    let sent = Instant::now();
-                    let outcome = exchange.exchange(index).await;
-                    let finished = Instant::now();
-                    done.push(Done {
-                        finished,
-                        latency: finished - sent,
-                        outcome,
-                    });
-                }
-                done
-            })
+            tokio::spawn(drive(
+                Arc::clone(&exchange),
+                Arc::clone(&next),
+                config.list_len,
+                close,
+            ))
         })
         .collect();
     tokio::time::sleep_until(open).await;
@@ -144,8 +196,14 @@ pub async fn run<E: Exchange, P: Probe>(
         ..LoopResult::default()
     };
     for task in tasks {
-        // A panic in an exchange is a defect of the instrument: stop, do not report a rate.
-        let done = task.await.expect("an exchange task panicked");
+        // A panic in an exchange or a digest is a defect of the instrument: report no rate.
+        let (done, answers) = task
+            .await
+            .and_then(std::convert::identity)
+            .expect("an exchange task panicked");
+        for (index, digests) in answers {
+            result.answers.record(index, digests);
+        }
         for d in done {
             if d.finished < open {
                 if matches!(d.outcome, Outcome::Failed { .. }) {
@@ -195,20 +253,35 @@ mod tests {
     }
 
     impl Exchange for Fake {
-        async fn exchange(&self, index: usize) -> Outcome {
+        type Answer = u8;
+
+        fn digests(answer: &u8) -> Digests {
+            Digests {
+                discrete: [*answer; 32],
+                all: [*answer; 32],
+            }
+        }
+
+        async fn exchange(&self, index: usize) -> Reply<u8> {
             let now = self.outstanding.fetch_add(1, Ordering::SeqCst) + 1;
             self.peak.fetch_max(now, Ordering::SeqCst);
             self.seen.lock().unwrap().push(index);
             tokio::time::sleep(self.delay).await;
             self.outstanding.fetch_sub(1, Ordering::SeqCst);
             if self.fail_every > 0 && index % self.fail_every == self.fail_every - 1 {
-                Outcome::Failed {
-                    key: "grpc:UNAVAILABLE".into(),
+                Reply {
+                    outcome: Outcome::Failed {
+                        key: "grpc:UNAVAILABLE".into(),
+                    },
+                    answer: None,
                 }
             } else {
-                Outcome::Ok {
-                    route: "gpu".into(),
-                    bytes: 100,
+                Reply {
+                    outcome: Outcome::Ok {
+                        route: "gpu".into(),
+                        bytes: 100,
+                    },
+                    answer: Some(1),
                 }
             }
         }
@@ -259,6 +332,11 @@ mod tests {
         );
         assert_eq!(r.routes["gpu"], 800);
         assert_eq!(r.response_bytes, 80_000);
+        assert_eq!(
+            r.answers.evidence(1000).photos,
+            960,
+            "every answer is kept: 152 in the warm-up, 800 in the window, 8 after"
+        );
         let mut l = r.latencies_ms;
         assert!((crate::arith::percentile(&mut l, 99.0) - 100.0).abs() < 1.0);
     }
@@ -283,9 +361,34 @@ mod tests {
         assert_eq!(r.failures["grpc:UNAVAILABLE"], 25);
         assert_eq!(r.ok(), 75);
         assert_eq!(
+            r.answers.evidence(4).photos,
+            3,
+            "photo 3 was never answered"
+        );
+        assert_eq!(
             r.warmup_failures, 4,
             "photos 3, 7, 11 and 15 completed during the warm-up"
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_run_that_saw_three_of_five_photos_has_no_combined_digest() {
+        // 100 ms a photo, one in flight, 300 ms: photos 0, 1 and 2 are sent
+        let fake = Fake::new(Duration::from_millis(100), 0);
+        let mut marks = Marks::default();
+        let short = LoopConfig {
+            warmup: Duration::ZERO,
+            window: Duration::from_millis(300),
+            ..config(1, 5)
+        };
+        let r = run(fake, short, &mut marks).await;
+        let evidence = r.answers.evidence(5);
+        assert_eq!(
+            (evidence.photos, evidence.list_photos, evidence.unstable),
+            (3, 5, 0)
+        );
+        assert_eq!((evidence.discrete, evidence.all), (None, None));
+        assert_eq!(r.answers.json_lines().lines().count(), 3);
     }
 
     #[tokio::test(start_paused = true)]
