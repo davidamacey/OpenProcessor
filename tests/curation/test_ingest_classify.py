@@ -168,6 +168,31 @@ def test_the_bound_is_the_one_the_vlm_stages_read_again_under() -> None:
         assert default == CLASSIFIER_CONFIDENT_MIN, entry.__name__
 
 
+def test_after_a_class_rename_the_classifiers_old_name_is_only_a_suggestion() -> None:
+    """The row still names the class as it was called; the project has no class of that name now."""
+    stored = replace(_opinion('bus'), class_name='coach', class_id_hint=3, raw_class='coach')
+    plain = folded(inputs(detections=[detection(class_name='car')])).state
+    state = folded(inputs(opinions=[stored], detections=[detection(class_name='car')])).state
+    assert (state.class_name, state.class_id, state.class_source) == (
+        plain.class_name,
+        plain.class_id,
+        plain.class_source,
+    )
+
+
+def test_an_unresolved_name_of_another_source_still_decides_as_before() -> None:
+    vlm = ClassOpinion(
+        source='vlm',
+        analyser_name='vlm',
+        outcome='matched',
+        created_at=t(1),
+        class_name='coach',
+        analyser_id=2,
+    )
+    state = folded(inputs(opinions=[vlm], detections=[detection(class_name='car')])).state
+    assert (state.class_name, state.class_source) == (None, 'vlm')
+
+
 def test_the_classifier_never_changes_a_class_a_person_set() -> None:
     log = Log()
     log.add(cb.label(VIEW, class_name='truck', class_id_hint=2, op_id='op-1'))
