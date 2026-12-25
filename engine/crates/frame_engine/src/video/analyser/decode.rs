@@ -1,12 +1,13 @@
 //! The decode side of a video ([`DecodeHalf`]): the decoder's sink. Each shown frame gets its slot,
-//! its detector calls, its still and its ticket inside the decoder's display callback.
+//! its detector calls, its still and its ticket inside the decoder's display callback; a picture
+//! nothing reads gets its ticket alone, before the decoder maps it ([`FrameSink::wants`]).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{SendTimeoutError, Sender};
 use gpu_video::VideoError;
-use gpu_video::session::{DecodedFrame, FrameSink, ReadsDone};
+use gpu_video::session::{DecodedFrame, FrameSink, Picture, ReadsDone};
 
 use super::{ActiveVideos, AnalyserConfig, DeviceCall, FrontCard, face_calls, object_canvas};
 use crate::branches::{detect, faces};
@@ -120,7 +121,66 @@ impl<C> Charged<C> {
     }
 }
 
+/// The presentation time of a picture, in seconds.
+fn seconds(picture: &Picture) -> f64 {
+    picture.pts_us as f64 / 1e6
+}
+
 impl<F: FrontCard> DecodeHalf<F> {
+    /// One picture before its pixels are asked for: the decoder's charge made true, and a picture
+    /// nothing reads ticketed at once with no slot. `false`: the picture is done with. A picture is
+    /// read by a detector due on it, by the visual tracker (every frame), or by a due still; the
+    /// track side takes every shown frame's ticket all the same, so the trackers step on each.
+    fn pass(&mut self, picture: &Picture) -> Result<bool, StageError> {
+        self.true_up(picture)?;
+        if picture.pts_us < 0 {
+            return Ok(false); // before the presentation start: decoded to feed the reorder buffer
+        }
+        self.halt.check()?;
+        // a video with no detector reads a frame only for a still that is due on it
+        let t_s = seconds(picture);
+        if self.cadence().any() || self.hold == Hold::EveryFrame || self.schedule.due(t_s, false) {
+            return Ok(true);
+        }
+        let shown = self.number(picture);
+        self.send(Flow::Frame(Ticket {
+            shown,
+            slot: None,
+            answers: None,
+            still: StillOutcome::None,
+            jpeg: Vec::new(),
+        }))?;
+        Ok(false)
+    }
+
+    /// The detectors due on the next shown frame.
+    fn cadence(&self) -> Ran {
+        let due = |interval: u32| self.frame_no.is_multiple_of(u64::from(interval) + 1);
+        Ran {
+            objects: self.config.objects.is_some() && due(self.config.interval),
+            faces: self.want_faces && due(self.config.faces_interval),
+        }
+    }
+
+    /// The next shown frame: its number, its geometry and the detectors due on it.
+    fn number(&mut self, picture: &Picture) -> Shown {
+        let ran = self.cadence();
+        let seq = self.frame_no;
+        self.frame_no += 1;
+        let d = picture.display;
+        Shown {
+            seq,
+            t_s: seconds(picture),
+            geometry: frame_geometry(
+                (d.left, d.top, d.right, d.bottom),
+                self.container,
+                self.rotation,
+            ),
+            ran,
+            decode_errors: self.clock.take_lost(&mut self.pending_errors),
+        }
+    }
+
     /// One shown frame, inside the display callback: its slot, its calls, its still, its ticket.
     /// `reads` receives the completion of the convert as soon as it is queued, so the caller has
     /// it when a later step fails.
@@ -129,72 +189,37 @@ impl<F: FrontCard> DecodeHalf<F> {
         frame: &DecodedFrame,
         reads: &mut Option<Box<dyn ReadsDone>>,
     ) -> Result<(), StageError> {
-        self.true_up(frame)?;
-        if frame.pts_us < 0 {
-            return Ok(()); // before the presentation start: decoded to feed the reorder buffer
+        let picture = frame.picture();
+        if !self.pass(&picture)? {
+            return Ok(());
         }
-        self.halt.check()?;
-        let t_s = frame.pts_us as f64 / 1e6;
-        let d = frame.display;
-        let geometry = frame_geometry(
-            (d.left, d.top, d.right, d.bottom),
-            self.container,
-            self.rotation,
-        );
-        let ran = Ran {
-            objects: self.config.objects.is_some()
-                && self
-                    .frame_no
-                    .is_multiple_of(u64::from(self.config.interval) + 1),
-            faces: self.want_faces
-                && self
-                    .frame_no
-                    .is_multiple_of(u64::from(self.config.faces_interval) + 1),
-        };
+        let shown = self.number(&picture);
+        let (t_s, ran) = (shown.t_s, shown.ran);
         if ran.any() {
             self.detector_frames += 1;
             let w = lookahead((self.active_videos)());
             self.ring
                 .set_target(ring_target(w, self.config.interval, self.hold));
         }
-        let seq = self.frame_no;
-        self.frame_no += 1;
-        let shown = Shown {
-            seq,
-            t_s,
-            geometry,
-            ran,
-            decode_errors: self.clock.take_lost(&mut self.pending_errors),
-        };
-        // a video with no detector converts a frame only for a still that is due on it
-        let still_due = !ran.any() && self.schedule.due(t_s, false);
-        let mut slot = if ran.any() || self.hold == Hold::EveryFrame || still_due {
+        let started = Instant::now();
+        let mut slot = self.slot(frame, &shown.geometry, reads)?;
+        self.clock.add(StageName::Convert, started.elapsed());
+        let answers = if ran.any() {
             let started = Instant::now();
-            let slot = self.slot(frame, &geometry, reads)?;
-            self.clock.add(StageName::Convert, started.elapsed());
-            Some(slot)
+            let answers = self.submit(&slot, shown.geometry.shown, ran)?;
+            self.clock.add(StageName::Inputs, started.elapsed());
+            Some(answers)
         } else {
             None
         };
-        let answers = match (&slot, ran.any()) {
-            (Some(from), true) => {
-                let started = Instant::now();
-                let answers = self.submit(from, geometry.shown, ran)?;
-                self.clock.add(StageName::Inputs, started.elapsed());
-                Some(answers)
-            }
-            _ => None,
-        };
-        let (still, jpeg) = match slot.as_mut() {
-            Some(from) => self.still(from, t_s, ran.any()),
-            None => (StillOutcome::None, Vec::new()),
-        };
-        if !self.keeps(ran)
-            && let Some(from) = slot.take()
-        {
+        let (still, jpeg) = self.still(&mut slot, t_s, ran.any());
+        let slot = if self.keeps(ran) {
+            Some(slot)
+        } else {
             // the resamples and the still read it on streams the next convert orders after
-            from.release();
-        }
+            slot.release();
+            None
+        };
         self.send(Flow::Frame(Ticket {
             shown,
             slot,
@@ -213,12 +238,12 @@ impl<F: FrontCard> DecodeHalf<F> {
         }
     }
 
-    /// The decoder's charge made true to the surfaces it reports at `frame` (plan 06b section
+    /// The decoder's charge made true to the surfaces it reports at `picture` (plan 06b section
     /// 3.4): a reduction is given back at once and never waits ([`Charged::shrink_to`]), a top-up
     /// (the difference) is retried while the card is busy, the charge held meanwhile.
-    fn true_up(&mut self, frame: &DecodedFrame) -> Result<(), StageError> {
-        let bytes = frame.decode_surfaces as usize
-            * surface_bytes(frame.format, frame.coded_width, frame.coded_height);
+    fn true_up(&mut self, picture: &Picture) -> Result<(), StageError> {
+        let bytes = picture.decode_surfaces as usize
+            * surface_bytes(picture.format, picture.coded_width, picture.coded_height);
         let held = self.decoder.bytes();
         if bytes == 0 || bytes == held {
             return Ok(());
@@ -350,6 +375,24 @@ impl<F: FrontCard> DecodeHalf<F> {
         settled
     }
 
+    /// The first error of the sink, once there was one.
+    fn check_latched(&self) -> Result<(), VideoError> {
+        match &self.latched {
+            Some(why) => Err(VideoError::Sink(why.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Stops the run for `error` and keeps it for every later callback.
+    fn latch(&mut self, error: &StageError) -> VideoError {
+        if let Some(cause) = cause_of(error) {
+            self.halt.stop(cause);
+        }
+        let why = error.to_string();
+        self.latched = Some(why.clone());
+        VideoError::Sink(why)
+    }
+
     /// Hands `flow` to the track side: waits while the channel is full, polling the halt, until
     /// the track side has not finished a ticket for the stall bound.
     fn send(&mut self, flow: Flow<F::Memory>) -> Result<(), StageError> {
@@ -384,10 +427,13 @@ impl<F: FrontCard> FrameSink for DecodeHalf<F> {
         self.pending_errors += count;
     }
 
+    fn wants(&mut self, picture: &Picture) -> Result<bool, VideoError> {
+        self.check_latched()?;
+        self.pass(picture).map_err(|e| self.latch(&e))
+    }
+
     fn frame(&mut self, frame: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
-        if let Some(why) = &self.latched {
-            return Err(VideoError::Sink(why.clone()));
-        }
+        self.check_latched()?;
         let mut reads = None;
         match self.ticket(frame, &mut reads) {
             Ok(()) => Ok(reads),
@@ -399,12 +445,7 @@ impl<F: FrontCard> FrameSink for DecodeHalf<F> {
                 {
                     tracing::error!("a frame's convert could not be waited for: {wait}");
                 }
-                if let Some(cause) = cause_of(&e) {
-                    self.halt.stop(cause);
-                }
-                let why = e.to_string();
-                self.latched = Some(why.clone());
-                Err(VideoError::Sink(why))
+                Err(self.latch(&e))
             }
         }
     }

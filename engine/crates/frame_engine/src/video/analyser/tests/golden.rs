@@ -44,7 +44,7 @@ use crate::video::service::{
 use crate::video::settings::{DetectorInputs, TrackerProfile};
 use crate::video::stage::{Answer, Bounds, Halt, Next, StageError, StagePair};
 use crate::video::test_support::SHIPPED_PROFILES;
-use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held};
+use crate::video::test_support::{HostBuf, HostSlots, HostTrack, held, show};
 use crate::video::wiring::tracker_profile;
 use crate::wire::plan::FaceSpec;
 
@@ -752,7 +752,7 @@ impl Decoder for ClipDecoder {
             sink.decode_errors(call.errors);
         }
         for p in &call.shows {
-            sink.frame(&decoded(p))?;
+            show(sink, &decoded(p))?;
         }
         if call.damaged {
             return Err(VideoError::Bitstream("the golden's damaged sample".into()));

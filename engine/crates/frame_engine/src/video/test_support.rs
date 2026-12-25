@@ -9,6 +9,8 @@ use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
 use gpu_track::profile::Profile;
+use gpu_video::VideoError;
+use gpu_video::session::{DecodedFrame, FrameSink, ReadsDone};
 
 use super::analyser::{EmbedCall, TrackCard};
 use super::encoders::CallCut;
@@ -231,6 +233,22 @@ impl SlotMemory for HostSlots {
             .expect("log")
             .extend(fences.iter().map(|f| f.0));
         Ok(())
+    }
+}
+
+/// Shows `frame` to `sink` as the card's decoder does: asked for first, and given only when wanted.
+///
+/// # Errors
+///
+/// The sink's.
+pub fn show(
+    sink: &mut dyn FrameSink,
+    frame: &DecodedFrame,
+) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
+    if sink.wants(&frame.picture())? {
+        sink.frame(frame)
+    } else {
+        Ok(None)
     }
 }
 

@@ -871,6 +871,7 @@ mod groups;
 mod inputs;
 mod lookahead;
 mod tasks;
+mod wanted;
 
 /// A card whose convert fails from the second frame on; it counts every convert.
 struct FailsFromSecond {

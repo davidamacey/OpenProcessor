@@ -112,7 +112,11 @@ A video is analyzed on two threads (`engine/crates/frame_engine/src/video/analys
 decode side turns each decoded frame into a model input, the track side settles the answers. The decode side
 never waits for the card for a convert.
 
-1. **Convert.** NVDEC hands each shown frame to the sink as mapped device NV12 (P016 for 10 bit). The sink queues the
+Before the decoder maps a picture it asks the sink whether the picture is wanted (`FrameSink::wants`). One that no
+detector, no visual tracker and no due still reads is counted and stepped by the tracker, but neither mapped nor
+converted. An interlaced sequence maps every picture, for the deinterlacer.
+
+1. **Convert.** NVDEC hands each wanted frame to the sink as mapped device NV12 (P016 for 10 bit). The sink queues the
    convert kernel (`vprep`, crop and turn included) on the video's own stream into a slot of the video's ring, records
    an event after it and returns that event to the decoder (`FrameSink::frame` answers `Option<Box<dyn ReadsDone>>`).
    `gpu_video` keeps up to `MAPPED_FRAMES` (2) pictures mapped (`ulNumOutputSurfaces`) and unmaps the oldest only once

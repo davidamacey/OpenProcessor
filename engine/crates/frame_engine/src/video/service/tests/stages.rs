@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use gpu_frame::CallError;
 use gpu_track::dcf::RgbFrame;
-use gpu_video::session::ReadsDone;
+use gpu_video::session::{Picture, ReadsDone};
 
 use super::*;
 use crate::video::analyser::{
@@ -181,6 +181,10 @@ impl Drop for TimedDecode {
 }
 
 impl FrameSink for TimedDecode {
+    fn wants(&mut self, picture: &Picture) -> Result<bool, VideoError> {
+        self.inner.wants(picture)
+    }
+
     fn frame(&mut self, frame: &DecodedFrame) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
         self.inner.frame(frame)
     }
