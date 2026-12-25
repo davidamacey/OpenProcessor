@@ -82,7 +82,9 @@ impl ConvKey {
     }
 }
 
-/// The distinct dense-convolution layer shapes of `program`, sorted: what a tune walks.
+/// The distinct dense-convolution layer shapes of `program`, sorted: what a tune walks. A transposed
+/// convolution is listed as the 1 x 1 convolution its tile is picked by: a tune times that product,
+/// which is one of the two groups of each of its launches.
 #[must_use]
 pub fn layer_keys(program: &Program) -> BTreeSet<ConvKey> {
     program
@@ -90,6 +92,7 @@ pub fn layer_keys(program: &Program) -> BTreeSet<ConvKey> {
         .iter()
         .filter_map(|step| match step {
             Step::Conv(conv) => ConvKey::of(conv),
+            Step::ConvT2(t) => ConvKey::of(&t.tile_conv()),
             _ => None,
         })
         .collect()

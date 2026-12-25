@@ -24,6 +24,7 @@ use gpu_nn::net::fp16::{Format, Fp16Error, Fp16Program};
 use gpu_nn::net::host::{HostError, run, run_fp16};
 use gpu_nn::net::segpose::ConvT2;
 use gpu_nn::net::session::{arena, arena_fp16};
+use gpu_nn::net::tune::{BatchBucket, ConvKey, Tiles, TuneTable, layer_keys};
 use gpu_nn::net::{
     BufferDesc, BufferId, Conv, ConvKind, FirstConv, Program, ProgramInput, Step, View, WeightDesc,
     WeightId,
@@ -399,6 +400,33 @@ fn a_mask_branch_has_an_fp16_form_and_lowers_to_the_two_launches() {
         plan.ops[2].entries(),
         [(NnKernels::Convmma, "convmma_f16_t128x128")]
     );
+}
+
+#[test]
+fn a_tune_lists_the_upsample_and_the_lowering_takes_the_tile_recorded_for_it() {
+    let program = mask_branch();
+    // The 1 x 1 convolution of the images' own pixels with the step's channels. Neither
+    // convolution of the branch has that shape.
+    let key = ConvKey {
+        c_in: 16,
+        c_out: 16,
+        k: 1,
+        stride: 1,
+        pad: 0,
+        out_hw: HW,
+        residual: false,
+    };
+    assert!(layer_keys(&program).contains(&key));
+
+    let fp = Fp16Program::new(&program).expect("an FP16 form");
+    let arena = arena_fp16(&fp, 3).expect("an arena");
+    let mut table = TuneTable::new();
+    table.record(key, BatchBucket::of(3), Tile::T64x64W8);
+    let plan = launches_fp16(&fp, &arena, 3, &Tiles(&table)).expect("lowers");
+    let Op::ConvT2Mma(op) = plan.ops[2] else {
+        panic!("{:?}", plan.ops[2])
+    };
+    assert_eq!(op.tile, Tile::T64x64W8);
 }
 
 #[test]
