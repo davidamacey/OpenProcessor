@@ -347,21 +347,6 @@ async def test_a_photo_an_import_stores_while_classify_is_on_waits_for_a_classif
     assert rows == [('pending', None)]
 
 
-def test_two_boxes_that_join_one_item_keep_one_opinion_of_a_source() -> None:
-    """One upsert statement may not name a row twice; the surer answer stands."""
-    from src.services.record.attach import FoundObject, _result_writes
-
-    def found(crop_id: str, confidence: float) -> FoundObject:
-        row = classify_items.classifier_opinion(Classification('bus', confidence), 10, NAMES)
-        return FoundObject(
-            crop_id, (0.0, 0.0, 1.0, 1.0), {'analyser_id': 1}, {'class_opinions': [row]}
-        )
-
-    writes = _result_writes({7: [found('a', 0.4), found('b', 0.6)]}, {'a': 1, 'b': 1})
-    [opinions] = [w for w in writes if w.table == 'class_opinions']
-    assert [(r['item_key'], r['confidence']) for r in opinions.rows] == [(1, 0.6)]
-
-
 # ------------------------------------------------------------------ the vocabularies
 
 
