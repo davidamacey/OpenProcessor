@@ -4,6 +4,7 @@
     report.py markdown ROWS.jsonl [ROW_NAME ...]      the tables of the baseline document
     report.py models BEFORE AFTER                     per-model and per-stage figures of one row
     report.py compare A.jsonl B.jsonl                 photos per second and p50 of B against A
+    report.py compare -a A1 A2 ... -b B1 B2 ...       medians of repeated legs, with a verdict
 
 A ``ROW_NAME`` is the file stem of a snapshot pair beside the rows, for example
 ``coco_0.3mp_library_full_32``.
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import statistics
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -243,6 +245,24 @@ def models_text(interval: Interval) -> list[str]:
     return lines
 
 
+def spread(values: list[float]) -> float | None:
+    """The largest relative difference between legs; unknown for fewer than two legs."""
+    if len(values) < 2 or min(values) <= 0:
+        return None
+    return (max(values) - min(values)) / min(values)
+
+
+def verdict(base: list[float], variant: list[float]) -> str:
+    """Whether the variant's median differs from the base's by more than twice the base spread."""
+    noise = spread(base)
+    if noise is None or len(variant) < 2:
+        return 'no verdict'
+    change = statistics.median(variant) / statistics.median(base) - 1
+    if abs(change) <= 2 * noise:
+        return 'within spread'
+    return 'faster' if change > 0 else 'slower'
+
+
 def compare_table(first: list[Row], second: list[Row]) -> list[str]:
     """Every label of both files: photos per second, the ratio B/A, p50 and failed photos."""
     others = {row['label']: row for row in second}
@@ -270,6 +290,66 @@ def compare_table(first: list[Row], second: list[Row]) -> list[str]:
     return lines
 
 
+def clean_values(rows: list[Row], key: str) -> list[float]:
+    """``key`` of the legs that answered every photo; a leg with failed photos is not a result."""
+    return [row[key] for row in rows if not row['failed'] and row.get(key) is not None]
+
+
+def median_or_none(values: list[float]) -> float | None:
+    return statistics.median(values) if values else None
+
+
+def by_label(legs: list[list[Row]]) -> dict[str, list[Row]]:
+    """Each label's rows across the legs of one side."""
+    found: dict[str, list[Row]] = {}
+    for leg in legs:
+        for row in leg:
+            found.setdefault(row['label'], []).append(row)
+    return found
+
+
+def judged_table(first: list[list[Row]], second: list[list[Row]]) -> list[str]:
+    """Medians over the legs of each side, the ratio B/A, the spread of A against A and a verdict."""
+    theirs = by_label(second)
+    lines = [
+        (
+            f'{"row":44} {"A photos/s":>10} {"B photos/s":>10} {"B/A":>5} {"A spread%":>9} '
+            f'{"A p50 ms":>8} {"B p50 ms":>8} {"failed A/B":>10}  verdict'
+        )
+    ]
+    for label, a in by_label(first).items():
+        b = theirs.get(label)
+        if b is None:
+            continue
+        rates_a, rates_b = clean_values(a, 'photos_per_s'), clean_values(b, 'photos_per_s')
+        rate_a, rate_b = median_or_none(rates_a), median_or_none(rates_b)
+        noise = spread(rates_a)
+        ratio_text = f'{rate_b / rate_a:5.2f}' if rate_a and rate_b is not None else f'{"-":>5}'
+        failed = f'{sum(row["failed"] for row in a)}/{sum(row["failed"] for row in b)}'
+        lines.append(
+            f'{label:44} {cell(rate_a, 10)} {cell(rate_b, 10)} {ratio_text} '
+            f'{cell(None if noise is None else 100 * noise, 9)} '
+            f'{cell(median_or_none(clean_values(a, "p50_ms")), 8)} '
+            f'{cell(median_or_none(clean_values(b, "p50_ms")), 8)} {failed:>10}  '
+            f'{verdict(rates_a, rates_b)}'
+        )
+    if len(lines) == 1:
+        msg = 'the two sides share no row label'
+        raise ValueError(msg)
+    return lines
+
+
+def compare_report(first: list[Path], second: list[Path]) -> list[str]:
+    """One run a side prints the plain comparison; several legs are judged."""
+    if not first or not second:
+        msg = 'compare needs row files for both sides'
+        raise ValueError(msg)
+    if len(first) == 1 and len(second) == 1:
+        table = compare_table(read_rows(first[0]), read_rows(second[0]))
+        return [*table, 'one run a side: no verdict']
+    return judged_table([read_rows(p) for p in first], [read_rows(p) for p in second])
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -283,8 +363,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     models.add_argument('before', type=Path)
     models.add_argument('after', type=Path)
     compare = commands.add_parser('compare', help='photos per second of B against A')
-    compare.add_argument('first', type=Path, metavar='A.jsonl')
-    compare.add_argument('second', type=Path, metavar='B.jsonl')
+    compare.add_argument('first', type=Path, nargs='?', metavar='A.jsonl')
+    compare.add_argument('second', type=Path, nargs='?', metavar='B.jsonl')
+    compare.add_argument('-a', dest='a_legs', type=Path, nargs='+', default=[], help='legs of A')
+    compare.add_argument('-b', dest='b_legs', type=Path, nargs='+', default=[], help='legs of B')
     return parser.parse_args(argv)
 
 
@@ -295,7 +377,9 @@ def report(args: argparse.Namespace) -> list[str]:
     if args.command == 'models':
         return models_text(Interval.between(args.before, args.after))
     if args.command == 'compare':
-        return compare_table(read_rows(args.first), read_rows(args.second))
+        first = [args.first] if args.first else []
+        second = [args.second] if args.second else []
+        return compare_report(first + args.a_legs, second + args.b_legs)
     lines = markdown_table(read_rows(args.rows))
     metrics = args.rows.with_suffix('.metrics')
     for name in args.row_names:

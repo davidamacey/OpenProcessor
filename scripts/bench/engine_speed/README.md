@@ -143,15 +143,26 @@ run on every video, and faces run only with `--want-faces`.
 | `h264_720p24_film`, `h264_1080p24_film`, `h264_4k24_film`, `h264_4k60_film` | one open film each | 1 |
 | `h264_720p24_film_x4` | the 720p film four times | 4 |
 
-## Compare with an older pass
+## Compare two passes
 
 ```bash
 .venv/bin/python scripts/bench/engine_speed/report.py compare OLD/rows/photos_loaded.jsonl NEW/rows/photos_loaded.jsonl
+.venv/bin/python scripts/bench/engine_speed/report.py compare -a BASE1.jsonl BASE2.jsonl -b NEW1.jsonl NEW2.jsonl
 ```
 
-It prints every row both files hold: photos per second in A and B, the ratio B/A, p50 and failed photos. A
-ratio within about 3 % of 1 is the spread seen on 24 Dec. The 20 MP rows move more with the host's load. Video
-rows have no comparison command: compare the `value` of equal labels.
+The first form takes one run a side. It prints every row both files hold: photos per second in A and B, the
+ratio B/A, p50 and failed photos, and then `one run a side: no verdict`. The 24 Dec rows differed by up to about
+3 % between runs of the same settings, and the 20 MP rows by more, so one run a side cannot show a small gain.
+
+The second form takes several legs a side and judges them. Per row it prints:
+
+- the median photos per second of each side, and the ratio of the medians (B/A);
+- `A spread%`: the largest relative difference between the A legs, which is the noise of this pass;
+- `verdict`: `faster` or `slower` only if the medians differ by more than twice that spread, else
+  `within spread`. `no verdict` means that a side has fewer than two good legs.
+
+A leg with failed photos is left out of the medians and counted under `failed A/B`. Video rows have no
+comparison command: compare the `value` of equal labels.
 
 `report.py markdown ROWS.jsonl ROW_NAME ...` prints the tables of the baseline document. A `ROW_NAME` such as
 `coco_0.3mp_library_full_32` adds the per-model figures of that row from its snapshots.
