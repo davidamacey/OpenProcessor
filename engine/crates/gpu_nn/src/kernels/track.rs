@@ -665,6 +665,7 @@ impl Track {
     /// # Errors
     ///
     /// As [`Self::peak_at`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn peak(
         &self,
         stream: &CudaStream,
@@ -683,6 +684,7 @@ impl Track {
     /// # Errors
     ///
     /// As [`Self::train_at`].
+    #[cfg(any(test, feature = "test-support"))]
     pub fn peak_at(
         &self,
         stream: &CudaStream,
@@ -711,15 +713,15 @@ impl Track {
         self.peak_maps_at(stream, dims, resp, out)
     }
 
-    /// The peaks of [`Self::peak_at`] with the real half of every response map behind its peak:
-    /// `out` is `[target][4 + n * n]`, the target's `[dx, dy, peak, 0]` and then its `n * n` real
-    /// samples in row-major order (the values of `resp`, bit for bit), so one read of `out` brings
-    /// back what the tracker uses of a frame.
+    /// The peak of every target's response map (`resp`, `[target][n * n]` complex) with the real
+    /// half of the map behind it: `out` is `[target][4 + n * n]`, the target's `[dx, dy, peak, 0]`
+    /// and then its `n * n` real samples in row-major order (the values of `resp`, bit for bit), so
+    /// one read of `out` brings back what the tracker uses of a frame. Buffers by address, as
+    /// [`Self::features_at`].
     ///
     /// # Errors
     ///
     /// As [`Self::train_at`].
-    #[cfg(any(test, feature = "test-support"))]
     pub fn peak_maps_at(
         &self,
         stream: &CudaStream,

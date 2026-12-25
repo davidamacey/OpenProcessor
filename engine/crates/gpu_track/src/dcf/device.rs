@@ -178,6 +178,15 @@ struct State {
 /// Words an upload carries per target: a box (4 floats), a slot (1) and two rates.
 const UPLOAD_WORDS: usize = 7;
 
+/// Floats of a target's peak: its displacement, its value and one unused.
+const PEAK_WORDS: usize = 4;
+
+/// Floats a localize brings back per target (`Track::peak_maps_at`): the peak, then the `n * n`
+/// real samples of the response map.
+const fn found_words(n: usize) -> usize {
+    PEAK_WORDS + n * n
+}
+
 /// The per-call buffers, allocated once for `max_targets` targets and reused by every call, so a
 /// call allocates and frees nothing on the card. Each call writes the front of a buffer and the
 /// kernels read exactly that front.
@@ -186,7 +195,10 @@ struct Pool {
     /// targets]`; the rates only when learning.
     upload: DevBuf<u32>,
     spectra: DevBuf<f32>,
-    /// What one read brings back, `[peak: 4 f32 x targets][response: 2 f32 x n x n x targets]`.
+    /// The complex responses, `[target][n * n]`: they stay on the card.
+    resp: DevBuf<f32>,
+    /// What one read brings back, `[target][4 + n * n]`: the peak, then the response's real half,
+    /// the only half the tracker uses.
     out: DevBuf<f32>,
 }
 
@@ -259,7 +271,8 @@ impl GpuBackend {
         let pool = Pool {
             upload: DevBuf::zeroed(&stream, UPLOAD_WORDS * targets)?,
             spectra: DevBuf::zeroed(&stream, 2 * targets * row)?,
-            out: DevBuf::zeroed(&stream, targets * (4 + 2 * n * n))?,
+            resp: DevBuf::zeroed(&stream, 2 * targets * n * n)?,
+            out: DevBuf::zeroed(&stream, targets * found_words(n))?,
         };
         let upload_guard = BlockGuard::new(CopyEvent {
             event: context
@@ -275,7 +288,7 @@ impl GpuBackend {
                 upload: pinned(context.alloc_pinned::<u32>(UPLOAD_WORDS * targets))?,
                 upload_guard,
                 download: pinned(
-                    context.alloc_pinned_with_flags::<f32>(targets * (4 + 2 * n * n), 0),
+                    context.alloc_pinned_with_flags::<f32>(targets * found_words(n), 0),
                 )?,
             }
         };
@@ -421,6 +434,7 @@ impl GpuBackend {
         result
     }
 
+    /// The peaks and response maps of the batch, [`found_words`] floats per target.
     fn localize_live(
         &mut self,
         frame: &FrameView,
@@ -445,13 +459,19 @@ impl GpuBackend {
             .span()
             .sub(4 * targets, targets)
             .ok_or_else(too_small)?;
-        let (peak, rest) = self
+        let (mut resp, _) = self
+            .pool
+            .resp
+            .span_mut()
+            .split_at(2 * targets * n * n)
+            .ok_or_else(too_small)?;
+        let words = targets * found_words(n);
+        let (found, _) = self
             .pool
             .out
             .span_mut()
-            .split_at(4 * targets)
+            .split_at(words)
             .ok_or_else(too_small)?;
-        let (mut resp, _) = rest.split_at(2 * targets * n * n).ok_or_else(too_small)?;
         let state = StateSpans {
             a: self.state.a.span(),
             b: self.state.b.span(),
@@ -477,9 +497,9 @@ impl GpuBackend {
             )
             .map_err(fault)?;
         track
-            .peak_at(&self.stream, (targets, n), resp.as_span(), peak)
+            .peak_maps_at(&self.stream, (targets, n), resp.as_span(), found)
             .map_err(fault)?;
-        self.read(targets * (4 + 2 * n * n))
+        self.read(words)
     }
 
     fn learn_batch(
@@ -609,15 +629,14 @@ impl VisualBackend for GpuBackend {
         }
         let regions: Vec<[f32; 4]> = live.iter().map(|&(i, _)| requests[i].region).collect();
         let slots: Vec<u32> = live.iter().map(|&(_, s)| slot_word(s)).collect();
-        let n = self.params.n;
-        let targets = live.len();
+        let words = found_words(self.params.n);
         let read = self.run(|backend| backend.localize_live(frame, &regions, &slots))?;
-        let (found, response) = read.split_at(4 * targets);
-        for (k, &(i, _)) in live.iter().enumerate() {
+        for (row, &(i, _)) in read.chunks_exact(words).zip(&live) {
+            let (peak, map) = row.split_at(PEAK_WORDS);
             out[i] = Some(Raw {
-                displacement: (found[4 * k], found[4 * k + 1]),
-                peak: found[4 * k + 2],
-                map: (0..n * n).map(|q| response[(k * n * n + q) * 2]).collect(),
+                displacement: (peak[0], peak[1]),
+                peak: peak[2],
+                map: map.to_vec(),
             });
         }
         Ok(out)
