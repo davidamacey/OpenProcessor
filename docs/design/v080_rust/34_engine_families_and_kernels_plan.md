@@ -931,20 +931,19 @@ itself at run time.
 
 ### State on 25 Dec after the owner's answers, and what comes next
 
-Read in git at `fde2e2763e`. This block is the current order. The tables under "The first order" below are kept
-for their file lists and are no longer the state.
+Read in git at `cb19311d9e`, corrected after the second review. This block is the current order. The tables
+under "The first order" below are kept for their file lists and are no longer the state.
 
 **Merged into `int/engine-speed`:** the whole first wave of plan 33 (runtime, crops, admit, ocr, video),
-`fam-trace`, `fam-roles` export half, `fam-loadgen`, `fam-kitplans`.
+`fam-trace`, `fam-roles` export half, `fam-loadgen`, `fam-kitplans`, `fam-ptx-lint` (at `fa1d14f84e`).
 
 **Written, uncommitted, not compiled** (each in its worktree under `.claude/worktrees/`):
 
 | Worktree | Holds | Stacked on top, same worktree |
 |---|---|---|
-| `fam-tiles` | `fam-tiles` | `fam-tiles-engine` (being written) |
-| `fam-classify` | `fam-classify` | `fam-obb`, then part 2 of J5, then part 2 of J7 |
+| `fam-tiles` | `fam-tiles` | `fam-tiles-engine` |
+| `fam-classify` | `fam-classify` | `fam-obb`, then the `fam-roles` Rust half |
 | `fam-task-fp16` | `fam-task-fp16` (Python part committed on its lane) | `fam-masks-ref` |
-| `fam-ptx-lint` | the lint (compiling) | |
 | `fam-waits` | `fam-waits` parts 1 and 2 | `fam-idle-batch` |
 
 **Rules of the compile pass.**
@@ -954,45 +953,70 @@ for their file lists and are no longer the state.
    and worktrees share the build folder. Before the first build of a pass in a worktree, touch every file that
    differs from the tree that was built last (`git diff --name-only <last built commit>` plus the untracked
    files). A merge or a checkout writes new file times and needs no touch.
-3. A stacked lane is compiled and committed in the order it was written, lower lane first, each as its own
-   commit or commits, then the worktree is merged once with `--no-ff`.
+3. A stacked lane is compiled and committed in the order it was written, lower lane first, then the worktree is
+   merged once with `--no-ff`.
 4. A kernel lane is not compiled in stage A. Nothing is merged on top of it before its build (group 6).
+5. **A route lands in one merge** (section J). Its lane is never merged part by part.
+
+**Every card of section J against the open worktrees** (files shared, so the order).
+
+| Card | Shares with | Order |
+|---|---|---|
+| J1 | `fam-tiles` (`NC/lower16.rs`, `GN/net/tune.rs`), `fam-task-fp16` (`device_tasks_fp16_gpu.rs`) | after both are merged |
+| J2 part A | none | now |
+| J2 part B | `fam-tiles` (`env_catalog.toml`, `operations/frame-engine.mdx`, the generated page), `fam-classify` (`executor/sessions.rs`, `trt/needed.rs`, `CHANGELOG.md`) | after both are merged, and after part A |
+| J3 | `fam-waits` only if `gpu_runtime/src/staging.rs` is touched | after E0a, after `fam-waits` |
+| J4 | `fam-waits` (`wait_mode_device.rs`) | after `fam-waits`, after E17 |
+| J5 part 1 | none | now |
+| J5 part 3 | `fam-tiles` (`env_catalog.toml`, the generated page), `fam-classify` (`CHANGELOG.md`) | offline code now. The settings line and the changelog line after those merges |
+| J5 part 2 | builds on `fam-classify` and `fam-obb` | after both are merged |
+| J7 | `fam-obb` as input. Shares almost every file with J5 | after J5 has landed |
+| J6 | `fam-segment` and the mask kernel. Shares almost every file with J5 and J7 | after J7 has landed and E1 is done |
 
 **Can be written now, without compiling.**
 
-| Card | Size, blind mark | Where | Touches |
+| Item | Size, blind mark | Worktree and base | Stacked on |
 |---|---|---|---|
-| J5 part 1, J6 part 1, J7 part 1 (contracts) | S each, safe | one new worktree from `int/engine-speed`, one after the other (same Python files and generated JSON) | `src/domain/frame_engine_{detectors,wire,outputs}.py`, `scripts/codegen/frame_engine_*.py`, `contracts/json/frame_engine_*.json`, two test files |
-| J5 part 3, then J6 part 3, then J7 part 3 (caller, storage, model) | M each, safe offline | the same worktree, after the part 1 of the same route | `src/services/`, `src/domain/processing_*.py`, `src/config/`, `export/model_sources.py`, `models/<name>/`, `scripts/lib/model_groups.sh`. J7 adds the migration and the frontend files |
-| J2 `fam-text-fp16` | M, safe | a new worktree from `int/engine-speed` | `FE/models/{rows_precision,accuracy}.rs`, `FE/models/trt/needed.rs`, `precision_bars.toml`, two device test files |
-| J3 `fam-pinned-free-gate` | S, safe | a new worktree. Merged only if its condition holds | `gpu_frame/src/cuda.rs`, `gpu_frame/src/nvjpeg/alloc.rs`, `gpu_ctx_gate/tests/call_sites.rs` |
-| J1 `fam-seg-fp16` | M, risky | a new worktree, cut after `fam-task-fp16` is merged | `GN/net/fp16.rs`, `GN/net/host/fp16.rs`, `NC/{lower16,run16,op_info}.rs`, `Y/arch/graph.rs`, three test files |
-| J5 part 2 | M, risky | the `fam-classify` worktree, after `fam-obb` hands back and part 1's JSON is merged | `FE/branches/`, `FE/wire/`, `FE/photo/`, `FE/stub*.rs`, `OC/` |
-| J7 part 2 | M, risky | the same worktree, after J5 part 2 (same engine files) | the same, with `FE/branches/obb.rs` |
-| `fam-roles` Rust half | M, risky | the same worktree line, after `fam-obb`. Before or after the route parts, not beside them | group 4 |
+| J5 part 1 (contract) | S, safe | new worktree `fam-routes`, branch `lane/fam-routes` from `int/engine-speed`. Committed there, not merged | nothing |
+| J5 part 3 (caller, storage, migration `0112`, screen), offline | L, safe | the same worktree | J5 part 1. Leaves out the settings line, the changelog line and the recipe |
+| J2 part A (the evidence file's key and fields, the three tools) | S to M, safe | new worktree `fam-text-fp16` from `int/engine-speed` | nothing. May merge alone: it changes no answer |
+| `fam-k-norm` | M, kernel lane | its own worktree, uncommitted until E1 | nothing (group 6) |
 
-J2 and J5 part 2 both edit files under `FE/models/` only in different files (`rows_precision`, `accuracy`,
-`trt/needed` against `yolo*`), with one overlap: `fam-classify` edits `FE/models/trt/needed.rs`. J2 is therefore
-compiled and merged after the `fam-classify` worktree, and rebases its one function onto it.
+**Next, each when its base is merged.**
 
-**Waits.** J6 parts 2 and 3 wait for `fam-segment`, which waits for the mask kernel build (E1). J4 waits for a
-video thread-time row. `fam-k-norm` is still the first kernel lane and starts now that wave 1 is merged.
+| Item | Size, blind mark | Worktree and base | Waits for |
+|---|---|---|---|
+| J5 part 2 (engine, client) | M, risky | `fam-routes`, rebased on `int/engine-speed` | `fam-classify` with `fam-obb` merged. Then the lane's last lines, then one merge |
+| J2 part B (the rule) | M, safe | `fam-text-fp16`, rebased | `fam-tiles` and `fam-classify` merged |
+| J1 | M, risky | new worktree | `fam-tiles` and `fam-task-fp16` merged |
+| J7, all parts | L | a fresh route lane | J5 landed |
+| J6, all parts | L, part 2 not blind | a fresh route lane | J7 landed, `fam-segment` merged, the mask kernel built |
+| J3 | S to M, safe | new worktree | E0a fails. `fam-waits` merged |
+| J4 | S, safe | new worktree | E17 asks. `fam-waits` merged |
 
-**Merge order from here.** `fam-ptx-lint`, `fam-tiles` (with `fam-tiles-engine`), `fam-task-fp16` (with
-`fam-masks-ref`), `fam-classify` (with `fam-obb`, then the route parts as they are finished), `fam-waits` (with
-`fam-idle-batch`), the route contract worktree, J2, J1, J3 if its condition holds. After each merge: the offline
-guard tests, and `make contracts-check`.
+**Merge order from here.** `fam-tiles` (with `fam-tiles-engine`), `fam-task-fp16` (with `fam-masks-ref`),
+`fam-classify` (with `fam-obb` and the `fam-roles` Rust half), `fam-waits` (with `fam-idle-batch`), J2 part A,
+then `lane/fam-routes` (J5 whole), J2 part B, J1, the J7 lane, and the J6 lane after E1. After each merge: the
+offline guard tests, `make contracts-check`, and one Alembic head.
 
-**The cache goes cold once.** The model cache key digests the text of every file under `export/trt/` (section I).
-So every change under that folder is one batch: the `fam-roles` export half (merged on this branch),
-`fam-roles-tasks` (the cuts of oriented, classify and segment), the shapes per model of plan 33 wave 4, and any
-change to a text model's export source. They land on this branch before the single engine-build session of wave
-4, which uses a cache folder of this branch's own. They enter a release branch together, in one merge, at a
-time the owner picks, never during a release round (the cache is frozen then). Three kinds of change do **not**
-touch the key and are free to merge at any time: J2 (the precision comes from the request line, not from an
-export file), the new recipes in `export/model_sources.py` (outside `export/trt/`), and new model folders. J2
-and the routes still add engine builds to an install: two FP16 text engines, and none for the three task models
-until `fam-roles-tasks` gives them a TensorRT form.
+**The cache goes cold once.** The prepared-graph and engine cache keys go through `build_key` in
+`export/onnx_cache.py`, which hashes the text of **every** `export/*.py` file (`_recipe_digest`), and through
+`tool_digest`, which covers `export/trt/` and the `uint8` prefix writer. Files under `export/weights/` and the
+versions of the libraries in the export image are in the key as well. So the cold batch is every change to any
+of these, landed together:
+
+- the `fam-roles` export half (merged on this branch already, so this branch's cache is cold now),
+- `fam-roles-tasks` (the cuts of oriented, classify and segment),
+- the shapes per model of plan 33 wave 4,
+- **the three recipes of J5, J6 and J7 in `export/model_sources.py`, as one commit**,
+- any change to a text model's export source, and any library change in the export image.
+
+They land on this branch before the single engine-build session of wave 4, which uses a cache folder of this
+branch's own. They enter a release branch in one merge, at a time the owner picks, never during a release round
+(the cache is frozen then). The routes' other commits do not need the recipes to be tested offline, and stage B
+converts the three task models by hand before that (E0e). Outside the batch: J2 (the precision is not in the
+prepared-graph key and no export file changes) and new model folders. Engines already in a model's `trt/` folder
+stay current through all of this. J2 adds two FP16 text engine builds to an install once its switch is set.
 
 ### The first order (written before the first wave was merged)
 
@@ -1102,7 +1126,7 @@ Plan 33 section 6 stage B keeps its three steps. These are added, in this order.
 | E7 | M6, each engine at batch 1, 2, 4, 8 | A table of our own times per row and the preferred sizes it implies. Then the card of `fam-sizing` is written |
 | E8 | M7, executors per model | Private rows written. The tracked table carries words only |
 | E9 | Step 3 of plan 33 (the image and the baseline rows) plus the rows of M8, the several-tasks row included, with thread times, power and an answers file per row | No golden moved. No row slower beyond the spread. `only_pose` and `only_detect` at 1 in flight faster by about the queue delay (`fam-idle-batch`, with and without) |
-| E10 | M2 and M9 | `block` against `spin`. Text FP16 on our executor by the method of file 10 |
+| E10 | M2 and M9 | `block` against `spin`. Text FP16 on our executor by the method of file 10: the rows first, and only if every bar of J2 holds does one commit add them and set the `rust` value of the `[auto]` table to `evidence` |
 | E11 | The mask bar: `scripts/bench/mask_grid_accuracy.py` on COCO val2017 | Grid AP keeps 0.99 of the PyTorch model's AP |
 | E12 | Wave 4 of plan 33, when its batch is built: the pose engine of `fam-roles`, on an idle card | Pose on TensorRT inside its bars. Detect engines of every install stay current (no key changed) |
 
@@ -1114,11 +1138,11 @@ Plan 33 section 6 stage B keeps its three steps. These are added, in this order.
 | E0b | Each model's prepared input, host reference against the card, bit for bit | Equal, or a stated tolerance per model with its reason |
 | E0c | Each model alone on an empty card: real memory against the charge the engine makes for it, the text recogniser first | The charge covers the measured memory, or the charge is corrected before any row is believed |
 | E0d | The baseline rows again with the new load client (`op-fe-loadgen/2`) | Every later row is judged against this rerun |
-| E0e | The three task models converted into a folder of this branch's own. The shipped detectors exported once and the cut's SHA-256 compared with `onnx_sha256` in the installed `engine.json` | Three model folders exist. Every detector's cut is byte-identical |
-| E13 | J1: the device test of the mask branch at FP16 and the real segment row | Device bytes equal the FP16 host emulation. The row inside the `fp16_checks` bars |
-| E14 | J2: the text accuracy rows by the method of file 10, both executors, both card models, with the guard rails | Every accuracy score keeps 0.99 on both sets with true text. 0.99 of FP32 lines found on every set. The overflow counter stays 0. Then `MEASUREMENTS` gains the set and `auto` serves FP16. The build time of the two FP16 text engines is read from the log and written into the upgrade notes draft |
-| E15 | J3, only if E0a asks: the decode workers' blocked time with and without the gated free | The card test green over several runs. The cost row is written down |
-| E16 | The routes, on a test stack under its own compose project name: J5, then J7, then J6 when the mask kernel is built. A COCO sample for classify and segment, a public aerial sample for oriented boxes | Each route's "proof with the stack running". The pages viewed in a browser. Detect rows no slower beyond the spread with the stage off |
+| E0e | The three task models converted by hand with `export/weights/yolo.py convert` (their recipes are not merged yet) into a folder of this branch's own. The shipped detectors exported once and the cut's SHA-256 compared with `onnx_sha256` in the installed `engine.json` | Three model folders exist. Every detector's cut is byte-identical |
+| E13 | J1: the direct two-group test, the device test of the mask branch at FP16 and the real segment row | Bit-exact against the host on integer data. Inside the derived bound on real data. One image alone equals the same image in a batch bit for bit. The row inside the `fp16_checks` bars |
+| E14 | J2, TensorRT: the rows first. The method of file 10 through the product's path on each card model (A6000, 3080 Ti), all four sets, with the agreement fields | Every bar of J2's table holds on every card. Then one commit adds the rows and sets the `tensorrt` value of the `[auto]` table to `evidence` for the network. A miss leaves the value `fp32`. The build time and disk size of the two FP16 text engines go into the upgrade notes draft |
+| E15 | J3, from E0a with **both** cases (the library's pinned block and a dropped `PinnedBuf`). Only if one fails: the gated frees, then blocked time of decode workers and runners with and without | Both cases green over several runs. The cost row is written down |
+| E16 | The routes, on a test stack under its own compose project name: J5, then J7, then J6. A COCO sample for classify and segment, a public aerial sample for oriented boxes. Before each: the database tier for the route's migration | Each route's "proof with the stack running". The pages viewed in a browser. One Alembic head. Stored processing choices read after the upgrade. Detect rows no slower beyond the spread with the stage off |
 | E17 | A video thread-time split under `block` | Decides J4 |
 
 ## F. Owner decisions
@@ -1141,11 +1165,11 @@ Plan 33 section 6 stage B keeps its three steps. These are added, in this order.
 
 | # | Answer | What follows |
 |---|---|---|
-| 1 | Yes: classify is wanted, first | Card J5 |
+| 1 | Yes: classify is wanted, first | Card J5. With a public model the classifier suggests, and it names an object only with one of the project's classes |
 | 2 | Yes to the whole family. Order kept: classify, segment, oriented boxes | Cards J6 and J7 |
 | 4 | Taken with the family: a measured tolerance is the bar, not bit equality | The mask form and its 0.99 bar stand (E11) |
-| 5 | Yes: FP16 for the text networks where the accuracy row passes | Card J2, TensorRT |
-| 6 | Yes, the same rule | Card J2, our executor, after M9 |
+| 5 | Yes: FP16 for the text networks where accuracy is measured to hold | Card J2. Nothing switches at merge. The TensorRT value is set in E14, after its rows |
+| 6 | Yes, the same rule | Card J2. The value for our executor is set after M9, with its rows |
 
 **Still open:** 3 (when any of this enters a release: the 0.8.0 scope stays frozen), 7 (the verdict per family,
 after rows), 8 (the tile table on installs), 9 (publishing), 10 (the wait default), 11 (the memory charge).
@@ -1318,410 +1342,493 @@ the three checkpoints downloaded once from the publisher.
 
 ## J. After the owner's answers of 25 Dec: the cards that follow
 
-**The answers.** (1) Yes to the whole YOLO26 family in the image engine: detect, pose, segment, oriented boxes,
-classify. (2) Yes to FP16 wherever a model stays inside its accuracy tolerance, the text models included. The bar
-is a measured tolerance against the FP32 form, not bit equality. What did not change: the 0.8.0 scope is frozen,
-so all of this is built on this side branch and its entry into a release is a later call of his. No paired
-figure of TensorRT against our kernels enters a tracked file.
+> Second version, after the independent review [`34_plan_review_2.md`](34_plan_review_2.md) (problems D1 to D20,
+> answered one by one in section K).
 
-**How to read this section.** It supersedes the table of group 5 and the row `fam-route-*` of section D where
-they differ. Names were read in the code at `fde2e2763e`. Nothing here was compiled or run. Short paths as in the
+**The answers.** (1) Yes to the whole YOLO26 family in the image engine: detect, pose, segment, oriented boxes,
+classify. (2) Yes to FP16 wherever a model is **measured** to stay inside its accuracy tolerance, the text models
+included. The bar is a measured tolerance against the FP32 form, not bit equality. What did not change: the 0.8.0
+scope is frozen, so all of this is built on this side branch and its entry into a release is a later call of
+his. No paired figure of TensorRT against our kernels enters a tracked file.
+
+**How to read this section.** It supersedes the table of group 5 and the row `fam-route-*` of the first order in
+section D. Names were read in the code at `cb19311d9e`. Nothing here was compiled or run. Short paths as in the
 header, plus `OC/` = `engine/crates/op_engine_client/`.
 
-**Rules every card here follows.** Contracts: `make contracts` output is committed with the change
-(`contracts/json/frame_engine_v1.json`, `frame_engine_plan_cases.json`, `frame_engine_plan_build_cases.json`),
-hooks `api-contracts-drift` and `frame-engine-plan-build-cases-drift` hold it. Migrations: one Alembic head
-(`tests/db/_schema_head.py`, `tests/db/test_migrations.py`), expand only, released revisions untouched. SQL only in
-`src/db/repos/`. Handlers stay thin: a route adds no router code unless its card says so. Class identity is the
-name: the engine answers the head's class number, and the Python caller joins the name from that model's own
-list (`resolve_class_name(model, class_id)`) before anything is stored. A machine result never overwrites a
-person's decision (`src/domain/fold_locks.py`).
+**Rules every card here follows.**
+
+- Contracts: `make contracts` output is committed with the change (`contracts/json/frame_engine_v1.json`,
+  `frame_engine_plan_cases.json`, `frame_engine_plan_build_cases.json`, and the API contract when the list of
+  stages or `ItemDoc` changes). Hooks `api-contracts-drift` and `frame-engine-plan-build-cases-drift` hold it.
+- Migrations: one Alembic head at every merge (`tests/db/_schema_head.py`, `tests/db/test_migrations.py`), expand
+  only, released revisions untouched. The head today is `0111_person_successor`. A number is taken at merge.
+- SQL only in `src/db/repos/`. Handlers stay thin.
+- Class identity is the name. The engine answers the head's class number. The Python caller joins the name from
+  that model's own list before anything is stored.
+- A machine result never overwrites a person's decision (`src/domain/fold_locks.py`).
+- **One route is one landing.** The contract lists (`BUILT`, `Branch::ALL`, `BUILT_BRANCHES`, `BRANCHES` of
+  `src/domain/processing_plan.py`) are held equal by host tests on both sides
+  (`every_branch_the_contract_builds_is_built_here`, `the_branches_and_their_outputs_are_the_contracts`,
+  `tests/test_frame_engine_wire.py`). So a route's contract, engine, client, caller and migration are commits of
+  one lane and reach `int/engine-speed` in one merge. No part merges alone.
+- **A new stage needs its data migration.** A stored processing choice must hold every stage key, or it is
+  refused as `stored_malformed` (`stored_on` in `src/domain/stage_choice.py`). Revision
+  `0078_pose_and_prompt_stages` is the pattern (`src/db/migrations/schema_0078/changes.py`): it adds the key,
+  off, to every stored `processing` document that is an object, and moves the row's revision number.
 
 ### J1. Half precision for the mask branch without a new kernel (`fam-seg-fp16`)
 
 - **Goal.** A segment model runs at FP16 on our kernels. Today the lowering answers `Fp16Error::Interleaved`
   (section I).
-- **The choice.** Way 1 of section I, and it needs **no new kernel and no weight rearrangement**. Way 2 (a cast
-  back to FP16 after an island step) is not taken: the step would stay FP32 at the prototype's size.
-- **Why it works, read in the code.** The transposed convolution writes output pixel `(2y + a, 2x + b)` from input
-  pixel `(y, x)` alone (`K/yolo/convt.rs`). Its weights are `[a * 2 + b][oc][wc]` (`ConvT2` in `GN/net/segpose.rs`).
-  In a dense output map of `C` channels, output row `2y + a` is one run of `W` cells of `2C` values, ordered
-  `[x][b][o]`. So for a fixed `a` the step is a 1 x 1 convolution to `2C` channels whose output cell stride is
-  `2C`. The tensor-core convolution takes exactly that: its launch geometry carries the pixel and image strides
-  of both views and a group count with group strides (`Geometry` and `ConvArgs` in `GN/kernels/convmma.rs`,
-  `Layout {pix, img}` in `GN/shape.rs`). One launch does the whole step:
-  - `batch` = images times `H`, `h` = 1, `w` = `W`, `k` = 1, `c_out` = `2C`. An input row is treated as an image.
-    This is legal because a dense buffer's image stride is its rows times its pixel stride.
-  - source layout: `pix` = the source buffer's channels, `img` = `W` times that.
-  - destination layout: `pix` = `2C`, `img` = `4 * W * C` (two output rows).
-  - `groups` = 2, one per `a`. `src_z` = 0 (both groups read the same input), `dst_z` = `2 * W * C` (the next
-    output row), `w_z` = `2C * wc`, `w_stride` = `wc`.
-  - weight row `a * 2C + b * C + o` equals `(a * 2 + b) * C + o`, which is the order the checkpoint weights are
-    already laid in. They are only cast to FP16.
-  - The kernel reads one bias per output channel, so the launch needs the `C` bias values twice.
-- **Kind.** Engine work. **Base.** After `fam-task-fp16` is merged (its device test file gains the segment case),
-  in its own worktree. Before `fam-segment` is timed. **Size.** M. **Blind.** Risky: geometry written without a
-  compiler, and the check `the input group stride` with value 0 was read as passing (`aligned` accepts a multiple
-  of 8) but not run.
+- **The choice.** Way 1 of section I, with **no new kernel, no weight rearrangement and no change to the bias**.
+  Way 2 (a cast back to FP16 after an island step) is not taken: the step would stay FP32 at the prototype's size.
+- **Why it works.** The transposed convolution writes output pixel `(2y + a, 2x + b)` from input pixel `(y, x)`
+  alone (`K/yolo/convt.rs`). Its weights are `[a * 2 + b][oc][wc]` (`ConvT2` in `GN/net/segpose.rs`). The
+  tensor-core convolution's launch carries the pixel and image strides of both views and a group count with
+  group strides (`Geometry`, `ConvArgs` in `GN/kernels/convmma.rs`, `Layout {pix, img}` in `GN/shape.rs`). **Two
+  launches, one per `a`, each with two groups over `b`:**
+  - `batch` = images times `H`, `h` = 1, `w` = `W`, `k` = 1, `c_out` = `C`. An input row is treated as an image,
+    which is legal because a dense buffer's image stride is its rows times its pixel stride.
+  - source layout: `pix` = the source buffer's channels, `img` = `W` times that. `src_z` = 0.
+  - destination layout: `pix` = `2C`, `img` = `4 * W * C`. `dst_z` = `C`. Launch `a` starts at output offset
+    `a * 2 * W * C`.
+  - weights: `w_stride` = `wc`, `w_z` = `C * wc`. Launch `a` starts at weight offset `a * 2C * wc`. That is the
+    order the checkpoint weights are laid in already.
+  - The kernel reads the bias by channel alone, so both groups and both launches share the `C` values. The
+    review checked the index rule on a hand case and found it equal to the FP32 kernel's.
+  The first version of this card used one launch with `2C` output channels and a bias declared twice. Four places
+  want exactly `C` bias values (`check_weight` in `GN/net/program.rs`, the FP32 launcher's length check in
+  `GN/kernels/yolo/task.rs`, `relayout` in `Y/weights/layout.rs`, `expected_tensors`), and loosening them would
+  weaken a check that protects every model.
+- **Kind.** Engine work. **Base.** After `fam-tiles` **and** `fam-task-fp16` are merged (it shares
+  `NC/lower16.rs` and `GN/net/tune.rs` with the first and the device test file with the second). Before
+  `fam-segment` is timed. **Size.** M. **Blind.** Risky.
 - **Files.** `GN/net/fp16.rs` (`is_fp16`, `operands`, `assign_weights`, the dense check), `GN/net/host/fp16.rs`
-  and `GN/net/host.rs:359`, `NC/lower16.rs` (a new op beside `ConvMmaOp`), `NC/run16.rs`, `NC/op_info.rs`,
-  `GN/net/tune.rs` only if a `ConvKey` cannot be built from outside, `Y/arch/graph.rs` (`convt2`, the bias),
-  `GN/net/host/segpose.rs` and `NC/segpose.rs` only for the bias length, the tests `numerics_segpose.rs` and `tests/gpu/segpose.rs` of `gpu_nn`, and
-  `engine/crates/yolors/tests/device_tasks_fp16_gpu.rs`.
+  (`is_fp16_step`, the second step list), `GN/net/host.rs` (the FP16 arm at lines 320 to 331), `NC/lower16.rs`,
+  `NC/lower.rs` (the `Op` enum), `NC/run.rs` (the dispatch), `NC/run16.rs`, `NC/op_info.rs` (both tables:
+  `needs_convmma` and the entry list), `GN/net/tune.rs` (`TileChoice::conv` takes a whole `Conv`: the lane builds
+  one for the step or adds a method), tests `numerics_segpose.rs`, `tests/gpu/segpose.rs` and
+  `tests/gpu/convmma.rs` of `gpu_nn`, and `engine/crates/yolors/tests/device_tasks_fp16_gpu.rs`. Not touched:
+  `Y/arch/graph.rs`, the loader, the FP32 path.
 - **Change.**
-  1. `Step::ConvT2` joins `is_fp16`. Its weight joins the FP16 weights in `assign_weights`. Its bias stays FP32.
-  2. The check that an FP16 product reads and writes whole rows of 8 applies: `wc` and `2C` multiples of 8. The
-     destination must be a whole buffer of exactly `C` channels and the source dense. Anything else is a typed
-     `Fp16Error` that names the step, never a wrong launch. `proto.rs` gives both today (`lw.new_map`).
-  3. The bias: `Y/arch/graph.rs` `convt2` declares the bias with `2 * c_out` values, the `C` values twice. The
-     FP32 kernel reads the first `C`. Whether the FP32 launcher and the host reference accept a longer bias, or
-     check an exact length, was not determined: the lane reads `NC/segpose.rs` `run_convt2` and
-     `GN/reference/segpose.rs`. If they check an exact length, the check becomes "at least".
-  4. `NC/lower16.rs`: `Step::ConvT2` lowers to a new op that holds the geometry above and a tile from the tile
-     choice (a key of `k` 1, `c_in`, `c_out` `2C`). `NC/run16.rs` launches it through the same `ConvMma` launcher
-     the convolutions use. No activation, no residual, no slope.
-  5. `GN/net/host/fp16.rs`: the FP16 emulation of the step. It uses the same dot product as `convolve` there (16
-     products at a time into an FP32 sum, in channel order, then the bias, then one rounding to FP16), so the
-     host values are what the kernel stores.
-- **Bit rule.** Exact: the device bytes equal the FP16 host emulation, and an image alone equals the same image
-  in a batch. Against the FP32 form the bar is the tolerance of the `native` profile key `fp16_checks`
-  (section I).
-- **Tests.** Host, red first: a program with the mask branch lowers at FP16 (today it fails with `Interleaved`).
-  A destination that is a channel range of a wider buffer is refused with the step named. The emulation of the
-  step equals a plain 1 x 1 convolution per tap written out in the test. Device: the widened segment
-  architecture of `device_tasks_fp16_gpu.rs` (left out today) answers the host FP16 bytes at batch 1 and 4.
-- **Proof in stage B.** The device test. The real `yolo26s-seg` row of `native-parity-real` at FP16 inside the
-  bars. The arena bytes of a segment session.
-- **Answers.** New at FP16. FP32 unchanged.
-- **Not determined.** Whether the group path of the kernel has been launched with two groups since the grouped
-  attention was retired (`K/convmma/conv_mma.rs` says a convolution is the only caller). If the device test
-  fails there, the fallback is two launches of one group each, with the same bytes.
+  1. `Step::ConvT2` joins both step lists. Its weight joins the FP16 weights in `assign_weights`. Its bias
+     stays FP32.
+  2. `wc` and `C` must be multiples of 8. The destination must be a whole buffer of exactly `C` channels and the
+     source dense. Anything else is a typed `Fp16Error` that names the step. `proto.rs` gives both today.
+  3. `NC/lower16.rs` lowers the step to a new op with the geometry above and a tile from the tile choice.
+     `NC/run16.rs` launches it twice through the `ConvMma` launcher. No activation, no residual, no slope.
+  4. **A silent trap, closed here.** The FP16 arm of the host runner ends in `_ => {}`. A step in the FP16 list
+     with no arm is skipped without an error. The lane replaces that arm with an error that names the step, and
+     adds the arm for this step.
+  5. The host emulation is not a new dot product. `conv_into` in `GN/reference/convmma.rs` already takes groups
+     and strides. It is called with the same two geometries as the device.
+- **Bit rule.** Bit-exact against the host on integer data. On real data inside the derived bound of
+  `gpu_nn/tests/common/fp16_bound.rs`, because the order of the additions inside the card's matrix unit is not
+  documented (the reference says so). One image alone equals the same image in a batch, bit for bit. Against
+  the FP32 form: the `fp16_checks` bars of the `native` profile (section I).
+- **Tests.** Host, red first: a program with the mask branch lowers at FP16 (today `Interleaved`). A destination
+  that is a channel range of a wider buffer is refused with the step named. A step in the FP16 list without a
+  host arm is an error, not a skip. Device: **a direct test in `tests/gpu/convmma.rs` with `groups` = 2 and
+  `src_z` = 0 on integer data**, because no test has ever launched this kernel with two groups and a
+  whole-model test can fail for many reasons. Then the widened segment architecture of
+  `device_tasks_fp16_gpu.rs` at batch 1 and 4.
+- **Proof in stage B.** E13. **Answers.** New at FP16. FP32 unchanged.
+- **Not determined.** Whether the kernel's group path works on the card for this shape. If the direct test
+  fails, the fallback is four launches of one group each, with the same bytes.
 
-### J2. FP16 for the two text networks under `auto`, gated by accuracy rows (`fam-text-fp16`)
+### J2. FP16 for the two text networks, switched on by measured rows (`fam-text-fp16`)
 
-- **Goal.** The text detector and the text recogniser run at FP16 by default wherever a committed accuracy row
-  says they keep their accuracy, on TensorRT and on our executor.
+- **Goal.** The text detector and the text recogniser run at FP16 under `auto` on an executor and a card class
+  **after** a measured accuracy row set for exactly that case is committed. **Merging this card changes no
+  answer.**
 - **What the repository has.** `RowsNet::auto_fp32_reason` (`FE/models/rows_precision.rs`) keeps both networks
-  FP32 under `auto`, on both executors. The reason is two **agreement** bars in
-  `engine/kernels/precision_bars.toml`: the binarised map's overlap with the FP32 map (0.95, measured 0.889 at
-  worst) and the share of identical readings (0.99, measured 0.9688 as an engine). The `[auto]` table of that file
-  says `ocr_det = "fp32"` and `ocr_rec = "fp32"`, and the test `auto_follows_the_auto_table_of_the_precision_bars`
-  holds the code to it. `precisions` in `FE/models/trt/needed.rs` then asks for no FP16 engine of these two.
-  Accuracy evidence lives elsewhere: `contracts/json/precision_accuracy.json` (bar 0.99 of the FP32 score on a
-  pinned public set, rows for both text networks, both executors, FP16, card class `sm86`), read by
-  `FE/models/accuracy.rs` (`Evidence::builtin`, `Entry::warns`, `card_class_of`).
-- **What changes in principle.** The owner's answer makes the **accuracy** row the deciding bar for these two
-  networks. The agreement bars stay in the file as measures that are reported, and they no longer decide `auto`
-  for them. This is a decision of 25 Dec and is written as such in the comment of the `[auto]` table, as the PE
-  crop encoder's is.
-- **The bars**, from file 10 (through the product's path, TensorRT executor, one RTX A6000).
+  FP32 under `auto` on both executors, because of two agreement bars in `engine/kernels/precision_bars.toml`
+  (map overlap 0.95, identical readings 0.99) that the FP16 forms miss. The `[auto]` table says `ocr_det =
+  "fp32"` and `ocr_rec = "fp32"`, held to the code by `auto_follows_the_auto_table_of_the_precision_bars`.
+  Accuracy evidence is `contracts/json/precision_accuracy.json` (bar 0.99 of the FP32 score), read by
+  `FE/models/accuracy.rs`. **It already holds eight passing rows** for the two networks on both executors, FP16,
+  class `sm86`, measured with a test harness on one card. So a rule that only read that file would switch both
+  networks the moment it merged. This card does not do that.
+- **The switch and the condition are two things.**
+  - *The switch* is the `[auto]` table, per executor: `ocr_det = { tensorrt = "fp32", rust = "fp32" }`, the same
+    for `ocr_rec`. The lane merges with all four values `fp32`. A value becomes `evidence` only in the stage B
+    commit that adds the rows for it: E14 for `tensorrt`, M9 (E10) for `rust`.
+  - *The condition*, checked at load when the value is `evidence`: the evidence holds, for this network, **these
+    weights** (the row's SHA-256), this executor, FP16 and this card class, at least one full row set, and
+    **every** row for that case passes. A full row set is every metric of the network on both sets with true
+    text, plus the agreement rows below. No row set: FP32, and the reason says "no accuracy row for this card
+    class". Another recogniser's weights never borrow the shipped one's row.
+- **Which rows are the evidence.** Executor `tensorrt`, card class `sm86`, data sets COCO-Text 400 and TextOCR
+  400 (true text), COCO 200 and the large set (agreement), measured by the method of review file 10 through the
+  product's path, **rerun in stage B on each card model we serve** (RTX A6000 and RTX 3080 Ti, both `sm86`).
+  Each row names its card model and its data set. The rows of file 10 itself are one such run on the A6000. They
+  are entered only together with the rerun. For `rust`: the same sets and method with
+  `OP_FRAME_ENGINE_EXECUTOR_FAMILIES=ocr=rust` (M9). The eight harness rows stay in the file as what they are,
+  and their source field says so. They are not a full row set under the new key, so they switch nothing.
+- **The bars, as numbers.**
 
-  | Set | Accuracy kept against FP32 (deciding, bar 0.99) | FP32 lines also found at FP16 | Matched lines with identical text |
+  | What | Bar | Measured in file 10 (TensorRT, A6000) | Role |
   |---|---|---|---|
-  | COCO-Text 400 (true text) | 99.85 % to 100.00 % over four scores | 99.71 % | 97.37 % |
-  | TextOCR 400 (true text) | 99.85 % to 99.99 % over four scores | 99.89 % | 96.90 % |
-  | COCO 200 | no true text | 99.42 % | 95.59 % |
-  | Large photos, 373 with text | no true text | 99.09 % | 93.68 % (96.96 % where both arms score 0.5 or more) |
+  | Accuracy kept against FP32, each of four scores, COCO-Text 400 | at least 0.99 | 99.85 % to 100.00 % | decides |
+  | The same, TextOCR 400 | at least 0.99 | 99.85 % to 99.99 % | decides |
+  | FP32 lines also found at FP16, pooled over the four sets | at least 0.99 | about 99.7 % | stops the switch |
+  | The same, on each set alone | at least 0.985 | lowest 99.09 % (large photos) | stops the switch |
+  | Matched lines with identical text, large photos, lines both arms score 0.5 or more | at least 0.95 | 96.96 % | stops the switch |
+  | Matched lines with identical text, large photos, all lines | at least 0.90 | 93.68 % | stops the switch |
+  | False lines on photos where FP32 finds none | at most 1 per 100 photos | 1 in 175 | stops the switch |
+  | FP16 overflow counter over the run | 0 | 0 | stops the switch |
 
-  Deciding: every accuracy score on every set with true text keeps at least 0.99. Guard rails, new and checked by
-  the same tool: at least 0.99 of FP32 lines found on every set, and no more than one false line per 100 photos
-  on the photos where FP32 finds none (measured: 1 in 175). The identical-text share is reported, not gated: it
-  falls on weak lines, and file 10 found the disagreements even.
-- **Kind.** Engine work and evidence. **Size.** M. **Blind.** Safe for the code. The rows need the card.
-  **Base.** Now for the code, in its own worktree (no file of another open lane).
-- **Files.** `FE/models/rows_precision.rs`, `FE/models/accuracy.rs`, `FE/models/trt/needed.rs`,
-  `engine/kernels/precision_bars.toml`, `engine/crates/gpu_parity/src/bars.rs` only if the table's type changes,
-  `engine/crates/frame_engine/tests/trt_rows_fp16_device.rs` (the two tests
-  `the_ocr_recogniser_is_served_from_its_fp32_engine_under_auto` and `the_ocr_detector_...` change),
-  `engine/crates/frame_engine/tests/rust_rows_fp16_device.rs`, `scripts/codegen/precision_accuracy_contract.py`
-  (`MEASUREMENTS`), `scripts/bench/ocr_precision_accuracy.py` (the guard rails), the docs line of
-  `OP_FRAME_ENGINE_OCR_PRECISION` in `src/config/env_catalog.toml`, `CHANGELOG.md`.
-- **Change.**
-  1. `auto_fp32_reason` takes the executor and the card class. For the two text networks it answers `None` only
-     when `Evidence::builtin()` holds, for that network, that executor, FP16 and that card class, a row for every
-     metric of the network and none of them warns. Otherwise the reason names what is missing: "no accuracy row
-     for this card class", or the metric and its ratio. So a card class nobody measured keeps FP32. Fail closed.
-  2. The `[auto]` table says `ocr_det = "evidence"` and `ocr_rec = "evidence"`, a third word beside `fp16` and
-     `fp32`, and the table test follows.
-  3. `precisions` in `needed.rs` asks for the FP16 engine of a text network under `auto` when step 1 allows it on
-     the card the request is written for. Whether it then also asks for the FP32 engine was not settled by
-     reading: the function's comment says `auto` asks for both "so the engine of either resolution is built",
-     and the owner's rule is one precision per model. The lane reads the callers and keeps one engine if the
-     rule allows.
-  4. No file under `export/trt/` changes. The FP16 engines of file 10 were built with the tooling as it is, from
-     a request line that names `fp16`.
-  5. New rows. Stage B measures the 3080 Ti as well and repeats the A6000 rows through the product's path, and
-     `MEASUREMENTS` gains that set. Both cards are compute capability 8.6. If `card_class_of` maps them to the
-     one class `sm86`, one row set serves both, and the lane says which card each row came from.
-- **The test that fails if a text engine is FP16 without a passing row.** Host, red first, in
-  `rows_precision.rs`: for every executor and every card class, `auto` serves a text network FP16 only if the
-  evidence has a full, passing row set for it. The red case is an evidence file with the recogniser's rows
-  removed, and one with a ratio of 0.989. A second host test: every network that the `[auto]` table marks
-  `evidence` has at least one passing row set in the committed file, so the table cannot promise what no row
-  backs.
-- **Our own executor** (`13:N4`, M9). The same rule and the same test, executor `rust`. Rows for it exist in the
-  committed file for `sm86` (measured with a test harness). M9 repeats them through the product's path with
-  `OP_FRAME_ENGINE_EXECUTOR_FAMILIES=ocr=rust` before `auto` may use them. The FP16 overflow guard counter
-  (`op_frame_engine_model_fp16_non_finite_total`) must stay 0 over the run, as in file 10.
-- **Installs that hold FP32 text engines.** Under `auto` the engine then asks for an FP16 engine that the install
-  does not have. The upgrade's engines step builds it, as it builds any missing engine. The repository's notes
-  give "about an hour for the full set on first upgrade" (`docs/releases/v0.8.0.md`). The time of the two text
-  engines alone is not in the notes: stage B reads it from the build log. Until the engine exists the model
-  reports `engine_missing`. Whether the FP32 engine folder is then removed or left was not determined
-  (`export/trt/engine_folders.py` has `remove`, its callers were not read). The upgrade notes get a line when
-  this enters a release, which is the owner's call. An operator who wants FP32 sets
+  **What the owner should know in one sentence:** on the two public sets with true text, FP16 keeps more than
+  99.8 % of the accuracy, and on large photos there is no true text to measure against, so accuracy there is
+  **not known**: only agreement is, and about 1 matched line in 16 reads differently (1 in 33 among sure lines),
+  with the differences found even when read by eye. That is what "most accuracy is maintained" covers here. The
+  floors for large photos sit a little under the measured values, so they catch a regression. They do not claim
+  accuracy. A labelled set of large photos full of text would turn them into an accuracy bar.
+- **Kind.** Engine work and evidence. **Size.** M, in two parts. **Blind.** Safe.
+- **Part A, the evidence file (can be written now, own worktree, no file of an open lane).**
+  - `Evidence::parse` refuses two rows with the same weights, executor, precision, card class and metric
+    (`FE/models/accuracy.rs`, "is listed twice"). A second card of the same class or a second data set collides.
+    The key gains the data set name and the card model. The schema number rises in `accuracy.rs` and in
+    `scripts/codegen/precision_accuracy_contract.py`. The gauges `op_frame_engine_model_accuracy_*` gain the two
+    labels, and `src/services/models/precision_accuracy.py` reads them.
+  - A row gains the agreement fields (lines found, identical text for sure lines and all lines, false lines per
+    100 photos, overflow count), and the contract script checks them against the floors above. So the guard
+    rails are enforced by a hook, not only by a tool.
+  - The runner, the compare script and the TextOCR reader of file 10 move from the ignored reports folder into
+    `scripts/bench/`, beside `ocr_precision_accuracy.py` and `_ocr_precision_metrics.py`, with a README line.
+    Without them E14 cannot be repeated.
+  - Files: `FE/models/accuracy.rs`, `FE/models/accuracy/tests.rs`, `scripts/codegen/precision_accuracy_contract.py`,
+    `contracts/json/precision_accuracy.json`, `src/services/models/precision_accuracy.py` and its tests,
+    `scripts/bench/` (the three tools), the page `guides/model-accuracy.mdx`.
+  - Tests, red first: two rows that differ only in data set parse. Two that are equal in the whole key are
+    refused. A row whose agreement field is under its floor fails the contract check.
+- **Part B, the rule (after `fam-tiles` and `fam-classify` are merged: it shares `executor/sessions.rs`,
+  `trt/needed.rs`, `CHANGELOG.md` with the second and `env_catalog.toml`, `operations/frame-engine.mdx` with the
+  first).**
+  - `auto_fp32_reason` takes the executor, the card class, the weights' SHA-256 **and the evidence as an
+    argument**. Only then can a test hand it a broken evidence file. Its callers: `FE/models/executor/sessions.rs`
+    (about line 288), `FE/models/trt/embed.rs` (about line 60), `FE/models/trt/needed.rs`.
+  - The `[auto]` table's type in `engine/crates/gpu_parity/src/bars.rs` changes to the per-executor form.
+  - `judge_fp16_gate` in `scripts/native_parity/real_compare.py` fails for any value that is not `fp32` when the
+    agreement bar is missed. It learns the value `evidence`: the miss is reported, and the judge fails only when
+    the evidence rows are missing or fail.
+  - `precisions` in `needed.rs` asks for **both** engines of a text network under `auto`, as for every other
+    network. It does not know the card. The owner's rule of one precision is about the loaded model, not the
+    files on disk.
+  - Files besides those: `FE/models/rows_precision.rs` and its tests, `FE/models/trt/needed/tests.rs`,
+    `FE/models/executor/sessions/tests/rows_precision.rs`, `engine/kernels/precision_bars.toml`, the device tests
+    `trt_rows_fp16_device.rs` and `rust_rows_fp16_device.rs`, `src/config/env_catalog.toml` (the docs line of
+    `OP_FRAME_ENGINE_OCR_PRECISION`), the pages `operations/frame-engine.mdx` and
+    `developer-guide/image-engine.mdx`, `CHANGELOG.md`.
+  - Tests, host, red first: with the table value `evidence` and an evidence argument that lacks the
+    recogniser's rows, `auto` answers FP32 with the reason. The same with one ratio of 0.989. The same with full
+    rows for other weights. With full passing rows it answers FP16. With the table value `fp32` it answers FP32
+    whatever the evidence says. Every network the committed table marks `evidence` has a full passing row set
+    in the committed file. And one for installs: FP16 allowed and only an FP32 engine present, FP32 serves.
+- **Installs that hold FP32 text engines.** Read in `find_rows_engine` (`FE/models/executor/sessions.rs`, lines
+  278 to 307): under `auto`, when FP16 is wanted and no FP16 engine is current, the FP32 engine serves and a
+  warning is logged. With neither engine our own executor serves. Only a setting that pins TensorRT refuses. So
+  an install never loses its text reader under `auto`. This depends on the FP32 engine staying on disk, which
+  asking for both engines secures (`prune` in `export/trt/build_engines.py` removes engines nobody asks for).
+  The upgrade's engines step then builds the two FP16 engines. The notes give "about an hour for the full set on
+  first upgrade" (`docs/releases/v0.8.0.md`). The time and the disk size of the two text engines alone are read
+  from the build log in E14 and go into the upgrade notes draft. An operator who wants FP32 sets
   `OP_FRAME_ENGINE_OCR_PRECISION=fp32`.
-- **Sequencing with the model cache.** This card changes no export file, so it does not make the cache cold. It
-  does add two engine builds per install. See "The cache goes cold once" in section D.
-- **Proof in stage B.** The rows above measured again by the method of file 10, both executors. Speed is a
-  separate question (plan 33 decision, M1): this card makes FP16 allowed, and the full-plan row says what it
-  gives.
-- **Answers.** They change for text, inside the bars above. Stored text of photos ingested before is not
-  recomputed.
+- **Cache.** No export file changes and the precision is not in the prepared-graph key. This card is outside
+  the cold batch of section D.
+- **Answers.** None change at merge. After E14, and after M9, text answers change inside the bars above for
+  that executor. Stored text of photos ingested before is not recomputed.
 
-### J3. The free of pinned host memory behind the capture gate (`fam-pinned-free-gate`). Conditional
+### J3. Frees of pinned host memory behind the capture gate (`fam-pinned-free-gate`). Conditional, nothing coded yet
 
-- **Runs only if** the card test `a_pinned_block_freed_while_another_thread_captures_does_not_break_it`
-  (`engine/crates/gpu_nn/tests/gpu/trunk_captures.rs`) fails in stage B, or its answer digests differ. If it
-  passes several runs, this card is dropped and the reason is written into file 11's section.
-- **Kind.** Engine work. **Size.** S. **Blind.** Safe. **Base.** Now, in its own worktree.
-- **Files.** `engine/crates/gpu_frame/src/cuda.rs`, `engine/crates/gpu_frame/src/nvjpeg/alloc.rs`,
-  `engine/crates/gpu_ctx_gate/tests/call_sites.rs`.
-- **Change.**
-  1. One function on the context type in `gpu_frame/src/cuda.rs` frees pinned host memory inside
-     `gpu_ctx_gate::context_wide`, the gate `Ctx::synchronize` already takes there (line 148).
-  2. Both call sites use it: `Drop for PinnedBuf` (`cuda.rs:688`) and nvJPEG's `pinned_free`
-     (`nvjpeg/alloc.rs:189`). After this only `cuda.rs` names the raw call.
-  3. `RAW_CALLS` in `call_sites.rs` gains `result::free_host(`. `cuda.rs` is on `GATED_FILES` already. Its reason
-     text gains the free.
-- **Tests.** The source test is the red-first test: with the new entry in `RAW_CALLS` and `alloc.rs` unchanged it
-  fails and names the file. The card test above is the proof.
-- **Cost.** A free waits while another thread captures. Since wave 1 a capture also happens while serving (the
-  first pass of a new text shape). `pinned_free` already waits for the same gate one line earlier, in
-  `synchronize`, so it gains almost nothing. A dropped `PinnedBuf` gains the wait. How long a capture holds the
-  gate was not measured here (the sibling engine saw 130 to 330 ms per model load): stage B reads it from the
-  thread-time split, and the decode workers' blocked time with and without the change is the cost row.
+- **The trigger, corrected.** The card test `a_pinned_block_freed_while_another_thread_captures_does_not_break_it`
+  (`engine/crates/gpu_nn/tests/gpu/trunk_captures.rs`) frees a block of the CUDA library's own pinned type
+  (`alloc_pinned_with_flags`). The two frees the first version of this card gated are a different kind: raw
+  frees in `gpu_frame`. So the test could not show what that change did. The product has three kinds of pinned
+  free outside the gate:
+  1. the library's pinned slices dropped by product code: the staging blocks (`CudaPinned`,
+     `engine/crates/gpu_runtime/src/cuda.rs`, lines 103 to 114, freed when a model unloads) and the tracker's
+     blocks (`engine/crates/gpu_track/src/dcf/device.rs`, lines 207 to 291). This is the kind the test frees.
+  2. `PinnedBuf` in `engine/crates/gpu_frame/src/cuda.rs` (line 688), a raw free.
+  3. nvJPEG's `pinned_free` in `engine/crates/gpu_frame/src/nvjpeg/alloc.rs` (line 189), a raw free.
+  The read-back pool never frees.
+- **Before anything is coded (E0a):** the test gets a second case that drops a `PinnedBuf` beside a capture.
+  Both cases run several times with real model families loading and unloading, and answer digests are compared.
+  That second case is the only code written now, and only as part of E0a.
+- **Runs only if** either case fails. Then the card gates **all three kinds**. If both pass, the card is dropped
+  and the reason is written into file 11's last section.
+- **Kind.** Engine work. **Size.** S to M. **Blind.** Safe. **Base.** After `fam-waits` is merged if the staging
+  file is touched.
+- **Change.** `Drop for CudaPinned` and the tracker's holders release their buffer inside
+  `gpu_ctx_gate::context_wide`. The gate can be nested, so a drop inside a gated region is safe. One function on
+  the context type in `gpu_frame/src/cuda.rs` frees raw pinned memory inside the gate, and `PinnedBuf` and
+  `pinned_free` both call it. `RAW_CALLS` in `engine/crates/gpu_ctx_gate/tests/call_sites.rs` gains
+  `result::free_host(`. A text check cannot see a drop, so the reason text of the list names the drop types it
+  cannot see and where they are gated.
+- **Tests.** The source test fails with the new entry and `alloc.rs` unchanged. The two card cases are the proof.
+- **Cost.** A free waits while another thread captures, and since wave 1 a capture also happens while serving.
+  A free that holds the gate waits for all streams, so it also delays a capture that wants to start.
+  `pinned_free` already waits for the same gate one line earlier. How long a capture holds the gate was not
+  measured here: E15 reads the decode workers' and the runners' blocked time with and without the change.
 - **Answers.** None change.
 
 ### J4. The event line `fam-waits` left out (`fam-waits-events`). Dropped for the photo path, conditional for video
 
-- **What was found.** The safe wrapper cannot make an event with both "no timing" and "blocking wait": its flag
-  type is an enum with no union, and the create call takes the enum (hand-back of `fam-waits`, cudarc 0.19.10).
-  The two waiting callers are both in the video card code (`FE/video/card.rs`, `ConvertDone::wait` and
-  `Fence::wait_host`). No photo path waits on such an event.
-- **Decision.** M2 compares `block` and `spin` on photo rows. This line cannot move those rows, so it is not
-  built for M2. A raw driver call would add new `unsafe` for no measured gain.
-- **The card, only if** a thread-time split of a video run under `OP_FRAME_ENGINE_WAIT=block` shows the video
-  card threads running (not blocked) inside these two waits. Size S, safe. Files:
-  `engine/crates/gpu_frame/src/cuda/event.rs`, `engine/crates/gpu_frame/src/cuda/wait_mode.rs`,
+Unchanged: the review found it right as written.
+
+- **What was found.** The safe wrapper cannot make an event with both "no timing" and "blocking wait"
+  (hand-back of `fam-waits`, cudarc 0.19.10). The only waits on this event type outside tests are the two in
+  `FE/video/card.rs` (`ConvertDone::wait`, `Fence::wait_host`). No photo path waits on such an event.
+- **Decision.** M2 compares `block` and `spin` on photo rows. This line cannot move them, so it is not built.
+- **The card, only if** E17 (a thread-time split of a video run under `OP_FRAME_ENGINE_WAIT=block`) shows the
+  video card threads running inside these two waits. Size S, safe, after `fam-waits` is merged (shared
+  `wait_mode_device.rs`). Files: `engine/crates/gpu_frame/src/cuda/event.rs`, `cuda/wait_mode.rs`,
   `engine/crates/frame_engine/tests/wait_mode_device.rs`. Change: in `block` mode `Event::record_raw` makes its
-  event with the blocking flag alone, through the safe wrapper. Such an event records timing, which NVIDIA's
-  event page describes as the slower form. The default mode is unchanged. Test, device: in `block` mode a fence
-  wait returns after its held-back writer. Proof: the video row's CPU per frame with and without.
+  event with the blocking flag alone, through the safe wrapper. Such an event records timing. The default mode
+  is unchanged. Test, device: in `block` mode a fence wait returns after its held-back writer.
 
 ### J5. Classify on detected boxes (`fam-route-classify`). Product
 
-- **Goal.** A classifier names each detected object at ingest, and the name shows on the crop. This is the use
-  the owner named first.
-- **Kind.** Product, on this branch. **Size.** L, in three parts. **Depends on.** `fam-classify` (the model
-  loads) and `fam-task-fp16` (it is proven at FP16).
-- **Design, settled here.**
-  - Branch name `classify_crops`, a round 2 branch beside `embed_crops`. It runs on the same crop list (detector
-    boxes, then pose boxes) and needs `detect` or `pose` or given boxes, as `embed_crops` does.
-  - Plan field `crop_classify`: `{model, size, batch, crop_recipe, top_k}`, the shape of `crop_embed` plus
-    `top_k` (1 to 5, the product sends 1).
-  - A third crop recipe, `center_crop_antialias`: the box is resized on its shorter side with the antialiased
-    filter and its centre square is taken. That is Ultralytics' classify transform. The engine has the cut
-    (`BoxCut::CenterCrop` in `FE/branches/embed.rs`) and the filter (`Filter::Antialias` in `FE/kernels.rs`). Only
-    the pairing is new.
-  - Answer fields: `crop_class_ids` INT32 `[-1, -1]`, `crop_class_scores` FP32 `[-1, -1]` (one row per crop, `k`
-    columns, best first), `crop_classified` BOOL `[-1]` (false for a crop that was not sent, as `crop_embedded`).
-    The model answers every class probability. The branch takes the top `k` on the host.
-  - Storage: **no new table.** A detected object is an item, and an item has class opinions
-    (`class_opinions`, key `(item_key, source)`). `OpinionSource` in `src/domain/results.py` has the value
-    `classifier`, `src/domain/fold_class.py` reads it, and nothing writes it today. The route writes one opinion
-    per classified item: `class_name` (the model's own name for the class number), `confidence`, `analyser_id`
-    of an analyser of kind `classifier` named after the model. A person's class stays on top through the fold.
-  - Screen: none is added. The folded class and its source reach the crop list and the crop page through the
-    existing wire (`class_source` of the form `<analyser>_model`).
-  - Model: `yolo26s-cls.pt` as `yolo26_small_cls`, input 224, an opt-in group `classify` like `pose`. **Its
-    classes are the 1,000 public ImageNet names.** It proves the route. The value for the owner comes with a
-    classifier trained on his own labels, which needs upload and training of classify models (`SERVED_TASKS` is
-    `detect` only). That is not in this card.
-  - The stage `classify` is in no preset, as pose is. A person turns it on.
-- **Part 1, the contract (Python, can be written and tested now, no compile, no stack).**
-  Files: `src/domain/frame_engine_detectors.py` (a `CropClassifySpec` beside `PoseSpec`),
-  `src/domain/frame_engine_wire.py` (`EngineBranch`, `BUILT_BRANCHES`, `_TOP_FIELDS`, `EnginePlan`, `to_json`,
-  `parse_plan`, `_check_dependencies`, `_check_settings`. The file has 863 lines: the new field parser goes into
-  `frame_engine_detectors.py`), `src/domain/frame_engine_outputs.py` (three constants, `OUTPUT_DATATYPES`,
-  `BRANCH_OUTPUTS`), `scripts/codegen/frame_engine_contract.py` (`SHAPES`, `STAGES`, `STAGE_BRANCH`, the crop
-  recipes), `scripts/codegen/frame_engine_plan_cases.py`, `scripts/codegen/frame_engine_plan_build_cases.py`,
-  the three generated JSON files, `tests/test_frame_engine_contract.py`, `tests/library/test_library_engine_plan.py`.
-  Tests, red first: a plan with `crop_classify` and no rects is refused with the fault `embed_crops` gets. A
-  plan with an unknown recipe is refused. The expected outputs of the branch are the three names.
-- **Part 2, the engine and the Rust client (Rust, no compile now. Written in the `fam-classify` worktree after
-  `fam-obb` hands back, because it needs that lane's row kind. Part 1's JSON must be in the tree first).**
-  Files: new `FE/branches/classify.rs` and `classify_tests.rs`, `FE/branches/mod.rs` (`BUILT`, 11 to 12),
-  `FE/branches/embed.rs` (the recipe match at lines 33 to 59, and `crop_plan` taking the filter),
-  `FE/wire/plan.rs` (`EnginePlan`, `TOP_FIELDS`, `check_dependencies`, the fault names. It has 859 lines: the
-  parser goes into a new `FE/wire/plan/classify.rs`), `FE/wire/contract.rs`, `FE/photo/mod.rs` (`Runs`,
-  `Runs::written`, `mark_built`), `FE/photo/rounds.rs` (`round2`, beside the `embed_crops` call and its
-  `finish_embed_crops`), `FE/photo/clock.rs` (`STAGE_BRANCH`), `FE/photo/photo_pixels.rs` (`UNIT_FREE`),
-  `FE/photo/fake.rs`, new `FE/photo/tests_classify.rs`, `FE/photo/tests.rs`
-  (`every_branch_the_contract_builds_is_built_here`), `FE/stub.rs` (`tensor`) and `FE/stub_detectors.rs` (a
-  stub answer), `FE/stub_tests.rs`, `engine/crates/frame_engine/tests/plan_cases.rs`,
-  `engine/crates/frame_engine/tests/repository_configs.rs` (a row for the model). Client:
-  `OC/src/plan/mod.rs` (`Branch`, `Branch::ALL`, `EnginePlan`), `OC/src/plan/spec.rs` (`CropRecipe`, a
-  `CropClassifySpec` beside `CropEmbedSpec`), `OC/src/plan/build.rs`, `OC/src/answer/outputs.rs` (a `CropClasses`
-  type, its name constants, `expected_outputs`, a reader beside `read_poses`), `OC/src/answer/mod.rs`,
-  `OC/tests/engine/{plans,answers,stub_engine}.rs`, `OC/tests/goldens/answers.json`.
-  Change: the branch builds its chunks with `embed::crop_plan` and the new recipe, sends them as `embed_crops`
-  sends its own, reads `output0` `[n, classes]`, and writes the top `k` per crop. A classifier with no model
-  loaded answers `model_error` for the branch, as pose does.
-  Tests, host, red first: top `k` of a known probability row, ties broken by the lower class number. A crop not
-  sent is `false` and its row is zero. The stub answers the three outputs. The plan cases of part 1 parse.
-  Not determined: how `OC/tests/goldens/answers.json` is made. Its header names
-  `scripts/codegen/frame_engine_answer_goldens.py`, which is not in the tree. The lane finds the generator or
-  edits the golden by hand and says so.
-- **Part 3, the caller, storage and the model (Python and shell. Written now. Its live proof needs the stack).**
-  Files: `src/config/settings.py` and `src/config/env_catalog.toml` (`OP_CLASSIFY_MODEL`, as `OP_POSE_MODEL`),
-  `src/domain/processing_plan.py` (`Branch`, `REQUIRES_ANY`, `ALLOWED` for the two ingest routes),
-  `src/domain/processing_choice.py` (`ProcessingStage`, `KIND_ALLOWED`, `STAGE_REQUIRES_ANY`, `_STAGE_BRANCHES`,
-  `FEATURE_NEEDS`), `src/domain/processing_words.py`, `src/services/engine_inference.py` (`engine_plan`,
+- **Goal.** A classifier names each detected object at ingest, and the name shows on the crop.
+- **The rule a user would read:** *the classifier's name becomes an object's class only when it is one of your
+  project's classes. Otherwise it is shown beside the object as the classifier's suggestion, and the class the
+  detector or a person gave stays.*
+- **Kind.** Product, on this branch. **Size.** L. **Lane.** `lane/fam-routes`, one merge (see "one route is one
+  landing"). **Depends on.** `fam-classify`, `fam-obb` (same engine files), `fam-task-fp16`, and `fam-tiles` for
+  the one settings line.
+- **Design.**
+  - Branch `classify_crops`, a round 2 branch beside `embed_crops`, on the same crop list, needing `detect` or
+    `pose` or given boxes.
+  - Plan field `crop_classify`: `{model, size, batch, crop_recipe, top_k}` (`top_k` 1 to 5, the product sends 1).
+  - A third crop recipe, `center_crop_antialias`: the cut of `BoxCut::CenterCrop` (`FE/branches/embed.rs`) with
+    `Filter::Antialias` (`FE/kernels.rs`). Whether its rounding of the resized side equals Ultralytics' classify
+    transform is checked bit for bit on the prepared input (E0b), not assumed.
+  - Answer fields: `crop_class_ids` INT32 `[-1, -1]`, `crop_class_scores` FP32 `[-1, -1]`, `crop_classified`
+    BOOL `[-1]`.
+  - **Storage and the class rule.** A detected object is an item, and an item has class opinions
+    (`class_opinions`, key `(item_key, source)`). The source `classifier` exists, the database check allows it,
+    and nothing writes it at ingest today. In `DEFAULT_PRECEDENCE` (`src/domain/results.py`) it stands **above**
+    `adopted_detector`, and `machine_class` in `src/domain/fold_class.py` returns "no class" for an opinion whose
+    name the registry does not know, without going on. So the writer must never store an unknown name as the
+    class:
+    - The caller resolves the model's name through the registry index ingest uses for a detector's name
+      (`registry_name_index` in `src/services/curation/ingest_policy.py`).
+    - Name known: the opinion has the registry's `class_name`, its `class_id_hint`, outcome `model`.
+    - Name not known: `class_name` is NULL, `raw_class` holds the model's name, outcome `model`. The fold skips
+      such a row, so the next source decides. **The fold is not changed.**
+    - `raw_class` and `confidence` are filled in both cases.
+  - **Read and screen.** `ItemDoc` (`src/routers/curation/_item_models.py`) gains `classifier_class_name` and
+    `classifier_confidence`, read from the classifier opinion's `raw_class` and `confidence`. The crop panel
+    gains one line that shows them. So the suggestion is visible even when it is not a project class.
+  - **Review lists.** `classifier_class_sources()` in `src/domain/ingest_class_sources.py` lists only the ingest
+    profile's detectors. It adds `<OP_CLASSIFY_MODEL>_model`. Five consumers use that list (bulk accept, the item
+    filter, the low-confidence review tab, the auto-label selection, the dataset figures). What follows, stated:
+    an object whose class came from the classifier leaves the pool for clustering, as with a detector that
+    assigns classes.
+  - **A second run.** `_opinion_guard` in `src/db/repos/results.py` keeps an old opinion with a class when the
+    new one has none. So a re-run deletes the stage's own rows first.
+  - **Photos stored before.** The route has a reprocess scope, as pose has (`reprocess_pose.py`): the owner's
+    photos are already ingested. The ledger kind is `classifier`, which `LEDGER_KINDS` in
+    `projects/combine/item_copy.py` already copies.
+  - Open-vocabulary items take the other arm of `found_objects` and are **not** classified in this card.
+  - Model: `yolo26s-cls.pt` as `yolo26_small_cls`, input 224, opt-in group `classify`. Its classes are the 1,000
+    public ImageNet names, so on most projects it only makes suggestions. The value for the owner comes with a
+    classifier trained on his labels, which needs upload and training of classify models. Not in this card.
+  - The stage `classify` is in no preset. Revision `0112` adds its key, off, to every stored choice.
+- **Part 1, the contract (Python. Written now on `lane/fam-routes`. Committed there, not merged).**
+  Files: `src/domain/frame_engine_detectors.py` (a `CropClassifySpec` and its parser, because
+  `frame_engine_wire.py` has 863 lines), `src/domain/frame_engine_wire.py` (`_TOP_FIELDS`, `EnginePlan`,
+  `to_json`, `parse_plan`, `_check_dependencies`, `_check_settings`), `src/domain/processing_plan.py` (`Branch`,
+  `REQUIRES_ANY`, `ALLOWED`: `ENGINE_BRANCHES` comes from here), `src/domain/frame_engine_outputs.py`,
+  `scripts/codegen/frame_engine_contract.py` (`SHAPES`, `STAGES`, `STAGE_BRANCH`, the crop recipes),
+  `scripts/codegen/frame_engine_plan_cases.py`, `scripts/codegen/frame_engine_plan_build_cases.py`, the three
+  generated JSON files, `tests/test_frame_engine_contract.py`, `tests/test_frame_engine_wire.py`,
+  `tests/library/test_library_engine_plan.py`.
+  Tests, red first: a plan with `crop_classify` and no rects is refused. An unknown recipe is refused. The
+  expected outputs of the branch are the three names.
+- **Part 3, the caller, storage and screen (Python and Svelte. Written on the lane after part 1, offline tests
+  now. The settings line waits for `fam-tiles`. The migration test needs the database, the proof the stack).**
+  Files: `src/config/settings.py` and `src/config/env_catalog.toml` (`OP_CLASSIFY_MODEL`),
+  `src/domain/processing_choice.py`, `src/domain/processing_words.py`, `src/domain/staged_analysis.py`,
+  `src/domain/ingest_class_sources.py`, `src/schemas/curation/processing.py`,
+  `src/services/curation/processing_backfill.py`, `src/services/engine_inference.py` (`engine_plan`,
   `plan_models`, a `classify_spec` beside `pose_spec`), a new `src/services/curation/ingest_classify_items.py`
-  (the one reader of the three outputs, as `ingest_pose_items.py` is for pose), its call beside the pose call in
-  `ingest_gpu_decode.py` and `ingest_stage.py`, the ledger kind beside `pose_ledger` in `ingest_group_rows.py`,
-  the opinion write through the repository that writes class opinions today (the lane names it:
-  `label_ops/adopt_merge.py` and `assist_loop/propagate.py` use it with analyser kind `classifier`),
-  `export/model_sources.py` (a `SourceFile` and a `Recipe(('yolo26_small_cls',), ...)`),
-  `models/yolo26_small_cls/config.pbtxt` and `labels.txt`, `scripts/lib/model_groups.sh`
-  (`MODEL_SETUP_ALL_GROUPS`, `model_setup_group_models`, the opt-in list), `src/domain/model_sets.py`,
-  `src/domain/display_names.py`, `scripts/bench/model_vram_table.py`, `src/services/training/builtin_engines.py`,
-  tests beside the pose tests.
-  Tests, red first, offline: `ingest_classify_items` on a canned answer gives one opinion per classified item
-  with the name from the model's list and never a number. A crop with `crop_classified` false gives none. An
-  item with a person's class keeps it after the fold. With the stage off the ledger says skipped.
-  Migration: none expected. If `class_opinions.source` has a database check that lacks `classifier`, the lane
-  adds revision `0112` (expand only) and says so.
-  Not determined: the checkpoint's SHA-256 and size (pinned from the publisher's release when it is fetched).
-  How the fold treats an opinion whose name is not a class of the project (`src/domain/fold_class.py`). The
-  lane reads it and writes the rule into the card's hand-back before part 3 is merged.
-- **Proof with the stack running.** A COCO sample ingested with the stage on: every detected object has a
-  classifier opinion with an ImageNet name, the crop page shows it, a class set by hand stays. Rows
-  `only_detect` against detect plus classify at 8 and 32 in flight for the cost.
-- **Answers.** New fields only. FP16 bar: the same top class on at least 0.99 of images and probabilities
-  within 0.02 (the proposed `fp16_checks` of section I).
+  (the one reader of the three outputs), `src/services/curation/ingest_objects.py` (`found_objects` at line 283
+  hands `class_opinions` rows to `attach` with the items: the classifier row is added there. All rows of one
+  table in one call need the same columns, so the row carries `raw_class` and `op_id: None`, and the two
+  existing builders gain `raw_class: None`), `ingest_gpu_decode.py`, `ingest_stage.py`, `ingest_index.py` and
+  `ingest_group_rows.py` (the ledger), `ingest_service_factory.py` and a model check beside `pose_model.py`, a
+  reprocess module beside `reprocess_pose.py`, `src/routers/curation/_item_models.py`,
+  `src/services/curation/wire_record.py`, the new revision and a `schema_0112` package under
+  `src/db/migrations/`, `tests/db/_schema_head.py`, `make contracts` for the API contract,
+  `models/yolo26_small_cls/config.pbtxt` and `labels.txt`, `scripts/lib/model_groups.sh`,
+  `src/domain/model_sets.py`, `src/domain/display_names.py`, `scripts/bench/model_vram_table.py`,
+  `src/services/training/builtin_engines.py`. Frontend: `frontend/src/lib/types.ts`, `lib/api_cropMap.ts`, the
+  crop panel under `lib/components/cropMeta/`, `processing/skipStages.ts`,
+  `processing/processingController.svelte.ts`, the served fixture and the `itemFilter` entry where pose has one.
+  **Not in this lane's commits:** the `SourceFile` and `Recipe` in `export/model_sources.py`. They go into the
+  one cold batch of section D. If a test ties a model folder to a recipe, the model folder goes with them, and
+  the lane says so.
+  Tests, red first, offline: an object with a detector's class keeps it when the classifier's name is unknown.
+  With a known name the object takes the classifier's class. The crop record carries the classifier's name and
+  confidence in both cases. An item with a person's class keeps it. A crop with `crop_classified` false gives no
+  opinion. A second run with an unknown name removes the first run's known name. One of the five consumers of
+  `classifier_class_sources` sees the new source. Database tier: the migration upgrades every stored choice, the
+  round trip holds, and a stored choice reads without `stored_malformed`. Frontend: `npm run check`.
+- **Part 2, the engine and the Rust client (Rust, no compile. Written on the lane after `fam-classify` and
+  `fam-obb` are merged and the lane is rebased).**
+  Files: new `FE/branches/classify.rs` and `classify_tests.rs`, `FE/branches/mod.rs` (`BUILT`),
+  `FE/branches/embed.rs` (the recipe match, `crop_plan` taking the filter), `FE/wire/plan.rs` (`EnginePlan`,
+  `TOP_FIELDS`, `check_dependencies`, the fault names) with the parser in a new `FE/wire/plan/classify.rs`,
+  `FE/wire/contract.rs`, `FE/photo/mod.rs` (`Runs`, `Runs::written`, `mark_built`), `FE/photo/rounds.rs`
+  (`round2`), `FE/photo/clock.rs`, `FE/photo/photo_pixels.rs`, `FE/photo/fake.rs`, new
+  `FE/photo/tests_classify.rs`, `FE/photo/tests.rs`, `FE/stub.rs`, `FE/stub_detectors.rs`, `FE/stub_tests.rs`,
+  `engine/crates/frame_engine/tests/plan_cases.rs`, `tests/repository_configs.rs`. Client: `OC/src/plan/mod.rs`
+  (`Branch`, `Branch::ALL`, `EnginePlan`), `OC/src/plan/spec.rs` (`CropRecipe`, a `CropClassifySpec`),
+  `OC/src/plan/build.rs`, `OC/src/answer/outputs.rs`, `OC/src/answer/mod.rs`,
+  `OC/tests/engine/{plans,answers,stub_engine,contract_answer}.rs`.
+  **The answer goldens are frozen.** `OC/tests/goldens/answers.json` was made by a script that was deleted with
+  the Python engine (`f57ec37315`). It is not edited. The new branch gets its cases in
+  `OC/tests/engine/answers.rs` with values written in the test, and the stale header of that file is corrected.
+  Tests, host, red first: top `k` of a known probability row, ties to the lower class number. A crop not sent is
+  `false` with a zero row. The stub answers the three outputs. The plan cases parse.
+- **Proof with the stack running (E16).** A COCO sample with the stage on, in a project with the class `car`:
+  detected cars keep `car`, the crop page shows the classifier's suggestion. A class set by hand stays.
+  Reprocess of photos ingested before gives the same. Cost rows at 8 and 32 in flight.
+- **Answers.** New fields only. FP16 bar: the proposed `fp16_checks` of section I.
+- **Not determined.** The checkpoint's SHA-256 and size. The exact crop panel component.
 
 ### J6. Instance segmentation as a plan branch (`fam-route-segment`). Product
 
 - **Goal.** A segment model's objects reach the library with their outlines, and the crop page draws them.
-- **Kind.** Product. **Size.** L, three parts as J5. **Depends on.** `fam-masks-ref`, `fam-masks-kernel`,
-  `fam-segment`, and J1 for FP16. So parts 2 and 3 cannot be proven before the mask kernel is built (E1).
-- **Design, settled here.**
-  - Branch `segment`, a round 1 branch like `pose` (`ROUND_1` in `FE/photo/mod.rs`). Plan field `segment`:
-    `{model, input_size, letterbox_fill, suppression}`, the fields of `pose`.
-  - **The engine answers polygons, not bit grids.** The model's answer keeps the grid form of group 4. The
-    branch turns each kept row's 160 x 160 grid into one polygon and answers `seg_boxes` FP32 `[-1, 4]`,
-    `seg_scores` FP32 `[-1]`, `seg_classes` INT32 `[-1]`, `seg_polygons` FP32 `[-1, 512]` (x, y pairs normalized
-    to the displayed photo, zero padded) and `seg_polygon_points` INT32 `[-1]`. Reasons: the API side stays thin,
-    3,200 bytes a row do not cross the wire, and the storage column holds a polygon.
-  - The polygon function exists: `mask_polygon` in `engine/crates/op_segment/src/polygon.rs` (largest outer
-    contour, simplified to at most 256 points, on `imageproc`). The engine may not depend on `op_segment`
-    (`CRATE_DEPENDENCIES` in `scripts/codegen/check_layering.py`), which also pulls the SAM crates. So the file
-    moves into a small new crate, here called `mask_outline`, that `op_segment` and `frame_engine` both depend
-    on. No second copy. The contour code of the text branch (`FE/branches/ocr/contours.rs`) is a different,
-    OpenCV-exact port and is not reused.
-  - Polygon points are in the grid's frame. The branch maps them through the row's unclamped box, then through
-    the letterbox undo and the unit clamp that pose key points take (`geometry::undo_letterbox`, `unit`).
-  - Storage exists: `detections.mask_polygon` (`src/db/models/items.py:95`, flat x, y). No migration.
-  - Screen exists: `CropSourceContext.svelte` draws `crop.mask_polygon`.
-  - Segment objects become items of their own analyser, as pose objects do. With the detector on as well, the
-    same object is found twice. That is known and not solved here. The stage is in no preset.
-  - Model: `yolo26s-seg.pt` as `yolo26_small_seg`, opt-in group `segment`. Its `config.pbtxt` declares a UINT8
-    output, so the stub of the tensor route (`FE/stub.rs`, `tensor_answer`) and the test
-    `every_tabled_model_round_trips_its_bytes_through_the_stub` learn that datatype in this card.
-- **Part 1, the contract (Python, now).** The files of J5 part 1, with a `SegmentSpec` and five outputs.
-- **Part 2, the engine and the client (Rust, no compile now. Written after `fam-segment`, in the same
-  worktree line).** New crate `engine/crates/mask_outline/` (the moved `polygon.rs`, its tests, `Cargo.toml`),
-  `engine/Cargo.toml`, `engine/crates/op_segment/` (uses the crate), `engine/crates/frame_engine/Cargo.toml`,
-  `scripts/codegen/check_layering.py`, new `FE/branches/segment.rs` and tests (`canvas`, `settle`, `outputs`, as
-  `pose.rs` has), `FE/branches/mod.rs`, `FE/wire/plan.rs` and `FE/wire/plan/detectors.rs`, `FE/photo/mod.rs`
-  (`Runs`, `ROUND_1`), `FE/photo/rounds.rs` (`stage_round1`, `send_round1`, a `settle_segment` beside
-  `settle_pose`), `FE/photo/phases.rs`, `FE/photo/cut.rs` (`Cut::detected` gains the segment boxes after pose),
-  `FE/photo/clock.rs`, `FE/photo/photo_pixels.rs`, `FE/photo/calls.rs` (suppression per branch), the stub files
-  and tests of J5, and the client files of J5 with a `Segments` type beside `Poses`.
-  Tests, host, red first: a grid that is a filled disc gives a polygon whose area is the disc's within 2 %. A
-  polygon point at the grid's corner lands on the box corner in photo coordinates. An empty grid gives a row
-  with zero points and the row keeps its box. The moved crate's own tests pass unchanged.
-- **Part 3, the caller and storage (Python, now. Live proof needs the stack).** Files as J5 part 3 with
-  `OP_SEGMENT_MODEL`, a new `src/services/curation/ingest_segment_items.py` that makes a `DetectedItem` per row
-  with `extra_fields={'mask_polygon': ...}`, and two edits where the polygon is limited to other sources today:
-  `src/services/curation/ingest_objects.py` (`detection_row`, lines 206 and 228, writes the polygon only for
-  open-vocabulary and video-still items) and `src/services/curation/wire_record.py` (lines 387 and 449, reads
-  it only from the detection that has a prompt). Both learn the segment analyser.
-  Tests, red first, offline: a canned answer gives items with the polygon stored flat and the class as a name.
-  The item record with masks returns the polygon for a segment item. A row with zero points stores no polygon.
-- **Proof with the stack running.** A COCO sample with the stage on: the crop page draws the outline on the
-  object (viewed in a browser, desktop and narrow). The mask bar E11 on the model answer. A second check on the
-  route: the polygon's overlap with the grid it came from, mean and worst decile, reported.
-- **Answers.** New fields only. Bars: E11 for the grid, the `fp16_checks` for FP16.
+- **Kind.** Product. **Size.** L. **Lane.** A fresh route lane, one merge, **started only when the mask kernel is
+  built** (E1) and `fam-segment` is merged. All three parts are written then, the contract included. Third in
+  order, after J5 and J7.
+- **Design.**
+  - Branch `segment`, a round 1 branch like `pose`. Plan field `segment`: `{model, input_size, letterbox_fill,
+    suppression}`.
+  - The engine answers polygons, not bit grids: `seg_boxes` FP32 `[-1, 4]`, `seg_scores` FP32 `[-1]`,
+    `seg_classes` INT32 `[-1]`, `seg_polygons` FP32 `[-1, 512]` (x, y pairs normalized to the displayed photo,
+    zero padded: the 256 points of the function fit), `seg_polygon_points` INT32 `[-1]`.
+  - The polygon function `mask_polygon` (`engine/crates/op_segment/src/polygon.rs`) moves unchanged into a new
+    leaf crate, here called `mask_outline`. `check_layering.py --crates` gets one row for it (no dependencies)
+    and its name in the rows of `op_segment` and `frame_engine`. `imageproc` is a new library for the engine:
+    `cargo deny` runs and the lock file changes. The function itself is not changed, because the segmenter's
+    golden files hold its values.
+  - **The half-cell shift.** The function divides grid coordinates by the grid's size, so a full grid gives a
+    far corner of 0.99375, and every outline would be up to one cell short on the right and bottom. The branch
+    treats grid points as cell centres and widens the outline by half a cell before it maps it through the
+    row's unclamped box, the letterbox undo and the unit clamp (`geometry::undo_letterbox`, `unit`).
+  - Storage exists: `detections.mask_polygon`. The only migration is the stage key, revision `0114`.
+  - **Read by presence, not by analyser.** `wire_record.py:387` takes the polygon from the detection that has a
+    prompt. One line below, pose takes the first detection that has key points. The polygon uses the same rule,
+    with the prompt's outline winning when an item has two. In `detection_row` (`ingest_objects.py:206`) the
+    condition on the source is dropped: only a source that sets `mask_polygon` in `extra_fields` has one. No
+    code learns "the segment analyser".
+  - Screen exists (`CropSourceContext.svelte`).
+  - Segment objects become items through the pose path. A class name that is no project class stays an
+    unlabelled proposal with its name shown (`assign_classes_by_name`). With the detector on as well, an object
+    is found twice: new objects are matched to claims only, not to each other. Known, not solved here.
+  - Model: `yolo26s-seg.pt` as `yolo26_small_seg`, opt-in group `segment`. Its config declares a UINT8 output,
+    so `tensor_answer` in `FE/stub.rs` and `every_tabled_model_round_trips_its_bytes_through_the_stub` learn
+    that datatype here. The recipe goes into the cold batch.
+- **Files.** Part 1 as J5 part 1 with a `SegmentSpec` and five outputs. Part 2: the new crate
+  `engine/crates/mask_outline/`, `engine/Cargo.toml`, `engine/Cargo.lock`, `engine/crates/op_segment/`,
+  `engine/crates/frame_engine/Cargo.toml`, `scripts/codegen/check_layering.py`, `ATTRIBUTION.md` if the check
+  asks, new `FE/branches/segment.rs` and tests, `FE/branches/mod.rs`, `FE/wire/plan.rs`,
+  `FE/wire/plan/detectors.rs`, `FE/photo/mod.rs` (`Runs`, `ROUND_1`), `FE/photo/rounds.rs` (`stage_round1`,
+  `send_round1`, a `settle_segment`), `FE/photo/phases.rs`, `FE/photo/cut.rs`, `FE/photo/clock.rs`,
+  `FE/photo/photo_pixels.rs`, `FE/photo/calls.rs`, the stub files and the client files of J5 with a `Segments`
+  type. Part 3 as J5 part 3 with `OP_SEGMENT_MODEL`, a new `ingest_segment_items.py`, the two edits above, and
+  the revision.
+- **Tests, red first.** Host: a filled disc of radius 40 in the grid gives a polygon with at least 95 % of the
+  disc's area (the review measured 95.3 % to 97.2 % for the method). A full grid's far corner lands on the box
+  corner within one grid cell in photo coordinates. An empty grid gives a row with zero points that keeps its
+  box. The moved crate's own tests pass unchanged. Offline Python: a canned answer gives items with the polygon
+  stored flat and the class as a name. The item record returns the polygon for an item that has one, whatever
+  made it. Database tier: the stage migration.
+- **Proof with the stack running (E16).** The crop page draws the outline (viewed in a browser, desktop and
+  narrow). E11 on the model answer. The polygon's overlap with its grid, mean and worst decile, reported.
+- **Answers.** New fields only.
 
 ### J7. Oriented boxes as a plan branch (`fam-route-obb`). Product
 
 - **Goal.** A rotated-box model's objects reach the library with their rotated outline.
-- **Kind.** Product. **Size.** L, three parts. **Depends on.** `fam-obb`.
-- **Design, settled here. This card owns the canonical form and the letterbox undo that `fam-obb` left to its
-  first caller.**
+- **Kind.** Product. **Size.** L. **Lane.** A fresh route lane after J5 has landed, one merge. Second in order.
+  **Depends on.** `fam-obb`.
+- **Design. This card owns the canonical form and the letterbox undo.**
   - Branch `obb`, a round 1 branch like `pose`. Plan field `obb`: `{model, input_size, letterbox_fill,
     suppression}`.
-  - **The canonical form.** The model answers `cx, cy, w, h, angle` as the head made them. The branch reduces
-    each row to Ultralytics' documented label form (`https://docs.ultralytics.com/tasks/obb/`): if `w < h`, swap
-    them and add a quarter turn. Then bring the angle into `[-pi/4, 3pi/4)` with `rem_euclid` over `pi`, and map
-    a result equal to the upper end to the lower end. For `w == h` the angle is reduced further into
-    `[-pi/4, pi/4)`, so a square has one form.
+  - **The canonical form** (Ultralytics' documented label form, `https://docs.ultralytics.com/tasks/obb/`, which
+    the review read again: `w` the longer side, angle in `[-pi/4, 3pi/4)`, predictions not put into it). If
+    `w < h`, swap them and add a quarter turn. Bring the angle into `[-pi/4, 3pi/4)` with `rem_euclid` over `pi`,
+    mapping a result equal to the upper end to the lower end. For `w == h` reduce further into `[-pi/4, pi/4)`.
   - **The letterbox undo.** Centre minus the pad, divided by the scale. Width and height divided by the scale.
-    The angle is unchanged, because a letterbox is one scale and one offset. No clamp: a box that crosses the
-    photo edge keeps its shape.
-  - **The answer is corners.** A rotated box cannot be normalized per axis as centre, size and angle without
-    changing its angle. Its four corners can. So the branch answers `obb_corners` FP32 `[-1, 8]` (four x, y
-    pairs normalized to the displayed photo, starting at the corner the canonical form puts first, in the order
-    of Ultralytics' corner form), `obb_boxes` FP32 `[-1, 4]` (the upright bounds, clamped, for the crop list),
-    `obb_scores` FP32 `[-1]`, `obb_classes` INT32 `[-1]`. Four normalized corners are also the row format of
-    Ultralytics' oriented-box label files, so a later label export needs no conversion. The lane reads the
-    pinned Ultralytics version for the corner order before coding and cites the function it read.
-  - Storage: **one new column.** No table holds a rotated box today. Revision `0112` (the number is taken at
-    merge, after the head `0111_person_successor`) adds `detections.obb`, a nullable REAL array with a check
-    that its length is 8, expand only. The upright bounds go into `detections.bbox` as for every item.
-  - Read and screen: `ItemDoc` in `src/routers/curation/_item_models.py` gains `obb_corners` beside
-    `mask_polygon`, null in list responses, served by the same two routes that serve the polygon. The crop page
-    draws it as a polygon shape, which exists (`OverlayShape` kind `polygon`). No rotated-rectangle drawing is
-    written.
-  - Model: `yolo26s-obb.pt` as `yolo26_small_obb`, input 1024, opt-in group `obb`. **Its classes are aerial
-    photo classes.** On ground photos it finds little. It proves the route.
-  - Not in this card: training or exporting rotated labels (`export_writers.py` writes upright rows only), and
-    the importers that reduce a rotated row to its box.
-- **Part 1, the contract (Python, now).** As J5 part 1, with an `ObbSpec` and four outputs.
-- **Part 2, the engine and the client (Rust, no compile now. Written after `fam-obb`, same worktree line).**
-  New `FE/branches/obb.rs` and tests (`canvas`, `canonical`, `corners`, `settle`, `outputs`), and the same list
-  of engine and client files as J6 part 2 without the crate move, with an `OrientedBoxes` type in
-  `OC/src/answer/outputs.rs`.
-  Tests, host, red first: the canonical form of a row with `w < h`. An angle of exactly `3pi/4` maps to
-  `-pi/4`. A square at `pi/3` maps into `[-pi/4, pi/4)`. A row and its half turn give the same four corners in
-  the same order. The corners of an axis-aligned row equal its upright box. The undo of a row from a letterboxed
-  1024 input lands on known photo coordinates, with the angle unchanged. A box across the photo edge keeps
-  corners outside 0 to 1 and its `obb_boxes` row is clamped.
-- **Part 3, the caller, storage and screen (Python and Svelte. Written now. The migration test and the live
-  proof need the database and the stack).** Files as J5 part 3 with `OP_OBB_MODEL`, a new
-  `src/services/curation/ingest_obb_items.py`, `src/db/models/items.py`, the new revision under
-  `src/db/migrations/versions/`, `tests/db/_schema_head.py`, the detection row in `ingest_objects.py`, the read
-  in `src/db/repos/item_records.py` under the same `with_masks` gate, `wire_record.py`, `_item_models.py`,
-  `make contracts` for the API contract, `frontend/src/lib/types.ts`, `frontend/src/lib/api_cropMap.ts`,
-  `frontend/src/lib/components/cropMeta/CropSourceContext.svelte`.
-  Tests, red first: offline, a canned answer gives items whose stored `obb` has 8 values and whose class is a
-  name. Database tier: the migration upgrades from the head and the round trip holds, and a 7-value array is
-  refused by the check. Frontend: `npm run check`, and a unit test that an item with `obb_corners` yields one
-  polygon shape.
-- **Proof with the stack running.** A public aerial sample with the stage on: the crop page draws the rotated
-  outline (viewed in a browser). The model answer inside the `native` bars on that sample (section I says the
-  pinned ground photos may give nothing to compare).
+    Angle unchanged. No clamp of the rotated box.
+  - **The answer is corners:** `obb_corners` FP32 `[-1, 8]` (four x, y pairs normalized to the displayed photo,
+    from the corner the canonical form puts first, in the order of Ultralytics' corner form), `obb_boxes` FP32
+    `[-1, 4]` (the upright bounds, clamped), `obb_scores`, `obb_classes`. Four normalized corners are also the
+    row format of Ultralytics' oriented-box label files. The lane reads the pinned Ultralytics version for the
+    corner order and cites the function.
+  - **A row whose clamped upright bounds have no area is dropped** (a box with its centre in the letterbox
+    border). It could not be a crop.
+  - Storage: revision `0113` adds the stage key to every stored choice **and** `detections.obb`, a nullable REAL
+    array with a check that its length is 8. `detections` can be large, so the check is added `NOT VALID` and
+    validated outside the transaction, as revision 0078 did. Row-level security needs nothing new.
+  - **List pages.** `src/db/repos/item_records.py:498` skips `mask_polygon` and `keypoints` by name. `obb` joins
+    that list, or every list page loads it.
+  - Read and screen: `ItemDoc` gains `obb_corners`, null in list responses. The crop page draws it as a polygon
+    shape, which exists.
+  - Items take the pose path. A name that is no project class stays an unlabelled proposal with its name shown
+    (`assign_classes_by_name`), so the aerial names need no new rule.
+  - Model: `yolo26s-obb.pt` as `yolo26_small_obb`, input 1024, opt-in group `obb`. Its classes are aerial photo
+    classes: it proves the route. The recipe goes into the cold batch.
+  - Not in this card: training or exporting rotated labels, and the importers that reduce a rotated row.
+- **Files.** Part 1 as J5 part 1 with an `ObbSpec` and four outputs. Part 2: new `FE/branches/obb.rs` and tests
+  (`canvas`, `canonical`, `corners`, `settle`, `outputs`), and the engine and client files of J6 part 2 without
+  the crate move, with an `OrientedBoxes` type. Part 3 as J5 part 3 with `OP_OBB_MODEL`, a new
+  `ingest_obb_items.py`, `src/db/models/items.py`, the revision and its schema package, `tests/db/_schema_head.py`,
+  `ingest_objects.py`, `src/db/repos/item_records.py`, `wire_record.py`, `_item_models.py`,
+  `frontend/src/lib/types.ts`, `lib/api_cropMap.ts`, `lib/components/cropMeta/CropSourceContext.svelte`.
+- **Tests, red first.** Host: the canonical form of a row with `w < h`. An angle of exactly `3pi/4` maps to
+  `-pi/4`. A square at `pi/3` maps into `[-pi/4, pi/4)`. A row and its half turn give the same corners in the
+  same order **within a tolerance** (`pi` is not exact). The corners of an axis-aligned row equal its upright
+  box. The undo from a letterboxed 1024 input lands on known photo coordinates with the angle unchanged. A box
+  across the photo edge keeps corners outside 0 to 1 and a clamped `obb_boxes` row. A box with empty clamped
+  bounds is dropped. Offline Python: a canned answer gives items whose stored `obb` has 8 values and whose class
+  is a name. A list read does not select `obb`. Database tier: the migration, the round trip, a 7-value array
+  refused. Frontend: `npm run check`, and an item with `obb_corners` yields one polygon shape.
+- **Proof with the stack running (E16).** A public aerial sample with the stage on: the crop page draws the
+  rotated outline. The model answer inside the `native` bars on that sample.
 - **Answers.** New fields only.
+
+## K. Review of section J: what was applied
+
+The review is [`34_plan_review_2.md`](34_plan_review_2.md). Its evidence was checked where one look did it: the
+head in `tests/db/_schema_head.py`, `DEFAULT_PRECEDENCE`, `_recipe_digest` in `export/onnx_cache.py`,
+`stored_malformed` in `stage_choice.py`, the exact length check in `GN/net/program.rs`, "is listed twice" in
+`accuracy.rs`, the block type the capture test frees, `Drop for CudaPinned`, `conv_into`, and the merge of
+`fam-ptx-lint` in git. All held.
+
+| # | Outcome | Where |
+|---|---|---|
+| D1 | applied | J5: the writer rule (known name is the class, unknown name goes to `raw_class` with a NULL class, the fold unchanged), the two wire fields, one line in the crop panel, the re-run rule, and the one-sentence rule for a user |
+| D2 | applied | The rule in J's header. Revisions `0112` (J5), `0113` (J7, key and column), `0114` (J6), each taken at merge after `0111_person_successor` |
+| D3 | applied | "One route is one landing" in J's header. J5 on `lane/fam-routes`, J7 and J6 each on a fresh lane. `processing_plan.py` and `test_frame_engine_wire.py` moved into part 1. Section D rewritten |
+| D4 | applied | J2: the `[auto]` table per executor is the switch, merged as `fp32`. E14 and M9 set it to `evidence` in the commit that adds their rows |
+| D5 | applied | J2 part A: data set and card model join the key, schema raised, gauges labelled, every row of the class must pass |
+| D6 | applied | Section D "The cache goes cold once": every `export/*.py` is in the key. The three recipes are in the cold batch, as one commit |
+| D7 | applied | J1: two launches, two groups over `b`, the bias untouched |
+| D8 | applied | J1 bit rule and E13: exact on integer data, the derived bound on real data, batch invariance bit for bit. `conv_into` as the emulation |
+| D9 | applied | J1: both step lists, the `_ => {}` arm closed, the missing files, base after `fam-tiles` and `fam-task-fp16`, the direct two-group test |
+| D10 | applied | J2 part B: the missing files, the evidence as an argument, the weights in the key, the base after `fam-tiles` and `fam-classify` |
+| D11 | applied | J2: both engines asked for under `auto`, the upgrade paragraph rewritten from `find_rows_engine`, the host test |
+| D12 | applied differently | J2: the bars table. Lines found are judged pooled at 0.99 **and** per set at 0.985, both stop the switch. Identical text on large photos gets floors (0.95 sure lines, 0.90 all lines) instead of staying unjudged, with the sentence for the owner that accuracy on large photos is not known. The floors are fields the contract script checks, and the three tools move into `scripts/bench/` |
+| D13 | applied | J3: the three kinds of free, the second test case, nothing coded before E0a, the cost on a capture |
+| D14 | applied | J5: `classifier_class_sources`, the five consumers, what follows for clustering, the test |
+| D15 | applied | J5 part 3: the write in `found_objects`, the column rule, the missing files, the reprocess scope (size L), ledger kind `classifier`, open-vocabulary items not classified |
+| D16 | applied | J6: the disc test at 95 %, the half-cell widening, the corner test within one cell, the crate rows, `cargo deny` |
+| D17 | applied | J6: read by presence, the prompt's outline wins, the source condition dropped |
+| D18 | applied | J7: `NOT VALID` then validate, the list `skip`, the empty box dropped, the tolerance, the names sentence (also in J6) |
+| D19 | applied | J5 part 2: the golden file is not edited, cases in `answers.rs`, the header corrected |
+| D20 | applied | Sections D and E: `fam-ptx-lint` merged, the landing rule, the recipes, the waits on `fam-tiles`, E13, E14, E15, E0e |
