@@ -5,8 +5,11 @@ were recorded (``docs/design/class_rename_resolution_plan.md``, section 5).
 them once more an hour after the first reading ended
 (:data:`src.services.classes.rename_repair.READ_AGAIN_AFTER_S`), and queues ``fold_rebuild`` for each
 project holding a repaired name no rebuild has read. Only a rebuild of this version marks a name
-read, so one that a process of the previous version ran is queued again, in a later hour. Once every
-name is marked, a tick reads the mark and an empty index and starts nothing.
+read, so one that a process of the previous version ran is queued again, in a later hour.
+
+An archived or paused project waits, as does one whose rebuild is live, and one whose rebuild failed
+or was cancelled waits :data:`RETRY_AFTER_S`. With no project due, a tick reads the mark by its key
+and asks once for the due projects, and does nothing else.
 """
 
 from __future__ import annotations
@@ -43,6 +46,7 @@ KIND = 'fold_rebuild'
 TASK = 'op.periodic.class_rename_repair'
 BUDGET_S = 30.0
 """One tick's reading time: inside the tick's limit with a last statement at its own."""
+RETRY_AFTER_S = 24 * 3600.0
 
 
 @contextlib.contextmanager
@@ -57,12 +61,12 @@ def every_project() -> Iterator[Connection]:
 
 
 def read_and_list() -> set[uuid.UUID]:
-    """Read what is due, then the projects whose repaired names wait for a rebuild."""
+    """Read what is due, then the projects a rebuild may be started for."""
     report, done = rename_repair.scan(every_project, budget_s=BUDGET_S)
     if report.batches:
         rename_repair.log_report(report, done)
     with every_project() as conn:
-        return set(repo.unrebuilt_projects(conn))
+        return set(repo.projects_due_rebuild(conn, kind=KIND, wait_s=RETRY_AFTER_S))
 
 
 async def tick(*, now: dt.datetime | None = None) -> TickReport | None:
@@ -76,7 +80,7 @@ async def tick(*, now: dt.datetime | None = None) -> TickReport | None:
 
     async def one(project: TickProject) -> None:
         if project.id in due:
-            # one start an hour at most; a live rebuild of the project answers ``job_busy``
+            # one start an hour at most; a rebuild that went live since answers ``job_busy``
             await start_job_or_busy(project.id, KIND, f'class_rename:{at:%Y%m%d%H}')
 
     return await for_each_project(CLASS_RENAME_REPAIR, one, task=TASK)

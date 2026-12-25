@@ -45,7 +45,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(tick, 'tick_lock', tick_lock)
     monkeypatch.setattr(tick.rename_repair, 'scan', scan)
     monkeypatch.setattr(tick, 'every_project', lambda: contextlib.nullcontext(None))
-    monkeypatch.setattr(tick.repo, 'unrebuilt_projects', lambda _conn: list(state['due']))
+    monkeypatch.setattr(tick.repo, 'projects_due_rebuild', lambda _conn, **_k: list(state['due']))
     monkeypatch.setattr(tick, 'for_each_project', for_each_project)
     monkeypatch.setattr(tick, 'start_job_or_busy', start_job_or_busy)
     return state

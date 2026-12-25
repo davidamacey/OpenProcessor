@@ -21,6 +21,7 @@ from src.config.database import DatabaseSettings
 from src.db.repos import class_former_names, class_rename_repair as repair, state
 from src.db.schema_upgrade import owner_connection
 from src.db.session import async_session_factory, project_tx
+from src.domain import job_states
 from src.domain.fold_state import FoldSettings
 from src.domain.results import DEFAULT_PRECEDENCE
 from src.services.classes import rename_repair
@@ -237,6 +238,48 @@ async def test_the_tick_reads_again_an_hour_after_the_first_reading(pg, world: W
     assert mark['passes_done'] == rename_repair.PASSES
 
 
+@pytest.mark.parametrize(
+    ('job', 'status', 'paused', 'due'),
+    [
+        (None, 'active', False, True),
+        (('failed', 1), 'active', False, False),
+        (('failed', 25), 'active', False, True),
+        (('cancelled', 1), 'active', False, False),
+        (('completed', 1), 'active', False, True),  # a worker of the previous version ran it
+        (('queued', None), 'active', False, False),
+        (None, 'archived', False, False),
+        (None, 'active', True, False),
+    ],
+    ids=[
+        'waiting',
+        'failed-an-hour-ago',
+        'failed-a-day-ago',
+        'cancelled',
+        'run-by-an-old-worker',
+        'live',
+        'archived',
+        'paused',
+    ],
+)
+def test_a_rebuild_is_due_only_where_one_may_start_now(
+    pg, world: World, job: tuple[str, int | None] | None, status: str, paused: bool, due: bool
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'UPDATE projects SET status = %s, paused_at = CASE WHEN %s THEN now() END '
+            'WHERE id = %s',
+            (status, paused, world.project),
+        )
+        if job is not None:
+            conn.execute(
+                'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, '
+                "finished_at) VALUES (%s, 'fold_rebuild', 'jobs', %s, interval '1 day', 'test', "
+                'now() - make_interval(hours => %s))',
+                (world.project, *job),
+            )
+    assert (world.project in tick.read_and_list()) is due
+
+
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine', 'no_broker')
 async def test_the_rebuild_job_moves_the_labels_and_ends_the_ticks_work(pg, world: World) -> None:
@@ -293,11 +336,13 @@ def _many_classes(conn: Any, projects: int = 200, classes: int = 100) -> uuid.UU
     return made[0]
 
 
-def test_the_batch_reads_use_their_indexes(pg, world: World) -> None:
-    owner = pg.url('owner').username
+@pytest.mark.parametrize('runs', ['db-migrate', 'beat'])
+def test_the_batch_reads_use_their_indexes(pg, world: World, runs: str) -> None:
+    """As the owner (``db-migrate``) and as the application role over every project (the tick)."""
+    role = {'role': pg.url('owner').username} if runs == 'db-migrate' else {}
     ranges = {'after': 0, 'through': 1}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        options: dict[str, Any] = {'role': owner, 'settings': {'enable_seqscan': 'off'}}
+        options: dict[str, Any] = {**role, 'settings': {'enable_seqscan': 'off'}}
         claims = explain_sql(conn, repair.CLAIM_PAIRS_SQL, ranges, **options)
         assert 'pk_claims' in claims
         opinions = explain_sql(
@@ -305,7 +350,7 @@ def test_the_batch_reads_use_their_indexes(pg, world: World) -> None:
         )
         assert 'pk_class_opinions' in opinions
         one = _many_classes(conn)
-        classes = explain_sql(conn, repair.CLASSES_SQL, {'projects': [one]}, role=owner)
+        classes = explain_sql(conn, repair.CLASSES_SQL, {'projects': [one]}, **role)
         # either index that leads with the project serves it
         assert 'pk_project_classes' in classes or 'ix_project_classes_name_key' in classes, classes
         assert 'Seq Scan' not in classes, classes
@@ -315,14 +360,37 @@ def test_the_batch_reads_use_their_indexes(pg, world: World) -> None:
             {'projects': [world.project], 'class_ids': [1], 'keys': ['a'], 'names': ['a']},
             **options,
         )
-        waiting = explain_sql(conn, repair.UNREBUILT_SQL, {}, **options)
-        assert TO_REBUILD in waiting, waiting
-        age = explain_sql(conn, repair.MARK_AGE_SQL, {'key': repair.KEY}, **options)
-        assert 'pk_deployment_settings' in age, age
         bump = explain_sql(conn, repair.BUMP_SQL, {'projects': [world.project]}, **options)
         assert 'pk_class_registries' in bump
         limits = {'lock': '5s', 'statement': '60s'}
         explain_sql(conn, repair.LIMIT_WAITS_SQL, limits, **options)
+
+
+def test_an_idle_ticks_reads_use_their_indexes_as_the_application_role(pg, world: World) -> None:
+    """Once the rows were read twice, a tick reads the mark and asks which rebuild is due."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        _many_classes(conn)  # 200 projects, each with rebuilds that ended
+        conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, '
+            "finished_at) SELECT id, 'fold_rebuild', 'jobs', 'completed', interval '1 day', "
+            "'test', now() - make_interval(hours => n) FROM projects, generate_series(1, 50) n"
+        )
+        conn.execute('VACUUM ANALYZE jobs')
+        conn.execute('ANALYZE projects')
+        options: dict[str, Any] = {'settings': {'enable_seqscan': 'off'}}
+        for statement in (repair.READ_MARK_SQL, repair.MARK_AGE_SQL):
+            plan = explain_sql(conn, statement, {'key': repair.KEY}, **options)
+            assert 'pk_deployment_settings' in plan, plan
+        params = {
+            'kind': 'fold_rebuild',
+            'live': sorted(job_states.ACTIVE),
+            'ended': [job_states.CANCELLED, job_states.FAILED],
+            'wait_s': 86_400.0,
+        }
+        due = explain_sql(conn, repair.DUE_SQL, params, **options)
+        assert TO_REBUILD in due, due
+        assert 'ix_jobs_project_recent' in due, due
+        assert 'Seq Scan' not in due, due
 
 
 def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: World) -> None:
@@ -348,7 +416,8 @@ def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: Wo
         rows = [repair.FormerNameRow(world.project, TRUCK, 'rig', 'rig')]
         assert repair.record_former_names(conn, rows) == [world.project]
         assert repair.record_former_names(conn, rows) == []
-        assert world.project in repair.unrebuilt_projects(conn)
+        due = repair.projects_due_rebuild(conn, kind='fold_rebuild', wait_s=86_400.0)
+        assert world.project in due
 
 
 @pytest.mark.asyncio

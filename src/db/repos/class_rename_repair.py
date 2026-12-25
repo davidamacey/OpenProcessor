@@ -15,6 +15,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.domain import job_states
+
 
 if TYPE_CHECKING:
     import uuid
@@ -66,15 +68,23 @@ BUMP_SQL: Final = (
     'UPDATE class_registries SET revision = revision + 1, updated_at = now() '
     'WHERE project_id = ANY(CAST(:projects AS uuid[]))'
 )
-# read by ``ix_project_class_former_names_to_rebuild``, which holds nothing once every project is rebuilt
-UNREBUILT_SQL: Final = (
-    'SELECT DISTINCT project_id FROM project_class_former_names '
-    "WHERE source = 'repair' AND rebuilt_at IS NULL ORDER BY project_id"
+# The projects a rebuild may be started for now. Read by ``ix_project_class_former_names_to_rebuild``,
+# which holds nothing once every project is rebuilt; each project by its key and its rebuilds by
+# ``ix_jobs_project_recent``.
+DUE_SQL: Final = (
+    'SELECT DISTINCT n.project_id FROM project_class_former_names n '
+    'JOIN projects p ON p.id = n.project_id '
+    "WHERE n.source = 'repair' AND n.rebuilt_at IS NULL "
+    "AND p.status = 'active' AND p.paused_at IS NULL "
+    'AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.project_id = n.project_id AND j.kind = :kind '
+    'AND (j.status = ANY(CAST(:live AS text[])) OR (j.status = ANY(CAST(:ended AS text[])) '
+    'AND j.finished_at > now() - make_interval(secs => :wait_s)))) '
+    'ORDER BY n.project_id'
 )
 MARK_AGE_SQL: Final = (
     'SELECT extract(epoch FROM now() - updated_at) FROM deployment_settings WHERE key = :key'
 )
-_READ_MARK = text('SELECT value FROM deployment_settings WHERE key = :key')
+READ_MARK_SQL: Final = 'SELECT value FROM deployment_settings WHERE key = :key'
 _WRITE_MARK = text(
     'INSERT INTO deployment_settings (key, value, updated_by) '
     'VALUES (:key, CAST(:value AS jsonb), :by) ON CONFLICT (key) DO UPDATE SET '
@@ -122,7 +132,7 @@ def bump_registries(conn: Connection, projects: Sequence[uuid.UUID]) -> None:
 
 
 def read_mark(conn: Connection) -> dict[str, Any] | None:
-    value = conn.execute(_READ_MARK, {'key': KEY}).scalar_one_or_none()
+    value = conn.execute(text(READ_MARK_SQL), {'key': KEY}).scalar_one_or_none()
     return None if value is None else dict(value)
 
 
@@ -182,9 +192,17 @@ def record_former_names(conn: Connection, rows: Sequence[FormerNameRow]) -> list
     return [r.project_id for r in conn.execute(text(RECORD_SQL), params)]
 
 
-def unrebuilt_projects(conn: Connection) -> list[uuid.UUID]:
-    """The projects holding a repaired name no rebuild has read."""
-    return [r.project_id for r in conn.execute(text(UNREBUILT_SQL))]
+def projects_due_rebuild(conn: Connection, *, kind: str, wait_s: float) -> list[uuid.UUID]:
+    """The projects holding a repaired name no rebuild has read, where a job of ``kind`` may be
+    started now: active and not paused, none live, none failed or cancelled in the last
+    ``wait_s``."""
+    params = {
+        'kind': kind,
+        'live': sorted(job_states.ACTIVE),
+        'ended': [job_states.CANCELLED, job_states.FAILED],
+        'wait_s': wait_s,
+    }
+    return [r.project_id for r in conn.execute(text(DUE_SQL), params)]
 
 
 __all__ = [
@@ -201,8 +219,8 @@ __all__ = [
     'limit_waits',
     'mark_age_s',
     'opinion_pairs',
+    'projects_due_rebuild',
     'read_mark',
     'record_former_names',
-    'unrebuilt_projects',
     'write_mark',
 ]
