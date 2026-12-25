@@ -109,13 +109,8 @@ _BOX_KEYS = text(
 
 
 def _opinion_guard(table: Any, excluded: Any) -> ColumnElement[bool]:
-    """A class opinion without a class never replaces one that has a class (M17). The classifier is the
-    exception: an answer that is no class of the project is still its answer, and replaces its earlier one."""
-    return or_(
-        excluded.class_name.is_not(None),
-        table.c.class_name.is_(None),
-        excluded.source == 'classifier',
-    )
+    """A class opinion without a class never replaces one that has a class (M17)."""
+    return or_(excluded.class_name.is_not(None), table.c.class_name.is_(None))
 
 
 def _assist_guard(table: Any, excluded: Any) -> ColumnElement[bool]:

@@ -20,7 +20,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.staged_analysis import LEDGER_KIND
-from src.services.curation import ingest_classify_items, reprocess_classify
+from src.services.curation import ingest_classify_items, ingest_classify_write, reprocess_classify
 from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
 from src.services.curation.reprocess_models import ReprocessRequest, ReprocessScopeResult
 
@@ -43,6 +43,8 @@ class World:
         self.failure: EngineFailure | None = None
         self.opinions: list[dict[str, Any]] = []
         self.folded: list[int] = []
+        self.deleted: list[int] = []
+        self.held: set[int] = set()
         self.ledger: list[tuple[int, str, str]] = []
 
     def item_boxes(self, *reads: dict[int, list[tuple[int, tuple[float, ...]]]]) -> None:
@@ -85,12 +87,28 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         return None
 
     async def apply(
-        _session: Any, _project: Any, *, results: Any, item_keys: Any, context: Any
+        _session: Any, _project: Any, *, results: Any = (), item_keys: Any, context: Any
     ) -> None:
         for write in results:
             assert write.table == 'class_opinions'
             w.opinions += write.rows
         w.folded += list(item_keys)
+
+    async def photo_keys_of(_session: Any, _keys: Any) -> list[int]:
+        return [7]
+
+    async def items_of(_session: Any, _photos: Any) -> list[int]:
+        return [11, 12]
+
+    async def lock(_session: Any, keys: Any) -> list[int]:
+        return sorted(keys)
+
+    async def held_out(_session: Any, keys: Any) -> set[int]:
+        return w.held & set(keys)
+
+    async def delete(_session: Any, keys: Any) -> dict[int, int]:
+        w.deleted += sorted(keys)
+        return dict.fromkeys(keys, 7)
 
     async def ledger(_session: Any, _project: Any, entries: Any) -> None:
         w.ledger += [(e.photo_key, e.kind, e.state) for e in entries]
@@ -129,7 +147,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'waiting_among': still,
         'get_or_create_analyser': analyser,
         'fold_context': context,
-        'apply': apply,
         'record_ledger': ledger,
         'photo_file_for_key': file_of,
         'call_engine': call,
@@ -137,6 +154,15 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         'require_ready_engine': ready,
     }.items():
         monkeypatch.setattr(reprocess_classify, name, fake)
+    for name, fake in {
+        'apply': apply,
+        'photo_keys_of_items': photo_keys_of,
+        'item_keys_of_photos': items_of,
+        'lock_items': lock,
+        'held_out_among': held_out,
+        'delete_classifier_opinions': delete,
+    }.items():
+        monkeypatch.setattr(ingest_classify_write, name, fake)
     monkeypatch.setattr(
         ingest_classify_items, 'get_class_names', lambda _m: {0: 'Widget', 1: 'sports car'}
     )
@@ -145,7 +171,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 def _service() -> Any:
     registry = FakeClassRegistry([_FakeClassEntry(1, 'widget')])
-    return SimpleNamespace(registry=registry, frame_engine=object())
+    return SimpleNamespace(registry=registry, frame_engine=object(), ensured_classes={})
 
 
 async def _run(*keys: int) -> ReprocessScopeResult:
@@ -181,6 +207,29 @@ async def test_the_stored_boxes_are_classified_and_the_answers_are_opinions(worl
     assert world.folded == [11, 12]
     assert world.ledger == [(7, 'classifier', 'done')]
     assert (res.queued, res.failed) == (1, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_second_run_that_does_not_send_a_box_removes_its_old_answer(world: World) -> None:
+    world.item_boxes({7: [(11, BOX_A), (12, BOX_B)]})
+    world.answer = [(0, 0.9), None]
+    res = await _run(7)
+    assert world.deleted == [11, 12]
+    assert [r['item_key'] for r in world.opinions] == [11]
+    assert world.folded == [11, 12]
+    assert world.ledger == [(7, 'classifier', 'done')]
+    assert res.detail['classified'] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_frozen_holdout_item_gets_no_answer_from_a_run(world: World) -> None:
+    world.item_boxes({7: [(11, BOX_A), (12, BOX_B)]})
+    world.held = {11}
+    res = await _run(7)
+    assert world.deleted == [12]
+    assert [r['item_key'] for r in world.opinions] == [12]
+    assert world.folded == [12]
+    assert res.detail['classified'] == 1
 
 
 @pytest.mark.asyncio

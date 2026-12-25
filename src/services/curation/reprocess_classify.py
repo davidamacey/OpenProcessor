@@ -26,7 +26,6 @@ from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_l
 from src.db.repos.pending_analysis import waiting_among
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.rerun_reads import items_to_classify
-from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
 from src.domain import frame_engine_wire as wire
 from src.domain.staged_analysis import LEDGER_KIND
@@ -36,6 +35,7 @@ from src.services.curation.ingest_classify_items import (
     classifier_opinion,
     classify_origin,
 )
+from src.services.curation.ingest_classify_write import class_names, replace_opinions
 from src.services.curation.ingest_gpu_decode import (
     EngineFailure,
     call_engine,
@@ -43,11 +43,9 @@ from src.services.curation.ingest_gpu_decode import (
     require_ready_engine,
 )
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
-from src.services.curation.ingest_policy import registry_name_index
 from src.services.curation.reprocess_analysis import waiting_photos
 from src.services.engine_classify import classify_spec
 from src.services.models import card_claim
-from src.services.record.apply import apply
 from src.services.record.context import fold_context
 from src.utils.upstream_errors import UpstreamError
 
@@ -116,11 +114,12 @@ async def _write(
     unread: Sequence[int],
     res: ReprocessScopeResult,
 ) -> None:
-    """One transaction: under the photos' locks, drop the photos that stopped waiting or were erased, write the
-    opinions of the items whose boxes are still the ones sent, fold them and write the ledger rows."""
+    """One transaction: under the photos' locks, drop the photos that stopped waiting or were erased, replace the
+    opinions of the items whose boxes are still the ones sent (a box not answered keeps none), fold them and write
+    the ledger rows."""
     project = current_project_id()
     kind = LEDGER_KIND[_SCOPE]
-    names = registry_name_index(service.registry)
+    names = class_names(service)
     asked = {*answers, *unread}
     async with async_session_factory()() as session, project_tx(session, project):
         held = set(await lock_photos(session, asked))
@@ -132,7 +131,8 @@ async def _write(
             session, kind='classifier', name=origin.model, version='', params=origin.params
         )
         now = await items_to_classify(session, sorted(waiting))
-        rows: list[dict[str, object]] = []
+        stale: set[int] = set()
+        rows: dict[int, dict[str, object]] = {}
         ledger = [
             LedgerEntry(k, kind, analyser, 'failed', 'engine_error') for k in unread if k in waiting
         ]
@@ -143,22 +143,21 @@ async def _write(
             if now.get(key, []) != items:
                 res.add_count('changed', 1)
                 continue
-            rows += [
-                {'item_key': item_key, **classifier_opinion(answered, analyser, names)}
-                for (item_key, _), answered in zip(items, found, strict=True)
-                if answered is not None
-            ]
+            for (item_key, _), answered in zip(items, found, strict=True):
+                stale.add(item_key)
+                if answered is not None:
+                    rows[item_key] = classifier_opinion(answered, analyser, names)
             ledger.append(LedgerEntry(key, kind, analyser, 'done'))
             res.queued += 1
-        if rows:
-            await apply(
+        if stale:
+            written, _ = await replace_opinions(
                 session,
                 project,
-                results=[ResultWrite('class_opinions', rows)],
-                item_keys=[int(str(r['item_key'])) for r in rows],
+                stale=stale,
+                answers=rows,
                 context=await fold_context(session, project),
             )
-            res.add_count('classified', len(rows))
+            res.add_count('classified', written)
         await record_ledger(session, project, ledger)
 
 

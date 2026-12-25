@@ -99,7 +99,7 @@ def classifier_opinion(
         'outcome': 'model',
         'confidence': found.confidence,
         'raw_class': found.name,
-        'op_id': None,  # the columns of a call's rows are one set (``FoundObject``)
+        'op_id': None,
     }
 
 

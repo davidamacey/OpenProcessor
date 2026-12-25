@@ -66,6 +66,7 @@ from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.storage_keys import STORE_ROOT, is_quarantinable, original_sha
 from src.services.accounts import quota
 from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.ingest_classify_write import write_group_opinions
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_group_rows import (
     classify_ledger,
@@ -100,7 +101,6 @@ from src.services.curation.ingest_objects import (
     Detectors,
     ImportOrigin,
     OpenVocabOrigin,
-    Suggestions,
     VideoStillOrigin,
     classify_analysers,
     detector_analysers,
@@ -111,7 +111,7 @@ from src.services.curation.ingest_objects import (
     origin_analyser,
     profile_settings,
 )
-from src.services.curation.ingest_policy import registry_name_index, select_for_embedding
+from src.services.curation.ingest_policy import select_for_embedding
 from src.services.curation.ingest_refresh import (
     FaceRefresh,
     Refresh,
@@ -779,7 +779,6 @@ async def _store_group(
     reader = await capture_analyser(session)
     imported = await import_analysers(session, prepared)
     classified = await classify_analysers(session, prepared)
-    names = registry_name_index(service.registry) if classified else {}
     _refuse_unknown_origins(group, detectors, open_vocab, imported)
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
@@ -792,11 +791,7 @@ async def _store_group(
         captures = await keep_person_set(session, project, captures, policy=policy)
     found = {
         group.photo_keys[i]: found_objects(
-            prepared[i],
-            detectors,
-            open_vocab.get(i),
-            imported.get(i),
-            suggestions=Suggestions(classified[i], names) if i in classified else None,
+            prepared[i], detectors, open_vocab.get(i), imported.get(i)
         )
         for i in group.photo_keys
     }
@@ -809,6 +804,9 @@ async def _store_group(
         lock_key=lock_key,
         results=results,
         capture=captures,
+    )
+    lost = await write_group_opinions(
+        session, project, service, context, group, attached, before, classified
     )
     await write_vectors(
         session, project, lock_key, spaces, group, attached, before,
@@ -829,6 +827,7 @@ async def _store_group(
         group,
         classified,
         grown=grown_photos(group, attached),
+        lost=lost,
         classify_on=service.recipe.runs('classify_crops'),
     )
     if not service.recipe.runs('detect'):

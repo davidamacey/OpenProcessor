@@ -130,8 +130,29 @@ def test_the_classifier_never_changes_a_class_a_person_set() -> None:
     assert PRIMARY  # the detector under it is the primary's
 
 
-def test_the_classifiers_own_earlier_answer_is_replaced_by_one_with_no_project_class() -> None:
+@pytest.mark.asyncio
+async def test_the_classifiers_own_earlier_answer_is_replaced_by_one_with_no_project_class(
+    record_rows: Record,
+) -> None:
     """A re-run that now says a name the project has no class for must not leave the old class on the box."""
+    from src.services.curation.ingest_classify_write import replace_opinions
+
+    record_rows.items['c'] = (11, 7)
+    record_rows.opinions['c'] = [
+        classify_items.classifier_opinion(Classification('bus', 0.9), 10, NAMES)
+    ]
+    new = classify_items.classifier_opinion(Classification('sports car', 0.9), 10, NAMES)
+    nothing: Any = None
+
+    await replace_opinions(nothing, nothing, stale={11}, answers={11: new}, context=nothing)
+
+    [row] = record_rows.opinions['c']
+    assert (row['class_name'], row['raw_class']) == (None, 'sports car')
+
+
+def test_an_opinion_without_a_class_never_replaces_one_that_has_a_class_for_any_source() -> None:
+    """The classifier's writer deletes its own rows first (``ingest_classify_write``), so the guard of the upsert
+    keeps no exemption for it: a combine merge cannot blank a target's row either."""
     from sqlalchemy.dialects import postgresql
 
     from src.db.models.items import ClassOpinion as Row
@@ -139,7 +160,7 @@ def test_the_classifiers_own_earlier_answer_is_replaced_by_one_with_no_project_c
 
     guard = _GUARDS['class_opinions'](Row.__table__, postgresql.insert(Row).excluded)
     sql = str(guard.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}))
-    assert "excluded.source = 'classifier'" in sql
+    assert 'excluded.source' not in sql
 
 
 # ------------------------------------------------------------------ the plan

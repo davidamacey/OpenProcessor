@@ -90,18 +90,20 @@ async def classify_ledger(
     classified: Mapping[int, int],
     *,
     grown: set[int],
+    lost: set[int],
     classify_on: bool,
 ) -> list[LedgerEntry]:
     """The ``classifier`` ledger row of each photo of the group, as :func:`pose_ledger` writes the pose one.
     ``classified`` is the classifier's analyser of the photos it answered. A stored photo that gained items
-    without a classify run (``grown``: an import, a re-detect) waits again, or says the stage was off."""
+    without a classify run (``grown``: an import, a re-detect) waits again, or says the stage was off, and so does
+    a photo holding an item whose answer was deleted and not replaced (``lost``), even one the classifier ran on."""
     return await _stage_ledger(
         group,
         CLASSIFY_KIND,
-        classified,
+        {i: analyser for i, analyser in classified.items() if i not in lost},
         lambda: classify_unrun_analyser(session),
         stage_on=classify_on,
-        again=grown,
+        again=grown | lost,
     )
 
 

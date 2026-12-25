@@ -47,6 +47,11 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     boxes(conn, project, det)
     ledger(conn, project, det, 'open_vocab', open_every=20)
     conn.execute("UPDATE analysis_ledger SET state = 'pending' WHERE photo_key % 20 = 1")
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome) '
+        "SELECT item_key, project_id, 'classifier', %s, 'model' FROM items WHERE project_id = %s",
+        (det, project),
+    )
     neighbour(conn, results=True)
     analyse(
         conn,
@@ -57,6 +62,7 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
         'item_region_results',
         'analysis_ledger',
         'box_state',
+        'class_opinions',
     )
     return {'project': str(project), 'det': det}
 
@@ -65,7 +71,7 @@ PG_SEED = Seed(
     _seed,
     defer_foreign_keys=(
         'photos', 'items', 'item_state', 'detections', 'item_region_results', 'analysis_ledger',
-        'box_state', 'region_boxes', 'analysers',
+        'box_state', 'region_boxes', 'analysers', 'class_opinions',
     ),
 )  # fmt: skip
 
@@ -197,3 +203,22 @@ def test_the_items_of_a_photo_for_an_open_vocabulary_pass_read_the_photo_index(
     assert 'ix_item_state_photo_rank' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
     assert 'Seq Scan on detections' not in plan, plan
+
+
+def test_the_holdout_read_of_the_classifiers_writer_reads_the_items_by_their_key(
+    planned: Planned,
+) -> None:
+    plan = plan_of(planned.conn, rerun_writes._HELD_OUT, {'keys': item_keys(planned, BATCH)})
+    assert 'pk_item_state' in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
+
+
+def test_the_delete_of_the_classifiers_opinions_reads_both_tables_by_item_key(
+    planned: Planned,
+) -> None:
+    plan = plan_of(
+        planned.conn, rerun_writes._DELETE_CLASSIFIER, {'keys': item_keys(planned, BATCH)}
+    )
+    assert 'pk_class_opinions' in plan, plan
+    assert 'Seq Scan on class_opinions' not in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
