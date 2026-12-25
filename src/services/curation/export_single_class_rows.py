@@ -23,8 +23,9 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.region_state import RegionStatus
 from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
+from src.domain.results import RegistrySnapshot
 from src.services.curation.export_models import BoxReading
-from src.services.curation.export_negatives import negative_frames_from_rows
+from src.services.curation.export_negatives import current_negative_names, negative_frames_from_rows
 
 
 if TYPE_CHECKING:
@@ -202,6 +203,8 @@ class RowCollector:
         # The dataset's class names: an imported negative frame is a
         # background for this export when its ``negative_for`` names one.
         self.class_names = frozenset(class_names)
+        # What those names mean: a negative's stored names are read through it.
+        self.registry = RegistrySnapshot(())
         self.excluded_detectors: tuple[str, ...] = ()
         """The served ids of the detectors switched off for the last :meth:`collect` (its manifest
         records them)."""
@@ -261,7 +264,8 @@ class RowCollector:
         """
         by_image = {r.image_id: r for r in rows}
         for frame in frames:
-            if not (frame.negative_for & self.class_names):
+            names = current_negative_names(frame.negative_for, self.registry)
+            if names is None or not (names & self.class_names):
                 continue
             row = by_image.get(frame.image_id)
             if row is None:
