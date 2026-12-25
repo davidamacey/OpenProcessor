@@ -49,8 +49,20 @@ _OPEN_CONDS = (
     Cond('review_dismissed_at', 'is_null'),
     Cond('excluded', 'eq', False),
 )
-# the detector's own label and the registry's ``name_key`` differ in spelling (slug, spaced, hyphenated)
-_DETECTOR_SLUG = "regexp_replace(lower(s.detector_class_name), '[ -]', '_', 'g')"
+
+
+def _name_key(label: str) -> str:
+    """``label`` keyed in SQL as :func:`src.utils.class_names.normalize_class_name` keys it, the form
+    of the registry's ``name_key``. Python lowercases two characters outside ASCII into it (U+0130,
+    U+212A) and every other one ends a separator, so only ASCII is lowercased here (the C
+    collation). The result takes the column's collation again, or no index would serve it."""
+    spelled = f"replace(replace({label}, chr(304), 'i '), chr(8490), 'k')"
+    lowered = f'lower({spelled} COLLATE "C")'
+    return f"btrim(regexp_replace({lowered}, '[^a-z0-9]+', '_', 'g'), '_') COLLATE \"default\""
+
+
+# a model spells a label its own way (``Monitor/TV``); it is compared as a key
+_DETECTOR_SLUG = _name_key('s.detector_class_name')
 _REGISTRY_KEY = (
     '(SELECT c.name_key FROM project_classes c WHERE c.project_id = s.project_id '
     'AND c.class_id = s.class_id)'
@@ -71,8 +83,7 @@ _PROBE_OF_ITEM = '(SELECT pp.{} FROM probe_predictions pp WHERE pp.item_key = s.
 _PROBE_ENTROPY = _PROBE_OF_ITEM.format('entropy')
 _PROBE_CLASS = _PROBE_OF_ITEM.format('class_name')
 _PROBE_COLUMNS = {'probe_pred_entropy': _PROBE_ENTROPY, 'probe_class': _PROBE_CLASS}
-# the probe's class and the registry's ``name_key`` differ in spelling like the detector's do
-_PROBE_SLUG = f"regexp_replace(lower({_PROBE_CLASS}), '[ -]', '_', 'g')"
+_PROBE_SLUG = _name_key(_PROBE_CLASS)
 _PROBE_HINT = _PROBE_OF_ITEM.format('class_id_hint')
 
 

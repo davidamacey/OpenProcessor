@@ -20,6 +20,7 @@ from _curation_app import SCOPED
 from _site_plan import assert_plan, explain_sql
 from fastapi.testclient import TestClient
 
+from src.utils.class_names import normalize_class_name
 from tests.db._review_seed import SeededClient, seed_items
 
 
@@ -237,6 +238,28 @@ def test_the_former_name_exemption_probes_the_two_name_tables_by_key(client, wor
             'uq_project_classes_active_name|ix_project_classes_name_key',
         ),
     )
+
+
+def test_the_sql_name_key_is_the_twin_of_the_python_one(pg_env) -> None:
+    """One key rule for a class name: the queue's SQL answers what ``normalize_class_name`` does for
+    a label of the punctuation a detector's vocabulary has, and for every character up to U+FFFF."""
+    from src.db.queries.item_filter import review
+
+    names = ['Monitor/TV', 'T-shirt (red)', 'U.S. sign', 'traffic  light', ' Car ', '--', '']
+    names += [f'a{chr(c)}B' for c in range(1, 0x10000) if not 0xD800 <= c < 0xE000]
+    names += ['a\U0001f697B', '\u0130stanbul']
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        found = conn.execute(
+            f'SELECT {review._DETECTOR_SLUG} FROM unnest(%s::text[]) WITH ORDINALITY '  # nosec B608  the module's fixed fragment
+            'AS s(detector_class_name, at) ORDER BY s.at',
+            (names,),
+        ).fetchall()
+    differing = [
+        (name, key, normalize_class_name(name))
+        for name, (key,) in zip(names, found, strict=True)
+        if key != normalize_class_name(name)
+    ]
+    assert not differing, (len(differing), differing[:8])
 
 
 def test_only_the_model_source_keeps_validated_items(client) -> None:

@@ -142,15 +142,16 @@ def _world(registry: dict[int, str]) -> sqlite3.Connection:
 def _sqlite(tab: str) -> str:
     """The tab's SQL in SQLite's dialect."""
     sql = tab_sql(tab, Binder()).replace('strpos(', 'instr(')
-    sql = sql.replace(
-        "regexp_replace(lower(s.detector_class_name), '[ -]', '_', 'g')",
-        'lower(s.detector_class_name)',
-    )
-    sql = sql.replace(
-        "regexp_replace(lower((SELECT pp.class_name FROM probe_predictions pp WHERE pp.item_key = s.item_key)), '[ -]', '_', 'g')",
-        '(SELECT pp.class_name FROM probe_predictions pp WHERE pp.item_key = s.item_key)',
-    )
+    sql = _keys_as_stored(sql)
     return sql.replace('IS DISTINCT FROM', 'IS NOT').replace(' IS NOT DISTINCT FROM ', ' IS ')
+
+
+def _keys_as_stored(sql: str) -> str:
+    """The name key SQL (PostgreSQL's own functions; its twin test is on the database) replaced by
+    a lower-casing: these cases name their classes by the key already."""
+    probe = '(SELECT pp.class_name FROM probe_predictions pp WHERE pp.item_key = s.item_key)'
+    sql = sql.replace(review._DETECTOR_SLUG, 'lower(s.detector_class_name)')
+    return sql.replace(review._PROBE_SLUG, probe)
 
 
 # The item is in class 1, ``automobile``, which was ``car``. ``said`` is the model's word for it.
@@ -185,10 +186,7 @@ def _detector_leaf() -> str:
     tab = review_tabs.TABS['detector_disagreements']
     assert isinstance(tab, review_tabs.All)
     [leaf] = [c for c in tab.parts if isinstance(c, review_tabs.Cond) and c.reads == 'registry']
-    return review._leaf(leaf, Binder()).replace(
-        "regexp_replace(lower(s.detector_class_name), '[ -]', '_', 'g')",
-        'lower(s.detector_class_name)',
-    )
+    return _keys_as_stored(review._leaf(leaf, Binder()))
 
 
 def _eval_tab(tab: str, row: dict[str, Any]) -> bool:
