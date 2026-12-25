@@ -73,7 +73,7 @@ no score is computed, written or served.
 converts the published checkpoint like every other model; the engine does not preload it and loads it on first use
 (`src/clients/model_residency.py`), and the idle unload frees it again. It runs on the engine's own executor under every executor setting: its head has key points the TensorRT
 detector tail does not read, so the install builds no TensorRT engine of it and the gauge
-`op_frame_engine_model_executor` says `pose_head`.
+`op_frame_engine_model_executor` says `task_head`.
 
 At ingest the `pose` stage of the choice (off in every preset) adds the branch and the pose spec to the plan
 (`ingest_gpu_decode.ingest_engine_plan(..., pose=)`, the spec read from the served model config by

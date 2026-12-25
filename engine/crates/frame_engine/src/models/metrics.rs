@@ -73,7 +73,7 @@ pub struct ByExecutor {
     pub model: String,
     /// `rust` or `tensorrt`.
     pub executor: String,
-    /// `chosen`, `verdict_rust`, `engine_missing`, `engine_stale`, `text_tower`, `pose_head` or
+    /// `chosen`, `verdict_rust`, `engine_missing`, `engine_stale`, `text_tower`, `task_head` or
     /// `landmark_model`.
     pub reason: String,
 }

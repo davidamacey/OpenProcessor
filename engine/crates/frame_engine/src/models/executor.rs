@@ -166,9 +166,10 @@ pub enum Reason {
     EngineStale,
     /// A text tower: it has no TensorRT form, so every setting but `rust` runs it on `rust`.
     TextTower,
-    /// A pose network: its head has key points the TensorRT executor's detector tail does not read, so
-    /// it has no TensorRT form and every setting but `rust` runs it on `rust` (plan 13 section 4.6).
-    PoseHead,
+    /// A network whose task's head has no TensorRT form yet: the TensorRT executor's detector tail
+    /// reads a box head, so pose key points (plan 13 section 4.6), a classifier and the other heads
+    /// are not read by it, and every setting but `rust` runs the network on `rust`.
+    TaskHead,
     /// A model of the face landmarker: the TensorRT executor has no tail for it, so it has no TensorRT form
     /// and every setting but `rust` runs it on `rust`.
     LandmarkModel,
@@ -184,7 +185,7 @@ impl Reason {
             Self::EngineMissing => "engine_missing",
             Self::EngineStale => "engine_stale",
             Self::TextTower => "text_tower",
-            Self::PoseHead => "pose_head",
+            Self::TaskHead => "task_head",
             Self::LandmarkModel => "landmark_model",
         }
     }
