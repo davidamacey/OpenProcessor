@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gpu_frame::{DeviceBuf, DeviceRange, Event};
 
+use crate::admission::FrameHold;
 use crate::kernels::FrameRef;
 use crate::models::{EventHandle, Handoff};
 
@@ -22,7 +23,7 @@ pub struct Frame {
     /// Events of other streams that read the frame and were not waited for by the host.
     fences: Mutex<Vec<Arc<Event>>>,
     // after `buf`: the bytes are freed (in order on their stream) before the budget is credited
-    _hold: Box<dyn Send + Sync>,
+    hold: Box<dyn FrameHold>,
 }
 
 impl Frame {
@@ -30,15 +31,20 @@ impl Frame {
     pub(super) fn new(
         buf: DeviceBuf,
         (width, height): (u32, u32),
-        hold: Box<dyn Send + Sync>,
+        hold: Box<dyn FrameHold>,
     ) -> Self {
         Self {
             buf,
             width,
             height,
             fences: Mutex::default(),
-            _hold: hold,
+            hold,
         }
+    }
+
+    /// Lowers the budget the frame holds to `bytes`: the decode's own memory is no longer in use.
+    pub(super) fn shrink_hold(&mut self, bytes: u64) {
+        self.hold.shrink_to(bytes);
     }
 
     /// A stream other than the frame's own reads it until `event`: the frame is not freed before.

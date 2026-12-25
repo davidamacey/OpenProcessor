@@ -8,7 +8,8 @@
 //! Ownership is the plan's (section 2.3): a slice goes into the job that writes it and comes back
 //! after that job's stream was waited for; the frame is held by the photo and borrowed by jobs
 //! through an `Arc`, each job waiting for its own stream before it lets go; the frame budget's
-//! permit travels with the frame and is released with it.
+//! permit travels with the frame, falls to what the later rounds need once the lane has waited for
+//! its stream, and is released with the frame.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use gpu_frame::{
 };
 use tokio::time::Instant;
 
+use crate::admission::FrameHold;
 use crate::branches::InputSpec;
 use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Rendered, RenditionJob};
@@ -63,7 +65,10 @@ pub struct DecodeJob<I> {
     /// profile converts (`colour.py`); held to the job's stream wait.
     pub colour: Option<crate::colour::Table>,
     /// Held as long as the frame (the frame budget's permit).
-    pub hold: Box<dyn Send + Sync>,
+    pub hold: Box<dyn FrameHold>,
+    /// The bytes `hold` falls to once the lane's stream was waited for, when the decode's own copies
+    /// and scratch are gone; `None` keeps all of it.
+    pub keep: Option<u64>,
     /// The host decode budget's permit of a host-route photo, dropped by the lane once the decoded
     /// frame is on the card and the host copy is gone: the host bytes are free from then on.
     pub host_hold: Option<Box<dyn Send + Sync>>,

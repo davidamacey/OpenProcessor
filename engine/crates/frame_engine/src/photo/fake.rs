@@ -21,6 +21,7 @@ use super::device::{
     Upload, WarpKind,
 };
 use super::source::Origin;
+use crate::admission::FrameHold;
 use crate::branches::colour_names;
 use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
@@ -136,7 +137,12 @@ pub fn placeholder_pixels(size: (u32, u32)) -> Pixels {
 
 pub struct Frame {
     alive: Arc<AtomicUsize>,
-    _hold: Box<dyn Send + Sync>,
+    _hold: Box<dyn FrameHold>,
+}
+
+/// The hold of a frame with no budget behind it.
+impl FrameHold for () {
+    fn shrink_to(&mut self, _bytes: u64) {}
 }
 
 impl Drop for Frame {
@@ -462,12 +468,14 @@ impl Device for Fake {
                 return Ok(Decoded::Refused { status, stages });
             }
             drop(host_hold);
+            // where the lane has waited for its stream
+            let mut hold = job.hold;
+            if let Some(bytes) = job.keep {
+                hold.shrink_to(bytes);
+            }
             alive.fetch_add(1, Ordering::SeqCst);
             Ok(Decoded::Frame {
-                frame: Arc::new(Frame {
-                    alive,
-                    _hold: job.hold,
-                }),
+                frame: Arc::new(Frame { alive, _hold: hold }),
                 inputs: job.writes.into_iter().map(|w| w.input).collect(),
                 stages,
             })

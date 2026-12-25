@@ -4,7 +4,8 @@
 //!
 //! The frame budget (decoded bytes, a fair semaphore with a bounded wait) is `gpu_frame`'s
 //! (`Admission::admit` of plan section 2.0). It is reached through [`FrameBudget`], so the
-//! pipeline that joins the two crates plugs the real one in; this crate holds only the shape.
+//! pipeline that joins the two crates plugs the real one in; this crate holds only the shape and
+//! what the decoded frame asks of the permit it holds ([`FrameHold`]).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -44,7 +45,7 @@ impl std::error::Error for Overload {}
 /// whole budget is the pipeline's `over_budget` status, decided before it asks.
 pub trait FrameBudget: Send + Sync + 'static {
     /// What the reservation holds; dropping it gives the bytes back.
-    type Permit: Send + 'static;
+    type Permit: FrameHold + 'static;
 
     /// Reserves `bytes` of decoded frame, waiting no later than `deadline`.
     fn admit(
@@ -52,6 +53,13 @@ pub trait FrameBudget: Send + Sync + 'static {
         bytes: u64,
         deadline: Instant,
     ) -> impl Future<Output = Result<Self::Permit, Overload>> + Send;
+}
+
+/// The frame budget a decoded frame holds: dropping it gives everything back.
+pub trait FrameHold: Send + Sync {
+    /// Falls to `bytes` and gives the rest back at once; a size that is not smaller than what is
+    /// held changes nothing.
+    fn shrink_to(&mut self, bytes: u64);
 }
 
 /// `OP_FRAME_ENGINE_MAX_IN_FLIGHT` photos admitted at once, running or queued.

@@ -1,8 +1,9 @@
 //! The frame budget (`frame_engine/prep_budget.py`, plan 17 sections 2.2 and 2.3): what a photo's
-//! frame holds on the card, reserved before it decodes and released with the frame, through
-//! `gpu_frame`'s fair admission. One admission instance bounds both the photos in work
-//! (`OP_FRAME_ENGINE_WORKERS`, past the front's in-flight cap) and the bytes
-//! (`OP_FRAME_ENGINE_BUDGET_MIB`), waiting at most `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
+//! frame holds on the card, reserved before it decodes, lowered to [`after_decode_bytes`] once the
+//! decode lane is done with it, and released with the frame, through `gpu_frame`'s fair admission.
+//! One admission instance bounds both the photos in work (`OP_FRAME_ENGINE_WORKERS`, past the
+//! front's in-flight cap) and the bytes (`OP_FRAME_ENGINE_BUDGET_MIB`), waiting at most
+//! `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -10,7 +11,7 @@ use std::time::Instant;
 use gpu_frame::{Admission, AdmitError, Permit};
 use prometheus_client::metrics::gauge::Gauge;
 
-use crate::admission::{FrameBudget, Overload};
+use crate::admission::{FrameBudget, FrameHold, Overload};
 use crate::geometry::fit_size;
 use crate::jpeg_header::{JpegHeader, oriented_size};
 use crate::pyfmt::format_g;
@@ -63,8 +64,14 @@ pub fn host_need_bytes((width, height): (u32, u32), sides: &[u32]) -> u64 {
 
 /// The reserve of a host-route frame of the upright `(width, height)`: its `need`, or the frame
 /// and the scratch of the widest output written when that is more.
-pub fn host_reserve_bytes(need: u64, (width, height): (u32, u32), widths: &[u32]) -> u64 {
-    need.max(u64::from(width) * u64::from(height) * 3 + scratch_bytes(height, widths))
+pub fn host_reserve_bytes(need: u64, size: (u32, u32), widths: &[u32]) -> u64 {
+    need.max(after_decode_bytes(size, widths))
+}
+
+/// What an upright frame of `(width, height)` still needs once its decode is over: the frame, and
+/// the resample scratch of the widest output still to be written from it (`widths`).
+pub fn after_decode_bytes((width, height): (u32, u32), widths: &[u32]) -> u64 {
+    u64::from(width) * u64::from(height) * 3 + scratch_bytes(height, widths)
 }
 
 /// The budget on `gpu_frame`'s admission, keeping the in-use gauge.
@@ -188,7 +195,8 @@ impl Drop for HostPermit {
     }
 }
 
-/// A worker slot and the frame's bytes, held until dropped (with the frame).
+/// A worker slot and the frame's bytes, held until dropped (with the frame); the bytes fall once
+/// the decode is over ([`FrameHold::shrink_to`]).
 pub struct BudgetPermit {
     permit: Option<Permit>,
     admission: Arc<Admission>,
@@ -198,6 +206,16 @@ pub struct BudgetPermit {
 impl Drop for BudgetPermit {
     fn drop(&mut self) {
         drop(self.permit.take());
+        self.in_use
+            .set(i64::try_from(self.admission.bytes_in_use()).unwrap_or(i64::MAX));
+    }
+}
+
+impl FrameHold for BudgetPermit {
+    fn shrink_to(&mut self, bytes: u64) {
+        if let Some(permit) = &mut self.permit {
+            permit.shrink_to(bytes);
+        }
         self.in_use
             .set(i64::try_from(self.admission.bytes_in_use()).unwrap_or(i64::MAX));
     }
