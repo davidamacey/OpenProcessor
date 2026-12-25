@@ -1,5 +1,6 @@
-//! Models that have no TensorRT form (a text tower, a pose network, the face landmarker pair) run on the `rust` executor under every
-//! executor setting (plan 09 section 4.4, plan 13 section 4.6).
+//! Models that have no TensorRT form (a text tower, a YOLO network that is not a box detector, the face
+//! landmarker pair) run on the `rust` executor under every executor setting (plan 09 section 4.4, plan 13
+//! section 4.6).
 
 use super::*;
 
@@ -20,9 +21,9 @@ fn a_pose_network_runs_on_rust_whatever_the_executor_setting() {
         families: vec![(Family::Yolo, ExecutorChoice::TensorRt)],
     };
     for (choices, reason) in [
-        (every(ExecutorChoice::TensorRt), "pose_head"),
-        (every(ExecutorChoice::Auto), "pose_head"),
-        (named, "pose_head"),
+        (every(ExecutorChoice::TensorRt), "task_head"),
+        (every(ExecutorChoice::Auto), "task_head"),
+        (named, "task_head"),
         (every(ExecutorChoice::Rust), "chosen"),
     ] {
         let f = fixture_card();
@@ -55,8 +56,45 @@ fn a_pose_network_runs_on_rust_whatever_the_executor_setting() {
 }
 
 #[test]
+fn a_classifier_a_segmentation_and_an_oriented_box_network_run_on_rust_under_every_setting() {
+    // their heads are not read by the detector tail and the export builds no engine of them: a setting of
+    // `tensorrt` must neither refuse the load for a missing engine nor look for one
+    for name in ["tiny_cls26", "tiny_seg26", "tiny_obb26"] {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../yolors/tests/fixtures")
+            .join(name);
+        let manifest = yolors::manifest::Manifest::read(&dir).expect("the manifest");
+        let task = Task::parse(manifest.task.as_deref().unwrap_or("")).expect("a task");
+        let template = Template::builtin(&manifest.architecture, task)
+            .expect("a template")
+            .with_scale("t", [0.5, 0.03125, 1024.0]);
+        let spec = Spec::from_manifest_with(&manifest, &template).expect("a spec");
+        let hw = manifest.input_hw().expect("a size");
+        let at = Folder {
+            dir,
+            max_batch: MAX_BATCH,
+        };
+        for (choices, reason) in [
+            (every(ExecutorChoice::TensorRt), "task_head"),
+            (every(ExecutorChoice::Auto), "task_head"),
+            (every(ExecutorChoice::Rust), "chosen"),
+        ] {
+            let f = fixture_card();
+            let (s, _) = sessions(&f, Ok(host()), choices);
+            let placement = s
+                .place_yolo(name, &at, &spec, &[hw], &f.governor)
+                .expect("placed on rust");
+            assert_eq!(placement.resolution.executor, Executor::Rust, "{name}");
+            assert_eq!(placement.resolution.reason.name(), reason, "{name}");
+            assert!(placement.trt.is_none() && placement.lease().is_none());
+        }
+    }
+}
+
+#[test]
 fn a_box_detector_still_looks_for_its_engine_and_is_refused_without_one() {
-    // the pose rule must not widen: a detector under `tensorrt` with no engine is refused as before
+    // the rule for heads with no engine must not widen: a detector under `tensorrt` with no engine is
+    // refused as before
     let f = fixture_card();
     let (s, _) = sessions(&f, Ok(host()), every(ExecutorChoice::TensorRt));
     let (_none, missing) = model(None);

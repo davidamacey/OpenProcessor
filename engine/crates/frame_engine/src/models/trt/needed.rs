@@ -125,7 +125,7 @@ type Served = (Vec<ShapeRange>, PrecisionChoice, Option<Rows>);
 /// chooses its engines: one fixed profile per input shape (photos and video share the detectors'
 /// shape set, the face recogniser serves its one), one range for each OCR network. The encoders and the OCR networks take the precision of their own
 /// settings, as the detectors and the face networks do. `None` for a model the executor builds no
-/// engine of (a text tower, a pose network, a landmark model).
+/// engine of (a text tower, a YOLO network that is not a box detector, a landmark model).
 fn served_shapes(
     family: Family,
     (architecture, manifest): (&str, &str),

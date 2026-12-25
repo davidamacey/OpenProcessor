@@ -5,6 +5,12 @@ use yolors::{Detection, Detections};
 use super::*;
 use crate::models::wired::test_support::wiring;
 
+#[path = "yolo/classify_tests.rs"]
+mod classify;
+
+#[path = "yolo/obb_tests.rs"]
+mod oriented;
+
 /// The tiny detector whose convolutions all have a tensor-core form.
 fn fp16_capable() -> (Manifest, Spec) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -390,17 +396,12 @@ fn key_points_without_a_visibility_are_refused_naming_their_width() {
 }
 
 #[test]
-fn a_detector_stays_a_box_detector_and_other_tasks_are_refused_naming_the_task() {
+fn a_detector_stays_a_box_detector_and_tasks_with_no_answer_form_are_refused_naming_the_task() {
     let (manifest, spec) = fp16_capable();
     let builder = YoloBuilder::with_spec(&manifest, &spec, wiring(4)).expect("a detector");
     assert_eq!(builder.plan().kind(), RowKind::Boxes);
     assert_eq!(RowKind::Boxes.row_width(), 6);
-    for (name, task) in [
-        ("tiny_seg26", Task::Segment),
-        ("tiny_seg11", Task::Segment),
-        ("tiny_obb26", Task::Obb),
-        ("tiny_cls26", Task::Classify),
-    ] {
+    for (name, task) in [("tiny_seg26", Task::Segment), ("tiny_seg11", Task::Segment)] {
         let (manifest, spec) = tiny(name);
         let refused = YoloBuilder::with_spec(&manifest, &spec, wiring(4));
         assert!(

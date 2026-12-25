@@ -35,7 +35,7 @@ use super::rows_precision::RowsNet;
 use super::trt::embed::{self, RowsPlacement, Serving, TrtRowsPlacement};
 use super::trt::ocr as trt_ocr;
 use super::wired::{Forward, Open, WiredBuilder, Wiring};
-use super::yolo::{DetectRun, RowKind, YoloBuilder, YoloForward};
+use super::yolo::{DetectRun, RowKind, YoloBuilder, YoloForward, planned_shapes};
 use crate::geometry::DetShape;
 use crate::repository::{Families, FamilyError, LoadRequest, ServingConfig};
 
@@ -484,10 +484,11 @@ impl<D: DeviceBackend> Job<'_, D> {
         let manifest =
             yolors::manifest::Manifest::parse(&self.text).map_err(|e| refused(self.name, e))?;
         let own = manifest.input_hw().map_err(|e| refused(self.name, e))?;
-        let shapes = detector_shapes(own, self.rect_shapes);
         let spec =
             yolors::arch::Spec::from_manifest(&manifest).map_err(|e| refused(self.name, e))?;
-        // what the rows hold (a pose network's carry key points), decided once from the network itself
+        let shapes = planned_shapes(spec.task, own, self.rect_shapes);
+        // what the rows hold (key points of a pose network, a classifier's probabilities), decided
+        // once from the network itself
         let kind = RowKind::of(&spec, own).map_err(|e| refused(self.name, e))?;
         let placement = self
             .sessions
