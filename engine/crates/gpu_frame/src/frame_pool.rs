@@ -8,8 +8,10 @@
 //! (`engine.py`: "every path that drops the frame has waited for this stream"). The buffer keeps
 //! its stream alive, so the stream cannot be destroyed first.
 //!
-//! The pool keeps up to the cap of freed memory cached (its release threshold), so the device
-//! memory it holds stays within the cap while the count of live bytes is the cap itself
+//! The pool keeps freed memory cached up to its release threshold: the cap, plus the bytes of
+//! other users of the pool that the cap does not count (nvJPEG's lane buffers,
+//! [`FramePool::with_lane_budget`]). Under one threshold for both, the lanes' live buffers would
+//! push the frames' freed memory back to the driver at each synchronisation
 //! (stream-ordered allocator: <https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__MALLOC__ASYNC.html>).
 
 use std::fmt;
@@ -55,7 +57,7 @@ impl From<CudaError> for AllocError {
 }
 
 /// The pool every frame, scratch buffer and weight set comes from, and the cap they count
-/// against. nvJPEG's lane buffers come from it too (`nvjpeg/ffi.rs`).
+/// against. nvJPEG's lane buffers come from it too, outside the cap (`nvjpeg/alloc.rs`).
 #[derive(Clone)]
 pub struct FramePool {
     pub(crate) pool: Arc<MemPool>,
@@ -70,14 +72,35 @@ impl fmt::Debug for FramePool {
     }
 }
 
+/// The bytes of freed memory the pool keeps: the cap and the lanes' bytes beside it.
+fn release_threshold(cap_bytes: usize, lane_bytes: u64) -> u64 {
+    (cap_bytes as u64).saturating_add(lane_bytes)
+}
+
 impl FramePool {
-    /// A pool on the context's device whose live bytes are capped by `cap`.
+    /// A pool on the context's device whose live bytes are capped by `cap`, with no decode lanes
+    /// to keep memory for.
     ///
     /// # Errors
     ///
     /// [`CudaError`] when the device memory pool cannot be created on the context.
     pub fn new(ctx: &Arc<Context>, cap: Arc<DeviceCap>) -> Result<Self, CudaError> {
-        let pool = MemPool::new(ctx, cap.limit() as u64)?;
+        Self::with_lane_budget(ctx, cap, 0)
+    }
+
+    /// [`FramePool::new`] for a pool that nvJPEG's decode lanes also allocate from: `lane_bytes`
+    /// is what they hold at most, outside `cap`, and is added to the release threshold. Nothing
+    /// is reserved and the cap is not raised.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError`] when the device memory pool cannot be created on the context.
+    pub fn with_lane_budget(
+        ctx: &Arc<Context>,
+        cap: Arc<DeviceCap>,
+        lane_bytes: u64,
+    ) -> Result<Self, CudaError> {
+        let pool = MemPool::new(ctx, release_threshold(cap.limit(), lane_bytes))?;
         Ok(Self {
             pool: Arc::new(pool),
             cap,
@@ -226,5 +249,20 @@ impl DeviceRange for DeviceBuf {
 
     fn byte_len(&self) -> usize {
         self.len
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_release_threshold_counts_the_lanes_beside_the_cap() {
+        assert_eq!(release_threshold(4 << 30, 0), 4 << 30);
+        assert_eq!(
+            release_threshold(4 << 30, 5_305_587_712),
+            (4 << 30) + 5_305_587_712
+        );
+        assert_eq!(release_threshold(1 << 30, u64::MAX), u64::MAX);
     }
 }

@@ -225,7 +225,17 @@ impl GpuPipeline {
         derived: Option<Arc<DerivedStore>>,
     ) -> Result<(PhotoFlow<Gpu, GpuBudget>, Arc<Gpu>), String> {
         let frames = step("frame pool", || {
-            FramePool::new(ctx, Arc::clone(&native.frame_pool.cap))
+            // nvJPEG's lane buffers come from the pool, outside its cap. The lanes start after
+            // the pool, so this counts the most that can start (a small card may fit fewer)
+            let lanes = if s.lanes_set {
+                s.lanes
+            } else {
+                lane_budget::default_lanes_unfitted(s.lanes)
+            };
+            let per_lane = lane_budget::sized_megapixels(s.max_megapixels)
+                * lane_budget::NVJPEG_BYTES_PER_MEGAPIXEL_PER_LANE as f64;
+            let lane_bytes = u64::from(lanes) * per_lane.ceil() as u64;
+            FramePool::with_lane_budget(ctx, Arc::clone(&native.frame_pool.cap), lane_bytes)
         })?;
         let input_bytes = usize::try_from(u64::from(s.input_mib) * MIB).unwrap_or(usize::MAX);
         let arena = step("input arena", || InputArena::new(ctx, input_bytes))?;
