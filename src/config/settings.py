@@ -49,6 +49,10 @@ class ServedModels:
     # (src/clients/model_residency.py `opt_in_models`).
     POSE_MODEL = env_str('OP_POSE_MODEL', 'yolo26_small_pose')
 
+    # Classification of the detected boxes (the photo engine's `classify_crops` branch, the stage
+    # `classify`): loaded on first use like the pose model. Not a setting yet.
+    CLASSIFY_MODEL = 'yolo26_small_cls'
+
     # Face Detection/Recognition (SCRFD + Umeyama alignment + ArcFace)
     FACE_DETECT_MODEL = env_str('FACE_DETECT_MODEL', 'scrfd_10g_bnkps')
     ARCFACE_MODEL = env_str('ARCFACE_MODEL', 'arcface_w600k_r50')

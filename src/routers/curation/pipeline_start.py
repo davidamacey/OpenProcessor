@@ -11,6 +11,7 @@ from fastapi import Query
 from src.core.db_session import DbSessionDep
 from src.core.job_start_key import JobStartKey
 from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
+from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN
 from src.routers.curation._autolabel_models import AutoLabelJobState, AutoLabelPlan
 from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
@@ -52,7 +53,9 @@ _EMBED_MISSING_DESC = (
 async def pipeline_auto_label_plan(
     item_filter: ItemFilterQuery,
     max_vlm_crops: Annotated[int, Query(ge=0, le=100000)] = 0,
-    classifier_confidence_skip_vlm: Annotated[float, Query(ge=0.0, le=1.0)] = 0.80,
+    classifier_confidence_skip_vlm: Annotated[
+        float, Query(ge=0.0, le=1.0)
+    ] = CLASSIFIER_CONFIDENT_MIN,
     class_id: Annotated[int | None, Query(description=_CLASS_ID_DESC)] = None,
     cluster_uid: Annotated[uuid.UUID | None, Query(description=_CLUSTER_UID_DESC)] = None,
     vlm_scope: Annotated[VlmScope | None, Query(description=_VLM_SCOPE_DESC)] = None,
@@ -90,7 +93,9 @@ async def pipeline_auto_label_start(
     vlm_batch_size: Annotated[int, Query(ge=4, le=64)] = 32,
     vlm_concurrency: Annotated[int, Query(ge=1, le=128)] = 16,
     max_vlm_crops: Annotated[int, Query(ge=0, le=100000)] = 0,
-    classifier_confidence_skip_vlm: Annotated[float, Query(ge=0.0, le=1.0)] = 0.80,
+    classifier_confidence_skip_vlm: Annotated[
+        float, Query(ge=0.0, le=1.0)
+    ] = CLASSIFIER_CONFIDENT_MIN,
     run_vlm: Annotated[bool, Query(description=_RUN_VLM_DESC)] = False,
     class_id: Annotated[int | None, Query(description=_CLASS_ID_DESC)] = None,
     cluster_uid: Annotated[uuid.UUID | None, Query(description=_CLUSTER_UID_DESC)] = None,

@@ -154,7 +154,8 @@ def machine_class(
     """The first present machine opinion of the precedence order, ignoring every result a
     person's clear hid (``hidden``: source and analyser of each, Q10).
     An opinion row without a class never displaces one with a class; an empty VLM answer is no
-    opinion (M17)."""
+    opinion (M17). The classifier's answer names a class only while the project has one of that
+    name: after a rename it is a suggestion, and the next source decides."""
     order = settings.precedence if precedence is None else precedence
     opinions: dict[str, ClassOpinion] = {
         o.source: o
@@ -173,6 +174,8 @@ def machine_class(
         if op.class_name is None and op.outcome not in ('unmatched', 'new_class_pending'):
             continue
         ref = registry.resolve(op.class_name, op.class_id_hint) if op.class_name else None
+        if source == 'classifier' and ref is None:
+            continue
         wire = opinion_source(op)
         if op.outcome == 'new_class_pending':
             # Today the item keeps the class it had; only its source and suggestion change.

@@ -47,6 +47,8 @@ pub struct Answer {
     pub whole_embedding: Option<Vec<f32>>,
     /// `embed_crops`: one vector per picked box, and which boxes were picked.
     pub crop_embeddings: Option<CropEmbeddings>,
+    /// `classify_crops`: the best classes of each box, and which boxes were classified.
+    pub crop_classes: Option<CropClasses>,
     /// A plan that cuts crops from the request's `boxes` (`embed_crops` or `crops` inline, no
     /// `detect`): `[pixels, sum, sum of squares]` of the Laplacian, row 0 the whole frame, then one
     /// row per given box in the request's order.
@@ -82,6 +84,19 @@ pub struct CropEmbeddings {
     pub vectors: Matrix,
     /// Per box, whether it was picked.
     pub embedded: Vec<bool>,
+}
+
+/// `classify_crops`' answer: a row of the plan's `top_k` classes per box of the crop list, best
+/// first. A box that was not classified has a row of zeros and no meaning in it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CropClasses {
+    /// The classes, `scores.dim` per box, box after box: each is a column of the classification
+    /// model that was asked, so its name is that model's manifest's and no other list's.
+    pub ids: Vec<i32>,
+    /// The probability of each class of `ids`, a row per box.
+    pub scores: Matrix,
+    /// Per box, whether it was classified.
+    pub classified: Vec<bool>,
 }
 
 impl Answer {
@@ -122,6 +137,7 @@ impl Answer {
             detections: None,
             whole_embedding: None,
             crop_embeddings: None,
+            crop_classes: None,
             box_blur_sums: None,
             box_exposure: None,
             crop_jpegs: None,

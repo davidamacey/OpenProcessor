@@ -16,7 +16,7 @@ from curation.ingest_fakes import project_has_no_stored_choice
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.settings import SettingsRow
 from src.domain.processing_choice import resolve_choice
-from src.services.curation import ingest_library_settings, ingest_service_factory, pose_model
+from src.services.curation import ingest_library_settings, ingest_service_factory, stage_model
 from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.processing_store import StoredProcessing
 from tests._fake_args import fake_as
@@ -29,7 +29,7 @@ def _pose_recipe() -> Any:
 
 @pytest.fixture
 def no_pose_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pose_model, '_installed', lambda: False)
+    monkeypatch.setattr(stage_model, '_installed', lambda _stage: False)
 
 
 @pytest.fixture
@@ -96,6 +96,6 @@ async def test_a_reprocess_service_is_not_refused_for_a_missing_pose_model(
     monkeypatch.setattr(ingest_service_factory.model_suppression, 'stored_for', stored)
     monkeypatch.setattr(ingest_service_factory, 'CurationIngestService', lambda **kw: kw['recipe'])
     service: Any = await ingest_service_factory.get_ingest_service(
-        Registry(), _pose_recipe(), pose_model_required=False
+        Registry(), _pose_recipe(), stage_models_required=False
     )
     assert service.runs('pose')

@@ -105,6 +105,35 @@ async def delete_vlm_opinions(session: AsyncSession, item_keys: Sequence[int]) -
     return rows_affected(result)
 
 
+_HELD_OUT = text(
+    'SELECT item_key FROM item_state WHERE item_key = ANY(:keys) AND holdout'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_DELETE_CLASSIFIER = text(
+    'DELETE FROM class_opinions o USING item_state s WHERE o.item_key = ANY(:keys) '
+    "AND o.source = 'classifier' AND s.item_key = o.item_key RETURNING o.item_key, s.photo_key"
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def held_out_among(session: AsyncSession, item_keys: Sequence[int]) -> set[int]:
+    """The items among ``item_keys`` that are in the frozen test holdout (``item_state`` by its primary key). The
+    caller holds the item locks, so no freeze lands between this read and its writes."""
+    if not item_keys:
+        return set()
+    rows = await session.execute(_HELD_OUT, {'keys': sorted(set(item_keys))})
+    return {int(r.item_key) for r in rows}
+
+
+async def delete_classifier_opinions(
+    session: AsyncSession, item_keys: Sequence[int]
+) -> dict[int, int]:
+    """Delete the classifier's class opinion of the items (the primary key of ``class_opinions``) and answer
+    ``{item_key: photo_key}`` of the items that had one. The caller holds the item locks and refolds them."""
+    if not item_keys:
+        return {}
+    rows = await session.execute(_DELETE_CLASSIFIER, {'keys': sorted(set(item_keys))})
+    return {int(r.item_key): int(r.photo_key) for r in rows}
+
+
 _REPROPOSE = text(
     """
     UPDATE region_boxes SET state = 'proposed', rejection_reason = NULL
@@ -206,8 +235,10 @@ __all__ = [
     'add_run_items',
     'analyser_ids_named',
     'analyser_ids_of_pairs',
+    'delete_classifier_opinions',
     'delete_detections',
     'delete_vlm_opinions',
+    'held_out_among',
     'repropose_rejected_boxes',
     'reset_region_results',
 ]

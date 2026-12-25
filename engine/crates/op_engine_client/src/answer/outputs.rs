@@ -4,7 +4,7 @@
 use serde::Deserialize;
 
 use super::tensor::{Matrix, Outputs};
-use super::{Answer, AnswerError, CropEmbeddings};
+use super::{Answer, AnswerError, CropClasses, CropEmbeddings};
 use crate::plan::{Branch, CropsMode, EnginePlan};
 
 /// The decoded frame's size in pixels (`size`, INT32 `[2]`).
@@ -188,6 +188,7 @@ const REGION: [&str; 4] = [
 ];
 const EMBED_FRAME: [&str; 1] = ["whole_embedding"];
 const EMBED_CROPS: [&str; 2] = ["crop_embeddings", "crop_embedded"];
+const CLASSIFY_CROPS: [&str; 3] = ["crop_class_ids", "crop_class_scores", "crop_classified"];
 const BOXES_CROPS: [&str; 2] = ["blur_sums", "box_exposure"];
 const CROPS: [&str; 1] = ["crop_jpegs"];
 const FACES: [&str; 5] = [
@@ -228,6 +229,7 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
             Branch::Pose => POSE.as_slice(),
             Branch::EmbedFrame => EMBED_FRAME.as_slice(),
             Branch::EmbedCrops => EMBED_CROPS.as_slice(),
+            Branch::ClassifyCrops => CLASSIFY_CROPS.as_slice(),
             Branch::Faces => FACES.as_slice(),
             Branch::FaceEmbed => FACE_EMBED.as_slice(),
             Branch::Expressions => EXPRESSIONS.as_slice(),
@@ -433,6 +435,24 @@ fn read_text(t: &Outputs<'_>) -> Result<TextLines, AnswerError> {
     })
 }
 
+fn read_crop_classes(t: &Outputs<'_>) -> Result<CropClasses, AnswerError> {
+    let (rows, width, ids) = t.table::<i32>("crop_class_ids")?;
+    let scores = t.matrix("crop_class_scores")?;
+    let classified = t.list::<bool>("crop_classified")?;
+    same_length("crop_classified", &[rows, scores.rows, classified.len()])?;
+    if scores.dim != width {
+        return Err(AnswerError::Shape {
+            name: "crop_class_scores",
+            detail: format!("rows of {} scores for rows of {width} classes", scores.dim),
+        });
+    }
+    Ok(CropClasses {
+        ids,
+        scores,
+        classified,
+    })
+}
+
 fn read_size(t: &Outputs<'_>) -> Result<FrameSize, AnswerError> {
     let [width, height] = t.fixed::<i32, 2>("size")?;
     match (u32::try_from(width), u32::try_from(height)) {
@@ -467,6 +487,9 @@ pub(super) fn read_into(
                 embedded: t.list::<bool>("crop_embedded")?,
             })
         })?;
+    }
+    if plan.runs(Branch::ClassifyCrops) {
+        answer.crop_classes = group(t, &CLASSIFY_CROPS, || read_crop_classes(t))?;
     }
     if cuts_given_boxes(plan) {
         let rows = group(t, &BOXES_CROPS, || {
@@ -533,6 +556,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             plan.runs(Branch::EmbedCrops),
             answer.crop_embeddings.is_some(),
             EMBED_CROPS[0],
+        ),
+        (
+            plan.runs(Branch::ClassifyCrops),
+            answer.crop_classes.is_some(),
+            CLASSIFY_CROPS[0],
         ),
         (
             cuts_given_boxes(plan),

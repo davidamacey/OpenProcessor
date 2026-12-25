@@ -25,6 +25,7 @@ Branch = Literal[
     'pose',
     'embed_frame',
     'embed_crops',
+    'classify_crops',
     'faces',
     'face_embed',
     'expressions',
@@ -57,6 +58,7 @@ REQUIRES: Mapping[Branch, tuple[Branch, ...]] = {
 # Branches that need at least one of a group: a crop is cut from a detector's box or a pose model's person box.
 REQUIRES_ANY: Mapping[Branch, tuple[Branch, ...]] = {
     'embed_crops': ('detect', 'pose'),
+    'classify_crops': ('detect', 'pose'),
 }
 
 # Branches that may carry an ``if_detected`` condition. The condition itself needs ``detect``.
@@ -81,6 +83,7 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
             'pose',
             'embed_frame',
             'embed_crops',
+            'classify_crops',
             'faces',
             'face_embed',
             'expressions',
@@ -91,7 +94,9 @@ ALLOWED: Mapping[RouteKey, frozenset[Branch]] = {
     ),
     # A workspace has no store for text or quality signals, and none for face vectors: asking for them is a 422. Its
     # faces and their blink and smile scores answer the face filters of a project.
-    'curation_ingest': frozenset[Branch]({'detect', 'pose', 'embed_frame', 'embed_crops', 'region'})
+    'curation_ingest': frozenset[Branch](
+        {'detect', 'pose', 'embed_frame', 'embed_crops', 'classify_crops', 'region'}
+    )
     | WORKSPACE_FACE_BRANCHES,
 }
 

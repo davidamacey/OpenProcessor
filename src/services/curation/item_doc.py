@@ -39,6 +39,14 @@ def region_seed_status(item: DetectedItem | None = None) -> RegionStatus | None:
     return RegionStatus.PENDING_DETECTION
 
 
+@dataclass(frozen=True)
+class Classification:
+    """A classifier's best class of one box, by the model's own name, with its probability."""
+
+    name: str
+    confidence: float
+
+
 @dataclass
 class DetectedItem:
     """One detected object on a source image, in the ingest pipeline's
@@ -78,6 +86,8 @@ class DetectedItem:
     # Provenance/split fields a labeler stamps on the new item (a dataset
     # import's ``import_ids``, ``dataset_split``, ...).
     extra_fields: dict[str, Any] = field(default_factory=dict)
+    # What the classifier of this run said of the box; stored as its opinion, never as ``class_*``.
+    classification: Classification | None = None
 
 
 def detector_crop_id(

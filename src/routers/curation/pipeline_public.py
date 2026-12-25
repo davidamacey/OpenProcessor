@@ -18,6 +18,7 @@ from typing import Annotated, Any
 
 from fastapi import Query
 
+from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN
 from src.routers.curation._autolabel_models import AutoLabelRunSummary
 from src.routers.curation._common import router
 from src.routers.curation.pipeline_params import (
@@ -58,7 +59,7 @@ async def pipeline_auto_label(
                 '(global sweep only; a cluster-scoped run labels every unvalidated member).'
             ),
         ),
-    ] = 0.80,
+    ] = CLASSIFIER_CONFIDENT_MIN,
     run_vlm: Annotated[bool, Query(description='Run the VLM stage. See /start.')] = False,
     class_id: Annotated[int | None, Query(description=_CLASS_ID_DESC)] = None,
     cluster_uid: Annotated[uuid.UUID | None, Query(description=_CLUSTER_UID_DESC)] = None,

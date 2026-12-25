@@ -6387,6 +6387,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -6402,6 +6403,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -6417,6 +6419,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -6469,6 +6472,7 @@
                 "detect",
                 "pose",
                 "open_vocab",
+                "classify",
                 "region",
                 "embed",
                 "faces",
@@ -6544,6 +6548,7 @@
               "detect",
               "pose",
               "open_vocab",
+              "classify",
               "region",
               "embed_crops",
               "embed_frame",
@@ -27915,6 +27920,7 @@
                 "detect",
                 "pose",
                 "open_vocab",
+                "classify",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -34375,6 +34381,28 @@
             "default": false,
             "title": "Class Validated",
             "type": "boolean"
+          },
+          "classifier_class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Class Name"
+          },
+          "classifier_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Confidence"
           },
           "cluster": {
             "anyOf": [
@@ -61575,6 +61603,10 @@
         "additionalProperties": false,
         "description": "Whether each stage runs. Every field is required: a stage set is written whole.",
         "properties": {
+          "classify": {
+            "title": "Classify",
+            "type": "boolean"
+          },
           "clustering": {
             "title": "Clustering",
             "type": "boolean"
@@ -61640,6 +61672,7 @@
           "detect",
           "pose",
           "open_vocab",
+          "classify",
           "region",
           "embed_crops",
           "embed_frame",
@@ -67539,6 +67572,28 @@
             "title": "Class Validated",
             "type": "boolean"
           },
+          "classifier_class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Class Name"
+          },
+          "classifier_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Confidence"
+          },
           "cluster": {
             "anyOf": [
               {
@@ -70587,6 +70642,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -70602,6 +70658,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -70617,6 +70674,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -71393,6 +71451,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "classify",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -71465,6 +71524,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "classify",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -71513,6 +71573,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "classify",
                 "open_vocab",
                 "region",
                 "vlm",
@@ -71594,6 +71655,7 @@
             "enum": [
               "detect",
               "pose",
+              "classify",
               "open_vocab",
               "region",
               "vlm",
@@ -73531,6 +73593,28 @@
             "default": false,
             "title": "Class Validated",
             "type": "boolean"
+          },
+          "classifier_class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Class Name"
+          },
+          "classifier_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Confidence"
           },
           "cluster": {
             "anyOf": [
@@ -76282,6 +76366,28 @@
             "default": false,
             "title": "Class Validated",
             "type": "boolean"
+          },
+          "classifier_class_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Class Name"
+          },
+          "classifier_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classifier Confidence"
           },
           "cluster": {
             "anyOf": [
@@ -84404,6 +84510,17 @@
         "additionalProperties": false,
         "description": "What one run skips. A run may only narrow the project's choice: `false` skips the stage (and the\nstages that need it), `true` or absent leaves the project's choice alone, and `true` for a stage\nthe project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`).",
         "properties": {
+          "classify": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classify"
+          },
           "clustering": {
             "anyOf": [
               {
@@ -84596,6 +84713,7 @@
                 "detect",
                 "pose",
                 "open_vocab",
+                "classify",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -84621,6 +84739,7 @@
                 "detect",
                 "pose",
                 "open_vocab",
+                "classify",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -84646,6 +84765,7 @@
                 "detect",
                 "pose",
                 "open_vocab",
+                "classify",
                 "region",
                 "embed_crops",
                 "embed_frame",
@@ -84685,6 +84805,7 @@
               "detect",
               "pose",
               "open_vocab",
+              "classify",
               "region",
               "embed_crops",
               "embed_frame",

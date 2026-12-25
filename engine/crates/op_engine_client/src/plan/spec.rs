@@ -33,6 +33,9 @@ pub enum CropRecipe {
     /// The box cut to its shorter side, the centred square scaled to `size` with OpenCV's plain
     /// bilinear, no fill (MobileCLIP).
     CenterCropBilinear,
+    /// The same cut with the antialiased bilinear filter, placed as torchvision places it: the
+    /// input of a classifier ([`CropClassifySpec`]).
+    CenterCropAntialias,
 }
 
 /// How the OCR detector resizes the frame (`DET_LIMITS`).
@@ -153,6 +156,24 @@ impl CropEmbedSpec {
             fill: CROP_FILL,
         }
     }
+}
+
+/// The `classify_crops` branch: a classification model over one `size` square per box, called in
+/// chunks of `batch`, answering each box's `top_k` classes. Every field is written; the engine has
+/// no default for any of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CropClassifySpec {
+    /// The model server's name of the classification model.
+    pub model: String,
+    /// The square's side: the model's input size.
+    pub size: u32,
+    /// Squares per model call; at most the model's maximum batch.
+    pub batch: u32,
+    /// How a box becomes the square.
+    pub crop_recipe: CropRecipe,
+    /// Classes answered per box, 1 to 5.
+    pub top_k: u32,
 }
 
 /// The `faces` and `face_embed` branches.
@@ -358,7 +379,11 @@ mod tests {
     #[test]
     fn the_recipe_words_are_the_contracts() {
         let frames = [FrameRecipe::WholeFrame, FrameRecipe::WholeFrameBilinear];
-        let crops = [CropRecipe::Letterbox, CropRecipe::CenterCropBilinear];
+        let crops = [
+            CropRecipe::Letterbox,
+            CropRecipe::CenterCropBilinear,
+            CropRecipe::CenterCropAntialias,
+        ];
         assert_eq!(spelled(&frames), words("frame_recipes"));
         assert_eq!(spelled(&crops), words("crop_recipes"));
     }

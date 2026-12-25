@@ -185,6 +185,33 @@ pub fn whole_square_geometry(w: i64, h: i64, target: i64) -> Result<Square, Geom
     })
 }
 
+/// The square a classifier reads from a `w x h` rectangle, as torchvision's `Resize(target)` then
+/// `CenterCrop(target)` place it (the transforms of an Ultralytics classification model): the
+/// shorter side to the target, the longer side cut to a whole number (not rounded), and the
+/// centred window rounded half to even. [`whole_square_geometry`] rounds the other way in both.
+///
+/// # Errors
+///
+/// `w` or `h` is not positive.
+pub fn classifier_square_geometry(w: i64, h: i64, target: i64) -> Result<Square, GeometryError> {
+    if w <= 0 || h <= 0 {
+        return Err(GeometryError::DegenerateSize { w, h });
+    }
+    let long = target * w.max(h) / w.min(h);
+    let (new_w, new_h) = if w <= h {
+        (target, long)
+    } else {
+        (long, target)
+    };
+    let offset = |new: i64| ((new - target) as f64 / 2.0).round_ties_even() as i64;
+    Ok(Square {
+        new_w,
+        new_h,
+        left: offset(new_w),
+        top: offset(new_h),
+    })
+}
+
 /// `undo_letterbox`: a box in network pixels back to the frame's pixels.
 pub fn undo_letterbox(bbox: [f64; 4], scale: f64, pad: (f64, f64)) -> [f64; 4] {
     let (pad_w, pad_h) = pad;
@@ -689,6 +716,26 @@ mod tests {
             336
         );
         assert!(whole_square_geometry(0, 1, 336).is_err());
+    }
+
+    /// Reference values: torchvision 0.29 `Resize(size)` then `CenterCrop(size)` of a `w x h`
+    /// picture.
+    #[test]
+    fn the_classifiers_square_is_torchvisions() {
+        // (w, h, size) -> (new_w, new_h, left, top)
+        let cases = [
+            ((100, 133, 224), (224, 297, 0, 36)),
+            ((300, 200, 224), (336, 224, 56, 0)),
+            ((224, 299, 224), (224, 299, 0, 38)),
+            ((640, 480, 224), (298, 224, 37, 0)),
+            ((57, 91, 224), (224, 357, 0, 66)),
+            ((3, 1000, 32), (32, 10666, 0, 5317)),
+        ];
+        for ((w, h, size), want) in cases {
+            let sq = classifier_square_geometry(w, h, size).expect("geometry");
+            assert_eq!((sq.new_w, sq.new_h, sq.left, sq.top), want, "{w}x{h}");
+        }
+        assert!(classifier_square_geometry(4, 0, 224).is_err());
     }
 
     #[test]

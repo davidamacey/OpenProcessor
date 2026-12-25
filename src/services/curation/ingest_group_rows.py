@@ -15,8 +15,13 @@ from src.db.repos.photo_refresh import PhotoFace, held_item_counts
 from src.db.repos.results import ResultWrite
 from src.domain.photo_refresh import Geometry
 from src.domain.staged_analysis import STAGE_OFF_REASON
+from src.services.curation.ingest_classify_items import LEDGER_KIND as CLASSIFY_KIND
 from src.services.curation.ingest_library import LibraryPhoto
-from src.services.curation.ingest_objects import Detectors, pose_unrun_analyser
+from src.services.curation.ingest_objects import (
+    Detectors,
+    classify_unrun_analyser,
+    pose_unrun_analyser,
+)
 from src.services.curation.ingest_pose_items import LEDGER_KIND as POSE_KIND
 from src.services.curation.ingest_refresh import FaceRefresh, Refresh, plan_faces
 from src.services.curation.ingest_rerun import Replaces
@@ -24,7 +29,7 @@ from src.services.source_backfill.capture import capture_row
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -69,19 +74,72 @@ async def pose_ledger(
     (a new one, or a stored one a ``pose`` reprocess went over, which also replaces its waiting row); for a photo
     stored now without a pose run, ``skipped`` for ``stage_off`` while the project's choice runs no ``pose``, and
     ``pending`` while it does (a dataset import hands over boxes of its own), so the pose reprocess finds either."""
+    ran = {
+        i: detectors[pose.pair]
+        for i in group.photo_keys
+        if (pose := group.prepared[i].pose) is not None
+    }
+    return await _stage_ledger(
+        group, POSE_KIND, ran, lambda: pose_unrun_analyser(session), stage_on=pose_on
+    )
+
+
+async def classify_ledger(
+    session: AsyncSession,
+    group: _Group,
+    classified: Mapping[int, int],
+    *,
+    grown: set[int],
+    lost: set[int],
+    classify_on: bool,
+) -> list[LedgerEntry]:
+    """The ``classifier`` ledger row of each photo of the group, as :func:`pose_ledger` writes the pose one.
+    ``classified`` is the classifier's analyser of the photos it answered. A stored photo that gained items
+    without a classify run (``grown``: an import, a re-detect) waits again, or says the stage was off, and so does
+    a photo holding an item whose answer was deleted and not replaced (``lost``), even one the classifier ran on."""
+    return await _stage_ledger(
+        group,
+        CLASSIFY_KIND,
+        {i: analyser for i, analyser in classified.items() if i not in lost},
+        lambda: classify_unrun_analyser(session),
+        stage_on=classify_on,
+        again=grown | lost,
+    )
+
+
+async def _stage_ledger(
+    group: _Group,
+    kind: str,
+    ran: Mapping[int, int],
+    unrun_analyser: Callable[[], Awaitable[int]],
+    *,
+    stage_on: bool,
+    again: Collection[int] = (),
+) -> list[LedgerEntry]:
+    """The ledger rows of one model stage: ``done`` with its analyser for the photos in ``ran``; ``pending`` (the
+    stage is on) or ``skipped`` (off) for the other photos stored now and for those in ``again``."""
     ledger: list[LedgerEntry] = []
     unrun: int | None = None
     for i, key in sorted(group.photo_keys.items()):
-        pose = group.prepared[i].pose
-        if pose is not None:
-            ledger.append(LedgerEntry(key, POSE_KIND, detectors[pose.pair], 'done'))
-        elif i in group.inserted:
-            unrun = unrun if unrun is not None else await pose_unrun_analyser(session)
-            if pose_on:
-                ledger.append(LedgerEntry(key, POSE_KIND, unrun, 'pending'))
+        if i in ran:
+            ledger.append(LedgerEntry(key, kind, ran[i], 'done'))
+        elif i in group.inserted or i in again:
+            unrun = unrun if unrun is not None else await unrun_analyser()
+            if stage_on:
+                ledger.append(LedgerEntry(key, kind, unrun, 'pending'))
             else:
-                ledger.append(LedgerEntry(key, POSE_KIND, unrun, 'skipped', STAGE_OFF_REASON))
+                ledger.append(LedgerEntry(key, kind, unrun, 'skipped', STAGE_OFF_REASON))
     return ledger
+
+
+def grown_photos(group: _Group, attached: AttachOutcome) -> set[int]:
+    """The photos of the group that gained an item in this attach."""
+    created = set(attached.created)
+    return {
+        i
+        for i in group.photo_keys
+        if any(attached.item_keys.get(cid) in created for cid in group.prepared[i].cids)
+    }
 
 
 def text_written(ctx: ImageContext) -> bool:

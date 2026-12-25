@@ -33,6 +33,10 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
         'Poses',
         'Find the people of the photos stored while poses were off or by an import, with their key points.',
     ),
+    'classify': (
+        'Classification',
+        'Classify the objects stored while classification was off or by an import.',
+    ),
     'open_vocab': ('Open vocabulary', 'Re-run the open-vocabulary target prompts over the image.'),
     'region': ('Regions', 'Re-detect (or re-verify) the profile region on each selected item.'),
     'vlm': ('VLM labels', 'Regenerate the machine VLM labels and text reads.'),

@@ -279,7 +279,7 @@ mod tests {
             ]
         );
         assert_eq!(c.inputs.iter().filter(|t| t.required).count(), 2);
-        assert_eq!(c.outputs.len(), 47);
+        assert_eq!(c.outputs.len(), 50);
         let size = c.tensor("size").expect("size");
         assert_eq!(
             (size.datatype.as_str(), size.shape.as_slice()),
@@ -303,6 +303,7 @@ mod tests {
                 "pose",
                 "embed_frame",
                 "embed_crops",
+                "classify_crops",
                 "faces",
                 "face_embed",
                 "expressions",

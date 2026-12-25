@@ -29,6 +29,14 @@ REGION = {
 POSE = {'model': 'pose_model', 'input_size': 640, 'letterbox_fill': 114}
 EMBED = {'model': 'pe', 'size': 336}
 CROP_EMBED = {'model': 'pe_crop', 'size': 224, 'batch': 32}
+#: The classifier of the branch ``classify_crops``; every field is written.
+CROP_CLASSIFY = {
+    'model': 'cls_model',
+    'size': 224,
+    'batch': 32,
+    'crop_recipe': 'center_crop_antialias',
+    'top_k': 1,
+}
 FACES = {
     'detector': 'scrfd',
     'input_size': 640,
@@ -291,6 +299,21 @@ def _valid() -> list[tuple[str, str, bool]]:
             _plan(**_pose({**POSE, 'suppression': {'conf': 0.5, 'max_det': 10}})),
             False,
         ),
+        ('classify_after_detect', _classify(), False),
+        ('classify_after_pose_alone', _classify(CROP_CLASSIFY, 'pose'), False),
+        ('classify_after_detect_and_pose', _classify(CROP_CLASSIFY, 'detect', 'pose'), False),
+        (
+            'classify_beside_the_crop_vectors',
+            _classify(CROP_CLASSIFY, branches=['detect', 'embed_crops', 'classify_crops']),
+            False,
+        ),
+        ('classify_alone_with_boxes', _given_classify(), True),
+        ('classify_top_k_five', _classify({**CROP_CLASSIFY, 'top_k': 5}), False),
+        (
+            'classify_letterbox_recipe',
+            _classify({**CROP_CLASSIFY, 'crop_recipe': 'letterbox'}),
+            False,
+        ),
         ('region_alone_with_boxes', _plan(**region_only), True),
         (
             'region_with_embedded_crops_and_frame',
@@ -320,6 +343,26 @@ def _more(settings: Any) -> dict[str, Any]:
 
 def _pose(settings: Any) -> dict[str, Any]:
     return {'branches': ['pose'], 'detector': None, 'crops': 'none', 'pose': settings}
+
+
+def _classify(settings: Any = CROP_CLASSIFY, *boxes_of: str, **over: Any) -> str:
+    """A classify plan over the boxes of ``boxes_of`` (the detector when none is named), ``over``
+    applied to the plan."""
+    branches = [*(boxes_of or ('detect',)), 'classify_crops']
+    body: dict[str, Any] = {'branches': branches, 'crops': 'none', 'crop_classify': settings}
+    if 'detect' not in branches:
+        body['detector'] = None
+    if 'pose' in branches:
+        body['pose'] = POSE
+    body.update(over)
+    return _plan(**body)
+
+
+def _given_classify() -> str:
+    """The classifier alone over the request's stored boxes."""
+    return _plan(
+        branches=['classify_crops'], detector=None, crops='none', crop_classify=CROP_CLASSIFY
+    )
 
 
 def _region(settings: Any) -> dict[str, Any]:
@@ -769,6 +812,31 @@ def _faults() -> list[tuple[str, str, bool]]:
             _plan(**{**_pose(POSE), 'crops': 'inline', 'if_detected': {'ocr': [0]}}),
             False,
         ),
+        ('classify_without_boxes', _given_classify(), False),
+        ('classify_without_its_settings', _classify(None), False),
+        (
+            'classify_settings_without_the_branch',
+            _plan(branches=['detect'], crops='none', crop_classify=CROP_CLASSIFY),
+            False,
+        ),
+        *(
+            (
+                f'classify_{key}_missing',
+                _classify({k: v for k, v in CROP_CLASSIFY.items() if k != key}),
+                False,
+            )
+            for key in CROP_CLASSIFY
+        ),
+        ('classify_unknown_field', _classify({**CROP_CLASSIFY, 'fill': 0}), False),
+        ('classify_not_an_object', _classify('cls_model'), False),
+        ('classify_model_empty', _classify({**CROP_CLASSIFY, 'model': ''}), False),
+        (
+            'classify_recipe_unknown',
+            _classify({**CROP_CLASSIFY, 'crop_recipe': 'centre_crop'}),
+            False,
+        ),
+        ('classify_top_k_a_bool', _classify({**CROP_CLASSIFY, 'top_k': True}), False),
+        ('classify_batch_a_float', _classify({**CROP_CLASSIFY, 'batch': 2.0}), False),
         ('boxes_unused', _plan(branches=['embed_frame'], detector=None, crops='none'), True),
         (
             'detect_missing_for_crops_with_no_boxes',
@@ -800,6 +868,7 @@ def _boundaries() -> list[tuple[str, str, bool]]:
     extra = _plan(more_detectors=[{**EXTRA, 'embed_classes': [0]}])
     region = _plan(branches=['region'], detector=None, crops='none', region_detector=REGION)
     pose = _plan(**_pose(POSE))
+    classify = _classify()
     conditional = _plan(
         branches=['detect', 'ocr'], embed=None, crops='none', ocr=OCR, if_detected={'ocr': [2]}
     )
@@ -832,6 +901,9 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('region_fill', region, ('region_detector', 'letterbox_fill'), 0, 255),
         ('pose_input_size', pose, ('pose', 'input_size'), 32, 4096),
         ('pose_fill', pose, ('pose', 'letterbox_fill'), 0, 255),
+        ('classify_size', classify, ('crop_classify', 'size'), 16, 4096),
+        ('classify_batch', classify, ('crop_classify', 'batch'), 1, 1024),
+        ('classify_top_k', classify, ('crop_classify', 'top_k'), 1, 5),
     ]
     floats: list[tuple[str, str, tuple[str | int, ...], float, float]] = [
         ('faces_score_min', faces, ('faces', 'score_min'), 0.0, 1.0),

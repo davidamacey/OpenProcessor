@@ -23,6 +23,7 @@ from src.domain.embedding_spaces import Role, Target
 from src.domain.item_geometry import crop_revision
 from src.routers.curation import ingest as ingest_route
 from src.services.curation import (
+    ingest_classify_write,
     ingest_dedup,
     ingest_group_rows,
     ingest_index,
@@ -423,9 +424,7 @@ class Record:
                         obj.bbox
                     )  # the fold follows the machine
                 keys[obj.crop_id] = self.items[obj.crop_id][0]
-                self.opinions[obj.crop_id] = [
-                    dict(o) for o in obj.results.get('class_opinions', ())
-                ]
+                self.upsert_opinions(obj.crop_id, obj.results.get('class_opinions', ()))
                 self.detections = [
                     d
                     for d in self.detections
@@ -447,6 +446,41 @@ class Record:
             frame_mismatch=(),
             applied=cast('Any', None),
         )
+
+    def upsert_opinions(self, crop_id: str, rows: Iterable[Mapping[str, Any]]) -> None:
+        """As the record upserts them: one row per source of an item."""
+        new = {r['source']: dict(r) for r in rows}
+        kept = [o for o in self.opinions.get(crop_id, []) if o['source'] not in new]
+        self.opinions[crop_id] = kept + list(new.values())
+
+    async def photo_keys_of_items(self, _s: Any, item_keys: Iterable[int]) -> list[int]:
+        wanted = set(item_keys)
+        return sorted({photo for key, photo in self.items.values() if key in wanted})
+
+    async def lock_items(self, _s: Any, item_keys: Iterable[int]) -> list[int]:
+        return sorted(set(item_keys))
+
+    async def held_out_among(self, _s: Any, _item_keys: Iterable[int]) -> set[int]:
+        return set()
+
+    async def delete_classifier_opinions(self, _s: Any, item_keys: Iterable[int]) -> dict[int, int]:
+        wanted, gone = set(item_keys), {}
+        for crop_id, (key, photo) in self.items.items():
+            rows = self.opinions.get(crop_id, [])
+            if key in wanted and any(r['source'] == 'classifier' for r in rows):
+                self.opinions[crop_id] = [r for r in rows if r['source'] != 'classifier']
+                gone[key] = photo
+        return gone
+
+    async def apply(
+        self, _s: Any, _p: Any, *, results: Sequence[Any] = (), item_keys: Any, context: Any
+    ) -> None:
+        crop_of = {key: crop_id for crop_id, (key, _) in self.items.items()}
+        for write in results:
+            for row in write.rows:
+                self.upsert_opinions(
+                    crop_of[row['item_key']], [{k: v for k, v in row.items() if k != 'item_key'}]
+                )
 
     async def current_revisions(
         self, _s: Any, _p: Any, target: Target, keys: Sequence[int]
@@ -624,6 +658,16 @@ class Record:
         ):
             monkeypatch.setattr(ingest_rerun, name, getattr(self, name))
         monkeypatch.setattr(ingest_group_rows, 'held_item_counts', self.held_item_counts)
+        for name in (
+            'photo_keys_of_items',
+            'item_keys_of_photos',
+            'lock_items',
+            'held_out_among',
+            'delete_classifier_opinions',
+            'apply',
+            'current_revisions',
+        ):
+            monkeypatch.setattr(ingest_classify_write, name, getattr(self, name))
         for name in (
             'lock_photos',
             'reread_for_refresh',

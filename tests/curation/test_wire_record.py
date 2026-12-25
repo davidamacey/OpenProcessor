@@ -292,3 +292,15 @@ def test_a_combined_item_serves_its_origin_and_conflicts_and_another_serves_none
     assert plain['origin_t_s'] is None
     assert plain['combine_conflict_origins'] == []
     assert plain['combine_merged_origins'] == []
+
+
+def test_the_classifiers_suggestion_is_served_whether_or_not_it_is_a_project_class() -> None:
+    unknown = _vlm_opinion(source='classifier', raw_class='sports car', confidence=0.7)
+    wired = serialize_record(_record(opinions=(unknown,)), api_prefix='')
+    assert wired['classifier_class_name'] == 'sports car'
+    assert wired['classifier_confidence'] == 0.7
+    known = _vlm_opinion(source='classifier', raw_class='Car', class_name='car', confidence=0.9)
+    served = ItemDoc.model_validate(serialize_record(_record(opinions=(known,)), api_prefix=''))
+    assert (served.classifier_class_name, served.classifier_confidence) == ('Car', 0.9)
+    none = serialize_record(_record(opinions=(_vlm_opinion(raw_class='van'),)), api_prefix='')
+    assert (none['classifier_class_name'], none['classifier_confidence']) == (None, None)

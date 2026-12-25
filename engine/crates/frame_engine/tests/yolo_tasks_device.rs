@@ -8,24 +8,21 @@
 //! serves over the route are the host's.
 #![cfg(feature = "gpu-tests")]
 
+mod yolo_card;
+
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-use frame_engine::engine::native::{Native, NativeConfig, Probes, default_ocr_shapes};
-use frame_engine::engine::{Gpu, GpuConfig};
+use frame_engine::engine::Gpu;
 use frame_engine::front::{Front, FrontConfig};
-use frame_engine::metrics::Metrics;
-use frame_engine::models::device::CudaSessions;
 use frame_engine::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError, TensorCall};
 use frame_engine::proto::grpc_inference_service_server::GrpcInferenceService;
 use frame_engine::proto::model_infer_request::InferInputTensor;
 use frame_engine::proto::{ModelInferRequest, RepositoryModelLoadRequest};
 use frame_engine::repository::{ModelRepository, NativeRepository};
-use gpu_frame::{Context, FramePool, InputArena, OutputTensor};
-use gpu_nn::kernels::{Options, open_runtime};
+use gpu_frame::OutputTensor;
 use gpu_nn::net::fp16::Precision;
-use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, MemoryProbe};
+use gpu_runtime::CudaDevice;
 use tokio::sync::Notify;
 use tonic::Request;
 use yolors::arch::{Spec, Task, lower};
@@ -33,22 +30,15 @@ use yolors::exec::HostSession;
 use yolors::manifest::Manifest;
 use yolors::reference::{Tensor, Weights, forward};
 
+use self::yolo_card::{Card, classifier_repository};
+
 const NAME: &str = "classifier_under_test";
-const MIB: u64 = 1 << 20;
 /// The images of one call.
 const BATCH: usize = 2;
 /// The device tolerance of `yolors` for a classifier in FP32 (`yolors/tests/device_gpu.rs`).
 const FP32_WITHIN: f32 = 1e-4;
 /// The FP16 bar of `yolors` for a score (`yolors/tests/common/mod.rs`).
 const FP16_WITHIN: f32 = 1.0 / 1024.0;
-
-struct Declared;
-
-impl MemoryProbe for Declared {
-    fn bytes(&self) -> Result<u64, GpuError> {
-        Ok(0)
-    }
-}
 
 /// The engine's pipeline with its tensor side only: the card's tensor calls over the native
 /// repository, as `GpuPipeline` makes them, without the photo flow.
@@ -91,44 +81,11 @@ fn card_front(
     root: &Path,
     precision: Precision,
 ) -> (Front<TensorSide>, NativeRepository<CudaDevice>) {
-    let metrics = Metrics::new();
-    let selected = DeviceSelection::new(0).resolve_system().expect("card 0");
-    let dev = Arc::new(CudaDevice::open(&selected).expect("the card"));
-    let runtime = Arc::new(open_runtime(0, Options::default()).expect("kernel runtime"));
-    let sessions = Arc::new(CudaSessions::new(
-        runtime,
-        precision,
-        metrics.models.clone(),
-    ));
-    let cfg = NativeConfig {
-        pool_bytes: 256 * MIB,
-        reserve_bytes: 1024 * MIB,
-        model_dir: root.to_path_buf(),
-        call_timeout: Duration::from_secs(60),
-        ocr_shapes: default_ocr_shapes(),
-        preload: Vec::new(),
-        // as with video served: a classifier still has its one shape
-        rect_shapes: true,
-    };
-    let probes = Probes {
-        vram: dev.clone(),
-        pool: Arc::new(Declared),
-    };
-    let native = Native::start(dev, probes, &cfg, sessions, &metrics.models).expect("native start");
-    let ctx = Context::new(0).expect("context");
-    let frames = FramePool::new(&ctx, Arc::clone(&native.frame_pool.cap)).expect("pool");
-    let arena = InputArena::new(&ctx, 16 << 20).expect("arena");
-    let card = GpuConfig {
-        lanes: 1,
-        launch_threads: 1,
-        finish_threads: 1,
-        jpeg_quality: 90,
-        crop_max_side: 0,
-        stage_sync: false,
-    };
-    let calls = Arc::clone(&native.process);
-    let gpu = Gpu::start(&ctx, frames, arena, &card, calls).expect("the card side");
-    let repository = native.repository.clone();
+    let Card {
+        gpu,
+        repository,
+        metrics,
+    } = yolo_card::card(root, precision);
     let pipeline = Arc::new(TensorSide {
         gpu,
         repository: repository.clone(),
@@ -193,30 +150,6 @@ async fn served(
     values
 }
 
-/// A repository holding the model of `source` as [`NAME`], with the serving config an upload of a
-/// classifier of `classes` classes at `(h, w)` has.
-fn repository_of(
-    source: &Path,
-    manifest: &Manifest,
-    ((h, w), classes): ((usize, usize), usize),
-) -> tempfile::TempDir {
-    let root = tempfile::tempdir().expect("a repository");
-    let version = root.path().join(NAME).join("1");
-    std::fs::create_dir_all(&version).expect("a version");
-    for file in ["model.json", manifest.file.name.as_str()] {
-        std::fs::copy(source.join(file), version.join(file)).expect("a model file");
-    }
-    let config = format!(
-        "name: \"{NAME}\"\nplatform: \"op_native\"\nmax_batch_size: 4\n\
-         input [ {{ name: \"images\" data_type: TYPE_UINT8 dims: [ 3, {h}, {w} ] }} ]\n\
-         output [ {{ name: \"output0\" data_type: TYPE_FP32 dims: [ {classes} ] }} ]\n\
-         dynamic_batching {{ preferred_batch_size: [ 2 ] max_queue_delay_microseconds: 100 }}\n\
-         instance_group [ {{ count: 1 kind: KIND_GPU }} ]\n"
-    );
-    std::fs::write(root.path().join(NAME).join("config.pbtxt"), config).expect("the config");
-    root
-}
-
 /// The probabilities the reference implementation gives in FP32, image after image.
 fn reference_fp32(spec: &Spec, weights: &Path, (h, w): (usize, usize), images: &[u8]) -> Vec<f32> {
     let weights = Weights::read(weights).expect("the weights");
@@ -269,7 +202,7 @@ async fn a_classifier_loaded_by_name_answers_its_class_probabilities_over_the_te
     let images: Vec<u8> = (0..BATCH * 3 * hw.0 * hw.1)
         .map(|i| (i * 7 % 251) as u8)
         .collect();
-    let repository = repository_of(&source, &manifest, shape);
+    let repository = classifier_repository(NAME, &source, &manifest, shape);
 
     let fp32 = served(repository.path(), Precision::Fp32, shape, &images).await;
     let want = reference_fp32(&spec, &source.join(&manifest.file.name), hw, &images);

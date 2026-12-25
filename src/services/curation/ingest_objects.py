@@ -1,5 +1,7 @@
 """The objects of a group of photos as the record takes them: the analysers their box origins name,
-their ``detections`` rows and the class opinion of an open-vocabulary target (15a section 2.3).
+their ``detections`` rows and the class opinions ``attach`` stores with them: an open-vocabulary target's and the
+detector's own (15a section 2.3). The classifier's are written after ``attach``
+(:mod:`~src.services.curation.ingest_classify_write`).
 
 Split from :mod:`~src.services.curation.ingest_index`, which stores the group; this module only
 turns :class:`~src.services.curation.ingest_index.PreparedImage` objects into rows.
@@ -14,6 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.analysers import get_or_create_analyser
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
+from src.services.curation.ingest_classify_items import (
+    stage_off_origin as classify_stage_off_origin,
+)
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_pose_items import stage_off_origin
 from src.services.detection.crop_quality import blur_ratio
@@ -139,6 +144,15 @@ async def pose_unrun_analyser(session: AsyncSession) -> int:
     )
 
 
+async def classify_unrun_analyser(session: AsyncSession) -> int:
+    """The analyser of the ``classifier`` ledger row of a photo stored without a classify run: the configured
+    classifier, which the row says did not run."""
+    origin = classify_stage_off_origin()
+    return await get_or_create_analyser(
+        session, kind='classifier', name=origin.model, version='', params=origin.params
+    )
+
+
 async def open_vocab_analysers(
     session: AsyncSession, prepared: Sequence[PreparedImage]
 ) -> dict[int, int]:
@@ -152,6 +166,23 @@ async def open_vocab_analysers(
                 name=p.open_vocab.set_name,
                 version=p.open_vocab.revision,
                 params=p.open_vocab.params,
+            )
+    return out
+
+
+async def classify_analysers(
+    session: AsyncSession, prepared: Sequence[PreparedImage]
+) -> dict[int, int]:
+    """The ``classifier`` analyser of each photo a classifier answered, by photo index."""
+    out: dict[int, int] = {}
+    for i, p in enumerate(prepared):
+        if p.classify is not None:
+            out[i] = await get_or_create_analyser(
+                session,
+                kind='classifier',
+                name=p.classify.model,
+                version='',
+                params=p.classify.params,
             )
     return out
 

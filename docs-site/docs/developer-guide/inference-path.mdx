@@ -17,7 +17,7 @@ Every core route that takes a picture sends it **once** to the frame engine and 
 (`src/services/engine_inference.py`): `/detect`, `/faces`, `/embed`, `/ocr`, `/analyze`, the `/search`
 routes that take a query picture, `POST /models/{model_name}/test` and the core `/ingest` routes. Nothing
 in the API decodes a picture. The request names a **plan**, a short list of branches from a closed
-vocabulary (`src/domain/processing_plan.py`): `detect`, `embed_frame`, `embed_crops`, `faces`,
+vocabulary (`src/domain/processing_plan.py`): `detect`, `embed_frame`, `embed_crops`, `classify_crops`, `faces`,
 `face_embed`, `expressions` (library ingest only), `ocr`, `near_duplicates`, `region`, `signals`, with one condition kind (`if_detected`, by
 class name) and a per-route allowlist. `resolve` returns a plan that runs exactly as written or raises
 `PlanError`: nothing is added, dropped or guessed. A library's ingest

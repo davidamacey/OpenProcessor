@@ -66,6 +66,9 @@ export interface Crop extends ItemProvenanceFields {
   audit_human_name?: string | null;
   detector_class_id?: number | null;
   detector_confidence?: number | null;
+  /** The classification model's own answer, a project class or not. */
+  classifier_class_name?: string | null;
+  classifier_confidence?: number | null;
   /** Where the class assignment came from — `human*`, the fixed VLM
    *  writer values (`vlm`, `vlm_unmatched`, …), or an ingest detector's
    *  config-derived value (`{primary}_proposal`, `{secondary}_model`, …).

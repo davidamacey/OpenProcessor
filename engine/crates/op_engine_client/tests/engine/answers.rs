@@ -1,6 +1,7 @@
 //! Answers the Python engine wrote, read by the Rust parser and compared with what the Python
-//! client read out of the same bytes (`engine/crates/op_engine_client/tests/goldens/answers.json`, from
-//! `scripts/codegen/frame_engine_answer_goldens.py`).
+//! client read out of the same bytes (`engine/crates/op_engine_client/tests/goldens/answers.json`).
+//! That file is frozen: the Python engine that wrote it is gone, so the answer of a branch added
+//! since is written here, value by value.
 
 use base64::Engine as _;
 use bytes::Bytes;
@@ -574,4 +575,76 @@ fn the_photos_branch_names_sort_in_vocabulary_order_with_renditions_last() {
         .map(|n: &BranchName| n.name())
         .collect();
     assert_eq!(names, ["detect", "faces", "ocr"]);
+}
+
+const CLASSIFY_PLAN: &str = r#"{"version": 1, "branches": ["classify_crops"], "crop_classify": {"model": "cls", "size": 224, "batch": 32, "crop_recipe": "center_crop_antialias", "top_k": 2}}"#;
+
+fn number_output(
+    response: &mut ModelInferResponse,
+    name: &str,
+    datatype: &str,
+    shape: &[i64],
+    raw: Vec<u8>,
+) {
+    response.outputs.push(InferOutputTensor {
+        name: name.to_owned(),
+        datatype: datatype.to_owned(),
+        shape: shape.to_vec(),
+        ..Default::default()
+    });
+    response.raw_output_contents.push(Bytes::from(raw));
+}
+
+/// The answer to [`CLASSIFY_PLAN`] for two given boxes: the first classified as columns 7 and 2,
+/// the second not classified, its row zero. `scores` is the shape the scores claim.
+pub fn classify_response(scores: [i64; 2]) -> ModelInferResponse {
+    let mut response = response_with("ok", "gpu", r#"{"classify_crops": {"status": "ok"}}"#);
+    let ints = |v: &[i32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
+    let floats = |v: &[f32]| -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() };
+    number_output(&mut response, "size", "INT32", &[2], ints(&[640, 480]));
+    number_output(&mut response, "frame", "INT32", &[1], ints(&[1]));
+    number_output(
+        &mut response,
+        "crop_class_ids",
+        "INT32",
+        &[2, 2],
+        ints(&[7, 2, 0, 0]),
+    );
+    let values = [0.75, 0.125, 0.0, 0.0];
+    let claimed = usize::try_from(scores[0] * scores[1]).unwrap();
+    number_output(
+        &mut response,
+        "crop_class_scores",
+        "FP32",
+        &scores,
+        floats(&values[..claimed]),
+    );
+    number_output(&mut response, "crop_classified", "BOOL", &[2], vec![1, 0]);
+    response
+}
+
+#[test]
+fn the_classes_of_each_box_are_read_as_rows_of_top_k() {
+    let plan: EnginePlan = serde_json::from_str(CLASSIFY_PLAN).unwrap();
+    let answer = Answer::parse(&classify_response([2, 2]), &plan).unwrap();
+    assert!(answer.ok());
+    let classes = answer.crop_classes.expect("crop_classes");
+    assert_eq!(classes.ids, [7, 2, 0, 0]);
+    assert_eq!((classes.scores.rows, classes.scores.dim), (2, 2));
+    assert_eq!(classes.scores.row(0), Some([0.75, 0.125].as_slice()));
+    assert_eq!(classes.classified, [true, false]);
+}
+
+#[test]
+fn scores_that_do_not_pair_with_the_classes_are_refused() {
+    let plan: EnginePlan = serde_json::from_str(CLASSIFY_PLAN).unwrap();
+    for shape in [[2, 1], [1, 2]] {
+        assert!(
+            matches!(
+                Answer::parse(&classify_response(shape), &plan),
+                Err(AnswerError::Shape { .. })
+            ),
+            "{shape:?}"
+        );
+    }
 }

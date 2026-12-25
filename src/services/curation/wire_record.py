@@ -341,6 +341,15 @@ def _triples(flat: list[float] | None) -> list[list[float]] | None:
     return [flat[i : i + 3] for i in range(0, len(flat) - 2, 3)]
 
 
+def _classifier_suggestion(record: ItemRecord) -> dict[str, Any]:
+    """The classifier's own name and confidence for the item, project class or not."""
+    found = next((o for o in record.opinions if o.source == 'classifier'), None)
+    return {
+        'classifier_class_name': found.raw_class if found else None,
+        'classifier_confidence': found.confidence if found else None,
+    }
+
+
 def serialize_record(
     record: ItemRecord,
     *,
@@ -448,6 +457,7 @@ def serialize_record(
         **open_vocab_provenance(record),
         'mask_polygon': _outline(open_vocab.mask_polygon if open_vocab else None),
         'keypoints': _triples(pose.keypoints if pose else None),
+        **_classifier_suggestion(record),
         **_record_probe(record, probe_floor),
         **_record_scores(record),
         **score_provenance(record),

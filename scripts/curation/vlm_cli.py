@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 
+from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN
 from src.services.projects.script_binding import add_project_argument
 
 
@@ -18,7 +19,7 @@ DEFAULT_API = os.environ.get('OP_API', 'http://localhost:4603')
 # path's own low-confidence threshold. The 0.70-0.80 band was sending high-confidence classifier crops
 # to the VLM and surfacing them in the vlm_low_conf review tab as
 # "classifier 95.9 %, VLM medium" — noise the human review queue doesn't need.
-DEFAULT_CLASSIFIER_CONF_SKIP = 0.80
+DEFAULT_CLASSIFIER_CONF_SKIP = CLASSIFIER_CONFIDENT_MIN
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:

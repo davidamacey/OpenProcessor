@@ -103,6 +103,15 @@ POSE_SCORES = 'pose_scores'
 #: INT32 ``[n]`` of the branch ``pose``: each box's class id in the pose model's own classes.
 POSE_CLASSES = 'pose_classes'
 
+#: INT32 ``[n, top_k]`` of the branch ``classify_crops``: the best classes of each box of the crop
+#: list (the detectors' boxes, then the pose model's, or the given boxes), best first, ties to the lower
+#: class number; the numbers are the classifier's own.
+CROP_CLASS_IDS = 'crop_class_ids'
+#: FP32 ``[n, top_k]``: the probability of each class of :data:`CROP_CLASS_IDS`.
+CROP_CLASS_SCORES = 'crop_class_scores'
+#: BOOL ``[n]``: whether the box was sent to the classifier. A box not sent has zero rows above.
+CROP_CLASSIFIED = 'crop_classified'
+
 OUTPUT_DATATYPES: Mapping[str, str] = {
     STATUS: 'BYTES',
     DECODE_ROUTE: 'BYTES',
@@ -151,6 +160,9 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     POSE_KEYPOINTS: 'FP32',
     POSE_SCORES: 'FP32',
     POSE_CLASSES: 'INT32',
+    CROP_CLASS_IDS: 'INT32',
+    CROP_CLASS_SCORES: 'FP32',
+    CROP_CLASSIFIED: 'BOOL',
 }
 
 BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
@@ -174,6 +186,7 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     'pose': (POSE_BOXES, POSE_KEYPOINTS, POSE_SCORES, POSE_CLASSES),
     'embed_frame': (WHOLE_EMBEDDING,),
     'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
+    'classify_crops': (CROP_CLASS_IDS, CROP_CLASS_SCORES, CROP_CLASSIFIED),
     # boxes [n, 4] and landmarks [n, 10] (five x, y) in source pixels of the oriented frame, best
     # score first; blur sums [n, 3] as ``blur_sums``; overflow [1]: faces past ``max_faces``
     'faces': (FACE_BOXES, FACE_SCORES, FACE_LANDMARKS, FACE_BLUR_SUMS, FACE_OVERFLOW),

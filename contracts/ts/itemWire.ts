@@ -121,6 +121,8 @@ export interface ItemWire {
   detector_class_name: string | null;
   detector_class_id: number | null;
   detector_confidence: number | null;
+  classifier_class_name: string | null;
+  classifier_confidence: number | null;
   source_prompt: string | null;
   open_vocab_set: string | null;
   open_vocab_revision: number | null;
@@ -254,6 +256,8 @@ export const ITEM_WIRE_KEYS = [
   'detector_class_name',
   'detector_class_id',
   'detector_confidence',
+  'classifier_class_name',
+  'classifier_confidence',
   'source_prompt',
   'open_vocab_set',
   'open_vocab_revision',

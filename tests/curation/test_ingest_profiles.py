@@ -235,7 +235,12 @@ def test_class_sources_follow_profile_names(clean_env: pytest.MonkeyPatch) -> No
     }
     # The primary's ``_model`` source is reserved for classes it assigns, by id
     # (assigns_class) or by name (the project's ingest policy).
-    assert cs.classifier_class_sources() == {'proposer_model', 'secondary_model'}
+    # The classifier's own source is there under every profile.
+    assert cs.classifier_class_sources() == {
+        'proposer_model',
+        'secondary_model',
+        'yolo26_small_cls_model',
+    }
     assert cs.confident_class_sources() == (
         'assist_propagated',
         'external_label',
@@ -243,13 +248,15 @@ def test_class_sources_follow_profile_names(clean_env: pytest.MonkeyPatch) -> No
         'proposer_model',
         'secondary_model',
         'vlm',
+        'yolo26_small_cls_model',
     )
 
     clean_env.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'clf')
     clean_env.setenv('OP_INGEST_SECONDARY_NAME', 'clf')
-    assert cs.classifier_class_sources() == {'clf_model', 'proposer_model'}
+    expected = {'clf_model', 'proposer_model', 'yolo26_small_cls_model'}
+    assert cs.classifier_class_sources() == expected
     clean_env.setenv('OP_INGEST_PRIMARY_ASSIGNS_CLASS', '1')
-    assert cs.classifier_class_sources() == {'clf_model', 'proposer_model'}
+    assert cs.classifier_class_sources() == expected
     assert cs.confident_class_sources() == (
         'assist_propagated',
         'clf_model',
@@ -257,6 +264,7 @@ def test_class_sources_follow_profile_names(clean_env: pytest.MonkeyPatch) -> No
         'human',
         'proposer_model',
         'vlm',
+        'yolo26_small_cls_model',
     )
 
 
@@ -295,5 +303,5 @@ def test_confident_sources_resolved_from_env_at_import(clean_env: pytest.MonkeyP
         check=True,
     )
     assert out.stdout.strip().splitlines()[-1] == (
-        'assist_propagated,clf_model,external_label,human,item_model,vlm'
+        'assist_propagated,clf_model,external_label,human,item_model,vlm,yolo26_small_cls_model'
     )

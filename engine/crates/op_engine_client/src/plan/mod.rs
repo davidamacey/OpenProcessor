@@ -20,9 +20,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 pub use self::build::{CropVectors, EncoderModels, IngestPlan};
 pub use self::spec::{
-    CROP_FILL, CropEmbedSpec, CropRecipe, DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec,
-    EmbedSpec, ExpressionSpec, FaceSpec, FrameRecipe, GivenFace, LineReaderSpec, OCR_MAX_DET_SIDE,
-    OcrSpec, RenditionFormat, RenditionSpec, SuppressionSpec,
+    CROP_FILL, CropClassifySpec, CropEmbedSpec, CropRecipe, DEFAULT_RENDITION_QUALITY, DetLimit,
+    DetectorSpec, EmbedSpec, ExpressionSpec, FaceSpec, FrameRecipe, GivenFace, LineReaderSpec,
+    OCR_MAX_DET_SIDE, OcrSpec, RenditionFormat, RenditionSpec, SuppressionSpec,
 };
 
 /// The protocol version a plan names: `1`, written and read as the integer.
@@ -67,6 +67,8 @@ pub enum Branch {
     EmbedFrame,
     /// One vector per box.
     EmbedCrops,
+    /// A classification model's best classes for each box.
+    ClassifyCrops,
     /// Faces: boxes, landmarks, blur sums.
     Faces,
     /// One vector per face (needs `faces`).
@@ -83,11 +85,12 @@ pub enum Branch {
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Detect,
         Self::Pose,
         Self::EmbedFrame,
         Self::EmbedCrops,
+        Self::ClassifyCrops,
         Self::Faces,
         Self::FaceEmbed,
         Self::Expressions,
@@ -104,6 +107,7 @@ impl Branch {
             Self::Pose => "pose",
             Self::EmbedFrame => "embed_frame",
             Self::EmbedCrops => "embed_crops",
+            Self::ClassifyCrops => "classify_crops",
             Self::Faces => "faces",
             Self::FaceEmbed => "face_embed",
             Self::Expressions => "expressions",
@@ -226,6 +230,9 @@ pub struct EnginePlan {
     /// The pose model, when `pose` runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pose: Option<PoseSpec>,
+    /// The classification model, when `classify_crops` runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_classify: Option<CropClassifySpec>,
 }
 
 impl EnginePlan {

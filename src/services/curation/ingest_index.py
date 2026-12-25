@@ -66,9 +66,12 @@ from src.domain.staged_analysis import STAGE_OFF_REASON
 from src.domain.storage_keys import STORE_ROOT, is_quarantinable, original_sha
 from src.services.accounts import quota
 from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.ingest_classify_write import write_group_opinions
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_group_rows import (
+    classify_ledger,
     face_rule,
+    grown_photos,
     held_items,
     kept_items,
     library_photos,
@@ -99,6 +102,7 @@ from src.services.curation.ingest_objects import (
     ImportOrigin,
     OpenVocabOrigin,
     VideoStillOrigin,
+    classify_analysers,
     detector_analysers,
     found_objects,
     import_analysers,
@@ -160,6 +164,7 @@ if TYPE_CHECKING:
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_classify_items import ClassifyOrigin
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_pose_items import PoseOrigin
     from src.services.record.attach import AttachOutcome
@@ -298,6 +303,9 @@ class PreparedImage:
     box_exposures: list[tuple[float, float] | None] | None = None
     """Per item, the ``(dark, bright)`` shares of its box (``None`` for a box the engine counted no pixel in);
     ``None`` when the photo's frame carried no per-box exposure."""
+    classify: ClassifyOrigin | None = None
+    """The classifier that answered this photo's boxes (each item holds its own answer): the source of their class
+    opinions and the ``classifier`` ledger row's ``done`` (``None``: no classifier ran on this photo in this call)."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -332,6 +340,7 @@ async def prepare_image(
     replaces: Replaces | None = None,
     pose: PoseOrigin | None = None,
     video_still: VideoStillOrigin | None = None,
+    classify: ClassifyOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -349,7 +358,7 @@ async def prepare_image(
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
         detector_errors or [], open_vocab, import_origin, replaces, pose, video_still,
-        [frame.box_exposure(item) for item in items],
+        [frame.box_exposure(item) for item in items], classify,
     )  # fmt: skip
 
 
@@ -769,6 +778,7 @@ async def _store_group(
     renditions = await renditions_analyser(session)
     reader = await capture_analyser(session)
     imported = await import_analysers(session, prepared)
+    classified = await classify_analysers(session, prepared)
     _refuse_unknown_origins(group, detectors, open_vocab, imported)
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
@@ -795,6 +805,9 @@ async def _store_group(
         results=results,
         capture=captures,
     )
+    lost = await write_group_opinions(
+        session, project, service, context, group, attached, before, classified
+    )
     await write_vectors(
         session, project, lock_key, spaces, group, attached, before,
         frame_off=not service.recipe.runs('embed_frame'),
@@ -809,6 +822,14 @@ async def _store_group(
             context,
         )
     ledger += await pose_ledger(session, group, detectors, pose_on=service.recipe.runs('pose'))
+    ledger += await classify_ledger(
+        session,
+        group,
+        classified,
+        grown=grown_photos(group, attached),
+        lost=lost,
+        classify_on=service.recipe.runs('classify_crops'),
+    )
     if not service.recipe.runs('detect'):
         skipped = await main_detector_analyser(session, service)
         ledger += [

@@ -48,7 +48,6 @@ from src.services.curation.item_selection import (
     SelectionError,
     resolve_selection,
 )
-from src.services.curation.pose_model import pose_installed
 from src.services.curation.reprocess_analysis import (
     count_pending,
     refuse_off_scopes,
@@ -84,6 +83,7 @@ from src.services.curation.reprocess_targets import (
     validate_targets,
 )
 from src.services.curation.reprocess_vlm import apply_vlm, keys_where, plan_vlm
+from src.services.curation.stage_model import stage_model_installed
 from src.services.curation.wire import serialize_records
 from src.services.jobs import status as job_status
 
@@ -99,8 +99,8 @@ if TYPE_CHECKING:
 # Execution order: detection first, derived vectors last, so an embed pass
 # sees the items a detect pass just wrote.
 _ORDER: tuple[ReprocessScope, ...] = (
-    'detect', 'pose', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'expressions', 'ocr', 'signals',
-    'focus',
+    'detect', 'pose', 'classify', 'open_vocab', 'region', 'vlm', 'embed', 'faces', 'expressions', 'ocr',
+    'signals', 'focus',
 )  # fmt: skip
 
 ServiceFactory = Callable[[], Awaitable['CurationIngestService']]
@@ -298,8 +298,10 @@ async def plan_reprocess(request: ReprocessRequest) -> ReprocessPlan:
     plan = ReprocessPlan(kind=kind, results=[])
     await require_library_for(scopes)
     await refuse_off_scopes(scopes)
-    if 'pose' in scopes and not await pose_installed():
+    if 'pose' in scopes and not await stage_model_installed('pose'):
         raise ReprocessTargetsError('the pose model is not installed')
+    if 'classify' in scopes and not await stage_model_installed('classify'):
+        raise ReprocessTargetsError('the classification model is not installed')
     if any(s in IMAGE_SCOPES for s in scopes):
         plan.photos, plan.not_found_crops, crop_ids = await resolve_images(
             request, kind, with_items='embed' in scopes

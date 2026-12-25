@@ -84,6 +84,32 @@ async def photos_of_items(session: AsyncSession, item_keys: Sequence[int]) -> li
     return [StoredPhoto(r.photo_key, to_wire(r.image_id), r.storage_key) for r in rows]
 
 
+#: An item of a photo and its stored box (``bbox_norm``).
+type ItemBox = tuple[int, tuple[float, float, float, float]]
+
+# every item of the photos but those only the open-vocabulary pass found: a person's own boxes too
+_ITEMS_TO_CLASSIFY = text(
+    'SELECT s.photo_key, s.item_key, s.bbox FROM item_state s WHERE s.photo_key = ANY(:keys) '
+    'AND (NOT EXISTS (SELECT 1 FROM detections d WHERE d.item_key = s.item_key) '
+    'OR EXISTS (SELECT 1 FROM detections d JOIN analysers a ON a.analyser_id = d.analyser_id '
+    "WHERE d.item_key = s.item_key AND a.kind <> 'open_vocab')) "
+    'ORDER BY s.photo_key, s.item_key'
+).bindparams(_KEYS)
+
+
+async def items_to_classify(
+    session: AsyncSession, photo_keys: Sequence[int]
+) -> dict[int, list[ItemBox]]:
+    """The items a classifier reads of the photos, by photo, in item order (``item_state`` by its photo index and
+    ``detections`` by its item key; one statement)."""
+    if not photo_keys:
+        return {}
+    out: dict[int, list[ItemBox]] = {}
+    for r in await session.execute(_ITEMS_TO_CLASSIFY, {'keys': sorted(set(photo_keys))}):
+        out.setdefault(r.photo_key, []).append((r.item_key, _box4(r.bbox)))
+    return out
+
+
 async def photos_page(
     session: AsyncSession, project_id: uuid.UUID, *, after: int, limit: int
 ) -> list[StoredPhoto]:

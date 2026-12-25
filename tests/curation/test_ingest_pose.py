@@ -207,11 +207,11 @@ async def test_a_pose_model_that_is_not_installed_refuses_the_choice_at_ingest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.core.exceptions import RequestRejectedError
-    from src.services.curation import pose_model
+    from src.services.curation import stage_model
 
-    monkeypatch.setattr(pose_model, '_installed', lambda: False)
+    monkeypatch.setattr(stage_model, '_installed', lambda _stage: False)
     with pytest.raises(RequestRejectedError) as err:
-        await pose_model.require_pose_model()
+        await stage_model.require_stage_model('pose')
     assert err.value.status_code == 409
     detail = err.value.detail
     assert (detail['error'], detail['reason'], detail['stage']) == (
@@ -225,10 +225,10 @@ async def test_a_pose_model_that_is_not_installed_refuses_the_choice_at_ingest(
 async def test_an_installed_pose_model_lets_the_choice_through(  # smoke: an installed pose model lets the choice through
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.services.curation import pose_model
+    from src.services.curation import stage_model
 
-    monkeypatch.setattr(pose_model, '_installed', lambda: True)
-    await pose_model.require_pose_model()
+    monkeypatch.setattr(stage_model, '_installed', lambda _stage: True)
+    await stage_model.require_stage_model('pose')
 
 
 @pytest.mark.asyncio

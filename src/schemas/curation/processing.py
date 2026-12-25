@@ -30,6 +30,7 @@ class ProcessingStages(_Wire):
     detect: bool
     pose: bool
     open_vocab: bool
+    classify: bool
     region: bool
     embed_crops: bool
     embed_frame: bool
@@ -52,6 +53,7 @@ class StageOverride(_Wire):
     detect: bool | None = None
     pose: bool | None = None
     open_vocab: bool | None = None
+    classify: bool | None = None
     region: bool | None = None
     embed_crops: bool | None = None
     embed_frame: bool | None = None
@@ -206,6 +208,7 @@ class BackfillReprocess(_Wire):
             'detect',
             'pose',
             'open_vocab',
+            'classify',
             'region',
             'embed',
             'faces',

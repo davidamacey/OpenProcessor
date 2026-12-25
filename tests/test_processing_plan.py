@@ -251,6 +251,27 @@ class TestPoseBranch:
         assert _plan(route, 'pose', 'detect').branches == ('detect', 'pose')
 
 
+class TestClassifyBranch:
+    """The classifier over the detected boxes: it runs on the same crop list as the crop vectors."""
+
+    def test_it_follows_the_crop_vectors_and_both_ingest_routes_allow_it(self) -> None:
+        assert BRANCHES.index('classify_crops') == BRANCHES.index('embed_crops') + 1
+        assert 'classify_crops' in ALLOWED['library_ingest']
+        assert 'classify_crops' in ALLOWED['curation_ingest']
+
+    @pytest.mark.parametrize('route', ['analyze', 'analyze_batch'])
+    def test_the_analyze_routes_refuse_it_naming_the_branch(self, route: RouteKey) -> None:
+        err = _reason(route, 'detect', 'classify_crops')
+        assert (err.reason, err.branch) == ('branch_not_supported', 'classify_crops')
+
+    @pytest.mark.parametrize('route', ['library_ingest', 'curation_ingest'])
+    def test_it_needs_the_boxes_of_the_detector_or_of_the_pose_model(self, route: RouteKey) -> None:
+        assert _plan(route, 'detect', 'classify_crops').runs('classify_crops')
+        assert _plan(route, 'pose', 'classify_crops').runs('classify_crops')
+        err = _reason(route, 'classify_crops')
+        assert (err.reason, err.branch) == ('missing_dependency', 'detect')
+
+
 class TestExpressionsBranch:
     """The blink and smile scores (plan 17 section 3.7, item 1): a library ingest branch of the faces switch."""
 

@@ -236,6 +236,45 @@ async fn a_message_over_the_limit_is_resource_exhausted_not_out_of_range() {
     engine.finish().await;
 }
 
+/// `plan` with `rows` given boxes, 32 bytes a row.
+fn given_boxes_request(plan: &str, rows: usize) -> Vec<u8> {
+    let mut r = ModelInferRequest::decode(infer_request("frame_engine", b"x", plan).as_slice())
+        .expect("a request");
+    r.inputs.push(InferInputTensor {
+        name: "boxes".into(),
+        datatype: "FP64".into(),
+        shape: vec![i64::try_from(rows).expect("a row count"), 4],
+        ..Default::default()
+    });
+    r.raw_input_contents.push(vec![0u8; rows * 32].into());
+    r.encode_to_vec()
+}
+
+/// What bounds the boxes a caller gives `classify_crops`, which cuts and classifies one square a
+/// row: the size of the request (`OP_FRAME_ENGINE_MAX_MESSAGE_MIB`). A longer list is refused
+/// before any branch sees it.
+#[tokio::test]
+async fn a_box_list_past_the_message_limit_never_reaches_classify_crops() {
+    const CLASSIFY: &str = r#"{"version": 1, "branches": ["classify_crops"], "crop_classify": {"model": "c", "size": 224, "batch": 32, "crop_recipe": "center_crop_antialias", "top_k": 1}}"#;
+    let engine = running(1).await;
+    let mut sender = connect(engine.addr, None).await;
+    let over = call(&mut sender, &given_boxes_request(CLASSIFY, 40_000)).await;
+    assert_eq!(over.grpc_status.as_deref(), Some("8"));
+    assert!(
+        percent_decoded(over.grpc_message.as_deref().expect("a message")).contains("too large")
+    );
+    let under = call(&mut sender, &given_boxes_request(CLASSIFY, 4)).await;
+    assert_eq!(
+        under
+            .trailers
+            .expect("trailers")
+            .get("grpc-status")
+            .map(|v| v.to_str().expect("text")),
+        Some("0")
+    );
+    engine.finish().await;
+}
+
 #[tokio::test]
 async fn an_idle_connection_that_pings_is_not_sent_away() {
     let engine = running(64).await;

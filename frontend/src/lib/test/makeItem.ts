@@ -61,6 +61,8 @@ const DEFAULT_ITEM: Required<RawCrop> = {
   audit_human_name: 'widget_j',
   detector_class_id: 8,
   detector_confidence: 0.72,
+  classifier_class_name: 'widget_b-ish',
+  classifier_confidence: 0.61,
   vlm_confidence: 'high',
   vlm_proposed_class_id: 99,
   vlm_proposed_class_name: 'pickup_truck',

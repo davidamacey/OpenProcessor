@@ -6,6 +6,7 @@
       "detect": true,
       "pose": false,
       "open_vocab": false,
+      "classify": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": true,
@@ -30,7 +31,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops", "plates"],
+        "needed_by": ["classify", "region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -42,7 +43,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["embed_crops"],
+        "needed_by": ["classify", "embed_crops"],
         "note": null
       },
       {
@@ -54,6 +55,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "classify",
+        "label": "Classification",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": [],
         "note": null
       },
@@ -124,7 +137,7 @@
         "on": false,
         "available": false,
         "unavailable_reason": "Eyes and smiles for filters is not available for this kind of project.",
-        "needs": ["detect"],
+        "needs": ["detect", "faces"],
         "needs_any": [],
         "needed_by": [],
         "note": null
@@ -211,6 +224,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -235,6 +249,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -254,11 +269,12 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -283,6 +299,7 @@
           "detect": false,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": false,
           "embed_crops": false,
           "embed_frame": true,
@@ -399,6 +416,13 @@
         "available": false,
         "sentence": "Your prompt set is not run on new photos.",
         "needs": ["open_vocab"]
+      },
+      {
+        "feature": "classification",
+        "label": "Class suggestions",
+        "available": false,
+        "sentence": "Objects in new photos are not classified.",
+        "needs": ["classify"]
       }
     ],
     "linked": [
@@ -445,6 +469,7 @@
       "detect": true,
       "pose": false,
       "open_vocab": false,
+      "classify": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": true,
@@ -469,7 +494,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops", "plates"],
+        "needed_by": ["classify", "region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -481,7 +506,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["embed_crops"],
+        "needed_by": ["classify", "embed_crops"],
         "note": null
       },
       {
@@ -493,6 +518,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "classify",
+        "label": "Classification",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": [],
         "note": null
       },
@@ -563,7 +600,7 @@
         "on": false,
         "available": false,
         "unavailable_reason": "Eyes and smiles for filters is not available for this kind of project.",
-        "needs": ["detect"],
+        "needs": ["detect", "faces"],
         "needs_any": [],
         "needed_by": [],
         "note": null
@@ -650,6 +687,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -674,6 +712,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -693,11 +732,12 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -722,6 +762,7 @@
           "detect": false,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": false,
           "embed_crops": false,
           "embed_frame": true,
@@ -838,6 +879,13 @@
         "available": false,
         "sentence": "Your prompt set is not run on new photos.",
         "needs": ["open_vocab"]
+      },
+      {
+        "feature": "classification",
+        "label": "Class suggestions",
+        "available": false,
+        "sentence": "Objects in new photos are not classified.",
+        "needs": ["classify"]
       }
     ],
     "linked": [
@@ -884,6 +932,7 @@
       "detect": true,
       "pose": false,
       "open_vocab": false,
+      "classify": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": false,
@@ -908,7 +957,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops", "plates", "face_traits"],
+        "needed_by": ["classify", "region", "embed_crops", "face_traits"],
         "note": null
       },
       {
@@ -920,7 +969,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["embed_crops"],
+        "needed_by": ["classify", "embed_crops"],
         "note": null
       },
       {
@@ -932,6 +981,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "classify",
+        "label": "Classification",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": [],
         "note": null
       },
@@ -980,7 +1041,7 @@
         "unavailable_reason": "Faces is not available for this kind of project.",
         "needs": [],
         "needs_any": [],
-        "needed_by": ["expressions"],
+        "needed_by": ["face_traits"],
         "note": null
       },
       {
@@ -990,7 +1051,7 @@
         "on": false,
         "available": false,
         "unavailable_reason": "Blinks and smiles is not available for this kind of project.",
-        "needs": ["faces"],
+        "needs": [],
         "needs_any": [],
         "needed_by": [],
         "note": null
@@ -1089,6 +1150,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -1113,6 +1175,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -1132,11 +1195,12 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -1226,6 +1290,13 @@
         "available": false,
         "sentence": "Your prompt set is not run on new photos.",
         "needs": ["open_vocab"]
+      },
+      {
+        "feature": "classification",
+        "label": "Class suggestions",
+        "available": false,
+        "sentence": "Objects in new photos are not classified.",
+        "needs": ["classify"]
       }
     ],
     "linked": [
@@ -1266,6 +1337,7 @@
       "detect": true,
       "pose": false,
       "open_vocab": false,
+      "classify": false,
       "region": true,
       "embed_crops": true,
       "embed_frame": true,
@@ -1290,7 +1362,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["region", "embed_crops", "plates"],
+        "needed_by": ["classify", "region", "embed_crops", "plates"],
         "note": null
       },
       {
@@ -1302,7 +1374,7 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
-        "needed_by": ["embed_crops"],
+        "needed_by": ["classify", "embed_crops"],
         "note": null
       },
       {
@@ -1314,6 +1386,18 @@
         "unavailable_reason": null,
         "needs": [],
         "needs_any": [],
+        "needed_by": [],
+        "note": null
+      },
+      {
+        "stage": "classify",
+        "label": "Classification",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": ["detect", "pose"],
         "needed_by": [],
         "note": null
       },
@@ -1384,7 +1468,7 @@
         "on": false,
         "available": false,
         "unavailable_reason": "Eyes and smiles for filters is not available for this kind of project.",
-        "needs": ["detect"],
+        "needs": ["detect", "faces"],
         "needs_any": [],
         "needed_by": [],
         "note": null
@@ -1471,6 +1555,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": false,
           "embed_frame": false,
@@ -1495,6 +1580,7 @@
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": false,
@@ -1514,11 +1600,12 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": true,
           "embed_crops": true,
           "embed_frame": true,
@@ -1543,6 +1630,7 @@
           "detect": false,
           "pose": false,
           "open_vocab": false,
+          "classify": false,
           "region": false,
           "embed_crops": false,
           "embed_frame": true,
@@ -1659,6 +1747,13 @@
         "available": false,
         "sentence": "Your prompt set is not run on new photos.",
         "needs": ["open_vocab"]
+      },
+      {
+        "feature": "classification",
+        "label": "Class suggestions",
+        "available": false,
+        "sentence": "Objects in new photos are not classified.",
+        "needs": ["classify"]
       }
     ],
     "linked": [

@@ -22,6 +22,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.staged_analysis import ANALYSIS_SCOPES
 from src.services.curation.reprocess_analysis import analyse_chunk, refuse_off_scopes
+from src.services.curation.reprocess_classify import classify_chunk
 from src.services.curation.reprocess_detect import redetect_image
 from src.services.curation.reprocess_embed import ALL_PARTS, new_image_gate, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
@@ -51,7 +52,7 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
 IMAGE_SCOPES: tuple[ReprocessScope, ...] = (
-    'detect', 'pose', 'open_vocab', 'embed', 'faces', 'expressions', 'ocr', 'signals', 'focus',
+    'detect', 'pose', 'classify', 'open_vocab', 'embed', 'faces', 'expressions', 'ocr', 'signals', 'focus',
 )  # fmt: skip
 
 
@@ -214,6 +215,24 @@ class _ChunkWindow:
         await asyncio.gather(*tasks, return_exceptions=True)
 
 
+async def _analysis_chunks(
+    service: CurationIngestService,
+    scopes: list[ReprocessScope],
+    photos: list[StoredPhoto],
+    results: dict[ReprocessScope, ReprocessScopeResult],
+) -> None:
+    """The analysis scopes among ``scopes`` over one chunk's photos, in :data:`ANALYSIS_SCOPES` order."""
+    for analysis in ANALYSIS_SCOPES:
+        if analysis not in scopes:
+            continue
+        if analysis == 'pose':
+            await pose_chunk(service, photos, results['pose'])
+        elif analysis == 'classify':
+            await classify_chunk(service, photos, results['classify'])
+        else:
+            await analyse_chunk(service, analysis, photos, results[analysis])
+
+
 async def process_images(
     service: CurationIngestService,
     *,
@@ -282,13 +301,7 @@ async def process_images(
                     cancelled |= await ov_pass.run_images(
                         service, photos, should_cancel=should_cancel, on_image=_image_done
                     )
-                for analysis in ANALYSIS_SCOPES:
-                    if analysis not in scopes:
-                        continue
-                    if analysis == 'pose':
-                        await pose_chunk(service, photos, results['pose'])
-                    else:
-                        await analyse_chunk(service, analysis, photos, results[analysis])
+                await _analysis_chunks(service, scopes, photos, results)
                 if gpu is not None and photos:
                     embedding = embed_image_chunk(
                         gpu,
