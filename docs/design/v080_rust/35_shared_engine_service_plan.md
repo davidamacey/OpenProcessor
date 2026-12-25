@@ -4,6 +4,11 @@
 > the frozen 0.8.0 scope. Nothing was built, run or measured for this plan. Names were read in the code at
 > `7629ae62fc`. It continues [plan 33](33_engine_speed_plan.md) and [plan 34](34_engine_families_and_kernels_plan.md)
 > and replaces neither. A coordinator splits it into lanes phase by phase. No lane card is written here.
+>
+> **25 Dec 2026:** the open technical questions of section O are settled as **working decisions**, taken under
+> the owner's rule of that day (in line with the official documentation, best practice and the wall-time goal).
+> Each is open to change. Two recommendations changed: the executor rule (section J) and how a clip travels as
+> bytes (section C). What stays with the owner is listed at the end of section O.
 
 Short paths: `FE/` = `engine/crates/frame_engine/src/`, `GS/` = `engine/crates/gpu_sched/src/`,
 `RT/` = `engine/crates/gpu_runtime/src/`, `KIT/` = `scripts/bench/engine_speed/`.
@@ -100,7 +105,7 @@ A typed request gives a typed result. **Nothing is stored.** This is the layer o
 | `Score` | `POST /vision/v1/score` | images or frames, and texts | similarity of each image to each text |
 | `SegmentPrompt` | `POST /vision/v1/segment/prompt` | image and a text prompt | masks and boxes for what the prompt names |
 | `Analyze` | `POST /vision/v1/analyze` | image and a chosen set of the tasks above | every chosen result from one decode |
-| `AnalyzeVideo` (server stream) | none at first | a video by key, or a short clip as bytes, a sampling rule, a task set | results per sampled frame, then tracks |
+| `AnalyzeVideo` (results as a server stream. A clip as bytes arrives as a client stream) | none at first | a video by key, or a short clip as a stream of chunks, a sampling rule, a task set | results per sampled frame, then tracks |
 
 Rules of layer 2:
 
@@ -108,10 +113,14 @@ Rules of layer 2:
   own list. A class number never crosses the contract.
 - A vector always carries its space name and model revision. The text tower of the image space stays in this
   engine, because a text query for image search must use the same weights as the images.
-- Input is bytes in the request, or a file key under a mount the client was given (section D). A clip as bytes
-  has a stated cap.
-- Every call carries a deadline. A full queue answers `RESOURCE_EXHAUSTED` with a retry hint over gRPC and 429
-  with `Retry-After` over HTTP. Nothing hangs. Batch sizes are capped and the caps are in the capabilities.
+- Input is bytes in the request, or a file key under a mount the client was given (section D). An image goes
+  in one message, up to the largest message the capabilities state. **A clip as bytes is sent as a stream of
+  chunks** of at most 1 MiB, the first message carrying the request, and is written to the engine's scratch as
+  it arrives (decision Q14). It has a stated cap. Over HTTP it is a streamed body. One request message never
+  holds a whole clip.
+- Every call carries a deadline. A full queue answers `RESOURCE_EXHAUSTED` over gRPC and 429 over HTTP. The
+  retry hint travels in the standard places: the `google.rpc.RetryInfo` detail of the gRPC status, and the
+  `Retry-After` header in seconds. Nothing hangs. Batch sizes are capped and the caps are in the capabilities.
 - `Analyze` is the existing plan, published. Its task set maps one to one onto the branches of
   `FE/wire/plan.rs`. A task whose model is off answers a typed "disabled", never an empty result.
 
@@ -123,7 +132,7 @@ of the same methods through `engine/crates/op_engine_client` and its Python twin
 API first and porting them later would be writing them twice, which the project's rules forbid.
 
 **One executor of plans, two wire forms.** The KServe plan call and `Analyze` drive the same plan code. Once the
-product's ingest calls `Analyze`, the KServe plan encoding is deleted in the same change (owner decision Q3).
+product's ingest calls `Analyze`, the KServe plan encoding is deleted in the same change (decision Q3).
 
 ### Layer 3: the product's ingest
 
@@ -134,8 +143,8 @@ It stays this repository's own and is not part of the shared contract.
 
 The proto package and the HTTP prefix carry `v1`. Inside `v1` a change may only add a field, a task or an enum
 value. A breaking change is `v2`. The capabilities answer states the contract version as `major.minor`.
-Whether the engine serves `v1` beside `v2` for one release is owner decision Q8: other apps release on their own
-schedule and need the overlap, and this repository's rule is "no compatibility layer".
+The engine serves `v1` beside `v2` for one release (decision Q8): other apps release on their own schedule and
+need the overlap. This holds for the engine contract only. The product API keeps "no compatibility layer".
 
 ## D. Named clients and queue classes in the engine front
 
@@ -190,7 +199,7 @@ The table is filled from measured rows (section I), never guessed.
 **The correction first.** The memory governor is already in the engine (`RT/governor.rs`). What lives in Python
 is the **policy**: load on first use, idle unload (off by default), least-recently-used "make room". The 0.8.0
 plan decided "policy stays in Python" ([00_plan.md](00_plan.md), section 6.3). A caller that reaches the engine
-directly gets none of it. So the policy moves, and that decision is reversed (owner decision Q4).
+directly gets none of it. So the policy moves, and that decision is reversed (decision Q4).
 
 **In the engine after the move:**
 
@@ -203,6 +212,8 @@ directly gets none of it. So the policy moves, and that decision is reversed (ow
   calls in flight is never evicted. If nothing can be freed the call is refused with the reason.
 - A promoted model and a model a running region profile needs are never evicted by the timer (today's rule).
 - Load and eviction counters and seconds are metrics.
+- Starting values, to be replaced by measured ones: idle unload after 900 s, minimum residency 120 s, a wait
+  of 30 s for a load. They are the sibling audio engine's values, so the two engines start alike.
 
 The Python modules above are deleted in the same change. The product keeps only the choice of what is pinned
 and what is switched off, which it sends as settings.
@@ -231,7 +242,7 @@ An app reads it at start and shows on its own status page what is served and wha
 | Text scoring of frames | the image and text towers exist | the `Score` method | none |
 | Faces with landmarks and expressions | the `expressions` branch runs on our kernels at ingest | options of the `Faces` method | none |
 | Prompt segmentation | a side-car service on its own port with no sign-in | `SegmentPrompt` in the engine front forwards to the side-car under the caller's name and limits. The side-car loads on first use, unloads when idle and books its memory with the engine's ledger. Moving the model into the engine keeps its start conditions of [00_plan.md](00_plan.md) section 6.9 | section D |
-| Clips as bytes | video is named by a path under a mount | `AnalyzeVideo` accepts a short clip in the request up to a cap, written to the engine's scratch and removed after | section D |
+| Clips as bytes | video is named by a path under a mount | `AnalyzeVideo` accepts a short clip as a stream of chunks up to a cap, written to the engine's scratch as it arrives and removed after. The cap starts at 200 MB and is set from the clips the first calling app really sends | section D |
 | Other model kinds as uploads (text readers, embedders, face models) | refused | not planned here. A row of the design index already lists it as later | none |
 | Image-to-image models (upscaling) | none | not planned in this engine. They return pictures, not rows, and are a different kind of service | none |
 | Live camera streams, tracking across files | none | not planned. The parked video analytics work would need them | none |
@@ -279,6 +290,21 @@ vendor documentation and our own baseline)**:
 - Inside one process a sticky CUDA error stops every model until the process restarts.
 
 So sharing a card is a question of **memory and fairness**, not of more arithmetic.
+
+**What follows from the vendor's pages (decision Q13).**
+
+1. **Separate engine processes are the default on one card, with no sharing service.** A fault in one engine
+   cannot stop another. The price is that they take turns and that the driver caps nobody's memory. The lease
+   below supplies both: a budget per engine, checked against the card's free memory, and fairness by holding
+   bulk work while a person waits.
+2. **The vendor's sharing service is not the default and is not planned.** The vendor recommends it for
+   processes that each leave the card idle. A busy engine does not. Its fault containment is limited: a fatal
+   fault is reported to every client. In a container a wrong pipe path gives a normal process with no limits
+   and no error.
+3. **A combined engine shares one fate.** It must use the one primary context, because the vendor advises
+   against several contexts on a card inside one application. One sticky error then stops every model in it.
+   So it becomes the default only after its recovery time is measured (section L, row 7) and its own checks
+   pass.
 
 **Now and in the near phases: separate engines under a lease.** The engine becomes a tenant of a small lease
 service that lives outside this repository (`OP_GPU_LEASE_URL`). With the setting empty the engine holds the
@@ -330,7 +356,7 @@ caller of layer 2 is measured from request in to typed result out, because its r
 | The engine alone, per plan and in-flight count | the kit in [`scripts/bench/engine_speed/`](../../../scripts/bench/engine_speed/README.md) and the load client `engine/crates/frame_engine_loadgen` (closed loop, answer digests in its second version) | exists |
 | Where a call's time goes | `KIT/thread_time.py`, `KIT/trace_split.py` | exists |
 | File in to rows out, through the API and the database | `scripts/bench/baseline_suite.py`, phase `ingest` | exists, to be run on a quiet host |
-| One interactive call while another client runs bulk work | a new row: two load clients with different client names and classes | to add in phase 1 |
+| One interactive call while another client runs bulk work | a new row: two load clients with different client names and classes. The bulk client holds a fixed number in flight. The interactive client sends at a fixed rate, so a slow answer cannot hide by slowing the sender | to add in phase 1 |
 | Layer 2 from another app's side | the same load client speaking `op.vision.v1` | to add in phase 2 |
 
 **What the baseline already says (measured, loaded host, release branch).** The full plan sat near one figure
@@ -346,26 +372,36 @@ phase's own target. No absolute figure is promised from a loaded-host row.
 Rule BL-1 stands: no tracked file carries a figure that pairs TensorRT with our own kernels. Paired rows stay
 in the private rows folder. This section states the policy.
 
-**The rule [R].** Per model family and kind of card, from measured rows:
+**The rule (working decision Q5, 25 Dec 2026).** Per model family and kind of card, from measured rows on a
+quiet host:
 
-- our own kernels are the family's default when the **full plan's wall time** with that family on our kernels
-  stays within the tolerance of the same plan with that family on TensorRT, and one photo with a person waiting
-  is not slower beyond the spread,
-- otherwise TensorRT is the default for that family on that card,
-- the family's accuracy bars and the agreement of stored vectors hold on both, or nothing switches.
+- **The measure** is the full plan's wall time with that family on each executor, legs in the order A B B A,
+  judged by the kit's compare (`report.py compare`). It says "faster" or "slower" only when the medians differ
+  by more than twice the spread of the A legs. Otherwise it says "within spread".
+- **TensorRT faster:** TensorRT is the family's default on that card.
+- **Ours faster, or within spread:** our own kernels are the default. A tie goes to ours.
+- **One photo with a person waiting** must not be slower beyond the spread on the chosen executor. If it is,
+  TensorRT stays the default for that family.
+- **A pass whose A legs spread by more than 3 percent gives no verdict** and is run again. 3 percent is the
+  largest run-to-run difference of the baseline on small photos.
+- The family's accuracy bars and the agreement of stored vectors hold on both, or nothing switches.
 
 Both executors stay in the engine, and the per-family setting still overrides the default.
 
-**The tolerance is the owner's (decision Q5). Proposed: 10 percent of the full plan's wall time.** What it
-trades: a long ingest may take up to a tenth longer. In return a family on our kernels needs no engine build on
-the install's card, on a new card or on a new TensorRT version, and it loads at once after a restart.
+**Why no fixed percentage.** The first draft proposed a tolerance of 10 percent of the full plan's wall time.
+That would give away wall time, and wall time is the goal. The measuring noise is the only tolerance that gives
+away nothing a row can show. So the faster executor serves.
 
-**How this differs from today.** The standing recommendation is "keep TensorRT for every family until a row
-shows ours ahead" (plan 34, section F, decision 7, still open), and the code's table of verdicts holds TensorRT
-for every family with no measured row entered
-([13_why_tensorrt_is_faster.md](33_engine_speed_review/13_why_tensorrt_is_faster.md), sections 1 and 6). The
-owner's words of 25 Dec ask for our kernels where they get **close**. So Q5 changes that decision. It can only
-be applied after stage B's executor rows exist.
+**Why a tie goes to ours.** A family on our kernels needs no engine build on the install's card, on a new card
+or on a new TensorRT version, and no built engine to load after a restart. Those are waits of the same user.
+The tie rule is reversed for a family if row 7 of section L shows it slower on ours from a forced exit to the
+first answer.
+
+**How this differs from today.** Plan 34 (section F, decision 7) kept TensorRT on a tie: "until a row shows
+ours ahead". The owner's words of 25 Dec ask for our kernels where they **match or beat** TensorRT, so a tie
+now goes to ours. The code's table of verdicts holds TensorRT for every family with no measured row entered
+([13_why_tensorrt_is_faster.md](33_engine_speed_review/13_why_tensorrt_is_faster.md), sections 1 and 6). It
+stays so until stage B's executor rows exist: no family switches without a row.
 
 ## K. Standards, tests and gates
 
@@ -454,24 +490,62 @@ models, uploads of other model kinds.
 | A load or unload beside a graph capture gives a wrong answer with no error | the lock and its source test exist. Plan 34's E0a runs the direct case with real families before phase 4 |
 | One sticky fault stops every caller | true today inside one engine. The fault bar is measured with several clients connected |
 | The memory charge is wrong, so leases are wrong | E0c corrects the charge before phase 4 |
-| TensorRT engines per card slow down adding a card | the executor rule may leave families on our kernels. Where TensorRT stays, the engine build is part of adding a card |
+| TensorRT engines per card slow down adding a card | the executor rule leaves a family on our kernels wherever TensorRT is not faster. Where TensorRT stays, the engine build is part of adding a card |
 | Layer 1 is used to bypass limits | it sits behind the same clients, classes and limits |
 | Other apps' vectors are in another space | one image space per engine, named in every answer. A caller re-embeds on a switch |
 | The side-car segmenter stays outside the ledger | phase 3 books it. Until then its task is listed as "outside the budget" in the capabilities |
 
-## O. Owner decisions
+## O. Decisions
 
-| # | Decision | Recommendation |
-|---|---|---|
-| Q1 | The contract in three layers. Other apps use layers 1 and 2 only | Yes |
-| Q2 | Layer 2 is written once, in the engine's front in Rust, and the product routes call it | Yes |
-| Q3 | Once ingest calls `Analyze`, the KServe plan encoding is deleted | Yes, in the same change |
-| Q4 | Load on demand, idle unload and make room move into the engine. This reverses "policy stays in Python" | Yes |
-| Q5 | The executor rule of section J and its tolerance | 10 percent of the full plan's wall time, per kind of card, applied only to measured rows |
-| Q6 | The wall-time bar of section I as the acceptance measure | Yes |
-| Q7 | Named clients with secret files on the engine, with the product API as one client | Yes |
-| Q8 | The engine serves two major versions of its contract for one release | Yes, for the engine contract only. The product API keeps "no compatibility layer" |
-| Q9 | A machine with no GPU | A remote engine first. A CPU service on an established runtime only if asked for |
-| Q10 | Uploads for every YOLO26 task | Yes, each as its route lands |
-| Q11 | The queue class names `live`, `interactive`, `bulk`, `backfill` | Yes, renamed with no old name kept |
-| Q12 | The order of the phases, with phase 0 allowed during the freeze | As listed |
+Settled on 25 Dec 2026 under the owner's rule of that day: every technical question is answered in line with
+the official documentation, best practice and industry standards, and with the wall-time goal. Each row is a
+**working decision, open to change**. "Measured" means it stands for now and the named row of section L
+confirms or reverses it. Source keys are listed below the table. The pages were read on 25 Dec 2026.
+
+| # | Question | Outcome | Answer, and why in one line | Source |
+|---|---|---|---|---|
+| Q1 | The contract in three layers. Other apps use layers 1 and 2 only | Working decision | Yes. The standard protocol covers health, metadata and tensors only, so tasks need their own typed layer, and ingest stays the product's | [OIP] |
+| Q2 | Layer 2 is written once, in the engine's front in Rust, and the product routes call it | Working decision | Yes. One hand-written proto, everything else generated. Writing it in Python first would be writing it twice | section K, the project's rules |
+| Q3 | Once ingest calls `Analyze`, the KServe plan encoding is deleted | Working decision | Yes, in the same change, and only if the full-plan row through `Analyze` is not slower beyond the spread. If it is, the new path is fixed, the old one is not kept | section K (no dead code), section I |
+| Q4 | Load on demand, idle unload and make room move into the engine. This reverses "policy stays in Python" | Working decision | Yes. A general model server has explicit load and unload and no idle or first-use policy, and the systems that add one keep it where the model lives, so every caller gets it. Phase 4 starts only after rows 2 and 4 of section L | [TRITON-MM], [RAY], the sibling engine |
+| Q5 | The executor rule of section J and its tolerance | **Changed.** Working decision, measured | The faster executor serves, by the full plan's wall time. A tie inside the measuring noise goes to our kernels. No fixed percentage. Confirmed by rows 1 and 3 of section L (each family's verdict). The tie rule is reversed for a family by row 7 | section J, the kit's README (A B B A) |
+| Q6 | The wall-time bar of section I as the acceptance measure | Working decision | Yes. Added: the interactive client of the two-client row sends at a fixed rate | [PERF], section I |
+| Q7 | Named clients with secret files on the engine, with the product API as one client | Working decision | Yes, in the sibling engine's form. The `client` label is a small fixed set, which the metrics guidance allows | [PROM], the sibling engine |
+| Q8 | The engine serves two major versions of its contract for one release | Working decision | Yes, for the engine contract only. The major version is in the package name, changes inside it only add, and an old version gets a stated overlap. Nothing is built for it until a `v2` is first proposed | [AIP-185] |
+| Q9 | A machine with no GPU | Working decision | A remote engine first. A CPU service on an established runtime is a new decision when an app needs it. Never hand-written CPU kernels | section G |
+| Q10 | Uploads for every YOLO26 task | Working decision | Yes, each as its route lands. Class identity stays the name | section F |
+| Q11 | The queue class names `live`, `interactive`, `bulk`, `backfill` | Working decision | Yes, renamed with no old name kept. One set of names in both engines. Dispatch by priority with a bounded queue is the standard scheduler form | [TRITON-B], the sibling engine |
+| Q12 | The order of the phases, with phase 0 allowed during the freeze | Working decision | As listed. Phase 0's documents may be written now. Its rows wait for a quiet host, and the sibling project has the host first (owner, 25 Dec) | section M |
+| Q13 | The shape on one card | Working decision, measured | Separate engine processes under the lease, no sharing service. A combined engine is the default only after its own checks. Rows 5 and 6 of section L say how much a combined engine would gain, and row 7 gives its recovery time | [CUDA-BPG], [MPS], [TRT], section H |
+| Q14 | How a full queue answers, and how a clip travels as bytes | **Changed.** Working decision | The retry hint goes in the standard places. A clip is a stream of chunks, never one message: the message format is not made for large messages. The first draft put the clip in the request | [GRPC-ST], [GRPC-A6], [RPC-ERR], [RFC6585], [PB] |
+
+Two points that the pages add to plans 33 and 34, with no change to them: preferred batch sizes are set only
+for a model where a size is clearly faster ([TRITON-B], the rule of plan 34's sizing table), and a loaded model
+is unloaded before its new form is loaded ([TRITON-MM], the rule this project already has).
+
+**Stays with the owner.** These are not technical questions:
+
+| What | Why it is his |
+|---|---|
+| When any of this enters a release, every merge into a release branch, every tag | release entry (plan 34, decision 3). The 0.8.0 scope is frozen |
+| Publishing any figure that pairs TensorRT with our kernels | rule BL-1 (plan 34, decision 9) |
+| The licence recorded for each model in the manifest, and any use outside the home | licences |
+| Publishing the engine's crates or its contract outside this project | publishing and open source. Only after the whole suite works end to end |
+
+**Sources.**
+
+- [OIP] Open Inference Protocol, gRPC: <https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_grpc.md>
+- [TRITON-MM] Triton, model management: <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_management.md>
+- [TRITON-B] Triton, batchers: <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>
+- [PERF] Triton Performance Analyzer, load modes: <https://github.com/triton-inference-server/perf_analyzer/blob/main/docs/inference_load_modes.md>
+- [RAY] Ray Serve, model multiplexing: <https://docs.ray.io/en/latest/serve/model-multiplexing.html>
+- [PROM] Prometheus, metric and label naming: <https://prometheus.io/docs/practices/naming/>
+- [AIP-185] API versioning: <https://google.aip.dev/185>
+- [GRPC-ST] gRPC status codes: <https://grpc.io/docs/guides/status-codes/>
+- [GRPC-A6] gRPC client retries, server pushback: <https://github.com/grpc/proposal/blob/master/A6-client-retries.md>
+- [RPC-ERR] `google.rpc.RetryInfo`: <https://github.com/googleapis/googleapis/blob/master/google/rpc/error_details.proto>
+- [RFC6585] HTTP status 429 and `Retry-After`: <https://www.rfc-editor.org/rfc/rfc6585.html>
+- [PB] Protocol Buffers, large data: <https://protobuf.dev/programming-guides/techniques/>
+- [CUDA-BPG] CUDA C++ Best Practices Guide, "Multiple contexts": <https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/>
+- [MPS] Multi-Process Service, "When to use MPS": <https://docs.nvidia.com/deploy/mps/latest/when-to-use-mps.html>
+- [TRT] TensorRT, "How TensorRT Works": <https://docs.nvidia.com/deeplearning/tensorrt/latest/architecture/how-trt-works.html>

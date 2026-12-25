@@ -1171,6 +1171,11 @@ Plan 33 section 6 stage B keeps its three steps. These are added, in this order.
 | 5 | Yes: FP16 for the text networks where accuracy is measured to hold | Card J2. Nothing switches at merge. The TensorRT value is set in E14, after its rows |
 | 6 | Yes, the same rule | Card J2. The value for our executor is set after M9, with its rows |
 
+**Working decision of 25 Dec 2026 on 7** ([plan 35](35_shared_engine_service_plan.md), section J and decision
+Q5, taken under the owner's rule of that day, open to change): the faster executor serves a family, judged by the
+full plan's wall time, and **a tie inside the spread goes to our kernels**, not to TensorRT as the row above
+recommends. No family switches without a measured row.
+
 **Still open:** 3 (when any of this enters a release: the 0.8.0 scope stays frozen), 7 (the verdict per family,
 after rows), 8 (the tile table on installs), 9 (publishing), 10 (the wait default), 11 (the memory charge).
 
