@@ -104,6 +104,19 @@ def test_a_deprecated_or_region_class_never_resolves() -> None:
     assert assign_classes_by_name(items, reg) == 0
 
 
+def test_the_name_of_a_merged_class_resolves_to_the_class_it_was_merged_into() -> None:
+    """The same answer adoption and a prompt's target give (``class_of_label``)."""
+    reg = registry_name_index(
+        cast(
+            'Any',
+            _Registry(_Entry(3, 'truck'), _Entry(6, 'van', deprecated=True, merged_into=3)),
+        )
+    )
+    item = _item('van')
+    assert assign_classes_by_name([item], reg) == 1
+    assert (item.class_id, item.class_name) == (3, 'truck')
+
+
 def test_a_detection_below_the_primary_floor_stays_a_low_confidence_proposal() -> None:
     reg = registry_name_index(cast('Any', _Registry(_Entry(1, 'car'))))
     weak = _item('car')
