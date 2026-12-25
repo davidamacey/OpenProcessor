@@ -224,3 +224,23 @@ async def test_a_photo_that_lost_an_answer_waits_even_though_the_classifier_ran_
         (PHOTO, 'pending', 9),
         (8, 'done', 5),
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_class_the_same_ingest_created_is_known_to_the_writer(store: Store) -> None:
+    """The first photo of an empty project: the service's registry was read before the detector's class was made."""
+    group, attached = _group(Classification('Widget', 0.9))
+    service = SimpleNamespace(
+        registry=FakeClassRegistry([]), ensured_classes={'widget': (1, 'widget')}
+    )
+    await writer.write_group_opinions(
+        NONE,
+        PROJECT,
+        cast('Any', service),
+        NONE,
+        cast('Any', group),
+        cast('Any', attached),
+        {},
+        {0: 5},
+    )
+    assert (store.rows[11]['class_name'], store.rows[11]['class_id_hint']) == ('widget', 1)

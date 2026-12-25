@@ -34,8 +34,9 @@ if TYPE_CHECKING:
 
 
 def class_names(service: CurationIngestService) -> dict[str, tuple[int, str]]:
-    """``{normalized name: (class_id, class_name)}`` a classifier's name is resolved against."""
-    return registry_name_index(service.registry)
+    """``{normalized name: (class_id, class_name)}`` a classifier's name is resolved against: the registry the service
+    read, and the classes this ingest created from its detectors' names since."""
+    return {**registry_name_index(service.registry), **service.ensured_classes}
 
 
 async def replace_opinions(
