@@ -158,9 +158,29 @@ impl FramePool {
     /// [`AllocError::Cap`] or [`AllocError::Cuda`] when the allocation fails; [`AllocError::Cuda`]
     /// when the copy or the stream wait fails.
     pub fn upload(&self, data: &[u8], stream: &Arc<Stream>) -> Result<DeviceBuf, AllocError> {
+        let buf = self.upload_ordered(data, stream)?;
+        stream.synchronize()?;
+        Ok(buf)
+    }
+
+    /// A buffer holding `data` for work queued on `stream` only: the copy is queued and not
+    /// waited for. Work queued on `stream` after this call runs after the copy (work in one
+    /// stream runs in issue order, CUDA Programming Guide, "Streams"); work on any other stream
+    /// would race it and needs [`FramePool::upload`]. `data` must be pageable host memory, which
+    /// the driver stages before the call returns ([`Stream::copy_from_host`]), so it may be
+    /// dropped at once.
+    ///
+    /// # Errors
+    ///
+    /// [`AllocError::Cap`] or [`AllocError::Cuda`] when the allocation fails; [`AllocError::Cuda`]
+    /// when the copy fails.
+    pub fn upload_ordered(
+        &self,
+        data: &[u8],
+        stream: &Arc<Stream>,
+    ) -> Result<DeviceBuf, AllocError> {
         let buf = self.alloc(data.len(), stream)?;
         stream.copy_from_host(&buf, 0, data)?;
-        stream.synchronize()?;
         Ok(buf)
     }
 }
