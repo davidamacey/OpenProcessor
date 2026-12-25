@@ -8,20 +8,21 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::Sender;
 use std::time::Duration;
 
 use gpu_runtime::fake::FakeDevice;
 use gpu_runtime::{
-    JobError, LoadContext, LoadError, ModelBuilder, ModelId, RegistryError, Sha256Digest,
-    SubmitError, Unload, VramError, WeightError,
+    JobError, LoadContext, LoadError, ModelBuilder, ModelHandle, ModelId, RegistryError,
+    Sha256Digest, SubmitError, Unload, VramError, WeightError,
 };
 use gpu_sched::ResidencyState;
 
 #[expect(dead_code, reason = "each test binary uses part of the fixtures")]
 mod common;
 use common::{
-    Behaviour, MIB, Stack, TestBuilder, TestJob, batcher, job, recv, stack, submission, tensor,
-    write_file,
+    Behaviour, MIB, Stack, TestBuilder, TestJob, batcher, hold, job, recv, stack, submission,
+    tensor, write_file,
 };
 
 fn builder(
@@ -63,6 +64,18 @@ fn submit_all(
         .collect();
     drop(handle);
     rxs
+}
+
+/// Keeps the model's runner inside one call until the returned sender releases it, so what the
+/// test sends meanwhile waits in its queue, as it does while the card works. The held call is not
+/// among `behaviour.batches`.
+fn keep_busy(handle: &ModelHandle<TestJob, u32>, behaviour: &Behaviour) -> Sender<()> {
+    let (held, entered, release) = hold();
+    *behaviour.hold.lock().unwrap() = Some(held);
+    let (ahead, _reply) = job(0);
+    handle.submit(submission(ahead)).unwrap();
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    release
 }
 
 #[test]
@@ -369,6 +382,8 @@ fn a_batch_that_runs_out_of_memory_shrinks_the_cap_once_and_is_retried_in_pieces
     s.registry.load(&id("m"), b, batcher(8, &[8])).unwrap();
     behaviour.batches.lock().unwrap().clear();
     let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    // all eight are queued before the runner looks, so they are one batch
+    let release = keep_busy(&handle, &behaviour);
     let rxs: Vec<_> = (1..=8)
         .map(|v| {
             let (j, rx) = job(v);
@@ -376,6 +391,7 @@ fn a_batch_that_runs_out_of_memory_shrinks_the_cap_once_and_is_retried_in_pieces
             rx
         })
         .collect();
+    release.send(()).unwrap();
     let got: Vec<_> = rxs.iter().map(|r| recv(r).unwrap()).collect();
     assert_eq!(
         got,
@@ -423,12 +439,12 @@ fn a_model_that_panics_fails_its_unit_and_the_runner_goes_on() {
 fn a_full_queue_hands_the_job_back_with_a_retry_hint() {
     let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
-    let (b, _) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
+    let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
     let mut cfg = batcher(4, &[]);
     cfg.max_queue_size = 1;
-    cfg.max_queue_delay = Duration::from_secs(60);
     s.registry.load(&id("m"), b, cfg).unwrap();
     let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    let release = keep_busy(&handle, &behaviour);
     let (first, _rx1) = job(1);
     handle.submit(submission(first)).unwrap();
     let (second, _rx2) = job(2);
@@ -441,6 +457,7 @@ fn a_full_queue_hands_the_job_back_with_a_retry_hint() {
     assert_eq!(handle.cancel_where(|j| j.value == 1).len(), 1);
     let (third, _rx3) = job(3);
     assert!(handle.submit(submission(third)).is_ok());
+    release.send(()).unwrap();
 }
 
 #[test]
@@ -448,15 +465,16 @@ fn a_job_whose_deadline_passes_while_queued_is_answered_expired() {
     let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
-    let mut cfg = batcher(4, &[]);
-    cfg.max_queue_delay = Duration::from_millis(200);
-    s.registry.load(&id("m"), b, cfg).unwrap();
+    s.registry.load(&id("m"), b, batcher(4, &[])).unwrap();
     behaviour.batches.lock().unwrap().clear();
     let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    let release = keep_busy(&handle, &behaviour);
     let (j, rx) = job(1);
     let mut sub = submission(j);
-    sub.deadline = Some(std::time::Instant::now() + Duration::from_millis(20));
+    // passed by the time the runner looks at the queue, which it does after the held call
+    sub.deadline = Some(std::time::Instant::now());
     handle.submit(sub).unwrap();
+    release.send(()).unwrap();
     assert_eq!(recv(&rx), Err(JobError::Expired));
     assert!(
         behaviour.batches.lock().unwrap().is_empty(),
@@ -469,13 +487,14 @@ fn after_a_shrink_later_batches_are_cut_to_the_cap_before_they_run() {
     let s = stack(MIB);
     let dir = tempfile::tempdir().unwrap();
     let (b, behaviour) = builder(&s, dir.path(), "m.safetensors", &[tensor("w", 100, 1)]);
-    let mut cfg = batcher(8, &[8]);
-    // long enough that all eight jobs are queued before a batch leaves, also on a loaded host
-    cfg.max_queue_delay = Duration::from_secs(2);
-    s.registry.load(&id("m"), b, cfg).unwrap();
+    s.registry.load(&id("m"), b, batcher(8, &[8])).unwrap();
     let _ = s.gov.class_cap(&id("m")).shrink_below(8);
     behaviour.batches.lock().unwrap().clear();
+    let handle = s.registry.acquire::<TestJob, u32>(&id("m")).unwrap();
+    // all eight are queued before the runner looks, so they are one batch for the cap to cut
+    let release = keep_busy(&handle, &behaviour);
     let rxs = submit_all(&s, &id("m"), &[1, 2, 3, 4, 5, 6, 7, 8]);
+    release.send(()).unwrap();
     for rx in &rxs {
         recv(rx).unwrap();
     }

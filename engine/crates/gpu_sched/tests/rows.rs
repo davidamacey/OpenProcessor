@@ -14,8 +14,8 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use gpu_sched::{
-    Batch, BatcherConfig, BatcherCore, Class, Clock, FairnessKey, ManualClock, Poll, Refused,
-    Submission,
+    Batch, BatcherConfig, BatcherCore, Class, Clock, FairnessKey, ManualClock, Poll, Polled,
+    Refused, Submission,
 };
 
 const MS: Duration = Duration::from_millis(1);
@@ -65,12 +65,17 @@ fn t0() -> Instant {
     ManualClock::default().now()
 }
 
+/// A poll while a batch of the model is in flight: the preferred sizes and the delays hold.
+fn poll_busy(b: &mut BatcherCore<u32, u8>, now: Instant) -> Polled<u32, u8> {
+    b.poll(now, false)
+}
+
 #[test]
 fn a_call_whose_rows_reach_a_preferred_size_goes_at_once() {
     let t0 = t0();
     let mut b = core(cfg(&[4, 8], 8, 10 * MS));
     b.submit(call(1, 0, 4, None, 0), t0).unwrap();
-    let got = batch(b.poll(t0).next).expect("four rows are a preferred size");
+    let got = batch(poll_busy(&mut b, t0).next).expect("four rows are a preferred size");
     assert_eq!((ids(&got), got.rows()), (vec![0], 4));
 }
 
@@ -82,10 +87,10 @@ fn rows_not_calls_fill_the_batch_and_the_cap() {
     for id in 0..3 {
         b.submit(call(1, 0, 3, None, id), t0).unwrap();
     }
-    let first = batch(b.poll(t0).next).expect("nine rows reach the cap");
+    let first = batch(poll_busy(&mut b, t0).next).expect("nine rows reach the cap");
     assert_eq!((ids(&first), first.rows()), (vec![0, 1], 6));
     assert!(
-        matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 10 * MS),
+        matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 10 * MS),
         "three rows of eight wait for the delay"
     );
 }
@@ -99,7 +104,7 @@ fn a_batch_never_holds_more_rows_than_the_cap() {
             .unwrap();
     }
     let mut seen = Vec::new();
-    while let Some(got) = batch(b.poll(t0).next) {
+    while let Some(got) = batch(poll_busy(&mut b, t0).next) {
         assert!(got.rows() <= 5, "{} rows", got.rows());
         seen.extend(ids(&got));
     }
@@ -128,8 +133,8 @@ fn fifo_inside_a_key_holds_when_a_big_call_does_not_fit() {
     b.submit(call(1, 0, 4, None, 0), t0).unwrap();
     b.submit(call(1, 0, 4, None, 1), t0).unwrap();
     b.submit(call(1, 0, 1, None, 2), t0).unwrap();
-    assert_eq!(ids(&batch(b.poll(t0).next).unwrap()), [0]);
-    assert_eq!(ids(&batch(b.poll(t0).next).unwrap()), [1, 2]);
+    assert_eq!(ids(&batch(poll_busy(&mut b, t0).next).unwrap()), [0]);
+    assert_eq!(ids(&batch(poll_busy(&mut b, t0).next).unwrap()), [1, 2]);
 }
 
 #[test]
@@ -139,13 +144,13 @@ fn a_zero_delay_call_leaves_at_once_with_everything_queued_for_its_key() {
     let mut b = core(cfg(&[8], 8, 10 * MS));
     b.submit(call(1, 0, 1, None, 0), t0).unwrap();
     assert!(
-        matches!(b.poll(t0).next, Poll::WaitUntil(_)),
+        matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(_)),
         "a photo waits"
     );
     clock.advance(2 * MS);
     b.submit(call(2, 0, 1, Some(Duration::ZERO), 1), clock.now())
         .unwrap();
-    let got = batch(b.poll(clock.now()).next).expect("the zero-delay call is due");
+    let got = batch(poll_busy(&mut b, clock.now()).next).expect("the zero-delay call is due");
     assert_eq!(ids(&got), [0, 1], "the waiting photo leaves in its batch");
     assert_eq!(got.items[0].queued, 2 * MS);
 }
@@ -155,7 +160,7 @@ fn a_photo_alone_still_waits_its_delay() {
     let t0 = t0();
     let mut b = core(cfg(&[8], 8, 5 * MS));
     b.submit(call(1, 0, 1, None, 0), t0).unwrap();
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS));
 }
 
 #[test]
@@ -165,9 +170,9 @@ fn a_zero_delay_call_does_not_release_a_group_of_another_key() {
     b.submit(call(1, 1, 1, None, 0), t0).unwrap();
     b.submit(call(2, 0, 1, Some(Duration::ZERO), 1), t0)
         .unwrap();
-    assert_eq!(ids(&batch(b.poll(t0).next).unwrap()), [1]);
+    assert_eq!(ids(&batch(poll_busy(&mut b, t0).next).unwrap()), [1]);
     assert!(
-        matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS),
+        matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS),
         "the other shape keeps its timer"
     );
 }
@@ -177,10 +182,10 @@ fn a_delay_longer_than_the_config_is_honoured_and_never_extends_the_timer_of_oth
     let t0 = t0();
     let mut b = core(cfg(&[8], 8, 5 * MS));
     b.submit(call(1, 0, 1, Some(20 * MS), 0), t0).unwrap();
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 20 * MS));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 20 * MS));
     b.submit(call(2, 0, 1, None, 1), t0).unwrap();
     assert!(
-        matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS),
+        matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS),
         "the group is due when its earliest item is"
     );
 }
@@ -193,13 +198,15 @@ fn the_timer_of_the_oldest_item_is_unchanged_by_a_later_one_with_the_same_delay(
     b.submit(call(1, 0, 1, None, 0), t0).unwrap();
     clock.advance(3 * MS);
     b.submit(call(2, 0, 1, None, 1), clock.now()).unwrap();
-    assert!(matches!(b.poll(clock.now()).next, Poll::WaitUntil(at) if at == t0 + 5 * MS));
+    assert!(
+        matches!(poll_busy(&mut b, clock.now()).next, Poll::WaitUntil(at) if at == t0 + 5 * MS)
+    );
 }
 
 /// The ids of the first `n` single-row dispatches (cap one row), in order.
 fn dispatch_order(b: &mut BatcherCore<u32, u8>, now: Instant, n: usize) -> Vec<u32> {
     (0..n)
-        .map_while(|_| batch(b.poll(now).next))
+        .map_while(|_| batch(poll_busy(b, now).next))
         .flat_map(|got| ids(&got))
         .collect()
 }
@@ -286,12 +293,12 @@ fn videos_do_not_wait_for_photos_of_another_shape_and_photos_still_run() {
     let mut b = flooded(1, 64, t0);
     // Another key: the photos' group is not due, so the sixteen video calls leave at once, as one
     // batch, and the photos keep the timer they were given.
-    let first = batch(b.poll(t0).next).expect("the videos' group is due");
+    let first = batch(poll_busy(&mut b, t0).next).expect("the videos' group is due");
     assert_eq!(first.rows(), 16);
     assert!(first.items.iter().all(|i| i.item >= 1000));
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 5 * MS));
     clock.advance(5 * MS);
-    let rest = batch(b.poll(clock.now()).next).expect("the photos are due");
+    let rest = batch(poll_busy(&mut b, clock.now()).next).expect("the photos are due");
     assert_eq!(rest.rows(), 48, "every photo call runs");
     let mut per_owner = [0_u32; 8];
     for i in &rest.items {

@@ -16,6 +16,9 @@ use gpu_sched::{
 };
 use proptest::prelude::*;
 
+#[path = "batcher/idle.rs"]
+mod idle;
+
 const MS: Duration = Duration::from_millis(1);
 
 fn cfg(preferred: &[u32], max_batch: u32, delay: Duration, queue: usize) -> BatcherConfig {
@@ -77,6 +80,14 @@ fn ids<K>(b: &Batch<u32, K>) -> Vec<u32> {
     b.items.iter().map(|i| i.item).collect()
 }
 
+/// A poll while a batch of the model is in flight: the preferred sizes and the delays hold.
+fn poll_busy<K: Clone + Eq + std::hash::Hash>(
+    b: &mut BatcherCore<u32, K>,
+    now: Instant,
+) -> Polled<u32, K> {
+    b.poll(now, false)
+}
+
 #[test]
 fn sends_at_the_largest_preferred_size_immediately() {
     let t0 = ManualClock::default().now();
@@ -84,16 +95,16 @@ fn sends_at_the_largest_preferred_size_immediately() {
     for i in 0..3 {
         b.submit(item(Class::Ingest, 1, (), i), t0).unwrap();
     }
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 10 * MS));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 10 * MS));
     b.submit(item(Class::Ingest, 1, (), 3), t0).unwrap();
-    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [0, 1, 2, 3]);
+    assert_eq!(ids(&ready(poll_busy(&mut b, t0)).unwrap()), [0, 1, 2, 3]);
     // Nine queued: eight is the largest preferred size and the cap, it goes at once; the ninth
     // waits for its delay.
     for i in 10..19 {
         b.submit(item(Class::Ingest, 1, (), i), t0).unwrap();
     }
-    assert_eq!(ready(b.poll(t0)).unwrap().items.len(), 8);
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(_)));
+    assert_eq!(ready(poll_busy(&mut b, t0)).unwrap().items.len(), 8);
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(_)));
 }
 
 #[test]
@@ -104,8 +115,11 @@ fn a_batch_that_leaves_between_two_preferred_sizes_takes_everything_queued() {
         b.submit(item(Class::Ingest, 1, (), i), t0).unwrap();
     }
     // 7 queued, cap 8: the preferred sizes let the batch leave now, the cap says how much it takes.
-    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [0, 1, 2, 3, 4, 5, 6]);
-    assert!(matches!(b.poll(t0).next, Poll::Empty));
+    assert_eq!(
+        ids(&ready(poll_busy(&mut b, t0)).unwrap()),
+        [0, 1, 2, 3, 4, 5, 6]
+    );
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::Empty));
 }
 
 #[test]
@@ -116,7 +130,7 @@ fn two_calls_of_several_rows_share_a_batch() {
         .unwrap();
     b.submit(with_rows(item(Class::Ingest, 2, (), 1), 5), t0)
         .unwrap();
-    let batch = ready(b.poll(t0)).unwrap();
+    let batch = ready(poll_busy(&mut b, t0)).unwrap();
     assert_eq!((ids(&batch), batch.rows()), (vec![0, 1], 10));
     assert!(b.is_empty());
 }
@@ -130,9 +144,9 @@ fn a_batch_is_filled_with_whole_calls_and_the_one_that_does_not_fit_leads_the_ne
             .unwrap();
     }
     // Twelve rows for a cap of eight: five and two fit, the last five are not split.
-    let first = ready(b.poll(t0)).unwrap();
+    let first = ready(poll_busy(&mut b, t0)).unwrap();
     assert_eq!((ids(&first), first.rows()), (vec![0, 1], 7));
-    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [2]);
+    assert_eq!(ids(&ready(poll_busy(&mut b, t0)).unwrap()), [2]);
 }
 
 #[test]
@@ -145,7 +159,10 @@ fn a_batch_filled_past_its_preferred_size_keeps_the_queue_order() {
     b.submit(item(Class::Ingest, 2, (), 50), t0).unwrap();
     b.submit(item(Class::Interactive, 9, (), 200), t0).unwrap();
     // The higher class first, then the owners in turn, each owner's items in order.
-    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [200, 0, 50, 1, 2]);
+    assert_eq!(
+        ids(&ready(poll_busy(&mut b, t0)).unwrap()),
+        [200, 0, 50, 1, 2]
+    );
 }
 
 #[test]
@@ -155,9 +172,9 @@ fn without_preferred_sizes_only_the_cap_or_the_delay_sends() {
     for i in 0..3 {
         b.submit(item(Class::Ingest, 1, (), i), t0).unwrap();
     }
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(_)));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(_)));
     b.submit(item(Class::Ingest, 1, (), 3), t0).unwrap();
-    assert_eq!(ready(b.poll(t0)).unwrap().items.len(), 4);
+    assert_eq!(ready(poll_busy(&mut b, t0)).unwrap().items.len(), 4);
 }
 
 #[test]
@@ -170,13 +187,15 @@ fn sends_a_partial_batch_at_max_queue_delay() {
     b.submit(item(Class::Ingest, 1, (), 1), clock.now())
         .unwrap();
     clock.advance(5 * MS);
-    assert!(matches!(b.poll(clock.now()).next, Poll::WaitUntil(at) if at == t0 + 10 * MS));
+    assert!(
+        matches!(poll_busy(&mut b, clock.now()).next, Poll::WaitUntil(at) if at == t0 + 10 * MS)
+    );
     clock.advance(MS);
-    let batch = ready(b.poll(clock.now())).unwrap();
+    let batch = ready(poll_busy(&mut b, clock.now())).unwrap();
     assert_eq!(ids(&batch), [0, 1]);
     assert_eq!(batch.items[0].queued, 10 * MS);
     assert_eq!(batch.items[1].queued, 6 * MS);
-    assert!(matches!(b.poll(clock.now()).next, Poll::Empty));
+    assert!(matches!(poll_busy(&mut b, clock.now()).next, Poll::Empty));
 }
 
 #[test]
@@ -190,11 +209,16 @@ fn the_delay_timer_is_never_extended_by_later_arrivals() {
         clock.advance(MS);
         b.submit(item(Class::Ingest, 1, (), i), clock.now())
             .unwrap();
-        assert!(matches!(b.poll(clock.now()).next, Poll::WaitUntil(at) if at == t0 + 10 * MS));
+        assert!(
+            matches!(poll_busy(&mut b, clock.now()).next, Poll::WaitUntil(at) if at == t0 + 10 * MS)
+        );
     }
     clock.advance(MS);
     assert_eq!(clock.now(), t0 + 10 * MS);
-    assert_eq!(ready(b.poll(clock.now())).unwrap().items.len(), 10);
+    assert_eq!(
+        ready(poll_busy(&mut b, clock.now())).unwrap().items.len(),
+        10
+    );
 }
 
 #[test]
@@ -208,9 +232,11 @@ fn the_timer_after_a_full_batch_belongs_to_the_oldest_item_left() {
         b.submit(item(Class::Ingest, 1, (), i), clock.now())
             .unwrap();
     }
-    assert_eq!(ids(&ready(b.poll(clock.now())).unwrap()), [0, 1]);
+    assert_eq!(ids(&ready(poll_busy(&mut b, clock.now())).unwrap()), [0, 1]);
     // Item 2 arrived at t0+6ms: it waits until t0+16ms, not from the time of the last dispatch.
-    assert!(matches!(b.poll(clock.now()).next, Poll::WaitUntil(at) if at == t0 + 16 * MS));
+    assert!(
+        matches!(poll_busy(&mut b, clock.now()).next, Poll::WaitUntil(at) if at == t0 + 16 * MS)
+    );
 }
 
 #[test]
@@ -232,7 +258,7 @@ fn incompatible_keys_never_share_a_batch() {
         .unwrap();
     }
     let mut seen = Vec::new();
-    while let Poll::Ready(batch) = b.poll(t0).next {
+    while let Poll::Ready(batch) = poll_busy(&mut b, t0).next {
         for i in &batch.items {
             assert_eq!(shape_of(i.item), batch.key);
         }
@@ -270,7 +296,7 @@ fn dispatch_is_strict_priority_then_fifo_inside_a_class() {
     }
     b.submit(item(Class::Interactive, 9, (), 201), t0).unwrap();
     let mut order = Vec::new();
-    while let Poll::Ready(batch) = b.poll(t0).next {
+    while let Poll::Ready(batch) = poll_busy(&mut b, t0).next {
         order.extend(ids(&batch));
     }
     assert_eq!(order, [200, 201, 100, 0, 1, 2, 3]);
@@ -283,7 +309,7 @@ fn a_higher_class_leads_a_mixed_batch() {
     b.submit(item(Class::Background, 1, (), 1), t0).unwrap();
     b.submit(item(Class::Background, 1, (), 2), t0).unwrap();
     b.submit(item(Class::Interactive, 1, (), 3), t0).unwrap();
-    let batch = ready(b.poll(t0)).unwrap();
+    let batch = ready(poll_busy(&mut b, t0)).unwrap();
     assert_eq!(ids(&batch), [3, 1, 2]);
     assert_eq!(batch.items[0].class, Class::Interactive);
 }
@@ -297,7 +323,7 @@ fn round_robin_between_owners_inside_a_class() {
     }
     b.submit(item(Class::Ingest, 2, (), 50), t0).unwrap();
     let mut order = Vec::new();
-    while let Poll::Ready(batch) = b.poll(t0).next {
+    while let Poll::Ready(batch) = poll_busy(&mut b, t0).next {
         order.extend(ids(&batch));
     }
     assert_eq!(order, [0, 50, 1, 2, 3]);
@@ -315,9 +341,9 @@ fn an_expired_deadline_is_dropped_before_dispatch() {
     .unwrap();
     b.submit(item(Class::Ingest, 1, (), 1), t0).unwrap();
     // Before the deadline the wake-up is the earlier of the deadline and the delay.
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(at) if at == t0 + 3 * MS));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(at) if at == t0 + 3 * MS));
     clock.advance(5 * MS);
-    let polled = b.poll(clock.now());
+    let polled = poll_busy(&mut b, clock.now());
     assert_eq!(polled.expired, [0], "the expired item is handed back");
     let batch = ready(Polled {
         expired: Vec::new(),
@@ -340,7 +366,7 @@ fn a_deadline_exactly_now_is_expired_and_a_future_one_is_not() {
         t0,
     )
     .unwrap();
-    let polled = b.poll(t0);
+    let polled = poll_busy(&mut b, t0);
     assert_eq!(polled.expired, [0]);
     assert_eq!(
         ids(&ready(Polled {
@@ -387,8 +413,11 @@ fn cancelled_items_leave_the_queue_and_their_group_before_dispatch() {
     gone.sort_unstable();
     assert_eq!(gone, [0, 2]);
     // Two left: no preferred batch, so it waits for the delay instead of sending 4.
-    assert!(matches!(b.poll(t0).next, Poll::WaitUntil(_)));
-    assert_eq!(ids(&ready(b.poll(t0 + 10 * MS)).unwrap()), [1, 3]);
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::WaitUntil(_)));
+    assert_eq!(
+        ids(&ready(poll_busy(&mut b, t0 + 10 * MS)).unwrap()),
+        [1, 3]
+    );
     assert!(
         b.cancel_where(|_| true).is_empty(),
         "nothing left to cancel"
@@ -415,13 +444,13 @@ fn a_panicking_cancel_predicate_leaves_the_batcher_consistent() {
     assert!(hit.is_err());
     // Item 0 left before the panic and the books agree with the queue: the other three still go.
     assert_eq!(b.len(), 3);
-    let batch = ready(b.poll(t0)).unwrap();
+    let batch = ready(poll_busy(&mut b, t0)).unwrap();
     assert_eq!(ids(&batch), [1, 2, 3]);
     assert!(b.is_empty());
-    assert!(matches!(b.poll(t0).next, Poll::Empty));
+    assert!(matches!(poll_busy(&mut b, t0).next, Poll::Empty));
     // New work is accepted afterwards.
     b.submit(item(Class::Interactive, 1, (), 9), t0).unwrap();
-    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [9]);
+    assert_eq!(ids(&ready(poll_busy(&mut b, t0)).unwrap()), [9]);
 }
 
 #[test]
@@ -491,7 +520,7 @@ proptest! {
                 }
                 Op::Advance(ms) => clock.advance(MS * u32::from(ms)),
                 Op::Poll => {
-                    let polled = b.poll(clock.now());
+                    let polled = poll_busy(&mut b, clock.now());
                     dropped.extend(polled.expired);
                     if let Poll::Ready(batch) = polled.next {
                         prop_assert!(!batch.items.is_empty() && batch.items.len() <= 4);
@@ -549,7 +578,7 @@ proptest! {
         while !b.is_empty() {
             steps += 1;
             prop_assert!(steps < 200, "no progress");
-            let polled = b.poll(clock.now());
+            let polled = poll_busy(&mut b, clock.now());
             match polled.next {
                 Poll::Ready(_) => {}
                 Poll::WaitUntil(at) => {

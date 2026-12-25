@@ -135,6 +135,34 @@ pub fn sized_submission(
     }
 }
 
+/// Stops a runner's thread inside one batch until the test releases it, so what the test sends
+/// meanwhile is queued when the runner looks again, as it is while the card works.
+pub struct Hold {
+    entered: Sender<()>,
+    release: Receiver<()>,
+}
+
+impl Hold {
+    /// Says that the runner is inside the batch, and waits to be released.
+    pub fn wait(self) {
+        let _ = self.entered.send(());
+        self.release
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the test releases the held batch");
+    }
+}
+
+/// A [`Hold`], with what says the runner is inside it and what releases it.
+pub fn hold() -> (Hold, Receiver<()>, Sender<()>) {
+    let (entered_tx, entered) = mpsc::channel();
+    let (release, release_rx) = mpsc::channel();
+    let held = Hold {
+        entered: entered_tx,
+        release: release_rx,
+    };
+    (held, entered, release)
+}
+
 /// What a test sets on the model and reads back from it.
 #[derive(Default)]
 pub struct Behaviour {
@@ -144,6 +172,8 @@ pub struct Behaviour {
     pub always_oom: AtomicBool,
     /// A job with this value makes the model panic.
     pub panic_value: AtomicU32,
+    /// Holds the next batch the model runs, which is then neither counted nor failed.
+    pub hold: Mutex<Option<Hold>>,
     pub batches: Mutex<Vec<usize>>,
     pub warmups: Mutex<Vec<u32>>,
 }
@@ -167,6 +197,11 @@ impl Model<FakeDevice> for TestModel {
     type Key = u32;
 
     fn run(&mut self, batch: &Batch<TestJob, u32>) -> Result<Vec<u32>, Fault> {
+        let hold = self.behaviour.hold.lock().unwrap().take();
+        if let Some(hold) = hold {
+            hold.wait();
+            return Ok(batch.items.iter().map(|i| i.item.value * 2).collect());
+        }
         let n = batch.items.len();
         self.behaviour.batches.lock().unwrap().push(n);
         if self.behaviour.always_oom.load(Ordering::SeqCst)

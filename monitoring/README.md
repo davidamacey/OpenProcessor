@@ -304,9 +304,9 @@ histogram_quantile(0.95,
   sum by (le, model) (rate(op_frame_engine_model_queue_wait_seconds_bucket[5m])))
 ```
 
-A photo waits for its model's queue delay for company; a video's call asks for no delay, so a wait
-that stays near the model's delay at one video, or well above it at six, points at the queue and not
-at the card.
+A call on an idle model starts at once; calls that arrive while the model works on a batch wait for
+it and leave together. So a wait near zero is normal for a single photo or video, and a wait that
+stays well above one batch's run time means calls queue behind more than one batch.
 
 ## Model Comparison Queries
 

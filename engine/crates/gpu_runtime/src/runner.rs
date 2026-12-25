@@ -27,6 +27,9 @@
 //!   queued work while the host reads and answers, and never has more than [`MAX_IN_FLIGHT`]
 //!   launched batches waiting. Answers come in launch order. With nothing due the thread completes
 //!   what is in flight before it sleeps, and a shutdown completes it before the thread ends.
+//! - **An idle model takes what waits.** With nothing in flight the batcher is told so, and what
+//!   is queued leaves at once. Calls gather only behind a batch in flight, or while an executor
+//!   that runs a batch to its end is still inside [`Executor::launch`].
 //!
 //! A panicking executor loses its batch (its jobs' reply channels close, which their owners see as
 //! a failure) but does not stop the runner.
@@ -405,7 +408,7 @@ fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, exec: &mut impl Exec
         let Polled { expired, next } = if st.closing {
             st.core.flush(now)
         } else {
-            st.core.poll(now)
+            st.core.poll(now, exec.in_flight() == 0)
         };
         if !expired.is_empty() {
             drop(st);
