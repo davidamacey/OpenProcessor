@@ -32,6 +32,8 @@ METRIC_WORDS: Final[dict[str, str]] = {
     'det_word_hmean': 'word hmean',
     'rec_word_accuracy': 'word accuracy',
     'rec_cer': 'character error rate',
+    'e2e_line_hmean': 'end-to-end line hmean',
+    'e2e_word_accuracy': 'end-to-end word accuracy',
 }
 
 

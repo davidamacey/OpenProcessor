@@ -27,3 +27,21 @@ every FP16 cell keeps at least 99% of FP32, on both executors. The engine looks 
 it actually placed, so a model that fell back to FP32 or to another executor reads its own entry. To
 add a card class or new weights, repeat the measurement with `scripts/bench/ocr_precision_accuracy.py`
 and render the file with `make contracts`.
+
+## Text reading through the whole engine
+
+A second measurement compares FP16 with FP32 through the running engine, with
+`scripts/bench/ocr_precision_run.py`, `ocr_precision_compare.py` and `ocr_precision_rows.py`. On the
+large photos there is no true text, so its figures there are agreement with FP32, not accuracy. The
+contract script refuses a result that misses one of these bars:
+
+| What | Bar |
+|---|---|
+| FP32 lines also found at FP16, on each set | at least 98.5% |
+| The same, pooled over the four sets | at least 99% |
+| Large photos: identical text, lines both readings are sure of | at least 95% |
+| Large photos: identical text, all lines | at least 90% |
+| Lines on photos where FP32 finds none | at most 1 per 100 photos |
+| Images whose FP16 pass was not finite | none |
+
+No such result is committed yet, and these figures change no setting of the engine.
