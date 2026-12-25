@@ -72,8 +72,30 @@ _PROBE_ENTROPY = _PROBE_OF_ITEM.format('entropy')
 _PROBE_CLASS = _PROBE_OF_ITEM.format('class_name')
 _PROBE_COLUMNS = {'probe_pred_entropy': _PROBE_ENTROPY, 'probe_class': _PROBE_CLASS}
 # the probe's class and the registry's ``name_key`` differ in spelling like the detector's do
+_PROBE_SLUG = f"regexp_replace(lower({_PROBE_CLASS}), '[ -]', '_', 'g')"
+_PROBE_HINT = _PROBE_OF_ITEM.format('class_id_hint')
+
+
+def _names_another_class(label: str) -> str:
+    """``label`` (a model's own word, in key form) names another class than the item's: it is not
+    the key of the item's class, and not a name a rename took from that class that no active class
+    holds now."""
+    former = (
+        'EXISTS (SELECT 1 FROM project_class_former_names f WHERE f.project_id = s.project_id '  # nosec B608  fixed fragments
+        f'AND f.class_id = s.class_id AND f.name_key = {label})'
+    )
+    held = (
+        'EXISTS (SELECT 1 FROM project_classes a WHERE a.project_id = s.project_id '  # nosec B608  fixed fragments
+        f'AND a.name_key = {label} AND NOT a.deprecated)'
+    )
+    return f'{label} <> {_REGISTRY_KEY} AND NOT ({former} AND NOT {held})'
+
+
+_DETECTOR_DISAGREES = f'coalesce({_names_another_class(_DETECTOR_SLUG)}, false)'
+# a probe row that carries the class id is compared by it (a rename keeps the id)
 _PROBE_DISAGREES = (
-    f"coalesce(regexp_replace(lower({_PROBE_CLASS}), '[ -]', '_', 'g') <> {_REGISTRY_KEY}, false)"
+    f'coalesce(CASE WHEN {_PROBE_HINT} IS NULL THEN {_names_another_class(_PROBE_SLUG)} '
+    f'ELSE {_PROBE_HINT} <> s.class_id END, false)'
 )
 _PROBE_DISMISSAL_LAPSED = (
     f'(s.probe_dismissed_class IS NULL OR s.probe_dismissed_class IS DISTINCT FROM {_PROBE_CLASS})'
@@ -97,7 +119,7 @@ def _leaf(cond: Cond, b: Binder) -> str:
     if cond.reads == 'membership':
         return cluster.member_score_at_most(float(cond.value), b)
     if cond.reads == 'registry':
-        return f'coalesce({_DETECTOR_SLUG} <> {_REGISTRY_KEY}, false)'
+        return _DETECTOR_DISAGREES
     if cond.reads in _SOURCE_NAMES:
         return f'coalesce(s.class_source = ANY({_sources(_SOURCE_NAMES[cond.reads](), b)}), false)'
     return review_tabs.leaf_sql(cond, 's')

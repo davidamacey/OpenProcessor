@@ -104,15 +104,30 @@ logger = get_logger(__name__)
 # =============================================================================
 
 
-async def _registry_class_ids() -> dict[str, int]:
-    """Active class name -> id from the bound project's registry (an unreadable registry
-    raises, so a probe never runs with no class names)."""
+async def _registry_labels() -> tuple[dict[str, int], dict[int, frozenset[str]]]:
+    """``(a probe's label -> the id of the class it means, class id -> every key the class has or
+    had)`` from the bound project's registry (an unreadable registry raises, so a probe never runs
+    with no class names). A label is an active class's name, or a name a rename took from one that
+    no class holds now: a probe trained before the rename still answers it."""
     from src.services.classes.registry import get_class_registry
 
     reg = await get_class_registry().snapshot()
+    from src.services.curation.ingest_policy import registry_name_index
     from src.services.curation.region_class import item_classes
 
-    return {c.class_name: c.class_id for c in item_classes(reg.classes)}
+    index = registry_name_index(reg)
+    class_ids = {
+        spelled: index[key][0]
+        for c in reg.classes
+        for spelled in c.former_names
+        if (key := normalize_class_name(spelled)) in index
+    }
+    class_ids.update({c.class_name: c.class_id for c in item_classes(reg.classes)})
+    class_keys = {
+        c.class_id: frozenset(map(normalize_class_name, (c.class_name, *c.former_names)))
+        for c in reg.classes
+    }
+    return class_ids, class_keys
 
 
 @dataclass(frozen=True)
@@ -126,6 +141,7 @@ class _Candidate:
     storage_key: str
     bbox: tuple[float, float, float, float]
     class_name: str | None
+    class_id: int | None = None
 
 
 _Prediction = tuple[str, float, float, float]
@@ -180,7 +196,14 @@ def _candidate(row: score_reads.ProbeCandidate) -> _Candidate | None:
     if path is None:
         return None
     return _Candidate(
-        row.item_key, row.crop_id, row.image_id, path, row.storage_key, row.bbox, row.class_name
+        row.item_key,
+        row.crop_id,
+        row.image_id,
+        path,
+        row.storage_key,
+        row.bbox,
+        row.class_name,
+        row.class_id,
     )
 
 
@@ -205,16 +228,19 @@ def _row(
     *,
     analyser: int,
     class_ids: dict[str, int],
+    class_keys: dict[int, frozenset[str]],
     probe_classes: set[str] | None,
     scored_at: datetime,
 ) -> dict[str, Any]:
     pred_cls, pred_conf, entropy, margin = prediction
     # A probe trained on a class subset has no opinion on another class: an item carrying one gets
     # no class, so it cannot be listed as a disagreement (the entropy and margin stay).
+    # The class is in the probe's subset under its current name or a former one.
+    keys = None if item.class_id is None else class_keys.get(item.class_id)
     out_of_scope = (
         item.class_name is not None
         and probe_classes is not None
-        and normalize_class_name(item.class_name) not in probe_classes
+        and probe_classes.isdisjoint(keys or {normalize_class_name(item.class_name)})
     )
     return {
         'item_key': item.item_key,
@@ -261,16 +287,17 @@ async def run_probe_inference(
             before the next is read.
         resume: Skip items this run's analyser already answered, so an interrupted pass picks up
             where it stopped instead of re-scoring everything.
-        class_ids: class name -> registry id, for ``class_id_hint``.
-            Defaults to the active classes of the configured registry.
+        class_ids: the probe's label -> registry id, for ``class_id_hint``.
+            Defaults to the names the active classes hold or held.
         should_cancel: Optional cheap callable checked once per page (after that page's write).
             :mod:`src.services.curation.probe_job` passes the job's cancel flag here.
 
     Returns:
         Number of items scored.
     """
+    class_keys: dict[int, frozenset[str]] = {}
     if class_ids is None:
-        class_ids = await _registry_class_ids()
+        class_ids, class_keys = await _registry_labels()
 
     logger.info('probe_init', model=str(model_path), architecture=architecture)
     predict_fn, default_version = _build_predictor(model_path, architecture)
@@ -307,6 +334,7 @@ async def run_probe_inference(
                     predictions[item.item_key],
                     analyser=analyser,
                     class_ids=class_ids,
+                    class_keys=class_keys,
                     probe_classes=probe_classes,
                     scored_at=scored_at,
                 )

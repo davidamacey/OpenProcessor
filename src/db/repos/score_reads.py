@@ -44,6 +44,7 @@ class ProbeCandidate:
     storage_key: str
     bbox: tuple[float, float, float, float]
     class_name: str | None
+    class_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,8 @@ class ProbeSignal:
     confidence: float
     margin: float
     class_name: str | None
+    probe_class_id: int | None = None
+    class_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -70,7 +73,8 @@ class ProjectionPoint:
 
 
 _CANDIDATES = (
-    'SELECT s.item_key, i.crop_id, ph.image_id, ph.storage_key, s.bbox, c.name AS class_name '
+    'SELECT s.item_key, i.crop_id, ph.image_id, ph.storage_key, s.bbox, c.name AS class_name, '
+    's.class_id '
     'FROM item_state s JOIN items i ON i.item_key = s.item_key '
     'JOIN photos ph ON ph.photo_key = s.photo_key '
     'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
@@ -109,6 +113,7 @@ async def probe_candidates(
             r.storage_key,
             (float(r.bbox[0]), float(r.bbox[1]), float(r.bbox[2]), float(r.bbox[3])),
             r.class_name,
+            r.class_id,
         )
         for r in rows
     ]
@@ -148,7 +153,8 @@ async def probe_scored_crop_ids(session: AsyncSession, project_id: uuid.UUID) ->
 
 
 _SIGNALS = text(
-    'SELECT i.crop_id, pp.class_name AS probe_class, pp.confidence, pp.margin, c.name AS class_name '
+    'SELECT i.crop_id, pp.class_name AS probe_class, pp.confidence, pp.margin, c.name AS class_name, '
+    'pp.class_id_hint AS probe_class_id, s.class_id '
     'FROM items i JOIN probe_predictions pp ON pp.item_key = i.item_key '
     'JOIN item_state s ON s.item_key = i.item_key '
     'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
@@ -168,7 +174,12 @@ async def probe_signals(
     )
     return {
         to_wire(r.crop_id): ProbeSignal(
-            r.probe_class, float(r.confidence), float(r.margin), r.class_name
+            r.probe_class,
+            float(r.confidence),
+            float(r.margin),
+            r.class_name,
+            r.probe_class_id,
+            r.class_id,
         )
         for r in rows
         if r.probe_class is not None and r.confidence is not None and r.margin is not None

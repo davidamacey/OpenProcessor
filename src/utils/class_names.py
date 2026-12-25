@@ -157,6 +157,16 @@ def normalize_class_name(text: str) -> str:
     return NON_SLUG_RUN.sub('_', text.strip().lower()).strip('_')
 
 
+def same_class(
+    name: str, class_id: int | None, other_name: str, other_class_id: int | None
+) -> bool:
+    """Whether two references into one registry mean one class: by id when both carry one (a
+    rename keeps the id), else by name."""
+    if class_id is not None and other_class_id is not None:
+        return class_id == other_class_id
+    return normalize_class_name(name) == normalize_class_name(other_name)
+
+
 class _NamedClass(Protocol):
     @property
     def class_id(self) -> int: ...
@@ -212,4 +222,5 @@ __all__ = [
     'normalize_class_name',
     'resolve_class_by_name',
     'resolve_class_name',
+    'same_class',
 ]

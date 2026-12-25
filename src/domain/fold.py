@@ -102,7 +102,9 @@ def _vlm_dismissed(live: Sequence[Claim], decision: ClassDecision) -> bool:
     return payload.class_name == suggested_name
 
 
-def _audit(inp: ItemInputs, live: Sequence[Claim]) -> tuple[bool, str | None]:
+def _audit(
+    inp: ItemInputs, live: Sequence[Claim], registry: RegistrySnapshot
+) -> tuple[bool, str | None]:
     sample = _newest(live, ClaimKind.AUDIT_SAMPLED)
     if sample is None:
         return False, None
@@ -118,7 +120,15 @@ def _audit(inp: ItemInputs, live: Sequence[Claim]) -> tuple[bool, str | None]:
         return True, None
     payload = last.payload
     assert isinstance(payload, ClassSet)
-    return True, audit_outcome(detector=det.class_name, label=label, human=payload.class_name)
+    truth = registry.resolve(payload.class_name, payload.class_id_hint)
+    if truth is None:
+        return True, None
+
+    def right(name: str) -> bool:
+        meant = registry.class_of_label(name)
+        return meant is not None and meant.class_id == truth.class_id
+
+    return True, audit_outcome(detector_ok=right(det.class_name), label_ok=right(label))
 
 
 def _import_ids(inp: ItemInputs, live: Sequence[Claim]) -> tuple[str, ...]:
@@ -267,7 +277,7 @@ def fold_item(
         return None
 
     geometry_revision, region_revision = _revisions(inp, split)
-    audit_sample, audit_result = _audit(inp, live)
+    audit_sample, audit_result = _audit(inp, live, registry)
     review = deciding(of_kinds(live, {ClaimKind.REVIEW_DISMISSED, ClaimKind.REVIEW_RESTORED}))
     moved = deciding(of_kinds(live, {ClaimKind.CLASS_MOVED}))
     probe = _newest(live, ClaimKind.PROBE_DISMISSED)

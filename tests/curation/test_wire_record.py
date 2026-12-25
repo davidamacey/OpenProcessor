@@ -8,6 +8,8 @@ import uuid
 from dataclasses import fields
 from typing import Any
 
+import pytest
+
 from src.db.repos.item_records import (
     AssistRecord,
     BoxRecord,
@@ -200,6 +202,18 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
     assert wired['proposal_name'] == 'Car'
     assert wired['blur_lap_ratio'] == 0.5
     assert wired['clarity_label'] is not None
+
+
+@pytest.mark.parametrize(('hint', 'disagrees'), [(1, False), (2, True), (None, True)])
+def test_a_probe_row_with_a_class_id_is_compared_by_it(hint: int | None, disagrees: bool) -> None:
+    """The probe's ``car`` and the item's ``automobile``: one class when the ids say so."""
+    record = _record(
+        class_name='automobile',
+        state=_state(class_id=1),
+        probe=ProbeRecord(4, 'car', hint, 1.2, 0.95, 0.5, NOW),
+    )
+    wired = serialize_record(record, api_prefix='/p')
+    assert wired['probe_disagreement'] is disagrees
 
 
 def _box(box_id: str, state: str, score: float, reason: str | None) -> BoxRecord:

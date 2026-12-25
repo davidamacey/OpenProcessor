@@ -406,6 +406,33 @@ async def test_the_registry_id_is_the_registry_id_not_the_model_dense_id(
 
 
 @pytest.mark.asyncio
+async def test_a_probe_trained_before_a_rename_still_answers_for_the_renamed_class(
+    monkeypatch: pytest.MonkeyPatch, tiny_image: Path
+) -> None:
+    """The item's class was ``truck`` when the probe was trained and is ``lorry`` now: the item is
+    in the probe's scope and the probe's ``truck`` means the same class."""
+    from src.services.curation import probe_predictions as pp
+
+    registry = InMemoryRegistry()
+    registry.seed_rows(
+        [
+            {'class_id': 7, 'class_name': 'lorry', 'former_names': ['truck']},
+            {'class_id': 8, 'class_name': 'suv'},
+        ]
+    )
+    use_registry(registry)
+    predict = _Predict(('truck', 0.9, 0.2, 0.7), ('suv', 'truck'))
+    monkeypatch.setattr(pp, '_build_predictor', lambda _path, _arch: (predict, 'v'))
+    _photo_is(monkeypatch, tiny_image)
+    record = _Record(monkeypatch, _items(1, class_name='lorry', class_id=7))
+
+    await pp.run_probe_inference(Path('ckpt.pt'), record.session, PROJECT, architecture='yolo11')
+
+    row = record.by_item()[1]
+    assert (row['class_name'], row['class_id_hint']) == ('truck', 7)
+
+
+@pytest.mark.asyncio
 async def test_the_crops_of_one_photo_are_one_engine_call_cut_at_the_probe_input_size(
     monkeypatch: pytest.MonkeyPatch, tiny_image: Path
 ) -> None:

@@ -21,7 +21,16 @@ from src.domain.fold_class import freeze_machine_class
 from src.domain.label_ops import UndoOutcome
 from src.domain.results import ItemInputs, RegistryClass, RegistrySnapshot
 from src.services.curation.label_ops.undo import _outcome_of
-from tests.domain.fold_support import REGISTRY, SETTINGS, VIEW, Log, folded, inputs, opinion
+from tests.domain.fold_support import (
+    REGISTRY,
+    SETTINGS,
+    VIEW,
+    Log,
+    detection,
+    folded,
+    inputs,
+    opinion,
+)
 from tests.domain.test_fold_properties import human_world, machine_writes
 
 
@@ -239,6 +248,51 @@ def test_a_freeze_records_the_id_of_the_class_it_froze() -> None:
     frozen = freeze_machine_class(inp, REGISTRY, SETTINGS)
     assert frozen is not None
     assert (frozen.class_name, frozen.class_id_hint) == ('car', 1)
+
+
+# ---- comparisons are by class, not by name -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('detector', 'sampled', 'registry', 'outcome'),
+    [
+        # both said the old name of the class the person then chose
+        ('car', 'car', _registry(RENAMED, TRUCK), 'agree'),
+        ('truck', 'car', _registry(RENAMED, TRUCK), 'detector_wrong'),
+        # the old name is held by a new class now: a bare ``car`` means that one
+        ('car', 'automobile', _registry(RENAMED, _class(9, 'car')), 'detector_wrong'),
+    ],
+)
+def test_an_audit_judges_by_class_after_a_rename(
+    detector: str, sampled: str, registry: RegistrySnapshot, outcome: str
+) -> None:
+    log = Log()
+    log.add(cb.audit_sample(VIEW, batch_id='b', label_name=sampled, label_source='vlm', op_id='a'))
+    log.add(cb.label(VIEW, class_name='automobile', class_id_hint=1, op_id='h'))
+    inp = inputs(log.claims, detections=(detection(class_name=detector),))
+    state = folded(inp, registry).state
+    assert state.audit_outcome == outcome
+
+
+@pytest.mark.parametrize(
+    ('target', 'answer', 'hint', 'suggested'),
+    [
+        ('car', 'automobile', 1, None),  # the same class under its two names
+        ('automobile', 'car', 1, None),
+        ('car', 'truck', 2, 'truck'),
+        ('car', 'lorry', None, 'lorry'),  # no class of that name: the answer as given
+        ('truck', 'car', 1, 'automobile'),  # another class, by the name it has now
+    ],
+)
+def test_a_vlm_answer_naming_the_targets_own_class_is_no_suggestion(
+    target: str, answer: str, hint: int | None, suggested: str | None
+) -> None:
+    opinions = [
+        opinion('open_vocab_target', target, at=1, class_id_hint=2 if target == 'truck' else 1),
+        opinion('vlm', answer, at=2, class_id_hint=hint),
+    ]
+    state = folded(inputs(opinions=opinions), _registry(RENAMED, TRUCK)).state
+    assert state.vlm_suggestion_name == suggested
 
 
 # ---- undo ------------------------------------------------------------------------------------

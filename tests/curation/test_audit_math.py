@@ -48,17 +48,16 @@ def test_allocation_is_deterministic() -> None:
 
 
 @pytest.mark.parametrize(
-    ('detector', 'label', 'human', 'expected'),
+    ('detector_ok', 'label_ok', 'expected'),
     [
-        ('car', 'car', 'car', 'agree'),
-        ('car', 'truck', 'car', 'vlm_wrong'),
-        ('truck', 'car', 'car', 'detector_wrong'),
-        ('bus', 'truck', 'car', 'both_wrong'),
-        ('Traffic Light', 'traffic_light', 'traffic_light', 'agree'),  # names compare normalized
+        (True, True, 'agree'),
+        (True, False, 'vlm_wrong'),
+        (False, True, 'detector_wrong'),
+        (False, False, 'both_wrong'),
     ],
 )
-def test_outcome_table(detector: str, label: str, human: str, expected: str) -> None:
-    assert audit_outcome(detector=detector, label=label, human=human) == expected
+def test_outcome_table(detector_ok: bool, label_ok: bool, expected: str) -> None:
+    assert audit_outcome(detector_ok=detector_ok, label_ok=label_ok) == expected
 
 
 def test_wilson_interval_matches_the_reference_values() -> None:
@@ -77,7 +76,7 @@ def _row(detector: str, label: str, human: str, *, vlm: bool = True) -> AuditRow
         label=label,
         label_is_vlm=vlm,
         human=human,
-        outcome=audit_outcome(detector=detector, label=label, human=human),
+        outcome=audit_outcome(detector_ok=detector == human, label_ok=label == human),
     )
 
 

@@ -133,13 +133,26 @@ def _vlm_suggestion(
     return None, None
 
 
-def _target_suggestion(target: ClassOpinion, vlm: ClassOpinion) -> tuple[int | None, str | None]:
-    """The name a VLM answer suggests on an open-vocabulary target: the class it matched, the new
-    class it proposed or the raw class it gave; none when it is empty or agrees with the target."""
+def _target_suggestion(
+    target: ClassOpinion, ref: ClassRef | None, vlm: ClassOpinion, registry: RegistrySnapshot
+) -> tuple[int | None, str | None]:
+    """The name a VLM answer suggests on an open-vocabulary target: the class it matched (by the
+    name the class holds now), the new class it proposed or the raw class it gave; none when it is
+    empty or agrees with the target (``ref``, the target's class). Both sides are compared as
+    classes where the registry can tell, so a rename between the two never reads as a
+    disagreement."""
     answer = vlm.class_name or vlm.proposed_class or vlm.raw_class
-    if not answer or normalize_class_name(answer) == normalize_class_name(target.class_name or ''):
+    if not answer:
         return None, None
-    return None, answer
+    matched = registry.resolve(vlm.class_name, vlm.class_id_hint) if vlm.class_name else None
+    meant = matched or registry.class_of_label(answer)
+    if ref is None or meant is None:
+        same = normalize_class_name(answer) == normalize_class_name(target.class_name or '')
+    else:
+        same = meant.class_id == ref.class_id
+    if same:
+        return None, None
+    return None, answer if matched is None else matched.name
 
 
 def machine_class(
@@ -196,7 +209,7 @@ def machine_class(
         if source == 'open_vocab_target' and vlm is not None:
             # The target class stays; the VLM's answer, whatever its outcome, is the name-only
             # suggestion unless it names the target's own class.
-            suggestion = _target_suggestion(op, vlm)
+            suggestion = _target_suggestion(op, ref, vlm, registry)
         return ClassDecision(
             ref,
             wire,

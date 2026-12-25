@@ -2,9 +2,10 @@
 
 The audit asks a human to label a stratified sample of machine-labelled crops
 and compares what the detector said (``detector_class_name``), what the machine
-label was when the crop was drawn, and what the human then said. Everything here
-is arithmetic on class NAMES (compared in registry-name form); nothing reads an
-index or a class id.
+label was when the crop was drawn, and what the human then said. Whether a name
+and the human's answer are one class is the fold's to decide (it holds the
+registry); everything here is arithmetic on that and on class NAMES (compared in
+registry-name form).
 """
 
 from __future__ import annotations
@@ -26,12 +27,9 @@ OUTCOMES: tuple[AuditOutcome, ...] = ('agree', 'detector_wrong', 'vlm_wrong', 'b
 _Z95 = 1.96
 
 
-def audit_outcome(*, detector: str, label: str, human: str) -> AuditOutcome:
-    """Who was right: the detector, the machine label (``label``, the VLM's in the
-    usual case), both or neither, judged against the human's class."""
-    truth = normalize_class_name(human)
-    detector_ok = normalize_class_name(detector) == truth
-    label_ok = normalize_class_name(label) == truth
+def audit_outcome(*, detector_ok: bool, label_ok: bool) -> AuditOutcome:
+    """Who was right: the detector, the machine label (the VLM's in the usual
+    case), both or neither, judged against the human's class."""
     if detector_ok and label_ok:
         return 'agree'
     if detector_ok:
