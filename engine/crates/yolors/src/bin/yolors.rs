@@ -6,6 +6,7 @@
 //! yolors tune  <model-dir> [--table <file>] [--batch N]
 //! yolors tune  <model-dir> --write <file> --card-name <name> --compute-capability <M.m>
 //!              [--arm <word>] [--rule narrow]
+//! yolors sweep <model-dir> --out <file> [--merge <file>] [--samples 50]
 //! yolors run   <model-dir> --raw <file> [--batch N] [--top N]
 //! yolors parity <model-dir> --golden <safetensors> --prefix <name>
 //! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50]
@@ -17,8 +18,8 @@
 //! (`batch * 3 * h * w` bytes) through the host path; `parity` compares the host path with the FP32
 //! reference of `yolors::reference` on a stored input; `tune` lists the tile every dense
 //! convolution layer takes when served at `--batch` images (a measured table overrides the
-//! heuristic), or writes a new table with `--write`; `bench` times the captured
-//! graphs on a card (`--help` lists the fields of a row).
+//! heuristic), or writes a new table with `--write`; `sweep` measures the table of a model on a
+//! card; `bench` times the captured graphs on a card (`--help` lists the fields of a row).
 
 #![forbid(unsafe_code)]
 
@@ -32,6 +33,7 @@ use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::exec::bench::{BenchError, Request, parse_batches, run as run_bench};
+use yolors::exec::sweep::{SweepRequest, run as run_sweep};
 use yolors::manifest::Manifest;
 use yolors::plan;
 use yolors::reference::{Weights, forward};
@@ -121,11 +123,35 @@ enum Command {
         /// (`input` is `pseudo-random`). A file that does not fit the model is a usage error (2).
         #[arg(long)]
         inputs: Option<PathBuf>,
-        /// A tune table of this card, as `tune --write` writes it (needs
+        /// A tune table of this card, as `tune --write` or `sweep` write it (needs
         /// `--precision fp16`); absent, every layer takes the heuristic. A file that is not a table
         /// or is of another card is a usage error (2).
         #[arg(long)]
         tiles: Option<PathBuf>,
+    },
+    /// Time every tile of every dense convolution layer of a model on an idle card and write the
+    /// fastest to a tune table. A layer is timed at batch 1, 8 and 16, one for each batch bucket of
+    /// the table. Prints one JSON row per layer and bucket, and a warning when the heuristic's tile
+    /// is faster than the picked one at batch 2 or 4. Needs a binary built with the `kernels`
+    /// feature.
+    Sweep {
+        /// The model folder.
+        model: PathBuf,
+        /// The table file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// A table of this card to add to: its rows of other layer shapes are kept.
+        #[arg(long)]
+        merge: Option<PathBuf>,
+        /// Discarded replays before the timed ones.
+        #[arg(long, default_value_t = 10)]
+        warmup: usize,
+        /// Timed replays; each tile is timed this often twice.
+        #[arg(long, default_value_t = 50)]
+        samples: usize,
+        /// The card, as numbered with `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+        #[arg(long, default_value_t = 0)]
+        device: u32,
     },
     /// The tile of every dense convolution layer of a model: the heuristic's, or a measured table's.
     /// With `--write`, a new tune table instead.
@@ -306,6 +332,22 @@ fn write_table(folder: &Path, out: &Path, new: &NewTable) -> Result<(), Failure>
     }
     std::fs::write(out, table.to_json()?)?;
     println!("{} rows written to {}", table.len(), out.display());
+    Ok(())
+}
+
+fn sweep(request: &SweepRequest<'_>) -> Result<(), Failure> {
+    run_sweep(request, |row| {
+        println!(
+            "{}",
+            serde_json::to_string(row).expect("a row of numbers and strings serialises")
+        );
+        if !row.rule_faster_at.is_empty() {
+            eprintln!(
+                "yolors: warning: {:?}: the heuristic's tile is faster than {} at batch {:?}",
+                row.key, row.picked, row.rule_faster_at
+            );
+        }
+    })?;
     Ok(())
 }
 
@@ -500,6 +542,21 @@ fn main() -> ExitCode {
             Some(out) => write_table(model, out, new),
             None => tune(model, table.as_deref(), *batch),
         },
+        Command::Sweep {
+            model,
+            out,
+            merge,
+            warmup,
+            samples,
+            device,
+        } => sweep(&SweepRequest {
+            model,
+            out,
+            merge: merge.as_deref(),
+            warmup: *warmup,
+            samples: *samples,
+            device: *device,
+        }),
         Command::Run {
             model,
             raw,

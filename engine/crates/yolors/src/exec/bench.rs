@@ -14,6 +14,7 @@ mod pin;
 
 use serde::Serialize;
 
+pub(crate) use card::OpenCard;
 pub use card::{BenchError, Request, run};
 pub use pin::{Pin, PinError};
 
