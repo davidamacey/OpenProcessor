@@ -145,6 +145,8 @@ object_store = { workspace = true, features = ["fs"] }
 # The ring's model test (`video/ring/tests.rs`).
 proptest = { workspace = true }
 tempfile = { workspace = true }
+# A clock the tests of a call's time limits hold still (`models/tests/call_limit.rs`).
+tokio = { workspace = true, features = ["test-util"] }
 
 [build-dependencies]
 # Encodes the descriptor set `build.rs` embeds for the `config.pbtxt` reader.

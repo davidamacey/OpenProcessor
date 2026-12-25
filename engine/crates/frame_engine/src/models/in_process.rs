@@ -3,8 +3,10 @@
 //! model server's does (plan section 6.1: no branch code changes).
 //!
 //! * **Bounded everywhere.** The queue is the batcher's (a full class answers
-//!   [`CallError::Overload`] with a retry hint at once); the wait for the answer is the smaller of
-//!   the per-call timeout and what is left of the request.
+//!   [`CallError::Overload`] with a retry hint at once). A queued call waits until the request's
+//!   deadline at most; the per-call timeout is counted from the moment its batch starts to run
+//!   ([`InferJob::start`]), and never past that deadline. So a busy queue alone does not fail a call
+//!   whose request still has time, and a pass that hangs is still given up on after the timeout.
 //! * **Rows.** A call adds the batch dimension of its first input to a batch (the rule of
 //!   <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>). A call with more rows than the
 //!   model's `max_batch` can never run: it is refused at once as `InvalidArgument`.
@@ -41,10 +43,11 @@ use gpu_runtime::{
     WeightStore,
 };
 use gpu_sched::{Class, FairnessKey, Submission};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::floors::DetectorFloors;
-use super::job::{Flight, Handoff, InferJob, InputSpan, ShapeKey, rows};
+use super::job::{Flight, Handoff, InferJob, InputSpan, Outputs, ShapeKey, rows};
 use super::metrics::{ByModel, ModelMetrics};
 
 /// The longest a dropped call waits for a running unit that still reads its input.
@@ -135,8 +138,9 @@ where
     D: gpu_runtime::DeviceBackend,
     D::Buffer: Sync,
 {
-    /// The filling over `registry`: a call waits at most `per_call` for its answer and queues as
-    /// `queueing` unless [`Self::infer_with`] says otherwise.
+    /// The filling over `registry`: a call waits at most `per_call` for its answer once its batch
+    /// runs (until its deadline while it is queued) and queues as `queueing` unless
+    /// [`Self::infer_with`] says otherwise.
     pub fn new(
         registry: ModelRegistry<D>,
         residents: Residents<D>,
@@ -228,8 +232,9 @@ where
             ready,
             suppression,
         } = body;
-        let bound =
-            call_timeout(self.per_call, deadline, Instant::now()).ok_or(CallError::Deadline)?;
+        if deadline <= Instant::now() {
+            return Err(CallError::Deadline);
+        }
         let handle = self
             .registry
             .acquire::<InferJob, ShapeKey>(&ModelId::new(model))
@@ -279,15 +284,15 @@ where
                     CallError::Unavailable(format!("{model} is shutting down"))
                 }
             })?;
-        let reply = tokio::time::timeout(bound, answer).await;
+        let reply = answer_within(answer, &pending.flight, self.per_call, deadline).await;
         drop(pending);
         match reply {
-            Err(_) => Err(CallError::Deadline),
-            Ok(Err(_)) => Err(CallError::Unavailable(format!(
+            None => Err(CallError::Deadline),
+            Some(Err(_)) => Err(CallError::Unavailable(format!(
                 "{model}: the job was dropped without an answer"
             ))),
-            Ok(Ok(Ok(outputs))) => Ok(outputs),
-            Ok(Ok(Err(e))) => Err(job_refusal(model, &e)),
+            Some(Ok(Ok(outputs))) => Ok(outputs),
+            Some(Ok(Err(e))) => Err(job_refusal(model, &e)),
         }
     }
 
@@ -342,6 +347,27 @@ where
         let queueing = self.queueing.with_turn(&call.turn);
         self.infer_with(call, queueing, None)
     }
+}
+
+/// What a job's caller receives: its answer, or that the job was dropped without one.
+type Reply = Result<Result<Outputs, JobError>, oneshot::error::RecvError>;
+
+/// The reply of a submitted job: waited for until `deadline` while the job is queued, and for at
+/// most `per_call` (still not past `deadline`) once its batch runs. `None` when the time is up.
+pub(crate) async fn answer_within(
+    mut answer: oneshot::Receiver<Result<Outputs, JobError>>,
+    flight: &Flight,
+    per_call: Duration,
+    deadline: Instant,
+) -> Option<Reply> {
+    tokio::select! {
+        biased;
+        reply = &mut answer => return Some(reply),
+        () = tokio::time::sleep_until(deadline) => return None,
+        () = flight.started() => {}
+    }
+    let limit = call_timeout(per_call, deadline, Instant::now())?;
+    tokio::time::timeout(limit, answer).await.ok()
 }
 
 /// A call's job in the queue or running: while it lives, the input it reads is not the caller's

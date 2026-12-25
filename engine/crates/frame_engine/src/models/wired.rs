@@ -255,6 +255,7 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
         for job in &jobs {
             check_inputs(&self.id, job)?;
         }
+        start_all(&jobs);
         match self.forward.launch(&jobs)? {
             Launch::Done(full) => pick_all(&self.id, &jobs, full).map(Launched::Done),
             Launch::Queued(pending) => Ok(Launched::Queued(Box::new(move |model, batch| {
@@ -263,6 +264,13 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
                 pick_all(&model.id, &jobs, full)
             }))),
         }
+    }
+}
+
+/// Says of each of `jobs` that its pass starts.
+fn start_all(jobs: &[&InferJob]) {
+    for job in jobs {
+        job.start();
     }
 }
 
@@ -302,7 +310,8 @@ fn is_one_group(max_rows: usize, jobs: &[&InferJob]) -> bool {
 /// The batcher counts calls, not rows: a call of 32 crops and three more of 32 are four items of a
 /// batch whose size 4 is under any `max_batch`, yet 128 rows on a session built for 32. A group
 /// never splits a call (its rows are one input range); a call that alone exceeds `max_rows` is passed
-/// on as it is and the session refuses it by name.
+/// on as it is and the session refuses it by name. The jobs of a group start when the group does: the
+/// ones behind it still wait.
 ///
 /// # Errors
 ///
@@ -313,25 +322,22 @@ fn forward_in_groups(
     jobs: &[&InferJob],
 ) -> Result<Vec<Outputs>, Fault> {
     let mut answers = Vec::with_capacity(jobs.len());
+    let mut run = |from: usize, to: usize| {
+        let group = &jobs[from..to];
+        start_all(group);
+        forward.forward(group).map_err(|f| in_unit(f, from))
+    };
     let (mut start, mut held) = (0, 0);
     for (at, job) in jobs.iter().enumerate() {
         let rows = usize::try_from(call_rows(&job.inputs)).unwrap_or(1).max(1);
         if at > start && held + rows > max_rows {
-            answers.extend(
-                forward
-                    .forward(&jobs[start..at])
-                    .map_err(|f| in_unit(f, start))?,
-            );
+            answers.extend(run(start, at)?);
             (start, held) = (at, 0);
         }
         held += rows;
     }
     if start < jobs.len() {
-        answers.extend(
-            forward
-                .forward(&jobs[start..])
-                .map_err(|f| in_unit(f, start))?,
-        );
+        answers.extend(run(start, jobs.len())?);
     }
     Ok(answers)
 }

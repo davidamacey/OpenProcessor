@@ -14,7 +14,7 @@ use bytes::Bytes;
 use gpu_frame::{CallSuppression, DeviceRange, Gate, OutputTensor};
 use gpu_nn::net::cuda::{Consumed, ReadyEvent};
 use gpu_runtime::{Job, JobError};
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 /// One input tensor of a call: where it is on the card and what it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,15 +212,24 @@ impl Gate for SlotGate {
     }
 }
 
-/// Whether a job is over: finished, or dropped without an answer. The call's future waits on it
+/// Where a job is: whether its unit has started to run, and whether it is over (finished, or
+/// dropped without an answer). The call's future times the run from the start, and waits for the end
 /// before it lets the caller free the input.
 #[derive(Debug, Default)]
 pub struct Flight {
+    started: Notify,
     over: Mutex<bool>,
     changed: Condvar,
 }
 
 impl Flight {
+    /// Completes once the job's unit has started to run, also when it started before this was
+    /// asked. The caller reads its own clock then: the runner is a plain thread, whose clock is not
+    /// the one a test of the call can hold still.
+    pub async fn started(&self) {
+        self.started.notified().await;
+    }
+
     /// Whether the job is over.
     pub fn is_over(&self) -> bool {
         *self.over.lock().unwrap_or_else(PoisonError::into_inner)
@@ -269,10 +278,10 @@ pub struct InferJob {
     /// model's own); every image of the call gets it.
     pub suppression: CallSuppression,
     reply: oneshot::Sender<Result<Outputs, JobError>>,
-    // before `_settle`: a caller whose flight is over finds the job already gone from the hand-off
+    // before `settle`: a caller whose flight is over finds the job already gone from the hand-off
     // while the job lives its unit may still queue a read of the slot, so the slot is not free
     _attached: Option<Attached>,
-    _settle: Settle,
+    settle: Settle,
 }
 
 impl fmt::Debug for InferJob {
@@ -308,9 +317,17 @@ impl InferJob {
             suppression: CallSuppression::NONE,
             reply,
             _attached: attached,
-            _settle: Settle(Arc::clone(&flight)),
+            settle: Settle(Arc::clone(&flight)),
         };
         (job, answer, flight)
+    }
+
+    /// Says the pass that carries this job starts now: the time the call may take is counted from
+    /// here, not from its place in the queue. A pass run again (a unit split after the card ran out
+    /// of memory) says so again, and the first start stands.
+    pub fn start(&self) {
+        // one waiter, so one stored permit is enough whichever of the two comes first
+        self.settle.0.started.notify_one();
     }
 }
 
