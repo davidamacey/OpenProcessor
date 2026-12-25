@@ -164,7 +164,7 @@ async def test_a_recorded_rename_deletes_and_inserts_by_the_primary_key(pg, proj
     car = await _add(project, 'car')
     st = await captured(
         lambda s: class_former_names.record_rename(
-            s, project, car, old_name='car', old_key='car', new_key='automobile'
+            s, project, car, old_name='car', old_slug='car', new_slug='automobile'
         ),
         project,
     )

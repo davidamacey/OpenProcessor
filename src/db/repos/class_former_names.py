@@ -32,21 +32,21 @@ async def record_rename(
     class_id: int,
     *,
     old_name: str,
-    old_key: str,
-    new_key: str,
+    old_slug: str,
+    new_slug: str,
 ) -> None:
-    """``old_name`` is now a former name of the class and ``new_key`` no longer is: the current
+    """``old_name`` is now a former name of the class and ``new_slug`` no longer is: the current
     name of a class is never also a former one of it."""
     n = ProjectClassFormerName
     await session.execute(
-        delete(n).where(n.project_id == project_id, n.class_id == class_id, n.name_key == new_key)
+        delete(n).where(n.project_id == project_id, n.class_id == class_id, n.name_key == new_slug)
     )
     await session.execute(
         pg_insert(n)
         .values(
             project_id=project_id,
             class_id=class_id,
-            name_key=old_key,
+            name_key=old_slug,
             name=old_name,
             source='rename',
         )

@@ -335,7 +335,7 @@ async def update_class(
     target = await _fetch(session, project_id, class_id, lock=True)
     if target is None:
         raise ClassNotFoundError(f'class_id {class_id} not found')
-    old_name, old_key = target.name, target.name_key
+    old_name, old_slug = target.name, target.name_key
     values: dict[str, Any] = {}
     if name is not None:
         stripped = name.strip()
@@ -368,10 +368,15 @@ async def update_class(
                 )
         except IntegrityError as exc:
             raise _translate(exc, str(values.get('name', ''))) from exc
-        new_key = values.get('name_key', old_key)
-        if new_key != old_key:
+        new_slug = values.get('name_key', old_slug)
+        if new_slug != old_slug:
             await class_former_names.record_rename(
-                session, project_id, class_id, old_name=old_name, old_key=old_key, new_key=new_key
+                session,
+                project_id,
+                class_id,
+                old_name=old_name,
+                old_slug=old_slug,
+                new_slug=new_slug,
             )
         await _bump(session, project_id)
     row = await get_class(session, project_id, class_id)

@@ -547,8 +547,8 @@ def test_update_class_records_the_name_it_replaces(
     async def fetch(*_a: Any, **_k: Any) -> Any:
         return row
 
-    async def record(_s: Any, _p: Any, class_id: int, *, old_name, old_key, new_key) -> None:
-        calls.append((class_id, old_name, old_key, new_key))
+    async def record(_s: Any, _p: Any, class_id: int, *, old_name, old_slug, new_slug) -> None:
+        calls.append((class_id, old_name, old_slug, new_slug))
 
     for name in ('_lock', '_bump', 'find_by_name'):
         monkeypatch.setattr(repo, name, nothing)
