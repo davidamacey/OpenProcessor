@@ -17,6 +17,7 @@ import onnx
 import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
+from ultralytics.nn.tasks import PoseModel
 
 from src.utils.http_download import sha256_file
 
@@ -437,3 +438,32 @@ def test_changed_class_weights_are_refused_even_when_the_detector_finds_nothing(
         yolo_source.prove_identity(
             bad, list(prepared.cut), folder, common.load_manifest(folder).spec, prepared.size
         )
+
+
+# The one test that shows an Ultralytics pose export holds the nodes ``cut_map`` names; the roles themselves are
+# held without an export by ``test_trt_yolo_roles.py``.
+@pytest.mark.export
+@pytest.mark.parametrize(
+    ('name', 'kpt_shape'), [('yolo26n-pose', (5, 3)), ('yolo11n-pose', (4, 2))]
+)
+def test_a_pose_export_is_cut_at_box_class_and_keypoint_maps_and_proved(
+    tmp_path: Path, name: str, kpt_shape: tuple[int, int]
+) -> None:
+    model = _synthetic(f'{name}.yaml', kind=PoseModel, task='pose', data_kpt_shape=kpt_shape)
+    pt = _save(model, tmp_path / f'{name}.pt')
+    src = yolo.load_pt(pt, 'https://example.test/synthetic.pt')
+    folder = tmp_path / 'model'
+    yolo.convert(src, folder, 'tiny', 1)
+    yolo.verify(folder, src, 'tiny', 1, _images())
+
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'work', [(SIZE, SIZE)])
+
+    assert [(c.tensor, c.role) for c in prepared.cut] == [
+        ('box_rows', 'box'),
+        ('cls_rows', 'cls'),
+        ('kpt_rows', 'kpt'),
+    ]
+    assert prepared.cut[2].shape == (-1, -1, kpt_shape[0] * kpt_shape[1])
+    last = 'one2one_cv4_kpts' if name == 'yolo26n-pose' else 'cv4'
+    assert len(prepared.cut[2].sources) == 3
+    assert all(f'/{last}.' in source for source in prepared.cut[2].sources)
