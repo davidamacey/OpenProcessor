@@ -17,6 +17,7 @@ from src.db.repos.analysers import LedgerEntry
 from src.db.repos.combine_reads import ITEM_RESULT_MODELS
 from src.db.repos.results import ResultWrite
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.fold_class import borrowed_hint
 from src.services.curation.dataset_import.mapping import norm_class_name
 from src.services.record.attach import FoundObject
 from src.services.source_backfill.capture import capture_row
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Collection, Mapping, Sequence
 
-    from src.domain.claim_builders_combine import Rename
+    from src.domain.claim_builders_combine import BorrowHint, Rename
     from src.domain.claim_payloads import Box4
     from src.domain.results import RegistrySnapshot
     from src.services.curation.dataset_import.mapping import MapTarget
@@ -80,6 +81,16 @@ def renamer(
         return target.class_name, target_ids.get(target.class_name)
 
     return rename
+
+
+def hint_borrower(item: SourceItem, source: RegistrySnapshot) -> BorrowHint:
+    """The fold's rule for a freeze with no class id, over the source item's own opinions and in
+    the ``source`` registry. Not the item's folded class: that may be stale."""
+    said = [
+        (r['class_name'], r['class_id_hint'], r['created_at'])
+        for r in item.results.get('class_opinions', ())
+    ]
+    return lambda name, frozen_at: borrowed_hint(said, name, source, frozen_at)
 
 
 def _row(source: Mapping[str, Any]) -> Row:
@@ -291,6 +302,7 @@ __all__ = [
     'chosen_detection',
     'derivatives_of',
     'found_object',
+    'hint_borrower',
     'item_results',
     'ledger_of',
     'map_negative_for',

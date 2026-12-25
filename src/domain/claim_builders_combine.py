@@ -38,6 +38,7 @@ from src.domain.claims import CARRIABLE_DECIDERS, ClaimDraft, Subject
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from datetime import datetime
     from typing import Any
 
     from src.domain.claim_payloads import Box4
@@ -46,6 +47,10 @@ if TYPE_CHECKING:
 type Rename = Callable[[str, int | None], tuple[str, int | None] | None]
 """A source class name to ``(target name, target class id)``, or ``None`` when the class is
 dropped (the claim that names it is not carried). Class identity is the name."""
+
+type BorrowHint = Callable[[str, datetime], int | None]
+"""A frozen class name and the freeze's time to the source's id of the class meant, for a freeze
+that recorded none; ``None`` where the item does not say."""
 
 _NOT_CARRIED = frozenset(
     {ClaimKind.WITHDRAW, ClaimKind.DUPLICATE_VERDICT, ClaimKind.HOLDOUT_FROZEN}
@@ -201,6 +206,7 @@ def carry_item_claims(
     op_id: str,
     photo_key: int,
     rename: Rename,
+    borrow_hint: BorrowHint,
     class_claim_id: int | None,
     freeze: bool,
     class_name: str | None = None,
@@ -246,7 +252,13 @@ def carry_item_claims(
     if freeze:
         drafts.extend(
             _carried_freeze(
-                live, lambda s: replace(s, photo_key=photo_key), job_id, source_slug, op_id, rename
+                live,
+                lambda s: replace(s, photo_key=photo_key),
+                job_id,
+                source_slug,
+                op_id,
+                rename,
+                borrow_hint,
             )
         )
     return drafts
@@ -259,12 +271,13 @@ def _carried_freeze(
     source_slug: str,
     op_id: str,
     rename: Rename,
+    borrow_hint: BorrowHint,
 ) -> list[ClaimDraft]:
     frozen = [c for c in live if c.kind is ClaimKind.HOLDOUT_FROZEN]
     if not frozen:
         return []
     claim = max(frozen, key=lambda c: c.claim_id)
-    payload = _carried_payload(claim.payload, rename, job_id)
+    payload = _carried_payload(_hinted_freeze(claim, borrow_hint), rename, job_id)
     assert payload is not None
     return [
         _redraft(
@@ -278,6 +291,19 @@ def _carried_freeze(
     ]
 
 
+def _hinted_freeze(claim: Claim, borrow_hint: BorrowHint) -> Payload:
+    """The freeze's payload, its class id filled in where it recorded none and the item says."""
+    payload = claim.payload
+    assert isinstance(payload, HoldoutFrozen)
+    machine = payload.machine_class
+    if machine is None or machine.class_id_hint is not None:
+        return payload
+    hint = borrow_hint(machine.class_name, claim.at)
+    return payload.model_copy(
+        update={'machine_class': machine.model_copy(update={'class_id_hint': hint})}
+    )
+
+
 def carry_freeze_onto(
     item_claims: Sequence[Claim],
     view: ItemView,
@@ -286,11 +312,14 @@ def carry_freeze_onto(
     source_slug: str,
     op_id: str,
     rename: Rename,
+    borrow_hint: BorrowHint,
 ) -> list[ClaimDraft]:
     """The freeze of an incoming item re-pointed to the item the target already has (a duplicate
     merged or in conflict): an item held out in any source stays held out (``preserve_union``)."""
     live = split_claims(item_claims).live
-    return _carried_freeze(live, lambda _: view.subject(), job_id, source_slug, op_id, rename)
+    return _carried_freeze(
+        live, lambda _: view.subject(), job_id, source_slug, op_id, rename, borrow_hint
+    )
 
 
 def carry_class_onto(

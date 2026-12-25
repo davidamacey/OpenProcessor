@@ -32,6 +32,7 @@ from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from datetime import datetime
 
     from src.domain.claim_layers import Split
@@ -330,7 +331,8 @@ def _frozen(
         )
     hint = mc.class_id_hint
     if hint is None:
-        hint = _borrowed_hint(inp, mc.class_name, registry, freeze.at)
+        said = ((o.class_name, o.class_id_hint, o.created_at) for o in inp.opinions)
+        hint = borrowed_hint(said, mc.class_name, registry, freeze.at)
     ref = registry.resolve(mc.class_name, hint)
     suggestion: tuple[int | None, str | None] = (
         (ref.class_id, ref.name)
@@ -350,23 +352,27 @@ def _frozen(
     )
 
 
-def _borrowed_hint(
-    inp: ItemInputs, class_name: str, registry: RegistrySnapshot, frozen_at: datetime
+def borrowed_hint(
+    said: Iterable[tuple[str | None, int | None, datetime]],
+    class_name: str,
+    registry: RegistrySnapshot,
+    frozen_at: datetime,
 ) -> int | None:
     """The id for a freeze that recorded none (written before it could): the one the item's own
-    opinions of that name carry, if they agree. An opinion written after the freeze does not count,
+    opinions of that name carry, if they agree. ``said`` is each opinion's class name, id and
+    time. An opinion written after the freeze does not count,
     and neither does the id of the class that holds the name now: it may be from after the name
     passed to that class (an opinion replaced in place keeps the time of its first write). Where
     the name can mean only one class, the resolver finds it without a borrowed id."""
     key = normalize_class_name(class_name)
     holder = registry.active_named(class_name)
     hints = {
-        o.class_id_hint
-        for o in inp.opinions
-        if o.class_id_hint is not None
-        and o.created_at <= frozen_at
-        and (holder is None or o.class_id_hint != holder.class_id)
-        and normalize_class_name(o.class_name or '') == key
+        hint
+        for name, hint, at in said
+        if hint is not None
+        and at <= frozen_at
+        and (holder is None or hint != holder.class_id)
+        and normalize_class_name(name or '') == key
     }
     return hints.pop() if len(hints) == 1 else None
 

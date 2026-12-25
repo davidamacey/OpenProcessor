@@ -58,6 +58,7 @@ def test_a_class_carried_by_a_combine_from_a_person_keeps_its_class_after_a_vlm_
             op_id='c',
             photo_key=VIEW.photo_key,
             rename=lambda name, _hint: (name, {'car': 1, 'truck': 2, 'bus': 3}.get(name)),
+            borrow_hint=lambda _name, _at: None,
             class_claim_id=1,
             freeze=False,
         )

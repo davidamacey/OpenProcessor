@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -23,7 +24,7 @@ from src.domain.claim_payloads import (
 from src.domain.claims import Claim, ClaimDraft, ClaimError, Subject, commit
 from src.domain.results import RegistryClass, RegistrySnapshot
 from src.services.curation.dataset_import.mapping import MapTarget
-from src.services.projects.combine.item_copy import renamer
+from src.services.projects.combine.item_copy import hint_borrower, renamer
 from tests.domain.fold_support import VIEW, Log, t
 
 
@@ -47,6 +48,7 @@ def carry(log: Log, **kw: Any) -> list[Any]:
         'rename': rename,
         'class_claim_id': None,
         'freeze': False,
+        'borrow_hint': lambda _name, _at: None,
     }
     return cbc.carry_item_claims(log.claims, **(args | kw))
 
@@ -88,6 +90,7 @@ def test_a_twice_combined_label_stays_a_persons_and_a_combine_decided_one_carrie
         op_id='o0',
         photo_key=5,
         rename=rename,
+        borrow_hint=lambda _name, _at: None,
         class_claim_id=1,
         freeze=False,
     )
@@ -100,6 +103,7 @@ def test_a_twice_combined_label_stays_a_persons_and_a_combine_decided_one_carrie
         op_id=OP,
         photo_key=6,
         rename=lambda n, _hint: (n, None),
+        borrow_hint=lambda _name, _at: None,
         class_claim_id=1,
         freeze=False,
     )
@@ -113,6 +117,7 @@ def test_a_twice_combined_label_stays_a_persons_and_a_combine_decided_one_carrie
         op_id=OP,
         photo_key=6,
         rename=rename,
+        borrow_hint=lambda _name, _at: None,
         class_claim_id=None,
         freeze=False,
     )
@@ -198,6 +203,7 @@ def test_duplicate_verdicts_are_not_carried() -> None:
             op_id=OP,
             photo_key=1,
             rename=rename,
+            borrow_hint=lambda _name, _at: None,
             class_claim_id=None,
             freeze=True,
         )
@@ -386,3 +392,29 @@ def test_a_moved_item_is_carried_by_the_id_of_the_class_it_is_in() -> None:
     log.add([cb.human_draft(ClaimKind.CLASS_MOVED, VIEW, moved, op_id='m')])
     [draft] = carry(log, class_claim_id=1, class_name='car', class_id=1, rename=rename)
     assert (draft.payload.class_name, draft.payload.class_id_hint) == ('toy', 21)
+
+
+@pytest.mark.parametrize(
+    ('opinions', 'meant'),
+    [
+        ([('car', 1, 0)], ('sedan', 20)),  # seen before the freeze, under the renamed class's id
+        ([('car', 9, 0)], None),  # the id of the class that holds the name now
+        ([('car', 1, 500)], None),  # written after the freeze
+        ([], None),
+    ],
+)
+def test_a_carried_old_freeze_borrows_its_id_from_the_items_own_opinions(
+    opinions: list[tuple[str, int, int]], meant: tuple[str, int] | None
+) -> None:
+    log = Log()
+    frozen = HoldoutFrozen(
+        freeze_id='old', machine_class=MachineClass(class_name='car', source='detector')
+    )
+    log.add([cb.human_draft(ClaimKind.HOLDOUT_FROZEN, VIEW, frozen, op_id='f')])
+    rows = [{'class_name': n, 'class_id_hint': h, 'created_at': t(at)} for n, h, at in opinions]
+    item = cast('Any', SimpleNamespace(results={'class_opinions': rows}))
+    [freeze] = carry(
+        log, freeze=True, rename=RENAMED_RENAME, borrow_hint=hint_borrower(item, RENAMED_SOURCE)
+    )
+    found = freeze.payload.machine_class
+    assert (None if found is None else (found.class_name, found.class_id_hint)) == meant

@@ -475,6 +475,7 @@ class _Writer:
             op_id=str(self.op),
             photo_key=copy.tkey,
             rename=self.rename,
+            borrow_hint=item_copy.hint_borrower(item, self.ctx.source_registries[self.slug]),
             class_claim_id=item.state.class_claim_id,
             freeze=self.ctx.holdout == 'preserve_union',
             class_name=item.class_name,
@@ -528,6 +529,9 @@ class _Writer:
                     held_origin=origin,
                     op_id=self.op,
                     rename=self.rename,
+                    borrow_hint=item_copy.hint_borrower(
+                        item, self.ctx.source_registries[self.slug]
+                    ),
                     freeze=self.ctx.holdout == 'preserve_union',
                 )
                 work = self._work(match.target_key)
