@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _plan_seed import library, neighbour
 from _research_seed import make_project
 from _site_plan import captured, check, explain_sql
 
@@ -131,7 +132,7 @@ def _former(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
 def _rebuilds(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
     return _rows(
         pg,
-        "SELECT status, dispatched_at FROM jobs WHERE project_id = %s AND kind = 'fold_rebuild'",
+        "SELECT status, last_dispatched_at FROM jobs WHERE project_id = %s AND kind = 'fold_rebuild'",
         project,
     )
 
@@ -201,7 +202,23 @@ async def test_after_the_rebuild_the_old_labels_are_in_the_renamed_class(pg, wor
     assert (before[new], after[new]) == (NEW_CAR, NEW_CAR)
 
 
-def test_the_batch_reads_use_the_primary_keys(pg, world: World) -> None:
+def _many_classes(conn: Any, projects: int = 200, classes: int = 100) -> uuid.UUID:
+    """A registry table of the size a deployment holds; one project of it."""
+    made = [make_project(conn, f'c{uuid.uuid4().hex[:10]}') for _ in range(projects)]
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) SELECT unnest(%s::uuid[]), %s',
+        (made, classes),
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "SELECT p, c, 'c' || c, 'c' || c FROM unnest(%s::uuid[]) p, generate_series(0, %s) c",
+        (made, classes - 1),
+    )
+    conn.execute('VACUUM ANALYZE project_classes')
+    return made[0]
+
+
+def test_the_batch_reads_use_their_indexes(pg, world: World) -> None:
     owner = pg.url('owner').username
     ranges = {'after': 0, 'through': 1}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -212,8 +229,11 @@ def test_the_batch_reads_use_the_primary_keys(pg, world: World) -> None:
             conn, repair.OPINION_PAIRS_SQL, {**ranges, 'refused_via': 'combined'}, **options
         )
         assert 'pk_class_opinions' in opinions
-        classes = explain_sql(conn, repair.CLASSES_SQL, {'projects': [world.project]}, **options)
-        assert 'pk_project_classes' in classes
+        one = _many_classes(conn)
+        classes = explain_sql(conn, repair.CLASSES_SQL, {'projects': [one]}, role=owner)
+        # either index that leads with the project serves it
+        assert 'pk_project_classes' in classes or 'ix_project_classes_name_key' in classes, classes
+        assert 'Seq Scan' not in classes, classes
         explain_sql(
             conn,
             repair.RECORD_SQL,
@@ -255,6 +275,20 @@ def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: Wo
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine')
 async def test_the_unresolved_count_reads_by_the_class_index(pg, world: World) -> None:
-    st = await captured(lambda s: state.count_unresolved(s, world.project), world.project)
+    """A project among others, most of its items with a class: the count reads the ones without."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        check(conn, st, world.project, indexes=('ix_item_state_class_updated',), small=True)
+        big = make_project(conn, f'u{uuid.uuid4().hex[:8]}')
+        library(conn, big, 20_000)
+        other = neighbour(conn, 100_000)
+        conn.execute(
+            'UPDATE item_state SET class_id = 1 + item_key %% 3 WHERE project_id = ANY(%s)',
+            ([big, other],),
+        )
+        conn.execute(
+            'UPDATE item_state SET class_id = NULL, class_unresolved = item_key %% 50 = 0 '
+            'WHERE project_id = %s AND item_key %% 10 = 0',
+            (big,),
+        )
+        conn.execute('VACUUM ANALYZE item_state')
+        st = await captured(lambda s: state.count_unresolved(s, big), big)
+        check(conn, st, big, indexes=('ix_item_state_class_updated',), count=1)
