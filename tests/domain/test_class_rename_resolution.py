@@ -116,6 +116,28 @@ def test_the_class_a_claim_means(
     assert (None if ref is None else ref.class_id) == meant
 
 
+@pytest.mark.parametrize(
+    ('classes', 'meant'),
+    [
+        ([RegistryClass(1, 'car'), RegistryClass(2, 'van', former_keys=('car',))], 1),
+        ([RegistryClass(1, 'car', active=False, merged_into=2), RegistryClass(2, 'truck')], 2),
+        ([RegistryClass(1, 'automobile', former_keys=('car',))], 1),
+        (
+            [
+                RegistryClass(1, 'automobile', former_keys=('car',)),
+                RegistryClass(2, 'van', former_keys=('car',)),
+            ],
+            None,
+        ),
+        ([RegistryClass(1, 'bus')], None),
+    ],
+    ids=['holds-it', 'retired-holder', 'one-former-owner', 'two-former-owners', 'nobody'],
+)
+def test_the_class_a_bare_label_feeds(classes: list[RegistryClass], meant: int | None) -> None:
+    found = RegistrySnapshot(tuple(classes)).class_of_label('Car')
+    assert (None if found is None else found.class_id) == meant
+
+
 # ---- every source of a class, through the fold --------------------------------------------
 
 

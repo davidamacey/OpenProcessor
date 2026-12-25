@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from src.core.logging import get_logger
 from src.db.repos.classes import ClassRegistryError
+from src.domain.class_registry import snapshot_of
 from src.services.curation.ingest_policy import (
     IngestPolicy,
     apply_detect_filter,
@@ -22,7 +23,7 @@ from src.services.curation.ingest_policy import (
     registry_name_index,
 )
 from src.services.curation.ops_metrics import count_batch_fallback
-from src.utils.class_names import class_name_deprecation_index, normalize_class_name
+from src.utils.class_names import normalize_class_name
 from src.utils.stage_timing import stage_timer
 
 
@@ -45,7 +46,8 @@ CLASS_CREATE_ERRORS = (SQLAlchemyError, OSError, ClassRegistryError, ValueError)
 class ClassEnsurer(Protocol):
     """Adds the registry classes for detector labels, all in one transaction: ``wanted`` holds
     ``(name, label)`` pairs (``name`` in registry-name form, ``label`` as the detector spells it);
-    answers ``{name: (class_id, class_name)}``. A name the registry has is not added again."""
+    answers ``{name: (class_id, class_name)}``. A name a class holds or held is not added again;
+    one that means a retired class is left out of the answer."""
 
     async def __call__(self, wanted: Sequence[tuple[str, str]]) -> dict[str, tuple[int, str]]: ...
 
@@ -102,8 +104,10 @@ class IngestItemsMixin:
         the lists. Answers, per list, the error that kept a label of it from getting its class
         (the list's items stay without that class), else ``None``.
 
-        A deprecated class of a label's name, or the region class, counts as known: neither is
-        brought back or duplicated (the rule ``seed_from_detector`` follows). A name this service
+        A label that means a class (:meth:`~src.domain.results.RegistrySnapshot.class_of_label`:
+        it holds the name, or held it before a rename), deprecated or not, the region class
+        included, counts as known: none is brought back or duplicated (the rule
+        ``seed_from_detector`` follows). A name this service
         created is not created again; a name another request created is in the registry snapshot
         the service was built with, or is found by name by the idempotent create. When the one
         transaction fails, each name is created alone, so a failure stays with the lists that
@@ -136,8 +140,8 @@ class IngestItemsMixin:
     def _missing_classes(
         self, item_lists: Sequence[list[DetectedItem]], low_conf: str
     ) -> dict[str, str]:
-        """``{name: label}`` of the detector labels of these items whose class nobody has."""
-        known = class_name_deprecation_index(self.registry.classes)
+        """``{name: label}`` of the detector labels of these items that mean no class."""
+        snapshot = snapshot_of(self.registry.classes)
         missing: dict[str, str] = {}
         for items in item_lists:
             for item in items:
@@ -145,7 +149,11 @@ class IngestItemsMixin:
                     continue
                 label = item.proposal_name or ''
                 slug = normalize_class_name(label)
-                if slug and slug not in known and slug not in self.ensured_classes:
+                if (
+                    slug
+                    and slug not in self.ensured_classes
+                    and snapshot.class_of_label(slug) is None
+                ):
                     missing.setdefault(slug, label)
         return missing
 

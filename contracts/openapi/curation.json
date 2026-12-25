@@ -70126,6 +70126,13 @@
             "title": "Deprecated",
             "type": "boolean"
           },
+          "former_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Former Names",
+            "type": "array"
+          },
           "group": {
             "default": "unknown",
             "title": "Group",
@@ -107147,7 +107154,7 @@
     },
     "/curation/projects/{project}/classes/seed_from_detector": {
       "post": {
-        "description": "Create registry classes from the ingest detector's labels, by name.\n\nAppend-only and idempotent: a label whose slug (``traffic light`` ->\n``traffic_light``) already names a class, active or deprecated, is\nskipped, and ids are assigned after the current maximum, never aligned to\nthe detector's own class ids. Items are never read or written.\n``dry_run`` (the default) only reports the plan. ``422`` for a requested\nname the detector does not have; ``503`` when no detector (or no label\nlist) is configured.",
+        "description": "Create registry classes from the ingest detector's labels, by name.\n\nAppend-only and idempotent: a label whose slug (``traffic light`` ->\n``traffic_light``) already names a class, active or deprecated, is\nskipped, as is one a class held before a rename, and ids are assigned after the current maximum, never aligned to\nthe detector's own class ids. Items are never read or written.\n``dry_run`` (the default) only reports the plan. ``422`` for a requested\nname the detector does not have; ``503`` when no detector (or no label\nlist) is configured.",
         "operationId": "seed_from_detector_curation_projects__project__classes_seed_from_detector_post",
         "parameters": [
           {

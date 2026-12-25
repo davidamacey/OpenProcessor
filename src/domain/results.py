@@ -97,9 +97,7 @@ class RegistrySnapshot:
         Without a usable hint the name decides only while it can mean one class, so a name that
         passed to another class is never guessed.
         """
-        key = normalize_class_name(name)
-        current = [c for c in self.classes if normalize_class_name(c.name) == key]
-        former = [c for c in self.classes if key in c.former_keys]
+        current, former = self._named(name)
         hinted = next((c for c in self.classes if c.class_id == hint), None)
         if hinted is not None and (
             hinted in current
@@ -111,23 +109,43 @@ class RegistrySnapshot:
             chosen = self._only_class_of(current, former)
         return None if chosen is None else ClassRef(chosen.class_id, chosen.name)
 
+    def class_of_label(self, name: str) -> RegistryClass | None:
+        """The class a bare label from outside (a detector's, a prompt's) feeds, deprecated or
+        not: the class that holds the name, else the one class that had it, else none."""
+        current, former = self._named(name)
+        return self._holder(current) or self._sole_end(former)
+
+    def _named(self, name: str) -> tuple[list[RegistryClass], list[RegistryClass]]:
+        """The classes that have ``name`` and the classes that had it."""
+        key = normalize_class_name(name)
+        current = [c for c in self.classes if normalize_class_name(c.name) == key]
+        return current, [c for c in self.classes if key in c.former_keys]
+
+    def _holder(self, current: list[RegistryClass]) -> RegistryClass | None:
+        """The active class of ``current``, else the end of the oldest one's merges."""
+        active = next((c for c in current if c.active and c.merged_into is None), None)
+        if active is not None or not current:
+            return active
+        return self._end(min(current, key=lambda c: c.class_id))
+
+    def _sole_end(self, former: list[RegistryClass]) -> RegistryClass | None:
+        """The one class every class of ``former`` ends in, if there is one."""
+        ends = {end.class_id: end for end in map(self._end, former)}
+        return next(iter(ends.values())) if len(ends) == 1 else None
+
     def _only_class_of(
         self, current: list[RegistryClass], former: list[RegistryClass]
     ) -> RegistryClass | None:
-        """The one class a name without a usable hint means, from the classes that have it
-        (``current``) and had it (``former``): the active holder or else the end of the oldest
-        holder's merges, when no other of them ends elsewhere; with no holder, the one end of the
-        former ones."""
-        holder = next((c for c in current if c.active and c.merged_into is None), None)
-        if holder is not None:
-            others = [c for c in (*current, *former) if c is not holder]
-        elif current:
-            holder = self._end(min(current, key=lambda c: c.class_id))
-            others = former
-        else:
-            ends = {end.class_id: end for end in map(self._end, former)}
-            return next(iter(ends.values())) if len(ends) == 1 else None
-        return holder if all(self._end(c).class_id == holder.class_id for c in others) else None
+        """The one class a name without a usable hint means: the holder of the name when no class
+        that had it (and, for an active holder, no other class that has it) ends elsewhere; with
+        no holder, the one end of the classes that had it."""
+        holder = self._holder(current)
+        if holder is None:
+            return self._sole_end(former)
+        holds_now = holder.active and holder in current
+        others = [c for c in current if c is not holder] if holds_now else []
+        same = all(self._end(c).class_id == holder.class_id for c in (*others, *former))
+        return holder if same else None
 
 
 @dataclass(frozen=True)

@@ -220,7 +220,8 @@ async def run_prompts(
                 result.dropped[reason] = result.dropped.get(reason, 0) + 1
         names = {h.class_name for hits in found.values() for h in hits}
         classes = await resolve_target_classes(names)
-        spelled = {name: classes[name].class_name for name in names}
+        # a target whose class was retired since keeps the name the target asked for
+        spelled = {name: classes[name].class_name if name in classes else name for name in names}
         boxed = {frame: _boxes(hits, by_target, spelled) for frame, hits in found.items()}
         await db.write(boxed)
         result.stills += len(page)

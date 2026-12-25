@@ -123,6 +123,21 @@ async def test_a_hit_is_stored_as_an_open_vocab_still_box_with_the_targets_class
 
 
 @pytest.mark.asyncio
+async def test_a_target_whose_class_was_retired_keeps_its_own_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def resolve(names: Any) -> dict[str, Any]:
+        return {n: SimpleNamespace(class_name=n.title()) for n in names if n != 'pallet'}
+
+    monkeypatch.setattr(prompts_job, 'resolve_target_classes', resolve)
+    db = FakeDb(count=1)
+    segment = Segmenter({'forklift': [_candidate()], 'pallet': [_candidate(0.8)]})
+    await prompts_job.run_prompts(db, _read, _ov(FORKLIFT, PALLET), segment=segment, sleep=Slept())
+    ((_frame, boxes),) = db.writes[0].items()
+    assert {b.class_name for b in boxes} == {'Forklift', 'pallet'}
+
+
+@pytest.mark.asyncio
 async def test_a_discovery_target_is_skipped_on_video_and_reported_never_made_a_class() -> None:
     """A discovery target (no class) is a proposal a person names on photos; on a still it would make a class of the
     prompt text in the labeling project. Only the class target is asked and stored."""

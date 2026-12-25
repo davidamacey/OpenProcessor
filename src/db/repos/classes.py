@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from src.db.models.classes import ClassRegistry, ProjectClass
 from src.db.models.item_state import ItemStateRow
 from src.db.repos import class_former_names
+from src.db.repos.fold_load import load_registry
 from src.domain.class_hotkeys import pick_hotkey
 from src.utils.class_names import normalize_class_name
 
@@ -69,7 +70,8 @@ class ClassRow:
     updated_at: dt.datetime
     name_key: str
     former_names: tuple[str, ...] = ()
-    """The names renames took from the class, oldest first; filled by ``read_registry``."""
+    """The names renames took from the class, oldest first; filled by ``read_registry`` and
+    ``get_class``."""
 
 
 @dataclass(frozen=True)
@@ -162,7 +164,10 @@ async def read_registry(session: AsyncSession, project_id: uuid.UUID) -> Registr
 
 async def get_class(session: AsyncSession, project_id: uuid.UUID, class_id: int) -> ClassRow | None:
     c = await _fetch(session, project_id, class_id)
-    return None if c is None else _row(c)
+    if c is None:
+        return None
+    former = await class_former_names.former_names(session, project_id)
+    return _row(c, tuple(f.name for f in former.get(class_id, ())))
 
 
 async def _fetch(
@@ -266,11 +271,16 @@ async def ensure_class(
     name: str,
     group: str = 'unknown',
     notes: str = '',
+    *,
+    accept_former: bool = False,
 ) -> tuple[ClassRow, bool]:
     """Idempotent by name: the active class called ``name``, created when absent.
 
     The unlocked read answers the common case; a miss locks the registry row, re-checks and
-    allocates, so concurrent writers of one name get one id."""
+    allocates, so concurrent writers of one name get one id. With ``accept_former`` (a bare
+    label from a detector or a prompt) a name some class holds or held answers that class
+    (:meth:`~src.domain.results.RegistrySnapshot.class_of_label`), deprecated or not, and creates
+    nothing: read under the lock, so a rename during a batch cannot bring the old name back."""
     found = await find_by_name(session, project_id, name)
     if found is not None and not found.deprecated:
         return found, False
@@ -279,6 +289,12 @@ async def ensure_class(
     found = await find_by_name(session, project_id, name)
     if found is not None and not found.deprecated:
         return found, False
+    if accept_former:
+        meant = (await load_registry(session, project_id)).class_of_label(name)
+        if meant is not None:
+            row = await get_class(session, project_id, meant.class_id)
+            assert row is not None
+            return row, False
     return await _insert_class(session, reg, name, group, notes, None), True
 
 

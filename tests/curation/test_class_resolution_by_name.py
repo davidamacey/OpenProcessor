@@ -53,6 +53,8 @@ class _Entry:
     class_name: str
     deprecated: bool = False
     group: str | None = None
+    merged_into: int | None = None
+    former_names: tuple[str, ...] = ()
 
 
 class _Registry:

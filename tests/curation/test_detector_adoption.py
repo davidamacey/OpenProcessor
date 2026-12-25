@@ -30,6 +30,8 @@ class _Entry:
     class_name: str
     deprecated: bool = False
     group: str | None = None
+    merged_into: int | None = None
+    former_names: tuple[str, ...] = ()
 
 
 class _Registry:
@@ -54,6 +56,18 @@ def test_the_plan_creates_the_unknown_names_and_skips_deprecated_and_region_clas
     assert set(plan.blocked) == {'bus', 'wheel'}
     assert plan.items == 9
     assert plan.blocked_items == 5
+
+
+def test_the_plan_gives_a_renamed_class_the_label_it_had_and_blocks_a_retired_one() -> None:
+    registry = _Registry(
+        _Entry(1, 'automobile', former_names=('car',)),
+        _Entry(2, 'coach', deprecated=True, former_names=('bus',)),
+    )
+    adoptable = {'car': 5, 'bus': 3}
+    plan = plan_adoption(DetectorCensus(adoptable, adoptable), cast('Any', registry.classes))
+    assert plan.existing == {'car': (1, 'automobile')}
+    assert plan.blocked == ('bus',)
+    assert plan.create == ()
 
 
 def test_a_name_with_no_slug_is_neither_planned_nor_counted() -> None:

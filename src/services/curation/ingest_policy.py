@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.domain.class_registry import snapshot_of
 from src.domain.embedding_state import DEFERRED, EMBEDDED, NOT_SELECTED
 from src.domain.fold_locks import is_locked_class
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
@@ -270,13 +271,19 @@ def assign_classes_by_name(
 
 def registry_name_index(registry: ClassRegistryFile) -> dict[str, tuple[int, str]]:
     """``{normalized name: (class_id, class_name)}`` of the classes an item may be
-    given (active, and not the region class)."""
+    given (active, and not the region class), by the name each holds, and by a former name that
+    no class holds now and that means one of them."""
     from src.services.curation.region_class import item_classes
 
-    return {
-        normalize_class_name(c.class_name): (c.class_id, c.class_name)
-        for c in item_classes(registry.classes)
-    }
+    usable = {c.class_id: (c.class_id, c.class_name) for c in item_classes(registry.classes)}
+    index = {normalize_class_name(name): (cid, name) for cid, name in usable.values()}
+    snapshot = snapshot_of(registry.classes)
+    held = {normalize_class_name(c.class_name) for c in registry.classes}
+    for key in {k for c in snapshot.classes for k in c.former_keys} - held:
+        meant = snapshot.class_of_label(key)
+        if meant is not None and meant.class_id in usable:
+            index[key] = usable[meant.class_id]
+    return index
 
 
 def unknown_names(policy: IngestPolicyBody, known_slugs: set[str]) -> list[str]:

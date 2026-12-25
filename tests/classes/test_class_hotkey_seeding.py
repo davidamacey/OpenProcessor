@@ -30,7 +30,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> dict[str, tuple[Any, ...]]:
         seen['add'] = args
         return type('Row', (), {'class_id': 1})()
 
-    async def ensure(*args: Any) -> Any:
+    async def ensure(*args: Any, accept_former: bool) -> Any:
         seen['ensure'] = args
         return type('Row', (), {'class_id': 1})(), True
 

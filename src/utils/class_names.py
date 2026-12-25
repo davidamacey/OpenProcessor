@@ -205,21 +205,8 @@ def resolve_class_by_name[C: _NamedClass](classes: Iterable[C], name: str) -> Na
     return NameMatch('none', None)
 
 
-def class_name_deprecation_index(classes: Iterable[_NamedClass]) -> dict[str, bool]:
-    """``{normalized name: deprecated}`` where an active class makes the
-    name ``False`` regardless of listing order (same precedence as
-    :func:`resolve_class_by_name`)."""
-    index: dict[str, bool] = {}
-    for c in classes:
-        key = normalize_class_name(c.class_name)
-        if key:
-            index[key] = index.get(key, True) and c.deprecated
-    return index
-
-
 __all__ = [
     'NameMatch',
-    'class_name_deprecation_index',
     'clear_class_name_cache',
     'get_class_names',
     'normalize_class_name',

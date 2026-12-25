@@ -1,0 +1,3 @@
+# A renamed class keeps its labels: a bare label's class comes from the registry's one rule.
+tests/curation/test_class_name_resolution.py::test_deprecation_index_gives_active_precedence	python: tests/curation/test_class_name_resolution.py::test_a_bare_label_means_the_active_class_whatever_the_registry_order
+tests/curation/test_class_name_resolution.py::test_seed_reports_exists_not_deprecated_when_an_active_twin_exists	python: tests/curation/test_seed_from_detector.py::test_a_label_a_class_held_before_a_rename_is_skipped

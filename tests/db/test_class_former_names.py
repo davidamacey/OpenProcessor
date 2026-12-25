@@ -80,6 +80,27 @@ async def test_read_registry_and_load_registry_carry_the_former_names(project) -
     assert (ref.class_id, ref.name) == (car, 'automobile')
 
 
+async def test_ensure_class_answers_the_renamed_class_for_a_bare_label_and_else_creates(
+    project,
+) -> None:
+    car = await _add(project, 'car')
+    await _rename(project, car, 'automobile')
+    row, created = await _in_tx(
+        project, lambda s: repo.ensure_class(s, project, 'car', accept_former=True)
+    )
+    assert (row.class_id, row.name, row.former_names, created) == (
+        car,
+        'automobile',
+        ('car',),
+        False,
+    )
+    got = await _in_tx(project, lambda s: repo.get_class(s, project, car))
+    assert got is not None
+    assert got.former_names == ('car',)
+    new, created = await _in_tx(project, lambda s: repo.ensure_class(s, project, 'car'))
+    assert (new.class_id != car, created) == (True, True)
+
+
 async def test_a_rolled_back_rename_records_nothing(project) -> None:
     car = await _add(project, 'car')
 

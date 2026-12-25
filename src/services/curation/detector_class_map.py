@@ -51,15 +51,19 @@ async def ensure_detector_classes(
 ) -> dict[str, tuple[int, str]]:
     """``{name: (class_id, class_name)}`` of the bound project's active class for each ``(name,
     label)`` of ``wanted`` (``name`` the detector label in registry-name form, ``label`` as the
-    detector spells it), created under the ``detector`` group where the registry lacks it, all in
-    one transaction. The same create ``POST /classes/seed_from_detector`` makes: append-only,
-    idempotent, a concurrent writer of the same name yields the same id."""
+    detector spells it), created under the ``detector`` group where no class holds or held the
+    name, all in one transaction. A label whose class was renamed answers the renamed class; one
+    whose class is deprecated is left out of the answer. The same create
+    ``POST /classes/seed_from_detector`` makes: append-only, idempotent, a concurrent writer of
+    the same name yields the same id."""
     ordered = sorted(dict(wanted).items())
     resolved = await ensure_classes_by_name(
         get_class_registry(),
         [(name, DETECTOR_CLASS_GROUP, detector_class_notes(label)) for name, label in ordered],
+        accept_former=True,
     )
     return {
         name: (r.class_id, r.class_name)
         for (name, _label), r in zip(ordered, resolved, strict=True)
+        if not r.deprecated
     }

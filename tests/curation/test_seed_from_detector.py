@@ -87,6 +87,22 @@ def test_existing_hand_made_class_is_skipped_and_ids_append(
     assert next(c for c in registry.load().classes if c.class_name == 'car').group == 'vehicle'
 
 
+def test_a_label_a_class_held_before_a_rename_is_skipped(
+    client: TestClient, registry: InMemoryRegistry, labels_file: None
+) -> None:
+    registry.seed(['automobile'], former_names=['car'])
+    registry.seed(['human'], former_names=['person'], deprecated=True)
+    registry.seed(['traffic_light'], deprecated=True)  # its active twin below wins
+    registry.seed(['traffic_light'])
+    body = client.post(URL, json={'dry_run': False}).json()
+    assert {(s['name'], s['reason']) for s in body['skipped']} == {
+        ('car', 'exists'),
+        ('person', 'deprecated'),
+        ('traffic_light', 'exists'),
+    }
+    assert [c['name'] for c in body['created']] == ['hot_dog']
+
+
 def test_names_subset_and_group(
     client: TestClient, registry: InMemoryRegistry, labels_file: None
 ) -> None:

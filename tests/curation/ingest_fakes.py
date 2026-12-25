@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 import numpy as np
@@ -31,6 +31,8 @@ class _FakeClassEntry:
     class_name: str
     deprecated: bool = False
     group: str | None = None
+    merged_into: int | None = None
+    former_names: list[str] = field(default_factory=list)
 
 
 class FakeClassRegistry:
