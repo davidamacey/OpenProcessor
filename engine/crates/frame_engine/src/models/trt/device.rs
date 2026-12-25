@@ -38,7 +38,7 @@ use super::trunk::{CHANNELS, LeasedTails, TrtTrunk, TrunkTails, check_engine, lo
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
-use crate::models::metrics::ModelMetrics;
+use crate::models::metrics::{ModelMetrics, ShapeLoads};
 use crate::models::non_finite::NonFinite;
 use crate::models::rows::RowsRun;
 use crate::models::yolo::DetectRun;
@@ -228,7 +228,10 @@ impl TrtSessions {
         RangeRows::new(
             Box::new(shapes),
             Arc::clone(plan),
-            NonFinite::of(&self.metrics, ctx.id),
+            (
+                NonFinite::of(&self.metrics, ctx.id),
+                ShapeLoads::of(&self.metrics, ctx.id),
+            ),
         )
     }
 }

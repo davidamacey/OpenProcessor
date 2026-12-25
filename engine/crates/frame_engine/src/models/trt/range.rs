@@ -16,7 +16,7 @@
 //! - [`RangeRows`]: the [`RowsRun`] of the engine. The sessions of the warm shapes are made at load
 //!   at every batch and never dropped; any other shape of the range is made on its first call at
 //!   the one batch asked, keyed `(shape, batch)` (one context, and one graph once it is used a
-//!   second time), and kept up to the
+//!   second time), counted with its seconds as a shape load, and kept up to the
 //!   caps of [`ppocr_rs::buckets`] counted in keys (the least recently used lazy key goes first,
 //!   and its context goes back to the pool for the next key). A shape outside the range, a
 //!   detector side that is not a multiple of 32 or a batch past the largest fails the call naming
@@ -56,6 +56,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use gpu_nn::net::BufferId;
 use gpu_nn::net::cuda::{
@@ -70,6 +71,7 @@ use super::detect::{TrunkRun, finite_best, finite_rows};
 use super::embed::{Rows, Serving, tail_of};
 use super::engine_json::{EngineRecord, ShapeRange};
 use super::trunk::{CHANNELS, bind_error};
+use crate::models::metrics::ShapeLoads;
 use crate::models::non_finite::NonFinite;
 use crate::models::rows::{BestRows, RowsRun};
 use crate::models::wired::fault;
@@ -551,11 +553,12 @@ pub struct RangeRows {
     maker: Box<dyn MakeShape>,
     plan: Arc<RangePlan>,
     non_finite: NonFinite,
+    loads: ShapeLoads,
 }
 
 impl RangeRows {
     /// The sessions of `plan`'s engine made by `maker`, the warm shapes made now; the images that
-    /// fail as not finite are counted in `non_finite`.
+    /// fail as not finite are counted in `non_finite`, the calls that make a lazy key in `loads`.
     ///
     /// # Errors
     ///
@@ -563,7 +566,7 @@ impl RangeRows {
     pub fn new(
         mut maker: Box<dyn MakeShape>,
         plan: Arc<RangePlan>,
-        non_finite: NonFinite,
+        (non_finite, loads): (NonFinite, ShapeLoads),
     ) -> Result<Self, LoadError> {
         let mut warm = Vec::with_capacity(plan.warm.len());
         for &hw in &plan.warm {
@@ -576,6 +579,7 @@ impl RangeRows {
             maker,
             plan,
             non_finite,
+            loads,
         })
     }
 
@@ -592,8 +596,12 @@ impl RangeRows {
     }
 
     /// The session of the input `trailing` (`[3, h, w]`) for a batch of `batch`: a warm shape's, or
-    /// the lazy key's, made at that batch when it is not held.
-    fn session(&mut self, trailing: &[i64], batch: usize) -> Result<&mut Box<dyn TrunkRun>, Fault> {
+    /// the lazy key's, made at that batch when it is not held, and whether it was made now.
+    fn session(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+    ) -> Result<(&mut dyn TrunkRun, bool), Fault> {
         let hw = match trailing {
             [3, h, w] => (
                 usize::try_from(*h).unwrap_or(0),
@@ -613,12 +621,32 @@ impl RangeRows {
             )));
         }
         if let Some(at) = self.warm.iter().position(|(warm, _)| *warm == shape) {
-            return Ok(&mut self.warm[at].1);
+            return Ok((self.warm[at].1.as_mut(), false));
         }
         let maker = &mut self.maker;
-        self.lazy.get_or_make((shape, batch), || {
+        let mut made = false;
+        let session = self.lazy.get_or_make((shape, batch), || {
+            made = true;
             maker.make(hw, Some(batch)).map_err(|e| fault(&e))
-        })
+        })?;
+        Ok((session.as_mut(), made))
+    }
+
+    /// Runs `run` on the session of the input `trailing` for a batch of `batch`, counting a call
+    /// that made its session as a shape load: the seconds are the making's and the run's.
+    fn run_at<T>(
+        &mut self,
+        trailing: &[i64],
+        batch: usize,
+        run: impl FnOnce(&mut dyn TrunkRun) -> Result<T, Fault>,
+    ) -> Result<T, Fault> {
+        let started = Instant::now();
+        let (session, made) = self.session(trailing, batch)?;
+        let out = run(session);
+        if made {
+            self.loads.record(started.elapsed());
+        }
+        out
     }
 }
 
@@ -629,7 +657,7 @@ impl RowsRun for RangeRows {
         batch: usize,
         parts: &[DeviceSource],
     ) -> Result<Vec<f32>, Fault> {
-        let read = self.session(trailing, batch)?.run(0, batch, parts)?;
+        let read = self.run_at(trailing, batch, |session| session.run(0, batch, parts))?;
         finite_rows(&self.non_finite, read, (batch, parts))
     }
 
@@ -641,9 +669,9 @@ impl RowsRun for RangeRows {
         parts: &[DeviceSource],
     ) -> Result<Option<BestRows>, Fault> {
         let channels = self.plan.channels;
-        let read = self
-            .session(trailing, batch)?
-            .run_best(0, batch, parts, channels)?;
+        let read = self.run_at(trailing, batch, |session| {
+            session.run_best(0, batch, parts, channels)
+        })?;
         finite_best(&self.non_finite, read, (batch, parts)).map(Some)
     }
 }
