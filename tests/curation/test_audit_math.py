@@ -117,6 +117,16 @@ def test_report_per_class_precision_intervals_and_confusion() -> None:
     assert (report['audited'], report['pending']) == (5, 2)
 
 
+def test_the_report_counts_right_and_wrong_by_the_outcome_not_by_the_names() -> None:
+    """The fold judged by class: after a rename the detector's word and the class's name differ
+    and are one class."""
+    rows = [AuditRow('car', 'car', True, 'automobile', 'agree')] * 30
+    report = build_report(rows, min_per_class=30, pending=0)
+    assert [(c['name'], c['precision']) for c in report['detector']] == [('car', 1.0)]
+    assert [(c['name'], c['precision']) for c in report['vlm']] == [('car', 1.0)]
+    assert report['outcomes']['agree'] == 30
+
+
 def test_an_empty_report_is_empty_not_an_error() -> None:
     report = build_report([], min_per_class=30, pending=0)
     assert report['detector'] == []
