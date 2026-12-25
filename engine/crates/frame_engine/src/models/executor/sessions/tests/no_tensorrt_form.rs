@@ -1,14 +1,18 @@
-//! Models that have no TensorRT form (a text tower, a YOLO network that is not a box detector, the face
-//! landmarker pair) run on the `rust` executor under every executor setting (plan 09 section 4.4, plan 13
-//! section 4.6).
+//! Models that have no TensorRT form (a text tower, a YOLO network that is neither a box detector nor a
+//! pose model, the face landmarker pair) run on the `rust` executor under every executor setting (plan 09
+//! section 4.4, plan 13 section 4.6). A pose model has one and is placed as a detector is.
 
 use super::*;
 
 #[test]
-fn a_pose_network_runs_on_rust_whatever_the_executor_setting() {
-    // a pose head has key points the detector tail does not read: no engine is built of it, and no setting
-    // sends it to TensorRT or refuses it (plan 13 section 4.6); the real manifest of yolo26s-pose.pt
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yolo26_small_pose");
+fn a_pose_network_with_no_engine_is_refused_under_tensorrt_and_under_auto_says_it_is_missing() {
+    // the real manifest of yolo26s-pose.pt, in a version folder with no engine
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/yolo26_small_pose/model.json");
+    let root = tempfile::tempdir().expect("a repository");
+    let dir = root.path().join("1");
+    std::fs::create_dir_all(&dir).expect("a version");
+    std::fs::copy(fixture, dir.join("model.json")).expect("the pose manifest");
     let manifest = yolors::manifest::Manifest::read(&dir).expect("the pose manifest");
     let spec = Spec::from_manifest(&manifest).expect("a spec");
     let hw = manifest.input_hw().expect("a size");
@@ -20,10 +24,17 @@ fn a_pose_network_runs_on_rust_whatever_the_executor_setting() {
         default: ExecutorChoice::Auto,
         families: vec![(Family::Yolo, ExecutorChoice::TensorRt)],
     };
+    for choices in [every(ExecutorChoice::TensorRt), named] {
+        let f = fixture_card();
+        let (s, _) = sessions(&f, Ok(host()), choices);
+        let why = s
+            .place_yolo("pose", &at, &spec, &[hw], &f.governor)
+            .expect_err("no engine")
+            .to_string();
+        assert!(why.contains("found none"), "{why}");
+    }
     for (choices, reason) in [
-        (every(ExecutorChoice::TensorRt), "task_head"),
-        (every(ExecutorChoice::Auto), "task_head"),
-        (named, "task_head"),
+        (every(ExecutorChoice::Auto), "engine_missing"),
         (every(ExecutorChoice::Rust), "chosen"),
     ] {
         let f = fixture_card();

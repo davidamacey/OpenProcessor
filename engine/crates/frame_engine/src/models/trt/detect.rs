@@ -1,7 +1,7 @@
-//! The box detectors on the TensorRT executor (plan 09 sections 3.2 to 3.4): the engine runs the
-//! trunk up to the head's box and class maps, the tail lowered from the same program
-//! (`yolors::arch::lower_tail`) runs the decode, top-k and suppression on our kernels, so the rows
-//! are the `rust` executor's given the same maps.
+//! The box detectors and pose models on the TensorRT executor (plan 09 sections 3.2 to 3.4): the
+//! engine runs the trunk up to the head's maps (box, class and, for a pose head, key points), the
+//! tail lowered from the same program (`yolors::arch::lower_tail`) runs the decode, top-k and
+//! suppression on our kernels, so the rows are the `rust` executor's given the same maps.
 //!
 //! - [`DetectorTails`]: the tail of each served shape, and the map each role of `engine.json`
 //!   (`box`, `cls`, `kpt`) fills, found in the tail's own steps; the level strides of each output
@@ -26,10 +26,11 @@ use super::engine_json::EngineRecord;
 use super::trunk::{PlannedTrunk, RoleMaps, TrunkTails};
 use crate::models::non_finite::{NonFinite, images_per_call};
 use crate::models::rows::BestRows;
-use crate::models::yolo::DetectRun;
+use crate::models::yolo::{DetectRun, has_tensorrt_form};
 use gpu_nn::shape::SuppressParams;
 
-/// The tails of a detector at each shape it serves, and the maps its engine's roles fill.
+/// The tails of a detector or pose model at each shape it serves, and the maps its engine's roles
+/// fill.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DetectorTails {
     /// `(height, width)` of each shape.
@@ -127,12 +128,12 @@ fn weightless(mut tail: Program) -> Result<Program, String> {
 }
 
 impl DetectorTails {
-    /// The tails of the detector `spec` at each of `hw`.
+    /// The tails of the detector or pose model `spec` at each of `hw`.
     ///
     /// # Errors
     ///
-    /// The text of the refusal: not a box detector, a shape that does not lower, a tail whose maps
-    /// are not the roles of its task, or two shapes whose levels differ.
+    /// The text of the refusal: a task with no TensorRT form, a shape that does not lower, a tail
+    /// whose maps are not the roles of its task, or two shapes whose levels differ.
     pub fn of(spec: &Spec, hw: &[(usize, usize)]) -> Result<Self, String> {
         let mut out = Self {
             hw: hw.to_vec(),
@@ -143,8 +144,8 @@ impl DetectorTails {
         };
         for &shape in hw {
             let answer = AnswerShape::of(spec, shape);
-            if answer.task != Task::Detect {
-                return Err(format!("{:?} is not a box detector", answer.task));
+            if !has_tensorrt_form(answer.task) {
+                return Err(format!("{:?} has no TensorRT form", answer.task));
             }
             let full = lower(spec, shape).map_err(|e| e.to_string())?.program;
             let tail = lower_tail(&full).map_err(|e| e.to_string())?.program;
