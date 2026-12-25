@@ -2,7 +2,7 @@ use std::sync::Mutex;
 
 use gpu_frame::OutputTensor;
 use gpu_track::dcf::RgbFrame;
-use gpu_video::session::{ColourSpec, PixelFormat, Rect};
+use gpu_video::session::{ColourSpec, DecodedFrame, PixelFormat, ReadsDone, Rect};
 
 use super::*;
 use crate::branches::faces::cells::{self, CellImage};
@@ -10,8 +10,8 @@ use crate::branches::faces::scrfd::{CELL_FLOATS, OUTPUT_NAMES};
 use crate::kernels::Filter;
 use crate::video::proto::AnalyseRequest;
 use crate::video::ring::Lease;
-use crate::video::sampling::ObjectObs;
-use crate::video::stage::Answer;
+use crate::video::sampling::{FrameObs, Geometry, ObjectObs, Source, StillOutcome};
+use crate::video::stage::{Answer, DecodeStage, Next, TrackStage};
 use crate::video::test_support::{
     HostBuf, HostSlots, HostTrack, shipped_profile_with, tensor, yolo,
 };
