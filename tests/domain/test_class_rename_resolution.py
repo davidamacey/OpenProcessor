@@ -292,6 +292,21 @@ def test_an_old_freeze_never_jumps_to_a_newer_class_whatever_became_of_it(
     assert (state.class_id, state.class_unresolved) == (None, True)
 
 
+@pytest.mark.parametrize(
+    ('classes', 'meant'),
+    [
+        ((RENAMED, _class(9, 'car', into=1)), 1),
+        ((_class(1, 'automobile', 'car', into=9), _class(9, 'car')), 9),
+    ],
+    ids=['newer-into-renamed', 'renamed-into-newer'],
+)
+def test_merging_the_two_classes_a_name_could_mean_resolves_an_old_freeze(
+    classes: tuple[RegistryClass, ...], meant: int
+) -> None:
+    state = folded(_frozen(None), _registry(*classes)).state
+    assert (state.class_id, state.class_unresolved) == (meant, False)
+
+
 def test_an_old_freeze_keeps_the_borrow_beside_a_later_opinion_of_the_new_class() -> None:
     opinions = (
         opinion('adopted_detector', 'car', class_id_hint=1),

@@ -484,20 +484,26 @@ async def class_item_counts(
 async def class_item_chunk(
     session: AsyncSession,
     project_id: uuid.UUID,
-    class_id: int,
+    class_id: int | None,
     *,
     validated: bool,
     after: tuple[dt.datetime, uuid.UUID] | None,
     limit: int,
 ) -> list[tuple[int, dt.datetime, uuid.UUID]]:
     """One keyset page ``(item_key, updated_at, crop_id)`` of the items whose state class is
-    ``class_id``, in the order of index X2 (``project_id, class_id, class_validated, updated_at
+    ``class_id`` (``None``: the items with no class that are ``class_unresolved``), in the order of
+    index X2 (``project_id, class_id, class_validated, updated_at
     DESC, crop_id DESC``, 15a section 2.6; 15b P1 with one validated value). ``after`` is the last
     row of the previous page."""
     s = ItemStateRow
+    of_class = (
+        (s.class_id.is_(None), s.class_unresolved)
+        if class_id is None
+        else (s.class_id == class_id,)
+    )
     statement = (
         select(s.item_key, s.updated_at, s.crop_id)
-        .where(s.project_id == project_id, s.class_id == class_id, s.class_validated == validated)
+        .where(s.project_id == project_id, *of_class, s.class_validated == validated)
         .order_by(s.updated_at.desc(), s.crop_id.desc())
         .limit(limit)
     )

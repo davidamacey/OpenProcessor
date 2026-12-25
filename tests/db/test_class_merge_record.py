@@ -87,7 +87,7 @@ def merging(pg, monkeypatch) -> Merging:
     return Merging(project, slug, items, crops)
 
 
-async def _label_all(m: Merging, context: FoldContext) -> None:
+async def _label_all(m: Merging, context: FoldContext, *, class_id_hint: int | None = 0) -> None:
     async with async_session_factory()() as session, project_tx(session, m.project):
         photos = (
             await session.execute(
@@ -98,8 +98,8 @@ async def _label_all(m: Merging, context: FoldContext) -> None:
         by_item: dict[int, int] = {int(k): int(p) for k, p in photos}
         for key, crop in zip(m.items, m.crops, strict=True):
             view = claim_builders.ItemView(crop, by_item[key], 1, BOX, BOX)
-            claims = claim_builders.label(  # every label writer sends the class's id as the hint
-                view, class_name='car', class_id_hint=0, op_id=str(uuid.uuid4())
+            claims = claim_builders.label(  # label writers send the class's id as the hint
+                view, class_name='car', class_id_hint=class_id_hint, op_id=str(uuid.uuid4())
             )
             await apply(session, m.project, claims=claims, item_keys=[key], context=context)
 
@@ -181,6 +181,29 @@ async def test_a_merge_killed_after_a_chunk_resumes(merging, monkeypatch) -> Non
     await _assert_views_equal_the_group_by(merging)
 
 
+async def test_a_merge_resolves_the_items_two_classes_could_have_meant(
+    merging: Merging,
+) -> None:
+    """``car`` was renamed and a new class took the name, so a label with no id means either:
+    merging the new one into the renamed one leaves one answer, and the merge stores it."""
+    registry = ClassRegistry(merging.slug)
+    await registry.update_class(0, name='automobile')
+    newer = await registry.add_class('car')
+    context = _context()
+    await _label_all(merging, context, class_id_hint=None)
+    stored = (
+        'SELECT coalesce(class_id, -1), count(*) FROM item_state WHERE project_id = :p GROUP BY 1'
+    )
+    assert await _by_class(merging, stored) == {-1: ITEMS}
+    merging.params = {'source_id': newer, 'target_id': 0}
+
+    result = await merge_job.run_class_merge(cast('Any', merging))
+
+    assert result['relabelled'] == 0
+    assert await _by_class(merging, stored) == {0: ITEMS}
+    await _assert_views_equal_the_group_by(merging)
+
+
 # --- plans -------------------------------------------------------------------------------------
 
 
@@ -211,10 +234,11 @@ def _seed_plan_project(conn: Any) -> uuid.UUID:
     # a registry of 1,000 classes; item keys are global, so each project takes its own block
     conn.execute(
         'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
-        'geometry_source, geometry_revision, class_id, class_validated, region_revision, '
-        'created_at, updated_at) '
-        "SELECT %s + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, n %% 1000, "
-        "n %% 2 = 0, 1, now(), now() - n * interval '1 second' FROM generate_series(1, %s) AS n",
+        'geometry_source, geometry_revision, class_id, class_unresolved, class_validated, '
+        'region_revision, created_at, updated_at) '
+        "SELECT %s + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, "
+        'CASE WHEN n %% 10 <> 1 THEN n %% 1000 END, n %% 100 = 1, n %% 2 = 0, 1, now(), '
+        "now() - n * interval '1 second' FROM generate_series(1, %s) AS n",
         (secrets.randbelow(10**6) * PLAN_ROWS + 9_000_000, project, PLAN_ROWS),
     )
     fill_item_summary(conn, project)
@@ -247,14 +271,17 @@ def planner(pg):
         yield conn, project
 
 
-async def test_the_chunk_read_uses_x2_and_no_sequential_scan(planner) -> None:
+@pytest.mark.parametrize('class_id', [0, None], ids=['of-a-class', 'unresolved'])
+async def test_the_chunk_read_uses_x2_and_no_sequential_scan(planner, class_id) -> None:
     import datetime as dt
 
     conn, project = planner
     recorder = _Recorder()
     session = cast('AsyncSession', recorder)
     after = (dt.datetime.now(dt.UTC), uuid.uuid4())
-    await class_repo.class_item_chunk(session, project, 0, validated=False, after=after, limit=1000)
+    await class_repo.class_item_chunk(
+        session, project, class_id, validated=False, after=after, limit=1000
+    )
     [(statement, params)] = recorder.statements
 
     plan = plan_of(conn, statement, params)
