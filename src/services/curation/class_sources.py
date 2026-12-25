@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.ingest_profiles import ingest_secondary_name
+from src.config.settings import ServedModels
 from src.domain.fold_locks import is_locked_class
 from src.domain.ingest_class_sources import (
     DEFAULT_PROPOSAL_CLASS_SOURCE,
@@ -127,6 +128,12 @@ _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
         'Class named by the detector for its box',
         'detector',
         'Detector',
+    ),
+    (
+        f'{ServedModels.CLASSIFY_MODEL}_model',
+        f'Classified by {ServedModels.CLASSIFY_MODEL}',
+        'model',
+        'Classifier',
     ),
     (
         PROPAGATED_CLASS_SOURCE,

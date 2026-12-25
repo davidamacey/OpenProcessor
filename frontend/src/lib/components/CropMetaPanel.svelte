@@ -253,7 +253,7 @@
   {/if}
 
   {#if crop.classifier_class_name}
-    <dt class="text-fg-3">Classifier</dt>
+    <dt class="text-fg-3">Classifier suggests</dt>
     <dd class="text-fg-2" data-testid="meta-classifier">
       {crop.classifier_class_name}
       <span class="ml-1 text-fg-3 tabular-nums">{pct(crop.classifier_confidence)}</span>

@@ -357,6 +357,13 @@ def test_the_classifiers_source_is_a_classifier_source() -> None:
     assert f'{CLASSIFIER}_model' in confident_class_sources()
 
 
+def test_the_classifiers_source_has_its_own_label_in_the_served_catalog() -> None:
+    from src.services.curation.class_sources import class_source_catalog
+
+    [entry] = [e for e in class_source_catalog() if e['id'] == f'{CLASSIFIER}_model']
+    assert (entry['role'], entry['short_label']) == ('model', 'Classifier')
+
+
 @pytest.mark.asyncio
 async def test_a_classify_model_that_is_not_installed_refuses_the_choice(
     monkeypatch: pytest.MonkeyPatch,

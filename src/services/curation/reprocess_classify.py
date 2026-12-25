@@ -9,7 +9,8 @@ the items are folded again. No item is made, moved or removed, and a person's de
 that only the open-vocabulary pass found are not classified.
 
 A photo whose row stopped waiting meanwhile is counted ``already_done``; one whose boxes changed while the engine
-read it stays waiting (``changed``). An engine that is down is not a fact about the photo: the pass raises
+read it stays waiting (``changed``), and so does one the engine could not read (counted ``failed``): the next run
+takes it again, as the pose scope does. An engine that is down is not a fact about the photo: the pass raises
 :class:`~src.core.exceptions.EngineUnavailableError` and every row stays as it was.
 """
 
@@ -111,7 +112,6 @@ async def _write(
     spec: wire.CropClassifySpec,
     sent: dict[int, list[ItemBox]],
     answers: dict[int, list[Classification | None]],
-    unread: Sequence[int],
     res: ReprocessScopeResult,
 ) -> None:
     """One transaction: under the photos' locks, drop the photos that stopped waiting or were erased, replace the
@@ -120,12 +120,11 @@ async def _write(
     project = current_project_id()
     kind = LEDGER_KIND[_SCOPE]
     names = class_names(service)
-    asked = {*answers, *unread}
     async with async_session_factory()() as session, project_tx(session, project):
-        held = set(await lock_photos(session, asked))
+        held = set(await lock_photos(session, answers))
         waiting = await waiting_among(session, project, kind, sorted(held))
         res.add_count('already_done', len(held) - len(waiting))
-        res.not_found += len(asked) - len(held)
+        res.not_found += len(answers) - len(held)
         origin = classify_origin(spec)
         analyser = await get_or_create_analyser(
             session, kind='classifier', name=origin.model, version='', params=origin.params
@@ -133,9 +132,7 @@ async def _write(
         now = await items_to_classify(session, sorted(waiting))
         stale: set[int] = set()
         rows: dict[int, dict[str, object]] = {}
-        ledger = [
-            LedgerEntry(k, kind, analyser, 'failed', 'engine_error') for k in unread if k in waiting
-        ]
+        ledger: list[LedgerEntry] = []
         for key, found in answers.items():
             if key not in waiting:
                 continue
@@ -177,7 +174,6 @@ async def classify_chunk(
     spec = await _spec(service)
     sent = await _boxes_of(waiting)
     answers: dict[int, list[Classification | None]] = {}
-    unread: list[int] = []
     for photo in waiting:
         items = sent.get(photo.photo_key, [])
         if not items:  # nothing to classify: the photo is done
@@ -190,8 +186,8 @@ async def classify_chunk(
         except (ValueError, UpstreamError) as exc:
             logger.warning('reprocess_classify_failed', image_id=photo.image_id, error=str(exc))
             res.failed += 1
-            unread.append(photo.photo_key)
-    await _write(service, spec, sent, answers, unread, res)
+    if answers:
+        await _write(service, spec, sent, answers, res)
 
 
 __all__ = ['classify_chunk']

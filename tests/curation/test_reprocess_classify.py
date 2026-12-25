@@ -252,11 +252,12 @@ async def test_a_photo_whose_boxes_changed_during_the_call_is_left_waiting(world
 
 
 @pytest.mark.asyncio
-async def test_a_photo_the_engine_cannot_read_says_failed(world: World) -> None:
+async def test_a_photo_the_engine_cannot_read_stays_waiting_for_the_next_run(world: World) -> None:
     world.item_boxes({7: [(11, BOX_A)]})
     world.failure = EngineFailure('decode_failed', 'bad file')
     res = await _run(7)
-    assert world.ledger == [(7, 'classifier', 'failed')]
+    assert world.ledger == []
+    assert world.opinions == []
     assert (res.queued, res.failed) == (0, 1)
 
 

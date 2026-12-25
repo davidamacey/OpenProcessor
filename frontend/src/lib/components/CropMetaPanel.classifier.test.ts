@@ -77,6 +77,7 @@ describe('CropMetaPanel classifier suggestion', () => {
     });
     expect(row()!.textContent).toContain('widget_b');
     expect(row()!.textContent).toContain('70.0%');
+    expect(row()!.previousElementSibling!.textContent).toBe('Classifier suggests');
   });
 
   it('has no row when no classifier answered', async () => {
