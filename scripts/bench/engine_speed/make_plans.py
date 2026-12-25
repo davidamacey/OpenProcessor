@@ -3,7 +3,9 @@
     .venv/bin/python scripts/bench/engine_speed/make_plans.py OUT_DIR
 
 The full plans are ``ingest_engine_plan`` of a workspace or a library project; the ``only_*`` plans keep one
-branch of the library's full plan.
+branch of the library's full plan, and ``library_full_no_ocr`` is that plan without text. The single-task
+plans of the other models (``only_pose``, ``detect_pose``, ``only_detect_yolo11``, ``two_detectors``,
+``only_plate_reader``) put those models in the place of the full plan's.
 """
 
 from __future__ import annotations
@@ -25,6 +27,9 @@ if TYPE_CHECKING:
     from src.domain.processing_choice import PresetName
 
 DETECTOR = 'yolo26_small_trt'
+# The other models of the single-task plans; engine_up.sh preloads them.
+POSE_MODEL = 'yolo26_small_pose'
+YOLO11_DETECTOR = 'yolov11_small_trt_end2end'
 
 
 def build_plan(kind: ProjectKind, preset: PresetName) -> Any:
@@ -60,7 +65,7 @@ def build_plan(kind: ProjectKind, preset: PresetName) -> Any:
 
 
 def one_branch_plans(full: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The plans that run one branch, cut out of the library's full plan.
+    """The plans cut out of the library's full plan: one branch or one task each, and the plan without text.
 
     An empty plan is refused by the engine, so decode alone is measured with ``only_signals``.
     """
@@ -69,6 +74,20 @@ def one_branch_plans(full: dict[str, Any]) -> dict[str, dict[str, Any]]:
         doc = {key: full[key] for key in keep if key in full}
         doc.update(branches=branches, crops=crops, version=full['version'])
         return doc
+
+    from src.services.engine_inference import LINE_READER_MODEL, line_reader_spec
+
+    detector = full['detector']
+    yolo11 = {**detector, 'model': YOLO11_DETECTOR}
+    pose = {**detector, 'model': POSE_MODEL}
+    # one line of the whole photo read as a plate: it measures time, not reading
+    plate_text = {
+        **full['ocr'],
+        'max_lines': 1,
+        'line_reader': dataclasses.asdict(line_reader_spec(LINE_READER_MODEL)),
+    }
+    no_ocr = {key: value for key, value in full.items() if key != 'ocr'}
+    no_ocr['branches'] = [branch for branch in full['branches'] if branch != 'ocr']
 
     return {
         'only_detect': single(['detect'], ['detector']),
@@ -84,6 +103,12 @@ def one_branch_plans(full: dict[str, Any]) -> dict[str, dict[str, Any]]:
             ['detector', 'crop_embed', 'embed_classes'],
             full.get('crops', 'inline'),
         ),
+        'only_pose': single(['pose'], []) | {'pose': pose},
+        'detect_pose': single(['detect', 'pose'], ['detector']) | {'pose': pose},
+        'only_detect_yolo11': single(['detect'], []) | {'detector': yolo11},
+        'two_detectors': single(['detect'], ['detector']) | {'more_detectors': [yolo11]},
+        'only_plate_reader': single(['ocr'], []) | {'ocr': plate_text},
+        'library_full_no_ocr': no_ocr,
     }
 
 

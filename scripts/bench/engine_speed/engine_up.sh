@@ -111,6 +111,8 @@ done
 
 preload=yolo26_small_trt,scrfd_10g_bnkps_uint8,arcface_w600k_r50_uint8,facemesh_v2,blendshape_v2
 preload+=,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_text_encoder,pe_crop_encoder
+# the models that only the single-task plans of make_plans.py name
+preload+=,yolo26_small_pose,yolov11_small_trt_end2end,plate_reader
 
 docker run -d --name "$ENGINE_NAME" \
     --label "com.docker.compose.project=$project" --label "$KIT_LABEL" --label "op.bench.gpu=$gpu" \

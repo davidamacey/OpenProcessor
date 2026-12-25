@@ -60,7 +60,9 @@ All commands run from the repository root.
    .venv/bin/python scripts/bench/engine_speed/make_clips.py VIDEO_DATA $RESULTS/video/clips
    ```
 
-5. Start the engine. Check first that the card has room and that nobody else is using it.
+5. Start the engine. Check first that the card has room and that nobody else is using it. The model folder
+   must hold every model of the preload list in `engine_up.sh`, the pose, YOLO11 and plate reader ones of the
+   single-task plans included. `--env OP_FRAME_ENGINE_PRELOAD=...` replaces the list.
 
    ```bash
    export BENCH_IMAGE=... BENCH_GPU=... BENCH_MODELS=... BENCH_PHOTO_DATA=... BENCH_VIDEO_DATA=...
@@ -115,6 +117,14 @@ file is skipped.
 | `only_ocr` | text detection and recognition |
 | `only_signals` | no model: decode and photo signals |
 | `only_detect_crops` | detector and box vectors |
+| `only_pose` | the pose model |
+| `detect_pose` | detector and pose model |
+| `only_detect_yolo11` | the YOLO11 detector (the head with NMS) |
+| `two_detectors` | the detector and the YOLO11 detector |
+| `only_plate_reader` | the plate reader on the whole photo as one line: it measures time, not reading |
+| `library_full_no_ocr` | `library_full` without text (no row list has it; it is for a traced run) |
+
+The single-task plans are the `only_*` plans, `detect_pose` and `two_detectors`.
 
 The full pass runs these rows, in this order:
 
@@ -125,8 +135,8 @@ The full pass runs these rows, in this order:
 | each extra list | `frame`, `library_full` | 1, 8, 32 |
 | each extra list | `workspace_full`, `library_photo_library` | 8 |
 | `coco_0.3mp` | `library_photo_library` | 8 |
-| `coco_0.3mp` | every `only_*` | 32 |
-| each extra list | every `only_*` | 8 |
+| `coco_0.3mp` | every single-task plan | 32 |
+| each extra list | every single-task plan | 8 |
 | each extra list | `only_signals`, `only_detect`, `only_ocr`, `only_faces` | 32 |
 
 The short set (`--short`, 32 in flight) is `frame`, `library_full`, `only_embed_frame`, `only_detect_crops` and
@@ -202,6 +212,23 @@ The second form takes several legs a side and judges them. Per row it prints:
 A leg with failed photos is left out of the medians and counted under `failed A/B`. Video rows have no
 comparison command: compare the `value` of equal labels.
 
+### Same answers
+
+A faster row counts only if it answers the same. Each photo row keeps `NAME.answers.jsonl` beside its
+`/metrics` snapshots: one line per photo the load client saw, with its index in the list, the `discrete`
+digest (classes, counts, texts, size, status), the `all` digest (every output) and whether the photo was
+answered two ways in that run (`unstable`). Both forms of `compare` then print one line per row:
+
+```text
+coco_0.3mp|library_full|32   shared 5000, different 2, different inside A 2: same answers
+```
+
+Only the `discrete` digests are compared, over the photos both sides saw. A photo is different when two legs
+gave it other digests or a leg marked it unstable. It is `different inside A` when the A legs already disagree
+on it, which is noise: `same answers` means that no other photo differs. One run a side knows only the
+unstable photos of A as noise. `no answers verdict` says why the rows cannot be compared: a missing or cut
+answers file, other photo lists, or no photo in common. It is not a pass.
+
 `report.py markdown ROWS.jsonl ROW_NAME ...` prints the tables of the baseline document. A `ROW_NAME` such as
 `coco_0.3mp_library_full_32` adds the per-model figures of that row from its snapshots.
 
@@ -239,13 +266,6 @@ by running plus waiting: how much of the CPU time that was wanted had to be wait
 - The card's power is not at its limit, and its clock did not drop (`NAME.card.csv`). A card at its limit
   slows down by itself.
 - A row with failed photos is not a result.
-
-## Not yet
-
-- A hash of the answers in a row, so that a faster row is known to give the same answers.
-- The card's power inside the load client's own row.
-
-Both need a change to the load client.
 
 ## Traps we hit
 

@@ -16,8 +16,9 @@
 #
 # The engine is the one of engine_up.sh (BENCH_NAME, BENCH_PORT_BASE). A row already in the row file is
 # skipped, so a stopped pass can be run again. Beside each row's /metrics snapshots go NAME.card.csv (the card's
-# power, temperature, clock and utilisation, once a second, each line with the time it arrived) and, with
-# --thread-time, NAME.threads.json (the threads over the measured window). PYTHON names the interpreter.
+# power, temperature, clock and utilisation, once a second, each line with the time it arrived),
+# NAME.answers.jsonl (what each photo was answered with, for report.py compare) and, with --thread-time,
+# NAME.threads.json (the threads over the measured window). PYTHON names the interpreter.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -165,7 +166,8 @@ row() { # SET PLAN IN_FLIGHT
     echo "$(date -u +%T) row $label load=$(cut -d' ' -f1 /proc/loadavg)"
     start_samplers "$name"
     load "$set" "$plan" "$n" --warmup-s 8 --window-s 20 --label "$label" --out "$out" \
-        --cpu-stat "$cpu" --gpu-bus-id "$bus" > "$results/logs/photos_${tag}_$name.log" 2>&1 \
+        --cpu-stat "$cpu" --gpu-bus-id "$bus" --answers-out "$metrics/$name.answers.jsonl" \
+        > "$results/logs/photos_${tag}_$name.log" 2>&1 \
         || echo "  FAILED $label (exit $?)"
     stop_samplers
     ((! thread_time)) || thread_figures "$name" "$label"
@@ -186,7 +188,7 @@ short_rows() {
 
 full_rows() {
     local singles=(only_detect only_embed_frame only_faces only_faces_expressions only_ocr only_signals
-        only_detect_crops)
+        only_detect_crops only_pose detect_pose only_detect_yolo11 two_detectors only_plate_reader)
     local set plan n
     for n in 1 8 32; do
         for plan in frame workspace_full library_full; do row coco_0.3mp "$plan" "$n"; done
