@@ -245,8 +245,7 @@ fn a_model_is_refused_for_want_of_an_engine_only_when_the_install_builds_it_one(
             "facemesh_v2",
             "mobileclip2_s2_text_encoder",
             "pe_b16_text_encoder",
-            "pe_text_encoder",
-            "yolo26_small_pose"
+            "pe_text_encoder"
         ],
         "the models with no TensorRT form"
     );

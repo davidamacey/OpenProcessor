@@ -24,6 +24,8 @@ use crate::models::trt::engine_json::{
 use crate::models::trt::trunk::{TrtTrunk, load_error};
 use crate::models::wired::test_support::{governor, governor_over};
 
+mod pose;
+
 const HW: (usize, usize) = (64, 64);
 const MAX_BATCH: usize = 4;
 const SCRATCH: [u64; 2] = [4096, 2048];
@@ -54,8 +56,8 @@ fn map_size(tails: &DetectorTails, index: usize, role: &str) -> (i64, i64) {
     (desc.rows as i64, desc.c as i64)
 }
 
-/// The record a build of the tiny detector would write: outputs in `order` of roles.
-fn record_for(tails: &DetectorTails, order: [&str; 2]) -> EngineRecord {
+/// The record a build of `tails`' model would write: outputs in `order` of roles.
+fn record_for<const N: usize>(tails: &DetectorTails, order: [&str; N]) -> EngineRecord {
     let output = |role: &str| {
         let (_, c) = map_size(tails, 0, role);
         OutputRecord {

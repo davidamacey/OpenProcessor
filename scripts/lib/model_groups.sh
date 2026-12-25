@@ -27,8 +27,8 @@ source "${_MODEL_GROUPS_SH_DIR}/footprint.sh"
 
 # pose is in the default list: Ultralytics' published YOLO26 small pose checkpoint (the photo engine's `pose`
 # branch, off in every preset until a library or a file chooses it). It is never preloaded: the engine loads it
-# on first use (src/clients/model_residency.py opt_in_models), and it runs on the engine's own executor, so the
-# engines group builds no TensorRT engine of it (plan 13 section 4.6).
+# on first use (src/clients/model_residency.py opt_in_models). The engines group builds its TensorRT engines as a
+# detector's (plan 34, fam-roles).
 
 # model_setup_faces_enabled -> 0 faces on, 1 faces off (OP_FACES_ENABLED), 2 not a boolean.
 # The same vocabulary as src/config/env.py: a malformed value is an error, never a guess.

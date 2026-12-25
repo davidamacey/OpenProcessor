@@ -188,6 +188,16 @@ impl Plan {
                     })
                 })
                 .collect::<Result<Vec<_>, Mismatch>>()?;
+            // refused here by name: the layout would only count the maps and the outputs
+            if let Some((role, _)) = roles
+                .iter()
+                .find(|(role, _)| !record.outputs.iter().any(|o| o.role == *role))
+            {
+                let filled: Vec<&str> = record.outputs.iter().map(|o| o.role.as_str()).collect();
+                return Err(mismatch(format!(
+                    "no output fills role {role:?}, which the tail reads; the outputs fill {filled:?}"
+                )));
+            }
             shapes.push(ShapeProfile {
                 min_batch: positive(profile.min, "a profile's smallest batch")?,
                 max_batch: positive(profile.max, "a profile's largest batch")?,
@@ -220,8 +230,8 @@ impl PlannedTrunk {
     ///
     /// # Errors
     ///
-    /// [`Mismatch`] for a shape with no profile, an output whose role the tail does not read, or a
-    /// record whose shapes are not a trunk's.
+    /// [`Mismatch`] for a shape with no profile, an output whose role the tail does not read, a
+    /// role the tail reads that no output fills, or a record whose shapes are not a trunk's.
     pub fn of(
         record: &EngineRecord,
         hw: &[(usize, usize)],

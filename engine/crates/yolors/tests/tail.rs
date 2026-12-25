@@ -213,6 +213,36 @@ fn the_trunk_then_the_tail_equals_the_full_program_bit_for_bit() {
     assert!(compared > 10_000, "{compared} values compared");
 }
 
+/// The equality above covers the key points only if their map reaches the answers: with other values
+/// in that one map, the rows of a pose head differ.
+#[test]
+fn a_pose_tail_makes_its_answers_from_the_key_point_map() {
+    for name in ["tiny_pose26", "tiny_pose11"] {
+        let c = case(name);
+        let tail = lower_tail(&c.program).expect(name);
+        let raw = tail
+            .program
+            .steps
+            .iter()
+            .find_map(|step| match step {
+                Step::Keypoints(k) => Some(k.raw),
+                _ => None,
+            })
+            .expect("a key-point decode");
+        let at = tail
+            .maps
+            .iter()
+            .position(|map| *map == raw)
+            .expect("the key-point map is fed");
+        let mut maps = trunk_maps(&c, &tail);
+        let want = run_tail(&c, &tail, &maps);
+        for value in &mut maps[at] {
+            *value += 1.0;
+        }
+        assert_ne!(run_tail(&c, &tail, &maps), want, "{name}");
+    }
+}
+
 #[test]
 fn a_program_with_no_head_step_is_refused() {
     let mut c = case("tiny_detect");

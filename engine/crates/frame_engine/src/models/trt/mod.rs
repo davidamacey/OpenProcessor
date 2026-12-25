@@ -6,8 +6,8 @@
 //!   4.4), over [`engine_json`], the strict reader of `engine.json`.
 //! - [`trunk`]: a deserialized engine as the trunk of a `gpu_nn` trunk session, checked against its
 //!   record and bound by role.
-//! - [`detect`]: the box detectors: their tails, their lease, their run and the guard's
-//!   `fp16_non_finite` refusal.
+//! - [`detect`]: the box detectors and pose models: their tails, their lease, their run and the
+//!   guard's `fp16_non_finite` refusal.
 //! - [`faces`]: SCRFD and ArcFace: their empty tails, the compact read of the detector, their run.
 //! - [`embed`], [`ocr`]: the one-output networks (the encoders, PP-OCR, the line reader): their
 //!   tails, lease, run and placement.
@@ -88,7 +88,7 @@ pub trait TrtSide<D: DeviceBackend>: Send + Sync + 'static {
     /// The reason no engine can run.
     fn host(&self) -> Result<&TrtHost, String>;
 
-    /// A box detector on the engine `placement` names, serving its tails; an FP16 engine's
+    /// A box detector or pose model on the engine `placement` names, serving its tails; an FP16 engine's
     /// flagged images fail their calls with `fp16_non_finite`.
     ///
     /// # Errors

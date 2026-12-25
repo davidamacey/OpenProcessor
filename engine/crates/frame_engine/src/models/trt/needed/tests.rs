@@ -239,9 +239,8 @@ fn an_engine_that_is_not_there_is_reported_missing_with_the_reason() {
 }
 
 #[test]
-fn a_pose_network_needs_no_engine_under_any_precision_setting_and_is_left_out_of_every_list() {
-    // a pose head has key points the detector tail does not read: it runs on the `rust` executor and no
-    // engine of it is requested (plan 13 section 4.6); the real manifest of yolo26s-pose.pt
+fn a_pose_network_needs_the_engines_a_detector_does() {
+    // the real manifest of yolo26s-pose.pt beside the tracked config of its model
     let repo = repository();
     let dir = repo.path().join("yolo26_small_pose");
     fs::create_dir_all(dir.join("1")).expect("a version");
@@ -255,35 +254,36 @@ fn a_pose_network_needs_no_engine_under_any_precision_setting_and_is_left_out_of
         dir.join("1/model.json"),
     )
     .expect("the pose manifest");
-    for precision in [
-        PrecisionChoice::Auto,
-        PrecisionChoice::Fp16,
-        PrecisionChoice::Fp32,
-    ] {
+    let asked = |precision| {
         let s = settings(ExecutorChoices::default(), precision);
-        assert!(
-            needed_for(repo.path(), "yolo26_small_pose", &s)
-                .expect("reads")
-                .is_empty(),
-            "{precision:?}"
-        );
+        needed_for(repo.path(), "yolo26_small_pose", &s).expect("reads")
+    };
+    for (precision, want) in [
+        (
+            PrecisionChoice::Auto,
+            &[Precision::Fp16, Precision::Fp32][..],
+        ),
+        (PrecisionChoice::Fp16, &[Precision::Fp16][..]),
+        (PrecisionChoice::Fp32, &[Precision::Fp32][..]),
+    ] {
+        let got: Vec<Precision> = asked(precision).iter().map(|n| n.precision).collect();
+        assert_eq!(got, want, "{precision:?}");
     }
+    let engine = &asked(PrecisionChoice::Auto)[0];
+    assert_eq!(engine.family, Family::Yolo);
+    assert_eq!(
+        engine.profiles,
+        [(640, 640), (384, 640), (640, 384)].map(ShapeRange::fixed),
+        "the shapes of photos and video, as a detector"
+    );
     let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
     let all = needed(repo.path(), &auto, true).expect("every model");
-    assert!(all.engines.iter().all(|n| n.model != "yolo26_small_pose"));
     assert_eq!(
         all.engines.len(),
-        4,
-        "the detector's two engines and the recogniser's two, as without the pose model"
+        6,
+        "two each of the detector, the recogniser and the pose model"
     );
     assert!(all.not_installed.is_empty());
-    // the detector next to it is unchanged
-    assert_eq!(
-        needed_for(repo.path(), "yolo26_small_trt", &auto)
-            .expect("reads")
-            .len(),
-        2
-    );
 }
 
 /// A repository of the tracked configs of the encoder and OCR models, each with a manifest that

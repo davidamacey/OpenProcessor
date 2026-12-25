@@ -32,6 +32,7 @@ use crate::models::wired::test_support::rows_of_run;
 
 mod accuracy;
 mod no_tensorrt_form;
+mod pose;
 mod rows_precision;
 const HW: (usize, usize) = (64, 64);
 
@@ -182,6 +183,11 @@ fn model(card: Option<&str>) -> (tempfile::TempDir, Folder) {
 /// An `engine.json` a build of the tiny detector would write, at the card `card`.
 fn write_engine(at: &Folder, card: &str) {
     let tails = DetectorTails::of(&spec(), &[HW]).expect("tails");
+    write_tail_engine(at, card, &tails, &["box", "cls"]);
+}
+
+/// The `engine.json` of the model of `at` served by `tails`, with one output for each of `roles`.
+fn write_tail_engine(at: &Folder, card: &str, tails: &DetectorTails, roles: &[&str]) {
     let size = |role: &str| {
         let (_, id) = tails.roles[0]
             .iter()
@@ -205,7 +211,7 @@ fn write_engine(at: &Folder, card: &str) {
                "sources": ["/model.23/x"]})
     };
     let sha = "0".repeat(64);
-    let outputs: Vec<Value> = ["box", "cls"]
+    let outputs: Vec<Value> = roles
         .iter()
         .map(|r| {
             let (rows, c) = size(r);
@@ -223,7 +229,7 @@ fn write_engine(at: &Folder, card: &str) {
                   "recipe": crate::models::trt::engine_dir::RECIPE_VERSION, "calibration_sha256": null, "tool": sha},
         "io": {"inputs": [{"name": "images", "dtype": "uint8", "layout": "nchw",
                            "shape": [-1, 3, -1, -1]}],
-               "outputs": [output("box"), output("cls")]},
+               "outputs": roles.iter().map(|r| output(r)).collect::<Vec<_>>()},
         "cut": [],
         "profiles": [{"shape_min": [HW.0, HW.1], "shape_opt": [HW.0, HW.1],
                       "shape_max": [HW.0, HW.1], "min": 1, "opt": 2, "max": MAX_BATCH,
