@@ -38,8 +38,9 @@ When it cannot be told which class a stored name means, the item shows no class
 rather than a guess. This happens to a few old records that hold a name without a
 class number, after that name was given to a second class. The label itself is
 kept. The API marks the item `class_unresolved`; no screen shows the reason. To
-fix it, label the item again, or, if the two classes are the same thing, merge the
-newer class into the renamed one.
+fix it, label the item again. If the two classes are the same thing, merging one
+into the other also does it: a merge computes the project's items without a class
+again. A merge is refused while the class merged away holds frozen test items.
 
 ## Proposals
 

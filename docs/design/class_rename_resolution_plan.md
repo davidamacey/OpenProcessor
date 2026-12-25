@@ -211,7 +211,8 @@ A rename queues no fold and needs none. The property test in section 8 holds thi
 | `combine/record_copy.py`, `execute.py` | `PageContext` gains `source_registries`, loaded once in `execute.py` beside `target_ids` with `load_registry` in each source's `project_tx`. `_Writer.__init__` passes it to `renamer`. |
 | `src/services/curation/vlm_rows.py` `combined_opinion` | `class_id_hint=name_to_id.get(name)`. Today it falls back to the reply's list index. |
 | Item wire record (`wire.py`, `wire_record.py`) | Serves the stored `class_unresolved` (section 9). |
-| `src/services/record/rebuild.py` | The job result counts the items left `class_unresolved`. |
+| `src/services/record/rebuild.py` | The job result counts the items left `class_unresolved`. The job runs in slices (`slice_s` 600): it yields at a chunk boundary and resumes from its checkpoint, so its 30 minute limit bounds a delivery, not a project. |
+| `src/services/classes/merge_job.py`, `classes.py` `class_item_chunk` | A merge can leave a name that two classes had meaning one class, so the job ends by folding the project's `class_unresolved` items in the same chunks, by `ix_item_state_class_updated`. No index tells which classes such an item could mean, so it folds all of them; one whose class is still unknown is not written. |
 
 ### Checked, no change
 
@@ -266,8 +267,9 @@ revision holds no lock while it scans.
   limit it ends inside the 5 minutes `helm upgrade` waits by default (the chart's job allows 1800 s). A killed
   run repeats one batch.
 - **Two passes.** An old process still serving during an upgrade may rename a class after the first pass read
-  past it. `db-migrate` does one pass a run; the beat tick does the second one an hour after the first ended (the
-  age of the mark, by the database's clock). After the second pass nothing is read again.
+  past it. The second pass begins only an hour after the first ended (the age of the mark, by the database's
+  clock), whichever begins it: a second `db-migrate` inside that hour (`--no-start`, then a start) reads nothing.
+  After the second pass nothing is read again.
 - **Logged.** At the end: batches read, former names recorded per project, pairs explained by a merge, rows
   refused.
 - SQL lives in a new repository `src/db/repos/class_rename_repair.py`.
@@ -285,11 +287,13 @@ further step.
   waited when the walk began. The job's checkpoint carries them. A checkpoint without them was written by a
   process that does not know them, so a walk with names waiting starts over.
 - **The tick.** It reads what is due (30 s of reading at most, over every project, in the deployment scope), then
-  starts `fold_rebuild` for each active, unpaused project with a waiting name. The key carries the hour, so a
-  project gets one start an hour at most; a live rebuild answers `job_busy`. A failed or cancelled rebuild is
-  therefore queued again in a later hour.
-- **Quiet.** With no waiting name and both passes done, a tick reads the mark and the empty index and starts
-  nothing.
+  starts `fold_rebuild` for each project one statement answers: a waiting name, active, not paused, no rebuild
+  live, none failed or cancelled in the last 24 hours. The key carries the hour, so a project gets one start an
+  hour at most (a run by a worker of the previous version is repeated in a later hour).
+- **After a failure or a cancel.** The next start waits 24 hours. There is no limit on the number of tries: no
+  route starts or cancels this job for a person, pausing the project holds it, and a try a day costs little.
+- **Quiet.** With no project due and both passes done, a tick reads the mark by its key, asks for the due
+  projects once (the partial index is empty when every name is read) and does nothing else.
 
 ### What is recovered, and what is not
 
@@ -299,8 +303,8 @@ further step.
 | Old name reused by a newer class, labels already moved to it | Recovered. The labels with the old id return to the renamed class. Labels made in the newer class stay there. |
 | Renamed class with no counted pair under the old name | Nothing refers to it, so nothing is lost. A detector's old label creates a new class at the next ingest. To fix: merge that class into the renamed one. |
 | Class known only from combined VLM replies | Not repaired. Run the VLM again for those items. |
-| Old freeze with no hint on a reused name, no opinion left to borrow from | No class, `class_unresolved`. To fix: label the item again, or merge the newer class into the renamed one. Renaming either class does not fix it: two classes then had the name. |
-| Old name not reused, by hand | Renaming the class back restores every label at the next fold. Renaming forward again is then safe. |
+| Old freeze with no hint on a reused name, no opinion left to borrow from | No class, `class_unresolved`. To fix: label the item again, or merge the two classes if they are the same thing (the merge job folds unresolved items). A merge is refused while the class merged away holds frozen test items. Renaming either class does not fix it: two classes then had the name. |
+| Old name not reused, by hand | Renaming the class back shows the old name again; an item left without a class gets it when it is next computed. Renaming forward again is then safe. |
 
 ## 6. Migration
 
@@ -446,7 +450,7 @@ Contracts in the same commit. Fail closed (rows 4, 5, 9, 11 to 16).
 
 | Open point | How to find out |
 |---|---|
-| Whether a rebuild of a very large project ends inside its 30 minute limit and three attempts | `fold_rebuild` is pausable with a checkpoint. Measure on the release dump. |
+| How long a rebuild of a very large project takes | It runs in 600 s slices, which spend no attempt. Measure on the release dump. |
 | The name of the check constraint on `deployment_settings.key` | Read the model and the revision that last changed the list. |
 | The caller of `_moved_as_class_set` and of the probe row builder, for the new arguments | `rg -n "_moved_as_class_set\|probe_classes" src`. |
 | Whether vulture flags a dataclass field or a wire field read only by tests | Run the hook on commit 1. |

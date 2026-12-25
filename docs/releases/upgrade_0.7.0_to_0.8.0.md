@@ -619,16 +619,18 @@ stop the upgrade. `tests/db/test_class_rename_repair.py` (pending the wave run).
 | You then added a new class under the old name, and labels moved to it | **Labels move back** to the renamed class. What you labeled in the new class stays there. A new class made to get the labels back is left with only its own |
 | You renamed a class and nothing holds the old name | Nothing is lost. A detector that still says the old name creates a new class at the next ingest: merge that class into the renamed one |
 | A class known only from the combined replies of the vision model on region boxes | Not repaired: run the vision model again for those items |
-| An old frozen test item whose name has since been given to a second class | No class, marked `class_unresolved`, unless its own records say which class it was. Label it again, or merge the newer class into the renamed one if they are the same thing |
-| Any rename the repair did not find, with the old name not reused | Rename the class back: every label returns. Renaming it forward again is then safe |
+| An old frozen test item whose name has since been given to a second class | No class, marked `class_unresolved`, unless its own records say which class it was. Label it again, or merge the two classes if they are the same thing: a merge computes such items again |
+| Any rename the repair did not find, with the old name not reused | Rename the class back: the labels show the old name again, and an item left without a class gets it when it is next computed. Renaming it forward again is then safe |
 
 The recompute counts the items left without a class in its job result (`class_unresolved`). No screen shows why an
-item has none.
+item has none. A merge is refused while the class merged away holds frozen test items: merge the other way round,
+or label the items again.
 
 Limits of the repair:
 
-- A recompute that fails, or that you cancel, is queued again in a later hour until one finishes. Its error is on
-  the job (`GET /curation/projects/{project}/jobs`).
+- A recompute that fails or is stopped is queued again 24 hours later, until one finishes; there is no limit on
+  the number of tries. Its error is on the job (`GET /curation/projects/{project}/jobs`). A large project is
+  recomputed in several turns of ten minutes, and each goes on where the last one ended.
 - A project that is archived or paused is recomputed when it is active and running again.
 - A 0.7.0 process left running for more than an hour after the upgrade can rename a class that the second reading
   has passed, and that rename is not repaired: leave none up.
