@@ -422,6 +422,14 @@ the loaded host), and the rows the wave aimed at are faster. The result table go
 `33_engine_speed_baseline.md`, "After each wave". Timing never decides a device test: a test that asserts a
 duration is rewritten to judge order or counts before the wave.
 
+### What comes after wave 1: plan 34
+
+[`34_engine_families_and_kernels_plan.md`](34_engine_families_and_kernels_plan.md) continues this plan. It holds the
+lane cards for the whole YOLO26 family (detect, pose, segment, oriented boxes, classify), the kernel work left
+after plan 12, batching and sizing, and the measurements that decide their order. It takes over three items of
+this plan by name: the first item of `speed-small` (one canvas per distinct input), `speed-trt-inflight`, and
+wave 3's arg-max items. Its section E lists the steps the heavy wave gains. Its lanes follow the same two stages.
+
 ## 7. Open questions that only a measurement answers
 
 - How much of a batch's 30 to 50 ms in the evidence run was card sharing, text-path captures or the loaded host
