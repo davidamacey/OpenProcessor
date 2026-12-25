@@ -48,6 +48,16 @@ use crate::device::{CopySpan, CopyToken, DeviceBackend, Direction};
 pub trait TransferSink: Send + Sync {
     /// One copy of `bytes` through pinned memory.
     fn pinned_copy(&self, direction: Direction, bytes: u64);
+
+    /// The host is about to wait for the card to answer a model call: for the session's stream
+    /// (`cuStreamSynchronize`) or for an event recorded on it (`cuEventSynchronize`).
+    ///
+    /// Only tests read this, to hold a call to the number of waits it should make; the engine's
+    /// sinks keep the empty default, so a wait costs one virtual call more. Not reported: the
+    /// waits of a load or a capture, of an error path, of the end of a batch already waited for,
+    /// and those cudarc makes itself (inside a pageable copy such as `clone_dtoh`, or before it
+    /// lends out a pinned slice).
+    fn stream_wait(&self) {}
 }
 
 /// A sink that counts nothing.

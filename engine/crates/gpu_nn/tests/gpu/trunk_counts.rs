@@ -1,11 +1,12 @@
-//! What a trunk session asks of its engine and copies back, counted: a session of one batch runs
-//! nothing at load, answers its first call with the plain pass and captures on the second; a
-//! best-class read is one pinned copy. The stand-in engine is `trunk.rs`'s.
+//! What a trunk session asks of its engine, copies back and waits for, counted: a session of one
+//! batch runs nothing at load, answers its first call with the plain pass and captures on the
+//! second; a best-class read is one pinned copy; every read ends a call with one wait. The stand-in
+//! engine is `trunk.rs`'s.
 //!
 //! Pending wave run, as `trunk.rs`:
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- trunk_counts`
 
-use gpu_nn::net::cuda::{ContextKey, ReadMode};
+use gpu_nn::net::cuda::{ContextKey, ReadMode, RowsReadSpec};
 
 use crate::device::open;
 use crate::trunk::{
@@ -81,5 +82,41 @@ fn a_best_read_copies_its_rows_and_flags_back_in_one_pinned_block() -> Result<()
             "batch {batch}"
         );
     }
+    Ok(())
+}
+
+#[test]
+#[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
+fn a_call_waits_for_the_card_once_whichever_read_ends_it() -> Result<(), cudakit::Error> {
+    let runtime = open()?;
+    let counts = Counts::default();
+    let how = (true, ReadMode::Pinned);
+    let mut session =
+        session_counted(&runtime, None, how, (None, None), &counts).expect("the session loads");
+    // a cap of every row: no image is crowded, which would cost a wait of its own
+    session
+        .with_rows_read(RowsReadSpec {
+            width: C,
+            keys: vec![0],
+            floor: 0.125,
+            cap: ROWS,
+        })
+        .expect("the compact read");
+    let (_input, parts) = on_card(&session, &map_a(0));
+    let key = ContextKey {
+        shape: 0,
+        batch: MAX_BATCH,
+    };
+    assert_eq!(counts.waits(), 0, "a load's waits are not a call's");
+    session.run_from_device(key, &parts).expect("a full read");
+    assert_eq!(counts.waits(), 1, "a full read");
+    session
+        .run_compact_from_device(key, &parts)
+        .expect("a compact read");
+    assert_eq!(counts.waits(), 2, "a compact read");
+    session
+        .run_best_from_device(key, &parts, C)
+        .expect("a best-class read");
+    assert_eq!(counts.waits(), 3, "a best-class read");
     Ok(())
 }

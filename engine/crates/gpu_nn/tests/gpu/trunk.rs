@@ -180,6 +180,8 @@ pub struct Counts {
     pub enqueues: Arc<AtomicUsize>,
     /// The bytes of every copy back through a pinned block, in order.
     pub copies: Arc<Mutex<Vec<u64>>>,
+    /// Every host wait for the card a call reported.
+    pub waits: Arc<AtomicUsize>,
     /// Taken by the next enqueue.
     pub fault: Arc<Mutex<Option<Fault>>>,
 }
@@ -188,11 +190,19 @@ impl Counts {
     pub fn enqueues(&self) -> usize {
         self.enqueues.load(Ordering::Relaxed)
     }
+
+    pub fn waits(&self) -> usize {
+        self.waits.load(Ordering::Relaxed)
+    }
 }
 
 impl TransferSink for Counts {
     fn pinned_copy(&self, _direction: Direction, bytes: u64) {
         self.copies.lock().expect("lock").push(bytes);
+    }
+
+    fn stream_wait(&self) {
+        self.waits.fetch_add(1, Ordering::Relaxed);
     }
 }
 

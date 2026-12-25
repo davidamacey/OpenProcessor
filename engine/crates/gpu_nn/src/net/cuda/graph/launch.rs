@@ -341,6 +341,7 @@ impl CapturedSession {
             ));
         };
         let block = landed_block(launched)?;
+        block.readback.sink().stream_wait();
         block.done.synchronize()?;
         block.readback.take_read(layout)
     }
@@ -365,6 +366,7 @@ impl CapturedSession {
                 .block
                 .as_mut()
                 .ok_or_else(|| CudaRunError::Operands("a batch already landed".into()))?;
+            block.readback.sink().stream_wait();
             block.done.synchronize()?;
             let Queued::Compact(layout) = &launched.queued else {
                 return Err(CudaRunError::Operands(
