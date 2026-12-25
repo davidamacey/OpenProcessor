@@ -164,8 +164,8 @@ FRAME_RECIPES = ('whole_frame', 'whole_frame_bilinear')
 #: resample on every path (the engine's kernels and the bench copy ``scripts/bench/pe_preprocess.py``).
 #: ``center_crop_bilinear``: the box cut to its shorter side, the centred square scaled to ``size``
 #: with plain bilinear, no fill (MobileCLIP's rule; the engine holds it, ``branches/embed.rs``).
-#: ``center_crop_antialias``: the same cut with the antialiased bilinear filter, the input of a
-#: classifier (``crop_classify``).
+#: ``center_crop_antialias``: the antialiased bilinear filter at torchvision's ``Resize`` and
+#: ``CenterCrop`` placement (``classifier_square_geometry``), the input of a classifier.
 CROP_RECIPES = ('letterbox', 'center_crop_bilinear', 'center_crop_antialias')
 
 UNSUPPORTED_BRANCH = 'unsupported_branch'

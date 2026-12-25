@@ -12,8 +12,8 @@ use gpu_frame::{CancelToken, JobHandle};
 
 use super::calls::{Answer, CallId, PhotoCalls};
 use super::clock::{
-    BLUR, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE_CROPS, EMBED_PE_FRAME,
-    LETTERBOX, POSE, StageClock,
+    BLUR, CLASSIFY_CROPS, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE_CROPS,
+    EMBED_PE_FRAME, LETTERBOX, POSE, StageClock,
 };
 use super::cut::Cut;
 use super::derived_flow::DerivedWork;
@@ -22,7 +22,7 @@ use super::late::LateCall;
 use super::phases::call_of;
 use super::{Answers, Runs, Stop, engine, job_failed, settle_job_time};
 use crate::branches::crops::CropJpeg;
-use crate::branches::{InputSpec, detect, embed, faces, pose};
+use crate::branches::{InputSpec, classify, detect, embed, faces, pose};
 use crate::fault::GpuFault;
 use crate::pipeline::{RequestState, Tensor};
 use crate::wire::EnginePlan;
@@ -54,14 +54,53 @@ pub(super) struct Round1<'p, I> {
     pub late: Vec<LateCall<'p>>,
 }
 
-/// What round 2 produced: the crop calls in flight, the detections picked for them, the blur
-/// tensor and the crop JPEG jobs.
+/// What round 2 produced: the crop calls in flight, the detections picked for them, the classifier
+/// calls, the blur tensor and the crop JPEG jobs.
 pub(super) struct Round2 {
     pub crop_calls: Vec<CallId>,
     pub picked: Vec<bool>,
+    pub classify: Option<ClassifyRound>,
     pub blur: Option<Tensor>,
     pub exposure: Option<Tensor>,
     pub jpegs: Vec<JobHandle<Result<CropJpeg, GpuFault>>>,
+}
+
+/// What `classify_crops` has in flight: each call with the number of crops it was sent, and which
+/// boxes of the crop list were sent.
+pub(super) struct ClassifyRound {
+    calls: Vec<(CallId, usize)>,
+    classified: Vec<bool>,
+    top_k: usize,
+}
+
+/// Which branch over the boxes a call of squares belongs to.
+#[derive(Clone, Copy)]
+enum CropUse {
+    Embed,
+    Classify,
+}
+
+impl CropUse {
+    /// The branch that owns the call, the stage of its squares' write, the stage of the wait for
+    /// its answer and the model output asked for.
+    fn names(self) -> (&'static str, &'static str, &'static str, &'static str) {
+        match self {
+            Self::Embed => ("embed_crops", EMBED_CROPS, EMBED_PE_CROPS, embed::OUTPUT),
+            Self::Classify => (
+                classify::BRANCH,
+                CLASSIFY_CROPS,
+                CLASSIFY_CROPS,
+                classify::OUTPUT,
+            ),
+        }
+    }
+}
+
+/// One call of squares waiting for its slice.
+struct CropCall<'p> {
+    usage: CropUse,
+    model: &'p str,
+    chunk: embed::Chunk,
 }
 
 /// One photo's shared state while its rounds run.
@@ -328,8 +367,9 @@ impl<D: Device> Work<'_, D> {
         })
     }
 
-    /// Round 2: crop squares and blur sums on the launch pool, crop JPEGs on the finish pool,
-    /// all cut from `cut` (the detector's rectangles or the stored boxes).
+    /// Round 2: the squares of the crop vectors and classes and the blur sums on the launch pool,
+    /// crop JPEGs on the finish pool, all cut from `cut` (the detector's rectangles or the stored
+    /// boxes).
     pub async fn round2(
         &mut self,
         plan: &EnginePlan,
@@ -341,11 +381,68 @@ impl<D: Device> Work<'_, D> {
         let mut out = Round2 {
             crop_calls: Vec::new(),
             picked: Vec::new(),
+            classify: None,
             blur: None,
             exposure: None,
             jpegs: Vec::new(),
         };
-        let mut chunks = Vec::new();
+        let waiting = self.crop_calls(plan, cut, &mut out)?;
+        let mut waiting = waiting.into_iter().peekable();
+        let mut pending_blur = cut.blur.as_ref().map(|(summed, _)| summed.clone());
+        let mut jpegs_started = false;
+        while waiting.peek().is_some() || pending_blur.is_some() {
+            let (batch, staged) = self.stage_batch(&mut waiting).await?;
+            let first = pending_blur.is_some();
+            let job = LaunchJob {
+                frame: Arc::clone(frame),
+                writes: staged,
+                warps: Vec::new(),
+                blur: pending_blur.take().unwrap_or_default(),
+                blur_stage: BLUR,
+                exposure: first,
+                signals: None,
+                request: Arc::clone(&self.request),
+            };
+            let write = batch.first().map(|c| c.usage.names().1);
+            self.clock.enter(write.unwrap_or(BLUR));
+            let failed = write.unwrap_or(EMBED_CROPS);
+            let started = Instant::now();
+            let launched = self
+                .device
+                .launch(job, &self.cancel)
+                .map_err(|e| Stop::Fail(job_failed(failed, &e)))?
+                .wait()
+                .await
+                .map_err(|e| Stop::Fail(job_failed(failed, &e)))??;
+            settle_job_time(self.clock, started.elapsed().as_secs_f64(), launched.stages);
+            if let (true, Some((_, clamped))) = (first, &cut.blur) {
+                out.blur = Some(detect::blur_sums(w, h, clamped, &launched.blur).map_err(engine)?);
+                out.exposure =
+                    Some(detect::box_exposure(w, h, clamped, &launched.exposure).map_err(engine)?);
+            }
+            self.send_crop_calls(batch, launched.inputs, &mut out);
+            if !jpegs_started {
+                out.jpegs = self.start_jpegs(runs, &cut.rects, frame)?;
+                jpegs_started = true;
+            }
+        }
+        // stored boxes with no crop squares launch nothing: their JPEGs start here
+        if !jpegs_started {
+            out.jpegs = self.start_jpegs(runs, &cut.rects, frame)?;
+        }
+        self.run_region(plan, cut, frame).await?;
+        Ok(out)
+    }
+
+    /// The calls of squares the running branches over the boxes make, the crop vectors' first;
+    /// which boxes each sends is noted in `out`.
+    fn crop_calls<'p>(
+        &self,
+        plan: &'p EnginePlan,
+        cut: &Cut,
+        out: &mut Round2,
+    ) -> Result<Vec<CropCall<'p>>, Stop> {
+        let mut waiting = Vec::new();
         if let (true, Some(spec)) = (self.answers.running("embed_crops"), &plan.crop_embed) {
             let wanted: Vec<Option<&BTreeSet<u32>>> = std::iter::once(plan.embed_classes.as_ref())
                 .chain(plan.more_detectors.iter().map(|d| d.embed_classes.as_ref()))
@@ -359,62 +456,51 @@ impl<D: Device> Work<'_, D> {
             )
             .map_err(engine)?;
             out.picked = planned.picked;
-            chunks = planned.chunks;
+            waiting.extend(planned.chunks.into_iter().map(|chunk| CropCall {
+                usage: CropUse::Embed,
+                model: spec.model.as_str(),
+                chunk,
+            }));
         }
-        let model = plan.crop_embed.as_ref().map_or("", |c| c.model.as_str());
-        let mut chunks = chunks.into_iter().peekable();
-        let mut pending_blur = cut.blur.as_ref().map(|(summed, _)| summed.clone());
-        let mut jpegs_started = false;
-        while chunks.peek().is_some() || pending_blur.is_some() {
-            let (batch, staged) = self.stage_batch(&mut chunks).await?;
-            let first = pending_blur.is_some();
-            let job = LaunchJob {
-                frame: Arc::clone(frame),
-                writes: staged,
-                warps: Vec::new(),
-                blur: pending_blur.take().unwrap_or_default(),
-                blur_stage: BLUR,
-                exposure: first,
-                signals: None,
-                request: Arc::clone(&self.request),
-            };
-            self.clock
-                .enter(if batch.is_empty() { BLUR } else { EMBED_CROPS });
-            let started = Instant::now();
-            let launched = self
-                .device
-                .launch(job, &self.cancel)
-                .map_err(|e| Stop::Fail(job_failed(EMBED_CROPS, &e)))?
-                .wait()
-                .await
-                .map_err(|e| Stop::Fail(job_failed(EMBED_CROPS, &e)))??;
-            settle_job_time(self.clock, started.elapsed().as_secs_f64(), launched.stages);
-            if let (true, Some((_, clamped))) = (first, &cut.blur) {
-                out.blur = Some(detect::blur_sums(w, h, clamped, &launched.blur).map_err(engine)?);
-                out.exposure =
-                    Some(detect::box_exposure(w, h, clamped, &launched.exposure).map_err(engine)?);
-            }
-            for (chunk, slice) in batch.into_iter().zip(launched.inputs) {
-                out.crop_calls.push(self.calls.send(
-                    "embed_crops",
-                    EMBED_PE_CROPS,
-                    model,
-                    chunk.input,
-                    slice,
-                    vec![embed::OUTPUT],
-                ));
-            }
-            if !jpegs_started {
-                out.jpegs = self.start_jpegs(runs, &cut.rects, frame)?;
-                jpegs_started = true;
+        if let (true, Some(spec)) = (self.answers.running(classify::BRANCH), &plan.crop_classify) {
+            let planned = classify::crop_plan(spec, &cut.rects).map_err(engine)?;
+            waiting.extend(planned.chunks.into_iter().map(|chunk| CropCall {
+                usage: CropUse::Classify,
+                model: spec.model.as_str(),
+                chunk,
+            }));
+            out.classify = Some(ClassifyRound {
+                calls: Vec::new(),
+                classified: planned.picked,
+                top_k: usize::try_from(spec.top_k).unwrap_or(1),
+            });
+        }
+        Ok(waiting)
+    }
+
+    /// Send each call with the slice the launch job wrote its squares into.
+    fn send_crop_calls(
+        &mut self,
+        batch: Vec<CropCall<'_>>,
+        inputs: Vec<D::Input>,
+        out: &mut Round2,
+    ) {
+        for (call, slice) in batch.into_iter().zip(inputs) {
+            let (owner, _, stage, output) = call.usage.names();
+            let crops = call.chunk.resamples.len();
+            let id = self.calls.send(
+                owner,
+                stage,
+                call.model,
+                call.chunk.input,
+                slice,
+                vec![output],
+            );
+            match (call.usage, out.classify.as_mut()) {
+                (CropUse::Classify, Some(round)) => round.calls.push((id, crops)),
+                _ => out.crop_calls.push(id),
             }
         }
-        // stored boxes with no crop squares launch nothing: their JPEGs start here
-        if !jpegs_started {
-            out.jpegs = self.start_jpegs(runs, &cut.rects, frame)?;
-        }
-        self.run_region(plan, cut, frame).await?;
-        Ok(out)
     }
 
     /// One crop JPEG per rectangle on the finish pool, when the plan asks for them.
@@ -437,31 +523,32 @@ impl<D: Device> Work<'_, D> {
             .collect()
     }
 
-    /// The chunks that fit the photo's window now (at least one when any is left), and the writes
+    /// The calls that fit the photo's window now (at least one when any is left), and the writes
     /// of their slices.
-    async fn stage_batch(
+    async fn stage_batch<'p>(
         &mut self,
-        chunks: &mut Peekable<std::vec::IntoIter<embed::Chunk>>,
-    ) -> Result<(Vec<embed::Chunk>, Vec<Write<D::Input>>), Stop> {
+        waiting: &mut Peekable<std::vec::IntoIter<CropCall<'p>>>,
+    ) -> Result<(Vec<CropCall<'p>>, Vec<Write<D::Input>>), Stop> {
         let mut batch = Vec::new();
         let mut staged = Vec::new();
-        while let Some(next) = chunks.peek() {
-            let (bytes, more) = (next.input.bytes(), !batch.is_empty());
+        while let Some(next) = waiting.peek() {
+            let (bytes, more) = (next.chunk.input.bytes(), !batch.is_empty());
+            let stage = next.usage.names().1;
             let Some(slice) = self
                 .calls
-                .stage_next(self.clock, bytes, EMBED_CROPS, more)
+                .stage_next(self.clock, bytes, stage, more)
                 .await?
             else {
                 break;
             };
-            if let Some(chunk) = chunks.next() {
+            if let Some(call) = waiting.next() {
                 staged.push(Write {
                     input: slice,
-                    fill: Some(chunk.fill),
-                    resamples: chunk.resamples.clone(),
-                    stage: EMBED_CROPS,
+                    fill: Some(call.chunk.fill),
+                    resamples: call.chunk.resamples.clone(),
+                    stage,
                 });
-                batch.push(chunk);
+                batch.push(call);
             }
         }
         Ok((batch, staged))
@@ -487,6 +574,9 @@ impl<D: Device> Work<'_, D> {
         if detected && self.answers.running("embed_crops") && runs.embed_crops {
             self.finish_embed_crops(round2.crop_calls, &round2.picked)
                 .await?;
+        }
+        if let Some(round) = round2.classify {
+            self.finish_classify(round).await?;
         }
         if detected && runs.crops {
             self.finish_crops(round2.jpegs).await?;
@@ -545,6 +635,35 @@ impl<D: Device> Work<'_, D> {
         Ok(())
     }
 
+    /// Finish: the classes of every call, or the branch failed: at the first rejected call, or on
+    /// answers that are not a classifier's.
+    async fn finish_classify(&mut self, round: ClassifyRound) -> Result<(), Stop> {
+        let mut answers = Vec::with_capacity(round.calls.len());
+        for (id, crops) in round.calls {
+            match self.calls.result(self.clock, id).await? {
+                Answer::Outputs(out) => answers.push((crops, out)),
+                Answer::Rejected(why) => {
+                    self.stop_classify(&format!("model call failed: {why}"));
+                    return Ok(());
+                }
+            }
+        }
+        match classify::outputs(&round.classified, round.top_k, &answers) {
+            Ok(outputs) => self.answers.out.extend(outputs),
+            Err(why) => self.stop_classify(&why),
+        }
+        Ok(())
+    }
+
+    fn stop_classify(&mut self, why: &str) {
+        tracing::warn!("classify_crops: {why}");
+        self.answers.stop(
+            &mut self.calls,
+            classify::BRANCH,
+            BranchState::Error(MODEL_ERROR),
+        );
+    }
+
     /// Finish: wait for the crop JPEGs and add their copy and encode seconds to the clock.
     async fn finish_crops(
         &mut self,
@@ -572,12 +691,20 @@ impl<D: Device> Work<'_, D> {
         Ok(())
     }
 
-    /// Whether a failed detect stops what needs its boxes.
-    pub fn stop_crops_without_boxes(&mut self) {
-        self.answers.stop(
-            &mut self.calls,
-            "embed_crops",
-            BranchState::Error(DEPENDENCY_FAILED),
-        );
+    /// There are no boxes to cut: the branches of the plan that need them end
+    /// `dependency_failed`.
+    pub fn stop_crops_without_boxes(&mut self, runs: &Runs) {
+        for (branch, wanted) in [
+            ("embed_crops", runs.embed_crops),
+            (classify::BRANCH, runs.classify_crops),
+        ] {
+            if wanted {
+                self.answers.stop(
+                    &mut self.calls,
+                    branch,
+                    BranchState::Error(DEPENDENCY_FAILED),
+                );
+            }
+        }
     }
 }

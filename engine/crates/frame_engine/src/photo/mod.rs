@@ -26,8 +26,8 @@
 //!    both on the finish pool, unless they are late.
 //! 5. The late round: each late branch's condition against the detector's classes; those that
 //!    hold write their round-1 inputs from the frame by launch jobs and send their calls.
-//! 6. Round 2 of the early branches: the crop squares in chunks of the plan's batch, staged
-//!    within the photo's window (collecting its own oldest call when the next chunk would pass
+//! 6. Round 2 of the early branches: the crop squares of the crop vectors and of `classify_crops`
+//!    in chunks of each plan batch, staged within the photo's window (collecting its own oldest call when the next chunk would pass
 //!    it), written with the blur sums by one job on the launch pool, their calls out and the crop
 //!    JPEGs started on the finish pool; the face warps and the text-line warps into recogniser
 //!    batches (`faces`, `text`). Then the renditions go to the launch pool (`renditions`), then
@@ -211,6 +211,7 @@ struct Runs {
     region: bool,
     embed_frame: bool,
     embed_crops: bool,
+    classify_crops: bool,
     crops: bool,
     faces: bool,
     face_embed: bool,
@@ -232,6 +233,7 @@ impl Runs {
             region: plan.runs("region") && plan.region_detector.is_some(),
             embed_frame: plan.runs("embed_frame") && plan.embed.is_some(),
             embed_crops: plan.runs("embed_crops") && plan.crop_embed.is_some(),
+            classify_crops: plan.runs("classify_crops") && plan.crop_classify.is_some(),
             crops: derived.map_or(plan.crops == Crops::Inline, |d| d.crops),
             faces: plan.runs("faces") && plan.faces.is_some(),
             face_embed: plan.runs("face_embed") && plan.faces.is_some(),
@@ -261,6 +263,9 @@ impl Runs {
         }
         if let (true, Some(c)) = (self.embed_crops, &plan.crop_embed) {
             out.push(("embed_crops", c.size));
+        }
+        if let (true, Some(c)) = (self.classify_crops, &plan.crop_classify) {
+            out.push(("classify_crops", c.size));
         }
         if let (true, Some(f)) = (self.faces, &plan.faces) {
             out.push(("faces", f.input_size));
@@ -353,6 +358,7 @@ impl Answers {
                 "pose" => runs.pose,
                 "embed_frame" => runs.embed_frame,
                 "embed_crops" => runs.embed_crops,
+                "classify_crops" => runs.classify_crops,
                 "faces" => runs.faces,
                 "face_embed" => runs.face_embed,
                 "expressions" => runs.expressions,

@@ -41,6 +41,9 @@ pub struct Script {
     /// A model's own `output0` (shape and values) in place of `detections`: a fused answer or a
     /// raw one.
     pub outputs_by_model: HashMap<String, (Vec<i64>, Vec<f32>)>,
+    /// A classifier's rows by model, in the order its crops are sent: a call of `n` crops is
+    /// answered with the next `n` as `output0`, `[n, classes]`.
+    pub class_rows: HashMap<String, Vec<Vec<f32>>>,
     /// Calls to these models fail so.
     pub fail: HashMap<String, CallError>,
     /// The decode refuses with this status, or fails with this fault.
@@ -378,6 +381,21 @@ fn scrfd_answer(
 }
 
 impl Fake {
+    /// The next `crops` scripted rows of the classifier `model` as `output0`; `None` when the
+    /// script holds no rows for it.
+    fn class_answer(&self, model: &str, crops: i64) -> Option<OutputTensor> {
+        let mut script = self.script.lock().expect("script");
+        let rows = script.class_rows.get_mut(model)?;
+        let n = usize::try_from(crops).unwrap_or(0).min(rows.len());
+        let rows: Vec<Vec<f32>> = rows.drain(..n).collect();
+        let width = rows.first().map_or(0, Vec::len);
+        Some(tensor(
+            "output0",
+            vec![rows.len() as i64, width as i64],
+            &rows.concat(),
+        ))
+    }
+
     /// The landmarker's answer for `n` faces: [`fake_mesh`] each, the script's presences in order.
     fn mesh_answer(&self, n: usize) -> Vec<OutputTensor> {
         let first = self.meshed.fetch_add(n, Ordering::SeqCst);
@@ -685,6 +703,8 @@ impl Device for Fake {
             deadline: call.deadline,
             region_in_use: self.slab.usage().in_use,
         });
+        // taken when the call is sent, so the rows follow the order of the sends
+        let classes = self.class_answer(&call.model, shape[0]);
         async move {
             let (fail, hold, rows, fires, bars, own, floor) = {
                 let script = self.script.lock().expect("script");
@@ -705,6 +725,9 @@ impl Device for Fake {
                 return (Err(e), call.slice);
             }
             let n = usize::try_from(shape[0]).unwrap_or(0);
+            if let Some(out) = classes {
+                return (Ok(vec![out]), call.slice);
+            }
             if call.outputs == LANDMARK_OUTPUTS {
                 return (Ok(self.mesh_answer(n)), call.slice);
             }

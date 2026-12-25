@@ -13,13 +13,18 @@
 //! `center_crop_bilinear` cuts the box, takes its shorter side to the size and keeps the centred
 //! square (`whole_square_geometry` of the box), so every byte of the square is written and no
 //! fill is needed.
+//!
+//! `center_crop_antialias` is the input of a classifier (`classify.rs`): the box is resampled
+//! antialiased and cut where torchvision cuts it (`classifier_square_geometry`).
 
 use std::collections::BTreeSet;
 
 use gpu_frame::OutputTensor;
 
 use super::{InputSpec, fp32_output};
-use crate::geometry::{GeometryError, letterbox_geometry, whole_square_geometry};
+use crate::geometry::{
+    GeometryError, classifier_square_geometry, letterbox_geometry, whole_square_geometry,
+};
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
 use crate::wire::plan::{CropEmbedSpec, EmbedSpec};
@@ -46,6 +51,8 @@ enum BoxCut {
     Letterbox,
     /// The shorter side to the size, the centred square kept.
     CenterCrop,
+    /// A classifier's cut: antialiased, placed as torchvision places it.
+    CenterCropAntialias,
 }
 
 impl BoxCut {
@@ -53,6 +60,7 @@ impl BoxCut {
         match recipe {
             "letterbox" => Ok(Self::Letterbox),
             "center_crop_bilinear" => Ok(Self::CenterCrop),
+            "center_crop_antialias" => Ok(Self::CenterCropAntialias),
             // as `frame_filter`
             _ => Err(GeometryError::EmptyWindow),
         }
@@ -80,6 +88,15 @@ impl BoxCut {
                     [g.left, g.top, t, t],
                     0,
                     Filter::Bilinear,
+                )
+            }
+            Self::CenterCropAntialias => {
+                let g = classifier_square_geometry(rw, rh, t)?;
+                (
+                    (g.new_w, g.new_h),
+                    [g.left, g.top, t, t],
+                    0,
+                    Filter::Antialias,
                 )
             }
         };
@@ -140,13 +157,66 @@ pub struct Chunk {
     pub resamples: Vec<Resample>,
 }
 
-/// What `embed_crops` sends: which detections are picked, and the calls of their squares.
+/// What a branch over boxes sends: which of them are picked, and the calls of their squares.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CropPlan {
-    /// One flag per detection: whether its crop is sent to the encoder.
+    /// One flag per detection: whether its crop is sent to the model.
     pub picked: Vec<bool>,
-    /// The encoder calls, in detection order, each at most the plan's batch in size.
+    /// The model calls, in detection order, each at most the plan's batch in size.
     pub chunks: Vec<Chunk>,
+}
+
+/// How a plan's boxes become model inputs: the input's name and side, the calls' size, the cut and
+/// the padding of a letterbox.
+#[derive(Debug, Clone, Copy)]
+pub struct Squares<'a> {
+    /// The model's input tensor name.
+    pub input: &'static str,
+    /// Side of each square, pixels.
+    pub size: u32,
+    /// Squares per call, at most.
+    pub batch: u32,
+    /// One of the contract's `crop_recipes`.
+    pub recipe: &'a str,
+    /// Letterbox padding value.
+    pub fill: u8,
+}
+
+/// The calls of the picked rectangles' squares, in rectangle order, each at most the batch in size.
+///
+/// # Errors
+///
+/// A picked rectangle has a degenerate size, the square size does not fit the address range, or
+/// the recipe is not one of the contract's.
+pub fn square_chunks(
+    squares: Squares<'_>,
+    rects: &[[i64; 4]],
+    picked: Vec<bool>,
+) -> Result<CropPlan, GeometryError> {
+    let t = i64::from(squares.size);
+    let cut = BoxCut::of(squares.recipe)?;
+    let batch = usize::try_from(squares.batch.max(1)).unwrap_or(1);
+    let chosen: Vec<&[i64; 4]> = rects
+        .iter()
+        .zip(&picked)
+        .filter_map(|(r, keep)| keep.then_some(r))
+        .collect();
+    let mut chunks = Vec::new();
+    for group in chosen.chunks(batch) {
+        let mut resamples = Vec::with_capacity(group.len());
+        for (k, rect) in group.iter().copied().enumerate() {
+            resamples.push(cut.resample(rect, k, t)?);
+        }
+        chunks.push(Chunk {
+            input: InputSpec {
+                name: squares.input,
+                shape: [group.len() as i64, 3, t, t],
+            },
+            fill: squares.fill,
+            resamples,
+        });
+    }
+    Ok(CropPlan { picked, chunks })
 }
 
 /// `EmbedCrops.round2`'s cut: the picked rectangles, in chunks of the plan's batch. A rectangle
@@ -180,30 +250,14 @@ pub fn crop_plan(
             .collect(),
         None => vec![true; rects.len()],
     };
-    let t = i64::from(spec.size);
-    let cut = BoxCut::of(&spec.crop_recipe)?;
-    let batch = usize::try_from(spec.batch.max(1)).unwrap_or(1);
-    let chosen: Vec<&[i64; 4]> = rects
-        .iter()
-        .zip(&picked)
-        .filter_map(|(r, keep)| keep.then_some(r))
-        .collect();
-    let mut chunks = Vec::new();
-    for group in chosen.chunks(batch) {
-        let mut resamples = Vec::with_capacity(group.len());
-        for (k, rect) in group.iter().copied().enumerate() {
-            resamples.push(cut.resample(rect, k, t)?);
-        }
-        chunks.push(Chunk {
-            input: InputSpec {
-                name: INPUT,
-                shape: [group.len() as i64, 3, t, t],
-            },
-            fill: u8::try_from(spec.fill).unwrap_or(u8::MAX),
-            resamples,
-        });
-    }
-    Ok(CropPlan { picked, chunks })
+    let squares = Squares {
+        input: INPUT,
+        size: spec.size,
+        batch: spec.batch,
+        recipe: &spec.crop_recipe,
+        fill: u8::try_from(spec.fill).unwrap_or(u8::MAX),
+    };
+    square_chunks(squares, rects, picked)
 }
 
 /// The vectors of one encoder answer: output `name`, `[rows, dim]` float32.

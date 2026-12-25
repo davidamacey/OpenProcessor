@@ -17,11 +17,13 @@ use serde::Serialize;
 use super::contract::contract;
 use super::json::{Json, parse};
 
+mod classify;
 mod detectors;
 mod expressions;
 mod line_reader;
 mod suppression;
 
+pub use self::classify::CropClassifySpec;
 pub use self::detectors::{DetectorSpec, ExtraDetectorSpec, PoseSpec, RegionDetectorSpec};
 pub use self::expressions::{ExpressionSpec, GivenFace, MAX_GIVEN_FACES};
 pub use self::line_reader::LineReaderSpec;
@@ -45,7 +47,7 @@ pub mod fault {
     pub const UNKNOWN_BRANCH: &str = "unknown_branch";
     /// `branches` names a branch twice.
     pub const DUPLICATE_BRANCH: &str = "duplicate_branch";
-    /// A branch needs another that the plan does not run (`embed_crops` and `crops: inline` need `detect` or `boxes`; `face_embed` needs `faces`).
+    /// A branch needs another that the plan does not run (`embed_crops`, `classify_crops` and `crops: inline` need `detect`, `pose` or `boxes`; `face_embed` needs `faces`).
     pub const MISSING_DEPENDENCY: &str = "missing_dependency";
     /// `if_detected` names a branch that is not conditional or not in the plan.
     pub const CONDITION_ON_UNCONDITIONAL: &str = "condition_on_unconditional";
@@ -254,6 +256,9 @@ pub struct EnginePlan {
     /// Pose model settings; present when `pose` runs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pose: Option<PoseSpec>,
+    /// Classifier settings; present when `classify_crops` runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crop_classify: Option<CropClassifySpec>,
 }
 
 impl EnginePlan {
@@ -707,12 +712,13 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     if runs("region") && !has_boxes {
         return Err(PlanError::new(fault::REGION_DETECTOR_NEEDS_BOXES, ""));
     }
-    if has_boxes && !(runs("embed_crops") || runs("region") || inline) {
+    let crops_read = runs("embed_crops") || runs("classify_crops");
+    if has_boxes && !(crops_read || runs("region") || inline) {
         return Err(PlanError::new(fault::UNUSED_BOXES, ""));
     }
     // The crop list: the detector's boxes, the pose model's boxes after them, or the given boxes.
     let rects = runs("detect") || runs("pose") || has_boxes;
-    if (runs("embed_crops") || inline) && !rects {
+    if (crops_read || inline) && !rects {
         return Err(PlanError::new(fault::MISSING_DEPENDENCY, "detect"));
     }
     if runs("face_embed") && !runs("faces") {
@@ -746,6 +752,12 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
         "region_detector",
     )?;
     check_settings(plan, "pose", plan.pose.is_some(), "pose")?;
+    check_settings(
+        plan,
+        "classify_crops",
+        plan.crop_classify.is_some(),
+        "crop_classify",
+    )?;
     check_detectors(plan)?;
     if plan.embed_classes.is_some() && (!runs("embed_crops") || has_boxes || !runs("detect")) {
         return Err(bad("embed_classes"));
@@ -761,7 +773,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     Ok(())
 }
 
-const TOP_FIELDS: [&str; 15] = [
+const TOP_FIELDS: [&str; 16] = [
     "version",
     "branches",
     "detector",
@@ -777,6 +789,7 @@ const TOP_FIELDS: [&str; 15] = [
     "more_detectors",
     "region_detector",
     "pose",
+    "crop_classify",
 ];
 
 /// The plan in `text` exactly as written, or the fault. `has_boxes` says whether the request
@@ -853,6 +866,9 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
             .map(detectors::region_detector)
             .transpose()?,
         pose: get(body, "pose").map(detectors::pose).transpose()?,
+        crop_classify: get(body, "crop_classify")
+            .map(classify::crop_classify)
+            .transpose()?,
     };
     check_dependencies(&plan, has_boxes)?;
     Ok(plan)
