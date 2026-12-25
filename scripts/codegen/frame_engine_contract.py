@@ -116,6 +116,10 @@ SHAPES: dict[str, list[int]] = {
     'pose_keypoints': [-1, -1],
     'pose_scores': [-1],
     'pose_classes': [-1],
+    'obb_corners': [-1, 8],
+    'obb_boxes': [-1, 4],
+    'obb_scores': [-1],
+    'obb_classes': [-1],
     'crop_class_ids': [-1, -1],
     'crop_class_scores': [-1, -1],
     'crop_classified': [-1],
@@ -276,7 +280,7 @@ STAGES: list[str] = [
     'embed_pe_frame', 'embed_pe_crops', 'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
     'face_blur', 'expression_crop', 'expression_landmarks', 'expression_scores', 'ocr_prep',
     'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode', 'derivative_render',
-    'derivative_jpeg', 'signals', 'region', 'pose', 'classify_crops',
+    'derivative_jpeg', 'signals', 'region', 'pose', 'classify_crops', 'obb',
 ]  # fmt: skip
 
 #: What each stage belongs to in a cost table: the plan branch whose work it is, ``always`` for the
@@ -297,6 +301,7 @@ STAGE_BRANCH: dict[str, str] = {
     'ocr_rec': 'ocr', 'ocr_decode': 'ocr',
     'derivative_render': 'derivatives', 'derivative_jpeg': 'derivatives',
     'signals': 'signals', 'region': 'region', 'pose': 'pose', 'classify_crops': 'classify_crops',
+    'obb': 'obb',
     'expression_crop': 'expressions', 'expression_landmarks': 'expressions',
     'expression_scores': 'expressions',
 }  # fmt: skip

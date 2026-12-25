@@ -103,8 +103,25 @@ POSE_SCORES = 'pose_scores'
 #: INT32 ``[n]`` of the branch ``pose``: each box's class id in the pose model's own classes.
 POSE_CLASSES = 'pose_classes'
 
+#: FP32 ``[n, 8]`` of the branch ``obb``: per box four corners as ``x1, y1, .., x4, y4``, normalized
+#: to the displayed photo (after orientation) and NOT clamped (a corner of a box at the edge may lie
+#: outside 0 to 1). The box is taken to its canonical form first (the longer side is the width, the
+#: angle is in ``[-pi/4, 3pi/4)``, a square's in ``[-pi/4, pi/4)``), and the corners are in the order
+#: of Ultralytics ``ops.xywhr2xyxyxyxy``: with ``u`` half the width along the angle and ``v`` half the
+#: height across it, ``c+u+v``, ``c+u-v``, ``c-u-v``, ``c-u+v`` (at angle 0 bottom-right, top-right,
+#: top-left, bottom-left).
+OBB_CORNERS = 'obb_corners'
+#: FP32 ``[n, 4]``: each box's upright bounds ``x1, y1, x2, y2``, normalized and clamped to 0 to 1.
+#: A box whose clamped bounds have no area is in none of the four outputs.
+OBB_BOXES = 'obb_boxes'
+#: FP32 ``[n]`` of the branch ``obb``: each box's score.
+OBB_SCORES = 'obb_scores'
+#: INT32 ``[n]`` of the branch ``obb``: each box's class id in the rotated-box model's own classes.
+OBB_CLASSES = 'obb_classes'
+
 #: INT32 ``[n, top_k]`` of the branch ``classify_crops``: the best classes of each box of the crop
-#: list (the detectors' boxes, then the pose model's, or the given boxes), best first, ties to the lower
+#: list (the detectors' boxes, then the pose model's, then the rotated boxes' bounds, or the given
+#: boxes), best first, ties to the lower
 #: class number; the numbers are the classifier's own.
 CROP_CLASS_IDS = 'crop_class_ids'
 #: FP32 ``[n, top_k]``: the probability of each class of :data:`CROP_CLASS_IDS`.
@@ -160,6 +177,10 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     POSE_KEYPOINTS: 'FP32',
     POSE_SCORES: 'FP32',
     POSE_CLASSES: 'INT32',
+    OBB_CORNERS: 'FP32',
+    OBB_BOXES: 'FP32',
+    OBB_SCORES: 'FP32',
+    OBB_CLASSES: 'INT32',
     CROP_CLASS_IDS: 'INT32',
     CROP_CLASS_SCORES: 'FP32',
     CROP_CLASSIFIED: 'BOOL',
@@ -184,6 +205,9 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     # crop list is the detector's boxes and then these, in this order (``crop_embeddings`` and
     # ``crop_jpegs`` rows follow it)
     'pose': (POSE_BOXES, POSE_KEYPOINTS, POSE_SCORES, POSE_CLASSES),
+    # the rotated boxes of the whole photo; their upright bounds follow the pose model's boxes in the
+    # crop list
+    'obb': (OBB_CORNERS, OBB_BOXES, OBB_SCORES, OBB_CLASSES),
     'embed_frame': (WHOLE_EMBEDDING,),
     'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
     'classify_crops': (CROP_CLASS_IDS, CROP_CLASS_SCORES, CROP_CLASSIFIED),

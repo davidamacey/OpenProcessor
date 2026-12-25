@@ -4811,6 +4811,55 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "obb_alone",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "obb_alone_with_inline_crops",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"inline\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"inline\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "obb_alone_with_embedded_crops",
+      "input": "{\"version\": 1, \"branches\": [\"obb\", \"embed_crops\"], \"crops\": \"inline\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}",
+      "text": "{\"branches\": [\"obb\", \"embed_crops\"], \"crop_embed\": {\"batch\": 32, \"crop_recipe\": \"letterbox\", \"fill\": 128, \"model\": \"pe_crop\", \"size\": 224}, \"crops\": \"inline\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "obb_beside_detect",
+      "input": "{\"version\": 1, \"branches\": [\"detect\", \"obb\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114}}",
+      "text": "{\"branches\": [\"detect\", \"obb\"], \"crops\": \"none\", \"detector\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"det\"}, \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "obb_beside_detect_and_pose_with_embedded_crops",
+      "input": "{\"version\": 1, \"branches\": [\"detect\", \"pose\", \"obb\", \"embed_crops\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"inline\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114}, \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}",
+      "text": "{\"branches\": [\"detect\", \"pose\", \"obb\", \"embed_crops\"], \"crop_embed\": {\"batch\": 32, \"crop_recipe\": \"letterbox\", \"fill\": 128, \"model\": \"pe_crop\", \"size\": 224}, \"crops\": \"inline\", \"detector\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"det\"}, \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"pose\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"pose_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "obb_with_its_own_suppression",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0.5, \"max_det\": 10}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\", \"suppression\": {\"conf\": 0.5, \"max_det\": 10}}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "classify_after_obb_alone",
+      "input": "{\"version\": 1, \"branches\": [\"obb\", \"classify_crops\"], \"crops\": \"none\", \"crop_classify\": {\"model\": \"cls_model\", \"size\": 224, \"batch\": 32, \"crop_recipe\": \"center_crop_antialias\", \"top_k\": 1}, \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114}}",
+      "text": "{\"branches\": [\"obb\", \"classify_crops\"], \"crop_classify\": {\"batch\": 32, \"crop_recipe\": \"center_crop_antialias\", \"model\": \"cls_model\", \"size\": 224, \"top_k\": 1}, \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "classify_after_detect",
       "input": "{\"version\": 1, \"branches\": [\"detect\", \"classify_crops\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\", \"crop_classify\": {\"model\": \"cls_model\", \"size\": 224, \"batch\": 32, \"crop_recipe\": \"center_crop_antialias\", \"top_k\": 1}}",
       "text": "{\"branches\": [\"detect\", \"classify_crops\"], \"crop_classify\": {\"batch\": 32, \"crop_recipe\": \"center_crop_antialias\", \"model\": \"cls_model\", \"size\": 224, \"top_k\": 1}, \"crops\": \"none\", \"detector\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"det\"}, \"version\": 1}"
@@ -5245,6 +5294,34 @@
     {
       "derived_work": false,
       "has_boxes": false,
+      "id": "range_obb_input_size_lo",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 32, \"letterbox_fill\": 114}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 32, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "range_obb_input_size_hi",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 4096, \"letterbox_fill\": 114}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 4096, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "range_obb_fill_lo",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 0}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 0, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "range_obb_fill_hi",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 255}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 255, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
       "id": "range_classify_size_lo",
       "input": "{\"version\": 1, \"branches\": [\"detect\", \"classify_crops\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\", \"crop_classify\": {\"model\": \"cls_model\", \"size\": 16, \"batch\": 32, \"crop_recipe\": \"center_crop_antialias\", \"top_k\": 1}}",
       "text": "{\"branches\": [\"detect\", \"classify_crops\"], \"crop_classify\": {\"batch\": 32, \"crop_recipe\": \"center_crop_antialias\", \"model\": \"cls_model\", \"size\": 16, \"top_k\": 1}, \"crops\": \"none\", \"detector\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"det\"}, \"version\": 1}"
@@ -5535,6 +5612,48 @@
       "id": "suppression_pose_one_row",
       "input": "{\"version\": 1, \"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"model\": \"pose_model\", \"input_size\": 640, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": 1}}}",
       "text": "{\"branches\": [\"pose\"], \"crops\": \"none\", \"pose\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"pose_model\", \"suppression\": {\"max_det\": 1}}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_obb_full",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0.4, \"iou\": 0.5, \"agnostic\": false, \"max_det\": 100}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\", \"suppression\": {\"agnostic\": false, \"conf\": 0.4, \"iou\": 0.5, \"max_det\": 100}}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_obb_empty",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_obb_conf_only",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0.9}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\", \"suppression\": {\"conf\": 0.9}}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_obb_integers_for_the_fractions",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 0, \"iou\": 1}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\", \"suppression\": {\"conf\": 0.0, \"iou\": 1.0}}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_obb_bounds",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {\"conf\": 1.0, \"iou\": 0.0, \"max_det\": 300}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\", \"suppression\": {\"conf\": 1.0, \"iou\": 0.0, \"max_det\": 300}}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "suppression_obb_one_row",
+      "input": "{\"version\": 1, \"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"model\": \"obb_model\", \"input_size\": 1024, \"letterbox_fill\": 114, \"suppression\": {\"max_det\": 1}}}",
+      "text": "{\"branches\": [\"obb\"], \"crops\": \"none\", \"obb\": {\"input_size\": 1024, \"letterbox_fill\": 114, \"model\": \"obb_model\", \"suppression\": {\"max_det\": 1}}, \"version\": 1}"
     },
     {
       "derived_work": false,

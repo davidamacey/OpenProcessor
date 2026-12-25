@@ -391,7 +391,7 @@ def test_the_pose_branch_has_a_stage_and_four_outputs_the_engine_front_serves() 
 
 def test_the_classify_branch_has_a_stage_three_outputs_and_the_antialiased_crop_recipe() -> None:
     assert PROTOCOL['stage_branch']['classify_crops'] == 'classify_crops'
-    assert PROTOCOL['stages'][-2:] == ['pose', 'classify_crops']
+    assert PROTOCOL['stages'][-3:] == ['pose', 'classify_crops', 'obb']
     assert 'classify_crops' in PROTOCOL['branches']
     assert 'classify_crops' in PROTOCOL['built_branches']
     names = PROTOCOL['branch_outputs']['classify_crops']
@@ -404,6 +404,17 @@ def test_the_classify_branch_has_a_stage_three_outputs_and_the_antialiased_crop_
         'center_crop_bilinear',
         'center_crop_antialias',
     ]
+
+
+def test_the_obb_branch_has_a_stage_and_four_outputs_with_eight_corner_values() -> None:
+    assert PROTOCOL['stage_branch']['obb'] == 'obb'
+    assert 'obb' in PROTOCOL['branches']
+    assert 'obb' in PROTOCOL['built_branches']
+    names = PROTOCOL['branch_outputs']['obb']
+    assert names == ['obb_corners', 'obb_boxes', 'obb_scores', 'obb_classes']
+    outputs = {o['name']: o for o in PROTOCOL['outputs']}
+    assert [outputs[n]['datatype'] for n in names] == ['FP32', 'FP32', 'FP32', 'INT32']
+    assert [outputs[n]['shape'] for n in names] == [[-1, 8], [-1, 4], [-1], [-1]]
 
 
 def test_the_per_plan_series_are_counters_split_by_plan_only() -> None:
