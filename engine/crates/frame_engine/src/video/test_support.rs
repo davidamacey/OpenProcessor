@@ -47,6 +47,7 @@ impl HostSlots {
             cap: Arc::new(HostCap {
                 limit,
                 in_use: AtomicUsize::new(0),
+                low: AtomicUsize::new(usize::MAX),
             }),
             fences: FenceLog::default(),
         }
@@ -112,6 +113,9 @@ pub struct HostCap {
     limit: usize,
     /// Bytes counted now.
     pub in_use: AtomicUsize,
+    /// The fewest bytes a release left counted, `usize::MAX` before the first release: what another
+    /// video could have found free.
+    pub low: AtomicUsize,
 }
 
 impl HostCap {
@@ -136,7 +140,8 @@ impl HostCap {
 
     /// Gives back bytes counted by [`HostCap::reserve`].
     pub fn release(&self, bytes: usize) {
-        self.in_use.fetch_sub(bytes, Ordering::SeqCst);
+        let left = self.in_use.fetch_sub(bytes, Ordering::SeqCst) - bytes;
+        self.low.fetch_min(left, Ordering::SeqCst);
     }
 }
 

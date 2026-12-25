@@ -12,6 +12,7 @@ use super::golden::{
     Clip, GoldenCard, Pic, Scramble, clips, config, decoded, fixture_observations, observations_on,
     observations_with, request,
 };
+use crate::video::analyser::decode::Charged;
 use crate::video::analyser::{AnalyserConfig, StageSetup, stages};
 use crate::video::encoders::{Cut, EncoderKind, GroupEncoder, TrackEncoders};
 use crate::video::ring::{SlotMemory, rgb_bytes};
@@ -352,6 +353,11 @@ fn the_decoders_charge_is_made_true_at_its_frames() {
     };
     decode.frame(&frame(0, 5)).expect("a reduction");
     assert_eq!(in_use(), BASE_SLOTS * slot + 5 * surface);
+    assert_eq!(
+        slots.cap.low.load(Ordering::SeqCst),
+        BASE_SLOTS * slot + 5 * surface,
+        "no moment of the reduction held less than the decoder needs"
+    );
     decode.frame(&frame(1, 6)).expect("a top-up inside the cap");
     assert_eq!(in_use(), BASE_SLOTS * slot + 6 * surface);
     let past = estimate / surface + 1;
@@ -364,4 +370,28 @@ fn the_decoders_charge_is_made_true_at_its_frames() {
     );
     drop((decode, track));
     assert_eq!(in_use(), 0);
+}
+
+#[test]
+fn a_reduction_inside_a_charge_takes_the_smaller_one_first_and_keeps_the_larger_without_room() {
+    let held = |slots: &HostSlots| slots.cap.in_use.load(Ordering::SeqCst);
+    // eight surfaces of 100 bytes, and room for the smaller charge beside the larger: exchanged,
+    // never under the new need
+    let slots = HostSlots::capped(1000);
+    let mut charged = Charged::admitted(800, |n| slots.charge(n)).expect("room");
+    charged.shrink_to(650, |n| slots.charge(n));
+    assert_eq!((charged.bytes(), held(&slots)), (650, 650));
+    assert_eq!(slots.cap.low.load(Ordering::SeqCst), 650);
+    drop(charged);
+    assert_eq!(held(&slots), 0);
+    // no room beside it: the whole surface is given back, the part of one is not
+    let slots = HostSlots::capped(800);
+    let mut charged = Charged::admitted(800, |n| slots.charge(n)).expect("room");
+    let other = slots.charge(1).expect_err("a full card");
+    assert!(other.to_string().contains("full"), "{other}");
+    charged.shrink_to(790, |n| slots.charge(n));
+    assert_eq!((charged.bytes(), held(&slots)), (800, 800));
+    // a later reduction goes through once whole surfaces made the room
+    charged.shrink_to(90, |n| slots.charge(n));
+    assert_eq!((charged.bytes(), held(&slots)), (90, 90));
 }

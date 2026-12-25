@@ -177,15 +177,15 @@ where
             memory.limit()
         )));
     }
-    let (charge, (ring, releaser)) = retry_busy(bounds.busy, &halt, || {
-        let charge = memory.charge(estimate)?;
+    let (decoder, (ring, releaser)) = retry_busy(bounds.busy, &halt, || {
+        let decoder = Charged::admitted(estimate, |bytes| memory.charge(bytes))?;
         let ring = Ring::new(
             Arc::clone(&memory),
             BASE_SLOTS,
             shown,
             Arc::clone(&progress),
         )?;
-        Ok((charge, ring))
+        Ok((decoder, ring))
     })?;
     let (tx, rx) = crossbeam_channel::bounded(ticket_cap(config.interval));
     // a video with no detector converts a frame only for a still that is due on it
@@ -220,10 +220,7 @@ where
         active_videos,
         memory,
         busy: bounds.busy,
-        decoder: Charged {
-            charges: vec![charge],
-            bytes: estimate,
-        },
+        decoder,
         frame_no: 0,
         pending_errors: 0,
         last_error: None,

@@ -16,8 +16,8 @@ use crate::video::ring::{
 };
 use crate::video::sampling::{FrameSize, Geometry, StillOutcome, StillSchedule, frame_geometry};
 use crate::video::stage::{
-    Answers, DecodeStage, EndOfStream, Flow, Halt, Hold, POLL, Ran, Shown, StageError, Ticket,
-    cause_of, lookahead, retry_busy, ring_target, surface_bytes,
+    Answers, DECODER_SURFACES_ESTIMATE, DecodeStage, EndOfStream, Flow, Halt, Hold, POLL, Ran,
+    Shown, StageError, Ticket, cause_of, lookahead, retry_busy, ring_target, surface_bytes,
 };
 use crate::video::stills;
 
@@ -53,10 +53,71 @@ pub(super) struct DecodeHalf<F: FrontCard> {
     pub(super) detector_frames: u64,
 }
 
-/// Charges and the bytes they hold together.
+/// Charges against the card's cap, each with its bytes, and the bytes they hold together.
 pub(super) struct Charged<C> {
-    pub(super) charges: Vec<C>,
-    pub(super) bytes: usize,
+    charges: Vec<(C, usize)>,
+    bytes: usize,
+}
+
+impl<C> Charged<C> {
+    /// The admission's `estimate`, taken through `charge` as one charge per surface it stands for,
+    /// so surfaces can be given back without giving back the rest.
+    ///
+    /// # Errors
+    ///
+    /// The first refusal of `charge`; nothing is held then.
+    pub(super) fn admitted(
+        estimate: usize,
+        charge: impl Fn(usize) -> Result<C, RingError>,
+    ) -> Result<Self, RingError> {
+        let each = estimate / DECODER_SURFACES_ESTIMATE;
+        let charges = (0..DECODER_SURFACES_ESTIMATE)
+            .map(|_| charge(each).map(|charge| (charge, each)))
+            .collect::<Result<Vec<_>, RingError>>()?;
+        Ok(Self {
+            charges,
+            bytes: DECODER_SURFACES_ESTIMATE * each,
+        })
+    }
+
+    /// The bytes held.
+    pub(super) fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    /// One more charge, of `bytes`.
+    fn add(&mut self, charge: C, bytes: usize) {
+        self.charges.push((charge, bytes));
+        self.bytes += bytes;
+    }
+
+    /// Down to `bytes`, never under it on the way, so no other video can take what this one still
+    /// needs: whole charges are given back, then the last one is exchanged for a smaller one that
+    /// is charged first. When the card has no room for both, the larger one is kept.
+    pub(super) fn shrink_to(
+        &mut self,
+        bytes: usize,
+        charge: impl Fn(usize) -> Result<C, RingError>,
+    ) {
+        while let Some(&(_, last)) = self.charges.last()
+            && self.bytes - last >= bytes
+        {
+            self.charges.pop();
+            self.bytes -= last;
+        }
+        let Some(&(_, last)) = self.charges.last() else {
+            return;
+        };
+        let without = self.bytes - last;
+        let rest = bytes - without; // the loop left less than `bytes` without the last charge
+        if rest < last
+            && let Ok(smaller) = charge(rest)
+        {
+            self.charges.pop();
+            self.bytes = without;
+            self.add(smaller, rest);
+        }
+    }
 }
 
 impl<F: FrontCard> DecodeHalf<F> {
@@ -153,26 +214,22 @@ impl<F: FrontCard> DecodeHalf<F> {
     }
 
     /// The decoder's charge made true to the surfaces it reports at `frame` (plan 06b section
-    /// 3.4): a reduction is given back at once, a top-up (the difference) is retried while the
-    /// card is busy, the charge held meanwhile.
+    /// 3.4): a reduction is given back at once and never waits ([`Charged::shrink_to`]), a top-up
+    /// (the difference) is retried while the card is busy, the charge held meanwhile.
     fn true_up(&mut self, frame: &DecodedFrame) -> Result<(), StageError> {
         let bytes = frame.decode_surfaces as usize
             * surface_bytes(frame.format, frame.coded_width, frame.coded_height);
-        let held = self.decoder.bytes;
+        let held = self.decoder.bytes();
         if bytes == 0 || bytes == held {
             return Ok(());
         }
         let memory = &self.memory;
         if bytes < held {
-            self.decoder.charges.clear();
-            self.decoder.bytes = 0;
-            let charge = retry_busy(self.busy, &self.halt, || memory.charge(bytes))?;
-            self.decoder.charges.push(charge);
+            self.decoder.shrink_to(bytes, |n| memory.charge(n));
         } else {
             let more = retry_busy(self.busy, &self.halt, || memory.charge(bytes - held))?;
-            self.decoder.charges.push(more);
+            self.decoder.add(more, bytes - held);
         }
-        self.decoder.bytes = bytes;
         Ok(())
     }
 
