@@ -198,7 +198,7 @@ def test_one_more_pass_records_a_rename_made_after_the_first_then_none_reads(
     """An old process may rename a class after the first pass read past it."""
     _scan()
     store.claims[9] = _pair('wagon', 1)
-    report, done = _scan()
+    report, done = _scan(settle_s=0.0)
     assert (done, dict(report.recorded)) == (True, {P: 1})
     store.reads.clear()
     store.claims[12] = _pair('estate', 1)
@@ -232,8 +232,8 @@ def test_a_pass_under_way_is_not_held_back(store: _Store) -> None:
 def test_a_range_that_records_nothing_new_moves_no_registry(store: _Store) -> None:
     _scan()
     store.bumped.clear()
-    _scan()
-    assert store.bumped == []
+    report, _ = _scan(settle_s=0.0)
+    assert (report.passes_done, store.bumped) == (2, [])
 
 
 def test_a_run_and_its_last_statement_end_inside_the_shortest_deadline_that_starts_it() -> None:
@@ -249,12 +249,16 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def test_the_migration_step_reads_one_pass_a_run(
+def test_two_migration_runs_in_a_row_leave_the_second_reading_for_an_hour_later(
     store: _Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """``--no-start``, then a start: the old services still write between and after the two."""
     _wire(monkeypatch)
     rename_repair.repair_renamed_classes()
-    assert store.mark == _mark(passes_done=1)
+    store.reads.clear()
+    rename_repair.repair_renamed_classes()
+    assert (store.mark, store.reads) == (_mark(passes_done=1), [])
+    store.age = 3600.0
     rename_repair.repair_renamed_classes()
     assert store.mark == _mark(passes_done=2)
 

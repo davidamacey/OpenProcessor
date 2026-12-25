@@ -69,9 +69,8 @@ async def test_it_reads_within_the_ticks_limit_and_waits_an_hour_to_read_again(
     world: dict[str, Any],
 ) -> None:
     await tick.tick(now=NOW)
-    assert world['scans'] == [{'budget_s': tick.BUDGET_S, 'settle_s': tick.READ_AGAIN_AFTER_S}]
+    assert world['scans'] == [{'budget_s': tick.BUDGET_S}]  # the hour between readings is scan's
     assert _TICK['soft_time_limit'] > tick.BUDGET_S + STATEMENT_LIMIT_S
-    assert tick.READ_AGAIN_AFTER_S == 3600
 
 
 @pytest.mark.asyncio

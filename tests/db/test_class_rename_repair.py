@@ -194,7 +194,7 @@ def test_a_run_stopped_midway_resumes_and_a_second_run_changes_nothing(pg, world
     assert not done
     _, done = _scan()
     assert done
-    _, done = _scan()  # the second pass
+    _, done = _scan(settle_s=0.0)  # the second pass
     assert done
     before = _former(pg, world.project)
     mark = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)

@@ -6,9 +6,10 @@ whose class holds another name now: every counted writer took both from one regi
 a merge explains is not a rename. ``db-migrate`` runs :func:`repair_renamed_classes` after the
 schema is at head. An error is logged and the upgrade goes on; a run stops after :data:`BUDGET_S`
 and leaves its mark. The beat tick (:mod:`src.services.periodic.class_rename_repair`) continues
-from the mark, reads the rows once more (:data:`PASSES` readings: an old process still serving
-during the upgrade may rename a class after the first one read past it) and queues the rebuild of
-each repaired project.
+from the mark and queues the rebuild of each repaired project. The rows are read twice
+(:data:`PASSES`), the second time :data:`READ_AGAIN_AFTER_S` after the first ended, whichever of the
+two begins it: an old process still serving during the upgrade may rename a class after the first
+reading passed it.
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ BUDGET_S: Final = 120.0
 inside every deadline that starts ``db-migrate``: ``helm upgrade``'s default ``--timeout`` of 5
 minutes (the chart's job allows 1800 s); compose sets none."""
 PASSES: Final = 2
+READ_AGAIN_AFTER_S: Final = 3600.0
 _NAME_LIMIT: Final = 200
 
 
@@ -116,7 +118,7 @@ def scan(
     *,
     batch: int = BATCH,
     budget_s: float = BUDGET_S,
-    settle_s: float = 0.0,
+    settle_s: float = READ_AGAIN_AFTER_S,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[ScanReport, bool]:
     """One pass at most over the claims, then the opinions, above the mark, one transaction per
@@ -193,6 +195,7 @@ __all__ = [
     'BATCH',
     'BUDGET_S',
     'PASSES',
+    'READ_AGAIN_AFTER_S',
     'ScanReport',
     'Transaction',
     'log_report',

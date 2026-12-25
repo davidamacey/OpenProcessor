@@ -2,8 +2,8 @@
 were recorded (``docs/design/class_rename_resolution_plan.md``, section 5).
 
 ``db-migrate`` reads the stored labels once. This tick reads what that run had no time for, reads
-them once more :data:`READ_AGAIN_AFTER_S` after the first reading ended (a process of the previous
-version may have renamed a class while the upgrade went on), and queues ``fold_rebuild`` for each
+them once more an hour after the first reading ended
+(:data:`src.services.classes.rename_repair.READ_AGAIN_AFTER_S`), and queues ``fold_rebuild`` for each
 project holding a repaired name no rebuild has read. Only a rebuild of this version marks a name
 read, so one that a process of the previous version ran is queued again, in a later hour. Once every
 name is marked, a tick reads the mark and an empty index and starts nothing.
@@ -43,7 +43,6 @@ KIND = 'fold_rebuild'
 TASK = 'op.periodic.class_rename_repair'
 BUDGET_S = 30.0
 """One tick's reading time: inside the tick's limit with a last statement at its own."""
-READ_AGAIN_AFTER_S = 3600.0
 
 
 @contextlib.contextmanager
@@ -59,7 +58,7 @@ def every_project() -> Iterator[Connection]:
 
 def read_and_list() -> set[uuid.UUID]:
     """Read what is due, then the projects whose repaired names wait for a rebuild."""
-    report, done = rename_repair.scan(every_project, budget_s=BUDGET_S, settle_s=READ_AGAIN_AFTER_S)
+    report, done = rename_repair.scan(every_project, budget_s=BUDGET_S)
     if report.batches:
         rename_repair.log_report(report, done)
     with every_project() as conn:
