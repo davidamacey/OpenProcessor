@@ -209,6 +209,7 @@ class BackfillReprocess(_Wire):
         Literal[
             'detect',
             'pose',
+            'obb',
             'open_vocab',
             'classify',
             'region',

@@ -6387,6 +6387,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -6403,6 +6404,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -6419,6 +6421,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -6471,6 +6474,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -70700,6 +70704,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -70716,6 +70721,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -70732,6 +70738,7 @@
                 "ocr",
                 "signals",
                 "pose",
+                "obb",
                 "classify",
                 "expressions",
                 "focus"
@@ -71509,6 +71516,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "classify",
                 "open_vocab",
                 "region",
@@ -71582,6 +71590,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "classify",
                 "open_vocab",
                 "region",
@@ -71631,6 +71640,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "classify",
                 "open_vocab",
                 "region",
@@ -71713,6 +71723,7 @@
             "enum": [
               "detect",
               "pose",
+              "obb",
               "classify",
               "open_vocab",
               "region",

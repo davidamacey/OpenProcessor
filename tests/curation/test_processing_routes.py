@@ -777,9 +777,8 @@ def test_every_backfill_request_is_one_the_reprocess_route_takes() -> None:
     steps = backfill_steps(ALL, 'library')
     # previews render on first view, plates are found by the plate job's own work list, and the faces of a workspace's
     # photos stored before `face_traits` was on have no backfill yet (card F7a built the write at ingest only)
-    # ``obb`` gets its backfill with the reprocess scope, a later commit of this lane
     assert [s.stage for s in steps] == [
-        s for s in ALL if s not in {'previews', 'plates', 'face_traits', 'obb'}
+        s for s in ALL if s not in {'previews', 'plates', 'face_traits'}
     ]
     for step in steps:
         assert (step.suggested_reprocess is None) != (step.action is None)

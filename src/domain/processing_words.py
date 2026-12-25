@@ -154,6 +154,7 @@ BACKFILL_SENTENCES: Final[Mapping[ProcessingStage, str]] = {
     'pose': 'Find poses in the photos stored while poses were off or by an import.',
     'open_vocab': 'Run your prompt set on the photos stored while prompts were off.',
     'classify': 'Classify the objects stored while classification was off or by an import.',
+    'obb': 'Find rotated boxes in the photos stored while they were off or by an import.',
     'region': 'Propose region boxes for the objects stored before.',
     'embed_crops': 'Make vectors for the objects stored without one.',
     'embed_frame': 'Make whole-photo vectors for the photos stored without one.',

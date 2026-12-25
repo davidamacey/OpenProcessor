@@ -115,6 +115,7 @@ describe('ReprocessControl', () => {
     expect(labels).toEqual([
       'Find objects',
       'Poses',
+      'Rotated boxes',
       'Classification',
       'Find by description',
       'Region stage',
@@ -150,6 +151,7 @@ describe('ReprocessControl', () => {
     expect(labels).toEqual([
       'detect',
       'pose',
+      'obb',
       'classify',
       'open_vocab',
       'region',

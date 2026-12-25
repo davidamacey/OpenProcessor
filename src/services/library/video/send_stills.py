@@ -69,7 +69,7 @@ from src.services.curation.ingest_library_settings import project_recipe
 from src.services.curation.ingest_objects import VideoStillOrigin
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.item_doc import DetectedItem
-from src.services.curation.reprocess_pose import REPROCESS_SOURCE
+from src.services.curation.reprocess_box_models import REPROCESS_SOURCE
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.erasure.runner import erase_copies_of, withdraw_photos
 from src.services.projects.combine import runs, source_hold

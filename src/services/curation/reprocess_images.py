@@ -1,4 +1,4 @@
-"""Run the image-unit scopes (``detect``, ``pose``, ``open_vocab``, ``embed``, ``faces``, ``ocr``, ``signals``) over a list of images.
+"""Run the image-unit scopes (``detect``, ``pose``, ``obb``, ``open_vocab``, ``embed``, ``faces``, ``ocr``, ``signals``) over a list of images.
 
 Shared by the in-request path and the queued job, so both execute the
 same code on the same inputs: the stored photos and the items on them are read
@@ -22,6 +22,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.staged_analysis import ANALYSIS_SCOPES
 from src.services.curation.reprocess_analysis import analyse_chunk, refuse_off_scopes
+from src.services.curation.reprocess_box_models import box_model_chunk
 from src.services.curation.reprocess_classify import classify_chunk
 from src.services.curation.reprocess_detect import redetect_image
 from src.services.curation.reprocess_embed import ALL_PARTS, new_image_gate, reembed_items
@@ -29,7 +30,6 @@ from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
 from src.services.curation.reprocess_gpu_embed import gpu_embed_route
 from src.services.curation.reprocess_models import ReprocessScope, ReprocessScopeResult
 from src.services.curation.reprocess_open_vocab import OpenVocabPass, active_set_for_run
-from src.services.curation.reprocess_pose import pose_chunk
 from src.services.curation.reprocess_targets import photos_for_image_ids
 from src.services.curation.training_protection import protected_by_models, protection_sentence
 from src.services.detection.segmenter_http import segment_image_prompts_http
@@ -52,7 +52,7 @@ EMBED_CHUNKS_IN_FLIGHT = 2
 last ones of this chunk finish and its vectors are written, so no chunk boundary idles the encoder
 (#259). They share one in-flight bound of images, so memory does not grow with the window."""
 IMAGE_SCOPES: tuple[ReprocessScope, ...] = (
-    'detect', 'pose', 'classify', 'open_vocab', 'embed', 'faces', 'expressions', 'ocr', 'signals', 'focus',
+    'detect', 'pose', 'obb', 'classify', 'open_vocab', 'embed', 'faces', 'expressions', 'ocr', 'signals', 'focus',
 )  # fmt: skip
 
 
@@ -225,8 +225,8 @@ async def _analysis_chunks(
     for analysis in ANALYSIS_SCOPES:
         if analysis not in scopes:
             continue
-        if analysis == 'pose':
-            await pose_chunk(service, photos, results['pose'])
+        if analysis in ('pose', 'obb'):
+            await box_model_chunk(service, analysis, photos, results[analysis])
         elif analysis == 'classify':
             await classify_chunk(service, photos, results['classify'])
         else:

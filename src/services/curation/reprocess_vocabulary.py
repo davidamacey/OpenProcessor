@@ -33,6 +33,10 @@ SCOPE_LABELS: dict[str, tuple[str, str]] = {
         'Poses',
         'Find the people of the photos stored while poses were off or by an import, with their key points.',
     ),
+    'obb': (
+        'Rotated boxes',
+        'Find the rotated boxes of the photos stored while they were off, before the stage existed or by an import.',
+    ),
     'classify': (
         'Classification',
         'Classify the objects stored while classification was off or by an import.',

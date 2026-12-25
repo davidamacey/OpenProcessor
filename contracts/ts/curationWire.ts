@@ -16,15 +16,15 @@ export interface BackfillEmbed {
 export interface BackfillFilter {
   all_images: boolean;
   missing_status: boolean;
-  analysis_pending: ('faces' | 'ocr' | 'signals' | 'pose' | 'classify' | 'expressions' | 'focus')[];
-  analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose' | 'classify' | 'expressions' | 'focus')[];
-  analysis_absent: ('classify' | 'expressions' | 'focus')[];
+  analysis_pending: ('faces' | 'ocr' | 'signals' | 'pose' | 'obb' | 'classify' | 'expressions' | 'focus')[];
+  analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose' | 'obb' | 'classify' | 'expressions' | 'focus')[];
+  analysis_absent: ('obb' | 'classify' | 'expressions' | 'focus')[];
   open_vocab_status: 'not_run'[];
 }
 
 export interface BackfillReprocess {
   targets: BackfillTargets;
-  scopes: ('detect' | 'pose' | 'open_vocab' | 'classify' | 'region' | 'embed' | 'faces' | 'expressions' | 'ocr' | 'signals' | 'focus')[];
+  scopes: ('detect' | 'pose' | 'obb' | 'open_vocab' | 'classify' | 'region' | 'embed' | 'faces' | 'expressions' | 'ocr' | 'signals' | 'focus')[];
   region_mode: 'redetect' | 'reverify';
   embed: BackfillEmbed;
   dry_run: boolean;

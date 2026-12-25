@@ -441,6 +441,7 @@ export type OpenVocabSelector = OpenVocabStatus | 'not_run';
 export type ReprocessScope =
   | 'detect'
   | 'pose'
+  | 'obb'
   | 'classify'
   | 'open_vocab'
   | 'region'
@@ -453,9 +454,9 @@ export type ReprocessScope =
   | 'focus';
 /** The analyses a staged ingest can leave pending or a run can skip (`ReprocessFilter.analysis_pending`, `analysis_skipped`). */
 export type AnalysisScope =
-  'faces' | 'ocr' | 'signals' | 'pose' | 'classify' | 'expressions' | 'focus';
+  'faces' | 'ocr' | 'signals' | 'pose' | 'obb' | 'classify' | 'expressions' | 'focus';
 /** The analyses a photo stored before they existed has no ledger entry for (`ReprocessFilter.analysis_absent`). */
-export type AbsentScope = 'classify' | 'expressions' | 'focus';
+export type AbsentScope = 'obb' | 'classify' | 'expressions' | 'focus';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter
