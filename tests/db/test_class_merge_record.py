@@ -274,6 +274,24 @@ async def test_the_class_counts_read_the_summary_by_primary_key(planner) -> None
         assert 'Seq Scan' not in plan, plan
 
 
+async def test_a_rename_leaves_every_label_on_its_class_at_the_next_fold(merging) -> None:
+    context = _context()
+    await _label_all(merging, context)
+    project = merging.project
+    async with merging.session() as session:
+        await class_repo.update_class(session, project, 0, name='automobile')
+        await apply(session, project, claims=[], item_keys=merging.items, context=context)
+
+    async with merging.session() as session:
+        rows = await session.execute(
+            text(
+                'SELECT DISTINCT class_id, class_unresolved FROM item_state WHERE project_id = :p'
+            ),
+            {'p': project},
+        )
+        assert [(r.class_id, r.class_unresolved) for r in rows] == [(0, False)]
+
+
 async def test_items_labelled_before_a_rename_follow_it_through_a_merge(
     merging, monkeypatch
 ) -> None:

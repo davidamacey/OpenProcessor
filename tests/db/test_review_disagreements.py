@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock
 import psycopg
 import pytest
 from _curation_app import SCOPED
+from _site_plan import assert_plan, explain_sql
 from fastapi.testclient import TestClient
 
 from tests.db._review_seed import SeededClient, seed_items
@@ -192,6 +193,50 @@ def _tab(client: TestClient, tab: str, **params: Any) -> list[dict[str, Any]]:
 def test_the_queue_is_the_union_of_the_three_sources(client) -> None:
     held = set(_names(client, _queue(client, 'disagreements')))
     assert held == {'vlm1', 'vlm2', 'det1', 'mod1', 'mod_redismissed'}
+
+
+async def _in_project(project: uuid.UUID, fn: Any) -> Any:
+    from src.db.session import async_session_factory, project_tx
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await fn(session)
+
+
+def test_a_renamed_class_is_listed_only_when_another_class_takes_its_old_name(
+    client, world
+) -> None:
+    """``det_agree``: the detector says car and the item is in class 1, renamed to automobile."""
+    from src.db.repos import classes as class_repo
+
+    asyncio.run(
+        _in_project(world, lambda s: class_repo.update_class(s, world, 1, name='automobile'))
+    )
+    held = set(_names(client, _queue(client, 'disagreements')))
+    assert 'det_agree' not in held
+    assert 'mod_agree' not in set(_names(client, _tab(client, 'model_disagreements')))
+    asyncio.run(_in_project(world, lambda s: class_repo.add_class(s, world, 'car')))
+    held = set(_names(client, _queue(client, 'disagreements')))
+    assert 'det_agree' in held
+
+
+def test_the_former_name_exemption_probes_the_two_name_tables_by_key(client, world, pg_env) -> None:
+    from src.db.queries.item_filter import review
+
+    sql = (
+        'SELECT s.item_key FROM item_state s WHERE s.project_id = :p AND '
+        f'{review._DETECTOR_DISAGREES}'  # nosec B608  the module's fixed fragments
+    )
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        plan = explain_sql(
+            conn, sql, {'p': world}, project=world, settings={'enable_seqscan': 'off'}
+        )
+    assert_plan(
+        plan,
+        (
+            'pk_project_class_former_names',
+            'uq_project_classes_active_name|ix_project_classes_name_key',
+        ),
+    )
 
 
 def test_only_the_model_source_keeps_validated_items(client) -> None:
