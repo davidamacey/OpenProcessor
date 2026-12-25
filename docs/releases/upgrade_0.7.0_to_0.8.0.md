@@ -603,6 +603,29 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | A restore point taken by 0.7.0 | A by design | the restore checks the dump's revision is in the chain, restores it and runs the revisions up to the head (`src/services/backup/dump_restore.py`); no test restores a 0.7.0 dump yet (proposed) | None |
 | Revisions `0098_drop_unused_schema` and `0099_drop_unbuilt_research` drop `upgrade_runs`, unused columns and the research tables and columns no feature was built on (calibrations, backend validations, evaluation runs, cluster naming and loop preset columns, `cluster_memberships.state`) | A | applied by `db-migrate`; the downgrade adds the columns back empty | None |
 
+### Classes renamed in 0.7.0
+
+In 0.7.0 a label held the class name, and a rename changed only the class. After the upgrade a rename records the old
+name, and `db-migrate` repairs renames made before it: it reads the stored labels once, records each old name they
+prove, and queues one recompute per repaired project, which runs when the workers are up. It works in batches, stops
+after 30 minutes and continues on the next run, and it never stops an upgrade. `tests/db/test_class_rename_repair.py`
+(pending the wave run).
+
+| Your case | After the upgrade |
+|---|---|
+| You renamed a class and at least one label, or one answer of the vision model, holds the old name | Recovered for every item, frozen test items included |
+| You then added a new class under the old name, and labels moved to it | **Labels move back** to the renamed class. What you labeled in the new class stays there. A new class made to get the labels back is left with only its own |
+| You renamed a class and nothing holds the old name | Nothing is lost. A detector that still says the old name creates a new class at the next ingest: merge that class into the renamed one |
+| A class known only from the combined replies of the vision model on region boxes | Not repaired: run the vision model again for those items |
+| An old frozen test item whose name has since been given to a second class | No class, marked `class_unresolved`, unless its own records say which class it was. Label it again, or merge the newer class into the renamed one if they are the same thing |
+| Any rename the repair did not find, with the old name not reused | Rename the class back: every label returns. Renaming it forward again is then safe |
+
+The recompute counts the items left without a class in its job result (`class_unresolved`). No screen shows why an
+item has none.
+
+Known limit, unchanged from 0.7.0: if a class of a source project is renamed while a combine of it is running, the
+combine skips the remaining items of that class. Do not rename classes of a source during a combine.
+
 ## API, command line and clients
 
 | Change | Class | Step and test | Your action |
@@ -663,6 +686,8 @@ What you may have to do:
 - **Breaking API changes**: `GET /health`, the core `/clusters` routes and every `/v1` twin are gone; the legacy request
   flags of the ingest and analyze routes are replaced by `stages` and `plan`; the embedding-space evaluations route
   and the promote body are gone; the API prefix is fixed at `/curation`.
+- **Classes you renamed**: the upgrade repairs them and recomputes those projects. Labels that had moved to a new
+  class with the old name **move back** to the renamed class.
 - **`.env` is short now**: moved settings are imported into the app by the upgrade, four secrets become files under
   `secrets/`, and the old file is kept as `.env.pre-0.8.0`.
 - **Scripts and clients of the API**: identity text is plate text in routes, fields and error codes; removed request

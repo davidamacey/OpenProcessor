@@ -43,6 +43,19 @@ item) is the shape of the data, not a check. Layers: geometry, class, flags, box
 cluster placement, revisions. Writers go through `src/services/record/apply.py`, which locks the
 photo and the items in one fixed order and stores the state rows that differ.
 
+## Class names
+
+Claims, machine results and a holdout freeze hold a class by name with the class id as a hint, and are
+never rewritten. A rename changes the class row and records the old name in
+`project_class_former_names`; the fold reads both, so no fold is queued. `RegistrySnapshot.resolve`
+reads a stored name with its hint and `class_of_label` reads a bare label from outside (a detector, a
+prompt). Both answer nothing when the name could mean two classes: the item is then `class_unresolved`.
+
+A rename made before the names were recorded is repaired by `db-migrate`
+(`src/services/classes/rename_repair.py`): a stored name and class id whose class holds another name
+now proves the rename, unless a merge explains it. It records the name and queues one `fold_rebuild`
+per repaired project.
+
 ## Summaries
 
 Writers insert signed rows into `sum_deltas` in the same transaction as the state change. A

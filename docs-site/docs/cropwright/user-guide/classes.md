@@ -15,6 +15,32 @@ client-side).
 - A deprecated class that was merged shows what it was merged into, rather
   than an always-disabled Restore button.
 
+## Renaming a class
+
+A label follows the class you chose. Renaming the class changes the name your
+items show and nothing else.
+
+- **Labels stay.** Labels made by a person, an import or the vision model before
+  the rename belong to the renamed class, and so do frozen test items. No
+  recompute is needed.
+- **A detector that still says the old name** feeds the renamed class, as long as
+  no class holds the old name now and only one class ever had it. If you merged
+  the renamed class, the merge target gets it. If you deprecated it, nothing is
+  created for that name.
+- **You may give the old name to a new class.** Old labels do not move to it. New
+  detections of that name do.
+- **A region profile finds its class by name.** If you rename that class, a class
+  with the profile's name is created again.
+
+### An item with no class after a rename
+
+When it cannot be told which class a stored name means, the item shows no class
+rather than a guess. This happens to a few old records that hold a name without a
+class number, after that name was given to a second class. The label itself is
+kept. The API marks the item `class_unresolved`; no screen shows the reason. To
+fix it, label the item again, or, if the two classes are the same thing, merge the
+newer class into the renamed one.
+
 ## Proposals
 
 Lists VLM-proposed terms the class registry doesn't have yet: create a new

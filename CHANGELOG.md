@@ -141,6 +141,13 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - Prompts (SAM 3) are a stage of the processing choice for photos and for the kept stills of a video. The stage `open_vocab` replaces the set option `run_on_ingest` (retired by migration `0078`: a project whose set ran on ingest gets the stage on). On a video the job `library_video_open_vocab` runs the active set on each kept still (up to 900 a video) and stores each hit as a box of the target's class; discovery targets (no class) run on photos only and the job counts the ones it skips.
 - Accuracy of the served precision: `GET /models/status` serves, for each model, the measured accuracy of the precision and executor it was placed on, the Models page shows an amber warning when it keeps less than 99% of the FP32 score and says when it was not measured on this card, and the engine exports the number as a gauge. The evidence is `contracts/json/precision_accuracy.json`, rendered from `scripts/bench/ocr_precision_accuracy.py` runs on public text sets.
 
+### Changed
+
+- **Labels that had moved to a class reusing an old name return to the renamed class.** The upgrade finds classes
+  renamed before it and recomputes their projects. A class you added under the old name to get labels back stays,
+  and keeps what was labeled in it; the older labels leave it. See the upgrade notes
+  (`docs/releases/upgrade_0.7.0_to_0.8.0.md`).
+
 ### Removed
 
 - **Breaking: The `/v1` twins of the core API are gone; the API has one prefix.** Every core route answers at its unversioned path only (`/v1/detect` is `/detect`, `/v1/faces/recognize` is `/faces/recognize`, and so on for `/analyze`, `/embed`, `/ocr`, `/search`, `/query`, `/persons`, `/clusters`, `/ingest/directory` and `/models`: 47 paths); a call to a `/v1` path answers 404. `GET /` no longer carries `api_versions` or "(or /v1/...)" in `endpoints`. The Rust front's `POST /v1/ingest` and `/v1/ingest/batch` go in the same release. Upgrade note: change `/v1/<path>` to `/<path>` in your scripts.
@@ -157,6 +164,11 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **Renaming a class no longer loses the class of its items.** After a rename, items labeled under the old name lost
+  their class at their next recompute, and moved without a word to a new class that later took the old name. A
+  rename now records the old name: labels, detector results, combine, reviewed negatives and the review tabs follow
+  the class. Where it cannot be told which class a stored name means, the item has no class and is marked
+  `class_unresolved`.
 - **A model loads while another one is unloaded.** Freeing a TensorRT model at the moment another model recorded its CUDA graphs could fail the load with `CUDA_ERROR_STREAM_CAPTURE_INVALIDATED`; the model then stayed off until the next try. The engine now makes the two take turns. On a one-card install, a model that cannot be loaded again after a GPU job no longer stops the unloading of idle models.
 - **A job cut short by a database outage is no longer shown as completed.** A job that cannot reach the database for 90 seconds stops itself. When the database came back before the periodic check had run, the job was stored as `completed` (or `failed`) with only part of its work done. It is now `interrupted`, so it can be resumed, and the kinds that resume by themselves do
 - **An install with `--executor tensorrt` starts.** The two face landmarker models (`facemesh_v2`, `blendshape_v2`) have no TensorRT engine and the install builds none, but the frame engine asked for one and restarted without end. They now run on the engine's own kernels under every executor setting, as the text towers and the pose model do; the gauge reason is `landmark_model`.
