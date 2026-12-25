@@ -34,7 +34,7 @@ class Replaces:
     """The earlier output of a re-run that a stored photo loses before its new objects are
     attached: the ``detections`` of the service's detectors (``detectors``) or of the
     open-vocabulary set ``open_vocab_set`` at any revision, except the rows of the prompts in
-    ``keep_prompts`` (targets the run did not look at), or of the pose model ``pose_model`` (a detector of its own
+    ``keep_prompts`` (targets the run did not look at), or of the model of ``box_model`` (a detector of its own
     outside the project's list, which a re-detect never replaces), or the boxes of a video's kept still: the
     detections of the analysers ``video_still`` names (the pose model among them) and of every ``video_objects``
     analyser, so a send made with another detector model replaces the earlier items too. A person's claims are never
@@ -43,7 +43,7 @@ class Replaces:
     detectors: bool = False
     open_vocab_set: str | None = None
     keep_prompts: tuple[str, ...] = ()
-    pose_model: str | None = None
+    box_model: str | None = None
     video_still: tuple[int, ...] = ()
 
 
@@ -63,8 +63,8 @@ async def delete_replaced(
             )
         if replaces.open_vocab_set is not None:
             ids += await analyser_ids_named(session, 'open_vocab', replaces.open_vocab_set)
-        if replaces.pose_model is not None:
-            ids += await analyser_ids_named(session, 'detector', replaces.pose_model)
+        if replaces.box_model is not None:
+            ids += await analyser_ids_named(session, 'detector', replaces.box_model)
         if replaces.video_still:
             kind_ids = await analyser_ids_of_kind(session, 'video_objects')
             ids += sorted({*replaces.video_still, *kind_ids})

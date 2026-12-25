@@ -67,8 +67,8 @@ async def pose_image(service: CurationIngestService, photo: StoredPhoto) -> int:
         service,
         ctx,
         found.items,
-        replaces=Replaces(pose_model=found.origin.model),
-        pose=found.origin,
+        replaces=Replaces(box_model=found.origin.model),
+        box_models=(found.origin,),
     )
     if outcome.result.status != 'success':
         raise RuntimeError(outcome.result.error or 'index_items failed')

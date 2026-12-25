@@ -180,9 +180,9 @@ async def stage_engine(
     prepared = await prepare_image(
         service,
         ctx,
-        [*detected.items, *produced.pose_items],
+        [*detected.items, *produced.box_model_items],
         detector_errors=detected.detector_errors,
-        pose=produced.pose,
+        box_models=produced.box_models,
         classify=produced.classify,
     )
     return _prepared_or_result(prepared, ctx, detected.n_filtered)

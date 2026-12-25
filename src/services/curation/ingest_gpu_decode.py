@@ -78,7 +78,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_UNDECODABLE_PICTURE,
     DetectorError,
 )
-from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
+from src.services.curation.ingest_pose_items import pose_items, pose_origin
 from src.services.curation.ingest_workspace_faces import WORKSPACE_FACE_BRANCHES, workspace_answer
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import (
@@ -110,6 +110,7 @@ if TYPE_CHECKING:
     from src.domain.content_ref import PhotoFile
     from src.services.core_encoder import CoreEncoder
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_box_models import BoxModelOrigin
     from src.services.curation.item_doc import DetectedItem
 
 
@@ -235,11 +236,11 @@ class EngineStaged:
     decode_route: str
     detector_errors: list[DetectorError] = field(default_factory=list)
     """The later detectors that failed, the others' boxes stand."""
-    pose_items: list[DetectedItem] = field(default_factory=list)
-    """The people the pose model found, in the answer's order, after the detectors' boxes in the engine's crop list;
-    they are no detector's output, so the detect filter leaves them alone."""
-    pose: PoseOrigin | None = None
-    """The pose model that ran on this photo (its items' box origin); ``None`` when the plan had no ``pose``."""
+    box_model_items: list[DetectedItem] = field(default_factory=list)
+    """The items of the models of a branch of their own, in each answer's order, after the detectors' boxes in the
+    engine's crop list; they are no detector's output, so the detect filter leaves them alone."""
+    box_models: tuple[BoxModelOrigin, ...] = ()
+    """The models of a branch of their own that ran on this photo (their items' box origins)."""
     classify: ClassifyOrigin | None = None
     """The classifier that answered this photo's boxes (each item holds its own answer); ``None`` when the plan had
     no ``classify_crops``."""
@@ -869,7 +870,7 @@ async def run_engine_stage(
         answer.decode_route,
         errors,
         people,
-        pose_origin(pose) if pose is not None else None,
+        (pose_origin(pose),) if pose is not None else (),
         classify_origin(classify) if classify is not None else None,
     )
 

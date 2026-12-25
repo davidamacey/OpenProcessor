@@ -12,7 +12,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos.analysers import get_or_create_analyser
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
@@ -20,7 +20,7 @@ from src.services.curation.ingest_classify_items import (
     stage_off_origin as classify_stage_off_origin,
 )
 from src.services.curation.ingest_detector_items import detector_identity
-from src.services.curation.ingest_pose_items import stage_off_origin
+from src.services.curation.ingest_pose_items import stage_off_origin as pose_stage_off_origin
 from src.services.detection.crop_quality import blur_ratio
 from src.services.record.attach import FoundObject
 
@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_box_models import BoxModelStage
     from src.services.curation.ingest_index import PreparedImage
     from src.services.curation.item_doc import DetectedItem
 
@@ -98,16 +99,16 @@ def profile_settings(service: CurationIngestService) -> dict[tuple[str, str | No
 async def detector_analysers(
     session: AsyncSession, service: CurationIngestService, prepared: Sequence[PreparedImage]
 ) -> Detectors:
-    """One analyser per box-origin pair of the group's objects and of the pose model where it ran, whether or not
-    any person of it is stored (its ledger row names it). A pair no entry of the service's list spells is left out:
+    """One analyser per box-origin pair of the group's objects and of each box model where it ran, whether or not
+    any box of it is stored (its ledger row names it). A pair no entry of the service's list spells is left out:
     its photo is refused."""
     settings = profile_settings(service)
     for p in prepared:
-        if p.pose is not None:
-            settings[p.pose.pair] = dict(p.pose.params)
+        for origin in p.box_models:
+            settings[origin.pair] = dict(origin.params)
     pairs = sorted(
         {(it.box_detector, it.box_detector_version) for p in prepared for it in p.items}
-        | {p.pose.pair for p in prepared if p.pose is not None},
+        | {origin.pair for p in prepared for origin in p.box_models},
         key=lambda pair: (pair[0] or '', pair[1] or ''),
     )
     out: Detectors = {}
@@ -137,10 +138,13 @@ async def main_detector_analyser(session: AsyncSession, service: CurationIngestS
     )
 
 
-async def pose_unrun_analyser(session: AsyncSession) -> int:
-    """The analyser of the ``pose`` ledger row of a photo stored without a pose run (the stage is off, or the photo
-    came with boxes of its own): the configured pose model, which the row says did not run."""
-    origin = stage_off_origin()
+_STAGE_OFF_ORIGINS: Final = {'pose': pose_stage_off_origin}
+
+
+async def box_model_unrun_analyser(session: AsyncSession, stage: BoxModelStage) -> int:
+    """The analyser of the ledger row of a photo stored without a run of the model of ``stage`` (the stage is off,
+    or the photo came with boxes of its own): the configured model, which the row says did not run."""
+    origin = _STAGE_OFF_ORIGINS[stage]()
     return await get_or_create_analyser(
         session, kind='detector', name=origin.model, version='', params=origin.params
     )

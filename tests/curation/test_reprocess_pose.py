@@ -22,7 +22,7 @@ from src.domain.content_ref import PhotoFile
 from src.domain.staged_analysis import LEDGER_KIND, STAGE_OFF_REASON
 from src.services.curation import engine_detect, reprocess_pose, reprocess_targets
 from src.services.curation.ingest import CurationIngestService
-from src.services.curation.ingest_pose_items import PoseOrigin
+from src.services.curation.ingest_box_models import BoxModelOrigin
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.reprocess_models import (
     ReprocessFilter,
@@ -35,7 +35,7 @@ from tests._fake_args import fake_as
 
 
 PROJECT = uuid.uuid4()
-ORIGIN = PoseOrigin('pose_model', {'model': 'pose_model'})
+ORIGIN = BoxModelOrigin('pose', 'pose_model', {'model': 'pose_model'})
 PERSON = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
 
 
@@ -257,8 +257,8 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_p
     monkeypatch.setattr(reprocess_pose, 'index_items', index)
     made = await reprocess_pose.pose_image(fake_as(CurationIngestService, object()), _photos(1)[0])
     assert made == 2
-    assert calls['replaces'] == Replaces(pose_model='pose_model')
-    assert calls['pose'] is ORIGIN
+    assert calls['replaces'] == Replaces(box_model='pose_model')
+    assert calls['box_models'] == (ORIGIN,)
     assert calls['items'] == [item]
     assert ctx.gpu_frame == 'frame', 'the products come from the pose call, not a second decode'
     assert calls['image_id'] == 'i1'

@@ -48,7 +48,7 @@ from src.services.curation.ingest_gpu_decode import (
 )
 from src.services.curation.ingest_items import DetectResult
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, IngestResult
-from src.services.curation.ingest_pose_items import PoseOrigin, pose_items, pose_origin
+from src.services.curation.ingest_pose_items import pose_items, pose_origin
 from src.services.detection.geometry import bbox_norm
 from src.services.engine_inference import pose_spec
 from src.services.models import card_claim
@@ -59,6 +59,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_box_models import BoxModelOrigin
     from src.services.curation.ingest_index import ImageContext
     from src.services.curation.item_doc import DetectedItem
 
@@ -82,7 +83,7 @@ class FilePose:
     from the same decode (crop vectors when the choice runs ``embed_crops``, blur sums; the crop files are written)."""
 
     items: list[DetectedItem]
-    origin: PoseOrigin
+    origin: BoxModelOrigin
     width: int
     height: int
     decode_route: str
