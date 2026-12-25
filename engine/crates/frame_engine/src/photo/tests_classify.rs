@@ -207,9 +207,16 @@ async fn a_refused_detector_call_leaves_no_box_to_classify() {
         s.fail.insert("det".into(), refused_call());
     });
     let answer = b.flow.process(photo(CLASSIFY)).await.expect("answer");
+    // the whole answer: `embed_crops` needs `detect` too, and this plan does not run it
     assert_eq!(
-        answer.branches["classify_crops"],
-        BranchState::Error(DEPENDENCY_FAILED)
+        answer.branches,
+        BTreeMap::from([
+            ("detect".to_owned(), BranchState::Error(MODEL_ERROR)),
+            (
+                "classify_crops".to_owned(),
+                BranchState::Error(DEPENDENCY_FAILED)
+            ),
+        ])
     );
     assert!(classifier_calls(&b).is_empty());
     none_of_the_classes(&answer);

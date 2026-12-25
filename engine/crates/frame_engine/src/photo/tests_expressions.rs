@@ -199,9 +199,16 @@ async fn a_failed_face_detector_fails_expressions_as_a_dependency() {
         );
     });
     let answer = b.flow.process(photo(&plan(""))).await.expect("answer");
+    // the whole answer: `face_embed` needs `faces` too, and this plan does not run it
     assert_eq!(
-        answer.branches["expressions"],
-        BranchState::Error(crate::wire::branch_status::DEPENDENCY_FAILED)
+        answer.branches,
+        BTreeMap::from([
+            ("faces".to_owned(), BranchState::Error(MODEL_ERROR)),
+            (
+                "expressions".to_owned(),
+                BranchState::Error(crate::wire::branch_status::DEPENDENCY_FAILED)
+            ),
+        ])
     );
     assert_released(&b).await;
 }
