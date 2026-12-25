@@ -262,6 +262,38 @@ host's load (their decode is CPU-bound) and need the quiet pass. More stream con
 are not what holds these rows; admission can still matter for a mix with HEIC and RAW photos, which these JPEG
 rows do not hold.
 
+## Video decode-ahead, on the same image (loaded host, 25 Dec)
+
+`OP_VIDEO_DECODE_AHEAD` 0 (the default) against 2 and 4, one pass each, video hours per wall hour. This was also
+the first full run of the kit's `engine_up.sh` and `video_rows.sh` against an engine: both worked as written.
+
+| Row (clips, slots) | 24 Dec pass | 0 | 2 | 4 | 2 against 0 | 4 against 0 |
+|---|---|---|---|---|---|---|
+| h264 1080p30, 1 | 24.4 | 22.4 | 28.1 | 26.6 | 1.25 | 1.19 |
+| h264 1080p30, 4 | 36.4 | 37.6 | 35.8 | 34.9 | 0.95 | 0.93 |
+| h264 1080p30, 16 | 40.1 | 46.8 | 39.4 | 38.5 | 0.84 | 0.82 |
+| hevc 1080p30, 1 | 28.5 | 35.3 | 29.8 | 30.7 | 0.85 | 0.87 |
+| hevc 1080p30, 4 | 35.6 | 40.7 | 42.1 | 38.0 | 1.03 | 0.93 |
+| hevc 1080p30, 16 | 40.8 | 40.4 | 49.2 | 41.1 | 1.22 | 1.02 |
+| hevc 10-bit 1080p, 2 | 22.3 | 21.8 | 24.7 | 20.7 | 1.13 | 0.95 |
+| h264 1080p60, 4 | 18.7 | 20.6 | 19.2 | 18.3 | 0.93 | 0.88 |
+| h264 1080p30 with faces, 4 | 27.3 | 33.5 | 33.6 | 28.0 | 1.00 | 0.83 |
+| h264 720p24 film, 1 | 37.9 | 51.5 | 51.5 | 42.1 | 1.00 | 0.82 |
+| h264 1080p24 film, 1 | 26.5 | 29.9 | 32.2 | 32.3 | 1.08 | 1.08 |
+| h264 4K24 film, 1 | 6.8 | 6.9 | 6.9 | 6.8 | 1.00 | 1.00 |
+| h264 4K60 film, 1 | 3.4 | 3.5 | 3.5 | 3.5 | 1.01 | 1.01 |
+| h264 720p24 film x4, 4 | 48.0 | 53.1 | 54.6 | 47.4 | 1.03 | 0.89 |
+
+What it says:
+
+- **No decision on decode-ahead.** The ratios go both ways, from 0.82 to 1.25, with no pattern by codec or slots.
+- **The video rows do not repeat on a loaded host.** The same setting (0) differs from the 24 Dec pass by up to
+  36 % (720p film: 37.9 and 51.5). The host's load was between 53 and 165 during these rows. So the 3 % spread
+  of the photo rows does not hold for video here, and a single pass cannot judge a video change.
+- **The 4K rows are the exception:** they repeat within 2 % on every pass and do not move with decode-ahead.
+  They are bound by the decoder on the card, not by the host, and decode-ahead gives them nothing.
+- So this setting, and every video item of plan 33, is judged only on a quiet host, in A B B A order.
+
 ## FP16 text networks (measured on a private copy; the install's engines are unchanged)
 
 `OP_FRAME_ENGINE_OCR_PRECISION=fp16` with FP16 engines of the text detector and recogniser built into a scratch
@@ -320,6 +352,7 @@ commands, the rows and how to compare a new pass with this one. The result files
 | Per-model figures of chosen rows | `rows/photos_loaded.metrics/` |
 | Video, loaded host | `video/video_loaded.jsonl` |
 | Settings only, on the same image | `rows/photos_ab_base.jsonl`, `rows/photos_ab_conn32.jsonl`, `rows/photos_ab_admit32.jsonl` |
+| Video decode-ahead | `video/video_ab_base.jsonl`, `video/video_ab_ahead2.jsonl`, `video/video_ab_ahead4.jsonl` |
 | FP16 text networks | `rows/photos_ab_ocrfp16.jsonl` against `rows/photos_ab_base.jsonl` |
 | The answers at FP16 | `fp16_ocr/results/summary.json`, `fp16_ocr/answers/` |
 | Two engine processes on one card | `rows/photos_two_engines.jsonl` |
