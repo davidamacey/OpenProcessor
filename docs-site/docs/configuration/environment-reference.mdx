@@ -334,7 +334,7 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 | Name | Default | Kind | Read by | What it does |
 |---|---|---|---|---|
 | `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` | `4` | tuning | engine | Seconds a photo waits for frame memory before the overload answer. |
-| `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | tuning | engine | Deadline of one model call; the photo is then answered unavailable and retried. |
+| `OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS` | `15` | tuning | engine | How long one model call may run; the photo is then answered unavailable and retried. |
 | `OP_FRAME_ENGINE_COLOUR_TABLES` | `2` | tuning | engine | Color-profile tables kept on the card, 1 to 64. |
 | `OP_FRAME_ENGINE_DRAIN_SECONDS` | `30` | tuning | engine | Seconds the engine lets requests finish on shutdown. |
 | `OP_FRAME_ENGINE_ENCODER_PRECISION` | `auto` | tuning | engine | Precision of the encoder networks: auto, fp16 or fp32. |
@@ -355,11 +355,12 @@ Vector search: the share (percent) of a space's VectorChord index lists a search
 | `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS` | `4` | tuning | engine | Seconds a photo waits for room in the input region before the overload answer. |
 | `OP_FRAME_ENGINE_STAGE_SYNC` | `0` | tuning | engine | 1 makes each kernel stage wait for its stream, for timing runs only. |
 | `OP_FRAME_ENGINE_VRAM_RESERVE_MIB` | `1024` | tuning | engine | Card memory the engine's ledger leaves out and keeps free at every load, in MiB. |
+| `OP_FRAME_ENGINE_WAIT` | `auto` | tuning | engine | How the engine's threads wait for the card: auto, block or spin. |
 | `OP_FRAME_ENGINE_YOLO_PRECISION` | `auto` | tuning | engine | Precision of the detector networks: auto, fp16 or fp32. |
 
 **`OP_FRAME_ENGINE_CALL_TIMEOUT_SECONDS`**
 
-Deadlines: one model call (canceled when it has no answer by then; the photo is answered UNAVAILABLE and the API retries), and the whole request (answered DEADLINE_EXCEEDED, the photo then fails engine_unavailable; no decode in the API). The call deadline may not exceed the request deadline; keep the request deadline under the API's 120 s call timeout.
+Deadlines: one model call (counted from the start of its batch, not from its place in the queue; canceled when it has no answer by then; the photo is answered UNAVAILABLE and the API retries), and the whole request, which also bounds the wait in the queue (answered DEADLINE_EXCEEDED, the photo then fails engine_unavailable; no decode in the API). The call deadline may not exceed the request deadline; keep the request deadline under the API's 120 s call timeout.
 
 **`OP_FRAME_ENGINE_COLOUR_TABLES`**
 
@@ -392,6 +393,10 @@ The engine's own size gates. Below the minimum, and for any image nvJPEG does no
 **`OP_FRAME_ENGINE_STAGE_SYNC`**
 
 Attribution runs only: a kernel stage waits for its stream so its GPU time lands in it.
+
+**`OP_FRAME_ENGINE_WAIT`**
+
+auto: the driver's own choice, which spins, so a waiting thread keeps a CPU core busy. block: a waiting thread sleeps, which frees the core and adds the wake-up to each wait. spin: always spins. A few waits on a single event (the video's frame conversion, uploads to the card) spin in every mode.
 
 ### Integrations
 

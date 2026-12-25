@@ -21,7 +21,7 @@ UNIT = 'photos/s'
 
 def row_value(row: dict[str, object]) -> float:
     """``photos_per_s`` of a loadgen row, refusing a row with failed photos or no photos."""
-    if row.get('schema') != 'op-fe-loadgen/1':
+    if row.get('schema') != 'op-fe-loadgen/2':
         raise common.ClientError(f'unknown loadgen row schema {row.get("schema")!r}')
     if row.get('failed') != 0 or not row.get('photos'):
         raise common.ClientError(

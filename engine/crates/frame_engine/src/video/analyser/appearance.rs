@@ -2,10 +2,17 @@
 //! detection, the crops of those whose group has an encoder, and the encoder calls made from the
 //! held slot.
 
-use super::{
-    Arc, Crops, Detection, EmbedCall, Feature, GroupEncoder, Lease, StageError, Subject, TrackCard,
-    TrackHalf, embed, wait_answers,
-};
+use std::sync::Arc;
+
+use gpu_track::appearance::Feature;
+use gpu_track::sort::Detection;
+
+use super::track::TrackHalf;
+use super::{EmbedCall, TrackCard};
+use crate::branches::embed;
+use crate::video::encoders::{Crops, GroupEncoder, Subject};
+use crate::video::ring::Lease;
+use crate::video::stage::{StageError, wait_answers};
 
 /// The detections of a frame, each with what its appearance crop is cut from.
 #[derive(Debug, Default)]

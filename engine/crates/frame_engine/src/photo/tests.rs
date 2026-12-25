@@ -873,6 +873,8 @@ async fn the_crop_jpegs_are_packed_as_bytes_elements() {
     );
 }
 
+#[path = "tests_admit.rs"]
+mod admit;
 #[path = "tests_combined.rs"]
 mod combined;
 #[path = "tests_derived.rs"]

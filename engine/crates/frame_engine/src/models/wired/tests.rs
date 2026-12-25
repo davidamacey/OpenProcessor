@@ -1,8 +1,9 @@
 //! Tests of the wired model: the groups a unit runs in, the inputs and rows it refuses by name,
 //! the order of a launch and what a load leases.
 
+use std::pin::pin;
 use std::sync::Mutex;
-
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use gpu_runtime::fake::{FakeDevice, FakeProbe};
@@ -10,6 +11,7 @@ use gpu_runtime::weights::HostTensor;
 use gpu_runtime::{NoSink, PinnedPool, WeightStore};
 use gpu_sched::{BatchItem, Class};
 
+use super::super::job::Flight;
 use super::super::rows::EmbedForward;
 use super::test_support::{governor, governor_over, job_of, rows_of_run};
 use super::*;
@@ -354,4 +356,70 @@ fn a_call_with_a_wrong_input_size_is_refused_before_anything_is_queued() {
     batch.items[0].item.inputs[0].len += 1;
     assert!(model.launch(&batch).is_err());
     assert!(log.lock().unwrap().is_empty());
+}
+
+/// Whether the job of `flight` has started since this was last asked.
+fn has_started(flight: &Flight) -> bool {
+    pin!(flight.started())
+        .poll(&mut Context::from_waker(Waker::noop()))
+        .is_ready()
+}
+
+/// A call of `rows` rows and its flight.
+fn watched(rows: i64) -> (InferJob, Arc<Flight>) {
+    let mut span = job_of(0, &[rows, 1], 0x1000).inputs;
+    let (job, _answer, flight) = InferJob::new(0, vec![span.remove(0)], vec!["out".into()], None);
+    (job, flight)
+}
+
+#[test]
+fn a_call_of_a_split_batch_starts_when_its_own_group_does() {
+    /// Records, at each group, which calls of the batch have started so far.
+    struct Watching {
+        flights: Vec<Arc<Flight>>,
+        started: Vec<bool>,
+        at_group: Vec<Vec<bool>>,
+    }
+    impl Forward for Watching {
+        fn forward(&mut self, jobs: &[&InferJob]) -> Result<Vec<Outputs>, Fault> {
+            for (flight, started) in self.flights.iter().zip(&mut self.started) {
+                *started |= has_started(flight);
+            }
+            self.at_group.push(self.started.clone());
+            Ok(jobs.iter().map(|_| Vec::new()).collect())
+        }
+    }
+    let (jobs, flights): (Vec<InferJob>, Vec<Arc<Flight>>) =
+        [3, 3, 1].map(watched).into_iter().unzip();
+    let refs: Vec<&InferJob> = jobs.iter().collect();
+    let mut forward = Watching {
+        started: vec![false; flights.len()],
+        flights,
+        at_group: Vec::new(),
+    };
+    // groups of at most four rows: [0], [1, 2]
+    forward_in_groups(&mut forward, 4, &refs).expect("every group runs");
+    assert_eq!(
+        forward.at_group,
+        [vec![true, false, false], vec![true, true, true]]
+    );
+}
+
+#[test]
+fn a_call_starts_when_its_pass_is_queued_on_the_card_not_when_it_is_waited_for() {
+    let mut model = model_over(
+        FakeStream {
+            log: Arc::new(Mutex::new(Vec::new())),
+            queues: true,
+        },
+        4,
+    );
+    let mut batch = batch_of(&[2]);
+    let (job, flight) = watched(2);
+    batch.items[0].item = job;
+    assert!(!has_started(&flight), "still queued");
+    let Launched::Queued(_wait) = model.launch(&batch).expect("queued") else {
+        panic!("a session that queues passes is launched, not finished");
+    };
+    assert!(has_started(&flight));
 }

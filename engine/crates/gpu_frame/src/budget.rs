@@ -20,7 +20,8 @@
 //!   covers 4 TiB), first come first served, each wait bounded by a deadline. It is tokio's
 //!   semaphore, which is fair also across `acquire_many`: a large request at the head of the
 //!   queue holds back later small ones, so a large photo is never starved
-//!   (<https://docs.rs/tokio/1.54.1/tokio/sync/struct.Semaphore.html>).
+//!   (<https://docs.rs/tokio/1.54.1/tokio/sync/struct.Semaphore.html>). A granted permit can fall
+//!   to fewer bytes ([`Permit::shrink_to`]); what it gives back goes to that same queue.
 
 use std::any::Any;
 use std::fmt;
@@ -258,7 +259,7 @@ struct Held {
 #[derive(Debug)]
 pub struct Permit {
     _count: Option<OwnedSemaphorePermit>,
-    _kib: Option<OwnedSemaphorePermit>,
+    kib: Option<OwnedSemaphorePermit>,
     bytes: u64,
     units: (u32, u32),
     held: Arc<Held>,
@@ -268,6 +269,26 @@ impl Permit {
     /// The bytes this permit holds (as asked, before rounding to KiB).
     pub fn bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// Falls to `bytes` (as whole KiB, rounded up) and gives the difference back at once, first to
+    /// the request at the head of the queue. The count units stay held. A size that frees no whole
+    /// KiB changes nothing, so a permit never grows.
+    pub fn shrink_to(&mut self, bytes: u64) {
+        let freed = kib_of(bytes)
+            .and_then(|kib| self.units.1.checked_sub(kib))
+            .unwrap_or(0);
+        if freed == 0 {
+            return;
+        }
+        let Some(part) = self.kib.as_mut().and_then(|p| p.split(freed as usize)) else {
+            return;
+        };
+        self.bytes = bytes;
+        self.units.1 -= freed;
+        // before the part goes back, as in `Drop`: the bytes a waiter then takes are never counted twice
+        self.held.kib.fetch_sub(u64::from(freed), Ordering::AcqRel);
+        drop(part);
     }
 }
 
@@ -328,7 +349,7 @@ impl Admission {
         self.held.kib.fetch_add(u64::from(kib), Ordering::AcqRel);
         Ok(Permit {
             _count: held_count,
-            _kib: held_kib,
+            kib: held_kib,
             bytes,
             units: (count, kib),
             held: self.held.clone(),
@@ -516,6 +537,73 @@ mod tests {
         drop(first);
         let large = large.await.unwrap().unwrap();
         assert_eq!(a.bytes_in_use(), 80 * 1024);
+        drop(large);
+        assert!(small.await.unwrap().is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shrunk_permit_gives_back_the_difference_and_credits_the_rest_once() {
+        let a = Admission::new(4, 100 * 1024);
+        let mut p = a.admit(1, 80 * 1024, at(0)).await.unwrap();
+        p.shrink_to(30 * 1024 + 1);
+        assert_eq!(p.bytes(), 30 * 1024 + 1);
+        assert_eq!(a.bytes_in_use(), 31 * 1024, "rounded up to whole KiB");
+        assert_eq!(a.kib.available_permits(), 69);
+        assert_eq!(a.count_in_use(), 1, "the photo is still in work");
+        assert_eq!(a.count.available_permits(), 3);
+        assert_eq!(
+            a.admit(1, 69 * 1024 + 1, at(0)).await.unwrap_err(),
+            AdmitError::Overload(OverloadCause::Bytes)
+        );
+        let other = a.admit(1, 69 * 1024, at(0)).await.unwrap();
+        // a second fall gives back only its own difference
+        p.shrink_to(0);
+        assert_eq!(a.bytes_in_use(), 69 * 1024);
+        assert_eq!(a.kib.available_permits(), 31);
+        drop(p);
+        assert_eq!(a.kib.available_permits(), 31, "nothing is credited twice");
+        drop(other);
+        assert_eq!((a.bytes_in_use(), a.count_in_use()), (0, 0));
+        assert_eq!(a.kib.available_permits(), 100);
+        assert_eq!(a.count.available_permits(), 4);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shrink_that_frees_no_whole_kib_changes_nothing() {
+        let a = Admission::new(4, 100 * 1024);
+        let mut p = a.admit(1, 80 * 1024, at(0)).await.unwrap();
+        for bytes in [80 * 1024 - 1, 80 * 1024, 90 * 1024, u64::MAX] {
+            p.shrink_to(bytes);
+            assert_eq!(p.bytes(), 80 * 1024, "{bytes}");
+            assert_eq!(a.bytes_in_use(), 80 * 1024, "{bytes}");
+            assert_eq!(a.kib.available_permits(), 20, "{bytes}");
+        }
+        drop(p);
+        assert_eq!(a.kib.available_permits(), 100);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn what_a_shrink_gives_back_goes_to_the_head_of_the_queue() {
+        let a = Arc::new(Admission::new(8, 100 * 1024));
+        let mut first = a.admit(1, 100 * 1024, at(0)).await.unwrap();
+        let large = {
+            let a = a.clone();
+            tokio::spawn(async move { a.admit(1, 80 * 1024, at(10_000)).await })
+        };
+        tokio::task::yield_now().await;
+        let small = {
+            let a = a.clone();
+            tokio::spawn(async move { a.admit(1, 30 * 1024, at(10_000)).await })
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        // 50 KiB back would hold the small request, but the large one is ahead of it
+        first.shrink_to(50 * 1024);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!large.is_finished() && !small.is_finished());
+        first.shrink_to(20 * 1024);
+        let large = large.await.unwrap().unwrap();
+        assert_eq!(a.bytes_in_use(), 100 * 1024);
+        assert!(!small.is_finished(), "nothing is left for the small one");
         drop(large);
         assert!(small.await.unwrap().is_ok());
     }

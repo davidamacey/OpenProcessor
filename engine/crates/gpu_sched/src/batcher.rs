@@ -3,7 +3,8 @@
 // Changes: the config is plain fields with typed validation (no config crate, no pending rows);
 // the live gate, the shrinking class cap, the continuous-executor room and the cost are gone;
 // a submission may carry a deadline and an expired one is dropped before dispatch (the
-// `timeout_action = REJECT`); the poll returns the expired items with the next step.
+// `timeout_action = REJECT`); the poll returns the expired items with the next step; a batch that
+// leaves is filled up to `max_batch` instead of cut to a preferred size.
 
 //! `BatcherCore<T, K>`: the per-model dynamic batcher (plan 6.2), a pure state machine over the
 //! time its caller passes in.
@@ -12,15 +13,19 @@
 //! priority, round-robin over [`FairnessKey`], FIFO inside a key); this type decides *when* a batch
 //! leaves and *how big* it is, with the semantics of the documented dynamic batcher
 //! (<https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md> and `model_config.proto`, `ModelDynamicBatching` and
-//! `ModelQueuePolicy`):
+//! `ModelQueuePolicy`), but for the size of a batch that leaves:
 //!
 //! - **Rows, not jobs.** An item carries the rows it adds to a batch (the batch dimension of its
 //!   call, as that page counts it). `preferred_batch_sizes`
 //!   and `max_batch` are in rows. An item with more rows than `max_batch` can never run and is
-//!   refused at submit ([`TooManyRows`]). A batch is filled in queue order with the items of its
-//!   key that still fit, so it may hold fewer rows than the size that made it due.
-//! - A batch of the largest `preferred_batch_sizes` entry that can be formed is sent at once; so
-//!   is a batch of `max_batch`.
+//!   refused at submit ([`TooManyRows`]). An item is never split.
+//! - `preferred_batch_sizes` decide *when*: a group that has a preferred size queued, or
+//!   `max_batch`, is sent at once.
+//! - They do not decide *how big*. A batch that leaves is filled up to `max_batch`, in queue order,
+//!   with the items of its key that still fit. The documented batcher sends exactly a preferred
+//!   size, which suits engines that are fast at those sizes only. This one is for models that run
+//!   every size up to their maximum: there, cutting seven waiting rows to four and two only makes
+//!   more batches, and a batch cut to eight rows never holds two calls of five.
 //! - Otherwise the batcher waits while no item has waited longer than its delay; when the oldest
 //!   due time of a group is reached, the batch is sent as it is. An item's delay is its own
 //!   ([`Submission::delay`]) or, when it has none, `max_queue_delay`; a zero delay makes its whole
@@ -35,7 +40,7 @@
 //! queue's next items of the same key ([`ClassQueue::try_pop_where`]), so FIFO inside a fairness
 //! key holds.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::hash::Hash;
 use std::num::NonZeroU32;
@@ -49,7 +54,9 @@ use crate::queue::{ClassQueue, DEFAULT_TURN_AFTER, Queued};
 /// `max_queue_delay_microseconds` and `max_queue_size`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BatcherConfig {
-    /// Sizes sent as soon as they can be formed, strictly ascending.
+    /// Row counts that let a batch leave before its due time, strictly ascending. The batch then
+    /// takes what is queued up to `max_batch`, so the first entry is the one the batcher acts on; a
+    /// runtime also warms and tunes its model for every entry.
     pub preferred_batch_sizes: Vec<u32>,
     /// Largest batch.
     pub max_batch: u32,
@@ -384,12 +391,7 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
     /// shutdown. The next step is `Ready` or `Empty`.
     pub fn flush(&mut self, now: Instant) -> Polled<T, K> {
         let expired = self.take_expired(now);
-        let cap = self.cfg.max_batch;
-        let ready: HashMap<K, u32> = self
-            .groups
-            .iter()
-            .map(|(k, g)| (k.clone(), g.rows.min(cap)))
-            .collect();
+        let ready: HashSet<K> = self.groups.keys().cloned().collect();
         let next = self.take(&ready, now).map_or(Poll::Empty, Poll::Ready);
         Polled { expired, next }
     }
@@ -421,21 +423,17 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         out
     }
 
-    /// For every group that can send now, the rows to send; and the earliest time a group that
-    /// cannot send yet, or an item that will expire, needs the caller back.
-    fn ready_groups(&self, now: Instant) -> (HashMap<K, u32>, Option<Instant>) {
-        let cap = self.cfg.max_batch;
-        let mut ready: HashMap<K, u32> = HashMap::new();
+    /// The groups that can send now; and the earliest time a group that cannot send yet, or an
+    /// item that will expire, needs the caller back.
+    fn ready_groups(&self, now: Instant) -> (HashSet<K>, Option<Instant>) {
+        let mut ready: HashSet<K> = HashSet::new();
         let mut next_wake = self.deadlines.first().map(|&(d, _)| d);
         for (key, group) in &self.groups {
             let Some(&(due, _)) = group.dues.first() else {
                 continue;
             };
-            let n = group.rows;
-            if let Some(size) = self.preferred_or_cap(n, cap) {
-                ready.insert(key.clone(), size);
-            } else if due <= now {
-                ready.insert(key.clone(), n.min(cap));
+            if due <= now || self.leaves_early(group.rows) {
+                ready.insert(key.clone());
             } else {
                 next_wake = Some(next_wake.map_or(due, |d| d.min(due)));
             }
@@ -453,28 +451,20 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         }
     }
 
-    /// The largest preferred size that `n` items fill under `cap`, or the cap when `n` reaches
-    /// it; `None` while neither can be formed.
-    fn preferred_or_cap(&self, n: u32, cap: u32) -> Option<u32> {
-        let fit = n.min(cap);
-        self.cfg
-            .preferred_batch_sizes
-            .iter()
-            .rev()
-            .find(|&&p| p <= fit)
-            .copied()
-            .or_else(|| (n >= cap).then_some(cap))
+    /// Whether a group with `rows` queued leaves before its due time: it has reached the least
+    /// preferred size, or the cap when there is none (no preferred size is above the cap).
+    fn leaves_early(&self, rows: u32) -> bool {
+        let least = self.cfg.preferred_batch_sizes.first();
+        rows >= least.copied().unwrap_or(self.cfg.max_batch)
     }
 
     /// The queue's next item among the ready groups, then the queue's next items of the same key
-    /// that still fit in the group's rows.
-    fn take(&mut self, ready: &HashMap<K, u32>, now: Instant) -> Option<Batch<T, K>> {
-        let head = self
-            .queue
-            .try_pop_where(|q| ready.contains_key(&q.item.key))?;
+    /// that still fit under `max_batch`.
+    fn take(&mut self, ready: &HashSet<K>, now: Instant) -> Option<Batch<T, K>> {
+        let head = self.queue.try_pop_where(|q| ready.contains(&q.item.key))?;
         let key = head.item.key.clone();
-        let size = ready.get(&key).copied().unwrap_or(1).max(head.item.rows);
-        let mut room = size - head.item.rows;
+        // a submission with more rows than the cap was refused, so the head always fits
+        let mut room = self.cfg.max_batch.saturating_sub(head.item.rows);
         let mut items = vec![head];
         while room > 0 {
             match self

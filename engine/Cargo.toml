@@ -56,6 +56,9 @@ publish = false
 axum = { version = "=0.8.9", default-features = false }
 # Standard alphabet, padded: the server's ThumbHash text (`frame_engine` encodes, the phone core decodes).
 base64 = { version = "=0.23.1", default-features = false, features = ["std"] }
+# A tensor's bytes read and handed over as the `f32` values they are, with the alignment checked
+# (https://docs.rs/bytemuck/1.25.2/bytemuck/fn.try_cast_slice.html).
+bytemuck = "=1.25.2"
 bytes = "=1.12.2"
 cargo_metadata = "=0.23.1"
 # The C++ compiler driver of the build scripts of `gpu_trt` (its TensorRT shim) and `libraw_sys` (https://docs.rs/cc/1.13.0).

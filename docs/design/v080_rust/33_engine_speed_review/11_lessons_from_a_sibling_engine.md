@@ -107,3 +107,46 @@ in release mode, one at a time, that fail when an input or a card is missing. Ca
 The throughput gain of two passes in flight against one. The quiet-host effect of sleeping waits. The cache hit
 rate after their fix. The effect of binding threads to the card's memory node. The cause of the FP16 accuracy
 loss under TensorRT. How much a pageable copy on one stream delays other streams.
+
+## Added 25 Dec: three more lessons, and one we sent back
+
+Measured by the sibling engine on a consumer card with real models. Read against our code the same day.
+
+**1. A load or a free beside a graph capture gave wrong answers with no error.** Several of their models
+shared one stream. While one model captured a graph on it, another thread loaded or unloaded a model on the same
+stream without the lock that guards capture. The capture was ended, or failed, or the other thread's work was
+recorded into the first model's graph: two runs answered wrongly and reported nothing. Their fix is one lock
+for every load, free and capture on a shared stream, and a source test that counts device-wide calls outside
+it. The lock is held 130 to 330 ms per model load, so other models wait that long.
+
+Where we stand: we have this lock and this source test already (`engine/crates/gpu_ctx_gate`, its
+`tests/call_sites.rs`), and one stream per model. What changed on our side is that a capture now also happens
+while serving (wave 1, the text path), so the question is live for us too. Two things follow:
+
+- The source test does not watch the free of pinned host memory (two call sites, in `gpu_frame/src/cuda.rs`
+  and `gpu_frame/src/nvjpeg/alloc.rs`). The review of the capture change raised the same point. The card test
+  `a_pinned_block_freed_while_another_thread_captures_does_not_break_it` decides it. If it fails, both frees go
+  behind the gate and the call joins the list of the source test.
+- The card test `a_one_batch_session_captures_while_another_model_serves_and_loads` is the direct form of their
+  failing case. Stage B runs it with real model families loading and unloading, more than once, before any
+  speed row of wave 1 is believed. A wrong answer here has no error to see, so the row's answer digests are
+  compared as well.
+
+**2. Two paths that prepare "the same" input were not bit-equal.** One normalised in FP32 and one in FP64. A
+half-precision model downstream then moved some answers far. For us: wherever a host reference and the card
+prepare the same input (resize, letterbox, normalisation, the crop warps), they must share one arithmetic, or
+the comparison must have a stated tolerance. The parity tools compare answers with bars today. The check to
+add is on the prepared input itself, bit for bit, for each model's preprocessing.
+
+**3. A model's memory charge must count what the allocator does, not only the weights.** Their charge said
+2.2 GiB and the truth was 3.8 GiB: a cache that allocates a new shape before it evicts an old one, pool gaps,
+and library memory. For us: the admission plan charges per model from a table. Stage B measures each model
+alone on an empty card (weights, context, the largest shape, the pool after the first calls) and compares with
+the table. The text recogniser with many widths is the first to check, since it makes a context per shape.
+
+**4. The one we sent them: a shared build folder can serve stale code.** Cargo judges a crate fresh by file
+time, and two worktrees of one workspace share a crate's artifacts in the same build folder. A lane whose
+edits are older than the last build of that crate gets the other lane's compiled crate, silently. Rule: before
+the first build of a pass on a shared folder, touch every file that differs from the built tree. Merges and
+checkouts write new file times, so those are safe.
+

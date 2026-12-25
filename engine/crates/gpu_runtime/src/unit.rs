@@ -4,7 +4,8 @@
 //! outputs and answers its jobs ([`Executor`]); the runner thread launches the next batch before
 //! it completes the current one ([`MAX_IN_FLIGHT`] at most), and answers come in launch order.
 //! A model that does not split its passes ([`Model::launch`]'s default) finishes a batch inside
-//! the launch, and nothing waits on the card.
+//! the launch: nothing waits on the card, and with no batch ahead of it its jobs are answered
+//! there, before another batch is launched.
 //!
 //! The rule (plan 6.3, owner-approved): a unit that runs out of device memory **shrinks the
 //! model's batch-class cap once** (to half the unit's rows, at least one) and is **retried once**
@@ -75,7 +76,9 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
     }
 
     /// Queue `unit` on the model. At most [`MAX_IN_FLIGHT`] units are in flight: when they are
-    /// all here, the oldest is completed first.
+    /// all here, the oldest is completed first. A unit that is finished when its launch returns is
+    /// answered now if none is ahead of it: held here, its jobs would wait for the whole next
+    /// batch.
     fn launch_unit(&mut self, unit: Batch<M::Job, M::Key>) {
         while self.flying.len() >= MAX_IN_FLIGHT {
             self.complete_oldest();
@@ -91,6 +94,13 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
             }
         };
         self.flying.push_back(Flying { unit, stage });
+        while self
+            .flying
+            .front()
+            .is_some_and(|oldest| matches!(oldest.stage, Stage::Settled(_)))
+        {
+            self.complete_oldest();
+        }
     }
 
     /// Wait for what `stage` queued, if it queued anything.
@@ -203,8 +213,8 @@ impl<D: DeviceBackend, M: Model<D>> UnitRunner<D, M> {
 }
 
 impl<D: DeviceBackend, M: Model<D>> Executor<M::Job, M::Key> for UnitRunner<D, M> {
-    /// Cut `batch` to the cap and launch each piece; its jobs are answered by
-    /// [`Self::complete_oldest`], in launch order.
+    /// Cut `batch` to the cap and launch each piece. Its jobs are answered in launch order: here
+    /// when a piece is finished and none is ahead of it, else by [`Self::complete_oldest`].
     fn launch(&mut self, batch: Batch<M::Job, M::Key>) {
         let cap = self.cap.get();
         for unit in split(batch, cap) {
@@ -400,6 +410,45 @@ mod tests {
             })
             .collect();
         (Batch { key: 0, items }, replies)
+    }
+
+    #[test]
+    fn a_batch_finished_inside_its_launch_is_answered_before_the_next_launch_begins() {
+        /// Notes at each run whether the first batch's job already has its answer.
+        struct Watching {
+            first: Receiver<Result<u32, JobError>>,
+            answered: Vec<bool>,
+        }
+        impl Model<FakeDevice> for Watching {
+            type Job = Call;
+            type Key = u32;
+            fn run(&mut self, batch: &Batch<Call, u32>) -> Result<Vec<u32>, Fault> {
+                self.answered.push(self.first.try_recv().is_ok());
+                Ok(vec![batch.rows(); batch.items.len()])
+            }
+        }
+        let (first, mut first_replies) = batch(&[1]);
+        let (second, second_replies) = batch(&[2]);
+        let model = Watching {
+            first: first_replies.remove(0),
+            answered: Vec::new(),
+        };
+        let mut u = UnitRunner::new(model, ClassCap::default(), ModelId::new("m"));
+        u.launch(first);
+        assert_eq!(u.in_flight(), 0, "a finished batch is not held");
+        u.launch(second);
+        assert_eq!(u.model.answered, [false, true]);
+        assert_eq!(answers(&second_replies), [Ok(2)]);
+    }
+
+    #[test]
+    fn out_of_memory_inside_a_launch_is_retried_and_answered_by_that_launch() {
+        let mut u = unit(4);
+        let (b, replies) = batch(&[3, 3]);
+        u.launch(b);
+        assert_eq!(u.in_flight(), 0);
+        assert_eq!(u.model.units, [6, 3, 3]);
+        assert_eq!(answers(&replies), [3, 3].map(Ok));
     }
 
     /// Launch `batch` and complete everything in flight, as the runner thread does when nothing

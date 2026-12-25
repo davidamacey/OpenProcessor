@@ -15,6 +15,7 @@ use gpu_trt::{
 };
 
 use super::*;
+use crate::models::metrics::{ByModel, ModelMetrics};
 use crate::models::trt::engine_json::{
     BuildRecord, CardRecord, InputRecord, OutputRecord, ProfileRecord, TrtRecord,
 };
@@ -266,15 +267,20 @@ impl MakeShape for FakeMaker {
 }
 
 fn rows_of(plan: &Arc<RangePlan>) -> (RangeRows, Arc<Mutex<Seen>>) {
+    rows_counted(plan, &ModelMetrics::default())
+}
+
+/// [`rows_of`] counting in `metrics` under the model `ocr`.
+fn rows_counted(plan: &Arc<RangePlan>, metrics: &ModelMetrics) -> (RangeRows, Arc<Mutex<Seen>>) {
     let seen = Arc::new(Mutex::new(Seen::default()));
-    let non_finite = NonFinite::of(
-        &crate::models::ModelMetrics::default(),
-        &ModelId::new("ocr"),
-    );
+    let model = ModelId::new("ocr");
     let rows = RangeRows::new(
         Box::new(FakeMaker(Arc::clone(&seen))),
         Arc::clone(plan),
-        non_finite,
+        (
+            NonFinite::of(metrics, &model),
+            ShapeLoads::of(metrics, &model),
+        ),
     )
     .expect("the warm shapes are made");
     (rows, seen)
@@ -324,6 +330,27 @@ fn a_new_width_is_made_at_the_batch_asked_alone_and_the_warm_width_serves_every_
     let rec = |w| Shape::Rec { w };
     assert_eq!(rows.warm(), [rec(320)]);
     assert_eq!(rows.lazy(), [(rec(437), 4), (rec(437), 1)]);
+}
+
+#[test]
+fn a_call_that_makes_its_key_is_counted_as_a_shape_load_and_no_other_call_is() {
+    let metrics = ModelMetrics::default();
+    let (mut rows, _seen) = rows_counted(&rec_plan(), &metrics);
+    let by = ByModel {
+        model: "ocr".to_owned(),
+    };
+    let loads = || metrics.shape_loads.get_or_create(&by).get();
+    rows.rows(&[3, 48, 320], 4, &[]).expect("the warm width");
+    assert_eq!(loads(), 0, "a warm shape is made at load");
+    rows.best_rows(&[3, 48, 437], 4, &[]).expect("a new width");
+    assert_eq!(loads(), 1);
+    rows.rows(&[3, 48, 437], 4, &[]).expect("the key it holds");
+    assert_eq!(loads(), 1);
+    rows.rows(&[3, 48, 437], 1, &[]).expect("a new batch");
+    assert_eq!(loads(), 2);
+    rows.rows(&[3, 48, 2049], 1, &[]).expect_err("refused");
+    assert_eq!(loads(), 2, "nothing was made");
+    assert!(metrics.shape_load_seconds.get_or_create(&by).get() > 0.0);
 }
 
 #[test]

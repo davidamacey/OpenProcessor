@@ -10,6 +10,10 @@
 A ``ROW_NAME`` is the file stem of a row's files beside the rows, for example
 ``coco_0.3mp_library_full_32``. ``rows`` and ``markdown`` add the card's mean power and the engine's
 CPU waiting share when the pass has those side files.
+
+``compare`` also says, per row, whether the two sides gave the same answers, from the answers files
+of the load client: for the photos both sides saw, whether a ``discrete`` digest differs that does
+not also differ between the A legs.
 """
 
 from __future__ import annotations
@@ -85,15 +89,19 @@ class Extra:
     values: list[float | None]
 
 
+def side_file(rows_path: Path, label: str, suffix: str) -> Path:
+    """The file of one row beside its row file, named as photo_rows.sh names it."""
+    return rows_path.with_suffix('.metrics') / f'{label.replace("|", "_")}.{suffix}'
+
+
 def side_columns(rows_path: Path, rows: list[Row]) -> list[Extra]:
     """The columns that the side files of a pass can fill; none for a pass without them."""
-    folder = rows_path.with_suffix('.metrics')
     power: list[float | None] = []
     waiting: list[float | None] = []
     for row in rows:
-        name = str(row.get('label', '')).replace('|', '_')  # as photo_rows.sh names the files
-        power.append(mean_power(folder / f'{name}.card.csv', row))
-        threads = folder / f'{name}.threads.json'
+        label = str(row.get('label', ''))
+        power.append(mean_power(side_file(rows_path, label, 'card.csv'), row))
+        threads = side_file(rows_path, label, 'threads.json')
         share = json.loads(threads.read_text())['cpu_wait_share'] if threads.is_file() else None
         waiting.append(None if share is None else 100 * share)
     columns = [Extra('power W', power), Extra('CPU wait %', waiting)]
@@ -394,6 +402,98 @@ def judged_table(first: list[list[Row]], second: list[list[Row]]) -> list[str]:
     return lines
 
 
+@dataclass(frozen=True)
+class LegAnswers:
+    """What one leg's row was answered with: the ``discrete`` digest of each photo, by list index."""
+
+    photos: dict[int, str]
+    unstable: set[int]
+    list_sha: str | None
+
+
+def answers_file(rows_path: Path, row: Row) -> Path:
+    return side_file(rows_path, str(row.get('label', '')), 'answers.jsonl')
+
+
+def leg_answers(rows_path: Path, row: Row) -> LegAnswers:
+    """The answers of ``row``. A file that is not the row's own raises ``ValueError``."""
+    path = answers_file(rows_path, row)
+    if not path.is_file():
+        msg = f'no answers file: {path}'
+        raise ValueError(msg)
+    lines = read_rows(path)
+    if len(lines) != (row.get('answers') or {}).get('photos'):
+        msg = f"{path} does not hold the row's photos"
+        raise ValueError(msg)
+    return LegAnswers(
+        photos={line['index']: line['discrete'] for line in lines},
+        unstable={line['index'] for line in lines if line['unstable']},
+        list_sha=(row.get('list') or {}).get('sha256'),
+    )
+
+
+def digests_of(legs: list[LegAnswers]) -> dict[int, set[str]]:
+    """Every digest each photo was answered with across the legs of one side."""
+    found: dict[int, set[str]] = {}
+    for leg in legs:
+        for index, digest in leg.photos.items():
+            found.setdefault(index, set()).add(digest)
+    return found
+
+
+def answers_verdict(a: list[LegAnswers], b: list[LegAnswers]) -> str:
+    """Compare the photos both sides saw. A photo differs when its legs hold two digests or one of
+    them was answered two ways (``unstable``); one that already does so among the A legs is noise.
+    """
+    if len({leg.list_sha for leg in (*a, *b)}) > 1:
+        return 'no answers verdict: the legs ran different photo lists'
+    first, second = digests_of(a), digests_of(b)
+    shared = first.keys() & second.keys()
+    if not shared:
+        return 'no answers verdict: no photo was seen on both sides'
+    unstable_a: set[int] = set().union(*(leg.unstable for leg in a))
+    unstable_b: set[int] = set().union(*(leg.unstable for leg in b))
+    different = {i for i in shared if len(first[i] | second[i]) > 1} | (
+        shared & (unstable_a | unstable_b)
+    )
+    inside_a = {i for i in different if len(first[i]) > 1 or i in unstable_a}
+    verdict_text = 'answers differ' if different - inside_a else 'same answers'
+    return (
+        f'shared {len(shared)}, different {len(different)}, different inside A {len(inside_a)}: '
+        f'{verdict_text}'
+    )
+
+
+def answers_table(first: list[Path], second: list[Path]) -> list[str]:
+    """One line per row both sides hold; nothing for passes that recorded no answers."""
+    sides = [
+        [(path, row) for path in paths for row in read_rows(path)] for paths in (first, second)
+    ]
+    if not any(
+        'answers' in row or answers_file(path, row).is_file()
+        for side in sides
+        for path, row in side
+    ):
+        return []
+    by_side: list[dict[str, list[tuple[Path, Row]]]] = [{}, {}]
+    for found, side in zip(by_side, sides, strict=True):
+        for path, row in side:
+            found.setdefault(row['label'], []).append((path, row))
+    lines = ['', 'answers (photos both sides saw, by their discrete digests)']
+    for label, a in by_side[0].items():
+        b = by_side[1].get(label)
+        if b is None:
+            continue
+        try:
+            result = answers_verdict(
+                [leg_answers(*leg) for leg in a], [leg_answers(*leg) for leg in b]
+            )
+        except ValueError as exc:
+            result = f'no answers verdict: {exc}'
+        lines.append(f'{label:44} {result}')
+    return lines
+
+
 def compare_report(first: list[Path], second: list[Path]) -> list[str]:
     """One run a side prints the plain comparison; several legs are judged."""
     if not first or not second:
@@ -401,8 +501,9 @@ def compare_report(first: list[Path], second: list[Path]) -> list[str]:
         raise ValueError(msg)
     if len(first) == 1 and len(second) == 1:
         table = compare_table(read_rows(first[0]), read_rows(second[0]))
-        return [*table, 'one run a side: no verdict']
-    return judged_table([read_rows(p) for p in first], [read_rows(p) for p in second])
+        return [*table, *answers_table(first, second), 'one run a side: no verdict']
+    table = judged_table([read_rows(p) for p in first], [read_rows(p) for p in second])
+    return [*table, *answers_table(first, second)]
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:

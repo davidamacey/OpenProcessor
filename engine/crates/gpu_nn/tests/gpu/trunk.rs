@@ -12,7 +12,8 @@
 //! `CUDAKIT_REQUIRE_GPU=1 cargo test -p gpu_nn --features kernels --test gpu -- trunk`
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cudakit::cudarc::driver::{CudaSlice, CudaStream, DevicePtr, result, sys};
 use gpu_nn::kernels::NnRuntime;
@@ -25,14 +26,14 @@ use gpu_nn::net::heads::Softmax;
 use gpu_nn::net::host::{self, Feed};
 use gpu_nn::net::session::arena;
 use gpu_nn::net::{BufferDesc, BufferId, Maps, Program, ProgramInput, Step, View};
-use gpu_runtime::NoSink;
+use gpu_runtime::{Direction, NoSink, TransferSink};
 
 use crate::device::open;
 
-const ROWS: usize = 16;
-const C: usize = 8;
-const MAX_BATCH: usize = 3;
-const PER_IMAGE: usize = ROWS * C;
+pub const ROWS: usize = 16;
+pub const C: usize = 8;
+pub const MAX_BATCH: usize = 3;
+pub const PER_IMAGE: usize = ROWS * C;
 /// The engine's input per image: map `a`'s values as little-endian `f32`.
 const INPUT_BYTES: usize = PER_IMAGE * 4;
 
@@ -62,14 +63,14 @@ fn tail() -> Program {
 }
 
 /// Values of map `a` for `MAX_BATCH` images, different for every `round`.
-fn map_a(round: usize) -> Vec<f32> {
+pub fn map_a(round: usize) -> Vec<f32> {
     (0..MAX_BATCH * PER_IMAGE)
         .map(|i| ((i * 31 + round * 53 + 7) % 29) as f32 * 0.25 - 3.0)
         .collect()
 }
 
 /// Values of map `b`; `poison` puts a value into the middle of one image.
-fn map_b(poison: Option<(usize, f32)>) -> Vec<f32> {
+pub fn map_b(poison: Option<(usize, f32)>) -> Vec<f32> {
     let mut b: Vec<f32> = (0..MAX_BATCH * PER_IMAGE)
         .map(|i| ((i * 17 + 3) % 23) as f32 * 0.5 - 4.0)
         .collect();
@@ -79,13 +80,14 @@ fn map_b(poison: Option<(usize, f32)>) -> Vec<f32> {
     b
 }
 
-fn bytes(values: &[f32]) -> Vec<u8> {
+pub fn bytes(values: &[f32]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
 /// An engine that copies the uploaded input into map `a` and a prepared source into map `b`, on
 /// the stream it is given.
 struct Copier {
+    counts: Counts,
     stream: Arc<CudaStream>,
     shapes: Vec<ShapeProfile>,
     b: CudaSlice<f32>,
@@ -121,6 +123,8 @@ impl Trunk for Copier {
             key,
             reason: e.to_string(),
         };
+        self.counts.enqueues.fetch_add(1, Ordering::Relaxed);
+        let mut fault = self.counts.fault.lock().expect("lock").take();
         let at = &self.bound[&(key.shape, key.batch)];
         let (b, _guard) = self.b.device_ptr(&self.stream);
         let bytes = key.batch * PER_IMAGE * 4;
@@ -130,8 +134,65 @@ impl Trunk for Copier {
             // for the copy; the stream is the session's own.
             unsafe { result::memcpy_dtod_async(dst, src, bytes, stream as usize as sys::CUstream) }
                 .map_err(fail)?;
+            // halfway: one map is copied, the other is not
+            if let Some(fault) = fault.take() {
+                fault.happen(key, stream)?;
+            }
         }
         Ok(())
+    }
+}
+
+/// What goes wrong halfway through an enqueue of the stand-in engine.
+#[derive(Debug, Clone, Copy)]
+pub enum Fault {
+    /// It returns an error.
+    Refuses,
+    /// It waits for its own stream, which a capture forbids, and carries on.
+    Synchronizes,
+    /// It panics.
+    Panics,
+}
+
+impl Fault {
+    fn happen(self, key: ContextKey, stream: u64) -> Result<(), TrunkError> {
+        match self {
+            Self::Refuses => Err(TrunkError::Enqueue {
+                key,
+                reason: "refused halfway".to_owned(),
+            }),
+            Self::Synchronizes => {
+                // SAFETY: the stream is the session's own, alive for the call.
+                let _refused =
+                    unsafe { result::stream::synchronize(stream as usize as sys::CUstream) };
+                Ok(())
+            }
+            Self::Panics => panic!("the stand-in engine panicked"),
+        }
+    }
+}
+
+/// What a session asked of its engine and of its pinned blocks, and what goes wrong in the engine's
+/// next enqueue. Clones share both.
+#[derive(Clone, Default)]
+pub struct Counts {
+    /// Every enqueue, the one inside a capture included.
+    pub enqueues: Arc<AtomicUsize>,
+    /// The bytes of every copy back through a pinned block, in order.
+    pub copies: Arc<Mutex<Vec<u64>>>,
+    /// Taken by the next enqueue.
+    pub fault: Arc<Mutex<Option<Fault>>>,
+}
+
+impl Counts {
+    pub fn enqueues(&self) -> usize {
+        self.enqueues.load(Ordering::Relaxed)
+    }
+}
+
+impl TransferSink for Counts {
+    fn pinned_copy(&self, _direction: Direction, bytes: u64) {
+        self.copies.lock().expect("lock").push(bytes);
     }
 }
 
@@ -170,8 +231,19 @@ fn session_with(
 fn session_of(
     runtime: &Arc<NnRuntime>,
     poison: Option<(usize, f32)>,
+    how: (bool, ReadMode),
+    which: (Option<&TrunkBuffers>, Option<usize>),
+) -> Result<TrunkSession, TrunkSessionError> {
+    session_counted(runtime, poison, how, which, &Counts::default())
+}
+
+/// [`session_of`], its enqueues and pinned copies counted in `counts`.
+pub fn session_counted(
+    runtime: &Arc<NnRuntime>,
+    poison: Option<(usize, f32)>,
     (guard, read): (bool, ReadMode),
     (shared, only_batch): (Option<&TrunkBuffers>, Option<usize>),
+    counts: &Counts,
 ) -> Result<TrunkSession, TrunkSessionError> {
     let stream = Arc::clone(runtime.stream());
     let b = stream.clone_htod(&map_b(poison)).expect("a source");
@@ -183,6 +255,7 @@ fn session_of(
         })
         .to_vec();
     let engine = Copier {
+        counts: counts.clone(),
         stream,
         shapes: vec![ShapeProfile {
             min_batch: 1,
@@ -210,7 +283,7 @@ fn session_of(
                 keep: Box::new(()),
             },
             read,
-            sink: Arc::new(NoSink),
+            sink: Arc::new(counts.clone()),
         },
         shared,
     )
@@ -228,7 +301,7 @@ fn session_reading(
     }))
 }
 
-fn host_answer(batch: usize, a: &[f32], b: &[f32]) -> Vec<f32> {
+pub fn host_answer(batch: usize, a: &[f32], b: &[f32]) -> Vec<f32> {
     let tail = tail();
     let plan = arena(&tail, batch).expect("a plan");
     let feeds = [
@@ -402,7 +475,7 @@ fn kept_rows(image: Option<&ImageRows>) -> Vec<(u32, Vec<f32>)> {
 }
 
 /// The device range of `a`'s images, as the frame engine's slices are: written, and idle.
-fn on_card(session: &TrunkSession, a: &[f32]) -> (CudaSlice<u8>, Vec<DeviceSource>) {
+pub fn on_card(session: &TrunkSession, a: &[f32]) -> (CudaSlice<u8>, Vec<DeviceSource>) {
     let stream = session.stream();
     let bytes = bytes(a);
     let slice = stream.clone_htod(&bytes).expect("an input on the card");
@@ -649,7 +722,7 @@ fn a_pageable_session_answers_the_same_rows_from_a_block_that_holds_none_and_tak
 
 #[test]
 #[ignore = "needs a card: scripts/test/gpu_device_tests.sh runs it"]
-fn a_session_of_one_batch_captures_that_batch_alone_and_refuses_the_others()
+fn a_session_of_one_batch_binds_that_batch_alone_and_refuses_the_others()
 -> Result<(), cudakit::Error> {
     let runtime = open()?;
     let mut session = session_of(&runtime, None, (false, ReadMode::Pinned), (None, Some(2)))

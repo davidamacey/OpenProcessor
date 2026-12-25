@@ -17,6 +17,8 @@
 # gets no legs of its own.
 #
 #   --abba N       repeat in A B B A order (off: one run a variant)
+#   --common OPTS  engine_up.sh options split on spaces, given to every leg, the base included, before the
+#                  variant's own (so the variant wins). The engine left running at the end has none (first form)
 #   --thread-time  record the engine's per-thread times in each row, as in photo_rows.sh (first form)
 #   --loadgen BIN  --results DIR  --lists DIR  --plans DIR  --extra-list NAME=PATH   as in photo_rows.sh
 #
@@ -25,13 +27,17 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-loadgen='' results='' lists='' plans='' abba=0 thread_time=()
+loadgen='' results='' lists='' plans='' abba=0 thread_time=() common=()
 extra=()
 while [[ ${1:-} == -* ]]; do
     case $1 in
         --abba)
             [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "--abba needs a number of rounds"
             abba=$2
+            shift 2
+            ;;
+        --common)
+            read -r -a common <<< "${2:?--common needs engine_up.sh options}"
             shift 2
             ;;
         --thread-time)
@@ -81,8 +87,9 @@ start() { # engine_up.sh options
 leg() { # TAG, then engine_up.sh options; rows holds the options of photo_rows.sh
     local tag=$1
     shift
-    echo "$(date -u +%T) leg $tag [$*]"
-    if start "$@"; then
+    local options=("${common[@]}" "$@")
+    echo "$(date -u +%T) leg $tag [${options[*]}]"
+    if start "${options[@]}"; then
         "$KIT_DIR/photo_rows.sh" --tag "$tag" "${rows[@]}" || echo "$tag: rows failed"
     else
         echo "$tag: the engine did not start"
@@ -145,6 +152,7 @@ two_engines() { # SET PLAN IN_FLIGHT_EACH
 
 if [[ $1 == two-engines ]]; then
     shift
+    ((${#common[@]} == 0)) || die "two-engines takes no --common"
     two_engines "$@"
 else
     variants "$@"

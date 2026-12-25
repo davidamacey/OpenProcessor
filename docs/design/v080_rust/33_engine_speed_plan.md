@@ -438,13 +438,30 @@ wave 3's arg-max items. Its section E lists the steps the heavy wave gains. Its 
 - Whether blocking waits cost latency at one photo in flight (the setting of `speed-runtime` item 3 gives the A/B).
 - The worker and lane counts once the permit is smaller (sweep 16, 24, 32).
 
-## 8. State of the work (24 Dec 2026)
+## 8. State of the work (25 Dec 2026)
 
-Wave 1 is **written, not compiled and not committed**: each lane's changes sit uncommitted in its worktree
-(`.claude/worktrees/speed-{admit,runtime,ocr,crops,video}`, branches `lane/speed-*`, all cut from the commit that
-added this plan). The only file two lanes touch is `frame_engine/src/engine/mod.rs` (`speed-runtime` near the
-context, `speed-crops` at the pool constructor). The next step is the compile pass of section 3 and then the wave
-of section 6; nothing of wave 1 is measured.
+Wave 1 is **compiled, committed and merged** into `int/engine-speed`: six merges in the order of section 6
+(runtime part 1, crops, admit, ocr, video, and the batcher change last), each with the engine hooks on. Every
+lane compiled without a design change. The host tests of each lane passed (between 1,346 and 2,113 per lane,
+by the crates it touched), and each lane saw its behaviour tests fail on the old code first. **Nothing of
+wave 1 has run on a card, and no speed is measured.** That is stage B of section 6.
+
+What was added after the lanes' first hand-backs:
+
+- `speed-ocr`: an independent review of its `unsafe` graph capture, which now also runs while serving. The
+  review found no sequence that gives a wrong answer. Its fixes are merged: a guard that ends an abandoned
+  capture (a panic or a stored driver error could leave the stream capturing), a complete SAFETY text, the
+  drop order of two structs, three host tests, and five card tests for the dangerous orders. Two of those card
+  results need care: the pinned-memory test may fail and would then confirm an older open question (pinned
+  memory is freed outside the gate), and one case rests on an assumption about a synchronise during capture.
+- `speed-video`: the extra memory charge for output surfaces and tracker state was left out. It would cut the
+  1080p videos that fit from 17 to 13 and refuse 8K. It is an owner decision after stage B measures real use.
+- Still open from the lanes: the doc comment of the call limit in `frame_engine/src/settings.rs` (it counts
+  from the batch's start now), short real sleeps in `frame_engine/src/photo/tests_admit.rs`, three capture
+  isolation tests in `gpu_nn/tests/gpu/capture_isolation.rs` that no automated run reaches, a lint error in a
+  card test of `vit_rs`, and the changelog entries of the wave.
+
+The table below is the lanes' first hand-back, kept as the record of what each wrote.
 
 | Lane | Written | Left out or changed against the card | Look first when compiling |
 |---|---|---|---|

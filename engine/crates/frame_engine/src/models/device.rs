@@ -7,24 +7,21 @@
 //! ([`LoadError::Weights`]) so the repository answers it as over budget, with the arithmetic.
 
 use std::collections::HashSet;
-use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use gpu_nn::kernels::linear::Math;
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::net::cuda::{ImageRows, PendingRun, PrecisionError, Started};
 use gpu_nn::net::fp16::Precision;
 use gpu_nn::net::tune::TuneTable;
-use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError, ModelId};
-use prometheus_client::metrics::counter::Counter;
+use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
 
 use super::config::{MatmulChoice, PrecisionChoice, RowsPrecisions};
 use yolors::{Answer, exec::Outcome};
 
 use super::clip::TextRun;
 use super::families::{Folder, Sessions};
-use super::metrics::{ByModel, ModelMetrics};
+use super::metrics::{ModelMetrics, ShapeLoads};
 use super::non_finite::{NonFinite, images_per_call};
 use super::rows::{CompactRows, RowsRun};
 use super::rows_precision::RowsNet;
@@ -238,30 +235,6 @@ fn fault_of<E: Flagged>(counted: &NonFinite, error: &E, images: &[usize]) -> Fau
 /// images: a flagged image then fails the batch).
 fn calls(parts: &[gpu_nn::net::cuda::DeviceSource], batch: usize) -> Vec<usize> {
     images_per_call(parts, batch).unwrap_or_default()
-}
-
-/// The counters of the input shapes a session lowers on their first call (the OCR networks'
-/// `ppocr_rs::buckets::ShapeSlots`): each such call, and its seconds, the load and its run.
-struct ShapeLoads {
-    count: Counter,
-    seconds: Counter<f64, AtomicU64>,
-}
-
-impl ShapeLoads {
-    fn of(metrics: &ModelMetrics, model: &ModelId) -> Self {
-        let by = ByModel {
-            model: model.as_str().to_owned(),
-        };
-        Self {
-            count: metrics.shape_loads.get_or_create(&by).clone(),
-            seconds: metrics.shape_load_seconds.get_or_create(&by).clone(),
-        }
-    }
-
-    fn record(&self, took: Duration) {
-        self.count.inc();
-        self.seconds.inc_by(took.as_secs_f64());
-    }
 }
 
 /// The sessions of one model at each shape it serves, `(height, width)`, in one arena: a call runs
@@ -842,31 +815,5 @@ mod tests {
         assert_eq!(face_hw(&[4864]).expect("the values"), (8, 152));
         assert_eq!(face_hw(&[3, 256, 256]).expect("a crop"), (256, 256));
         assert!(face_hw(&[4863]).is_err());
-    }
-
-    #[test]
-    fn a_shape_lowered_on_its_first_call_is_counted_with_its_seconds() {
-        let metrics = ModelMetrics::default();
-        let loads = ShapeLoads::of(&metrics, &ModelId::new("ocr"));
-        loads.record(std::time::Duration::from_millis(700));
-        loads.record(std::time::Duration::from_millis(500));
-        let by = ByModel {
-            model: "ocr".to_owned(),
-        };
-        assert_eq!(metrics.shape_loads.get_or_create(&by).get(), 2);
-        let seconds = metrics.shape_load_seconds.get_or_create(&by).get();
-        assert!((seconds - 1.2).abs() < 1e-9, "{seconds}");
-        let mut registry = prometheus_client::registry::Registry::default();
-        metrics.register(&mut registry);
-        let mut text = String::new();
-        prometheus_client::encoding::text::encode(&mut text, &registry).expect("encodes");
-        assert!(
-            text.contains("op_frame_engine_model_shape_loads_total{model=\"ocr\"} 2"),
-            "{text}"
-        );
-        assert!(
-            text.contains("op_frame_engine_model_shape_load_seconds_total{model=\"ocr\"}"),
-            "{text}"
-        );
     }
 }

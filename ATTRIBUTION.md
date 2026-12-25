@@ -1083,6 +1083,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `uvicorn` (Python) | 0.55.0 | BSD-3-Clause | the ASGI server |
 | `axum` (Rust) | 0.8.9 | MIT | HTTP server of the Rust front |
 | `base64` (Rust) | 0.23.1 | MIT OR Apache-2.0 | base64 text |
+| `bytemuck` (Rust) | 1.25.2 | Zlib OR Apache-2.0 OR MIT | reading tensor bytes as numbers in place |
 | `clap` (Rust) | 4.6.10 | MIT OR Apache-2.0 | command lines of the Rust tools |
 | `crc32fast` (Rust) | 1.5.6 | MIT OR Apache-2.0 | checksums |
 | `crossbeam-channel` (Rust) | 0.5.17 | MIT OR Apache-2.0 | channels between engine threads |

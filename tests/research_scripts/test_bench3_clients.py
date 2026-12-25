@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 ROW = {
-    'schema': 'op-fe-loadgen/1',
+    'schema': 'op-fe-loadgen/2',
     'mode': 'engine',
     'photos': 2000,
     'failed': 0,
@@ -56,7 +56,13 @@ def test_loadgen_value_is_photos_per_second() -> None:
 
 @pytest.mark.parametrize(
     'patch',
-    [{'failed': 3}, {'photos': 0}, {'schema': 'x/2'}, {'photos_per_s': None}],
+    [
+        {'failed': 3},
+        {'photos': 0},
+        {'schema': 'x/2'},
+        {'schema': 'op-fe-loadgen/1'},
+        {'photos_per_s': None},
+    ],
 )
 def test_loadgen_refuses_a_row_that_is_not_clean(patch: dict[str, Any]) -> None:
     with pytest.raises(common.ClientError):

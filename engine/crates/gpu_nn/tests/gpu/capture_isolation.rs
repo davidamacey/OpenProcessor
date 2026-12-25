@@ -51,7 +51,7 @@ fn capturing(stop: &AtomicBool) -> Result<usize, Error> {
 }
 
 /// Runs `other` for [`RUN`] on this thread while another thread captures.
-fn beside_a_capture(other: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
+pub fn beside_a_capture(other: impl Fn() -> Result<(), Error>) -> Result<(), Error> {
     let stop = AtomicBool::new(false);
     let done = std::thread::scope(|s| {
         let capture = s.spawn(|| capturing(&stop));

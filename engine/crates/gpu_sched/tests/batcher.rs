@@ -60,6 +60,11 @@ fn with_deadline<K>(mut s: Submission<u32, K>, at: Instant) -> Submission<u32, K
     s
 }
 
+fn with_rows<K>(mut s: Submission<u32, K>, rows: u32) -> Submission<u32, K> {
+    s.rows = NonZeroU32::new(rows).unwrap();
+    s
+}
+
 /// The batch, or `None` when the batcher waits or is empty.
 fn ready<K>(p: Polled<u32, K>) -> Option<Batch<u32, K>> {
     match p.next {
@@ -92,19 +97,55 @@ fn sends_at_the_largest_preferred_size_immediately() {
 }
 
 #[test]
-fn a_between_size_takes_the_largest_preferred_that_fits() {
+fn a_batch_that_leaves_between_two_preferred_sizes_takes_everything_queued() {
     let t0 = ManualClock::default().now();
     let mut b = batcher(cfg(&[2, 4], 8, 10 * MS, 64));
     for i in 0..7 {
         b.submit(item(Class::Ingest, 1, (), i), t0).unwrap();
     }
-    // 7 queued, cap 8: the largest preferred size that fits is 4; the rest go in turn.
-    assert_eq!(ready(b.poll(t0)).unwrap().items.len(), 4);
-    assert_eq!(ready(b.poll(t0)).unwrap().items.len(), 2);
-    assert!(
-        matches!(b.poll(t0).next, Poll::WaitUntil(_)),
-        "one item waits for its delay"
-    );
+    // 7 queued, cap 8: the preferred sizes let the batch leave now, the cap says how much it takes.
+    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [0, 1, 2, 3, 4, 5, 6]);
+    assert!(matches!(b.poll(t0).next, Poll::Empty));
+}
+
+#[test]
+fn two_calls_of_several_rows_share_a_batch() {
+    let t0 = ManualClock::default().now();
+    let mut b = batcher(cfg(&[4, 8, 16, 32], 32, 10 * MS, 64));
+    b.submit(with_rows(item(Class::Ingest, 1, (), 0), 5), t0)
+        .unwrap();
+    b.submit(with_rows(item(Class::Ingest, 2, (), 1), 5), t0)
+        .unwrap();
+    let batch = ready(b.poll(t0)).unwrap();
+    assert_eq!((ids(&batch), batch.rows()), (vec![0, 1], 10));
+    assert!(b.is_empty());
+}
+
+#[test]
+fn a_batch_is_filled_with_whole_calls_and_the_one_that_does_not_fit_leads_the_next() {
+    let t0 = ManualClock::default().now();
+    let mut b = batcher(cfg(&[4], 8, 10 * MS, 64));
+    for (id, rows) in [(0, 5), (1, 2), (2, 5)] {
+        b.submit(with_rows(item(Class::Ingest, 1, (), id), rows), t0)
+            .unwrap();
+    }
+    // Twelve rows for a cap of eight: five and two fit, the last five are not split.
+    let first = ready(b.poll(t0)).unwrap();
+    assert_eq!((ids(&first), first.rows()), (vec![0, 1], 7));
+    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [2]);
+}
+
+#[test]
+fn a_batch_filled_past_its_preferred_size_keeps_the_queue_order() {
+    let t0 = ManualClock::default().now();
+    let mut b = batcher(cfg(&[2], 8, 10 * MS, 64));
+    for i in 0..3 {
+        b.submit(item(Class::Ingest, 1, (), i), t0).unwrap();
+    }
+    b.submit(item(Class::Ingest, 2, (), 50), t0).unwrap();
+    b.submit(item(Class::Interactive, 9, (), 200), t0).unwrap();
+    // The higher class first, then the owners in turn, each owner's items in order.
+    assert_eq!(ids(&ready(b.poll(t0)).unwrap()), [200, 0, 50, 1, 2]);
 }
 
 #[test]
@@ -157,10 +198,10 @@ fn the_delay_timer_is_never_extended_by_later_arrivals() {
 }
 
 #[test]
-fn the_timer_after_a_preferred_batch_belongs_to_the_oldest_item_left() {
+fn the_timer_after_a_full_batch_belongs_to_the_oldest_item_left() {
     let clock = ManualClock::default();
     let t0 = clock.now();
-    let mut b = batcher(cfg(&[2], 8, 10 * MS, 64));
+    let mut b = batcher(cfg(&[2], 2, 10 * MS, 64));
     b.submit(item(Class::Ingest, 1, (), 0), t0).unwrap();
     clock.advance(6 * MS);
     for i in 1..3 {

@@ -12,7 +12,7 @@ use cudakit_build::Area;
 use super::frame::{self, Compiler};
 use super::gate::{self, Dep, Package};
 use super::manifest::{AreaEntry, Manifest, State};
-use super::projects::KernelProject;
+use super::projects::{KernelProject, PROJECTS};
 use super::{KernelsError, embeds, ptx_lint, scope, tolerances};
 
 /// What `check` does about the frame engine's cubins.
@@ -41,6 +41,8 @@ pub(crate) fn check(
     let manifest = Manifest::read(root)?;
     let mut problems = unknown_projects(&manifest);
     problems.extend(tolerances::problems(root, &manifest.areas));
+    let (mut stack, unreadable) = ptx_lint::StackList::read(root);
+    problems.extend(unreadable);
     let packages = workspace_packages(root)?;
     for project in projects {
         let areas: Vec<&AreaEntry> = manifest.areas_of(project.build.name).collect();
@@ -52,7 +54,9 @@ pub(crate) fn check(
             .map(|area| area.name.as_str())
             .collect();
         if !built.is_empty() {
-            problems.extend(built_problems(project, root, &areas, &built, rebuild));
+            problems.extend(built_problems(
+                project, root, &areas, &built, rebuild, &mut stack,
+            ));
         }
         let host = root.join(project.build.host_kernels);
         if std::fs::read_to_string(&host).ok() != Some(embeds::render(project, &built)) {
@@ -64,6 +68,10 @@ pub(crate) fn check(
         if areas.iter().any(|area| area.state == State::SourceOnly) {
             problems.extend(feature_problems(project, &packages));
         }
+    }
+    // A row of the stack list is stale only if no project's module needed it.
+    if projects.len() == PROJECTS.len() {
+        problems.extend(stack.stale());
     }
     let frame_count = match frame_check {
         FrameCheck::Skip => 0,
@@ -156,13 +164,15 @@ fn rust_files(dir: &Path) -> Vec<std::path::PathBuf> {
 }
 
 /// cudakit-build's check over the built areas (narrowed by [`scope::narrow`], so source-only
-/// areas neither fail it nor change its hashes), then the PTX entry points of each variant.
+/// areas neither fail it nor change its hashes), then the PTX entry points and the PTX lints of
+/// each variant.
 fn built_problems(
     project: &KernelProject,
     root: &Path,
     areas: &[&AreaEntry],
     built: &[&str],
     rebuild: bool,
+    stack: &mut ptx_lint::StackList,
 ) -> Vec<String> {
     let built_areas: Vec<Area> = project
         .build
@@ -195,6 +205,7 @@ fn built_problems(
                         &gate::ptx_entries(&ptx),
                     ));
                     problems.extend(ptx_lint::problems(&file, &ptx));
+                    problems.extend(ptx_lint::stack_problems(&file, &ptx, stack));
                 }
                 Err(error) => problems.push(format!("{file}: {error}")),
             }
@@ -244,4 +255,83 @@ fn workspace_packages(root: &Path) -> Result<BTreeMap<String, Package>, KernelsE
             (package.name.to_string(), Package { features, deps })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::{FrameCheck, built_problems, check};
+    use crate::kernels::manifest::{AreaEntry, State};
+    use crate::kernels::projects::{KernelProject, NN, TWO_AREAS};
+    use crate::kernels::ptx_lint::StackList;
+
+    fn write(root: &Path, relative: &str, text: &str) {
+        let path = root.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn a_built_module_with_unlisted_stack_memory_is_a_problem() {
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            dir.path(),
+            "crates/gpu_test_ptx_sm75/ptx/tone.sm75.ptx",
+            ".visible .entry tone(\n)\n{\n\t.local .align 8 .b8 \t__local_depot0[16];\n}\n",
+        );
+        let tone = AreaEntry {
+            project: TWO_AREAS.build.name.to_owned(),
+            name: "tone".to_owned(),
+            state: State::Built,
+            entry_points: vec!["tone".to_owned()],
+        };
+        let (mut stack, _) = StackList::read(dir.path());
+        // The fixture has no kernel crate, so cudakit-build's own check reports too.
+        let found = built_problems(
+            &TWO_AREAS,
+            dir.path(),
+            &[&tone],
+            &["tone"],
+            false,
+            &mut stack,
+        );
+        assert!(
+            found
+                .iter()
+                .any(|p| p.contains("`tone` keeps stack memory")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_leftover_row_fails_only_a_check_that_read_every_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"a\"]\n",
+        );
+        write(
+            root,
+            "a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+        );
+        write(root, "a/src/lib.rs", "");
+        write(root, "kernels/manifest.toml", "");
+        write(
+            root,
+            "xtask/src/kernels/stack_allowed.toml",
+            "[[allow]]\nfile = \"gone.ptx\"\nentry = \"gone\"\nreason = \"was a table\"\n",
+        );
+        // Both checks fail (the fixture has no tolerance file); only one judges the rows.
+        let failure = |projects: &[&KernelProject]| {
+            check(projects, root, false, FrameCheck::Skip)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(failure(&[&NN]).contains("delete the row"));
+        assert!(!failure(&[]).contains("delete the row"));
+    }
 }

@@ -727,6 +727,17 @@ build. So:
 - **Dropped after review:** the host bank test. It would check a copy of the kernel's index rule, and stay green
   if the kernel were wrong.
 
+- **What the lane found (25 Dec, by reading the committed kernel text, not yet compiled).** 25 declarations of
+  stack memory in the built kernels, and the seeded list has one row for each. Eight are in inner loops: the
+  seven `conv_mma` bodies (64 to 584 bytes each) store the accumulator at each step over K, and the fused
+  attention body (128 bytes) loads and stores its output accumulator for every key tile (the arrays indexed
+  inside the loops of `engine/kernels/op-nn-kernels/src/convmma/attn_flash.rs`). Of the other 17, six are level
+  tables or scratch for trigonometry, and eleven only pass an output handle to a body that was not inlined.
+  The eight are a lead for the kernel lanes, the same kind as row 9 of file 11: an accumulator kept in registers
+  instead of on the stack. Whether it costs measurable time is not known. M1's trace of the PE encoder and of a
+  detector says so before a kernel lane is cut for it. The rows name device functions as well as entries, and a
+  device function's name carries a crate hash, so a toolchain bump renames those rows.
+
 #### Narrow arg-max (`fam-k-norm`): the first kernel lane, starts after wave 1 is merged
 
 - **Goal.** The class arg-max stops giving a 256-thread block to every anchor when a row has 1 to 80 classes
@@ -1137,3 +1148,69 @@ kit's `--abba` and power lines, and the lane file sets in git. All held.
 
 One addition the review did not ask for: `settings_ab.sh --common`, in `fam-kitplans`, because the base leg of the
 kit has no options and M3 and M4 need both legs on our executor.
+
+## I. What the coding lanes found (25 Dec)
+
+Facts from the hand-backs of the first coding lanes that change a step of this plan. Each was checked against
+the lane's worktree. None of the Rust below has been compiled yet.
+
+| Lane | State | What changes in this plan |
+|---|---|---|
+| `fam-ptx-lint` (lint half) | Written, not compiled | The finding under its card in group 6: eight kernel bodies keep an accumulator on stack memory in an inner loop |
+| `fam-loadgen` | Written, Rust not compiled, Python tests green | The row is now `op-fe-loadgen/2`. Hashing uses client CPU, so a rate of the old client and a rate of the new one are not compared. **Stage B reruns the baseline rows with the new client first**, and every later row is judged against that rerun. Power stays in the kit, as section H has it |
+| `fam-roles` (export half) | Committed on its lane, 20 tests green | **The model cache goes cold when this merges.** The cache key digests the text of every file under `export/trt/` (`tool_digest` in `export/trt/build_engines.py`, `prepared_key` in `export/trt/engine_cache.py`). A built engine in a model's `trt/` folder stays current, because its key leaves that digest out. But a missing engine, or a new install, builds again for every family instead of reusing the cache. So this lane does not enter a release branch while the cache is frozen for release rounds, and the owner decides when it does. The byte identity of the detection cut is pinned on synthetic graphs only: stage B exports each shipped detector and compares the cut's SHA-256 with `onnx_sha256` in the installed `engine.json` |
+| `fam-classify` | Written, not compiled | The device test cannot use the tiny classify fixture: the engine refuses its scale (`UnknownScale` in `engine/crates/yolors/src/arch/spec.rs`). It reads a real converted classify model from a new test input, `OP_CLS_TEST_MODEL_DIR`. The host has no converted classify, segment or oriented-box model today (only pose). The metric label `pose_head` becomes `task_head` |
+
+**Segmentation has no FP16 form on the card (found by `fam-task-fp16`, checked by reading, not run).** The
+mask prototype branch upsamples with a transposed convolution (`convt2` in `engine/crates/yolors/src/heads/proto.rs`).
+That step is not an FP16 step (`is_fp16` in `engine/crates/gpu_nn/src/net/fp16.rs` does not list it), so it runs
+in FP32 as an island. The next convolution is an FP16 step and reads what the island wrote. The lowering has no
+cast in that direction and answers `Fp16Error::Interleaved`. The host emulation does not check this, so no host
+test saw it. Until it is fixed a segment model runs in FP32 on our kernels, and it has no TensorRT form either.
+This is new work for group 6, ordered before `fam-segment` is worth timing. Two ways, to be chosen by the lane
+that reads the code:
+
+1. Make the step an FP16 step without a new convolution kernel. A 2 x 2 transposed convolution with stride 2 is
+   a 1 x 1 convolution to four times the channels followed by a fixed rearrangement of channels into a 2 x 2
+   block of pixels. The 1 x 1 convolution is the tensor-core kernel we have. The rearrangement is a small copy
+   kernel, or is folded into the layout the next step reads. Weights are rearranged once at load. This is the
+   documented way an optimiser treats such a layer: express it in the primitive it already has tuned.
+2. Add the missing cast, FP32 to FP16, after an island step. Smaller, but the step itself stays FP32 and slow
+   at the prototype's size (160 x 160 at input 640).
+
+**The tiny task fixtures have no FP16 form either** (their convolutions read 2 or 4 channels, and an FP16 step
+needs whole rows of 8). The lane's device tests widen each architecture with synthetic weights instead. Segment
+is left out of them for the reason above.
+
+**At the merge of `fam-task-fp16`:** a `[[test]]` entry `device_tasks_fp16_gpu` (required feature `kernels`)
+in `engine/crates/yolors/Cargo.toml`. A new key `fp16_checks` in the `native` profile of
+`scripts/bench/parity_gates.json` with the bars the lane proposes (taken from the precision profile: no
+unmatched confident row, scores within 0.02, box overlap at least 0.95, at least 0.98 of images fully matched.
+Classify: the same top class on at least 0.99 of images, probabilities within 0.02). Until the key exists every
+FP16 judge exits with "no bar", by design. **A risk for the oriented-box row:** the public oriented-box
+checkpoint is trained on aerial photos, and the pinned comparison photos are ground scenes, so the judge may
+find nothing to compare. The row then needs a public aerial set.
+
+**A limit of the trace split, for M1.** `fam-trace` is merged (`scripts/bench/engine_speed/trace_split.py`,
+table and column names taken from NVIDIA's Analysis Guide, export schema 3.31.4, none guessed). It splits a call
+only where our own executor replays a CUDA graph. A TensorRT model launches no graph of ours, so its kernels
+appear as a count and a time under "outside graphs", with no gap and no host share. The full plan runs mostly
+on TensorRT. So M1 as written answers the question for our kernels and for the pose model, and only part of it
+for the text detector on TensorRT. What M1 still needs for a TensorRT model: the kernels on the runner's stream
+between the enqueue call and the wait that ends it, taken as one call. That is a small addition to the same
+tool, written after the first real export shows which records a TensorRT enqueue leaves. The tool has read no
+real export yet: its first run checks the last line of its output ("replays without a wait") before any number
+is believed. `fam-roles` (export half) is merged on this branch too.
+
+**Three checks stage B gains from the sibling engine's lessons of 25 Dec** (file 11, last section). First,
+before any speed row of wave 1 is believed: the capture tests with real model families loading and unloading
+beside a capture, run several times, with answer digests compared. Second: each model's prepared input compared
+bit for bit between the host reference and the card. Third: each model's real memory on an empty card against
+the admission table.
+
+**A step before E2 and E3: the task models.** Stage B converts one classify, one segment and one oriented-box
+model of the YOLO26 family into a folder of this branch's own (under the ignored local artifacts folder), with
+the converter the repository has. The release's model cache is not touched: nothing in it is changed or
+deleted. `OP_CLS_TEST_MODEL_DIR` and the real-weight rows of `fam-task-fp16` read from that folder. This needs
+the three checkpoints downloaded once from the publisher.
+

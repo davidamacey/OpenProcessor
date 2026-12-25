@@ -3,10 +3,10 @@
 //! written into, and the photo flow over them, behind the front's [`Pipeline`] seam.
 //!
 //! Start, in order, each step logged with its time: the card's name and PCI bus id, read without
-//! a context (refused when `OP_FRAME_ENGINE_EXPECT_BUS_ID` names another card), the context, the
-//! in-process runtime (its ledger leases the frame pool first; the preload list loads), the frame
-//! pool under `OP_FRAME_ENGINE_POOL_MIB`, the input region, the lanes, the kernels (embedded
-//! cubins loaded) and the pools.
+//! a context (refused when `OP_FRAME_ENGINE_EXPECT_BUS_ID` names another card), the context, how
+//! threads wait on it (`OP_FRAME_ENGINE_WAIT`), the in-process runtime (its ledger leases the
+//! frame pool first; the preload list loads), the frame pool under `OP_FRAME_ENGINE_POOL_MIB`, the
+//! input region, the lanes, the kernels (embedded cubins loaded) and the pools.
 //!
 //! Readiness: the first health check has run and the context is not lost; one atomic read. A
 //! lost context is a sticky CUDA code from any call (`gpu_frame`'s table): every photo is refused,
@@ -197,6 +197,10 @@ impl GpuPipeline {
             CtcDecoder::from_file(std::path::Path::new(DICTIONARY_PATH))
         })?;
         let ctx = step("context", || Context::new(0))?;
+        // the models and the lanes share this context, so the mode is set before any of them waits
+        step(&format!("wait mode {}", s.wait), || {
+            ctx.set_wait_mode(s.wait)
+        })?;
         // the in-process runtime's ledger leases the frame pool before anything else is allocated
         let native = step("in-process runtime", || gpu_native::open(s, &metrics))?;
         // A step that fails after the models loaded ends their threads before the start returns
@@ -225,7 +229,17 @@ impl GpuPipeline {
         derived: Option<Arc<DerivedStore>>,
     ) -> Result<(PhotoFlow<Gpu, GpuBudget>, Arc<Gpu>), String> {
         let frames = step("frame pool", || {
-            FramePool::new(ctx, Arc::clone(&native.frame_pool.cap))
+            // nvJPEG's lane buffers come from the pool, outside its cap. The lanes start after
+            // the pool, so this counts the most that can start (a small card may fit fewer)
+            let lanes = if s.lanes_set {
+                s.lanes
+            } else {
+                lane_budget::default_lanes_unfitted(s.lanes)
+            };
+            let per_lane = lane_budget::sized_megapixels(s.max_megapixels)
+                * lane_budget::NVJPEG_BYTES_PER_MEGAPIXEL_PER_LANE as f64;
+            let lane_bytes = u64::from(lanes) * per_lane.ceil() as u64;
+            FramePool::with_lane_budget(ctx, Arc::clone(&native.frame_pool.cap), lane_bytes)
         })?;
         let input_bytes = usize::try_from(u64::from(s.input_mib) * MIB).unwrap_or(usize::MAX);
         let arena = step("input arena", || InputArena::new(ctx, input_bytes))?;

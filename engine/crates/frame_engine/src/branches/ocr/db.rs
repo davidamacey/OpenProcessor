@@ -2,7 +2,7 @@
 //! `frame_engine/ocr/db_boxes.py` (PaddleX release/3.3 `DBPostProcess.boxes_from_bitmap`,
 //! `box_type="quad"`), over the OpenCV and Clipper ports of this directory.
 
-use super::contours::find_contours;
+use super::contours::find_contours_above;
 use super::fill::box_score;
 use super::min_rect::mini_box;
 use super::offset::unclip;
@@ -44,11 +44,13 @@ pub fn boxes_from_map(
 ) -> Vec<TextBox> {
     // numpy compares a float32 array with a Python float in float32
     let thresh = params.thresh as f32;
-    let mask: Vec<u8> = pred.iter().map(|v| u8::from(*v > thresh)).collect();
     let (dest_w, dest_h) = (f64::from(dest.0), f64::from(dest.1));
     let (sx, sy) = (dest_w / w as f64, dest_h / h as f64);
     let mut out = Vec::new();
-    for contour in find_contours(&mask, w, h).iter().take(MAX_CANDIDATES) {
+    for contour in find_contours_above(pred, thresh, w, h)
+        .iter()
+        .take(MAX_CANDIDATES)
+    {
         let (points, side) = mini_box(contour);
         if side < MIN_SIZE {
             continue;

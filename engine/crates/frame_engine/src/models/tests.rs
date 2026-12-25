@@ -64,6 +64,11 @@ fn card() -> Card {
 
 /// A fake card with `bytes` of memory and a ledger over all of it.
 fn card_of(bytes: u64) -> Card {
+    card_with(bytes, Duration::from_secs(10))
+}
+
+/// [`card_of`] whose calls may run for `per_call`.
+fn card_with(bytes: u64, per_call: Duration) -> Card {
     let dev = Arc::new(FakeDevice::new(bytes, bytes));
     let metrics = Metrics::new();
     let budget = VramBudget {
@@ -101,7 +106,7 @@ fn card_of(bytes: u64) -> Card {
             governor: gov,
             weights,
         },
-        Duration::from_secs(10),
+        per_call,
         Queueing::default(),
     ));
     Card {
@@ -230,6 +235,9 @@ impl Model<FakeDevice> for GateModel {
     type Key = ShapeKey;
 
     fn run(&mut self, batch: &Batch<InferJob, ShapeKey>) -> Result<Vec<Outputs>, Fault> {
+        for call in &batch.items {
+            call.item.start();
+        }
         let _ = self
             .0
             .entered
@@ -940,6 +948,7 @@ fn line_value(text: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("{series} missing:\n{text}"))
 }
 
+mod call_limit;
 mod engine_parity;
 pub(crate) mod family;
 mod reid;

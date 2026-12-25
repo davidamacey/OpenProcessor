@@ -6,11 +6,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{
-    AnalyserConfig, Cutout, Detection, Feature, FrameResult, FrameSize, Lease, Ran, StageError,
-    Subject, TrackCard, TrackHalf,
-};
-use crate::video::sampling::best_box_score;
+use gpu_track::appearance::Feature;
+use gpu_track::sort::{Detection, FrameResult};
+
+use super::appearance::Cutout;
+use super::track::TrackHalf;
+use super::{AnalyserConfig, TrackCard};
+use crate::video::encoders::Subject;
+use crate::video::ring::Lease;
+use crate::video::sampling::{FrameSize, best_box_score};
+use crate::video::stage::{Ran, StageError};
 use crate::video::vectors::VectorSource;
 
 /// What a video remembers of the targets it made track vectors for.

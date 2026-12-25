@@ -11,12 +11,15 @@
 //!    no other photo is in flight beside it: a device-memory refusal of such a photo cannot be cured
 //!    by waiting, and answers `over_budget` (permanent), not the retryable `gpu_memory`.
 //! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
-//!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, then an overload.
+//!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
+//!    beside the photo's own run (`RequestClock::admission_wait`), then an overload.
 //! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose model's
 //!    letterbox, `embed_frame`, the face detector's passes, the text detector's input), except those of the branches the
 //!    plan makes late (`late`), then one job on a decode lane: nvJPEG and the orientation (or the
 //!    host decode and its upload), the size check, the colour step's gather, the fills and
-//!    resamples into those slices, one wait for the lane's stream. Every round-1 call goes out.
+//!    resamples into those slices, one wait for the lane's stream. The reserve then falls to the
+//!    frame and the widest scratch the later steps need (a photo that holds the whole budget keeps
+//!    it). Every round-1 call goes out.
 //! 4. Settle: the detector's boxes as frame rectangles, then the pose model's rows (the four
 //!    `pose_*` tensors, its boxes joining the crop list after the detector's), or the request's
 //!    stored boxes in their place (`cut`); the faces (anchor decode and NMS) and the text boxes (the DB post-process),
@@ -74,7 +77,7 @@ use self::derived_flow::{DerivedWork, rendition_specs};
 use self::device::{DecodeJob, Decoded, Device, Write};
 use self::rounds::Work;
 use self::source::{Origin, Source};
-use crate::admission::FrameBudget;
+use crate::admission::{AdmissionWait, FrameBudget};
 use crate::branches::ocr::{self, ctc::CtcDecoder};
 use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
@@ -139,7 +142,8 @@ pub struct PhotoSettings {
     pub decoders: Vec<String>,
     /// `OP_FRAME_ENGINE_BUDGET_MIB` in bytes: a photo needing more answers `over_budget`.
     pub budget_bytes: u64,
-    /// How long a photo waits for the frame budget, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
+    /// The longest a photo waits for its budgets, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`; one near
+    /// its request's deadline waits less.
     pub budget_wait: Duration,
     /// How long a photo waits for room in the input region, `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`.
     pub slab_wait: Duration,
@@ -216,6 +220,10 @@ struct Runs {
     signals: bool,
 }
 
+/// The branches whose inputs the decode lane writes (`Work::stage_round1`), unless the plan makes
+/// them late.
+const ROUND_1: [&str; 5] = ["detect", "pose", "embed_frame", "faces", "ocr"];
+
 impl Runs {
     fn of(plan: &EnginePlan, derived: Option<&DerivedRequest>) -> Self {
         Self {
@@ -234,40 +242,72 @@ impl Runs {
         }
     }
 
-    /// Output widths the round-1 and round-2 resamples of a `w x h` frame write, for the scratch
-    /// they reserve.
-    fn widths(&self, plan: &EnginePlan, (w, h): (u32, u32)) -> Vec<u32> {
+    /// The outputs the round-1 and round-2 resamples of a `w x h` frame write, for the scratch they
+    /// reserve: the branch that writes each and its width.
+    fn written(&self, plan: &EnginePlan, (w, h): (u32, u32)) -> Vec<(&'static str, u32)> {
         let mut out = Vec::new();
         if let (true, Some(d)) = (self.detect, &plan.detector) {
-            out.push(d.input_size);
-            out.extend(plan.more_detectors.iter().map(|m| m.input_size));
+            out.push(("detect", d.input_size));
+            out.extend(plan.more_detectors.iter().map(|m| ("detect", m.input_size)));
         }
         if let (true, Some(r)) = (self.region, &plan.region_detector) {
-            out.push(r.input_size);
+            out.push(("region", r.input_size));
         }
         if let (true, Some(p)) = (self.pose, &plan.pose) {
-            out.push(p.input_size);
+            out.push(("pose", p.input_size));
         }
         if let (true, Some(e)) = (self.embed_frame, &plan.embed) {
-            out.push(e.size);
+            out.push(("embed_frame", e.size));
         }
         if let (true, Some(c)) = (self.embed_crops, &plan.crop_embed) {
-            out.push(c.size);
+            out.push(("embed_crops", c.size));
         }
         if let (true, Some(f)) = (self.faces, &plan.faces) {
-            out.push(f.input_size);
+            out.push(("faces", f.input_size));
         }
-        if let (true, Some(o)) = (self.ocr, &plan.ocr)
-            && let Ok((input, _)) = ocr::det_canvas(o, w, h)
-        {
-            out.push(u32::try_from(input.shape[3]).unwrap_or(u32::MAX));
+        if let (true, Some(o)) = (self.ocr, &plan.ocr) {
+            // a line reader's input takes the place of the detector's (`Work::ocr_entry`)
+            if let Some(reader) = &o.line_reader {
+                out.push(("ocr", reader.width));
+            } else if let Ok((input, _)) = ocr::det_canvas(o, w, h) {
+                out.push(("ocr", u32::try_from(input.shape[3]).unwrap_or(u32::MAX)));
+            }
         }
         if self.signals
             && let Ok(picture) = signals::plan(w, h)
             && picture.resample.is_some()
         {
-            out.push(picture.size.0);
+            out.push(("signals", picture.size.0));
         }
+        out
+    }
+
+    /// The width of every output of [`Self::written`].
+    fn widths(&self, plan: &EnginePlan, size: (u32, u32)) -> Vec<u32> {
+        self.written(plan, size)
+            .into_iter()
+            .map(|(_, w)| w)
+            .collect()
+    }
+
+    /// The widths of the outputs still to be written from a `w x h` frame when its decode is over:
+    /// those of every branch but the ones round 1 writes on the lane, then the renditions and the
+    /// placeholder of a request with `derived`. A branch not known to be done on the lane counts as
+    /// later: scratch charged for too long only delays the next photo, scratch charged to nobody
+    /// refuses one.
+    fn widths_after_decode(&self, photo: &Photo, (w, h): (u32, u32)) -> Vec<u32> {
+        let late = late::late(&photo.plan, &BUILT);
+        let mut out: Vec<u32> = self
+            .written(&photo.plan, (w, h))
+            .into_iter()
+            .filter(|(branch, _)| !ROUND_1.contains(branch) || late.contains(branch))
+            .map(|(_, width)| width)
+            .collect();
+        let mut sides = derivatives::sides(&rendition_specs(photo));
+        if photo.derived.is_some() {
+            sides.push(derivatives::PLACEHOLDER_SIDE);
+        }
+        out.extend(budget::rendition_widths(w, h, &sides));
         out
     }
 }
@@ -328,10 +368,17 @@ impl Answers {
     }
 }
 
-impl<D: Device, B: FrameBudget> PhotoFlow<D, B>
-where
-    B::Permit: Sync,
-{
+/// What admission reserved for one photo, handed to its decode.
+struct Reserved<P> {
+    /// The worker slot and the frame's bytes.
+    frame: P,
+    /// The host memory of a host-route decode.
+    host: Option<HostPermit>,
+    /// The bytes `frame` falls to once the decode is over; `None` keeps all of it.
+    keep: Option<u64>,
+}
+
+impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
     /// The answer for one admitted photo.
     ///
     /// # Errors
@@ -380,13 +427,16 @@ where
     /// that refuses it. One deadline covers both waits, the host permit first: host memory held
     /// while waiting for the card is cheaper than the card held idle while waiting for memory, and a
     /// photo that holds both never asks for more, so the two cannot deadlock.
+    ///
+    /// A photo whose reserve is above the whole budget keeps all of it to its end: it runs alone, which
+    /// is what makes a memory refusal of it permanent (`process`).
     async fn admit(
         &self,
         clock: &mut StageClock,
         photo: &Photo,
         image: &Bytes,
         runs: &Runs,
-    ) -> Result<(Source, B::Permit, Option<HostPermit>), Stop> {
+    ) -> Result<(Source, Reserved<B::Permit>), Stop> {
         let s = &self.settings;
         let source = clock
             .time(DECODE, || {
@@ -405,14 +455,19 @@ where
             return Err(Stop::Status("over_budget"));
         }
         let reserve = source.reserve.min(s.budget_bytes);
-        let deadline = Instant::now() + s.budget_wait;
+        let keep = (source.reserve <= s.budget_bytes).then(|| {
+            let widths = runs.widths_after_decode(photo, source.size);
+            budget::after_decode_bytes(source.size, &widths)
+        });
+        let wait = photo
+            .request
+            .clock
+            .admission_wait(s.budget_wait, Instant::now());
         let host = match source.origin {
-            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, deadline).await?),
+            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, wait).await?),
             Origin::Gpu { .. } => None,
         };
-        let permit = clock
-            .wait(BUDGET, self.budget.admit(reserve, deadline))
-            .await;
+        let permit = clock.wait(BUDGET, self.budget.admit(reserve, wait)).await;
         let waited = if permit.is_ok() {
             "admitted"
         } else {
@@ -424,8 +479,8 @@ where
                 outcome: waited.into(),
             })
             .inc();
-        let permit = permit.map_err(|o| Stop::Fail(PipelineError::Overload(o)))?;
-        Ok((source, permit, host))
+        let frame = permit.map_err(|o| Stop::Fail(PipelineError::Overload(o)))?;
+        Ok((source, Reserved { frame, host, keep }))
     }
 
     /// The host decode memory of one photo: `over_budget` when it needs more than the whole budget
@@ -434,9 +489,9 @@ where
         &self,
         clock: &mut StageClock,
         need: u64,
-        deadline: Instant,
+        wait: AdmissionWait,
     ) -> Result<HostPermit, Stop> {
-        match clock.wait(BUDGET, self.host.admit(need, deadline)).await {
+        match clock.wait(BUDGET, self.host.admit(need, wait)).await {
             Ok(permit) => Ok(permit),
             Err(HostRefusal::NeverFits) => {
                 tracing::warn!("{}", never_fits_text(need, self.host.total_bytes()));
@@ -486,7 +541,7 @@ where
         &self,
         work: &mut Work<'_, D>,
         source: &Source,
-        (permit, host): (B::Permit, Option<HostPermit>),
+        reserved: Reserved<B::Permit>,
         writes: Vec<Write<D::Input>>,
         colour: Option<Table>,
     ) -> Result<(Arc<D::Frame>, Vec<D::Input>), Stop> {
@@ -496,8 +551,9 @@ where
             size: work.size,
             writes,
             colour,
-            hold: Box::new(permit),
-            host_hold: host.map(|p| Box::new(p) as Box<dyn Send + Sync>),
+            hold: Box::new(reserved.frame),
+            keep: reserved.keep,
+            host_hold: reserved.host.map(|p| Box::new(p) as Box<dyn Send + Sync>),
             request: Arc::clone(&work.request),
         };
         work.clock.enter(DECODE);
@@ -543,7 +599,7 @@ where
         let plan = &photo.plan;
         let runs = Runs::of(plan, photo.derived.as_ref());
         let image = self.load(clock, &photo).await?;
-        let (source, permit, host) = self.admit(clock, &photo, &image, &runs).await?;
+        let (source, reserved) = self.admit(clock, &photo, &image, &runs).await?;
         let size = source.size;
         *seen = size;
         *whole_budget = source.reserve > s.budget_bytes;
@@ -581,7 +637,7 @@ where
         };
         let writes = std::mem::take(&mut round1.writes);
         let (frame, inputs) = self
-            .decode(&mut work, &source, (permit, host), writes, table)
+            .decode(&mut work, &source, reserved, writes, table)
             .await?;
         if let Some(container) = source.reduced {
             self.metrics
