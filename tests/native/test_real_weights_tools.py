@@ -3,17 +3,23 @@ judging and the file formats a harness run depends on. CPU only, synthetic array
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import numpy as np
 import pytest
 
-from scripts.native_parity import real_compare, real_faces, real_inputs, real_oracle
-from scripts.native_parity._common import save_npz
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from scripts.native_parity import (
+    oracle_yolo_task,
+    real_compare,
+    real_faces,
+    real_inputs,
+    real_oracle,
+    run_real,
+)
+from scripts.native_parity._common import load_profile, save_npz
 
 
 def _rows(n_images: int = 2) -> np.ndarray:
@@ -203,3 +209,186 @@ def test_a_family_that_is_not_planar_uint8_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(GateInputError):
         real_inputs.write_family(tmp_path, 'bad', np.zeros((1, 4, 4, 3), dtype=np.uint8), ['x'])
+
+
+# ---- the tasks beside detection: the reference, the judges, the FP16 run, the inputs -------------------------------
+
+
+@pytest.mark.parametrize(
+    ('head', 'task'), [('OBB26', 'obb'), ('OBB', 'obb'), ('Classify', 'classify')]
+)
+def test_the_oracle_takes_the_rows_of_an_oriented_or_classification_model(
+    monkeypatch: pytest.MonkeyPatch, head: str, task: str
+) -> None:
+    from weights import yolo  # on the path since the import of the oracle
+
+    rows = np.arange(7, dtype=np.float32).reshape(1, 1, 7)
+    model = SimpleNamespace(
+        task=task, spec={'layers': [{'type': head}]}, model=None, torch_reference=None
+    )
+    monkeypatch.setattr(yolo, 'load_pt', lambda *_args: model)
+    monkeypatch.setattr(yolo, '_torch_reference', lambda *_args: {'output': rows})
+    images = np.zeros((2, 3, 4, 4), dtype=np.float32)
+    for got in (
+        oracle_yolo_task.run_oracle(Path('model.pt'), images, 16),
+        real_oracle.yolo_arrays(Path('model.pt'), images.astype(np.uint8), 16),
+    ):
+        assert list(got) == ['rows']
+        np.testing.assert_array_equal(got['rows'], np.concatenate([rows, rows]))
+
+
+def _oriented() -> np.ndarray:
+    """A long box and a square one, ``[1][300][7]``: ``x y w h score class angle``."""
+    rows = np.zeros((1, real_compare.MAX_ROWS, 7), dtype=np.float32)
+    rows[0, 0] = [100, 100, 80, 20, 0.9, 2, 0.3]
+    rows[0, 1] = [300, 200, 40, 40, 0.6, 0, 1.2]
+    return rows
+
+
+def _judge(tmp_path: Path, ref: np.ndarray, got: np.ndarray, task: str, *more: str) -> int:
+    """``real_compare.py yolo`` over a batch ``got`` and its first image alone."""
+    save_npz(tmp_path / 'ref.npz', {'rows': ref})
+    prefix = _write(tmp_path, got)
+    got[:1].astype('<f4').tofile(f'{prefix}b1.f32')
+    args = ['yolo', '--ref', str(tmp_path / 'ref.npz'), '--prefix', prefix, '--task', task]
+    return real_compare.main([*args, *more])
+
+
+def test_oriented_rows_are_held_to_the_box_and_score_bars(tmp_path: Path) -> None:
+    assert _judge(tmp_path, _oriented(), _oriented(), 'obb') == 0
+    moved = _oriented()
+    moved[0, 1, 0] += 0.5
+    assert _judge(tmp_path, _oriented(), moved, 'obb') == 1
+
+
+def test_oriented_rows_are_matched_by_their_rotated_overlap(tmp_path: Path) -> None:
+    turned = _oriented()
+    turned[0, 0, 6] += np.pi / 2  # the same centre, size, score and class
+    report = real_compare.yolo_report({'rows': _oriented()}, _write(tmp_path, turned), 'obb')
+    assert (report['s0.25.rows_missing'], report['s0.25.rows_extra']) == (1, 1)
+    nudged = _oriented()
+    nudged[0, 1, 6] += 1e-3
+    report = real_compare.yolo_report({'rows': _oriented()}, _write(tmp_path, nudged), 'obb')
+    assert report['s0.25.rows_missing'] == 0
+    assert report['s0.25.angle_max_abs_rad'] == pytest.approx(1e-3, rel=1e-3)
+
+
+def test_a_reference_with_no_row_to_compare_is_an_input_error(tmp_path: Path) -> None:
+    nothing = np.zeros((1, real_compare.MAX_ROWS, 6), dtype=np.float32)
+    assert _judge(tmp_path, nothing, nothing.copy(), 'detect') == 2
+
+
+def _probabilities() -> np.ndarray:
+    return np.array([[0.7, 0.2, 0.1], [0.1, 0.3, 0.6]], dtype=np.float32)
+
+
+def test_class_probabilities_are_held_to_the_score_bar(tmp_path: Path) -> None:
+    assert _judge(tmp_path, _probabilities(), _probabilities(), 'classify') == 0
+    off = _probabilities()
+    off[1, 0] += 5e-4  # five times the bar, the order unchanged
+    assert _judge(tmp_path, _probabilities(), off, 'classify') == 1
+
+
+def test_another_best_class_or_another_class_count_never_passes(tmp_path: Path) -> None:
+    ref = np.array([[0.50002, 0.49998]], dtype=np.float32)
+    swapped = ref[:, ::-1].copy()  # within the score bar, the answer changed
+    assert _judge(tmp_path, ref, swapped, 'classify') == 1
+    assert _judge(tmp_path, ref, np.array([[0.5, 0.25, 0.25]], dtype=np.float32), 'classify') == 2
+
+
+def test_a_classifier_alone_differing_from_its_batch_fails(tmp_path: Path) -> None:
+    ref = _probabilities()
+    save_npz(tmp_path / 'ref.npz', {'rows': ref})
+    prefix = _write(tmp_path, ref)
+    np.nextafter(ref[:1], np.float32(1)).astype('<f4').tofile(f'{prefix}b1.f32')
+    args = ['yolo', '--ref', str(tmp_path / 'ref.npz'), '--prefix', prefix, '--task', 'classify']
+    assert real_compare.main(args) == 1
+
+
+def _with_fp16_checks(monkeypatch: pytest.MonkeyPatch, checks: list[dict[str, Any]]) -> None:
+    profile = {**load_profile(), 'fp16_checks': checks}
+    monkeypatch.setattr(real_compare, 'load_profile', lambda: profile)
+
+
+def _check(family: str, figure: str, op: str, value: float) -> dict[str, Any]:
+    name = f'fp16.{figure}'
+    return {'id': f'{family}-{figure}', 'family': family, 'metric': name, 'op': op, 'value': value}
+
+
+def test_an_fp16_run_of_a_task_with_no_bar_is_measured_and_never_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _with_fp16_checks(monkeypatch, [_check('obb', 'score_max_abs', '<=', 0.02)])
+    assert _judge(tmp_path, _rows(), _rows(), 'pose', '--precision', 'fp16') == 2
+    out = capsys.readouterr()
+    assert 'fp16_checks' in out.err
+    assert 's0.25.score_max_abs' in out.out
+
+
+def test_an_fp16_run_is_judged_by_the_checks_of_its_task(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks = [
+        _check('pose', 'score_max_abs', '<=', 0.02),
+        _check('pose', 'unmatched_confident', '<=', 0),
+        _check('pose', 'images_all_matched_share', '>=', 0.98),
+        _check('pose', 'min_iou', '>=', 0.95),
+    ]
+    _with_fp16_checks(monkeypatch, checks)
+    near = _rows()
+    near[0, 0, 4] -= 5e-3  # over the FP32 bar, inside this check
+    assert _judge(tmp_path, _rows(), near, 'pose') == 1
+    assert _judge(tmp_path, _rows(), near, 'pose', '--precision', 'fp16') == 0
+    far = _rows()
+    far[0, 0, 4] -= 0.05
+    assert _judge(tmp_path, _rows(), far, 'pose', '--precision', 'fp16') == 1
+    lost = _rows()
+    lost[1, 0] = 0  # a row of score 0.9
+    assert _judge(tmp_path, _rows(), lost, 'pose', '--precision', 'fp16') == 1
+
+
+def test_an_fp16_classifier_is_judged_by_its_own_figures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_fp16_checks(monkeypatch, [_check('classify', 'top1_identical_share', '>=', 0.99)])
+    near = _probabilities()
+    near[0, 1] += 5e-3
+    assert _judge(tmp_path, _probabilities(), near, 'classify', '--precision', 'fp16') == 0
+    other = _probabilities()[:, ::-1].copy()
+    assert _judge(tmp_path, _probabilities(), other, 'classify', '--precision', 'fp16') == 1
+
+
+def test_a_classifiers_input_is_the_centre_of_the_shortest_edge(tmp_path: Path) -> None:
+    from PIL import Image
+
+    photo = np.zeros((100, 200, 3), dtype=np.uint8)
+    photo[:, :50] = (255, 0, 0)
+    photo[:, 50:150] = (0, 255, 0)  # what the centre square of the shortest edge holds
+    photo[:, 150:] = (0, 0, 255)
+    Image.fromarray(photo).save(tmp_path / 'a.png')
+    pin = tmp_path / 'pin.json'
+    pin.write_text(json.dumps([{'file_name': 'a.png'}]))
+    args = ['centre_crop', '--out', str(tmp_path), '--coco', str(tmp_path), '--pin', str(pin)]
+    assert real_inputs.main([*args, '--side', '32']) == 0
+    planes = real_oracle.read_planes(tmp_path / 'centre_crop32')
+    assert planes.shape == (1, 3, 32, 32)
+    middle = planes[0, :, :, 3:29]  # the resampling filter mixes the three columns at each edge
+    assert (middle[0] == 0).all()
+    assert (middle[1] == 255).all()
+    assert (middle[2] == 0).all()
+
+
+def test_each_task_row_judges_its_fp16_run_and_makes_its_own_input_size() -> None:
+    table = run_real.load_table()
+    rows = {row['name']: row for row in table['model']}
+    tasks = {'yolo26s-pose': 'pose', 'yolo26s-obb': 'obb', 'yolo26s-cls': 'classify'}
+    for name, task in tasks.items():
+        assert rows[name]['env']['OP_REAL_FP16'] == '1', name
+        for judge, precision in zip(rows[name]['judges'], ('fp32', 'fp16'), strict=True):
+            args = real_compare.build_parser().parse_args(judge[2:])
+            assert (args.task, args.precision) == (task, precision), name
+            assert args.prefix == f'{{out}}.{precision}', name
+    for name, size in (('yolo26s-obb', '1024'), ('yolo26s-cls', '224')):
+        assert rows[name]['env']['OP_REAL_HW'] == f'{size}x{size}'
+        spec = table['input'][rows[name]['input']]
+        assert any(size in arg for arg in spec['args']), name

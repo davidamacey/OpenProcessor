@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The Ultralytics oracle of the segmentation and pose models: rows, masks and keypoints (plan section 7).
+"""The Ultralytics oracle of the models beside detection: segmentation, pose, oriented boxes and classify (plan
+section 7).
 
     oracle_yolo_task.py --model models/yolo26n-seg.pt --inputs ref/coco_va_200.npz --input-name images \\
         --max-masks 16 --out golden/yolo26n-seg.npz
@@ -14,7 +15,10 @@ holds, for ``N`` images of the input array (float32, ``[N, 3, H, W]``, 0 to 1):
   ``utils.ops.process_mask(protos, coefficients, boxes, (H, W), upsample=True)`` of the leading rows whose score
   is above zero (the rest zero), the masks the predictor builds;
 - pose: ``keypoints`` ``[N, K, count, dims]``, the decoded keypoints of every row (``Pose.kpts_decode``), with
-  visibility last when ``dims`` is 3.
+  visibility last when ``dims`` is 3;
+- obb: ``rows`` only, ``[N, K, 7]`` (``[x, y, w, h, score, class, angle]``, the angle in radians as the head gives
+  it);
+- classify: ``rows`` only, ``[N, classes]``, the softmax probabilities.
 
 torch and ultralytics are imported only when a run starts. Owed to wave 1: the runs on the real
 models.
@@ -40,10 +44,13 @@ from scripts.native_parity._common import GateInputError, load_npz, save_npz, wr
 from src.utils.http_download import sha256_file
 
 
+TASKS = ('segment', 'pose', 'obb', 'classify')
+
+
 def task_arrays(
     model: Any, spec: dict[str, Any], image: np.ndarray, max_masks: int
 ) -> dict[str, np.ndarray]:
-    """The oracle arrays of one image (``[1, 3, H, W]``, 0 to 1) of a loaded segmentation or pose model."""
+    """The oracle arrays of one image (``[1, 3, H, W]``, 0 to 1) of a loaded model of one of ``TASKS``."""
     import torch
     from ultralytics.utils.ops import process_mask
     from weights import yolo
@@ -69,8 +76,8 @@ def task_arrays(
     elif head['type'] in ('Pose', 'Pose26'):
         kpts, dims = head['attrs']['kpt_shape']
         out['keypoints'] = rows[..., 6:].reshape(*rows.shape[:2], kpts, dims)
-    else:
-        raise GateInputError(f'the head {head["type"]} is neither segmentation nor pose')
+    elif head['type'] not in ('OBB', 'OBB26', 'Classify'):  # their rows are the whole answer
+        raise GateInputError(f'the head {head["type"]} belongs to none of {", ".join(TASKS)}')
     return out
 
 
@@ -81,9 +88,9 @@ def run_oracle(model_path: Path, images: np.ndarray, max_masks: int) -> dict[str
 
     torch.set_num_threads(1)
     src = yolo.load_pt(model_path, 'unknown:oracle')
-    if src.task not in ('segment', 'pose'):
+    if src.task not in TASKS:
         raise GateInputError(
-            f'{model_path}: a {src.task} model; the oracle serves segment and pose'
+            f'{model_path}: a {src.task} model; the oracle serves {", ".join(TASKS)}'
         )
     per_image = [
         task_arrays(src.model, src.spec, images[i : i + 1].astype(np.float32), max_masks)
