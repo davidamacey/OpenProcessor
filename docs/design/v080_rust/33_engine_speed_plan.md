@@ -27,6 +27,7 @@ findings, with `path:line` evidence and a change sketch for each, are the files 
 | [`06_video_path.md`](33_engine_speed_review/06_video_path.md) | NVDEC, video service, tracker | 06:V1 to 06:V12 |
 | [`07_vendor_docs_research.md`](33_engine_speed_review/07_vendor_docs_research.md) | What the vendors' documentation says (cuda-oxide, TensorRT, nvJPEG, NVDEC, CUDA) | |
 | [`08_ocr_design.md`](33_engine_speed_review/08_ocr_design.md) | The text path: design of the changes | 08:* |
+| [`10_fp16_ocr_accuracy.md`](33_engine_speed_review/10_fp16_ocr_accuracy.md) | FP16 against FP32 for the two text networks: the answers on 1,548 public photos | |
 
 A finding is named `<file number>:<ID>` in this plan because two files use the letters F and R.
 
@@ -304,13 +305,26 @@ its measured gain before it joins the batch.
 ### An owner decision: FP16 for the two text networks
 
 Both run FP32 today because FP16 misses a bar of *agreement with FP32* (mask overlap 0.889 against 0.95), not an
-accuracy bar. Against ground truth the committed scores show no loss (`contracts/json/precision_accuracy.json`:
-detector line score 0.5431 against 0.5426, recogniser word accuracy 0.9569 against 0.9564). It needs the existing
-setting `OP_FRAME_ENGINE_OCR_PRECISION=fp16` and an engine build per install, no export change. **Measured on
-24 Dec (baseline, "FP16 text networks"): 1.3x on text-only work, nothing on the full library plan.** So it is
-not urgent: decide it together with the detector's input size, after the wave 1 measurements say what paces the
-detector in the mix. Missing evidence for the accuracy side: a score on public high-resolution photos with text
-(`08` D3.1). Until the owner decides, nothing changes.
+accuracy bar. It needs the existing setting `OP_FRAME_ENGINE_OCR_PRECISION=fp16` and an engine build per install,
+no export change. What was measured on 24 Dec, on private FP16 copies of the two engines:
+
+- **Speed** (baseline, "FP16 text networks"): 1.3x on text-only work, nothing on the full library plan as it
+  runs today.
+- **Answers** ([`10_fp16_ocr_accuracy.md`](33_engine_speed_review/10_fp16_ocr_accuracy.md), through the engine
+  with the product's text plan): with true text (COCO-Text 400, TextOCR 400) FP16 keeps 99.85 % or more of every
+  FP32 score and no difference can be told from chance. On 548 public photos of 8 to 51 MP it finds 99.1 % of
+  the lines FP32 finds, adds one false line on 175 photos without text, and 93.7 % of matched lines have exactly
+  the same text (97.0 % where both scores are 0.5 or more). Each arm repeats itself exactly, so these differences
+  are the precision's.
+- **What is still missing:** true text for large photos. No public set on this host has it, so on large photos
+  the evidence is agreement, not accuracy. Text under 16 px on large photos is thin (56 lines). Other cards than
+  the A6000 were not run.
+
+So the accuracy side no longer speaks against FP16, and the speed side does not yet speak for it on the full plan.
+Decide it together with the detector's input size, after the wave 1 measurements say what paces the detector in
+the mix. If the owner decides for it, the lane changes the default and the agreement bar's wording, moves the
+comparison scripts into `scripts/bench/`, and adds a labelled set of large photos with dense text. Until then
+nothing changes.
 
 ### Not planned here
 

@@ -278,6 +278,22 @@ Text detector, wall ms per call: alone 14.0 to 10.2 (small) and 38.7 to 28.2 (20
 53.9 (FP32) and 57.4 (FP16). Recogniser alone: 2.9 to 2.3 ms a row (small). No non-finite output was counted. So
 FP16 is worth about 1.3x where text is the only work, and nothing on the full plan as it runs today.
 
+### The answers at FP16
+
+Measured the same day through two engines with the text-only plan, 1,548 public photos, each arm run more than
+once ([`10_fp16_ocr_accuracy.md`](33_engine_speed_review/10_fp16_ocr_accuracy.md)).
+
+| Set | Photos | FP32 lines also found by FP16 | Matched lines with the same text | The same, both scores 0.5 or more | Score kept against true text |
+|---|---|---|---|---|---|
+| Large public photos with text (8 to 51 MP) | 373 | 99.1 % of 2,077 | 93.7 % | 97.0 % | no true text |
+| COCO-Text 400 | 400 | 99.7 % of 3,053 | 97.4 % | 98.2 % | 99.87 % (finding lines), 100.00 % (words read) |
+| TextOCR 400 | 400 | 99.9 % of 7,044 | 96.9 % | 97.6 % | 99.95 %, 99.98 % |
+| COCO 200 | 200 | 99.4 % of 342 | 95.6 % | 97.3 % | no true text |
+
+On 175 large photos where FP32 finds no text, FP16 adds one line. FP32 run three times and FP16 run twice gave
+the same boxes and text every time. No photo failed and the non-finite counter stayed 0. On large photos this is
+agreement with FP32, not accuracy: no public set here has true text for them.
+
 ## Two engine processes on one card
 
 `library_full` on small photos, 16 in flight each, both at once: 18.1 and 6.6 photos/s (24.7 together); one
@@ -305,6 +321,7 @@ commands, the rows and how to compare a new pass with this one. The result files
 | Video, loaded host | `video/video_loaded.jsonl` |
 | Settings only, on the same image | `rows/photos_ab_base.jsonl`, `rows/photos_ab_conn32.jsonl`, `rows/photos_ab_admit32.jsonl` |
 | FP16 text networks | `rows/photos_ab_ocrfp16.jsonl` against `rows/photos_ab_base.jsonl` |
+| The answers at FP16 | `fp16_ocr/results/summary.json`, `fp16_ocr/answers/` |
 | Two engine processes on one card | `rows/photos_two_engines.jsonl` |
 
 ## Quiet host
