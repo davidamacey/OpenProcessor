@@ -19,6 +19,10 @@ use gpu_sched::{Batch, BatcherConfig, BatcherCore, SystemClock};
 mod common;
 use common::{TestJob, job, recv, sized_submission, submission};
 
+#[cfg(target_os = "linux")]
+#[path = "runner/thread_names.rs"]
+mod thread_names;
+
 fn core(delay: Duration) -> BatcherCore<TestJob, u32> {
     BatcherCore::new(BatcherConfig {
         preferred_batch_sizes: vec![],
