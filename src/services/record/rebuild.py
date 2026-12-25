@@ -14,7 +14,8 @@ after each chunk and a pause, a cancel or a retry resumes above it.
 A chunk takes whole photos (an item's rank depends on its siblings), so a photo that straddles a chunk
 boundary is folded again by the next chunk, which writes nothing for it.
 
-A finished job also recounts every person's photos from ``face_state`` (ruling K4,
+A finished job reports how many items are left ``class_unresolved``. It also recounts every person's
+photos from ``face_state`` (ruling K4,
 :func:`src.db.repos.gallery_state.rebuild_person_counts`): a count is derived like the rows above.
 """
 
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.db.repos.gallery_state import rebuild_person_counts
 from src.db.repos.items import item_keys_after, photo_keys_of_items
 from src.db.repos.photo_locks import lock_photos
+from src.db.repos.state import count_unresolved
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 from src.tasks.runtime.context import JobResult, Paused
@@ -145,4 +147,5 @@ async def run(ctx: JobContext) -> JobResult | Paused:
         return Paused()
     async with ctx.session() as session:
         await rebuild_person_counts(session, project)
+        counters['class_unresolved'] = await count_unresolved(session, project)
     return JobResult(counters)

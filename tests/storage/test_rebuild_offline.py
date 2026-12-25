@@ -70,6 +70,7 @@ class World:
         self.after: list[int] = []
         self.deleted: list[int] = []
         self.recounted: list[uuid.UUID] = []
+        self.unresolved = 0
         for module, names in (
             (rebuild_module, ('item_keys_after', 'photo_keys_of_items', 'lock_photos')),
             (apply_module, ('photo_keys_of_items', 'item_keys_of_photos', 'lock_items')),
@@ -288,8 +289,12 @@ def run_job(world: World, job: FakeJob, monkeypatch: pytest.MonkeyPatch) -> Any:
         world.recounted.append(project)
         return 0
 
+    async def count_unresolved(_session: Any, _project: uuid.UUID) -> int:
+        return world.unresolved
+
     monkeypatch.setattr(rebuild_module, 'fold_context', fold_context)
     monkeypatch.setattr(rebuild_module, 'rebuild_person_counts', rebuild_person_counts)
+    monkeypatch.setattr(rebuild_module, 'count_unresolved', count_unresolved)
     result = asyncio.run(asyncio.wait_for(rebuild_module.run(fake_job_context(job)), 30))
     assert built == [PROJECT]  # the context is built once per job
     return result
@@ -299,10 +304,11 @@ def test_the_job_checkpoints_each_chunk_and_reports_the_totals(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World(monkeypatch, 2500)
+    world.unresolved = 7
     job = FakeJob(world)
     result = run_job(world, job, monkeypatch)
     assert [c['after'] for c in job.checkpoints] == [1000, 2000, 2500]
-    assert result.result == {'rows_written': 2500, 'items_seen': 2500}
+    assert result.result == {'rows_written': 2500, 'items_seen': 2500, 'class_unresolved': 7}
     assert world.recounted == [PROJECT]  # the persons' photo counts are recounted once, at the end
 
 
@@ -319,4 +325,4 @@ def test_a_paused_job_resumes_above_its_checkpoint_and_keeps_its_counts(
     second = FakeJob(world, resume_from=first.checkpoints[-1])
     result = run_job(world, second, monkeypatch)
     assert world.after == [1000, 2000]
-    assert result.result == {'rows_written': 2500, 'items_seen': 2500}
+    assert result.result == {'rows_written': 2500, 'items_seen': 2500, 'class_unresolved': 0}

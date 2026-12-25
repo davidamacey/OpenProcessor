@@ -76,7 +76,7 @@ class RegistrySnapshot:
             seen.add(cls.class_id)
         return cls
 
-    def _reaches(self, start: RegistryClass, target_id: int) -> bool:
+    def reaches(self, start: RegistryClass, target_id: int) -> bool:
         by_id = {c.class_id: c for c in self.classes}
         seen = {start.class_id}
         cur = start
@@ -102,7 +102,7 @@ class RegistrySnapshot:
         if hinted is not None and (
             hinted in current
             or hinted in former
-            or any(self._reaches(c, hinted.class_id) for c in (*current, *former))
+            or any(self.reaches(c, hinted.class_id) for c in (*current, *former))
         ):
             chosen: RegistryClass | None = self._end(hinted)
         else:

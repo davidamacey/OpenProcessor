@@ -12,7 +12,8 @@ After the schema is at head the same step syncs the embedding model catalog, see
 models' engine rows, creates the
 ``default`` project of a fresh install and the built-in ``core`` library with its vector tables
 (this is the only service that holds the ``op_vector`` secret besides ``jobs-worker``; the API holds
-``op_app`` only and just checks ``core``).
+``op_app`` only and just checks ``core``). Last it repairs class renames made before the former
+names were recorded (:mod:`src.services.classes.rename_repair`), which never fails the step.
 
 While a restore's swap journal is open (``maintenance/state.json``) ``upgrade`` changes nothing
 and succeeds: the live database is the swap's (closed, renamed away, then the restored one, which
@@ -36,6 +37,7 @@ from src.db.engine import one_off_connection, run_with_engine
 from src.db.schema_check import swap_journal_open
 from src.db.schema_upgrade import alembic_config, owner_connection, upgrade
 from src.db.session import sync_deployment_tx
+from src.services.classes.rename_repair import repair_renamed_classes
 from src.services.core_library import ensure_core_library
 from src.services.embedding_spaces.catalog import sync_catalog
 from src.services.projects.bootstrap import bootstrap_default_project
@@ -66,11 +68,13 @@ def post_upgrade() -> None:
     """After the schema is at head: the embedding catalog, the shipped models' engine rows, the
     default project of a fresh install, and the ``core`` library (idempotent: a start with ``core``
     already complete changes nothing; it follows ``OP_CORE_ENCODER`` and creates its vector tables
-    as ``op_vector``)."""
+    as ``op_vector``). Then the repair of earlier class renames, which queues rebuilds and cannot
+    fail the upgrade."""
     sync_embedding_catalog()
     seed_builtin_models()
     asyncio.run(run_with_engine(bootstrap_default_project(), 'op-migrate', one_shot=True))
     asyncio.run(run_with_engine(ensure_core_library(), 'op-migrate-core', one_shot=True))
+    repair_renamed_classes()
 
 
 def current(settings: DatabaseSettings) -> str | None:

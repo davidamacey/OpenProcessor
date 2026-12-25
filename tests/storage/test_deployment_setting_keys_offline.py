@@ -24,6 +24,7 @@ from src.db.models.projects import DEPLOYMENT_SETTING_KEYS
 SRC = Path(__file__).resolve().parents[2] / 'src'
 RAW_WRITE = re.compile(r'(INSERT\s+INTO|UPDATE)\s+deployment_settings\b', re.I)
 RAW_WRITERS = {
+    'src/db/repos/class_rename_repair.py': ('src.db.repos.class_rename_repair', 'KEY'),
     'src/db/repos/gpu_arbiter.py': ('src.domain.gpu_arbiter_state', 'KEY'),
     'src/db/repos/model_residency.py': ('src.db.repos.model_residency', 'KEY'),
     'src/db/repos/server_settings.py': ('src.db.repos.server_settings', 'KEY'),

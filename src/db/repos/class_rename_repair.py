@@ -1,0 +1,169 @@
+"""The statements of the repair of class renames made before former names were recorded
+(``docs/design/class_rename_resolution_plan.md``, section 5).
+
+Run by ``db-migrate`` on the owner connection, which reads every project's rows: a former name is
+proven by a stored pair of name and class id (a ``class_set`` claim or a machine opinion). Claims are
+read by ``claim_id`` range and opinions by ``item_key`` range, one short transaction per range.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy import Connection
+
+
+KEY: Final = 'class_rename_repair'
+"""The ``deployment_settings`` row that holds how far the repair got."""
+
+_LAST_CLAIM = text('SELECT coalesce(max(claim_id), 0) FROM claims')
+_LAST_OPINION_ITEM = text('SELECT coalesce(max(item_key), 0) FROM class_opinions')
+# one row per name and class of a range, with the newest row's order: it gives the spelling
+CLAIM_PAIRS_SQL: Final = (
+    "SELECT project_id, payload ->> 'class_name' AS name, "
+    "(payload ->> 'class_id_hint')::int AS class_id, max(claim_id) AS newest FROM claims "
+    "WHERE claim_id > :after AND claim_id <= :through AND kind = 'class_set' "
+    "AND payload ->> 'class_id_hint' IS NOT NULL AND payload ->> 'class_name' IS NOT NULL "
+    'GROUP BY 1, 2, 3'
+)
+OPINION_PAIRS_SQL: Final = (
+    'SELECT project_id, class_name AS name, class_id_hint AS class_id, max(created_at) AS newest '
+    'FROM class_opinions WHERE item_key > :after AND item_key <= :through '
+    'AND class_name IS NOT NULL AND class_id_hint IS NOT NULL '
+    'AND via IS DISTINCT FROM :refused_via GROUP BY 1, 2, 3'
+)
+CLASSES_SQL: Final = (
+    'SELECT project_id, class_id, name, name_key, merged_into, deprecated FROM project_classes '
+    'WHERE project_id = ANY(CAST(:projects AS uuid[]))'
+)
+RECORD_SQL: Final = (
+    'INSERT INTO project_class_former_names (project_id, class_id, name_key, name, source) '
+    "SELECT p, c, k, n, 'repair' FROM unnest(CAST(:projects AS uuid[]), "
+    'CAST(:class_ids AS int[]), CAST(:keys AS text[]), CAST(:names AS text[])) AS t(p, c, k, n) '
+    'ON CONFLICT DO NOTHING RETURNING project_id'
+)
+REPAIRED_SQL: Final = (
+    "SELECT DISTINCT project_id FROM project_class_former_names WHERE source = 'repair' "
+    'ORDER BY project_id'
+)
+_READ_MARK = text('SELECT value FROM deployment_settings WHERE key = :key')
+_WRITE_MARK = text(
+    'INSERT INTO deployment_settings (key, value, updated_by) '
+    'VALUES (:key, CAST(:value AS jsonb), :by) ON CONFLICT (key) DO UPDATE SET '
+    'value = excluded.value, revision = deployment_settings.revision + 1, '
+    'updated_at = now(), updated_by = excluded.updated_by'
+)
+
+
+@dataclass(frozen=True)
+class NamedPair:
+    """A name stored with a class id; ``newest`` orders the pairs of one source."""
+
+    project_id: uuid.UUID
+    name: str
+    class_id: int
+    newest: Any
+
+
+@dataclass(frozen=True)
+class StoredClass:
+    project_id: uuid.UUID
+    class_id: int
+    name: str
+    name_key: str
+    merged_into: int | None
+    deprecated: bool
+
+
+@dataclass(frozen=True)
+class FormerNameRow:
+    project_id: uuid.UUID
+    class_id: int
+    name_key: str
+    name: str
+
+
+def read_mark(conn: Connection) -> dict[str, Any] | None:
+    value = conn.execute(_READ_MARK, {'key': KEY}).scalar_one_or_none()
+    return None if value is None else dict(value)
+
+
+def write_mark(conn: Connection, value: dict[str, Any], *, by: str) -> None:
+    conn.execute(_WRITE_MARK, {'key': KEY, 'value': json.dumps(value), 'by': by})
+
+
+def last_claim_id(conn: Connection) -> int:
+    return int(conn.execute(_LAST_CLAIM).scalar_one())
+
+
+def last_opinion_item(conn: Connection) -> int:
+    return int(conn.execute(_LAST_OPINION_ITEM).scalar_one())
+
+
+def claim_pairs(conn: Connection, after: int, through: int) -> list[NamedPair]:
+    """The name and hint pairs of the ``class_set`` claims of a ``claim_id`` range, withdrawn
+    ones included."""
+    rows = conn.execute(text(CLAIM_PAIRS_SQL), {'after': after, 'through': through})
+    return [NamedPair(r.project_id, r.name, r.class_id, r.newest) for r in rows]
+
+
+def opinion_pairs(
+    conn: Connection, after: int, through: int, *, refused_via: str
+) -> list[NamedPair]:
+    """The name and hint pairs of the opinions of an ``item_key`` range, without the rows
+    ``refused_via`` wrote."""
+    params = {'after': after, 'through': through, 'refused_via': refused_via}
+    rows = conn.execute(text(OPINION_PAIRS_SQL), params)
+    return [NamedPair(r.project_id, r.name, r.class_id, r.newest) for r in rows]
+
+
+def classes_of(conn: Connection, projects: Sequence[uuid.UUID]) -> list[StoredClass]:
+    rows = conn.execute(text(CLASSES_SQL), {'projects': list(projects)})
+    return [
+        StoredClass(r.project_id, r.class_id, r.name, r.name_key, r.merged_into, r.deprecated)
+        for r in rows
+    ]
+
+
+def record_former_names(conn: Connection, rows: Sequence[FormerNameRow]) -> list[uuid.UUID]:
+    """Record each name not yet recorded for its class; the project of each row inserted."""
+    if not rows:
+        return []
+    params = {
+        'projects': [r.project_id for r in rows],
+        'class_ids': [r.class_id for r in rows],
+        'keys': [r.name_key for r in rows],
+        'names': [r.name for r in rows],
+    }
+    return [r.project_id for r in conn.execute(text(RECORD_SQL), params)]
+
+
+def repaired_projects(conn: Connection) -> list[uuid.UUID]:
+    """The projects holding a name the repair recorded."""
+    return [r.project_id for r in conn.execute(text(REPAIRED_SQL))]
+
+
+__all__ = [
+    'KEY',
+    'FormerNameRow',
+    'NamedPair',
+    'StoredClass',
+    'claim_pairs',
+    'classes_of',
+    'last_claim_id',
+    'last_opinion_item',
+    'opinion_pairs',
+    'read_mark',
+    'record_former_names',
+    'repaired_projects',
+    'write_mark',
+]

@@ -1,0 +1,252 @@
+"""The repair of class renames made before former names were recorded, against a real PostgreSQL
+(pending the wave run): what it records and refuses, resume, the queued rebuilds, the labels after
+the rebuild, and the plans of its statements."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import _storage_seed as seed
+import psycopg
+import pytest
+from _research_seed import make_project
+from _site_plan import captured, check, explain_sql
+
+from src.config.database import DatabaseSettings
+from src.db.repos import class_rename_repair as repair, state
+from src.db.schema_upgrade import owner_connection
+from src.db.session import async_session_factory, project_tx
+from src.domain.fold_state import FoldSettings
+from src.domain.results import DEFAULT_PRECEDENCE
+from src.services.classes import rename_repair
+from src.services.jobs.service import Outbox, start_job
+from src.services.record.apply import FoldContext
+from src.services.record.rebuild import rebuild_states
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+pytestmark = [pytest.mark.db]
+
+CONTEXT = FoldContext(FoldSettings('primary', DEFAULT_PRECEDENCE), lambda _readings: None)
+AUTOMOBILE, TRUCK, NEW_CAR, VAN, LORRY = 1, 2, 9, 3, 4
+CLASSES = (
+    (AUTOMOBILE, 'automobile', None),  # renamed from car
+    (TRUCK, 'truck', None),
+    (NEW_CAR, 'car', None),  # added after the rename, under the old name
+    (VAN, 'van', TRUCK),  # merged into truck
+    (LORRY, 'lorry', None),  # renamed from wagon, known from a combined reply only
+)
+
+
+@contextlib.asynccontextmanager
+async def _session(project: uuid.UUID) -> AsyncIterator[Any]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        yield session
+
+
+class World:
+    def __init__(self, project: uuid.UUID, items: dict[str, tuple[int, int]]) -> None:
+        self.project, self.items = project, items
+
+
+def _claim(conn: Any, project: uuid.UUID, photo: int, item: str, name: str, hint: int) -> None:
+    payload = {
+        'class_name': name,
+        'class_id_hint': hint,
+        'label_source': 'human',
+        'via': 'single',
+        'labeler': 'human',
+    }
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, photo_key, '
+        'subject_crop_id, subject_bbox, subject_frame, payload) VALUES (%s, %s, %s, %s, %s, %s, %s, '
+        '%s, %s::real[], 1, %s)',
+        (project, 'human', 'api', seed.wire(project, f'op-{item}'), 'class_set', 'item', photo,
+         seed.wire(project, item), seed.BOX, json.dumps(payload)),
+    )  # fmt: skip
+
+
+def _opinion(
+    conn: Any, project: uuid.UUID, item_key: int, det: int, name: str, hint: int, via: str | None
+) -> None:
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, class_name, '
+        "class_id_hint, via, outcome) VALUES (%s, %s, 'vlm', %s, %s, %s, %s, 'matched')",
+        (item_key, project, det, name, hint, via),
+    )
+
+
+def _build(conn: Any) -> World:
+    project = make_project(conn, f'p{uuid.uuid4().hex[:8]}')
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 10)', (project,)
+    )
+    for class_id, name, merged_into in sorted(CLASSES, key=lambda c: c[2] is not None):
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key, merged_into, '
+            'deprecated) VALUES (%s, %s, %s, %s, %s, %s)',
+            (project, class_id, name, name, merged_into, merged_into is not None),
+        )
+    det = seed.analyser(conn, name='primary')
+    items: dict[str, tuple[int, int]] = {}
+    for name in ('old', 'new', 'merged', 'combined'):
+        photo = seed.photo(conn, project, name)
+        item_key = seed.item(conn, project, photo, name)
+        seed.detection(conn, project, photo, item_key, det)
+        items[name] = (photo, item_key)
+    _claim(conn, project, items['old'][0], 'old', 'Car', AUTOMOBILE)
+    _claim(conn, project, items['new'][0], 'new', 'car', NEW_CAR)
+    _claim(conn, project, items['merged'][0], 'merged', 'van', TRUCK)
+    _opinion(conn, project, items['combined'][1], det, 'wagon', LORRY, 'combined')
+    return World(project, items)
+
+
+@pytest.fixture
+def world(pg, pg_env) -> World:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM deployment_settings WHERE key = %s', (repair.KEY,))
+        return _build(conn)
+
+
+def _rows(pg: Any, sql: str, *params: Any) -> list[tuple[Any, ...]]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+def _former(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
+    return _rows(
+        pg,
+        'SELECT class_id, name_key, name, source FROM project_class_former_names '
+        'WHERE project_id = %s ORDER BY class_id, name_key',
+        project,
+    )
+
+
+def _rebuilds(pg: Any, project: uuid.UUID) -> list[tuple[Any, ...]]:
+    return _rows(
+        pg,
+        "SELECT status, dispatched_at FROM jobs WHERE project_id = %s AND kind = 'fold_rebuild'",
+        project,
+    )
+
+
+def _scan(**options: Any) -> tuple[Any, bool]:
+    with owner_connection(DatabaseSettings.from_env()) as conn:
+        return rename_repair.scan(conn, **options)
+
+
+def test_a_proven_rename_is_recorded_and_nothing_else(pg, world: World) -> None:
+    _, done = _scan()
+    assert done
+    assert _former(pg, world.project) == [(AUTOMOBILE, 'car', 'Car', 'repair')]
+
+
+def test_a_run_stopped_midway_resumes_and_a_second_run_changes_nothing(pg, world: World) -> None:
+    times = iter([0.0, 0.0, 100.0])
+    _, done = _scan(batch=1, budget_s=10.0, clock=lambda: next(times))
+    assert not done
+    _, done = _scan()
+    assert done
+    before = _former(pg, world.project)
+    mark = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
+    report, done = _scan()
+    assert (done, report.batches) == (True, 0)
+    assert _former(pg, world.project) == before
+    assert _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY) == mark
+
+
+def test_the_step_leaves_one_queued_rebuild_and_queues_it_once(pg, world: World) -> None:
+    rename_repair.repair_renamed_classes()
+    assert _rebuilds(pg, world.project) == [('queued', None)]
+    [(mark,)] = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
+    assert str(world.project) in mark['refolds_queued']
+    rename_repair.repair_renamed_classes()
+    assert len(_rebuilds(pg, world.project)) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_project_with_an_active_rebuild_is_not_marked(pg, world: World) -> None:
+    async with async_session_factory()() as s, project_tx(s, world.project):
+        await start_job(s, 'fold_rebuild', world.project, outbox=Outbox())
+    await asyncio.to_thread(rename_repair.repair_renamed_classes)
+    assert len(_rebuilds(pg, world.project)) == 1
+    [(mark,)] = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
+    assert str(world.project) not in mark['refolds_queued']
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_after_the_rebuild_the_old_labels_are_in_the_renamed_class(pg, world: World) -> None:
+    async def rebuilt() -> dict[int, int | None]:
+        await rebuild_states(lambda: _session(world.project), world.project, CONTEXT)
+        rows = _rows(
+            pg, 'SELECT item_key, class_id FROM item_state WHERE project_id = %s', world.project
+        )
+        return dict(rows)
+
+    old, new = world.items['old'][1], world.items['new'][1]
+    before = await rebuilt()
+    await asyncio.to_thread(_scan)
+    after = await rebuilt()
+    assert (before[old], after[old]) == (NEW_CAR, AUTOMOBILE)
+    assert (before[new], after[new]) == (NEW_CAR, NEW_CAR)
+
+
+def test_the_batch_reads_use_the_primary_keys(pg, world: World) -> None:
+    owner = pg.url('owner').username
+    ranges = {'after': 0, 'through': 1}
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        options: dict[str, Any] = {'role': owner, 'settings': {'enable_seqscan': 'off'}}
+        claims = explain_sql(conn, repair.CLAIM_PAIRS_SQL, ranges, **options)
+        assert 'pk_claims' in claims
+        opinions = explain_sql(
+            conn, repair.OPINION_PAIRS_SQL, {**ranges, 'refused_via': 'combined'}, **options
+        )
+        assert 'pk_class_opinions' in opinions
+        classes = explain_sql(conn, repair.CLASSES_SQL, {'projects': [world.project]}, **options)
+        assert 'pk_project_classes' in classes
+        explain_sql(
+            conn,
+            repair.RECORD_SQL,
+            {'projects': [world.project], 'class_ids': [1], 'keys': ['a'], 'names': ['a']},
+            **options,
+        )
+        explain_sql(conn, repair.REPAIRED_SQL, {}, **options)
+
+
+def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: World) -> None:
+    with owner_connection(DatabaseSettings.from_env()) as conn, conn.begin():
+        assert repair.read_mark(conn) is None
+        repair.write_mark(conn, {'claims_after': 1}, by='system')
+        repair.write_mark(conn, {'claims_after': 2}, by='system')
+        assert repair.read_mark(conn) == {'claims_after': 2}
+        assert repair.last_claim_id(conn) > 0
+        assert repair.last_opinion_item(conn) >= world.items['combined'][1]
+        found = repair.claim_pairs(conn, 0, repair.last_claim_id(conn))
+        assert {(p.name, p.class_id) for p in found if p.project_id == world.project} == {
+            ('Car', AUTOMOBILE),
+            ('car', NEW_CAR),
+            ('van', TRUCK),
+        }
+        ends = repair.last_opinion_item(conn)
+        assert repair.opinion_pairs(conn, 0, ends, refused_via='combined') == []
+        assert len(repair.classes_of(conn, [world.project])) == len(CLASSES)
+        rows = [repair.FormerNameRow(world.project, TRUCK, 'rig', 'rig')]
+        assert repair.record_former_names(conn, rows) == [world.project]
+        assert repair.record_former_names(conn, rows) == []
+        assert world.project in repair.repaired_projects(conn)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_the_unresolved_count_reads_by_the_class_index(pg, world: World) -> None:
+    st = await captured(lambda s: state.count_unresolved(s, world.project), world.project)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        check(conn, st, world.project, indexes=('ix_item_state_class_updated',), small=True)
