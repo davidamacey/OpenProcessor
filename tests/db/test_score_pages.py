@@ -26,8 +26,10 @@ from fixtures.seed_cache import Seed, seed_handle
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
 from src.db.repos import score_reads
 from src.db.repos.item_reads import object_sort, read_item_page
+from src.db.repos.item_records import load_item_records
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
+from src.domain.wire_ids import to_wire
 
 
 pytestmark = pytest.mark.db
@@ -152,6 +154,28 @@ def test_the_projection_page_reads_the_project_index_under_the_limit(plan_db) ->
     assert 'Seq Scan on item_projections' not in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
     assert 'item_projections' in plan, plan
+
+
+def test_the_probes_disagreement_of_a_page_is_computed_by_key(plan_db) -> None:
+    """The mistakenness signals and a page's records ask the database whether the probe's class is
+    another than each item's: one answer, and no large table read whole for it."""
+    conn, project = plan_db
+    session = PlanSession(conn)
+    rows = conn.execute(
+        'SELECT crop_id, item_key FROM items WHERE project_id = %s ORDER BY item_key LIMIT 60',
+        (project,),
+    ).fetchall()
+    signals = asyncio.run(
+        score_reads.probe_signals(session, project, [to_wire(crop) for crop, _ in rows])
+    )
+    records = asyncio.run(load_item_records(session, [key for _, key in rows]))
+    served = {to_wire(r.crop_id): r.probe.disagrees for r in records if r.probe is not None}
+    both = served.keys() & signals.keys()
+    assert both
+    assert all(served[crop] is signals[crop].disagrees for crop in both)
+    for plan in session.plans:
+        for table in ('item_state', 'items', 'probe_predictions'):
+            assert f'Seq Scan on {table}' not in plan, plan
 
 
 def test_the_coverage_count_and_the_probe_scored_pool_hold_no_sequential_scan(plan_db) -> None:
