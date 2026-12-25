@@ -88,3 +88,63 @@ def test_one_run_a_side_prints_the_old_table_and_says_so(
 def test_compare_needs_both_sides(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert report.main(['compare', str(leg(tmp_path, 'a', 1.0))]) == 1
     assert 'both sides' in capsys.readouterr().err
+
+
+def pass_with_side_files(tmp_path: Path) -> Path:
+    rows = tmp_path / 'photos_x.jsonl'
+    row = {
+        'label': 's|p|32', 'photos_per_s': 10.0, 'p50_ms': 1.0, 'p99_ms': 2.0, 'failed': 0,
+        'host': {'load1_start': 1.0}, 'window_start_unix_ms': 2000, 'window_end_unix_ms': 4000,
+    }  # fmt: skip
+    rows.write_text(json.dumps(row) + '\n')
+    side = tmp_path / 'photos_x.metrics'
+    side.mkdir()
+    # epoch seconds, power W, temperature, clock, utilisation; the first and last are outside the window
+    (side / 's_p_32.card.csv').write_text(
+        '1.0, 900.0, 40, 1800, 0\n2.5, 200.0, 60, 1800, 99\n3.5, 250.0, 61, 1800, 99\n'
+        '3.6, [N/A], 61, 1800, 99\n9.0, 900.0, 40, 1800, 0\n'
+    )
+    threads = {
+        'window_s': 2.0, 'cpu_wait_share': 0.25,
+        'threads': [
+            {'name': name, 'count': 1, 'running_s': run, 'waiting_s': 0.0, 'blocked_s': 2.0 - run,
+             'running_share': run / 2, 'waiting_share': 0.0, 'blocked_share': 1 - run / 2}
+            for name, run in (('decode', 1.5), ('track', 0.5))
+        ],
+    }  # fmt: skip
+    (side / 's_p_32.threads.json').write_text(json.dumps(threads))
+    return rows
+
+
+@pytest.mark.parametrize('command', ['rows', 'markdown'])
+def test_tables_gain_power_and_waiting_columns_from_the_side_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    assert report.main([command, str(pass_with_side_files(tmp_path))]) == 0
+    head, *rest = capsys.readouterr().out.splitlines()
+    assert 'power w' in head.lower()
+    assert 'cpu wait %' in head.lower()
+    assert '225.0' in rest[-1]
+    assert '25.0' in rest[-1]
+
+
+def test_tables_without_side_files_keep_their_columns(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = pass_with_side_files(tmp_path)
+    for file in (tmp_path / 'photos_x.metrics').iterdir():
+        file.unlink()
+    assert report.main(['rows', str(rows)]) == 0
+    out = capsys.readouterr().out.lower()
+    assert 'power' not in out
+    assert 'cpu wait' not in out
+
+
+def test_threads_prints_the_busiest_threads_of_one_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rows = pass_with_side_files(tmp_path)
+    assert report.main(['threads', str(rows), 's_p_32', '--top', '1']) == 0
+    out = capsys.readouterr().out
+    assert 'decode' in out
+    assert 'track' not in out

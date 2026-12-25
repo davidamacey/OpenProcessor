@@ -231,7 +231,7 @@ def container_pid(name: str) -> int:
         msg = 'docker is not installed'
         raise ValueError(msg)
     found = subprocess.run(  # nosec B603  fixed argv without a shell; the name is one argument
-        [docker, 'inspect', '--format', '{{.State.Pid}}', '--', name],
+        [docker, 'inspect', '--format', '{{.State.Pid}}', name],
         capture_output=True,
         text=True,
         timeout=30,

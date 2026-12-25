@@ -17,6 +17,7 @@
 # gets no legs of its own.
 #
 #   --abba N       repeat in A B B A order (off: one run a variant)
+#   --thread-time  record the engine's per-thread times in each row, as in photo_rows.sh (first form)
 #   --loadgen BIN  --results DIR  --lists DIR  --plans DIR  --extra-list NAME=PATH   as in photo_rows.sh
 #
 # The engine's image, card and folders come from the BENCH_* variables of engine_up.sh.
@@ -24,7 +25,7 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-loadgen='' results='' lists='' plans='' abba=0
+loadgen='' results='' lists='' plans='' abba=0 thread_time=()
 extra=()
 while [[ ${1:-} == -* ]]; do
     case $1 in
@@ -32,6 +33,10 @@ while [[ ${1:-} == -* ]]; do
             [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "--abba needs a number of rounds"
             abba=$2
             shift 2
+            ;;
+        --thread-time)
+            thread_time=(--thread-time)
+            shift
             ;;
         --loadgen)
             loadgen=${2:?--loadgen needs a path}
@@ -86,7 +91,7 @@ leg() { # TAG, then engine_up.sh options; rows holds the options of photo_rows.s
 
 variants() {
     local variant name options rows extra_list round
-    rows=(--short --loadgen "$loadgen" --results "$results" --lists "$lists" --plans "$plans")
+    rows=(--short --loadgen "$loadgen" --results "$results" --lists "$lists" --plans "$plans" "${thread_time[@]}")
     for extra_list in "${extra[@]}"; do rows+=(--extra-list "$extra_list"); done
     for variant in "$@"; do
         name=${variant%%=*}

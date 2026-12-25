@@ -165,6 +165,22 @@ worked out from the warm-up and window seconds, not timed. So one round of one v
 minutes, and two rounds are about 40. Row files are `photos_ab_NAME_rROUND_1a.jsonl`, `_2b`, `_3b` and `_4a`
 (`a` is the base). A stopped pass can be run again: rows that are in their file are skipped.
 
+## Card and thread figures of a row
+
+Every photo row keeps `NAME.card.csv` beside its `/metrics` snapshots: once a second the card's power draw,
+temperature, graphics clock and utilisation from `nvidia-smi`, each line with the time it arrived. With
+`--thread-time` (of `photo_rows.sh` and `settings_ab.sh`, off by default) it also keeps `NAME.threads.json`: the
+engine's threads over the row's measured window (see [Thread times](#thread-times)). `--thread-time` runs
+`docker inspect` once a row to find the engine's process. The sampler reads `/proc` on the host twice a second,
+so compare rows with it against rows with it.
+
+`report.py rows` and `report.py markdown` add `power W` (mean over the measured window) and `CPU wait %` (the
+waiting share) for passes that have these files. One row's busiest threads:
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/report.py threads $RESULTS/rows/photos_loaded.jsonl coco_0.3mp_library_full_32
+```
+
 ## Compare two passes
 
 ```bash
@@ -214,6 +230,22 @@ How to read the table:
 
 The percentages are of the time the thread was watched. The waiting share of the last line is waiting divided
 by running plus waiting: how much of the CPU time that was wanted had to be waited for.
+
+## Before you trust a row
+
+- Same lists and plans as the row you compare with.
+- For a small gain, legs in [A B B A](#a-b-b-a) order and a verdict, not one ratio.
+- The waiting share is low. A high one says that the host was too busy for this row.
+- The card's power is not at its limit, and its clock did not drop (`NAME.card.csv`). A card at its limit
+  slows down by itself.
+- A row with failed photos is not a result.
+
+## Not yet
+
+- A hash of the answers in a row, so that a faster row is known to give the same answers.
+- The card's power inside the load client's own row.
+
+Both need a change to the load client.
 
 ## Traps we hit
 
