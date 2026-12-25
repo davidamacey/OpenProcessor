@@ -15,7 +15,8 @@
 //!   scratch again is not.
 //! - [`RangeRows`]: the [`RowsRun`] of the engine. The sessions of the warm shapes are made at load
 //!   at every batch and never dropped; any other shape of the range is made on its first call at
-//!   the one batch asked, keyed `(shape, batch)` (one context and one graph), and kept up to the
+//!   the one batch asked, keyed `(shape, batch)` (one context, and one graph once it is used a
+//!   second time), and kept up to the
 //!   caps of [`ppocr_rs::buckets`] counted in keys (the least recently used lazy key goes first,
 //!   and its context goes back to the pool for the next key). A shape outside the range, a
 //!   detector side that is not a multiple of 32 or a batch past the largest fails the call naming
@@ -49,8 +50,9 @@
 //! which trtutils pays again after each eviction), and widths are not rounded up to a bucket:
 //! [`ppocr_rs::buckets`] runs a call at the shape asked, never a near one, and the PR's own table
 //! shows a coarse bucket (128) changing the recognised text (CER 2.41 % to 3.09 %). With
-//! contexts reused, a width never seen costs one bind, one eager pass and one capture, so the
-//! number of distinct widths does not need a bound beyond the cap of keys.
+//! contexts reused, a width never seen costs one bind and the pass that answers it (its graph is
+//! captured when the width comes again), so the number of distinct widths does not need a bound
+//! beyond the cap of keys.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};

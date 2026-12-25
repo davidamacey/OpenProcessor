@@ -58,6 +58,7 @@ mod transpose;
 #[path = "../transpose_programs/mod.rs"]
 mod transpose_programs;
 mod trunk;
+mod trunk_counts;
 mod values;
 #[path = "../values_programs/mod.rs"]
 mod values_programs;
