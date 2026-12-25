@@ -26,6 +26,7 @@ from src.services.curation.item_selection import Sample
 ReprocessScope = Literal[
     'detect',
     'pose',
+    'classify',
     'open_vocab',
     'region',
     'vlm',

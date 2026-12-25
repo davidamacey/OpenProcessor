@@ -57,6 +57,11 @@ from src.domain.raw_formats import PREVIEW_UNREADABLE
 from src.domain.suppression import SuppressionSettings
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
+from src.services.curation.ingest_classify_items import (
+    ClassifyOrigin,
+    classifications,
+    classify_origin,
+)
 from src.services.curation.ingest_detector_items import decode_detector_answer
 from src.services.curation.ingest_library import (
     LIBRARY_BRANCHES,
@@ -83,6 +88,7 @@ from src.services.curation.raw_preview import (
     is_raw_candidate_file,
 )
 from src.services.detection.crop_quality import variance_from_sums
+from src.services.engine_classify import classify_spec
 from src.services.engine_faces import FACE_CONFIDENCE, expression_spec, face_spec
 from src.services.engine_inference import (
     crop_spec_of,
@@ -234,6 +240,9 @@ class EngineStaged:
     they are no detector's output, so the detect filter leaves them alone."""
     pose: PoseOrigin | None = None
     """The pose model that ran on this photo (its items' box origin); ``None`` when the plan had no ``pose``."""
+    classify: ClassifyOrigin | None = None
+    """The classifier that answered this photo's boxes (each item holds its own answer); ``None`` when the plan had
+    no ``classify_crops``."""
 
 
 @dataclass(frozen=True)
@@ -633,7 +642,11 @@ def _embed_class_ids(
 
 
 def ingest_engine_plan(
-    service: CurationIngestService, *, library: bool = False, pose: wire.PoseSpec | None = None
+    service: CurationIngestService,
+    *,
+    library: bool = False,
+    pose: wire.PoseSpec | None = None,
+    classify: wire.CropClassifySpec | None = None,
 ) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
     choice runs. The crop vectors are also left out when no class can be embedded (the policy's
@@ -644,13 +657,18 @@ def ingest_engine_plan(
     metadata only, and no detector is needed. ``pose`` is the spec of the pose model
     (:func:`~src.services.engine_inference.pose_spec`), required exactly when the choice runs ``pose``: its people
     come after the detector's boxes in the engine's crop list (alone in it when the choice runs no ``detect``), so they
-    get their crops and vectors in the same decode.
+    get their crops and vectors in the same decode. ``classify`` is the classifier's spec
+    (:func:`~src.services.engine_classify.classify_spec`), required exactly when the choice runs ``classify``: it
+    answers every box of that crop list.
 
     Raises:
-        ValueError: the choice runs ``pose`` and no spec was given, or a spec was given and it does not."""
+        ValueError: the choice runs ``pose`` or ``classify`` and no spec was given, or a spec was given and it does
+            not."""
     recipe = service.recipe
     if recipe.runs('pose') != (pose is not None):
         raise ValueError('the pose stage and the pose spec go together')
+    if recipe.runs('classify_crops') != (classify is not None):
+        raise ValueError('the classify stage and the classifier spec go together')
     branches: list[wire.EngineBranch] = []
     detect = recipe.runs('detect')
     det = detector_spec(service) if detect else None
@@ -672,6 +690,8 @@ def ingest_engine_plan(
         branches.append('embed_crops')
         crop_embed = recipe.crop_embed
         embed_classes = _embed_class_ids(service, service.profile) if detect else None
+    if classify is not None:
+        branches.append('classify_crops')
     faces = ocr = expressions = None
     if recipe.runs_face_traits():
         # a workspace's faces answer its filters: where they are and how eyes and smiles read, never an identity vector
@@ -701,6 +721,7 @@ def ingest_engine_plan(
         expressions=expressions,
         ocr=ocr,
         pose=pose,
+        crop_classify=classify,
         more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
         if detect
         else (),
@@ -750,12 +771,17 @@ async def run_engine_stage(
         pose = (
             await pose_spec(may_load=card_claim.may_load) if service.recipe.runs('pose') else None
         )
-    except UpstreamError as exc:  # the pose model is not served now: a later try can find it
+        classify = (
+            await classify_spec(may_load=card_claim.may_load)
+            if service.recipe.runs('classify_crops')
+            else None
+        )
+    except UpstreamError as exc:  # the model is not served now: a later try can find it
         return EngineFailure(CALL_FAILED, str(exc))
     called = await call_engine_decoded(
         service.frame_engine,
         photo,
-        ingest_engine_plan(service, library=library, pose=pose),
+        ingest_engine_plan(service, library=library, pose=pose, classify=classify),
         caller='ingest',
         derived=ingest_derived_spec(
             image_id,
@@ -794,6 +820,13 @@ async def run_engine_stage(
         pose_items(out, pose, width, height, det_source=len(detectors)) if pose is not None else []
     )
     n = n_boxes + len(people)
+    if classify is not None:
+        try:
+            found = classifications(out, classify, n)
+        except ValueError as exc:
+            return EngineFailure(BRANCH_FAILED, str(exc))
+        for item, answered in zip([*items, *people], found, strict=True):
+            item.classification = answered
     whole = out.get(engine_out.WHOLE_EMBEDDING)
     crops, embedded = crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
@@ -837,6 +870,7 @@ async def run_engine_stage(
         errors,
         people,
         pose_origin(pose) if pose is not None else None,
+        classify_origin(classify) if classify is not None else None,
     )
 
 

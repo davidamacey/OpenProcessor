@@ -304,6 +304,8 @@ def plan_models(plan: wire.EnginePlan) -> tuple[str, ...]:
         names.append(plan.region_detector.model)
     if plan.pose is not None:
         names.append(plan.pose.model)
+    if plan.crop_classify is not None:
+        names.append(plan.crop_classify.model)
     if plan.faces is not None:
         names += [plan.faces.detector, plan.faces.recogniser]
     if plan.expressions is not None:
@@ -324,7 +326,7 @@ async def detector_spec(
     Raises:
         UpstreamError: the engine cannot say what the model's input is.
     """
-    served = await _served_input(model_name)
+    served = await served_input(model_name)
     return wire.DetectorSpec(
         model_name, served.input_size, DETECTOR_FILL, suppression or SuppressionSettings()
     )
@@ -343,7 +345,7 @@ async def pose_spec(
     """
     model = ServedModels.POSE_MODEL
     try:
-        served = await _served_input(model, may_load)
+        served = await served_input(model, may_load)
     except CardClaimedError as exc:
         raise UpstreamError('frame_engine', 'engine_unavailable') from exc
     return wire.PoseSpec(
@@ -354,7 +356,7 @@ async def pose_spec(
     )
 
 
-async def _served_input(model_name: str, may_load: MayLoad | None = None) -> _Served:
+async def served_input(model_name: str, may_load: MayLoad | None = None) -> _Served:
     """What the engine serves of ``model_name`` (loaded first when it loads on demand), kept for
     :data:`DETECTOR_SIZE_TTL_S`."""
     served = _kept(model_name)
@@ -405,7 +407,7 @@ async def model_max_batch(model_name: str) -> int:
 
 
 async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
-    """``plan`` with the calls of its face recogniser and crop encoder cut to each model's own
+    """``plan`` with the calls of its face recogniser, crop encoder and classifier cut to each model's own
     ``max_batch_size``.
 
     The engine sends a photo's faces (and boxes) in calls of ``faces.batch`` (``crop_embed.batch``)
@@ -425,6 +427,10 @@ async def fit_batches(plan: wire.EnginePlan) -> wire.EnginePlan:
         limit = await model_max_batch(crops.model)
         if crops.batch > limit:
             changes['crop_embed'] = dataclasses.replace(crops, batch=limit)
+    if (classify := plan.crop_classify) is not None:
+        limit = await model_max_batch(classify.model)
+        if classify.batch > limit:
+            changes['crop_classify'] = dataclasses.replace(classify, batch=limit)
     return dataclasses.replace(plan, **changes) if changes else plan
 
 

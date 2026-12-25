@@ -1,5 +1,6 @@
 """The objects of a group of photos as the record takes them: the analysers their box origins name,
-their ``detections`` rows and the class opinion of an open-vocabulary target (15a section 2.3).
+their ``detections`` rows and their class opinions: an open-vocabulary target's, the detector's own and the
+classifier's (15a section 2.3).
 
 Split from :mod:`~src.services.curation.ingest_index`, which stores the group; this module only
 turns :class:`~src.services.curation.ingest_index.PreparedImage` objects into rows.
@@ -14,6 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.analysers import get_or_create_analyser
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
+from src.services.curation.ingest_classify_items import (
+    classifier_opinion,
+    stage_off_origin as classify_stage_off_origin,
+)
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_pose_items import stage_off_origin
 from src.services.detection.crop_quality import blur_ratio
@@ -139,6 +144,15 @@ async def pose_unrun_analyser(session: AsyncSession) -> int:
     )
 
 
+async def classify_unrun_analyser(session: AsyncSession) -> int:
+    """The analyser of the ``classifier`` ledger row of a photo stored without a classify run: the configured
+    classifier, which the row says did not run."""
+    origin = classify_stage_off_origin()
+    return await get_or_create_analyser(
+        session, kind='classifier', name=origin.model, version='', params=origin.params
+    )
+
+
 async def open_vocab_analysers(
     session: AsyncSession, prepared: Sequence[PreparedImage]
 ) -> dict[int, int]:
@@ -152,6 +166,32 @@ async def open_vocab_analysers(
                 name=p.open_vocab.set_name,
                 version=p.open_vocab.revision,
                 params=p.open_vocab.params,
+            )
+    return out
+
+
+@dataclass(frozen=True)
+class Suggestions:
+    """What turns a photo's classifications into opinions: the classifier's analyser and the project's classes by
+    normalized name (:func:`~src.services.curation.ingest_policy.registry_name_index`)."""
+
+    analyser_id: int
+    names: Mapping[str, tuple[int, str]]
+
+
+async def classify_analysers(
+    session: AsyncSession, prepared: Sequence[PreparedImage]
+) -> dict[int, int]:
+    """The ``classifier`` analyser of each photo a classifier answered, by photo index."""
+    out: dict[int, int] = {}
+    for i, p in enumerate(prepared):
+        if p.classify is not None:
+            out[i] = await get_or_create_analyser(
+                session,
+                kind='classifier',
+                name=p.classify.model,
+                version='',
+                params=p.classify.params,
             )
     return out
 
@@ -246,7 +286,8 @@ def _target_opinions(item: DetectedItem, analyser: int) -> list[dict[str, Any]]:
             'class_id_hint': item.class_id,
             'outcome': 'matched',
             'confidence': item.score,
-            'op_id': None,  # the columns of a call's rows are one set (``FoundObject``)
+            'raw_class': None,  # the columns of a call's rows are one set (``FoundObject``)
+            'op_id': None,
         }
     ]
 
@@ -273,13 +314,19 @@ def _detector_opinions(p: PreparedImage, item: DetectedItem, analyser: int) -> l
             'class_id_hint': item.class_id,
             'outcome': 'matched',
             'confidence': item.score,
+            'raw_class': None,
             'op_id': uuid.uuid5(INGEST_CLASS_OP_NAMESPACE, p.ctx.image_id),
         }
     ]
 
 
 def found_objects(
-    p: PreparedImage, detectors: Detectors, open_vocab: int | None, imported: int | None = None
+    p: PreparedImage,
+    detectors: Detectors,
+    open_vocab: int | None,
+    imported: int | None = None,
+    *,
+    suggestions: Suggestions | None = None,
 ) -> list[FoundObject]:
     out: list[FoundObject] = []
     for n, (cid, item) in enumerate(zip(p.cids, p.items, strict=True)):
@@ -295,6 +342,10 @@ def found_objects(
             if analyser == open_vocab
             else _detector_opinions(p, item, analyser)
         )
+        if suggestions is not None and item.classification is not None:
+            opinions.append(
+                classifier_opinion(item.classification, suggestions.analyser_id, suggestions.names)
+            )
         out.append(
             FoundObject(
                 cid, (x1, y1, x2, y2), row, {'class_opinions': opinions} if opinions else {}

@@ -60,6 +60,7 @@ ProcessingStage = Literal[
     'detect',
     'pose',
     'open_vocab',
+    'classify',
     'region',
     'embed_crops',
     'embed_frame',
@@ -93,6 +94,7 @@ STAGE_REQUIRES: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
 STAGE_REQUIRES_ANY: Final[Mapping[ProcessingStage, tuple[ProcessingStage, ...]]] = {
     # a crop is cut from a detector's box or a pose model's person box
     'embed_crops': ('detect', 'pose'),
+    'classify': ('detect', 'pose'),
 }
 SWITCH_NEEDS: Final[Mapping[ProcessingStage, Switch]] = {
     'expressions': 'faces',
@@ -111,6 +113,7 @@ KIND_ALLOWED: Final[Mapping[ChoiceKind, frozenset[ProcessingStage]]] = {
             'detect',
             'pose',
             'open_vocab',
+            'classify',
             'region',
             'embed_crops',
             'embed_frame',
@@ -139,7 +142,8 @@ _FULL_LIBRARY: Final = frozenset[ProcessingStage](
         'clustering',
     }
 )
-# ``pose`` and ``open_vocab`` are in no preset: a person turns them on (plan 13 section 4.6 and 4.7). ``plates``
+# ``pose``, ``open_vocab`` and ``classify`` are in no preset: a person turns them on (plan 13 section 4.6 and 4.7,
+# plan 34 card J5). ``plates``
 # is in none either: it is switched (the library's plate mode), not chosen.
 _FULL_WORKSPACE: Final = _FULL_LIBRARY & KIND_ALLOWED['workspace']
 PRESET_STAGES: Final[
@@ -168,6 +172,7 @@ _STAGE_BRANCHES: Final[Mapping[ProcessingStage, tuple[Branch, ...]]] = {
     'detect': ('detect',),
     'pose': ('pose',),
     'embed_crops': ('embed_crops',),
+    'classify': ('classify_crops',),
     'embed_frame': ('embed_frame',),
     'faces': ('faces', 'face_embed'),
     'expressions': ('expressions',),
@@ -191,6 +196,7 @@ FEATURE_NEEDS: Final[Mapping[str, tuple[ProcessingStage, ...]]] = {
     'plates': ('plates',),
     'poses': ('pose',),
     'prompt_objects': ('open_vocab',),
+    'classification': ('classify',),
 }
 """What each feature a person uses needs, by stage. The words (labels and sentences) are in
 :mod:`src.domain.processing_words`; a feature is offered to a kind only when the kind allows all of

@@ -7,6 +7,8 @@ Ingest stamps items from :mod:`src.config.ingest_profiles`:
 * primary, assigning, confident: ``{primary}_model``
 * every later detector, whatever its output: ``{secondary}_proposal`` while the profile
   assigns no class, ``{secondary}_model`` or ``{secondary}_low_conf`` when it does
+* the classifier of the stage ``classify``, when its name is one of the project's classes:
+  ``{classify model}_model``
 
 Consumers that ask "did a classifier label this?" or "is this still an
 unlabeled proposal?" read these helpers instead of hardcoding one
@@ -16,6 +18,7 @@ deployment's detector names.
 from __future__ import annotations
 
 from src.config.ingest_profiles import ingest_primary_name, ingest_secondary_name
+from src.config.settings import ServedModels
 
 
 # Non-ingest writers these sets fold in (unchanged literals: they name the
@@ -70,13 +73,15 @@ def unlabeled_proposal_class_sources() -> frozenset[str]:
 
 def classifier_class_sources() -> frozenset[str]:
     """Sources written by a classifier at ingest: the secondary's and the
-    primary's ``_model`` source. The secondary's is always listed: any project
-    can run one through its ingest profile, and the name does not depend on it."""
+    primary's ``_model`` source, and the ``classify`` stage's model's. The
+    secondary's and the stage's are always listed: any project can run one,
+    and neither name depends on the project."""
     sources: set[str] = {f'{ingest_secondary_name()}{CLASSIFIER_SOURCE_SUFFIX}'}
     # The primary writes ``_model`` when it assigns classes, and also for a
     # project whose ingest policy resolves classes by name; the suffix is
     # reserved for that, so the source is always a classifier one.
     sources.add(f'{ingest_primary_name()}{CLASSIFIER_SOURCE_SUFFIX}')
+    sources.add(f'{ServedModels.CLASSIFY_MODEL}{CLASSIFIER_SOURCE_SUFFIX}')
     return frozenset(sources)
 
 

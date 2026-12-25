@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Final, Literal, TypeGuard, get_args
 
 
-AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose', 'expressions', 'focus']
+AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose', 'classify', 'expressions', 'focus']
 ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
 AbsentScope = Literal['expressions', 'focus']
 """The scopes whose waiting photos include the ones with no ledger row at all, every photo stored before the stage
@@ -23,11 +23,13 @@ LEDGER_KIND: Final[dict[AnalysisScope, str]] = {
     'ocr': 'text_reader',
     'signals': 'signals',
     'pose': 'pose',
+    'classify': 'classifier',
     'expressions': 'face_expressions',
     'focus': 'focus_grid',
 }
 """The analysis-ledger kind of each scope. ``faces``, ``ocr`` and ``signals`` fill the library's stores; ``pose``
-makes items (:mod:`src.services.curation.reprocess_pose`); ``expressions`` and ``focus`` add the blink and smile scores
+makes items (:mod:`src.services.curation.reprocess_pose`); ``classify`` adds the classifier's opinion of the
+stored boxes (:mod:`src.services.curation.reprocess_classify`); ``expressions`` and ``focus`` add the blink and smile scores
 and the sharpness grid to what is stored."""
 
 STAGED_REASON: Final = 'staged'

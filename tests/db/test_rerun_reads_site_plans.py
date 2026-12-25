@@ -230,6 +230,16 @@ def test_the_items_of_a_photo_read_the_photo_rank_index_and_each_detection_by_ke
     )
 
 
+def test_the_items_to_classify_read_the_photo_index_and_each_detection_by_key(
+    conn, search_world
+) -> None:
+    photos = _rows(conn, search_world, 'SELECT photo_key FROM items WHERE project_id = %s LIMIT 20')
+    found, plans = run_real(conn, search_world.project, lambda s: rr.items_to_classify(s, photos))
+    assert found
+    assert len(plans) == 1
+    assert_plan(plans[0], never_scanned=('item_state', 'detections'))
+
+
 def test_the_vlm_counts_and_page_read_the_project(conn, search_world) -> None:
     sources = ['vlm']
     (total, _locked, _eligible), plans = run_real(

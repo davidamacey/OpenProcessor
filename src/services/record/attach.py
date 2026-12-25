@@ -158,7 +158,8 @@ async def _ensure_items(
 def _result_writes(
     found: Mapping[int, Sequence[FoundObject]], item_keys: Mapping[str, int]
 ) -> list[ResultWrite]:
-    """The found objects' detection rows and their items' other result rows, one write per table."""
+    """The found objects' detection rows and their items' other result rows, one write per table. Two boxes
+    that join one item keep one class opinion of each source, the surer one (a write names a row once)."""
     tables: dict[str, list[Mapping[str, Any]]] = {}
     for photo, objects in sorted(found.items()):
         for obj in objects:
@@ -168,6 +169,9 @@ def _result_writes(
             )
             for table, rows in obj.results.items():
                 tables.setdefault(table, []).extend({**row, 'item_key': key} for row in rows)
+    if opinions := tables.get('class_opinions'):
+        surest = sorted(opinions, key=lambda r: r.get('confidence') or 0.0)
+        tables['class_opinions'] = list({(r['item_key'], r['source']): r for r in surest}.values())
     return [ResultWrite(table, rows) for table, rows in tables.items()]
 
 

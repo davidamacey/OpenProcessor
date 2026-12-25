@@ -183,6 +183,7 @@ async def stage_engine(
         [*detected.items, *produced.pose_items],
         detector_errors=detected.detector_errors,
         pose=produced.pose,
+        classify=produced.classify,
     )
     return _prepared_or_result(prepared, ctx, detected.n_filtered)
 

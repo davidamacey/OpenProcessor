@@ -72,6 +72,8 @@
     "detector_class_name",
     "detector_class_id",
     "detector_confidence",
+    "classifier_class_name",
+    "classifier_confidence",
     "source_prompt",
     "open_vocab_set",
     "open_vocab_revision",
@@ -873,6 +875,30 @@
         "default": false,
         "title": "Class Validated",
         "type": "boolean"
+      },
+      "classifier_class_name": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Classifier Class Name"
+      },
+      "classifier_confidence": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Classifier Confidence"
       },
       "cluster": {
         "anyOf": [

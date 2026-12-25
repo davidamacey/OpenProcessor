@@ -55,7 +55,7 @@ def _request(
 def _analysis_reprocess_of(stage: ProcessingStage) -> BackfillReprocess | None:
     """The request of a stage that fills a store from the ledger rows of the photos stored without it."""
     match stage:
-        case 'pose':
+        case 'pose' | 'classify':
             return _request(
                 BackfillFilter(analysis_pending=[stage], analysis_skipped=[stage]), stage
             )

@@ -818,10 +818,11 @@ async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
         'upsert_faces', 'face_keys_by_id', 'lock_faces', 'store_face_states', 'put_photo_text',
         'refresh', 'replace_colours',
     }  # fmt: skip
-    # ``pose`` is off in the default choice: the photo's row says so (plan 13 section 4.6)
+    # ``pose`` and ``classify`` are off in the default choice: the photo's rows say so (plan 13 section 4.6)
     assert {e.kind for e in record_rows.ledger} == {
         'renditions',
         'capture_parser',
+        'classifier',
         'detector',
         'pose',
     }

@@ -99,6 +99,7 @@ def engine_result(
     detector_errors: list[dict[str, object]] | None = None,
     frame: int | None = 1,
     poses: Sequence[Pose] | None = None,
+    classified: Sequence[tuple[int, float] | None] | None = None,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -120,6 +121,7 @@ def engine_result(
             detector_errors=detector_errors,
             frame=frame,
             poses=poses,
+            classified=classified,
         )
     )
     return _Result(
@@ -169,6 +171,8 @@ class Engine:
         self.frame: int | None = 1
         #: the people answered to a ``pose`` plan (``None``: the one fixed person)
         self.poses: Sequence[Pose] | None = None
+        #: The ``classify_crops`` answer per crop row (:func:`curation.engine_answer.engine_answer`).
+        self.classified: Sequence[tuple[int, float] | None] | None = None
 
     async def probe_model_ready(
         self, model: str, *, channel: int = 0, timeout: float | None = None
@@ -223,6 +227,7 @@ class Engine:
             detector_errors=self.detector_errors,
             frame=self.frame,
             poses=self.poses,
+            classified=self.classified,
             box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
 

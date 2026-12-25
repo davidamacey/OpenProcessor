@@ -146,7 +146,7 @@ def test_the_pose_model_asks_for_the_same_floor(monkeypatch: pytest.MonkeyPatch)
     async def served(_model: str, _may_load: object = None) -> Any:
         return SimpleNamespace(input_size=640)
 
-    monkeypatch.setattr(engine_inference, '_served_input', served)
+    monkeypatch.setattr(engine_inference, 'served_input', served)
     spec = asyncio.run(engine_inference.pose_spec())
     assert spec.model == ServedModels.POSE_MODEL
     assert spec.suppression == SuppressionSettings(conf=TOPK_DEFAULT_CONF)

@@ -181,7 +181,7 @@ class TestPoseAndPromptStages:
     ingest) are photo stages of both kinds, need nothing and are in no preset."""
 
     @pytest.mark.parametrize('kind', KINDS)
-    @pytest.mark.parametrize('stage', ['pose', 'open_vocab'])
+    @pytest.mark.parametrize('stage', ['pose', 'open_vocab', 'classify'])
     def test_both_kinds_hold_the_stage_and_no_preset_sets_it(
         self, kind: ChoiceKind, stage: str
     ) -> None:
@@ -273,7 +273,10 @@ class TestRefusals:
             'clustering': ('embed_crops',),
             'near_duplicates': ('embed_frame',),
         }
-        assert dict(STAGE_REQUIRES_ANY) == {'embed_crops': ('detect', 'pose')}
+        assert dict(STAGE_REQUIRES_ANY) == {
+            'embed_crops': ('detect', 'pose'),
+            'classify': ('detect', 'pose'),
+        }
 
     @pytest.mark.parametrize(
         ('stage', 'missing'),
@@ -571,11 +574,7 @@ class TestEnginePlan:
         every = resolve_choice(
             'library', stages=set(STAGES) - {'previews', 'face_traits'}, allowed=ALL
         )
-        # ``classify_crops`` has no stage yet: the next commit of this lane adds it
-        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {
-            'region',
-            'classify_crops',
-        }
+        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
         for stages in (set(), {'previews'}):
@@ -599,10 +598,14 @@ class TestEffects:
         return {e.feature: e.available for e in _effects(choice)}
 
     def test_everything_works_under_full(self) -> None:
-        """Everything but the two features whose stages no preset sets (plan 13 section 4.6)."""
+        """Everything but the features whose stages no preset sets."""
         choice = stored_choice('library', None, allowed=ALL, on=ALL)
         states = self._states(choice)
-        assert {f for f, ok in states.items() if not ok} == {'poses', 'prompt_objects'}
+        assert {f for f, ok in states.items() if not ok} == {
+            'classification',
+            'poses',
+            'prompt_objects',
+        }
         assert set(states) == set(FEATURE_NEEDS)
 
     def test_detect_and_label_loses_everything_but_objects_and_plates(self) -> None:
@@ -643,11 +646,12 @@ class TestEffects:
 
 def test_needed_by_is_the_inverse_of_the_needs_table() -> None:
     assert stage_choice.needed_by(FAMILIES['library'], 'detect') == (
+        'classify',
         'region',
         'embed_crops',
         'plates',
     )
-    assert stage_choice.needed_by(FAMILIES['library'], 'pose') == ('embed_crops',)
+    assert stage_choice.needed_by(FAMILIES['library'], 'pose') == ('classify', 'embed_crops')
     assert stage_choice.needed_by(FAMILIES['library'], 'embed_crops') == ('clustering',)
     assert stage_choice.needed_by(FAMILIES['library'], 'embed_frame') == ('near_duplicates',)
     # the blink and smile scores need the faces switch's stage

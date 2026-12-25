@@ -192,6 +192,10 @@ class ItemDoc(BaseModel):
     detector_class_name: str | None = None
     detector_class_id: int | None = None
     detector_confidence: float | None = None
+    # The classify stage's answer for the item, whether or not its name is a project class (it is the item's
+    # class only when it is one, and no person or higher source says otherwise).
+    classifier_class_name: str | None = None
+    classifier_confidence: float | None = None
     # Full-image open-vocabulary pass provenance: the target prompt that found
     # the item, the prompt set and revision that ran it, and the outline
     # (normalized (x, y) points in the source frame; null in list responses,

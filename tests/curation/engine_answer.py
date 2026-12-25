@@ -77,6 +77,7 @@ def engine_answer(
     detector_errors: list[dict[str, object]] | None = None,
     frame: int | None = 1,
     poses: Sequence[Pose] | None = None,
+    classified: Sequence[tuple[int, float] | None] | None = None,
 ) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
@@ -92,7 +93,9 @@ def engine_answer(
     detector's own input size; ``detector_errors`` are the failed later detectors
     (``{"detector": 2, "error": "..."}``). ``frame`` is the orientation the pixels are in (lane N1);
     ``None`` answers none. ``poses`` are the people the ``pose`` branch answers (the fixed one when ``None``): their
-    boxes follow the detections' in the crop rows, as the engine's crop list does."""
+    boxes follow the detections' in the crop rows, as the engine's crop list does. ``classified`` is the
+    ``classify_crops`` branch's answer, one ``(class number, probability)`` per crop row, ``None`` for a box the engine
+    did not send (every box is class 0 at 0.9 when ``None``)."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(plan.branches, ('ok', ''))
     if failed_branch is not None:
         branches[failed_branch] = ('error', wire.MODEL_ERROR)
@@ -136,6 +139,16 @@ def engine_answer(
         engine_out.POSE_SCORES: np.array([p[1] for p in people], np.float32),
         engine_out.POSE_CLASSES: np.array([p[2] for p in people], np.int32),
     }
+    if plan.crop_classify is not None:
+        answers = list(classified if classified is not None else [(0, 0.9)] * n)[:n]
+        k = plan.crop_classify.top_k
+        out[engine_out.CROP_CLASS_IDS] = np.array(
+            [[a[0] if a else 0] * k for a in answers], np.int32
+        ).reshape(len(answers), k)
+        out[engine_out.CROP_CLASS_SCORES] = np.array(
+            [[a[1] if a else 0.0] * k for a in answers], np.float32
+        ).reshape(len(answers), k)
+        out[engine_out.CROP_CLASSIFIED] = np.array([a is not None for a in answers], np.bool_)
     if derived is not None:
         out[engine_out.DERIVED_NAMES] = [
             *(f'{i:016x}_0.jpg'.encode() for i in range(n if derived.crops else 0)),

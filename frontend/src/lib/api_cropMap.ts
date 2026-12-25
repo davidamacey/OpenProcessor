@@ -74,6 +74,8 @@ export type RawCrop = ItemProvenanceFields & {
   audit_human_name?: string | null;
   detector_class_id?: number | null;
   detector_confidence?: number | null;
+  classifier_class_name?: string | null;
+  classifier_confidence?: number | null;
   vlm_confidence?: string | null;
   vlm_proposed_class_id?: number | null;
   vlm_proposed_class_name?: string | null;
@@ -168,6 +170,8 @@ export const RAW_CROP_KEYS = [
   'audit_human_name',
   'detector_class_id',
   'detector_confidence',
+  'classifier_class_name',
+  'classifier_confidence',
   'vlm_confidence',
   'vlm_proposed_class_id',
   'vlm_proposed_class_name',
@@ -338,6 +342,8 @@ function mapCropSuggestions(c: RawCrop) {
     detector_class_name: c.detector_class_name ?? null,
     detector_class_id: c.detector_class_id ?? null,
     detector_confidence: c.detector_confidence ?? null,
+    classifier_class_name: c.classifier_class_name ?? null,
+    classifier_confidence: c.classifier_confidence ?? null,
     proposed_class_id: c.proposed_class_id ?? null,
     proposed_class_name: c.proposed_class_name ?? null,
     proposal_name: c.proposal_name ?? null,

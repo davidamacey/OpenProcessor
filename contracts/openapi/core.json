@@ -5623,6 +5623,17 @@
         "additionalProperties": false,
         "description": "What one run skips. A run may only narrow the project's choice: `false` skips the stage (and the\nstages that need it), `true` or absent leaves the project's choice alone, and `true` for a stage\nthe project has off is refused (422 `processing_invalid`, reason `stage_not_in_choice`).",
         "properties": {
+          "classify": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classify"
+          },
           "clustering": {
             "anyOf": [
               {
