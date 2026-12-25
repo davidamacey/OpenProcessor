@@ -80,6 +80,7 @@ impl Op {
             self,
             Self::First16(_)
                 | Self::ConvMma(_)
+                | Self::ConvT2Mma(_)
                 | Self::Dw16(_)
                 | Self::Pool16(_)
                 | Self::MaxBlur16(_)
@@ -165,6 +166,8 @@ impl Op {
             Self::Eot(_) => &[(Clip, "clip_eot_f32")],
             Self::First16(_) => &[(Convmma, "convmma_first_u8_f16")],
             Self::ConvMma(c) => tile_entry(c.tile),
+            // Both launches are this entry.
+            Self::ConvT2Mma(c) => tile_entry(c.tile),
             Self::Dw16(_) => &[(Convmma, "convmma_dw_f16")],
             Self::Pool16(p) if p.upsample => &[(Convmma, "convmma_upsample2_f16")],
             Self::Pool16(_) => &[(Convmma, "convmma_maxpool5_f16")],

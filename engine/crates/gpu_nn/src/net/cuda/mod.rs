@@ -88,7 +88,7 @@ pub use lower::{
     LowerError, MaxBlurOp, Op, Operand, PoolOp, Pools, RopeOp, RowsOp, Rw, SdpaOp, Span, Spans,
     TransposeOp, WindowOp, launches,
 };
-pub use lower16::{CastOp, ConvMmaOp, TileChoice, launches_fp16};
+pub use lower16::{CastOp, ConvMmaOp, ConvT2MmaOp, TileChoice, launches_fp16};
 pub use nms::{BoxDecodeOp, NmsOp};
 pub use run::{
     BestRead, Bound, CompactRead, Completion, Consumed, CudaRunError, DeviceArena, DeviceInput,

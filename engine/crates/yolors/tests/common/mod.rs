@@ -7,9 +7,13 @@
 
 pub mod wide_tower;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use yolors::arch::{Spec, Task, Template};
+use gpu_runtime::Sha256Digest;
+use safetensors::Dtype;
+use safetensors::tensor::TensorView;
+use wide_tower::noise;
+use yolors::arch::{Spec, Task, Template, WeightPlan, expected_tensors};
 use yolors::manifest::Manifest;
 use yolors::reference::{Tensor, Weights};
 
@@ -184,6 +188,89 @@ pub fn task_model(name: &str) -> (Manifest, Spec) {
         .with_scale("t", [0.5, 0.03125, 1024.0]);
     let spec = Spec::from_manifest_with(&manifest, &template).expect("the fixture's spec");
     (manifest, spec)
+}
+
+/// A task fixture's manifest, and its architecture at the width of `tiny_detect_w8` (`[depth, width,
+/// max_channels]`), where every channel count is a multiple of 8 and FP16 has a tensor-core form. The committed
+/// task fixtures are narrower.
+pub fn widened_spec(name: &str) -> (Manifest, Spec) {
+    let (fixture, tiny) = task_model(name);
+    let template = Template::builtin(&fixture.architecture, tiny.task)
+        .expect("a template")
+        .with_scale("t", [0.33, 0.25, 256.0]);
+    let layers = Spec::from_template(&template, &fixture)
+        .expect("the architecture")
+        .layers;
+    // A template knows no weights and no input size: the strides and the suppression recipe stay the fixture's.
+    let mut spec = Spec { layers, ..tiny };
+    // The class towers are as wide as the head's first level (`Detect.__init__`, for these few classes).
+    if spec.class_hidden.is_some() {
+        let first = spec.layers.last().expect("a head").from[0];
+        spec.class_hidden = Some(spec.layers[first].c_out);
+    }
+    (fixture, spec)
+}
+
+/// A fixture's architecture widened ([`widened_spec`]) with synthetic weights, as a model folder on disk
+/// (deleted on drop).
+pub struct Widened {
+    pub dir: tempfile::TempDir,
+    pub manifest: Manifest,
+    pub spec: Spec,
+}
+
+/// The widened model of the task fixture `name`.
+pub fn widened(name: &str) -> Widened {
+    let (_, spec) = widened_spec(name);
+    let dir = tempfile::tempdir().expect("a folder");
+    let text = std::fs::read_to_string(task_dir(name).join("model.json")).expect("model.json");
+    let mut json: serde_json::Value = serde_json::from_str(&text).expect("json");
+    json["tensors"] = write_weights(&spec, &dir.path().join("model.safetensors")).into();
+    let manifest = Manifest::parse(&json.to_string()).expect("a manifest");
+    Widened {
+        dir,
+        manifest,
+        spec,
+    }
+}
+
+/// Writes every tensor `spec` reads, with fixed pseudo-random values, and returns the manifest's table of them.
+fn write_weights(spec: &Spec, path: &Path) -> serde_json::Map<String, serde_json::Value> {
+    let plan = expected_tensors(spec).expect("the tensors");
+    let tensors: Vec<(String, Vec<usize>, Vec<u8>)> = plan
+        .iter()
+        .flat_map(WeightPlan::parts)
+        .enumerate()
+        .map(|(at, part)| {
+            let taps: usize = part.shape.iter().skip(1).product();
+            // A one-to-many head keeps only the rows above a score floor: class biases near zero keep some.
+            let scale = if part.shape.len() == 1 && part.name.contains(".cv3.") {
+                0.5
+            } else {
+                1.5 / (taps as f32).sqrt()
+            };
+            let data = noise(part.shape.iter().product(), at as u32 * 7919 + 1)
+                .flat_map(|v| (v * scale).to_le_bytes())
+                .collect();
+            (part.name, part.shape, data)
+        })
+        .collect();
+    let views = tensors.iter().map(|(name, shape, data)| {
+        let view = TensorView::new(Dtype::F32, shape.clone(), data).expect("a tensor view");
+        (name.as_str(), view)
+    });
+    safetensors::serialize_to_file(views, None, path).expect("the weights file");
+    tensors
+        .iter()
+        .map(|(name, shape, data)| {
+            let entry = serde_json::json!({
+                "shape": shape,
+                "precision": "fp32",
+                "sha256": Sha256Digest::of(data).to_string(),
+            });
+            (name.clone(), entry)
+        })
+        .collect()
 }
 
 /// The goldens `PyTorch` wrote for a tiny oriented-box or classification model.

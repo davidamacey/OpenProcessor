@@ -85,6 +85,11 @@ required-features = ["kernels"]
 name = "session_replay_fp32"
 required-features = ["kernels"]
 
+# The FP16 transposed convolution's launches on a card (tests/convt2_fp16_gpu.rs).
+[[test]]
+name = "convt2_fp16_gpu"
+required-features = ["kernels"]
+
 [dev-dependencies]
 # The crate's own `test-support` items, for its integration tests.
 gpu_nn = { path = ".", features = ["test-support"] }

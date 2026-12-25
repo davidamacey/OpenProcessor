@@ -24,6 +24,10 @@ mod fp16;
 mod nms;
 mod segpose;
 mod vit;
+#[cfg(feature = "test-support")]
+mod walk;
+#[cfg(feature = "test-support")]
+pub use walk::run_walked;
 
 use super::heads::{Dfl, GlobalPool, ObbDecode, ObbNms, Softmax};
 use super::{
@@ -181,14 +185,15 @@ pub fn run(
 }
 
 /// [`run`] in FP16: the steps that have FP16 kernels run their emulations (module `fp16`), the heads
-/// stay the FP32 island. The weights are the FP32 host list; dense convolution weights are rounded to
-/// FP16 as the device holds them. The arena is the FP32 plan (values are FP16-valued words).
+/// stay the FP32 island. The weights are the FP32 host list; the weights of the dense and
+/// transposed convolutions are rounded to FP16 as the device holds them. The arena is the FP32 plan
+/// (values are FP16-valued words).
 ///
 /// # Errors
 ///
 /// As [`run`]; [`HostError::Operands`] also for a convolution input that is not a multiple of 8
-/// channels or a step with no FP16 form (the max-blur pool); [`HostError::Fp16Overflow`] when an FP16
-/// step's result is not finite.
+/// channels or a transposed convolution the tensor-core kernel cannot take;
+/// [`HostError::Fp16Overflow`] when an FP16 step's result is not finite.
 pub fn run_fp16(
     program: &Program,
     weights: &[Vec<f32>],
@@ -316,57 +321,9 @@ fn execute(
         let bits: Vec<u32> = feed.data.iter().map(|v| v.to_bits()).collect();
         mem.write_words(feed.buffer, &bits);
     }
-    for step in &program.steps {
-        if mode == Mode::Fp16 && fp16::is_fp16_step(step) {
-            match step {
-                Step::First(f) => fp16::first(&mut mem, weights, f, planes),
-                Step::Conv(c) => fp16::convolve(&mut mem, weights, c)?,
-                Step::MaxPool5(p) => fp16::pool(&mut mem, p, false),
-                Step::Upsample2(p) => fp16::pool(&mut mem, p, true),
-                Step::Attn(a) => fp16::attention(&mut mem, a),
-                Step::MaxBlur(m) => fp16::max_blur(&mut mem, weights, m),
-                Step::Prelu(p) => fp16::prelu(&mut mem, weights, p),
-                _ => {}
-            }
-            continue;
-        }
-        match step {
-            Step::First(f) => first(&mut mem, weights, f, planes),
-            Step::Conv(c) => convolve(&mut mem, weights, c),
-            Step::MaxPool5(p) => pool(&mut mem, p, false),
-            Step::MaxBlur(m) => max_blur_step(&mut mem, weights, m),
-            Step::Window(w) => window_step(&mut mem, w),
-            Step::Upsample2(p) => pool(&mut mem, p, true),
-            Step::Attn(a) => attention(&mut mem, a),
-            Step::Decode(d) => decode(&mut mem, d),
-            Step::GlobalPool(p) => global_pool(&mut mem, p),
-            Step::Softmax(x) => softmax(&mut mem, x),
-            Step::Dfl(d) => distribution(&mut mem, d),
-            Step::ObbDecode(d) => obb_decode(&mut mem, d),
-            Step::ObbNms(n) => obb_nms(&mut mem, n),
-            other @ (Step::Linear(_)
-            | Step::LayerNorm(_)
-            | Step::Gelu(_)
-            | Step::Rope(_)
-            | Step::Sdpa(_)
-            | Step::AddRows(_)
-            | Step::SetRows(_)
-            | Step::L2Norm(_)
-            | Step::Transpose(_)) => vit::run(&mut mem, weights, other),
-            Step::BoxDecode(d) => nms::box_decode(&mut mem, d),
-            Step::AnchorDecode(d) => anchor::anchor_decode(&mut mem, weights, d),
-            Step::Nms(n) => nms::nms(&mut mem, n),
-            Step::ConvT2(t) => segpose::convt2(&mut mem, weights, t),
-            Step::RowsExtra(r) => segpose::rows_extra(&mut mem, r),
-            Step::Keypoints(k) => segpose::keypoints(&mut mem, k),
-            Step::Masks(m) => segpose::masks(&mut mem, m),
-            Step::ChannelScale(c) => clip::scale(&mut mem, c),
-            Step::Gather(g) => clip::gather(&mut mem, weights, g),
-            Step::PoolEot(p) => clip::eot(&mut mem, p),
-            Step::Prelu(p) => faces::prelu_step(&mut mem, weights, p),
-            Step::MapLinear(l) => faces::map_linear(&mut mem, weights, l),
-            Step::LoadValues(l) => load_values(&mut mem, l.dst, planes),
-        }
+    for (index, step) in program.steps.iter().enumerate() {
+        let half = mode == Mode::Fp16 && fp16::is_fp16_step(step);
+        dispatch(&mut mem, weights, (index, step), planes, half)?;
     }
     if mem.overflow {
         return Err(HostError::Fp16Overflow);
@@ -377,6 +334,57 @@ fn execute(
         .iter()
         .map(|w| f32::from_bits(*w))
         .collect())
+}
+
+/// Runs one step, in the FP16 emulation of its kernel when `half`, else in FP32.
+fn dispatch(
+    mem: &mut Memory<'_>,
+    weights: &[Vec<f32>],
+    (index, step): (usize, &Step),
+    planes: &[u8],
+    half: bool,
+) -> Result<(), HostError> {
+    if half {
+        return fp16::run_step(mem, weights, (index, step), planes);
+    }
+    match step {
+        Step::First(f) => first(mem, weights, f, planes),
+        Step::Conv(c) => convolve(mem, weights, c),
+        Step::MaxPool5(p) => pool(mem, p, false),
+        Step::MaxBlur(m) => max_blur_step(mem, weights, m),
+        Step::Window(w) => window_step(mem, w),
+        Step::Upsample2(p) => pool(mem, p, true),
+        Step::Attn(a) => attention(mem, a),
+        Step::Decode(d) => decode(mem, d),
+        Step::GlobalPool(p) => global_pool(mem, p),
+        Step::Softmax(x) => softmax(mem, x),
+        Step::Dfl(d) => distribution(mem, d),
+        Step::ObbDecode(d) => obb_decode(mem, d),
+        Step::ObbNms(n) => obb_nms(mem, n),
+        other @ (Step::Linear(_)
+        | Step::LayerNorm(_)
+        | Step::Gelu(_)
+        | Step::Rope(_)
+        | Step::Sdpa(_)
+        | Step::AddRows(_)
+        | Step::SetRows(_)
+        | Step::L2Norm(_)
+        | Step::Transpose(_)) => vit::run(mem, weights, other),
+        Step::BoxDecode(d) => nms::box_decode(mem, d),
+        Step::AnchorDecode(d) => anchor::anchor_decode(mem, weights, d),
+        Step::Nms(n) => nms::nms(mem, n),
+        Step::ConvT2(t) => segpose::convt2(mem, weights, t),
+        Step::RowsExtra(r) => segpose::rows_extra(mem, r),
+        Step::Keypoints(k) => segpose::keypoints(mem, k),
+        Step::Masks(m) => segpose::masks(mem, m),
+        Step::ChannelScale(c) => clip::scale(mem, c),
+        Step::Gather(g) => clip::gather(mem, weights, g),
+        Step::PoolEot(p) => clip::eot(mem, p),
+        Step::Prelu(p) => faces::prelu_step(mem, weights, p),
+        Step::MapLinear(l) => faces::map_linear(mem, weights, l),
+        Step::LoadValues(l) => load_values(mem, l.dst, planes),
+    }
+    Ok(())
 }
 
 /// The program's input values, little-endian `f32` bytes, written into the buffer `dst` whole.

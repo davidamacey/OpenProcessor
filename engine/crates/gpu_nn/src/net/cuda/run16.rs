@@ -7,14 +7,14 @@ use cudakit::cudarc::driver::{CudaSlice, CudaView};
 use super::face_ops::PreluOp;
 use super::fused_ops::{DwPairOp, SeGateOp};
 use super::lower::{AttnOp, ConvOp, FirstOp, MaxBlurOp, PoolOp};
-use super::lower16::{CastOp, ConvMmaOp};
+use super::lower16::{CastOp, ConvMmaOp, ConvT2MmaOp};
 use super::run::{CudaRunError, Runner};
 use super::views::Table;
 use crate::kernels::NnRuntime;
 use crate::kernels::convmma::{ConvArgs, ConvMma, GateConv, Geometry, Operand, SeGateArgs};
 use crate::kernels::convmma_layers::{DwArgs, DwPairArgs, Layers, Pointwise};
 use crate::net::fp16::Format;
-use crate::shape::MapShape;
+use crate::shape::{Activation, ConvT2Products, MapShape};
 
 /// The `convmma` area's launchers, loaded for one device.
 #[derive(Debug)]
@@ -103,6 +103,52 @@ impl Pass<'_> {
             &args,
             (&mut dst, c.dst.layout),
         )?;
+        Ok(())
+    }
+
+    /// The launches of a transposed convolution ([`ConvT2Products`]): each from its own first
+    /// weight and first output element, over the same input and bias.
+    pub(super) fn conv_t2(&self, table: &mut Table, c: &ConvT2MmaOp) -> Result<(), CudaRunError> {
+        let products = &c.products;
+        let short =
+            || CudaRunError::Operands("a transposed convolution's operands are short".into());
+        let src = table.u16_read[c.src].view();
+        let mut dst = table.u16_write[c.dst].view_mut();
+        for launch in 0..ConvT2Products::LAUNCHES {
+            let weight = self.halves[c.weight.0 as usize]
+                .try_slice(products.weight_start(launch)..)
+                .ok_or_else(short)?;
+            let args = ConvArgs {
+                geometry: Geometry {
+                    shape: products.shape,
+                    wc: products.wc,
+                    w_stride: products.wc,
+                    src_z: 0,
+                    w_z: products.w_z,
+                    dst_z: products.dst_z,
+                    groups: ConvT2Products::GROUPS,
+                },
+                src: Operand {
+                    data: &src,
+                    layout: products.src,
+                },
+                weight: &weight,
+                bias: &self.wide[c.bias.0 as usize],
+                act: Activation::None,
+                alpha: 1.0,
+                residual: None,
+                slope: None,
+            };
+            let mut rows = dst
+                .try_slice_mut(products.dst_start(launch)..)
+                .ok_or_else(short)?;
+            self.kernels()?.conv.conv(
+                self.runner.stream(),
+                c.tile,
+                &args,
+                (&mut rows, products.dst),
+            )?;
+        }
         Ok(())
     }
 
