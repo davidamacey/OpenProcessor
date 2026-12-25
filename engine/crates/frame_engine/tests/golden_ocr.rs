@@ -1,7 +1,7 @@
 //! The `ocr` branch's ports against the goldens the Python engine, OpenCV 5.0.0 and pyclipper
 //! 1.4.0 wrote (`tests/golden/ocr_*.json`, `scripts/codegen/frame_engine_text_goldens.py`).
 
-use frame_engine::branches::ocr::contours::find_contours;
+use frame_engine::branches::ocr::contours::find_contours_above;
 use frame_engine::branches::ocr::ctc::CtcDecoder;
 use frame_engine::branches::ocr::db::{DbParams, boxes_from_map, sort_reading_order};
 use frame_engine::branches::ocr::fill::box_score;
@@ -94,9 +94,7 @@ fn contours_boxes_and_scores_equal_opencvs_on_every_map() {
             box_thresh: p[1].as_f64().expect("box_thresh"),
             unclip_ratio: p[2].as_f64().expect("ratio"),
         };
-        let thresh = params.thresh as f32;
-        let mask: Vec<u8> = pred.iter().map(|v| u8::from(*v > thresh)).collect();
-        let found = find_contours(&mask, w, h);
+        let found = find_contours_above(&pred, params.thresh as f32, w, h);
         let want = arr(&case["contours"]);
         assert_eq!(found.len(), want.len(), "map {k}: contour count");
         for (i, (got, c)) in found.iter().zip(want).enumerate() {

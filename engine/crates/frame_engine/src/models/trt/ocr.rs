@@ -32,8 +32,8 @@ pub fn shapes(detector: bool, buckets: &[Shape]) -> Vec<(usize, usize)> {
         .collect()
 }
 
-/// The shape the detector's kernels are tuned for: a 4032 x 3024 photo after `det_size`, the
-/// plurality of the warm photos (plan 29 section 3.2).
+/// The shape `(height, width)` the detector's kernels are tuned for (plan 29 section 3.2). It is
+/// not the shape of a camera photo: `det_size` makes 1440 x 1920 of one of 4032 x 3024.
 const DET_OPT: (usize, usize) = (736, 992);
 /// The width the recogniser's kernels are tuned for: the narrowest batch of the text path.
 const REC_OPT_WIDTH: usize = 320;

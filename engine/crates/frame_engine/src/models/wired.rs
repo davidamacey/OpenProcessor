@@ -16,6 +16,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::{
@@ -478,15 +479,44 @@ pub fn first_input_hw(jobs: &[&InferJob]) -> Result<(usize, usize), Fault> {
     found.ok_or_else(|| Fault::Failed("a batch of no calls".into()))
 }
 
+// A tensor's bytes are little-endian (the model server's wire): the functions below hand over the
+// host's own values, which are the same bytes on a little-endian host alone.
+#[cfg(not(target_endian = "little"))]
+compile_error!("the engine's tensors are little-endian; this host is not");
+
 /// An `FP32` tensor of `shape` from `values`.
 #[must_use]
 pub fn fp32(name: &str, shape: Vec<i64>, values: &[f32]) -> OutputTensor {
+    fp32_of(
+        name,
+        shape,
+        Bytes::copy_from_slice(bytemuck::cast_slice(values)),
+    )
+}
+
+/// An `FP32` tensor of `shape` over `data`, its values' bytes, which are shared and not copied.
+pub(super) fn fp32_of(name: &str, shape: Vec<i64>, data: Bytes) -> OutputTensor {
     OutputTensor {
         name: name.to_owned(),
         datatype: "FP32".to_owned(),
         shape,
-        data: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        data,
     }
+}
+
+/// The allocation of `values` as the bytes of a tensor, for an output too large to copy on the
+/// runner's thread. The bytes keep the alignment of `f32`, so a reader can borrow them as values.
+pub(super) fn fp32_bytes(values: Vec<f32>) -> Bytes {
+    /// The values, seen as bytes.
+    struct Floats(Vec<f32>);
+
+    impl AsRef<[u8]> for Floats {
+        fn as_ref(&self) -> &[u8] {
+            bytemuck::cast_slice(&self.0)
+        }
+    }
+
+    Bytes::from_owner(Floats(values))
 }
 
 /// An `INT32` tensor of `shape` from `values`.
@@ -496,7 +526,7 @@ pub fn int32(name: &str, shape: Vec<i64>, values: &[i32]) -> OutputTensor {
         name: name.to_owned(),
         datatype: "INT32".to_owned(),
         shape,
-        data: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        data: Bytes::copy_from_slice(bytemuck::cast_slice(values)),
     }
 }
 
