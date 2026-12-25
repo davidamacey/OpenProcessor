@@ -11,6 +11,7 @@ from scripts.bench.engine_speed import report
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 
@@ -148,3 +149,118 @@ def test_threads_prints_the_busiest_threads_of_one_row(
     out = capsys.readouterr().out
     assert 'decode' in out
     assert 'track' not in out
+
+
+def answered(
+    tmp_path: Path,
+    name: str,
+    photos: dict[int, str],
+    *,
+    unstable: tuple[int, ...] = (),
+    list_sha: str = 'l1',
+) -> Path:
+    """One leg's row file with its answers file: list index to ``discrete`` digest."""
+    path = tmp_path / f'{name}.jsonl'
+    row = {
+        'label': 's|p|32', 'photos_per_s': 100.0, 'p50_ms': 10.0, 'failed': 0,
+        'list': {'sha256': list_sha}, 'answers': {'photos': len(photos)},
+    }  # fmt: skip
+    path.write_text(json.dumps(row) + '\n')
+    side = tmp_path / f'{name}.metrics'
+    side.mkdir()
+    lines = [
+        {
+            'index': index,
+            'discrete': digest,
+            'all': f'{name}-{index}',
+            'unstable': index in unstable,
+        }
+        for index, digest in photos.items()
+    ]
+    (side / 's_p_32.answers.jsonl').write_text(''.join(json.dumps(line) + '\n' for line in lines))
+    return path
+
+
+def answers_line(out: str) -> str:
+    return out[out.index('answers') :].splitlines()[1]
+
+
+def test_a_shared_photo_with_another_answer_says_the_answers_differ(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = [answered(tmp_path, f'a{i}', {0: 'x', 1: 'y', 2: 'z'}) for i in (1, 2)]
+    variant = [answered(tmp_path, f'b{i}', {1: 'y', 2: 'OTHER', 3: 'w'}) for i in (1, 2)]
+    line = answers_line(compare(capsys, base, variant))
+    assert line.startswith('s|p|32')
+    assert 'shared 2, different 1, different inside A 0' in line
+    assert line.endswith('answers differ')
+
+
+def test_a_photo_that_also_differs_between_the_a_legs_is_counted_and_excused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = [answered(tmp_path, 'a1', {0: 'x', 1: 'y'}), answered(tmp_path, 'a2', {0: 'x', 1: 'Y'})]
+    variant = [answered(tmp_path, f'b{i}', {0: 'x', 1: 'q'}) for i in (1, 2)]
+    line = answers_line(compare(capsys, base, variant))
+    assert 'shared 2, different 1, different inside A 1' in line
+    assert line.endswith('same answers')
+
+
+@pytest.mark.parametrize(('in_a', 'expected'), [(True, 'same answers'), (False, 'answers differ')])
+def test_an_unstable_photo_is_excused_only_when_a_is_unstable(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], in_a: bool, expected: str
+) -> None:
+    # the reported digest is equal on both sides: only the flag says the photo was answered two ways
+    base = answered(tmp_path, 'a', {0: 'x'}, unstable=(0,) if in_a else ())
+    variant = answered(tmp_path, 'b', {0: 'x'}, unstable=() if in_a else (0,))
+    assert report.main(['compare', str(base), str(variant)]) == 0
+    out = capsys.readouterr().out
+    assert answers_line(out).endswith(expected)
+    assert out.splitlines()[-1] == 'one run a side: no verdict'
+
+
+def no_overlap(tmp_path: Path) -> tuple[Path, Path]:
+    return answered(tmp_path, 'a', {0: 'x'}), answered(tmp_path, 'b', {1: 'x'})
+
+
+def other_list(tmp_path: Path) -> tuple[Path, Path]:
+    return answered(tmp_path, 'a', {0: 'x'}), answered(tmp_path, 'b', {0: 'x'}, list_sha='l2')
+
+
+def missing_file(tmp_path: Path) -> tuple[Path, Path]:
+    first, second = answered(tmp_path, 'a', {0: 'x'}), answered(tmp_path, 'b', {0: 'x'})
+    (tmp_path / 'b.metrics' / 's_p_32.answers.jsonl').unlink()
+    return first, second
+
+
+def cut_file(tmp_path: Path) -> tuple[Path, Path]:
+    first, second = (
+        answered(tmp_path, 'a', {0: 'x', 1: 'y'}),
+        answered(tmp_path, 'b', {0: 'x', 1: 'y'}),
+    )
+    answers = tmp_path / 'b.metrics' / 's_p_32.answers.jsonl'
+    answers.write_text(answers.read_text().splitlines()[0] + '\n')
+    return first, second
+
+
+@pytest.mark.parametrize(
+    ('legs', 'why'),
+    [
+        (no_overlap, 'no photo was seen on both sides'),
+        (other_list, 'different photo lists'),
+        (missing_file, 'no answers file'),
+        (cut_file, 'does not hold the row'),
+    ],
+)
+def test_the_answers_are_refused_when_they_cannot_be_compared(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    legs: Callable[[Path], tuple[Path, Path]],
+    why: str,
+) -> None:
+    first, second = legs(tmp_path)
+    assert report.main(['compare', str(first), str(second)]) == 0
+    line = answers_line(capsys.readouterr().out)
+    assert 'no answers verdict' in line
+    assert why in line
+    assert 'same answers' not in line
