@@ -349,25 +349,75 @@ the shrink keeps the later scratch (admit 1). The blocking-wait setting is measu
 `speed-ocr` 3 both spend the request's deadline and use one margin constant. Wave 2's `speed-contexts` is designed
 from the batch sizes measured after `speed-runtime` 3.
 
-## 6. The compile and test wave (coordinator, when builds are allowed)
+## 6. The compile and test wave, in two stages
+
+The host is shared with another project that compiles hard. So the work is split by what it costs the host.
+Stage A runs beside that load at a small, agreed share. Stage B wants most of the CPU and one whole card, and
+waits until the other project is done or gives a window.
+
+### Stage A: at a small share, any time (8 build jobs, niced, one build at a time)
+
+1. Each lane compiles, fixes, tests its own crates and commits in its worktree (the lane brief). One lane at a
+   time. The lanes share ONE build folder, one after another: every command that can compile, `git commit`
+   included, runs with the same exported `CARGO_TARGET_DIR` and `CARGO_BUILD_JOBS=8`. Cargo then reuses the
+   compiled dependencies and only the workspace crates are built again. (The wrapper `scripts/dev/native_cargo.sh`
+   gives each checkout its own folder through `CARGO_TARGET_DIR`, and the shared compile cache keys on every
+   `CARGO_*` variable, so separate folders start cold each time: about 20 to 44 GB and 30 to 40 minutes on the
+   loaded host. Tooling item: let the wrapper pass the folder as `--config build.target-dir=...` where the
+   command is cargo; measure the hit rate before and after.)
+2. Merge the lanes into `int/engine-speed` with `--no-ff`, `speed-runtime`'s batcher commit last. A merge that
+   touches `engine/` runs the pre-merge-commit hooks, which compile and test: run it as
+   `nice -n 19 env CARGO_BUILD_JOBS=8 CARGO_TARGET_DIR=<the shared folder> git merge --no-ff <branch>`, in the
+   background, never under `timeout`. The worktree needs `frontend/node_modules` linked to the main checkout's
+   (the duplicate-code hook).
+3. Research, reviews and documents. Short settings rows on our own card (the kit, section "How to run these
+   rows again" of the baseline), which use little CPU.
+
+### Stage B: the heavy wave, when the host is free
+
+Before it starts: the other project says it is done or sends its START message, the card is free
+(`nvidia-smi`), the build disk has 250 GB free. Then, from the worktree of `int/engine-speed`, in this order. A red
+stops the wave and goes back to one lane.
 
 ```bash
+# 1. the merged tree, host only
 scripts/dev/native_cargo.sh cargo fmt --all -- --check
 scripts/dev/native_cargo.sh cargo clippy --workspace --all-targets --locked -- -D warnings
 scripts/dev/native_cargo.sh cargo test --workspace --locked
 scripts/dev/native_cargo.sh cargo xtask kernels check
 .venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not families and not db and not native and not differential'
-scripts/dev/native_cargo.sh cargo check --workspace --tests --locked --features <the device-test features of the cargo-check-device-tests hook>
 .venv/bin/python -m pytest tests/native/ -q --no-cov -m native
-scripts/test/gpu_device_tests.sh --gpu <card> --env-file <main checkout>/scripts/test/test_inputs.env   # device tests and goldens, one card
 make contracts-check
+.venv/bin/python scripts/docs/build_roadmap.py          # the roadmap data is stale since the plan was indexed
 .venv/bin/pre-commit run --all-files
 .venv/bin/pre-commit run --all-files --hook-stage pre-push
+
+# 2. the card: every device test and golden, one card, nothing else on it
+scripts/test/gpu_device_tests.sh --gpu <card> --env-file <main checkout>/scripts/test/test_inputs.env
+
+# 3. the image of the branch, then the same rows as the baseline
+docker build -f docker/frame-engine/Dockerfile --build-context contracts_json=contracts/json \
+    -t op-local/openprocessor-frame-engine:speed-wave1 .
+#    then the kit: scripts/bench/engine_speed/README.md, steps 5 to 8, with BENCH_IMAGE set to that tag,
+#    the lists and plans of the baseline pass, the tag `wave1`, and once more with the batcher commit reverted
+#    in a second image (tag `wave1_nobatcher`), so the batcher change is judged alone.
+.venv/bin/python scripts/bench/engine_speed/report.py compare <baseline rows> <wave1 rows>
 ```
 
-Then the engine image is built from the branch and the baseline rows run again (same lists, plans, in-flight
-counts). A wave is accepted when no golden or parity test moved (wave 1), no row is slower beyond its run-to-run
-spread, and the rows the wave aimed at are faster. The result table goes into `33_engine_speed_baseline.md`.
+What the card step must show for wave 1, beyond green (collected from the lanes' hand-backs):
+
+| Lane | New or changed device test | What else to look at on the card |
+|---|---|---|
+| `speed-runtime` | `frame_engine/tests/wait_mode_device.rs` (the driver takes every wait mode) | The goldens and parity tests with the batcher change in. CPU per photo with `OP_FRAME_ENGINE_WAIT=block` against `spin` on the full plan |
+| `speed-crops` | `gpu_frame/tests/frame_pool_device.rs` (an ordered upload keeps its bytes when its source is reused at once) | Crop goldens. The first doubt is the lifetime of the upload's source |
+| `speed-admit` | none new: the shrink on the real lane (`frame_engine/src/engine/gpu.rs`) is covered only through the fake | That no branch writes more scratch after the decode than the round-1 charge. Refusals and held memory on a 20 MP row at 32 and 64 in flight. Whether the 5 s run margin fits a loaded run |
+| `speed-ocr` | the first-pass and best-class tests of the TensorRT trunk | Text goldens unchanged. The text detector's wall time per call, alone and in the full plan, split into graph time and host time |
+| `speed-video` | the event-order and sink tests of `gpu_frame` and `gpu_video` | Tracker goldens. Frames per second at 1, 4 and 16 slots |
+
+A wave is accepted when no golden or parity test moved, no row is slower beyond its run-to-run spread (3 % on
+the loaded host), and the rows the wave aimed at are faster. The result table goes into
+`33_engine_speed_baseline.md`, "After each wave". Timing never decides a device test: a test that asserts a
+duration is rewritten to judge order or counts before the wave.
 
 ## 7. Open questions that only a measurement answers
 
