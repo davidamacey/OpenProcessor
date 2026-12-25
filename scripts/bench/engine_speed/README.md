@@ -13,6 +13,7 @@ not product claims. The first pass (24 Dec 2026) is written up in
 | `settings_ab.sh` | the short rows once per settings variant, and the two-engine test |
 | `make_plans.py` | the plan files, from the API's own plan builder |
 | `make_clips.py` | the video clip lists |
+| `thread_time.py` | per thread: seconds on a CPU, waiting for one, blocked |
 | `report.py` | tables, per-model figures and the comparison of two passes |
 | `lib.sh` | shared by the shell scripts |
 
@@ -86,6 +87,8 @@ All commands run from the repository root.
    scripts/bench/engine_speed/settings_ab.sh --loadgen BIN --results $RESULTS two-engines coco_0.3mp library_full 16
    ```
 
+   With `--abba N` each variant is repeated against the base, see [A B B A](#a-b-b-a) below.
+
 8. Report, then remove the engine.
 
    ```bash
@@ -143,18 +146,106 @@ run on every video, and faces run only with `--want-faces`.
 | `h264_720p24_film`, `h264_1080p24_film`, `h264_4k24_film`, `h264_4k60_film` | one open film each | 1 |
 | `h264_720p24_film_x4` | the 720p film four times | 4 |
 
-## Compare with an older pass
+## A B B A
+
+One run a variant cannot show a gain of a few percent: the host and the card drift during a pass. `--abba N`
+runs, for each variant with options, N rounds of base, variant, variant, base. A slow drift then falls on both
+sides alike. The base is the engine with no options, so a name alone gets no legs.
+
+```bash
+scripts/bench/engine_speed/settings_ab.sh --abba 2 --loadgen BIN --results $RESULTS \
+    "conn32=--env CUDA_DEVICE_MAX_CONNECTIONS=32"
+.venv/bin/python scripts/bench/engine_speed/report.py compare \
+    -a $RESULTS/rows/photos_ab_conn32_r*a.jsonl -b $RESULTS/rows/photos_ab_conn32_r*b.jsonl
+```
+
+Each leg restarts the engine and runs the whole short row set, with its warm row. The row windows alone are
+about 3 minutes a leg without an extra list and about 4.5 minutes with one, plus the engine start. That is
+worked out from the warm-up and window seconds, not timed. So one round of one variant is four legs, about 20
+minutes, and two rounds are about 40. Row files are `photos_ab_NAME_rROUND_1a.jsonl`, `_2b`, `_3b` and `_4a`
+(`a` is the base). A stopped pass can be run again: rows that are in their file are skipped.
+
+## Card and thread figures of a row
+
+Every photo row keeps `NAME.card.csv` beside its `/metrics` snapshots: once a second the card's power draw,
+temperature, graphics clock and utilisation from `nvidia-smi`, each line with the time it arrived. With
+`--thread-time` (of `photo_rows.sh` and `settings_ab.sh`, off by default) it also keeps `NAME.threads.json`: the
+engine's threads over the row's measured window (see [Thread times](#thread-times)). `--thread-time` runs
+`docker inspect` once a row to find the engine's process. The sampler reads `/proc` on the host twice a second,
+so compare rows with it against rows with it.
+
+`report.py rows` and `report.py markdown` add `power W` (mean over the measured window) and `CPU wait %` (the
+waiting share) for passes that have these files. One row's busiest threads:
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/report.py threads $RESULTS/rows/photos_loaded.jsonl coco_0.3mp_library_full_32
+```
+
+## Compare two passes
 
 ```bash
 .venv/bin/python scripts/bench/engine_speed/report.py compare OLD/rows/photos_loaded.jsonl NEW/rows/photos_loaded.jsonl
+.venv/bin/python scripts/bench/engine_speed/report.py compare -a BASE1.jsonl BASE2.jsonl -b NEW1.jsonl NEW2.jsonl
 ```
 
-It prints every row both files hold: photos per second in A and B, the ratio B/A, p50 and failed photos. A
-ratio within about 3 % of 1 is the spread seen on 24 Dec. The 20 MP rows move more with the host's load. Video
-rows have no comparison command: compare the `value` of equal labels.
+The first form takes one run a side. It prints every row both files hold: photos per second in A and B, the
+ratio B/A, p50 and failed photos, and then `one run a side: no verdict`. The 24 Dec rows differed by up to about
+3 % between runs of the same settings, and the 20 MP rows by more, so one run a side cannot show a small gain.
+
+The second form takes several legs a side and judges them. Per row it prints:
+
+- The median photos per second of each side, and the ratio of the medians (B/A).
+- `A spread%` is the largest relative difference between the A legs, which is the noise of this pass.
+- `verdict` is `faster` or `slower` only if the medians differ by more than twice that spread, else
+  `within spread`. `no verdict` means that a side has fewer than two good legs.
+
+A leg with failed photos is left out of the medians and counted under `failed A/B`. Video rows have no
+comparison command: compare the `value` of equal labels.
 
 `report.py markdown ROWS.jsonl ROW_NAME ...` prints the tables of the baseline document. A `ROW_NAME` such as
 `coco_0.3mp_library_full_32` adds the per-model figures of that row from its snapshots.
+
+## Thread times
+
+`thread_time.py` reads `/proc` twice (or every `--interval` seconds) and says, per thread name, how long the
+threads ran on a CPU, waited for a CPU (ready to run, but not running) and were blocked or asleep. It needs no
+root and attaches to nothing. It reads the process and the processes it started, because an engine container's
+main process is only an init.
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/thread_time.py --pid PID --seconds 10 --table
+```
+
+`--container NAME` takes the main process of a container instead of `--pid` (it runs `docker inspect`). Without
+`--table` it prints one JSON object. Threads of one name are summed and `n` counts them. Linux cuts a name to
+15 characters, so two threads with a long common prefix share a line.
+
+How to read the table:
+
+- **High `wait %`**, or a high waiting share in the last line: the host has too few free CPUs. Do not trust
+  the row.
+- **High `run %` on a runner thread** (`gpu-model-*`): it spins while it waits for the card, or it copies
+  data. The kernel cannot tell these apart from useful work.
+- **High `blocked %`**: the thread waits for the card, for a lock or for work.
+
+The percentages are of the time the thread was watched. The waiting share of the last line is waiting divided
+by running plus waiting: how much of the CPU time that was wanted had to be waited for.
+
+## Before you trust a row
+
+- Same lists and plans as the row you compare with.
+- For a small gain, legs in [A B B A](#a-b-b-a) order and a verdict, not one ratio.
+- The waiting share is low. A high one says that the host was too busy for this row.
+- The card's power is not at its limit, and its clock did not drop (`NAME.card.csv`). A card at its limit
+  slows down by itself.
+- A row with failed photos is not a result.
+
+## Not yet
+
+- A hash of the answers in a row, so that a faster row is known to give the same answers.
+- The card's power inside the load client's own row.
+
+Both need a change to the load client.
 
 ## Traps we hit
 

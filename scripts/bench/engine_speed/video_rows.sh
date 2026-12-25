@@ -60,7 +60,8 @@ row() { # SET SLOTS, then extra client options
     snapshot "$metrics/$key.before"
     load0=$(cut -d' ' -f1 /proc/loadavg)
     echo "$(date -u +%T) row $label load=$load0"
-    if timeout 1500 "$python" -m scripts.research.bench3.clients.video --url "127.0.0.1:$((PORT_BASE + 2))" \
+    # --foreground: without it a finished child can leave the wrapper stopped on the terminal (timeout(1)).
+    if timeout --foreground 1500 "$python" -m scripts.research.bench3.clients.video --url "127.0.0.1:$((PORT_BASE + 2))" \
         --clips "$clips/$set.json" --slots "$slots" "$@" > "$log.out" 2> "$log.err"; then
         "$python" -c 'import json, sys
 row = json.loads(open(sys.argv[1]).read().strip().splitlines()[-1])

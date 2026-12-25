@@ -12,14 +12,17 @@
 #   --short                only the short row set of a settings A/B
 #   --gpu-bus-id ID        the card to sample (read from the engine's card when not given)
 #   --cpu-stat PATH        the engine's cgroup cpu.stat (/sys/fs/cgroup/docker/ID/cpu.stat)
+#   --thread-time          also record the engine's per-thread times (thread_time.py)
 #
 # The engine is the one of engine_up.sh (BENCH_NAME, BENCH_PORT_BASE). A row already in the row file is
-# skipped, so a stopped pass can be run again. /metrics is saved before and after each row.
+# skipped, so a stopped pass can be run again. Beside each row's /metrics snapshots go NAME.card.csv (the card's
+# power, temperature, clock and utilisation, once a second, each line with the time it arrived) and, with
+# --thread-time, NAME.threads.json (the threads over the measured window). PYTHON names the interpreter.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-tag='' loadgen='' results='' lists='' plans='' short=0 bus='' cpu=''
+tag='' loadgen='' results='' lists='' plans='' short=0 bus='' cpu='' thread_time=0
 declare -A list_of=()
 extra=()
 while [[ $# -gt 0 ]]; do
@@ -49,6 +52,10 @@ while [[ $# -gt 0 ]]; do
             extra+=("${2%%=*}")
             list_of[${2%%=*}]=${2#*=}
             shift 2
+            ;;
+        --thread-time)
+            thread_time=1
+            shift
             ;;
         --short)
             short=1
@@ -93,6 +100,9 @@ if [[ -z $bus ]]; then
     bus=$(nvidia-smi --query-gpu=pci.bus_id --format=csv,noheader -i "$gpu")
 fi
 
+python=${PYTHON:-$REPO_ROOT/.venv/bin/python}
+((! thread_time)) || command -v "$python" > /dev/null || die "--thread-time needs an interpreter: $python"
+
 out=$results/rows/photos_$tag.jsonl
 metrics=$results/rows/photos_$tag.metrics
 mkdir -p "$metrics" "$results/logs"
@@ -100,8 +110,49 @@ mkdir -p "$metrics" "$results/logs"
 load() { # SET PLAN IN_FLIGHT, then the rest of the load client's options
     local set=$1 plan=$2 n=$3
     shift 3
-    timeout 600 "$loadgen" engine --url "127.0.0.1:$PORT_BASE" --list "${list_of[$set]}" \
+    # --foreground: without it a finished child can leave the wrapper stopped on the terminal (timeout(1)).
+    timeout --foreground 600 "$loadgen" engine --url "127.0.0.1:$PORT_BASE" --list "${list_of[$set]}" \
         --plan-file "$plans/$plan.json" --in-flight "$n" --no-stats --allow-failures "$@"
+}
+
+# The background samplers of the running row, by process id. Each has its own time limit as well, for the case
+# that this script is killed outright.
+samplers=()
+stop_samplers() {
+    local pid
+    for pid in "${samplers[@]}"; do
+        kill "$pid" 2> /dev/null || true
+        wait "$pid" 2> /dev/null || true
+    done
+    samplers=()
+}
+trap stop_samplers EXIT
+
+start_samplers() { # NAME
+    local name=$1 log=$results/logs/photos_${tag}_$1.samplers.log
+    # Each line is stamped as it arrives, so report.py can keep the lines of the measured window.
+    timeout --foreground 660 stdbuf -oL nvidia-smi \
+        --query-gpu=power.draw,temperature.gpu,clocks.current.graphics,utilization.gpu \
+        --format=csv,noheader,nounits -i "$bus" -l 1 \
+        > >(while IFS= read -r line; do
+            printf '%s, %s\n' "${EPOCHREALTIME/,/.}" "$line"
+        done > "$metrics/$name.card.csv") 2> "$log" &
+    samplers+=($!)
+    if ((thread_time)); then
+        "$python" "$KIT_DIR/thread_time.py" --container "$ENGINE_NAME" --interval 0.5 --seconds 660 \
+            --record "$metrics/$name.threads.samples" 2>> "$log" &
+        samplers+=($!)
+    fi
+}
+
+thread_figures() { # NAME LABEL
+    local samples=$metrics/$1.threads.samples figures=$metrics/$1.threads.json
+    if "$python" "$KIT_DIR/thread_time.py" --from "$samples" --row "$out" "$2" > "$figures"; then
+        rm "$samples"
+    else
+        rm "$figures"
+        echo "  no thread times: $2" >&2
+    fi
 }
 
 row() { # SET PLAN IN_FLIGHT
@@ -112,9 +163,12 @@ row() { # SET PLAN IN_FLIGHT
     fi
     snapshot "$metrics/$name.before"
     echo "$(date -u +%T) row $label load=$(cut -d' ' -f1 /proc/loadavg)"
+    start_samplers "$name"
     load "$set" "$plan" "$n" --warmup-s 8 --window-s 20 --label "$label" --out "$out" \
         --cpu-stat "$cpu" --gpu-bus-id "$bus" > "$results/logs/photos_${tag}_$name.log" 2>&1 \
         || echo "  FAILED $label (exit $?)"
+    stop_samplers
+    ((! thread_time)) || thread_figures "$name" "$label"
     snapshot "$metrics/$name.after"
 }
 

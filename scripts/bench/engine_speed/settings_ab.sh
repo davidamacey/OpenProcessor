@@ -11,6 +11,13 @@
 # The second form starts a second engine NAME-b on port base+10 beside the running one, sends the same plan
 # to both at once, then to the first alone, and removes the second. Rows: RESULTS/rows/photos_two_engines.jsonl.
 #
+# With --abba N each variant with options is compared with the base in N rounds of four legs: base, variant,
+# variant, base. The engine is restarted for every leg. The rows of a leg are tagged ab_NAME_rROUND_1a, _2b,
+# _3b and _4a (a is the base, b the variant), for report.py compare -a ... -b ... A NAME alone is the base and
+# gets no legs of its own.
+#
+#   --abba N       repeat in A B B A order (off: one run a variant)
+#   --thread-time  record the engine's per-thread times in each row, as in photo_rows.sh (first form)
 #   --loadgen BIN  --results DIR  --lists DIR  --plans DIR  --extra-list NAME=PATH   as in photo_rows.sh
 #
 # The engine's image, card and folders come from the BENCH_* variables of engine_up.sh.
@@ -18,10 +25,19 @@ set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
-loadgen='' results='' lists='' plans=''
+loadgen='' results='' lists='' plans='' abba=0 thread_time=()
 extra=()
 while [[ ${1:-} == -* ]]; do
     case $1 in
+        --abba)
+            [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "--abba needs a number of rounds"
+            abba=$2
+            shift 2
+            ;;
+        --thread-time)
+            thread_time=(--thread-time)
+            shift
+            ;;
         --loadgen)
             loadgen=${2:?--loadgen needs a path}
             shift 2
@@ -62,19 +78,36 @@ start() { # engine_up.sh options
     "$KIT_DIR/engine_up.sh" down && "$KIT_DIR/engine_up.sh" up "$@"
 }
 
+leg() { # TAG, then engine_up.sh options; rows holds the options of photo_rows.sh
+    local tag=$1
+    shift
+    echo "$(date -u +%T) leg $tag [$*]"
+    if start "$@"; then
+        "$KIT_DIR/photo_rows.sh" --tag "$tag" "${rows[@]}" || echo "$tag: rows failed"
+    else
+        echo "$tag: the engine did not start"
+    fi
+}
+
 variants() {
-    local variant name options rows extra_list
-    rows=(--short --loadgen "$loadgen" --results "$results" --lists "$lists" --plans "$plans")
+    local variant name options rows extra_list round
+    rows=(--short --loadgen "$loadgen" --results "$results" --lists "$lists" --plans "$plans" "${thread_time[@]}")
     for extra_list in "${extra[@]}"; do rows+=(--extra-list "$extra_list"); done
     for variant in "$@"; do
         name=${variant%%=*}
         options=()
         [[ $variant != *=* ]] || read -r -a options <<< "${variant#*=}"
-        echo "$(date -u +%T) variant $name [${options[*]}]"
-        if start "${options[@]}"; then
-            "$KIT_DIR/photo_rows.sh" --tag "ab_$name" "${rows[@]}" || echo "variant $name: rows failed"
+        if ((! abba)); then
+            leg "ab_$name" "${options[@]}"
+        elif [[ $variant != *=* ]]; then
+            echo "$name is the base: no legs of its own"
         else
-            echo "variant $name: the engine did not start"
+            for ((round = 1; round <= abba; round++)); do
+                leg "ab_${name}_r${round}_1a"
+                leg "ab_${name}_r${round}_2b" "${options[@]}"
+                leg "ab_${name}_r${round}_3b" "${options[@]}"
+                leg "ab_${name}_r${round}_4a"
+            done
         fi
     done
     start && echo "$(date -u +%T) base engine restored"
@@ -91,7 +124,8 @@ two_engines() { # SET PLAN IN_FLIGHT_EACH
     mkdir -p "$results/rows" "$results/logs"
 
     run() { # URL LABEL WARMUP_S WINDOW_S
-        timeout 600 "$loadgen" engine --url "$1" --list "$list" --plan-file "$plans/$plan.json" \
+        # --foreground: without it a finished child can leave the wrapper stopped on the terminal (timeout(1)).
+        timeout --foreground 600 "$loadgen" engine --url "$1" --list "$list" --plan-file "$plans/$plan.json" \
             --in-flight "$n" --warmup-s "$3" --window-s "$4" --label "$2" \
             --out "$results/rows/photos_two_engines.jsonl" --no-stats --no-gpu --allow-failures \
             > "$results/logs/two_$2.log" 2>&1 || echo "  FAILED $2 (exit $?)"
