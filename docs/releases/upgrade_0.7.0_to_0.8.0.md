@@ -606,10 +606,13 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 ### Classes renamed in 0.7.0
 
 In 0.7.0 a label held the class name, and a rename changed only the class. After the upgrade a rename records the old
-name, and `db-migrate` repairs renames made before it: it reads the stored labels once, records each old name they
-prove, and queues one recompute per repaired project, which runs when the workers are up. It works in batches, stops
-after 30 minutes and continues on the next run, and it never stops an upgrade. `tests/db/test_class_rename_repair.py`
-(pending the wave run).
+name, and `db-migrate` repairs renames made before it: it reads the stored labels, records each old name they
+prove, and queues a recompute of each repaired project, which runs when the workers are up. An error there is logged
+and does not stop the upgrade. One run reads for two minutes at most and continues on the next one. The labels are
+read twice, on two separate runs, because a 0.7.0 process still running could rename a class after the first
+reading: **run `./openprocessor start` once more after the upgrade** (on Kubernetes, the next `helm upgrade` does
+it). The log says `class_rename_repair_needs_another_start` while a reading is still due.
+`tests/db/test_class_rename_repair.py` (pending the wave run).
 
 | Your case | After the upgrade |
 |---|---|
@@ -622,6 +625,15 @@ after 30 minutes and continues on the next run, and it never stops an upgrade. `
 
 The recompute counts the items left without a class in its job result (`class_unresolved`). No screen shows why an
 item has none.
+
+Limits of the repair:
+
+- A recompute that waits more than 24 hours for a worker fails and is not queued again after the second reading.
+  Retry it: `POST /curation/projects/{project}/jobs/{job_id}/retry`.
+- A detection that said `car` before a new class `car` was added is judged, in the accuracy audit, against the new
+  class when it is computed again.
+- A reviewed negative stores names only. Once a name has been given to a second class, a negative that names it is
+  left out of an export and counted as `negative_frames_skipped_partial`.
 
 Known limit, unchanged from 0.7.0: if a class of a source project is renamed while a combine of it is running, the
 combine skips the remaining items of that class. Do not rename classes of a source during a combine.

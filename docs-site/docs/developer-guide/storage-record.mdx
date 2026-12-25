@@ -53,8 +53,14 @@ prompt). Both answer nothing when the name could mean two classes: the item is t
 
 A rename made before the names were recorded is repaired by `db-migrate`
 (`src/services/classes/rename_repair.py`): a stored name and class id whose class holds another name
-now proves the rename, unless a merge explains it. It records the name and queues one `fold_rebuild`
-per repaired project.
+now proves the rename, unless a merge explains it. It records the name, raises the registry revision and
+queues a `fold_rebuild` of the project. One run reads for 120 s at most; the rows are read twice, on two
+separate runs, and `deployment_settings('class_rename_repair')` holds the cursors, the passes done and the
+projects queued.
+
+Whether the probe's class is another than the item's is decided once, in SQL (`PROBE_DISAGREES` in
+`src/db/queries/item_filter/review.py`): the Disagreements tab, the item's badge and the mistakenness score
+read it.
 
 ## Summaries
 

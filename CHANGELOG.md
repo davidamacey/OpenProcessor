@@ -168,7 +168,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   their class at their next recompute, and moved without a word to a new class that later took the old name. A
   rename now records the old name: labels, detector results, combine, reviewed negatives and the review tabs follow
   the class. Where it cannot be told which class a stored name means, the item has no class and is marked
-  `class_unresolved`.
+  `class_unresolved`. Ingest now gives a detection named after a merged class the class it was merged into.
 - **A model loads while another one is unloaded.** Freeing a TensorRT model at the moment another model recorded its CUDA graphs could fail the load with `CUDA_ERROR_STREAM_CAPTURE_INVALIDATED`; the model then stayed off until the next try. The engine now makes the two take turns. On a one-card install, a model that cannot be loaded again after a GPU job no longer stops the unloading of idle models.
 - **A job cut short by a database outage is no longer shown as completed.** A job that cannot reach the database for 90 seconds stops itself. When the database came back before the periodic check had run, the job was stored as `completed` (or `failed`) with only part of its work done. It is now `interrupted`, so it can be resumed, and the kinds that resume by themselves do
 - **An install with `--executor tensorrt` starts.** The two face landmarker models (`facemesh_v2`, `blendshape_v2`) have no TensorRT engine and the install builds none, but the frame engine asked for one and restarted without end. They now run on the engine's own kernels under every executor setting, as the text towers and the pose model do; the gauge reason is `landmark_model`.

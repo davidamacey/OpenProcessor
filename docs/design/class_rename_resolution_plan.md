@@ -15,7 +15,8 @@ Status: plan, not built, revised after an independent review (last section). Bra
    through the class's own id first, then its current name, then a former name.
 8. A detector that says `car` now feeds the renamed class, unless you made a new class called `car`.
 9. **What changes for you.** Rename freely: labels stay. Installs that renamed a class before this fix are
-   repaired after the upgrade where the stored labels prove the old name. Each repaired project is recomputed once.
+   repaired after the upgrade where the stored labels prove the old name. A repaired project is recomputed after
+   each of the repair's two passes.
 10. Where the product cannot know which class was meant, the item has no class, is marked `class_unresolved` in
     the API, and is counted in the log. It never guesses. No screen names the reason yet (section 9).
 
@@ -112,13 +113,9 @@ Rules, inside the transaction of `update_class`, under the registry lock it alre
 1. **Hint.** Take the class with id `hint`. It is accepted when its current key is `key`, or `key` is in its
    `former_keys`, or a class that has or had `key` reaches it through `merged_into`. The answer is the end of
    its merge chain. A hint that fails this is ignored.
-2. **Name, with no usable hint.** Let `A` be the active class whose current key is `key` (at most one).
-   - `A` exists. Collect the chain ends of every **other** class that has `key` as current key, and of every
-     class that has `key` in `former_keys`. If that set is empty or holds only `A`, the answer is `A`. If it
-     holds another class, unresolved: the name meant another class once.
-   - No `A`. Let `C` be the chain end of the lowest-id class with `key` as current key (today's rule). Let `F`
-     be the chain ends of the classes with `key` in `former_keys`. `C` exists and `F` adds no other class: `C`.
-     No `C` and `F` holds exactly one class: that class. Otherwise unresolved.
+2. **Name, with no usable hint.** Collect the chain end of every class that has `key` as current key and of
+   every class that has `key` in `former_keys`. Exactly one end: that class. Otherwise unresolved, whether the
+   classes are active or retired.
 
 ### `class_of_label(name)`: a bare label from outside (detector, probe, prompt)
 
@@ -132,7 +129,7 @@ the classes that had the name. Else nothing. Section 4 uses it for ingest and fo
 |---|---|
 | Human or import claim (`_from_claim`) | `resolve(name, hint)`, unchanged call |
 | Opinion (`machine_class`) | `resolve(name, hint)`, unchanged call |
-| Frozen holdout class (`_frozen`) | `resolve(mc.class_name, hint)`. `MachineClass` gains `class_id_hint: int \| None = None`. `freeze_machine_class` sets it. `_frozen_class` in combine sets the target's id. For a freeze written before the fix the hint is borrowed: if the item's opinions with the same name key carry exactly one distinct hint, that hint is used. Else none. |
+| Frozen holdout class (`_frozen`) | `resolve(mc.class_name, hint)`. `MachineClass` gains `class_id_hint: int \| None = None`. `freeze_machine_class` sets it. `_frozen_class` in combine sets the target's id. For a freeze written before the fix the hint is borrowed (`borrowed_hint`): if the item's opinions with the same name key, written no later than the freeze and not carrying the id of the class that holds the name now, carry exactly one distinct hint, that hint is used. Else none. Combine borrows by the same rule, from the source item's own opinions in the source registry. |
 
 **The flag.** `_frozen` and `machine_class` set `unresolved=True` when a name is stored and `resolve` returns
 nothing (today only `_from_claim` does). `_outcome_of` in `label_ops/undo.py` reads the flag: check that an
@@ -162,7 +159,9 @@ Class 1 is the class the person labelled as `car`. "Hint" is `(car, 1)`. "No hin
 | 15 | Deprecated, then another class renamed to the name: 1 `car` deprecated, 9 `van` renamed `car` | 1 | unresolved |
 | 16 | Swap: 1 `truck` (former `car`), 2 `car` (former `truck`). `(car, 1)`, `(truck, 2)` | 1, 2 | unresolved, unresolved |
 | 17 | Renamed class merged into the class that took the name: 1 `automobile` (former `car`) merged into 9 `car` | 9 | 9 |
-| 18 | Old freeze `car`, no hint, rows 4 and 13 to 15, and the item still has an opinion `(car, 1)` | n/a | the class of the hint case (borrowed) |
+| 18 | Old freeze `car`, no hint, rows 4 and 13 to 15, and the item still has an opinion `(car, 1)` from no later than the freeze | n/a | the class of the hint case (borrowed) |
+| 19 | 1 `car` merged into 2 `truck`, 3 `car` deprecated | by its id | unresolved |
+| 20 | 1 `car` and 3 `car`, both merged into 2 `truck` | 2 | 2 |
 
 Rows 4, 5 and 13 to 16 without a hint change today's answer (the newer class) to unresolved. That is the
 owner's rule. Only freezes written before the fix, and a combined VLM reply whose name is not in the registry,
@@ -186,7 +185,7 @@ A rename queues no fold and needs none. The property test in section 8 holds thi
 | `classes.py` `ensure_class` | New keyword `accept_former: bool = False`. With it, after the registry lock, it loads the registry (`load_registry`) and asks `class_of_label`. An answer is returned and nothing is created. No answer: it creates, as today. This closes the race of a rename during an ingest batch. |
 | `src/db/repos/fold_load.py` `load_registry` | Fills `former_keys`. |
 | `src/domain/class_registry.py` | `RegistryClassEntry` gains `former_names: list[str] = []` (wire, section 9). New `snapshot_of(classes) -> RegistrySnapshot` builds the fold's registry from entries, so ingest and the fold share one rule. |
-| `src/services/curation/ingest_policy.py` `registry_name_index` | For every former key that no class has as current name, adds the class `class_of_label` gives, when it is an active item class. A detector's `car` is assigned to `automobile`. A current `car` wins. |
+| `src/services/curation/ingest_policy.py` `registry_name_index` | Each name a class has or had resolves through `class_of_label`, when that gives an active item class. A detector's `car` is assigned to `automobile`. A current `car` wins. |
 | `src/services/curation/ingest_items.py` `_missing_classes` | A label is known when `class_of_label` gives a class, active or deprecated. A deprecated end blocks the name, as a deprecated current name does today. So a class renamed and then merged or retired is not created again. |
 | `src/services/curation/detector_adoption.py` `plan_adoption`, `src/routers/curation/class_seed.py` | Same rule through `snapshot_of`: active end is `existing`, deprecated end is `blocked`. |
 | `src/services/classes/registry.py` `ensure_entries`, `src/services/classes/resolve.py` `ensure_class_by_name` and `ensure_classes_by_name` | Pass `accept_former` through. |
@@ -197,7 +196,7 @@ A rename queues no fold and needs none. The property test in section 8 holds thi
 | `fold_class.py` `_target_suggestion` | Takes the registry. No suggestion when the VLM answer and the target are the same class by `class_of_label`. |
 | `src/domain/fold.py` `_audit`, `src/domain/audit_math.py` `audit_outcome` | `_audit` takes the registry. Truth is `resolve` of the person's claim. The detector label and the sampled label are right when `class_of_label` gives that class. `audit_outcome` takes `detector_ok` and `label_ok`. The stored `audit_outcome` is healed by the rebuild. |
 | `src/db/queries/item_filter/review.py` | Detector: a label that differs from the class's key is not a disagreement when it is a former name of the item's class **and** no active class of the project has that key now. Two `EXISTS` by primary key and by `uq_project_classes_active_name`. Probe: when the probe row has a `class_id_hint`, disagreement is `hint <> s.class_id`. Without one, the name rule above. |
-| `src/services/curation/wire_record.py` (probe disagreement), `src/services/curation/item_scores/mistakenness.py` (agreement) | The Python twins: compare the probe's `class_id_hint` with the item's class id when both exist, else names as today. |
+| `src/services/curation/wire_record.py` (probe disagreement), `src/services/curation/item_scores/mistakenness.py` (agreement) | No comparison of their own: both read the answer of the review tab's SQL (`PROBE_DISAGREES`), served by `item_records` and `score_reads`. |
 | `src/services/curation/probe_predictions.py` (`out_of_scope`) | An item is in scope when its class's current key or one of its former keys is in `probe_classes`. The caller that builds `class_ids` from the registry passes the keys per class. |
 | `src/services/curation/export_negatives.py`, `export_single_class_rows.py` | `negative_for` holds names without an id. Each stored name goes through `resolve(name)` and is replaced by the current name. A frame that holds a name some class has or had and that does not resolve is left out and counted in `skipped_partial`. Never a negative for the wrong class. |
 | `src/services/projects/combine/item_copy.py` `map_negative_for` | Same resolution in the source before mapping. An unresolved name is dropped from the list. |
@@ -250,21 +249,28 @@ revision holds no lock while it scans.
 - **It can never fail an upgrade.** The call is wrapped: any error is logged with its traceback, the mark is
   left as it was, and `db-migrate` ends normally. The next `db-migrate` run continues.
 - **Lasting mark.** `deployment_settings('class_rename_repair')` holds
-  `{claims_after, opinions_after, scan_done, refolds_queued: [project ids]}`. Revision 0112 adds the key to the
+  `{claims_after, opinions_after, passes_done, refolds_queued: [project ids]}`. Revision 0112 adds the key to the
   closed list.
 - **Batches.** Claims are read in `claim_id` ranges of 50,000, opinions in `item_key` ranges of 50,000, on the
   owner connection (`owner_connection`, which has `BYPASSRLS`). Each batch is one short transaction: read the
   grouped pairs of the range, read the classes of the projects seen, insert the proven former names with
-  `source = 'repair'` and the spelling of the newest row, `ON CONFLICT DO NOTHING`, advance the mark.
-- **Bounded and resumable.** A run stops after 30 minutes and leaves the mark. A killed run repeats one batch.
-  Running it twice changes nothing.
+  `source = 'repair'` and the spelling of the newest row, `ON CONFLICT DO NOTHING`, raise the registry revision
+  of each project that got a name and take it out of `refolds_queued`, advance the mark. A statement waits at
+  most 5 s for a lock and runs at most 60 s.
+- **Bounded and resumable.** A run reads for 120 s at most and leaves the mark, so with one statement at its
+  limit it ends inside the 5 minutes `helm upgrade` waits by default (the chart's job allows 1800 s). A killed
+  run repeats one batch.
+- **Two passes, on separate runs.** An old process still serving during an upgrade may rename a class after the
+  first pass read past it. After the second pass nothing is read again.
 - **Logged.** At the end: batches read, former names recorded per project, pairs explained by a merge, rows
   refused.
 - SQL lives in a new repository `src/db/repos/class_rename_repair.py`.
 
 ### Recomputing the repaired projects
 
-When `scan_done` is true, for each project with a `source = 'repair'` row that is not in `refolds_queued`:
+At the end of every run, finished or not, for each project with a `source = 'repair'` row that is not in
+`refolds_queued`. The start of the second pass empties that list, because an old worker may have run the first
+rebuilds.
 
 - Open `project_tx` and call `start_job(session, 'fold_rebuild', project, outbox=Outbox())` from
   `src/services/jobs/service.py`. `Outbox.send` is **not** called. Nothing is sent from the migrate container,
@@ -283,8 +289,8 @@ When `scan_done` is true, for each project with a `source = 'repair'` row that i
 | Old name reused by a newer class, labels already moved to it | Recovered. The labels with the old id return to the renamed class. Labels made in the newer class stay there. |
 | Renamed class with no counted pair under the old name | Nothing refers to it, so nothing is lost. A detector's old label creates a new class at the next ingest. To fix: merge that class into the renamed one. |
 | Class known only from combined VLM replies | Not repaired. Run the VLM again for those items. |
-| Old freeze with no hint on a reused name, no opinion left to borrow from | No class, `class_unresolved`. To fix: rename the newer class to something else. |
-| Any case, by hand | Renaming the class back restores every label at the next fold. Renaming forward again is then safe. |
+| Old freeze with no hint on a reused name, no opinion left to borrow from | No class, `class_unresolved`. To fix: label the item again, or merge the newer class into the renamed one. Renaming either class does not fix it: two classes then had the name. |
+| Old name not reused, by hand | Renaming the class back restores every label at the next fold. Renaming forward again is then safe. |
 
 ## 6. Migration
 
@@ -312,7 +318,7 @@ When `scan_done` is true, for each project with a `source = 'repair'` row that i
   (https://www.postgresql.org/docs/18/sql-createtable.html). The lock is held until the revision's transaction
   ends. The revision holds nothing but short DDL, so that is brief. `SET LOCAL lock_timeout = '60s'` first.
 - **Old API during the upgrade.** A rename made by an old API after the revision commits is not recorded. Stop
-  the old API first, as the upgrade does. Otherwise the repair step finds it at the next `db-migrate` run.
+  the old API first, as the upgrade does. Otherwise the repair's second pass, on the next `db-migrate` run, finds it. A rename an old API makes after the second pass is not found.
 - **Downgrade.** Drops the table and restores the old key list. Former names are lost. A freeze written with
   `class_id_hint` can no longer be read by the old code, whose payload model refuses unknown fields. The
   revision's docstring says so.
@@ -350,7 +356,7 @@ Each is written first and seen to fail on today's code.
 | `tests/curation/test_ingest_former_names.py` (new) | With the fakes of `tests/curation/ingest_fakes.py` (give the fake entry `former_names` and `merged_into`): no class is created for `car` after a rename. The item gets the renamed class. A current `car` wins. Renamed then merged: the label goes to the merge target. Renamed then deprecated: blocked, nothing created. Two former owners: created as today. |
 | the existing tests of `plan_adoption` and `class_seed` | Active end is existing, deprecated end is blocked. |
 | the existing tests of `audit_math.py` and of the fold's audit | Detector `car`, class `automobile` (former `car`): `agree`. With a new active `car`: `detector_wrong`. |
-| the existing offline tests of `export_negatives.py`, `probe_predictions.py`, `wire_record.py`, `mistakenness.py`, `vlm_rows.py`, `open_vocab_run.py` | A negative for `car` counts for `automobile`. With a reused name the frame is left out. Probe scope holds through a rename. Probe twins compare ids. No hint from a list index. A stored target name does not recreate a class. |
+| the existing offline tests of `export_negatives.py`, `probe_predictions.py`, `wire_record.py`, `mistakenness.py`, `vlm_rows.py`, `open_vocab_run.py` | A negative for `car` counts for `automobile`. With a reused name the frame is left out. Probe scope holds through a rename. The probe badge and score are the database's answer. No hint from a list index. A stored target name does not recreate a class. |
 | `tests/db/` offline migration test (as revision 0102 added) | The revision's statements and names. |
 
 ### Database wave (`db` marker), written by the lane, run by the coordinator
@@ -461,3 +467,4 @@ Contracts in the same commit. Fail closed (rows 4, 5, 9, 11 to 16).
 | R10 combine mapping by name during a run | Not applied: not caused by this fix and it reaches into planning code. Written as a known limit (section 4, upgrade note). |
 | R11 commit order and hooks | Applied (section 10): callers arrive with functions, `explain` and `plan_of` named, schema test files listed, the index point is moot (no second index), `tests/unit` removed, `combined_opinion` has its own commit, the backfill is no longer in the revision. |
 | R12 small corrections | Applied: downgrade text, row 10 reason, offline sentence removed, region class in the user guide. |
+| Code review of the built fix | Applied: the borrowed hint (section 3), the two passes, the time budget and the revision bump (section 5), one disagreement rule in SQL, two retired holders unresolved. Not applied: stopping the old services when `openprocessor start` finishes an interrupted upgrade. |
