@@ -94,8 +94,8 @@ class RegistrySnapshot:
 
         The hint counts only when its class has or had the claim's name, or a class that has or
         had it was merged into the hint's class; a hint from anywhere else never selects a class.
-        Without a usable hint the name decides only while it can mean one class, so a name that
-        passed to another class is never guessed.
+        Without a usable hint the name decides only while every class that has or had it ends in
+        one class, so a name that passed to another class is never guessed.
         """
         current, former = self._named(name)
         hinted = next((c for c in self.classes if c.class_id == hint), None)
@@ -106,7 +106,7 @@ class RegistrySnapshot:
         ):
             chosen: RegistryClass | None = self._end(hinted)
         else:
-            chosen = self._only_class_of(current, former)
+            chosen = self._sole_end([*current, *former])
         return None if chosen is None else ClassRef(chosen.class_id, chosen.name)
 
     def class_of_label(self, name: str) -> RegistryClass | None:
@@ -145,24 +145,10 @@ class RegistrySnapshot:
             return active
         return self._end(min(current, key=lambda c: c.class_id))
 
-    def _sole_end(self, former: list[RegistryClass]) -> RegistryClass | None:
-        """The one class every class of ``former`` ends in, if there is one."""
-        ends = {end.class_id: end for end in map(self._end, former)}
+    def _sole_end(self, classes: list[RegistryClass]) -> RegistryClass | None:
+        """The one class every class of ``classes`` ends in, if there is one."""
+        ends = {end.class_id: end for end in map(self._end, classes)}
         return next(iter(ends.values())) if len(ends) == 1 else None
-
-    def _only_class_of(
-        self, current: list[RegistryClass], former: list[RegistryClass]
-    ) -> RegistryClass | None:
-        """The one class a name without a usable hint means: the holder of the name when no class
-        that had it (and, for an active holder, no other class that has it) ends elsewhere; with
-        no holder, the one end of the classes that had it."""
-        holder = self._holder(current)
-        if holder is None:
-            return self._sole_end(former)
-        holds_now = holder.active and holder in current
-        others = [c for c in current if c is not holder] if holds_now else []
-        same = all(self._end(c).class_id == holder.class_id for c in (*others, *former))
-        return holder if same else None
 
 
 @dataclass(frozen=True)

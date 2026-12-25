@@ -115,6 +115,14 @@ ROWS: dict[str, tuple[RegistrySnapshot, list[tuple[str, int | None, int | None]]
         _registry(_class(1, 'automobile', 'car', into=9), _class(9, 'car')),
         [('car', 1, 9), ('car', None, 9)],
     ),
+    '19-two-retired-holders': (
+        _registry(_class(1, 'car', into=2), TRUCK, _class(3, 'car', gone=True)),
+        [('car', 1, 2), ('car', 3, 3), ('car', None, None)],
+    ),
+    '20-two-retired-holders-one-end': (
+        _registry(_class(1, 'car', into=2), TRUCK, _class(3, 'car', into=2)),
+        [('car', None, 2)],
+    ),
 }
 CASES = [
     pytest.param(registry, name, hint, meant, id=f'{row}-{name}-{hint}')
