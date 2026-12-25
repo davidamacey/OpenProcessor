@@ -288,6 +288,10 @@ def test_the_response_carries_the_probe_fields(client) -> None:
     items = dict(zip(_names(client, served), served, strict=True))
     assert items['mod1']['probe_pred_class'] == 'truck'
     assert items['mod1']['probe_disagreement'] is True
+    # the badge and the tab read one rule
+    listed = _tab(client, 'model_disagreements')
+    assert listed
+    assert all(item['probe_disagreement'] is True for item in listed)
 
 
 def test_the_uncertainty_queue_and_its_sort_read_the_probe_entropy(client) -> None:

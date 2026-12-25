@@ -59,7 +59,6 @@ from src.services.curation.wire_provenance import (
     vlm_provenance,
 )
 from src.services.detection.region_text import TEXT_BOX_ATTRS
-from src.utils.class_names import same_class
 
 
 if TYPE_CHECKING:
@@ -259,9 +258,7 @@ def _record_probe(record: ItemRecord, probe_floor: float) -> dict[str, Any]:
         }
     disagreement = None
     if probe.class_name is not None and record.class_name:
-        disagreement = not same_class(
-            probe.class_name, probe.class_id_hint, record.class_name, record.state.class_id
-        )
+        disagreement = probe.disagrees
     in_scope = disagreement is not None
     return {
         'probe_pred_class': probe.class_name,

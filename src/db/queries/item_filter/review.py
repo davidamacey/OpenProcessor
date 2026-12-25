@@ -92,11 +92,13 @@ def _names_another_class(label: str) -> str:
 
 
 _DETECTOR_DISAGREES = f'coalesce({_names_another_class(_DETECTOR_SLUG)}, false)'
-# a probe row that carries the class id is compared by it (a rename keeps the id)
-_PROBE_DISAGREES = (
+PROBE_DISAGREES = (
     f'coalesce(CASE WHEN {_PROBE_HINT} IS NULL THEN {_names_another_class(_PROBE_SLUG)} '
     f'ELSE {_PROBE_HINT} <> s.class_id END, false)'
 )
+"""Whether the probe's class is another than the item's (``item_state`` as ``s``): by the class id
+where the probe row carries one (a rename keeps the id), else by name. The one rule: the
+Disagreements tab filters on it, and the item's badge and mistakenness score read it."""
 _PROBE_DISMISSAL_LAPSED = (
     f'(s.probe_dismissed_class IS NULL OR s.probe_dismissed_class IS DISTINCT FROM {_PROBE_CLASS})'
 )
@@ -107,7 +109,7 @@ def _result_leaf(cond: Cond) -> str:
     if cond.op == 'not_null' and cond.column in _PROBE_COLUMNS:
         return f'{_PROBE_COLUMNS[cond.column]} IS NOT NULL'
     if cond.op == 'ne_column' and cond.column == 'probe_class':
-        return _PROBE_DISAGREES
+        return PROBE_DISAGREES
     if cond.op == 'not_equal_or_null' and cond.column == 'probe_dismissed_class':
         return _PROBE_DISMISSAL_LAPSED
     raise ValueError(f'no SQL reading of the result condition {cond}')
