@@ -486,6 +486,10 @@ impl TileChoice for Tiles<'_> {
     fn conv(&self, conv: &Conv, batch: usize) -> Tile {
         ConvKey::of(conv).map_or(Tile::T32x32, |key| self.0.tile(&key, batch))
     }
+
+    fn joined_gate(&self) -> bool {
+        !self.0.arms.contains(GATE_APART)
+    }
 }
 
 #[cfg(test)]
@@ -662,6 +666,8 @@ mod tests {
         let read = TuneTable::from_json(&text).expect("reads");
         assert_eq!(read, table);
         assert_eq!(read.card(), Some(&card()));
+        assert!(!Tiles(&read).joined_gate());
+        assert!(Tiles(&TuneTable::for_card(card())).joined_gate());
     }
 
     #[test]
