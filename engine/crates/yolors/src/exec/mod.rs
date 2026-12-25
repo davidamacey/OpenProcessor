@@ -7,6 +7,7 @@
 
 pub mod bench;
 mod device;
+pub mod sweep;
 
 pub use device::{DeviceError, DeviceSession, ModelFiles};
 

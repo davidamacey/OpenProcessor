@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpu_nn::kernels::{Options, open_runtime};
+use gpu_nn::net::tune::{TableCard, TuneTable};
 use gpu_runtime::{CudaDevice, DeviceSelection, GpuError, GpuIdentity, MemoryProbe};
 
 use super::native::{Native, NativeConfig, Probes, default_ocr_shapes};
@@ -65,8 +66,13 @@ pub fn open(s: &Settings, metrics: &Metrics) -> Result<Native<CudaDevice>, Strin
         .yolo_precision
         .resolve((capability.major, capability.minor), "the YOLO detectors");
     let card_name = selected.card().name.clone();
+    let tiles = match &s.native.tile_table {
+        Some(file) => file.for_card(&TableCard::of(&runtime))?,
+        None => TuneTable::new(),
+    };
     let rust = Arc::new(
         CudaSessions::new(runtime, precision, metrics.models.clone())
+            .with_tiles(tiles)
             .with_faces_precision(s.native.faces_precision)
             .with_pe_precision(s.native.pe_precision)
             .with_rows_precisions(s.native.rows_precisions()),

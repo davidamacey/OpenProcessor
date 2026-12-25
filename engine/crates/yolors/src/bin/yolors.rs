@@ -4,17 +4,22 @@
 //! ```text
 //! yolors info  <model-dir> [--batch N] [--precision fp32|fp16]
 //! yolors tune  <model-dir> [--table <file>] [--batch N]
+//! yolors tune  <model-dir> --write <file> --card-name <name> --compute-capability <M.m>
+//!              [--arm <word>] [--rule narrow]
+//! yolors sweep <model-dir> --out <file> [--merge <file>] [--samples 50]
 //! yolors run   <model-dir> --raw <file> [--batch N] [--top N]
 //! yolors parity <model-dir> --golden <safetensors> --prefix <name>
-//! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50] [--inputs pin.f32]
+//! yolors bench <model-dir> [--batches 1,8,16,32,64] [--precision fp32|fp16] [--samples 50]
+//!              [--inputs pin.f32] [--tiles <file>]
 //! ```
 //!
 //! `info` prints the architecture, the tensor check and the memory plan at a precision (`fp16` also
 //! converts the weights and refuses one FP16 cannot hold); `run` runs planar `uint8` pixels
 //! (`batch * 3 * h * w` bytes) through the host path; `parity` compares the host path with the FP32
 //! reference of `yolors::reference` on a stored input; `tune` lists the tile every dense
-//! convolution layer takes when served at `--batch` images (a measured table overrides the heuristic); `bench` times the captured
-//! graphs on a card (`--help` lists the fields of a row).
+//! convolution layer takes when served at `--batch` images (a measured table overrides the
+//! heuristic), or writes a new table with `--write`; `sweep` measures the table of a model on a
+//! card; `bench` times the captured graphs on a card (`--help` lists the fields of a row).
 
 #![forbid(unsafe_code)]
 
@@ -23,11 +28,12 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use gpu_nn::net::fp16::Precision;
-use gpu_nn::net::tune::{TuneTable, choose, layer_keys};
+use gpu_nn::net::tune::{BatchBucket, TableCard, TuneTable, choose, layer_keys, narrow};
 use yolors::Answer;
 use yolors::arch::{Spec, expected_tensors, lower};
 use yolors::exec::HostSession;
 use yolors::exec::bench::{BenchError, Request, parse_batches, run as run_bench};
+use yolors::exec::sweep::{SweepRequest, run as run_sweep};
 use yolors::manifest::Manifest;
 use yolors::plan;
 use yolors::reference::{Weights, forward};
@@ -117,8 +123,38 @@ enum Command {
         /// (`input` is `pseudo-random`). A file that does not fit the model is a usage error (2).
         #[arg(long)]
         inputs: Option<PathBuf>,
+        /// A tune table of this card, as `tune --write` or `sweep` write it (needs
+        /// `--precision fp16`); absent, every layer takes the heuristic. A file that is not a table
+        /// or is of another card is a usage error (2).
+        #[arg(long)]
+        tiles: Option<PathBuf>,
+    },
+    /// Time every tile of every dense convolution layer of a model on an idle card and write the
+    /// fastest to a tune table. A layer is timed at batch 1, 8 and 16, one for each batch bucket of
+    /// the table. Prints one JSON row per layer and bucket, and a warning when the heuristic's tile
+    /// is faster than the picked one at batch 2 or 4. Needs a binary built with the `kernels`
+    /// feature.
+    Sweep {
+        /// The model folder.
+        model: PathBuf,
+        /// The table file to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// A table of this card to add to: its rows of other layer shapes are kept.
+        #[arg(long)]
+        merge: Option<PathBuf>,
+        /// Discarded replays before the timed ones.
+        #[arg(long, default_value_t = 10)]
+        warmup: usize,
+        /// Timed replays; each tile is timed this often twice.
+        #[arg(long, default_value_t = 50)]
+        samples: usize,
+        /// The card, as numbered with `CUDA_DEVICE_ORDER=PCI_BUS_ID`.
+        #[arg(long, default_value_t = 0)]
+        device: u32,
     },
     /// The tile of every dense convolution layer of a model: the heuristic's, or a measured table's.
+    /// With `--write`, a new tune table instead.
     Tune {
         /// The model folder.
         model: PathBuf,
@@ -128,7 +164,42 @@ enum Command {
         /// The batch size the tiles are chosen for: the tile depends on the rows `batch x pixels`.
         #[arg(long, default_value_t = 1)]
         batch: usize,
+        #[command(flatten)]
+        new: NewTable,
     },
+}
+
+/// What `tune --write` puts into a new table.
+#[derive(clap::Args)]
+struct NewTable {
+    /// Write a new tune table to this file instead of listing the tiles. It holds no rows (every
+    /// layer takes the heuristic) unless `--rule` gives it some.
+    #[arg(
+        long,
+        requires_all = ["card_name", "compute_capability"],
+        conflicts_with_all = ["table", "batch"]
+    )]
+    write: Option<PathBuf>,
+    /// The device name the driver reports for the card the table is for.
+    #[arg(long, requires = "write")]
+    card_name: Option<String>,
+    /// That card's compute capability, `major.minor`.
+    #[arg(long, requires = "write")]
+    compute_capability: Option<String>,
+    /// A test arm the table turns on (`gate_apart`); may be repeated.
+    #[arg(long = "arm", requires = "write")]
+    arms: Vec<String>,
+    /// Give the table a row of this rule's tile for every layer shape of the model and every batch
+    /// bucket.
+    #[arg(long, value_enum, requires = "write")]
+    rule: Option<Rule>,
+}
+
+/// The `--rule` values.
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Rule {
+    /// The heuristic without the 128-row tiles.
+    Narrow,
 }
 
 /// The `--batches` value: whole numbers from 1, each once.
@@ -220,7 +291,7 @@ fn tune(folder: &Path, table: Option<&Path>, batch: usize) -> Result<(), Failure
     let (manifest, spec, _) = open(folder)?;
     let lowered = lower(&spec, manifest.input_hw()?)?;
     let table = match table {
-        Some(path) => TuneTable::from_json(&std::fs::read_to_string(path)?)?,
+        Some(path) => TuneTable::read(path)?,
         None => TuneTable::new(),
     };
     let keys = layer_keys(&lowered.program);
@@ -234,6 +305,49 @@ fn tune(folder: &Path, table: Option<&Path>, batch: usize) -> Result<(), Failure
         println!("{key:?} -> {} ({source})", tile.entry());
     }
     println!("{} distinct dense convolution layer shapes", keys.len());
+    Ok(())
+}
+
+/// The table of `tune --write`. The model is read only for `--rule`: a table with no rows does not
+/// depend on it.
+fn write_table(folder: &Path, out: &Path, new: &NewTable) -> Result<(), Failure> {
+    let (Some(name), Some(capability)) = (&new.card_name, &new.compute_capability) else {
+        return Err("--write needs --card-name and --compute-capability".into());
+    };
+    let mut table = TuneTable::for_card(TableCard {
+        name: name.clone(),
+        compute_capability: capability.clone(),
+    });
+    for arm in &new.arms {
+        table.add_arm(arm)?;
+    }
+    if let Some(Rule::Narrow) = new.rule {
+        let (manifest, spec, _) = open(folder)?;
+        let lowered = lower(&spec, manifest.input_hw()?)?;
+        for key in layer_keys(&lowered.program) {
+            for bucket in BatchBucket::ALL {
+                table.record(key, bucket, narrow(&key, bucket.representative()));
+            }
+        }
+    }
+    std::fs::write(out, table.to_json()?)?;
+    println!("{} rows written to {}", table.len(), out.display());
+    Ok(())
+}
+
+fn sweep(request: &SweepRequest<'_>) -> Result<(), Failure> {
+    run_sweep(request, |row| {
+        println!(
+            "{}",
+            serde_json::to_string(row).expect("a row of numbers and strings serialises")
+        );
+        if !row.rule_faster_at.is_empty() {
+            eprintln!(
+                "yolors: warning: {:?}: the heuristic's tile is faster than {} at batch {:?}",
+                row.key, row.picked, row.rule_faster_at
+            );
+        }
+    })?;
     Ok(())
 }
 
@@ -423,7 +537,26 @@ fn main() -> ExitCode {
             model,
             table,
             batch,
-        } => tune(model, table.as_deref(), *batch),
+            new,
+        } => match &new.write {
+            Some(out) => write_table(model, out, new),
+            None => tune(model, table.as_deref(), *batch),
+        },
+        Command::Sweep {
+            model,
+            out,
+            merge,
+            warmup,
+            samples,
+            device,
+        } => sweep(&SweepRequest {
+            model,
+            out,
+            merge: merge.as_deref(),
+            warmup: *warmup,
+            samples: *samples,
+            device: *device,
+        }),
         Command::Run {
             model,
             raw,
@@ -443,6 +576,7 @@ fn main() -> ExitCode {
             samples,
             device,
             inputs,
+            tiles,
         } => bench(&Request {
             model,
             batches: &batches.0,
@@ -451,6 +585,7 @@ fn main() -> ExitCode {
             samples: *samples,
             device: *device,
             inputs: inputs.as_deref(),
+            tiles: tiles.as_deref(),
         }),
     };
     match result {

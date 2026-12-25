@@ -32,6 +32,12 @@ use crate::shape::{Activation, ConvShape, MapShape};
 pub trait TileChoice {
     /// The tile of a dense convolution step lowered for `batch` images.
     fn conv(&self, conv: &Conv, batch: usize) -> Tile;
+
+    /// Whether a squeeze-excite group is launched as one joined gate. `false` is a test arm that
+    /// launches its three steps, to time the two forms in one build; the bytes are the same.
+    fn joined_gate(&self) -> bool {
+        true
+    }
 }
 
 /// A dense convolution on the tensor cores, with the epilogue `act(sum + bias) + residual`.
@@ -118,7 +124,9 @@ pub fn launches_fp16(
             index += 2;
             continue;
         }
-        let fused = fuse16::find(fp, index);
+        // Dropped here, before the index moves by the group's steps.
+        let fused =
+            fuse16::find(fp, index).filter(|group| *group != Fused::SeGate || tiles.joined_gate());
         ops.push(match (fused, step) {
             (Some(Fused::ConvPrelu(slope)), Step::Conv(c)) => {
                 conv16(&at, &mut pools, (index, c, Some(slope)), tiles)?

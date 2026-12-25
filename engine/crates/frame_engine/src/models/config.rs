@@ -13,6 +13,7 @@ use gpu_nn::net::fp16::Precision;
 
 use super::executor::{ExecutorChoice, ExecutorChoices};
 use super::families::Family;
+use super::tile_table::TileTableFile;
 
 use crate::pyfmt::repr_str;
 use crate::settings::{Env, SettingsError, refuse};
@@ -28,6 +29,7 @@ const VRAM_RESERVE_MIB: &str = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB";
 const EXECUTOR: &str = "OP_FRAME_ENGINE_EXECUTOR";
 const EXECUTOR_FAMILIES: &str = "OP_FRAME_ENGINE_EXECUTOR_FAMILIES";
 const TRT_LIB_DIR: &str = "OP_FRAME_ENGINE_TRT_LIB_DIR";
+pub(super) const TILE_TABLE: &str = "OP_FRAME_ENGINE_TILE_TABLE";
 
 /// Where `libnvinfer.so.11` is opened when `OP_FRAME_ENGINE_TRT_LIB_DIR` is unset: the frame-engine
 /// image's NVIDIA libraries (plan 09 section 7.2).
@@ -194,6 +196,11 @@ pub struct NativeSettings {
     pub executor: ExecutorChoices,
     /// `OP_FRAME_ENGINE_TRT_LIB_DIR`: where `libnvinfer.so.11` is opened. Absolute.
     pub trt_lib_dir: PathBuf,
+    /// `OP_FRAME_ENGINE_TILE_TABLE`: the file of tile choices measured on the card
+    /// ([`TileTableFile`]), for the FP16 convolutions of the `rust` executor's YOLO, face and OCR
+    /// networks. Unset: the built-in rule. Absolute, read once at start; a file that cannot be
+    /// read, is not a table or is of another card refuses the start.
+    pub tile_table: Option<TileTableFile>,
 }
 
 impl Default for NativeSettings {
@@ -209,6 +216,7 @@ impl Default for NativeSettings {
             preload: Vec::new(),
             executor: ExecutorChoices::default(),
             trt_lib_dir: PathBuf::from(TRT_LIB_DIR_DEFAULT),
+            tile_table: None,
         }
     }
 }
@@ -251,6 +259,7 @@ impl NativeSettings {
             vram_reserve_mib: env.int(VRAM_RESERVE_MIB, d.vram_reserve_mib, 0, 65_536)?,
             executor: read_executor(env)?,
             trt_lib_dir: read_absolute(env, TRT_LIB_DIR)?.unwrap_or(d.trt_lib_dir),
+            tile_table: read_tile_table(env)?,
         })
     }
 }
@@ -331,6 +340,16 @@ fn read_absolute(env: &Env<'_>, name: &str) -> Result<Option<PathBuf>, SettingsE
         ));
     }
     Ok(Some(path))
+}
+
+fn read_tile_table(env: &Env<'_>) -> Result<Option<TileTableFile>, SettingsError> {
+    let Some(path) = read_absolute(env, TILE_TABLE)? else {
+        return Ok(None);
+    };
+    match TileTableFile::read(path) {
+        Ok(file) => Ok(Some(file)),
+        Err(why) => refuse(why),
+    }
 }
 
 const EXECUTOR_VALUES: &str = "`auto`, `rust` or `tensorrt`";

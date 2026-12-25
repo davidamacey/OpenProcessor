@@ -11,6 +11,7 @@ use gpu_nn::net::faces::Prelu;
 use gpu_nn::net::fp16::Fp16Program;
 use gpu_nn::net::heads::GlobalPool;
 use gpu_nn::net::host::Arena;
+use gpu_nn::net::tune::{Tiles, TuneTable};
 use gpu_nn::net::{
     BufferDesc, BufferId, Conv, ConvKind, FirstConv, Program, ProgramInput, Step, View, WeightDesc,
     WeightId,
@@ -112,8 +113,12 @@ fn program(conv: (Activation, Option<View>), prelu: (View, (usize, usize))) -> P
 
 /// The ops of the lowering but the cast of the answer back to FP32.
 fn ops_of(p: &Program, batch: usize) -> Vec<Op> {
+    ops_with(p, batch, &Fixed)
+}
+
+fn ops_with(p: &Program, batch: usize, tiles: &dyn TileChoice) -> Vec<Op> {
     let fp = Fp16Program::new(p).expect("an FP16 form");
-    let mut ops = launches_fp16(&fp, &arena_of(&fp, batch), batch, &Fixed)
+    let mut ops = launches_fp16(&fp, &arena_of(&fp, batch), batch, tiles)
         .expect("lowers")
         .ops;
     ops.retain(|o| !matches!(o, Op::Cast(_)));
@@ -265,6 +270,33 @@ fn the_pool_and_the_two_convolutions_of_a_squeeze_excite_block_are_one_launch() 
             panic!("the gate")
         };
         assert_eq!((g.shape.c, g.se), (16, 8));
+    }
+}
+
+#[test]
+fn the_gate_arm_launches_the_three_steps_of_the_group_apart() {
+    let program = gate_program((Activation::Relu, Activation::HardSigmoid), false);
+    let mut table = TuneTable::new();
+    table.add_arm("gate_apart").expect("a known arm");
+    for batch in [1, 8] {
+        let joined = ops_of(&program, batch);
+        let apart = ops_with(&program, batch, &Tiles(&table));
+        assert_eq!(apart.len(), joined.len() + 2, "one launch becomes three");
+        assert_eq!(gates(&apart), 0);
+        assert!(matches!(
+            apart[..],
+            [
+                Op::First16(_),
+                Op::GlobalPool16(_),
+                Op::ConvMma(_),
+                Op::ConvMma(_),
+                Op::Scale16(_)
+            ]
+        ));
+        assert_eq!(
+            gates(&ops_with(&program, batch, &Tiles(&TuneTable::new()))),
+            1
+        );
     }
 }
 

@@ -16,16 +16,24 @@
 //! the batches it was measured for. The choice cannot change a bit (above), so a session lowered for
 //! several batch sizes runs each size with its own tiles and batch invariance (BI-1) is untouched.
 //!
+//! A table on disk is one JSON object: the `format`, the `card` it was written for, the measured
+//! `entries` and the `test_arms` a test turns on (empty in a product file). A file of another
+//! format, with an unknown tile or arm, or read for another card ([`TuneTable::check_card`]) is
+//! refused.
+//!
 //! Sources: yolo.cu `engine/engine.cu` (MIT, `runOp`, the `LAUNCH_TILE` choice and `wide`
 //! rule); the measured rejections of the card's phase-2 preamble (64x256 tiles, `cp.async.ca`,
 //! two-pass im2col) are not offered as candidates.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
 use super::cuda::TileChoice;
 use super::{Conv, ConvKind, Program, Step};
+use crate::kernels::NnRuntime;
 use crate::kernels::convmma::Tile;
 
 /// The shape of one convolution layer for one image: what a tile is chosen by. It has no batch
@@ -114,6 +122,16 @@ impl BatchBucket {
     /// Every bucket, smallest batch first.
     pub const ALL: [Self; 3] = [Self::One, Self::Few, Self::Many];
 
+    /// The batch a row of this bucket is measured or written at: one row serves the whole bucket.
+    #[must_use]
+    pub const fn representative(self) -> usize {
+        match self {
+            Self::One => 1,
+            Self::Few => 8,
+            Self::Many => 16,
+        }
+    }
+
     /// The bucket `batch` images fall in (0 counts as 1).
     #[must_use]
     pub const fn of(batch: usize) -> Self {
@@ -151,15 +169,21 @@ fn wide_tile(c_out: usize, rows: usize, batch: usize) -> Option<Tile> {
     (rows.div_ceil(128) * c_out.div_ceil(bn) >= WIDE_TILE_CTAS).then_some(tile)
 }
 
-/// The tile the heuristic picks for `key` served at `batch` images: yolo.cu's rule on
-/// `M = batch * oh * ow`, the rows of the implicit GEMM (a batch of 0 counts as 1).
+/// The tile the heuristic picks for `key` served at `batch` images: a 128-row tile when the batch
+/// offers one that fills the card, else [`narrow`]'s (a batch of 0 counts as 1).
 #[must_use]
 pub fn choose(key: &ConvKey, batch: usize) -> Tile {
     let rows = key.pixels() * batch.max(1);
+    wide_tile(key.c_out, rows, batch).unwrap_or_else(|| narrow(key, batch))
+}
+
+/// The heuristic without the 128-row tiles: yolo.cu's rule on `M = batch * oh * ow`, the rows of
+/// the implicit GEMM (a batch of 0 counts as 1).
+#[must_use]
+pub fn narrow(key: &ConvKey, batch: usize) -> Tile {
+    let rows = key.pixels() * batch.max(1);
     let blocks64 = rows.div_ceil(64) * key.c_out.div_ceil(64);
-    if let Some(wide) = wide_tile(key.c_out, rows, batch) {
-        wide
-    } else if key.k == 3 && rows >= 1600 && key.c_out >= 128 {
+    if key.k == 3 && rows >= 1600 && key.c_out >= 128 {
         Tile::T64x128
     } else if key.c_out <= 32 && rows >= 6400 {
         Tile::T64x32
@@ -183,20 +207,83 @@ struct Measured {
     tile: String,
 }
 
+/// The card a table is written for: what [`TuneTable::check_card`] compares with the running one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableCard {
+    /// The driver's device name.
+    pub name: String,
+    /// The compute capability, `major.minor`.
+    pub compute_capability: String,
+}
+
+impl TableCard {
+    /// The card `runtime` runs on, as a table names it. The writers of a table and its readers
+    /// take it from here, because [`TuneTable::check_card`] compares the two to the byte.
+    #[must_use]
+    pub fn of(runtime: &NnRuntime) -> Self {
+        let capability = runtime.gpu().compute_capability();
+        Self {
+            name: runtime.gpu().device().name().to_owned(),
+            compute_capability: format!("{}.{}", capability.major, capability.minor),
+        }
+    }
+}
+
+impl fmt::Display for TableCard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} (compute capability {})",
+            self.name, self.compute_capability
+        )
+    }
+}
+
+/// The test arm that launches a squeeze-excite group as its three steps instead of the joined gate.
+const GATE_APART: &str = "gate_apart";
+
+/// Every test arm a table may carry.
+const ARMS: [&str; 1] = [GATE_APART];
+
+/// The file format [`TuneTable::to_json`] writes and [`TuneTable::from_json`] reads.
+const FORMAT: u64 = 2;
+
+/// The file form of a [`TuneTable`].
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableFile {
+    format: u64,
+    card: TableCard,
+    entries: Vec<Measured>,
+    test_arms: Vec<String>,
+}
+
 /// Measured choices that override the heuristic, one per layer shape and batch bucket, kept sorted
 /// so the same choices give the same file bytes.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TuneTable {
+    card: Option<TableCard>,
     chosen: BTreeMap<(ConvKey, BatchBucket), Measured>,
+    arms: BTreeSet<&'static str>,
 }
 
-/// Why a tune file could not be read.
+/// Why a tune file could not be read, written or used.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum TuneFileError {
+    /// The file could not be read.
+    #[error("cannot read the tune table: {0}")]
+    Read(String),
     /// The text is not a tune table.
     #[error("not a tune table: {0}")]
     Parse(String),
+    /// The file is of another format (or of none: a bare list of rows).
+    #[error("not a tune table of format {expected} (format: {found})", expected = FORMAT)]
+    Format {
+        /// The `format` the file holds.
+        found: String,
+    },
     /// An entry names a tile this build has no kernel for, or sits under another layer's key.
     #[error("entry for {key:?}: {reason}")]
     BadEntry {
@@ -205,16 +292,87 @@ pub enum TuneFileError {
         /// What is wrong.
         reason: String,
     },
+    /// A test arm this build does not know.
+    #[error("no test arm `{word}`")]
+    UnknownArm {
+        /// The word.
+        word: String,
+    },
+    /// The table names no card.
+    #[error("the tune table names no card")]
+    NoCard,
+    /// The table was written for another card.
+    #[error("the tune table is of {table}, this card is {running}")]
+    OtherCard {
+        /// The card the table names.
+        table: String,
+        /// The running card.
+        running: String,
+    },
 }
 
 impl TuneTable {
-    /// An empty table: every layer takes the heuristic.
+    /// An empty table of no card: every layer takes the heuristic.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Records that `tile` measured fastest for `key` at the batches of `batch`.
+    /// An empty table of `card`, to record into and write.
+    #[must_use]
+    pub fn for_card(card: TableCard) -> Self {
+        Self {
+            card: Some(card),
+            ..Self::default()
+        }
+    }
+
+    /// The card the table is of; `None` for a table made in memory with [`Self::new`].
+    #[must_use]
+    pub fn card(&self) -> Option<&TableCard> {
+        self.card.as_ref()
+    }
+
+    /// Refuses a table that is not of `card`.
+    ///
+    /// # Errors
+    ///
+    /// [`TuneFileError::NoCard`] for a table that names none; [`TuneFileError::OtherCard`] for
+    /// another name or compute capability.
+    pub fn check_card(&self, card: &TableCard) -> Result<(), TuneFileError> {
+        match &self.card {
+            Some(own) if own == card => Ok(()),
+            Some(own) => Err(TuneFileError::OtherCard {
+                table: own.to_string(),
+                running: card.to_string(),
+            }),
+            None => Err(TuneFileError::NoCard),
+        }
+    }
+
+    /// Turns the test arm `word` on.
+    ///
+    /// # Errors
+    ///
+    /// [`TuneFileError::UnknownArm`] for a word that names no arm.
+    pub fn add_arm(&mut self, word: &str) -> Result<(), TuneFileError> {
+        let arm =
+            ARMS.into_iter()
+                .find(|arm| *arm == word)
+                .ok_or_else(|| TuneFileError::UnknownArm {
+                    word: word.to_owned(),
+                })?;
+        self.arms.insert(arm);
+        Ok(())
+    }
+
+    /// The test arms the table turns on, in name order: none for a product file.
+    pub fn arms(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.arms.iter().copied()
+    }
+
+    /// Records that `tile` measured fastest for `key` at the batches of `batch`. One row serves its
+    /// whole bucket: every batch of the bucket takes this tile, whichever batch it was measured at.
     pub fn record(&mut self, key: ConvKey, batch: BatchBucket, tile: Tile) {
         self.chosen.insert(
             (key, batch),
@@ -268,33 +426,52 @@ impl TuneTable {
         self.chosen.is_empty()
     }
 
-    /// The table as JSON text: a list of `{key, tile}` sorted by key.
+    /// The table as JSON text: one object of the format, the card, the rows sorted by key and the
+    /// test arms.
     ///
     /// # Errors
     ///
-    /// [`TuneFileError::Parse`] if serialisation fails (it does not for these types).
+    /// [`TuneFileError::NoCard`] for a table of no card; [`TuneFileError::Parse`] if serialisation
+    /// fails (it does not for these types).
     pub fn to_json(&self) -> Result<String, TuneFileError> {
-        let list: Vec<&Measured> = self.chosen.values().collect();
-        serde_json::to_string_pretty(&list).map_err(|e| TuneFileError::Parse(e.to_string()))
+        let file = TableFile {
+            format: FORMAT,
+            card: self.card.clone().ok_or(TuneFileError::NoCard)?,
+            entries: self.chosen.values().cloned().collect(),
+            test_arms: self.arms.iter().map(|&arm| arm.to_owned()).collect(),
+        };
+        serde_json::to_string_pretty(&file).map_err(|e| TuneFileError::Parse(e.to_string()))
     }
 
     /// Reads a table written by [`Self::to_json`].
     ///
     /// # Errors
     ///
-    /// [`TuneFileError`] for text that is not a table or an entry naming a tile this build lacks.
+    /// [`TuneFileError`] for text that is not a table, another format, an unknown test arm or an
+    /// entry naming a tile this build lacks or repeating a shape and bucket.
     pub fn from_json(text: &str) -> Result<Self, TuneFileError> {
-        let list: Vec<Measured> =
-            serde_json::from_str(text).map_err(|e| TuneFileError::Parse(e.to_string()))?;
-        let mut chosen = BTreeMap::new();
-        for entry in list {
+        let parse = |e: serde_json::Error| TuneFileError::Parse(e.to_string());
+        let value: serde_json::Value = serde_json::from_str(text).map_err(parse)?;
+        let format = value.get("format");
+        if format.and_then(serde_json::Value::as_u64) != Some(FORMAT) {
+            return Err(TuneFileError::Format {
+                found: format.map_or_else(|| "none".to_owned(), ToString::to_string),
+            });
+        }
+        let file: TableFile = serde_json::from_value(value).map_err(parse)?;
+        let mut table = Self::for_card(file.card);
+        for word in &file.test_arms {
+            table.add_arm(word)?;
+        }
+        for entry in file.entries {
             if Tile::from_entry(&entry.tile).is_none() {
                 return Err(TuneFileError::BadEntry {
                     key: entry.key,
                     reason: format!("no tile `{}`", entry.tile),
                 });
             }
-            if chosen
+            if table
+                .chosen
                 .insert((entry.key, entry.batch), entry.clone())
                 .is_some()
             {
@@ -304,7 +481,18 @@ impl TuneTable {
                 });
             }
         }
-        Ok(Self { chosen })
+        Ok(table)
+    }
+
+    /// [`Self::from_json`] of the file at `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`TuneFileError::Read`] when the file cannot be read, else as [`Self::from_json`].
+    pub fn read(path: &Path) -> Result<Self, TuneFileError> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| TuneFileError::Read(format!("{}: {e}", path.display())))?;
+        Self::from_json(&text)
     }
 }
 
@@ -316,6 +504,10 @@ pub struct Tiles<'a>(pub &'a TuneTable);
 impl TileChoice for Tiles<'_> {
     fn conv(&self, conv: &Conv, batch: usize) -> Tile {
         ConvKey::of(conv).map_or(Tile::T32x32, |key| self.0.tile(&key, batch))
+    }
+
+    fn joined_gate(&self) -> bool {
+        !self.0.arms.contains(GATE_APART)
     }
 }
 
@@ -437,7 +629,7 @@ mod tests {
     #[test]
     fn a_measured_choice_overrides_the_heuristic_for_its_bucket_only_and_round_trips() {
         let k = key(256, 256, 3, 14);
-        let mut table = TuneTable::new();
+        let mut table = TuneTable::for_card(card());
         assert_eq!(table.tile(&k, 32), Tile::T64x128);
         table.record(k, BatchBucket::Many, Tile::T64x64W8);
         assert_eq!(table.tile(&k, 32), Tile::T64x64W8);
@@ -451,9 +643,16 @@ mod tests {
         assert_eq!(TuneTable::from_json(&text).expect("reads"), table);
     }
 
+    fn card() -> TableCard {
+        TableCard {
+            name: "NVIDIA RTX A6000".to_owned(),
+            compute_capability: "8.6".to_owned(),
+        }
+    }
+
     #[test]
     fn a_tile_this_build_lacks_and_a_repeated_shape_are_refused() {
-        let mut table = TuneTable::new();
+        let mut table = TuneTable::for_card(card());
         table.record(key(64, 128, 3, 80), BatchBucket::One, Tile::T32x32);
         let text = table.to_json().expect("json");
         let renamed = text.replace("convmma_f16_t32x32", "convmma_f16_t96x96");
@@ -461,13 +660,125 @@ mod tests {
             TuneTable::from_json(&renamed),
             Err(TuneFileError::BadEntry { .. })
         ));
-        let twice = format!(
-            "[{0}, {0}]",
-            text.trim().trim_start_matches('[').trim_end_matches(']')
-        );
+        let mut twice: serde_json::Value = serde_json::from_str(&text).expect("an object");
+        let rows = twice["entries"].as_array_mut().expect("rows");
+        let again = rows[0].clone();
+        rows.push(again);
         assert!(matches!(
-            TuneTable::from_json(&twice),
+            TuneTable::from_json(&twice.to_string()),
             Err(TuneFileError::BadEntry { .. })
         ));
+    }
+
+    #[test]
+    fn a_table_keeps_its_card_and_arms_through_the_file() {
+        let mut table = TuneTable::for_card(card());
+        table.record(key(64, 128, 3, 80), BatchBucket::Few, Tile::T128x64);
+        table.add_arm("gate_apart").expect("a known arm");
+        let text = table.to_json().expect("json");
+        let value: serde_json::Value = serde_json::from_str(&text).expect("an object");
+        assert_eq!(value["format"], 2);
+        assert_eq!(value["card"]["name"], "NVIDIA RTX A6000");
+        assert_eq!(value["card"]["compute_capability"], "8.6");
+        assert_eq!(value["entries"][0]["batch"], "2-8");
+        assert_eq!(value["test_arms"], serde_json::json!(["gate_apart"]));
+        let read = TuneTable::from_json(&text).expect("reads");
+        assert_eq!(read, table);
+        assert_eq!(read.card(), Some(&card()));
+        assert!(!Tiles(&read).joined_gate());
+        assert!(Tiles(&TuneTable::for_card(card())).joined_gate());
+    }
+
+    #[test]
+    fn a_bare_list_another_format_and_an_unknown_arm_are_refused() {
+        for bare in ["[]", r#"[{"batch": "1"}]"#] {
+            assert!(
+                matches!(
+                    TuneTable::from_json(bare),
+                    Err(TuneFileError::Format { .. })
+                ),
+                "{bare}"
+            );
+        }
+        let text = TuneTable::for_card(card()).to_json().expect("json");
+        let other = text.replace("\"format\": 2", "\"format\": 3");
+        assert!(matches!(
+            TuneTable::from_json(&other),
+            Err(TuneFileError::Format { .. })
+        ));
+        let armed = text.replace("\"test_arms\": []", "\"test_arms\": [\"gate_gone\"]");
+        assert!(matches!(
+            TuneTable::from_json(&armed),
+            Err(TuneFileError::UnknownArm { .. })
+        ));
+        assert!(matches!(
+            TuneTable::new().add_arm("gate_gone"),
+            Err(TuneFileError::UnknownArm { .. })
+        ));
+    }
+
+    #[test]
+    fn a_table_of_another_card_or_of_none_is_refused() {
+        let table = TuneTable::for_card(card());
+        table.check_card(&card()).expect("its own card");
+        let other_name = TableCard {
+            name: "NVIDIA GeForce RTX 3080 Ti".to_owned(),
+            ..card()
+        };
+        let other_capability = TableCard {
+            compute_capability: "8.0".to_owned(),
+            ..card()
+        };
+        for running in [other_name, other_capability] {
+            assert!(matches!(
+                table.check_card(&running),
+                Err(TuneFileError::OtherCard { .. })
+            ));
+        }
+        assert!(matches!(
+            TuneTable::new().check_card(&card()),
+            Err(TuneFileError::NoCard)
+        ));
+        assert!(matches!(
+            TuneTable::new().to_json(),
+            Err(TuneFileError::NoCard)
+        ));
+    }
+
+    #[test]
+    fn the_narrow_rule_keeps_the_64_row_tile_where_the_wide_rule_takes_over() {
+        for (layer, want) in [
+            (key(128, 128, 3, 80), Tile::T64x128),
+            (key(64, 64, 3, 80), Tile::T64x64W8),
+            (key(256, 256, 1, 40), Tile::T64x64W8),
+        ] {
+            assert_eq!(choose(&layer, 32).bm(), 128, "{layer:?}");
+            assert_eq!(narrow(&layer, 32), want, "{layer:?}");
+        }
+        for c_out in [4, 32, 64, 80, 128, 256, 512] {
+            for hw in [7, 14, 20, 40, 80, 160, 320] {
+                for k in [1, 3] {
+                    let layer = key(c_out, c_out, k, hw);
+                    for batch in 0..WIDE_FROM_BATCH {
+                        assert_eq!(
+                            narrow(&layer, batch),
+                            choose(&layer, batch),
+                            "{layer:?} batch {batch}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_buckets_representative_batch_is_in_the_bucket() {
+        assert_eq!(
+            BatchBucket::ALL.map(BatchBucket::representative),
+            [1, 8, 16]
+        );
+        for bucket in BatchBucket::ALL {
+            assert_eq!(BatchBucket::of(bucket.representative()), bucket);
+        }
     }
 }

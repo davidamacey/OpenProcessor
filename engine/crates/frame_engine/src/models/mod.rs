@@ -26,6 +26,7 @@ pub mod reid;
 pub mod rows;
 pub mod rows_precision;
 pub mod stub;
+pub mod tile_table;
 pub mod trt;
 pub mod wired;
 pub mod yolo;
