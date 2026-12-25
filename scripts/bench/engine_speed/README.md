@@ -13,6 +13,7 @@ not product claims. The first pass (24 Dec 2026) is written up in
 | `settings_ab.sh` | the short rows once per settings variant, and the two-engine test |
 | `make_plans.py` | the plan files, from the API's own plan builder |
 | `make_clips.py` | the video clip lists |
+| `thread_time.py` | per thread: seconds on a CPU, waiting for one, blocked |
 | `report.py` | tables, per-model figures and the comparison of two passes |
 | `lib.sh` | shared by the shell scripts |
 
@@ -166,6 +167,32 @@ comparison command: compare the `value` of equal labels.
 
 `report.py markdown ROWS.jsonl ROW_NAME ...` prints the tables of the baseline document. A `ROW_NAME` such as
 `coco_0.3mp_library_full_32` adds the per-model figures of that row from its snapshots.
+
+## Thread times
+
+`thread_time.py` reads `/proc` twice (or every `--interval` seconds) and says, per thread name, how long the
+threads ran on a CPU, waited for a CPU (ready to run, but not running) and were blocked or asleep. It needs no
+root and attaches to nothing. It reads the process and the processes it started, because an engine container's
+main process is only an init.
+
+```bash
+.venv/bin/python scripts/bench/engine_speed/thread_time.py --pid PID --seconds 10 --table
+```
+
+`--container NAME` takes the main process of a container instead of `--pid` (it runs `docker inspect`). Without
+`--table` it prints one JSON object. Threads of one name are summed and `n` counts them. Linux cuts a name to
+15 characters, so two threads with a long common prefix share a line.
+
+How to read the table:
+
+- **High `wait %`**, or a high waiting share in the last line: the host has too few free CPUs. Do not trust
+  the row.
+- **High `run %` on a runner thread** (`gpu-model-*`): it spins while it waits for the card, or it copies
+  data. The kernel cannot tell these apart from useful work.
+- **High `blocked %`**: the thread waits for the card, for a lock or for work.
+
+The percentages are of the time the thread was watched. The waiting share of the last line is waiting divided
+by running plus waiting: how much of the CPU time that was wanted had to be waited for.
 
 ## Traps we hit
 
