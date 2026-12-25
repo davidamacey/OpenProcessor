@@ -86,6 +86,8 @@ class _Store:
         self.recorded: dict[tuple, str] = {}
         self.classes = [_class(1, 'automobile'), _class(2, 'lorry')]
         self.reads: list[tuple[str, int, int]] = []
+        self.limited = 0
+        self.bumped: list[uuid.UUID] = []
 
     def read_mark(self, _conn: Any) -> dict[str, Any] | None:
         return None if self.mark is None else dict(self.mark)
@@ -107,6 +109,12 @@ class _Store:
         assert refused_via == 'combined'
         self.reads.append(('opinions', after, through))
         return [p for k, p in self.opinions.items() if after < k <= through]
+
+    def limit_waits(self, _conn: Any) -> None:
+        self.limited += 1
+
+    def bump_registries(self, _conn: Any, projects: list) -> None:
+        self.bumped += projects
 
     def classes_of(self, _conn: Any, projects: list) -> list:
         return [c for c in self.classes if c.project_id in projects]
@@ -138,6 +146,8 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
         'last_opinion_item',
         'claim_pairs',
         'opinion_pairs',
+        'limit_waits',
+        'bump_registries',
         'classes_of',
         'record_former_names',
         'repaired_projects',
@@ -146,7 +156,11 @@ def store(monkeypatch: pytest.MonkeyPatch) -> _Store:
     return found
 
 
-def test_the_scan_reads_both_sources_in_ranges_and_marks_them_done(store: _Store) -> None:
+def _mark(**over: Any) -> dict[str, Any]:
+    return {'claims_after': 0, 'opinions_after': 0, 'passes_done': 0, 'refolds_queued': []} | over
+
+
+def test_a_pass_reads_both_sources_in_ranges(store: _Store) -> None:
     report, done = rename_repair.scan(CONN, batch=2)
     assert done
     assert store.reads == [
@@ -156,33 +170,56 @@ def test_the_scan_reads_both_sources_in_ranges_and_marks_them_done(store: _Store
         ('opinions', 0, 2),
         ('opinions', 2, 3),
     ]
-    assert store.mark == {
-        'claims_after': 5,
-        'opinions_after': 3,
-        'scan_done': True,
-        'refolds_queued': [],
-    }
+    assert store.mark == _mark(passes_done=1)
     assert (report.batches, dict(report.recorded)) == (5, {P: 2})
     assert store.recorded == {(P, 1, 'car'): 'car', (P, 2, 'truck'): 'truck'}
+    assert store.limited == report.batches  # every range waits for a bounded time
 
 
 def test_a_run_out_of_time_resumes_at_its_mark(store: _Store) -> None:
     times = iter([0.0, 0.0, 100.0])
     _, done = rename_repair.scan(CONN, batch=2, budget_s=10.0, clock=lambda: next(times))
     assert store.mark is not None
-    assert (done, store.mark['claims_after'], store.mark['scan_done']) == (False, 2, False)
+    assert (done, store.mark['claims_after'], store.mark['passes_done']) == (False, 2, 0)
     store.reads.clear()
     _, done = rename_repair.scan(CONN, batch=2)
     assert done
     assert store.reads[0] == ('claims', 2, 4)
 
 
-def test_a_finished_scan_reads_nothing_again(store: _Store) -> None:
+def test_one_more_pass_records_a_rename_made_after_the_first_then_none_reads(
+    store: _Store,
+) -> None:
+    """An old process may rename a class after the first pass read past it."""
     rename_repair.scan(CONN)
-    store.reads.clear()
     store.claims[9] = _pair('wagon', 1)
     report, done = rename_repair.scan(CONN)
+    assert (done, dict(report.recorded)) == (True, {P: 1})
+    store.reads.clear()
+    store.claims[12] = _pair('estate', 1)
+    report, done = rename_repair.scan(CONN)
     assert (done, report.batches, store.reads) == (True, 0, [])
+
+
+def test_a_new_name_asks_for_the_projects_rebuild_again_and_moves_its_registry(
+    store: _Store,
+) -> None:
+    store.mark = _mark(claims_after=1, refolds_queued=[str(P), str(OTHER)])
+    rename_repair.scan(CONN)
+    assert store.mark['refolds_queued'] == [str(OTHER)]
+    assert set(store.bumped) == {P}
+
+
+def test_a_range_that_records_nothing_new_moves_no_registry(store: _Store) -> None:
+    rename_repair.scan(CONN)
+    store.bumped.clear()
+    rename_repair.scan(CONN)
+    assert store.bumped == []
+
+
+def test_a_run_and_its_last_statement_end_inside_the_shortest_deadline_that_starts_it() -> None:
+    helm_default_timeout_s = 300  # ``helm upgrade --timeout``; the chart's job allows 1800
+    assert helm_default_timeout_s > rename_repair.BUDGET_S + rename_repair.repo.STATEMENT_LIMIT_S
 
 
 def _wire(monkeypatch: pytest.MonkeyPatch) -> list[list[uuid.UUID]]:
@@ -204,14 +241,33 @@ def _wire(monkeypatch: pytest.MonkeyPatch) -> list[list[uuid.UUID]]:
     return queued
 
 
-def test_each_repaired_project_is_queued_once(
+def test_a_repaired_project_is_queued_after_each_pass_and_then_no_more(
     store: _Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     queued = _wire(monkeypatch)
-    rename_repair.repair_renamed_classes()
+
+    def run() -> None:
+        rename_repair.repair_renamed_classes()
+        assert store.mark is not None
+        store.mark['refolds_queued'] = [str(P)]  # what queueing marks
+
+    run()
     assert queued == [[P]]
-    assert store.mark is not None
-    store.mark['refolds_queued'] = [str(P)]
+    run()  # old workers may have run the first rebuild
+    assert queued == [[P], [P]]
+    run()
+    assert queued == [[P], [P]]
+
+
+def test_an_unfinished_pass_still_queues_the_projects_it_recorded(
+    store: _Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queued = _wire(monkeypatch)
+    times = iter([0.0, 0.0, 1e9])
+    scan = rename_repair.scan
+    monkeypatch.setattr(
+        rename_repair, 'scan', lambda conn: scan(conn, batch=1, clock=lambda: next(times))
+    )
     rename_repair.repair_renamed_classes()
     assert queued == [[P]]
 

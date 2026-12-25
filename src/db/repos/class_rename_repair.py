@@ -25,6 +25,15 @@ if TYPE_CHECKING:
 KEY: Final = 'class_rename_repair'
 """The ``deployment_settings`` row that holds how far the repair got."""
 
+LOCK_LIMIT_S: Final = 5
+STATEMENT_LIMIT_S: Final = 60
+"""How long a statement of one range waits for a lock and runs (the owner's role sets no
+statement limit)."""
+LIMIT_WAITS_SQL: Final = (
+    "SELECT set_config('lock_timeout', :lock, true), "
+    "set_config('statement_timeout', :statement, true)"
+)
+
 _LAST_CLAIM = text('SELECT coalesce(max(claim_id), 0) FROM claims')
 _LAST_OPINION_ITEM = text('SELECT coalesce(max(item_key), 0) FROM class_opinions')
 # one row per name and class of a range, with the newest row's order: it gives the spelling
@@ -50,6 +59,11 @@ RECORD_SQL: Final = (
     "SELECT p, c, k, n, 'repair' FROM unnest(CAST(:projects AS uuid[]), "
     'CAST(:class_ids AS int[]), CAST(:keys AS text[]), CAST(:names AS text[])) AS t(p, c, k, n) '
     'ON CONFLICT DO NOTHING RETURNING project_id'
+)
+# a registry is cached by its revision, and the former names are part of it
+BUMP_SQL: Final = (
+    'UPDATE class_registries SET revision = revision + 1, updated_at = now() '
+    'WHERE project_id = ANY(CAST(:projects AS uuid[]))'
 )
 REPAIRED_SQL: Final = (
     "SELECT DISTINCT project_id FROM project_class_former_names WHERE source = 'repair' "
@@ -90,6 +104,16 @@ class FormerNameRow:
     class_id: int
     name_key: str
     name: str
+
+
+def limit_waits(conn: Connection) -> None:
+    """Bound the statements of the transaction (``set_config(..., true)``: it ends with it)."""
+    params = {'lock': f'{LOCK_LIMIT_S}s', 'statement': f'{STATEMENT_LIMIT_S}s'}
+    conn.execute(text(LIMIT_WAITS_SQL), params)
+
+
+def bump_registries(conn: Connection, projects: Sequence[uuid.UUID]) -> None:
+    conn.execute(text(BUMP_SQL), {'projects': list(projects)})
 
 
 def read_mark(conn: Connection) -> dict[str, Any] | None:
@@ -154,13 +178,16 @@ def repaired_projects(conn: Connection) -> list[uuid.UUID]:
 
 __all__ = [
     'KEY',
+    'STATEMENT_LIMIT_S',
     'FormerNameRow',
     'NamedPair',
     'StoredClass',
+    'bump_registries',
     'claim_pairs',
     'classes_of',
     'last_claim_id',
     'last_opinion_item',
+    'limit_waits',
     'opinion_pairs',
     'read_mark',
     'record_former_names',

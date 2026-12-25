@@ -153,6 +153,8 @@ def test_a_run_stopped_midway_resumes_and_a_second_run_changes_nothing(pg, world
     assert not done
     _, done = _scan()
     assert done
+    _, done = _scan()  # the second pass
+    assert done
     before = _former(pg, world.project)
     mark = _rows(pg, 'SELECT value FROM deployment_settings WHERE key = %s', repair.KEY)
     report, done = _scan()
@@ -219,11 +221,17 @@ def test_the_batch_reads_use_the_primary_keys(pg, world: World) -> None:
             **options,
         )
         explain_sql(conn, repair.REPAIRED_SQL, {}, **options)
+        bump = explain_sql(conn, repair.BUMP_SQL, {'projects': [world.project]}, **options)
+        assert 'pk_class_registries' in bump
+        limits = {'lock': '5s', 'statement': '60s'}
+        explain_sql(conn, repair.LIMIT_WAITS_SQL, limits, **options)
 
 
 def test_the_mark_and_the_ends_of_the_ranges_read_and_write_by_key(pg, world: World) -> None:
     with owner_connection(DatabaseSettings.from_env()) as conn, conn.begin():
         assert repair.read_mark(conn) is None
+        repair.limit_waits(conn)
+        repair.bump_registries(conn, [world.project])
         repair.write_mark(conn, {'claims_after': 1}, by='system')
         repair.write_mark(conn, {'claims_after': 2}, by='system')
         assert repair.read_mark(conn) == {'claims_after': 2}

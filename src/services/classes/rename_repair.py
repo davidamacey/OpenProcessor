@@ -4,8 +4,10 @@
 No event records a class edit, so the proof of an old name is a stored pair of name and class id
 whose class holds another name now: every counted writer took both from one registry entry. A pair
 a merge explains is not a rename. ``db-migrate`` runs :func:`repair_renamed_classes` after the
-schema is at head: it never fails an upgrade, stops after :data:`BUDGET_S` and resumes at its mark,
-reads the rows once (a later rename records its own names), and sends nothing (the queued rebuilds are dispatched by the reaper once the workers run).
+schema is at head. An error is logged and the upgrade goes on; a run stops after :data:`BUDGET_S`
+and the next resumes at its mark. The rows are read :data:`PASSES` times over separate runs: an old
+process still serving during the upgrade may rename a class after the first pass read past it.
+Nothing is sent: the queued rebuilds are dispatched by the reaper once the workers run.
 """
 
 from __future__ import annotations
@@ -42,7 +44,11 @@ logger = get_logger(__name__)
 
 BATCH: Final = 50_000
 """Claim ids, or item keys, read in one transaction."""
-BUDGET_S: Final = 30 * 60.0
+BUDGET_S: Final = 120.0
+"""One run's reading time, checked between ranges. With a last statement at its limit a run stays
+inside every deadline that starts ``db-migrate``: ``helm upgrade``'s default ``--timeout`` of 5
+minutes (the chart's job allows 1800 s); compose sets none."""
+PASSES: Final = 2
 _NAME_LIMIT: Final = 200
 
 
@@ -55,6 +61,7 @@ class ScanReport:
     """Pairs a merge explains."""
     refused: int = 0
     """Pairs that prove nothing: no such class, or no usable name."""
+    passes_done: int = 0
 
 
 def proven_names(
@@ -102,7 +109,13 @@ def _record(
     if pairs:
         projects = sorted({p.project_id for p in pairs})
         found = proven_names(pairs, repo.classes_of(conn, projects), report)
-        report.recorded.update(repo.record_former_names(conn, found))
+        new = repo.record_former_names(conn, found)
+        if new:
+            report.recorded.update(new)
+            changed = sorted(set(new))
+            repo.bump_registries(conn, changed)
+            stale = {str(p) for p in changed}  # their rebuild ran, or waits, without these names
+            mark['refolds_queued'] = [p for p in mark['refolds_queued'] if p not in stale]
     repo.write_mark(conn, mark, by=actor_label())
     report.batches += 1
 
@@ -114,19 +127,23 @@ def scan(
     budget_s: float = BUDGET_S,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[ScanReport, bool]:
-    """Read the claims, then the opinions, above the mark, one transaction per range:
-    ``(report, whether both are read to their end)``. Nothing is read once both were."""
+    """One pass at most over the claims, then the opinions, above the mark, one transaction per
+    range: ``(report, whether this run left nothing unread)``. Nothing is read after
+    :data:`PASSES` passes."""
     report = ScanReport()
     deadline = clock() + budget_s
     with conn.begin():
         mark = repo.read_mark(conn) or {
             'claims_after': 0,
             'opinions_after': 0,
-            'scan_done': False,
+            'passes_done': 0,
             'refolds_queued': [],
         }
-        if mark['scan_done']:
+        report.passes_done = mark['passes_done']
+        if mark['passes_done'] >= PASSES:
             return report, True
+        if mark['passes_done'] and not (mark['claims_after'] or mark['opinions_after']):
+            mark['refolds_queued'] = []  # an old worker may have run the first rebuilds
         ends = {
             'claims_after': repo.last_claim_id(conn),
             'opinions_after': repo.last_opinion_item(conn),
@@ -138,6 +155,7 @@ def scan(
             after = mark[cursor]
             through = min(after + batch, last)
             with conn.begin():
+                repo.limit_waits(conn)
                 pairs = (
                     repo.claim_pairs(conn, after, through)
                     if cursor == 'claims_after'
@@ -145,7 +163,8 @@ def scan(
                 )
                 mark[cursor] = through
                 _record(conn, pairs, mark, report)
-    mark['scan_done'] = True
+    report.passes_done = mark['passes_done'] + 1
+    mark.update(claims_after=0, opinions_after=0, passes_done=report.passes_done)
     with conn.begin():
         repo.write_mark(conn, mark, by=actor_label())
     return report, True
@@ -171,7 +190,7 @@ async def queue_refolds(projects: Sequence[uuid.UUID]) -> None:
     for project in projects:
         try:
             await _queue_refold(project)
-        except RequestRejectedError as exc:  # a rebuild of the project is already active
+        except RequestRejectedError as exc:  # e.g. a rebuild of the project is already active
             logger.warning(
                 'class_rename_refold_not_queued', project=str(project), error=str(exc.detail)
             )
@@ -188,19 +207,21 @@ def repair_renamed_classes() -> None:
             with conn.begin():
                 mark = repo.read_mark(conn) or {}
                 queued = set(mark.get('refolds_queued', ()))
-                due = (
-                    [p for p in repo.repaired_projects(conn) if str(p) not in queued]
-                    if done
-                    else []
-                )
+                due = [p for p in repo.repaired_projects(conn) if str(p) not in queued]
         logger.info(
             'class_rename_repair',
             batches=report.batches,
             scan_done=done,
+            passes_done=report.passes_done,
             recorded={str(p): n for p, n in report.recorded.items()},
             merged=report.merged,
             refused=report.refused,
         )
+        if not done or report.passes_done < PASSES:
+            logger.warning(
+                'class_rename_repair_needs_another_start',
+                next_step='run "openprocessor start" again once the services are up',
+            )
         if due:
             asyncio.run(run_with_engine(queue_refolds(due), 'op-migrate-rename', one_shot=True))
     except Exception:
@@ -210,6 +231,7 @@ def repair_renamed_classes() -> None:
 __all__ = [
     'BATCH',
     'BUDGET_S',
+    'PASSES',
     'ScanReport',
     'proven_names',
     'queue_refolds',
