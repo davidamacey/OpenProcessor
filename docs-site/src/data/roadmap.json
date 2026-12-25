@@ -74,6 +74,8 @@
         "One engine for both PE image encoders, and an FP16 text tower",
         "The old default detector left out of a fresh install",
         "Faster upgrades and builds: weight streaming, side-by-side image builds",
+        "A faster photo and video engine: the speed review, its baseline and the change waves",
+        "Every model family on both executors: the YOLO26 tasks end to end, the kernel work after plan 12, batching",
         "Uploads written to disk as they arrive",
         "Kernel runs on newer GPU generations",
         "Weighted box fusion for the face tile merge"
