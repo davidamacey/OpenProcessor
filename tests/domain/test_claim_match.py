@@ -175,5 +175,9 @@ def test_registry_resolution_follows_the_hint_merges_and_names() -> None:
     assert _id(reg.resolve('truck', 2)) == 5  # a hint of another name never selects its class
     assert _id(reg.resolve('Truck', None)) == 5  # identity is the normalised name
     assert reg.resolve('boat', 5) is None  # unknown name: unresolved, never a guess
-    renamed = RegistrySnapshot((RegistryClass(5, 'lorry'), RegistryClass(9, 'truck')))
-    assert _id(renamed.resolve('truck', 5)) == 9  # the renamed class is not captured by its old id
+    renamed = RegistrySnapshot(
+        (RegistryClass(5, 'lorry', former_keys=('truck',)), RegistryClass(9, 'truck'))
+    )
+    assert _id(renamed.resolve('truck', 5)) == 5  # the label follows the class it was given
+    another = RegistrySnapshot((RegistryClass(5, 'lorry'), RegistryClass(9, 'truck')))
+    assert _id(another.resolve('truck', 5)) == 9  # a class that never had the name takes no label

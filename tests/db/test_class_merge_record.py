@@ -272,3 +272,27 @@ async def test_the_class_counts_read_the_summary_by_primary_key(planner) -> None
         plan = plan_of(conn, statement, params)
         assert_plan(plan, ('pk_sum_items', 'pk_sum_deltas'))
         assert 'Seq Scan' not in plan, plan
+
+
+async def test_items_labelled_before_a_rename_follow_it_through_a_merge(
+    merging, monkeypatch
+) -> None:
+    context = _context()
+    await _label_all(merging, context)
+    project = merging.project
+    async with merging.session() as session:
+        await class_repo.update_class(session, project, 0, name='automobile')
+        await class_repo.add_class(session, project, 'car')  # a new class takes the old name
+        await class_repo.merge_class(session, project, 0, 1)
+    _counting_apply(merging, context, monkeypatch)
+
+    await merge_job.run_class_merge(merging)
+
+    async with merging.session() as session:
+        rows = await session.execute(
+            text(
+                'SELECT DISTINCT class_id, class_unresolved FROM item_state WHERE project_id = :p'
+            ),
+            {'p': project},
+        )
+        assert [(r.class_id, r.class_unresolved) for r in rows] == [(1, False)]

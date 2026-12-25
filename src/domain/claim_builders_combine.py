@@ -140,7 +140,9 @@ def _frozen_class(machine: MachineClass | None, rename: Rename) -> MachineClass 
     if machine is None:
         return None
     found = rename(machine.class_name)
-    return None if found is None else machine.model_copy(update={'class_name': found[0]})
+    if found is None:
+        return None
+    return machine.model_copy(update={'class_name': found[0], 'class_id_hint': found[1]})
 
 
 def _redraft(

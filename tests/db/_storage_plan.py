@@ -11,6 +11,7 @@ import _accounts_plan as accounts
 import _backup_plan as backup
 import _camera_clock_plan as camera_clock
 import _captions_plan as captions
+import _class_former_names_plan as former_names
 import _colour_plan as colour
 import _culling_plan as culling
 import _db_audit_plan as db_audit
@@ -511,6 +512,7 @@ COLUMNS_NOW = {
     **phone_uploads.COLUMNS,  # 0091
     **culling.COLUMNS,
     **captions.COLUMNS,  # 0102
+    **former_names.COLUMNS,  # 0112
     **camera_clock.COLUMNS,
     **motion.COLUMNS,
     **{
@@ -545,6 +547,7 @@ TABLES_NOW = (
     | phone_uploads.TABLES
     | culling.TABLES
     | captions.TABLES  # 0102
+    | former_names.TABLES  # 0112
     | camera_clock.TABLES
     | motion.TABLES
     | backup.TABLES

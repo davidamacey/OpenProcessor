@@ -200,6 +200,7 @@ def machine_class(
         return ClassDecision(
             ref,
             wire,
+            unresolved=bool(op.class_name) and ref is None,
             confidence=op.confidence,
             op_id=op.op_id,
             opinion_source=op.source,
@@ -306,7 +307,10 @@ def _frozen(
         return ClassDecision(
             None, None if det is None else detection_source(det, settings), by_freeze=True
         )
-    ref = registry.resolve(mc.class_name)
+    hint = mc.class_id_hint
+    if hint is None:
+        hint = _borrowed_hint(inp, mc.class_name)
+    ref = registry.resolve(mc.class_name, hint)
     suggestion: tuple[int | None, str | None] = (
         (ref.class_id, ref.name)
         if ref is not None and mc.source in (VLM_CLASS_SOURCE, VLM_RECLASSIFIED)
@@ -316,8 +320,25 @@ def _frozen(
     if mc.source in (OPEN_VOCAB_TARGET_CLASS_SOURCE, VLM_NEW_CLASS_PENDING) and vlm is not None:
         suggestion = (None, vlm.proposed_class)
     return ClassDecision(
-        ref, mc.source, confidence=mc.confidence, suggestion=suggestion, by_freeze=True
+        ref,
+        mc.source,
+        unresolved=ref is None,
+        confidence=mc.confidence,
+        suggestion=suggestion,
+        by_freeze=True,
     )
+
+
+def _borrowed_hint(inp: ItemInputs, class_name: str) -> int | None:
+    """The id for a freeze that recorded none (written before it could): the one the item's own
+    opinions of that name carry, if they agree."""
+    key = normalize_class_name(class_name)
+    hints = {
+        o.class_id_hint
+        for o in inp.opinions
+        if o.class_id_hint is not None and normalize_class_name(o.class_name or '') == key
+    }
+    return hints.pop() if len(hints) == 1 else None
 
 
 def freeze_machine_class(
@@ -335,7 +356,10 @@ def freeze_machine_class(
     if pick.ref is None or pick.class_source is None:
         return None
     return MachineClass(
-        class_name=pick.ref.name, source=pick.class_source, confidence=pick.confidence
+        class_name=pick.ref.name,
+        class_id_hint=pick.ref.class_id,
+        source=pick.class_source,
+        confidence=pick.confidence,
     )
 
 

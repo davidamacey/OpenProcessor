@@ -401,6 +401,7 @@ def serialize_record(
         'label_source': s.label_source or '',
         'label_validated': bool(s.class_validated or s.region_validated),
         'class_validated': s.class_validated,
+        'class_unresolved': s.class_unresolved,
         **class_provenance(record),
         'class_labeled_at': class_labeled_at(record),
         'vlm_confidence': s.vlm_confidence,

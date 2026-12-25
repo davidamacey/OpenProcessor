@@ -450,8 +450,12 @@ def test_class_resolution_follows_merge_and_rename_m20() -> None:
         (RegistryClass(1, 'car', active=False, merged_into=2), RegistryClass(2, 'auto'))
     )
     assert folded(inputs(log.claims), merged).state.class_id == 2
-    renamed = RegistrySnapshot((RegistryClass(1, 'lorry'), RegistryClass(5, 'car')))
-    assert folded(inputs(log.claims), renamed).state.class_id == 5
+    renamed = RegistrySnapshot(
+        (RegistryClass(1, 'lorry', former_keys=('car',)), RegistryClass(5, 'car'))
+    )
+    assert folded(inputs(log.claims), renamed).state.class_id == 1
+    another = RegistrySnapshot((RegistryClass(1, 'lorry'), RegistryClass(5, 'car')))
+    assert folded(inputs(log.claims), another).state.class_id == 5
 
 
 # ---- order independence and rebuild --------------------------------------------------------

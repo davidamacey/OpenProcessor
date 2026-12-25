@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.models.classes import ClassRegistry, ProjectClass
 from src.db.models.item_state import ItemStateRow
+from src.db.repos import class_former_names
 from src.domain.class_hotkeys import pick_hotkey
 from src.utils.class_names import normalize_class_name
 
@@ -67,6 +68,8 @@ class ClassRow:
     added_at: dt.datetime
     updated_at: dt.datetime
     name_key: str
+    former_names: tuple[str, ...] = ()
+    """The names renames took from the class, oldest first; filled by ``read_registry``."""
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,7 @@ def name_key(name: str) -> str:
     return key
 
 
-def _row(c: ProjectClass) -> ClassRow:
+def _row(c: ProjectClass, former: tuple[str, ...] = ()) -> ClassRow:
     return ClassRow(
         class_id=c.class_id,
         name=c.name,
@@ -96,6 +99,7 @@ def _row(c: ProjectClass) -> ClassRow:
         added_at=c.added_at,
         updated_at=c.updated_at,
         name_key=c.name_key,
+        former_names=former,
     )
 
 
@@ -151,7 +155,9 @@ async def read_registry(session: AsyncSession, project_id: uuid.UUID) -> Registr
         .scalars()
         .all()
     )
-    return RegistryRows(reg.revision, reg.next_class_id, [_row(c) for c in rows])
+    former = await class_former_names.former_names(session, project_id)
+    classes = [_row(c, tuple(f.name for f in former.get(c.class_id, ()))) for c in rows]
+    return RegistryRows(reg.revision, reg.next_class_id, classes)
 
 
 async def get_class(session: AsyncSession, project_id: uuid.UUID, class_id: int) -> ClassRow | None:
@@ -306,13 +312,14 @@ async def update_class(
     hotkey_letter: str | None = None,
     set_hotkey: bool = False,
 ) -> ClassRow:
-    """Name, group and hotkey change together; a rename writes nothing else, because readers
-    resolve an item's class by its registry row. ``hotkey_letter`` applies only with ``set_hotkey``
-    (``None`` clears)."""
+    """Name, group and hotkey change together. A rename that changes the name's key records the
+    old name as a former name of the class, so the items labelled with it still resolve to it.
+    ``hotkey_letter`` applies only with ``set_hotkey`` (``None`` clears)."""
     await _lock(session, project_id)
     target = await _fetch(session, project_id, class_id, lock=True)
     if target is None:
         raise ClassNotFoundError(f'class_id {class_id} not found')
+    old_name, old_key = target.name, target.name_key
     values: dict[str, Any] = {}
     if name is not None:
         stripped = name.strip()
@@ -345,6 +352,11 @@ async def update_class(
                 )
         except IntegrityError as exc:
             raise _translate(exc, str(values.get('name', ''))) from exc
+        new_key = values.get('name_key', old_key)
+        if new_key != old_key:
+            await class_former_names.record_rename(
+                session, project_id, class_id, old_name=old_name, old_key=old_key, new_key=new_key
+            )
         await _bump(session, project_id)
     row = await get_class(session, project_id, class_id)
     assert row is not None
@@ -531,9 +543,11 @@ async def copy_registry(
         .where(ProjectClass.project_id == target_project)
         .values(merged_into=None)
     )
+    await class_former_names.delete_for_project(session, target_project)
     await session.execute(delete(ProjectClass).where(ProjectClass.project_id == target_project))
     classes = source.classes if source is not None else []
     await _insert_many(session, target_project, classes)
+    await class_former_names.copy(session, source_project, target_project)
     await _bump(
         session, target_project, next_class_id=source.next_class_id if source is not None else 0
     )

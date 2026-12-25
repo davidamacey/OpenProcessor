@@ -1,0 +1,322 @@
+"""A label follows the class the person chose: a rename never loses it and never moves it to a class
+that later took the old name; where the truth cannot be known the item is unresolved (plan
+``docs/design/class_rename_resolution_plan.md``, whose section 3 numbers the rows below). No database:
+the registry is a value and ``update_class`` runs against stubbed reads."""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+
+from src.db.repos import classes as repo
+from src.domain import claim_builders as cb, claim_builders_import as cbi
+from src.domain.claim_payloads import MachineClass
+from src.domain.fold import fold_item
+from src.domain.fold_class import freeze_machine_class
+from src.domain.label_ops import UndoOutcome
+from src.domain.results import ItemInputs, RegistryClass, RegistrySnapshot
+from src.services.curation.label_ops.undo import _outcome_of
+from tests.domain.fold_support import REGISTRY, SETTINGS, VIEW, Log, folded, inputs, opinion
+from tests.domain.test_fold_properties import human_world, machine_writes
+
+
+IMPORT_ID = str(uuid.UUID(int=3))
+
+
+def _class(class_id: int, name: str, *former: str, into: int | None = None, gone: bool = False):
+    return RegistryClass(class_id, name, not (gone or into is not None), into, former)
+
+
+def _registry(*classes: RegistryClass) -> RegistrySnapshot:
+    return RegistrySnapshot(classes)
+
+
+RENAMED = _class(1, 'automobile', 'car')
+TRUCK = _class(2, 'truck')
+
+# Row of the plan's table -> its registry and (claim name, claim hint, class id it means).
+ROWS: dict[str, tuple[RegistrySnapshot, list[tuple[str, int | None, int | None]]]] = {
+    '01-rename': (_registry(RENAMED), [('car', 1, 1), ('car', None, 1)]),
+    '02-chain': (
+        _registry(_class(1, 'c', 'a', 'b')),
+        [('a', 1, 1), ('b', 1, 1), ('a', None, 1), ('b', None, 1)],
+    ),
+    '03-rename-back': (
+        _registry(_class(1, 'car', 'automobile')),
+        [('car', 1, 1), ('automobile', 1, 1), ('car', None, 1), ('automobile', None, 1)],
+    ),
+    '04-name-reused': (
+        _registry(RENAMED, _class(9, 'car')),
+        [('car', 1, 1), ('car', 9, 9), ('car', None, None)],
+    ),
+    '05-two-former-owners': (
+        _registry(RENAMED, _class(9, 'vehicle', 'car')),
+        [('car', 1, 1), ('car', 9, 9), ('car', None, None)],
+    ),
+    '06-rename-then-merge': (
+        _registry(_class(1, 'automobile', 'car', into=2), TRUCK),
+        [('car', 1, 2), ('car', None, 2)],
+    ),
+    '07-merge-then-rename': (
+        _registry(_class(1, 'car', into=2), _class(2, 'lorry', 'truck')),
+        [('car', 1, 2), ('truck', 2, 2), ('car', None, 2), ('truck', None, 2)],
+    ),
+    '08-renamed-deprecated': (
+        _registry(_class(1, 'automobile', 'car', gone=True)),
+        [('car', 1, 1), ('car', None, 1)],
+    ),
+    '09-class-row-gone': (_registry(TRUCK), [('car', 1, None), ('car', None, None)]),
+    '10-foreign-hint': (
+        _registry(RENAMED, _class(5, 'truck')),
+        [('car', 5, 1), ('car', None, 1)],
+    ),
+    '11-unknown-name': (_registry(RENAMED), [('boat', 5, None), ('boat', None, None)]),
+    '12-nothing-recorded': (
+        _registry(_class(1, 'automobile')),
+        [('car', 1, None), ('car', None, None)],
+    ),
+    '13-merged-then-reused': (
+        _registry(_class(1, 'car', into=2), TRUCK, _class(9, 'car')),
+        [('car', 1, 2), ('car', None, None)],
+    ),
+    '14-deprecated-then-reused': (
+        _registry(_class(1, 'car', gone=True), _class(9, 'car')),
+        [('car', 1, 1), ('car', None, None)],
+    ),
+    '15-deprecated-then-renamed-to-name': (
+        _registry(_class(1, 'car', gone=True), _class(9, 'car', 'van')),
+        [('car', 1, 1), ('car', None, None)],
+    ),
+    '16-swap': (
+        _registry(_class(1, 'truck', 'car'), _class(2, 'car', 'truck')),
+        [('car', 1, 1), ('truck', 2, 2), ('car', None, None), ('truck', None, None)],
+    ),
+    '17-merged-into-the-name-taker': (
+        _registry(_class(1, 'automobile', 'car', into=9), _class(9, 'car')),
+        [('car', 1, 9), ('car', None, 9)],
+    ),
+}
+CASES = [
+    pytest.param(registry, name, hint, meant, id=f'{row}-{name}-{hint}')
+    for row, (registry, claims) in ROWS.items()
+    for name, hint, meant in claims
+]
+
+
+@pytest.mark.parametrize(('registry', 'name', 'hint', 'meant'), CASES)
+def test_the_class_a_claim_means(
+    registry: RegistrySnapshot, name: str, hint: int | None, meant: int | None
+) -> None:
+    ref = registry.resolve(name, hint)
+    assert (None if ref is None else ref.class_id) == meant
+
+
+# ---- every source of a class, through the fold --------------------------------------------
+
+
+def _claimed(drafts: list[Any]) -> ItemInputs:
+    log = Log()
+    log.add(drafts)
+    return inputs(log.claims)
+
+
+def _frozen(hint: int | None, *, opinions: tuple[Any, ...] = ()) -> ItemInputs:
+    log = Log()
+    machine = MachineClass(class_name='car', class_id_hint=hint, source='detector', confidence=0.9)
+    log.add(cb.holdout_freeze(VIEW, freeze_id='f', machine_class=machine, op_id='o'))
+    return inputs(log.claims, opinions=opinions)
+
+
+SOURCES = {
+    'human-claim': lambda: _claimed(cb.label(VIEW, class_name='car', class_id_hint=1, op_id='o')),
+    'import-claim': lambda: _claimed(
+        cbi.import_label(VIEW, import_id=IMPORT_ID, class_name='car', class_id_hint=1, op_id='o')
+    ),
+    'detector-opinion': lambda: inputs(
+        opinions=[opinion('adopted_detector', 'car', class_id_hint=1)]
+    ),
+    'vlm-opinion': lambda: inputs(opinions=[opinion('vlm', 'car', class_id_hint=1)]),
+    'import-suggestion': lambda: inputs(
+        opinions=[opinion('import_suggestion', 'car', class_id_hint=1)]
+    ),
+    'frozen-with-hint': lambda: _frozen(1),
+    'frozen-without-hint': lambda: _frozen(None),
+}
+AFTER = {
+    'renamed': (_registry(RENAMED, TRUCK), (1, 'automobile')),
+    'renamed-back': (_registry(_class(1, 'car', 'automobile'), TRUCK), (1, 'car')),
+    'renamed-then-merged': (
+        _registry(_class(1, 'automobile', 'car', into=2), TRUCK),
+        (2, 'truck'),
+    ),
+}
+
+
+@pytest.mark.parametrize('source', SOURCES)
+@pytest.mark.parametrize('after', AFTER)
+def test_every_class_source_follows_the_rename(source: str, after: str) -> None:
+    registry, meant = AFTER[after]
+    state = folded(SOURCES[source](), registry).state
+    assert (state.class_id, state.class_name) == meant
+    assert state.class_unresolved is False
+
+
+@pytest.mark.parametrize('source', [s for s in SOURCES if s != 'frozen-without-hint'])
+def test_a_new_class_with_the_old_name_takes_no_label(source: str) -> None:
+    state = folded(SOURCES[source](), _registry(RENAMED, _class(9, 'car'))).state
+    assert (state.class_id, state.class_name) == (1, 'automobile')
+
+
+# ---- unresolved is said, not silent ---------------------------------------------------------
+
+
+def test_an_old_freeze_that_two_classes_could_mean_is_unresolved_and_says_so() -> None:
+    state = folded(_frozen(None), _registry(RENAMED, _class(9, 'car'))).state
+    assert (state.class_id, state.class_unresolved) == (None, True)
+
+
+def test_a_machine_class_that_no_class_means_is_unresolved_and_says_so() -> None:
+    inp = inputs(opinions=[opinion('vlm', 'car', class_id_hint=1)])
+    state = folded(inp, _registry(TRUCK)).state
+    assert (state.class_id, state.class_unresolved) == (None, True)
+
+
+@pytest.mark.parametrize(
+    ('row', 'meant'),
+    [
+        ('04-name-reused', 1),
+        ('13-merged-then-reused', 2),
+        ('14-deprecated-then-reused', 1),
+        ('15-deprecated-then-renamed-to-name', 1),
+    ],
+)
+def test_an_old_freeze_borrows_the_hint_the_items_own_opinions_agree_on(
+    row: str, meant: int
+) -> None:
+    opinions = (opinion('adopted_detector', 'car', class_id_hint=1),)
+    state = folded(_frozen(None, opinions=opinions), ROWS[row][0]).state
+    assert (state.class_id, state.class_unresolved) == (meant, False)
+
+
+def test_an_old_freeze_borrows_nothing_when_the_opinions_disagree() -> None:
+    opinions = (
+        opinion('adopted_detector', 'car', class_id_hint=1),
+        opinion('vlm', 'car', class_id_hint=9),
+    )
+    state = folded(_frozen(None, opinions=opinions), ROWS['04-name-reused'][0]).state
+    assert (state.class_id, state.class_unresolved) == (None, True)
+
+
+def test_a_freeze_records_the_id_of_the_class_it_froze() -> None:
+    inp = inputs(opinions=[opinion('adopted_detector', 'car', class_id_hint=1)])
+    frozen = freeze_machine_class(inp, REGISTRY, SETTINGS)
+    assert frozen is not None
+    assert (frozen.class_name, frozen.class_id_hint) == ('car', 1)
+
+
+# ---- undo ------------------------------------------------------------------------------------
+
+
+def _undo_of_the_second(log: Log, registry: RegistrySnapshot, **kw: Any) -> UndoOutcome:
+    seen = SimpleNamespace(inputs=inputs(log.claims, **kw))
+    context = SimpleNamespace(settings=SETTINGS)
+    return _outcome_of(cast('Any', seen), 'b', registry, cast('Any', context))
+
+
+def test_an_undo_restores_a_label_of_a_class_renamed_since() -> None:
+    log = Log()
+    log.add(cb.label(VIEW, class_name='car', class_id_hint=1, op_id='a'))
+    log.add(cb.label(VIEW, class_name='truck', class_id_hint=2, op_id='b'))
+    assert _undo_of_the_second(log, _registry(RENAMED, TRUCK)) is UndoOutcome.RESTORED
+
+
+def test_an_undo_to_a_machine_class_that_is_gone_keeps_the_label() -> None:
+    log = Log()
+    log.add(cb.label(VIEW, class_name='truck', class_id_hint=2, op_id='b'))
+    opinions = (opinion('adopted_detector', 'car', class_id_hint=1),)
+    outcome = _undo_of_the_second(log, _registry(TRUCK), opinions=opinions)
+    assert outcome is UndoOutcome.KEPT_STALE_CLASS
+
+
+# ---- seeded histories ------------------------------------------------------------------------
+
+
+def _renamed_registry(variant: str) -> RegistrySnapshot:
+    """Every class of the fold world renamed (``alone``), renamed twice (``chain``) or renamed and
+    renamed back (``back``)."""
+    names = {
+        'alone': lambda n: (f'{n}_new', (n,)),
+        'chain': lambda n: (f'{n}_newer', (n, f'{n}_new')),
+        'back': lambda n: (n, (f'{n}_new',)),
+    }[variant]
+    renamed = []
+    for c in REGISTRY.classes:
+        name, former = names(c.name)
+        renamed.append(RegistryClass(c.class_id, name, former_keys=former))
+    return RegistrySnapshot(tuple(renamed))
+
+
+def _decided(inp: ItemInputs, registry: RegistrySnapshot) -> tuple[Any, ...]:
+    fold = fold_item(inp, registry, SETTINGS)
+    assert fold is not None
+    s = fold.state
+    return (s.class_id, s.class_validated, s.class_unresolved, s.label_locked)
+
+
+@pytest.mark.parametrize('seed', range(120))
+def test_a_rename_changes_no_seeded_items_class(seed: int) -> None:
+    world = human_world(seed)
+    machine_writes(world, seed, count=5)
+    inp = world.inputs()
+    before = _decided(inp, REGISTRY)
+    for variant in ('alone', 'chain', 'back'):
+        assert _decided(inp, _renamed_registry(variant)) == before, variant
+
+
+# ---- the rename records the old name --------------------------------------------------------
+
+
+class _Session:
+    @asynccontextmanager
+    async def begin_nested(self):
+        yield
+
+    async def execute(self, _statement: Any) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ('change', 'recorded'),
+    [
+        ({'name': 'Automobile'}, [(1, 'car', 'car', 'automobile')]),
+        ({'name': 'Car'}, []),  # same key: a spelling is no former name
+        ({'group': 'road'}, []),
+    ],
+)
+def test_update_class_records_the_name_it_replaces(
+    monkeypatch: pytest.MonkeyPatch, change: dict[str, Any], recorded: list[tuple[Any, ...]]
+) -> None:
+    calls: list[tuple[Any, ...]] = []
+    row = SimpleNamespace(class_id=1, name='car', name_key='car')
+
+    async def nothing(*_a: Any, **_k: Any) -> None:
+        return None
+
+    async def fetch(*_a: Any, **_k: Any) -> Any:
+        return row
+
+    async def record(_s: Any, _p: Any, class_id: int, *, old_name, old_key, new_key) -> None:
+        calls.append((class_id, old_name, old_key, new_key))
+
+    for name in ('_lock', '_bump', 'find_by_name'):
+        monkeypatch.setattr(repo, name, nothing)
+    monkeypatch.setattr(repo, '_fetch', fetch)
+    monkeypatch.setattr(repo, 'get_class', fetch)
+    monkeypatch.setattr(repo.class_former_names, 'record_rename', record)
+    asyncio.run(repo.update_class(cast('Any', _Session()), uuid.UUID(int=1), 1, **change))
+    assert calls == recorded
