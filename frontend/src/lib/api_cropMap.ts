@@ -116,6 +116,7 @@ export type RawCrop = ItemProvenanceFields & {
   open_vocab_revision?: number | null;
   mask_polygon?: number[][] | null;
   keypoints?: number[][] | null;
+  obb_corners?: number[][] | null;
   region_gate_skip?: string | null;
   /** The newest assist run's suggestions (attributes, the VLM's class answer). */
   assist?: ItemAssist | null;
@@ -222,6 +223,7 @@ export const RAW_CROP_KEYS = [
   'open_vocab_revision',
   'mask_polygon',
   'keypoints',
+  'obb_corners',
   'region_gate_skip',
   'assist',
   'geometry_revision',
@@ -410,6 +412,7 @@ function mapCropGrouping(c: RawCrop) {
     open_vocab_revision: c.open_vocab_revision ?? null,
     mask_polygon: c.mask_polygon ?? null,
     keypoints: c.keypoints ?? null,
+    obb_corners: c.obb_corners ?? null,
     region_gate_skip: c.region_gate_skip ?? null,
   } satisfies Partial<Crop>;
 }
