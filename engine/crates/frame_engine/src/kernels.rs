@@ -10,12 +10,13 @@
 //! (grids, blocks, the argument order, the scratch rows) is `PrepKernels.resample_into`'s and
 //! `lap_sums`'s, written here once as pure functions so it is tested without a card.
 //!
-//! Weights: `geometry::weights` makes a set on the host; each pool thread keeps the sets it
-//! uploaded in its own [`WeightCache`], least recently used first out past
-//! [`WEIGHT_CACHE_BYTES`] (the Python engine stages each set in a per-thread 2 MiB arena). A set
-//! is uploaded on the thread's stream with a wait before it is used (`FramePool::upload`), queued
-//! before the photo's own work so the wait finds the stream idle; a set is read only by kernels
-//! of the thread that uploaded it, and an evicted set is freed in order on that stream.
+//! Weights: `geometry::weights` makes a set on the host; each decode lane, launch thread and
+//! video writer keeps the sets it uploaded in its own [`WeightCache`], least recently used first
+//! out past [`WEIGHT_CACHE_BYTES`] (the Python engine stages each set in a per-thread 2 MiB
+//! arena). A cache belongs to one CUDA stream: a set is uploaded on it with no wait
+//! (`FramePool::upload_ordered`), read only by kernels queued on that stream, which therefore run
+//! after the copy, and freed in order on it when evicted. A wait here would sit through whatever
+//! the stream still runs of the job before.
 //!
 //! Orientation (`engine._orient`, after `ImageOps.exif_transpose`): a pure permutation of the
 //! pixels; [`orient_source`] is the kernel's index arithmetic line for line, and the host
@@ -724,7 +725,9 @@ impl PrepKernels {
         })
     }
 
-    /// The two weight sets of `r` from this thread's cache, uploaded on `stream` when missing.
+    /// The two weight sets of `r` from `cache`, uploaded on `stream` when missing. The upload is
+    /// not waited for: `cache` must serve this one stream, and the sets are read only by kernels
+    /// queued on it ([`Self::resample`] with the same `stream`).
     ///
     /// # Errors
     ///
@@ -736,7 +739,7 @@ impl PrepKernels {
         stream: &Arc<Stream>,
         r: &Resample,
     ) -> Result<[Arc<WeightSet<DeviceBuf>>; 2], GpuFault> {
-        let upload = |blob: &[u8]| pool.upload(blob, stream).map_err(GpuFault::from);
+        let upload = |blob: &[u8]| pool.upload_ordered(blob, stream).map_err(GpuFault::from);
         Ok([cache.get(r.x_key(), upload)?, cache.get(r.y_key(), upload)?])
     }
 

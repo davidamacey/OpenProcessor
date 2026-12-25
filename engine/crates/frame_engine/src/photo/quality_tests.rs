@@ -111,6 +111,37 @@ async fn the_sums_ride_beside_the_detector_without_changing_its_answer() {
     assert!(detect < quality, "the plan's order: {names:?}");
 }
 
+fn stage_seconds(b: &Bed, stage: &str) -> f64 {
+    let series = format!("op_frame_engine_stage_seconds_total{{stage=\"{stage}\"}} ");
+    b.flow
+        .metrics
+        .render()
+        .lines()
+        .find_map(|line| line.strip_prefix(series.as_str()))
+        .expect("the stage was recorded")
+        .parse()
+        .expect("a number")
+}
+
+#[tokio::test]
+async fn the_sums_are_asked_before_the_detector_answers_and_its_wait_is_not_their_time() {
+    let b = bed();
+    b.fake
+        .set(|s| s.call_hold = Some(Duration::from_millis(500)));
+    let (answer, asked_meanwhile) =
+        tokio::join!(b.flow.process(photo(DETECT_AND_SIGNALS)), async {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            pictures(&b)
+        });
+    assert_eq!(asked_meanwhile, [((1000, 750), false)]);
+    let answer = answer.expect("answer");
+    assert!(output(&answer, "quality_sums").is_some());
+    assert!(output(&answer, "det_boxes").is_some());
+    let signals = stage_seconds(&b, "signals");
+    assert!(signals < 0.25, "the detector's wait was charged: {signals}");
+    assert_released(&b).await;
+}
+
 #[tokio::test]
 async fn a_plan_without_signals_asks_for_no_picture_and_answers_no_sums() {
     let b = bed();

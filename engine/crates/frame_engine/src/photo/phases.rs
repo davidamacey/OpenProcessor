@@ -1,7 +1,8 @@
 //! The phases of one photo after its round-1 calls went out, in the order `_Rounds.run` of
 //! `frame_engine/engine.py` gives them: the settle of the early branches, the conditions and the
 //! late round 1, round 2 of the early branches (the renditions start after it), the settle and
-//! round 2 of the late ones, then the finish of every branch.
+//! round 2 of the late ones, then the finish of every branch. The `signals` job is the exception:
+//! it needs only the frame, so it starts before the first settle.
 //!
 //! The detector's branches are always early; `faces` (with `face_embed` and `expressions`) and `ocr`
 //! are early or late as the plan's `if_detected` makes them (`late.rs`). A branch is one or the
@@ -16,6 +17,7 @@ use super::derived_flow::{CutsInFlight, rendition_specs};
 use super::device::Device;
 use super::expressions::ExpressionRound2;
 use super::faces::FaceRound2;
+use super::quality::SignalsInFlight;
 use super::renditions::RenditionsInFlight;
 use super::rounds::{Round1, Round2, Work};
 use super::text::TextRound2;
@@ -57,8 +59,9 @@ struct Rounds2 {
     text: Option<TextRound2>,
 }
 
-/// What the phases after round 1 left in flight, collected by [`Later::finish`].
-pub(super) struct Later {
+/// What the phases after round 1 left in flight, collected by [`Later::finish`]; `I` is the
+/// device's region slice.
+pub(super) struct Later<I> {
     /// Whether there were rectangles to cut (detected or stored).
     cut: bool,
     round2: Round2,
@@ -66,6 +69,7 @@ pub(super) struct Later {
     expressions: Option<ExpressionRound2>,
     text: Option<TextRound2>,
     renditions: Option<RenditionsInFlight>,
+    signals: Option<SignalsInFlight<I>>,
     cuts: CutsInFlight,
     embed_frame: Option<CallId>,
 }
@@ -85,9 +89,14 @@ impl<D: Device> Work<'_, D> {
         mut sent: Vec<(&'static str, CallId)>,
         late: &[&'static str],
         frame: Arc<D::Frame>,
-    ) -> Result<Later, Stop> {
+    ) -> Result<Later<D::Input>, Stop> {
         let plan = &photo.plan;
         let early = |b: &str| !late.contains(&b);
+        let signals = if runs.signals {
+            self.start_signals(&frame)?
+        } else {
+            None
+        };
         let pose = self.settle_pose(&round1, &sent).await?;
         let cut = self
             .settle_cut(photo, runs, &round1, &sent, pose.as_ref())
@@ -122,9 +131,6 @@ impl<D: Device> Work<'_, D> {
             .settle_conditional(plan, &mut round1.faces, &sent, |b| !early(b))
             .await?;
         let then = self.round2_conditional(plan, runs, settled, &frame).await?;
-        if runs.signals {
-            self.run_signals(&frame).await?;
-        }
         drop(frame);
         Ok(Later {
             cut: cut.is_some(),
@@ -133,6 +139,7 @@ impl<D: Device> Work<'_, D> {
             expressions: first.expressions.or(then.expressions).or(given),
             text: first.text.or(then.text),
             renditions,
+            signals,
             cuts,
             embed_frame: call_of(&sent, "embed_frame"),
         })
@@ -242,13 +249,14 @@ impl<D: Device> Work<'_, D> {
     }
 }
 
-impl Later {
-    /// Finish in the Python branch order: faces, text, renditions, then the detector's branches.
+impl<I> Later<I> {
+    /// Finish in the Python branch order: faces, text, renditions, then the detector's branches;
+    /// the signals are collected before the detector's, which mark the branches that ended well.
     ///
     /// # Errors
     ///
     /// A stop of any branch's finish.
-    pub async fn finish<D: Device>(
+    pub async fn finish<D: Device<Input = I>>(
         self,
         work: &mut Work<'_, D>,
         runs: &Runs,
@@ -265,6 +273,9 @@ impl Later {
         }
         if let Some(job) = self.renditions {
             work.finish_renditions(job).await?;
+        }
+        if let Some(job) = self.signals {
+            work.finish_signals(job).await?;
         }
         work.finish_cuts(self.cuts).await?;
         work.finish(runs, self.cut, self.round2, self.embed_frame)
