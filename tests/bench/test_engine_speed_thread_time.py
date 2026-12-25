@@ -55,7 +55,7 @@ def test_a_snapshot_reads_the_threads_of_the_process_and_of_its_children(tmp_pat
     process(tmp_path, 99, ppid=1)
     thread(tmp_path, 10, 10, 'init', 1, 2)
     thread(tmp_path, 11, 11, 'engine', 3, 4)
-    thread(tmp_path, 11, 12, 'gpu-model-x', 5, 6)
+    thread(tmp_path, 11, 12, 'm00-model_x', 5, 6)
     thread(tmp_path, 99, 99, 'other', 7, 8)
     pids = tt.process_tree(tmp_path, 10)
     assert pids == [10, 11]
@@ -63,7 +63,7 @@ def test_a_snapshot_reads_the_threads_of_the_process_and_of_its_children(tmp_pat
     assert [(t.tid, t.name, t.run_ns, t.wait_ns) for t in found.threads] == [
         (10, 'init', 1, 2),
         (11, 'engine', 3, 4),
-        (12, 'gpu-model-x', 5, 6),
+        (12, 'm00-model_x', 5, 6),
     ]
 
 

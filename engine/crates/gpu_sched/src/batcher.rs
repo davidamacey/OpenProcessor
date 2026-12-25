@@ -26,6 +26,12 @@
 //!   size, which suits engines that are fast at those sizes only. This one is for models that run
 //!   every size up to their maximum: there, cutting seven waiting rows to four and two only makes
 //!   more batches, and a batch cut to eight rows never holds two calls of five.
+//! - **An idle model waits for nothing.** A poll that says the model is idle (no batch of it is in
+//!   flight) sends what is queued at once, whatever its size or delay. So the preferred sizes and
+//!   the delays hold calls back only while a batch is in flight, when gathering costs the card
+//!   nothing. This is opportunistic batching
+//!   (<https://docs.nvidia.com/deeplearning/tensorrt/latest/performance/optimization.html>) with
+//!   its wait set to nothing on an idle model.
 //! - Otherwise the batcher waits while no item has waited longer than its delay; when the oldest
 //!   due time of a group is reached, the batch is sent as it is. An item's delay is its own
 //!   ([`Submission::delay`]) or, when it has none, `max_queue_delay`; a zero delay makes its whole
@@ -60,7 +66,7 @@ pub struct BatcherConfig {
     pub preferred_batch_sizes: Vec<u32>,
     /// Largest batch.
     pub max_batch: u32,
-    /// How long the oldest item may wait for a preferred batch.
+    /// How long the oldest item may wait for a preferred batch while the model is busy.
     pub max_queue_delay: Duration,
     /// Items each class may hold.
     pub max_queue_size: usize,
@@ -372,10 +378,12 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         }
     }
 
-    /// The expired items, and the next batch if one is due at `now`, else when one will be.
-    pub fn poll(&mut self, now: Instant) -> Polled<T, K> {
+    /// The expired items, and the next batch if one may leave at `now`, else when one will be due.
+    /// `idle` says that no batch of the model is in flight: then whatever is queued may leave, and
+    /// the next step is never [`Poll::WaitUntil`].
+    pub fn poll(&mut self, now: Instant, idle: bool) -> Polled<T, K> {
         let expired = self.take_expired(now);
-        let (ready, next_wake) = self.ready_groups(now);
+        let (ready, next_wake) = self.ready_groups(now, idle);
         let next = if let Some(batch) = (!ready.is_empty())
             .then(|| self.take(&ready, now))
             .flatten()
@@ -390,10 +398,8 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
     /// The expired items and a batch of whatever is queued, ignoring the delay: used to drain at
     /// shutdown. The next step is `Ready` or `Empty`.
     pub fn flush(&mut self, now: Instant) -> Polled<T, K> {
-        let expired = self.take_expired(now);
-        let ready: HashSet<K> = self.groups.keys().cloned().collect();
-        let next = self.take(&ready, now).map_or(Poll::Empty, Poll::Ready);
-        Polled { expired, next }
+        // a drain waits for nothing, which is what a poll of an idle model does
+        self.poll(now, true)
     }
 
     /// Remove every queued item whose payload matches `pred` (a cancelled call), in any class.
@@ -423,16 +429,16 @@ impl<T, K: Clone + Eq + Hash> BatcherCore<T, K> {
         out
     }
 
-    /// The groups that can send now; and the earliest time a group that cannot send yet, or an
-    /// item that will expire, needs the caller back.
-    fn ready_groups(&self, now: Instant) -> (HashSet<K>, Option<Instant>) {
+    /// The groups that can send now, every one of them when the model is `idle`; and the earliest
+    /// time a group that cannot send yet, or an item that will expire, needs the caller back.
+    fn ready_groups(&self, now: Instant, idle: bool) -> (HashSet<K>, Option<Instant>) {
         let mut ready: HashSet<K> = HashSet::new();
         let mut next_wake = self.deadlines.first().map(|&(d, _)| d);
         for (key, group) in &self.groups {
             let Some(&(due, _)) = group.dues.first() else {
                 continue;
             };
-            if due <= now || self.leaves_early(group.rows) {
+            if idle || due <= now || self.leaves_early(group.rows) {
                 ready.insert(key.clone());
             } else {
                 next_wake = Some(next_wake.map_or(due, |d| d.min(due)));

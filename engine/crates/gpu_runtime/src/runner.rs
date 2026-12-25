@@ -10,7 +10,8 @@
 //!
 //! - **One thread per model.** Model execution blocks on the card, so it never runs on an async
 //!   worker; one thread also gives one ordered stream of units per model. Concurrency comes from
-//!   batching, never from a second weight copy.
+//!   batching, never from a second weight copy. The thread is named `m<NN>-<model>`, within the
+//!   bytes Linux keeps, so a per-thread sampler tells the models apart.
 //! - **Bounded input.** Producers call [`RunnerHandle::submit`] from any thread; it never blocks
 //!   and returns [`SubmitError::Busy`] with a retry hint when the item's class is full. The
 //!   batcher's class queue is the bounded channel: a second channel in front of it would only add a
@@ -26,12 +27,16 @@
 //!   queued work while the host reads and answers, and never has more than [`MAX_IN_FLIGHT`]
 //!   launched batches waiting. Answers come in launch order. With nothing due the thread completes
 //!   what is in flight before it sleeps, and a shutdown completes it before the thread ends.
+//! - **An idle model takes what waits.** With nothing in flight the batcher is told so, and what
+//!   is queued leaves at once. Calls gather only behind a batch in flight, or while an executor
+//!   that runs a batch to its end is still inside [`Executor::launch`].
 //!
 //! A panicking executor loses its batch (its jobs' reply channels close, which their owners see as
 //! a failure) but does not stop the runner.
 
 use std::hash::Hash;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -49,6 +54,37 @@ const MAX_IDLE_WAIT: Duration = Duration::from_secs(1);
 /// busy through the host's read-and-answer of one batch; a third would only hold more of the
 /// session's readback blocks and the callers' input slots for no gain.
 pub const MAX_IN_FLIGHT: usize = 2;
+
+/// The bytes of a thread's name Linux keeps: `TASK_COMM_LEN`, 16, less the closing NUL. `std` cuts
+/// a longer name there, so two names that start alike would become one.
+const THREAD_NAME_BYTES: usize = 15;
+
+/// The runner threads this process has named: it numbers the next one.
+static RUNNERS_NAMED: AtomicU64 = AtomicU64::new(0);
+
+/// The name of runner thread number `number`: `m<NN>-`, the number modulo 100, then as much of
+/// `model` as fits in [`THREAD_NAME_BYTES`], cut between two characters. The number tells apart
+/// models whose names start alike, and a model loaded again.
+fn thread_name(number: u64, model: &str) -> String {
+    let mut name = format!("m{:02}-", number % 100);
+    for c in model.chars() {
+        if name.len() + c.len_utf8() > THREAD_NAME_BYTES {
+            break;
+        }
+        name.push(c);
+    }
+    name
+}
+
+/// The next runner thread's name, logged with its model: a sampler shows the name alone.
+fn name_runner_thread(model: &ModelId) -> String {
+    let name = thread_name(
+        RUNNERS_NAMED.fetch_add(1, Ordering::Relaxed),
+        model.as_str(),
+    );
+    tracing::info!(model = %model, thread = %name, "the model's runner thread");
+    name
+}
 
 /// What the thread of a model runs: a batch is launched, then completed later, so the next batch
 /// can be launched in between. A step that panics has dropped the batch it held, so the thread
@@ -272,7 +308,7 @@ impl<J: Job, K: Clone + Eq + Hash + Send + 'static> ModelRunner<J, K> {
         let (ready_tx, ready) = mpsc::sync_channel(1);
         let worker = Arc::clone(&shared);
         let thread = std::thread::Builder::new()
-            .name(format!("gpu-model-{model}"))
+            .name(name_runner_thread(&model))
             .spawn(move || {
                 let built = catch_unwind(AssertUnwindSafe(setup))
                     .unwrap_or_else(|_| Err(LoadError::Failed("the setup panicked".to_owned())));
@@ -372,7 +408,7 @@ fn run<J: Job, K: Clone + Eq + Hash>(shared: &Shared<J, K>, exec: &mut impl Exec
         let Polled { expired, next } = if st.closing {
             st.core.flush(now)
         } else {
-            st.core.poll(now)
+            st.core.poll(now, exec.in_flight() == 0)
         };
         if !expired.is_empty() {
             drop(st);
@@ -423,4 +459,29 @@ fn timed<J, K>(shared: &Shared<J, K>, step: impl FnOnce()) -> Duration {
         tracing::error!(model = %shared.model, "a model executor panicked; its batch is lost");
     }
     started.elapsed()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::thread_name;
+
+    #[test]
+    fn a_long_model_name_fills_the_fifteen_bytes_and_no_more() {
+        assert_eq!(thread_name(7, "paddleocr_det_trt_uint8"), "m07-paddleocr_d");
+        assert_eq!(thread_name(42, "reid"), "m42-reid");
+    }
+
+    #[test]
+    fn a_character_that_would_not_fit_whole_is_left_out() {
+        // Ten bytes, then a two-byte character in bytes 11 and 12 of the model's eleven.
+        assert_eq!(thread_name(0, "abcdefghij\u{e9}k"), "m00-abcdefghij");
+        // Nine bytes, then the same character fits exactly.
+        assert_eq!(thread_name(0, "abcdefghi\u{e9}k"), "m00-abcdefghi\u{e9}");
+    }
+
+    #[test]
+    fn the_number_keeps_two_digits_past_a_hundred_runners() {
+        assert_eq!(thread_name(99, "a"), "m99-a");
+        assert_eq!(thread_name(103, "a"), "m03-a");
+    }
 }

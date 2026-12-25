@@ -695,65 +695,6 @@ fn a_calls_turn_names_its_owner_and_its_delay_over_the_fillings_default() {
     );
 }
 
-/// The stub loaded with `delay` as the model's queue delay.
-fn load_stub_delayed(c: &Card, name: &str, delay: Duration) {
-    let mut cfg = batcher(8);
-    cfg.max_queue_delay = delay;
-    c.registry
-        .load(
-            &ModelId::new(name),
-            Metered::new(
-                StubBuilder::new(spec(), Arc::clone(&c.governor)),
-                name,
-                c.metrics.models.clone(),
-            ),
-            cfg,
-        )
-        .expect("the stub loads");
-}
-
-fn call_with(turn: CallTurn, outputs: &'static [&'static str]) -> InferCall<'static> {
-    InferCall {
-        model: "det",
-        inputs: &[],
-        outputs,
-        deadline: deadline(),
-        turn,
-        suppression: CallSuppression::NONE,
-    }
-}
-
-#[tokio::test]
-async fn a_call_with_its_own_delay_does_not_wait_for_the_models() {
-    let c = card();
-    load_stub_delayed(&c, "det", Duration::from_secs(5));
-    let waits = tokio::time::timeout(
-        Duration::from_millis(300),
-        c.process.infer(call_with(CallTurn::default(), &["mask"])),
-    )
-    .await;
-    assert!(waits.is_err(), "a photo waits for its batch to fill");
-    let video = CallTurn {
-        owner: Some([9; 16]),
-        delay: Some(Duration::ZERO),
-    };
-    tokio::time::timeout(
-        Duration::from_secs(2),
-        c.process.infer(call_with(video, &["mask"])),
-    )
-    .await
-    .expect("a zero-delay call leaves at once")
-    .expect("answers");
-    let text = c.metrics.render();
-    assert!(
-        line_value(
-            &text,
-            "op_frame_engine_model_queue_wait_seconds_count{model=\"det\"}"
-        ) >= 1.0,
-        "{text}"
-    );
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_owners_in_one_class_take_turns_in_a_models_queue() {
     let c = card();
@@ -948,6 +889,7 @@ fn line_value(text: &str, series: &str) -> f64 {
         .unwrap_or_else(|| panic!("{series} missing:\n{text}"))
 }
 
+mod call_delay;
 mod call_limit;
 mod engine_parity;
 pub(crate) mod family;

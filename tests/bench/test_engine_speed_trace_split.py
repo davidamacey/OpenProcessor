@@ -43,7 +43,7 @@ SCHEMA = {
         'globalPid INTEGER, eventSyncId INTEGER'
     ),
 }
-THREADS = {101: 'gpu-model-a', 102: 'gpu-model-b', 103: 'tokio-runtime-w'}
+THREADS = {101: 'm00-model_a', 102: 'm01-model_b', 103: 'tokio-runtime-w'}
 NAMES = [
     'cuGraphLaunch',
     'cuEventSynchronize',
@@ -133,7 +133,7 @@ def two_streams() -> Trace:
     return trace
 
 
-def split(path: Path, prefix: str = 'gpu-model-', *, by_order: bool = False) -> ts.Report:
+def split(path: Path, prefix: str = 'm', *, by_order: bool = False) -> ts.Report:
     return ts.split(ts.read_export(path, prefix, by_order=by_order), prefix)
 
 
@@ -146,13 +146,13 @@ def test_two_streams_with_known_gaps_give_the_known_split(tmp_path: Path) -> Non
     report = split(two_streams().write(tmp_path / 't.sqlite'))
 
     rows = {(row['thread'], row['stream']): row for row in report['rows']}
-    assert set(rows) == {('gpu-model-a', 7), ('gpu-model-b', 9)}
-    a = rows['gpu-model-a', 7]
+    assert set(rows) == {('m00-model_a', 7), ('m01-model_b', 9)}
+    a = rows['m00-model_a', 7]
     assert (a['calls'], a['replays']) == (2, 2)
     # first replay: wall 1700 = start 500 + kernels 700 + gaps 300 + tail 200
     # second: wall 2200 = queued 700 (behind the first) + start 700 + kernels 400 + tail 400
     assert parts(a) == (3900, 700, 1200, 1100, 300, 600)
-    assert parts(rows['gpu-model-b', 9]) == (500, 0, 100, 150, 50, 200)
+    assert parts(rows['m01-model_b', 9]) == (500, 0, 100, 150, 50, 200)
     assert report['outside_graphs'] == []
     assert report['skipped'] == {'no_launch_call': 0, 'no_wait': 0}
 
@@ -234,7 +234,7 @@ def test_a_kernel_outside_a_graph_is_reported_apart(tmp_path: Path, node: int | 
     report = split(trace.write(tmp_path / 't.sqlite'))
 
     assert report['outside_graphs'] == [
-        {'thread': 'gpu-model-b', 'tid': 102, 'stream': 9, 'kernels': 1, 'kernel_ms': 40}
+        {'thread': 'm01-model_b', 'tid': 102, 'stream': 9, 'kernels': 1, 'kernel_ms': 40}
     ]
     assert [parts(row)[0] for row in report['rows']] == [3900, 500]
 
@@ -254,8 +254,8 @@ def test_a_replay_without_a_wait_or_a_launch_call_is_counted_not_split(tmp_path:
 def test_the_thread_prefix_selects_by_name(tmp_path: Path) -> None:
     path = two_streams().write(tmp_path / 't.sqlite')
 
-    assert [row['thread'] for row in split(path, 'gpu-model-b')['rows']] == ['gpu-model-b']
-    with pytest.raises(ts.TraceError, match=r"no thread named 'fe-' has.*gpu-model-a"):
+    assert [row['thread'] for row in split(path, 'm01-model_b')['rows']] == ['m01-model_b']
+    with pytest.raises(ts.TraceError, match=r"no thread named 'fe-' has.*m00-model_a"):
         split(path, 'fe-')
 
 
@@ -321,7 +321,7 @@ def test_the_table_gives_milliseconds_a_call_and_shares(
 
     assert ts.main([str(path), '--table']) == 0
 
-    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('gpu-model-a'))
+    line = next(ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('m00-model_a'))
     # 2 calls: wall 3900 / 2 ms, then queued, start, kernels, gaps and tail as shares of the wall
     assert line.split()[1:] == ['7', '2', '2', '1950.000', '17.9', '30.8', '28.2', '7.7', '15.4']
 

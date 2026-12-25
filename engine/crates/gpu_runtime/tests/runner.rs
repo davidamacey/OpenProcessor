@@ -6,18 +6,26 @@
 )]
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpu_runtime::{
-    Executor, JobError, LoadError, MAX_IN_FLIGHT, ModelId, ModelRunner, RunnerError, SubmitError,
+    Executor, JobError, LoadError, MAX_IN_FLIGHT, ModelId, ModelRunner, RunnerError, RunnerHandle,
+    SubmitError,
 };
 use gpu_sched::{Batch, BatcherConfig, BatcherCore, SystemClock};
 
 #[expect(dead_code, reason = "each test binary uses part of the fixtures")]
 mod common;
-use common::{TestJob, job, recv, sized_submission, submission};
+use common::{Hold, TestJob, hold, job, recv, sized_submission, submission};
+
+#[path = "runner/idle.rs"]
+mod idle;
+#[cfg(target_os = "linux")]
+#[path = "runner/thread_names.rs"]
+mod thread_names;
 
 fn core(delay: Duration) -> BatcherCore<TestJob, u32> {
     BatcherCore::new(BatcherConfig {
@@ -43,17 +51,14 @@ use gpu_runtime::Job as _;
 
 #[test]
 fn shutdown_runs_everything_queued_before_it_stops_and_refuses_new_work() {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let exec = echo(Arc::clone(&seen));
-    // A delay far longer than the test: only the shutdown can release these.
-    let runner = ModelRunner::spawn(
-        ModelId::new("m"),
-        core(Duration::from_secs(600)),
-        Arc::new(SystemClock),
-        Duration::from_secs(5),
-        move || Ok(exec),
-    )
-    .unwrap();
+    // A delay far longer than the test, behind a batch in flight: only the shutdown can launch
+    // these before that batch is waited for.
+    let HeldRunner {
+        runner,
+        seen,
+        behind,
+        release,
+    } = kept_busy(Duration::from_secs(600));
     let handle = runner.handle();
     // Three jobs: below the maximum batch, so nothing leaves before the delay or the shutdown.
     let rxs: Vec<_> = (0..3)
@@ -64,7 +69,13 @@ fn shutdown_runs_everything_queued_before_it_stops_and_refuses_new_work() {
         })
         .collect();
     assert_eq!(handle.queued(), 3);
+    let releaser = release_once_closed(runner.handle(), release);
     runner.shutdown(Duration::from_secs(5)).unwrap();
+    releaser.join().unwrap();
+    assert!(
+        behind.load(Ordering::SeqCst),
+        "launched behind the batch in flight, which only a drain does"
+    );
     let got: Vec<u32> = rxs.iter().map(|r| recv(r).unwrap()).collect();
     assert_eq!(got, vec![1, 2, 3]);
     assert_eq!(
@@ -214,17 +225,14 @@ fn a_job_with_more_rows_than_a_batch_holds_is_refused_at_submit_and_handed_back(
 
 #[test]
 fn a_zero_delay_job_runs_at_once_with_the_job_queued_before_it() {
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let exec = echo(Arc::clone(&seen));
-    // A config delay far longer than the test: only the job's own zero delay can release them.
-    let runner = ModelRunner::spawn(
-        ModelId::new("m"),
-        core(Duration::from_secs(600)),
-        Arc::new(SystemClock),
-        Duration::from_secs(5),
-        move || Ok(exec),
-    )
-    .unwrap();
+    // A config delay far longer than the test, behind a batch in flight: only the job's own zero
+    // delay can launch them before that batch is waited for.
+    let HeldRunner {
+        runner,
+        seen,
+        behind,
+        release,
+    } = kept_busy(Duration::from_secs(600));
     let handle = runner.handle();
     let (waiting, waiting_rx) = job(1);
     handle.submit(submission(waiting)).unwrap();
@@ -232,9 +240,14 @@ fn a_zero_delay_job_runs_at_once_with_the_job_queued_before_it() {
     handle
         .submit(sized_submission(now, 1, Some(Duration::ZERO)))
         .unwrap();
+    release.send(()).unwrap();
     assert_eq!(recv(&now_rx).unwrap(), 3);
     assert_eq!(recv(&waiting_rx).unwrap(), 2, "it left in the same batch");
     assert_eq!(*seen.lock().unwrap(), vec![2]);
+    assert!(
+        behind.load(Ordering::SeqCst),
+        "launched behind the batch in flight, not after it"
+    );
     runner.shutdown(Duration::from_secs(5)).unwrap();
 }
 
@@ -251,13 +264,14 @@ struct Trace {
     left: usize,
 }
 
-/// An executor over a fake stream: a launch queues the batch, a wait answers it. The first launch
-/// does not return until the test has queued the work it wants due behind it.
+/// An executor over a fake stream: a launch queues the batch, a wait answers it. Its first launch
+/// does not return until the test has queued the work it wants due behind it; that batch is not
+/// part of the trace and is never in flight.
 struct FakeStream {
     trace: Arc<Mutex<Trace>>,
     flying: VecDeque<(usize, Batch<TestJob, u32>)>,
     launched: usize,
-    hold_first: Option<Receiver<()>>,
+    hold_first: Option<Hold>,
 }
 
 impl Drop for FakeStream {
@@ -268,8 +282,9 @@ impl Drop for FakeStream {
 
 impl Executor<TestJob, u32> for FakeStream {
     fn launch(&mut self, batch: Batch<TestJob, u32>) {
-        if let Some(release) = self.hold_first.take() {
-            release.recv_timeout(Duration::from_secs(5)).unwrap();
+        if let Some(hold) = self.hold_first.take() {
+            hold.wait();
+            return;
         }
         let n = self.launched;
         self.launched += 1;
@@ -297,21 +312,23 @@ impl Executor<TestJob, u32> for FakeStream {
     }
 }
 
-/// A runner over a [`FakeStream`] whose first launch waits for the returned sender.
+/// A runner over a [`FakeStream`] held inside its first launch until the returned sender says so:
+/// what a test queues meanwhile is cut into the same batches every time.
 fn fake_stream_runner() -> (
     ModelRunner<TestJob, u32>,
     Arc<Mutex<Trace>>,
     mpsc::Sender<()>,
 ) {
     let trace = Arc::new(Mutex::new(Trace::default()));
-    let (release, hold_first) = mpsc::channel();
+    let (hold_first, entered, release) = hold();
     let exec = FakeStream {
         trace: Arc::clone(&trace),
         flying: VecDeque::new(),
         launched: 0,
         hold_first: Some(hold_first),
     };
-    // A delay far longer than the test: a batch leaves when it is full (4 jobs) or at shutdown.
+    // A delay far longer than the test: behind a batch in flight a batch leaves when it is full
+    // (4 jobs) or at shutdown.
     let runner = ModelRunner::spawn(
         ModelId::new("m"),
         core(Duration::from_secs(600)),
@@ -320,6 +337,8 @@ fn fake_stream_runner() -> (
         move || Ok(exec),
     )
     .unwrap();
+    drop(queue(&runner, 0..1));
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
     (runner, trace, release)
 }
 
@@ -396,8 +415,9 @@ fn shutdown_completes_every_batch_in_flight_and_runs_what_was_queued() {
     // Two full batches and a partial one that only the shutdown releases.
     let mut replies = queue(&runner, 0..4);
     replies.extend(queue(&runner, 4..10));
-    release.send(()).unwrap();
+    let releaser = release_once_closed(runner.handle(), release);
     runner.shutdown(Duration::from_secs(5)).unwrap();
+    releaser.join().unwrap();
     for reply in &replies {
         recv(reply).unwrap();
     }
@@ -415,4 +435,108 @@ fn shutdown_completes_every_batch_in_flight_and_runs_what_was_queued() {
             .count(),
         3
     );
+    assert_eq!(
+        trace.events,
+        [
+            "launch 0", "launch 1", "wait 0", "launch 2", "wait 1", "wait 2"
+        ],
+        "the partial batch went behind a batch in flight, which only the shutdown does"
+    );
+}
+
+/// Releases a held batch once `handle`'s runner is shutting down, so that the runner decides about
+/// what is queued behind it with the shutdown already asked for. A job of more rows than a batch
+/// holds is never queued, and is answered `Closed` once the runner takes no more work.
+fn release_once_closed(
+    handle: RunnerHandle<TestJob, u32>,
+    release: mpsc::Sender<()>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let (mut probe, _reply) = job(0);
+        let asked = Instant::now();
+        loop {
+            match handle.submit(sized_submission(probe, 5, None)) {
+                Err(SubmitError::TooManyRows(refused)) => probe = refused.item,
+                Err(SubmitError::Closed(_)) => break,
+                other => panic!("a job of 5 rows was not refused: {other:?}"),
+            }
+            assert!(
+                asked.elapsed() < Duration::from_secs(5),
+                "the runner was never shut down"
+            );
+            std::thread::yield_now();
+        }
+        release.send(()).unwrap();
+    })
+}
+
+/// Runs each batch to its answers inside the launch, but for the first, which it holds and then
+/// keeps in flight until it is waited for: the runner decides about what is queued behind it as it
+/// does while the card works.
+struct KeptBusy<F> {
+    run: F,
+    hold_first: Option<Hold>,
+    flying: bool,
+    /// Set when a batch is launched while the first is still in flight.
+    behind: Arc<AtomicBool>,
+}
+
+impl<F: FnMut(Batch<TestJob, u32>) + Send + 'static> Executor<TestJob, u32> for KeptBusy<F> {
+    fn launch(&mut self, batch: Batch<TestJob, u32>) {
+        if let Some(hold) = self.hold_first.take() {
+            hold.wait();
+            self.flying = true;
+            return;
+        }
+        if self.flying {
+            self.behind.store(true, Ordering::SeqCst);
+        }
+        (self.run)(batch);
+    }
+
+    fn complete_oldest(&mut self) {
+        self.flying = false;
+    }
+
+    fn in_flight(&self) -> usize {
+        usize::from(self.flying)
+    }
+}
+
+/// A runner over a [`KeptBusy`] that echoes, held inside its first launch.
+struct HeldRunner {
+    runner: ModelRunner<TestJob, u32>,
+    /// The jobs of each batch run after the held one.
+    seen: Arc<Mutex<Vec<usize>>>,
+    /// Whether one of them was launched while the held one was still in flight.
+    behind: Arc<AtomicBool>,
+    release: mpsc::Sender<()>,
+}
+
+fn kept_busy(delay: Duration) -> HeldRunner {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let behind = Arc::new(AtomicBool::new(false));
+    let (hold_first, entered, release) = hold();
+    let exec = KeptBusy {
+        run: echo(Arc::clone(&seen)),
+        hold_first: Some(hold_first),
+        flying: false,
+        behind: Arc::clone(&behind),
+    };
+    let runner = ModelRunner::spawn(
+        ModelId::new("m"),
+        core(delay),
+        Arc::new(SystemClock),
+        Duration::from_secs(5),
+        move || Ok(exec),
+    )
+    .unwrap();
+    drop(queue(&runner, 0..1));
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    HeldRunner {
+        runner,
+        seen,
+        behind,
+        release,
+    }
 }

@@ -140,6 +140,7 @@ impl Bound {
             &[index.slice(..rows)],
             &[value.slice(..rows)],
         )?;
+        block.sink().stream_wait();
         runner.stream.synchronize()?;
         let kept = block.take_kept(&layout)?;
         Ok(BestRead {

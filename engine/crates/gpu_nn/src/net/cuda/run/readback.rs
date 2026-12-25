@@ -147,6 +147,7 @@ impl Readback {
         region: &CudaView<'_, u8>,
     ) -> Result<Read, CudaRunError> {
         let layout = self.queue_download(stream, flags, region)?;
+        self.sink.stream_wait();
         stream.synchronize()?;
         self.take_read(layout)
     }

@@ -250,13 +250,15 @@ main process is only an init.
 
 `--container NAME` takes the main process of a container instead of `--pid` (it runs `docker inspect`). Without
 `--table` it prints one JSON object. Threads of one name are summed and `n` counts them. Linux cuts a name to
-15 characters, so two threads with a long common prefix share a line.
+15 bytes, so two threads with a long common prefix share a line. A model's runner thread is named
+`m<NN>-<first 11 bytes of the model>`, `NN` a number of its own (modulo 100), so each has its line; the engine
+logs which model each name is.
 
 How to read the table:
 
 - **High `wait %`**, or a high waiting share in the last line: the host has too few free CPUs. Do not trust
   the row.
-- **High `run %` on a runner thread** (`gpu-model-*`): it spins while it waits for the card, or it copies
+- **High `run %` on a runner thread** (`m<NN>-*`): it spins while it waits for the card, or it copies
   data. The kernel cannot tell these apart from useful work.
 - **High `blocked %`**: the thread waits for the card, for a lock or for work.
 
