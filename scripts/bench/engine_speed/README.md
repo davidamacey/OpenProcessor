@@ -194,9 +194,9 @@ ratio B/A, p50 and failed photos, and then `one run a side: no verdict`. The 24 
 
 The second form takes several legs a side and judges them. Per row it prints:
 
-- the median photos per second of each side, and the ratio of the medians (B/A);
-- `A spread%`: the largest relative difference between the A legs, which is the noise of this pass;
-- `verdict`: `faster` or `slower` only if the medians differ by more than twice that spread, else
+- The median photos per second of each side, and the ratio of the medians (B/A).
+- `A spread%` is the largest relative difference between the A legs, which is the noise of this pass.
+- `verdict` is `faster` or `slower` only if the medians differ by more than twice that spread, else
   `within spread`. `no verdict` means that a side has fewer than two good legs.
 
 A leg with failed photos is left out of the medians and counted under `failed A/B`. Video rows have no
