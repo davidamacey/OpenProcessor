@@ -11,14 +11,18 @@ use std::path::{Path, PathBuf};
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
 
-/// The lowercase hexadecimal SHA-256 of `data`.
-pub fn sha256_hex(data: &[u8]) -> String {
-    let digest = Sha256::digest(data);
-    let mut out = String::with_capacity(64);
-    for byte in digest.as_slice() {
+/// `bytes` in lowercase hexadecimal.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(2 * bytes.len());
+    for byte in bytes {
         let _ = write!(out, "{byte:02x}");
     }
     out
+}
+
+/// The lowercase hexadecimal SHA-256 of `data`.
+pub fn sha256_hex(data: &[u8]) -> String {
+    hex(Sha256::digest(data).as_slice())
 }
 
 /// The paths named by a list file's text, in order.

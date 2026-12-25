@@ -11,7 +11,9 @@
 //! | [`list`], [`plan`] | the photos and the plan, with their SHA-256 |
 //! | [`exchange`] | one photo's round trip and the closed loop around it |
 //! | [`client`], [`statistics`] | protocol version 1 as a client; the model server's counters |
+//! | [`answers`] | each photo's answer digests, for comparing two runs |
 
+pub mod answers;
 pub mod arith;
 pub mod cgroup;
 pub mod client;

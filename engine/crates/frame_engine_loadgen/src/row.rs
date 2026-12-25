@@ -12,7 +12,7 @@ use crate::gpu::{GpuWindow, Identity, ProcessLabel};
 use crate::host::CpuInfo;
 
 /// The row's schema name; a change of any field's meaning changes it.
-pub const SCHEMA: &str = "op-fe-loadgen/1";
+pub const SCHEMA: &str = "op-fe-loadgen/2";
 
 /// The tool and build that wrote the row.
 #[derive(Debug, Serialize)]
@@ -110,6 +110,23 @@ pub struct ModelServerEvidence {
     pub error: Option<String>,
 }
 
+/// What the photos were answered with, over every answer of the run: the warm-up, the window and
+/// the photos that finished after it.
+#[derive(Debug, Serialize)]
+pub struct AnswerEvidence {
+    /// Distinct photos of the list that were answered.
+    pub photos: usize,
+    /// Photos in the list.
+    pub list_photos: usize,
+    /// Photos answered more than once with different `discrete` digests.
+    pub unstable: usize,
+    /// SHA-256 over every photo's `discrete` digest in list order; null unless every photo of
+    /// the list was answered.
+    pub discrete: Option<String>,
+    /// The same over the digests of all outputs.
+    pub all: Option<String>,
+}
+
 /// One result row: one JSON line per measured run.
 #[derive(Debug, Serialize)]
 pub struct Row {
@@ -171,6 +188,8 @@ pub struct Row {
     pub decode_routes: BTreeMap<String, u64>,
     /// Mean size of an `ok` answer on the wire, in bytes.
     pub mean_response_bytes: f64,
+    /// The answers' digests, for comparing this run with another one.
+    pub answers: AnswerEvidence,
     /// The measured process's CPU; null without `--cpu-stat`.
     pub cpu: Option<CpuEvidence>,
     /// The card sampled; null with `--no-gpu`.

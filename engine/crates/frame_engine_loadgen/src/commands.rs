@@ -11,6 +11,7 @@ use clap::{Args, Subcommand};
 use op_engine_client::input::source_document;
 use op_local_file::{FileClaim, FileRef};
 
+use crate::answers::Answers;
 use crate::cgroup::Cgroup;
 use crate::client::{self, Client, EngineClient};
 use crate::gpu::{NvmlSource, SAMPLE_INTERVAL, Sampler};
@@ -52,6 +53,10 @@ pub struct Common {
     /// Append the row to this file as one JSON line (it is also printed).
     #[arg(long)]
     pub out: Option<PathBuf>,
+    /// Write one JSON line per photo answered to this file (replacing it): the list `index`, the
+    /// `discrete` and `all` digests of its answer, and whether it was `unstable`.
+    #[arg(long)]
+    pub answers_out: Option<PathBuf>,
     /// The cgroup v2 `cpu.stat` of the engine measured. Memory files beside it are read too.
     #[arg(long)]
     pub cpu_stat: Option<PathBuf>,
@@ -273,16 +278,18 @@ async fn engine(a: EngineArgs, argv: Vec<String>) -> Result<ExitCode, Failure> {
             timeout_s: a.timeout_s,
         }),
     };
-    let row = measure(setup, exchange).await;
-    finish(&a.common, row)
+    let (row, answers) = measure(setup, exchange).await;
+    finish(&a.common, row, &answers)
 }
 
-/// Write the row, say it in one line on stderr, and decide the exit code.
+/// Write the row and the answers file, say the row in one line on stderr, and decide the exit
+/// code.
 ///
 /// # Errors
 ///
-/// Returns `Err` when the row cannot be serialised or the `--out` file cannot be opened or written.
-pub fn finish(c: &Common, row: Row) -> Result<ExitCode, Failure> {
+/// Returns `Err` when the row cannot be serialised, the `--out` file cannot be opened or written,
+/// or the `--answers-out` file cannot be written.
+pub fn finish(c: &Common, row: Row, answers: &Answers) -> Result<ExitCode, Failure> {
     let line = serde_json::to_string(&row).map_err(|e| format!("row: {e}"))?;
     println!("{line}");
     if let Some(path) = &c.out {
@@ -292,6 +299,10 @@ pub fn finish(c: &Common, row: Row) -> Result<ExitCode, Failure> {
             .open(path)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         writeln!(file, "{line}").map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    if let Some(path) = &c.answers_out {
+        std::fs::write(path, answers.json_lines())
+            .map_err(|e| format!("{}: {e}", path.display()))?;
     }
     eprintln!(
         "{} {}: {:.1} photos/s, p50 {:.1} ms, p99 {:.1} ms, failed {}",

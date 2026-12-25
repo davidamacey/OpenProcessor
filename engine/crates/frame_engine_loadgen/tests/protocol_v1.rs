@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use frame_engine_loadgen::client::{self, EngineClient, MODEL};
+use frame_engine_loadgen::commands::{self, Command, Common, EngineArgs};
 use frame_engine_loadgen::exchange::{Exchange, Outcome};
 use frame_engine_loadgen::list::PhotoList;
 use frame_engine_loadgen::measure::{Setup, measure};
@@ -195,7 +196,7 @@ async fn the_request_is_protocol_version_1_exactly() {
     let photos = photos();
     let c = client_for(&address, &photos).await;
     assert_eq!(
-        c.exchange(0).await,
+        c.exchange(0).await.outcome,
         Outcome::Ok {
             route: "gpu".into(),
             bytes: 45
@@ -292,10 +293,22 @@ async fn each_kind_of_answer_has_its_own_failure_key() {
         Outcome::Failed { key } => key,
         ok @ Outcome::Ok { .. } => panic!("expected a failure, got {ok:?}"),
     };
-    assert_eq!(key(c.exchange(1).await), "grpc:RESOURCE_EXHAUSTED");
-    assert_eq!(key(c.exchange(2).await), "status:corrupt");
-    assert_eq!(key(c.exchange(3).await), "branch:detect:model_error");
-    assert_eq!(key(c.exchange(4).await), "protocol:id_echo:wrong");
+    let refused = c.exchange(1).await;
+    assert!(refused.answer.is_none(), "a refusal answers nothing");
+    assert_eq!(key(refused.outcome), "grpc:RESOURCE_EXHAUSTED");
+    let corrupt = c.exchange(2).await;
+    assert!(
+        corrupt.answer.is_some(),
+        "a failed photo was still answered"
+    );
+    assert_eq!(key(corrupt.outcome), "status:corrupt");
+    assert_eq!(
+        key(c.exchange(3).await.outcome),
+        "branch:detect:model_error"
+    );
+    let other = c.exchange(4).await;
+    assert!(other.answer.is_none(), "another photo's answer is not kept");
+    assert_eq!(key(other.outcome), "protocol:id_echo:wrong");
 }
 
 #[tokio::test]
@@ -356,8 +369,18 @@ async fn a_whole_row_is_measured_through_the_client_and_the_statistics() {
         }),
         list,
     };
-    let row = measure(setup, c).await;
+    let (row, answers) = measure(setup, c).await;
     std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        (
+            row.answers.photos,
+            row.answers.list_photos,
+            row.answers.unstable
+        ),
+        (2, 2, 0)
+    );
+    assert!(row.answers.discrete.is_some() && row.answers.all.is_some());
+    assert_eq!(answers.json_lines().lines().count(), 2);
     assert_eq!(row.failed, 0, "{:?}", row.failures_by_status);
     assert!(row.photos > 20, "{} photos", row.photos);
     assert_eq!(
@@ -369,4 +392,68 @@ async fn a_whole_row_is_measured_through_the_client_and_the_statistics() {
     // the fake counts 4 items per execution and 2 ms of queue per item
     assert!((det.mean_batch - 4.0).abs() < 0.5, "{}", det.mean_batch);
     assert!((det.queue_ms_per_request - 2.0).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn the_engine_command_writes_its_row_and_its_answers_file() {
+    let address = serve(Arc::new(FakeEngine::default())).await;
+    let dir = std::env::temp_dir().join(format!("op-fe-loadgen-answers-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files: Vec<_> = ["ok-photo", "second-ok"]
+        .iter()
+        .map(|n| {
+            let p = dir.join(n);
+            std::fs::write(&p, n.as_bytes()).unwrap();
+            p.display().to_string()
+        })
+        .collect();
+    std::fs::write(dir.join("list.txt"), files.join("\n")).unwrap();
+    std::fs::write(dir.join("plan.json"), PLAN).unwrap();
+    std::fs::write(dir.join("answers.jsonl"), "a line of an earlier run\n").unwrap();
+    let args = EngineArgs {
+        common: Common {
+            list: dir.join("list.txt"),
+            plan_file: dir.join("plan.json"),
+            in_flight: 2,
+            warmup_s: 0.1,
+            window_s: 0.3,
+            label: "answers".into(),
+            out: Some(dir.join("rows.jsonl")),
+            answers_out: Some(dir.join("answers.jsonl")),
+            cpu_stat: None,
+            stats_url: None,
+            no_stats: true,
+            gpu_bus_id: None,
+            no_gpu: true,
+            // the exit code otherwise depends on a photo completing inside the window; what is
+            // checked here is what was written
+            allow_failures: true,
+        },
+        url: address,
+        channels: 1,
+        timeout_s: 5.0,
+        keys_root: None,
+        derived_dir: None,
+    };
+    let _ = commands::run(Command::Engine(Box::new(args)), Vec::new())
+        .await
+        .unwrap();
+    let read = |name: &str| -> Vec<serde_json::Value> {
+        std::fs::read_to_string(dir.join(name))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    let (rows, answers) = (read("rows.jsonl"), read("answers.jsonl"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(rows[0]["failed"], 0);
+    assert_eq!(rows[0]["answers"]["photos"], 2);
+    let indexes: Vec<_> = answers.iter().map(|a| a["index"].as_u64()).collect();
+    assert_eq!(indexes, [Some(0), Some(1)]);
+    assert_ne!(
+        answers[0]["all"],
+        serde_json::Value::Null,
+        "each line carries its digests"
+    );
 }
