@@ -180,6 +180,8 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     'PROPAGATED_CLASS_SOURCE': 'assist_propagated',
     # The detector's own class: by-name resolution at ingest, and an adoption of it.
     'DETECTOR_CLASS_SOURCE': 'detector',
+    # A sent video still whose label's class the target retired: a proposal with no class.
+    'DEFAULT_PROPOSAL_CLASS_SOURCE': 'unlabeled_proposal',
     # Label import: caller-chosen, default 'external_label'.
     'label_source': 'external_label',
     'item.class_source': None,
