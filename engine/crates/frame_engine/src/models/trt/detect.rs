@@ -4,8 +4,8 @@
 //! are the `rust` executor's given the same maps.
 //!
 //! - [`DetectorTails`]: the tail of each served shape, and the map each role of `engine.json`
-//!   (`box`, `cls`) fills, found in the tail's own steps; the level strides of each output are the
-//!   tail's or the engine is refused.
+//!   (`box`, `cls`, `kpt`) fills, found in the tail's own steps; the level strides of each output
+//!   are the tail's or the engine is refused.
 //! - [`detector_lease`]: the bytes of the session (arena, input, guard flags) from `engine.json`
 //!   alone, leased before the engine is deserialized.
 //! - [`TrtDetect`]: the [`DetectRun`] of a loaded engine. An FP16 engine's guard flags an image
@@ -44,10 +44,13 @@ pub struct DetectorTails {
     pub answers: Vec<AnswerShape>,
 }
 
-/// The maps a detection head's first steps read: the raw box channels and the class probabilities.
-fn roles_of(tail: &Program) -> Result<(RoleMaps, Vec<i64>), String> {
+/// The role of each map `tail` is fed, named by the step that reads it, in the order `box`, `cls`,
+/// `kpt`, and the strides of the levels. Every fed map has a role, and the roles are exactly the
+/// ones a head of `task` has: a pose head adds `kpt` to a detector's two.
+fn roles_of(tail: &Program, task: Task) -> Result<(RoleMaps, Vec<i64>), String> {
     let mut boxes = None;
     let mut classes = None;
+    let mut keypoints = None;
     let mut strides = Vec::new();
     for step in &tail.steps {
         match step {
@@ -71,6 +74,9 @@ fn roles_of(tail: &Program) -> Result<(RoleMaps, Vec<i64>), String> {
             Step::Nms(n) => {
                 classes.get_or_insert(n.cls);
             }
+            Step::Keypoints(k) => {
+                keypoints.get_or_insert(k.raw);
+            }
             _ => {}
         }
     }
@@ -78,15 +84,31 @@ fn roles_of(tail: &Program) -> Result<(RoleMaps, Vec<i64>), String> {
         return Err("the tail is not fed maps".to_owned());
     };
     let fed: Vec<BufferId> = maps.ids().collect();
-    let (Some(b), Some(c)) = (boxes, classes) else {
-        return Err("the tail has no box and class decode".to_owned());
-    };
-    if !fed.contains(&b) || !fed.contains(&c) || fed.len() != 2 {
+    // a role belongs to a fed map only: a buffer a tail step writes itself has none
+    let roles: RoleMaps = [("box", boxes), ("cls", classes), ("kpt", keypoints)]
+        .into_iter()
+        .filter_map(|(role, map)| map.filter(|m| fed.contains(m)).map(|m| (role, m)))
+        .collect();
+    if let Some(unnamed) = fed.iter().find(|m| !roles.iter().any(|(_, of)| of == *m)) {
         return Err(format!(
-            "the tail reads maps {fed:?}; a detector's engine fills the box map {b:?} and the class map {c:?}"
+            "the tail is fed {unnamed:?}, a map no rule names the role of"
         ));
     }
-    Ok((vec![("box", b), ("cls", c)], strides))
+    let wanted: &[&str] = if task == Task::Pose {
+        &["box", "cls", "kpt"]
+    } else {
+        &["box", "cls"]
+    };
+    if !roles
+        .iter()
+        .map(|(role, _)| *role)
+        .eq(wanted.iter().copied())
+    {
+        return Err(format!(
+            "the tail's maps are {roles:?}, a {task:?} engine fills the roles {wanted:?}"
+        ));
+    }
+    Ok((roles, strides))
 }
 
 /// `tail` without its weight list: a detection tail reads none (the anchor head of the original
@@ -109,8 +131,8 @@ impl DetectorTails {
     ///
     /// # Errors
     ///
-    /// The text of the refusal: not a box detector, a shape that does not lower, a tail that is not
-    /// a detection head's, or two shapes whose levels differ.
+    /// The text of the refusal: not a box detector, a shape that does not lower, a tail whose maps
+    /// are not the roles of its task, or two shapes whose levels differ.
     pub fn of(spec: &Spec, hw: &[(usize, usize)]) -> Result<Self, String> {
         let mut out = Self {
             hw: hw.to_vec(),
@@ -126,7 +148,7 @@ impl DetectorTails {
             }
             let full = lower(spec, shape).map_err(|e| e.to_string())?.program;
             let tail = lower_tail(&full).map_err(|e| e.to_string())?.program;
-            let (roles, strides) = roles_of(&tail)?;
+            let (roles, strides) = roles_of(&tail, answer.task)?;
             if !out.strides.is_empty() && out.strides != strides {
                 return Err(format!(
                     "the levels are {strides:?} at {shape:?} and {:?} before",
