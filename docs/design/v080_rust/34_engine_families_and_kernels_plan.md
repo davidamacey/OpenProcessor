@@ -1161,6 +1161,36 @@ the lane's worktree. None of the Rust below has been compiled yet.
 | `fam-roles` (export half) | Committed on its lane, 20 tests green | **The model cache goes cold when this merges.** The cache key digests the text of every file under `export/trt/` (`tool_digest` in `export/trt/build_engines.py`, `prepared_key` in `export/trt/engine_cache.py`). A built engine in a model's `trt/` folder stays current, because its key leaves that digest out. But a missing engine, or a new install, builds again for every family instead of reusing the cache. So this lane does not enter a release branch while the cache is frozen for release rounds, and the owner decides when it does. The byte identity of the detection cut is pinned on synthetic graphs only: stage B exports each shipped detector and compares the cut's SHA-256 with `onnx_sha256` in the installed `engine.json` |
 | `fam-classify` | Written, not compiled | The device test cannot use the tiny classify fixture: the engine refuses its scale (`UnknownScale` in `engine/crates/yolors/src/arch/spec.rs`). It reads a real converted classify model from a new test input, `OP_CLS_TEST_MODEL_DIR`. The host has no converted classify, segment or oriented-box model today (only pose). The metric label `pose_head` becomes `task_head` |
 
+**Segmentation has no FP16 form on the card (found by `fam-task-fp16`, checked by reading, not run).** The
+mask prototype branch upsamples with a transposed convolution (`convt2` in `engine/crates/yolors/src/heads/proto.rs`).
+That step is not an FP16 step (`is_fp16` in `engine/crates/gpu_nn/src/net/fp16.rs` does not list it), so it runs
+in FP32 as an island. The next convolution is an FP16 step and reads what the island wrote. The lowering has no
+cast in that direction and answers `Fp16Error::Interleaved`. The host emulation does not check this, so no host
+test saw it. Until it is fixed a segment model runs in FP32 on our kernels, and it has no TensorRT form either.
+This is new work for group 6, ordered before `fam-segment` is worth timing. Two ways, to be chosen by the lane
+that reads the code:
+
+1. Make the step an FP16 step without a new convolution kernel. A 2 x 2 transposed convolution with stride 2 is
+   a 1 x 1 convolution to four times the channels followed by a fixed rearrangement of channels into a 2 x 2
+   block of pixels. The 1 x 1 convolution is the tensor-core kernel we have. The rearrangement is a small copy
+   kernel, or is folded into the layout the next step reads. Weights are rearranged once at load. This is the
+   documented way an optimiser treats such a layer: express it in the primitive it already has tuned.
+2. Add the missing cast, FP32 to FP16, after an island step. Smaller, but the step itself stays FP32 and slow
+   at the prototype's size (160 x 160 at input 640).
+
+**The tiny task fixtures have no FP16 form either** (their convolutions read 2 or 4 channels, and an FP16 step
+needs whole rows of 8). The lane's device tests widen each architecture with synthetic weights instead. Segment
+is left out of them for the reason above.
+
+**At the merge of `fam-task-fp16`:** a `[[test]]` entry `device_tasks_fp16_gpu` (required feature `kernels`)
+in `engine/crates/yolors/Cargo.toml`. A new key `fp16_checks` in the `native` profile of
+`scripts/bench/parity_gates.json` with the bars the lane proposes (taken from the precision profile: no
+unmatched confident row, scores within 0.02, box overlap at least 0.95, at least 0.98 of images fully matched.
+Classify: the same top class on at least 0.99 of images, probabilities within 0.02). Until the key exists every
+FP16 judge exits with "no bar", by design. **A risk for the oriented-box row:** the public oriented-box
+checkpoint is trained on aerial photos, and the pinned comparison photos are ground scenes, so the judge may
+find nothing to compare. The row then needs a public aerial set.
+
 **A limit of the trace split, for M1.** `fam-trace` is merged (`scripts/bench/engine_speed/trace_split.py`,
 table and column names taken from NVIDIA's Analysis Guide, export schema 3.31.4, none guessed). It splits a call
 only where our own executor replays a CUDA graph. A TensorRT model launches no graph of ours, so its kernels
