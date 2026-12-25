@@ -727,6 +727,17 @@ build. So:
 - **Dropped after review:** the host bank test. It would check a copy of the kernel's index rule, and stay green
   if the kernel were wrong.
 
+- **What the lane found (25 Dec, by reading the committed kernel text, not yet compiled).** 25 declarations of
+  stack memory in the built kernels, and the seeded list has one row for each. Eight are in inner loops: the
+  seven `conv_mma` bodies (64 to 584 bytes each) store the accumulator at each step over K, and the fused
+  attention body (128 bytes) loads and stores its output accumulator for every key tile (the arrays indexed
+  inside the loops of `engine/kernels/op-nn-kernels/src/convmma/attn_flash.rs`). Of the other 17, six are level
+  tables or scratch for trigonometry, and eleven only pass an output handle to a body that was not inlined.
+  The eight are a lead for the kernel lanes, the same kind as row 9 of file 11: an accumulator kept in registers
+  instead of on the stack. Whether it costs measurable time is not known. M1's trace of the PE encoder and of a
+  detector says so before a kernel lane is cut for it. The rows name device functions as well as entries, and a
+  device function's name carries a crate hash, so a toolchain bump renames those rows.
+
 #### Narrow arg-max (`fam-k-norm`): the first kernel lane, starts after wave 1 is merged
 
 - **Goal.** The class arg-max stops giving a 256-thread block to every anchor when a row has 1 to 80 classes
