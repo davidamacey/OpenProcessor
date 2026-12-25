@@ -5,7 +5,9 @@
 //! written. Sources, Ultralytics 8.4.220: `nn/modules/block.py` `Proto` (the transposed convolution),
 //! `nn/modules/head.py` `Pose.kpts_decode` and `Pose26.kpts_decode` (the export branch) and
 //! `Detect.postprocess` (the extras gathered with the box), `utils/ops.py` `process_mask` with
-//! `upsample=True` and `crop_mask`; `PyTorch` `F.interpolate(mode="bilinear", align_corners=False)`.
+//! `upsample=True` and `crop_mask`; `PyTorch` `F.interpolate(mode="bilinear", align_corners=False)`. The mask
+//! grid (`mask_grids`, plan 34) follows `PyTorch` `F.grid_sample(mode="bilinear", padding_mode="border",
+//! align_corners=False)`.
 
 use super::real::Real;
 use super::select::NONE;
@@ -200,4 +202,111 @@ pub fn unpack(words: &[u32], pixels: usize) -> Vec<u8> {
     (0..pixels)
         .map(|p| ((words[p / 4] >> (8 * (p % 4))) & 0xff) as u8)
         .collect()
+}
+
+/// The side of the mask grid of one row, in points: the grid lies over the row's own box.
+#[cfg(any(test, feature = "test-support"))]
+pub const MASK_GRID: usize = 160;
+
+/// Bytes of one row's mask grid: one bit a point.
+#[cfg(any(test, feature = "test-support"))]
+pub const MASK_GRID_BYTES: usize = MASK_GRID * MASK_GRID / 8;
+
+/// `(low, high, weight of high)` of grid point `at` along one axis of a box from `from` to `to` (input
+/// pixels), on a prototype map of `n_map` texels laid over `n_input` pixels.
+///
+/// The point is the continuous input coordinate `fma(at + 0.5, (to - from) / 160, from)`. Its prototype
+/// coordinate is `fma(point, n_map / n_input, -0.5)`, clamped to `0..=n_map - 1` (`grid_sample` with
+/// `align_corners=False` and border padding). The point is continuous already, so `taps`, which adds the half
+/// pixel to a pixel index, is not used here.
+#[cfg(any(test, feature = "test-support"))]
+fn grid_taps<R: Real>(
+    at: usize,
+    (from, to): (R, R),
+    (n_map, n_input): (usize, usize),
+) -> (usize, usize, R) {
+    let step = (to - from) / R::from_f32(MASK_GRID as f32);
+    let point = (R::from_f32(at as f32) + R::from_f32(0.5)).mul_add(step, from);
+    let scale = R::from_f32(n_map as f32) / R::from_f32(n_input as f32);
+    let mut source = point.mul_add(scale, -R::from_f32(0.5));
+    let last = R::from_f32((n_map - 1) as f32);
+    if source < R::ZERO {
+        source = R::ZERO;
+    }
+    if source > last {
+        source = last;
+    }
+    let low = (source.floor().to_f64() as usize).min(n_map - 1);
+    (
+        low,
+        (low + 1).min(n_map - 1),
+        source - R::from_f32(low as f32),
+    )
+}
+
+/// The mask grids of the pairs `(image, rank)`, the truth `yolo_mask_grid_u8` is to match bit for bit:
+/// [`MASK_GRID_BYTES`] bytes per pair, in the order of `pairs`. Point `(i, j)` (row `i`, column `j`) is bit
+/// `p % 8` of byte `p / 8`, `p = i * 160 + j`, the least significant bit first.
+///
+/// `protos` is the prototype map's buffer (`proto` its strides) of `proto_hw` texels of `nm` channels. `rows`
+/// are the answer rows `[batch][k]` of `row_stride` columns: the box `x1, y1, x2, y2` in pixels of
+/// `input_hw`, and from column 6 the `nm` coefficients. The bit is set where the value is above zero (an exact
+/// zero is clear, as Ultralytics' `gt_(0.0)`). The value comes from these operations, in FP32 for the kernel
+/// as written:
+///
+/// 1. the logit of a texel: `sum = fma(coefficient[m], proto[m], sum)` from zero, `m` ascending;
+/// 2. per axis the sample position of `grid_taps`: `low = floor`, `high = min(low + 1, last)`, `w` the rest;
+/// 3. the tap weights `(1 - wy) * (1 - wx)`, `(1 - wy) * wx`, `wy * (1 - wx)`, `wy * wx`;
+/// 4. `value = fma(weight, logit, value)` from zero over the taps in that order, which is (row, column) =
+///    (low, low), (low, high), (high, low), (high, high).
+///
+/// The fused multiply-adds and the order are fixed because the kernel is checked `exact` against this: a
+/// compiler may or may not contract `a * b + c`, and an FP32 sum in another order rounds differently. A kernel
+/// that makes the four logits of a point afresh, and not the whole map first as here, does the same operations
+/// and gets the same bits.
+#[cfg(any(test, feature = "test-support"))]
+pub fn mask_grids<R: Real>(
+    (protos, proto): (&[R], Layout),
+    (rows, row_stride): (&[R], usize),
+    (k, nm): (usize, usize),
+    (proto_hw, input_hw): ((usize, usize), (usize, usize)),
+    pairs: &[(usize, usize)],
+) -> Vec<u8> {
+    let ((mh, mw), (in_h, in_w)) = (proto_hw, input_hw);
+    let mut grids = vec![0u8; pairs.len() * MASK_GRID_BYTES];
+    for (grid, &(image, rank)) in grids.chunks_mut(MASK_GRID_BYTES).zip(pairs) {
+        let row = &rows[(image * k + rank) * row_stride..][..6 + nm];
+        let logits: Vec<R> = (0..mh * mw)
+            .map(|texel| {
+                row[6..]
+                    .iter()
+                    .enumerate()
+                    .fold(R::ZERO, |sum, (m, coefficient)| {
+                        coefficient.mul_add(protos[proto.at(image, texel, m)], sum)
+                    })
+            })
+            .collect();
+        for i in 0..MASK_GRID {
+            let (ylo, yhi, wy) = grid_taps(i, (row[1], row[3]), (mh, in_h));
+            for j in 0..MASK_GRID {
+                let (xlo, xhi, wx) = grid_taps(j, (row[0], row[2]), (mw, in_w));
+                let (uy, ux) = (R::ONE - wy, R::ONE - wx);
+                let value = [
+                    (ylo * mw + xlo, uy * ux),
+                    (ylo * mw + xhi, uy * wx),
+                    (yhi * mw + xlo, wy * ux),
+                    (yhi * mw + xhi, wy * wx),
+                ]
+                .into_iter()
+                .fold(R::ZERO, |sum, (texel, weight)| {
+                    weight.mul_add(logits[texel], sum)
+                });
+                if value > R::ZERO {
+                    let point = i * MASK_GRID + j;
+                    grid[point / 8] |= 1 << (point % 8);
+                }
+            }
+        }
+    }
+    grids
 }

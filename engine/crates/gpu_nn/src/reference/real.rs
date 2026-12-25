@@ -24,6 +24,9 @@ pub trait Real:
     const PI: Self;
     /// An FP32 value in this type (exact).
     fn from_f32(value: f32) -> Self;
+    /// `self * a + b` rounded once, a fused multiply-add.
+    #[must_use]
+    fn mul_add(self, a: Self, b: Self) -> Self;
     /// `e^self`.
     #[must_use]
     fn exp(self) -> Self;
@@ -58,6 +61,10 @@ macro_rules! real {
 
             fn from_f32(value: f32) -> Self {
                 Self::from(value)
+            }
+
+            fn mul_add(self, a: Self, b: Self) -> Self {
+                <$t>::mul_add(self, a, b)
             }
 
             fn exp(self) -> Self {
