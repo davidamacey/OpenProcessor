@@ -1,5 +1,5 @@
-//! What the stub answers for several detectors and for the branch `region` (see the module
-//! documentation of [`super`]).
+//! What the stub answers for the branches over boxes: several detectors, `pose`, `region` and
+//! `classify_crops` (see the module documentation of [`super`]).
 
 use super::{PipelineError, Tensor};
 use crate::branches::detect::{self, Detections};
@@ -160,6 +160,36 @@ pub(super) fn region_tensor(name: &str, given: usize) -> Option<Tensor> {
         "region_counts" => Tensor::Int32 {
             shape: vec![n],
             data: vec![1; given],
+        },
+        _ => return None,
+    })
+}
+
+/// The answers of the branch `classify_crops`: every box is classified, as classes 0, 1 and so on,
+/// each half as probable as the one before.
+pub(super) fn classify_tensor(name: &str, rows: usize, plan: &EnginePlan) -> Option<Tensor> {
+    let top_k = plan.crop_classify.as_ref()?.top_k;
+    let shape = vec![i64::try_from(rows).ok()?, i64::from(top_k)];
+    Some(match name {
+        "crop_class_ids" => Tensor::Int32 {
+            shape,
+            data: (0..rows)
+                .flat_map(|_| (0..top_k).filter_map(|k| i32::try_from(k).ok()))
+                .collect(),
+        },
+        "crop_class_scores" => Tensor::Fp32 {
+            shape,
+            data: (0..rows)
+                .flat_map(|_| {
+                    std::iter::successors(Some(0.5_f32), |p| Some(p / 2.0))
+                        .zip(0..top_k)
+                        .map(|(p, _)| p)
+                })
+                .collect(),
+        },
+        "crop_classified" => Tensor::Bool {
+            shape: vec![i64::try_from(rows).ok()?],
+            data: vec![true; rows],
         },
         _ => return None,
     })

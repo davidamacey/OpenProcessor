@@ -550,3 +550,49 @@ async fn a_stub_with_a_bucket_store_reads_a_kept_original_from_the_bucket() {
         .expect("answer");
     assert_eq!(other.status, "changed");
 }
+
+/// `top_k` classes of every box, and every box classified, for a detector's boxes and for the
+/// request's.
+#[tokio::test]
+async fn a_classify_plan_answers_the_three_class_tensors_of_every_box() {
+    const DETECTED: &str = r#"{"version": 1, "branches": ["detect", "classify_crops"], "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "crop_classify": {"model": "c", "size": 224, "batch": 32, "crop_recipe": "center_crop_antialias", "top_k": 3}}"#;
+    const BOXES: &str = r#"{"version": 1, "branches": ["classify_crops"], "crop_classify": {"model": "c", "size": 224, "batch": 32, "crop_recipe": "center_crop_antialias", "top_k": 3}}"#;
+    let stub = StubPipeline::new(None);
+    let given = vec![[0.0, 0.0, 0.5, 0.5]; 3];
+    for (plan, boxes, rows) in [(DETECTED, None, 2), (BOXES, Some(given), 3)] {
+        let answer = stub
+            .process(photo(b"\xff\xd8x", plan, boxes))
+            .await
+            .expect("answer");
+        assert_eq!(answer.branches["classify_crops"], BranchState::Ok);
+        let get = |name: &str| {
+            answer
+                .outputs
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, t)| t.clone())
+                .expect(name)
+        };
+        assert_eq!(
+            get("crop_class_ids"),
+            Tensor::Int32 {
+                shape: vec![rows, 3],
+                data: [0, 1, 2].repeat(rows as usize),
+            }
+        );
+        assert_eq!(
+            get("crop_class_scores"),
+            Tensor::Fp32 {
+                shape: vec![rows, 3],
+                data: [0.5, 0.25, 0.125].repeat(rows as usize),
+            }
+        );
+        assert_eq!(
+            get("crop_classified"),
+            Tensor::Bool {
+                shape: vec![rows],
+                data: vec![true; rows as usize],
+            }
+        );
+    }
+}

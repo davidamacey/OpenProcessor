@@ -23,7 +23,8 @@
 //! A plan with `more_detectors` is answered with each later detector's boxes: the main detector's
 //! two boxes again under that detector's own letterbox (so two detectors give two boxes each), the
 //! `det_source` of each, one `det_letterbox` row per detector and no `detector_errors`; a plan with
-//! `region` is answered with one box inside each given box. `--stub-decode` answers one detector
+//! `region` is answered with one box inside each given box, and one with `classify_crops` with the
+//! first `top_k` classes of every box. `--stub-decode` answers one detector
 //! only: its crops are cut from that detector's boxes, so it refuses a plan with `more_detectors`.
 //!
 //! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
@@ -79,7 +80,9 @@ use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
 mod detectors;
-use detectors::{Found, detect_tensor, given_rect_tensor, pose_tensor, region_tensor};
+use detectors::{
+    Found, classify_tensor, detect_tensor, given_rect_tensor, pose_tensor, region_tensor,
+};
 
 const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
@@ -397,6 +400,7 @@ fn tensor(
         .or_else(|| expression_tensor(name, plan, frame))
         .or_else(|| region_tensor(name, rows))
         .or_else(|| pose_tensor(name))
+        .or_else(|| classify_tensor(name, rows, plan))
     {
         return t;
     }
