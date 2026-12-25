@@ -316,18 +316,9 @@ fn execute(
         let bits: Vec<u32> = feed.data.iter().map(|v| v.to_bits()).collect();
         mem.write_words(feed.buffer, &bits);
     }
-    for step in &program.steps {
+    for (index, step) in program.steps.iter().enumerate() {
         if mode == Mode::Fp16 && fp16::is_fp16_step(step) {
-            match step {
-                Step::First(f) => fp16::first(&mut mem, weights, f, planes),
-                Step::Conv(c) => fp16::convolve(&mut mem, weights, c)?,
-                Step::MaxPool5(p) => fp16::pool(&mut mem, p, false),
-                Step::Upsample2(p) => fp16::pool(&mut mem, p, true),
-                Step::Attn(a) => fp16::attention(&mut mem, a),
-                Step::MaxBlur(m) => fp16::max_blur(&mut mem, weights, m),
-                Step::Prelu(p) => fp16::prelu(&mut mem, weights, p),
-                _ => {}
-            }
+            fp16::run_step(&mut mem, weights, (index, step), planes)?;
             continue;
         }
         match step {

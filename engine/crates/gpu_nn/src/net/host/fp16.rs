@@ -42,6 +42,31 @@ pub(super) fn is_fp16_step(step: &Step) -> bool {
     )
 }
 
+/// Runs a step [`is_fp16_step`] names in FP16. A step that list holds and this match does not is an
+/// error, never a step left out of the run.
+pub(super) fn run_step(
+    mem: &mut Memory<'_>,
+    weights: &[Vec<f32>],
+    (index, step): (usize, &Step),
+    planes: &[u8],
+) -> Result<(), HostError> {
+    match step {
+        Step::First(f) => first(mem, weights, f, planes),
+        Step::Conv(c) => convolve(mem, weights, c)?,
+        Step::MaxPool5(p) => pool(mem, p, false),
+        Step::Upsample2(p) => pool(mem, p, true),
+        Step::Attn(a) => attention(mem, a),
+        Step::MaxBlur(m) => max_blur(mem, weights, m),
+        Step::Prelu(p) => prelu(mem, weights, p),
+        other => {
+            return Err(HostError::Operands(format!(
+                "step {index} has no FP16 emulation: {other:?}"
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// The weights `id` as FP16 values.
 fn halves(weights: &[Vec<f32>], id: WeightId) -> Vec<f16> {
     weights[id.0 as usize]
@@ -63,7 +88,7 @@ fn write(mem: &mut Memory<'_>, view: View, pixels: usize, out: &[f16]) {
     mem.write(view, pixels, &wide);
 }
 
-pub(super) fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, input: &[u8]) {
+fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, input: &[u8]) {
     let shape = ConvShape {
         batch: mem.batch,
         h: f.in_hw.0,
@@ -85,11 +110,7 @@ pub(super) fn first(mem: &mut Memory<'_>, weights: &[Vec<f32>], f: &FirstConv, i
     write(mem, f.dst, oh * ow, &out);
 }
 
-pub(super) fn convolve(
-    mem: &mut Memory<'_>,
-    weights: &[Vec<f32>],
-    c: &Conv,
-) -> Result<(), HostError> {
+fn convolve(mem: &mut Memory<'_>, weights: &[Vec<f32>], c: &Conv) -> Result<(), HostError> {
     let shape = ConvShape {
         batch: mem.batch,
         h: c.in_hw.0,
@@ -140,7 +161,7 @@ pub(super) fn convolve(
     Ok(())
 }
 
-pub(super) fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {
+fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {
     let shape = MapShape {
         batch: mem.batch,
         h: p.in_hw.0,
@@ -163,7 +184,7 @@ pub(super) fn pool(mem: &mut Memory<'_>, p: &Pool, up: bool) {
     write(mem, p.dst, pixels, &out);
 }
 
-pub(super) fn attention(mem: &mut Memory<'_>, a: &Attn) {
+fn attention(mem: &mut Memory<'_>, a: &Attn) {
     let shape = AttnShape {
         batch: mem.batch,
         tokens: a.hw.0 * a.hw.1,
@@ -191,7 +212,7 @@ pub(super) fn attention(mem: &mut Memory<'_>, a: &Attn) {
     write(mem, a.v_out, shape.tokens, &out.v);
 }
 
-pub(super) fn max_blur(mem: &mut Memory<'_>, weights: &[Vec<f32>], m: &MaxBlur) {
+fn max_blur(mem: &mut Memory<'_>, weights: &[Vec<f32>], m: &MaxBlur) {
     let shape = MapShape {
         batch: mem.batch,
         h: m.in_hw.0,
@@ -209,7 +230,7 @@ pub(super) fn max_blur(mem: &mut Memory<'_>, weights: &[Vec<f32>], m: &MaxBlur) 
     write(mem, m.dst, oh * ow, &out);
 }
 
-pub(super) fn prelu(mem: &mut Memory<'_>, weights: &[Vec<f32>], p: &Prelu) {
+fn prelu(mem: &mut Memory<'_>, weights: &[Vec<f32>], p: &Prelu) {
     let shape = MapShape {
         batch: mem.batch,
         h: p.hw.0,
@@ -223,4 +244,52 @@ pub(super) fn prelu(mem: &mut Memory<'_>, weights: &[Vec<f32>], p: &Prelu) {
         &weights[p.slope.0 as usize],
     );
     write(mem, p.x, p.hw.0 * p.hw.1, &out);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HostError, Memory, Step, is_fp16_step, run_step};
+    use crate::net::host::Arena;
+    use crate::net::{BufferId, LoadValues, Program, ProgramInput, View};
+
+    #[test]
+    fn a_step_with_no_fp16_emulation_is_an_error_that_names_it() {
+        // The dispatch used to end in an arm that did nothing: a step listed as FP16 without its
+        // emulation was left out of the run and its buffer kept whatever it held.
+        let step = Step::LoadValues(LoadValues {
+            dst: View {
+                buf: BufferId(0),
+                c_off: 0,
+                c: 8,
+                row_off: 0,
+            },
+        });
+        assert!(!is_fp16_step(&step));
+        let program = Program {
+            buffers: Vec::new(),
+            weights: Vec::new(),
+            steps: Vec::new(),
+            input: ProgramInput::Planes { hw: (1, 1) },
+            output: BufferId(0),
+        };
+        let arena = Arena {
+            offsets: Vec::new(),
+            total_bytes: 0,
+        };
+        let mut mem = Memory {
+            words: Vec::new(),
+            arena: &arena,
+            program: &program,
+            batch: 1,
+            ids: &[],
+            suppression: &[],
+            overflow: false,
+        };
+        let refused = run_step(&mut mem, &[], (7, &step), &[]);
+        assert!(
+            matches!(&refused, Err(HostError::Operands(what))
+                if what.starts_with("step 7 has no FP16 emulation")),
+            "{refused:?}"
+        );
+    }
 }
