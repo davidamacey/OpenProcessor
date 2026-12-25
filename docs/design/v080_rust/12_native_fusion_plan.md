@@ -6,6 +6,8 @@ timings of lane v8-permodel (11 Dec, RTX A6000, TensorRT 11.5.0.63, FP16 except 
 implementation agent executes it from this file plus the files it names. Paths are under `engine/` unless they start with
 `docs/`, `scripts/` or `docker/`.
 
+**Checked on 25 Dec 2026 against the code** ([plan 33, file 13](33_engine_speed_review/13_why_tensorrt_is_faster.md), section 4.1): card K3 of this plan (the exact GELU inside the convolution, and layer norm with the rotary step as one kernel) is not in the code, and no result of step S0 was found, so the gains of section 5 are still estimates. Two fusions built here are under suspicion of costing more than they save and wait for a timed test: the 128-row tiles from batch 8 (plan 33, 12:Y1) and the joined squeeze-and-excite gate of the text detector (13:N0).
+
 Marks: **[E]** measured or read (source given), **[P]** this plan's design or arithmetic, **[U]** unknown until a wave
 measures it. Codes are local to this file: step S0, lanes F1 to F7 (host code) and K1 to K3 (kernel code), windows W1 and
 W2.

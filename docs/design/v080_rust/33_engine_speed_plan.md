@@ -30,6 +30,7 @@ findings, with `path:line` evidence and a change sketch for each, are the files 
 | [`10_fp16_ocr_accuracy.md`](33_engine_speed_review/10_fp16_ocr_accuracy.md) | FP16 against FP32 for the two text networks: the answers on 1,548 public photos | |
 | [`11_lessons_from_a_sibling_engine.md`](33_engine_speed_review/11_lessons_from_a_sibling_engine.md) | What a second Rust GPU engine on the same stack measured, placed against this plan | |
 | [`12_yolo_family.md`](33_engine_speed_review/12_yolo_family.md) | Detect, pose, segment, oriented boxes, classify and plates: what a request can reach, what is missing end to end | 12:Y1 to 12:Y13 |
+| [`13_why_tensorrt_is_faster.md`](33_engine_speed_review/13_why_tensorrt_is_faster.md) | What TensorRT does and why it is fast, our kernels against that list after plan 12, what is left to close, and what carries over to any Rust kernel engine | 13:N0 to 13:N9 |
 
 A finding is named `<file number>:<ID>` in this plan because two files use the letters F and R.
 
