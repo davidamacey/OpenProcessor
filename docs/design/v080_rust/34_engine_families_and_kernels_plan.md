@@ -1202,6 +1202,12 @@ tool, written after the first real export shows which records a TensorRT enqueue
 real export yet: its first run checks the last line of its output ("replays without a wait") before any number
 is believed. `fam-roles` (export half) is merged on this branch too.
 
+**Three checks stage B gains from the sibling engine's lessons of 25 Dec** (file 11, last section). First,
+before any speed row of wave 1 is believed: the capture tests with real model families loading and unloading
+beside a capture, run several times, with answer digests compared. Second: each model's prepared input compared
+bit for bit between the host reference and the card. Third: each model's real memory on an empty card against
+the admission table.
+
 **A step before E2 and E3: the task models.** Stage B converts one classify, one segment and one oriented-box
 model of the YOLO26 family into a folder of this branch's own (under the ignored local artifacts folder), with
 the converter the repository has. The release's model cache is not touched: nothing in it is changed or
