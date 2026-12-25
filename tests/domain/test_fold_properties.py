@@ -194,7 +194,7 @@ def test_human_outranks_import_and_combine_b2(order: tuple[int, ...]) -> None:
             job_id='j1',
             source_slug='src',
             op_id='c',
-            rename=lambda name: (name, 3),
+            rename=lambda name, _hint: (name, 3),
         ),
     ]
     log = Log()

@@ -21,6 +21,9 @@ from src.domain.claim_payloads import (
     VlmDismissed,
 )
 from src.domain.claims import Claim, ClaimDraft, ClaimError, Subject, commit
+from src.domain.results import RegistryClass, RegistrySnapshot
+from src.services.curation.dataset_import.mapping import MapTarget
+from src.services.projects.combine.item_copy import renamer
 from tests.domain.fold_support import VIEW, Log, t
 
 
@@ -30,7 +33,7 @@ OP = 'op1'
 TARGET_PHOTO = 99
 
 
-def rename(name: str) -> tuple[str, int | None] | None:
+def rename(name: str, _hint: int | None) -> tuple[str, int | None] | None:
     return {'car': ('automobile', 10), 'bus': ('bus', 11), 'dropped': None}.get(name, (name, None))
 
 
@@ -96,7 +99,7 @@ def test_a_twice_combined_label_stays_a_persons_and_a_combine_decided_one_carrie
         source_slug=SLUG,
         op_id=OP,
         photo_key=6,
-        rename=lambda n: (n, None),
+        rename=lambda n, _hint: (n, None),
         class_claim_id=1,
         freeze=False,
     )
@@ -340,3 +343,46 @@ def _carried_claim(decider: ActorKind, *, claim_id: int) -> Claim:
         carried_actor_kind=decider,
     )
     return commit(carried, claim_id=claim_id, at=t(1))
+
+
+# A source that renamed ``car`` to ``automobile`` and then made a new class ``car``.
+RENAMED_SOURCE = RegistrySnapshot(
+    (RegistryClass(1, 'automobile', former_keys=('car',)), RegistryClass(9, 'car'))
+)
+RENAMED_RENAME = renamer(
+    {'automobile': MapTarget('item', None, 'sedan'), 'car': MapTarget('item', None, 'toy')},
+    {'sedan': 20, 'toy': 21},
+    RENAMED_SOURCE,
+)
+
+
+def test_a_name_a_source_cannot_place_is_not_carried_as_the_class_that_holds_it_now() -> None:
+    log = Log()
+    frozen = HoldoutFrozen(
+        freeze_id='old', machine_class=MachineClass(class_name='car', source='detector')
+    )
+    log.add([cb.human_draft(ClaimKind.HOLDOUT_FROZEN, VIEW, frozen, op_id='f')])
+    [freeze] = carry(log, freeze=True, rename=RENAMED_RENAME)
+    assert freeze.payload.machine_class is None
+
+
+@pytest.mark.parametrize(('hint', 'meant'), [(1, ('sedan', 20)), (9, ('toy', 21))])
+def test_a_carried_label_goes_to_the_class_its_hint_names(
+    hint: int, meant: tuple[str, int]
+) -> None:
+    log = Log()
+    log.add(cb.label(VIEW, class_name='car', class_id_hint=hint, op_id='h'))
+    [label] = carry(log, class_claim_id=1, rename=RENAMED_RENAME)
+    assert (label.payload.class_name, label.payload.class_id_hint) == meant
+
+
+def test_a_moved_item_is_carried_by_the_id_of_the_class_it_is_in() -> None:
+    """The item sits in a retired ``car`` while an active class has the name too: without the id
+    the name alone cannot tell which, and the decision would be dropped."""
+    source = RegistrySnapshot((RegistryClass(1, 'car', active=False), RegistryClass(9, 'car')))
+    rename = renamer({'car': MapTarget('item', None, 'toy')}, {'toy': 21}, source)
+    log = Log()
+    moved = ClassMoved(partition_id='p', cluster_uid='c')
+    log.add([cb.human_draft(ClaimKind.CLASS_MOVED, VIEW, moved, op_id='m')])
+    [draft] = carry(log, class_claim_id=1, class_name='car', class_id=1, rename=rename)
+    assert (draft.payload.class_name, draft.payload.class_id_hint) == ('toy', 21)

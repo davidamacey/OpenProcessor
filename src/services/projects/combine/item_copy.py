@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from src.domain.claim_builders_combine import Rename
     from src.domain.claim_payloads import Box4
+    from src.domain.results import RegistrySnapshot
     from src.services.curation.dataset_import.mapping import MapTarget
     from src.services.projects.combine.source import SourceItem
 
@@ -59,12 +60,21 @@ LEDGER_KINDS = frozenset(
 whose vectors were copied."""
 
 
-def renamer(per_source: Mapping[str, MapTarget], target_ids: Mapping[str, int]) -> Rename:
-    """A source class name to ``(target name, target class id)``; ``None`` for a class the mapping
-    skips or turns into a region class (an item of it is not a target item)."""
+def renamer(
+    per_source: Mapping[str, MapTarget],
+    target_ids: Mapping[str, int],
+    source: RegistrySnapshot,
+) -> Rename:
+    """A stored source class name and its hint to ``(target name, target class id)``. The name is
+    first read by the ``source`` registry, so a label stored before a rename follows its class.
+    ``None`` for a class the mapping skips or turns into a region class (an item of it is not a
+    target item), and for a name whose source class cannot be told."""
 
-    def rename(name: str) -> tuple[str, int | None] | None:
-        target = per_source.get(name)
+    def rename(name: str, hint: int | None) -> tuple[str, int | None] | None:
+        present = source.present_name(name, hint)
+        if present is None:
+            return None
+        target = per_source.get(present)
         if target is None or target.kind != 'item' or target.class_name is None:
             return None
         return target.class_name, target_ids.get(target.class_name)
@@ -85,7 +95,7 @@ def _row(source: Mapping[str, Any]) -> Row:
 def _renamed_row(table: str, source: Mapping[str, Any], rename: Rename, op_id: uuid.UUID) -> Row:
     row = _row(source)
     if table in _RENAMED_TABLES and row.get('class_name') is not None:
-        found = rename(row['class_name'])
+        found = rename(row['class_name'], row.get('class_id_hint'))
         row['class_name'] = None if found is None else found[0]
         if 'class_id_hint' in row:
             row['class_id_hint'] = None if found is None else found[1]
@@ -247,14 +257,22 @@ def ledger_of(
 
 
 def map_negative_for(
-    names: Sequence[str], per_source: Mapping[str, MapTarget], target_names: Collection[str]
+    names: Sequence[str],
+    per_source: Mapping[str, MapTarget],
+    target_names: Collection[str],
+    source: RegistrySnapshot,
 ) -> list[str]:
-    """A reviewed negative's class names as target class names; a name the mapping skipped or
-    turned into a region class does not carry over. A name no row names is kept when the target
-    has a class of that name (by normalised name)."""
+    """A reviewed negative's class names as target class names, each read by the ``source``
+    registry first (:meth:`~src.domain.results.RegistrySnapshot.present_name`); a name whose class
+    cannot be told, or that the mapping skipped or turned into a region class, does not carry
+    over. A name no row names is kept when the target has a class of that name (by normalised
+    name)."""
     by_norm = {norm_class_name(n): n for n in target_names}
     out: list[str] = []
-    for name in names:
+    for stored in names:
+        name = source.present_name(stored, None)
+        if name is None:
+            continue
         target = per_source.get(name)
         resolved = (
             target.class_name

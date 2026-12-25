@@ -115,6 +115,16 @@ class RegistrySnapshot:
         current, former = self._named(name)
         return self._holder(current) or self._sole_end(former)
 
+    def present_name(self, name: str, hint: int | None) -> str | None:
+        """What a ``name`` stored with ``hint`` is called in this registry now: ``name`` itself
+        when no class has or had it, ``None`` when some did and which one is meant cannot be
+        told."""
+        ref = self.resolve(name, hint)
+        if ref is not None:
+            return ref.name
+        current, former = self._named(name)
+        return None if current or former else name
+
     def _named(self, name: str) -> tuple[list[RegistryClass], list[RegistryClass]]:
         """The classes that have ``name`` and the classes that had it."""
         key = normalize_class_name(name)
