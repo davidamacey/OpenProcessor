@@ -76,6 +76,7 @@
         "Faster upgrades and builds: weight streaming, side-by-side image builds",
         "A faster photo and video engine: the speed review, its baseline and the change waves",
         "Every model family on both executors: the YOLO26 tasks end to end, the kernel work after plan 12, batching",
+        "The engine as a shared model server: a task contract for other apps, named clients and queue classes, load and eviction in the engine, more than one engine",
         "Uploads written to disk as they arrive",
         "Kernel runs on newer GPU generations",
         "Weighted box fusion for the face tile merge"
