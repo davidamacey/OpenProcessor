@@ -1148,3 +1148,22 @@ kit's `--abba` and power lines, and the lane file sets in git. All held.
 
 One addition the review did not ask for: `settings_ab.sh --common`, in `fam-kitplans`, because the base leg of the
 kit has no options and M3 and M4 need both legs on our executor.
+
+## I. What the coding lanes found (25 Dec)
+
+Facts from the hand-backs of the first coding lanes that change a step of this plan. Each was checked against
+the lane's worktree. None of the Rust below has been compiled yet.
+
+| Lane | State | What changes in this plan |
+|---|---|---|
+| `fam-ptx-lint` (lint half) | Written, not compiled | The finding under its card in group 6: eight kernel bodies keep an accumulator on stack memory in an inner loop |
+| `fam-loadgen` | Written, Rust not compiled, Python tests green | The row is now `op-fe-loadgen/2`. Hashing uses client CPU, so a rate of the old client and a rate of the new one are not compared. **Stage B reruns the baseline rows with the new client first**, and every later row is judged against that rerun. Power stays in the kit, as section H has it |
+| `fam-roles` (export half) | Committed on its lane, 20 tests green | **The model cache goes cold when this merges.** The cache key digests the text of every file under `export/trt/` (`tool_digest` in `export/trt/build_engines.py`, `prepared_key` in `export/trt/engine_cache.py`). A built engine in a model's `trt/` folder stays current, because its key leaves that digest out. But a missing engine, or a new install, builds again for every family instead of reusing the cache. So this lane does not enter a release branch while the cache is frozen for release rounds, and the owner decides when it does. The byte identity of the detection cut is pinned on synthetic graphs only: stage B exports each shipped detector and compares the cut's SHA-256 with `onnx_sha256` in the installed `engine.json` |
+| `fam-classify` | Written, not compiled | The device test cannot use the tiny classify fixture: the engine refuses its scale (`UnknownScale` in `engine/crates/yolors/src/arch/spec.rs`). It reads a real converted classify model from a new test input, `OP_CLS_TEST_MODEL_DIR`. The host has no converted classify, segment or oriented-box model today (only pose). The metric label `pose_head` becomes `task_head` |
+
+**A step before E2 and E3: the task models.** Stage B converts one classify, one segment and one oriented-box
+model of the YOLO26 family into a folder of this branch's own (under the ignored local artifacts folder), with
+the converter the repository has. The release's model cache is not touched: nothing in it is changed or
+deleted. `OP_CLS_TEST_MODEL_DIR` and the real-weight rows of `fam-task-fp16` read from that folder. This needs
+the three checkpoints downloaded once from the publisher.
+
