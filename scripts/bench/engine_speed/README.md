@@ -15,6 +15,7 @@ not product claims. The first pass (24 Dec 2026) is written up in
 | `make_clips.py` | the video clip lists |
 | `thread_time.py` | per thread: seconds on a CPU, waiting for one, blocked |
 | `report.py` | tables, per-model figures and the comparison of two passes |
+| `trace_split.py` | from a traced run (`../nsys_photo.py`): per model stream, card work, gaps between kernels and host time |
 | `lib.sh` | shared by the shell scripts |
 
 ## Rules
