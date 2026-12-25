@@ -98,8 +98,8 @@ async def _label_all(m: Merging, context: FoldContext) -> None:
         by_item: dict[int, int] = {int(k): int(p) for k, p in photos}
         for key, crop in zip(m.items, m.crops, strict=True):
             view = claim_builders.ItemView(crop, by_item[key], 1, BOX, BOX)
-            claims = claim_builders.label(
-                view, class_name='car', class_id_hint=None, op_id=str(uuid.uuid4())
+            claims = claim_builders.label(  # every label writer sends the class's id as the hint
+                view, class_name='car', class_id_hint=0, op_id=str(uuid.uuid4())
             )
             await apply(session, m.project, claims=claims, item_keys=[key], context=context)
 
