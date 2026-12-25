@@ -316,6 +316,25 @@ def coco_text_truth(path: Path, names: list[str]) -> dict[str, dict[str, Any]]:
     return truth
 
 
+def textocr_truth(path: Path, names: list[str]) -> dict[str, dict[str, Any]]:
+    """Per photo, as :func:`coco_text_truth`, from TextOCR v0.1: every word is annotated, and ``.`` marks an
+    illegible one, which is a do-not-care region here."""
+    data = json.loads(path.read_text())
+    truth = {}
+    for name in names:
+        words, dont = [], []
+        for ann_id in data['imgToAnns'].get(Path(name).stem, []):
+            ann = data['anns'][ann_id]
+            x, y, w, h = ann['bbox']
+            box = [x, y, x + w, y + h]
+            if ann['utf8_string'] == '.':
+                dont.append(box)
+            else:
+                words.append({'box': box, 'text': ann['utf8_string']})
+        truth[name] = {'words': words, 'lines': KIT['group_lines'](words), 'dont_care': dont}
+    return truth
+
+
 def judge_photo(
     dets: list[dict[str, Any]], texts: list[str], truth: dict[str, Any]
 ) -> dict[str, Any]:

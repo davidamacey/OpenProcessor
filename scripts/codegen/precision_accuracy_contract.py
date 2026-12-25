@@ -7,11 +7,18 @@ with the same executor's FP32 on a pinned public set, under one metric. The fram
 (``engine/crates/frame_engine/src/models/accuracy.rs``) reads the file and shows the entry of what it placed;
 below 99 % of the FP32 score (MLPerf Inference's accuracy rule) the page shows a warning.
 
-The file is rendered from the score files of the measurement (``score-*`` of ``scripts/bench/ocr_precision_accuracy.py``
-with the per-item lists removed) and the pins in ``measurement.json``; it is never edited by hand. ``--check`` fails
-when the committed file differs from a fresh render.
+The file is rendered from committed measurement folders and never edited by hand. A folder holds either the score
+files of the model harness (``score-*`` of ``scripts/bench/ocr_precision_accuracy.py`` with the per-item lists removed)
+and the pins in ``measurement.json``, or a ``rows.json`` of the product-path measurement
+(``scripts/bench/ocr_precision_rows.py``). ``--check`` fails when the committed file differs from a fresh render, and
+when a row breaks the rules of ``_precision_rows.py``: one row per weights, executor, precision, card class, card,
+set and metric, and every bar of a text reading row.
 
-A new card class or new weights gets its rows from one more measurement folder, added to :data:`MEASUREMENTS`.
+A new card or new weights gets its rows from one more measurement folder, added to :data:`MEASUREMENTS`.
+
+The text reading rows are written under ``agreement`` only when there are some, so the file keeps the shape the
+engine's reader (``accuracy.rs``) takes. That reader has to learn ``agreement``, the ``e2e_*`` metrics and the wider
+key, and :data:`SCHEMA_VERSION` rises with it in both files, before the first such row is committed.
 """
 
 from __future__ import annotations
@@ -21,6 +28,8 @@ import sys
 from pathlib import Path
 from typing import Any, Final
 
+from _precision_rows import BAR, METRICS, delta_points_of, document_problems, ratio_of
+
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'contracts' / 'json' / 'precision_accuracy.json'
@@ -28,21 +37,12 @@ BENCH = ROOT / 'docs' / 'benchmarks' / 'precision_accuracy'
 MEASUREMENTS: Final = ('ocr_2026-12',)
 
 SCHEMA_VERSION: Final = 1
-#: MLPerf Inference: a reduced precision keeps at least 99 % of the FP32 reference score.
-BAR: Final = 0.99
-#: The executors a measurement covers, as the engine's gauge names them, and the prefix of their score files.
+#: The executors the harness covers, as the engine's gauge names them, and the prefix of their score files.
 EXECUTORS: Final = (('rust', 'rust'), ('tensorrt', 'trt'))
 #: The served precisions an entry is made for (FP32 is the reference).
 SERVED: Final = 'fp16'
-
-#: The metric names: a bounded set (they are a Prometheus label value). ``higher_is_better`` false means an
-#: error rate, whose ratio is the FP32 error over the served error (the stricter reading of 99 %).
-METRICS: Final[dict[str, dict[str, Any]]] = {
-    'det_line_hmean': {'network': 'ocr_det', 'higher_is_better': True},
-    'det_word_hmean': {'network': 'ocr_det', 'higher_is_better': True},
-    'rec_word_accuracy': {'network': 'ocr_rec', 'higher_is_better': True},
-    'rec_cer': {'network': 'ocr_rec', 'higher_is_better': False},
-}
+#: The metrics the harness's score files hold.
+HARNESS_METRICS: Final = ('det_line_hmean', 'det_word_hmean', 'rec_word_accuracy', 'rec_cer')
 
 
 def _load(path: Path) -> dict[str, Any]:
@@ -62,21 +62,11 @@ def _value(scores: Path, prefix: str, precision: str, metric: str) -> float:
     return float(doc['all']['word_acc' if metric == 'rec_word_accuracy' else 'cer'])
 
 
-def ratio_of(metric: str, fp32: float, served: float) -> float:
-    return served / fp32 if METRICS[metric]['higher_is_better'] else fp32 / served
-
-
-def delta_points_of(metric: str, fp32: float, served: float) -> float:
-    """Served minus FP32 in points, signed so that a negative number is a loss for every metric."""
-    return (
-        (served - fp32) * 100.0 if METRICS[metric]['higher_is_better'] else (fp32 - served) * 100.0
-    )
-
-
 def entries_of(folder: Path) -> list[dict[str, Any]]:
     pins = _load(folder / 'measurement.json')
     out: list[dict[str, Any]] = []
-    for metric, spec in METRICS.items():
+    for metric in HARNESS_METRICS:
+        spec = METRICS[metric]
         net = pins['networks'][spec['network']]
         for executor, prefix in EXECUTORS:
             fp32 = _value(folder / 'scores', prefix, 'fp32', metric)
@@ -103,11 +93,32 @@ def entries_of(folder: Path) -> list[dict[str, Any]]:
     return out
 
 
-def render(measurements: tuple[str, ...] | None = None, base: Path = BENCH) -> str:
+def rows_of(folder: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """One measurement folder's accuracy entries and text reading rows."""
+    path = folder / 'rows.json'
+    if not path.is_file():
+        return entries_of(folder), []
+    doc = _load(path)
+    if set(doc) != {'entries', 'agreement'} or (folder / 'measurement.json').exists():
+        raise ValueError(
+            f'{folder}: rows.json holds entries and agreement, and is alone in its folder'
+        )
+    return doc['entries'], doc['agreement']
+
+
+def render(measurements: tuple[str, ...] | None = None, base: Path | None = None) -> str:
     entries: list[dict[str, Any]] = []
+    agreement: list[dict[str, Any]] = []
     for name in measurements or MEASUREMENTS:
-        entries += entries_of(base / name)
-    doc = {'schema': SCHEMA_VERSION, 'bar': BAR, 'entries': entries}
+        accuracy, reading = rows_of((base or BENCH) / name)
+        entries += accuracy
+        agreement += reading
+    problems = document_problems(entries, agreement)
+    if problems:
+        raise ValueError('\n'.join(problems))
+    doc: dict[str, Any] = {'schema': SCHEMA_VERSION, 'bar': BAR, 'entries': entries}
+    if agreement:
+        doc['agreement'] = agreement
     return json.dumps(doc, indent=2) + '\n'
 
 
@@ -115,13 +126,17 @@ def main(argv: list[str] | None = None) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from _case_file import run
 
-    code: int = run(
-        argv,
-        doc=__doc__,
-        script='scripts/codegen/precision_accuracy_contract.py',
-        out=OUT,
-        render=render,
-    )
+    try:
+        code: int = run(
+            argv,
+            doc=__doc__,
+            script='scripts/codegen/precision_accuracy_contract.py',
+            out=OUT,
+            render=render,
+        )
+    except ValueError as refused:
+        sys.stderr.write(f'{refused}\n')
+        return 1
     return code
 
 

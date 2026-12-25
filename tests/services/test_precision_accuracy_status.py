@@ -5,6 +5,7 @@ from __future__ import annotations
 import httpx
 import pytest
 
+from scripts.codegen._precision_rows import METRICS
 from src.services.models import precision_accuracy as acc
 
 
@@ -76,3 +77,7 @@ async def test_readable_metrics_are_parsed() -> None:
         rows = await acc.read_accuracy(client)
     assert rows is not None
     assert rows['det']['measured']
+
+
+def test_every_metric_the_evidence_may_hold_is_worded_for_the_page() -> None:
+    assert set(METRICS) <= set(acc.METRIC_WORDS)
