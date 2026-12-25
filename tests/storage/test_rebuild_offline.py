@@ -9,6 +9,7 @@ statements' plans, is ``tests/db/test_fold_rebuild.py`` (pending the wave run).
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from src.config.job_kinds import KINDS
 from src.db.repos.fold_load import LoadedItem
 from src.db.repos.state import StoreOutcome
 from src.domain.fold_state import FoldSettings
@@ -30,6 +32,7 @@ from src.domain.results import (
 from src.services.record import apply as apply_module, rebuild as rebuild_module
 from src.services.record.apply import FoldContext
 from src.services.record.rebuild import CHUNK_ITEMS, RebuildOutcome, rebuild_states
+from src.tasks.runtime.context import Yield
 from tests._fake_args import fake_job_context
 
 
@@ -273,6 +276,9 @@ class FakeJob:
     def paused(self) -> bool:
         return self._pause_after is not None and len(self.checkpoints) >= self._pause_after
 
+    def slice_due(self) -> bool:
+        return False
+
     async def checkpoint(self, cursor: Any) -> None:
         self.checkpoints.append(cursor)
 
@@ -389,3 +395,34 @@ def test_a_walk_another_version_began_is_started_over_only_when_names_wait(
     result = run_job(world, FakeJob(world, resume_from=theirs), monkeypatch)
     assert (world.after[0], world.marked) == (begins_at, [marked])
     assert result.result['items_seen'] == 2500
+
+
+class OneChunkSlice(FakeJob):
+    """One delivery whose ``slice_s`` has passed once it did one chunk."""
+
+    def slice_due(self) -> bool:
+        return bool(self.checkpoints)
+
+
+def test_a_rebuild_that_needs_three_slices_yields_resumes_and_marks_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    world.waiting = [CAR]
+    saved: Any = None
+    results: list[Any] = []
+    for _delivery in range(3):
+        job = OneChunkSlice(world, resume_from=saved)
+        results.append(run_job(world, job, monkeypatch))
+        saved = json.loads(json.dumps(job.checkpoints[-1]))  # as the job row keeps it
+    assert [type(r) for r in results[:2]] == [Yield, Yield]
+    assert results[2].result == {'rows_written': 2500, 'items_seen': 2500, 'class_unresolved': 0}
+    assert world.after == [0, 1000, 2000]  # no delivery walks a chunk again
+    assert (world.marked, world.recounted) == ([[CAR]], [PROJECT])
+
+
+def test_the_rebuild_kind_is_sliced_so_its_time_limit_ends_no_long_walk() -> None:
+    kind = KINDS['fold_rebuild']
+    assert kind.slice_s == 600
+    assert kind.pausable
+    assert kind.soft_limit_s > kind.slice_s

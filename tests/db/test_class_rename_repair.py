@@ -172,6 +172,9 @@ class _Job:
     def paused(self) -> bool:
         return False
 
+    def slice_due(self) -> bool:
+        return False
+
     async def checkpoint(self, _cursor: Any) -> None:
         return None
 

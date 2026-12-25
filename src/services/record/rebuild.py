@@ -9,7 +9,8 @@ right writes nothing, and ``items.geometry_seq`` and ``region_seq`` (record data
 
 Every chunk is its own transaction: no session is held between chunks and no call leaves the database.
 The job ``fold_rebuild`` (:func:`run`) is one per project (``exclusive_group``); it checkpoints the last key
-after each chunk and a pause, a cancel or a retry resumes above it.
+after each chunk, and a new slice, a pause, a cancel or a retry resumes above it. It runs in slices
+(``slice_s`` of its kind), so the time limit of a delivery does not bound the size of a project.
 
 A chunk takes whole photos (an item's rank depends on its siblings), so a photo that straddles a chunk
 boundary is folded again by the next chunk, which writes nothing for it.
@@ -31,7 +32,7 @@ from src.db.repos.photo_locks import lock_photos
 from src.db.repos.state import count_unresolved
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
-from src.tasks.runtime.context import JobResult, Paused
+from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
 if TYPE_CHECKING:
@@ -80,7 +81,7 @@ async def rebuild_states(
     the project. A photo that straddles two ranges is folded by both; the photo lock serialises them
     and the second writes nothing.
 
-    ``stop`` is asked before each chunk (a pause or a cancel yields at a boundary); ``on_chunk`` gets the
+    ``stop`` is asked before each chunk (a pause, a cancel or a due slice ends it there); ``on_chunk`` gets the
     running outcome after each committed chunk (the job's checkpoint and progress).
     """
     written = seen = 0
@@ -108,8 +109,9 @@ async def rebuild_states(
 STAGE: Final = 'rebuilding state'
 
 
-async def run(ctx: JobContext) -> JobResult | Paused:
-    """The body of job kind ``fold_rebuild``: refold every item above the checkpoint, pausable.
+async def run(ctx: JobContext) -> JobResult | Paused | Yield:
+    """The body of job kind ``fold_rebuild``: refold every item above the checkpoint, pausable and
+    sliced: once the kind's ``slice_s`` passed it yields at a chunk boundary and is queued again.
 
     A finished walk marks the repaired class names it read
     (:mod:`src.services.periodic.class_rename_repair`): the ones waiting when the walk began, which
@@ -145,7 +147,7 @@ async def run(ctx: JobContext) -> JobResult | Paused:
         project,
         context,
         after_key=int(saved.get('after', 0)),
-        stop=lambda: ctx.cancelled() or ctx.paused(),
+        stop=lambda: ctx.cancelled() or ctx.paused() or ctx.slice_due(),
         on_chunk=note,
     )
     counters = {
@@ -155,7 +157,7 @@ async def run(ctx: JobContext) -> JobResult | Paused:
     if ctx.cancelled():
         return JobResult({'cancelled': True, **counters})
     if not outcome.finished:
-        return Paused()
+        return Paused() if ctx.paused() else Yield()
     async with ctx.session() as session:
         await rebuild_person_counts(session, project)
         counters['class_unresolved'] = await count_unresolved(session, project)
