@@ -6547,6 +6547,7 @@
             "enum": [
               "detect",
               "pose",
+              "obb",
               "open_vocab",
               "classify",
               "region",
@@ -27919,6 +27920,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -34791,6 +34793,23 @@
               }
             ],
             "title": "Needs New Class Note"
+          },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
           },
           "on_negative_frame": {
             "default": false,
@@ -61644,6 +61663,10 @@
             "title": "Near Duplicates",
             "type": "boolean"
           },
+          "obb": {
+            "title": "Obb",
+            "type": "boolean"
+          },
           "ocr": {
             "title": "Ocr",
             "type": "boolean"
@@ -61676,6 +61699,7 @@
         "required": [
           "detect",
           "pose",
+          "obb",
           "open_vocab",
           "classify",
           "region",
@@ -67999,6 +68023,23 @@
             ],
             "title": "Needs New Class Note"
           },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
+          },
           "on_negative_frame": {
             "default": false,
             "title": "On Negative Frame",
@@ -74021,6 +74062,23 @@
             ],
             "title": "Needs New Class Note"
           },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
+          },
           "on_negative_frame": {
             "default": false,
             "title": "On Negative Frame",
@@ -76822,6 +76880,23 @@
               }
             ],
             "title": "Needs New Class Note"
+          },
+          "obb_corners": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "type": "number"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb Corners"
           },
           "on_negative_frame": {
             "default": false,
@@ -84636,6 +84711,17 @@
             ],
             "title": "Near Duplicates"
           },
+          "obb": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb"
+          },
           "ocr": {
             "anyOf": [
               {
@@ -84739,6 +84825,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -84765,6 +84852,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -84791,6 +84879,7 @@
               "enum": [
                 "detect",
                 "pose",
+                "obb",
                 "open_vocab",
                 "classify",
                 "region",
@@ -84831,6 +84920,7 @@
             "enum": [
               "detect",
               "pose",
+              "obb",
               "open_vocab",
               "classify",
               "region",

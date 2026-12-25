@@ -120,6 +120,7 @@ class DetectionRecord:
     import_id: uuid.UUID | None
     exposure_dark: float | None = None
     exposure_bright: float | None = None
+    obb: list[float] | None = None
 
 
 @dataclass(frozen=True)
@@ -499,9 +500,11 @@ def _one_each(rows: list[dict[str, Any]]) -> dict[int, dict[str, Any]]:
 async def _load_families(
     session: AsyncSession, keys: Sequence[int], photo_keys: Sequence[int], *, with_masks: bool
 ) -> _Families:
-    detection = _family(Detection, DetectionRecord, skip=['mask_polygon', 'keypoints']).add_columns(
+    outlines = ['mask_polygon', 'keypoints', 'obb']
+    detection = _family(Detection, DetectionRecord, skip=outlines).add_columns(
         Detection.mask_polygon if with_masks else null().label('mask_polygon'),
         Detection.keypoints if with_masks else null().label('keypoints'),
+        Detection.obb if with_masks else null().label('obb'),
     )
 
     def many(model: Any, record: type[Any], *order: Any) -> Any:

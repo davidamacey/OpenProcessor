@@ -95,9 +95,10 @@ STAGE: Final = 'video_stills'
 """The progress stage of the still phase."""
 INGEST_CLIENT: Final = 'ingest'
 """The job's ingest client (``src/tasks/library_send.py`` registers it): the service the worker ingests with."""
-STILL_PHOTO_STAGES: Final = StageOverride(detect=False, pose=False, open_vocab=False)
+STILL_PHOTO_STAGES: Final = StageOverride(detect=False, pose=False, obb=False, open_vocab=False)
 """What the ingest of a still's photo skips: its boxes are its items, the target's detector would add a second one
-per object, and the pose and prompt passes would run again on a picture whose people are already boxes."""
+per object, and the pose, rotated-box and prompt passes would run again on a picture whose objects are already
+boxes."""
 POSE_DET_SOURCE: Final = 1
 """``DetectedItem.det_source`` of a pose item: a second source beside the objects' (it names its own box detector)."""
 

@@ -5,6 +5,7 @@
     "stages": {
       "detect": true,
       "pose": false,
+      "obb": false,
       "open_vocab": false,
       "classify": false,
       "region": true,
@@ -47,6 +48,18 @@
         "note": null
       },
       {
+        "stage": "obb",
+        "label": "Rotated boxes",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": [],
+        "needed_by": ["classify", "embed_crops"],
+        "note": null
+      },
+      {
         "stage": "open_vocab",
         "label": "Prompts (SAM 3)",
         "description": "Your active prompt set is run on each new photo to find and outline objects.",
@@ -61,12 +74,12 @@
       {
         "stage": "classify",
         "label": "Classification",
-        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection, poses or rotated boxes.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": [],
         "note": null
       },
@@ -90,7 +103,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -223,6 +236,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -248,6 +262,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -269,10 +284,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, rotated boxes, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -298,6 +314,7 @@
         "stages": {
           "detect": false,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": false,
@@ -411,6 +428,13 @@
         "needs": ["pose"]
       },
       {
+        "feature": "rotated_boxes",
+        "label": "Rotated boxes",
+        "available": false,
+        "sentence": "Rotated boxes are not found in new photos.",
+        "needs": ["obb"]
+      },
+      {
         "feature": "prompt_objects",
         "label": "Objects found by prompts",
         "available": false,
@@ -468,6 +492,7 @@
     "stages": {
       "detect": true,
       "pose": false,
+      "obb": false,
       "open_vocab": false,
       "classify": false,
       "region": true,
@@ -510,6 +535,18 @@
         "note": null
       },
       {
+        "stage": "obb",
+        "label": "Rotated boxes",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": [],
+        "needed_by": ["classify", "embed_crops"],
+        "note": null
+      },
+      {
         "stage": "open_vocab",
         "label": "Prompts (SAM 3)",
         "description": "Your active prompt set is run on each new photo to find and outline objects.",
@@ -524,12 +561,12 @@
       {
         "stage": "classify",
         "label": "Classification",
-        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection, poses or rotated boxes.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": [],
         "note": null
       },
@@ -553,7 +590,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -686,6 +723,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -711,6 +749,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -732,10 +771,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, rotated boxes, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -761,6 +801,7 @@
         "stages": {
           "detect": false,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": false,
@@ -874,6 +915,13 @@
         "needs": ["pose"]
       },
       {
+        "feature": "rotated_boxes",
+        "label": "Rotated boxes",
+        "available": false,
+        "sentence": "Rotated boxes are not found in new photos.",
+        "needs": ["obb"]
+      },
+      {
         "feature": "prompt_objects",
         "label": "Objects found by prompts",
         "available": false,
@@ -931,6 +979,7 @@
     "stages": {
       "detect": true,
       "pose": false,
+      "obb": false,
       "open_vocab": false,
       "classify": false,
       "region": true,
@@ -973,6 +1022,18 @@
         "note": null
       },
       {
+        "stage": "obb",
+        "label": "Rotated boxes",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": [],
+        "needed_by": ["classify", "embed_crops"],
+        "note": null
+      },
+      {
         "stage": "open_vocab",
         "label": "Prompts (SAM 3)",
         "description": "Your active prompt set is run on each new photo to find and outline objects.",
@@ -987,12 +1048,12 @@
       {
         "stage": "classify",
         "label": "Classification",
-        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection, poses or rotated boxes.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": [],
         "note": null
       },
@@ -1016,7 +1077,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -1149,6 +1210,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -1174,6 +1236,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -1195,10 +1258,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, rotated boxes, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -1285,6 +1349,13 @@
         "needs": ["pose"]
       },
       {
+        "feature": "rotated_boxes",
+        "label": "Rotated boxes",
+        "available": false,
+        "sentence": "Rotated boxes are not found in new photos.",
+        "needs": ["obb"]
+      },
+      {
         "feature": "prompt_objects",
         "label": "Objects found by prompts",
         "available": false,
@@ -1336,6 +1407,7 @@
     "stages": {
       "detect": true,
       "pose": false,
+      "obb": false,
       "open_vocab": false,
       "classify": false,
       "region": true,
@@ -1378,6 +1450,18 @@
         "note": null
       },
       {
+        "stage": "obb",
+        "label": "Rotated boxes",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "on": false,
+        "available": true,
+        "unavailable_reason": null,
+        "needs": [],
+        "needs_any": [],
+        "needed_by": ["classify", "embed_crops"],
+        "note": null
+      },
+      {
         "stage": "open_vocab",
         "label": "Prompts (SAM 3)",
         "description": "Your active prompt set is run on each new photo to find and outline objects.",
@@ -1392,12 +1476,12 @@
       {
         "stage": "classify",
         "label": "Classification",
-        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection or poses.",
+        "description": "A classification model names each detected object again. Its answer becomes the class of an object only when it is one of your classes; otherwise it is kept as a suggestion. It needs object detection, poses or rotated boxes.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": [],
         "note": null
       },
@@ -1421,7 +1505,7 @@
         "available": true,
         "unavailable_reason": null,
         "needs": [],
-        "needs_any": ["detect", "pose"],
+        "needs_any": ["detect", "pose", "obb"],
         "needed_by": ["clustering"],
         "note": null
       },
@@ -1554,6 +1638,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -1579,6 +1664,7 @@
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -1600,10 +1686,11 @@
       {
         "name": "full",
         "label": "Everything",
-        "description": "Every stage this project can run, except poses, classification, prompts and large previews.",
+        "description": "Every stage this project can run, except poses, rotated boxes, classification, prompts and large previews.",
         "stages": {
           "detect": true,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": true,
@@ -1629,6 +1716,7 @@
         "stages": {
           "detect": false,
           "pose": false,
+          "obb": false,
           "open_vocab": false,
           "classify": false,
           "region": false,
@@ -1740,6 +1828,13 @@
         "available": false,
         "sentence": "Poses are not found in new photos.",
         "needs": ["pose"]
+      },
+      {
+        "feature": "rotated_boxes",
+        "label": "Rotated boxes",
+        "available": false,
+        "sentence": "Rotated boxes are not found in new photos.",
+        "needs": ["obb"]
       },
       {
         "feature": "prompt_objects",

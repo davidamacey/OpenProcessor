@@ -274,8 +274,8 @@ class TestRefusals:
             'near_duplicates': ('embed_frame',),
         }
         assert dict(STAGE_REQUIRES_ANY) == {
-            'embed_crops': ('detect', 'pose'),
-            'classify': ('detect', 'pose'),
+            'embed_crops': ('detect', 'pose', 'obb'),
+            'classify': ('detect', 'pose', 'obb'),
         }
 
     @pytest.mark.parametrize(
@@ -575,8 +575,7 @@ class TestEnginePlan:
         every = resolve_choice(
             'library', stages=set(STAGES) - {'previews', 'face_traits'}, allowed=ALL
         )
-        # ``obb`` has no stage yet: the next commit of this lane adds it
-        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region', 'obb'}
+        assert set(engine_branches(every)) == ALLOWED['library_ingest'] - {'region'}
 
     def test_a_choice_with_no_engine_branch_is_a_bare_store_plan(self) -> None:
         for stages in (set(), {'previews'}):
@@ -607,6 +606,7 @@ class TestEffects:
             'classification',
             'poses',
             'prompt_objects',
+            'rotated_boxes',
         }
         assert set(states) == set(FEATURE_NEEDS)
 

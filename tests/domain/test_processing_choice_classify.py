@@ -38,7 +38,7 @@ def test_it_runs_the_classify_branch_after_the_boxes(kind: ChoiceKind, boxes: st
 
 @pytest.mark.parametrize('kind', KINDS)
 def test_without_a_box_stage_it_is_refused(kind: ChoiceKind) -> None:
-    assert STAGE_REQUIRES_ANY['classify'] == ('detect', 'pose')
+    assert STAGE_REQUIRES_ANY['classify'] == ('detect', 'pose', 'obb')
     with pytest.raises(ChoiceError) as err:
         resolve_choice(kind, stages={'classify'}, allowed=NONE)
     assert (err.value.reason, err.value.stage) == ('missing_dependency', 'detect')

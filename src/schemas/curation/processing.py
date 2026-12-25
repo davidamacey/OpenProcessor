@@ -29,6 +29,7 @@ class ProcessingStages(_Wire):
 
     detect: bool
     pose: bool
+    obb: bool
     open_vocab: bool
     classify: bool
     region: bool
@@ -52,6 +53,7 @@ class StageOverride(_Wire):
 
     detect: bool | None = None
     pose: bool | None = None
+    obb: bool | None = None
     open_vocab: bool | None = None
     classify: bool | None = None
     region: bool | None = None

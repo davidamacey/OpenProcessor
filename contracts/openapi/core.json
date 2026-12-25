@@ -5722,6 +5722,17 @@
             ],
             "title": "Near Duplicates"
           },
+          "obb": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Obb"
+          },
           "ocr": {
             "anyOf": [
               {
