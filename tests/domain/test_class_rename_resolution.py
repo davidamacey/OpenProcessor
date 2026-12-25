@@ -400,6 +400,15 @@ def test_a_dismissed_name_only_suggestion_stays_dismissed_through_a_rename(
     assert state.vlm_suggestion_dismissed is True
 
 
+def test_a_dismissed_suggestion_stays_dismissed_when_its_class_is_merged() -> None:
+    log = Log()
+    log.add(cb.vlm_dismiss(VIEW, class_name='car', class_id_hint=9, op_id='o'))
+    registry = _registry(_class(9, 'car', into=1), _class(1, 'automobile'), TRUCK)
+    opinions = [opinion('vlm', 'car', class_id_hint=9)]
+    state = folded(inputs(log.claims, opinions=opinions), registry).state
+    assert (state.vlm_suggestion_name, state.vlm_suggestion_dismissed) == ('automobile', True)
+
+
 def test_a_dismissal_of_one_suggestion_does_not_hide_another() -> None:
     log = Log()
     log.add(cb.vlm_dismiss(VIEW, class_name='car', class_id_hint=None, op_id='o'))

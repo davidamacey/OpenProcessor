@@ -93,8 +93,9 @@ def _needs_new_class(inp: ItemInputs, live: Sequence[Claim]) -> bool:
 def _vlm_dismissed(
     live: Sequence[Claim], decision: ClassDecision, registry: RegistrySnapshot
 ) -> bool:
-    """A person rejected the suggestion now shown. A suggestion with a class id is compared by it;
-    a name-only one by name, where the dismissed name may be an earlier name of the class the
+    """A person rejected the suggestion now shown. A suggestion with a class id is compared by it,
+    or by the class the dismissed name and id mean now (that class may have been merged since); a
+    name-only one by name, where the dismissed name may be an earlier name of the class the
     suggestion names."""
     claim = _newest(live, ClaimKind.VLM_DISMISSED)
     suggested_id, suggested_name = decision.suggestion
@@ -103,7 +104,10 @@ def _vlm_dismissed(
     payload = claim.payload
     assert isinstance(payload, VlmDismissed)
     if suggested_id is not None:
-        return payload.class_id_hint == suggested_id
+        if payload.class_id_hint == suggested_id or payload.class_name is None:
+            return payload.class_id_hint == suggested_id
+        ref = registry.resolve(payload.class_name, payload.class_id_hint)
+        return ref is not None and ref.class_id == suggested_id
     if payload.class_name == suggested_name:
         return True
     hint = payload.class_id_hint
