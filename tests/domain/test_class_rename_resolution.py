@@ -123,6 +123,10 @@ ROWS: dict[str, tuple[RegistrySnapshot, list[tuple[str, int | None, int | None]]
         _registry(_class(1, 'car', into=2), TRUCK, _class(3, 'car', into=2)),
         [('car', None, 2)],
     ),
+    '21-renamed-merged-then-reused': (
+        _registry(_class(1, 'automobile', 'car', into=2), TRUCK, _class(9, 'car')),
+        [('car', 1, 2), ('car', 9, 9), ('car', None, None)],
+    ),
 }
 CASES = [
     pytest.param(registry, name, hint, meant, id=f'{row}-{name}-{hint}')
@@ -264,6 +268,27 @@ def test_an_old_freeze_never_borrows_the_new_holder_or_a_later_opinion(
     opinions: tuple[Any, ...],
 ) -> None:
     state = folded(_frozen(None, opinions=opinions), ROWS['04-name-reused'][0]).state
+    assert (state.class_id, state.class_unresolved) == (None, True)
+
+
+@pytest.mark.parametrize(
+    'newer',
+    [
+        (_class(9, 'car'),),
+        (_class(9, 'car', gone=True),),
+        (_class(9, 'sedan', 'car'),),
+        (_class(9, 'car', into=2), TRUCK),
+        (_class(9, 'sedan', 'car'), _class(12, 'car')),
+    ],
+    ids=['holds-it', 'retired', 'renamed', 'merged', 'renamed-and-taken-again'],
+)
+def test_an_old_freeze_never_jumps_to_a_newer_class_whatever_became_of_it(
+    newer: tuple[RegistryClass, ...],
+) -> None:
+    """The item's one opinion is the newer class's (a re-detect wrote it in place), frozen as
+    class 1's ``car``."""
+    opinions = (opinion('adopted_detector', 'car', class_id_hint=9, at=1),)
+    state = folded(_frozen(None, opinions=opinions), _registry(RENAMED, *newer)).state
     assert (state.class_id, state.class_unresolved) == (None, True)
 
 

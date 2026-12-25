@@ -360,10 +360,12 @@ def borrowed_hint(
 ) -> int | None:
     """The id for a freeze that recorded none (written before it could): the one the item's own
     opinions of that name carry, if they agree. ``said`` is each opinion's class name, id and
-    time. An opinion written after the freeze does not count,
-    and neither does the id of the class that holds the name now: it may be from after the name
-    passed to that class (an opinion replaced in place keeps the time of its first write). Where
-    the name can mean only one class, the resolver finds it without a borrowed id."""
+    time. An opinion written after the freeze does not count, and neither does the id of the class
+    that holds the name now: it may be from after the name passed to that class (an opinion
+    replaced in place keeps the time of its first write). Such a newer class may since have let the
+    name go (retired, renamed or merged), so the id is borrowed only when its class is the one
+    class, the present holder aside, that has or had the name. Where the name can mean only one
+    class, the resolver finds it without a borrowed id."""
     key = normalize_class_name(class_name)
     holder = registry.active_named(class_name)
     hints = {
@@ -374,7 +376,12 @@ def borrowed_hint(
         and (holder is None or hint != holder.class_id)
         and normalize_class_name(name or '') == key
     }
-    return hints.pop() if len(hints) == 1 else None
+    others = {
+        c.class_id
+        for c in registry.ever_named(class_name)
+        if holder is None or c.class_id != holder.class_id
+    }
+    return hints.pop() if len(hints) == 1 and others == hints else None
 
 
 def freeze_machine_class(

@@ -131,6 +131,11 @@ class RegistrySnapshot:
         current = [c for c in self.classes if normalize_class_name(c.name) == key]
         return current, [c for c in self.classes if key in c.former_keys]
 
+    def ever_named(self, name: str) -> tuple[RegistryClass, ...]:
+        """Every class that has or had ``name``."""
+        current, former = self._named(name)
+        return (*current, *former)
+
     def active_named(self, name: str) -> RegistryClass | None:
         """The active class that holds ``name`` now, if there is one."""
         return self._active(self._named(name)[0])

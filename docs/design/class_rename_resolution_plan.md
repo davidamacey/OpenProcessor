@@ -129,7 +129,7 @@ the classes that had the name. Else nothing. Section 4 uses it for ingest and fo
 |---|---|
 | Human or import claim (`_from_claim`) | `resolve(name, hint)`, unchanged call |
 | Opinion (`machine_class`) | `resolve(name, hint)`, unchanged call |
-| Frozen holdout class (`_frozen`) | `resolve(mc.class_name, hint)`. `MachineClass` gains `class_id_hint: int \| None = None`. `freeze_machine_class` sets it. `_frozen_class` in combine sets the target's id. For a freeze written before the fix the hint is borrowed (`borrowed_hint`): if the item's opinions with the same name key, written no later than the freeze and not carrying the id of the class that holds the name now, carry exactly one distinct hint, that hint is used. Else none. Combine borrows by the same rule, from the source item's own opinions in the source registry. |
+| Frozen holdout class (`_frozen`) | `resolve(mc.class_name, hint)`. `MachineClass` gains `class_id_hint: int \| None = None`. `freeze_machine_class` sets it. `_frozen_class` in combine sets the target's id. For a freeze written before the fix the hint is borrowed (`borrowed_hint`): if the item's opinions with the same name key, written no later than the freeze and not carrying the id of the class that holds the name now, carry exactly one distinct hint, and that hint's class is the one class besides the present holder that has or had the name, it is used. Else none: a second such class may be a later one that has since let the name go (retired, renamed or merged). Combine borrows by the same rule, from the source item's own opinions in the source registry. |
 
 **The flag.** `_frozen` and `machine_class` set `unresolved=True` when a name is stored and `resolve` returns
 nothing (today only `_from_claim` does). `_outcome_of` in `label_ops/undo.py` reads the flag: check that an
@@ -162,10 +162,16 @@ Class 1 is the class the person labelled as `car`. "Hint" is `(car, 1)`. "No hin
 | 18 | Old freeze `car`, no hint, rows 4 and 13 to 15, and the item still has an opinion `(car, 1)` from no later than the freeze | n/a | the class of the hint case (borrowed) |
 | 19 | 1 `car` merged into 2 `truck`, 3 `car` deprecated | by its id | unresolved |
 | 20 | 1 `car` and 3 `car`, both merged into 2 `truck` | 2 | 2 |
+| 21 | Renamed, merged, name reused: 1 `automobile` (former `car`) merged into 2 `truck`, new 9 `car` | 2 | unresolved |
 
 Rows 4, 5 and 13 to 16 without a hint change today's answer (the newer class) to unresolved. That is the
 owner's rule. Only freezes written before the fix, and a combined VLM reply whose name is not in the registry,
 reach the fold without an id.
+
+Known limit, opinions written before the fix: one writer put a list position where the class id goes
+(`combined_opinion`, a combined VLM reply). Such a number is used only if it happens to equal the id of
+a class that has or had the reply's name, so it is a chance match that needs a second class at exactly
+that position. Nothing tells an old stored position from an id, so it is not filtered.
 
 Accepted limit, row 10: if class 5 had itself once been called `car`, the hint is accepted. No writer stores a
 foreign id: combine rewrites name and id, and a class clone is refused when the target has items
