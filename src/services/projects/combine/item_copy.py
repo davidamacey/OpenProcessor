@@ -47,6 +47,8 @@ LEDGER_KINDS = frozenset(
     {
         'detector',
         'open_vocab',
+        'pose',
+        'obb',
         'region_stage',
         'text_reader',
         'vlm',

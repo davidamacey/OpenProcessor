@@ -20,6 +20,7 @@ from src.services.curation.ingest_classify_items import (
     stage_off_origin as classify_stage_off_origin,
 )
 from src.services.curation.ingest_detector_items import detector_identity
+from src.services.curation.ingest_obb_items import stage_off_origin as obb_stage_off_origin
 from src.services.curation.ingest_pose_items import stage_off_origin as pose_stage_off_origin
 from src.services.detection.crop_quality import blur_ratio
 from src.services.record.attach import FoundObject
@@ -138,7 +139,7 @@ async def main_detector_analyser(session: AsyncSession, service: CurationIngestS
     )
 
 
-_STAGE_OFF_ORIGINS: Final = {'pose': pose_stage_off_origin}
+_STAGE_OFF_ORIGINS: Final = {'pose': pose_stage_off_origin, 'obb': obb_stage_off_origin}
 
 
 async def box_model_unrun_analyser(session: AsyncSession, stage: BoxModelStage) -> int:
@@ -264,6 +265,7 @@ def detection_row(
         'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
         'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
         'keypoints': item.extra_fields.get('keypoints'),
+        'obb': item.extra_fields.get('obb'),
         'track_no': item.extra_fields.get('track_no'),
         'import_id': uuid.UUID(import_id) if import_id else None,
     }

@@ -57,17 +57,21 @@ from src.domain.raw_formats import PREVIEW_UNREADABLE
 from src.domain.suppression import SuppressionSettings
 from src.services.curation import raw_preview
 from src.services.curation.detector_vocabulary import detector_labels
-from src.services.curation.ingest_classify_items import (
-    ClassifyOrigin,
-    classifications,
-    classify_origin,
-)
+from src.services.curation.ingest_classify_items import ClassifyOrigin, classify_origin
 from src.services.curation.ingest_detector_items import decode_detector_answer
 from src.services.curation.ingest_library import (
     LIBRARY_BRANCHES,
     LibraryAnswer,
     is_library,
     library_answer,
+)
+from src.services.curation.ingest_model_branches import (
+    StageSpecs,
+    box_branches,
+    box_model_items,
+    check_stage_specs,
+    classify_items,
+    cuts_crops,
 )
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
@@ -78,7 +82,6 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_UNDECODABLE_PICTURE,
     DetectorError,
 )
-from src.services.curation.ingest_pose_items import pose_items, pose_origin
 from src.services.curation.ingest_workspace_faces import WORKSPACE_FACE_BRANCHES, workspace_answer
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.curation.raw_preview import (
@@ -98,6 +101,7 @@ from src.services.engine_inference import (
     pose_spec,
     process_decoded,
 )
+from src.services.engine_obb import obb_spec
 from src.services.library.people.face_switch import faces_on
 from src.services.models import card_claim, model_wait
 from src.utils.class_names import normalize_class_name
@@ -111,6 +115,7 @@ if TYPE_CHECKING:
     from src.services.core_encoder import CoreEncoder
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_box_models import BoxModelOrigin
+    from src.services.curation.ingest_recipe import IngestRecipe
     from src.services.curation.item_doc import DetectedItem
 
 
@@ -642,11 +647,26 @@ def _embed_class_ids(
     return frozenset(ids)
 
 
+async def _stage_specs(recipe: IngestRecipe) -> StageSpecs:
+    """The specs of the stages ``recipe`` runs, each model loaded first.
+
+    Raises:
+        UpstreamError: a model is not served now.
+    """
+    may_load = card_claim.may_load
+    return StageSpecs(
+        await pose_spec(may_load=may_load) if recipe.runs('pose') else None,
+        await obb_spec(may_load=may_load) if recipe.runs('obb') else None,
+        await classify_spec(may_load=may_load) if recipe.runs('classify_crops') else None,
+    )
+
+
 def ingest_engine_plan(
     service: CurationIngestService,
     *,
     library: bool = False,
     pose: wire.PoseSpec | None = None,
+    obb: wire.ObbSpec | None = None,
     classify: wire.CropClassifySpec | None = None,
 ) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: exactly the branches the recipe's processing
@@ -658,18 +678,17 @@ def ingest_engine_plan(
     metadata only, and no detector is needed. ``pose`` is the spec of the pose model
     (:func:`~src.services.engine_inference.pose_spec`), required exactly when the choice runs ``pose``: its people
     come after the detector's boxes in the engine's crop list (alone in it when the choice runs no ``detect``), so they
-    get their crops and vectors in the same decode. ``classify`` is the classifier's spec
+    get their crops and vectors in the same decode. ``obb`` is the rotated-box model's spec
+    (:func:`~src.services.engine_obb.obb_spec`), required exactly when the choice runs ``obb``: the upright bounds of
+    its boxes come last in that crop list. ``classify`` is the classifier's spec
     (:func:`~src.services.engine_classify.classify_spec`), required exactly when the choice runs ``classify``: it
     answers every box of that crop list.
 
     Raises:
-        ValueError: the choice runs ``pose`` or ``classify`` and no spec was given, or a spec was given and it does
-            not."""
+        ValueError: the choice runs ``pose``, ``obb`` or ``classify`` and no spec was given, or a spec was given and
+            it does not."""
     recipe = service.recipe
-    if recipe.runs('pose') != (pose is not None):
-        raise ValueError('the pose stage and the pose spec go together')
-    if recipe.runs('classify_crops') != (classify is not None):
-        raise ValueError('the classify stage and the classifier spec go together')
+    check_stage_specs(recipe, StageSpecs(pose, obb, classify))
     branches: list[wire.EngineBranch] = []
     detect = recipe.runs('detect')
     det = detector_spec(service) if detect else None
@@ -679,14 +698,12 @@ def ingest_engine_plan(
                 'the engine plan needs a one-grey letterbox fill (engine_stage_applies)'
             )
         branches.append('detect')
-    if pose is not None:
-        branches.append('pose')
+    branches += box_branches(recipe)
     if recipe.runs('embed_frame'):
         branches.append('embed_frame')
     embed_classes = None
     crop_embed = None
-    # the engine's crop list is the detector's boxes, then the pose model's: a plan with either cuts crops
-    crops = detect or pose is not None
+    crops = cuts_crops(recipe)
     if crops and recipe.runs('embed_crops'):
         branches.append('embed_crops')
         crop_embed = recipe.crop_embed
@@ -722,6 +739,7 @@ def ingest_engine_plan(
         expressions=expressions,
         ocr=ocr,
         pose=pose,
+        obb=obb,
         crop_classify=classify,
         more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
         if detect
@@ -769,25 +787,20 @@ async def run_engine_stage(
     (``image_id`` names them). ``deadline_s`` is the request's budget for the engine call."""
     library = is_library()
     try:
-        pose = (
-            await pose_spec(may_load=card_claim.may_load) if service.recipe.runs('pose') else None
-        )
-        classify = (
-            await classify_spec(may_load=card_claim.may_load)
-            if service.recipe.runs('classify_crops')
-            else None
-        )
+        specs = await _stage_specs(service.recipe)
     except UpstreamError as exc:  # the model is not served now: a later try can find it
         return EngineFailure(CALL_FAILED, str(exc))
     called = await call_engine_decoded(
         service.frame_engine,
         photo,
-        ingest_engine_plan(service, library=library, pose=pose, classify=classify),
+        ingest_engine_plan(
+            service, library=library, pose=specs.pose, obb=specs.obb, classify=specs.classify
+        ),
         caller='ingest',
         derived=ingest_derived_spec(
             image_id,
             previews=service.recipe.stage('previews'),
-            crops=service.recipe.runs('detect') or pose is not None,
+            crops=cuts_crops(service.recipe),
         ),
         tolerate=LIBRARY_BRANCHES
         if library
@@ -813,21 +826,16 @@ async def run_engine_stage(
     if frame_code is None:
         return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
     detect = 'detect' in answer.branches
-    cut_crops = detect or pose is not None
+    cut_crops = cuts_crops(service.recipe)
     detectors = (service.detector, *service.later_detectors)
     items, errors = decode_detector_answer(out, detectors) if detect else ([], [])
     n_boxes = out[engine_out.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
-    people = (
-        pose_items(out, pose, width, height, det_source=len(detectors)) if pose is not None else []
-    )
-    n = n_boxes + len(people)
-    if classify is not None:
-        try:
-            found = classifications(out, classify, n)
-        except ValueError as exc:
-            return EngineFailure(BRANCH_FAILED, str(exc))
-        for item, answered in zip([*items, *people], found, strict=True):
-            item.classification = answered
+    try:
+        own, origins = box_model_items(out, specs, width, height, det_source=len(detectors))
+        classify_items(out, specs.classify, [*items, *own], n_boxes + len(own))
+    except ValueError as exc:
+        return EngineFailure(BRANCH_FAILED, str(exc))
+    n = n_boxes + len(own)
     whole = out.get(engine_out.WHOLE_EMBEDDING)
     crops, embedded = crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
@@ -841,7 +849,7 @@ async def run_engine_stage(
         exposure_sums=out[engine_out.BOX_EXPOSURE].reshape(-1, 3)
         if cut_crops
         else np.zeros((1 + n, 3), np.int64),
-        det_of={id(item): i for i, item in enumerate([*items, *people])},
+        det_of={id(item): i for i, item in enumerate([*items, *own])},
         embedded=embedded,
         frame=frame_code,
         storage_key=photo.key,
@@ -869,9 +877,9 @@ async def run_engine_stage(
         items,
         answer.decode_route,
         errors,
-        people,
-        (pose_origin(pose),) if pose is not None else (),
-        classify_origin(classify) if classify is not None else None,
+        own,
+        origins,
+        classify_origin(specs.classify) if specs.classify is not None else None,
     )
 
 

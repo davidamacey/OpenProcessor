@@ -446,6 +446,7 @@ Rust server only: the second pool, for the `tracks` call (the streams and the em
 | `OCR_DET_MODEL` | `paddleocr_det_trt_uint8` | tuning | api | Repository name of the text detection model. |
 | `OCR_REC_MODEL` | `paddleocr_rec_trt_uint8` | tuning | api | Repository name of the text recognition model. |
 | `OP_POSE_MODEL` | `yolo26_small_pose` | tuning | api | Repository name of the key-point model of the pose branch. |
+| `OP_OBB_MODEL` | `yolo26_small_obb` | tuning | api | Repository name of the rotated-box model of the obb branch. |
 | `PE_CROP_MODEL` | `pe_crop_encoder` | tuning | api | Repository name of the PE encoder of object crops. |
 | `PE_CROP_SIZE` | `224` | tuning | api | Square the crop encoder was built at: 224 or 336. |
 | `PE_IMAGE_MODEL` | `pe_image_encoder` | tuning | api | Repository name of the PE image encoder. |
@@ -455,6 +456,10 @@ Rust server only: the second pool, for the `tracks` call (the streams and the em
 **`OP_POSE_MODEL`**
 
 The key-point model of the pose branch (installed by the pose model group, loaded on first use).
+
+**`OP_OBB_MODEL`**
+
+The rotated-box model of the obb branch (loaded on first use). The model is not part of a model group yet: build or upload it and its labels.txt under this name before turning the stage on.
 
 **`PE_CROP_MODEL`**
 

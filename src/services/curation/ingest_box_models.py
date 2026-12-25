@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 
-BoxModelStage = Literal['pose']
+BoxModelStage = Literal['pose', 'obb']
 #: In the order their boxes follow the detectors' in the engine's crop list.
 BOX_MODEL_STAGES: Final[tuple[BoxModelStage, ...]] = get_args(BoxModelStage)
 

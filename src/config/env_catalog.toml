@@ -1451,6 +1451,19 @@ The key-point model of the pose branch (installed by the pose model group, loade
 service = "api"
 
 [[setting]]
+name = "OP_OBB_MODEL"
+class = "B"
+group = "Model names"
+kind = "tuning"
+default = "yolo26_small_obb"
+summary = "Repository name of the rotated-box model of the obb branch."
+detail = """
+The rotated-box model of the obb branch (loaded on first use). The model is not part of a model group yet: build or
+upload it and its labels.txt under this name before turning the stage on.
+"""
+service = "api"
+
+[[setting]]
 name = "PE_CROP_MODEL"
 class = "B"
 group = "Model names"

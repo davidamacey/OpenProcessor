@@ -33,6 +33,10 @@ BOX_EXPOSURE_COUNTS = (10, 3, 1)
 #: One person of the pose branch: box (fractions of the photo), score, class id, two key points as ``x, y, v``.
 DEFAULT_POSE = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
 Pose = tuple[Sequence[float], float, int, Sequence[float]]
+#: One rotated box of the obb branch: its four corners (``x, y``, fractions of the photo), its upright bounds, score
+#: and class id.
+DEFAULT_ROTATED = ((0.7, 0.6, 0.6, 0.3, 0.2, 0.4, 0.3, 0.7), (0.2, 0.3, 0.7, 0.7), 0.7, 0)
+Rotated = tuple[Sequence[float], Sequence[float], float, int]
 
 
 def _axis(dim: int, index: int, value: float) -> np.ndarray:
@@ -78,6 +82,7 @@ def engine_answer(
     frame: int | None = 1,
     poses: Sequence[Pose] | None = None,
     classified: Sequence[tuple[int, float] | None] | None = None,
+    rotated: Sequence[Rotated] | None = None,
 ) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
@@ -93,7 +98,8 @@ def engine_answer(
     detector's own input size; ``detector_errors`` are the failed later detectors
     (``{"detector": 2, "error": "..."}``). ``frame`` is the orientation the pixels are in (lane N1);
     ``None`` answers none. ``poses`` are the people the ``pose`` branch answers (the fixed one when ``None``): their
-    boxes follow the detections' in the crop rows, as the engine's crop list does. ``classified`` is the
+    boxes follow the detections' in the crop rows, as the engine's crop list does. ``rotated`` are the rotated boxes
+    of the ``obb`` branch (the fixed one when ``None``), whose upright bounds follow the people's. ``classified`` is the
     ``classify_crops`` branch's answer, one ``(class number, probability)`` per crop row, ``None`` for a box the engine
     did not send (every box is class 0 at 0.9 when ``None``)."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(plan.branches, ('ok', ''))
@@ -107,7 +113,8 @@ def engine_answer(
         box_count if box_count is not None else detections.shape[0] if plan.runs('detect') else 0
     )
     people = list(poses if poses is not None else [DEFAULT_POSE]) if plan.runs('pose') else []
-    n = n_detected + len(people)
+    turned = list(rotated if rotated is not None else [DEFAULT_ROTATED]) if plan.runs('obb') else []
+    n = n_detected + len(people) + len(turned)
     classes = detections[:, 5].astype(np.int32) if box_count is None else None
     out: dict[str, np.ndarray | list[bytes]] = {
         engine_out.SIZE: np.array([width, height], np.int32),
@@ -138,6 +145,10 @@ def engine_answer(
         ),
         engine_out.POSE_SCORES: np.array([p[1] for p in people], np.float32),
         engine_out.POSE_CLASSES: np.array([p[2] for p in people], np.int32),
+        engine_out.OBB_CORNERS: np.array([r[0] for r in turned], np.float32).reshape(-1, 8),
+        engine_out.OBB_BOXES: np.array([r[1] for r in turned], np.float32).reshape(-1, 4),
+        engine_out.OBB_SCORES: np.array([r[2] for r in turned], np.float32),
+        engine_out.OBB_CLASSES: np.array([r[3] for r in turned], np.int32),
     }
     if plan.crop_classify is not None:
         answers = list(classified if classified is not None else [(0, 0.9)] * n)[:n]
