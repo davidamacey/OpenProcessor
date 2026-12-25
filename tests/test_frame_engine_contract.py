@@ -371,7 +371,7 @@ def test_the_encoder_wait_is_split_by_branch_and_the_region_branch_has_a_stage()
 
 def test_the_pose_branch_has_a_stage_and_four_outputs_the_engine_front_serves() -> None:
     assert PROTOCOL['stage_branch']['pose'] == 'pose'
-    assert PROTOCOL['stages'][-1] == 'pose'
+    assert 'pose' in PROTOCOL['stages']
     assert 'pose' in PROTOCOL['branches']
     assert 'pose' in PROTOCOL['built_branches']
     outputs = {o['name']: o for o in PROTOCOL['outputs']}
@@ -386,6 +386,23 @@ def test_the_pose_branch_has_a_stage_and_four_outputs_the_engine_front_serves() 
         'FP32',
         'FP32',
         'INT32',
+    ]
+
+
+def test_the_classify_branch_has_a_stage_three_outputs_and_the_antialiased_crop_recipe() -> None:
+    assert PROTOCOL['stage_branch']['classify_crops'] == 'classify_crops'
+    assert PROTOCOL['stages'][-2:] == ['pose', 'classify_crops']
+    assert 'classify_crops' in PROTOCOL['branches']
+    assert 'classify_crops' in PROTOCOL['built_branches']
+    names = PROTOCOL['branch_outputs']['classify_crops']
+    assert names == ['crop_class_ids', 'crop_class_scores', 'crop_classified']
+    outputs = {o['name']: o for o in PROTOCOL['outputs']}
+    assert [outputs[n]['datatype'] for n in names] == ['INT32', 'FP32', 'BOOL']
+    assert [outputs[n]['shape'] for n in names] == [[-1, -1], [-1, -1], [-1]]
+    assert PROTOCOL['plan']['crop_recipes'] == [
+        'letterbox',
+        'center_crop_bilinear',
+        'center_crop_antialias',
     ]
 
 

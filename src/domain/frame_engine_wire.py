@@ -54,9 +54,11 @@ from src.domain.frame_engine_derived import (
 )
 from src.domain.frame_engine_detectors import (
     MAX_DETECTORS,
+    CropClassifySpec,
     ExtraDetectorSpec,
     PoseSpec,
     RegionDetectorSpec,
+    parse_crop_classify,
 )
 from src.domain.frame_engine_faces import (
     DEFAULT_EXPRESSION_BATCH,
@@ -133,6 +135,7 @@ EngineBranch = Literal[
     'pose',
     'embed_frame',
     'embed_crops',
+    'classify_crops',
     'faces',
     'face_embed',
     'expressions',
@@ -143,8 +146,8 @@ EngineBranch = Literal[
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = BRANCHES
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'pose', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'expressions',
-     'derivatives', 'ocr', 'region', 'signals'}
+    {'detect', 'pose', 'embed_frame', 'embed_crops', 'classify_crops', 'faces', 'face_embed',
+     'expressions', 'derivatives', 'ocr', 'region', 'signals'}
 )  # fmt: skip
 DERIVATIVES = 'derivatives'
 
@@ -161,7 +164,9 @@ FRAME_RECIPES = ('whole_frame', 'whole_frame_bilinear')
 #: resample on every path (the engine's kernels and the bench copy ``scripts/bench/pe_preprocess.py``).
 #: ``center_crop_bilinear``: the box cut to its shorter side, the centred square scaled to ``size``
 #: with plain bilinear, no fill (MobileCLIP's rule; the engine holds it, ``branches/embed.rs``).
-CROP_RECIPES = ('letterbox', 'center_crop_bilinear')
+#: ``center_crop_antialias``: the same cut with the antialiased bilinear filter, the input of a
+#: classifier (``crop_classify``).
+CROP_RECIPES = ('letterbox', 'center_crop_bilinear', 'center_crop_antialias')
 
 UNSUPPORTED_BRANCH = 'unsupported_branch'
 MODEL_ERROR = 'model_error'
@@ -201,6 +206,7 @@ _TOP_FIELDS = frozenset(
         'more_detectors',
         'region_detector',
         'pose',
+        'crop_classify',
     }
 )
 
@@ -295,6 +301,7 @@ class EnginePlan:
     more_detectors: tuple[ExtraDetectorSpec, ...] = ()
     region_detector: RegionDetectorSpec | None = None
     pose: PoseSpec | None = None
+    crop_classify: CropClassifySpec | None = None
 
     def runs(self, branch: str) -> bool:
         return branch in self.branches
@@ -365,6 +372,8 @@ class EnginePlan:
             body['region_detector'] = self.region_detector.to_json()
         if self.pose is not None:
             body['pose'] = self.pose.to_json()
+        if self.crop_classify is not None:
+            body['crop_classify'] = self.crop_classify.to_json()
         return json.dumps(body, sort_keys=True)
 
 
@@ -695,11 +704,13 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
         raise EnginePlanError('boxes_with_detect', 'pose')
     if runs('region') and not has_boxes:
         raise EnginePlanError('region_detector_needs_boxes')
-    if has_boxes and not (runs('embed_crops') or runs('region') or plan.crops == 'inline'):
+    # the branches that read the crop list
+    crops_read = runs('embed_crops') or runs('classify_crops')
+    if has_boxes and not (crops_read or runs('region') or plan.crops == 'inline'):
         raise EnginePlanError('unused_boxes')
     # The crop list: the detector's boxes, the pose model's boxes after them, or the given boxes.
     rects = runs('detect') or runs('pose') or has_boxes
-    if runs('embed_crops') and not rects:
+    if crops_read and not rects:
         raise EnginePlanError('missing_dependency', 'detect')
     if plan.crops == 'inline' and not rects:
         raise EnginePlanError('missing_dependency', 'detect')
@@ -719,6 +730,7 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     _check_settings(plan, 'embed_crops', plan.crop_embed, field='crop_embed')
     _check_settings(plan, 'region', plan.region_detector, field='region_detector')
     _check_settings(plan, 'pose', plan.pose)
+    _check_settings(plan, 'classify_crops', plan.crop_classify, field='crop_classify')
     _check_detectors(plan)
     if plan.embed_classes is not None and (
         not runs('embed_crops') or has_boxes or not runs('detect')
@@ -803,6 +815,11 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
             _region_detector(body['region_detector']) if 'region_detector' in body else None
         ),
         pose=_pose(body['pose']) if 'pose' in body else None,
+        crop_classify=(
+            parse_crop_classify(body['crop_classify'], CROP_RECIPES, EnginePlanError)
+            if 'crop_classify' in body
+            else None
+        ),
     )
     _check_dependencies(plan, has_boxes=has_boxes)
     return plan
@@ -841,6 +858,7 @@ __all__ = [
     'PROTOCOL_VERSION',
     'Branch',
     'BranchState',
+    'CropClassifySpec',
     'CropEmbedSpec',
     'CutSpec',
     'DerivedSpec',

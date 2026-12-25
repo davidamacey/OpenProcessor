@@ -35,7 +35,7 @@ def _python_files() -> list[Path]:
 
 
 def test_the_centre_crop_helper_and_recipe_are_gone() -> None:
-    assert wire.CROP_RECIPES == ('letterbox', 'center_crop_bilinear')
+    assert wire.CROP_RECIPES == ('letterbox', 'center_crop_bilinear', 'center_crop_antialias')
     assert wire.FRAME_RECIPES == ('whole_frame', 'whole_frame_bilinear')
     with pytest.raises(wire.EnginePlanError):
         wire.parse_plan(

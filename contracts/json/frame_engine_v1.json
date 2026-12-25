@@ -16,6 +16,11 @@
     "image_failed"
   ],
   "branch_outputs": {
+    "classify_crops": [
+      "crop_class_ids",
+      "crop_class_scores",
+      "crop_classified"
+    ],
     "detect": [
       "det_boxes",
       "det_scores",
@@ -85,6 +90,7 @@
     "pose",
     "embed_frame",
     "embed_crops",
+    "classify_crops",
     "faces",
     "face_embed",
     "expressions",
@@ -93,6 +99,7 @@
     "signals"
   ],
   "built_branches": [
+    "classify_crops",
     "derivatives",
     "detect",
     "embed_crops",
@@ -801,6 +808,29 @@
       "shape": [
         -1
       ]
+    },
+    {
+      "datatype": "INT32",
+      "name": "crop_class_ids",
+      "shape": [
+        -1,
+        -1
+      ]
+    },
+    {
+      "datatype": "FP32",
+      "name": "crop_class_scores",
+      "shape": [
+        -1,
+        -1
+      ]
+    },
+    {
+      "datatype": "BOOL",
+      "name": "crop_classified",
+      "shape": [
+        -1
+      ]
     }
   ],
   "outputs_filter": {
@@ -831,7 +861,8 @@
     "crop_fill_default": 128,
     "crop_recipes": [
       "letterbox",
-      "center_crop_bilinear"
+      "center_crop_bilinear",
+      "center_crop_antialias"
     ],
     "crops_modes": [
       "inline",
@@ -1012,6 +1043,7 @@
   "stage_branch": {
     "blur": "detect",
     "budget": "always",
+    "classify_crops": "classify_crops",
     "crop_copy": "detect",
     "crop_jpeg": "detect",
     "decode": "always",
@@ -1073,7 +1105,8 @@
     "derivative_jpeg",
     "signals",
     "region",
-    "pose"
+    "pose",
+    "classify_crops"
   ],
   "tensor_check_order": [
     {

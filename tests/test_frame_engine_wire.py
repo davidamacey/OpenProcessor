@@ -800,3 +800,63 @@ def test_the_pose_branch_rules(
     with pytest.raises(wire.EnginePlanError) as caught:
         wire.parse_plan(_plan(**over), has_boxes=has_boxes)
     assert (caught.value.fault, caught.value.detail) == (fault, detail)
+
+
+# ------------------------------------------------------------------ the classify_crops branch
+
+CLASSIFY = {'model': 'yolo26_small_cls', 'size': 224, 'batch': 32,
+            'crop_recipe': 'center_crop_antialias', 'top_k': 1}  # fmt: skip
+CLASSIFY_OUTPUTS = ('crop_class_ids', 'crop_class_scores', 'crop_classified')
+
+
+def _classify(**over: Any) -> str:
+    body = {'branches': ['detect', 'classify_crops'], 'crops': 'none', 'crop_classify': CLASSIFY}
+    body.update(over)
+    return _plan(**body)
+
+
+def test_a_classify_plan_parses_round_trips_and_answers_its_three_tensors() -> None:
+    plan = wire.parse_plan(_classify(), has_boxes=False)
+    assert plan.branches == ('detect', 'classify_crops')
+    assert plan.crop_classify == wire.CropClassifySpec(
+        'yolo26_small_cls', 224, 32, 'center_crop_antialias', 1
+    )
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    assert wire.expected_outputs(plan)[-3:] == CLASSIFY_OUTPUTS
+    assert 'classify_crops' in wire.BUILT_BRANCHES
+    assert [engine_out.OUTPUT_DATATYPES[n] for n in CLASSIFY_OUTPUTS] == ['INT32', 'FP32', 'BOOL']
+
+
+def test_a_classify_plan_cuts_from_the_pose_boxes_or_from_the_given_boxes() -> None:
+    posed = wire.parse_plan(
+        _classify(branches=['pose', 'classify_crops'], detector=None, pose=POSE), has_boxes=False
+    )
+    assert wire.expected_outputs(posed)[-3:] == CLASSIFY_OUTPUTS
+    given = wire.parse_plan(_classify(branches=['classify_crops'], detector=None), has_boxes=True)
+    # nothing is embedded and no crop is written, so no blur row is asked for
+    assert wire.expected_outputs(given) == CLASSIFY_OUTPUTS
+
+
+@pytest.mark.parametrize(
+    ('over', 'fault', 'detail'),
+    [
+        ({'branches': ['classify_crops'], 'detector': None}, 'missing_dependency', 'detect'),
+        ({'crop_classify': None}, 'missing_field', 'crop_classify'),
+        ({'branches': ['detect']}, 'bad_field', 'crop_classify'),
+        ({'crop_classify': 'm'}, 'bad_field', 'crop_classify'),
+        ({'crop_classify': {**CLASSIFY, 'crop_recipe': 'centre_crop'}}, 'bad_field', 'crop_classify.crop_recipe'),
+        ({'crop_classify': {**CLASSIFY, 'top_k': 0}}, 'bad_field', 'crop_classify.top_k'),
+        ({'crop_classify': {**CLASSIFY, 'top_k': 6}}, 'bad_field', 'crop_classify.top_k'),
+        ({'crop_classify': {**CLASSIFY, 'size': 15}}, 'bad_field', 'crop_classify.size'),
+        ({'crop_classify': {**CLASSIFY, 'batch': 0}}, 'bad_field', 'crop_classify.batch'),
+        ({'crop_classify': {**CLASSIFY, 'fill': 0}}, 'unknown_field', 'crop_classify.fill'),
+        *[
+            ({'crop_classify': {k: v for k, v in CLASSIFY.items() if k != name}}, 'missing_field', f'crop_classify.{name}')
+            for name in ('model', 'size', 'batch', 'crop_recipe', 'top_k')
+        ],
+    ],
+)  # fmt: skip
+def test_the_classify_branch_rules(over: dict[str, Any], fault: str, detail: str) -> None:
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(_classify(**over), has_boxes=False)
+    assert (caught.value.fault, caught.value.detail) == (fault, detail)
