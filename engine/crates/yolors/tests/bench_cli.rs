@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use gpu_nn::net::tune::{TableCard, TuneTable};
 use yolors::exec::bench::{
     DEFAULT_BATCHES, Evidence, PSEUDO_RANDOM, Pin, PinError, Row, Stats, parse_batches, sample,
     summarize,
@@ -310,4 +311,47 @@ fn a_good_inputs_file_gets_past_the_pin_check_to_the_card() {
                 .unwrap();
         assert_eq!(row["input"], "cli_good.f32, 2 rows");
     }
+}
+
+fn bench_tiles(tiles: &Path, precision: &str) -> std::process::Output {
+    bin()
+        .arg("bench")
+        .arg(fixtures().join("tiny_detect_v5"))
+        .args(["--batches", "1", "--samples", "1", "--warmup", "0"])
+        .args(["--precision", precision, "--tiles"])
+        .arg(tiles)
+        .output()
+        .expect("the binary starts")
+}
+
+#[test]
+fn a_tiles_file_that_is_no_table_is_a_usage_error_before_any_card() {
+    // the bare list of rows the format before this one wrote
+    let bare = tmp("cli_bare.json");
+    std::fs::write(&bare, "[]").expect("a temporary file is written");
+    let out = bench_tiles(&bare, "fp16");
+    let msg = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{msg}");
+    assert!(msg.contains("format 2"), "{msg}");
+
+    let out = bench_tiles(&tmp("cli_no_table.json"), "fp16");
+    let msg = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{msg}");
+    assert!(msg.contains("cli_no_table.json"), "{msg}");
+}
+
+#[test]
+fn tiles_for_an_fp32_run_are_a_usage_error() {
+    let table = tmp("cli_fp32.json");
+    let text = TuneTable::for_card(TableCard {
+        name: "A Card".to_owned(),
+        compute_capability: "8.6".to_owned(),
+    })
+    .to_json()
+    .expect("json");
+    std::fs::write(&table, text).expect("a temporary file is written");
+    let out = bench_tiles(&table, "fp32");
+    let msg = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{msg}");
+    assert!(msg.contains("--precision fp16"), "{msg}");
 }
