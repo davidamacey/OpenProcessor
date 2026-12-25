@@ -49,12 +49,18 @@ fn arguments_are_in_warp_intos_order() {
 }
 
 #[test]
-fn tables_are_little_endian_rows_as_the_kernel_reads_them() {
-    let [maps, widths, taps] = blobs(&two_lines());
-    assert_eq!(maps.len(), 18 * 4);
-    assert_eq!(&maps[4..8], &0.5f32.to_le_bytes());
-    assert_eq!(widths, [100i32.to_le_bytes(), 37i32.to_le_bytes()].concat());
-    assert_eq!(taps[12..16], 3i32.to_le_bytes());
+fn the_tables_are_one_block_of_little_endian_rows_each_at_its_own_start() {
+    let (block, starts) = tables(&two_lines());
+    // 9 map values, 1 width and 2 taps of 4 bytes for each of the 2 lines
+    assert_eq!(starts, [0, 72, 80]);
+    assert_eq!(block.len(), 96);
+    assert_eq!(&block[4..8], &0.5f32.to_le_bytes());
+    assert_eq!(&block[68..72], &8.5f32.to_le_bytes());
+    let ints: Vec<i32> = block[72..]
+        .chunks(4)
+        .map(|b| i32::from_le_bytes(b.try_into().expect("4 bytes")))
+        .collect();
+    assert_eq!(ints, [100, 37, 1, 1, 2, 3]);
 }
 
 #[test]

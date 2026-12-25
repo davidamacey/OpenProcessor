@@ -70,13 +70,16 @@ pub fn check(w: &LineWarp) -> Result<(), GpuFault> {
 }
 
 /// The maps (`float32 [lines, 9]`), widths (`int32 [lines]`) and taps (`int32 [lines, 2]`) as the
-/// kernel reads them.
-pub fn blobs(w: &LineWarp) -> [Vec<u8>; 3] {
-    [
-        w.maps.iter().flat_map(|v| v.to_le_bytes()).collect(),
-        w.widths.iter().flat_map(|v| v.to_le_bytes()).collect(),
-        w.taps.iter().flat_map(|v| v.to_le_bytes()).collect(),
-    ]
+/// kernel reads them, one after another in one block, and the byte each starts at. Every value is 4
+/// bytes, so each table is aligned wherever the one before it ends.
+pub fn tables(w: &LineWarp) -> (Vec<u8>, [u64; 3]) {
+    let mut block = Vec::with_capacity(4 * (w.maps.len() + w.widths.len() + w.taps.len()));
+    block.extend(w.maps.iter().flat_map(|v| v.to_le_bytes()));
+    let widths = block.len() as u64;
+    block.extend(w.widths.iter().flat_map(|v| v.to_le_bytes()));
+    let taps = block.len() as u64;
+    block.extend(w.taps.iter().flat_map(|v| v.to_le_bytes()));
+    (block, [0, widths, taps])
 }
 
 fn int(v: i64, what: &str) -> Result<i32, GpuFault> {
@@ -132,7 +135,7 @@ impl TextWarpKernel {
     }
 
     /// Queue the call's warp on `stream` into `dst` (a region slice of at least its bytes); the
-    /// tables go up on the same stream and are freed in order behind the launch.
+    /// tables go up in one copy on the same stream and are freed in order behind the launch.
     ///
     /// # Errors
     ///
@@ -151,14 +154,10 @@ impl TextWarpKernel {
         }
         check(w)?;
         let dst_addr = dst.checked_addr(0, bytes(w))?;
-        let up = |blob: &[u8]| -> Result<gpu_frame::DeviceBuf, GpuFault> {
-            let d = pool.alloc(blob.len(), stream)?;
-            stream.copy_from_host(&d, 0, blob)?;
-            Ok(d)
-        };
-        let [maps, widths, taps] = blobs(w);
-        let (maps, widths, taps) = (up(&maps)?, up(&widths)?, up(&taps)?);
-        let tables = [maps.device_addr(), widths.device_addr(), taps.device_addr()];
+        let (block, starts) = tables(w);
+        let on_card = pool.alloc(block.len(), stream)?;
+        stream.copy_from_host(&on_card, 0, &block)?;
+        let tables = starts.map(|start| on_card.device_addr() + start);
         let src = (frame.device_addr(), frame.width(), frame.height());
         let a = args(src, tables, w, dst_addr)?;
         self.warp
