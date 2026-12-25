@@ -18,7 +18,7 @@ export interface BackfillFilter {
   missing_status: boolean;
   analysis_pending: ('faces' | 'ocr' | 'signals' | 'pose' | 'classify' | 'expressions' | 'focus')[];
   analysis_skipped: ('faces' | 'ocr' | 'signals' | 'pose' | 'classify' | 'expressions' | 'focus')[];
-  analysis_absent: ('expressions' | 'focus')[];
+  analysis_absent: ('classify' | 'expressions' | 'focus')[];
   open_vocab_status: 'not_run'[];
 }
 

@@ -14,7 +14,7 @@ from typing import Final, Literal, TypeGuard, get_args
 
 AnalysisScope = Literal['faces', 'ocr', 'signals', 'pose', 'classify', 'expressions', 'focus']
 ANALYSIS_SCOPES: Final[tuple[AnalysisScope, ...]] = get_args(AnalysisScope)
-AbsentScope = Literal['expressions', 'focus']
+AbsentScope = Literal['classify', 'expressions', 'focus']
 """The scopes whose waiting photos include the ones with no ledger row at all, every photo stored before the stage
 existed (:mod:`src.db.repos.absent_analysis`)."""
 

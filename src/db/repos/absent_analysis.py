@@ -1,10 +1,12 @@
 """The photos an analysis has never run on: no ledger row of its kind at all, though what it needs is there.
 
-Photos stored before the ``expressions`` stage or the focus grid existed have no ``face_expressions`` or ``focus_grid``
-ledger row, so the selectors of the reprocess that read a ``pending`` or ``stage_off`` row (``pending_analysis``,
-``rerun_reads.photos_stage_off``) never find them. These two kinds (:data:`~src.domain.staged_analysis.AbsentScope`)
-also count a photo with no row as waiting, once the analysis has something to work on: the faces are stored (a
-``face_detector`` row ``done``) or the sharpness was measured (a ``photo_signals`` row).
+Photos stored before the ``classify`` stage, the ``expressions`` stage or the focus grid existed have no
+``classifier``, ``face_expressions`` or ``focus_grid`` ledger row, so the selectors of the reprocess that read a
+``pending`` or ``stage_off`` row (``pending_analysis``, ``rerun_reads.photos_stage_off``) never find them. These kinds
+(:data:`~src.domain.staged_analysis.AbsentScope`) also count a photo with no row as waiting, once the analysis has
+something to work on: the faces are stored (a ``face_detector`` row ``done``) or the sharpness was measured (a
+``photo_signals`` row). The classifier needs nothing first: a photo with no item is marked done with no engine call,
+so a row skipped for ``stage_off`` never stays behind.
 
 Statements, with the index each uses (the plan test is ``tests/db/test_absent_analysis_plans.py``, run as the application
 role): :func:`photos_absent` walks ``ix_photos_project_photo`` in photo order and probes the ledger's primary key
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
 
 #: What a photo needs before the analysis can run on it, per ledger kind: ``{a}`` is the photo table's alias.
 BASIS: Final[dict[str, str]] = {
+    'classifier': 'TRUE',
     'face_expressions': (
         'EXISTS (SELECT 1 FROM analysis_ledger b WHERE b.photo_key = {a}.photo_key '
         "AND b.kind = 'face_detector' AND b.state = 'done')"

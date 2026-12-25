@@ -1,6 +1,6 @@
 """The ``expressions`` and ``focus`` reprocess scopes beside the older ones (plan 17 section 3.5): the selector of photos
-with no ledger row (``analysis_absent``), where the scopes run, the plan of ``focus``, and the backfill requests.
-Offline; the statements are ``tests/db/test_absent_analysis_plans.py``."""
+with no ledger row (``analysis_absent``, which ``classify`` takes too), where the scopes run, the plan of ``focus``,
+and the backfill requests. Offline; the statements are ``tests/db/test_absent_analysis_plans.py``."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
+from src.db.repos import pending_analysis
 from src.domain.staged_analysis import LEDGER_KIND
 from src.services.curation import reprocess_analysis as ra, reprocess_targets
 from src.services.curation.processing_backfill import backfill_steps
@@ -61,6 +62,46 @@ def test_a_filter_of_absent_analysis_is_an_image_selector_that_takes_a_limit() -
 def test_only_the_two_new_analyses_can_be_absent() -> None:
     with pytest.raises(ValidationError):
         ReprocessFilter(analysis_absent=['faces'])
+
+
+def test_the_classify_backfill_also_asks_for_the_photos_stored_before_the_stage_existed() -> None:
+    [step] = backfill_steps(['classify'], 'workspace')
+    assert step.suggested_reprocess is not None
+    selected = step.suggested_reprocess.targets.filter
+    assert selected is not None
+    assert (selected.analysis_pending, selected.analysis_skipped, selected.analysis_absent) == (
+        ['classify'],
+        ['classify'],
+        ['classify'],
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_photo_with_no_classifier_row_is_selected_and_still_waits_for_the_run(
+    monkeypatch: pytest.MonkeyPatch, db: None
+) -> None:
+    asked: list[str] = []
+
+    async def absent_page(_s: Any, _p: Any, kind: str, *, after: int, limit: int) -> list:
+        asked.append(kind)
+        return [SimpleNamespace(photo_key=5, image_id='i5', storage_key='k')] if after < 5 else []
+
+    monkeypatch.setattr(reprocess_targets, 'photos_absent', absent_page)
+    photos = await reprocess_targets.photos_for_filter(
+        ReprocessFilter(analysis_absent=['classify'])
+    )
+    assert ([p.photo_key for p in photos], asked) == ([5], ['classifier'])
+
+    read: list[str] = []
+
+    async def among(_s: Any, _p: Any, kind: str, keys: Any) -> set[int]:
+        read.append(kind)
+        return set(keys)
+
+    monkeypatch.setattr(pending_analysis, 'waiting_or_absent_among', among)
+    none: Any = None
+    assert await pending_analysis.waiting_among(none, PROJECT, 'classifier', [5]) == {5}
+    assert read == ['classifier']
 
 
 def test_the_scopes_are_valid_in_a_request() -> None:

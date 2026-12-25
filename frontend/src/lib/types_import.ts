@@ -455,7 +455,7 @@ export type ReprocessScope =
 export type AnalysisScope =
   'faces' | 'ocr' | 'signals' | 'pose' | 'classify' | 'expressions' | 'focus';
 /** The analyses a photo stored before they existed has no ledger entry for (`ReprocessFilter.analysis_absent`). */
-export type AbsentScope = 'expressions' | 'focus';
+export type AbsentScope = 'classify' | 'expressions' | 'focus';
 export type ReprocessRegionMode = 'redetect' | 'reverify';
 
 /** `ReprocessFilter`: the reprocess-only keys plus the shared item filter

@@ -6387,6 +6387,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "classify",
                 "expressions",
                 "focus"
               ],
@@ -70641,6 +70642,7 @@
           "analysis_absent": {
             "items": {
               "enum": [
+                "classify",
                 "expressions",
                 "focus"
               ],
