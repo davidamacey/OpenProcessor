@@ -531,8 +531,8 @@ impl Trunk for RangeTrunk {
 /// Makes the session of one shape of a range engine in the engine's shared buffers: at every batch
 /// `1..=max_batch`, or at one batch alone.
 pub trait MakeShape: Send {
-    /// The session of `(h, w)`, its one shape, binding and capturing the batch `only_batch` alone
-    /// when it names one, else every batch.
+    /// The session of `(h, w)`, its one shape: every batch bound and captured, or the batch
+    /// `only_batch` alone, when it names one, bound and not yet run (its second run captures it).
     ///
     /// # Errors
     ///

@@ -156,15 +156,25 @@ impl ContextPass for Pass<'_> {
         let runner = self.runner;
         // The stream is idle before a capture: a copy of the call's input may be queued on it.
         runner.stream().synchronize().map_err(CudaRunError::from)?;
-        // SAFETY: cudakit's contract is (1) buffers stay allocated at their captured addresses for
-        // every replay, (2) no other thread uses the stream during the capture, (3) a queued
-        // replay finishes before the buffers go. (1): the arena, the input, the flags, the
-        // weight aliases and the engine (whose contexts hold the bound addresses) are fields of
-        // the session, none ever replaced, and the bound addresses never change after
-        // `bind_batches`. (2): the session is loaded or run through `&mut` by one thread, and the
-        // stream is the runtime's own, used by the sessions of one engine alone, which run one
-        // after another on that thread. (3): the session's `Drop` synchronizes the stream, and its
-        // graphs drop before everything else (field order).
+        // SAFETY: the contract is `Gpu::capture`'s (cudakit 0.3.0). What it asks, and who keeps it:
+        // (1) Everything a node of the graph names stays allocated and in place while the graph can
+        // be launched. That is the arena, the input buffers, the guard's flags, the weights, the
+        // tail's cast flags (`bound`), the trunk's contexts and engine, and the runner's suppression
+        // words and kernel modules. The session owns them all or holds their owner, replaces none of
+        // them after `load_in`, and declares them after its graphs. The read-back block and the
+        // best-class buffers may be replaced: they are read after the pass and are not in the graph.
+        // (2) The stream is idle (synchronised above) and no other thread queues on it. It is the
+        // runtime's own stream, a runtime serves the sessions of one engine, and those run one after
+        // another on that model's thread.
+        // (3) A replay records no cudarc events. The buffers the pass writes are used on this stream
+        // alone, which orders their next use after the replay; the weights are only read.
+        // (4) The trunk leaves a context as it was captured: it is bound in `load_in` only, and a
+        // trunk gives it up to be bound again only when it is dropped, after the graphs.
+        // (5) The engine queues on this stream alone. `Trunk` asks that of the implementation (no
+        // auxiliary streams); nothing here checks it.
+        // (6) `TrunkSession::drop` synchronises the stream before any field goes, so no replay is
+        // queued when the graphs drop, nor when the buffers after them do.
+        // A capture that fails or panics is ended by `gated::capture_nonempty`, and no graph is kept.
         unsafe {
             gated::capture_nonempty::<TrunkSessionError>(runner.runtime().gpu(), || {
                 self.queue(true)
@@ -179,16 +189,27 @@ impl ContextPass for Pass<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
     use super::*;
 
+    /// How a capture ends that breaks after its enqueue.
+    #[derive(Debug, Clone, Copy)]
+    enum Break {
+        Error,
+        Panic,
+    }
+
     /// A card that counts what one context asks of it. Its graph is the number of enqueues made
-    /// before the capture's own; `refuse` fails the next request.
+    /// before the capture's own; `refuse` fails the next request, `breaks` the next capture once its
+    /// enqueue is made.
     #[derive(Default)]
     struct Card {
         enqueues: usize,
         captures: usize,
         replays: usize,
         refuse: bool,
+        breaks: Option<Break>,
     }
 
     impl Card {
@@ -218,6 +239,11 @@ mod tests {
             self.asked()?;
             let before = self.enqueues;
             self.enqueues += 1;
+            match self.breaks.take() {
+                Some(Break::Error) => return Err("broken"),
+                Some(Break::Panic) => panic!("broken"),
+                None => {}
+            }
             self.captures += 1;
             Ok(before)
         }
@@ -261,5 +287,22 @@ mod tests {
         assert_eq!(card.counts(), (1, 0, 0));
         graph.run(&mut card).expect("the capture again");
         assert_eq!(card.counts(), (2, 1, 1));
+    }
+
+    #[test]
+    fn a_capture_broken_after_its_enqueue_keeps_no_graph_and_the_next_use_captures() {
+        for breaks in [Break::Error, Break::Panic] {
+            let (mut card, mut graph) = (Card::default(), Deferred::default());
+            graph.run(&mut card).expect("the first pass");
+            card.breaks = Some(breaks);
+            let broken = catch_unwind(AssertUnwindSafe(|| graph.run(&mut card)));
+            assert!(!matches!(broken, Ok(Ok(()))), "{breaks:?}: the use failed");
+            assert_eq!(card.counts(), (2, 0, 0), "{breaks:?}: nothing was replayed");
+            // captured again, with no second pass outside a capture, then only replayed
+            for want in [(3, 1, 1), (3, 1, 2)] {
+                graph.run(&mut card).expect("a use after the broken one");
+                assert_eq!(card.counts(), want, "{breaks:?}");
+            }
+        }
     }
 }

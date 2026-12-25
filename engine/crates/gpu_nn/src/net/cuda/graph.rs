@@ -133,20 +133,21 @@ impl<G> PerBatch<G> {
     }
 }
 
-/// Graphs captured by this process, ever. Captures happen only while a session loads, so this stays
-/// put while a model serves: a test (or a metric) that reads it before and after traffic sees any
-/// capture made during traffic.
+/// Graphs captured by the [`CapturedSession`]s of this process, ever. They capture only while they
+/// load, so this stays put while they serve: a test that reads it before and after traffic sees any
+/// capture made during traffic. A [`TrunkSession`](super::TrunkSession)'s captures, some of them made
+/// while it serves, are not counted here.
 static GRAPHS_CAPTURED: AtomicU64 = AtomicU64::new(0);
 
-/// How many graphs this process has captured so far (see [`CapturedSession::capture`], the only
-/// place one is made).
+/// How many graphs [`CapturedSession::capture`] has made in this process so far; a
+/// [`TrunkSession`](super::TrunkSession)'s are not counted.
 #[must_use]
 pub fn graphs_captured() -> u64 {
     GRAPHS_CAPTURED.load(Ordering::Relaxed)
 }
 
-/// What loading a session did: how many eager passes it ran and how many graphs it captured. Every
-/// graph is captured here and nowhere else, so a traffic run changes neither figure.
+/// What loading a [`CapturedSession`] did: how many eager passes it ran and how many graphs it
+/// captured. It captures every graph then and none later, so a traffic run changes neither figure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadCounts {
     /// Eager passes run before a capture: one per batch size whose plan needs one ([`EagerRule`]).

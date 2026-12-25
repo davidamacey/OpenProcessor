@@ -248,8 +248,9 @@ impl Context {
     }
 }
 
-/// A session whose forward pass of every `(shape, batch)` is a captured graph that runs the
-/// engine's trunk and the tail on the session's stream.
+/// A session that runs the engine's trunk and the tail on its own stream, as one captured graph per
+/// `(shape, batch)`: captured at load, or by the second run of a session of one batch
+/// ([`TrunkLoad::only_batch`]), whose first run is the uncaptured pass.
 pub struct TrunkSession {
     // Field order is drop order: the graphs go first, then what they replay on, the engine's
     // contexts after every graph that enqueues them, the runner (and its stream) last.
