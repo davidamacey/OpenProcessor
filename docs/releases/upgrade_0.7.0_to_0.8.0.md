@@ -606,13 +606,12 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 ### Classes renamed in 0.7.0
 
 In 0.7.0 a label held the class name, and a rename changed only the class. After the upgrade a rename records the old
-name, and `db-migrate` repairs renames made before it: it reads the stored labels, records each old name they
-prove, and queues a recompute of each repaired project, which runs when the workers are up. An error there is logged
-and does not stop the upgrade. One run reads for two minutes at most and continues on the next one. The labels are
-read twice, on two separate runs, because a 0.7.0 process still running could rename a class after the first
-reading: **run `./openprocessor start` once more after the upgrade** (on Kubernetes, the next `helm upgrade` does
-it). The log says `class_rename_repair_needs_another_start` while a reading is still due.
-`tests/db/test_class_rename_repair.py` (pending the wave run).
+name, and the upgrade repairs renames made before it: it reads the stored labels, records each old name they prove
+and recomputes each repaired project. There is nothing for you to run. `db-migrate` reads the labels once, for two
+minutes at most. The background scheduler then reads what is left, reads them a second time one hour later (a 0.7.0
+process still running could rename a class after the first reading) and queues each recompute. A recompute run by a
+0.7.0 worker that was still up does not count: it is queued again in a later hour. An error is logged and does not
+stop the upgrade. `tests/db/test_class_rename_repair.py` (pending the wave run).
 
 | Your case | After the upgrade |
 |---|---|
@@ -628,8 +627,11 @@ item has none.
 
 Limits of the repair:
 
-- A recompute that waits more than 24 hours for a worker fails and is not queued again after the second reading.
-  Retry it: `POST /curation/projects/{project}/jobs/{job_id}/retry`.
+- A recompute that fails, or that you cancel, is queued again in a later hour until one finishes. Its error is on
+  the job (`GET /curation/projects/{project}/jobs`).
+- A project that is archived or paused is recomputed when it is active and running again.
+- A 0.7.0 process left running for more than an hour after the upgrade can rename a class that the second reading
+  has passed, and that rename is not repaired: leave none up.
 - A detection that said `car` before a new class `car` was added is judged, in the accuracy audit, against the new
   class when it is computed again.
 - A reviewed negative stores names only. Once a name has been given to a second class, a negative that names it is

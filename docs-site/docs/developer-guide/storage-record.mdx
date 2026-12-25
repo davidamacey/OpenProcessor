@@ -51,12 +51,15 @@ never rewritten. A rename changes the class row and records the old name in
 reads a stored name with its hint and `class_of_label` reads a bare label from outside (a detector, a
 prompt). Both answer nothing when the name could mean two classes: the item is then `class_unresolved`.
 
-A rename made before the names were recorded is repaired by `db-migrate`
+A rename made before the names were recorded is repaired after the upgrade
 (`src/services/classes/rename_repair.py`): a stored name and class id whose class holds another name
-now proves the rename, unless a merge explains it. It records the name, raises the registry revision and
-queues a `fold_rebuild` of the project. One run reads for 120 s at most; the rows are read twice, on two
-separate runs, and `deployment_settings('class_rename_repair')` holds the cursors, the passes done and the
-projects queued.
+now proves the rename, unless a merge explains it. The reading records the name (`source = 'repair'`)
+and raises the registry revision; `deployment_settings('class_rename_repair')` holds its cursors and
+passes. `db-migrate` reads for 120 s at most. The beat tick `op.periodic.class_rename_repair`, every
+minute, reads what is left, reads everything once more an hour after the first reading ended, and starts
+a `fold_rebuild` (one an hour at most) for each active project holding a repaired name whose
+`rebuilt_at` is empty. Only a finished `fold_rebuild` of this version sets it, for the names that
+waited when its walk began, so a job run by a process of the previous version is queued again.
 
 Whether the probe's class is another than the item's is decided once, in SQL (`PROBE_DISAGREES` in
 `src/db/queries/item_filter/review.py`): the Disagreements tab, the item's badge and the mistakenness score

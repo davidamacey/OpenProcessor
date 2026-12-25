@@ -15,8 +15,8 @@ Status: plan, not built, revised after an independent review (last section). Bra
    through the class's own id first, then its current name, then a former name.
 8. A detector that says `car` now feeds the renamed class, unless you made a new class called `car`.
 9. **What changes for you.** Rename freely: labels stay. Installs that renamed a class before this fix are
-   repaired after the upgrade where the stored labels prove the old name. A repaired project is recomputed after
-   each of the repair's two passes.
+   repaired after the upgrade where the stored labels prove the old name. A repaired project is recomputed, and
+   again when the second reading finds another name.
 10. Where the product cannot know which class was meant, the item has no class, is marked `class_unresolved` in
     the API, and is counted in the log. It never guesses. No screen names the reason yet (section 9).
 
@@ -247,39 +247,43 @@ It is not in the migration. It is `repair_renamed_classes()` in a new module
 revision holds no lock while it scans.
 
 - **It can never fail an upgrade.** The call is wrapped: any error is logged with its traceback, the mark is
-  left as it was, and `db-migrate` ends normally. The next `db-migrate` run continues.
+  left as it was, and `db-migrate` ends normally. The beat tick (below) continues.
 - **Lasting mark.** `deployment_settings('class_rename_repair')` holds
-  `{claims_after, opinions_after, passes_done, refolds_queued: [project ids]}`. Revision 0112 adds the key to the
-  closed list.
+  `{claims_after, opinions_after, passes_done}`. Revision 0112 adds the key to the closed list.
 - **Batches.** Claims are read in `claim_id` ranges of 50,000, opinions in `item_key` ranges of 50,000, on the
   owner connection (`owner_connection`, which has `BYPASSRLS`). Each batch is one short transaction: read the
   grouped pairs of the range, read the classes of the projects seen, insert the proven former names with
   `source = 'repair'` and the spelling of the newest row, `ON CONFLICT DO NOTHING`, raise the registry revision
-  of each project that got a name and take it out of `refolds_queued`, advance the mark. A statement waits at
-  most 5 s for a lock and runs at most 60 s.
+  of each project that got a name, advance the mark. A statement waits at most 5 s for a lock and runs at most
+  60 s.
 - **Bounded and resumable.** A run reads for 120 s at most and leaves the mark, so with one statement at its
   limit it ends inside the 5 minutes `helm upgrade` waits by default (the chart's job allows 1800 s). A killed
   run repeats one batch.
-- **Two passes, on separate runs.** An old process still serving during an upgrade may rename a class after the
-  first pass read past it. After the second pass nothing is read again.
+- **Two passes.** An old process still serving during an upgrade may rename a class after the first pass read
+  past it. `db-migrate` does one pass a run; the beat tick does the second one an hour after the first ended (the
+  age of the mark, by the database's clock). After the second pass nothing is read again.
 - **Logged.** At the end: batches read, former names recorded per project, pairs explained by a merge, rows
   refused.
 - SQL lives in a new repository `src/db/repos/class_rename_repair.py`.
 
 ### Recomputing the repaired projects
 
-At the end of every run, finished or not, for each project with a `source = 'repair'` row that is not in
-`refolds_queued`. The start of the second pass empties that list, because an old worker may have run the first
-rebuilds.
+`db-migrate` queues nothing: a worker of the previous version may still be up and would run the job without the
+recorded names. The beat tick `op.periodic.class_rename_repair` (every minute, queue `periodic`,
+`src/services/periodic/class_rename_repair.py`) does it, so the installer, plain compose and Helm need no
+further step.
 
-- Open `project_tx` and call `start_job(session, 'fold_rebuild', project, outbox=Outbox())` from
-  `src/services/jobs/service.py`. `Outbox.send` is **not** called. Nothing is sent from the migrate container,
-  which has no queue settings. The row stays `queued` and reaper rule c (`select_undispatched` in
-  `src/db/repos/jobs_reaper.py`) sends it once the workers are up.
-- A 409 `job_busy` (a rebuild already active) is logged and the project is not marked. The next run tries again.
-- If the row cannot be written, the error is logged, the project is not marked, and the upgrade goes on.
-- On success the project id is added to `refolds_queued` in the same transaction. The mark, not a job
-  idempotency key, makes it once: finished jobs are deleted after 90 days.
+- **What waits.** `project_class_former_names.rebuilt_at` is empty on a name the repair recorded until a rebuild
+  has read it. A partial index on those rows holds nothing once every project is done.
+- **Who marks.** Only the body of `fold_rebuild` of this version, after a finished walk, and only the names that
+  waited when the walk began. The job's checkpoint carries them. A checkpoint without them was written by a
+  process that does not know them, so a walk with names waiting starts over.
+- **The tick.** It reads what is due (30 s of reading at most, over every project, in the deployment scope), then
+  starts `fold_rebuild` for each active, unpaused project with a waiting name. The key carries the hour, so a
+  project gets one start an hour at most; a live rebuild answers `job_busy`. A failed or cancelled rebuild is
+  therefore queued again in a later hour.
+- **Quiet.** With no waiting name and both passes done, a tick reads the mark and the empty index and starts
+  nothing.
 
 ### What is recovered, and what is not
 
@@ -310,15 +314,18 @@ rebuilds.
 | Check `length(name) BETWEEN 1 AND 200 AND name = btrim(name)` | `ck_project_class_former_names_name` |
 | Check `source IN ('rename', 'repair')` | `ck_project_class_former_names_source` |
 | Check on `deployment_settings.key`, dropped and added with the new key | its present name, read from the model |
+| Partial index `(project_id) WHERE source = 'repair' AND rebuilt_at IS NULL` | `ix_project_class_former_names_to_rebuild` |
 
-- **Index.** Only the primary key. It serves the registry load, the rename insert and delete, the review
-  predicate and both foreign keys (`tests/db/test_foreign_key_indexes.py` accepts it). No lookup by name runs in
-  SQL, so there is no second index.
+- **Indexes.** The primary key serves the registry load, the rename insert and delete, the review predicate and
+  both foreign keys (`tests/db/test_foreign_key_indexes.py` accepts it). No lookup by name runs in SQL. The
+  partial index serves the beat tick's read of the projects that wait for a rebuild (section 5); it is empty once
+  they are done.
 - **Locks.** `CREATE TABLE` with foreign keys takes `SHARE ROW EXCLUSIVE` on `projects` and `project_classes`
   (https://www.postgresql.org/docs/18/sql-createtable.html). The lock is held until the revision's transaction
   ends. The revision holds nothing but short DDL, so that is brief. `SET LOCAL lock_timeout = '60s'` first.
 - **Old API during the upgrade.** A rename made by an old API after the revision commits is not recorded. Stop
-  the old API first, as the upgrade does. Otherwise the repair's second pass, on the next `db-migrate` run, finds it. A rename an old API makes after the second pass is not found.
+  the old API first, as the upgrade does. Otherwise the repair's second pass, an hour after the first, finds it. A
+  rename an old API makes after the second pass is not found.
 - **Downgrade.** Drops the table and restores the old key list. Former names are lost. A freeze written with
   `class_id_hint` can no longer be read by the old code, whose payload model refuses unknown fields. The
   revision's docstring says so.
@@ -467,4 +474,4 @@ Contracts in the same commit. Fail closed (rows 4, 5, 9, 11 to 16).
 | R10 combine mapping by name during a run | Not applied: not caused by this fix and it reaches into planning code. Written as a known limit (section 4, upgrade note). |
 | R11 commit order and hooks | Applied (section 10): callers arrive with functions, `explain` and `plan_of` named, schema test files listed, the index point is moot (no second index), `tests/unit` removed, `combined_opinion` has its own commit, the backfill is no longer in the revision. |
 | R12 small corrections | Applied: downgrade text, row 10 reason, offline sentence removed, region class in the user guide. |
-| Code review of the built fix | Applied: the borrowed hint (section 3), the two passes, the time budget and the revision bump (section 5), one disagreement rule in SQL, two retired holders unresolved. Not applied: stopping the old services when `openprocessor start` finishes an interrupted upgrade. |
+| Code review of the built fix | Applied: the borrowed hint (section 3), the two passes, the time budget and the revision bump (section 5), one disagreement rule in SQL, two retired holders unresolved. Not applied: stopping the old services when `openprocessor start` finishes an interrupted upgrade; instead only a rebuild of this version marks a repaired name read (section 5). |

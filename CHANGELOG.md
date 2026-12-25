@@ -144,7 +144,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 ### Changed
 
 - **Labels that had moved to a class reusing an old name return to the renamed class.** The upgrade finds classes
-  renamed before it and recomputes their projects. A class you added under the old name to get labels back stays,
+  renamed before it and the background scheduler recomputes their projects, a second time about an hour later if
+  it finds more. A class you added under the old name to get labels back stays,
   and keeps what was labeled in it; the older labels leave it. See the upgrade notes
   (`docs/releases/upgrade_0.7.0_to_0.8.0.md`).
 
