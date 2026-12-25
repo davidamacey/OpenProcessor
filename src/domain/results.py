@@ -131,9 +131,16 @@ class RegistrySnapshot:
         current = [c for c in self.classes if normalize_class_name(c.name) == key]
         return current, [c for c in self.classes if key in c.former_keys]
 
+    def active_named(self, name: str) -> RegistryClass | None:
+        """The active class that holds ``name`` now, if there is one."""
+        return self._active(self._named(name)[0])
+
+    def _active(self, current: list[RegistryClass]) -> RegistryClass | None:
+        return next((c for c in current if c.active and c.merged_into is None), None)
+
     def _holder(self, current: list[RegistryClass]) -> RegistryClass | None:
         """The active class of ``current``, else the end of the oldest one's merges."""
-        active = next((c for c in current if c.active and c.merged_into is None), None)
+        active = self._active(current)
         if active is not None or not current:
             return active
         return self._end(min(current, key=lambda c: c.class_id))

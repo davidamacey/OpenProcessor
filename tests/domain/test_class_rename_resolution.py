@@ -234,12 +234,41 @@ def test_an_old_freeze_borrows_the_hint_the_items_own_opinions_agree_on(
     assert (state.class_id, state.class_unresolved) == (meant, False)
 
 
+@pytest.mark.parametrize(
+    'opinions',
+    [
+        # a re-detect after the freeze names the new class by the old name
+        (opinion('adopted_detector', 'car', class_id_hint=9, at=500),),
+        # an opinion replaced in place keeps the time of its first write
+        (opinion('adopted_detector', 'car', class_id_hint=9, at=1),),
+        # written after the freeze, whatever class it names
+        (opinion('adopted_detector', 'car', class_id_hint=1, at=500),),
+    ],
+    ids=['newer-class-after', 'newer-class-before', 'old-class-after'],
+)
+def test_an_old_freeze_never_borrows_the_new_holder_or_a_later_opinion(
+    opinions: tuple[Any, ...],
+) -> None:
+    state = folded(_frozen(None, opinions=opinions), ROWS['04-name-reused'][0]).state
+    assert (state.class_id, state.class_unresolved) == (None, True)
+
+
+def test_an_old_freeze_keeps_the_borrow_beside_a_later_opinion_of_the_new_class() -> None:
+    opinions = (
+        opinion('adopted_detector', 'car', class_id_hint=1),
+        opinion('vlm', 'car', class_id_hint=9, at=500),
+    )
+    state = folded(_frozen(None, opinions=opinions), ROWS['04-name-reused'][0]).state
+    assert (state.class_id, state.class_unresolved) == (1, False)
+
+
 def test_an_old_freeze_borrows_nothing_when_the_opinions_disagree() -> None:
     opinions = (
         opinion('adopted_detector', 'car', class_id_hint=1),
         opinion('vlm', 'car', class_id_hint=9),
     )
-    state = folded(_frozen(None, opinions=opinions), ROWS['04-name-reused'][0]).state
+    registry = _registry(RENAMED, _class(9, 'vehicle', 'car'))  # neither holds the name now
+    state = folded(_frozen(None, opinions=opinions), registry).state
     assert (state.class_id, state.class_unresolved) == (None, True)
 
 

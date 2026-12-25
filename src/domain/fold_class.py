@@ -322,7 +322,7 @@ def _frozen(
         )
     hint = mc.class_id_hint
     if hint is None:
-        hint = _borrowed_hint(inp, mc.class_name)
+        hint = _borrowed_hint(inp, mc.class_name, registry, freeze.at)
     ref = registry.resolve(mc.class_name, hint)
     suggestion: tuple[int | None, str | None] = (
         (ref.class_id, ref.name)
@@ -342,14 +342,23 @@ def _frozen(
     )
 
 
-def _borrowed_hint(inp: ItemInputs, class_name: str) -> int | None:
+def _borrowed_hint(
+    inp: ItemInputs, class_name: str, registry: RegistrySnapshot, frozen_at: datetime
+) -> int | None:
     """The id for a freeze that recorded none (written before it could): the one the item's own
-    opinions of that name carry, if they agree."""
+    opinions of that name carry, if they agree. An opinion written after the freeze does not count,
+    and neither does the id of the class that holds the name now: it may be from after the name
+    passed to that class (an opinion replaced in place keeps the time of its first write). Where
+    the name can mean only one class, the resolver finds it without a borrowed id."""
     key = normalize_class_name(class_name)
+    holder = registry.active_named(class_name)
     hints = {
         o.class_id_hint
         for o in inp.opinions
-        if o.class_id_hint is not None and normalize_class_name(o.class_name or '') == key
+        if o.class_id_hint is not None
+        and o.created_at <= frozen_at
+        and (holder is None or o.class_id_hint != holder.class_id)
+        and normalize_class_name(o.class_name or '') == key
     }
     return hints.pop() if len(hints) == 1 else None
 
