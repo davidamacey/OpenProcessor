@@ -200,8 +200,8 @@ class SingleClassExportService:
         registry_doc = await self.registry.snapshot()
         names = self._resolve_class_names(registry_doc)
         self.collector.class_names = frozenset(names)
-        self.collector.registry = snapshot_of(registry_doc.classes)
         rows = await self.collector.collect(
+            registry=snapshot_of(registry_doc.classes),
             image_mode=image_mode,
             empty_bg_ratio=empty_bg_ratio,
             seed=seed,
@@ -307,6 +307,7 @@ class SingleClassExportService:
                 'positive_images': n_pos,
                 'background_images': n_bg,
                 'false_positive_background_images': n_hard_neg,
+                'negative_frames_skipped_partial': self.collector.negatives_skipped,
                 'positives_zero_warning': n_pos == 0,
                 'dataset_sha': dataset_sha,
                 'frozen_test_sha': frozen_test_sha,

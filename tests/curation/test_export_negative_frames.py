@@ -168,7 +168,11 @@ async def test_single_class_negative_follows_a_renamed_class(
         registry=_renamed(tmp_path, name_reused=name_reused),
     )
     result = await service.export(version_tag='fx', copy_images=False, empty_bg_ratio=100.0)
-    assert ('neg' in _placed(Path(result.export_dir))) is placed
+    export_dir = Path(result.export_dir)
+    assert ('neg' in _placed(export_dir)) is placed
+    # a negative whose name can no longer be told is counted, not silently dropped
+    manifest = json.loads((export_dir / 'manifest.json').read_text())
+    assert manifest['negative_frames_skipped_partial'] == int(name_reused)
 
 
 # ---------------------------------------------------------------- single class

@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.region_state import RegionStatus
 from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
-from src.domain.results import RegistrySnapshot
 from src.services.curation.export_models import BoxReading
 from src.services.curation.export_negatives import current_negative_names, negative_frames_from_rows
 
@@ -31,6 +30,7 @@ from src.services.curation.export_negatives import current_negative_names, negat
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.domain.results import RegistrySnapshot
     from src.services.curation.export_models import SingleClassExportProfile
     from src.services.curation.export_source import ExportSource
 
@@ -203,8 +203,9 @@ class RowCollector:
         # The dataset's class names: an imported negative frame is a
         # background for this export when its ``negative_for`` names one.
         self.class_names = frozenset(class_names)
-        # What those names mean: a negative's stored names are read through it.
-        self.registry = RegistrySnapshot(())
+        self.negatives_skipped = 0
+        """Reviewed negatives the last :meth:`collect` left out because a name's class can no
+        longer be told."""
         self.excluded_detectors: tuple[str, ...] = ()
         """The served ids of the detectors switched off for the last :meth:`collect` (its manifest
         records them)."""
@@ -212,6 +213,7 @@ class RowCollector:
     async def collect(
         self,
         *,
+        registry: RegistrySnapshot,
         image_mode: ImageMode,
         empty_bg_ratio: float,
         seed: int,
@@ -221,8 +223,10 @@ class RowCollector:
         file, so no transaction is open from here on; ``seed`` picks the empty-frame sample. The
         training-set choice (the profile's ``excluded_detectors``, else the saved one) is resolved
         once here and applies to both box sources. ``include_plate_text`` (region boxes only)
-        keeps each exported box's reading in its row."""
+        keeps each exported box's reading in its row. ``registry`` says what the stored names of
+        an imported negative mean now."""
         self.include_plate_text = include_plate_text
+        self.negatives_skipped = 0
         choice = await self.source.resolve_choice(self.profile.excluded_detectors)
         self.excluded_detectors = choice.ids
         negatives = image_mode != 'item_crop'  # a frame-sized background has no place in a crop set
@@ -250,10 +254,10 @@ class RowCollector:
             rows = self._region_rows(items, image_mode=image_mode)
         else:
             rows = self._item_rows(items)
-        return self._merge_imported_negatives(rows, frames) if negatives else rows
+        return self._merge_imported_negatives(rows, frames, registry) if negatives else rows
 
     def _merge_imported_negatives(
-        self, rows: list[_FrameRow], frames: Sequence[Any]
+        self, rows: list[_FrameRow], frames: Sequence[Any], registry: RegistrySnapshot
     ) -> list[_FrameRow]:
         """Add (or annotate) the frames a dataset import marked as reviewed
         negatives for this export's classes.
@@ -264,8 +268,11 @@ class RowCollector:
         """
         by_image = {r.image_id: r for r in rows}
         for frame in frames:
-            names = current_negative_names(frame.negative_for, self.registry)
-            if names is None or not (names & self.class_names):
+            names = current_negative_names(frame.negative_for, registry)
+            if names is None:
+                self.negatives_skipped += 1
+                continue
+            if not names & self.class_names:
                 continue
             row = by_image.get(frame.image_id)
             if row is None:
