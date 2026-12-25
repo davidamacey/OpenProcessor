@@ -16,6 +16,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
+use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_nn::net::cuda::DeviceSource;
 use gpu_runtime::{
@@ -254,6 +255,7 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
         for job in &jobs {
             check_inputs(&self.id, job)?;
         }
+        start_all(&jobs);
         match self.forward.launch(&jobs)? {
             Launch::Done(full) => pick_all(&self.id, &jobs, full).map(Launched::Done),
             Launch::Queued(pending) => Ok(Launched::Queued(Box::new(move |model, batch| {
@@ -262,6 +264,13 @@ impl<D: DeviceBackend> Model<D> for WiredModel<D> {
                 pick_all(&model.id, &jobs, full)
             }))),
         }
+    }
+}
+
+/// Says of each of `jobs` that its pass starts.
+fn start_all(jobs: &[&InferJob]) {
+    for job in jobs {
+        job.start();
     }
 }
 
@@ -301,7 +310,8 @@ fn is_one_group(max_rows: usize, jobs: &[&InferJob]) -> bool {
 /// The batcher counts calls, not rows: a call of 32 crops and three more of 32 are four items of a
 /// batch whose size 4 is under any `max_batch`, yet 128 rows on a session built for 32. A group
 /// never splits a call (its rows are one input range); a call that alone exceeds `max_rows` is passed
-/// on as it is and the session refuses it by name.
+/// on as it is and the session refuses it by name. The jobs of a group start when the group does: the
+/// ones behind it still wait.
 ///
 /// # Errors
 ///
@@ -312,25 +322,22 @@ fn forward_in_groups(
     jobs: &[&InferJob],
 ) -> Result<Vec<Outputs>, Fault> {
     let mut answers = Vec::with_capacity(jobs.len());
+    let mut run = |from: usize, to: usize| {
+        let group = &jobs[from..to];
+        start_all(group);
+        forward.forward(group).map_err(|f| in_unit(f, from))
+    };
     let (mut start, mut held) = (0, 0);
     for (at, job) in jobs.iter().enumerate() {
         let rows = usize::try_from(call_rows(&job.inputs)).unwrap_or(1).max(1);
         if at > start && held + rows > max_rows {
-            answers.extend(
-                forward
-                    .forward(&jobs[start..at])
-                    .map_err(|f| in_unit(f, start))?,
-            );
+            answers.extend(run(start, at)?);
             (start, held) = (at, 0);
         }
         held += rows;
     }
     if start < jobs.len() {
-        answers.extend(
-            forward
-                .forward(&jobs[start..])
-                .map_err(|f| in_unit(f, start))?,
-        );
+        answers.extend(run(start, jobs.len())?);
     }
     Ok(answers)
 }
@@ -478,15 +485,44 @@ pub fn first_input_hw(jobs: &[&InferJob]) -> Result<(usize, usize), Fault> {
     found.ok_or_else(|| Fault::Failed("a batch of no calls".into()))
 }
 
+// A tensor's bytes are little-endian (the model server's wire): the functions below hand over the
+// host's own values, which are the same bytes on a little-endian host alone.
+#[cfg(not(target_endian = "little"))]
+compile_error!("the engine's tensors are little-endian; this host is not");
+
 /// An `FP32` tensor of `shape` from `values`.
 #[must_use]
 pub fn fp32(name: &str, shape: Vec<i64>, values: &[f32]) -> OutputTensor {
+    fp32_of(
+        name,
+        shape,
+        Bytes::copy_from_slice(bytemuck::cast_slice(values)),
+    )
+}
+
+/// An `FP32` tensor of `shape` over `data`, its values' bytes, which are shared and not copied.
+pub(super) fn fp32_of(name: &str, shape: Vec<i64>, data: Bytes) -> OutputTensor {
     OutputTensor {
         name: name.to_owned(),
         datatype: "FP32".to_owned(),
         shape,
-        data: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        data,
     }
+}
+
+/// The allocation of `values` as the bytes of a tensor, for an output too large to copy on the
+/// runner's thread. The bytes keep the alignment of `f32`, so a reader can borrow them as values.
+pub(super) fn fp32_bytes(values: Vec<f32>) -> Bytes {
+    /// The values, seen as bytes.
+    struct Floats(Vec<f32>);
+
+    impl AsRef<[u8]> for Floats {
+        fn as_ref(&self) -> &[u8] {
+            bytemuck::cast_slice(&self.0)
+        }
+    }
+
+    Bytes::from_owner(Floats(values))
 }
 
 /// An `INT32` tensor of `shape` from `values`.
@@ -496,7 +532,7 @@ pub fn int32(name: &str, shape: Vec<i64>, values: &[i32]) -> OutputTensor {
         name: name.to_owned(),
         datatype: "INT32".to_owned(),
         shape,
-        data: values.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        data: Bytes::copy_from_slice(bytemuck::cast_slice(values)),
     }
 }
 

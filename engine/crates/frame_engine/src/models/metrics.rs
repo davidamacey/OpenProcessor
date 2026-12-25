@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpu_runtime::{
     DeviceBackend, Fault, Launched, LoadContext, LoadError, Model, ModelBuilder, ModelId,
@@ -37,6 +37,31 @@ impl ByModel {
         Self {
             model: model.to_owned(),
         }
+    }
+}
+
+/// The counters of the input shapes a model makes ready on their first call (the OCR networks): each
+/// such call, and its seconds, the load and its run.
+pub struct ShapeLoads {
+    count: Counter,
+    seconds: Seconds,
+}
+
+impl ShapeLoads {
+    /// The counters of `model` in `metrics`.
+    #[must_use]
+    pub fn of(metrics: &ModelMetrics, model: &ModelId) -> Self {
+        let by = ByModel::of(model.as_str());
+        Self {
+            count: metrics.shape_loads.get_or_create(&by).clone(),
+            seconds: metrics.shape_load_seconds.get_or_create(&by).clone(),
+        }
+    }
+
+    /// One such call, which took `took`.
+    pub fn record(&self, took: Duration) {
+        self.count.inc();
+        self.seconds.inc_by(took.as_secs_f64());
     }
 }
 
@@ -105,7 +130,8 @@ pub struct ModelMetrics {
     /// Images whose FP16 pass reached a value that is not finite: each failed its call with
     /// `fp16_non_finite` (`op_frame_engine_model_fp16_non_finite`).
     pub fp16_non_finite: Family<ByModel, Counter>,
-    /// Input shapes a model lowered and loaded on their first call, the OCR networks' lazy shapes
+    /// Input shapes a model made ready on their first call, the OCR networks' lazy shapes: lowered
+    /// on the `rust` executor, a new `(shape, batch)` of a range engine on TensorRT
     /// (`op_frame_engine_model_shape_loads`).
     pub shape_loads: Family<ByModel, Counter>,
     /// Seconds of those first calls, the load and its run (`op_frame_engine_model_shape_load_seconds`).
@@ -226,7 +252,7 @@ impl ModelMetrics {
             ),
             (
                 "model_shape_loads",
-                "Input shapes an in-process model lowered and loaded on their first call, by model",
+                "Input shapes an in-process model made ready on their first call, by model",
                 &self.shape_loads,
             ),
         ];
@@ -251,7 +277,7 @@ impl ModelMetrics {
             ),
             (
                 "model_shape_load_seconds",
-                "Seconds of the first calls that lowered and loaded a new input shape, by model",
+                "Seconds of the first calls that made a new input shape ready, by model",
                 &self.shape_load_seconds,
             ),
         ];
@@ -508,6 +534,30 @@ mod tests {
             counted(&model),
             (1, 2),
             "one batch of two calls, counted once"
+        );
+    }
+
+    #[test]
+    fn a_shape_lowered_on_its_first_call_is_counted_with_its_seconds() {
+        let metrics = ModelMetrics::default();
+        let loads = ShapeLoads::of(&metrics, &ModelId::new("ocr"));
+        loads.record(Duration::from_millis(700));
+        loads.record(Duration::from_millis(500));
+        let by = ByModel::of("ocr");
+        assert_eq!(metrics.shape_loads.get_or_create(&by).get(), 2);
+        let seconds = metrics.shape_load_seconds.get_or_create(&by).get();
+        assert!((seconds - 1.2).abs() < 1e-9, "{seconds}");
+        let mut registry = Registry::default();
+        metrics.register(&mut registry);
+        let mut text = String::new();
+        prometheus_client::encoding::text::encode(&mut text, &registry).expect("encodes");
+        assert!(
+            text.contains("op_frame_engine_model_shape_loads_total{model=\"ocr\"} 2"),
+            "{text}"
+        );
+        assert!(
+            text.contains("op_frame_engine_model_shape_load_seconds_total{model=\"ocr\"}"),
+            "{text}"
         );
     }
 }

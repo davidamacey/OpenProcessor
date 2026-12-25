@@ -21,6 +21,8 @@ pub mod pose;
 pub mod region;
 pub mod signals;
 
+use std::borrow::Cow;
+
 use gpu_frame::OutputTensor;
 
 /// The branches this engine builds, each a `branch_status` entry.
@@ -89,6 +91,25 @@ fn output_words<'a>(
     Ok((&t.shape, values))
 }
 
+/// The named output of a call as float32 values, with its shape: the answer's own bytes when they
+/// sit where an `f32` may (an in-process model's map does), a copy of them when they do not. The
+/// bytes are little-endian and so is every host the engine builds for (`models/wired.rs`).
+///
+/// # Errors
+///
+/// As [`fp32_output`].
+pub(crate) fn fp32_values<'a>(
+    outputs: &'a [OutputTensor],
+    name: &str,
+) -> Result<(&'a [i64], Cow<'a, [f32]>), String> {
+    let (shape, words) = output_words(outputs, name, "FP32")?;
+    let values = bytemuck::try_cast_slice(words).map_or_else(
+        |_| Cow::Owned(words.iter().map(|b| f32::from_le_bytes(*b)).collect()),
+        Cow::Borrowed,
+    );
+    Ok((shape, values))
+}
+
 /// The named output of a call as float32 values, with its shape.
 ///
 /// # Errors
@@ -98,11 +119,8 @@ pub fn fp32_output<'a>(
     outputs: &'a [OutputTensor],
     name: &str,
 ) -> Result<(&'a [i64], Vec<f32>), String> {
-    let (shape, words) = output_words(outputs, name, "FP32")?;
-    Ok((
-        shape,
-        words.iter().map(|b| f32::from_le_bytes(*b)).collect(),
-    ))
+    let (shape, values) = fp32_values(outputs, name)?;
+    Ok((shape, values.into_owned()))
 }
 
 /// The rows of the first batch of the answer's `output0`: the width of a row and the values, row
@@ -189,6 +207,37 @@ mod tests {
             }
             .bytes(),
             2 * 3 * 224 * 224
+        );
+    }
+
+    #[test]
+    fn values_are_borrowed_where_an_f32_may_sit_and_copied_where_it_may_not() {
+        let values = [1.5f32, -2.0, f32::MIN_POSITIVE];
+        // the same bytes four times in one allocation, 13 bytes apart: exactly one copy is aligned
+        let mut four = Vec::new();
+        for _ in 0..4 {
+            four.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+            four.push(0);
+        }
+        let four = Bytes::from(four);
+        let mut borrowed = 0;
+        for copy in 0..4 {
+            let outputs = [OutputTensor {
+                name: "o".into(),
+                datatype: "FP32".into(),
+                shape: vec![3],
+                data: four.slice(copy * 13..copy * 13 + 12),
+            }];
+            let (_, read) = fp32_values(&outputs, "o").expect("read");
+            assert_eq!(read[..], values, "copy {copy}");
+            if matches!(read, Cow::Borrowed(_)) {
+                assert_eq!(read.as_ptr().cast::<u8>(), outputs[0].data.as_ptr());
+                borrowed += 1;
+            }
+        }
+        assert_eq!(
+            borrowed, 1,
+            "the aligned copy, and no other, is read in place"
         );
     }
 }

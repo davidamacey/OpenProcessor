@@ -14,7 +14,8 @@ use vit_rs::cct::decode::read;
 
 use super::job::{InferJob, Outputs};
 use super::wired::{
-    Forward, Launch, Pending, dim, fault, first_inputs, fp32, int32, not_queued, split_rows,
+    Forward, Launch, Pending, dim, fault, first_inputs, fp32, fp32_bytes, fp32_of, int32,
+    not_queued, split_rows,
 };
 
 mod landmarks;
@@ -350,20 +351,33 @@ impl<R: RowsRun> Forward for OcrDetForward<R> {
                 )));
             }
         };
-        let mut buffer = Vec::new();
-        let cut = run_batch(&mut self.run, jobs, &mut buffer)?;
-        Ok(cut
-            .per_job
+        let batched = Batched::of(jobs)?;
+        let rows = self
+            .run
+            .rows(batched.trailing, batched.batch, &batched.parts)?;
+        let row_len = cut(&rows, &batched.rows)?.row_len;
+        let maps: Vec<f32> = if self.shuffled {
+            rows.chunks(row_len)
+                .flat_map(|cells| unshuffle_map(cells, (h, w)))
+                .collect()
+        } else {
+            rows
+        };
+        // a map is megabytes: the calls share the one buffer, each its own part of it
+        let maps = fp32_bytes(maps);
+        let per_image = maps.len() / batched.batch;
+        let mut at = 0;
+        Ok(batched
+            .rows
             .iter()
-            .map(|&(n, rows)| {
-                let map: Vec<f32> = if self.shuffled {
-                    rows.chunks(cut.row_len)
-                        .flat_map(|cells| unshuffle_map(cells, (h, w)))
-                        .collect()
-                } else {
-                    rows.to_vec()
-                };
-                vec![fp32("fetch_name_0", vec![dim(n), 1, dim(h), dim(w)], &map)]
+            .map(|&n| {
+                let map = maps.slice(at..at + n * per_image);
+                at += n * per_image;
+                vec![fp32_of(
+                    "fetch_name_0",
+                    vec![dim(n), 1, dim(h), dim(w)],
+                    map,
+                )]
             })
             .collect())
     }
@@ -743,6 +757,71 @@ mod tests {
         assert_eq!(out[1][1].name, "scores");
         assert_eq!(out[1][1].shape, [1, 3]);
         assert_eq!(i32s(&out[1], 0), [2, 3, 4]);
+    }
+
+    /// A detector session whose output counts up from 0, and the address of the last one.
+    #[derive(Default)]
+    struct Counting {
+        answered_at: usize,
+    }
+
+    impl RowsRun for Counting {
+        fn rows(
+            &mut self,
+            trailing: &[i64],
+            batch: usize,
+            _parts: &[DeviceSource],
+        ) -> Result<Vec<f32>, Fault> {
+            let pixels = (trailing[1] * trailing[2]) as usize;
+            let out: Vec<f32> = (0..batch * pixels).map(|v| v as f32).collect();
+            self.answered_at = out.as_ptr() as usize;
+            Ok(out)
+        }
+    }
+
+    #[test]
+    fn the_detectors_map_is_the_sessions_own_buffer_shared_by_the_calls_and_read_in_place() {
+        use std::borrow::Cow;
+
+        use crate::branches::fp32_values;
+
+        let mut forward = OcrDetForward::new(Counting::default()).unshuffled();
+        let (a, b) = (
+            job_of(1, &[2, 3, 32, 64], 100),
+            job_of(2, &[1, 3, 32, 64], 200),
+        );
+        let out = forward.forward(&[&a, &b]).expect("answers");
+        let (first, second) = (&out[0][0], &out[1][0]);
+        assert_eq!(first.shape, [2, 1, 32, 64]);
+        assert_eq!(second.shape, [1, 1, 32, 64]);
+        let at = forward.run.answered_at;
+        assert_eq!(first.data.as_ptr() as usize, at, "the map was copied");
+        assert_eq!(
+            second.data.as_ptr() as usize,
+            at + 2 * 32 * 64 * 4,
+            "the second call's map starts behind the first call's two"
+        );
+        for (answer, from) in [(&out[0], 0), (&out[1], 2 * 32 * 64)] {
+            let (_, values) = fp32_values(answer, "fetch_name_0").expect("read");
+            assert!(matches!(values, Cow::Borrowed(_)), "the read copied it");
+            let want: Vec<f32> = (from..from + values.len()).map(|v| v as f32).collect();
+            assert_eq!(values[..], want[..]);
+        }
+    }
+
+    #[test]
+    fn the_cells_of_a_shuffled_map_are_put_in_place_per_image() {
+        let mut forward = OcrDetForward::new(Counting::default());
+        let (a, b) = (
+            job_of(1, &[1, 3, 32, 64], 100),
+            job_of(2, &[1, 3, 32, 64], 200),
+        );
+        let out = forward.forward(&[&a, &b]).expect("answers");
+        for (k, answer) in out.iter().enumerate() {
+            let cells: Vec<f32> = (0..32 * 64).map(|v| (k * 32 * 64 + v) as f32).collect();
+            let want = fp32("m", vec![], &unshuffle_map(&cells, (32, 64)));
+            assert_eq!(answer[0].data, want.data, "call {k}");
+        }
     }
 
     /// A session answering `rows` in full and, when it has them, the kept cells.

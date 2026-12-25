@@ -77,8 +77,8 @@ pub struct InferCall<'a> {
     pub inputs: &'a [InputTensor<'a>],
     /// The outputs to return, in this order.
     pub outputs: &'a [&'a str],
-    /// The photo's request deadline; the call's own bound is the smaller of this and the
-    /// filling's per-call timeout.
+    /// The photo's request deadline: a queued call waits until then at most, and a running one for
+    /// the filling's per-call timeout or until then, whichever is sooner.
     pub deadline: Instant,
     /// How the call is queued ([`CallTurn::default`] for the filling's own choice).
     pub turn: CallTurn,
@@ -160,8 +160,8 @@ pub trait ModelCalls: Send + Sync {
     ) -> impl Future<Output = Result<Vec<OutputTensor>, CallError>> + Send + 'a;
 }
 
-/// The bound of one call: the per-call timeout or what is left of the request, whichever is
-/// sooner; `None` once the request deadline passed (plan 17 section 2.2, "Model calls").
+/// The bound of one running call: the per-call timeout or what is left of the request, whichever
+/// is sooner; `None` once the request deadline passed (plan 17 section 2.2, "Model calls").
 pub fn call_timeout(
     per_call: Duration,
     request_deadline: Instant,

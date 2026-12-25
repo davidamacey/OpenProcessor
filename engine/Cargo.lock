@@ -1230,6 +1230,7 @@ name = "frame_engine"
 version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
+ "bytemuck",
  "bytes",
  "clap",
  "crc32fast",

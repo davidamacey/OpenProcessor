@@ -26,6 +26,8 @@ gpu-tests = ["kernels"]
 test-support = []
 
 [dependencies]
+# The detector's map handed over and read without a copy (`models/wired.rs`, `branches/mod.rs`).
+bytemuck = { workspace = true }
 bytes = { workspace = true }
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # PNG chunk checksums as Pillow checks them (host route, `host/png.rs`).
@@ -143,6 +145,8 @@ object_store = { workspace = true, features = ["fs"] }
 # The ring's model test (`video/ring/tests.rs`).
 proptest = { workspace = true }
 tempfile = { workspace = true }
+# A clock the tests of a call's time limits hold still (`models/tests/call_limit.rs`).
+tokio = { workspace = true, features = ["test-util"] }
 
 [build-dependencies]
 # Encodes the descriptor set `build.rs` embeds for the `config.pbtxt` reader.

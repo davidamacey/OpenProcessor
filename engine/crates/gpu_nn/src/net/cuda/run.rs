@@ -7,6 +7,7 @@ mod handoff;
 mod readback;
 mod rows_read;
 
+pub(super) use best_read::BestBuffers;
 pub use best_read::BestRead;
 pub use device_input::{DeviceSource, expect_total};
 pub use handoff::{Completion, Consumed, ReadyEvent};
@@ -131,7 +132,6 @@ pub(super) fn check_areas(areas: &[NnKernels]) -> Result<(), CudaRunError> {
 /// The kernels of a device, loaded once, and the stream every launch runs on.
 #[derive(Debug)]
 pub struct Runner {
-    runtime: Arc<NnRuntime>,
     pub(super) stream: Arc<CudaStream>,
     pub(super) conv: Conv,
     pub(super) yolo: Yolo,
@@ -150,6 +150,9 @@ pub struct Runner {
     /// fixed address every captured graph points at; written before a replay by
     /// [`Self::set_suppression`].
     pub(super) suppression: Mutex<CudaSlice<f32>>,
+    /// Last, so it drops last: a runtime nobody holds may be given to another model's load, whose
+    /// capture on its stream must not record the free of the buffer above.
+    runtime: Arc<NnRuntime>,
 }
 
 impl Runner {
@@ -185,7 +188,6 @@ impl Runner {
     pub fn load(runtime: &Arc<NnRuntime>) -> Result<Self, CudaRunError> {
         Self::check_built()?;
         Ok(Self {
-            runtime: Arc::clone(runtime),
             stream: Arc::clone(runtime.stream()),
             conv: Conv::load(runtime)?,
             yolo: Yolo::load(runtime)?,
@@ -205,6 +207,7 @@ impl Runner {
                     .stream()
                     .alloc_zeros::<f32>(SuppressParams::MAX_IMAGES * SuppressParams::WORDS)?,
             ),
+            runtime: Arc::clone(runtime),
         })
     }
 

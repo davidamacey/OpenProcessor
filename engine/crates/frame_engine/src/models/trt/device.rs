@@ -38,7 +38,7 @@ use super::trunk::{CHANNELS, LeasedTails, TrtTrunk, TrunkTails, check_engine, lo
 use super::{TRT_CUDA, TrtHost, TrtSide};
 use crate::models::device::CudaSessions;
 use crate::models::families::Folder;
-use crate::models::metrics::ModelMetrics;
+use crate::models::metrics::{ModelMetrics, ShapeLoads};
 use crate::models::non_finite::NonFinite;
 use crate::models::rows::RowsRun;
 use crate::models::yolo::DetectRun;
@@ -220,15 +220,18 @@ impl TrtSessions {
             pool: ContextPool::default(),
             engine,
             plan: Arc::clone(plan),
-            runtime,
             buffers,
             guard: placement.guard,
             sink,
+            runtime,
         };
         RangeRows::new(
             Box::new(shapes),
             Arc::clone(plan),
-            NonFinite::of(&self.metrics, ctx.id),
+            (
+                NonFinite::of(&self.metrics, ctx.id),
+                ShapeLoads::of(&self.metrics, ctx.id),
+            ),
         )
     }
 }
@@ -236,15 +239,17 @@ impl TrtSessions {
 /// Makes a range engine's session of one shape on the card, in the engine's shared buffers, its
 /// contexts from the engine's pool.
 struct RangeShapes {
-    // Field order is drop order: the contexts go before the engine they were made from.
+    // Field order is drop order: the contexts go before the engine they were made from, and the
+    // runtime last: once nobody holds it, `CudaSessions::session_runtime` lends it to another load,
+    // whose capture on its stream must not record the free of these buffers.
     probe: RangeProbe,
     pool: ContextPool,
     engine: Engine,
     plan: Arc<RangePlan>,
-    runtime: Arc<gpu_nn::kernels::NnRuntime>,
     buffers: TrunkBuffers,
     guard: bool,
     sink: Arc<dyn gpu_runtime::TransferSink>,
+    runtime: Arc<gpu_nn::kernels::NnRuntime>,
 }
 
 impl MakeShape for RangeShapes {

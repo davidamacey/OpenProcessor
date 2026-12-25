@@ -4,9 +4,9 @@
 //!
 //! The engine is behind the [`Trunk`] trait, so this crate holds no FFI and the layout rules are
 //! tested with a fake. [`layout`] is the arithmetic (the arena, the offsets, the bindings of every
-//! `(shape, batch)` context); [`session`] is the device side: it binds the contexts, runs each once
-//! eagerly and captures `[trunk enqueue] + [non-finite guard] + [tail launches]` as one CUDA graph
-//! per context, then replays them.
+//! `(shape, batch)` context); [`session`] is the device side: it binds the contexts and runs
+//! `[trunk enqueue] + [non-finite guard] + [tail launches]` as one CUDA graph per context; [`pass`]
+//! is that pass and when it is captured, after one eager run of it.
 //!
 //! Docs read: `TensorRT` 11.5 "Inference with CUDA Graphs" (`enqueueV3`
 //! is capturable when the network has no CPU work in the pipeline; call it once after a shape
@@ -15,6 +15,7 @@
 //! (256-byte alignment); CUDA C++ Programming Guide, "CUDA Graphs", stream capture.
 
 mod layout;
+mod pass;
 mod session;
 
 use gpu_runtime::VramError;
@@ -119,8 +120,8 @@ pub enum TrunkError {
 /// The network trunk, as the session needs it. The frame engine implements it over `gpu_trt`.
 ///
 /// The session calls [`Self::bind`] once per context before anything runs, then [`Self::enqueue`]
-/// for a context once eagerly, again inside its stream capture, and no more: replays are graph
-/// launches that never come back here.
+/// for a context once eagerly, again inside its stream capture (at load, or on the context's second
+/// use), and no more: replays are graph launches that never come back here.
 ///
 /// For the `TensorRT` implementation: a captured graph must hold every launch of the pass on the
 /// session's one stream, so the engine must not use auxiliary streams while it is captured. Build the

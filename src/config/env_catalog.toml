@@ -1021,10 +1021,11 @@ class = "B"
 group = "Frame engine"
 kind = "tuning"
 default = "15"
-summary = "Deadline of one model call; the photo is then answered unavailable and retried."
+summary = "How long one model call may run; the photo is then answered unavailable and retried."
 detail = """
-Deadlines: one model call (canceled when it has no answer by then; the photo is answered UNAVAILABLE and the
-API retries), and the whole request (answered DEADLINE_EXCEEDED, the photo then fails engine_unavailable; no
+Deadlines: one model call (counted from the start of its batch, not from its place in the queue; canceled when
+it has no answer by then; the photo is answered UNAVAILABLE and the API retries), and the whole request, which
+also bounds the wait in the queue (answered DEADLINE_EXCEEDED, the photo then fails engine_unavailable; no
 decode in the API). The call deadline may not exceed the request deadline; keep the request deadline under
 the API's 120 s call timeout.
 """

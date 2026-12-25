@@ -37,7 +37,7 @@ use self::lines::{
     REC_HEIGHT, det_size, is_readable, line_map, plan_batches, rec_ratio, resized_width,
 };
 use self::slots::LineRead;
-use super::{InputSpec, fp32_output, int32_output};
+use super::{InputSpec, fp32_output, fp32_values, int32_output};
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
 use crate::wire::plan::OcrSpec;
@@ -114,7 +114,7 @@ pub struct Settled {
 /// # Errors
 /// A detector answer without the map or of another shape than `[1, 1, H, W]`.
 pub fn settle(answer: &[OutputTensor], spec: &OcrSpec, w: u32, h: u32) -> Result<Settled, String> {
-    let (shape, pred) = fp32_output(answer, DET_OUTPUT)?;
+    let (shape, pred) = fp32_values(answer, DET_OUTPUT)?;
     let [_, _, mh, mw] = *shape else {
         return Err(format!(
             "{DET_OUTPUT} has shape {shape:?}, not [1, 1, H, W]"

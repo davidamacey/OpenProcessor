@@ -254,7 +254,7 @@ the text detector's input and every text line are cut from that resident full-re
 | Detector | `paddleocr_det_trt_uint8` | uint8 input, `(x/255 - mean)/std` in the graph, probability map out |
 | Text boxes | host, on the map | PaddleOCR's DB post-process (threshold 0.2, box score 0.45, unclip 1.4, Clipper polygon offset ported to Rust), reading order |
 | Line crops | GPU kernel | each quadrilateral warped from the full-resolution frame to 48 pixels high straight into the recogniser batch (perspective cut, quarter turn of a tall line, resize composed into one sampling) |
-| Recogniser | `paddleocr_rec_trt_uint8` | batches by PaddleOCR's recipe (sorted by width over height, padded to the widest, at least 320, at most `batch` lines), uint8 input, arg-max in the graph: a call returns `indices` and `scores` `[B, T]`, no `[B, T, 18710]` tensor |
+| Recogniser | `paddleocr_rec_trt_uint8` | batches by PaddleOCR's recipe (sorted by width over height, padded to the widest, at least 320, at most `batch` lines), uint8 input. The network's output is the `[B, T, classes]` probabilities; a kernel of the frame engine takes each step's best class on the card right after the pass, so a call returns `indices` and `scores` `[B, T]` and the probabilities are never copied to the host |
 | Text | host | CTC collapse of the small tensor |
 
 Outputs (`ocr_quads` `[n, 8]` in source pixels, `ocr_texts`, `ocr_scores`, `ocr_char_min`, `ocr_det_scores`, `ocr_overflow`): `src/domain/frame_engine_wire.py`. A photo with no text costs the detector call and
