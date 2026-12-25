@@ -180,3 +180,41 @@ def test_the_engine_preloads_every_model_a_plan_names(
         return own.union(*map(named, value.values()))
 
     assert named(list(plans.values())) <= preload(calls(stand_ins, 'docker')[0])
+
+
+def settings_of(run: list[str]) -> list[str]:
+    """The test's own settings of one ``docker run``, in order."""
+    return [arg for arg in run if arg.startswith(('X=', 'Y='))]
+
+
+def test_common_options_reach_every_leg_and_the_variant_wins(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    done = script(
+        stand_ins, 'settings_ab.sh', '--abba', '1', '--loadgen', str(tmp_path / 'bin/op-fe-loadgen'),
+        '--results', str(tmp_path / 'results'), '--common', '--env X=rule --env Y=1',
+        'v=--env X=apart',
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    base = ['X=rule', 'Y=1']
+    variant = [*base, 'X=apart']  # docker takes the last of two
+    # four legs, then the engine with no options is left running
+    assert [settings_of(run) for run in calls(stand_ins, 'docker')] == [
+        base,
+        variant,
+        variant,
+        base,
+        [],
+    ]
+
+
+def test_common_options_are_refused_for_two_engines(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    done = script(
+        stand_ins, 'settings_ab.sh', '--loadgen', str(tmp_path / 'bin/op-fe-loadgen'),
+        '--common', '--env X=1', 'two-engines', 'coco_0.3mp', 'frame', '1',
+    )  # fmt: skip
+    assert done.returncode != 0
+    assert 'two-engines takes no --common' in done.stderr
+    assert not Path(f'{stand_ins["FAKE_LOG"]}.docker').exists()

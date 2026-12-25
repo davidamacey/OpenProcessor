@@ -162,6 +162,10 @@ One run a variant cannot show a gain of a few percent: the host and the card dri
 runs, for each variant with options, N rounds of base, variant, variant, base. A slow drift then falls on both
 sides alike. The base is the engine with no options, so a name alone gets no legs.
 
+`--common "OPTIONS"` gives the same `engine_up.sh` options to every leg, the base included, for a test where
+both sides need them (for example the same executor and another tile table). The variant's own options come
+after them, so they win.
+
 ```bash
 scripts/bench/engine_speed/settings_ab.sh --abba 2 --loadgen BIN --results $RESULTS \
     "conn32=--env CUDA_DEVICE_MAX_CONNECTIONS=32"
