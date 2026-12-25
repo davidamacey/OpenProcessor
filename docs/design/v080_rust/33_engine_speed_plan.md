@@ -28,6 +28,8 @@ findings, with `path:line` evidence and a change sketch for each, are the files 
 | [`07_vendor_docs_research.md`](33_engine_speed_review/07_vendor_docs_research.md) | What the vendors' documentation says (cuda-oxide, TensorRT, nvJPEG, NVDEC, CUDA) | |
 | [`08_ocr_design.md`](33_engine_speed_review/08_ocr_design.md) | The text path: design of the changes | 08:* |
 | [`10_fp16_ocr_accuracy.md`](33_engine_speed_review/10_fp16_ocr_accuracy.md) | FP16 against FP32 for the two text networks: the answers on 1,548 public photos | |
+| [`11_lessons_from_a_sibling_engine.md`](33_engine_speed_review/11_lessons_from_a_sibling_engine.md) | What a second Rust GPU engine on the same stack measured, placed against this plan | |
+| [`12_yolo_family.md`](33_engine_speed_review/12_yolo_family.md) | Detect, pose, segment, oriented boxes, classify and plates: what a request can reach, what is missing end to end | 12:Y1 to 12:Y13 |
 
 A finding is named `<file number>:<ID>` in this plan because two files use the letters F and R.
 
