@@ -1,10 +1,11 @@
-//! The YOLO detectors (YOLO11, YOLO26, the plate detector) and the pose and classification models
-//! of both families as a family of the in-process path (card P2.4): wiring only, behind the
-//! existing [`gpu_runtime::ModelBuilder`] trait.
+//! The YOLO detectors (YOLO11, YOLO26, the plate detector) and the pose, classification and
+//! oriented-box models of both families as a family of the in-process path (card P2.4): wiring only,
+//! behind the existing [`gpu_runtime::ModelBuilder`] trait.
 //!
-//! [`YoloBuilder`] reads a converted model's manifest, checks its architecture is a detector, a
-//! pose network or a classifier (`yolors::arch::Spec`; a segmentation or oriented-box network is
-//! refused) and lowers it at the manifest's input size, for the memory plan of the session's arena.
+//! [`YoloBuilder`] reads a converted model's manifest, checks its architecture is a box or
+//! oriented-box detector, a pose network or a classifier (`yolors::arch::Spec`; a segmentation
+//! network is refused) and lowers it at the manifest's input size, for the memory plan of the
+//! session's arena.
 //! The wired session is [`yolors::exec::DeviceSession`]: the card runs the network and its decode
 //! and NMS, and [`YoloForward`] gives the answer as the model server's `output0`, `[rows, 300, 6]`
 //! rows of `[x1, y1, x2, y2, score, class]` in input pixels, zero padded, which is what
@@ -12,7 +13,8 @@
 //! `[rows, 300, 6 + 3 * K]` with `x, y, visibility` per key point in input pixels, which is what
 //! `branches::pose` reads; the detect branch refuses rows of that width. A classifier answers
 //! `[rows, classes]`, the probability of each class in the head's order, which no branch of a plan
-//! reads: it is called through the tensor route.
+//! reads: it is called through the tensor route. So is an oriented-box model, whose `output0` is
+//! `[rows, 300, 7]` rows of `[cx, cy, w, h, score, class, angle]` (see `yolo/obb.rs`).
 
 use gpu_frame::CallSuppression;
 use gpu_nn::net::Program;
@@ -31,8 +33,10 @@ use super::wired::{
     fp32, not_queued,
 };
 
+mod obb;
 mod tasks;
 
+use obb::{keep_asked_oriented, pack_oriented};
 use tasks::pack_classes;
 
 pub(super) use tasks::planned_shapes;
@@ -49,9 +53,8 @@ pub enum YoloError {
     /// The manifest or its spec is not a network this build knows, or it cannot be lowered.
     #[error("yolo manifest: {0}")]
     Spec(#[from] SpecError),
-    /// The network is not a box detector, a pose network or a classifier: the engine has no answer
-    /// form for its task.
-    #[error("{0:?} is not a box detector, a pose network or a classifier")]
+    /// The network is a segmentation network: the engine has no answer form for its task.
+    #[error("{0:?} has no answer form in the engine")]
     Task(Task),
     /// A pose network whose key points are not `x, y, visibility`: the engine answers triples.
     #[error("a pose network's key points are x, y and visibility; this one has {0} values each")]
@@ -74,6 +77,8 @@ pub enum RowKind {
         /// The classes of the head.
         classes: usize,
     },
+    /// Oriented boxes: `[cx, cy, w, h, score, class, angle]`, the head's own values.
+    Oriented,
 }
 
 /// Values per key point of a pose answer.
@@ -93,7 +98,7 @@ impl RowKind {
     ///
     /// # Errors
     ///
-    /// [`YoloError::Task`] for a network that is not a detector, a pose network or a classifier;
+    /// [`YoloError::Task`] for a segmentation network;
     /// [`YoloError::KeypointValues`] for key points that are not `x, y, visibility`.
     pub fn of(spec: &Spec, hw: (usize, usize)) -> Result<Self, YoloError> {
         let shape = AnswerShape::of(spec, hw);
@@ -106,7 +111,8 @@ impl RowKind {
             Task::Classify => Ok(Self::Classes {
                 classes: shape.classes,
             }),
-            other => Err(YoloError::Task(other)),
+            Task::Obb => Ok(Self::Oriented),
+            other @ Task::Segment => Err(YoloError::Task(other)),
         }
     }
 
@@ -117,13 +123,14 @@ impl RowKind {
             Self::Boxes => 6,
             Self::Pose { keypoints } => 6 + KEYPOINT_VALUES * keypoints,
             Self::Classes { classes } => classes,
+            Self::Oriented => obb::ROW_VALUES,
         }
     }
 
     /// The shape of `output0` for `images` images.
     fn output_shape(self, images: usize) -> Vec<i64> {
         match self {
-            Self::Boxes | Self::Pose { .. } => {
+            Self::Boxes | Self::Pose { .. } | Self::Oriented => {
                 vec![dim(images), dim(OUTPUT_ROWS), dim(self.row_width())]
             }
             Self::Classes { classes } => vec![dim(images), dim(classes)],
@@ -174,7 +181,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     /// # Errors
     ///
     /// [`YoloError::Spec`] when the manifest is not a YOLO network this build takes;
-    /// [`YoloError::Task`] when it is not a box detector, a pose network or a classifier.
+    /// [`YoloError::Task`] when it is a segmentation network.
     pub fn new(manifest: &Manifest, wiring: Wiring<D>) -> Result<Self, YoloError> {
         Self::with_precision(manifest, wiring, Precision::Fp32)
     }
@@ -200,7 +207,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     /// # Errors
     ///
     /// [`YoloError::Spec`] when the manifest has no input size or `spec` cannot be lowered;
-    /// [`YoloError::Task`] when it is not a box detector, a pose network or a classifier.
+    /// [`YoloError::Task`] when it is a segmentation network.
     #[cfg(test)]
     pub fn with_spec(
         manifest: &Manifest,
@@ -232,7 +239,7 @@ impl<D: DeviceBackend> YoloBuilder<D> {
     /// # Errors
     ///
     /// [`YoloError::Spec`] when a shape cannot be lowered or none was given; [`YoloError::Task`]
-    /// when the network is not a box detector, a pose network or a classifier.
+    /// when it is a segmentation network.
     pub fn with_shapes(
         spec: &Spec,
         wiring: Wiring<D>,
@@ -378,14 +385,16 @@ const REPEAT_IOU: f32 = 0.7;
 const REPEAT_IOU_ANY_CLASS: f32 = 0.95;
 
 /// `answer` with the rows at or below `conf` dropped, one row kept per object
-/// ([`one_per_object`]) and at most `max_det` rows (rows are best first). A classifier's answer
-/// has no rows and passes unchanged.
+/// ([`one_per_object`]) and at most `max_det` rows (rows are best first). Oriented rows take the
+/// floor and the limit only ([`keep_asked_oriented`]). A classifier's answer has no rows and passes
+/// unchanged.
 fn narrowed(mut answer: Answer, ask: &CallSuppression) -> Answer {
     match &mut answer {
         Answer::Detections(d) => keep_asked(&mut d.rows, ask, |r| r),
         Answer::Posed(p) => keep_asked(&mut p.rows, ask, |r| &r.detection),
-        // probabilities, not rows; and the tasks the family refuses at load
-        Answer::Classes(_) | Answer::Segmented(_) | Answer::Oriented(_) => {}
+        Answer::Oriented(o) => keep_asked_oriented(&mut o.rows, ask),
+        // probabilities, not rows; and the task the family refuses at load
+        Answer::Classes(_) | Answer::Segmented(_) => {}
     }
     answer
 }
@@ -420,8 +429,8 @@ fn keep_asked<R>(rows: &mut Vec<R>, ask: &CallSuppression, detection: impl Fn(&R
     }
 }
 
-/// The forward pass of a detector, a pose model or a classifier: calls batched into one run,
-/// answered as `output0`.
+/// The forward pass of a box or oriented-box detector, a pose model or a classifier: calls batched
+/// into one run, answered as `output0`.
 pub struct YoloForward<R: DetectRun> {
     run: R,
     kind: RowKind,
@@ -616,6 +625,7 @@ fn pack_kind(answers: &[Answer], kind: RowKind) -> Result<Vec<f32>, Fault> {
         RowKind::Boxes => pack(answers),
         RowKind::Pose { keypoints } => pack_posed(answers, keypoints),
         RowKind::Classes { classes } => pack_classes(answers, classes),
+        RowKind::Oriented => pack_oriented(answers),
     }
 }
 

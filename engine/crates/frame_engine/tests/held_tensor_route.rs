@@ -100,3 +100,73 @@ async fn a_held_model_is_loaded_by_name_and_answers_a_row_of_its_declared_classe
         .collect();
     assert_eq!(values, expected);
 }
+
+const ORIENTED: &str = "held_oriented";
+
+/// An oriented-box model's serving config: 300 rows of seven values per image.
+const ORIENTED_CONFIG: &str = r#"name: "held_oriented"
+platform: "op_native"
+max_batch_size: 4
+input [ { name: "images" data_type: TYPE_UINT8 dims: [ 3, 8, 8 ] } ]
+output [ { name: "output0" data_type: TYPE_FP32 dims: [ 300, 7 ] } ]
+dynamic_batching { preferred_batch_size: [ 2 ] max_queue_delay_microseconds: 100 }
+instance_group [ { count: 1 kind: KIND_GPU } ]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_held_oriented_model_answers_three_hundred_rows_of_seven_values_per_image() {
+    let dir = tempfile::tempdir().expect("a repository");
+    std::fs::create_dir_all(dir.path().join(ORIENTED).join("1")).expect("a version");
+    std::fs::write(
+        dir.path().join(ORIENTED).join("config.pbtxt"),
+        ORIENTED_CONFIG,
+    )
+    .expect("the config");
+
+    let metrics = Metrics::new();
+    let repository = stub_repository(dir.path(), &[], &metrics.models).expect("a stub repository");
+    let pipeline = Arc::new(StubPipeline::new(None).with_repository(Arc::new(repository)));
+    let repository = pipeline.repository().expect("the stub serves one");
+    let config = FrontConfig {
+        max_in_flight: 4,
+        request_deadline_seconds: 30.0,
+    };
+    let front = Front::with_repository(pipeline, metrics, config, repository).0;
+    front
+        .repository_model_load(Request::new(RepositoryModelLoadRequest {
+            model_name: ORIENTED.into(),
+            ..Default::default()
+        }))
+        .await
+        .expect("loads");
+    let mut request = two_images();
+    request.model_name = ORIENTED.into();
+    let answer = front
+        .model_infer(Request::new(request))
+        .await
+        .expect("answered")
+        .into_inner();
+
+    assert_eq!(answer.outputs.len(), 1);
+    assert_eq!(answer.outputs[0].name, "output0");
+    assert_eq!(answer.outputs[0].datatype, "FP32");
+    assert_eq!(answer.outputs[0].shape, [2, 300, 7]);
+    let values: Vec<f32> = answer.raw_output_contents[0]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| f32::from_le_bytes(*b))
+        .collect();
+    assert_eq!(values.len(), 2 * 300 * 7);
+    // the stub's documented answer again, over all 2100 values of an image: the first two rows of
+    // the first image, and the first and last rows of the second
+    for (row, firsts) in [
+        (0, [95u8, 96, 0, 1, 2, 3, 4]),
+        (1, [5, 6, 7, 8, 9, 10, 11]),
+        (300, [93, 94, 95, 96, 0, 1, 2]),
+        (599, [52, 53, 54, 55, 56, 57, 58]),
+    ] {
+        let expected: Vec<f32> = firsts.into_iter().map(|v| f32::from(v) / 97.0).collect();
+        assert_eq!(&values[row * 7..(row + 1) * 7], expected, "row {row}");
+    }
+}

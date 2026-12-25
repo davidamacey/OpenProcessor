@@ -9,7 +9,8 @@ use crate::models::families::detector_shapes;
 
 /// The shapes a network of `task`, converted at `own` (`(height, width)`), is served at. `rect` asks
 /// for the video shape set ([`detector_shapes`]): boxes and key points are found in a frame of any
-/// aspect, a classifier reads a square crop of its own size, so it has that one shape.
+/// aspect, a classifier reads a square crop of its own size, so it has that one shape. So does an
+/// oriented-box model: no plan branch reads it, so no video frame reaches it.
 pub(crate) fn planned_shapes(task: Task, own: (usize, usize), rect: bool) -> Vec<(usize, usize)> {
     detector_shapes(own, rect && matches!(task, Task::Detect | Task::Pose))
 }
