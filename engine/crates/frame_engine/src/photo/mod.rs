@@ -11,7 +11,8 @@
 //!    no other photo is in flight beside it: a device-memory refusal of such a photo cannot be cured
 //!    by waiting, and answers `over_budget` (permanent), not the retryable `gpu_memory`.
 //! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
-//!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, then an overload.
+//!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS` and by what the request's deadline leaves
+//!    beside the photo's own run (`RequestClock::admission_wait`), then an overload.
 //! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, the pose model's
 //!    letterbox, `embed_frame`, the face detector's passes, the text detector's input), except those of the branches the
 //!    plan makes late (`late`), then one job on a decode lane: nvJPEG and the orientation (or the
@@ -76,7 +77,7 @@ use self::derived_flow::{DerivedWork, rendition_specs};
 use self::device::{DecodeJob, Decoded, Device, Write};
 use self::rounds::Work;
 use self::source::{Origin, Source};
-use crate::admission::FrameBudget;
+use crate::admission::{AdmissionWait, FrameBudget};
 use crate::branches::ocr::{self, ctc::CtcDecoder};
 use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
@@ -141,7 +142,8 @@ pub struct PhotoSettings {
     pub decoders: Vec<String>,
     /// `OP_FRAME_ENGINE_BUDGET_MIB` in bytes: a photo needing more answers `over_budget`.
     pub budget_bytes: u64,
-    /// How long a photo waits for the frame budget, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
+    /// The longest a photo waits for its budgets, `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`; one near
+    /// its request's deadline waits less.
     pub budget_wait: Duration,
     /// How long a photo waits for room in the input region, `OP_FRAME_ENGINE_SLAB_WAIT_SECONDS`.
     pub slab_wait: Duration,
@@ -457,14 +459,15 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
             let widths = runs.widths_after_decode(photo, source.size);
             budget::after_decode_bytes(source.size, &widths)
         });
-        let deadline = Instant::now() + s.budget_wait;
+        let wait = photo
+            .request
+            .clock
+            .admission_wait(s.budget_wait, Instant::now());
         let host = match source.origin {
-            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, deadline).await?),
+            Origin::Host { .. } => Some(self.admit_host(clock, source.host_need, wait).await?),
             Origin::Gpu { .. } => None,
         };
-        let permit = clock
-            .wait(BUDGET, self.budget.admit(reserve, deadline))
-            .await;
+        let permit = clock.wait(BUDGET, self.budget.admit(reserve, wait)).await;
         let waited = if permit.is_ok() {
             "admitted"
         } else {
@@ -486,9 +489,9 @@ impl<D: Device, B: FrameBudget> PhotoFlow<D, B> {
         &self,
         clock: &mut StageClock,
         need: u64,
-        deadline: Instant,
+        wait: AdmissionWait,
     ) -> Result<HostPermit, Stop> {
-        match clock.wait(BUDGET, self.host.admit(need, deadline)).await {
+        match clock.wait(BUDGET, self.host.admit(need, wait)).await {
             Ok(permit) => Ok(permit),
             Err(HostRefusal::NeverFits) => {
                 tracing::warn!("{}", never_fits_text(need, self.host.total_bytes()));
