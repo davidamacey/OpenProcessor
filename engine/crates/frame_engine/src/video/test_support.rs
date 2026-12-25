@@ -9,6 +9,8 @@ use bytes::Bytes;
 use gpu_frame::OutputTensor;
 use gpu_track::dcf::{CpuBackend, DcfParams, RgbFrame};
 use gpu_track::profile::Profile;
+use gpu_video::VideoError;
+use gpu_video::session::{DecodedFrame, FrameSink, ReadsDone};
 
 use super::analyser::{EmbedCall, TrackCard};
 use super::encoders::CallCut;
@@ -47,6 +49,7 @@ impl HostSlots {
             cap: Arc::new(HostCap {
                 limit,
                 in_use: AtomicUsize::new(0),
+                low: AtomicUsize::new(usize::MAX),
             }),
             fences: FenceLog::default(),
         }
@@ -112,6 +115,9 @@ pub struct HostCap {
     limit: usize,
     /// Bytes counted now.
     pub in_use: AtomicUsize,
+    /// The fewest bytes a release left counted, `usize::MAX` before the first release: what another
+    /// video could have found free.
+    pub low: AtomicUsize,
 }
 
 impl HostCap {
@@ -136,7 +142,8 @@ impl HostCap {
 
     /// Gives back bytes counted by [`HostCap::reserve`].
     pub fn release(&self, bytes: usize) {
-        self.in_use.fetch_sub(bytes, Ordering::SeqCst);
+        let left = self.in_use.fetch_sub(bytes, Ordering::SeqCst) - bytes;
+        self.low.fetch_min(left, Ordering::SeqCst);
     }
 }
 
@@ -226,6 +233,22 @@ impl SlotMemory for HostSlots {
             .expect("log")
             .extend(fences.iter().map(|f| f.0));
         Ok(())
+    }
+}
+
+/// Shows `frame` to `sink` as the card's decoder does: asked for first, and given only when wanted.
+///
+/// # Errors
+///
+/// The sink's.
+pub fn show(
+    sink: &mut dyn FrameSink,
+    frame: &DecodedFrame,
+) -> Result<Option<Box<dyn ReadsDone>>, VideoError> {
+    if sink.wants(&frame.picture())? {
+        sink.frame(frame)
+    } else {
+        Ok(None)
     }
 }
 
@@ -431,7 +454,11 @@ impl TrackCard for HostTrack {
         Ok(answers)
     }
 
-    fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {
+    fn await_convert(
+        &self,
+        _slot: &Lease<HostSlots>,
+        _backend: &CpuBackend,
+    ) -> Result<(), AnalyseError> {
         Ok(())
     }
 

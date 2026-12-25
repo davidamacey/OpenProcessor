@@ -5,7 +5,7 @@
 use super::*;
 use crate::video::ring::Release;
 use crate::video::stage::{Answer, Halt, StageError};
-use crate::video::test_support::{FenceLog, HostFence, held};
+use crate::video::test_support::{FenceLog, HostFence, held, profile_of, shipped_group_with};
 use gpu_track::dcf::{DcfParams, Raw, Request, RgbFrame, Update, VisualBackend};
 
 #[test]
@@ -52,10 +52,12 @@ fn the_next_write_of_a_slot_is_ordered_after_the_fence_of_the_tracker_step_that_
     );
 }
 
-/// A visual backend that fails every call it is asked to.
+/// A visual backend that finds nothing, or fails every call it is asked to.
 struct Backend {
     params: DcfParams,
     fails: bool,
+    /// Its place among the backends of its video.
+    number: usize,
 }
 
 impl VisualBackend for Backend {
@@ -87,10 +89,30 @@ impl VisualBackend for Backend {
     fn forget(&mut self, _ids: &[u64]) {}
 }
 
-/// A track side whose backend and release fail as asked.
+/// What the track side asked of its card for a step, in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// A backend, by number, ordered after the slot's convert.
+    Order(usize),
+    /// The step on the slot.
+    Step,
+    /// The fence of a backend's reads.
+    Release(usize),
+}
+
+/// A track side that notes what it was asked and whose backend and release fail as asked.
+#[derive(Default)]
 struct Refusing {
     step_fails: bool,
     release_fails: bool,
+    backends: usize,
+    asked: Arc<Mutex<Vec<Asked>>>,
+}
+
+impl Refusing {
+    fn note(&self, asked: Asked) {
+        self.asked.lock().expect("log").push(asked);
+    }
 }
 
 impl TrackCard for Refusing {
@@ -98,9 +120,12 @@ impl TrackCard for Refusing {
     type Backend = Backend;
 
     fn backend(&mut self, params: DcfParams) -> Result<Backend, AnalyseError> {
+        let number = self.backends;
+        self.backends += 1;
         Ok(Backend {
             params,
             fails: self.step_fails,
+            number,
         })
     }
 
@@ -113,15 +138,22 @@ impl TrackCard for Refusing {
         Err(StageError::Fault("this track side embeds nothing".into()))
     }
 
-    fn await_convert(&self, _slot: &Lease<HostSlots>) -> Result<(), AnalyseError> {
+    fn await_convert(
+        &self,
+        _slot: &Lease<HostSlots>,
+        backend: &Backend,
+    ) -> Result<(), AnalyseError> {
+        self.note(Asked::Order(backend.number));
         Ok(())
     }
 
     fn step_with<R>(&self, slot: &Lease<HostSlots>, step: impl FnOnce(&RgbFrame) -> R) -> R {
+        self.note(Asked::Step);
         step(held(slot))
     }
 
-    fn release_of_step(&self, _backend: &Backend) -> Result<Release<HostFence>, AnalyseError> {
+    fn release_of_step(&self, backend: &Backend) -> Result<Release<HostFence>, AnalyseError> {
+        self.note(Asked::Release(backend.number));
         if self.release_fails {
             return Err(AnalyseError("the release failed".into()));
         }
@@ -140,6 +172,7 @@ fn first_error(step_fails: bool, release_fails: bool) -> String {
     let track = Refusing {
         step_fails,
         release_fails,
+        ..Refusing::default()
     };
     let mut a =
         Driver::with_track(pixels, track, visual_config(1), &faces(false)).expect("an analyser");
@@ -160,4 +193,37 @@ fn a_release_that_fails_after_a_step_that_failed_does_not_hide_the_steps_error()
     );
     let step_only = first_error(true, false);
     assert!(step_only.contains("the backend failed"), "{step_only}");
+}
+
+#[test]
+fn every_visual_tracker_is_ordered_after_the_convert_before_the_step_reads_the_slot() {
+    let group = shipped_group_with(&[]);
+    let mut cfg = (*visual_config(1)).clone();
+    cfg.profile = profile_of(
+        "[[group]]\nname = \"person\"\nclasses = [\"person\"]\nmode = \"cascade\"\ntracker = \"person.yml\"\n\
+         [[group]]\nname = \"default\"\nmode = \"cascade\"\ntracker = \"default.yml\"\n",
+        &[("person.yml", &group), ("default.yml", &group)],
+    );
+    let pixels = Moving {
+        step: -1,
+        last_seen: 100,
+        loads: Arc::default(),
+        slots: HostSlots::default(),
+    };
+    let track = Refusing::default();
+    let asked = Arc::clone(&track.asked);
+    let mut a =
+        Driver::with_track(pixels, track, Arc::new(cfg), &faces(false)).expect("an analyser");
+    // a detector frame and the plain frame after it: both read the slot
+    for _ in 0..2 {
+        a.observe(&frame()).expect("observes");
+    }
+    let of_a_step = [
+        Asked::Order(0),
+        Asked::Order(1),
+        Asked::Step,
+        Asked::Release(0),
+        Asked::Release(1),
+    ];
+    assert_eq!(*asked.lock().expect("log"), of_a_step.repeat(2));
 }

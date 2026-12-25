@@ -51,6 +51,36 @@ impl Event {
         Self::record_raw(ctx, stream.cu_stream())
     }
 
+    /// Make `stream`, a stream another crate owns and hands over as cudarc's stream (the visual
+    /// tracker's), wait on the device for the work this event recorded; the host does not wait.
+    /// The same wait [`Stream::wait_event`](super::Stream::wait_event) makes, for a stream this crate did not create
+    /// (`cuStreamWaitEvent` with flags 0; CUDA Driver API, "Stream Management"): the wait takes
+    /// the event's state at the call, so the event may be dropped as soon as this returns.
+    ///
+    /// # Errors
+    ///
+    /// [`CudaError::Invalid`] when `stream` or this event belongs to another context than `ctx`;
+    /// [`CudaError::Driver`] when the context cannot be bound or the driver refuses the wait.
+    pub fn order(&self, ctx: &Arc<Context>, stream: &CudaStream) -> Result<(), CudaError> {
+        let expected = ctx.inner.cu_ctx();
+        if stream.context().cu_ctx() != expected || self.ctx.inner.cu_ctx() != expected {
+            return Err(CudaError::invalid(
+                "the stream and the event do not belong to the given context",
+            ));
+        }
+        ctx.bind()?;
+        // SAFETY: the event is live (owned by this value) and so is the stream (borrowed for the
+        // call); both are of `ctx`, checked above, which is bound. The driver takes the event's
+        // state in the call and keeps no pointer to the handle's owner after it returns.
+        ctx.check("cuStreamWaitEvent", unsafe {
+            result::stream::wait_event(
+                stream.cu_stream(),
+                self.raw,
+                sys::CUevent_wait_flags::CU_EVENT_WAIT_DEFAULT,
+            )
+        })
+    }
+
     /// The one place an event is created and recorded: `cuEventCreate` without timing, then
     /// `cuEventRecord` after everything queued on `stream` so far. The caller has checked that
     /// `stream` belongs to `ctx`.

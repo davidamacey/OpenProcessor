@@ -121,15 +121,19 @@ pub trait TrackCard: Send + 'static {
     /// [`AnalyseError`] when the card cannot give one.
     fn backend(&mut self, params: DcfParams) -> Result<Self::Backend, AnalyseError>;
 
-    /// Returns once the convert that wrote `slot` is complete on the card, for a tracker that
-    /// reads the slot on a stream the convert is not queued on. The convert's completion is an
-    /// event; the wait is the host's, on the track thread, and costs nothing once the event is
-    /// over (the detectors' answers, which come back first on a detector frame, depend on it).
+    /// Orders what `backend` queues from now on after the convert that wrote `slot`, for a tracker
+    /// that reads the slot on a stream the convert is not queued on. The convert's completion is
+    /// an event; the backend's stream waits for it on the card and the host waits for nothing.
+    /// Called for each backend of a step, before the step.
     ///
     /// # Errors
     ///
-    /// [`AnalyseError`] when the wait fails: the tracker must not read the slot.
-    fn await_convert(&self, slot: &Lease<Self::Memory>) -> Result<(), AnalyseError>;
+    /// [`AnalyseError`] when the wait cannot be queued: the tracker must not read the slot.
+    fn await_convert(
+        &self,
+        slot: &Lease<Self::Memory>,
+        backend: &Self::Backend,
+    ) -> Result<(), AnalyseError>;
 
     /// Writes every call's input from the held slot `from` and submits the calls together through
     /// the shared model queues, as the decode side's detector calls go; never waits for an answer.

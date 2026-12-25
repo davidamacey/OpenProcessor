@@ -16,7 +16,7 @@
 
 use gpu_frame::{DeviceBuf, DeviceRange, FramePool, Stream};
 use gpu_nn::kernels::track::SpanMut;
-use gpu_nn::kernels::vprep::{CanvasPlan, Frame, MAX_CANVASES, Vprep};
+use gpu_nn::kernels::vprep::{CanvasPlan, DescriptorBlock, Frame, MAX_CANVASES, Vprep};
 use gpu_nn::kernels::{NnRuntime, Options, open_runtime};
 use gpu_nn::reference::vprep::{Coefficients, Cut, Format, Layout};
 use gpu_video::session::{DecodedFrame, PixelFormat};
@@ -27,7 +27,7 @@ use super::canvases::canvas_plans;
 use super::convert::{Conversion, quarter_turns};
 use super::sampling::Geometry;
 use crate::fault::GpuFault;
-use crate::kernels::{FrameRef, PrepKernels, WeightCache};
+use crate::kernels::{FrameRef, PrepKernels, WEIGHT_CACHE_BYTES, WeightCache};
 
 /// A call of a frame and the slice of the card's memory its input is written into.
 pub struct InputWrite<'a> {
@@ -35,6 +35,36 @@ pub struct InputWrite<'a> {
     pub call: &'a DeviceCall<'a>,
     /// The memory of the call's input, at least `call.input.bytes()` long.
     pub input: &'a dyn DeviceRange,
+}
+
+/// What the inputs of one side of a video are written with, launch after launch: the stream the
+/// launches run on, the weight sets its resamples need and the block of the launches' descriptors.
+/// Both are used in the order of the stream, which is dropped last.
+pub struct InputWriter {
+    weights: WeightCache<DeviceBuf>,
+    descriptors: DescriptorBlock,
+    stream: Arc<Stream>,
+}
+
+impl InputWriter {
+    /// A writer on `stream`.
+    ///
+    /// # Errors
+    ///
+    /// The card has no memory for the descriptors.
+    pub fn new(stream: Arc<Stream>) -> Result<Self, GpuFault> {
+        Ok(Self {
+            weights: WeightCache::new(WEIGHT_CACHE_BYTES),
+            descriptors: DescriptorBlock::new(stream.cuda_stream()).map_err(failed)?,
+            stream,
+        })
+    }
+
+    /// The stream the inputs are written on.
+    #[must_use]
+    pub fn stream(&self) -> &Arc<Stream> {
+        &self.stream
+    }
 }
 
 /// The converters of the two sample formats.
@@ -129,10 +159,10 @@ impl VideoKernels {
         .map_err(failed)
     }
 
-    /// Queues, on `stream`, the write of every call's input from `frame`: the canvases of all the
-    /// calls in one launch (more than eight, several), each input written whole (the window the
-    /// resample fills, the fill byte everywhere else). The weight sets come from `weights`, the
-    /// video's cache, uploaded on `stream` when missing.
+    /// Queues, on `writer`'s stream, the write of every call's input from `frame`: the canvases of
+    /// all the calls in one launch (more than eight, several), each input written whole (the
+    /// window the resample fills, the fill byte everywhere else). The weight sets come from the
+    /// writer's cache, uploaded on its stream when missing.
     ///
     /// # Errors
     ///
@@ -141,12 +171,16 @@ impl VideoKernels {
     pub fn write_inputs(
         &self,
         prep: &PrepKernels,
-        weights: &mut WeightCache<DeviceBuf>,
+        writer: &mut InputWriter,
         pool: &FramePool,
-        stream: &Arc<Stream>,
         frame: &dyn FrameRef,
         calls: &[InputWrite<'_>],
     ) -> Result<(), GpuFault> {
+        let InputWriter {
+            weights,
+            descriptors,
+            stream,
+        } = writer;
         let mut plans = Vec::new();
         // the sets are read by the launch below; dropping them frees them on the stream they
         // were uploaded on, after that launch
@@ -165,34 +199,31 @@ impl VideoKernels {
         let (width, height) = (frame.width(), frame.height());
         let pixels = width as usize * height as usize * 3;
         let address = frame.checked_addr(0, pixels)?;
-        self.letterbox(stream, (address, width, height), &plans)
+        self.letterbox(stream, descriptors, (address, width, height), &plans)
     }
 
     /// The launches of `plans` from the frame at `frame` (address, width, height): at most
     /// [`MAX_CANVASES`] canvases to a launch.
     fn letterbox(
         &self,
-        stream: &Arc<Stream>,
+        stream: &Stream,
+        descriptors: &mut DescriptorBlock,
         frame: (u64, u32, u32),
         plans: &[CanvasPlan],
     ) -> Result<(), GpuFault> {
         for chunk in plans.chunks(MAX_CANVASES) {
-            let words: Vec<u64> = chunk.iter().flat_map(CanvasPlan::words).collect();
-            // The descriptors of a launch are a block of their own: allocated, copied (a pageable
-            // host copy is staged by the driver before the call returns, so `words` is free to go)
-            // and freed in order on the stream, so no later frame refills a block an earlier
-            // launch still reads and the host waits for nothing (CUDA Programming Guide 13,
-            // "Stream-Ordered Memory Allocator"; Driver API, "API synchronization behavior").
-            let descriptors = stream.cuda_stream().clone_htod(&words).map_err(failed)?;
+            // one block for every launch: each fill is queued behind the launch before it
+            let descriptors = descriptors.fill(chunk).map_err(failed)?;
             // SAFETY: `frame` is the address of `width x height` RGB bytes (checked by the caller
             // against the frame's range) and every canvas of `chunk` names `3 * width * height`
             // writable bytes of an input slice checked against its call's shape, no two canvases
             // overlapping; each weight set is the packed blob of its window, alive until the
             // stream passes this launch (the caller holds the sets, whose frees are ordered on
-            // this stream); the descriptors outlive the launch in stream order.
+            // this stream); the descriptors are written again, or freed, only behind the launch
+            // on the same stream.
             unsafe {
                 self.vprep
-                    .letterbox(stream.cuda_stream(), frame, chunk, &descriptors.as_view())
+                    .letterbox(stream.cuda_stream(), frame, chunk, &descriptors)
             }
             .map_err(failed)?;
         }

@@ -2,6 +2,7 @@
 //! the frame's own size picks.
 
 use super::*;
+use crate::branches::faces;
 use crate::video::settings::{DetectorInputs, DetectorShapes, FaceInput};
 
 fn rect_inputs() -> DetectorInputs {

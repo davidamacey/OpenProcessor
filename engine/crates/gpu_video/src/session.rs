@@ -17,6 +17,10 @@
 //! that many output surfaces (`ulNumOutputSurfaces`, NVDEC Video Decoder API Programming Guide
 //! 13.0, 4.2.2: "at most `ulNumOutputSurfaces` frames can be mapped at a time").
 //!
+//! Mapping is work: the card post-processes the picture into an output surface, and the call waits
+//! until the picture is decoded (the same guide, 4.2.4). So a progressive picture is offered to
+//! [`FrameSink::wants`] first, and one the sink has no use for is never mapped.
+//!
 //! The parser runs its callbacks on the thread of [`Decoder::decode`]. The sink is lent to them
 //! for exactly that call, so the callbacks can map each picture while the parser still holds it
 //! (after the display callback returns, the parser may reuse the surface).
@@ -153,10 +157,53 @@ impl DecodedFrame {
     pub fn chroma_offset(&self) -> usize {
         self.pitch * self.coded_height as usize
     }
+
+    /// What is known of the frame without its pixels.
+    #[must_use]
+    pub fn picture(&self) -> Picture {
+        Picture {
+            pts_us: self.pts_us,
+            format: self.format,
+            coded_width: self.coded_width,
+            coded_height: self.coded_height,
+            display: self.display,
+            decode_surfaces: self.decode_surfaces,
+        }
+    }
+}
+
+/// A decoded picture before it is mapped: what a [`DecodedFrame`] says of it without its pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Picture {
+    /// See [`DecodedFrame::pts_us`].
+    pub pts_us: i64,
+    /// See [`DecodedFrame::format`].
+    pub format: PixelFormat,
+    /// See [`DecodedFrame::coded_width`].
+    pub coded_width: u32,
+    /// See [`DecodedFrame::coded_height`].
+    pub coded_height: u32,
+    /// See [`DecodedFrame::display`].
+    pub display: Rect,
+    /// See [`DecodedFrame::decode_surfaces`].
+    pub decode_surfaces: u32,
 }
 
 /// Takes the frames of a decode.
 pub trait FrameSink {
+    /// Whether the sink needs the pixels of `picture`, the next one in the order of
+    /// [`FrameSink::frame`]. `true` (the default) brings the picture to [`FrameSink::frame`];
+    /// `false` means the sink is done with it, having counted it if it counts, and the decoder
+    /// goes on without mapping it. A decoder need not ask, so a sink's `frame` takes a picture its
+    /// `wants` would have refused.
+    ///
+    /// # Errors
+    ///
+    /// As [`FrameSink::frame`].
+    fn wants(&mut self, _picture: &Picture) -> Result<bool, VideoError> {
+        Ok(true)
+    }
+
     /// One frame, in presentation order within the stream's reordering. `None` means every read of
     /// the frame is over (or none was made) when this returns, so the surface is unmapped at once;
     /// `Some(done)` means the reads are queued on the card and the decoder keeps the surface
@@ -357,6 +404,9 @@ impl Core {
                 "a picture was shown outside a decode call".into(),
             ));
         };
+        // SAFETY: see `SinkSlot`: the slot is set only while `decode` holds the `&mut` it came
+        // from, and the parser runs one callback at a time, so this is the one reference to it.
+        let sink = unsafe { &mut *sink };
         // Damaged pictures are counted and the video goes on (the Video Codec SDK's `NvDecoder`
         // reads `cuvidGetDecodeStatus` the same way); one that holds nothing usable is not shown.
         let status = decoder.status(info.picture_index);
@@ -366,9 +416,26 @@ impl Core {
                 return Ok(());
             }
         }
-        let Some(decoder) = &self.decoder else {
-            return Ok(());
+        let clamp = |v: i32| u32::try_from(v).unwrap_or(0);
+        let picture = Picture {
+            pts_us: info.timestamp,
+            format: pixel,
+            coded_width: width,
+            coded_height: height,
+            display: Rect {
+                left: clamp(area[0]),
+                top: clamp(area[1]),
+                right: clamp(area[2]).min(width),
+                bottom: clamp(area[3]).min(height),
+            },
+            decode_surfaces: self.made_for.map_or(0, |k| k.surfaces),
         };
+        // the adaptive deinterlacer may look at the pictures mapped before this one, so an
+        // interlaced sequence maps them all
+        let progressive = self.made_for.is_some_and(|k| !k.interlaced);
+        if progressive && !sink.wants(&picture)? {
+            return Ok(());
+        }
         // an output surface is free only once the sink's reads of an older picture are over
         self.held.make_room(|picture| decoder.unmap(picture))?;
         let mapped = decoder.map(info.picture_index, info, self.stream.cu_stream().cast())?;
@@ -380,28 +447,19 @@ impl Core {
                 call: "cuEventRecord",
                 code: e.0 as i32,
             })?;
-        let surfaces = self.made_for.map_or(0, |k| k.surfaces);
-        let clamp = |v: i32| u32::try_from(v).unwrap_or(0);
         let frame = DecodedFrame {
-            pts_us: info.timestamp,
-            format: pixel,
-            coded_width: width,
-            coded_height: height,
-            display: Rect {
-                left: clamp(area[0]),
-                top: clamp(area[1]),
-                right: clamp(area[2]).min(width),
-                bottom: clamp(area[3]).min(height),
-            },
+            pts_us: picture.pts_us,
+            format: picture.format,
+            coded_width: picture.coded_width,
+            coded_height: picture.coded_height,
+            display: picture.display,
             colour,
             luma_ptr: mapped.device_ptr(),
             pitch: mapped.pitch(),
             ready_event: self.ready.cu_event() as u64,
-            decode_surfaces: surfaces,
+            decode_surfaces: picture.decode_surfaces,
         };
-        // SAFETY: see `SinkSlot`: the slot is set only while `decode` holds the `&mut` it came from.
-        let reads = unsafe { (*sink).frame(&frame) }?;
-        if let Some(reads) = reads {
+        if let Some(reads) = sink.frame(&frame)? {
             self.held.push(mapped.detach(), reads);
         }
         Ok(())
