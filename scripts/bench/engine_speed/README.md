@@ -87,6 +87,8 @@ All commands run from the repository root.
    scripts/bench/engine_speed/settings_ab.sh --loadgen BIN --results $RESULTS two-engines coco_0.3mp library_full 16
    ```
 
+   With `--abba N` each variant is repeated against the base, see [A B B A](#a-b-b-a) below.
+
 8. Report, then remove the engine.
 
    ```bash
@@ -143,6 +145,25 @@ run on every video, and faces run only with `--want-faces`.
 | `h264_1080p30_phone16` with `--want-faces` | the cost of faces | 4 |
 | `h264_720p24_film`, `h264_1080p24_film`, `h264_4k24_film`, `h264_4k60_film` | one open film each | 1 |
 | `h264_720p24_film_x4` | the 720p film four times | 4 |
+
+## A B B A
+
+One run a variant cannot show a gain of a few percent: the host and the card drift during a pass. `--abba N`
+runs, for each variant with options, N rounds of base, variant, variant, base. A slow drift then falls on both
+sides alike. The base is the engine with no options, so a name alone gets no legs.
+
+```bash
+scripts/bench/engine_speed/settings_ab.sh --abba 2 --loadgen BIN --results $RESULTS \
+    "conn32=--env CUDA_DEVICE_MAX_CONNECTIONS=32"
+.venv/bin/python scripts/bench/engine_speed/report.py compare \
+    -a $RESULTS/rows/photos_ab_conn32_r*a.jsonl -b $RESULTS/rows/photos_ab_conn32_r*b.jsonl
+```
+
+Each leg restarts the engine and runs the whole short row set, with its warm row. The row windows alone are
+about 3 minutes a leg without an extra list and about 4.5 minutes with one, plus the engine start. That is
+worked out from the warm-up and window seconds, not timed. So one round of one variant is four legs, about 20
+minutes, and two rounds are about 40. Row files are `photos_ab_NAME_rROUND_1a.jsonl`, `_2b`, `_3b` and `_4a`
+(`a` is the base). A stopped pass can be run again: rows that are in their file are skipped.
 
 ## Compare two passes
 
