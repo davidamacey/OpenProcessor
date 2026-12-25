@@ -24,9 +24,10 @@ use crate::kernels::convmma::Tile;
 use crate::kernels::vit16;
 use crate::net::fp16::{AttnForm, Cast, Format, Fp16Program, attention_form};
 use crate::net::host::Arena;
+use crate::net::segpose::ConvT2;
 use crate::net::vit::Sdpa;
 use crate::net::{Attn, Conv, ConvKind, Pool, ProgramInput, Step, View, WeightId};
-use crate::shape::{Activation, ConvShape, MapShape};
+use crate::shape::{Activation, ConvShape, ConvT2Products, MapShape};
 
 /// Which block tile a tensor-core product runs: the family's tuning, injected.
 pub trait TileChoice {
@@ -64,6 +65,24 @@ pub struct ConvMmaOp {
     pub slope: Option<WeightId>,
     /// The output view (FP16 pool).
     pub dst: Operand,
+}
+
+/// A 2 x 2 transposed convolution at stride 2 on the tensor cores: the two launches of
+/// [`ConvT2Products`], each the convolution's entry for the tile with two groups.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ConvT2MmaOp {
+    /// The block tile of both launches.
+    pub tile: Tile,
+    /// The launches' geometry.
+    pub products: ConvT2Products,
+    /// The input's slot among the FP16 spans read.
+    pub src: usize,
+    /// The FP16 weights `[tap][oc][wc]`.
+    pub weight: WeightId,
+    /// The FP32 bias, shared by the launches and their groups.
+    pub bias: WeightId,
+    /// The output's slot among the FP16 spans written.
+    pub dst: usize,
 }
 
 /// A copy between an FP16 and an FP32 view that flags a value the target cannot hold.
@@ -228,6 +247,7 @@ fn lower_step16(
     Ok(match step {
         Step::First(f) => Op::First16(first(at, Roles::f16(pools), f)),
         Step::Conv(c) => conv16(at, pools, (index, c, None), tiles)?,
+        Step::ConvT2(t) => Op::ConvT2Mma(conv_t2(at, pools, (index, t), tiles)?),
         Step::MaxPool5(p) => Op::Pool16(pool16(at, pools, p, false)),
         Step::Upsample2(p) => Op::Pool16(pool16(at, pools, p, true)),
         Step::MaxBlur(m) => Op::MaxBlur16(max_blur_op(at, Roles::f16(pools), m)),
@@ -303,6 +323,29 @@ fn conv16(
         slope,
         dst: op.dst,
     }))
+}
+
+fn conv_t2(
+    at: &Places<'_>,
+    pools: &mut Pools,
+    (index, t): (usize, &ConvT2),
+    tiles: &dyn TileChoice,
+) -> Result<ConvT2MmaOp, LowerError> {
+    check_rows(at, index, t.src)?;
+    let map = MapShape {
+        batch: at.batch,
+        h: t.in_hw.0,
+        w: t.in_hw.1,
+        c: t.src.c,
+    };
+    Ok(ConvT2MmaOp {
+        tile: tiles.conv(&t.tile_conv(), at.batch),
+        products: ConvT2Products::new(map, at.layout(t.src.buf).pix, t.dst.c, t.wc),
+        src: pools.u16_read.slot(at.view(t.src)),
+        weight: t.weight,
+        bias: t.bias,
+        dst: pools.u16_write.slot(at.view(t.dst)),
+    })
 }
 
 fn attn16(

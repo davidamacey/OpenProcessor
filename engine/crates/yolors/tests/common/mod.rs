@@ -186,6 +186,27 @@ pub fn task_model(name: &str) -> (Manifest, Spec) {
     (manifest, spec)
 }
 
+/// A task fixture's manifest, and its architecture at the width of `tiny_detect_w8` (`[depth, width,
+/// max_channels]`), where every channel count is a multiple of 8 and FP16 has a tensor-core form. The committed
+/// task fixtures are narrower.
+pub fn widened_spec(name: &str) -> (Manifest, Spec) {
+    let (fixture, tiny) = task_model(name);
+    let template = Template::builtin(&fixture.architecture, tiny.task)
+        .expect("a template")
+        .with_scale("t", [0.33, 0.25, 256.0]);
+    let layers = Spec::from_template(&template, &fixture)
+        .expect("the architecture")
+        .layers;
+    // A template knows no weights and no input size: the strides and the suppression recipe stay the fixture's.
+    let mut spec = Spec { layers, ..tiny };
+    // The class towers are as wide as the head's first level (`Detect.__init__`, for these few classes).
+    if spec.class_hidden.is_some() {
+        let first = spec.layers.last().expect("a head").from[0];
+        spec.class_hidden = Some(spec.layers[first].c_out);
+    }
+    (fixture, spec)
+}
+
 /// The goldens `PyTorch` wrote for a tiny oriented-box or classification model.
 pub fn task_golden(name: &str) -> Weights {
     Weights::read(&task_dir(name).join("golden.safetensors")).expect("golden.safetensors")

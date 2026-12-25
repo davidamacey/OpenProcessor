@@ -14,9 +14,11 @@
 
 mod common;
 
-use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model};
-use gpu_nn::net::cuda::launches;
-use gpu_nn::net::fp16::Precision;
+use common::{assert_close, bytes, same_rows, served_rows, task_dir, task_model, widened_spec};
+use gpu_nn::net::Step;
+use gpu_nn::net::cuda::{Op, launches, launches_fp16};
+use gpu_nn::net::fp16::{Fp16Program, Precision};
+use gpu_nn::net::tune::{Tiles, TuneTable};
 use gpu_nn::shape::KeypointForm;
 use yolors::arch::{Module, Spec, Task, expected_tensors, lower};
 use yolors::exec::HostSession;
@@ -106,6 +108,50 @@ fn the_yolo11_heads_lower_through_the_box_decode_and_the_suppression_kernels() {
             6 + 8
         };
         assert_eq!(out.c, want, "{name}");
+    }
+}
+
+#[test]
+fn the_widened_segmentation_models_have_an_fp16_form_and_upsample_on_the_tensor_cores() {
+    // The prototype head's upsample was a step of the FP32 island, and the FP16 convolution after it
+    // read the map the island wrote, for which there is no cast.
+    for name in SEG {
+        let (_, spec) = widened_spec(name);
+        let lowered = lower(&spec, (64, 64)).expect("lowers");
+        let fp = Fp16Program::new(&lowered.program).expect("an FP16 form");
+        let arena = plan::arena_fp16(&fp, 4).expect("a plan");
+        let launch =
+            launches_fp16(&fp, &arena, 4, &Tiles(&TuneTable::new())).expect("the device lowering");
+        let upsamples = launch
+            .ops
+            .iter()
+            .filter(|op| matches!(op, Op::ConvT2Mma(_)))
+            .count();
+        assert_eq!(upsamples, 1, "{name}");
+    }
+}
+
+#[test]
+fn no_other_task_has_an_upsample_step_and_each_keeps_its_fp16_form() {
+    // What the transposed convolution's FP16 arms can reach: the prototype head alone.
+    for name in [
+        "tiny_pose26",
+        "tiny_pose11",
+        "tiny_obb26",
+        "tiny_obb11",
+        "tiny_cls26",
+        "tiny_cls11",
+    ] {
+        let (_, spec) = widened_spec(name);
+        let lowered = lower(&spec, (64, 64)).expect("lowers");
+        let upsamples = lowered
+            .program
+            .steps
+            .iter()
+            .filter(|step| matches!(step, Step::ConvT2(_)))
+            .count();
+        assert_eq!(upsamples, 0, "{name}");
+        assert!(Fp16Program::new(&lowered.program).is_ok(), "{name}");
     }
 }
 

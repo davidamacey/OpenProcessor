@@ -22,7 +22,7 @@ use super::heads::{
     AvgPoolOp, DflOp, ObbDecodeOp, ObbNmsOp, SoftmaxOp, avg_pool, dfl, obb_decode, obb_nms, softmax,
 };
 use super::lower_vit::{gelu, l2_norm, layer_norm, linear, rope, rows, sdpa, transpose};
-use super::lower16::{CastOp, ConvMmaOp};
+use super::lower16::{CastOp, ConvMmaOp, ConvT2MmaOp};
 use super::nms::{BoxDecodeOp, NmsOp, box_decode, nms};
 use super::segpose::{
     ConvT2Op, KeypointsOp, MasksOp, RowsExtraOp, convt2, keypoints, masks, rows_extra,
@@ -439,6 +439,8 @@ pub enum Op {
     First16(FirstOp),
     /// The tensor-core convolution, one entry per block tile.
     ConvMma(ConvMmaOp),
+    /// The transposed convolution on the tensor cores: two launches of the convolution's entry.
+    ConvT2Mma(ConvT2MmaOp),
     /// `convmma_dw_f16`.
     Dw16(ConvOp),
     /// `convmma_maxpool5_f16` or `convmma_upsample2_f16`.

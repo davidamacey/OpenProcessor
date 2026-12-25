@@ -768,6 +768,7 @@ impl Bound {
                 Op::Eot(e) => clip::eot(runner, table, e, ids.as_ref().ok_or_else(no_ids)?)?,
                 Op::First16(f) => fp16.first(table, f)?,
                 Op::ConvMma(c) => fp16.conv(table, c)?,
+                Op::ConvT2Mma(c) => fp16.conv_t2(table, c)?,
                 Op::Dw16(c) => fp16.depthwise(table, c)?,
                 Op::Pool16(p) => fp16.pool(table, p)?,
                 Op::MaxBlur16(m) => fp16.max_blur(table, m)?,

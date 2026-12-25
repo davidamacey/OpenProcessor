@@ -181,14 +181,15 @@ pub fn run(
 }
 
 /// [`run`] in FP16: the steps that have FP16 kernels run their emulations (module `fp16`), the heads
-/// stay the FP32 island. The weights are the FP32 host list; dense convolution weights are rounded to
-/// FP16 as the device holds them. The arena is the FP32 plan (values are FP16-valued words).
+/// stay the FP32 island. The weights are the FP32 host list; the weights of the dense and
+/// transposed convolutions are rounded to FP16 as the device holds them. The arena is the FP32 plan
+/// (values are FP16-valued words).
 ///
 /// # Errors
 ///
 /// As [`run`]; [`HostError::Operands`] also for a convolution input that is not a multiple of 8
-/// channels or a step with no FP16 form (the max-blur pool); [`HostError::Fp16Overflow`] when an FP16
-/// step's result is not finite.
+/// channels or a transposed convolution the tensor-core kernel cannot take;
+/// [`HostError::Fp16Overflow`] when an FP16 step's result is not finite.
 pub fn run_fp16(
     program: &Program,
     weights: &[Vec<f32>],

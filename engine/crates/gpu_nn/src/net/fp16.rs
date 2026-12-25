@@ -6,6 +6,7 @@
 //! a [`Format`], and a kernel reads and writes one format only. [`Fp16Program::new`] decides them:
 //!
 //! - **FP16 steps** are the first layer, the convolutions (dense on the tensor cores, depthwise), the
+//!   transposed convolution of the prototype head (on the tensor cores too), the
 //!   max pool, the max-blur pool, the `PReLU`, the upsample and the attention, and the steps of the
 //!   sequence and squeeze-excite families: the pooling window, the gate product, GELU, layer norm,
 //!   rotary embedding, scaled dot-product attention and the row tables, always, and the linear layer
@@ -154,6 +155,14 @@ pub enum Fp16Error {
         /// Channels written.
         n: usize,
     },
+    /// A transposed convolution of a shape the tensor-core kernel cannot take.
+    #[error("step {step}: an FP16 transposed convolution {reason}")]
+    TransposedConv {
+        /// The step.
+        step: usize,
+        /// The requirement it misses.
+        reason: &'static str,
+    },
     /// A weight is read by a dense convolution and by a step that wants FP32.
     #[error("weight {weight} is read in two formats")]
     WeightFormat {
@@ -170,7 +179,8 @@ pub struct Fp16Program {
     pub program: Program,
     /// The format of every buffer of [`Self::program`].
     pub formats: Vec<Format>,
-    /// The format of every weight: FP16 for the dense and first-layer convolutions, else FP32.
+    /// The format of every weight: FP16 for the dense, transposed and first-layer convolutions,
+    /// else FP32 (but see the FP16 linear, layer-norm and row-table steps).
     pub weight_formats: Vec<Format>,
     /// The casts, in the order they run (by [`Cast::at`], then as listed).
     pub casts: Vec<Cast>,
@@ -219,6 +229,19 @@ fn operands(step: &mut Step) -> Vec<Operand<'_>> {
                 written: None,
             }));
             v
+        }
+        Step::ConvT2(t) => {
+            let px = 4 * t.in_hw.0 * t.in_hw.1;
+            vec![
+                Operand {
+                    view: &mut t.src,
+                    written: None,
+                },
+                Operand {
+                    view: &mut t.dst,
+                    written: Some(px),
+                },
+            ]
         }
         Step::MaxPool5(p) => pool_operands(p, 1),
         Step::Upsample2(p) => pool_operands(p, 4),
@@ -415,6 +438,7 @@ fn is_fp16(step: &Step, island: bool) -> bool {
     match step {
         Step::First(_)
         | Step::Conv(_)
+        | Step::ConvT2(_)
         | Step::MaxPool5(_)
         | Step::Upsample2(_)
         | Step::MaxBlur(_)
@@ -567,8 +591,9 @@ impl Fp16Program {
     /// # Errors
     ///
     /// [`Fp16Error`] for an invalid program, a step with no FP16 form (the pooling window), a dense
-    /// convolution that reads a channel count that is not a multiple of 8, buffers touched in an
-    /// order the casts cannot serve, or a weight wanted in two formats.
+    /// convolution that reads a channel count that is not a multiple of 8, a transposed convolution
+    /// of a shape the tensor cores cannot take, buffers touched in an order the casts cannot serve,
+    /// or a weight wanted in two formats.
     pub fn new(program: &Program) -> Result<Self, Fp16Error> {
         program.validate()?;
         let mut out = Self {
@@ -612,6 +637,14 @@ impl Fp16Program {
         for (index, step) in program.steps.iter().enumerate() {
             match step {
                 Step::Conv(c) if c.kind == ConvKind::Dense => check_dense(index, c)?,
+                Step::ConvT2(t) => {
+                    if let Some(reason) = t.tensor_core_refusal(&program.buffers) {
+                        return Err(Fp16Error::TransposedConv {
+                            step: index,
+                            reason,
+                        });
+                    }
+                }
                 Step::Linear(l) if !island[index] => check_product(index, l)?,
                 Step::Attn(a) => match attention_form(&attn_shape(a)) {
                     AttnForm::Flash => {}
@@ -669,8 +702,8 @@ impl Fp16Program {
         self.casts.push(cast(step + 1, Format::F16, v_out, a.v_out));
     }
 
-    /// The weights the tensor cores read (dense and first-layer convolutions, the FP16 linear
-    /// layers' weight and bias) and the FP16 layer norms' gain and bias and row tables (their
+    /// The weights the tensor cores read (dense, transposed and first-layer convolutions, the FP16
+    /// linear layers' weight and bias) and the FP16 layer norms' gain and bias and row tables (their
     /// kernels read FP16) are FP16; the rotary tables and every other bias stay FP32.
     fn assign_weights(&mut self, island: &[bool]) -> Result<(), Fp16Error> {
         let mut want_f16 = |weight: WeightId| self.weight_formats[weight.0 as usize] = Format::F16;
@@ -678,6 +711,7 @@ impl Fp16Program {
             match step {
                 Step::First(f) => want_f16(f.weight),
                 Step::Conv(c) if c.kind == ConvKind::Dense => want_f16(c.weight),
+                Step::ConvT2(t) => want_f16(t.weight),
                 Step::Linear(l) if !island[index] => {
                     want_f16(l.weight);
                     want_f16(l.bias);
@@ -697,6 +731,7 @@ impl Fp16Program {
                 Step::First(f) => vec![f.bias],
                 Step::Conv(c) if c.kind == ConvKind::Dense => vec![c.bias],
                 Step::Conv(c) => vec![c.weight, c.bias],
+                Step::ConvT2(t) => vec![t.bias],
                 _ => Vec::new(),
             };
             if let Some(id) = f32_ids

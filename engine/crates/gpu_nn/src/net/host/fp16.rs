@@ -2,12 +2,13 @@
 //!
 //! Activations live in the arena as FP32 words that hold FP16 values (every FP16 step rounds its
 //! result once), so the same views, offsets and later FP32 steps serve both precisions. A step with an
-//! FP16 kernel runs the emulation of that kernel ([`crate::reference::convmma`]): the dense
-//! convolution as the tensor-core kernel sums it (16 exact products per `mma`, FP32 accumulate), the
-//! first layer and the depthwise convolution with FP32 sums, the pools and the upsample exact, the
-//! attention as the fused kernel where its shape fits (key dimension 32, value dimension 64) and as
-//! the FP32 kernel with FP16 casts around it otherwise. Everything after the last convolution (decode, DFL,
-//! softmax, the heads of the other tasks) is the FP32 island: it reads the FP16 values exactly.
+//! FP16 kernel runs the emulation of that kernel ([`crate::reference::convmma`]): the dense and the
+//! transposed convolution as the tensor-core kernel sums them (16 exact products per `mma`, FP32
+//! accumulate), the first layer and the depthwise convolution with FP32 sums, the pools and the
+//! upsample exact, the attention as the fused kernel where its shape fits (key dimension 32, value
+//! dimension 64) and as the FP32 kernel with FP16 casts around it otherwise. Everything after the
+//! last convolution (decode, DFL, softmax, the heads of the other tasks) is the FP32 island: it
+//! reads the FP16 values exactly.
 //!
 //! Dense convolution weights are rounded to FP16 here (the device holds them as FP16 bits); a
 //! convolution whose input has a channel count that is not a multiple of 8 has no tensor-core kernel and
@@ -22,6 +23,7 @@ use super::{
 };
 use crate::net::faces::Prelu;
 use crate::net::fp16::{AttnForm, attention_form};
+use crate::net::segpose::ConvT2;
 use crate::net::{Conv, WeightId};
 use crate::reference::convmma;
 use crate::reference::storage::Storage;
@@ -39,6 +41,7 @@ pub(super) fn is_fp16_step(step: &Step) -> bool {
             | Step::MaxBlur(_)
             | Step::Prelu(_)
             | Step::Conv(_)
+            | Step::ConvT2(_)
     )
 }
 
@@ -53,6 +56,7 @@ pub(super) fn run_step(
     match step {
         Step::First(f) => first(mem, weights, f, planes),
         Step::Conv(c) => convolve(mem, weights, c)?,
+        Step::ConvT2(t) => convt2(mem, weights, (index, t))?,
         Step::MaxPool5(p) => pool(mem, p, false),
         Step::Upsample2(p) => pool(mem, p, true),
         Step::Attn(a) => attention(mem, a),
@@ -158,6 +162,35 @@ fn convolve(mem: &mut Memory<'_>, weights: &[Vec<f32>], c: &Conv) -> Result<(), 
     };
     let (oh, ow) = shape.out_size().unwrap_or((0, 0));
     write(mem, c.dst, oh * ow, &out);
+    Ok(())
+}
+
+/// The transposed convolution as the device's two launches ([`convmma::convt2`]).
+fn convt2(
+    mem: &mut Memory<'_>,
+    weights: &[Vec<f32>],
+    (index, t): (usize, &ConvT2),
+) -> Result<(), HostError> {
+    if let Some(reason) = t.tensor_core_refusal(&mem.program.buffers) {
+        return Err(HostError::Operands(format!(
+            "step {index}: an FP16 transposed convolution {reason}"
+        )));
+    }
+    let map = MapShape {
+        batch: mem.batch,
+        h: t.in_hw.0,
+        w: t.in_hw.1,
+        c: t.src.c,
+    };
+    let (src, base) = read(mem, t.src);
+    let out = convmma::convt2(
+        map,
+        (&src[base..], mem.layout(t.src.buf)),
+        &halves(weights, t.weight),
+        &weights[t.bias.0 as usize],
+        (t.dst.c, t.wc),
+    );
+    write(mem, t.dst, 4 * map.h * map.w, &out);
     Ok(())
 }
 

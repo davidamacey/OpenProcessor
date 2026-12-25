@@ -92,6 +92,76 @@ impl Layout {
     }
 }
 
+/// A 2 x 2 transposed convolution at stride 2 as launches of the tensor-core 1 x 1 convolution.
+///
+/// `ConvTranspose2d(c_in, c_out, 2, 2)` writes output pixel `(2y + a, 2x + b)` from input pixel
+/// `(y, x)` alone, with the weight matrix `[a * 2 + b][oc][wc]`: one launch per output row `a`,
+/// each in two groups, one per output column `b`. A launch takes every input row of every image as
+/// an image of one row, so an output row of the dense `[N][2H][2W][C]` result follows from the
+/// input row's number alone. The host emulation and the device both take their geometry from here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConvT2Products {
+    /// One launch's convolution: `batch` is images times input rows, `h` is 1.
+    pub shape: ConvShape,
+    /// The weights' input-channel stride.
+    pub wc: usize,
+    /// The source's strides: an image of a launch is one input row.
+    pub src: Layout,
+    /// The destination's strides: a pixel of a launch is two output pixels, an image two output
+    /// rows.
+    pub dst: Layout,
+    /// Elements between the outputs of the two groups: one output column.
+    pub dst_z: usize,
+    /// Elements between the weights of the two groups: one tap's matrix.
+    pub w_z: usize,
+}
+
+impl ConvT2Products {
+    /// The launches: one per output row of an input pixel.
+    pub const LAUNCHES: usize = 2;
+    /// The groups of a launch: one per output column of an input pixel.
+    pub const GROUPS: usize = 2;
+
+    /// The geometry for an input of `map` (`map.c` channels read) whose pixels are `src_pix`
+    /// elements apart and whose images are `map.h * map.w * src_pix` apart, writing `c_out`
+    /// channels with weights of channel stride `wc`.
+    pub const fn new(map: MapShape, src_pix: usize, c_out: usize, wc: usize) -> Self {
+        Self {
+            shape: ConvShape {
+                batch: map.batch * map.h,
+                h: 1,
+                w: map.w,
+                c_in: map.c,
+                c_out,
+                k: 1,
+                stride: 1,
+                pad: 0,
+            },
+            wc,
+            src: Layout {
+                pix: src_pix,
+                img: map.w * src_pix,
+            },
+            dst: Layout {
+                pix: 2 * c_out,
+                img: 4 * map.w * c_out,
+            },
+            dst_z: c_out,
+            w_z: c_out * wc,
+        }
+    }
+
+    /// The first output element of launch `a`: `a` output rows on.
+    pub const fn dst_start(&self, launch: usize) -> usize {
+        launch * 2 * self.shape.w * self.shape.c_out
+    }
+
+    /// The first weight element of launch `a`: the two taps of the rows before it.
+    pub const fn weight_start(&self, launch: usize) -> usize {
+        launch * Self::GROUPS * self.w_z
+    }
+}
+
 /// A 2-D convolution with a square kernel: the geometry the conv kernels take.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConvShape {

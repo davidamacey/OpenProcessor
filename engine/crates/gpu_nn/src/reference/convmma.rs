@@ -21,7 +21,7 @@ use half::f16;
 use super::conv::Residual;
 use super::storage::Storage;
 use super::yolo::AttnOut;
-use crate::shape::{Activation, AttnShape, ConvShape, Layout, MapShape};
+use crate::shape::{Activation, AttnShape, ConvShape, ConvT2Products, Layout, MapShape};
 
 /// Keys per tile of the fused attention (`ATTN_KEY_TILE` of the device source).
 pub const KEY_TILE: usize = 64;
@@ -208,6 +208,58 @@ pub fn conv(
             slope: None,
         },
     );
+    out
+}
+
+/// `ConvTranspose2d(c_in, c_out, 2, 2)` of FP16 as the launches of [`ConvT2Products`] the device
+/// runs, through [`conv_into`]: a dense `[N][2H][2W][c_out]` result. `map` is the input's size and
+/// channel count, `weight` `[tap][oc][wc]` with `tap = a * 2 + b`, `bias` `c_out` values.
+///
+/// # Panics
+///
+/// When the images of `layout` are not `map.h * map.w` pixels (an input row of a later image would
+/// be read from the wrong place), and as [`conv_into`].
+#[must_use]
+pub fn convt2(
+    map: MapShape,
+    (src, layout): (&[f16], Layout),
+    weight: &[f16],
+    bias: &[f32],
+    (c_out, wc): (usize, usize),
+) -> Vec<f16> {
+    assert_eq!(
+        layout.img,
+        map.h * map.w * layout.pix,
+        "a transposed convolution reads a dense map"
+    );
+    let products = ConvT2Products::new(map, layout.pix, c_out, wc);
+    let g = Geometry {
+        shape: products.shape,
+        wc,
+        w_stride: wc,
+        src: products.src,
+        src_z: 0,
+        w_z: products.w_z,
+        dst: products.dst,
+        dst_z: products.dst_z,
+        groups: ConvT2Products::GROUPS,
+    };
+    let mut out = vec![f16::ZERO; map.batch * 4 * map.h * map.w * c_out];
+    for launch in 0..ConvT2Products::LAUNCHES {
+        conv_into(
+            &mut out[products.dst_start(launch)..],
+            &g,
+            &MmaOperands {
+                src,
+                weight: &weight[products.weight_start(launch)..],
+                bias,
+                act: Activation::None,
+                alpha: 1.0,
+                residual: None,
+                slope: None,
+            },
+        );
+    }
     out
 }
 
