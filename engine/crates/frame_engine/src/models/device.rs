@@ -53,6 +53,7 @@ pub struct CudaSessions {
     rows: RowsPrecisions,
     /// The networks whose precision was logged: once each, not once per bucket model.
     announced: Mutex<HashSet<RowsNet>>,
+    /// The tiles of the FP16 convolutions of the detector, face and OCR sessions.
     tiles: TuneTable,
     metrics: ModelMetrics,
     /// Every runtime handed to a session; one whose session has gone is the next session's.
@@ -121,6 +122,15 @@ impl CudaSessions {
     #[must_use]
     pub fn with_rows_precisions(mut self, rows: RowsPrecisions) -> Self {
         self.rows = rows;
+        self
+    }
+
+    /// The FP16 convolutions of the YOLO, face and OCR sessions take their tiles from `tiles`
+    /// (unnamed, the empty table: the built-in rule for every layer). The caller has checked that
+    /// a measured table is of this card.
+    #[must_use]
+    pub fn with_tiles(mut self, tiles: TuneTable) -> Self {
+        self.tiles = tiles;
         self
     }
 

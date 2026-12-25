@@ -1,8 +1,7 @@
 //! The card side of `yolors bench`: open the card (`yolors sweep` opens it the same way), load the
 //! model once at the largest batch asked, and time every batch size on its captured graph.
 //!
-//! Docs read: cudakit 0.3.0 `Gpu::device`/`compute_capability`;
-//! the setup follows `tests/device_gpu.rs`.
+//! The setup follows `tests/device_gpu.rs`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -148,11 +147,7 @@ impl OpenCard {
 
     /// What a tune table of this card names.
     pub(crate) fn table_card(&self) -> TableCard {
-        let capability = self.runtime.gpu().compute_capability();
-        TableCard {
-            name: self.runtime.gpu().device().name().to_owned(),
-            compute_capability: format!("{}.{}", capability.major, capability.minor),
-        }
+        TableCard::of(&self.runtime)
     }
 }
 

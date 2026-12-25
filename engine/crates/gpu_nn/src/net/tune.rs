@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 
 use super::cuda::TileChoice;
 use super::{Conv, ConvKind, Program, Step};
+use crate::kernels::NnRuntime;
 use crate::kernels::convmma::Tile;
 
 /// The shape of one convolution layer for one image: what a tile is chosen by. It has no batch
@@ -216,6 +217,19 @@ pub struct TableCard {
     pub compute_capability: String,
 }
 
+impl TableCard {
+    /// The card `runtime` runs on, as a table names it. The writers of a table and its readers
+    /// take it from here, because [`TuneTable::check_card`] compares the two to the byte.
+    #[must_use]
+    pub fn of(runtime: &NnRuntime) -> Self {
+        let capability = runtime.gpu().compute_capability();
+        Self {
+            name: runtime.gpu().device().name().to_owned(),
+            compute_capability: format!("{}.{}", capability.major, capability.minor),
+        }
+    }
+}
+
 impl fmt::Display for TableCard {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -350,6 +364,11 @@ impl TuneTable {
                 })?;
         self.arms.insert(arm);
         Ok(())
+    }
+
+    /// The test arms the table turns on, in name order: none for a product file.
+    pub fn arms(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.arms.iter().copied()
     }
 
     /// Records that `tile` measured fastest for `key` at the batches of `batch`. One row serves its

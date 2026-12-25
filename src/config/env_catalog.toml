@@ -1240,6 +1240,23 @@ Attribution runs only: a kernel stage waits for its stream so its GPU time lands
 service = "engine"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_TILE_TABLE"
+class = "B"
+group = "Frame engine"
+kind = "tuning"
+default = ""
+summary = "File of convolution tile choices timed on this card; empty keeps the built-in rule."
+detail = """
+An absolute path as the engine sees it (inside its container) to a table that `yolors sweep` or
+`yolors tune --write` wrote. The FP16 convolutions of the detector, face and OCR text networks on the
+rust executor take their tiles from it; the PE and MobileCLIP image encoders and the plate reader keep
+the built-in rule. A tile changes speed only, never an answer. A file that cannot be read, is not a
+table or was written for another card model refuses the start. The start log names the table, its row
+count and its test arms.
+"""
+service = "engine"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_VRAM_RESERVE_MIB"
 class = "B"
 group = "Frame engine"
