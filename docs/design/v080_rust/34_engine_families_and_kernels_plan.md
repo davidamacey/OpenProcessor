@@ -1161,6 +1161,17 @@ the lane's worktree. None of the Rust below has been compiled yet.
 | `fam-roles` (export half) | Committed on its lane, 20 tests green | **The model cache goes cold when this merges.** The cache key digests the text of every file under `export/trt/` (`tool_digest` in `export/trt/build_engines.py`, `prepared_key` in `export/trt/engine_cache.py`). A built engine in a model's `trt/` folder stays current, because its key leaves that digest out. But a missing engine, or a new install, builds again for every family instead of reusing the cache. So this lane does not enter a release branch while the cache is frozen for release rounds, and the owner decides when it does. The byte identity of the detection cut is pinned on synthetic graphs only: stage B exports each shipped detector and compares the cut's SHA-256 with `onnx_sha256` in the installed `engine.json` |
 | `fam-classify` | Written, not compiled | The device test cannot use the tiny classify fixture: the engine refuses its scale (`UnknownScale` in `engine/crates/yolors/src/arch/spec.rs`). It reads a real converted classify model from a new test input, `OP_CLS_TEST_MODEL_DIR`. The host has no converted classify, segment or oriented-box model today (only pose). The metric label `pose_head` becomes `task_head` |
 
+**A limit of the trace split, for M1.** `fam-trace` is merged (`scripts/bench/engine_speed/trace_split.py`,
+table and column names taken from NVIDIA's Analysis Guide, export schema 3.31.4, none guessed). It splits a call
+only where our own executor replays a CUDA graph. A TensorRT model launches no graph of ours, so its kernels
+appear as a count and a time under "outside graphs", with no gap and no host share. The full plan runs mostly
+on TensorRT. So M1 as written answers the question for our kernels and for the pose model, and only part of it
+for the text detector on TensorRT. What M1 still needs for a TensorRT model: the kernels on the runner's stream
+between the enqueue call and the wait that ends it, taken as one call. That is a small addition to the same
+tool, written after the first real export shows which records a TensorRT enqueue leaves. The tool has read no
+real export yet: its first run checks the last line of its output ("replays without a wait") before any number
+is believed. `fam-roles` (export half) is merged on this branch too.
+
 **A step before E2 and E3: the task models.** Stage B converts one classify, one segment and one oriented-box
 model of the YOLO26 family into a folder of this branch's own (under the ignored local artifacts folder), with
 the converter the repository has. The release's model cache is not touched: nothing in it is changed or
