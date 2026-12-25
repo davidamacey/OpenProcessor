@@ -23,6 +23,7 @@ import uuid
 from typing import Any
 
 from src.core.logging import get_logger
+from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN
 from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage
 from src.services.curation.autolabel.health_snapshot import pipeline_health_snapshot
@@ -115,7 +116,7 @@ async def run_auto_label(
     vlm_batch_size: int = 32,
     vlm_concurrency: int = 8,
     max_vlm_crops: int = 0,
-    classifier_confidence_skip_vlm: float = 0.80,
+    classifier_confidence_skip_vlm: float = CLASSIFIER_CONFIDENT_MIN,
     run_vlm: bool = False,
     class_id: int | None = None,
     # A job's params carry the uid as text.

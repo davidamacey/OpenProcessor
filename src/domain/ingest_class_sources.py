@@ -17,6 +17,8 @@ deployment's detector names.
 
 from __future__ import annotations
 
+from typing import Final
+
 from src.config.ingest_profiles import ingest_primary_name, ingest_secondary_name
 from src.config.settings import ServedModels
 
@@ -29,6 +31,10 @@ HUMAN_CLASS_SOURCE = 'human'
 # by construction, so a per-item reader can recognise one without
 # re-reading the profiles from the environment.
 CLASSIFIER_SOURCE_SUFFIX = '_model'
+# The classifier confidence at and above which its class is taken as it stands: by default the VLM stages do not read
+# such an item again (``classifier_confidence_skip_vlm``), and an answer of the ``classify`` stage under it is only a
+# suggestion, never a class.
+CLASSIFIER_CONFIDENT_MIN: Final = 0.80
 # ItemDoc's default before any detector stamps a source.
 DEFAULT_PROPOSAL_CLASS_SOURCE = 'unlabeled_proposal'
 # Items the open-vocabulary SAM 3 pass writes: machine output named by the

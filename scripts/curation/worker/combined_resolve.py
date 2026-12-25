@@ -33,7 +33,7 @@ from scripts.curation.worker.verify import (
 )
 from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.config.region_state import RegionStatus
-from src.domain.ingest_class_sources import classifier_class_sources
+from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN, classifier_class_sources
 from src.domain.region_boxes import derive_status, has_human_text, new_box_placeholder
 from src.services.detection.region_text_read import text_region_box
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 # this confidence is not re-classified by the combined call (the caller
 # already has a trusted class). Same threshold as the legacy cascade's
 # combined-cohort gate.
-CLASSIFIER_HIGH_CONF_THRESHOLD = 0.80
+CLASSIFIER_HIGH_CONF_THRESHOLD = CLASSIFIER_CONFIDENT_MIN
 
 
 def should_classify(

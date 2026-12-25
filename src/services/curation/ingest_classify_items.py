@@ -9,7 +9,8 @@ item and never a claim:
 * its name becomes the object's class only when it is one of the project's classes (resolved by NAME through
   :func:`~src.services.curation.ingest_policy.registry_name_index`; the model's class numbers never leave the
   reader);
-* otherwise the row holds no class, only the classifier's own name (``raw_class``), and the fold leaves the
+* otherwise, or under :data:`~src.domain.ingest_class_sources.CLASSIFIER_CONFIDENT_MIN` (outcome ``low_conf``),
+  the row holds no class, only the classifier's own name (``raw_class``) and confidence, and the fold leaves the
   detector's class, or a person's, as it is;
 * a person's claim outranks every opinion, so a decision is never overwritten.
 """
@@ -23,6 +24,7 @@ import numpy as np
 
 from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
+from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN
 from src.services.curation.item_doc import Classification
 from src.services.engine_classify import CLASSIFY_INPUT_SIZE, classify_spec_of
 from src.utils.class_names import get_class_names, normalize_class_name
@@ -89,14 +91,16 @@ def classifier_opinion(
     found: Classification, analyser_id: int, names: Mapping[str, tuple[int, str]]
 ) -> dict[str, Any]:
     """The ``class_opinions`` row (without ``item_key``) of one box's answer. ``names`` is the project's
-    ``{normalized name: (class_id, class_name)}``; a name outside it leaves the row without a class."""
-    known = names.get(normalize_class_name(found.name))
+    ``{normalized name: (class_id, class_name)}``; a name outside it, or an unsure answer, leaves the row without a
+    class."""
+    confident = found.confidence >= CLASSIFIER_CONFIDENT_MIN
+    known = names.get(normalize_class_name(found.name)) if confident else None
     return {
         'analyser_id': analyser_id,
         'source': 'classifier',
         'class_name': known[1] if known else None,
         'class_id_hint': known[0] if known else None,
-        'outcome': 'model',
+        'outcome': 'model' if confident else 'low_conf',
         'confidence': found.confidence,
         'raw_class': found.name,
         'op_id': None,

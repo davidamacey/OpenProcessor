@@ -122,6 +122,52 @@ def test_a_name_that_is_no_project_class_is_kept_and_the_detectors_class_stays()
     assert (suggested.class_name, suggested.class_source) == (plain.class_name, plain.class_source)
 
 
+def test_an_answer_under_the_confident_bound_is_only_a_suggestion() -> None:
+    """Under the bound the rest of the product reads an item again (0.80), so it is no class yet."""
+    row = classify_items.classifier_opinion(Classification('bus', 0.79), 10, NAMES)
+    assert (row['class_name'], row['class_id_hint'], row['outcome']) == (None, None, 'low_conf')
+    assert (row['raw_class'], row['confidence']) == ('bus', 0.79)
+    unsure = ClassOpinion(
+        source='classifier',
+        analyser_name=CLASSIFIER,
+        outcome=row['outcome'],
+        created_at=t(1),
+        raw_class=row['raw_class'],
+        confidence=row['confidence'],
+        analyser_id=row['analyser_id'],
+    )
+    plain = folded(inputs(detections=[detection(class_name='car')])).state
+    state = folded(inputs(opinions=[unsure], detections=[detection(class_name='car')])).state
+    assert (state.class_name, state.class_source) == (plain.class_name, plain.class_source)
+
+
+def test_an_answer_at_the_bound_is_the_class() -> None:
+    row = classify_items.classifier_opinion(Classification('bus', 0.8), 10, NAMES)
+    assert (row['class_name'], row['outcome']) == ('bus', 'model')
+
+
+def test_the_bound_is_the_one_the_vlm_stages_read_again_under() -> None:
+    import inspect
+
+    from scripts.curation.vlm_cli import DEFAULT_CLASSIFIER_CONF_SKIP
+    from scripts.curation.worker.combined_resolve import CLASSIFIER_HIGH_CONF_THRESHOLD
+    from src.domain.ingest_class_sources import CLASSIFIER_CONFIDENT_MIN
+    from src.routers.curation import pipeline_public, pipeline_start
+    from src.services.curation.auto_label_run import run_auto_label
+
+    assert CLASSIFIER_CONFIDENT_MIN == 0.80
+    assert DEFAULT_CLASSIFIER_CONF_SKIP == CLASSIFIER_CONFIDENT_MIN
+    assert CLASSIFIER_HIGH_CONF_THRESHOLD == CLASSIFIER_CONFIDENT_MIN
+    for entry in (
+        run_auto_label,
+        pipeline_start.pipeline_auto_label_plan,
+        pipeline_start.pipeline_auto_label_start,
+        pipeline_public.pipeline_auto_label,
+    ):
+        default = inspect.signature(entry).parameters['classifier_confidence_skip_vlm'].default
+        assert default == CLASSIFIER_CONFIDENT_MIN, entry.__name__
+
+
 def test_the_classifier_never_changes_a_class_a_person_set() -> None:
     log = Log()
     log.add(cb.label(VIEW, class_name='truck', class_id_hint=2, op_id='op-1'))
