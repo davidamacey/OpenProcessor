@@ -4,7 +4,9 @@
 //!
 //! The frame budget (decoded bytes, a fair semaphore with a bounded wait) is `gpu_frame`'s
 //! (`Admission::admit` of plan section 2.0). It is reached through [`FrameBudget`], so the
-//! pipeline that joins the two crates plugs the real one in; this crate holds only the shape.
+//! pipeline that joins the two crates plugs the real one in; this crate holds only the shape, the
+//! rule for how long a photo may wait ([`RequestClock::admission_wait`]) and what the decoded frame
+//! asks of the permit it holds ([`FrameHold`]).
 
 use std::future::Future;
 use std::sync::Arc;
@@ -39,20 +41,42 @@ impl std::fmt::Display for Overload {
 impl std::error::Error for Overload {}
 
 /// What the front assumes of the frame budget in `gpu_frame` (plan section 2.0, `Admission::admit`):
-/// reserve `bytes` of decoded frame for a photo, waiting no later than `deadline`, and hold them
+/// reserve `bytes` of decoded frame for a photo, waiting no longer than `wait` allows, and hold them
 /// until the permit is dropped. `Err` is [`Overload`] with cause `budget`; a need larger than the
 /// whole budget is the pipeline's `over_budget` status, decided before it asks.
 pub trait FrameBudget: Send + Sync + 'static {
     /// What the reservation holds; dropping it gives the bytes back.
-    type Permit: Send + 'static;
+    type Permit: FrameHold + 'static;
 
-    /// Reserves `bytes` of decoded frame, waiting no later than `deadline`.
+    /// Reserves `bytes` of decoded frame, waiting no longer than `wait` allows.
     fn admit(
         &self,
         bytes: u64,
-        deadline: Instant,
+        wait: AdmissionWait,
     ) -> impl Future<Output = Result<Self::Permit, Overload>> + Send;
 }
+
+/// The frame budget a decoded frame holds: dropping it gives everything back.
+pub trait FrameHold: Send + Sync {
+    /// Falls to `bytes` and gives the rest back at once; a size that is not smaller than what is
+    /// held changes nothing.
+    fn shrink_to(&mut self, bytes: u64);
+}
+
+/// How long one photo may wait for its budgets, by [`RequestClock::admission_wait`]. The host and
+/// the frame budget are waited for one after the other under the same `deadline`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AdmissionWait {
+    /// When the wait ends in an overload.
+    pub deadline: Instant,
+    /// The time from the start of the wait to `deadline`, what the overload text reports.
+    pub allowed: Duration,
+}
+
+/// What a wait for the budgets leaves of the request's deadline: the time a photo needs from its
+/// admission to its answer under load (in the bulk run plan 33 was made from, the text recogniser
+/// alone took 3.1 s of it). A photo admitted later than that is decoded and then thrown away.
+pub const RUN_MARGIN: Duration = Duration::from_secs(5);
 
 /// `OP_FRAME_ENGINE_MAX_IN_FLIGHT` photos admitted at once, running or queued.
 #[derive(Debug)]
@@ -152,6 +176,18 @@ impl RequestClock {
         per_call.min(self.remaining(now))
     }
 
+    /// The wait a photo may spend on its budgets from `now` on: `setting`
+    /// (`OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`) or what is left of the request less [`RUN_MARGIN`],
+    /// whichever is less. The same rule for every request; at zero the photo is admitted only when
+    /// its bytes are free at once.
+    pub fn admission_wait(&self, setting: Duration, now: Instant) -> AdmissionWait {
+        let allowed = setting.min(self.remaining(now).saturating_sub(RUN_MARGIN));
+        AdmissionWait {
+            deadline: now + allowed,
+            allowed,
+        }
+    }
+
     /// The status details of a request answered at its deadline, as the Python front words them.
     pub fn exceeded_message(&self, stage: &str) -> String {
         format!(
@@ -242,6 +278,29 @@ mod tests {
         assert_eq!(
             clock.call_timeout(per_call, t0 + Duration::from_secs(70)),
             Duration::ZERO
+        );
+    }
+
+    #[test]
+    fn a_budget_wait_is_the_setting_or_what_the_request_can_still_spare() {
+        let t0 = Instant::now();
+        let clock = RequestClock::start(t0, 60.0);
+        let setting = Duration::from_secs(4);
+        let at = |seconds: u64| t0 + Duration::from_secs(seconds);
+        let wait = |now: Instant, seconds: u64| AdmissionWait {
+            deadline: now + Duration::from_secs(seconds),
+            allowed: Duration::from_secs(seconds),
+        };
+        assert_eq!(clock.admission_wait(setting, t0), wait(t0, 4));
+        // 51 s in, 9 s are left: the whole setting still fits before the margin
+        assert_eq!(clock.admission_wait(setting, at(51)), wait(at(51), 4));
+        assert_eq!(clock.admission_wait(setting, at(53)), wait(at(53), 2));
+        assert_eq!(clock.admission_wait(setting, at(57)), wait(at(57), 0));
+        assert_eq!(clock.admission_wait(setting, at(70)), wait(at(70), 0));
+        // a setting longer than the request stops at the margin
+        assert_eq!(
+            clock.admission_wait(Duration::from_secs(600), t0),
+            wait(t0, 55)
         );
     }
 

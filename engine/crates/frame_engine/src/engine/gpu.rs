@@ -370,6 +370,7 @@ fn decode_on_lane(
         writes,
         colour,
         hold,
+        keep,
         host_hold,
         request,
     } = job;
@@ -423,12 +424,16 @@ fn decode_on_lane(
             });
         }
     };
-    let frame = Frame::new(buf, (width, height), hold);
+    let mut frame = Frame::new(buf, (width, height), hold);
     write_inputs(shared, &stream, &frame, &writes, &sets, &mut clock)?;
     lane.synchronize().map_err(|e| match e {
         DecodeError::Cuda(c) => GpuFault::from(c),
         other => GpuFault::Failed(other.to_string()),
     })?;
+    // the unoriented copy and the round-1 scratch are freed: the next photo may have their bytes
+    if let Some(bytes) = keep {
+        frame.shrink_hold(bytes);
+    }
     Ok(Decoded::Frame {
         frame: Arc::new(frame),
         inputs: writes.into_iter().map(|w| w.input).collect(),

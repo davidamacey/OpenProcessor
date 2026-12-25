@@ -1,16 +1,17 @@
 //! The frame budget (`frame_engine/prep_budget.py`, plan 17 sections 2.2 and 2.3): what a photo's
-//! frame holds on the card, reserved before it decodes and released with the frame, through
-//! `gpu_frame`'s fair admission. One admission instance bounds both the photos in work
-//! (`OP_FRAME_ENGINE_WORKERS`, past the front's in-flight cap) and the bytes
-//! (`OP_FRAME_ENGINE_BUDGET_MIB`), waiting at most `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`.
+//! frame holds on the card, reserved before it decodes, lowered to [`after_decode_bytes`] once the
+//! decode lane is done with it, and released with the frame, through `gpu_frame`'s fair admission.
+//! One admission instance bounds both the photos in work (`OP_FRAME_ENGINE_WORKERS`, past the
+//! front's in-flight cap) and the bytes (`OP_FRAME_ENGINE_BUDGET_MIB`), waiting at most
+//! `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, less near the request's deadline ([`AdmissionWait`]).
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::Duration;
 
 use gpu_frame::{Admission, AdmitError, Permit};
 use prometheus_client::metrics::gauge::Gauge;
 
-use crate::admission::{FrameBudget, Overload};
+use crate::admission::{AdmissionWait, FrameBudget, FrameHold, Overload};
 use crate::geometry::fit_size;
 use crate::jpeg_header::{JpegHeader, oriented_size};
 use crate::pyfmt::format_g;
@@ -63,24 +64,46 @@ pub fn host_need_bytes((width, height): (u32, u32), sides: &[u32]) -> u64 {
 
 /// The reserve of a host-route frame of the upright `(width, height)`: its `need`, or the frame
 /// and the scratch of the widest output written when that is more.
-pub fn host_reserve_bytes(need: u64, (width, height): (u32, u32), widths: &[u32]) -> u64 {
-    need.max(u64::from(width) * u64::from(height) * 3 + scratch_bytes(height, widths))
+pub fn host_reserve_bytes(need: u64, size: (u32, u32), widths: &[u32]) -> u64 {
+    need.max(after_decode_bytes(size, widths))
+}
+
+/// What an upright frame of `(width, height)` still needs once its decode is over: the frame, and
+/// the resample scratch of the widest output still to be written from it (`widths`).
+pub fn after_decode_bytes((width, height): (u32, u32), widths: &[u32]) -> u64 {
+    u64::from(width) * u64::from(height) * 3 + scratch_bytes(height, widths)
+}
+
+/// How long a refused photo waited, for the overload text: the seconds it was given, and `setting`
+/// (`OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`) when the request's deadline gave it less.
+fn waited(wait: AdmissionWait, setting: Duration) -> String {
+    let given = format_g(wait.allowed.as_secs_f64());
+    if wait.allowed < setting {
+        format!(
+            "{given} s (cut by the request's deadline; OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS is {} s)",
+            format_g(setting.as_secs_f64())
+        )
+    } else {
+        format!("{given} s")
+    }
 }
 
 /// The budget on `gpu_frame`'s admission, keeping the in-use gauge.
 pub struct GpuBudget {
     admission: Arc<Admission>,
     in_use: Gauge,
-    wait_seconds: f64,
+    /// `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, for the overload text.
+    setting: Duration,
 }
 
 impl GpuBudget {
-    /// A budget of `budget_bytes` of decoded frame for `workers` photos, waiting at most `wait_seconds`; `in_use` is the gauge it keeps current.
+    /// A budget of `budget_bytes` of decoded frame for `workers` photos; `wait_seconds` is the
+    /// setting a cut wait names in the overload text; `in_use` is the gauge it keeps current.
     pub fn new(workers: u32, budget_bytes: u64, wait_seconds: f64, in_use: Gauge) -> Self {
         Self {
             admission: Arc::new(Admission::new(workers, budget_bytes)),
             in_use,
-            wait_seconds,
+            setting: Duration::from_secs_f64(wait_seconds),
         }
     }
 
@@ -116,18 +139,19 @@ pub enum HostRefusal {
 pub struct HostDecodeBudget {
     admission: Arc<Admission>,
     in_use: Gauge,
-    wait_seconds: f64,
+    /// `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, for the overload text.
+    setting: Duration,
 }
 
 impl HostDecodeBudget {
-    /// A budget of `budget_bytes`, waiting at most `wait_seconds` (reported in the overload text);
-    /// `in_use` is the gauge it keeps current.
+    /// A budget of `budget_bytes`; `wait_seconds` is the setting a cut wait names in the overload
+    /// text; `in_use` is the gauge it keeps current.
     pub fn new(budget_bytes: u64, wait_seconds: f64, in_use: Gauge) -> Self {
         Self {
             // no bound on the count: the bytes alone decide
             admission: Arc::new(Admission::new(u32::MAX, budget_bytes)),
             in_use,
-            wait_seconds,
+            setting: Duration::from_secs_f64(wait_seconds),
         }
     }
 
@@ -141,14 +165,14 @@ impl HostDecodeBudget {
         self.admission.bytes_in_use()
     }
 
-    /// Reserves `bytes`, waiting no later than `deadline`.
+    /// Reserves `bytes`, waiting no longer than `wait` allows.
     ///
     /// # Errors
     ///
     /// [`HostRefusal::NeverFits`] when `bytes` exceed the whole budget; [`HostRefusal::Overload`]
     /// (cause `budget`, as the frame budget's) when they were not free by the deadline.
-    pub async fn admit(&self, bytes: u64, deadline: Instant) -> Result<HostPermit, HostRefusal> {
-        let at = tokio::time::Instant::from_std(deadline);
+    pub async fn admit(&self, bytes: u64, wait: AdmissionWait) -> Result<HostPermit, HostRefusal> {
+        let at = tokio::time::Instant::from_std(wait.deadline);
         let permit = self
             .admission
             .admit(1, bytes, at)
@@ -158,8 +182,8 @@ impl HostDecodeBudget {
                 AdmitError::Overload(_) => HostRefusal::Overload(Overload {
                     cause: "budget".into(),
                     detail: format!(
-                        "{bytes} bytes of host decode memory not free within {} s",
-                        format_g(self.wait_seconds)
+                        "{bytes} bytes of host decode memory not free within {}",
+                        waited(wait, self.setting)
                     ),
                 }),
             })?;
@@ -188,7 +212,8 @@ impl Drop for HostPermit {
     }
 }
 
-/// A worker slot and the frame's bytes, held until dropped (with the frame).
+/// A worker slot and the frame's bytes, held until dropped (with the frame); the bytes fall once
+/// the decode is over ([`FrameHold::shrink_to`]).
 pub struct BudgetPermit {
     permit: Option<Permit>,
     admission: Arc<Admission>,
@@ -203,17 +228,29 @@ impl Drop for BudgetPermit {
     }
 }
 
+impl FrameHold for BudgetPermit {
+    fn shrink_to(&mut self, bytes: u64) {
+        if let Some(permit) = &mut self.permit {
+            permit.shrink_to(bytes);
+        }
+        self.in_use
+            .set(i64::try_from(self.admission.bytes_in_use()).unwrap_or(i64::MAX));
+    }
+}
+
 impl FrameBudget for GpuBudget {
     type Permit = BudgetPermit;
 
-    async fn admit(&self, bytes: u64, deadline: Instant) -> Result<BudgetPermit, Overload> {
-        let at = tokio::time::Instant::from_std(deadline);
+    async fn admit(&self, bytes: u64, wait: AdmissionWait) -> Result<BudgetPermit, Overload> {
+        let at = tokio::time::Instant::from_std(wait.deadline);
         let permit = self.admission.admit(1, bytes, at).await.map_err(|e| {
             let detail = match e {
-                AdmitError::Overload(_) => format!(
-                    "{bytes} bytes not free within {} s",
-                    format_g(self.wait_seconds)
-                ),
+                AdmitError::Overload(_) => {
+                    format!(
+                        "{bytes} bytes not free within {}",
+                        waited(wait, self.setting)
+                    )
+                }
                 AdmitError::NeverFits(_) => format!("{bytes} bytes exceed the whole budget"),
             };
             Overload {
