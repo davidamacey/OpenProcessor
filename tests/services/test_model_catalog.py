@@ -283,12 +283,13 @@ async def test_a_model_is_built_unless_the_engine_requires_an_engine_it_has_not(
 ) -> None:
     """Every model of the table and an uploaded one, installed: only the ones the engine names need an engine.
 
-    Found in the release round: with ``tensorrt`` the pose model, which has no TensorRT form, read as not built.
+    Found in the release round: with ``tensorrt`` a model the engine names no engine for read as not built. The
+    pose model has a TensorRT form, so the engine names its engines as it does a detector's.
     """
     monkeypatch.setenv('OP_FRAME_ENGINE_EXECUTOR', executor)
     line = REQUIRED if executor == 'tensorrt' else PREFERRED
     names = {e.name for e in model_sets.catalogue(ServedModels.CORE_ENCODER)} | {UPLOADED}
-    with_form = {DEFAULT_DETECTOR_MODEL, FACE_DETECTOR, UPLOADED}
+    with_form = {DEFAULT_DETECTOR_MODEL, FACE_DETECTOR, UPLOADED, ServedModels.POSE_MODEL}
     for name in names:
         world.add_model(name, record_bytes=(1, 1) if name == DEFAULT_DETECTOR_MODEL else None)
     for name in with_form:
@@ -297,8 +298,8 @@ async def test_a_model_is_built_unless_the_engine_requires_an_engine_it_has_not(
     rows = _by_name(await model_catalog.catalog())
 
     not_built = {name for name, row in rows.items() if not row.built}
-    assert not_built == ({FACE_DETECTOR, UPLOADED} if executor == 'tensorrt' else set())
-    assert rows[ServedModels.POSE_MODEL].built
+    missing = {FACE_DETECTOR, UPLOADED, ServedModels.POSE_MODEL}
+    assert not_built == (missing if executor == 'tensorrt' else set())
 
 
 @pytest.mark.asyncio

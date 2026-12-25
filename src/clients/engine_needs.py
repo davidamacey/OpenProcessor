@@ -6,7 +6,7 @@ and the running engine answers the same lines for one model at ``GET /engines/ne
 metrics port (``engine/crates/frame_engine/src/metrics.rs``). A job that places a model (the upload, the export
 and the promote, on the export worker) asks here and hands the lines to ``export/trt/build_engines.py``, so it
 never derives a shape or a precision itself. The model catalog asks the same question
-(:func:`engine_required`): a model with no TensorRT form (a pose network, a landmark model, a text tower) runs on
+(:func:`engine_required`): a model with no TensorRT form (a classifier, a landmark model, a text tower) runs on
 the ``rust`` executor under every setting, and only the engine knows which models those are.
 
 HTTPX: https://www.python-httpx.org/advanced/timeouts/ (an explicit timeout on every request) and
