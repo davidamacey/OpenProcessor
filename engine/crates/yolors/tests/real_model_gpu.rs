@@ -9,7 +9,9 @@
 //!  cargo test -p yolors --features kernels --test real_model_gpu -- --ignored --nocapture`
 //!
 //! Files written: `<out>.fp32.f32` (rows `[n][300][6]`, zero padded, batch of 8), `<out>.fp32b1.f32`
-//! (the first image alone, for batch invariance), and with `OP_REAL_FP16=1` `<out>.fp16.f32`.
+//! (the first image alone, for batch invariance), and with `OP_REAL_FP16=1` `<out>.fp16.f32`. An
+//! oriented-box model's rows are `[n][300][7]` (`x y w h score class angle`, the served answer's
+//! columns); a classifier writes its probabilities `[n][classes]` instead of rows.
 //! A segmentation model also writes `<out>.fp32.masks.u8` (`[n][16][h][w]`, the masks of the first 16
 //! rows, zero padded) and a pose model `<out>.fp32.kpts.f32` (`[n][300][keypoints * dims]`); both
 //! tasks write the same `.fp32b1.*` files for the first image alone. `OP_REAL_BATCH` sets the batch
@@ -29,12 +31,14 @@ use gpu_runtime::{
     CudaDevice, DeviceSelection, EvictingGovernor, ModelId, NoSink, PinnedPool, VramBudget,
     WeightStore,
 };
-use yolors::arch::Spec;
+use yolors::arch::{Spec, Task};
 use yolors::exec::{DeviceSession, ModelFiles};
 use yolors::manifest::Manifest;
 use yolors::{Answer, AnswerShape};
 
 const MAX_MASKS: usize = 16;
+/// The columns of an oriented row: `x y w h score class angle`.
+const OBB_COLUMNS: usize = 7;
 
 /// What one run wrote: the rows, and the masks or key points of a segmentation or pose model.
 #[derive(Default)]
@@ -54,12 +58,18 @@ impl Outputs {
 
 fn flat(answers: &[Answer], shape: &AnswerShape) -> Outputs {
     let hw = shape.input_hw;
+    // The values of one image in the rows file.
+    let each = match shape.task {
+        Task::Classify => shape.classes,
+        Task::Obb => MAX_ROWS * OBB_COLUMNS,
+        Task::Detect | Task::Segment | Task::Pose => MAX_ROWS * 6,
+    };
     let mut out = Outputs {
-        rows: vec![0.0; answers.len() * MAX_ROWS * 6],
+        rows: vec![0.0; answers.len() * each],
         ..Outputs::default()
     };
     for (i, answer) in answers.iter().enumerate() {
-        let rows = &mut out.rows[i * MAX_ROWS * 6..(i + 1) * MAX_ROWS * 6];
+        let rows = &mut out.rows[i * each..(i + 1) * each];
         match answer {
             Answer::Detections(d) => {
                 for (j, r) in d.rows.iter().enumerate() {
@@ -93,7 +103,13 @@ fn flat(answers: &[Answer], shape: &AnswerShape) -> Outputs {
                     }
                 }
             }
-            other => panic!("a detector, segmenter or pose model, not {other:?}"),
+            Answer::Oriented(o) => {
+                for (r, row) in o.rows.iter().zip(rows.as_chunks_mut::<OBB_COLUMNS>().0) {
+                    let [x, y, w, h] = r.rbox;
+                    *row = [x, y, w, h, r.score, r.class as f32, r.angle];
+                }
+            }
+            Answer::Classes(c) => rows.copy_from_slice(&c.probs),
         }
     }
     out

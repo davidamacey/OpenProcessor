@@ -41,6 +41,21 @@ count = 2
 args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json"]
 produces = ["letterbox640.u8", "letterbox640.json"]
 
+# An oriented model's 1024 input. Its classes are aerial (DOTA), so these ground photos hold few of them: a
+# reference with no row at score 0.25 fails as an input error.
+[input.letterbox1024]
+family = "letterbox_rect"
+count = 64
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json", "--hw", "1024x1024"]
+produces = ["letterbox1024x1024.u8", "letterbox1024x1024.json"]
+
+# A classifier's input: the 224 centre crop.
+[input.centre_crop224]
+family = "centre_crop"
+count = 16
+args = ["--coco", "{OP_PARITY_COCO}", "--pin", "{repo}/scripts/datasets/manifests/coco_va_200.json", "--side", "224"]
+produces = ["centre_crop224.u8", "centre_crop224.json"]
+
 [input.squares112]
 family = "squares"
 count = 16
@@ -84,7 +99,7 @@ count = 128
 args = ["--text-photos", "{OP_PARITY_TEXT_PHOTOS}", "--words", "{OP_PARITY_WORDS}"]
 produces = ["manifest.json"]
 
-# ---- YOLO: detect, pose, segment (FP32, batch of 8 and the first image alone) --------------------------------------
+# ---- YOLO: detect, pose, segment, oriented boxes, classify (batch of 8 and the first image alone) ----------------
 
 [[model]]
 name = "yolo11s-detect"
@@ -115,12 +130,17 @@ writer = "a_real_model_on_the_card_writes_its_rows"
 model = "yolo26_small_pose/1"
 input = "letterbox640"
 source = "yolo26s-pose.pt"
-# FP16 too: `auto` serves it, and its 85-channel keypoint trunk is the one shipped width the lowering pads. The writer
-# fails on a load or a value that is not finite; the judge reads the FP32 rows.
+# FP16 too: `auto` serves it, and its 85-channel keypoint trunk is the one shipped width the lowering pads. The `fp16`
+# judge holds the FP16 rows against the same FP32 reference.
 env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}", OP_REAL_FP16 = "1" }
 oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-pose.pt", "--input", "{input_base}", "--out", "{ref}"]
-judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "pose"]]
+judges = [
+    ["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "pose"],
+    ["fp16", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp16", "--task", "pose", "--precision", "fp16"],
+]
 
+# FP32 only: a segmentation model has no FP16 form on the card. The prototype head's transposed convolution runs in
+# the FP32 island and the FP16 convolution after it reads what it wrote, which `Fp16Program::new` refuses.
 [[model]]
 name = "yolo26s-segment"
 package = "yolors"
@@ -131,6 +151,34 @@ source = "yolo26s-seg.pt"
 env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
 oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-seg.pt", "--input", "{input_base}", "--out", "{ref}"]
 judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "segment"]]
+
+[[model]]
+name = "yolo26s-obb"
+package = "yolors"
+writer = "a_real_model_on_the_card_writes_its_rows"
+model = "yolo26_small_obb/1"
+input = "letterbox1024"
+source = "yolo26s-obb.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_HW = "1024x1024", OP_REAL_OUT = "{out}", OP_REAL_FP16 = "1" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-obb.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [
+    ["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "obb"],
+    ["fp16", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp16", "--task", "obb", "--precision", "fp16"],
+]
+
+[[model]]
+name = "yolo26s-cls"
+package = "yolors"
+writer = "a_real_model_on_the_card_writes_its_rows"
+model = "yolo26_small_cls/1"
+input = "centre_crop224"
+source = "yolo26s-cls.pt"
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_HW = "224x224", OP_REAL_OUT = "{out}", OP_REAL_FP16 = "1" }
+oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-cls.pt", "--input", "{input_base}", "--out", "{ref}"]
+judges = [
+    ["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "classify"],
+    ["fp16", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp16", "--task", "classify", "--precision", "fp16"],
+]
 
 # The host runner (the kernels emulated on the CPU), for a model whose kernels are not built: the first two photos.
 [[model]]

@@ -5,6 +5,7 @@
     real_inputs.py letterbox_rect --out DIR --coco DIR --pin PIN --hw 384x640 [--count 64]   # a rect of the shape set
     real_inputs.py plates640    --out DIR --plates DIR [--count 64]
     real_inputs.py cropped_plates  --out DIR --plates DIR [--count 64]
+    real_inputs.py centre_crop  --out DIR --coco DIR --pin PIN --side 224 [--count 16]   # a classifier's input
     real_inputs.py squares      --out DIR --coco DIR --pin PIN --side 256 [--count 16]
     real_inputs.py ocr_det      --out DIR --text-photos DIR [--count 16]
     real_inputs.py ocr_rec      --out DIR --words PARQUET [--count 32]
@@ -17,7 +18,8 @@ harness, the ONNX Runtime oracle and the comparison all read the same bytes. Eve
 the registry (``artifacts_local/datasets/REGISTRY.md``); a pinned list is checked against its hashes
 by ``capture_inputs.py``, the rest are taken in sorted order so a re-run gives the same bytes.
 
-Docs read: OpenCV ``cv2.resize`` (``INTER_AREA``), Apache Arrow ``pyarrow.parquet.read_table``.
+Docs read: OpenCV ``cv2.resize`` (``INTER_AREA``), Apache Arrow ``pyarrow.parquet.read_table``, Ultralytics 8.4.220
+``data/augment.py`` ``classify_transforms``.
 """
 
 from __future__ import annotations
@@ -111,6 +113,18 @@ def squares(args: argparse.Namespace) -> None:
     files = _pinned_files(args.pin, args.coco, args.count)
     planes = _planar([_resize(_read_rgb(f), args.side, args.side) for f in files])
     write_family(args.out, f'squares{args.side}', planes, [f.name for f in files])
+
+
+def centre_crop(args: argparse.Namespace) -> None:
+    """A classifier's input: the shortest edge resized to ``--side`` and the centre cut out, by the first two of
+    Ultralytics' ``classify_transforms`` (what its predictor does on the host before scaling to 0..1)."""
+    from PIL import Image
+    from ultralytics.data.augment import classify_transforms
+
+    resize, crop = classify_transforms(args.side).transforms[:2]
+    files = _pinned_files(args.pin, args.coco, args.count)
+    planes = _planar([np.asarray(crop(resize(Image.fromarray(_read_rgb(f))))) for f in files])
+    write_family(args.out, f'centre_crop{args.side}', planes, [f.name for f in files])
 
 
 def _labelled_plates(root: Path, count: int) -> list[tuple[Path, list[list[float]]]]:
@@ -246,6 +260,7 @@ FAMILIES: dict[str, Any] = {
     'letterbox640': letterbox640,
     'letterbox_rect': letterbox_rect,
     'squares': squares,
+    'centre_crop': centre_crop,
     'plates640': plates640,
     'cropped_plates': cropped_plates,
     'ocr_det': ocr_det,

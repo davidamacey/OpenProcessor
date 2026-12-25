@@ -2,6 +2,7 @@
 """Judge the files a real-weights harness wrote against the FP32 reference of ``real_oracle.py`` (plan section 7, rung 3).
 
     real_compare.py yolo   --ref ref/yolo26s-seg.npz --prefix out/yolo26s-seg.fp32 --task segment
+    real_compare.py yolo   --ref ref/yolo26s-obb.npz --prefix out/yolo26s-obb.fp16 --task obb --precision fp16
     real_compare.py embed  --ref ref/mci.npz --cand out/mci.f32 --dim 512 [--alone out/mci.b1.f32]
     real_compare.py ocr_det --ref ref/det.npz --cand out/det.f32
     real_compare.py ocr_rec --ref ref/rec.npz --cand out/rec.f32 --alone out/rec.b1.f32 --dictionary dict.txt
@@ -14,12 +15,17 @@
 ``scripts/bench/parity_gates.json`` through ``compare.py``'s own metrics (the bars live only there), and so is
 ``yolo``: its rows are matched to the reference's by class and box overlap; the rung-3 detection bars (box 1e-3 px,
 score 1e-4, same keep set) apply to ``detect`` and the same boxes and scores to ``segment`` and ``pose``; the mask and
-key point figures have no bar in the profile yet and are printed as measured. A batch that does not equal each row
-alone bit for bit fails the ``bi1`` check. ``ocr_fp16`` judges the native FP16 form of an OCR network against the bar of
-``engine/kernels/precision_bars.toml`` and says what that file's ``[auto]`` table makes of it: a measured miss of a
-network that ``auto`` serves FP32 is printed as ``MEASURED MISS`` and is the expected outcome (exit 0); a miss of a
-network ``auto`` serves FP16 is a failure (exit 1); a bar met by a network ``auto`` keeps FP32 is noted (exit 0:
-the TensorRT engine of that network is the one that misses). The exit code is 1
+key point figures have no bar in the profile yet and are printed as measured. ``obb`` rows are matched by class and
+rotated overlap and held to the same box and score bars (the angle has no bar; the overlap of two near-equal rotated
+boxes carries OpenCV's rounding, so ``iou_keep`` is not applied to it); ``classify`` probabilities are held to the
+detection score bar, and the best class of every image must be the reference's. ``--precision fp16`` compares an FP16
+run with the same FP32 reference against the ``fp16_checks`` of the ``native`` profile for the task; a task with none
+is measured and not judged (exit 2). A batch that does not equal each row alone bit for bit fails the ``bi1`` check.
+A reference without a row at score 0.25 compares nothing and is an input error. ``ocr_fp16`` judges the native FP16
+form of an OCR network against the bar of ``engine/kernels/precision_bars.toml`` and says what that file's ``[auto]``
+table makes of it: a measured miss of a network that ``auto`` serves FP32 is printed as ``MEASURED MISS`` and is the
+expected outcome (exit 0); a miss of a network ``auto`` serves FP16 is a failure (exit 1); a bar met by a network
+``auto`` keeps FP32 is noted (exit 0: the TensorRT engine of that network is the one that misses). The exit code is 1
 when a check fails, 2 when an input is unusable.
 """
 
@@ -27,11 +33,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import tomllib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -44,8 +56,16 @@ from scripts.native_parity._common import GateInputError, load_npz, load_profile
 
 SCORES = (0.25, 0.05)
 MAX_ROWS = 300
+OBB_COLUMNS = 7  # x y w h score class angle
 MASKS = 16
 MATCH_IOU = 0.9
+CONFIDENT = 0.5  # a row this sure with no partner is its own figure
+# The figures a matched pair adds beyond box and score, at their value when nothing differs.
+TASK_FIGURES: dict[str, dict[str, float]] = {
+    'segment': {'mask_iou_min': 1.0, 'mask_pixels_differing_max': 0.0},
+    'pose': {'kpt_xy_max_abs_px': 0.0, 'kpt_visibility_max_abs': 0.0},
+    'obb': {'angle_max_abs_rad': 0.0},
+}
 PRECISION_BARS = _REPO_ROOT / 'engine' / 'kernels' / 'precision_bars.toml'
 DB_THRESHOLD = 0.3
 
@@ -62,8 +82,29 @@ def _iou(a: np.ndarray, b: np.ndarray) -> float:
     return float(inter / union) if union > 0 else 0.0
 
 
+def _rotated_iou(a: np.ndarray, b: np.ndarray) -> float:
+    """The overlap of two oriented rows (angle in radians), by OpenCV's ``rotatedRectangleIntersection``."""
+    import cv2
+
+    first, second = (
+        (
+            (float(r[0]), float(r[1])),
+            (float(r[2]), float(r[3])),
+            math.degrees(float(r[6])),
+        )
+        for r in (a, b)
+    )
+    _, points = cv2.rotatedRectangleIntersection(first, second)
+    inter = 0.0 if points is None else float(cv2.contourArea(cv2.convexHull(points)))
+    union = float(a[2] * a[3] + b[2] * b[3]) - inter
+    return inter / union if union > 0 else 0.0
+
+
 def match(
-    ref: np.ndarray, got: np.ndarray, floor: float
+    ref: np.ndarray,
+    got: np.ndarray,
+    floor: float,
+    overlap: Callable[[np.ndarray, np.ndarray], float] = _iou,
 ) -> tuple[list[tuple[int, int, float]], int, int]:
     """Pairs ``(ref row, got row, IoU)`` of rows at or above ``floor``, matched by class and best overlap."""
     ref_rows = [i for i in range(len(ref)) if ref[i, 4] >= floor]
@@ -75,7 +116,7 @@ def match(
         for j in got_rows:
             if j in taken or int(got[j, 5]) != int(ref[i, 5]):
                 continue
-            iou = _iou(ref[i, :4], got[j, :4])
+            iou = overlap(ref[i], got[j])
             if iou >= best_iou:
                 best, best_iou = j, iou
         if best is not None:
@@ -89,45 +130,78 @@ def _mask_iou(a: np.ndarray, b: np.ndarray) -> float:
     return 1.0 if union == 0 else float(np.logical_and(a, b).sum() / union)
 
 
+def _task_figures(
+    task: str, ref: dict[str, np.ndarray], got: dict[str, np.ndarray], at: tuple[int, int, int]
+) -> dict[str, float]:
+    """The ``TASK_FIGURES`` of one matched pair: image, reference row, engine row."""
+    k, i, j = at
+    if task == 'obb':
+        return {'angle_max_abs_rad': abs(float(ref['rows'][k, i, 6] - got['rows'][k, j, 6]))}
+    if task == 'segment' and 'masks' in got and i < MASKS and j < MASKS:
+        mine, theirs = got['masks'][k, j] > 0, ref['masks'][k, i] > 0
+        return {
+            'mask_iou_min': _mask_iou(mine, theirs),
+            'mask_pixels_differing_max': float((mine ^ theirs).mean()),
+        }
+    if task == 'pose' and 'keypoints' in got:
+        want = ref['keypoints'][k, i]
+        have = got['keypoints'][k, j].reshape(want.shape)
+        figures = {'kpt_xy_max_abs_px': float(np.abs(want[:, :2] - have[:, :2]).max())}
+        if want.shape[1] == 3:
+            figures['kpt_visibility_max_abs'] = float(np.abs(want[:, 2] - have[:, 2]).max())
+        return figures
+    return {}
+
+
+def _read_run(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str, np.ndarray]:
+    """The files a writer left under ``prefix``: the rows, and the masks or key points where it wrote them."""
+    width = OBB_COLUMNS if task == 'obb' else 6
+    got = {'rows': _f32(Path(f'{prefix}.f32')).reshape(-1, MAX_ROWS, width)}
+    n = len(got['rows'])
+    masks, kpts = Path(f'{prefix}.masks.u8'), Path(f'{prefix}.kpts.f32')
+    if task == 'segment' and masks.exists():
+        got['masks'] = np.fromfile(masks, dtype=np.uint8).reshape(n, MASKS, *ref['masks'].shape[2:])
+    if task == 'pose' and kpts.exists():
+        got['keypoints'] = _f32(kpts).reshape(n, MAX_ROWS, -1)
+    return got
+
+
+def _confident_unmatched(rows: np.ndarray, matched: set[int]) -> int:
+    return sum(1 for i in range(len(rows)) if rows[i, 4] >= CONFIDENT and i not in matched)
+
+
 def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str, float]:
-    got_rows = _f32(Path(f'{prefix}.f32')).reshape(-1, MAX_ROWS, 6)
-    n = len(got_rows)
-    iou_keep = load_profile()['iou_keep']
+    if task == 'classify':
+        return classify_report(ref, prefix)
+    got = _read_run(ref, prefix, task)
+    n = len(got['rows'])
+    overlap = _rotated_iou if task == 'obb' else _iou
+    # A rotated overlap carries OpenCV's rounding: the keep set of an oriented image is its pairing alone.
+    iou_keep = 0.0 if task == 'obb' else load_profile()['iou_keep']
     ref_rows = ref['rows'][:n]
-    masks = Path(f'{prefix}.masks.u8')
-    got_masks = np.fromfile(masks, dtype=np.uint8) if masks.exists() else None
-    kpts = Path(f'{prefix}.kpts.f32')
-    got_kpts = _f32(kpts).reshape(n, MAX_ROWS, -1) if kpts.exists() else None
     out: dict[str, float] = {}
     for floor in SCORES:
-        found = missing = extra = identical_images = 0
-        box = score = mask_flip = kpt_xy = kpt_vis = 0.0
-        min_iou = mask_iou = 1.0
+        found = missing = extra = identical_images = matched_images = confident = 0
+        box = score = 0.0
+        min_iou = 1.0
+        figures = dict(TASK_FIGURES.get(task, {}))
         for k in range(n):
-            pairs, lost, added = match(ref_rows[k], got_rows[k], floor)
+            pairs, lost, added = match(ref_rows[k], got['rows'][k], floor, overlap)
             missing, extra, found = missing + lost, extra + added, found + len(pairs)
+            confident += _confident_unmatched(ref_rows[k], {i for i, _, _ in pairs})
+            confident += _confident_unmatched(got['rows'][k], {j for _, j, _ in pairs})
+            matched_images += int(lost == 0 and added == 0)
             # the keep set of the image: every reference row found, none extra, each at the profile's IoU
             identical_images += int(
                 lost == 0 and added == 0 and all(iou >= iou_keep for _, _, iou in pairs)
             )
             for i, j, iou in pairs:
                 min_iou = min(min_iou, iou)
-                box = max(box, float(np.abs(ref_rows[k, i, :4] - got_rows[k, j, :4]).max()))
-                score = max(score, abs(float(ref_rows[k, i, 4] - got_rows[k, j, 4])))
-                if task == 'segment' and got_masks is not None and i < MASKS and j < MASKS:
-                    h, w = ref['masks'].shape[2:]
-                    mine = got_masks.reshape(n, MASKS, h, w)[k, j]
-                    theirs = ref['masks'][k, i]
-                    mask_iou = min(mask_iou, _mask_iou(mine > 0, theirs > 0))
-                    mask_flip = max(
-                        mask_flip, float((mine > 0).ravel().__xor__((theirs > 0).ravel()).mean())
-                    )
-                if task == 'pose' and got_kpts is not None:
-                    want = ref['keypoints'][k, i]
-                    have = got_kpts[k, j].reshape(want.shape)
-                    kpt_xy = max(kpt_xy, float(np.abs(want[:, :2] - have[:, :2]).max()))
-                    if want.shape[1] == 3:
-                        kpt_vis = max(kpt_vis, float(np.abs(want[:, 2] - have[:, 2]).max()))
+                box = max(box, float(np.abs(ref_rows[k, i, :4] - got['rows'][k, j, :4]).max()))
+                score = max(score, abs(float(ref_rows[k, i, 4] - got['rows'][k, j, 4])))
+                for key, value in _task_figures(task, ref, got, (k, i, j)).items():
+                    worse = min if key.endswith('_min') else max
+                    figures[key] = worse(figures[key], value)
         tag = f's{floor:g}'
         out |= {
             f'{tag}.rows_found': found,
@@ -137,15 +211,33 @@ def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str,
             f'{tag}.box_max_abs_px': box,
             f'{tag}.score_max_abs': score,
             f'{tag}.keep_identical_share': identical_images / max(n, 1),
+            f'{tag}.images_all_matched_share': matched_images / max(n, 1),
+            f'{tag}.unmatched_confident': confident,
         }
-        if task == 'segment':
-            out |= {f'{tag}.mask_iou_min': mask_iou, f'{tag}.mask_pixels_differing_max': mask_flip}
-        if task == 'pose':
-            out |= {f'{tag}.kpt_xy_max_abs_px': kpt_xy, f'{tag}.kpt_visibility_max_abs': kpt_vis}
+        out |= {f'{tag}.{key}': value for key, value in figures.items()}
     alone = Path(f'{prefix}b1.f32')
     if alone.exists():  # the first image run alone against the same image in the batch
-        first = _f32(alone).reshape(-1, MAX_ROWS, 6)[0]
-        out['bi1.first_image_rows_bit_identical'] = float(bit_identity(got_rows[0], first))
+        first = _f32(alone).reshape(-1, *got['rows'].shape[1:])[0]
+        out['bi1.first_image_rows_bit_identical'] = float(bit_identity(got['rows'][0], first))
+    return out
+
+
+def classify_report(ref: dict[str, np.ndarray], prefix: str) -> dict[str, float]:
+    """A classifier's probabilities ``[n, classes]`` against the reference's."""
+    want = ref['rows'].astype(np.float32)
+    values = _f32(Path(f'{prefix}.f32'))
+    if values.size != want.size:
+        raise GateInputError(f'{prefix}.f32 holds {values.size} values, the reference {want.shape}')
+    got = values.reshape(want.shape)
+    best_want, best_got = (np.argsort(-p, axis=1, kind='stable')[:, :5] for p in (want, got))
+    out = {
+        'prob_max_abs': float(np.abs(want - got).max()),
+        'top1_identical_share': float((best_want[:, 0] == best_got[:, 0]).mean()),
+        'top5_identical_share': float((best_want == best_got).all(axis=1).mean()),
+    }
+    alone = Path(f'{prefix}b1.f32')
+    if alone.exists():
+        out['bi1.first_image_rows_bit_identical'] = float(bit_identity(got[0], _f32(alone)))
     return out
 
 
@@ -173,18 +265,62 @@ def ctc_texts(probs: np.ndarray, blank: int = 0) -> np.ndarray:
     return np.array(texts)
 
 
+def _judge_first_image(report: dict[str, float]) -> int:
+    """BI-1 of the first image, where the run alone was written."""
+    if 'bi1.first_image_rows_bit_identical' not in report:
+        return 0
+    batch = {'bi1.batch_identical_share': report['bi1.first_image_rows_bit_identical']}
+    return judge('bi1', batch, only=set(batch))
+
+
+def _require_rows(report: dict[str, float]) -> None:
+    if report['s0.25.rows_found'] + report['s0.25.rows_missing'] == 0:
+        raise GateInputError('the reference holds no row at score 0.25: nothing was compared')
+
+
 def judge_yolo(report: dict[str, float]) -> int:
     """The detection bars on the rows at score 0.25 (the product's floor) and BI-1 of the first image."""
+    _require_rows(report)
     at = {
         'detect.box_max_abs': report['s0.25.box_max_abs_px'],
         'detect.score_max_abs': report['s0.25.score_max_abs'],
         'detect.keep_identical_share': report['s0.25.keep_identical_share'],
     }
-    failed = judge('detect', at)
-    if 'bi1.first_image_rows_bit_identical' in report:
-        batch = {'bi1.batch_identical_share': report['bi1.first_image_rows_bit_identical']}
-        failed |= judge('bi1', batch, only=set(batch))
-    return failed
+    return judge('detect', at) | _judge_first_image(report)
+
+
+def judge_classify(report: dict[str, float]) -> int:
+    """A class probability is held to the detection score bar, the best class to its keep bar; BI-1."""
+    at = {
+        'detect.score_max_abs': report['prob_max_abs'],
+        'detect.keep_identical_share': report['top1_identical_share'],
+    }
+    return judge('detect', at, only=set(at)) | _judge_first_image(report)
+
+
+def judge_fp16(report: dict[str, float], task: str) -> int:
+    """An FP16 run against the FP32 reference: BI-1, then the ``fp16_checks`` of the ``native`` profile whose family
+    is the task, on the figures at score 0.25 (a classifier's: on all of its figures). A check names a figure as
+    ``fp16.<figure>``. A task with no check is not judged, which is an input error and never a pass."""
+    if task != 'classify':
+        _require_rows(report)
+    failed = _judge_first_image(report)
+    prefix = '' if task == 'classify' else 's0.25.'
+    figures = {
+        f'fp16.{key.removeprefix(prefix)}': value
+        for key, value in report.items()
+        if key.startswith(prefix) and not key.startswith('bi1.')
+    }
+    checks = load_profile().get('fp16_checks', [])
+    if not any(check.get('family') == task for check in checks):
+        raise GateInputError(
+            f'the native profile of parity_gates.json has no fp16_checks for {task!r}: '
+            'the figures above are measured, not judged'
+        )
+    rows = compare.evaluate({'checks': checks}, task, figures)
+    for row in rows:
+        print(row)
+    return failed | int(any(not row['pass'] for row in rows))
 
 
 def judge_batch_identity(alone: float | None) -> int:
@@ -363,7 +499,12 @@ def build_parser() -> argparse.ArgumentParser:
     y = sub.add_parser('yolo')
     y.add_argument('--ref', type=Path, required=True)
     y.add_argument('--prefix', required=True)
-    y.add_argument('--task', choices=('detect', 'segment', 'pose'), required=True)
+    y.add_argument(
+        '--task', choices=('detect', 'segment', 'pose', 'obb', 'classify'), required=True
+    )
+    y.add_argument(
+        '--precision', choices=('fp32', 'fp16'), default='fp32', help='of the run judged'
+    )
     for name in ('embed', 'ocr_det', 'ocr_rec'):
         p = sub.add_parser(name)
         p.add_argument('--ref', type=Path, required=True)
@@ -446,6 +587,14 @@ def _run_ocr_rec(args: argparse.Namespace, want: np.ndarray, cand: np.ndarray) -
     return judge('ocr_rec', metrics) | judge_batch_identity(metrics.get('batch_equals_alone_bits'))
 
 
+def _run_yolo(args: argparse.Namespace, ref: dict[str, np.ndarray]) -> int:
+    report = yolo_report(ref, args.prefix, args.task)
+    _print(report, '.6g')
+    if args.precision == 'fp16':
+        return judge_fp16(report, args.task)
+    return judge_classify(report) if args.task == 'classify' else judge_yolo(report)
+
+
 def dispatch(args: argparse.Namespace) -> int:
     if args.command == 'ocr_set':
         return judge_ocr_set(args.set, args.a, args.b, args.network)
@@ -455,9 +604,7 @@ def dispatch(args: argparse.Namespace) -> int:
         return _run_scrfd(args)
     ref = load_npz(args.ref)
     if args.command == 'yolo':
-        report = yolo_report(ref, args.prefix, args.task)
-        _print(report, '.6g')
-        return judge_yolo(report)
+        return _run_yolo(args, ref)
     want, cand = ref[args.key].astype(np.float64), _f32(args.cand)
     run = {'embed': _run_embed, 'ocr_det': _run_ocr_det, 'ocr_rec': _run_ocr_rec}[args.command]
     return run(args, want, cand)

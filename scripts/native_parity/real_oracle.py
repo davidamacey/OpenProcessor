@@ -11,7 +11,8 @@
 ``--input`` is the base name of a ``<name>.u8`` and ``<name>.json`` pair (``real_inputs.py``). ``yolo`` reads the
 checkpoint through the converter's restricted loader and writes, per image, ``rows`` ``[N, K, 6 + extra]``
 (``x1 y1 x2 y2 score class ..``, input pixels, what the served model answers) plus ``masks`` (segmentation, the
-first 16 rows) or ``keypoints`` (pose). ``onnx`` runs ONNX Runtime CPU FP32 under the rung-3 session policy of
+first 16 rows) or ``keypoints`` (pose); an oriented-box model's rows are ``x y w h score class angle``, and a
+classifier's ``rows`` are its probabilities ``[N, classes]``. ``onnx`` runs ONNX Runtime CPU FP32 under the rung-3 session policy of
 ``oracle_ort.py`` (one thread, no graph optimisation); a graph with a float input gets the same in-graph uint8
 prefix the engine builds are made from (``src/utils/uint8_input.py``), so the engine and the oracle read the
 same bytes. Outputs are written as ``out0``, ``out1`` .. in graph order.
@@ -57,7 +58,7 @@ def yolo_arrays(model_path: Path, planes: np.ndarray, max_masks: int) -> dict[st
     per_image = []
     for i in range(len(planes)):
         image = (planes[i : i + 1].astype(np.float32) / 255.0).astype(np.float32)
-        if src.task in ('segment', 'pose'):
+        if src.task in oracle_yolo_task.TASKS:
             per_image.append(oracle_yolo_task.task_arrays(src.model, src.spec, image, max_masks))
         elif src.task == 'detect':
             reference = (
@@ -68,7 +69,8 @@ def yolo_arrays(model_path: Path, planes: np.ndarray, max_masks: int) -> dict[st
             per_image.append({'rows': reference['output']})
         else:
             raise GateInputError(
-                f'{model_path}: a {src.task} model; the oracle serves detect, segment, pose'
+                f'{model_path}: a {src.task} model; the oracle serves detect, '
+                f'{", ".join(oracle_yolo_task.TASKS)}'
             )
     return {key: np.concatenate([a[key] for a in per_image]) for key in per_image[0]}
 
