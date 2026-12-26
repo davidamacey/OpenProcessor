@@ -53,6 +53,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
+from src.domain.class_registry import snapshot_of
 from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_current import (
     current_folder,
@@ -200,6 +201,7 @@ class SingleClassExportService:
         names = self._resolve_class_names(registry_doc)
         self.collector.class_names = frozenset(names)
         rows = await self.collector.collect(
+            registry=snapshot_of(registry_doc.classes),
             image_mode=image_mode,
             empty_bg_ratio=empty_bg_ratio,
             seed=seed,
@@ -305,6 +307,7 @@ class SingleClassExportService:
                 'positive_images': n_pos,
                 'background_images': n_bg,
                 'false_positive_background_images': n_hard_neg,
+                'negative_frames_skipped_partial': self.collector.negatives_skipped,
                 'positives_zero_warning': n_pos == 0,
                 'dataset_sha': dataset_sha,
                 'frozen_test_sha': frozen_test_sha,

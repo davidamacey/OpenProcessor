@@ -8,8 +8,16 @@ defining module; the generated contracts name them from here.
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+
+from src.domain.results import RegistryClass, RegistrySnapshot
+from src.utils.class_names import normalize_class_name
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 
 class RegistryClassEntry(BaseModel):
@@ -40,6 +48,25 @@ class RegistryClassEntry(BaseModel):
     # Optional single-character keyboard shortcut for fast assignment in the
     # labeler. Persisted with the class across sessions and devices.
     hotkey_letter: str | None = None
+    # The names renames took from the class, oldest first: a label under one still means it.
+    former_names: list[str] = Field(default_factory=list)
+
+
+def snapshot_of(classes: Iterable[RegistryClassEntry]) -> RegistrySnapshot:
+    """The registry the fold resolves names against, from registry entries, so a writer that
+    reads entries (ingest, adoption, the seed) and the fold share one rule."""
+    return RegistrySnapshot(
+        tuple(
+            RegistryClass(
+                c.class_id,
+                c.class_name,
+                not c.deprecated,
+                c.merged_into,
+                tuple(normalize_class_name(n) for n in c.former_names),
+            )
+            for c in classes
+        )
+    )
 
 
 class ClassRegistryFile(BaseModel):

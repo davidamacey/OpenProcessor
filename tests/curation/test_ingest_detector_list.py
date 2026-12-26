@@ -13,12 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from _class_registry_fake import registry_doc
 from _content_fake import offline_files
 
 from curation.class_by_name_common import GAPPED, MODEL_NAMES, write_model_labels
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, bound_recipe
-from curation.test_class_resolution_by_name import _Registry
 from src.config import DetectionProfile
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.suppression import SuppressionSettings
@@ -46,6 +46,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _record_fake import Record
+
+    from src.services.classes.registry import RegistryDoc
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -281,7 +283,7 @@ def _answer(source: list[int], **extra: Any) -> dict[str, Any]:
 
 
 def _detectors(
-    registry: _Registry, labels: str, *, later: dict[str, Any]
+    registry: RegistryDoc, labels: str, *, later: dict[str, Any]
 ) -> tuple[WholeImageDetector, WholeImageDetector]:
     main = DetectionProfile(
         name='item', detector_model='prim', assigns_class=True, labels_path=labels
@@ -298,7 +300,7 @@ def test_a_later_detectors_class_is_the_registry_class_named_like_the_model_outp
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
     assert MODEL_NAMES[2] == 'delta'
-    registry = _Registry(*GAPPED)  # registry ids 0, 1, 3 for the model's indices 0, 1, 2
+    registry = registry_doc(*GAPPED)  # registry ids 0, 1, 3 for the model's indices 0, 1, 2
     detectors = _detectors(registry, labels, later={'assigns_class': True})
     main, later = items_for_detectors(_answer([0, 1]), detectors)
     assert (main.class_id, main.class_name, main.class_source) == (3, 'delta', 'item_model')
@@ -311,7 +313,7 @@ def test_an_unnamed_index_leaves_a_later_detectors_class_unset_and_low_conf(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
-    detectors = _detectors(_Registry(*GAPPED[:2]), labels, later={'assigns_class': True})
+    detectors = _detectors(registry_doc(*GAPPED[:2]), labels, later={'assigns_class': True})
     _main, later = items_for_detectors(_answer([0, 1]), detectors)
     assert (later.class_id, later.class_name) == (None, None)
     assert later.class_source == 'secondary_low_conf'
@@ -321,7 +323,7 @@ def test_a_later_detector_that_assigns_no_class_gives_a_secondary_proposal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
-    detectors = _detectors(_Registry(*GAPPED), labels, later={})
+    detectors = _detectors(registry_doc(*GAPPED), labels, later={})
     _main, later = items_for_detectors(_answer([0, 1]), detectors)
     assert later.class_source == 'secondary_proposal'
     assert later.proposal_name == 'delta'
@@ -332,7 +334,7 @@ def test_items_come_back_in_the_answers_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
-    detectors = _detectors(_Registry(*GAPPED), labels, later={})
+    detectors = _detectors(registry_doc(*GAPPED), labels, later={})
     items = items_for_detectors(_answer([0, 1, 0, 1]), detectors)
     assert [i.det_source for i in items] == [0, 1, 0, 1]
 
@@ -341,7 +343,7 @@ def test_a_box_of_a_detector_the_plan_did_not_carry_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
-    detectors = _detectors(_Registry(*GAPPED), labels, later={})
+    detectors = _detectors(registry_doc(*GAPPED), labels, later={})
     with pytest.raises(DetectorSourceError, match='detector \\[2\\]'):
         items_for_detectors(_answer([0, 2]), detectors)
 
@@ -350,7 +352,7 @@ def test_the_errors_name_each_failed_detector_by_index_and_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
-    detectors = _detectors(_Registry(*GAPPED), labels, later={})
+    detectors = _detectors(registry_doc(*GAPPED), labels, later={})
     failed = [{'detector': 1, 'error': 'a'}, {'detector': 1, 'error': 'b'}]
     out = {engine_out.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
     assert detector_errors(out, detectors) == [
@@ -364,7 +366,7 @@ def test_one_call_reads_the_items_and_the_errors_of_an_answer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
-    detectors = _detectors(_Registry(*GAPPED), labels, later={})
+    detectors = _detectors(registry_doc(*GAPPED), labels, later={})
     failed = [{'detector': 1, 'error': 'a'}]
     out = {**_answer([0, 1]), engine_out.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
     items, errors = decode_detector_answer(out, detectors)

@@ -34,7 +34,8 @@ def carried(log: Log, *, class_claim_id: int | None = None) -> list[ClaimDraft]:
         source_slug='src',
         op_id='c',
         photo_key=VIEW.photo_key,
-        rename=lambda name: (name, {'car': 1, 'truck': 2, 'bus': 3}.get(name)),
+        rename=lambda name, _hint: (name, {'car': 1, 'truck': 2, 'bus': 3}.get(name)),
+        borrow_hint=lambda _name, _at: None,
         class_claim_id=class_claim_id,
         freeze=False,
     )

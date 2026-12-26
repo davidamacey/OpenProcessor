@@ -2,9 +2,10 @@
 
 The audit asks a human to label a stratified sample of machine-labelled crops
 and compares what the detector said (``detector_class_name``), what the machine
-label was when the crop was drawn, and what the human then said. Everything here
-is arithmetic on class NAMES (compared in registry-name form); nothing reads an
-index or a class id.
+label was when the crop was drawn, and what the human then said. Whether a name
+and the human's answer are one class is the fold's to decide (it holds the
+registry) and is read from its ``audit_outcome``; class NAMES (in registry-name
+form) only group the rows.
 """
 
 from __future__ import annotations
@@ -26,12 +27,9 @@ OUTCOMES: tuple[AuditOutcome, ...] = ('agree', 'detector_wrong', 'vlm_wrong', 'b
 _Z95 = 1.96
 
 
-def audit_outcome(*, detector: str, label: str, human: str) -> AuditOutcome:
-    """Who was right: the detector, the machine label (``label``, the VLM's in the
-    usual case), both or neither, judged against the human's class."""
-    truth = normalize_class_name(human)
-    detector_ok = normalize_class_name(detector) == truth
-    label_ok = normalize_class_name(label) == truth
+def audit_outcome(*, detector_ok: bool, label_ok: bool) -> AuditOutcome:
+    """Who was right: the detector, the machine label (the VLM's in the usual
+    case), both or neither, judged against the human's class."""
     if detector_ok and label_ok:
         return 'agree'
     if detector_ok:
@@ -90,9 +88,14 @@ def allocate_sample(sizes: Mapping[str, int], *, min_per_class: int, total: int)
     return alloc
 
 
+_DETECTOR_RIGHT: frozenset[AuditOutcome] = frozenset({'agree', 'vlm_wrong'})
+_LABEL_RIGHT: frozenset[AuditOutcome] = frozenset({'agree', 'detector_wrong'})
+
+
 @dataclass(frozen=True)
 class AuditRow:
-    """One audited crop after its human label."""
+    """One audited crop after its human label; ``detector`` and ``label`` as the classes they
+    mean now."""
 
     detector: str
     label: str
@@ -137,10 +140,9 @@ def build_report(rows: Iterable[AuditRow], *, min_per_class: int, pending: int) 
     for row in rows:
         truth = normalize_class_name(row.human)
         detector_name = normalize_class_name(row.detector)
-        detector[detector_name].append(detector_name == truth)
+        detector[detector_name].append(row.outcome in _DETECTOR_RIGHT)
         if row.label_is_vlm:
-            label_name = normalize_class_name(row.label)
-            vlm[label_name].append(label_name == truth)
+            vlm[normalize_class_name(row.label)].append(row.outcome in _LABEL_RIGHT)
         confusion[detector_name][truth] += 1
         outcomes[row.outcome] += 1
     return {

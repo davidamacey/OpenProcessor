@@ -1202,7 +1202,7 @@ under "The first order" below are kept for their file lists and are no longer th
 | Item | Size, blind mark | Worktree and base | Stacked on |
 |---|---|---|---|
 | J5 part 1 (contract) | S, safe | new worktree `fam-routes`, branch `lane/fam-routes` from `int/engine-speed`. Committed there, not merged | nothing |
-| J5 part 3 (caller, storage, migration `0112`, screen), offline | L, safe | the same worktree | J5 part 1. Leaves out the settings line, the changelog line and the recipe |
+| J5 part 3 (caller, storage, migration `0113`, screen), offline | L, safe | the same worktree | J5 part 1. Leaves out the settings line, the changelog line and the recipe |
 | J2 part A (the evidence file's key and fields, the three tools) | S to M, safe | new worktree `fam-text-fp16` from `int/engine-speed` | nothing. May merge alone: it changes no answer |
 | `fam-k-norm` | M, kernel lane | its own worktree, uncommitted until E1 | nothing (group 6) |
 
@@ -1874,7 +1874,7 @@ Unchanged: the review found it right as written.
   - Model: `yolo26s-cls.pt` as `yolo26_small_cls`, input 224, opt-in group `classify`. Its classes are the 1,000
     public ImageNet names, so on most projects it only makes suggestions. The value for the owner comes with a
     classifier trained on his labels, which needs upload and training of classify models. Not in this card.
-  - The stage `classify` is in no preset. Revision `0112` adds its key, off, to every stored choice.
+  - The stage `classify` is in no preset. Revision `0113` adds its key, off, to every stored choice.
 - **Part 1, the contract (Python. Written now on `lane/fam-routes`. Committed there, not merged).**
   Files: `src/domain/frame_engine_detectors.py` (a `CropClassifySpec` and its parser, because
   `frame_engine_wire.py` has 863 lines), `src/domain/frame_engine_wire.py` (`_TOP_FIELDS`, `EnginePlan`,
@@ -1899,8 +1899,8 @@ Unchanged: the review found it right as written.
   existing builders gain `raw_class: None`), `ingest_gpu_decode.py`, `ingest_stage.py`, `ingest_index.py` and
   `ingest_group_rows.py` (the ledger), `ingest_service_factory.py` and a model check beside `pose_model.py`, a
   reprocess module beside `reprocess_pose.py`, `src/routers/curation/_item_models.py`,
-  `src/services/curation/wire_record.py`, the new revision and a `schema_0112` package under
-  `src/db/migrations/`, `tests/db/_schema_head.py`, `make contracts` for the API contract,
+  `src/services/curation/wire_record.py`, the new revision (`0113_classify_stage`) under
+  `src/db/migrations/versions/`, `tests/db/_schema_head.py`, `make contracts` for the API contract,
   `models/yolo26_small_cls/config.pbtxt` and `labels.txt`, `scripts/lib/model_groups.sh`,
   `src/domain/model_sets.py`, `src/domain/display_names.py`, `scripts/bench/model_vram_table.py`,
   `src/services/training/builtin_engines.py`. Frontend: `frontend/src/lib/types.ts`, `lib/api_cropMap.ts`, the
@@ -1959,7 +1959,7 @@ Unchanged: the review found it right as written.
     far corner of 0.99375, and every outline would be up to one cell short on the right and bottom. The branch
     treats grid points as cell centres and widens the outline by half a cell before it maps it through the
     row's unclamped box, the letterbox undo and the unit clamp (`geometry::undo_letterbox`, `unit`).
-  - Storage exists: `detections.mask_polygon`. The only migration is the stage key, revision `0114`.
+  - Storage exists: `detections.mask_polygon`. The only migration is the stage key, revision `0115`.
   - **Read by presence, not by analyser.** `wire_record.py:387` takes the polygon from the detection that has a
     prompt. One line below, pose takes the first detection that has key points. The polygon uses the same rule,
     with the prompt's outline winning when an item has two. In `detection_row` (`ingest_objects.py:206`) the
@@ -2017,7 +2017,7 @@ Unchanged: the review found it right as written.
     corner order and cites the function.
   - **A row whose clamped upright bounds have no area is dropped** (a box with its centre in the letterbox
     border). It could not be a crop.
-  - Storage: revision `0113` adds the stage key to every stored choice **and** `detections.obb`, a nullable REAL
+  - Storage: revision `0114` adds the stage key to every stored choice **and** `detections.obb`, a nullable REAL
     array with a check that its length is 8. `detections` can be large, so the check is added `NOT VALID` and
     validated outside the transaction, as revision 0078 did. Row-level security needs nothing new.
   - **List pages.** `src/db/repos/item_records.py:498` skips `mask_polygon` and `keypoints` by name. `obb` joins
@@ -2058,7 +2058,7 @@ head in `tests/db/_schema_head.py`, `DEFAULT_PRECEDENCE`, `_recipe_digest` in `e
 | # | Outcome | Where |
 |---|---|---|
 | D1 | applied | J5: the writer rule (known name is the class, unknown name goes to `raw_class` with a NULL class, the fold unchanged), the two wire fields, one line in the crop panel, the re-run rule, and the one-sentence rule for a user |
-| D2 | applied | The rule in J's header. Revisions `0112` (J5), `0113` (J7, key and column), `0114` (J6), each taken at merge after `0111_person_successor` |
+| D2 | applied | The rule in J's header. Revisions `0113` (J5), `0114` (J7, key and column), `0115` (J6), each taken at merge; the release's `0112_class_former_names` took the number after `0111_person_successor` |
 | D3 | applied | "One route is one landing" in J's header. J5 on `lane/fam-routes`, J7 and J6 each on a fresh lane. `processing_plan.py` and `test_frame_engine_wire.py` moved into part 1. Section D rewritten |
 | D4 | applied | J2: the `[auto]` table per executor is the switch, merged as `fp32`. E14 and M9 set it to `evidence` in the commit that adds their rows |
 | D5 | applied | J2 part A: data set and card model join the key, schema raised, gauges labelled, every row of the class must pass |

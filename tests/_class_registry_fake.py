@@ -20,7 +20,7 @@ from src.db.repos.classes import (
     ClassRegistryError,
     HotkeyTakenError,
 )
-from src.domain.class_registry import RegistryClassEntry
+from src.domain.class_registry import RegistryClassEntry, snapshot_of
 from src.services.classes.registry import RegistryDoc
 from src.utils.class_names import normalize_class_name, resolve_class_by_name
 
@@ -33,6 +33,16 @@ def _run_sync(coro: Any) -> Any:
     """Run ``coro`` to completion from sync code, also when an event loop is already running."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(asyncio.run, coro).result()
+
+
+def class_entry(class_id: int, class_name: str, **fields: Any) -> RegistryClassEntry:
+    """A real registry entry, for a test that hands code a class list."""
+    return RegistryClassEntry(class_id=class_id, class_name=class_name, **fields)
+
+
+def registry_doc(*entries: RegistryClassEntry) -> RegistryDoc:
+    """A registry document snapshot holding ``entries``: what ``snapshot()`` answers."""
+    return RegistryDoc(classes=list(entries))
 
 
 class InMemoryRegistry:
@@ -133,11 +143,20 @@ class InMemoryRegistry:
         entry, created = self._add(name, group, notes, None, ensure=True)
         return entry.class_id, created
 
-    async def ensure_entry(self, name: str, group: str = 'unknown', notes: str = '') -> Any:
+    async def ensure_entry(
+        self, name: str, group: str = 'unknown', notes: str = '', *, accept_former: bool = False
+    ) -> Any:
+        if accept_former:
+            meant = snapshot_of(self._doc.classes).class_of_label(name)
+            if meant is not None:
+                return next(c for c in self._doc.classes if c.class_id == meant.class_id), False
         return self._add(name, group, notes, None, ensure=True)
 
-    async def ensure_entries(self, specs: Any) -> Any:
-        return [self._add(name, group, notes, None, ensure=True) for name, group, notes in specs]
+    async def ensure_entries(self, specs: Any, *, accept_former: bool = False) -> Any:
+        return [
+            await self.ensure_entry(name, group, notes, accept_former=accept_former)
+            for name, group, notes in specs
+        ]
 
     def _add(
         self, name: str, group: str, notes: str, hotkey: str | None, *, ensure: bool

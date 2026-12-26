@@ -34,6 +34,7 @@ from grpc import aio
 
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
 from src.clients._video_engine_pb.video_engine_v1_pb2_grpc import VideoEngineStub
+from src.config.frame_engine import CONNECT_TIMEOUT_MS
 from src.config.video_engine import video_object_model
 
 
@@ -58,7 +59,8 @@ CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ('grpc.max_send_message_length', MAX_MESSAGE_BYTES),
     ('grpc.max_receive_message_length', MAX_MESSAGE_BYTES),
     ('grpc.initial_reconnect_backoff_ms', 250),
-    ('grpc.min_reconnect_backoff_ms', 250),
+    # the time one connection attempt gets, not a delay: see CONNECT_TIMEOUT_MS
+    ('grpc.min_reconnect_backoff_ms', CONNECT_TIMEOUT_MS),
     ('grpc.max_reconnect_backoff_ms', 3000),
 )
 _NOT_LOADED = 'model_not_loaded'

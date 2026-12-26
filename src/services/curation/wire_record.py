@@ -59,7 +59,6 @@ from src.services.curation.wire_provenance import (
     vlm_provenance,
 )
 from src.services.detection.region_text import TEXT_BOX_ATTRS
-from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
@@ -259,9 +258,7 @@ def _record_probe(record: ItemRecord, probe_floor: float) -> dict[str, Any]:
         }
     disagreement = None
     if probe.class_name is not None and record.class_name:
-        disagreement = normalize_class_name(probe.class_name) != normalize_class_name(
-            record.class_name
-        )
+        disagreement = probe.disagrees
     in_scope = disagreement is not None
     return {
         'probe_pred_class': probe.class_name,
@@ -410,6 +407,7 @@ def serialize_record(
         'label_source': s.label_source or '',
         'label_validated': bool(s.class_validated or s.region_validated),
         'class_validated': s.class_validated,
+        'class_unresolved': s.class_unresolved,
         **class_provenance(record),
         'class_labeled_at': class_labeled_at(record),
         'vlm_confidence': s.vlm_confidence,

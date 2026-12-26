@@ -13,11 +13,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from _class_registry_fake import class_entry, registry_doc
 from _content_fake import offline_files
 from _switch_sets import faces_switch
 
 from curation.engine_fakes import engine_service, register
-from curation.ingest_fakes import FakeClassRegistry, _FakeClassEntry, _jpeg_bytes
+from curation.ingest_fakes import _jpeg_bytes
 from src.config.settings import ServedModels
 from src.domain import (
     claim_builders as cb,
@@ -25,7 +26,7 @@ from src.domain import (
     frame_engine_wire as wire,
 )
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
-from src.domain.results import ClassOpinion
+from src.domain.results import ClassOpinion, RegistryClass, RegistrySnapshot
 from src.services.curation import ingest_classify_items as classify_items, ingest_gpu_decode
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 from src.services.curation.item_doc import Classification
@@ -168,8 +169,19 @@ def test_the_bound_is_the_one_the_vlm_stages_read_again_under() -> None:
         assert default == CLASSIFIER_CONFIDENT_MIN, entry.__name__
 
 
-def test_after_a_class_rename_the_classifiers_old_name_is_only_a_suggestion() -> None:
-    """The row still names the class as it was called; the project has no class of that name now."""
+def test_a_class_rename_keeps_the_classifiers_class() -> None:
+    renamed = RegistrySnapshot((RegistryClass(3, 'coach', former_keys=('bus',)),))
+    state = folded(
+        inputs(opinions=[_opinion('bus')], detections=[detection(class_name='car')]), renamed
+    ).state
+    assert (state.class_name, state.class_id, state.class_source) == (
+        'coach',
+        3,
+        f'{CLASSIFIER}_model',
+    )
+
+
+def test_a_stored_name_no_class_has_or_had_is_only_a_suggestion() -> None:
     stored = replace(_opinion('bus'), class_name='coach', class_id_hint=3, raw_class='coach')
     plain = folded(inputs(detections=[detection(class_name='car')])).state
     state = folded(inputs(opinions=[stored], detections=[detection(class_name='car')])).state
@@ -280,7 +292,7 @@ async def test_the_classifiers_batch_is_cut_to_what_its_model_takes(
 
 
 def _service(tmp_path: Any, *stages: str) -> tuple[Any, ...]:
-    registry = FakeClassRegistry([_FakeClassEntry(1, 'widget')])
+    registry = registry_doc(class_entry(1, 'widget'))
     svc, _frame_engine, engine, sizes = engine_service(tmp_path, registry=registry)
     svc.recipe = _recipe(*stages)
     return svc, engine, sizes

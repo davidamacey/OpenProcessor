@@ -90,7 +90,13 @@ def _needs_new_class(inp: ItemInputs, live: Sequence[Claim]) -> bool:
     )
 
 
-def _vlm_dismissed(live: Sequence[Claim], decision: ClassDecision) -> bool:
+def _vlm_dismissed(
+    live: Sequence[Claim], decision: ClassDecision, registry: RegistrySnapshot
+) -> bool:
+    """A person rejected the suggestion now shown. A suggestion with a class id is compared by it,
+    or by the class the dismissed name and id mean now (that class may have been merged since); a
+    name-only one by name, where the dismissed name may be an earlier name of the class the
+    suggestion names."""
     claim = _newest(live, ClaimKind.VLM_DISMISSED)
     suggested_id, suggested_name = decision.suggestion
     if claim is None or (suggested_id is None and suggested_name is None) or decision.validated:
@@ -98,11 +104,24 @@ def _vlm_dismissed(live: Sequence[Claim], decision: ClassDecision) -> bool:
     payload = claim.payload
     assert isinstance(payload, VlmDismissed)
     if suggested_id is not None:
-        return payload.class_id_hint == suggested_id
-    return payload.class_name == suggested_name
+        if payload.class_id_hint == suggested_id or payload.class_name is None:
+            return payload.class_id_hint == suggested_id
+        ref = registry.resolve(payload.class_name, payload.class_id_hint)
+        return ref is not None and ref.class_id == suggested_id
+    if payload.class_name == suggested_name:
+        return True
+    hint = payload.class_id_hint
+    if hint is None:
+        hint = decision.suggested_class
+    return (
+        payload.class_name is not None
+        and registry.present_name(payload.class_name, hint) == suggested_name
+    )
 
 
-def _audit(inp: ItemInputs, live: Sequence[Claim]) -> tuple[bool, str | None]:
+def _audit(
+    inp: ItemInputs, live: Sequence[Claim], registry: RegistrySnapshot
+) -> tuple[bool, str | None]:
     sample = _newest(live, ClaimKind.AUDIT_SAMPLED)
     if sample is None:
         return False, None
@@ -118,7 +137,15 @@ def _audit(inp: ItemInputs, live: Sequence[Claim]) -> tuple[bool, str | None]:
         return True, None
     payload = last.payload
     assert isinstance(payload, ClassSet)
-    return True, audit_outcome(detector=det.class_name, label=label, human=payload.class_name)
+    truth = registry.resolve(payload.class_name, payload.class_id_hint)
+    if truth is None:
+        return True, None
+
+    def right(name: str) -> bool:
+        meant = registry.class_of_label(name)
+        return meant is not None and meant.class_id == truth.class_id
+
+    return True, audit_outcome(detector_ok=right(det.class_name), label_ok=right(label))
 
 
 def _import_ids(inp: ItemInputs, live: Sequence[Claim]) -> tuple[str, ...]:
@@ -267,7 +294,7 @@ def fold_item(
         return None
 
     geometry_revision, region_revision = _revisions(inp, split)
-    audit_sample, audit_result = _audit(inp, live)
+    audit_sample, audit_result = _audit(inp, live, registry)
     review = deciding(of_kinds(live, {ClaimKind.REVIEW_DISMISSED, ClaimKind.REVIEW_RESTORED}))
     moved = deciding(of_kinds(live, {ClaimKind.CLASS_MOVED}))
     probe = _newest(live, ClaimKind.PROBE_DISMISSED)
@@ -302,7 +329,7 @@ def fold_item(
         class_detector_version=decision.detector_version,
         vlm_suggestion_class_id=decision.suggestion[0],
         vlm_suggestion_name=decision.suggestion[1],
-        vlm_suggestion_dismissed=_vlm_dismissed(live, decision),
+        vlm_suggestion_dismissed=_vlm_dismissed(live, decision, registry),
         needs_new_class=_needs_new_class(inp, live),
         probe_dismissed_class=None if probe is None else _probe_class(probe),
         excluded=excluded,

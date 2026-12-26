@@ -1,4 +1,4 @@
-"""Revision 0112_classify_stage adds the stored key of the ``classify`` stage (SQL checked with no database).
+"""Revision 0113_classify_stage adds the stored key of the ``classify`` stage (SQL checked with no database).
 
 The run on a PostgreSQL 18 with stored documents is pending the wave run.
 """
@@ -10,13 +10,13 @@ import importlib
 from src.domain.processing_choice import FAMILIES, STAGES
 
 
-MODULE = importlib.import_module('src.db.migrations.versions.0112_classify_stage')
+MODULE = importlib.import_module('src.db.migrations.versions.0113_classify_stage')
 
 
-def test_the_revision_follows_0111_and_fits_the_version_column() -> None:
-    assert MODULE.revision == '0112_classify_stage'
+def test_the_revision_follows_0112_and_fits_the_version_column() -> None:
+    assert MODULE.revision == '0113_classify_stage'
     assert len(MODULE.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
-    assert MODULE.down_revision == '0111_person_successor'
+    assert MODULE.down_revision == '0112_class_former_names'
 
 
 def test_the_up_statement_adds_the_key_off_once_and_raises_the_revision() -> None:

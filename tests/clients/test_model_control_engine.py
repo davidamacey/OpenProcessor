@@ -214,6 +214,8 @@ async def test_the_region_worker_embeds_boxes_whenever_the_crop_encoder_can_be_l
 
     found = await runner._build_region_embedder()
 
+    # an index that could not be read keeps the embedder too, so two cases would pass unasked
+    assert ('index', '') in engine.engine.calls
     assert (found is AppResources.frame_engine_pool) if embeds else (found is None)
 
 

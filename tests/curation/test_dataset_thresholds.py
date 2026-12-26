@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _class_registry_fake import InMemoryRegistry
 from fastapi.testclient import TestClient
 
 from src.db.repos.class_counts import ClassCountRow
@@ -55,26 +56,10 @@ def test_preflight_uses_the_same_constants() -> None:
     assert thresholds.dataset_thresholds() == EXPECTED
 
 
-class _Entry:
-    def __init__(self, cid: int, name: str) -> None:
-        self.class_id = cid
-        self.class_name = name
-        self.group = ''
-        self.deprecated = False
-        self.sample_count = 0
-        self.validated_count = 0
-        self.hotkey_letter = None
-
-
-class _Reg:
-    classes = [_Entry(1, 'a'), _Entry(2, 'b'), _Entry(3, 'c')]
-
-    async def snapshot(self, *_a: Any, **_k: Any) -> Any:
-
-        return self.load()
-
-    def load(self) -> _Reg:
-        return self
+def _registry() -> InMemoryRegistry:
+    registry = InMemoryRegistry()
+    registry.seed_rows([{'class_id': i, 'class_name': n} for i, n in enumerate('abc', start=1)])
+    return registry
 
 
 def _stats_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> TestClient:
@@ -87,7 +72,7 @@ def _stats_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> TestC
     async def no_session() -> Any:
         yield None
 
-    monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
+    monkeypatch.setattr('src.routers.curation.get_class_registry', _registry)
     monkeypatch.setattr(
         'src.services.curation.stats_classes.read_class_counts', AsyncMock(return_value=counts)
     )
@@ -107,7 +92,7 @@ def _classes_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> Tes
 
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
+    monkeypatch.setattr('src.routers.curation.get_class_registry', _registry)
     from _curation_app import shared_curation_app
 
     app = shared_curation_app(curation_router)

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from _class_registry_fake import InMemoryRegistry, use_registry
 
-from src.services.curation.probe_predictions import _registry_class_ids
+from src.services.curation.probe_predictions import _registry_labels
 
 
 @pytest.mark.asyncio
@@ -20,11 +20,11 @@ async def test_an_unreadable_class_registry_stops_the_probe() -> None:
     use_registry(_Unreadable())
 
     with pytest.raises(ConnectionError, match='unreadable'):
-        await _registry_class_ids()
+        await _registry_labels()
 
 
 @pytest.mark.asyncio
 async def test_an_empty_class_registry_is_no_classes() -> None:
     use_registry(InMemoryRegistry())
 
-    assert await _registry_class_ids() == {}
+    assert await _registry_labels() == ({}, {})

@@ -110,6 +110,71 @@ async def test_negative_scan_ignores_docs_that_are_not_marked_negative(tmp_path:
     assert manifest['negative_frames_skipped_partial'] == 0
 
 
+def _renamed(tmp_path: Path, *, name_reused: bool):
+    """The registry after ``car`` (id 0) was renamed to ``sedan``, and optionally ``car`` added
+    again."""
+    reg = multi_registry(tmp_path / 'reg', ['car', 'truck'])
+    rows = [
+        {'class_id': 0, 'class_name': 'sedan', 'former_names': ['car']},
+        {'class_id': 1, 'class_name': 'truck'},
+    ]
+    reg.seed_rows(rows + ([{'class_id': 2, 'class_name': 'car'}] if name_reused else []))
+    return reg
+
+
+def _renamed_docs() -> dict[str, dict[str, Any]]:
+    return {
+        key: {**doc, 'class_name': 'sedan'} if doc['class_id'] == 0 else doc
+        for key, doc in _docs().items()
+    }
+
+
+@pytest.mark.parametrize(('name_reused', 'negatives'), [(False, 1), (True, 0)])
+async def test_multi_class_negative_follows_a_renamed_class(
+    tmp_path: Path, name_reused: bool, negatives: int
+) -> None:
+    """A frame negative for ``car`` and ``truck`` covers ``sedan`` and ``truck``; once ``car``
+    names another class too, which one was meant cannot be told."""
+    export_dir, _ = await export_multi_class(
+        tmp_path,
+        _renamed_docs(),
+        _renamed(tmp_path, name_reused=name_reused),
+        images={'neg': _neg('neg', ['car', 'truck'])},
+    )
+    manifest = json.loads((export_dir / 'manifest.json').read_text())
+    assert ('neg' in _placed(export_dir)) is bool(negatives)
+    assert manifest['negative_images'] == negatives
+    assert manifest['negative_frames_skipped_partial'] == 1 - negatives
+
+
+@pytest.mark.parametrize(
+    ('name_reused', 'exported', 'placed'),
+    [
+        (False, 0, True),  # the renamed class keeps its negative
+        (True, 0, False),
+        (True, 2, False),  # nor is it a negative of the class that took the old name
+    ],
+)
+async def test_single_class_negative_follows_a_renamed_class(
+    tmp_path: Path, name_reused: bool, exported: int, placed: bool
+) -> None:
+    service = SingleClassExportService(
+        # a hard negative is kept whatever the background ratio and the positive count
+        source=export_source(
+            _renamed_docs(), {'neg': _neg('neg', ['car'], import_hard_negative=True)}
+        ),
+        profile=SingleClassExportProfile(name='cars', class_ids=(exported,), box_source='item'),
+        config=config(tmp_path),
+        registry=_renamed(tmp_path, name_reused=name_reused),
+    )
+    result = await service.export(version_tag='fx', copy_images=False, empty_bg_ratio=100.0)
+    export_dir = Path(result.export_dir)
+    assert ('neg' in _placed(export_dir)) is placed
+    # a negative whose name can no longer be told is counted, not silently dropped
+    manifest = json.loads((export_dir / 'manifest.json').read_text())
+    assert manifest['negative_frames_skipped_partial'] == int(name_reused)
+
+
 # ---------------------------------------------------------------- single class
 
 

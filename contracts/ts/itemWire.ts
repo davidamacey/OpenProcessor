@@ -78,6 +78,7 @@ export interface ItemWire {
   label_source: string | null;
   label_validated: boolean;
   class_validated: boolean;
+  class_unresolved: boolean;
   class_detector: string | null;
   class_detector_version: string | null;
   class_labeled_at: string | null;
@@ -213,6 +214,7 @@ export const ITEM_WIRE_KEYS = [
   'label_source',
   'label_validated',
   'class_validated',
+  'class_unresolved',
   'class_detector',
   'class_detector_version',
   'class_labeled_at',

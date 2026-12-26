@@ -14,8 +14,8 @@ from typing import Any
 
 import numpy as np
 import pytest
+from _class_registry_fake import class_entry, registry_doc
 
-from curation.ingest_fakes import FakeClassRegistry, _FakeClassEntry
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import ContentRef, PhotoFile
@@ -170,7 +170,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def _service() -> Any:
-    registry = FakeClassRegistry([_FakeClassEntry(1, 'widget')])
+    registry = registry_doc(class_entry(1, 'widget'))
     return SimpleNamespace(registry=registry, frame_engine=object(), ensured_classes={})
 
 

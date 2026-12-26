@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from fixtures.job_rows import insert_row, sql
 
 from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.fold_load import load_registry
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role
 from src.services.curation.dataset_import.mapping import MapTarget
@@ -113,6 +114,12 @@ class Job:
                     job_id=None,
                 )
             analyser = await record_copy.proposed_analyser_id(session, self.job_id)
+        registries = {}
+        for slug in self.slugs:
+            source_id = world.records[slug].id
+            assert source_id is not None
+            async with async_session_factory()() as session, project_tx(session, source_id):
+                registries[slug] = await load_registry(session, source_id)
         self.ctx = record_copy.PageContext(
             target=target,
             job_id=self.job_id,
@@ -120,6 +127,7 @@ class Job:
             op_ids=ops,
             mapping=mapping,
             target_ids=ids,
+            source_registries=registries,
             vector_plan=await self._vector_plan() if self.vectors else {},
             location_policy=self.location_policy,
             proposed_analyser=analyser,

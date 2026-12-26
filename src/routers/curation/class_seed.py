@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from src.domain.class_registry import snapshot_of
 from src.routers.curation._api_error import api_error
 from src.routers.curation._class_models import (
     SeedConflict,
@@ -26,7 +27,6 @@ from src.services.curation.ingest_detector import (
     IngestProfileUnresolvedError,
     refreshed_ingest_profiles,
 )
-from src.utils.class_names import class_name_deprecation_index
 
 
 @router.post(
@@ -44,7 +44,7 @@ async def seed_from_detector(
 
     Append-only and idempotent: a label whose slug (``traffic light`` ->
     ``traffic_light``) already names a class, active or deprecated, is
-    skipped, and ids are assigned after the current maximum, never aligned to
+    skipped, as is one a class held before a rename, and ids are assigned after the current maximum, never aligned to
     the detector's own class ids. Items are never read or written.
     ``dry_run`` (the default) only reports the plan. ``422`` for a requested
     name the detector does not have; ``503`` when no detector (or no label
@@ -62,7 +62,12 @@ async def seed_from_detector(
             'no ingest detector labels available; activate an ingest profile or set OP_INGEST_PRIMARY_DETECTOR_MODEL',
         )
     reg = get_class_registry()
-    existing = class_name_deprecation_index((await reg.snapshot()).classes)
+    snapshot = snapshot_of((await reg.snapshot()).classes)
+    existing = {
+        label.slug: not meant.active
+        for label in labels
+        if (meant := snapshot.class_of_label(label.slug)) is not None
+    }
     plan = plan_seed(labels, existing, payload.names)
     if plan.unknown:
         raise api_error(

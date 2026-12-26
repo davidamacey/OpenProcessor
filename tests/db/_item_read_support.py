@@ -235,6 +235,11 @@ class _Rows:
         assert len(rows) == 1, f'one row expected, got {len(rows)}'
         return rows[0]
 
+    def one_or_none(self) -> Any:
+        rows = list(self)
+        assert len(rows) <= 1, f'one row at most expected, got {len(rows)}'
+        return rows[0] if rows else None
+
     def scalar_one_or_none(self) -> Any:
         return next(iter(self._rows[0].values())) if self._rows else None
 

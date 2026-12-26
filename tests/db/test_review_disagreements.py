@@ -17,8 +17,10 @@ from unittest.mock import AsyncMock
 import psycopg
 import pytest
 from _curation_app import SCOPED
+from _site_plan import assert_plan, explain_sql
 from fastapi.testclient import TestClient
 
+from src.utils.class_names import normalize_class_name
 from tests.db._review_seed import SeededClient, seed_items
 
 
@@ -194,6 +196,72 @@ def test_the_queue_is_the_union_of_the_three_sources(client) -> None:
     assert held == {'vlm1', 'vlm2', 'det1', 'mod1', 'mod_redismissed'}
 
 
+async def _in_project(project: uuid.UUID, fn: Any) -> Any:
+    from src.db.session import async_session_factory, project_tx
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await fn(session)
+
+
+def test_a_renamed_class_is_listed_only_when_another_class_takes_its_old_name(
+    client, world
+) -> None:
+    """``det_agree``: the detector says car and the item is in class 1, renamed to automobile."""
+    from src.db.repos import classes as class_repo
+
+    asyncio.run(
+        _in_project(world, lambda s: class_repo.update_class(s, world, 1, name='automobile'))
+    )
+    held = set(_names(client, _queue(client, 'disagreements')))
+    assert 'det_agree' not in held
+    assert 'mod_agree' not in set(_names(client, _tab(client, 'model_disagreements')))
+    asyncio.run(_in_project(world, lambda s: class_repo.add_class(s, world, 'car')))
+    held = set(_names(client, _queue(client, 'disagreements')))
+    assert 'det_agree' in held
+
+
+def test_the_former_name_exemption_probes_the_two_name_tables_by_key(client, world, pg_env) -> None:
+    from src.db.queries.item_filter import review
+
+    sql = (
+        'SELECT s.item_key FROM item_state s WHERE s.project_id = :p AND '
+        f'{review._DETECTOR_DISAGREES}'  # nosec B608  the module's fixed fragments
+    )
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        plan = explain_sql(
+            conn, sql, {'p': world}, project=world, settings={'enable_seqscan': 'off'}
+        )
+    assert_plan(
+        plan,
+        (
+            'pk_project_class_former_names',
+            'uq_project_classes_active_name|ix_project_classes_name_key',
+        ),
+    )
+
+
+def test_the_sql_name_key_is_the_twin_of_the_python_one(pg_env) -> None:
+    """One key rule for a class name: the queue's SQL answers what ``normalize_class_name`` does for
+    a label of the punctuation a detector's vocabulary has, and for every character up to U+FFFF."""
+    from src.db.queries.item_filter import review
+
+    names = ['Monitor/TV', 'T-shirt (red)', 'U.S. sign', 'traffic  light', ' Car ', '--', '']
+    names += [f'a{chr(c)}B' for c in range(1, 0x10000) if not 0xD800 <= c < 0xE000]
+    names += ['a\U0001f697B', '\u0130stanbul']
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        found = conn.execute(
+            f'SELECT {review._DETECTOR_SLUG} FROM unnest(%s::text[]) WITH ORDINALITY '  # nosec B608  the module's fixed fragment
+            'AS s(detector_class_name, at) ORDER BY s.at',
+            (names,),
+        ).fetchall()
+    differing = [
+        (name, key, normalize_class_name(name))
+        for name, (key,) in zip(names, found, strict=True)
+        if key != normalize_class_name(name)
+    ]
+    assert not differing, (len(differing), differing[:8])
+
+
 def test_only_the_model_source_keeps_validated_items(client) -> None:
     held = set(_names(client, _queue(client, 'disagreements')))
     assert 'mod1' in held
@@ -243,6 +311,10 @@ def test_the_response_carries_the_probe_fields(client) -> None:
     items = dict(zip(_names(client, served), served, strict=True))
     assert items['mod1']['probe_pred_class'] == 'truck'
     assert items['mod1']['probe_disagreement'] is True
+    # the badge and the tab read one rule
+    listed = _tab(client, 'model_disagreements')
+    assert listed
+    assert all(item['probe_disagreement'] is True for item in listed)
 
 
 def test_the_uncertainty_queue_and_its_sort_read_the_probe_entropy(client) -> None:

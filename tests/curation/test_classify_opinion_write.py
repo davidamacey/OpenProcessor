@@ -13,8 +13,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from _class_registry_fake import class_entry, registry_doc
 
-from curation.ingest_fakes import FakeClassRegistry, _FakeClassEntry
 from src.services.curation import ingest_classify_write as writer
 from src.services.curation.item_doc import Classification
 
@@ -152,9 +152,7 @@ def _group(
 
 
 def _service() -> Any:
-    return SimpleNamespace(
-        registry=FakeClassRegistry([_FakeClassEntry(1, 'widget')]), ensured_classes={}
-    )
+    return SimpleNamespace(registry=registry_doc(class_entry(1, 'widget')), ensured_classes={})
 
 
 async def _write_group(
@@ -230,9 +228,7 @@ async def test_a_photo_that_lost_an_answer_waits_even_though_the_classifier_ran_
 async def test_a_class_the_same_ingest_created_is_known_to_the_writer(store: Store) -> None:
     """The first photo of an empty project: the service's registry was read before the detector's class was made."""
     group, attached = _group(Classification('Widget', 0.9))
-    service = SimpleNamespace(
-        registry=FakeClassRegistry([]), ensured_classes={'widget': (1, 'widget')}
-    )
+    service = SimpleNamespace(registry=registry_doc(), ensured_classes={'widget': (1, 'widget')})
     await writer.write_group_opinions(
         NONE,
         PROJECT,

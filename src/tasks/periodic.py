@@ -11,6 +11,7 @@ from src.services.periodic import (
     accounts as accounts_delete,
     accounts_prune,
     backup,
+    class_rename_repair,
     cluster_refresh,
     direct_upload_sweep,
     embedding_backfill,
@@ -71,6 +72,12 @@ _TICK = {'shared': False, 'soft_time_limit': 120, 'time_limit': 150, 'ignore_res
 def ingest_dispatch_tick() -> None:
     """Start the poll, scan and drain jobs that are due, for every active project."""
     run_periodic('ingest_dispatch', ingest_dispatch.tick())
+
+
+@app.task(name='op.periodic.class_rename_repair', **_TICK)
+def class_rename_repair_tick() -> None:
+    """Finish the repair of old class renames and queue the rebuilds it still waits for."""
+    run_periodic('class_rename_repair', class_rename_repair.tick())
 
 
 @app.task(name='op.periodic.open_vocab_sweep', **_TICK)

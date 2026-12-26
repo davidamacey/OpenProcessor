@@ -108,6 +108,22 @@ def test_an_answer_for_an_item_whose_box_moved_during_the_call_is_dropped(
     assert _opinion_of(seeded, 0) is None
 
 
+def test_an_item_frozen_during_the_call_keeps_the_answer_it_had(
+    seeded: Seeded, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _answer(seeded, monkeypatch, label_during_call=False)
+    crops = asyncio.run(writer.read_crops([seeded.crops[0]]))
+    seeded.set_holdout(0)
+    row = opinion_row(
+        outcome='matched',
+        class_name=CARS['class_name'],
+        class_id_hint=CARS['class_id'],
+        confidence_cat='high',
+    )
+    assert asyncio.run(writer.write_vlm_opinions(_ctx(), {seeded.crops[0]: row}, crops)) == 0
+    assert _opinion_of(seeded, 0) == ('matched', TRUCKS['class_name'])
+
+
 def test_undo_of_a_label_restores_the_vlm_class_validation_and_source_exactly(
     seeded: Seeded, monkeypatch: pytest.MonkeyPatch
 ) -> None:

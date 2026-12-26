@@ -77,7 +77,8 @@ def test_every_stored_document_gets_the_stage_off_and_a_row_with_none_is_left_al
     for project in (library, workspace):
         stored, revision = _read(pg, project)
         assert stored['stages']['face_traits'] is False
-        assert revision == before[project] + 1
+        # 0106 and 0113 (the classify key, also at the head) each raise the settings revision once
+        assert revision == before[project] + 2
     assert _read(pg, never) == (None, before[never])
 
 

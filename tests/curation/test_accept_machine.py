@@ -5,12 +5,12 @@ person made after the ids were chosen is never replaced."""
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
+from _class_registry_fake import class_entry
 from fastapi.testclient import TestClient
 
 from curation.seen_fakes import seen
@@ -164,15 +164,7 @@ def _population() -> list[dict[str, Any]]:
     ]
 
 
-@dataclass
-class _Entry:
-    class_id: int
-    class_name: str
-    deprecated: bool = False
-    group: str | None = None
-
-
-REGISTRY = [_Entry(4, 'car'), _Entry(7, 'person'), _Entry(2, 'bus', deprecated=True)]
+REGISTRY = [class_entry(4, 'car'), class_entry(7, 'person'), class_entry(2, 'bus', deprecated=True)]
 NAMES = {4: 'car', 7: 'person', 2: 'bus'}
 
 

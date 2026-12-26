@@ -106,6 +106,7 @@ class RecordStandIn:
             for box in read_boxes(dict(doc)):
                 stored.boxes[box.box_id] = _box_row(box)
             self._items[n] = stored
+        self.held = {c for c, doc in seeds.items() if doc.get('test_holdout')}
         self.calls: list[str] = []
         self.writes: list[ItemWrite] = []
         self.prepared: list[RegionItemResult] = []
@@ -134,6 +135,10 @@ class RecordStandIn:
             if item.crop_id in job.crop_ids and not spent:
                 return job.verify
         return None
+
+    def freeze(self, crop_id: str) -> None:
+        """A person freezes the item into the test holdout, whatever a task read of it before."""
+        self.held.add(crop_id)
 
     def status(self, crop_id: str) -> str | None:
         """The item's stored region status now."""
@@ -209,6 +214,9 @@ class RecordStandIn:
         async def statuses(_s: Any, item_keys: Any) -> dict[int, str | None]:
             self.calls.append('status')
             return {k: self._items[k].status for k in item_keys}
+
+        async def held_out(_s: Any, item_keys: Any) -> set[int]:
+            return {k for k in item_keys if self._items[k].crop_id in self.held}
 
         async def prepare(_s: Any, items: Sequence[RegionItemResult]) -> RegionPrepared:
             self.calls.append('prepare')
@@ -304,6 +312,7 @@ class RecordStandIn:
                 'item_keys_by_crop_id': keys,
                 'lock_items': lock,
                 'current_statuses': statuses,
+                'held_out_among': held_out,
                 'prepare_region_write': prepare,
                 'apply': apply,
                 'box_keys_of_items': box_keys,

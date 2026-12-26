@@ -130,6 +130,14 @@ def test_the_combined_reply_matches_by_index_and_marks_its_origin() -> None:
     assert (row['via'], row['confidence_cat'], row['raw_label']) == ('combined', 'medium', 'truck')
 
 
+def test_a_combined_match_whose_name_has_no_registry_id_carries_no_hint() -> None:
+    """The index into the asked names is not a class id: a name renamed while the call ran must
+    not point at whichever class has that number."""
+    row = combined_opinion(_reply(class_id=1), NAMES, {'car': 7})
+    assert row is not None
+    assert (row['class_name'], row['class_id_hint']) == ('truck', None)
+
+
 def test_a_combined_match_without_a_confidence_is_low() -> None:
     row = combined_opinion(_reply(class_id=0), NAMES, NAME_TO_ID)
     assert row is not None

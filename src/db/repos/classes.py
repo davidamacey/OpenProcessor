@@ -21,6 +21,8 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.models.classes import ClassRegistry, ProjectClass
 from src.db.models.item_state import ItemStateRow
+from src.db.repos import class_former_names
+from src.db.repos.fold_load import load_registry
 from src.domain.class_hotkeys import pick_hotkey
 from src.utils.class_names import normalize_class_name
 
@@ -67,6 +69,9 @@ class ClassRow:
     added_at: dt.datetime
     updated_at: dt.datetime
     name_key: str
+    former_names: tuple[str, ...] = ()
+    """The names renames took from the class, oldest first; filled by ``read_registry`` and
+    ``get_class``."""
 
 
 @dataclass(frozen=True)
@@ -84,7 +89,7 @@ def name_key(name: str) -> str:
     return key
 
 
-def _row(c: ProjectClass) -> ClassRow:
+def _row(c: ProjectClass, former: tuple[str, ...] = ()) -> ClassRow:
     return ClassRow(
         class_id=c.class_id,
         name=c.name,
@@ -96,6 +101,7 @@ def _row(c: ProjectClass) -> ClassRow:
         added_at=c.added_at,
         updated_at=c.updated_at,
         name_key=c.name_key,
+        former_names=former,
     )
 
 
@@ -151,12 +157,17 @@ async def read_registry(session: AsyncSession, project_id: uuid.UUID) -> Registr
         .scalars()
         .all()
     )
-    return RegistryRows(reg.revision, reg.next_class_id, [_row(c) for c in rows])
+    former = await class_former_names.former_names(session, project_id)
+    classes = [_row(c, tuple(f.name for f in former.get(c.class_id, ()))) for c in rows]
+    return RegistryRows(reg.revision, reg.next_class_id, classes)
 
 
 async def get_class(session: AsyncSession, project_id: uuid.UUID, class_id: int) -> ClassRow | None:
     c = await _fetch(session, project_id, class_id)
-    return None if c is None else _row(c)
+    if c is None:
+        return None
+    former = await class_former_names.former_names(session, project_id)
+    return _row(c, tuple(f.name for f in former.get(class_id, ())))
 
 
 async def _fetch(
@@ -260,11 +271,16 @@ async def ensure_class(
     name: str,
     group: str = 'unknown',
     notes: str = '',
+    *,
+    accept_former: bool = False,
 ) -> tuple[ClassRow, bool]:
     """Idempotent by name: the active class called ``name``, created when absent.
 
     The unlocked read answers the common case; a miss locks the registry row, re-checks and
-    allocates, so concurrent writers of one name get one id."""
+    allocates, so concurrent writers of one name get one id. With ``accept_former`` (a bare
+    label from a detector or a prompt) a name some class holds or held answers that class
+    (:meth:`~src.domain.results.RegistrySnapshot.class_of_label`), deprecated or not, and creates
+    nothing: read under the lock, so a rename during a batch cannot bring the old name back."""
     found = await find_by_name(session, project_id, name)
     if found is not None and not found.deprecated:
         return found, False
@@ -273,6 +289,12 @@ async def ensure_class(
     found = await find_by_name(session, project_id, name)
     if found is not None and not found.deprecated:
         return found, False
+    if accept_former:
+        meant = (await load_registry(session, project_id)).class_of_label(name)
+        if meant is not None:
+            row = await get_class(session, project_id, meant.class_id)
+            assert row is not None
+            return row, False
     return await _insert_class(session, reg, name, group, notes, None), True
 
 
@@ -306,13 +328,14 @@ async def update_class(
     hotkey_letter: str | None = None,
     set_hotkey: bool = False,
 ) -> ClassRow:
-    """Name, group and hotkey change together; a rename writes nothing else, because readers
-    resolve an item's class by its registry row. ``hotkey_letter`` applies only with ``set_hotkey``
-    (``None`` clears)."""
+    """Name, group and hotkey change together. A rename that changes the name's key records the
+    old name as a former name of the class, so the items labelled with it still resolve to it.
+    ``hotkey_letter`` applies only with ``set_hotkey`` (``None`` clears)."""
     await _lock(session, project_id)
     target = await _fetch(session, project_id, class_id, lock=True)
     if target is None:
         raise ClassNotFoundError(f'class_id {class_id} not found')
+    old_name, old_slug = target.name, target.name_key
     values: dict[str, Any] = {}
     if name is not None:
         stripped = name.strip()
@@ -345,6 +368,16 @@ async def update_class(
                 )
         except IntegrityError as exc:
             raise _translate(exc, str(values.get('name', ''))) from exc
+        new_slug = values.get('name_key', old_slug)
+        if new_slug != old_slug:
+            await class_former_names.record_rename(
+                session,
+                project_id,
+                class_id,
+                old_name=old_name,
+                old_slug=old_slug,
+                new_slug=new_slug,
+            )
         await _bump(session, project_id)
     row = await get_class(session, project_id, class_id)
     assert row is not None
@@ -451,20 +484,26 @@ async def class_item_counts(
 async def class_item_chunk(
     session: AsyncSession,
     project_id: uuid.UUID,
-    class_id: int,
+    class_id: int | None,
     *,
     validated: bool,
     after: tuple[dt.datetime, uuid.UUID] | None,
     limit: int,
 ) -> list[tuple[int, dt.datetime, uuid.UUID]]:
     """One keyset page ``(item_key, updated_at, crop_id)`` of the items whose state class is
-    ``class_id``, in the order of index X2 (``project_id, class_id, class_validated, updated_at
+    ``class_id`` (``None``: the items with no class that are ``class_unresolved``), in the order of
+    index X2 (``project_id, class_id, class_validated, updated_at
     DESC, crop_id DESC``, 15a section 2.6; 15b P1 with one validated value). ``after`` is the last
     row of the previous page."""
     s = ItemStateRow
+    of_class = (
+        (s.class_id.is_(None), s.class_unresolved)
+        if class_id is None
+        else (s.class_id == class_id,)
+    )
     statement = (
         select(s.item_key, s.updated_at, s.crop_id)
-        .where(s.project_id == project_id, s.class_id == class_id, s.class_validated == validated)
+        .where(s.project_id == project_id, *of_class, s.class_validated == validated)
         .order_by(s.updated_at.desc(), s.crop_id.desc())
         .limit(limit)
     )
@@ -531,9 +570,11 @@ async def copy_registry(
         .where(ProjectClass.project_id == target_project)
         .values(merged_into=None)
     )
+    await class_former_names.delete_for_project(session, target_project)
     await session.execute(delete(ProjectClass).where(ProjectClass.project_id == target_project))
     classes = source.classes if source is not None else []
     await _insert_many(session, target_project, classes)
+    await class_former_names.copy(session, source_project, target_project)
     await _bump(
         session, target_project, next_class_id=source.next_class_id if source is not None else 0
     )

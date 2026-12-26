@@ -190,18 +190,21 @@ def polygon_points(candidate: RegionCandidate) -> list[list[float]] | None:
 
 
 async def resolve_target_classes(names: Iterable[str]) -> dict[str, ResolvedClass]:
-    """Each name's class in the bound project's registry (created under the open-vocabulary group when it is
-    new), by the name as given."""
+    """Each name's class in the bound project's registry, by the name as given: the class that holds or
+    held it (a renamed class is not made again under its old name), else one created under the
+    open-vocabulary group. A name of a deprecated class is left out."""
     registry = get_class_registry()
-    return {
+    found = {
         name: await ensure_class_by_name(
             registry,
             normalize_class_name(name),
             group=OPEN_VOCAB_CLASS_GROUP,
             notes='created by an open-vocabulary pass',
+            accept_former=True,
         )
         for name in set(names)
     }
+    return {name: c for name, c in found.items() if not c.deprecated}
 
 
 def open_vocab_origin(ov: OpenVocabSet, revision: int | None) -> OpenVocabOrigin:
@@ -238,8 +241,9 @@ def _detected(
         class_id=registry_class.class_id if registry_class else None,
         class_name=registry_class.class_name if registry_class else None,
         class_source=OPEN_VOCAB_TARGET_CLASS_SOURCE if registry_class else OPEN_VOCAB_CLASS_SOURCE,
-        # Discovery mode: no class yet, the prompt names the proposal.
-        proposal_name=None if hit.class_name else hit.prompt,
+        # No class (discovery mode, or a target class since retired): its name, else the prompt,
+        # names the proposal.
+        proposal_name=None if registry_class else (hit.class_name or hit.prompt),
         box_detector=set_name,
         box_detector_version=revision,
         class_detector=OPEN_VOCAB_DETECTOR,

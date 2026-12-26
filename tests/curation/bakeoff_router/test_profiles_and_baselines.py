@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from _class_registry_fake import InMemoryRegistry
+
 from curation.bakeoff_router._helpers import _live_export, _post_run
 
 
@@ -62,20 +64,11 @@ def test_profiles_context_class_names_resolved_by_registry_id(
     lookup against the live registry, same order/length."""
     from src.routers.curation import bakeoff
 
-    class _Cls:
-        def __init__(self, class_id: int, class_name: str) -> None:
-            self.class_id = class_id
-            self.class_name = class_name
-
-    class _Loaded:
-        def __init__(self, classes: list[_Cls]) -> None:
-            self.classes = classes
-
-    class _FakeRegistry:
-        async def snapshot(self) -> _Loaded:
-            return _Loaded([_Cls(4, 'guardrail'), _Cls(7, 'cone')])
-
-    monkeypatch.setattr(bakeoff, 'get_class_registry', _FakeRegistry)
+    registry = InMemoryRegistry()
+    registry.seed_rows(
+        [{'class_id': 4, 'class_name': 'guardrail'}, {'class_id': 7, 'class_name': 'cone'}]
+    )
+    monkeypatch.setattr(bakeoff, 'get_class_registry', lambda: registry)
     monkeypatch.setenv('OP_BAKEOFF_PROFILE_CONTEXT_CLASS_IDS', '4,7,99')
     body = client.get('/curation/projects/default/bakeoff/profiles').json()
     [row] = [p for p in body['profiles'] if p['default']]

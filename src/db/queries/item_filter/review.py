@@ -49,8 +49,20 @@ _OPEN_CONDS = (
     Cond('review_dismissed_at', 'is_null'),
     Cond('excluded', 'eq', False),
 )
-# the detector's own label and the registry's ``name_key`` differ in spelling (slug, spaced, hyphenated)
-_DETECTOR_SLUG = "regexp_replace(lower(s.detector_class_name), '[ -]', '_', 'g')"
+
+
+def _name_key(label: str) -> str:
+    """``label`` keyed in SQL as :func:`src.utils.class_names.normalize_class_name` keys it, the form
+    of the registry's ``name_key``. Python lowercases two characters outside ASCII into it (U+0130,
+    U+212A) and every other one ends a separator, so only ASCII is lowercased here (the C
+    collation). The result takes the column's collation again, or no index would serve it."""
+    spelled = f"replace(replace({label}, chr(304), 'i '), chr(8490), 'k')"
+    lowered = f'lower({spelled} COLLATE "C")'
+    return f"btrim(regexp_replace({lowered}, '[^a-z0-9]+', '_', 'g'), '_') COLLATE \"default\""
+
+
+# a model spells a label its own way (``Monitor/TV``); it is compared as a key
+_DETECTOR_SLUG = _name_key('s.detector_class_name')
 _REGISTRY_KEY = (
     '(SELECT c.name_key FROM project_classes c WHERE c.project_id = s.project_id '
     'AND c.class_id = s.class_id)'
@@ -71,10 +83,33 @@ _PROBE_OF_ITEM = '(SELECT pp.{} FROM probe_predictions pp WHERE pp.item_key = s.
 _PROBE_ENTROPY = _PROBE_OF_ITEM.format('entropy')
 _PROBE_CLASS = _PROBE_OF_ITEM.format('class_name')
 _PROBE_COLUMNS = {'probe_pred_entropy': _PROBE_ENTROPY, 'probe_class': _PROBE_CLASS}
-# the probe's class and the registry's ``name_key`` differ in spelling like the detector's do
-_PROBE_DISAGREES = (
-    f"coalesce(regexp_replace(lower({_PROBE_CLASS}), '[ -]', '_', 'g') <> {_REGISTRY_KEY}, false)"
+_PROBE_SLUG = _name_key(_PROBE_CLASS)
+_PROBE_HINT = _PROBE_OF_ITEM.format('class_id_hint')
+
+
+def _names_another_class(label: str) -> str:
+    """``label`` (a model's own word, in key form) names another class than the item's: it is not
+    the key of the item's class, and not a name a rename took from that class that no active class
+    holds now."""
+    former = (
+        'EXISTS (SELECT 1 FROM project_class_former_names f WHERE f.project_id = s.project_id '  # nosec B608  fixed fragments
+        f'AND f.class_id = s.class_id AND f.name_key = {label})'
+    )
+    held = (
+        'EXISTS (SELECT 1 FROM project_classes a WHERE a.project_id = s.project_id '  # nosec B608  fixed fragments
+        f'AND a.name_key = {label} AND NOT a.deprecated)'
+    )
+    return f'{label} <> {_REGISTRY_KEY} AND NOT ({former} AND NOT {held})'
+
+
+_DETECTOR_DISAGREES = f'coalesce({_names_another_class(_DETECTOR_SLUG)}, false)'
+PROBE_DISAGREES = (
+    f'coalesce(CASE WHEN {_PROBE_HINT} IS NULL THEN {_names_another_class(_PROBE_SLUG)} '
+    f'ELSE {_PROBE_HINT} <> s.class_id END, false)'
 )
+"""Whether the probe's class is another than the item's (``item_state`` as ``s``): by the class id
+where the probe row carries one (a rename keeps the id), else by name. The one rule: the
+Disagreements tab filters on it, and the item's badge and mistakenness score read it."""
 _PROBE_DISMISSAL_LAPSED = (
     f'(s.probe_dismissed_class IS NULL OR s.probe_dismissed_class IS DISTINCT FROM {_PROBE_CLASS})'
 )
@@ -85,7 +120,7 @@ def _result_leaf(cond: Cond) -> str:
     if cond.op == 'not_null' and cond.column in _PROBE_COLUMNS:
         return f'{_PROBE_COLUMNS[cond.column]} IS NOT NULL'
     if cond.op == 'ne_column' and cond.column == 'probe_class':
-        return _PROBE_DISAGREES
+        return PROBE_DISAGREES
     if cond.op == 'not_equal_or_null' and cond.column == 'probe_dismissed_class':
         return _PROBE_DISMISSAL_LAPSED
     raise ValueError(f'no SQL reading of the result condition {cond}')
@@ -97,7 +132,7 @@ def _leaf(cond: Cond, b: Binder) -> str:
     if cond.reads == 'membership':
         return cluster.member_score_at_most(float(cond.value), b)
     if cond.reads == 'registry':
-        return f'coalesce({_DETECTOR_SLUG} <> {_REGISTRY_KEY}, false)'
+        return _DETECTOR_DISAGREES
     if cond.reads in _SOURCE_NAMES:
         return f'coalesce(s.class_source = ANY({_sources(_SOURCE_NAMES[cond.reads](), b)}), false)'
     return review_tabs.leaf_sql(cond, 's')

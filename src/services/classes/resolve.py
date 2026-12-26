@@ -23,37 +23,49 @@ if TYPE_CHECKING:
 
 class ResolvedClass(NamedTuple):
     """A registry class: its id and the name the registry spells it with (an item stores this
-    name, not the spelling the caller asked for)."""
+    name, not the spelling the caller asked for). ``deprecated`` only with ``accept_former``: the
+    name means a retired class, so nothing may be given it."""
 
     class_id: int
     class_name: str
+    deprecated: bool = False
 
 
 async def ensure_class_by_name(
-    registry: ClassRegistry, name: str, *, group: str, notes: str = ''
+    registry: ClassRegistry, name: str, *, group: str, notes: str = '', accept_former: bool = False
 ) -> ResolvedClass:
     """The active class named ``name``, added under ``group`` first when the registry lacks it.
 
     Names compare by :func:`~src.utils.class_names.normalize_class_name`; a new class keeps the
     caller's trimmed spelling. The lookup and the add are one locked transaction, so a concurrent
     writer adding the same name never yields a second id. A deprecated-only name is never
-    reused: a new active class takes it (re-activation is the explicit restore route)."""
+    reused: a new active class takes it (re-activation is the explicit restore route), unless
+    ``accept_former`` asks which class a bare label means
+    (:func:`src.db.repos.classes.ensure_class`)."""
     if not normalize_class_name(name):
         raise ClassNameInvalidError('class_name must contain a letter or digit')
-    entry, _created = await registry.ensure_entry(name, group=group, notes=notes)
-    return ResolvedClass(entry.class_id, entry.class_name)
+    entry, _created = await registry.ensure_entry(
+        name, group=group, notes=notes, accept_former=accept_former
+    )
+    return ResolvedClass(entry.class_id, entry.class_name, entry.deprecated)
 
 
 async def ensure_classes_by_name(
-    registry: ClassRegistry, specs: Sequence[tuple[str, str, str]]
+    registry: ClassRegistry,
+    specs: Sequence[tuple[str, str, str]],
+    *,
+    accept_former: bool = False,
 ) -> list[ResolvedClass]:
     """:func:`ensure_class_by_name` for each ``(name, group, notes)`` in one transaction, answered
     in order. One invalid name refuses the whole call before anything is written."""
     for name, _group, _notes in specs:
         if not normalize_class_name(name):
             raise ClassNameInvalidError('class_name must contain a letter or digit')
-    added = await registry.ensure_entries(specs)
-    return [ResolvedClass(entry.class_id, entry.class_name) for entry, _created in added]
+    added = await registry.ensure_entries(specs, accept_former=accept_former)
+    return [
+        ResolvedClass(entry.class_id, entry.class_name, entry.deprecated)
+        for entry, _created in added
+    ]
 
 
 async def class_id_for_name(name: str) -> int | None:

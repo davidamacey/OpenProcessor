@@ -65,6 +65,7 @@ from src.clients.s3_client import ObjectStoreError
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
 from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
+from src.domain.class_registry import snapshot_of
 from src.domain.item_filter import manifest_form
 from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_current import (
@@ -123,6 +124,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
     from src.domain.item_filter import ItemFilter
+    from src.domain.results import RegistrySnapshot
     from src.services.curation.export_images import _ExportImage
     from src.services.curation.export_source import ExportSource
 
@@ -329,6 +331,7 @@ class GenericYoloExportService:
                     selected.negatives,
                     images,
                     names,
+                    snapshot_of(selected.registry_file.classes),
                     written,
                     labels_root=labels_root,
                     images_root=images_root,
@@ -574,6 +577,7 @@ class GenericYoloExportService:
         frames: list[NegativeFrame],
         images: list[_ExportImage],
         names: list[str],
+        registry: RegistrySnapshot,
         written: WrittenLabels,
         *,
         labels_root: Path,
@@ -586,6 +590,7 @@ class GenericYoloExportService:
         photo keys of the frames written)``."""
         planned, skipped_partial = plan_multi_class_negatives(
             frames,
+            registry=registry,
             exported_class_names={names[o.export_class_id] for im in images for o in im.objects},
             already_exported={im.image_id for im in images},
             split_mode=split_mode,

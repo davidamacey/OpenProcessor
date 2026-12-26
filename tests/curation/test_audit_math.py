@@ -48,17 +48,16 @@ def test_allocation_is_deterministic() -> None:
 
 
 @pytest.mark.parametrize(
-    ('detector', 'label', 'human', 'expected'),
+    ('detector_ok', 'label_ok', 'expected'),
     [
-        ('car', 'car', 'car', 'agree'),
-        ('car', 'truck', 'car', 'vlm_wrong'),
-        ('truck', 'car', 'car', 'detector_wrong'),
-        ('bus', 'truck', 'car', 'both_wrong'),
-        ('Traffic Light', 'traffic_light', 'traffic_light', 'agree'),  # names compare normalized
+        (True, True, 'agree'),
+        (True, False, 'vlm_wrong'),
+        (False, True, 'detector_wrong'),
+        (False, False, 'both_wrong'),
     ],
 )
-def test_outcome_table(detector: str, label: str, human: str, expected: str) -> None:
-    assert audit_outcome(detector=detector, label=label, human=human) == expected
+def test_outcome_table(detector_ok: bool, label_ok: bool, expected: str) -> None:
+    assert audit_outcome(detector_ok=detector_ok, label_ok=label_ok) == expected
 
 
 def test_wilson_interval_matches_the_reference_values() -> None:
@@ -77,7 +76,7 @@ def _row(detector: str, label: str, human: str, *, vlm: bool = True) -> AuditRow
         label=label,
         label_is_vlm=vlm,
         human=human,
-        outcome=audit_outcome(detector=detector, label=label, human=human),
+        outcome=audit_outcome(detector_ok=detector == human, label_ok=label == human),
     )
 
 
@@ -116,6 +115,16 @@ def test_report_per_class_precision_intervals_and_confusion() -> None:
         'both_wrong': 1,
     }
     assert (report['audited'], report['pending']) == (5, 2)
+
+
+def test_the_report_counts_right_and_wrong_by_the_outcome_not_by_the_names() -> None:
+    """The fold judged by class: after a rename the detector's word and the class's name differ
+    and are one class."""
+    rows = [AuditRow('car', 'car', True, 'automobile', 'agree')] * 30
+    report = build_report(rows, min_per_class=30, pending=0)
+    assert [(c['name'], c['precision']) for c in report['detector']] == [('car', 1.0)]
+    assert [(c['name'], c['precision']) for c in report['vlm']] == [('car', 1.0)]
+    assert report['outcomes']['agree'] == 30
 
 
 def test_an_empty_report_is_empty_not_an_error() -> None:

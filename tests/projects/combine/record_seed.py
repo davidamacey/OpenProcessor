@@ -14,11 +14,13 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import bind_project
 from src.db.repos.analysers import get_or_create_analyser
+from src.db.repos.fold_load import load_registry
 from src.db.repos.items import item_keys_by_crop_id
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.fold_class import freeze_machine_class
 from src.services.config_store.documents import activate, save_config
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
@@ -93,6 +95,54 @@ async def dismiss_vlm(world: RecordWorld, slug: str, crop: str, class_name: str)
         crop,
         lambda view, op: claim_builders.vlm_dismiss(
             view, class_name=class_name, class_id_hint=hint, op_id=op
+        ),
+    )
+
+
+async def clear_class(world: RecordWorld, slug: str, crop: str) -> None:
+    """A person clears the item's class, recording the machine results they see, as the route does."""
+
+    async def build_for(_session: Any, op_id: str) -> Any:
+        def build(seen: Any) -> Act:
+            return Act(claim_builders.clear_class(seen.view, hidden=seen.hidden(), op_id=op_id))
+
+        return build
+
+    with world.bound(slug) as harness:
+        await harness.person('unlabel', [crop], build_for)
+
+
+async def freeze(world: RecordWorld, slug: str, crop: str) -> None:
+    """A person freezes the item with the machine class it shows, as the freeze route does."""
+    pid = _pid(world, slug)
+    with world.bound(slug) as harness:
+        async with async_session_factory()() as session, project_tx(session, pid):
+            registry = await load_registry(session, pid)
+            settings = (await fold_context(session, pid)).settings
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            def build(seen: Any) -> Act:
+                machine = freeze_machine_class(seen.inputs, registry, settings)
+                return Act(
+                    claim_builders.holdout_freeze(
+                        seen.view, freeze_id=str(uuid.uuid4()), machine_class=machine, op_id=op_id
+                    )
+                )
+
+            return build
+
+        await harness.person('holdout_freeze', [crop], build_for)
+
+
+async def move(world: RecordWorld, slug: str, crop: str) -> None:
+    """A person moves the item to another cluster: it stops being a person's class."""
+    await _act(
+        world,
+        slug,
+        'move',
+        crop,
+        lambda view, op: claim_builders.move_to_cluster(
+            view, partition_id=str(uuid.uuid4()), cluster_uid=str(uuid.uuid4()), op_id=op
         ),
     )
 
@@ -205,10 +255,13 @@ async def region_profile(world: RecordWorld, slug: str) -> None:
         )
 
 
-async def vlm_opinion(world: RecordWorld, slug: str, crop: str, class_name: str) -> None:
-    """The VLM answered ``class_name`` for the item (a machine class, nobody has validated)."""
+async def vlm_opinion(
+    world: RecordWorld, slug: str, crop: str, class_name: str, *, source: str = 'vlm'
+) -> None:
+    """The VLM answered ``class_name`` for the item (a machine class, nobody has validated);
+    ``source`` writes it as another machine opinion of the item instead."""
     hint = world.registry_ids(slug).get(class_name)
-    row = {'source': 'vlm', 'class_name': class_name, 'class_id_hint': hint, 'outcome': 'matched'}
+    row = {'source': source, 'class_name': class_name, 'class_id_hint': hint, 'outcome': 'matched'}
     await _write(world, slug, crop, {'class_opinions': {**row, 'confidence': 0.8}})
 
 

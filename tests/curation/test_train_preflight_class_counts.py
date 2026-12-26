@@ -8,6 +8,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _class_registry_fake import InMemoryRegistry
 
 from src.db.repos.export_counts import validated_counts_per_class
 from src.domain.list_totals import TOTAL_CAP
@@ -101,19 +102,14 @@ async def test_default_target_classes_leave_out_the_region_class(
     from src.services.detection.profile_registry import get_active_region_profile
     from src.services.training import preflight_checks
 
-    def entry(class_id: int, name: str) -> SimpleNamespace:
-        return SimpleNamespace(
-            class_id=class_id, class_name=name, deprecated=False, group='unknown'
-        )
-
     profile = get_active_region_profile()
     assert profile is not None
     region_name = profile.region_class_name
 
-    async def snapshot() -> Any:
-        return SimpleNamespace(classes=[entry(0, region_name), entry(1, 'car')])
-
-    registry = SimpleNamespace(snapshot=snapshot)
+    registry = InMemoryRegistry()
+    registry.seed_rows(
+        [{'class_id': 0, 'class_name': region_name}, {'class_id': 1, 'class_name': 'car'}]
+    )
     monkeypatch.setattr(preflight_checks, 'get_class_registry', lambda: registry)
     spec: Any = SimpleNamespace(include_classes=None)
     assert await preflight_checks.resolve_target_classes(spec) == [1]

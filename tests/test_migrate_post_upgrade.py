@@ -36,6 +36,7 @@ def test_the_core_library_is_made_after_the_catalogue_and_the_default_project(
     monkeypatch.setattr(migrate, 'bootstrap_default_project', default_project)
     monkeypatch.setattr(migrate, 'ensure_core_library', core_library)
     monkeypatch.setattr(migrate, 'run_with_engine', run_with_engine)
+    monkeypatch.setattr(migrate, 'repair_renamed_classes', lambda: steps.append('rename_repair'))
 
     migrate.post_upgrade()
 
@@ -46,4 +47,5 @@ def test_the_core_library_is_made_after_the_catalogue_and_the_default_project(
         'default_project',
         'engine:op-migrate-core',
         'core_library',
+        'rename_repair',
     ]
