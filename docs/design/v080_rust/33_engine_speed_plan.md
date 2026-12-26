@@ -340,7 +340,8 @@ two cards (06:V12, plan 05 L-i). They are recorded in the review files, as are t
 2. Wave 1 lanes code in parallel, with no build and no commit.
 3. When builds are allowed: each lane's worktree is compiled, fixed and committed (hooks on); the coordinator
    checks each hand-back against the code and merges with `--no-ff`, one merge commit per lane so each can be
-   reverted alone; the batcher change of `speed-runtime` is merged last.
+   reverted alone; the batcher change of `speed-runtime` is merged last. (Since `fam-idle-batch` merged on top of
+   it, the batcher change can no longer be reverted alone: the idle launch `132fb5aba7` is reverted first.)
 4. The wave of section 6 on the merged tree. Reds go back to one lane each.
 5. Baseline rows again on the merged build, once without and once with the batcher change. The numbers decide
    the order of wave 2.
@@ -404,8 +405,9 @@ scripts/test/gpu_device_tests.sh --gpu <card> --env-file <main checkout>/scripts
 docker build -f docker/frame-engine/Dockerfile --build-context contracts_json=contracts/json \
     -t op-local/openprocessor-frame-engine:speed-wave1 .
 #    then the kit: scripts/bench/engine_speed/README.md, steps 5 to 8, with BENCH_IMAGE set to that tag,
-#    the lists and plans of the baseline pass, the tag `wave1`, and once more with the batcher commit reverted
-#    in a second image (tag `wave1_nobatcher`), so the batcher change is judged alone.
+#    the lists and plans of the baseline pass, the tag `wave1`, and twice more: an image with the idle launch
+#    `132fb5aba7` reverted, and one with that and then the batcher commit reverted (the batcher commit alone
+#    does not revert cleanly). Each change is judged alone against its neighbour (runbook S4.1, S6.4).
 .venv/bin/python scripts/bench/engine_speed/report.py compare <baseline rows> <wave1 rows>
 ```
 

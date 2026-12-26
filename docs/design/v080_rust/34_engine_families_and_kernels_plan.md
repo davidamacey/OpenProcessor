@@ -1321,7 +1321,7 @@ Plan 33 section 6 stage B keeps its three steps. These are added. **The order, t
 | E9 | Step 3 of plan 33 (the image and the baseline rows) plus the rows of M8, the several-tasks row included, with thread times, power and an answers file per row | No golden moved. No row slower beyond the spread. `only_pose` and `only_detect` at 1 in flight faster by about the queue delay (`fam-idle-batch`, with and without) |
 | E10 | M2 and M9 | `block` against `spin`. Text FP16 on our executor by the method of file 10: the rows first, and only if every bar of J2 holds does one commit add them and set the `rust` value of the `[auto]` table to `evidence` |
 | E11 | The mask bar: `scripts/bench/mask_grid_accuracy.py` on COCO val2017 | Grid AP keeps 0.99 of the PyTorch model's AP |
-| E12 | The pose engine of `fam-roles`, on an idle card. Its Rust half is merged, so installs ask for it now: it is built in runbook step S4.4, not with wave 4 | Pose on TensorRT inside its bars. Detect engines of every install stay current (no key changed) |
+| E12 | The pose engine of `fam-roles`, on an idle card. Its Rust half is merged, so installs ask for it now: it is built in runbook step S4.5, not with wave 4 | Pose on TensorRT inside its bars. Detect engines of every install stay current (no key changed) |
 
 **Added on 25 Dec** (sections I and J). E0 runs before every other step.
 
