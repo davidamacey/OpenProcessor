@@ -884,7 +884,7 @@ place. `MODEL_TASKS` in `src/domain/model_families.py:51` lacks `pose` and `obb`
 | Step | Files | Classify (`fam-route-classify`) | Segment (`fam-route-segment`) | Oriented (`fam-route-obb`) |
 |---|---|---|---|---|
 | Engine branch | new `FE/branches/<task>.rs`, `FE/branches/mod.rs` (`BUILT`), `FE/wire/plan.rs`, `FE/wire/plan/detectors.rs`, `FE/photo/rounds.rs` | `classify`: on the frame or on each detected box's crop | `segment`: as `pose` | `obb`: as `pose` |
-| Input | | **A new crop recipe is needed.** Ultralytics 8.4.220 resizes the shorter side with an antialiased bilinear filter, takes the centre square, scales to 0 to 1, mean 0 and deviation 1. `whole_frame` and `whole_frame_bilinear` do not crop. `center_crop_bilinear` has the geometry with plain bilinear. The third recipe is "centre crop, antialiased", built from the filter `whole_frame` uses | a letterbox | a letterbox |
+| Input | | **A new crop recipe is needed.** Ultralytics 8.4.220 resizes the shorter side with an antialiased bilinear filter, takes the centre square, scales to 0 to 1, mean 0 and deviation 1. `whole_frame` and `whole_frame_bilinear` do not crop. `center_crop_bilinear` does not place the cut there: the parity target is Ultralytics `classify_transforms` (torchvision `Resize` and `CenterCrop`), which cuts the longer side to a whole number and halves the offset half to even, where the encoder's square rounds the longer side and halves the offset down. The third recipe is "centre crop, antialiased": torchvision's placement (`classifier_square_geometry`) with the filter `whole_frame` uses | a letterbox | a letterbox |
 | Plan field | same | `classifier: {model, input_size, on, top_k}` | `segment: {model, input_size, letterbox_fill, suppression}` | `obb: {...}` the same four |
 | Answer tensors | `scripts/codegen/frame_engine_contract.py` (`SHAPES`), `src/domain/frame_engine_outputs.py` | `cls_top_classes` INT32 `[m, k]`, `cls_top_scores` FP32 `[m, k]` | `seg_boxes` FP32 `[n, 4]`, `seg_scores`, `seg_classes`, `seg_mask_rects` FP32 `[n, 4]` (the box before clamping, which the grid lies over), `seg_masks` UINT8 `[n, 3200]` | `obb_boxes` FP32 `[n, 5]` in photo pixels with the canonical angle, `obb_scores`, `obb_classes` |
 | Rules that land here | | | polygons from the grid into `mask_polygon` | **The canonical form**, Ultralytics' documented label form: `w >= h`, angle in `[-pi/4, 3pi/4)`. For `w == h` the angle is reduced to `[-pi/4, pi/4)`, so a square has one form. Reduce with `rem_euclid` and map a result equal to the modulus to the lower end. **The letterbox undo:** centre minus the pad, divided by the scale. Width and height divided by the scale. Angle unchanged. No clamp. Pixels, since a rotated box cannot be normalised per axis without changing its angle. Read the angle note of the Ultralytics page once more in its pinned form before coding |
@@ -1662,6 +1662,12 @@ header, plus `OC/` = `engine/crates/op_engine_client/`.
   whole-model test can fail for many reasons. Then the widened segment architecture of
   `device_tasks_fp16_gpu.rs` at batch 1 and 4.
 - **Proof in stage B.** E13. **Answers.** New at FP16. FP32 unchanged.
+- **Found while building it (25 Dec).**
+  - There is no fall back to FP32. A shape that cannot run at FP16 is refused and the load fails
+    (`with_precision`, `engine/crates/yolors/src/exec/device.rs`), for this and every family.
+  - The two mask figures of an FP16 run against FP32, `fp16.mask_iou_min` and
+    `fp16.mask_pixels_differing_max`, have no bar yet. The judge prints them as having no bar, and the bar is set
+    from the first measured rows in stage B.
 - **Not determined.** Whether the kernel's group path works on the card for this shape. If the direct test
   fails, the fallback is four launches of one group each, with the same bytes.
 
@@ -1833,9 +1839,10 @@ Unchanged: the review found it right as written.
   - Branch `classify_crops`, a round 2 branch beside `embed_crops`, on the same crop list, needing `detect` or
     `pose` or given boxes.
   - Plan field `crop_classify`: `{model, size, batch, crop_recipe, top_k}` (`top_k` 1 to 5, the product sends 1).
-  - A third crop recipe, `center_crop_antialias`: the cut of `BoxCut::CenterCrop` (`FE/branches/embed.rs`) with
-    `Filter::Antialias` (`FE/kernels.rs`). Whether its rounding of the resized side equals Ultralytics' classify
-    transform is checked bit for bit on the prepared input (E0b), not assumed.
+  - A third crop recipe, `center_crop_antialias`: torchvision's placement of `Resize` then `CenterCrop`
+    (`classifier_square_geometry`, `FE/geometry.rs`) with `Filter::Antialias` (`FE/kernels.rs`), because the parity
+    target is Ultralytics `classify_transforms`. It is not the cut of `BoxCut::CenterCrop`, which rounds the longer
+    side and the offset another way. The prepared input is checked bit for bit (E0b), not assumed.
   - Answer fields: `crop_class_ids` INT32 `[-1, -1]`, `crop_class_scores` FP32 `[-1, -1]`, `crop_classified`
     BOOL `[-1]`.
   - **Storage and the class rule.** A detected object is an item, and an item has class opinions
@@ -1959,9 +1966,14 @@ Unchanged: the review found it right as written.
     condition on the source is dropped: only a source that sets `mask_polygon` in `extra_fields` has one. No
     code learns "the segment analyser".
   - Screen exists (`CropSourceContext.svelte`).
-  - Segment objects become items through the pose path. A class name that is no project class stays an
-    unlabelled proposal with its name shown (`assign_classes_by_name`). With the detector on as well, an object
-    is found twice: new objects are matched to claims only, not to each other. Known, not solved here.
+  - Segment objects become items through the pose path and follow the rules the detector's items follow in the
+    project, with no rule of their own, as the items of every box-model stage do: the ingest policy's `detect`
+    filter, one item per box (the best score), and its `class_resolution`. Under `by_name` (the default) a model
+    name that no project class has becomes a new class (`resolve_classes` creates it before
+    `assign_classes_by_name`); under `proposal` it stays an unlabelled proposal with its name shown. One code path
+    (`filter_detections`) decides this for every box-model stage.
+  - With the detector on as well, an object is found twice: new objects are matched to claims only, not to each
+    other. Known, not solved here.
   - Model: `yolo26s-seg.pt` as `yolo26_small_seg`, opt-in group `segment`. Its config declares a UINT8 output,
     so `tensor_answer` in `FE/stub.rs` and `every_tabled_model_round_trips_its_bytes_through_the_stub` learn
     that datatype here. The recipe goes into the cold batch.

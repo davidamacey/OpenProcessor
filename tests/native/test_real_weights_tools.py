@@ -385,7 +385,12 @@ def test_a_classifiers_input_is_the_centre_of_the_shortest_edge(tmp_path: Path) 
 def test_each_task_row_judges_its_fp16_run_and_makes_its_own_input_size() -> None:
     table = run_real.load_table()
     rows = {row['name']: row for row in table['model']}
-    tasks = {'yolo26s-pose': 'pose', 'yolo26s-obb': 'obb', 'yolo26s-cls': 'classify'}
+    tasks = {
+        'yolo26s-pose': 'pose',
+        'yolo26s-segment': 'segment',
+        'yolo26s-obb': 'obb',
+        'yolo26s-cls': 'classify',
+    }
     for name, task in tasks.items():
         assert rows[name]['env']['OP_REAL_FP16'] == '1', name
         for judge, precision in zip(rows[name]['judges'], ('fp32', 'fp16'), strict=True):
@@ -419,7 +424,7 @@ def test_the_committed_fp16_bars_are_the_precision_profiles() -> None:
     got: dict[str, set[tuple[str, str, float]]] = {}
     for check in checks:
         got.setdefault(check['family'], set()).add((check['metric'], check['op'], check['value']))
-    assert got == {'pose': boxes, 'obb': boxes, 'classify': classes}
+    assert got == {'pose': boxes, 'segment': boxes, 'obb': boxes, 'classify': classes}
     assert len({check['id'] for check in checks}) == len(checks)
 
 
@@ -427,6 +432,7 @@ def test_the_committed_fp16_bars_are_the_precision_profiles() -> None:
     ('task', 'make', 'at'),
     [
         ('pose', _rows, (0, 0, 4)),
+        ('segment', _rows, (0, 0, 4)),
         ('obb', _oriented, (0, 0, 4)),
         ('classify', _probabilities, (0, 1)),
     ],
@@ -439,3 +445,36 @@ def test_an_fp16_run_is_judged_by_the_committed_bars(
     far = ref.copy()
     far[at] -= 0.03  # past the delta of 0.02, the rows and the best class unchanged
     assert _judge(tmp_path, ref, far, task, '--precision', 'fp16') == 1
+
+
+def _segment_run(tmp_path: Path, got_masks: np.ndarray | None) -> int:
+    """An FP16 segment run with the reference's rows; ``got_masks``: the masks it wrote, else no masks file."""
+    ref = _rows(1)
+    masks = np.zeros((1, real_compare.MASKS, 8, 8), dtype=np.uint8)
+    masks[0, 0, :4] = 1
+    save_npz(tmp_path / 'ref.npz', {'rows': ref, 'masks': masks})
+    prefix = _write(tmp_path, ref)
+    if got_masks is not None:
+        got_masks.tofile(f'{prefix}.masks.u8')
+    args = ['yolo', '--ref', str(tmp_path / 'ref.npz'), '--prefix', prefix, '--task', 'segment']
+    return real_compare.main([*args, '--precision', 'fp16'])
+
+
+def test_an_fp16_segment_run_reports_its_mask_figures_as_having_no_bar(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    lost = np.zeros((1, real_compare.MASKS, 8, 8), dtype=np.uint8)
+    lost[0, 0, :3] = 1  # one row of four of the mask lost
+    assert _segment_run(tmp_path, lost) == 0  # no bar, so no verdict on the masks
+    out = capsys.readouterr().out
+    assert 'fp16.mask_iou_min: no bar (0.75, measured, not judged)' in out
+    assert 'fp16.mask_pixels_differing_max: no bar (0.125, measured, not judged)' in out
+
+
+def test_masks_that_were_never_written_are_not_reported_as_equal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _segment_run(tmp_path, None) == 0
+    out = capsys.readouterr().out
+    assert 'fp16.mask_iou_min: no bar (not measured in this run)' in out
+    assert 's0.25.mask_iou_min' not in out

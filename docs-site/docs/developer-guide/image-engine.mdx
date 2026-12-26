@@ -209,6 +209,26 @@ The proof is `engine/crates/yolors/tests/sibling_fusion.rs` and `engine/crates/f
 count and host bit equality) and the `device_fusion_gpu` tests of both crates (card rows at batch 1, 8 and 32 in FP32
 and FP16, on the tiny fixtures and on a real model folder the test is pointed at).
 
+## Tile tables, stream waits and runner threads
+
+The `rust` executor cuts an FP16 convolution into blocks of one **tile**, picked by a built-in rule. A **tile table**
+holds tiles timed on one card, per layer shape and batch bucket (1, 2 to 8, 9 and more). `yolors sweep <model-dir>
+--out <file>` measures one on a card, `yolors tune <model-dir> --write <file> --card-name <name>
+--compute-capability <M.m>` writes one without a card, and `yolors tune <model-dir> --table <file>` lists the tile
+each layer takes. `OP_FRAME_ENGINE_TILE_TABLE` names the table the engine reads at start. A file that cannot be read,
+is not a table or was timed on another card model refuses the start, and the start log names the table, its rows, the
+card and its test arms. The detector, face and OCR text networks take their tiles from it; the PE and MobileCLIP image
+encoders and the plate reader keep the built-in rule. A tile changes speed, never an answer.
+
+A call on the `rust` executor is meant to wait for the card once. Each session reports a wait to the weight store's
+transfer sink (`TransferSink::stream_wait`) before it waits for its stream or for an event on it. Only tests read the
+count: the engine's sinks do nothing with it, so there is no metric. Waits of a load or a capture, of an error path
+and those `cudarc` makes itself are not reported.
+
+Each model runs on its own runner thread, named `m<NN>-<model>`: a running number (modulo 100), then as much of the
+model's name as fits in the 15 bytes Linux keeps. A model loaded again gets a new number. The load logs the model with
+its thread name, so a thread in a sampler or a trace can be matched to its model.
+
 ## Device tests
 
 A device test needs a card and often data that is not in the repository. Cargo has no runtime skip: a test that
