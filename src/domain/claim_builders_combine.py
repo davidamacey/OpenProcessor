@@ -15,8 +15,15 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from src.domain.claim_builders import ItemView, human_draft
-from src.domain.claim_kinds import KINDS, ActorKind, ClaimKind, Layer, SubjectKind
-from src.domain.claim_layers import split_claims
+from src.domain.claim_kinds import (
+    CLASS_DECIDING_KINDS,
+    KINDS,
+    ActorKind,
+    ClaimKind,
+    Layer,
+    SubjectKind,
+)
+from src.domain.claim_layers import deciding, of_kinds, split_claims
 from src.domain.claim_payloads import (
     CLASS_LABEL_SOURCES,
     AuditSampled,
@@ -34,10 +41,12 @@ from src.domain.claim_payloads import (
     VlmDismissed,
 )
 from src.domain.claims import CARRIABLE_DECIDERS, ClaimDraft, Subject
+from src.domain.fold_class import hidden_by
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from datetime import datetime
     from typing import Any
 
     from src.domain.claim_payloads import Box4
@@ -190,6 +199,20 @@ def _one_per_subject(claims: Sequence[Claim]) -> list[Claim]:
     return sorted(best.values(), key=lambda c: c.claim_id)
 
 
+def _deciding_clear(live: Sequence[Claim]) -> Claim | None:
+    """The person's clear that decides the item's class. ``item_state.class_claim_id`` does not name
+    it (the fold shows the machine class behind it), so it is found by the fold's rank."""
+    top = deciding(of_kinds(live, CLASS_DECIDING_KINDS))
+    return top if top is not None and top.kind is ClaimKind.CLASS_CLEARED else None
+
+
+def cleared_answers(item_claims: Sequence[Claim]) -> frozenset[tuple[str, int]]:
+    """``(source, analyser_id)`` of the machine results the item does not show because a person's deciding
+    clear hid them. A merge copies rows without the clear, so it leaves these rows behind."""
+    clear = _deciding_clear(split_claims(item_claims).live)
+    return frozenset() if clear is None else hidden_by(clear)
+
+
 def carry_item_claims(
     item_claims: Sequence[Claim],
     *,
@@ -206,20 +229,23 @@ def carry_item_claims(
     """The claims of one source item as drafts for the target, in source claim order.
 
     Per kind and subject the live claim of highest source order is kept. Dropped: withdraws and
-    claims a withdraw names, duplicate verdicts, and every class-layer claim but the one
-    ``class_claim_id`` (the source's ``item_state.class_claim_id``) names. A ``class_moved``
+    claims a withdraw names, duplicate verdicts, and every class-layer claim but the one that
+    decides: the one ``class_claim_id`` (the source's ``item_state.class_claim_id``) names, or a
+    person's clear that decides. A ``class_moved``
     decider is carried as a ``class_set`` of the class it folded to (``class_name``, with the
     item's ``label_source`` when that is a class label source, else ``'human'``). A
     ``holdout_frozen`` claim is carried last, with the job as its ``freeze_id``, only when ``freeze``.
     A claim that names a dropped class (``rename`` answers ``None``) is not carried.
     """
     live = split_claims(item_claims).live
+    clear = _deciding_clear(live)
+    class_claims = {class_claim_id, None if clear is None else clear.claim_id}
     kept = _one_per_subject(
         [
             c
             for c in live
             if c.kind not in _NOT_CARRIED
-            and (KINDS[c.kind].layer is not Layer.CLASS or c.claim_id == class_claim_id)
+            and (KINDS[c.kind].layer is not Layer.CLASS or c.claim_id in class_claims)
         ]
     )
     drafts: list[ClaimDraft] = []
@@ -248,6 +274,13 @@ def carry_item_claims(
     return drafts
 
 
+def frozen_at(item_claims: Sequence[Claim]) -> datetime | None:
+    """When the item was frozen into the test holdout: its first live freeze, the one the fold
+    reads; ``None`` for an item that is not held out."""
+    freezes = [c for c in split_claims(item_claims).live if c.kind is ClaimKind.HOLDOUT_FROZEN]
+    return min(freezes, key=lambda c: c.claim_id).at if freezes else None
+
+
 def _carried_freeze(
     live: Sequence[Claim],
     subject: Callable[[Subject], Subject],
@@ -262,6 +295,11 @@ def _carried_freeze(
     claim = max(frozen, key=lambda c: c.claim_id)
     payload = _carried_payload(claim.payload, rename, job_id)
     assert payload is not None
+    clear = _deciding_clear(live)
+    if clear is not None and clear.claim_id > min(c.claim_id for c in frozen):
+        # Cleared after the freeze, so the source shows no class. The carried freeze is newer than
+        # the carried clear and decides over it: it records what the source shows.
+        payload = payload.model_copy(update={'machine_class': None})
     return [
         _redraft(
             claim,

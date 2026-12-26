@@ -3,9 +3,10 @@
 Every function opens its own session in ``project_tx`` and none is called with a session held across
 a VLM call: the caller reads the crops (:func:`read_crops`), closes the session, calls the model, and
 writes. A machine answer is a result row, never a claim, so it cannot undo a person's decision: the
-fold ranks it (15a 4.2). What a writer still owns is the two races of a call that takes seconds:
-the box moved meanwhile (the answer describes another crop: dropped) and a newer assist run wrote
-first (the statement's guard, ``_assist_guard``).
+fold ranks it (15a 4.2). What a writer still owns is the races of a call that takes seconds: the
+box moved meanwhile (the answer describes another crop: dropped), the item was frozen into the test
+holdout meanwhile (an opinion is dropped) and a newer assist run wrote first (the statement's guard,
+``_assist_guard``).
 
 PostgreSQL ``INSERT ... ON CONFLICT DO UPDATE`` semantics for the upserts are in
 ``src/db/repos/upserts.py``; ``SELECT ... FOR UPDATE`` order in ``items.lock_items``.
@@ -21,6 +22,7 @@ from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.assist_answers import stored_answers
 from src.db.repos.combine_reads import target_revisions
 from src.db.repos.items import item_keys_by_crop_id, lock_items
+from src.db.repos.rerun_writes import held_out_among
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.vlm_class_batch import publish_classified
@@ -60,9 +62,15 @@ async def write_vlm_opinions(
 ) -> int:
     """Store ``{crop id: opinion row}`` (:func:`~src.services.curation.vlm_rows.opinion_row`).
 
-    Under the item locks, a row whose box moved during the call is dropped; the rest are upserted
-    and folded in the same transaction. After the commit the matched answers are published for the
-    live screens. Returns the rows written.
+    Under the item locks, a row whose box moved during the call is dropped, and so is one whose
+    item was frozen into the test holdout meanwhile. A VLM row carries the time of its write, so
+    written over the stored answer it would be dated after the freeze, and the item would lose the
+    class it was frozen with once a person moved it. A first answer on a held item is dropped too,
+    although ``attach`` lets a first answer in: a VLM answer also sets the item's VLM fields (needs
+    new class, the suggestion, the empty flag, the confidence), which the freeze does not bind, while
+    the answers of ingest change no field of a frozen item. The rest are upserted and folded in the
+    same transaction. After the commit the matched answers are published for the live screens.
+    Returns the rows written.
     """
     keyed = {crops[c].item_key: (c, row) for c, row in rows.items() if c in crops}
     if not keyed:
@@ -72,7 +80,8 @@ async def write_vlm_opinions(
         ctx.labeler.identity.model, ctx.pack_stamp, ctx.labeler.identity.endpoint_ref
     )
     async with async_session_factory()() as session, project_tx(session, project):
-        kept = sorted(await _unmoved(session, crops, await lock_items(session, keyed)))
+        unmoved = await _unmoved(session, crops, await lock_items(session, keyed))
+        kept = sorted(unmoved - await held_out_among(session, sorted(unmoved)))
         if not kept:
             return 0
         kind, name, version = key

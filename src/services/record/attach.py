@@ -10,8 +10,9 @@ run and an import reconcile call it with the objects a run found on some photos;
    object and a live asserting claim becomes an item from its claims; a group of dormant kinds waits;
 3. inserts the items that do not exist yet;
 4. folds every item of the photos through :func:`src.services.record.apply.apply` with
-   ``photo_scope=True`` (rank 6, the items, inside), with the found objects' detection rows and the
-   other result rows the caller gives;
+   ``photo_scope=True`` (rank 6, the items: taken inside, or just before when an object carries a
+   class opinion, to read the test holdout under the lock), with the found objects' detection rows
+   and the other result rows the caller gives;
 5. deletes the identity rows of the items ``apply`` reports vanished (neither a detection nor a live
    asserting claim), with their vectors in the project's item spaces and their boxes' vectors in its
    box spaces (15a section 6.1: the vector tables have no foreign key to their subject; the boxes

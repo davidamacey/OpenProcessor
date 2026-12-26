@@ -17,6 +17,7 @@ from src.db.repos.results import ResultWrite
 from src.domain.claim_builders_combine import (
     carry_class_onto,
     carry_freeze_onto,
+    cleared_answers,
     combine_merge_record,
 )
 from src.domain.claim_builders_import import combine_conflict
@@ -143,9 +144,13 @@ def merge_writes(
                     rename=rename,
                 )
         elif not held.state.holdout:
-            opinions = item_results(item, rename, op_id, chosen=None, texts=False).get(
-                'class_opinions', []
-            )
+            results = item_results(item, rename, op_id, chosen=None, texts=False, freeze=freeze)
+            cleared = cleared_answers(item.claims)
+            opinions = [
+                r
+                for r in results.get('class_opinions', [])
+                if (r['source'], r['analyser_id']) not in cleared
+            ]
             if opinions:
                 out.results.append(
                     ResultWrite('class_opinions', [{**r, 'item_key': held.key} for r in opinions])
