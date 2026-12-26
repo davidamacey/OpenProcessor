@@ -9,6 +9,26 @@
 > the owner's rule of that day (in line with the official documentation, best practice and the wall-time goal).
 > Each is open to change. Two recommendations changed: the executor rule (section J) and how a clip travels as
 > bytes (section C). What stays with the owner is listed at the end of section O.
+>
+> **Phase 0's cards** are in [plan 37](37_shared_service_phase0_cards.md), with the contract draft in
+> [plan 37a](37a_op_vision_v1_draft.md).
+>
+> **Amendment of 25 Dec 2026, after the independent review of plan 37.** Two things changed, each marked
+> "[amended 25 Dec]" where it stands:
+>
+> 1. **`Analyze` is not the ingest plan.** This plan said that `Analyze` is the existing plan, published, that
+>    its tasks map one to one onto the plan's branches, and that the old plan encoding is deleted once ingest
+>    calls `Analyze` (section C and decision Q3). The review listed what ingest reads that a storage-free
+>    `Analyze` cannot carry: several detectors with their errors, which classes get a vector, the `region`
+>    stage, given faces, the crop classifier's recipe, the signal sums, blur and exposure rows, the hash of the
+>    thumbnail, the decode route, the decoded frame's size, renditions and crop files, the writes to the store,
+>    and tuning. Putting them into `Analyze` would end "nothing is stored", the rule that makes layer 2 safe
+>    for other apps. So `Analyze` stays storage-free, layer 3 gets its own typed messages when ingest moves,
+>    and the old plan encoding is deleted then (plan 37, decision W14).
+> 2. **The package is `op.vision.v1alpha1` until the freeze, then `op.vision.v1`.** AIP-185 and AIP-181 keep
+>    `v1` for a stable contract and allow breaking changes only in an alpha or beta one. The freeze comes when
+>    the conformance kit passes on the real engine and the consumer sessions accept the draft (plan 37, B1 and
+>    decision W2). Where this plan writes `op.vision.v1` it means the contract's name after the freeze.
 
 Short paths: `FE/` = `engine/crates/frame_engine/src/`, `GS/` = `engine/crates/gpu_sched/src/`,
 `RT/` = `engine/crates/gpu_runtime/src/`, `KIT/` = `scripts/bench/engine_speed/`.
@@ -76,7 +96,8 @@ has no sign-in and lets a caller unload other callers' models. It must not be of
 
 ## C. The contract in three layers
 
-One contract, named `vision-v1` here. Its proto package is `op.vision.v1`.
+One contract, named `vision-v1` here. Its proto package is `op.vision.v1alpha1` while it is a draft and
+`op.vision.v1` from the freeze on **[amended 25 Dec]**.
 
 ### Layer 1: tensors
 
@@ -121,8 +142,10 @@ Rules of layer 2:
 - Every call carries a deadline. A full queue answers `RESOURCE_EXHAUSTED` over gRPC and 429 over HTTP. The
   retry hint travels in the standard places: the `google.rpc.RetryInfo` detail of the gRPC status, and the
   `Retry-After` header in seconds. Nothing hangs. Batch sizes are capped and the caps are in the capabilities.
-- `Analyze` is the existing plan, published. Its task set maps one to one onto the branches of
-  `FE/wire/plan.rs`. A task whose model is off answers a typed "disabled", never an empty result.
+- `Analyze` runs a chosen set of tasks on one decode and stores nothing **[amended 25 Dec]**. It is driven by
+  the same plan executor as ingest, but it is **not** the ingest plan published: the plan of `FE/wire/plan.rs`
+  also carries storage facts and file writes, which stay in layer 3. A task whose model is off answers a typed
+  "disabled", never an empty result.
 
 **Where layer 2 is written [R].** Once, in the engine's own front, in Rust, beside the KServe front
 (`FE/front/`). The proto is the one hand-written source. The HTTP form, its OpenAPI file and a task catalogue
@@ -131,8 +154,9 @@ under `contracts/` are generated from it by `make contracts` and held by a drift
 of the same methods through `engine/crates/op_engine_client` and its Python twin. Writing the tasks in the Python
 API first and porting them later would be writing them twice, which the project's rules forbid.
 
-**One executor of plans, two wire forms.** The KServe plan call and `Analyze` drive the same plan code. Once the
-product's ingest calls `Analyze`, the KServe plan encoding is deleted in the same change (decision Q3).
+**One executor of plans, two wire forms [amended 25 Dec].** The KServe plan call and `Analyze` drive the same
+plan code. The JSON plan encoding is deleted when ingest moves to layer 3's own typed messages, in the same
+change (decision Q3). One plan executor serves both.
 
 ### Layer 3: the product's ingest
 
@@ -471,7 +495,7 @@ exit check. None starts before 0.8.0 is tagged, except phase 0.
 
 | Phase | Work | Exit check |
 |---|---|---|
-| **0 Contract and rows** | the `op.vision.v1` proto and task catalogue as a reviewed draft, the conformance kit and a fake engine, the stage B rows of section L | the draft is accepted by the sessions of the waiting apps. The fake passes the kit. The rows are in the baseline file |
+| **0 Contract and rows** | the `op.vision.v1alpha1` proto (the draft of `op.vision.v1`) and task catalogue as a reviewed draft, the conformance kit and a fake engine, the stage B rows of section L | the draft is accepted by the sessions of the waiting apps. The fake passes the kit. The rows are in the baseline file |
 | **1 The front** | named clients, TLS, the four classes with the client as fairness key, the retry-hint admission, per-client limits and metrics, layer 1 under sign-in, an engine-only install tier | no call passes without a secret. With a bulk client at 32 in flight, an interactive client's p95 for one photo stays within the bar set from the phase 0 row. The product's own rows are not slower beyond the spread |
 | **2 Tasks that exist** | `Detect`, `Pose`, `Faces`, `Text` with boxes and batches, `Plates`, the embed methods, `Score`, `Analyze`, the capabilities answer. The product routes call layer 2 | each method's goldens equal the product route's answers. A documents app reads a crowded page in one call. A camera clip app's side-by-side run passes its own bar. Contract hooks green |
 | **3 The whole family** | `Classify`, `Oriented`, `Segment` on top of plan 34's routes, uploads for every YOLO26 task, `SegmentPrompt`, `AnalyzeVideo` with clips as bytes | an uploaded model of each task answers by class name on a card. The segmenter's memory is on the ledger |
@@ -508,7 +532,7 @@ confirms or reverses it. Source keys are listed below the table. The pages were 
 |---|---|---|---|---|
 | Q1 | The contract in three layers. Other apps use layers 1 and 2 only | Working decision | Yes. The standard protocol covers health, metadata and tensors only, so tasks need their own typed layer, and ingest stays the product's | [OIP] |
 | Q2 | Layer 2 is written once, in the engine's front in Rust, and the product routes call it | Working decision | Yes. One hand-written proto, everything else generated. Writing it in Python first would be writing it twice | section K, the project's rules |
-| Q3 | Once ingest calls `Analyze`, the KServe plan encoding is deleted | Working decision | Yes, in the same change, and only if the full-plan row through `Analyze` is not slower beyond the spread. If it is, the new path is fixed, the old one is not kept | section K (no dead code), section I |
+| Q3 | Once ingest calls layer 3's own typed messages, the KServe plan encoding is deleted **[amended 25 Dec: was "once ingest calls `Analyze`"]** | Working decision | Yes, in the same change, and only if the full-plan row through the typed messages is not slower beyond the spread. If it is, the new path is fixed, the old one is not kept | section K (no dead code), section I |
 | Q4 | Load on demand, idle unload and make room move into the engine. This reverses "policy stays in Python" | Working decision | Yes. A general model server has explicit load and unload and no idle or first-use policy, and the systems that add one keep it where the model lives, so every caller gets it. Phase 4 starts only after rows 2 and 4 of section L | [TRITON-MM], [RAY], the sibling engine |
 | Q5 | The executor rule of section J and its tolerance | **Changed.** Working decision, measured | The faster executor serves, by the full plan's wall time. A tie inside the measuring noise goes to our kernels. No fixed percentage. Confirmed by rows 1 and 3 of section L (each family's verdict). The tie rule is reversed for a family by row 7 | section J, the kit's README (A B B A) |
 | Q6 | The wall-time bar of section I as the acceptance measure | Working decision | Yes. Added: the interactive client of the two-client row sends at a fixed rate | [PERF], section I |
