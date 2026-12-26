@@ -1035,7 +1035,8 @@ turn-taking costs a person, and so how strong the hold of H3 must be.
    The second engine fits only if twice the used figure, plus a tenth of the card, is below the total. On the
    12 GB card that is not expected to hold: start **both** engines there with
    `--env OP_FRAME_ENGINE_POOL_MIB=1024 --env OP_FRAME_ENGINE_INPUT_MIB=256` and a start list cut to the
-   models the plan uses, and write those settings into the row. If it still does not fit, the row is
+   models the plan uses, and write those settings into the row. The two figures are guesses, not read
+   minimums: the runbook's owner checks them against the engine's own settings rules first. If it still does not fit, the row is
    recorded as "does not fit on this card", which is itself the answer for that card.
 2. The bulk figures, with the kit's test as it is:
    `KIT/settings_ab.sh --loadgen BIN --results $RESULTS two-engines coco_0.3mp library_full 16`. It starts a
