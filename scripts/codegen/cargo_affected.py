@@ -101,6 +101,8 @@ TEST_INPUTS: dict[str, tuple[str, ...]] = {
     f'{ENGINE}/crates/frame_engine/tests/golden/*': ('op_api', 'op_media'),
     f'{ENGINE}/crates/op_media/tests/goldens/*': ('op_phone_core',),
     f'{ENGINE}/crates/ppocr_rs/benches/support/*': ('vit_rs',),
+    # gpu_nn/tests/mask_grid.rs holds the host mask grid to the tiny segmentation models' mask_grid.bin
+    f'{ENGINE}/crates/yolors/tests/fixtures/*': ('gpu_nn',),
 }
 # Files outside ``engine/`` that a crate's tests read.
 REPO_INPUTS: dict[str, tuple[str, ...]] = {
