@@ -65,6 +65,12 @@ def _populate_class_merge(conn, project: uuid.UUID) -> None:
         "VALUES (%s, 1, 'van', 'van', 0, true)",
         (project,),
     )
+    # the merged class was renamed before the merge: its former name references its row
+    conn.execute(
+        'INSERT INTO project_class_former_names (project_id, class_id, name_key, name, source) '
+        "VALUES (%s, 1, 'lorry', 'lorry', 'rename')",
+        (project,),
+    )
 
 
 def _populate_research_pairs(conn, project: uuid.UUID) -> None:
@@ -159,9 +165,10 @@ def test_a_direct_delete_of_the_project_passes(conn) -> None:
     assert conn.execute(
         'SELECT (SELECT count(*) FROM cluster_partitions WHERE project_id = %s), '
         '(SELECT count(*) FROM jobs WHERE project_id = %s), '
-        '(SELECT count(*) FROM assist_loop_runs WHERE project_id = %s)',
-        (project, project, project),
-    ).fetchone() == (0, 0, 0)
+        '(SELECT count(*) FROM assist_loop_runs WHERE project_id = %s), '
+        '(SELECT count(*) FROM project_class_former_names WHERE project_id = %s)',
+        (project, project, project, project),
+    ).fetchone() == (0, 0, 0, 0)
 
 
 def test_the_batched_delete_of_the_project_delete_job_passes(pg, conn) -> None:
@@ -191,3 +198,16 @@ def test_deleting_a_referenced_profile_document_alone_is_refused(conn) -> None:
     ).fetchone()[0]
     with pytest.raises(errors.ForeignKeyViolation):
         conn.execute('DELETE FROM config_documents WHERE id = %s', (doc,))
+
+
+def test_deleting_a_renamed_class_alone_is_refused(conn) -> None:
+    """A class row is never deleted under its former names (as under ``merged_into``): only a delete of
+    the project takes both, and a registry copy forgets the names first."""
+    project = _build_project(conn, 'cascade-class')
+    with pytest.raises(errors.ForeignKeyViolation) as refused:
+        conn.execute(
+            'DELETE FROM project_classes WHERE project_id = %s AND class_id = 1', (project,)
+        )
+    assert refused.value.diag.constraint_name == (
+        'fk_project_class_former_names_project_id_project_classes'
+    )
