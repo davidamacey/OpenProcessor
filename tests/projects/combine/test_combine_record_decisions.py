@@ -47,3 +47,29 @@ async def test_a_cleared_class_stays_cleared_in_the_target(record_world: RecordW
     target = fold(world, 'clr-t')
     assert target[held][HOLDOUT] is True
     assert (target[ordinary][CLASS_NAME], target[held][CLASS_NAME]) == (None, None)
+
+
+@pytest.mark.asyncio
+async def test_a_held_out_item_moved_in_the_target_takes_no_answer_from_after_its_freeze(
+    record_world: RecordWorld,
+) -> None:
+    world = record_world
+    await world.project('late-a', ['car', 'truck'])
+    _, (classed, unclassed) = await world.add_image(
+        'late-a', items=[{'bbox': BOX}, {'bbox': OTHER_BOX}]
+    )
+    await seed.vlm_opinion(world, 'late-a', classed, 'car')
+    await seed.freeze(world, 'late-a', classed)
+    await seed.freeze(world, 'late-a', unclassed)
+    await seed.vlm_opinion(world, 'late-a', classed, 'truck', source='open_vocab_target')
+    await seed.vlm_opinion(world, 'late-a', unclassed, 'truck')
+
+    job = Job(world, ['late-a'], 'late-t', ['car', 'truck'])
+    await job.start()
+    await job.copy(0)
+    await seed.move(world, 'late-t', classed)
+    await seed.move(world, 'late-t', unclassed)
+
+    target = fold(world, 'late-t')
+    assert (target[classed][HOLDOUT], target[unclassed][HOLDOUT]) == (True, True)
+    assert (target[classed][CLASS_NAME], target[unclassed][CLASS_NAME]) == ('car', None)
