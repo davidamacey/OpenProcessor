@@ -5,7 +5,9 @@ The measured evidence behind the accuracy warning (plan: ``docs/design/v080_rust
 ``docs/benchmarks/precision_accuracy/ocr_2026-12/``). Each entry compares one network at one served precision
 with the same executor's FP32 on a pinned public set, under one metric. The frame engine
 (``engine/crates/frame_engine/src/models/accuracy.rs``) reads the file and shows the entry of what it placed;
-below 99 % of the FP32 score (MLPerf Inference's accuracy rule) the page shows a warning.
+below 99 % of the FP32 score (MLPerf Inference's accuracy rule) the page shows a warning. The text reading rows
+(``agreement``) sit beside the entries; where the ``[auto]`` table of ``engine/kernels/precision_bars.toml`` says
+``evidence``, the engine serves a text network at FP16 only with a full passing row set of both.
 
 The file is rendered from committed measurement folders and never edited by hand. A folder holds either the score
 files of the model harness (``score-*`` of ``scripts/bench/ocr_precision_accuracy.py`` with the per-item lists removed)
@@ -15,10 +17,6 @@ when a row breaks the rules of ``_precision_rows.py``: one row per weights, exec
 set and metric, and every bar of a text reading row.
 
 A new card or new weights gets its rows from one more measurement folder, added to :data:`MEASUREMENTS`.
-
-The text reading rows are written under ``agreement`` only when there are some, so the file keeps the shape the
-engine's reader (``accuracy.rs``) takes. That reader has to learn ``agreement``, the ``e2e_*`` metrics and the wider
-key, and :data:`SCHEMA_VERSION` rises with it in both files, before the first such row is committed.
 """
 
 from __future__ import annotations
@@ -28,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import Any, Final
 
-from _precision_rows import BAR, METRICS, delta_points_of, document_problems, ratio_of
+from _precision_rows import BAR, METRICS, SCHEMA_VERSION, delta_points_of, file_problems, ratio_of
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -36,7 +34,6 @@ OUT = ROOT / 'contracts' / 'json' / 'precision_accuracy.json'
 BENCH = ROOT / 'docs' / 'benchmarks' / 'precision_accuracy'
 MEASUREMENTS: Final = ('ocr_2026-12',)
 
-SCHEMA_VERSION: Final = 1
 #: The executors the harness covers, as the engine's gauge names them, and the prefix of their score files.
 EXECUTORS: Final = (('rust', 'rust'), ('tensorrt', 'trt'))
 #: The served precisions an entry is made for (FP32 is the reference).
@@ -81,6 +78,7 @@ def entries_of(folder: Path) -> list[dict[str, Any]]:
                     'card_class': pins['card_class'],
                     'card': pins['card'],
                     'metric': metric,
+                    'source': 'model_harness',
                     'fp32_value': fp32,
                     'served_value': served,
                     'ratio': ratio_of(metric, fp32, served),
@@ -113,12 +111,10 @@ def render(measurements: tuple[str, ...] | None = None, base: Path | None = None
         accuracy, reading = rows_of((base or BENCH) / name)
         entries += accuracy
         agreement += reading
-    problems = document_problems(entries, agreement)
+    doc = {'schema': SCHEMA_VERSION, 'bar': BAR, 'entries': entries, 'agreement': agreement}
+    problems = file_problems(doc)
     if problems:
         raise ValueError('\n'.join(problems))
-    doc: dict[str, Any] = {'schema': SCHEMA_VERSION, 'bar': BAR, 'entries': entries}
-    if agreement:
-        doc['agreement'] = agreement
     return json.dumps(doc, indent=2) + '\n'
 
 

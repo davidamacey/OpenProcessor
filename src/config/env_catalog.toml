@@ -3880,9 +3880,13 @@ executor runs its own FP16 forms (an FP16 image whose outputs are not finite fai
 is counted on both). On either executor auto is FP16 from compute capability 8.0 and FP32 below, except the
 two PP-OCR networks, which stay FP32 under auto: the recognizer's FP16 form reads 97.98% of lines the same
 on the rust executor and 96.88% as a TensorRT engine (under the 99% bar), the detector's FP16 map matches
-the FP32 mask at 0.889 IoU at worst as a TensorRT engine (under the 0.95 bar; the bars are in
-engine/kernels/precision_bars.toml); the TensorRT build makes no FP16 engine of either then; fp16 runs every
-network of the setting FP16, those two too, and refuses a card below 8.0. The text towers stay FP32 always.
+the FP32 mask at 0.889 IoU at worst as a TensorRT engine (under the 0.95 bar).
+engine/kernels/precision_bars.toml holds the bars and, in its [auto] table, what auto does with each of the two
+on each executor: fp32, or evidence, which runs FP16 only where committed accuracy rows pass for the model's
+weights and the card class. No value is evidence today. Under auto the TensorRT build makes the FP16 engine of
+one of the two only once its TensorRT value is evidence. fp16 runs every network of the setting FP16, those two
+too, and refuses a card below 8.0.
+The text towers stay FP32 always.
 PE_PRECISION is auto (default), fp32 or tf32 for the linear layers of the PE image encoder on the rust
 executor: auto is TF32 tensor cores on compute capability 8.0 or newer and FP32 below; tf32 on an older card
 refuses the model. VRAM_RESERVE_MIB is card memory the engine's ledger leaves out (the CUDA context, library

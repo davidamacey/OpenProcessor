@@ -17,13 +17,17 @@ def _series(
     warning: int = 0,
     delta: float = 0.0,
     dataset: str = 'COCO-Text',
+    card: str = 'NVIDIA RTX A6000',
 ) -> str:
-    labels = f'model="{model}",executor="rust",precision="fp16",metric="{metric}"'
+    labels = (
+        f'model="{model}",executor="rust",precision="fp16",metric="{metric}",'
+        f'card="{card}",dataset="{dataset}"'
+    )
     return (
         f'op_frame_engine_model_accuracy_ratio{{{labels}}} {ratio}\n'
         f'op_frame_engine_model_accuracy_delta_points{{{labels}}} {delta}\n'
         f'op_frame_engine_model_accuracy_warning{{{labels}}} {warning}\n'
-        f'op_frame_engine_model_accuracy_info{{{labels},dataset="{dataset}",measured_on="2026-12-11"}} 1\n'
+        f'op_frame_engine_model_accuracy_info{{{labels},measured_on="2026-12-11"}} 1\n'
     )
 
 
@@ -48,8 +52,26 @@ def test_the_worst_metric_of_a_model_is_the_one_shown() -> None:
     assert acc.parse_accuracy(text)['det']['metric'] == 'det_word_hmean'
 
 
+@pytest.mark.parametrize(
+    ('card', 'dataset'),
+    [('NVIDIA GeForce RTX 3080 Ti', 'COCO-Text'), ('NVIDIA RTX A6000', 'textocr400')],
+    ids=['another-card', 'another-set'],
+)
+def test_one_metric_measured_twice_keeps_both_series_and_shows_the_warning(
+    card: str, dataset: str
+) -> None:
+    # the passing series comes second: keyed without the card and the set it would replace the warning
+    text = _series('det', 'det_line_hmean', 0.97, warning=1, delta=-3.1) + _series(
+        'det', 'det_line_hmean', 0.999, card=card, dataset=dataset
+    )
+    row = acc.parse_accuracy(text)['det']
+    assert row['warning'] is True
+    assert row['ratio'] == 0.97
+    assert row['dataset'] == 'COCO-Text'
+
+
 def test_no_measurement_reads_not_measured_never_a_pass_or_a_warning() -> None:
-    row = acc.parse_accuracy(_series('face', 'none', -1.0, dataset=''))['face']
+    row = acc.parse_accuracy(_series('face', 'none', -1.0, dataset='', card=''))['face']
     assert row['measured'] is False
     assert row['warning'] is False
     assert row['text'] == 'Accuracy at FP16 not measured on this card'

@@ -38,8 +38,6 @@ from scripts.codegen import _precision_rows as rules
 
 NON_FINITE = 'op_frame_engine_model_fp16_non_finite_total'
 PLACED = 'op_frame_engine_model_accuracy_ratio'
-#: The sets with true text, whose scores become accuracy rows.
-TRUTH_SETS = ('cocotext400', 'textocr400')
 #: The tables of ``summary.json`` one set's row is summed from.
 TABLES = {rules.LARGE: ('large_text', 'large_no_text')}
 
@@ -173,7 +171,7 @@ def build(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
             row: dict[str, Any] = key | counts | {'fp16_non_finite': overflow}
             row |= rules.shares_of(row) | rules.bars_of(set_id)
             agreement.append(row | {'dataset': datasets[set_id]} | measured)
-        for set_id in TRUTH_SETS:
+        for set_id in rules.TRUTH_SETS:
             for metric in ACCURACY_SCORES:
                 if rules.METRICS[metric]['network'] != network:
                     continue
@@ -184,6 +182,7 @@ def build(args: argparse.Namespace) -> dict[str, list[dict[str, Any]]]:
                     key
                     | {
                         'metric': metric,
+                        'source': 'product_path',
                         'fp32_value': fp32,
                         'served_value': served,
                         'ratio': rules.ratio_of(metric, fp32, served),

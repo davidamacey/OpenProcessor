@@ -16,6 +16,7 @@ from scripts.bench import (
     ocr_precision_rows as rows_tool,
     ocr_precision_run as runner,
 )
+from scripts.codegen import _precision_rows as rules
 from src.clients.frame_engine import EngineAnswer
 from src.domain import frame_engine_outputs as out
 
@@ -82,7 +83,7 @@ def metrics_page(
         lines.append(f'op_frame_engine_model_fp16_non_finite_total{{model="{model}"}} {non_finite}')
         lines.append(
             f'op_frame_engine_model_accuracy_ratio{{model="{model}",executor="{executor}",'
-            f'precision="{precision}",metric="none"}} -1.0'
+            f'precision="{precision}",metric="none",card="",dataset=""}} -1.0'
         )
     return '\n'.join([*lines, '# EOF', ''])
 
@@ -135,6 +136,9 @@ def test_a_results_file_becomes_rows_the_contract_takes(
     doc = written(tmp_path)
     assert len(doc['agreement']) == 8  # two networks, four sets
     assert len(doc['entries']) == 8  # four scores, on the two sets with true text
+    assert {e['source'] for e in doc['entries']} == {'product_path'}
+    for network in ('ocr_det', 'ocr_rec'):  # what the engine needs to switch a network on
+        assert rules.passing_cases(doc['entries'], doc['agreement'], network, 'tensorrt')
     assert (
         json.loads(contract(monkeypatch).render(('measured',), tmp_path))['agreement']
         == doc['agreement']

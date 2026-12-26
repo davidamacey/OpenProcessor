@@ -2,6 +2,9 @@
 //! under `auto`, the named precision otherwise, and the OCR networks FP32 under `auto`.
 
 use super::*;
+use crate::models::accuracy::test_rows::{evidence, row_set};
+use crate::models::accuracy::weights_sha256_in;
+use crate::models::rows_precision::{PerExecutor, Switch, TextSwitches};
 use crate::models::trt::embed::RowsShapes;
 use crate::models::trt::ocr;
 
@@ -240,6 +243,86 @@ fn the_ocr_detector_and_recogniser_stay_fp32_under_auto_as_on_the_rust_executor(
             "a named fp16 runs the {role} network FP16 anyway"
         );
     }
+}
+
+/// The rule with every switch of the `[auto]` table on `evidence`, over the full passing row set of `network` on
+/// `executor` for `weights`.
+fn switched_on(network: &str, weights: &str, executor: &str) -> AutoRule<'static> {
+    let on = PerExecutor {
+        tensorrt: Switch::Evidence,
+        rust: Switch::Evidence,
+    };
+    AutoRule {
+        switches: TextSwitches {
+            ocr_det: on,
+            ocr_rec: on,
+        },
+        evidence: evidence(&[row_set(network, weights, executor)]),
+    }
+}
+
+#[test]
+fn with_the_switch_on_auto_runs_the_fp16_engine_of_the_measured_weights_only() {
+    let f = fixture_card();
+    let (_probe, probe) = model(None);
+    let measured = weights_sha256_in(&probe.dir).expect("the fixture's weights");
+    let other = "9".repeat(64);
+    assert_ne!(measured, other);
+    let place = |weights: &str, built: &[&str], (role, kind, row): (&str, Rows, &str)| {
+        let (s, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Auto));
+        let s = s.with_auto_rule(switched_on(row, weights, "tensorrt"));
+        let (_root, at) = model(None);
+        for precision in built {
+            write_rows_engine_at(&at, "NVIDIA RTX A6000", (role, 1, 8), precision);
+        }
+        let placement = s
+            .place_rows(Family::Ocr, "det", &at, &serving(kind), &f.governor)
+            .expect("places");
+        let p = placement.trt.as_ref().expect("an engine");
+        (precision_of(p).to_owned(), p.guard)
+    };
+    for network in [
+        ("probabilities", Rows::Probabilities, "ocr_rec"),
+        ("map", Rows::Map, "ocr_det"),
+    ] {
+        let both = ["fp16", "fp32"];
+        assert_eq!(
+            place(&measured, &both, network),
+            ("fp16".to_owned(), true),
+            "{network:?}: a full passing row set of these weights"
+        );
+        assert_eq!(
+            place(&other, &both, network),
+            ("fp32".to_owned(), false),
+            "{network:?}: another recogniser's rows are never borrowed"
+        );
+        // an install from before the FP16 engine was built: nothing is refused
+        assert_eq!(
+            place(&measured, &["fp32"], network),
+            ("fp32".to_owned(), false),
+            "{network:?}: FP16 is allowed and only the FP32 engine is there"
+        );
+    }
+}
+
+#[test]
+fn on_the_rust_executor_the_accuracy_series_reads_the_precision_the_rows_allow_these_weights() {
+    let f = fixture_card();
+    let (_probe, probe) = model(None);
+    let measured = weights_sha256_in(&probe.dir).expect("the fixture's weights");
+    let precision = |weights: &str| {
+        let (s, _) = sessions(&f, Ok(host()), every(ExecutorChoice::Rust));
+        let s = s
+            .with_card((8, 6))
+            .with_auto_rule(switched_on("ocr_det", weights, "rust"));
+        let (_root, at) = model(None);
+        let placement = s
+            .place_rows(Family::Ocr, "det", &at, &serving(Rows::Map), &f.governor)
+            .expect("places");
+        placement.served.expect("what was placed").precision
+    };
+    assert_eq!(precision(&measured), Some("fp16"));
+    assert_eq!(precision(&"9".repeat(64)), Some("fp32"));
 }
 
 /// The OCR detector `det` with a range engine as plan 29 builds it: the one profile of
