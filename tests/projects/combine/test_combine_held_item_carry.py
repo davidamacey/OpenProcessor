@@ -17,8 +17,8 @@ from src.services.projects.combine.dedup import MergeDecision
 from src.services.projects.combine.merge_copy import merge_writes
 from tests.domain.fold_support import BOX, REGISTRY, SETTINGS, VIEW, Log, folded, inputs, t
 
-from .held_carry import carry, fold_in_target, row, source_opinion
 from .source_fakes import item
+from .writer_carry import carry, fold_in_target, row, source_opinion
 
 
 if TYPE_CHECKING:

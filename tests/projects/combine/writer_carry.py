@@ -1,4 +1,4 @@
-"""A held-out source item through the page writer's own carry steps, then through the fold (no database).
+"""A source item through the page writer's own carry steps, then through the fold (no database).
 
 :func:`carry` runs ``_Writer._attach`` and ``_Writer._carry`` with the repository calls replaced by
 recorders: the claims and opinion rows are what a combine would write. :func:`fold_in_target` reads
