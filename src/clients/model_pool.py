@@ -57,9 +57,10 @@ GRPC_CHANNEL_OPTIONS = [
     # Bounded reconnect backoff: gRPC's default grows the delay between connect attempts
     # towards 120 s, so a channel that failed repeatedly while the server restarted kept
     # failing for tens of seconds after the server was back. Capped, a restarted server is
-    # reached within about RECONNECT_MAX_BACKOFF_MS.
+    # reached within about RECONNECT_MAX_BACKOFF_MS. ``grpc.min_reconnect_backoff_ms`` stays
+    # unset: it is the time one connection attempt is given to complete, not a delay between
+    # attempts (see ``ENGINE_CHANNEL_OPTIONS`` in ``frame_engine``).
     ('grpc.initial_reconnect_backoff_ms', 250),
-    ('grpc.min_reconnect_backoff_ms', 250),
     ('grpc.max_reconnect_backoff_ms', RECONNECT_MAX_BACKOFF_MS),
     # Re-resolve the server's name at most once a second while connections fail (gRPC default:
     # 30 s), so a model server recreated on a new address is found within the reconnect bound.

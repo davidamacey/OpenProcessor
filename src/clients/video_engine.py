@@ -57,8 +57,9 @@ CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ('grpc.http2.max_pings_without_data', 0),
     ('grpc.max_send_message_length', MAX_MESSAGE_BYTES),
     ('grpc.max_receive_message_length', MAX_MESSAGE_BYTES),
+    # no ``grpc.min_reconnect_backoff_ms``: it limits one connection attempt, it is not a delay
+    # (see ``ENGINE_CHANNEL_OPTIONS`` in ``frame_engine``)
     ('grpc.initial_reconnect_backoff_ms', 250),
-    ('grpc.min_reconnect_backoff_ms', 250),
     ('grpc.max_reconnect_backoff_ms', 3000),
 )
 _NOT_LOADED = 'model_not_loaded'

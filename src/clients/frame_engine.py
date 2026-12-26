@@ -100,9 +100,12 @@ ENGINE_CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     ('grpc.max_send_message_length', 512 * MIB),
     ('grpc.max_receive_message_length', 512 * MIB),
     # a restarted engine is reached within about the reconnect cap (gRPC connection backoff:
-    # the default delay grows towards 120 s) and its recreated address is found again at once
+    # the default delay grows towards 120 s) and its recreated address is found again at once.
+    # ``grpc.min_reconnect_backoff_ms`` stays unset: it is not a delay but MIN_CONNECT_TIMEOUT,
+    # the time one connection attempt is given to complete (default 20 s;
+    # https://github.com/grpc/grpc/blob/master/doc/connection-backoff.md). At 250 an engine
+    # slower than that to accept was UNAVAILABLE to a call whatever the call's deadline.
     ('grpc.initial_reconnect_backoff_ms', 250),
-    ('grpc.min_reconnect_backoff_ms', 250),
     ('grpc.max_reconnect_backoff_ms', 3000),
     ('grpc.dns_min_time_between_resolutions_ms', 1000),
     ('grpc.http2.initial_stream_window_size', 1 * MIB),

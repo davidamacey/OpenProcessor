@@ -45,7 +45,9 @@ def test_reconnect_backoff_options_are_bounded() -> None:
     options = dict(GRPC_CHANNEL_OPTIONS)
     assert options['grpc.max_reconnect_backoff_ms'] == RECONNECT_MAX_BACKOFF_MS <= 5000
     assert options['grpc.initial_reconnect_backoff_ms'] <= options['grpc.max_reconnect_backoff_ms']
-    assert options['grpc.min_reconnect_backoff_ms'] <= options['grpc.max_reconnect_backoff_ms']
+    # the connect timeout of one attempt, not a delay: left at gRPC's default
+    # (tests/clients/test_slow_engine_connect.py shows what a short one does)
+    assert 'grpc.min_reconnect_backoff_ms' not in options
     # A model server that comes back on a new address (a recreated container) is found within
     # the reconnect bound only if the channel may re-resolve its name that often (gRPC: 30 s).
     assert options['grpc.dns_min_time_between_resolutions_ms'] <= RECONNECT_MAX_BACKOFF_MS
