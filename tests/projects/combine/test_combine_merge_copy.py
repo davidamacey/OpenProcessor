@@ -7,31 +7,40 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 from src.domain import claim_builders as cb
+from src.domain.fold_class import present_opinions
 from src.services.projects.combine.dedup import MergeDecision
 from src.services.projects.combine.merge_copy import merge_writes
 from tests.domain.fold_support import VIEW, Log, folded, inputs, opinion
 
 from .source_fakes import item
+from .writer_carry import row, source_opinion
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.domain.claims import Claim
     from src.services.record.human import Seen
 
 
-ROW = {'source': 'vlm', 'class_name': 'car', 'class_id_hint': 1, 'outcome': 'matched'}
+ROW = row('vlm', 'car', at=1)
+NAMES = {'car': ('car', 1), 'truck': ('truck', 2)}
 
 
-def _opinions_written(*, holdout: bool) -> list[dict[str, Any]]:
+def _opinions_written(
+    *, holdout: bool, rows: Sequence[dict[str, Any]] = (ROW,), claims: Sequence[Claim] = ()
+) -> list[dict[str, Any]]:
     held = SimpleNamespace(key=5, view=VIEW, state=SimpleNamespace(holdout=holdout))
+    source = item(1, cls='car', results={'class_opinions': list(rows)}, class_claim_id=None)
     out = merge_writes(
-        item(1, cls='car', results={'class_opinions': [ROW]}, class_claim_id=None),
+        source.__class__(source.keys, source.state, None, tuple(claims), source.results),
         MergeDecision(0, 'merge', 0, take_incoming_label=True),
         cast('Seen', held),
         job_id=uuid.uuid4(),
         source_slug='b',
         held_origin='a:c1',
         op_id=uuid.uuid4(),
-        rename=lambda _name: ('car', 1),
+        rename=NAMES.get,
         freeze=False,
     )
     assert out.claims  # the merge is recorded either way
@@ -53,3 +62,18 @@ def test_a_merge_cannot_change_the_class_of_a_held_out_item_a_person_moved() -> 
 
     assert folded(inputs(log.claims, opinions=brought)).state.class_name is None
     assert written == []
+
+
+def test_a_merge_leaves_behind_the_answer_a_person_cleared_in_the_source() -> None:
+    """In the source the open-vocabulary detector said truck, a person cleared it, then the VLM said car,
+    so the source shows car. The item that takes that label must not get truck back."""
+    rows = [row('open_vocab_target', 'truck', at=1), row('vlm', 'car', at=3)]
+    log = Log(clock=2)
+    seen = inputs(log.claims, opinions=[source_opinion(rows[0])])
+    log.add(cb.clear_class(VIEW, hidden=present_opinions(seen), op_id='c'))
+
+    written = _opinions_written(holdout=False, rows=rows, claims=log.claims)
+
+    brought = [source_opinion(r) for r in written]
+    assert folded(inputs((), opinions=brought)).state.class_name == 'car'
+    assert [r['source'] for r in written] == ['vlm']

@@ -41,6 +41,7 @@ from src.domain.claim_payloads import (
     VlmDismissed,
 )
 from src.domain.claims import CARRIABLE_DECIDERS, ClaimDraft, Subject
+from src.domain.fold_class import hidden_by
 
 
 if TYPE_CHECKING:
@@ -203,6 +204,13 @@ def _deciding_clear(live: Sequence[Claim]) -> Claim | None:
     it (the fold shows the machine class behind it), so it is found by the fold's rank."""
     top = deciding(of_kinds(live, CLASS_DECIDING_KINDS))
     return top if top is not None and top.kind is ClaimKind.CLASS_CLEARED else None
+
+
+def cleared_answers(item_claims: Sequence[Claim]) -> frozenset[tuple[str, int]]:
+    """``(source, analyser_id)`` of the machine results the item does not show because a person's deciding
+    clear hid them. A merge copies rows without the clear, so it leaves these rows behind."""
+    clear = _deciding_clear(split_claims(item_claims).live)
+    return frozenset() if clear is None else hidden_by(clear)
 
 
 def carry_item_claims(
