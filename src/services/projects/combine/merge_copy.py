@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
-    from src.domain.claim_builders_combine import Rename
+    from src.domain.claim_builders_combine import BorrowHint, Rename
     from src.domain.claims import ClaimDraft
     from src.services.projects.combine.page_plan import Action
     from src.services.projects.combine.source import SourceItem
@@ -102,6 +102,7 @@ def merge_writes(
     held_origin: str,
     op_id: uuid.UUID,
     rename: Rename,
+    borrow_hint: BorrowHint,
     freeze: bool,
 ) -> MergeWrites:
     """The claims and rows of one ``merge`` or ``conflict`` of ``item`` into ``held`` (the existing
@@ -121,6 +122,7 @@ def merge_writes(
             source_slug=source_slug,
             op_id=str(op_id),
             rename=rename,
+            borrow_hint=borrow_hint,
         )
     if decision.kind == 'conflict':
         out.claims += combine_conflict(

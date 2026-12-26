@@ -56,6 +56,8 @@ class RegistryClass:
     name: str
     active: bool = True
     merged_into: int | None = None
+    former_keys: tuple[str, ...] = ()
+    """The keys of the names a rename took from the class (``project_class_former_names``)."""
 
 
 @dataclass(frozen=True)
@@ -74,7 +76,7 @@ class RegistrySnapshot:
             seen.add(cls.class_id)
         return cls
 
-    def _reaches(self, start: RegistryClass, target_id: int) -> bool:
+    def reaches(self, start: RegistryClass, target_id: int) -> bool:
         by_id = {c.class_id: c for c in self.classes}
         seen = {start.class_id}
         cur = start
@@ -90,24 +92,68 @@ class RegistrySnapshot:
     def resolve(self, name: str, hint: int | None = None) -> ClassRef | None:
         """The class a claim's ``name`` means now (15a section 3.3, M20); ``None`` is unresolved.
 
-        The hint counts only when its class has the claim's name, or the named class was merged
-        into the hint's class; a hint from anywhere else never selects a class.
+        The hint counts only when its class has or had the claim's name, or a class that has or
+        had it was merged into the hint's class; a hint from anywhere else never selects a class.
+        Without a usable hint the name decides only while every class that has or had it ends in
+        one class, so a name that passed to another class is never guessed.
         """
-        key = normalize_class_name(name)
-        named = [c for c in self.classes if normalize_class_name(c.name) == key]
-        active = next((c for c in named if c.active and c.merged_into is None), None)
-        chosen: RegistryClass | None = None
+        current, former = self._named(name)
         hinted = next((c for c in self.classes if c.class_id == hint), None)
         if hinted is not None and (
-            normalize_class_name(hinted.name) == key
-            or any(self._reaches(c, hinted.class_id) for c in named)
+            hinted in current
+            or hinted in former
+            or any(self.reaches(c, hinted.class_id) for c in (*current, *former))
         ):
-            chosen = self._end(hinted)
-        if chosen is None and active is not None:
-            chosen = active
-        if chosen is None and named:
-            chosen = self._end(named[0])
+            chosen: RegistryClass | None = self._end(hinted)
+        else:
+            chosen = self._sole_end([*current, *former])
         return None if chosen is None else ClassRef(chosen.class_id, chosen.name)
+
+    def class_of_label(self, name: str) -> RegistryClass | None:
+        """The class a bare label from outside (a detector's, a prompt's) feeds, deprecated or
+        not: the class that holds the name, else the one class that had it, else none."""
+        current, former = self._named(name)
+        return self._holder(current) or self._sole_end(former)
+
+    def present_name(self, name: str, hint: int | None) -> str | None:
+        """What a ``name`` stored with ``hint`` is called in this registry now: ``name`` itself
+        when no class has or had it, ``None`` when some did and which one is meant cannot be
+        told."""
+        ref = self.resolve(name, hint)
+        if ref is not None:
+            return ref.name
+        current, former = self._named(name)
+        return None if current or former else name
+
+    def _named(self, name: str) -> tuple[list[RegistryClass], list[RegistryClass]]:
+        """The classes that have ``name`` and the classes that had it."""
+        key = normalize_class_name(name)
+        current = [c for c in self.classes if normalize_class_name(c.name) == key]
+        return current, [c for c in self.classes if key in c.former_keys]
+
+    def ever_named(self, name: str) -> tuple[RegistryClass, ...]:
+        """Every class that has or had ``name``."""
+        current, former = self._named(name)
+        return (*current, *former)
+
+    def active_named(self, name: str) -> RegistryClass | None:
+        """The active class that holds ``name`` now, if there is one."""
+        return self._active(self._named(name)[0])
+
+    def _active(self, current: list[RegistryClass]) -> RegistryClass | None:
+        return next((c for c in current if c.active and c.merged_into is None), None)
+
+    def _holder(self, current: list[RegistryClass]) -> RegistryClass | None:
+        """The active class of ``current``, else the end of the oldest one's merges."""
+        active = self._active(current)
+        if active is not None or not current:
+            return active
+        return self._end(min(current, key=lambda c: c.class_id))
+
+    def _sole_end(self, classes: list[RegistryClass]) -> RegistryClass | None:
+        """The one class every class of ``classes`` ends in, if there is one."""
+        ends = {end.class_id: end for end in map(self._end, classes)}
+        return next(iter(ends.values())) if len(ends) == 1 else None
 
 
 @dataclass(frozen=True)

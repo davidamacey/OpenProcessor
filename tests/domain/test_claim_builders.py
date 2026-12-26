@@ -231,7 +231,7 @@ def test_import_and_combine_claims_carry_their_actor() -> None:
         job_id='j',
         source_slug='src',
         op_id='o',
-        rename=lambda name: (name, 1),
+        rename=lambda name, _hint: (name, 1),
     )
     assert (combine.actor_kind, pl(combine).via) == (ActorKind.COMBINE, 'combine')
     (conflict,) = cbi.combine_conflict(

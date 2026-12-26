@@ -2,12 +2,18 @@
 
 import datetime as dt
 import uuid
+from typing import Final
 
 from sqlalchemy import BigInteger, ForeignKey, ForeignKeyConstraint, Index, Integer, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
-from src.db.types import NOW, check
+from src.db.types import NOW, check, in_list
+
+
+FORMER_NAME_SOURCES: Final = ('rename', 'repair')
+"""How a former name was recorded: by the rename itself, or by the upgrade repair from the
+evidence of earlier labels."""
 
 
 class ClassRegistry(Base):
@@ -72,3 +78,35 @@ class ProjectClass(Base):
     name_key: Mapped[str]
 
     class_registry: Mapped['ClassRegistry'] = relationship(lazy='raise', back_populates='classes')
+
+
+class ProjectClassFormerName(Base):
+    """A name a class had before a rename: a label that names it still means the class."""
+
+    __tablename__ = 'project_class_former_names'
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ['project_id', 'class_id'],
+            ['project_classes.project_id', 'project_classes.class_id'],
+            name='fk_project_class_former_names_project_id_project_classes',
+        ),
+        check('name_key', "name_key ~ '^[a-z0-9_]+$'"),
+        check('name', 'length(name) BETWEEN 1 AND 200 AND name = btrim(name)'),
+        check('source', in_list('source', FORMER_NAME_SOURCES)),
+        Index(
+            'ix_project_class_former_names_to_rebuild',
+            'project_id',
+            postgresql_where=text("source = 'repair' AND rebuilt_at IS NULL"),
+        ),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
+    )
+    class_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name_key: Mapped[str] = mapped_column(primary_key=True)
+    name: Mapped[str]
+    source: Mapped[str]
+    renamed_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    rebuilt_at: Mapped[dt.datetime | None]
+    """A repaired name only: when a rebuild of the project had read it."""

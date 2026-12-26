@@ -107,7 +107,7 @@ def test_the_probe_and_the_scorer_name_their_versions() -> None:
         5: AnalyserRecord('score', 'mistakenness', 'v1', {}),
     }
     wired = _wire(
-        probe=ProbeRecord(4, 'bus', None, 1.2, 0.95, 0.5, NOW),
+        probe=ProbeRecord(4, 'bus', None, 1.2, 0.95, 0.5, NOW, True),
         scores=(ScoreRecord('mistakenness', 5, 0.6, NOW),),
         provenance=ItemProvenance(analysers=names),
     )

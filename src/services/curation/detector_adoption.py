@@ -22,13 +22,14 @@ from src.db.queries.label_op_where import adoptable_where
 from src.db.repos.label_op_reads import adoptable_by_name, detector_names
 from src.db.repos.selection_reads import selection_crop_ids
 from src.db.session import project_tx
+from src.domain.class_registry import snapshot_of
 from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.curation.item_selection import MAX_BULK_SELECTION
 from src.services.curation.label_ops import record as label_op_record
 from src.services.curation.label_ops.adopt_merge import ADOPT_WRITER
 from src.services.curation.label_ops.store import NewLabelOp
 from src.services.curation.region_class import item_classes
-from src.utils.class_names import class_name_deprecation_index, normalize_class_name
+from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
@@ -64,7 +65,7 @@ class AdoptionPlan:
     """Names the registry lacks: a class is added for each, so that every label the detector
     produced is in the registry."""
     existing: dict[str, tuple[int, str]]
-    """Names an active registry class already carries: ``(class_id, class_name)``."""
+    """Names an active registry class holds or held: ``(class_id, class_name)``."""
     blocked: tuple[str, ...]
     """Names of a deprecated class or the region class: skipped."""
     adoptable: dict[str, int]
@@ -87,21 +88,18 @@ class AdoptionPlan:
 def plan_adoption(census: DetectorCensus, classes: Iterable[RegistryClassEntry]) -> AdoptionPlan:
     """The plan for ``census`` against the registry's ``classes``."""
     classes = list(classes)
-    known = class_name_deprecation_index(classes)
-    active = {
-        normalize_class_name(c.class_name): (c.class_id, c.class_name)
-        for c in item_classes(classes)
-    }
+    snapshot = snapshot_of(classes)
+    usable = {c.class_id: c.class_name for c in item_classes(classes)}
     create: list[str] = []
     existing: dict[str, tuple[int, str]] = {}
     blocked: list[str] = []
     for name in sorted(census.seen):
-        slug = normalize_class_name(name)
-        if slug in active:
-            existing[name] = active[slug]
-        elif slug in known:
+        meant = snapshot.class_of_label(name)
+        if meant is not None and meant.class_id in usable:
+            existing[name] = (meant.class_id, usable[meant.class_id])
+        elif meant is not None:
             blocked.append(name)
-        elif slug:
+        elif normalize_class_name(name):
             create.append(name)
     return AdoptionPlan(tuple(create), existing, tuple(blocked), dict(census.adoptable))
 
@@ -145,7 +143,9 @@ async def start_adoption(
     classes = dict(plan.existing)
     created = await ensure_detector_classes([(normalize_class_name(n), n) for n in plan.create])
     for name in plan.create:
-        classes[name] = created[normalize_class_name(name)]
+        # a class renamed or retired since the plan is left out of the answer: its items wait
+        if (made := created.get(normalize_class_name(name))) is not None:
+            classes[name] = made
     ids: list[str] = []
     if classes and plan.items:
         async with project_tx(session, project):

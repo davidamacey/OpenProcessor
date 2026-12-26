@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _class_registry_fake import class_entry
 from sqlalchemy.exc import OperationalError
 
 from src.clients.storage.roots import RootedStore
@@ -189,7 +190,7 @@ def run_link(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Simple
     )
 
     class _Registry:
-        classes = [SimpleNamespace(class_id=0, class_name='car', deprecated=False)]
+        classes = [class_entry(0, 'car')]
 
         def model_dump_json(self, indent: int = 0) -> str:
             del indent

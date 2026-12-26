@@ -81,7 +81,7 @@ class World:
         keys = sorted(item_keys)
         self.chunks.append(keys)
         for key in keys:
-            if self.moves and self.items[key][0] == self.source:
+            if self.moves and self.items[key][0] in (self.source, None):  # None: unresolved
                 self.items[key][0] = self.target
         return SimpleNamespace(locked=tuple(keys))
 
@@ -219,6 +219,21 @@ async def test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes
     source = registry.get(world.source)
     assert source is not None
     assert source.merged_into is None
+
+
+@pytest.mark.asyncio
+async def test_a_merge_folds_the_items_no_class_could_be_told_for(merge) -> None:
+    """The two classes a label's name could mean may be one after the merge."""
+    world, ctx_for, _registry = merge
+    unresolved = (7, 10)  # one validated, one not
+    for key in unresolved:
+        world.items[key][0] = None
+
+    result = await merge_job.run_class_merge(ctx_for())
+
+    assert result['relabelled'] == 2498  # they were never items of the source
+    assert world.chunks[-2:] == [[7], [10]]
+    assert [world.items[key][0] for key in unresolved] == [world.target, world.target]
 
 
 @pytest.mark.asyncio

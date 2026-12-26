@@ -4,10 +4,10 @@ registry lacks is created by name; nothing else changes."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from _class_registry_fake import class_entry, registry_doc
 from _content_fake import offline_file
 
 from curation.ingest_fakes import (
@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 
     from _record_fake import Record
 
+    from src.services.classes.registry import RegistryDoc
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
 
@@ -45,24 +46,6 @@ pytestmark = pytest.mark.usefixtures('offline_photos')
 @pytest.fixture(autouse=True)
 def _labels_inside_the_model_repository(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_MODEL_REPO', str(tmp_path))
-
-
-@dataclass
-class _Entry:
-    class_id: int
-    class_name: str
-    deprecated: bool = False
-    group: str | None = None
-
-
-class _Registry:
-    """A registry document snapshot: ``classes`` and ``get``."""
-
-    def __init__(self, *entries: _Entry) -> None:
-        self.classes = list(entries)
-
-    def get(self, class_id: int) -> _Entry | None:
-        return next((c for c in self.classes if c.class_id == class_id), None)
 
 
 def _item(name: str | None, **kw: Any) -> DetectedItem:
@@ -77,7 +60,7 @@ def _item(name: str | None, **kw: Any) -> DetectedItem:
 
 def test_a_proposal_gets_the_class_named_like_it_and_keeps_its_label() -> None:
     reg = registry_name_index(
-        cast('Any', _Registry(_Entry(4, 'traffic_light'), _Entry(5, 'person')))
+        cast('Any', registry_doc(class_entry(4, 'traffic_light'), class_entry(5, 'person')))
     )
     items = [_item('traffic light'), _item('Person'), _item('dog'), _item(None)]
     assert assign_classes_by_name(items, reg) == 2
@@ -95,15 +78,33 @@ def test_a_proposal_gets_the_class_named_like_it_and_keeps_its_label() -> None:
 def test_a_deprecated_or_region_class_never_resolves() -> None:
     reg = registry_name_index(
         cast(
-            'Any', _Registry(_Entry(1, 'car', deprecated=True), _Entry(2, 'wheel', group='region'))
+            'Any',
+            registry_doc(
+                class_entry(1, 'car', deprecated=True), class_entry(2, 'wheel', group='region')
+            ),
         )
     )
     items = [_item('car'), _item('wheel')]
     assert assign_classes_by_name(items, reg) == 0
 
 
+def test_the_name_of_a_merged_class_resolves_to_the_class_it_was_merged_into() -> None:
+    """The same answer adoption and a prompt's target give (``class_of_label``)."""
+    reg = registry_name_index(
+        cast(
+            'Any',
+            registry_doc(
+                class_entry(3, 'truck'), class_entry(6, 'van', deprecated=True, merged_into=3)
+            ),
+        )
+    )
+    item = _item('van')
+    assert assign_classes_by_name([item], reg) == 1
+    assert (item.class_id, item.class_name) == (3, 'truck')
+
+
 def test_a_detection_below_the_primary_floor_stays_a_low_confidence_proposal() -> None:
-    reg = registry_name_index(cast('Any', _Registry(_Entry(1, 'car'))))
+    reg = registry_name_index(cast('Any', registry_doc(class_entry(1, 'car'))))
     weak = _item('car')
     weak.class_source = 'item_low_conf'
     assert assign_classes_by_name([weak], reg, 'item_low_conf') == 0
@@ -111,7 +112,7 @@ def test_a_detection_below_the_primary_floor_stays_a_low_confidence_proposal() -
 
 
 def test_an_already_classed_or_labeled_item_is_left_alone() -> None:
-    reg = registry_name_index(cast('Any', _Registry(_Entry(1, 'car'))))
+    reg = registry_name_index(cast('Any', registry_doc(class_entry(1, 'car'))))
     classed = _item('car', class_id=9, class_name='other')
     assert assign_classes_by_name([classed], reg) == 0
     assert classed.class_id == 9
@@ -161,7 +162,7 @@ def _service(
     tmp_path: Any,
     *,
     ensurer: _Ensurer | None = None,
-    registry: _Registry | None = None,
+    registry: RegistryDoc | None = None,
 ) -> CurationIngestService:
     labels = tmp_path / 'labels.txt'
     labels.write_text('gadget\nwidget\n')
@@ -177,7 +178,7 @@ def _service(
     frame_engine = FakeModelPool(detections)
     svc = CurationIngestService(
         model_pool=frame_engine,
-        registry=cast('Any', registry or _Registry(_Entry(7, 'widget'))),
+        registry=cast('Any', registry or registry_doc(class_entry(7, 'widget'))),
         profile=profile,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
@@ -247,7 +248,7 @@ async def test_a_deprecated_or_region_class_name_is_not_created_again(
     tmp_path: Any, record_rows: Record
 ) -> None:
     ensurer = _Ensurer()
-    registry = _Registry(_Entry(7, 'widget'), _Entry(3, 'gadget', deprecated=True))
+    registry = registry_doc(class_entry(7, 'widget'), class_entry(3, 'gadget', deprecated=True))
     svc = _service(IngestPolicy(), tmp_path, ensurer=ensurer, registry=registry)
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert ensurer.asked == []

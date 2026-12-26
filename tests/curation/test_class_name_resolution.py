@@ -9,11 +9,11 @@ from itertools import permutations
 import pytest
 from _class_registry_fake import InMemoryRegistry
 
+from src.domain.class_registry import RegistryClassEntry, snapshot_of
 from src.services.classes.registry import ClassRegistryError
 from src.services.classes.resolve import ensure_class_by_name
 from src.services.curation.dataset_import.mapping import RegistryClassView, suggest_mapping
-from src.services.curation.detector_vocabulary import DetectorLabel, plan_seed
-from src.utils.class_names import class_name_deprecation_index, resolve_class_by_name
+from src.utils.class_names import resolve_class_by_name
 
 
 def _view(class_id: int, name: str, deprecated: bool) -> RegistryClassView:
@@ -38,10 +38,13 @@ def test_deprecated_only_is_an_explicit_result_not_a_match() -> None:
     assert resolve_class_by_name([OLD], '  ').status == 'none'
 
 
-def test_deprecation_index_gives_active_precedence() -> None:
-    assert class_name_deprecation_index([NEW, OLD]) == {'wheel': False}
-    assert class_name_deprecation_index([OLD, NEW]) == {'wheel': False}
-    assert class_name_deprecation_index([OLD]) == {'wheel': True}
+def test_a_bare_label_means_the_active_class_whatever_the_registry_order() -> None:
+    retired = RegistryClassEntry(class_id=0, class_name='wheel', deprecated=True)
+    active = RegistryClassEntry(class_id=5, class_name='wheel')
+    for classes, meant in (((retired, active), 5), ((active, retired), 5), ((retired,), 0)):
+        found = snapshot_of(classes).class_of_label('wheel')
+        assert found is not None
+        assert (found.class_id, found.active) == (meant, meant == 5)
 
 
 def test_mapping_suggestion_targets_the_active_class() -> None:
@@ -49,14 +52,6 @@ def test_mapping_suggestion_targets_the_active_class() -> None:
         s = suggest_mapping('wheel', registry_classes=order)
         assert (s.action, s.class_id) == ('map', 5)
     assert suggest_mapping('wheel', registry_classes=[OLD]).action == 'create'
-
-
-def test_seed_reports_exists_not_deprecated_when_an_active_twin_exists() -> None:
-    label = DetectorLabel(class_id=3, name='wheel', slug='wheel')
-    plan = plan_seed([label], class_name_deprecation_index([OLD, NEW]), None)
-    assert [s.reason for s in plan.skipped] == ['exists']
-    plan = plan_seed([label], class_name_deprecation_index([OLD]), None)
-    assert [s.reason for s in plan.skipped] == ['deprecated']
 
 
 def _registry(rows: list[dict]) -> InMemoryRegistry:

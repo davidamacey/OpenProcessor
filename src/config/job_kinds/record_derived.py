@@ -42,6 +42,7 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='fold_rebuild',
         auto_resume=True,
         pausable=True,
+        slice_s=600,
     ),
     # Recounts the counted tables of one project and adds the difference to the kept data sizes
     # (M16); read-only until the final correction, so a killed job runs again from the start.

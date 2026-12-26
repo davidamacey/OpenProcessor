@@ -31,6 +31,7 @@ from sqlalchemy import (
     Text,
     bindparam,
     delete,
+    func,
     literal_column,
     select,
     text,
@@ -168,6 +169,21 @@ class StoreOutcome:
     """State rows inserted, changed, or deleted as stale boxes (what ``apply`` reports)."""
     deltas: int
     """Rows inserted into ``sum_deltas``."""
+
+
+async def count_unresolved(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """The items whose class is unresolved: a label or machine class no class can be told for.
+    Such an item has no class, so the read is by the class index."""
+    found = await session.execute(
+        select(func.count())
+        .select_from(ItemStateRow)
+        .where(
+            ItemStateRow.project_id == project_id,
+            ItemStateRow.class_id.is_(None),
+            ItemStateRow.class_unresolved,
+        )
+    )
+    return int(found.scalar_one())
 
 
 async def load_ranks(session: AsyncSession, item_keys: Sequence[int]) -> dict[int, int]:

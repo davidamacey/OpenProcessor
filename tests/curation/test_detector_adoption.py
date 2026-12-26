@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
+from _class_registry_fake import class_entry, registry_doc
 from fastapi.testclient import TestClient
 
 from curation.seen_fakes import BOX, T0, seen
@@ -24,24 +24,11 @@ OP = '11111111-1111-4111-8111-111111111111'
 CLASSES = {'car': (4, 'car'), 'traffic_light': (9, 'traffic_light')}
 
 
-@dataclass
-class _Entry:
-    class_id: int
-    class_name: str
-    deprecated: bool = False
-    group: str | None = None
-
-
-class _Registry:
-    def __init__(self, *entries: _Entry) -> None:
-        self.classes = list(entries)
-
-
 def test_the_plan_creates_the_unknown_names_and_skips_deprecated_and_region_classes() -> None:
-    registry = _Registry(
-        _Entry(1, 'car'),
-        _Entry(2, 'bus', deprecated=True),
-        _Entry(3, 'wheel', group='region'),
+    registry = registry_doc(
+        class_entry(1, 'car'),
+        class_entry(2, 'bus', deprecated=True),
+        class_entry(3, 'wheel', group='region'),
     )
     adoptable = {'car': 5, 'bus': 3, 'wheel': 2, 'zebra': 4}
     # 'okapi' is on an item a person already classed: it is not adoptable, but the registry
@@ -56,8 +43,20 @@ def test_the_plan_creates_the_unknown_names_and_skips_deprecated_and_region_clas
     assert plan.blocked_items == 5
 
 
+def test_the_plan_gives_a_renamed_class_the_label_it_had_and_blocks_a_retired_one() -> None:
+    registry = registry_doc(
+        class_entry(1, 'automobile', former_names=('car',)),
+        class_entry(2, 'coach', deprecated=True, former_names=('bus',)),
+    )
+    adoptable = {'car': 5, 'bus': 3}
+    plan = plan_adoption(DetectorCensus(adoptable, adoptable), cast('Any', registry.classes))
+    assert plan.existing == {'car': (1, 'automobile')}
+    assert plan.blocked == ('bus',)
+    assert plan.create == ()
+
+
 def test_a_name_with_no_slug_is_neither_planned_nor_counted() -> None:
-    registry = _Registry(_Entry(1, 'car'))
+    registry = registry_doc(class_entry(1, 'car'))
     adoptable = {'car': 5, '  ': 3, '!!!': 2}
     plan = plan_adoption(DetectorCensus(adoptable, adoptable), cast('Any', registry.classes))
     assert plan.create == ()
@@ -125,7 +124,7 @@ def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, Any, list[dict
     from src.routers.curation import _common, label_ops as router_module, router as curation_router
     from src.services.curation import detector_adoption as service
 
-    registry = _Registry(_Entry(1, 'car'))
+    registry = registry_doc(class_entry(1, 'car'))
     db = make_db(ITEMS, project=PROJECT)
     monkeypatch.setattr(router_module, 'current_project_id', lambda: PROJECT)
     monkeypatch.setattr(service, 'detector_names', AsyncMock(return_value=DETECTOR_NAMES))

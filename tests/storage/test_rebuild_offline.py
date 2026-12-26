@@ -9,11 +9,15 @@ statements' plans, is ``tests/db/test_fold_rebuild.py`` (pending the wave run).
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
+from src.config.job_kinds import KINDS
 from src.db.repos.fold_load import LoadedItem
 from src.db.repos.state import StoreOutcome
 from src.domain.fold_state import FoldSettings
@@ -28,13 +32,12 @@ from src.domain.results import (
 from src.services.record import apply as apply_module, rebuild as rebuild_module
 from src.services.record.apply import FoldContext
 from src.services.record.rebuild import CHUNK_ITEMS, RebuildOutcome, rebuild_states
+from src.tasks.runtime.context import Yield
 from tests._fake_args import fake_job_context
 
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
-
-    import pytest
 
 PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
@@ -70,6 +73,9 @@ class World:
         self.after: list[int] = []
         self.deleted: list[int] = []
         self.recounted: list[uuid.UUID] = []
+        self.unresolved = 0
+        self.waiting: list[tuple[int, str]] = []
+        self.marked: list[list[tuple[int, str]]] = []
         for module, names in (
             (rebuild_module, ('item_keys_after', 'photo_keys_of_items', 'lock_photos')),
             (apply_module, ('photo_keys_of_items', 'item_keys_of_photos', 'lock_items')),
@@ -270,6 +276,9 @@ class FakeJob:
     def paused(self) -> bool:
         return self._pause_after is not None and len(self.checkpoints) >= self._pause_after
 
+    def slice_due(self) -> bool:
+        return False
+
     async def checkpoint(self, cursor: Any) -> None:
         self.checkpoints.append(cursor)
 
@@ -288,8 +297,21 @@ def run_job(world: World, job: FakeJob, monkeypatch: pytest.MonkeyPatch) -> Any:
         world.recounted.append(project)
         return 0
 
+    async def count_unresolved(_session: Any, _project: uuid.UUID) -> int:
+        return world.unresolved
+
+    async def unrebuilt_repairs(_session: Any, _project: uuid.UUID) -> list[tuple[int, str]]:
+        return list(world.waiting)
+
+    async def mark_rebuilt(_session: Any, _project: uuid.UUID, names: Any) -> None:
+        world.marked.append(list(names))
+
+    former = rebuild_module.class_former_names
+    monkeypatch.setattr(former, 'unrebuilt_repairs', unrebuilt_repairs)
+    monkeypatch.setattr(former, 'mark_rebuilt', mark_rebuilt)
     monkeypatch.setattr(rebuild_module, 'fold_context', fold_context)
     monkeypatch.setattr(rebuild_module, 'rebuild_person_counts', rebuild_person_counts)
+    monkeypatch.setattr(rebuild_module, 'count_unresolved', count_unresolved)
     result = asyncio.run(asyncio.wait_for(rebuild_module.run(fake_job_context(job)), 30))
     assert built == [PROJECT]  # the context is built once per job
     return result
@@ -299,10 +321,11 @@ def test_the_job_checkpoints_each_chunk_and_reports_the_totals(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = World(monkeypatch, 2500)
+    world.unresolved = 7
     job = FakeJob(world)
     result = run_job(world, job, monkeypatch)
     assert [c['after'] for c in job.checkpoints] == [1000, 2000, 2500]
-    assert result.result == {'rows_written': 2500, 'items_seen': 2500}
+    assert result.result == {'rows_written': 2500, 'items_seen': 2500, 'class_unresolved': 7}
     assert world.recounted == [PROJECT]  # the persons' photo counts are recounted once, at the end
 
 
@@ -314,9 +337,92 @@ def test_a_paused_job_resumes_above_its_checkpoint_and_keeps_its_counts(
     paused = run_job(world, first, monkeypatch)
     assert isinstance(paused, rebuild_module.Paused)
     assert world.recounted == []  # a paused walk has not finished: nothing is recounted yet
-    assert first.checkpoints == [{'after': 1000, 'rows_written': 1000, 'items_seen': 1000}]
+    assert first.checkpoints == [
+        {'after': 1000, 'repair_names': [], 'rows_written': 1000, 'items_seen': 1000}
+    ]
     world.after.clear()
     second = FakeJob(world, resume_from=first.checkpoints[-1])
     result = run_job(world, second, monkeypatch)
     assert world.after == [1000, 2000]
-    assert result.result == {'rows_written': 2500, 'items_seen': 2500}
+    assert result.result == {'rows_written': 2500, 'items_seen': 2500, 'class_unresolved': 0}
+
+
+CAR, WAGON = (1, 'car'), (2, 'wagon')
+
+
+def test_a_finished_walk_marks_the_repaired_names_that_waited_when_it_began(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class RecordedMeanwhile(FakeJob):
+        async def checkpoint(self, cursor: Any) -> None:
+            await super().checkpoint(cursor)
+            world.waiting = [CAR, WAGON]  # recorded while the walk runs: its first chunk missed it
+
+    world = World(monkeypatch, 2500)
+    world.waiting = [CAR]
+    run_job(world, RecordedMeanwhile(world), monkeypatch)
+    assert world.marked == [[CAR]]
+
+
+def test_a_paused_walk_marks_nothing_and_its_resume_marks_what_it_began_with(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    world.waiting = [CAR]
+    first = FakeJob(world, pause_after=1)
+    run_job(world, first, monkeypatch)
+    assert world.marked == []
+    world.after.clear()
+    saved = {**first.checkpoints[-1], 'repair_names': [list(CAR)]}  # as the job row keeps JSON
+    run_job(world, FakeJob(world, resume_from=saved), monkeypatch)
+    assert (world.after[0], world.marked) == (1000, [[CAR]])
+
+
+@pytest.mark.parametrize(
+    ('waiting', 'begins_at', 'marked'),
+    [([CAR], 0, [CAR]), ([], 1000, [])],
+    ids=['names waiting: start over', 'none waiting: resume'],
+)
+def test_a_walk_another_version_began_is_started_over_only_when_names_wait(
+    monkeypatch: pytest.MonkeyPatch,
+    waiting: list[tuple[int, str]],
+    begins_at: int,
+    marked: list[tuple[int, str]],
+) -> None:
+    world = World(monkeypatch, 2500)
+    world.waiting = waiting
+    theirs = {'after': 1000, 'rows_written': 1000, 'items_seen': 1000}  # no 'repair_names'
+    result = run_job(world, FakeJob(world, resume_from=theirs), monkeypatch)
+    assert (world.after[0], world.marked) == (begins_at, [marked])
+    assert result.result['items_seen'] == 2500
+
+
+class OneChunkSlice(FakeJob):
+    """One delivery whose ``slice_s`` has passed once it did one chunk."""
+
+    def slice_due(self) -> bool:
+        return bool(self.checkpoints)
+
+
+def test_a_rebuild_that_needs_three_slices_yields_resumes_and_marks_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    world.waiting = [CAR]
+    saved: Any = None
+    results: list[Any] = []
+    for _delivery in range(3):
+        job = OneChunkSlice(world, resume_from=saved)
+        results.append(run_job(world, job, monkeypatch))
+        saved = json.loads(json.dumps(job.checkpoints[-1]))  # as the job row keeps it
+    assert [type(r) for r in results[:2]] == [Yield, Yield]
+    assert results[2].result == {'rows_written': 2500, 'items_seen': 2500, 'class_unresolved': 0}
+    assert world.after == [0, 1000, 2000]  # no delivery walks a chunk again
+    assert (world.marked, world.recounted) == ([[CAR]], [PROJECT])
+
+
+def test_the_rebuild_kind_is_sliced_so_its_time_limit_ends_no_long_walk() -> None:
+    kind = KINDS['fold_rebuild']
+    assert kind.slice_s == 600
+    assert kind.pausable
+    assert kind.soft_limit_s > kind.slice_s

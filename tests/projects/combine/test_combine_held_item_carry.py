@@ -14,16 +14,19 @@ from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ItemDrawn
 from src.domain.fold_class import freeze_machine_class
 from src.services.projects.combine.dedup import MergeDecision
+from src.services.projects.combine.item_copy import hint_borrower, renamer
 from src.services.projects.combine.merge_copy import merge_writes
-from tests.domain.fold_support import BOX, REGISTRY, SETTINGS, VIEW, Log, folded, inputs, t
+from tests.domain.fold_support import BOX, IDS, REGISTRY, SETTINGS, VIEW, Log, folded, inputs, t
 
-from .source_fakes import item
+from .source_fakes import item, mapping
 from .writer_carry import carry, fold_in_target, row, source_opinion
 
 
 if TYPE_CHECKING:
     from src.domain.claims import ClaimDraft
     from src.services.record.human import Seen
+
+PER_SOURCE = mapping('src', car='car', truck='truck').per_source['src']
 
 
 def _move() -> list[ClaimDraft]:
@@ -126,7 +129,8 @@ def test_a_merge_that_carries_a_freeze_dates_the_answers_given_after_it() -> Non
         source_slug='src',
         held_origin='a:c1',
         op_id=uuid.uuid4(),
-        rename=lambda name: (name, {'car': 1, 'truck': 2}[name]),
+        rename=renamer(PER_SOURCE, IDS, REGISTRY),
+        borrow_hint=hint_borrower(incoming, REGISTRY),
         freeze=True,
     )
 

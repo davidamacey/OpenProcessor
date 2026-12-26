@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, Any, cast
 from src.domain import claim_builders as cb
 from src.domain.fold_class import present_opinions
 from src.services.projects.combine.dedup import MergeDecision
+from src.services.projects.combine.item_copy import hint_borrower, renamer
 from src.services.projects.combine.merge_copy import merge_writes
-from tests.domain.fold_support import VIEW, Log, folded, inputs, opinion
+from tests.domain.fold_support import IDS, REGISTRY, VIEW, Log, folded, inputs, opinion
 
-from .source_fakes import item
+from .source_fakes import item, mapping
 from .writer_carry import row, source_opinion
 
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
 
 
 ROW = row('vlm', 'car', at=1)
-NAMES = {'car': ('car', 1), 'truck': ('truck', 2)}
+PER_SOURCE = mapping('b', car='car', truck='truck').per_source['b']
 
 
 def _opinions_written(
@@ -32,15 +33,17 @@ def _opinions_written(
 ) -> list[dict[str, Any]]:
     held = SimpleNamespace(key=5, view=VIEW, state=SimpleNamespace(holdout=holdout))
     source = item(1, cls='car', results={'class_opinions': list(rows)}, class_claim_id=None)
+    incoming = source.__class__(source.keys, source.state, None, tuple(claims), source.results)
     out = merge_writes(
-        source.__class__(source.keys, source.state, None, tuple(claims), source.results),
+        incoming,
         MergeDecision(0, 'merge', 0, take_incoming_label=True),
         cast('Seen', held),
         job_id=uuid.uuid4(),
         source_slug='b',
         held_origin='a:c1',
         op_id=uuid.uuid4(),
-        rename=NAMES.get,
+        rename=renamer(PER_SOURCE, IDS, REGISTRY),
+        borrow_hint=hint_borrower(incoming, REGISTRY),
         freeze=False,
     )
     assert out.claims  # the merge is recorded either way

@@ -52,9 +52,13 @@ if TYPE_CHECKING:
     from src.domain.claim_payloads import Box4
     from src.domain.claims import Claim
 
-type Rename = Callable[[str], tuple[str, int | None] | None]
+type Rename = Callable[[str, int | None], tuple[str, int | None] | None]
 """A source class name to ``(target name, target class id)``, or ``None`` when the class is
 dropped (the claim that names it is not carried). Class identity is the name."""
+
+type BorrowHint = Callable[[str, datetime], int | None]
+"""A frozen class name and the freeze's time to the source's id of the class meant, for a freeze
+that recorded none; ``None`` where the item does not say."""
 
 _NOT_CARRIED = frozenset(
     {ClaimKind.WITHDRAW, ClaimKind.DUPLICATE_VERDICT, ClaimKind.HOLDOUT_FROZEN}
@@ -115,28 +119,28 @@ def _carried_decider(claim: Claim) -> ActorKind | None:
     return claim.decider if claim.decider in CARRIABLE_DECIDERS else None
 
 
-def _renamed(name: str | None, rename: Rename) -> tuple[str, int | None] | None:
-    return None if name is None else rename(name)
+def _renamed(name: str | None, hint: int | None, rename: Rename) -> tuple[str, int | None] | None:
+    return None if name is None else rename(name, hint)
 
 
 def _carried_payload(payload: Payload, rename: Rename, job_id: str) -> Payload | None:
     """The payload the target gets: class names turned into the target's, a hint into the target's
     class id of the new name. ``None`` when the class it names is dropped."""
     if isinstance(payload, ClassSet):
-        found = _renamed(payload.class_name, rename)
+        found = _renamed(payload.class_name, payload.class_id_hint, rename)
         if found is None:
             return None
         return payload.model_copy(
             update={'class_name': found[0], 'class_id_hint': found[1], 'via': 'combine'}
         )
     if isinstance(payload, VlmDismissed):
-        found = _renamed(payload.class_name, rename)
+        found = _renamed(payload.class_name, payload.class_id_hint, rename)
         return None if found is None else VlmDismissed(class_name=found[0], class_id_hint=found[1])
     if isinstance(payload, ProbeDismissed):
-        found = rename(payload.class_name)
+        found = rename(payload.class_name, None)
         return None if found is None else payload.model_copy(update={'class_name': found[0]})
     if isinstance(payload, AuditSampled):
-        found = rename(payload.label_name)
+        found = rename(payload.label_name, None)
         return None if found is None else payload.model_copy(update={'label_name': found[0]})
     if isinstance(payload, HoldoutFrozen):
         return HoldoutFrozen(
@@ -148,8 +152,10 @@ def _carried_payload(payload: Payload, rename: Rename, job_id: str) -> Payload |
 def _frozen_class(machine: MachineClass | None, rename: Rename) -> MachineClass | None:
     if machine is None:
         return None
-    found = rename(machine.class_name)
-    return None if found is None else machine.model_copy(update={'class_name': found[0]})
+    found = rename(machine.class_name, machine.class_id_hint)
+    if found is None:
+        return None
+    return machine.model_copy(update={'class_name': found[0], 'class_id_hint': found[1]})
 
 
 def _redraft(
@@ -173,14 +179,15 @@ def _redraft(
 
 
 def _moved_as_class_set(
-    claim: Claim, class_name: str | None, label_source: str | None
+    claim: Claim, class_name: str | None, class_id: int | None, label_source: str | None
 ) -> Claim | None:
-    """A ``class_moved`` decider as the ``class_set`` of the (source) class it folded to; the
-    caller renames it like any class claim."""
+    """A ``class_moved`` decider as the ``class_set`` of the (source) class it folded to, hinted
+    with that class's id; the caller renames it like any class claim."""
     if class_name is None:
         return None
     payload = ClassSet(
         class_name=class_name,
+        class_id_hint=class_id,
         label_source=label_source if label_source in CLASS_LABEL_SOURCES else 'human',
         via='combine',
         labeler='human' if claim.decider is ActorKind.HUMAN else 'import',
@@ -221,9 +228,11 @@ def carry_item_claims(
     op_id: str,
     photo_key: int,
     rename: Rename,
+    borrow_hint: BorrowHint,
     class_claim_id: int | None,
     freeze: bool,
     class_name: str | None = None,
+    class_id: int | None = None,
     label_source: str | None = None,
 ) -> list[ClaimDraft]:
     """The claims of one source item as drafts for the target, in source claim order.
@@ -232,8 +241,8 @@ def carry_item_claims(
     claims a withdraw names, duplicate verdicts, and every class-layer claim but the one that
     decides: the one ``class_claim_id`` (the source's ``item_state.class_claim_id``) names, or a
     person's clear that decides. A ``class_moved``
-    decider is carried as a ``class_set`` of the class it folded to (``class_name``, with the
-    item's ``label_source`` when that is a class label source, else ``'human'``). A
+    decider is carried as a ``class_set`` of the class it folded to (``class_name`` and
+    ``class_id``, with the item's ``label_source`` when that is a class label source, else ``'human'``). A
     ``holdout_frozen`` claim is carried last, with the job as its ``freeze_id``, only when ``freeze``.
     A claim that names a dropped class (``rename`` answers ``None``) is not carried.
     """
@@ -252,7 +261,7 @@ def carry_item_claims(
     for source in kept:
         claim = source
         if source.kind is ClaimKind.CLASS_MOVED:
-            moved = _moved_as_class_set(source, class_name, label_source)
+            moved = _moved_as_class_set(source, class_name, class_id, label_source)
             if moved is None:
                 continue
             claim = moved
@@ -268,7 +277,13 @@ def carry_item_claims(
     if freeze:
         drafts.extend(
             _carried_freeze(
-                live, lambda s: replace(s, photo_key=photo_key), job_id, source_slug, op_id, rename
+                live,
+                lambda s: replace(s, photo_key=photo_key),
+                job_id,
+                source_slug,
+                op_id,
+                rename,
+                borrow_hint,
             )
         )
     return drafts
@@ -288,12 +303,13 @@ def _carried_freeze(
     source_slug: str,
     op_id: str,
     rename: Rename,
+    borrow_hint: BorrowHint,
 ) -> list[ClaimDraft]:
     frozen = [c for c in live if c.kind is ClaimKind.HOLDOUT_FROZEN]
     if not frozen:
         return []
     claim = max(frozen, key=lambda c: c.claim_id)
-    payload = _carried_payload(claim.payload, rename, job_id)
+    payload = _carried_payload(_hinted_freeze(claim, borrow_hint), rename, job_id)
     assert payload is not None
     clear = _deciding_clear(live)
     if clear is not None and clear.claim_id > min(c.claim_id for c in frozen):
@@ -312,6 +328,19 @@ def _carried_freeze(
     ]
 
 
+def _hinted_freeze(claim: Claim, borrow_hint: BorrowHint) -> Payload:
+    """The freeze's payload, its class id filled in where it recorded none and the item says."""
+    payload = claim.payload
+    assert isinstance(payload, HoldoutFrozen)
+    machine = payload.machine_class
+    if machine is None or machine.class_id_hint is not None:
+        return payload
+    hint = borrow_hint(machine.class_name, claim.at)
+    return payload.model_copy(
+        update={'machine_class': machine.model_copy(update={'class_id_hint': hint})}
+    )
+
+
 def carry_freeze_onto(
     item_claims: Sequence[Claim],
     view: ItemView,
@@ -320,11 +349,14 @@ def carry_freeze_onto(
     source_slug: str,
     op_id: str,
     rename: Rename,
+    borrow_hint: BorrowHint,
 ) -> list[ClaimDraft]:
     """The freeze of an incoming item re-pointed to the item the target already has (a duplicate
     merged or in conflict): an item held out in any source stays held out (``preserve_union``)."""
     live = split_claims(item_claims).live
-    return _carried_freeze(live, lambda _: view.subject(), job_id, source_slug, op_id, rename)
+    return _carried_freeze(
+        live, lambda _: view.subject(), job_id, source_slug, op_id, rename, borrow_hint
+    )
 
 
 def carry_class_onto(

@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from _class_registry_fake import InMemoryRegistry
 from curation.engine_fakes import Engine, PlantedBoxEngine
 from curation.ingest_fakes import project_has_no_stored_choice
 from fastapi.testclient import TestClient
@@ -113,34 +114,6 @@ class FakePEEncoder:
         return np.array([0.0, 1.0], dtype=np.float32)
 
 
-class FakeClassEntry:
-    def __init__(self, class_id: int, class_name: str) -> None:
-        self.class_id = class_id
-        self.class_name = class_name
-        self.group = 'unknown'
-        self.deprecated = False
-
-
-class FakeRegistryFile:
-    """A registry document snapshot: ``classes`` and ``get``."""
-
-    def __init__(self) -> None:
-        self.classes = [FakeClassEntry(0, 'widget')]
-
-    def get(self, class_id: int) -> FakeClassEntry | None:
-        for c in self.classes:
-            if c.class_id == class_id:
-                return c
-        return None
-
-
-class FakeRegistry:
-    """The class registry store: the ingest service factory asks it for a snapshot."""
-
-    async def snapshot(self, *_a: Any, **_k: Any) -> FakeRegistryFile:
-        return FakeRegistryFile()
-
-
 @contextmanager
 def curation_app(
     fake_pool: FakeModelPool,
@@ -164,7 +137,7 @@ def curation_app(
 
     # the registry's project has no database row, so no key for the engine's derived files
     monkeypatch.setattr(current_project().record, 'lock_key', 12, raising=False)
-    reg = registry if registry is not None else FakeRegistry()
+    reg = registry if registry is not None else InMemoryRegistry(names=['widget'])
     per_project_registry = registry == 'project'
     main_module.app.dependency_overrides[get_async_frame_engine] = lambda: fake_pool
     if not per_project_registry:

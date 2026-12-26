@@ -9,6 +9,7 @@ import uuid
 import pytest
 
 from src.db.repos.analysers import LedgerEntry
+from src.domain.results import RegistryClass, RegistrySnapshot
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.projects.combine import item_copy
 from src.services.projects.combine.item_copy import (
@@ -34,6 +35,9 @@ PER_SOURCE = {
     'bus': MapTarget('skip'),
 }
 IDS = {'Car': 3}
+SOURCE = RegistrySnapshot(
+    (RegistryClass(1, 'car'), RegistryClass(2, 'wheel'), RegistryClass(3, 'bus'))
+)
 TAKEN = dt.datetime.fromisoformat('2024-03-05T14:22:11')  # a wall-clock time, no zone
 
 
@@ -53,11 +57,11 @@ def _detection(key: int, bbox: tuple[float, ...], **extra: object) -> dict[str, 
 
 
 def test_the_renamer_turns_a_name_into_the_targets_and_drops_other_kinds() -> None:
-    rename = renamer(PER_SOURCE, IDS)
-    assert rename('car') == ('Car', 3)
-    assert rename('wheel') is None  # a region class is not a target item class
-    assert rename('bus') is None
-    assert rename('ghost') is None
+    rename = renamer(PER_SOURCE, IDS, SOURCE)
+    assert rename('car', None) == ('Car', 3)
+    assert rename('wheel', None) is None  # a region class is not a target item class
+    assert rename('bus', None) is None
+    assert rename('ghost', None) is None
 
 
 def test_the_chosen_detection_is_the_one_at_the_items_box_else_the_first() -> None:
@@ -90,7 +94,7 @@ def test_a_detection_item_is_a_found_object_with_its_machine_rows_renamed() -> N
             'probe_predictions': [{'item_key': 1, 'class_name': 'car', 'class_id_hint': 11}],
         },
     )
-    found = found_object(entry, renamer(PER_SOURCE, IDS), OP, texts=True, freeze=False)
+    found = found_object(entry, renamer(PER_SOURCE, IDS, SOURCE), OP, texts=True, freeze=False)
     assert found is not None
     assert (found.crop_id, found.bbox) == (crop(1), (0.1, 0.1, 0.5, 0.5))
     assert 'detection_key' not in found.detection
@@ -118,9 +122,9 @@ def test_an_opinion_whose_source_needs_an_operation_names_the_combines() -> None
            'class_id_hint': None, 'outcome': 'matched', 'op_id': uuid.UUID(int=1)}  # fmt: skip
     keep = {**row, 'source': 'vlm', 'op_id': uuid.UUID(int=1)}
     entry = item(1, results={'class_opinions': [row, keep]})
-    rows = item_results(entry, renamer(PER_SOURCE, IDS), OP, chosen=None, texts=True, freeze=False)[
-        'class_opinions'
-    ]
+    rows = item_results(
+        entry, renamer(PER_SOURCE, IDS, SOURCE), OP, chosen=None, texts=True, freeze=False
+    )['class_opinions']
     assert [r['op_id'] for r in rows] == [OP, None]
 
 
@@ -129,7 +133,7 @@ def test_no_reading_is_copied_when_the_target_may_not_store_text() -> None:
               'bbox': [0, 0, 1, 1], 'state': 'proposed', 'import_id': None}]  # fmt: skip
     texts = [{'box_key': 70, 'reader': 'ocr', 'analyser_id': 5, 'text': 'ZZ99QQ88'}]
     entry = item(1, results={'region_boxes': boxes, 'box_texts': texts})
-    rename = renamer(PER_SOURCE, IDS)
+    rename = renamer(PER_SOURCE, IDS, SOURCE)
     kept = item_results(entry, rename, OP, chosen=None, texts=True, freeze=False)
     held = item_results(entry, rename, OP, chosen=None, texts=False, freeze=False)
     assert [r['text'] for r in kept['box_texts']] == ['ZZ99QQ88']
@@ -139,7 +143,7 @@ def test_no_reading_is_copied_when_the_target_may_not_store_text() -> None:
 
 def test_an_item_no_detector_found_is_not_a_found_object_but_keeps_its_rows() -> None:
     drawn = item(1, results={'item_scores': [{'item_key': 1, 'kind': 'uniqueness', 'score': 0.5}]})
-    rename = renamer(PER_SOURCE, IDS)
+    rename = renamer(PER_SOURCE, IDS, SOURCE)
     assert found_object(drawn, rename, OP, texts=True, freeze=False) is None
     assert item_results(drawn, rename, OP, chosen=None, texts=True, freeze=False) == {
         'item_scores': [{'kind': 'uniqueness', 'score': 0.5}]
@@ -267,4 +271,30 @@ def test_every_ledger_kind_the_code_writes_is_copied() -> None:
     ],
 )
 def test_a_negatives_class_names_become_target_names(names: list[str], expected: list[str]) -> None:
-    assert map_negative_for(names, PER_SOURCE, ['Car', 'Truck']) == expected
+    assert map_negative_for(names, PER_SOURCE, ['Car', 'Truck'], SOURCE) == expected
+
+
+@pytest.mark.parametrize(
+    ('classes', 'expected'),
+    [
+        # renamed in the source: the stored name follows its class, mapped by its new name
+        ([RegistryClass(1, 'auto', former_keys=('car',))], ['Sedan']),
+        # renamed, then the name taken again: which one is meant cannot be told
+        ([RegistryClass(1, 'auto', former_keys=('car',)), RegistryClass(2, 'car')], []),
+    ],
+    ids=['renamed', 'name-reused'],
+)
+def test_a_negative_follows_the_source_class_that_was_renamed(
+    classes: list[RegistryClass], expected: list[str]
+) -> None:
+    per_source = {'auto': MapTarget('item', None, 'Sedan'), 'car': MapTarget('item', None, 'Car')}
+    source = RegistrySnapshot(tuple(classes))
+    assert map_negative_for(['car'], per_source, ['Car', 'Sedan'], source) == expected
+
+
+def test_a_machine_row_of_a_renamed_source_class_takes_the_mapped_class() -> None:
+    source = RegistrySnapshot((RegistryClass(1, 'auto', former_keys=('car',)),))
+    rename = renamer({'auto': MapTarget('item', None, 'Sedan')}, {'Sedan': 4}, source)
+    assert rename('car', 1) == ('Sedan', 4)
+    assert rename('car', None) == ('Sedan', 4)
+    assert rename('ghost', None) is None

@@ -8,7 +8,8 @@ still ``building``.
 The job runs in the target's scope (``jobs.project_id`` is the target); a source is read only in
 its own read-only transaction (:func:`~src.services.projects.combine.source.read_page`). Resume
 re-reads the persisted plan (the job parameters and the run's ``class_mapping``), never the
-sources' current classes, so a resumed run copies what the preview showed; the cursor is the job
+sources' current classes, so a resumed run copies what the preview showed (a source's registry is
+read only to tell what a stored, older class name means now); the cursor is the job
 checkpoint: the last photo key read per source, the claims written per source and the counters so
 far. A page written whose checkpoint was lost is read again and writes nothing twice (D12).
 """
@@ -24,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.env import env_int
 from src.config.project_context import bind_project
 from src.core.logging import get_logger
+from src.db.repos.fold_load import load_registry
 from src.db.repos.records import get_label_operation, save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.services.classes.registry import get_class_registry
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
 
     from src.config.projects import ProjectRecord
+    from src.domain.results import RegistrySnapshot
     from src.services.projects.combine.plan import Analysis
     from src.services.projects.combine.selection import SendSelection
     from src.tasks.runtime.context import JobContext
@@ -218,6 +221,7 @@ async def _run(
         op_ids=ops,
         mapping=plan.mapping,
         target_ids=ids,
+        source_registries=await _source_registries(sources),
         vector_plan={},
         location_policy=location_policy,
         proposed_analyser=await _proposed_analyser(target, job_id),
@@ -233,6 +237,15 @@ async def _run(
         await _settle_quietly(settle, False)
         return None
     return await _finish(ctx, plan, page_ctx, settle, counts)
+
+
+async def _source_registries(sources: list[ProjectRecord]) -> dict[str, RegistrySnapshot]:
+    found: dict[str, RegistrySnapshot] = {}
+    for source in sources:
+        assert source.id is not None
+        async with async_session_factory()() as session, project_tx(session, source.id):
+            found[source.slug] = await load_registry(session, source.id)
+    return found
 
 
 async def _proposed_analyser(target: ProjectRecord, job_id: uuid.UUID) -> int:

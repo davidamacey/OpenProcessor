@@ -8,6 +8,8 @@ import uuid
 from dataclasses import fields
 from typing import Any
 
+import pytest
+
 from src.db.repos.item_records import (
     AssistRecord,
     BoxRecord,
@@ -164,7 +166,7 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
             1, NOW, None, None, None, None, None, None, None, None, None, None, None, 'ok', False
         ),
         scores=(ScoreRecord('mistakenness', 4, 0.6, NOW), ScoreRecord('uniqueness', 4, 0.2, NOW)),
-        probe=ProbeRecord(4, 'bus', None, 1.2, 0.95, 0.5, NOW),
+        probe=ProbeRecord(4, 'bus', None, 1.2, 0.95, 0.5, NOW, True),
         text_lines=(TextLineRecord(2, 0, 'hello', None, [0, 0, 1, 1], None, None, 0.8, 0.3, None),),
         detections=(
             DetectionRecord(
@@ -200,6 +202,19 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
     assert wired['proposal_name'] == 'Car'
     assert wired['blur_lap_ratio'] == 0.5
     assert wired['clarity_label'] is not None
+
+
+@pytest.mark.parametrize('disagrees', [False, True])
+def test_the_probe_badge_is_the_databases_answer_not_a_comparison_of_names(disagrees: bool) -> None:
+    """The probe's ``car`` and the item's ``automobile``: whether they are one class is what the
+    Disagreements tab's own SQL said."""
+    record = _record(
+        class_name='automobile',
+        state=_state(class_id=1),
+        probe=ProbeRecord(4, 'car', None, 1.2, 0.95, 0.5, NOW, disagrees),
+    )
+    wired = serialize_record(record, api_prefix='/p')
+    assert wired['probe_disagreement'] is disagrees
 
 
 def _box(box_id: str, state: str, score: float, reason: str | None) -> BoxRecord:

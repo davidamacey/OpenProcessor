@@ -43,6 +43,7 @@ def entry_from_row(row: repo.ClassRow) -> RegistryClassEntry:
         notes=row.notes,
         merged_into=row.merged_into,
         hotkey_letter=row.hotkey_letter,
+        former_names=list(row.former_names),
     )
 
 
@@ -158,21 +159,25 @@ class ClassRegistry:
         return entry.class_id, created
 
     async def ensure_entry(
-        self, name: str, group: str = 'unknown', notes: str = ''
+        self, name: str, group: str = 'unknown', notes: str = '', *, accept_former: bool = False
     ) -> tuple[RegistryClassEntry, bool]:
-        """:meth:`ensure_class` returning the whole entry (callers need its spelling)."""
-        row, created = await self._write(lambda s, p: repo.ensure_class(s, p, name, group, notes))
+        """:meth:`ensure_class` returning the whole entry (callers need its spelling).
+        ``accept_former`` as in :func:`src.db.repos.classes.ensure_class`."""
+        row, created = await self._write(
+            lambda s, p: repo.ensure_class(s, p, name, group, notes, accept_former=accept_former)
+        )
         return entry_from_row(row), created
 
     async def ensure_entries(
-        self, specs: Sequence[tuple[str, str, str]]
+        self, specs: Sequence[tuple[str, str, str]], *, accept_former: bool = False
     ) -> list[tuple[RegistryClassEntry, bool]]:
         """:meth:`ensure_entry` for each ``(name, group, notes)`` in one transaction (one commit,
         the registry row locked once): the batch a detector's new labels arrive in."""
 
         async def ensure(s: AsyncSession, p: uuid.UUID) -> list[tuple[repo.ClassRow, bool]]:
             return [
-                await repo.ensure_class(s, p, name, group, notes) for name, group, notes in specs
+                await repo.ensure_class(s, p, name, group, notes, accept_former=accept_former)
+                for name, group, notes in specs
             ]
 
         return [(entry_from_row(row), created) for row, created in await self._write(ensure)]

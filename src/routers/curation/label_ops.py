@@ -76,9 +76,10 @@ async def undo_op(
 
     The answer counts what each item gets: ``restored``, ``already_undone``, ``kept_holdout``
     (a later holdout freeze keeps the class), ``kept_changed`` (a later decision of the same
-    kind stands) and ``kept_stale_class`` (the class it goes back to was renamed away or
-    deleted). ``dry_run`` (the default) counts and writes nothing; send ``{"dry_run": false}``
-    to queue the pass as a ``label_undo`` job (202 with the job id and the ``op_id``).
+    kind stands) and ``kept_stale_class`` (the class it goes back to is gone, or its old name
+    can no longer be tied to one class). ``dry_run`` (the default) counts and writes nothing;
+    send ``{"dry_run": false}`` to queue the pass as a ``label_undo`` job (202 with the job id
+    and the ``op_id``).
     """
     if payload.dry_run:
         return await undo_dry_run(op_id)

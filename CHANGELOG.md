@@ -141,6 +141,14 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 - Prompts (SAM 3) are a stage of the processing choice for photos and for the kept stills of a video. The stage `open_vocab` replaces the set option `run_on_ingest` (retired by migration `0078`: a project whose set ran on ingest gets the stage on). On a video the job `library_video_open_vocab` runs the active set on each kept still (up to 900 a video) and stores each hit as a box of the target's class; discovery targets (no class) run on photos only and the job counts the ones it skips.
 - Accuracy of the served precision: `GET /models/status` serves, for each model, the measured accuracy of the precision and executor it was placed on, the Models page shows an amber warning when it keeps less than 99% of the FP32 score and says when it was not measured on this card, and the engine exports the number as a gauge. The evidence is `contracts/json/precision_accuracy.json`, rendered from `scripts/bench/ocr_precision_accuracy.py` runs on public text sets.
 
+### Changed
+
+- **Labels that had moved to a class reusing an old name return to the renamed class.** The upgrade finds classes
+  renamed before it and the background scheduler recomputes their projects, a second time about an hour later if
+  it finds more. A class you added under the old name to get labels back stays,
+  and keeps what was labeled in it; the older labels leave it. See the upgrade notes
+  (`docs/releases/upgrade_0.7.0_to_0.8.0.md`).
+
 ### Removed
 
 - **Breaking: The `/v1` twins of the core API are gone; the API has one prefix.** Every core route answers at its unversioned path only (`/v1/detect` is `/detect`, `/v1/faces/recognize` is `/faces/recognize`, and so on for `/analyze`, `/embed`, `/ocr`, `/search`, `/query`, `/persons`, `/clusters`, `/ingest/directory` and `/models`: 47 paths); a call to a `/v1` path answers 404. `GET /` no longer carries `api_versions` or "(or /v1/...)" in `endpoints`. The Rust front's `POST /v1/ingest` and `/v1/ingest/batch` go in the same release. Upgrade note: change `/v1/<path>` to `/<path>` in your scripts.
@@ -157,6 +165,13 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **Renaming a class no longer loses the class of its items.** After a rename, items labeled under the old name lost
+  their class at their next recompute, and moved without a word to a new class that later took the old name. A
+  rename now records the old name: labels, detector results, combine, reviewed negatives and the review tabs follow
+  the class. Where it cannot be told which class a stored name means, the item has no class and is marked
+  `class_unresolved`. Ingest now gives a detection named after a merged class the class it was merged into. A
+  class merge computes the items without a class again, a dismissed suggestion stays dismissed when its class is
+  merged, and the Disagreements tab now reads a detector's label with punctuation (`Monitor/TV`) as its class.
 - **A held-out test item no longer changes class after a later run.** A detect or pose pass that joined an item of the frozen test set could write its answer over the stored one with the old date; once a person moved the item, it then took that class. The stored answer of a held-out item now stays.
 - **A combine no longer changes the class of a held-out test item.** Combining projects could copy a source's machine label, with its old date, onto an item of the target's frozen test set; once a person had moved the item, it took that class. A held-out item now takes no machine label from a merge; the merge is still recorded.
 - **A combined project keeps the class of a held-out test item after a person moves it.** A source's machine label given after that source froze its test set was copied with its old date, so in the combined project it took over once a person moved the item. It now counts as after the freeze there too.

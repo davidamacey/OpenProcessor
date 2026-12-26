@@ -51,7 +51,7 @@ from src.db.repos.rerun_reads import photos_by_image_ids
 from src.db.repos.video_still_reads import StillRow, stills_page
 from src.db.session import async_session_factory, project_tx
 from src.domain import video_keys
-from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
+from src.domain.ingest_class_sources import DEFAULT_PROPOSAL_CLASS_SOURCE, DETECTOR_CLASS_SOURCE
 from src.domain.storage_keys import parse_key
 from src.domain.wire_ids import to_uuid, to_wire
 from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
@@ -358,7 +358,8 @@ def _items(
             continue
         seen.add(marker)
         slug = normalize_class_name(b.class_name)
-        class_id, class_name = classes[slug]
+        # a label whose class the target retired is kept as the proposal's name, with no class
+        class_id, class_name = classes.get(slug, (None, None))
         x1, y1, x2, y2 = b.box
         extra: dict[str, Any] = {}
         if b.keypoints is not None:
@@ -373,7 +374,8 @@ def _items(
                 score=b.score,
                 class_id=class_id,
                 class_name=class_name,
-                class_source=DETECTOR_CLASS_SOURCE,
+                class_source=DETECTOR_CLASS_SOURCE if class_name else DEFAULT_PROPOSAL_CLASS_SOURCE,
+                proposal_name=None if class_name else b.class_name,
                 detector_class_name=slug,
                 detector_class_id=class_id,
                 detector_confidence=b.score,

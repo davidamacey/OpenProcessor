@@ -25,6 +25,7 @@ from src.db.models.boxes import BoxText, RegionBox
 from src.db.models.classes import ProjectClass
 from src.db.models.items import ClassOpinion, Detection, Item, ItemRegionResult
 from src.db.models.photos import Photo
+from src.db.repos import class_former_names
 from src.db.repos.claims import load_claims_for_items
 from src.db.repos.upserts import any_of
 from src.domain.results import (
@@ -90,6 +91,8 @@ def _box(values: Sequence[float]) -> Box4:
 
 
 async def load_registry(session: AsyncSession, project_id: uuid.UUID) -> RegistrySnapshot:
+    """The registry the fold resolves class names against, former names included."""
+    former = await class_former_names.former_names(session, project_id)
     rows = await session.execute(
         select(
             ProjectClass.class_id,
@@ -101,7 +104,16 @@ async def load_registry(session: AsyncSession, project_id: uuid.UUID) -> Registr
         .order_by(ProjectClass.class_id)
     )
     return RegistrySnapshot(
-        tuple(RegistryClass(r.class_id, r.name, not r.deprecated, r.merged_into) for r in rows)
+        tuple(
+            RegistryClass(
+                r.class_id,
+                r.name,
+                not r.deprecated,
+                r.merged_into,
+                tuple(f.name_key for f in former.get(r.class_id, ())),
+            )
+            for r in rows
+        )
     )
 
 

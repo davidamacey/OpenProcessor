@@ -29,6 +29,7 @@
     "label_source",
     "label_validated",
     "class_validated",
+    "class_unresolved",
     "class_detector",
     "class_detector_version",
     "class_labeled_at",
@@ -868,6 +869,11 @@
         ],
         "default": "",
         "title": "Class Source"
+      },
+      "class_unresolved": {
+        "default": false,
+        "title": "Class Unresolved",
+        "type": "boolean"
       },
       "class_validated": {
         "default": false,

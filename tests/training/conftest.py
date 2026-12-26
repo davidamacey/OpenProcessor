@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
+from _class_registry_fake import class_entry
 from fixtures.job_rows import make_project, sql
 
 from src.clients.storage.roots import RootedStore
@@ -29,9 +30,7 @@ REGISTRY_CLASSES = [(0, 'car'), (1, 'bus'), (2, 'person'), (3, 'bike')]
 
 
 class _Registry:
-    classes = [
-        SimpleNamespace(class_id=i, class_name=n, deprecated=False) for i, n in REGISTRY_CLASSES
-    ]
+    classes = [class_entry(i, n) for i, n in REGISTRY_CLASSES]
 
     def model_dump_json(self, indent: int = 0) -> str:
         del indent

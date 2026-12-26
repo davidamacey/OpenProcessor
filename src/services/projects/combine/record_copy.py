@@ -70,6 +70,7 @@ if TYPE_CHECKING:
     from src.db.repos.embedding_spaces import SpaceRow
     from src.domain.claims import ClaimDraft
     from src.domain.embedding_spaces import Target
+    from src.domain.results import RegistrySnapshot
     from src.services.projects.combine.dedup import MergeDecision
     from src.services.projects.combine.mapping import CombineMapping
     from src.services.projects.combine.models import HoldoutMode
@@ -115,6 +116,8 @@ class PageContext:
     mapping: CombineMapping
     target_ids: Mapping[str, int]
     """The target's class id of each class name."""
+    source_registries: Mapping[str, RegistrySnapshot]
+    """Each source's registry by slug: what its stored class names mean now."""
     vector_plan: Mapping[Target, SpaceRow | None]
     location_policy: str
     proposed_analyser: int
@@ -293,7 +296,11 @@ class _Writer:
         # a photo that took the SHA-256 id carries re-derived crop ids: its items are in the plan, not in the page
         planned = [*page.photos, *seen.plan.new, *(m.photo for m in seen.plan.replayed)]
         self.actions = page_plan.item_actions(planned, ctx.mapping, self.slug)
-        self.rename = item_copy.renamer(ctx.mapping.per_source.get(self.slug, {}), ctx.target_ids)
+        self.rename = item_copy.renamer(
+            ctx.mapping.per_source.get(self.slug, {}),
+            ctx.target_ids,
+            ctx.source_registries[self.slug],
+        )
         self.tkeys: dict[int, int] = {}
         self.held: dict[int, list[Seen]] = {}
         self.merges: dict[str, MergeDecision] = {}
@@ -477,9 +484,11 @@ class _Writer:
             op_id=str(self.op),
             photo_key=copy.tkey,
             rename=self.rename,
+            borrow_hint=item_copy.hint_borrower(item, self.ctx.source_registries[self.slug]),
             class_claim_id=item.state.class_claim_id,
             freeze=self._carries_freezes,
             class_name=item.class_name,
+            class_id=item.state.class_id,
             label_source=item.state.label_source,
         )
         if item_copy.chosen_detection(item) is None:
@@ -534,6 +543,9 @@ class _Writer:
                     held_origin=origin,
                     op_id=self.op,
                     rename=self.rename,
+                    borrow_hint=item_copy.hint_borrower(
+                        item, self.ctx.source_registries[self.slug]
+                    ),
                     freeze=self._carries_freezes,
                 )
                 work = self._work(match.target_key)
@@ -707,6 +719,7 @@ class _Writer:
     async def _provenance(self) -> None:
         names = self.ctx.mapping.target_classes
         per_source = self.ctx.mapping.per_source.get(self.slug, {})
+        registry = self.ctx.source_registries[self.slug]
         photos = [(p, self.tkeys[p.photo_key]) for p in self.plan.new]
         photos += [(m.photo, m.target_key) for m in self._written_matches()]
         rows = [
@@ -716,7 +729,9 @@ class _Writer:
                 combine_job_id=self.ctx.job_id,
                 dataset_split=p.split,
                 label_state='negative' if p.negative else None,
-                negative_for=tuple(item_copy.map_negative_for(p.negative_for, per_source, names))
+                negative_for=tuple(
+                    item_copy.map_negative_for(p.negative_for, per_source, names, registry)
+                )
                 if p.negative
                 else (),
                 origin_project_slug=self.slug,

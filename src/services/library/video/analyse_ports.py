@@ -390,11 +390,14 @@ class _Db:
 
 
 async def _class_names(names: Sequence[str]) -> dict[str, str]:
-    """The registry's spelling of each class name the engine's tracker used (created under the detector group)."""
+    """The registry's spelling of each class name the engine's tracker used (created under the detector group);
+    a name whose class is retired stays as the engine spelled it."""
     if not names:
         return {}
     registry_names = await ensure_detector_classes([(normalize_class_name(n), n) for n in names])
-    return {n: registry_names[normalize_class_name(n)][1] for n in names}
+    return {
+        n: found[1] if (found := registry_names.get(normalize_class_name(n))) else n for n in names
+    }
 
 
 async def _follow_ups(

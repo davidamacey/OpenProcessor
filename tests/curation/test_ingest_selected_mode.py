@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _class_registry_fake import class_entry
 from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service, bound_recipe
+from src.services.classes.registry import RegistryDoc
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
 
 
@@ -28,9 +30,7 @@ DETECTIONS = [
 
 
 def _service(policy: IngestPolicy) -> Any:
-    from curation.ingest_fakes import FakeClassRegistry, _FakeClassEntry
-
-    registry = FakeClassRegistry([_FakeClassEntry(0, 'gadget'), _FakeClassEntry(1, 'widget')])
+    registry = RegistryDoc(classes=[class_entry(0, 'gadget'), class_entry(1, 'widget')])
     svc, _ = _make_service(detections=DETECTIONS, registry=registry)
     svc.policy = policy
     return svc
