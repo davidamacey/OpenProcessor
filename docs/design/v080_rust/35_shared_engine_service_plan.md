@@ -9,6 +9,9 @@
 > the owner's rule of that day (in line with the official documentation, best practice and the wall-time goal).
 > Each is open to change. Two recommendations changed: the executor rule (section J) and how a clip travels as
 > bytes (section C). What stays with the owner is listed at the end of section O.
+>
+> **Phase 0's cards** are in [plan 37](37_shared_service_phase0_cards.md), with the contract draft in
+> [plan 37a](37a_op_vision_v1_draft.md).
 
 Short paths: `FE/` = `engine/crates/frame_engine/src/`, `GS/` = `engine/crates/gpu_sched/src/`,
 `RT/` = `engine/crates/gpu_runtime/src/`, `KIT/` = `scripts/bench/engine_speed/`.
