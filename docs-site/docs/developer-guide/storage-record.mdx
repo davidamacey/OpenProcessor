@@ -60,7 +60,7 @@ and raises the registry revision; `deployment_settings('class_rename_repair')` h
 passes. `db-migrate` reads for 120 s at most. The beat tick `op.periodic.class_rename_repair`, every
 minute, reads what is left, reads everything once more an hour after the first reading ended, and starts
 a `fold_rebuild` (one an hour at most) for each active, unpaused project holding a repaired name whose
-`rebuilt_at` is empty, unless a rebuild of it is live or one failed or was cancelled in the last 24
+`rebuilt_at` is empty, unless a rebuild of it is live or one failed or was canceled in the last 24
 hours. With no such project it reads the mark, asks that once and starts nothing. Only a finished
 `fold_rebuild` of this version sets `rebuilt_at`, for the names that waited when its walk began, so a
 job run by a process of the previous version is queued again. The rebuild runs in slices (`slice_s`
