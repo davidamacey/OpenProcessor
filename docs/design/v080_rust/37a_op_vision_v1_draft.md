@@ -76,6 +76,10 @@ service Vision {
 
   // A batch in, one result per item, in request order.
   rpc Text(TextRequest) returns (TextResponse);
+  // NOT BUILT in the engine yet: both need a tokenizer inside the engine, which it does not have.
+  // Until then the engine answers UNIMPLEMENTED with the reason TASK_NOT_BUILT and the
+  // capabilities mark the two tasks as not served. The input stays text: a caller must never
+  // need the tokenizer.
   rpc EmbedText(EmbedTextRequest) returns (EmbedTextResponse);
   rpc Score(ScoreRequest) returns (ScoreResponse);
 
