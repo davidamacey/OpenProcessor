@@ -139,8 +139,8 @@ judges = [
     ["fp16", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp16", "--task", "pose", "--precision", "fp16"],
 ]
 
-# FP32 only: a segmentation model has no FP16 form on the card. The prototype head's transposed convolution runs in
-# the FP32 island and the FP16 convolution after it reads what it wrote, which `Fp16Program::new` refuses.
+# FP16 too: the prototype head's transposed convolution runs at FP16. The `fp16` judge holds boxes and scores against
+# the same FP32 reference and prints the mask figures, which have no bar yet.
 [[model]]
 name = "yolo26s-segment"
 package = "yolors"
@@ -148,9 +148,12 @@ writer = "a_real_model_on_the_card_writes_its_rows"
 model = "yolo26_small_seg/1"
 input = "letterbox640"
 source = "yolo26s-seg.pt"
-env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}" }
+env = { OP_REAL_MODEL_DIR = "{model_dir}", OP_REAL_INPUT = "{input_file}", OP_REAL_OUT = "{out}", OP_REAL_FP16 = "1" }
 oracle = ["real_oracle", "yolo", "--model", "{sources}/yolo26s-seg.pt", "--input", "{input_base}", "--out", "{ref}"]
-judges = [["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "segment"]]
+judges = [
+    ["rows", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp32", "--task", "segment"],
+    ["fp16", "real_compare", "yolo", "--ref", "{ref}", "--prefix", "{out}.fp16", "--task", "segment", "--precision", "fp16"],
+]
 
 [[model]]
 name = "yolo26s-obb"

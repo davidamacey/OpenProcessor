@@ -290,6 +290,38 @@
           "note": "share of precision P-box: images with every row matched"
         },
         {
+          "id": "H-seg-confident",
+          "family": "segment",
+          "metric": "fp16.unmatched_confident",
+          "op": "<=",
+          "value": 0,
+          "note": "bar of precision P-box-confident: no unmatched row with score >= 0.5"
+        },
+        {
+          "id": "H-seg-score",
+          "family": "segment",
+          "metric": "fp16.score_max_abs",
+          "op": "<=",
+          "value": 0.02,
+          "note": "confidence delta of precision P-box, held for every matched row"
+        },
+        {
+          "id": "H-seg-iou",
+          "family": "segment",
+          "metric": "fp16.min_iou",
+          "op": ">=",
+          "value": 0.95,
+          "note": "matched IoU of precision P-box, held for every matched row"
+        },
+        {
+          "id": "H-seg-images",
+          "family": "segment",
+          "metric": "fp16.images_all_matched_share",
+          "op": ">=",
+          "value": 0.98,
+          "note": "share of precision P-box: images with every row matched"
+        },
+        {
           "id": "H-obb-confident",
           "family": "obb",
           "metric": "fp16.unmatched_confident",

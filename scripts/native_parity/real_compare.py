@@ -15,7 +15,8 @@
 ``scripts/bench/parity_gates.json`` through ``compare.py``'s own metrics (the bars live only there), and so is
 ``yolo``: its rows are matched to the reference's by class and box overlap; the rung-3 detection bars (box 1e-3 px,
 score 1e-4, same keep set) apply to ``detect`` and the same boxes and scores to ``segment`` and ``pose``; the mask and
-key point figures have no bar in the profile yet and are printed as measured. ``obb`` rows are matched by class and
+key point figures have no bar in the profile yet, are printed as measured and only where the run wrote them, and an
+FP16 judge says ``no bar`` for each. ``obb`` rows are matched by class and
 rotated overlap and held to the same box and score bars (the angle has no bar; the overlap of two near-equal rotated
 boxes carries OpenCV's rounding, so ``iou_keep`` is not applied to it); ``classify`` probabilities are held to the
 detection score bar, and the best class of every image must be the reference's. ``--precision fp16`` compares an FP16
@@ -186,7 +187,7 @@ def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str,
         found = missing = extra = identical_images = matched_images = confident = 0
         box = score = 0.0
         min_iou = 1.0
-        figures = dict(TASK_FIGURES.get(task, {}))
+        figures: dict[str, float] = {}  # only what a matched pair measured
         for k in range(n):
             pairs, lost, added = match(ref_rows[k], got['rows'][k], floor, overlap)
             missing, extra, found = missing + lost, extra + added, found + len(pairs)
@@ -203,7 +204,7 @@ def yolo_report(ref: dict[str, np.ndarray], prefix: str, task: str) -> dict[str,
                 score = max(score, abs(float(ref_rows[k, i, 4] - got['rows'][k, j, 4])))
                 for key, value in _task_figures(task, ref, got, (k, i, j)).items():
                     worse = min if key.endswith('_min') else max
-                    figures[key] = worse(figures[key], value)
+                    figures[key] = worse(figures.get(key, TASK_FIGURES[task][key]), value)
         tag = f's{floor:g}'
         out |= {
             f'{tag}.rows_found': found,
@@ -322,7 +323,23 @@ def judge_fp16(report: dict[str, float], task: str) -> int:
     rows = compare.evaluate({'checks': checks}, task, figures)
     for row in rows:
         print(row)
+    _print_unbarred(figures, task, {row['metric'] for row in rows})
     return failed | int(any(not row['pass'] for row in rows))
+
+
+def _print_unbarred(figures: dict[str, float], task: str, judged: set[str]) -> None:
+    """Each figure of the task (mask, key point, angle) that no check judged: named as having no bar, so that a
+    passing verdict is never read as covering it."""
+    for name in TASK_FIGURES.get(task, {}):
+        metric = f'fp16.{name}'
+        if metric in judged:
+            continue
+        found = (
+            f'{figures[metric]:.6g}, measured, not judged'
+            if metric in figures
+            else 'not measured in this run'
+        )
+        print(f'{metric}: no bar ({found})')
 
 
 def judge_batch_identity(alone: float | None) -> int:
