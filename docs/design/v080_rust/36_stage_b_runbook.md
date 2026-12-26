@@ -1221,34 +1221,32 @@ $SUITE --out $RESULTS/suite_detect_<arm>.json --skip <stage> --skip <stage> ...
   time is.
 - **Record:** baseline file, "After each wave".
 
-**S9.2 Two busy engines on one card and one interactive call (plan 35 section L, row 6).** Start from the kit's
-two-engine test, and beside it one client at 1 in flight against the first engine:
+**S9.2 One idle engine, two busy engines and one interactive call, and one image per call (plan 35 section L,
+rows 5 and 6; the row "forty calls").** The steps are written once, in
+[plan 37](37_shared_service_phase0_cards.md) section I, and are run from there exactly as written: row 5 (the
+memory of one idle engine process with no model), row 6 (this engine busy beside another busy engine, with one
+interactive call meanwhile, including its step with the real neighbour) and the row "forty calls" (one image
+per call against a client-side batch). Each row runs on both kinds of card. Every GPU command there takes the
+card prefix of section 2 of this file, and its results go under `$RESULTS/rows/`.
 
-```bash
-$X scripts/bench/engine_speed/settings_ab.sh --loadgen $BIN --results $RESULTS --lists $RESULTS/lists \
-    --plans $RESULTS/plans two-engines coco_0.3mp library_full 16 &
-$BIN engine --url 127.0.0.1:<port base of the first engine> --list $RESULTS/lists/coco_0.3mp.txt \
-    --plan-file $RESULTS/plans/only_detect.json --in-flight 1 --warmup-s 8 --window-s 20 --label interactive \
-    --out $RESULTS/rows/interactive_busy.jsonl
-```
+- **Proves:** what a second engine process costs on a card, what a person's single call costs while two
+  engines are busy, and whether one image per call loses against a client-side batch.
+- **Pass:** each row's own pass line in plan 37 section I. A row with no limit to meet passes when its figures
+  exist and two runs of it agree within the spread that section states.
+- **Record:** the baseline file, in the rows plan 35 section L names. The card lease design of plan 37 is not
+  frozen until these rows are there, and for row 6 not before its step with the real neighbour has run.
+- **On red:** a finding for plan 35 phase 1 (queue classes) or phase 4 (the lease); it stops nothing in this
+  wave.
 
-and the same client line once more with both engines idle (`interactive_idle.jsonl`).
+**S9.3 From a forced exit to the first answer, and the real path after a device fault (plan 35 section L, row 7;
+tool T12).** Run rows 7a and 7b of [plan 37](37_shared_service_phase0_cards.md) section I as written there,
+per executor setting (`auto`, and every family on `rust`).
 
-- **Proves:** what a person's single call costs while two engines are busy on one card.
-- **Pass:** the interactive call's p99 under load is at most **three times** its p99 with the engines idle,
-  and no call fails. The factor is a working line for the first row: plan 35 has no number yet. The measured
-  ratio is recorded either way, and it sets the number in plan 35 section L.
-- **On red:** a finding for plan 35 phase 1 (queue classes); it stops nothing in this wave.
-
-**S9.3 From a forced exit to the first answer and to full residency (plan 35 section L, row 7; tool T12).** Per
-executor setting (`auto`, and every family on `rust`), three times each: kill the engine container, start it,
-time the first answered photo of `only_detect` and the moment every preloaded model reports loaded.
-
-- **Pass:** three times per setting exist and spread by under 10 %; a setting whose runs spread more is run
-  again. There is no limit to meet: this row is an input to the verdict, not a gate.
+- **Pass:** the runs of each setting exist and agree within the spread plan 37 states; a setting whose runs
+  spread more is run again. There is no limit to meet: this row is an input to the verdict, not a gate.
 - **How it is used:** for a family that is a tie in S7.9, the executor that reaches full residency sooner by
-  more than twice the spread of its three runs is noted beside the verdict. It can reverse the tie rule only
-  by the owner's word.
+  more than twice the spread of its runs is noted beside the verdict. It can reverse the tie rule only by the
+  owner's word.
 - **Record:** a row that pairs the two executors goes to `$PRIV`.
 
 ### Block 10: the routes on a test stack (E16)
@@ -1339,7 +1337,7 @@ Blocks 7 to 9 can each be run alone after block 6. Block 10 needs only blocks 1,
 | E16 | block 10 |
 | E17 | S6.6 |
 | Plan 35 L row 4 | S5.1 |
-| Plan 35 L rows 6 and 7 | S9.2, S9.3 |
+| Plan 35 L rows 5, 6 and 7, and the row "forty calls" of plan 37 | S9.2, S9.3 |
 
 ## 8. What is waiting on a stage B row
 
