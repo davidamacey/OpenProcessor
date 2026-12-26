@@ -37,8 +37,9 @@ curl -s -H "$AUTH" -X PUT $B -H 'content-type: application/json' \
   `estimated_vector_mb` (raw 1,024-float vectors only, no index overhead). It returns zeros on
   an empty project, so preview after a trial run.
 - `PUT` replaces the whole policy and needs the `expected_revision` you read (409
-  `revision_conflict` when stale). Class names matching no detector label or registry class
-  are saved and listed in `unknown_names`.
+  `revision_conflict` when stale). Class names matching no registry class and no label of the
+  detector, or of a pose or rotated-box model whose stage the project runs, are saved and listed
+  in `unknown_names`.
 
 ## Fields
 
