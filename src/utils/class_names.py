@@ -23,8 +23,9 @@ Resolution order, cached per model name:
 
 Every model -- stock or promoted -- resolves through its own
 ``labels.txt``/``label_filename``; there is no fallback to another
-model's vocabulary (class identity invariant). An unresolvable id
-renders as ``class_{id}``.
+model's vocabulary (class identity invariant). A detection response renders
+an unresolvable id as ``class_{id}`` (:mod:`src.utils.affine`);
+:func:`resolve_class_name`, which names an item, refuses it.
 
 The cache entry is keyed by the ``labels.txt`` ``(st_mtime_ns, st_size)``
 (one ``stat`` per lookup), so a promote that rewrites the file is seen by
@@ -128,12 +129,15 @@ def get_class_names(model_name: str) -> dict[int, str]:
 
 
 def resolve_class_name(model_name: str, class_id: int) -> str:
-    """Human-readable name for ``class_id`` under ``model_name``.
+    """The name ``model_name``'s own labels give ``class_id``.
 
-    Falls back to ``class_{id}`` -- never another model's vocabulary --
-    when the id has no resolvable name.
+    Raises:
+        ValueError: they give it none. A class number is never used as a name.
     """
-    return get_class_names(model_name).get(class_id, f'class_{class_id}')
+    name = get_class_names(model_name).get(class_id)
+    if name is None:
+        raise ValueError(f'the model {model_name} has no name for class {class_id}')
+    return name
 
 
 def clear_class_name_cache() -> None:

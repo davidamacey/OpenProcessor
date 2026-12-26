@@ -44,7 +44,7 @@ def _installed(stage: ModelStage) -> bool:
     versions = existing_versions(directory)
     if not versions or not is_native_model(directory / str(max(versions))):
         return False
-    return stage == 'pose' or bool(get_class_names(name))
+    return bool(get_class_names(name))  # a model with no labels names nothing
 
 
 async def stage_model_installed(stage: ModelStage) -> bool:

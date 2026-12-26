@@ -210,6 +210,11 @@ class StillAnalyser:
         )
         rows = library_rows([photo], self._analysers)
         boxes = [tuple(box) for box in (answer.faces or {}).get('face_boxes', [])]
+        try:
+            people = self._people(eng)
+        except ValueError as exc:  # the pose model names no class for one of its boxes
+            logger.warning('video_still_failed', t_s=t_s, error=str(exc))
+            return StillFailure(str(exc))
         return StillAnalysis(
             vector=vector,
             quality=None
@@ -218,7 +223,7 @@ class StillAnalyser:
             faces=[FaceWrite(row, None, rows.vectors[row['face_id']]) for row in rows.faces],
             face_boxes=boxes,
             text_lines=rows.text.get(self._photo_key, []),
-            pose=self._people(eng),
+            pose=people,
         )
 
     def _people(self, eng: engine_inference.Engine) -> list[StillBox]:

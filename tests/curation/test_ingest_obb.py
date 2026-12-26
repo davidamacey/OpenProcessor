@@ -284,6 +284,23 @@ async def test_two_rows_for_one_upright_box_store_the_best_one_and_a_retry_does_
 
 
 @pytest.mark.asyncio
+async def test_a_class_number_the_labels_give_no_name_fails_the_photo_and_names_no_class(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, engine, sizes = _service(tmp_path, 'obb')
+    engine.rotated = [(*PLANE[:2], 0.9, 12)]
+    wanted: list[str] = []
+    svc.class_ensurer = _ensurer(wanted)
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=66), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/n.jpg'])
+
+    assert result.summary.failed == 1
+    [one] = result.results
+    assert 'no name for class 12' in (one.error or '')
+    assert (wanted, record_rows.detections) == ([], [])
+
+
+@pytest.mark.asyncio
 async def test_the_projects_detect_filter_applies_to_rotated_boxes_as_to_the_detectors(
     tmp_path: Any, record_rows: Record
 ) -> None:

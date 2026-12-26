@@ -345,6 +345,24 @@ def test_a_still_with_nobody_in_it_has_no_pose_rows() -> None:
     assert ingest_pose_items.pose_rows(outputs, spec) == []
 
 
+def test_the_pose_rows_refuse_a_class_number_the_model_has_no_name_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
+    from src.services.curation import ingest_pose_items
+    from src.utils import class_names
+
+    monkeypatch.setattr(class_names, 'get_class_names', lambda _m: {0: 'person'})
+    outputs = {
+        engine_out.POSE_BOXES: np.array([[0.25, 0.25, 0.75, 0.5]], np.float32),
+        engine_out.POSE_SCORES: np.array([0.8], np.float32),
+        engine_out.POSE_CLASSES: np.array([3], np.int32),
+        engine_out.POSE_KEYPOINTS: np.array([[0.4, 0.3, 0.9]], np.float32),
+    }
+    with pytest.raises(ValueError, match='no name for class 3'):
+        ingest_pose_items.pose_rows(outputs, wire.PoseSpec('pose_model', 320, 114))
+
+
 @pytest.mark.asyncio
 async def test_the_object_analyser_is_of_the_kind_the_closed_list_holds_and_named_by_the_model(
     monkeypatch: pytest.MonkeyPatch,
