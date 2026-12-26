@@ -97,6 +97,17 @@ async def dismiss_vlm(world: RecordWorld, slug: str, crop: str, class_name: str)
     )
 
 
+async def clear_class(world: RecordWorld, slug: str, crop: str) -> None:
+    """A person clears the item's class."""
+    await _act(
+        world,
+        slug,
+        'unlabel',
+        crop,
+        lambda view, op: claim_builders.unlabel(view, [], hidden=(), op_id=op),
+    )
+
+
 async def dismiss_probe(world: RecordWorld, slug: str, crop: str, class_name: str) -> None:
     """A person rejects the probe's class ``class_name`` on the item."""
     probe = await _analyser(world, slug, 'probe')

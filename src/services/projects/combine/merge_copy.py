@@ -105,7 +105,9 @@ def merge_writes(
 ) -> MergeWrites:
     """The claims and rows of one ``merge`` or ``conflict`` of ``item`` into ``held`` (the existing
     item). A ``merge`` that takes the incoming label carries a person's or an import's class claim
-    as a claim and a machine label as its opinion rows; every merge leaves its record. With
+    as a claim and a machine label as its opinion rows; every merge leaves its record. An item of the frozen test
+    holdout takes no opinion rows: they keep the source's time, so the fold would read them as made before the
+    freeze. With
     ``freeze`` an item held out in the source is held out in the target too, whatever the
     decision."""
     out = MergeWrites()
@@ -140,7 +142,7 @@ def merge_writes(
                     op_id=str(op_id),
                     rename=rename,
                 )
-        else:
+        elif not held.state.holdout:
             opinions = item_results(item, rename, op_id, chosen=None, texts=False).get(
                 'class_opinions', []
             )
