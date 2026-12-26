@@ -52,6 +52,12 @@ async def stage_model_installed(stage: ModelStage) -> bool:
     return await asyncio.to_thread(_installed, stage)
 
 
+async def stage_model_labels(stage: ModelStage) -> list[str]:
+    """The names the stage's model gives its classes (none when it has no label file), read off the event loop."""
+    names = await asyncio.to_thread(get_class_names, _model_of(stage))
+    return list(names.values())
+
+
 async def require_stage_model(stage: ModelStage, status: int = 409) -> None:
     """Refuse a choice that runs ``stage`` while its model is not installed.
 
@@ -62,4 +68,4 @@ async def require_stage_model(stage: ModelStage, status: int = 409) -> None:
         raise refused(ChoiceError('model_missing', stage), status)
 
 
-__all__ = ['ModelStage', 'require_stage_model', 'stage_model_installed']
+__all__ = ['ModelStage', 'require_stage_model', 'stage_model_installed', 'stage_model_labels']

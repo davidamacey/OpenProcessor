@@ -9,6 +9,8 @@ import pytest
 from config_store.memory_settings import current
 from fastapi.testclient import TestClient
 
+from curation.ingest_fakes import project_has_no_stored_choice
+
 
 URL = '/curation/projects/default/vlm/policy'
 INGEST_URL = '/curation/projects/default/ingest/policy'
@@ -82,7 +84,10 @@ def test_invalid_bodies_are_422(client: TestClient, bad: dict[str, Any]) -> None
     assert client.put(URL, json={'expected_revision': 0, **bad}).status_code == 422
 
 
-def test_vlm_and_ingest_policies_do_not_clobber_each_other(client: TestClient) -> None:
+def test_vlm_and_ingest_policies_do_not_clobber_each_other(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_has_no_stored_choice(monkeypatch)
     assert client.put(URL, json={'expected_revision': 0, 'scope': 'off'}).status_code == 200
     assert client.put(INGEST_URL, json={'expected_revision': 0}).status_code == 200
     assert client.get(URL).json()['scope'] == 'off'
