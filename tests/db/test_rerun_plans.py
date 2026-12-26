@@ -48,6 +48,8 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
     ledger(conn, project, det, 'open_vocab', open_every=20)
     conn.execute("UPDATE analysis_ledger SET state = 'pending' WHERE photo_key % 20 = 1")
     neighbour(conn, results=True)
+    # a frozen test set: with no held-out row the partial index of protected items looks empty to the planner
+    conn.execute('UPDATE item_state SET holdout = true WHERE item_key % 5 = 0')
     conn.execute(
         'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome) '
         "SELECT item_key, project_id, 'vlm', %s, 'matched' FROM items ORDER BY item_key",
