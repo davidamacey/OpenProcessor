@@ -854,7 +854,8 @@ compile.
 ## H. The card lease: design (phase 4 codes it)
 
 Nothing here is coded now. It is written so that phase 4 can be carded without a new design pass, and so that
-the three rows of section I are known to be the ones the design waits for.
+the rows of section I are known to be the ones the design waits for. The push design of H1 and H3 replaced
+a polled one after the review. Every time in this section is a guess until those rows exist.
 
 **A name first.** The code already has two things called lease: `Lease` in `GS/residency.rs` (a call's hold on
 a loaded model) and `Lease` in `RT/governor.rs` (a model's hold on memory). The thing designed here is a third
@@ -868,14 +869,26 @@ and gets its own word in code and documents: the **card lease**.
 - **What it grants.** A memory **floor** (the pinned minimum: the engine's start list always fits), a memory
   **ceiling** (may move with demand), and a **work level**: `all`, or `hold` (start no new `backfill` batch,
   cap `bulk`).
-- **It is bounded in time.** A lease has a time to live and is kept by a heartbeat. Starting values, to be
-  replaced by measured ones: heartbeat every 2 s, time to live 10 s, a hold lasts 2 s and must be renewed.
+- **One open stream per engine, both ways.** The engine opens a long-lived stream to the lease service. On it
+  the engine **pushes** a change the moment it happens, and the service **pushes** grants and holds the same
+  way. The first version of this plan carried demand only in a heartbeat every 2 s. The review showed that a
+  hold then reaches the other engine up to about 4 s after the call that caused it, when an interactive call
+  is long over. A polled design cannot do this job.
+- **The heartbeat only proves life.** It carries the full demand report (H2) as a periodic correction, and a
+  missing one expires the lease. It is not how a hold travels.
+- **It is bounded in time.** A lease has a time to live. **Every time below is a guess, to be set from the
+  rows of section I and from phase 4's own figure:** heartbeat every 2 s, time to live 10 s (five beats), a
+  hold lasts at least three beats (6 s) unless a push cancels it earlier.
 - **It is fenced.** Each grant carries a token that grows. An engine that comes back after its lease expired
   must ask again and may not act on the old ceiling.
+- **If the stream breaks** the engine reconnects with backoff. Its holds run out by themselves and its lease
+  expires at the time to live (H5).
 
 ### H2. The demand report
 
-Sent with every heartbeat. It is the only thing the lease service knows about an engine's work:
+The full report travels with every heartbeat. A **change** in the first row's `live` and `interactive` counts
+from zero to above zero, or back to zero, is also pushed at once (H3). The report is the only thing the lease
+service knows about an engine's work:
 
 | Field | Meaning | Source in this engine |
 |---|---|---|
@@ -889,13 +902,29 @@ Sent with every heartbeat. It is the only thing the lease service knows about an
 
 ### H3. How a person's call comes first
 
-- An engine with `live` or `interactive` work waiting or running says so in its report.
-- The lease service then gives every **other** engine on that card the work level `hold`.
+- **Appeared.** When an engine admits a `live` or `interactive` call and had none, it pushes "interactive
+  work appeared" on its stream, at admission, before the call is dispatched.
+- The lease service at once pushes the work level `hold` to every **other** engine on that card.
+- **Ended.** When the engine's last such call has answered, it pushes "interactive work ended". The service
+  pushes `all` to the others. To avoid a flap between two calls of one person, the service waits a short
+  time before it lifts the hold (a guess: 250 ms).
+- **A lost "ended" cannot hold a card for ever:** a hold runs out by itself after three beats unless the
+  service renews it, and the service renews only while the heartbeat's report still shows such work. **A lost
+  "appeared" is caught by the next heartbeat**, late but not never.
 - **No running batch is stopped.** A batch lasts milliseconds to a few hundred. An engine in `hold` starts no
-  new `backfill` batch and lets at most a small fixed number of `bulk` batches run. The class queue already
-  dispatches strictly by class (`Class::ALL` in `GS/class.rs`), so the hold is one more gate at dispatch.
-- The hold ends by itself when it is not renewed. A lost message can only end a hold early, never keep one.
-- Inside one engine nothing changes: its own interactive calls already go first.
+  new `backfill` batch and lets at most a small fixed number of `bulk` batches run.
+- **What the queue does today, corrected.** The class queue is **not** strict by class. Its order is: a class
+  that is owed a turn first, then the highest class with work (`Interactive`, `Ingest`, `Background`), then
+  round-robin over fairness keys, first in first out inside a key. A starved lower class is owed a turn after
+  16 pops of higher classes (`DEFAULT_TURN_AFTER` in `GS/queue.rs`), about one pop in seventeen. That turn is
+  right inside one engine and wrong during a hold: it would let `backfill` through while a person waits on
+  the neighbour. So **the hold must switch the turn off for `backfill`**. The queue can already be built
+  without turns (`ClassQueue::with_turn_after` takes `None`). What phase 4 adds is switching it while the
+  queue runs, and a gate where a batch is formed.
+- Inside one engine nothing changes: its own interactive calls already go first, with the turn rule above.
+- **The figure phase 4 must measure:** the time from the admission of an interactive call in engine A to the
+  moment engine B forms no new `backfill` batch. No target is stated here before it is measured. It has to
+  be small against one batch, or the hold does nothing for a short call.
 
 ### H4. Giving memory back
 
@@ -903,9 +932,9 @@ Sent with every heartbeat. It is the only thing the lease service knows about an
   start), not before its minimum residency (120 s).
 - **On request:** when another engine cannot load what its queue needs, the lease service lowers this engine's
   ceiling. The engine then unloads idle on-demand models, least recently used first, through the bounded drain
-  that exists (`Residency::begin_unload` with its grace, `advance_unload`, `finish_unload`). It reports the new
-  figure in its next heartbeat. **Stated time: within 10 s of the request**, a starting value that row 5 and
-  phase 4's test confirm or replace.
+  that exists (`Residency::begin_unload` with its grace, `advance_unload`, `finish_unload`). It pushes the new
+  figure when the unload has finished. **Within 10 s of the request is a guess**, which row 5 and phase 4's
+  test confirm or replace.
 - A model with calls in flight and a pinned model are never unloaded for a lease.
 - If both engines have work and both model sets do not fit, the service alternates the ceiling in slices no
   shorter than the minimum residency, so that loads do not thrash.
@@ -916,7 +945,7 @@ Sent with every heartbeat. It is the only thing the lease service knows about an
 |---|---|
 | An engine process dies | Its heartbeat stops and its lease expires at the time to live. The driver frees a dead process's memory (separate processes have separate contexts). The service raises nobody's ceiling until the lease has expired |
 | An engine hangs but lives | The same expiry. Its memory is **not** free. So every load is still checked against the card's real free memory, as today (`VramProbe`, `EvictingGovernor::available_bytes`, `VramSnapshot::held_by_others_bytes` in `RT/governor.rs`). A grant is a permission, never a promise |
-| The lease service dies | Each engine keeps its floor. When its lease expires its ceiling falls to the floor. Loads are still checked against free memory. Work level goes back to `all` because no hold is renewed |
+| The lease service dies | Each engine keeps its floor. When its lease expires its ceiling falls to the floor, which means: **no new load above the floor**. Models already loaded above the floor are **not** unloaded for that. They stay while they are used, and idle on-demand ones leave by the idle rule of H4. Loads are still checked against free memory. Work level goes back to `all` because no hold is renewed. The engine keeps trying to reconnect |
 | An engine restarts after a device fault | It asks for a new lease with a new token and loads its start list inside the floor |
 
 **Never over-commit** is therefore held twice: by the grant and by the probe.
@@ -926,8 +955,9 @@ Sent with every heartbeat. It is the only thing the lease service knows about an
 What the vendor's pages say **(read)**:
 
 - Without the sharing service, contexts of different processes take turns: "only one of these contexts can
-  execute work at any given moment on that GPU; contexts sharing the same GPU are time-sliced" [CUDA-BPG]. A
-  fault in one process cannot reach another's context. Nothing caps a process's memory.
+  execute work at any given moment on that GPU; contexts sharing the same GPU are time-sliced" [CUDA-BPG].
+  That a fault in one process cannot reach another's context is **our reading** of separate contexts. None
+  of the pages read says it in those words. Nothing caps a process's memory.
 - The sharing service lets kernels of different processes run at the same time, and the vendor names its case:
   it "is useful when each application process does not generate enough work to saturate the GPU" [MPS-W]. A
   busy engine does saturate the card.
@@ -935,8 +965,9 @@ What the vendor's pages say **(read)**:
   of GPUs" it touched, "without indicating which client generated the error", and "it is the responsibility of
   the affected clients to exit" [MPS-W]. On one card that is every client. A client killed without the
   service's own command "can leave the MPS server and other MPS clients in an undefined state" [MPS-W].
-- Its memory limit is real but counts the service's own allocations too, and the pipe folder must be the same
-  for every client and the daemon [MPS-E]. In containers that is one more thing that fails quietly.
+- Its memory limit is real but counts "CUDA internal device allocations" too [MPS-W], and the pipe folder must
+  be the same for every client and the daemon [MPS-E]. The fault containment text of [MPS-W] is written for
+  clients on the newer card generations. In containers that is one more thing that fails quietly.
 - Hardware partitions are not offered on consumer cards: no consumer card is on the supported list [MIG]. Some
   newer workstation cards are, so "never available" would be wrong for every install.
 - Time slicing as the cluster documents describe it gives "no memory or fault-isolation between replicas"
@@ -957,65 +988,129 @@ take the fault isolation away. That is plan 35's decision Q13, restated with its
 | a refusal with a hint | `Admission::rejection`, `RejectReason`, `Rejection` (`GS/admission.rs`), not wired into the front | wired in phase 1, feeds `RetryInfo` |
 | a budget that can move | `VramBudget`, `EvictingGovernor::effective_budget` (`RT/governor.rs`) | the ceiling becomes the lease's. The governor's interface is frozen as a trait first (plan 35 section H) |
 | a bounded unload | `Residency` (`GS/residency.rs`), `FE/front/repository.rs` | driven by the engine's own policy (plan 35 section E) |
-| idle trimming | `FE/engine/idle_trim.rs` | not read for this plan: whether it trims memory pools or models is not verified |
-| a hold at dispatch | none | one gate where a batch is formed (`BatcherCore::poll` in `GS/batcher.rs`) |
-| the lease client | none | a new module in the engine, off when `OP_GPU_LEASE_URL` is empty |
+| idle trimming | `FE/engine/idle_trim.rs` trims the frame pool's cached memory after 30 s idle. It does not unload models (read by the review) | none. Model idle unload is the policy of plan 35 section E |
+| a hold at dispatch | none. The queue gives a starved lower class a turn after 16 pops (`DEFAULT_TURN_AFTER`, `ClassQueue::with_turn_after` in `GS/queue.rs`) | one gate where a batch is formed (`BatcherCore::poll` in `GS/batcher.rs`), and the turn switched off for `backfill` while a hold lasts |
+| the lease client | none | a new module in the engine that holds the one open stream, off when `OP_GPU_LEASE_URL` is empty |
+| the push at admission | none | where a call is admitted (`GS/admission.rs`): the first and the last `live` or `interactive` call in flight each send one message |
 
-## I. The three rows the design waits for, as steps for the heavy wave
+## I. The rows the design waits for, as steps of the heavy-wave runbook
 
-Plan 35 section L, rows 5, 6 and 7. The design of section H is **not frozen** until all three are in the
-baseline file. Each runs on a **quiet host**, on each kind of card (the 48 GB one and the 12 GB one), from the
-repository root, with the kit of `KIT/README.md`. `BIN` is the load client, `$RESULTS` the results folder, as
-that README sets them. No row is run on code that is still changing. A figure that pairs TensorRT with our
-kernels goes to the private rows folder only.
+Plan 35 section L, rows 5, 6 and 7, and one row the review added. **These are steps of the heavy-wave
+runbook.** That runbook is plan 36, written by another planner on the integration branch. This section is
+the source of the text, and the runbook carries the commands when it takes them over. The design of section H
+is **not frozen** until the rows are in the baseline file, and for row 6 not before its step 6 (the real
+neighbour) has run.
+
+Each row runs on a **quiet host**, on each kind of card (the 48 GB one and the 12 GB one), from the repository
+root, with the kit of `KIT/README.md`. `BIN` is the load client, `$RESULTS` the results folder, as that README
+sets them. `NAME` is the kit's container name (`BENCH_NAME`), `BASE` its port base (`BENCH_PORT_BASE`), `LIST`
+and `PLAN` the photo list and the plan file that `settings_ab.sh` passes for `coco_0.3mp` and `library_full`.
+No row is run on code that is still changing. A figure that pairs TensorRT with our kernels goes to the
+private rows folder only. Every long command is bounded with `timeout`.
 
 **Row 5: the memory of one idle engine process with no model.** It says what a second and third engine cost
 before they do any work, and so how low a floor can be.
 
 1. Check the card is empty: `nvidia-smi --query-compute-apps=pid,used_memory --format=csv` shows no process.
 2. Note the card's use: `nvidia-smi --query-gpu=memory.used --format=csv,noheader -i $BENCH_GPU`.
-3. Start one engine with an empty start list:
-   `KIT/engine_up.sh up --env OP_FRAME_ENGINE_PRELOAD=`. Whether an empty value is accepted is not verified.
-   If it is refused, the step is blocked and that is the finding: the engine needs a way to start with no
-   model.
-4. Wait for healthy (the script waits). Wait 60 s more. Repeat step 2 and step 1's query for the engine's pid.
-5. Record three figures: the card's use before, after, and the process's own. Repeat the whole row three
-   times with `KIT/engine_up.sh down` between.
+3. Start one engine with an empty start list: `KIT/engine_up.sh up --env OP_FRAME_ENGINE_PRELOAD=`. An empty
+   value is accepted: a blank setting counts as unset (`Env::raw`, read by the review in `FE/settings.rs`),
+   and the script's `--env` comes last, so it wins over the kit's own list.
+4. Wait for healthy (the script waits). Wait 60 s more: the engine trims its frame pool's cached memory after
+   30 s idle (`FE/engine/idle_trim.rs` trims the pool, not models), so 60 s is past it. Repeat step 2 and
+   step 1's query for the engine's pid.
+5. Record three figures: the card's use before, after, and the process's own. **Record with them that the
+   figure includes the kit's settings**: a 4096 MiB frame pool (`OP_FRAME_ENGINE_POOL_MIB`) and a 1024 MiB
+   input region (`OP_FRAME_ENGINE_INPUT_MIB`). Repeat the row with both set to the smallest values the engine
+   accepts, so that the floor of a small engine is known too. Repeat each form three times with
+   `KIT/engine_up.sh down` between.
 6. Repeat with `--env OP_FRAME_ENGINE_EXECUTOR=rust` and with `=tensorrt`, to see what the vendor library
    costs before any engine is loaded. Those two figures side by side are a paired figure: private folder.
 
 **Row 6: this engine busy beside another busy engine, with one interactive call meanwhile.** It says what
 turn-taking costs a person, and so how strong the hold of H3 must be.
 
-1. Start the base engine and run the kit's two-engine test as it is, for the bulk figures:
+1. **Fit check first.** Two engines each take the pool, the input region and the full start list. With the
+   base engine up, read `nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader -i $BENCH_GPU`.
+   The second engine fits only if twice the used figure, plus a tenth of the card, is below the total. On the
+   12 GB card that is not expected to hold: start **both** engines there with
+   `--env OP_FRAME_ENGINE_POOL_MIB=1024 --env OP_FRAME_ENGINE_INPUT_MIB=256` and a start list cut to the
+   models the plan uses, and write those settings into the row. If it still does not fit, the row is
+   recorded as "does not fit on this card", which is itself the answer for that card.
+2. The bulk figures, with the kit's test as it is:
    `KIT/settings_ab.sh --loadgen BIN --results $RESULTS two-engines coco_0.3mp library_full 16`. It starts a
-   second engine on port base plus 10, sends the same plan to both, then to the first alone.
-2. Leave the second engine running under bulk load (the same load client command the script uses, at 16 in
-   flight, in the background, bounded with `timeout`).
-3. Against the **first** engine, send one photo at a time for the row's window: the load client at 1 in
-   flight with the single-photo plan. Record its median and its 95th percentile.
-4. Stop the second engine's load. Repeat step 3 alone. The difference is the cost of the neighbour.
-5. Repeat steps 2 to 4 with the **other** engine being the audio engine of another project under its own bulk
-   load, when its session grants the card. That is the real case. The two-frame-engine form is the stand-in.
-6. What is missing and must be said in the row: the load client is closed loop, so a slow answer slows the
+   second engine on port base plus 10, sends the same plan to both, then to the first alone. **It removes the
+   second engine when it ends** (its exit trap runs `engine_up.sh down`), so the steps below start their own.
+3. Start the second engine by hand: `KIT/engine_up.sh up --name NAME-b --port-base $((BASE + 10))`.
+4. Load it in the background, bounded:
+   `timeout --foreground 600 BIN engine --url 127.0.0.1:$((BASE + 10)) --list LIST --plan-file PLAN
+   --in-flight 16 --warmup-s 8 --window-s 300 --label neighbour_bulk --out $RESULTS/rows/row6.jsonl
+   --no-stats --no-gpu --allow-failures &` (the options are the ones `settings_ab.sh` passes).
+5. Against the **first** engine, one photo at a time while the neighbour runs: the same command with
+   `--url 127.0.0.1:BASE --in-flight 1 --window-s 120 --label one_beside_bulk`. Record its median and its
+   95th percentile. Then wait for step 4's command to end, run the same single-photo command again with the
+   label `one_alone`, and record the same two figures. The difference is the cost of the neighbour.
+6. `BENCH_NAME=NAME-b KIT/engine_up.sh down`. Check with step 1's query that its memory is gone.
+7. **The real case, which the freeze waits for:** steps 4 to 5 with the neighbour being the audio engine of
+   another project under its own bulk load, when its session grants the card. Two equal frame engines are a
+   fair stand-in for turn-taking. They say nothing about a neighbour with long kernels or a different memory
+   pattern.
+8. What is missing and must be said in the row: the load client is closed loop, so a slow answer slows the
    sender. A fixed-rate sender is plan 35's phase 1 addition. Until it exists the row is marked "closed loop,
    1 in flight".
 
-**Row 7: from a forced exit to the first answer and to full residency, per executor setting.** It says how long
-a fault costs every caller, which decides when a combined engine may be the default and can reverse the tie
-rule of plan 35 section J.
+**Row 7a: cold start after a kill, per executor setting.** It says how long the process itself needs.
 
-1. Start the engine with its normal start list and run bulk load at 32 in flight.
-2. Note the time. Kill the engine process hard: `docker kill -s KILL <the engine container>`. The kit's
-   container has no restart rule (not verified), so start it again at once with the same `KIT/engine_up.sh up`
-   command and note that the row measures a cold start of the process, not the supervisor's delay.
-3. First answer: the time of the first successful answer in the load client's log after the kill.
-4. Full residency: poll `ModelReady` for every model of the start list (the engine binary's `health`
-   subcommand asks the running engine) once a second, bounded at 300 s. The time when all answer ready.
-5. Record both times, the count of calls that failed, and that none hung (the load client's own timeout
-   count is zero). Five repeats.
-6. Run the row with `OP_FRAME_ENGINE_EXECUTOR=rust`, `=tensorrt` and `=auto`. The paired figures are private.
-7. The bar this row is read against is B9 of [00_plan.md](00_plan.md): ready again within 30 s.
+1. Start the engine with its normal start list (`KIT/engine_up.sh up`) and run bulk load at 32 in flight in
+   the background, bounded, with `--allow-failures`.
+2. In a second shell start the probe loop, which prints one line per second with the time and whether one
+   photo was answered:
+   `while sleep 1; do date -u +%T.%N; timeout 5 BIN engine --url 127.0.0.1:BASE --list ONE --plan-file PLAN
+   --in-flight 1 --warmup-s 0 --window-s 1 --label probe --out /dev/null --no-stats --no-gpu && echo answered;
+   done` bounded by `timeout 400`. `ONE` is a list of one photo. The load client keeps no time per answer,
+   which is why the loop is needed. Not verified: that the client exits non-zero when its one photo fails
+   without `--allow-failures`. If it does not, the runbook's owner adds a small option to the load client
+   that prints the time of the first good answer, and uses that instead.
+3. Note the time. Kill the engine hard: `docker kill -s KILL NAME`. The kit's container has no restart rule
+   (read: `docker run -d --name` with no restart option in `KIT/engine_up.sh`), and the killed container
+   still exists, so `engine_up.sh up` would fail on the name and `down` would delete the store volume. Start
+   it with **`docker start NAME`**.
+4. **First answer:** the first "answered" line of the probe loop after the kill.
+5. **First answer of each on-demand model.** The start list is loaded before the front answers
+   (`FE/engine/native.rs`), so "first answer" and "start list resident" are one moment and are not measured
+   apart. What is measured apart is each model that is not on the start list: once the first answer is in,
+   send one call that needs that model and time it, and confirm with
+   `BIN ready --url 127.0.0.1:BASE --model MODEL_NAME` (it exits 0 when the server and that model answer
+   ready). The engine binary's own `health` asks only for the model `frame_engine` and cannot do this.
+6. Record the times, the count of calls that failed, and that none hung (the load client's own timeout count
+   is zero). Five repeats.
+7. Run the row with `OP_FRAME_ENGINE_EXECUTOR=rust`, `=tensorrt` and `=auto`. The paired figures are private.
+
+**Row 7b: the real path after a device fault.** Row 7a leaves out what a real fault adds. After a lost device
+context the engine writes a failure record and exits, and its **next start waits first**: 10 s
+(`FIRST_DELAY` in `FE/restart.rs`), doubling with each failure in a row, up to 300 s (`CAP`). A `SIGKILL`
+writes no record. So:
+
+1. **Measured, where it can be:** run the engine as the compose service (which has a restart rule) on the
+   test stack, with a failure record in place, and time from the exit to the first answer with the probe
+   loop of 7a. How a failure record is put in place without a real fault was not read: the runbook's owner
+   reads `FE/restart.rs` for it, or uses the fault injection the engine's own tests use.
+2. **Computed, otherwise, and marked as computed:** row 7a's first answer, plus `FIRST_DELAY` (10 s), plus
+   the supervisor's own restart delay.
+3. The bar both are read against is B9 of [00_plan.md](00_plan.md): ready again within 30 s. With 10 s gone
+   before the process starts, row 7a must come in under 20 s for the bar to hold on the first fault. A
+   second fault in a row waits 20 s and cannot meet it. That is to be said next to the bar, not hidden.
+
+**Row "forty calls": one image per call against a client-side batch (decision W8).**
+
+1. The reference: one client, the same 40 photos repeated, 32 in flight:
+   the load client's `engine` command with `--in-flight 32` and a list of those 40 photos.
+2. The case: 40 calls sent side by side at once, repeatedly (`--in-flight 40`), same photos and plan.
+3. Compare photos per second and the 95th percentile. If the two are within the run-to-run spread, W8
+   stands. If 40 side by side is clearly worse, the contract gets a small batch form for the image methods
+   before the freeze.
+4. Note with the row that 40 calls take 40 of the engine's in-flight places (128 in the kit's settings), so a
+   client's limit must be set below the engine's.
 
 ## J. Compared honestly with a model server
 
@@ -1025,9 +1120,9 @@ What a general model server documents, and what the lease does and does not add 
 |---|---|---|
 | Several copies of one model | instance groups: a count per card, "so that multiple inference requests for that model can be handled simultaneously" [TRITON-MC] | one runner per model with sessions. No instance count. Whether a second instance would gain anything on one card is what the baseline's two-engine row answered for whole engines: no |
 | Batching | the dynamic batcher, per model: preferred sizes, a queue delay, a queue bound [TRITON-B] | the same design, by intent (`GS/lib.rs` cites that page) |
-| Priorities | priority levels inside one model's queue: a higher one "bypass[es]" a lower one. Each level may have a queue policy with a timeout and a size bound [TRITON-B] | queue classes across the engine, strict at dispatch, a fairness key inside a class |
+| Priorities | priority levels inside one model's queue: a higher one "bypass[es]" a lower one. Each level may have a queue policy with a timeout and a size bound [TRITON-B] | queue classes across the engine: the highest class with work goes first, a lower class that was passed over 16 times gets one turn, and a fairness key rotates inside a class |
 | Across models | a rate limiter with named resources and priorities that "operates across all models loaded" [TRITON-RL] | one admission and one memory ledger across models |
-| Stopping a running batch for a person | nothing on the pages read | none either: a batch finishes. The hold acts on the next batch |
+| Stopping a running batch for a person | nothing on the pages read | none either: a batch finishes. The hold acts on the next batch, and only if it arrives in time, which is why it is pushed and not polled |
 | Load and unload | explicit calls. No idle unload or first-use load on the pages read [TRITON-MM] | policy in the engine (plan 35, section E) |
 | Sharing a card with a process outside the server | nothing on the pages read | the card lease |
 | What its memory figures mean | the rate limiter's page warns that models which allocate while they run "may lead to system going out-of-memory" [TRITON-RL]. Its resources are counts an operator sets | a measured charge per model and a probe of the card's free memory |
