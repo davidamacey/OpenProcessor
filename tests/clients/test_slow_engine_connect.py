@@ -8,14 +8,17 @@ whatever the call's own deadline, and the call failed ``UNAVAILABLE``.
 
 A proxy in front of a real gRPC server takes up each connection only after
 :data:`TAKE_UP_AFTER_S`, several times that limit and far under any call deadline used here, so
-each test turns on whether the answer comes, never on how long it took.
+each test turns on whether the answer comes, never on how long it took. Every channel sets the
+attempt's time to one constant, ``CONNECT_TIMEOUT_MS``, the Rust client's dial timeout.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import grpc
@@ -26,6 +29,7 @@ from src.clients import engine_control
 from src.clients.frame_engine import ENGINE_CHANNEL_OPTIONS
 from src.clients.model_pool import GRPC_CHANNEL_OPTIONS
 from src.clients.video_engine import CHANNEL_OPTIONS as VIDEO_CHANNEL_OPTIONS
+from src.config.frame_engine import CONNECT_TIMEOUT_MS
 
 
 if TYPE_CHECKING:
@@ -33,6 +37,14 @@ if TYPE_CHECKING:
 
 TAKE_UP_AFTER_S = 1.5
 CALL_DEADLINE_S = 30.0
+CHANNELS = pytest.mark.parametrize(
+    'options',
+    [ENGINE_CHANNEL_OPTIONS, GRPC_CHANNEL_OPTIONS, VIDEO_CHANNEL_OPTIONS],
+    ids=['frame engine', 'model server', 'video engine'],
+)
+RUST_SETTINGS = (
+    Path(__file__).resolve().parents[2] / 'engine/crates/op_engine_client/src/settings.rs'
+)
 
 
 async def _pump(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -69,11 +81,24 @@ async def _slow_to_accept(port: int) -> AsyncIterator[str]:
         await asyncio.gather(*connections, return_exceptions=True)
 
 
-@pytest.mark.parametrize(
-    'options',
-    [ENGINE_CHANNEL_OPTIONS, GRPC_CHANNEL_OPTIONS, VIDEO_CHANNEL_OPTIONS],
-    ids=['frame engine', 'model server', 'video engine'],
-)
+@CHANNELS
+def test_every_channel_gives_an_attempt_the_one_connect_timeout(
+    options: tuple[tuple[str, int], ...] | list[tuple[str, int]],
+) -> None:
+    assert dict(options)['grpc.min_reconnect_backoff_ms'] == CONNECT_TIMEOUT_MS >= 1000
+
+
+def test_the_connect_timeout_is_the_rust_clients_dial_timeout() -> None:
+    found = re.search(
+        r'pub const CONNECT_TIMEOUT: Duration = Duration::from_secs\((\d+)\);',
+        RUST_SETTINGS.read_text(),
+    )
+
+    assert found is not None
+    assert int(found[1]) * 1000 == CONNECT_TIMEOUT_MS
+
+
+@CHANNELS
 @pytest.mark.asyncio
 async def test_a_call_waits_for_a_connection_for_as_long_as_its_own_deadline_allows(
     engine: Running, options: tuple[tuple[str, int], ...] | list[tuple[str, int]]
