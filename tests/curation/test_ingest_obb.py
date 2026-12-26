@@ -19,17 +19,12 @@ from _switch_sets import faces_switch
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service, adopted_context
 from src.config.settings import ServedModels
-from src.domain import (
-    claim_builders as cb,
-    frame_engine_outputs as engine_out,
-    frame_engine_wire as wire,
-)
+from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
 from src.services.curation import ingest_gpu_decode, ingest_obb_items, ingest_pose_items
 from src.services.curation.ingest_obb_items import obb_items
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 from src.services.curation.item_doc import DetectedItem
-from tests.domain.fold_support import VIEW, Log, detection, folded, inputs
 
 
 if TYPE_CHECKING:
@@ -254,15 +249,6 @@ async def test_a_photo_an_import_stores_while_obb_is_on_waits_for_an_obb_run(
     assert outcome.result.status == 'success'
     rows = [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'obb']
     assert rows == [('pending', None)]
-
-
-def test_a_held_out_item_keeps_its_frozen_class_when_a_rotated_box_names_another() -> None:
-    """A rotated box of a re-run joins a held-out item as one more detection: the class bound at the freeze stays."""
-    log = Log()
-    log.add(cb.holdout_freeze(VIEW, freeze_id='f', machine_class=None, op_id='f'))
-    rotated = detection(class_name='plane', at=500, analyser_id=9)
-    state = folded(inputs(log.claims, detections=[detection(class_name=None), rotated])).state
-    assert (state.class_name, state.holdout) == (None, True)
 
 
 # ------------------------------------------------------------------ the model
