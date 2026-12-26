@@ -42,7 +42,8 @@ STAGE_DESCRIPTIONS: Final[Mapping[ProcessingStage, str]] = {
     'detect': 'An object detector finds the cars, people and products in each new photo.',
     'pose': 'Key points of the people in each new photo are found, and each person becomes an item.',
     'obb': (
-        'A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.'
+        'A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item. '
+        'The detect filter and class rule of the ingest policy apply, so a new label can add a class.'
     ),
     'open_vocab': 'Your active prompt set is run on each new photo to find and outline objects.',
     'classify': (

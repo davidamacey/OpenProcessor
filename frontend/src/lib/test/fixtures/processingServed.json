@@ -50,7 +50,7 @@
       {
         "stage": "obb",
         "label": "Rotated boxes",
-        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item. The detect filter and class rule of the ingest policy apply, so a new label can add a class.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
@@ -537,7 +537,7 @@
       {
         "stage": "obb",
         "label": "Rotated boxes",
-        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item. The detect filter and class rule of the ingest policy apply, so a new label can add a class.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
@@ -1024,7 +1024,7 @@
       {
         "stage": "obb",
         "label": "Rotated boxes",
-        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item. The detect filter and class rule of the ingest policy apply, so a new label can add a class.",
         "on": false,
         "available": true,
         "unavailable_reason": null,
@@ -1452,7 +1452,7 @@
       {
         "stage": "obb",
         "label": "Rotated boxes",
-        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item.",
+        "description": "A rotated-box model finds objects in each new photo with their rotated outline, and each one becomes an item. The detect filter and class rule of the ingest policy apply, so a new label can add a class.",
         "on": false,
         "available": true,
         "unavailable_reason": null,

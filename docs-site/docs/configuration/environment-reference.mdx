@@ -455,11 +455,11 @@ Rust server only: the second pool, for the `tracks` call (the streams and the em
 
 **`OP_POSE_MODEL`**
 
-The key-point model of the pose branch (installed by the pose model group, loaded on first use).
+The key-point model of the pose branch (installed by the pose model group, loaded on first use). Items a model found stay when the setting names another one: a later run replaces only its own model's.
 
 **`OP_OBB_MODEL`**
 
-The rotated-box model of the obb branch (loaded on first use). The model is not part of a model group yet: build or upload it and its labels.txt under this name before turning the stage on.
+The rotated-box model of the obb branch (loaded on first use). The model is not part of a model group yet: build or upload it and its labels.txt under this name before turning the stage on. Items a model found stay when the setting names another one: a later run replaces only its own model's.
 
 **`PE_CROP_MODEL`**
 

@@ -81,8 +81,8 @@ class FileDetection(DetectResult):
 
 @dataclass
 class FileBoxes:
-    """The people the pose model found in a photo, as items after the detectors' (``det_source`` 1), with the
-    model that found them, the photo's oriented size, the route its pixels took and the products of their boxes
+    """What a box model (pose or obb) found in a photo, as items after the detectors', with the model that
+    found them, the photo's oriented size, the route its pixels took and the products of their boxes
     from the same decode (crop vectors when the choice runs ``embed_crops``, blur sums; the crop files are written)."""
 
     items: list[DetectedItem]

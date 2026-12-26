@@ -18,6 +18,9 @@ def upgrade_all() -> None:
             op.execute(changes.VALIDATE)
         finally:
             op.execute('RESET lock_timeout')
+    op.execute(
+        f"SET LOCAL lock_timeout = '{changes.LOCK_TIMEOUT}'"
+    )  # a new transaction after the block
     op.execute(changes.STAGE_UP)
 
 

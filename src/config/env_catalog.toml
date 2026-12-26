@@ -1446,7 +1446,8 @@ kind = "tuning"
 default = "yolo26_small_pose"
 summary = "Repository name of the key-point model of the pose branch."
 detail = """
-The key-point model of the pose branch (installed by the pose model group, loaded on first use).
+The key-point model of the pose branch (installed by the pose model group, loaded on first use). Items a model found
+stay when the setting names another one: a later run replaces only its own model's.
 """
 service = "api"
 
@@ -1459,7 +1460,8 @@ default = "yolo26_small_obb"
 summary = "Repository name of the rotated-box model of the obb branch."
 detail = """
 The rotated-box model of the obb branch (loaded on first use). The model is not part of a model group yet: build or
-upload it and its labels.txt under this name before turning the stage on.
+upload it and its labels.txt under this name before turning the stage on. Items a model found stay when the setting
+names another one: a later run replaces only its own model's.
 """
 service = "api"
 

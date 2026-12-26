@@ -73,6 +73,9 @@ def test_the_check_is_added_without_a_scan_and_validated_outside_the_transaction
     assert 'cardinality(obb) = 8' in calls[added]
     assert calls[0].startswith('SET LOCAL lock_timeout')
     assert added < calls.index(BEGIN) < validated < calls.index(END)
+    # the block commits, so the row update after it needs the wait bounded again
+    update = next(i for i, s in enumerate(calls) if 'project_settings' in s)
+    assert any(s.startswith('SET LOCAL lock_timeout') for s in calls[calls.index(END) : update])
     assert any('ADD COLUMN IF NOT EXISTS obb real[] NULL' in s for s in calls[:added])
 
 
