@@ -437,6 +437,8 @@ Lanes run light checks only. One test wave per batch runs the card and live tier
 
 ## L. What plans 33 and 34 deliver, and what stage B must measure first
 
+**The commands for the rows of this section are in [the stage B runbook](36_stage_b_runbook.md), steps S5.1, S5.5, S6.1, S7.9 and S9.1 to S9.3.**
+
 **Already on this branch or carded (read).**
 
 | From | Item | What it gives this plan |

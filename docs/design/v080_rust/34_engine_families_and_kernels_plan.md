@@ -40,7 +40,7 @@ measurement or for the owner. Their card is written when that is in, and reviewe
 
 **Figures.** No tracked file carries a paired figure of TensorRT against our kernels until licence record BL-1 is
 closed and the owner approves (plan 05 section 5.6). Tracked files hold our own times, our own arithmetic and the
-words "ahead" or "behind". Paired rows go to `.claude/work/engine_speed_private/` (git-excluded).
+words "ahead" or "behind". Paired rows go to `artifacts_local/engine_speed/private_rows/` (git-ignored).
 
 **Answers.** A card changes no answer unless it says so and names its accuracy bar. "Exact" means bytes, compared on
 a card (plan 12 section 7, checklist item 3). No bar in `engine/kernels/tolerances.toml`,
@@ -62,6 +62,8 @@ a card (plan 12 section 7, checklist item 3). No bar in `engine/kernels/toleranc
 | Kernels | See "How a kernel lane works" in group 6 |
 
 ## B. Part 1: measurements that decide the order (stage B steps)
+
+**The ordered commands of every step here are in [the stage B runbook](36_stage_b_runbook.md); where they differ, the runbook is right.**
 
 Each step is cheap. Each names what it decides. All use the kit as it is merged at `7546a9ca86`: thread times
 (`KIT/thread_time.py`), card power and temperature in every photo row, and the judged compare. The A B B A form is
@@ -138,8 +140,8 @@ yolors tune <model>/1 --rule narrow --write <out>/narrow.json --card-name "<name
 yolors bench <model>/1 --precision fp16 --batches 1,2,4,8,16 --inputs <pinned inputs> [--tiles <out>/narrow.json]
 ```
 
-  Models: `yolo26_small_trt`, `yolov11_small_trt_end2end`, `yolo26_small_pose`, and SCRFD through
-  `permodel_timing_device.rs` (`scrfd`). `--inputs` comes from `scripts/research/detector_speed/input_pin.py`. Legs
+  Models: `yolo26_small_trt`, `yolov11_small_trt_end2end`, `yolo26_small_pose`. (The SCRFD leg cannot run as built:
+  `permodel_timing_device.rs` takes no table and `tune` writes YOLO rows only.) `--inputs` comes from `scripts/research/detector_speed/input_pin.py`. Legs
   A B B A in one sitting. A narrow table also decides batches 2 to 7, because batch 8 shares the bucket "2 to 8".
   That is why batches 2 and 4 are in the run: they must not move. Then the same through the engine with the table
   setting and `OP_FRAME_ENGINE_EXECUTOR_FAMILIES=yolo=rust`, plans `only_detect` and `only_pose` at 8 and 32 in
@@ -160,7 +162,7 @@ more code for that model at all.
 
 **M7. Executors compared per model. Private rows only.** The same test file, with `yolo26_detector_native_only`
 changed as `12` section B says: call `table` in place of `table_native`, batches 1, 8, 16. Rows go to
-`.claude/work/engine_speed_private/executor_rows.jsonl`. The tracked result table carries, per family, only "TensorRT
+`artifacts_local/engine_speed/private_rows/executor_rows.jsonl`. The tracked result table carries, per family, only "TensorRT
 ahead", "ours ahead" or "within spread" and the batch range. No figure. It decides the verdicts of section F.
 
 **M8. The single-task plans of file 12** (its section "The plans to measure", from line 353): `only_pose`,
@@ -632,15 +634,206 @@ of equal input. **It runs only if the `detect_pose` row of M8 shows the cost.**
   bytes of two separate canvases (review problem B22 of plan 33).
 - **Answers.** Same bytes.
 
-#### TensorRT forms of the other tasks (`fam-roles-tasks`): rows, no cards yet
+#### TensorRT forms of the other tasks (`fam-roles-tasks`): three cards
 
-After `fam-roles`, in the wave 4 batch. Each gets its card then.
+Written 26 Dec, after `fam-roles` (pose) merged and showed the pattern. **What the user gets:** a model of his own
+of one of these tasks runs its network on a TensorRT engine when one is built, with the same rows as today. Until
+then it runs on our kernels, as now. No route, wire field or setting changes.
+
+The rows the cards were written from (the classify row is corrected by card 2: the cut is at the pool today):
 
 | Task | Rust | Export |
 |---|---|---|
 | Oriented | `DetectorTails::of` accepts `Task::Obb` with role `angle` | `OBB`, `OBB26` add `angle` |
 | Classify | The cut moves behind the linear layer: role `logits`, the tail is the softmax | `Classify` cut after its linear layer |
 | Segment | Roles `coef` and `proto`. The graph ends at rows with coefficients, and the second pass is the same kernel | `Segment`, `Segment26` add `coef` and `proto` |
+
+**Rules of all three cards.**
+
+- **Two halves, kept apart.** The Rust half is written with no compile and no commit (the commit hooks under
+  `engine/` compile); it is compiled in one pass of [the stage B runbook](36_stage_b_runbook.md). The export half
+  is **cold batch**: the model cache key digests every `export/*.py` file (`_recipe_digest` in
+  `export/onnx_cache.py`; `tool_digest` in `export/trt/build_engines.py`), so its files land together with the
+  other export changes, once, at a time the owner picks. Each card lists its export files exactly. A lane may
+  write and commit the export half on its own branch today; it is merged only with the batch.
+- **`RECIPE_VERSION` in `export/trt/engine_key.py` stays 3.** No detect or pose graph changes. Each card's first
+  Python test proves that: the cut list and the cut file's bytes of a detector and of a pose model are equal
+  under the old rule, written out in the test, and the new one.
+- **The pattern is pose.** Files `fam-roles` touched: `FE/models/trt/detect.rs` and its tests, `FE/models/yolo.rs`
+  (`has_tensorrt_form`), `FE/models/trt/needed.rs` and its tests, `FE/models/executor/sessions/tests/`
+  (`no_tensorrt_form.rs`, `pose.rs`), `FE/models/tests/engine_parity.rs`, `FE/models/yolo/classify_tests.rs`,
+  `engine/crates/yolors/tests/tail.rs`; `export/trt/sources/yolo.py`, `tests/export/test_onnx_cut.py`,
+  `tests/export/test_trt_yolo_roles.py`.
+- **Standards.** No dead code: each card deletes the refusal it replaces and the test case that asserted it, in
+  the same change (checked by the unused-code ratchet and by review). Class identity by name: no card touches
+  class order. Fail closed: an engine that lacks a role, or carries one the task does not have, is refused by
+  name at load (a test per card). Format, clippy with `-D warnings` and the host tests run in the compile pass;
+  ruff and mypy run as commit hooks on the export half.
+- **Documents read.** TensorRT's developer guide on dynamic shapes and optimization profiles (every output keeps
+  a batch dimension and a fixed rest) and on FP16 (values beyond the FP16 range overflow to infinity, which is
+  why no padding may be infinite). Ultralytics' head modules `OBB`, `OBB26`, `Classify`, `Segment`, `Segment26`
+  (`ultralytics/nn/modules/head.py`) for what each head computes after its last convolution. PyTorch's ONNX
+  exporter notes on `Flatten` and `Linear` (a `Gemm` node).
+- **Order between the three.** All edit `roles_of`, `wanted`, `check_levels` in `FE/models/trt/detect.rs`,
+  `has_tensorrt_form`, and `cut_map` in `export/trt/sources/yolo.py`. One lane writes them one after the other:
+  oriented boxes, then classify, then segment's export half. Never three lanes at once.
+- **Files other lanes hold uncommitted on 26 Dec.** None of the Rust files of these cards. The oriented-box route
+  holds the rigs a device test would use (`engine/crates/frame_engine/tests/oriented_rig/`, `classifier_rig/`)
+  and `scripts/test/test_inputs.env.example`: a device test of these cards is written after that route is merged
+  (runbook step S1.2). The two kernel lanes and the follow-up lane hold files under `GN/` and `K/` only.
+
+**Card 1. Oriented boxes (role `angle`).**
+
+- **Goal.** An oriented-box model (`OBB`, `OBB26`) runs its trunk on TensorRT.
+- **Kind.** Engine work. **Base.** `int/engine-speed` as it is; no wait. **Size.** S for export, S for Rust.
+  **Blind.** The Rust half can be written blind: it is the pose change with another role name. **A Sonnet lane can
+  start today**, both halves.
+- **Files, Rust.** `FE/models/trt/detect.rs`: `roles_of`, the `wanted` list in `DetectorTails::of`.
+  `FE/models/yolo.rs`: `has_tensorrt_form`. Tests: `FE/models/trt/detect/tests/` (a new `oriented.rs` beside
+  `pose.rs`), `FE/models/executor/sessions/tests/no_tensorrt_form.rs`
+  (`a_classifier_a_segmentation_and_an_oriented_box_network_run_on_rust_under_every_setting` loses its oriented
+  case), a new `sessions/tests/oriented.rs` beside `pose.rs`, `FE/models/yolo/classify_tests.rs`
+  (`only_box_detectors_and_pose_models_have_a_tensorrt_form`, renamed with its lists),
+  `FE/models/trt/needed/tests.rs`, `FE/models/tests/engine_parity.rs`, `engine/crates/yolors/tests/tail.rs`.
+- **Files, export [cold batch].** `export/trt/sources/yolo.py` (`CUT_TASKS`, a new `OBB_HEADS`, `NUMPY_MAPS` gains
+  `'angle': 'head.angle_branch'`, `_head_maps`, `cut_map`), `export/weights/yolo_numpy.py` (one recorded map,
+  `head.angle_branch`; `export/weights/` is in the prepared-model key too), `export/trt/engine_key.py` (only the comment at lines 172 to
+  174 that names `box` and `cls`), `tests/export/test_onnx_cut.py`, `tests/export/test_trt_yolo_roles.py`.
+- **Not.** No route file, no `FE/branches/`, no `Y/heads/obb.rs`, no `trunk.rs`, no recipe in
+  `export/model_sources.py` (that is the route's cold-batch commit).
+- **Change, Rust.**
+  1. `roles_of` gains two arms. `Step::ObbDecode { dist, angle, levels, .. }`: `box` is `dist` when no
+     `Step::Dfl` named it (the same rule as `BoxDecode`), `angle` is the angle buffer, and the strides come from
+     `levels` when no earlier step set them. `Step::ObbNms { cls, .. }`: `cls`. The end-to-end form already names
+     `cls` through `Step::Decode`.
+  2. `wanted` is `["box", "cls", "angle"]` for `Task::Obb`.
+  3. `has_tensorrt_form` is true for `Task::Obb`. An oriented model with no engine then reports `engine_missing`
+     under `auto` and is refused under `tensorrt`, as pose does.
+  4. **The angle map is cut raw.** `ObbDecode` applies its own form (`(sigmoid - 0.25) * pi` for `OBB`, the raw
+     value for `OBB26`). The engine must hand over the value before that form, or it is applied twice.
+- **Change, export.** `cut_map` for an `OBB` or `OBB26` head gives `box`, `cls` and `angle`: per level the output
+  of the angle branch's last convolution (`angle_branch` in `export/weights/yolo_spec.py`), before any sigmoid.
+  `angle` is not in `SIGMOID_ROLES`. `outputs_to_rows` flattens it to `[B, rows, 1]` like the others.
+  `prove_identity` compares it with the angle branch's output **before the shift**. The numpy forward records
+  only `head.angle`, which `_angle_raw` has already shifted for `OBB` (its name misleads). So
+  `export/weights/yolo_numpy.py` records one more map, `head.angle_branch`, the branch output itself, and
+  `NUMPY_MAPS` names that one. For `OBB26` the two are equal.
+- **Tests.** Python, red first (the new role absent): the cut of a detector and of a pose model is unchanged
+  (bytes). `cut_map` of an oriented spec has three roles and `angle` has one channel. `prove_identity` fails when
+  the angle map is shifted once too often (plant: compare with the shifted map). Rust, red first: `roles_of` on
+  `tiny_obb26` and `tiny_obb11` names `box`, `cls`, `angle` (plant: drop the `ObbDecode` arm, the test reports an
+  unnamed fed map). The host runner on trunk steps plus the lowered tail equals the full program bit for bit, for
+  both fixtures. A session for an oriented model with an engine is placed on TensorRT; without one it reports
+  `engine_missing`. An engine with no `angle` output is refused by that name.
+- **Proof in stage B.** The engine builds from the converted public model (runbook S4.1) in the engine-build
+  sitting of the cold batch. Rows on TensorRT against our executor inside the `native` bars, angle included. The
+  FP16 angle bar is a proposal until that row exists.
+- **Answers.** Last digits when TensorRT serves the model.
+
+**Card 2. Classify (role `logits`, the tail is the softmax).**
+
+- **Goal.** A classifier runs everything up to its logits on TensorRT. Our tail is one softmax.
+- **Kind.** Engine work. **Base.** After card 1 (same functions). **Size.** M for Rust, S for export. **Blind.**
+  The Rust half is **not** blind: it changes where the tail is cut, which every classify fixture's lowering test
+  sees. **A Sonnet lane can start the export half today, and the Rust half today with the four decisions below
+  taken as written**; its compile pass is likely to need a second round.
+- **What the code says today, against the row this card replaces.** (a) `lower_tail` cuts a classifier at
+  `GlobalPool`: `role()` in `Y/arch/tail.rs` classes `GlobalPool` and `Softmax` as head steps and `Linear` as
+  `AfterHead`. (b) `weightless` in `FE/models/trt/detect.rs` refuses a tail with `Step::Linear`. (c) The logits
+  map has `padded_classes(nc)` channels and its padding bias is minus infinity (`Y/heads/classify.rs`). (d)
+  `levels` of an output must hold at least one item in both readers (`whole_list(v, &p, 1, 1)` in
+  `FE/models/trt/engine_json.rs`; `Field(min_length=1)` in `export/trt/engine_key.py`), and `check_levels`
+  compares every output's levels with the detector strides. A classifier has no levels.
+- **The four decisions.**
+  1. *The cut.* `GlobalPool` and `Linear` become network steps for the cut. The tail is `Softmax` alone. The
+     `AfterHead` class is deleted: `Step::Linear` is its only member and `Y/arch/tail.rs` its only user (read in
+     the tree). The `Linear` arm of `weights_of` goes with it.
+  2. *The shape.* The engine's `logits` output is `[B, 1, padded]`: `Plan::output_bytes` in
+     `FE/models/trt/trunk.rs` needs `[batch, rows, C]`, and the layout needs the bytes of the tail's buffer, which
+     is the padded width. So the export unsqueezes to one row and pads to `padded_classes(nc)`.
+  3. *The padding value is finite.* The lowest finite FP16 value, minus 65504. The softmax kernel computes
+     `exp(x - max) / sum` in FP32 (`K/norm/softmax.rs`), so a padding logit that far below the maximum gives
+     exactly zero, as minus infinity does today, and the FP16 guard of the engine sees no infinity. A classifier
+     whose real logits approach that value is not expected; the test below pins the zero.
+  4. *Levels.* A `logits` output carries `levels: [1]` (one row, one cell). `check_levels` compares the levels
+     per role: `box`, `cls`, `kpt`, `angle`, `coef` with the tail's strides; `logits` with `[1]`. This keeps both
+     readers' "at least one" rule and changes no parser. `_profile_outputs` in `export/trt/build_engines.py`
+     expects `rows_of(...)` rows: for `logits` the rows are 1, stated there by role.
+- **Files, Rust.** `Y/arch/tail.rs` (`role`, `weights_of`), `engine/crates/yolors/tests/tail.rs` (the cut of
+  `tiny_cls26` and `tiny_cls11`), `FE/models/trt/detect.rs` (`roles_of`: `Step::Softmax` names `logits`;
+  `wanted`; `weightless`; `check_levels`), `FE/models/yolo.rs` (`has_tensorrt_form`), `FE/models/trt/needed.rs`
+  (`served_shapes`: a classifier has its one shape, `planned_shapes` in `FE/models/yolo/tasks.rs` already says
+  so), and the tests of card 1's list, with a new `sessions/tests/classify.rs`.
+- **Files, export [cold batch].** `export/trt/sources/yolo.py` (`CUT_TASKS`, `NUMPY_MAPS` gains
+  `'logits': 'head.logits'`, `cut_map` for the `Classify` head, `output_rows`, `prepare`),
+  `export/trt/onnx_cut.py` (`outputs_to_rows` takes 4-dimension maps only: a `[B, nc]` output gets its own
+  branch, unsqueeze and pad), `export/trt/build_engines.py` (`_profile_outputs`), `tests/export/test_onnx_cut.py`,
+  `tests/export/test_trt_yolo_roles.py`, `tests/export/test_build_engines.py`.
+- **Not.** No change to `Y/heads/classify.rs` (the host and device programs keep minus infinity: the tail never
+  sees the bias once the linear layer is in the engine). No softmax in the engine. No class-name file.
+- **Change, export.** `cut_map` of a `Classify` head cuts after the linear layer and before the softmax
+  (Ultralytics applies the softmax only outside training, after `linear`). `SIGMOID_ROLES` does not hold
+  `logits`. Calibration and the input prefix are those of a detector of the same input size: **not verified**
+  that a classifier's 224 input and its crop recipe pass `calibration_input` unchanged; the lane reads it first.
+- **Tests.** Python, red first: detector and pose cuts unchanged (bytes). The classify cut ends in one output
+  `[B, 1, padded]`, its padding equals minus 65504, its real columns equal `head.logits` of the numpy forward
+  (plant: pad with 0, the probabilities test fails). Rust, red first: `lower_tail` of both classify fixtures
+  gives a tail of one `Softmax` (plant: leave `GlobalPool` in the head, the tail has three steps). The host
+  runner on trunk steps plus the tail equals the full program **bit for bit, with the padding columns exactly
+  zero**. `roles_of` names `logits`. An engine whose `logits` levels are not `[1]` is refused. A detector's
+  levels check still refuses a wrong stride (the per-role rule must not loosen it).
+- **Proof in stage B.** The engine builds from the converted public classifier. `classify_crops_device` and the
+  parity row hold on TensorRT. Top-1 agreement with our executor on a public sample is 1.0 or the row is
+  reported.
+- **Answers.** Last digits of the probabilities when TensorRT serves the model.
+
+**Card 3. Segment (roles `coef` and `proto`).**
+
+- **Goal.** A segment model runs its trunk and its prototype branch on TensorRT. Rows with coefficients are
+  decoded by our tail, and the masks of the kept rows come from the mask grid kernel.
+- **Kind.** Engine work. **Base.** Export half: after card 2. Rust half: **after `fam-segment`**, which needs the
+  mask grid kernel built (runbook S2.4 to S2.7). **Size.** S for export, M for Rust. **Blind.** Not blind.
+- **What can be written today, and what cannot.**
+  - *Can, export half (cold batch):* the cut and its proof, below. A Sonnet lane can start it today.
+  - *Can, tests:* the Python tests, and the Rust test that the lowered segment tail of today reads two extra
+    maps, as a record of the starting point.
+  - *Cannot, Rust half:* today's segment tail ends in `Step::Masks { protos, rows, logits, out }`, which
+    `fam-segment` deletes; it adds `Program.kept` and the second pass `DetectRun::masks`. `RowKind::of` refuses
+    `Task::Segment` (`YoloError::Task`), so `frame_engine` serves no segment model on any executor. Code written
+    against `Step::Masks` would be rewritten. The Rust half is written after `fam-segment` is merged.
+- **Files, export [cold batch].** `export/trt/sources/yolo.py` (`CUT_TASKS`, a new `SEGMENT_HEADS`, `NUMPY_MAPS`
+  gains `'coef': 'head.coeffs'` and `'proto': 'head.protos'`, `cut_map`, `output_rows`),
+  `export/trt/onnx_cut.py` (`outputs_to_rows`: `proto` is one map of one level, flattened to
+  `[B, cells, npr]`), `export/trt/build_engines.py` (`_profile_outputs`: the rows of `proto` are its own cells),
+  the tests of card 2's list.
+- **Files, Rust (after `fam-segment`).** `FE/models/trt/detect.rs` (`roles_of`: `RowsExtra.extra` names `coef`,
+  the kept prototype buffer names `proto`; `wanted`; `check_levels`: `proto` has the one level of stride 4 for a
+  640 input, read from the lowering, not a constant), `FE/models/trt/trunk.rs` only if a kept buffer needs a
+  binding rule the roles do not give, `FE/models/yolo.rs`, and the tests of card 1's list.
+- **Not.** No mask kernel change. No change to the grid's size or the answer tensors (`fam-segment` and card J6
+  own them).
+- **Change, export.** `cut_map` of a `Segment` or `Segment26` head gives `box`, `cls`, `coef` (per level, the
+  output of the mask-coefficient branch's last convolution, `nm` channels) and `proto` (the output of the
+  prototype module, `npr` channels, after its last activation). `Segment26` has a second prototype output used
+  only in training: it is not cut. **Not verified:** the exact node the YOLO26 prototype module ends in on the
+  pinned Ultralytics version; the lane reads `head.py` and the spec walker (`mask_branch`, `proto` in
+  `export/weights/yolo_spec.py`) first.
+- **Change, Rust.** The role list for `Task::Segment` is `["box", "cls", "coef", "proto"]`. The trunk session
+  writes `proto` into the buffer `Program.kept` holds, so the second pass reads the engine's prototypes. Because
+  the second pass reads them after the rows are narrowed, **one batch at a time** holds here too (the rule of
+  `fam-segment`, item 3): the TensorRT session of a segment model does not launch a second batch before the
+  masks of the first are read. `has_tensorrt_form` is true for `Task::Segment`; with it `matches!` covers every
+  task, so the function and its callers' branches are deleted in this card (no dead code).
+- **Tests.** Python, red first: detector and pose cuts unchanged (bytes). The segment cut has four roles;
+  `coef` has `nm` channels and the rows of the box map; `proto` has `npr` channels and the cells of its one
+  level. `prove_identity` fails when the prototype map is taken before its activation (plant). Rust, after
+  `fam-segment`: `roles_of` on `tiny_seg26` and `tiny_seg11` names four roles. The host runner on trunk steps
+  plus the tail, then the mask grid reference, equals the full program's rows bit for bit and its masks byte
+  for byte. Two batches in a row answer their own masks (plant: allow the second launch, the first batch's
+  masks change).
+- **Proof in stage B.** The engine builds. Rows inside the `native` bars. Masks against our executor: the two
+  FP16 mask floors of runbook S8.2, and E11's accuracy bar.
+- **Answers.** Last digits of rows; mask bytes may differ in a few cells at the 0.5 edge, counted by the floor.
 
 ### Group 5: the YOLO26 family, product routes (wait for the owner, no cards yet)
 
@@ -1113,12 +1306,12 @@ not compiled in stage A and nothing is merged on top of it.
 
 ## E. What stage B gains from this plan
 
-Plan 33 section 6 stage B keeps its three steps. These are added, in this order.
+Plan 33 section 6 stage B keeps its three steps. These are added. **The order, the commands and the pass conditions are in [the stage B runbook](36_stage_b_runbook.md); where they differ, the runbook is right.**
 
 | # | Step | Acceptance |
 |---|---|---|
-| E1 | After step 1 (host gates): the kernel lanes, one area at a time in the order of group 6. For each: build, `run.sh check --rebuild`, its device test, then the one commit of source, PTX, cubins, manifest and callers | `cargo xtask kernels check` green. Each planted-fault test seen red once with the cache off. Then `fam-segment` may be compiled |
-| E2 | In step 2 (the card): the new device files `device_tile_table_gpu`, `device_tasks_fp16_gpu` (yolors), `tile_table_device`, `yolo_tasks_device`, the extended `wait_mode_device` (frame_engine), `trunk_launch_streams` (gpu_nn), and `shared_canvas_device` if that lane ran | All green. `gpu_device_verdict.py` finds every gated target. Each new device test seen red once with a planted fault |
+| E1 | Before step 1, so the host gates run once on the tree that holds them (runbook block 2): the kernel lanes, one area at a time in the order of group 6. For each: build, `run.sh check --rebuild`, its device test, then the one commit of source, PTX, cubins, manifest and callers | `cargo xtask kernels check` green. Each planted-fault test seen red once with the cache off. Then `fam-segment` may be compiled |
+| E2 | In step 2 (the card): the new device files `device_tile_table_gpu`, `device_tasks_fp16_gpu` (yolors), `tile_table_device`, `yolo_tasks_device`, the extended `wait_mode_device` (frame_engine). `trunk_launch_streams` (gpu_nn) and `shared_canvas_device` belong to lanes that are not written, and are not run | All green. `gpu_device_verdict.py` finds every gated target. Each new device test seen red once with a planted fault |
 | E3 | Tier `native-parity-real` with the rows `yolo26s-obb`, `yolo26s-cls` and the FP16 judges on the task rows | The bars of the `native` profile. The key-point row at FP16 keeps 0.99 of FP32 |
 | E4 | M1, the three traced runs | The split table exists for each. Its reading is written into `33_engine_speed_baseline.md` and settles the order of section D |
 | E5 | M3 (gate) and M4 (tiles), each A B B A | A verdict of the judged compare. The answers verdict says "same answers" over the shared photos |
@@ -1128,7 +1321,7 @@ Plan 33 section 6 stage B keeps its three steps. These are added, in this order.
 | E9 | Step 3 of plan 33 (the image and the baseline rows) plus the rows of M8, the several-tasks row included, with thread times, power and an answers file per row | No golden moved. No row slower beyond the spread. `only_pose` and `only_detect` at 1 in flight faster by about the queue delay (`fam-idle-batch`, with and without) |
 | E10 | M2 and M9 | `block` against `spin`. Text FP16 on our executor by the method of file 10: the rows first, and only if every bar of J2 holds does one commit add them and set the `rust` value of the `[auto]` table to `evidence` |
 | E11 | The mask bar: `scripts/bench/mask_grid_accuracy.py` on COCO val2017 | Grid AP keeps 0.99 of the PyTorch model's AP |
-| E12 | Wave 4 of plan 33, when its batch is built: the pose engine of `fam-roles`, on an idle card | Pose on TensorRT inside its bars. Detect engines of every install stay current (no key changed) |
+| E12 | The pose engine of `fam-roles`, on an idle card. Its Rust half is merged, so installs ask for it now: it is built in runbook step S4.4, not with wave 4 | Pose on TensorRT inside its bars. Detect engines of every install stay current (no key changed) |
 
 **Added on 25 Dec** (sections I and J). E0 runs before every other step.
 

@@ -378,6 +378,8 @@ waits until the other project is done or gives a window.
 
 ### Stage B: the heavy wave, when the host is free
 
+**The whole wave as one ordered command list, with plan 34's and plan 35's steps in place, is [the stage B runbook](36_stage_b_runbook.md). Where it differs from the text below (tags, the two extra images, the order of the kernel lanes), the runbook is right.**
+
 Before it starts: the other project says it is done or sends its START message, the card is free
 (`nvidia-smi`), the build disk has 250 GB free. Then, from the worktree of `int/engine-speed`, in this order. A red
 stops the wave and goes back to one lane.
