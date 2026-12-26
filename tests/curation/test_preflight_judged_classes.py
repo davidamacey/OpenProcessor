@@ -11,7 +11,9 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _class_registry_fake import class_entry
 
+from src.services.classes.registry import RegistryDoc
 from src.services.curation.dataset_thresholds import (
     HARD_MIN_CROPS_PER_CLASS,
     MIN_TEST_CROPS_PER_CLASS,
@@ -21,8 +23,8 @@ from src.services.training import preflight_checks, preflight_run
 from src.services.training.preflight_checks import class_balance_check, classes_to_judge
 
 
-NAMES = SimpleNamespace(
-    get=lambda cid: SimpleNamespace(class_name={1: 'car', 2: 'airplane', 3: 'apple'}[cid])
+NAMES = RegistryDoc(
+    classes=[class_entry(1, 'car'), class_entry(2, 'airplane'), class_entry(3, 'apple')]
 )
 
 

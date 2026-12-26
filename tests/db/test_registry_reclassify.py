@@ -9,17 +9,18 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 import pytest
 import test_ingest_record as ingest
 import test_rerun_restores_state as restores
+from _class_registry_fake import class_entry
 
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
+from src.services.classes.registry import RegistryDoc
 from src.services.curation.ingest_index import commit_group
 from src.services.curation.registry_reclassify import reclassify_unmatched
 from src.services.curation.vlm_rows import opinion_row
@@ -35,9 +36,7 @@ RAW = 'Car'
 
 
 def _registry() -> Any:
-    return SimpleNamespace(
-        classes=[SimpleNamespace(class_name='car', class_id=0, deprecated=False)]
-    )
+    return RegistryDoc(classes=[class_entry(0, 'car')])
 
 
 def _unmatched(project: uuid.UUID, keys: list[int]) -> None:

@@ -9,11 +9,11 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry, class_entry
 
-from curation.ingest_fakes import FakeClassRegistry, _FakeClassEntry
 from src.db.repos import classes as classes_repo
 from src.domain.results import RegistryClass, RegistrySnapshot
+from src.services.classes.registry import RegistryDoc
 from src.services.curation import detector_class_map, open_vocab_run
 from src.services.curation.ingest_items import IngestItemsMixin
 from src.services.curation.item_doc import DetectedItem
@@ -24,27 +24,27 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-RENAMED = _FakeClassEntry(1, 'automobile', former_names=['car'])
+RENAMED = class_entry(1, 'automobile', former_names=['car'])
 
 # registry -> (the class the detector label 'car' gets, the class names ingest asks to create)
 CASES = {
     'renamed': ([RENAMED], (1, 'automobile'), []),
-    'a-new-class-holds-the-name': ([RENAMED, _FakeClassEntry(9, 'car')], (9, 'car'), []),
+    'a-new-class-holds-the-name': ([RENAMED, class_entry(9, 'car')], (9, 'car'), []),
     'renamed-then-merged': (
         [
-            _FakeClassEntry(1, 'automobile', deprecated=True, merged_into=2, former_names=['car']),
-            _FakeClassEntry(2, 'truck'),
+            class_entry(1, 'automobile', deprecated=True, merged_into=2, former_names=['car']),
+            class_entry(2, 'truck'),
         ],
         (2, 'truck'),
         [],
     ),
     'renamed-then-deprecated': (
-        [_FakeClassEntry(1, 'automobile', deprecated=True, former_names=['car'])],
+        [class_entry(1, 'automobile', deprecated=True, former_names=['car'])],
         None,
         [],
     ),
     'two-former-owners': (
-        [RENAMED, _FakeClassEntry(2, 'vehicle', former_names=['car'])],
+        [RENAMED, class_entry(2, 'vehicle', former_names=['car'])],
         (7, 'car'),
         ['car'],
     ),
@@ -62,7 +62,7 @@ async def test_a_detector_label_after_a_rename(case: str) -> None:
         return {name: (7, name) for name, _label in wanted}
 
     service = IngestItemsMixin()
-    service.registry = cast('Any', FakeClassRegistry(entries))
+    service.registry = cast('Any', RegistryDoc(classes=entries))
     service.policy = cast(
         'Any', SimpleNamespace(detect=SimpleNamespace(class_resolution='by_name'))
     )

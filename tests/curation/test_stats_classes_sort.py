@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from _class_registry_fake import InMemoryRegistry
 from fastapi.testclient import TestClient
 
 from src.core.db_session import get_db
@@ -51,16 +51,8 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr(
         'src.services.curation.stats_classes.current_project_id', lambda: uuid.uuid4()
     )
-    registry = SimpleNamespace(
-        snapshot=AsyncMock(
-            return_value=SimpleNamespace(
-                classes=[
-                    SimpleNamespace(class_id=k, class_name=name, deprecated=False)
-                    for k, name in NAMES.items()
-                ]
-            )
-        )
-    )
+    registry = InMemoryRegistry()
+    registry.seed_rows([{'class_id': k, 'class_name': name} for k, name in NAMES.items()])
     monkeypatch.setattr('src.routers.curation.stats.get_class_registry', lambda: registry)
     app = shared_curation_app(curation_router)
     app.dependency_overrides[get_db] = _no_session

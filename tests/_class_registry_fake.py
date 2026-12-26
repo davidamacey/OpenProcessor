@@ -35,6 +35,16 @@ def _run_sync(coro: Any) -> Any:
         return pool.submit(asyncio.run, coro).result()
 
 
+def class_entry(class_id: int, class_name: str, **fields: Any) -> RegistryClassEntry:
+    """A real registry entry, for a test that hands code a class list."""
+    return RegistryClassEntry(class_id=class_id, class_name=class_name, **fields)
+
+
+def registry_doc(*entries: RegistryClassEntry) -> RegistryDoc:
+    """A registry document snapshot holding ``entries``: what ``snapshot()`` answers."""
+    return RegistryDoc(classes=list(entries))
+
+
 class InMemoryRegistry:
     def __init__(
         self, base_dir: Any = None, names: list[str] | None = None, **entry_kw: Any

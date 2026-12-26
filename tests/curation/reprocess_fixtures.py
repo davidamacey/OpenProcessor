@@ -8,6 +8,7 @@ import io
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+from _class_registry_fake import InMemoryRegistry
 from PIL import Image
 
 from curation.engine_fakes import DetectionsEngine
@@ -229,23 +230,6 @@ async def fake_photo_file_for_key(key: str) -> Any:
     return object() if path.is_file() else None
 
 
-class _Entry:
-    def __init__(self, class_id: int, class_name: str) -> None:
-        self.class_id = class_id
-        self.class_name = class_name
-        self.deprecated = False
-        self.group = None
-
-
-class FakeRegistry:
-    """The registry snapshot the ingest service is handed: ``classes`` and ``get``."""
-
-    classes = [_Entry(0, 'gadget'), _Entry(1, 'widget')]
-
-    def get(self, class_id: int) -> _Entry | None:
-        return next((c for c in self.classes if c.class_id == class_id), None)
-
-
 def make_service(model_server: FakeModelServer, pe: FakePE | None = None) -> CurationIngestService:
     profile = DetectionProfile(
         name='primary',
@@ -258,7 +242,7 @@ def make_service(model_server: FakeModelServer, pe: FakePE | None = None) -> Cur
     )
     svc = CurationIngestService(
         model_pool=model_server,
-        registry=cast('Any', FakeRegistry()),
+        registry=cast('Any', InMemoryRegistry(names=['gadget', 'widget']).load()),
         profile=profile,
         pe_encoder=pe or FakePE(),
         config=get_curation_config(),
@@ -272,7 +256,6 @@ __all__ = [
     'IMPORT',
     'FakeModelServer',
     'FakePE',
-    'FakeRegistry',
     'RegionStatus',
     'box',
     'item',

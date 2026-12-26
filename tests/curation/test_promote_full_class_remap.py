@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _class_registry_fake import InMemoryRegistry
 from _train_run_fakes import install_run_fakes
 from fastapi.testclient import TestClient
 
@@ -71,28 +72,16 @@ def app_client(
 def _gapped_registry():
     """Registry ids {0, 2, 5} -- id 1 is deprecated (a middle gap)."""
 
-    class _Entry:
-        def __init__(self, class_id: int, class_name: str, deprecated: bool = False) -> None:
-            self.class_id = class_id
-            self.class_name = class_name
-            self.deprecated = deprecated
-
-    class _Snapshot:
-        classes = [
-            _Entry(0, 'car'),
-            _Entry(1, 'retired_class', deprecated=True),
-            _Entry(2, 'truck'),
-            _Entry(5, 'van'),
+    registry = InMemoryRegistry()
+    registry.seed_rows(
+        [
+            {'class_id': 0, 'class_name': 'car'},
+            {'class_id': 1, 'class_name': 'retired_class', 'deprecated': True},
+            {'class_id': 2, 'class_name': 'truck'},
+            {'class_id': 5, 'class_name': 'van'},
         ]
-
-    class _Reg:
-        async def snapshot(self, *_a: Any, **_k: Any) -> Any:
-            return self.load()
-
-        def load(self) -> _Snapshot:
-            return _Snapshot()
-
-    return _Reg()
+    )
+    return registry
 
 
 def _mock_promote(

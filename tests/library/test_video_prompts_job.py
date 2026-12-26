@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _class_registry_fake import class_entry
 
 from src.config.job_kinds import KINDS
 from src.db.repos.video_prompt_reads import KeptStill
@@ -91,7 +91,7 @@ def _registry(monkeypatch: pytest.MonkeyPatch) -> None:
     """The bound project's registry spells each class with a capital (the registry's own spelling, not the prompt's)."""
 
     async def resolve(names: Any) -> dict[str, Any]:
-        return {n: SimpleNamespace(class_name=n.title()) for n in names}
+        return {n: class_entry(0, n.title()) for n in names}
 
     monkeypatch.setattr(prompts_job, 'resolve_target_classes', resolve)
 
@@ -127,7 +127,7 @@ async def test_a_target_whose_class_was_retired_keeps_its_own_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async def resolve(names: Any) -> dict[str, Any]:
-        return {n: SimpleNamespace(class_name=n.title()) for n in names if n != 'pallet'}
+        return {n: class_entry(0, n.title()) for n in names if n != 'pallet'}
 
     monkeypatch.setattr(prompts_job, 'resolve_target_classes', resolve)
     db = FakeDb(count=1)

@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+from _class_registry_fake import InMemoryRegistry
 from fastapi.testclient import TestClient
 
 from curation.doc_store import DocStore
@@ -45,18 +46,11 @@ def _items() -> dict[str, dict[str, Any]]:
     return out
 
 
-class _Registry:
-    class _Entry:
-        class_name = 'widget'
-
-    async def snapshot(self, *_a: Any, **_k: Any) -> Any:
-        return self
-
-    def validate_id(self, class_id: int) -> bool:
-        return class_id == 1
-
-    def get(self, class_id: int) -> Any:
-        return self._Entry() if class_id == 1 else None
+def _registry() -> InMemoryRegistry:
+    """Holds class 1 (``widget``) and no other."""
+    registry = InMemoryRegistry()
+    registry.seed_rows([{'class_id': 1, 'class_name': 'widget'}])
+    return registry
 
 
 @pytest.fixture
@@ -101,7 +95,7 @@ def exclusions(monkeypatch: pytest.MonkeyPatch, fake: DocStore) -> _Exclusions:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake: DocStore, exclusions: _Exclusions) -> Any:
-    monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
+    monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _registry)
     from _curation_app import shared_curation_app
 
     from src.routers.curation import router as curation_router

@@ -8,9 +8,11 @@ import json
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _class_registry_fake import class_entry
 from fixtures.fake_bucket import FakeBucketClient, use_bucket_store
 
 from src.domain.training_keys import run_prefix
+from src.services.classes.registry import RegistryDoc
 from src.services.training import job_manifest, promote_gate
 from src.services.training.jobs import store_registry_snapshot
 
@@ -65,11 +67,7 @@ def test_a_snapshot_the_bucket_no_longer_holds_is_not_read_as_a_pin(
         return {'registry_snapshot_path': key}
 
     async def live_registry() -> Any:
-        from types import SimpleNamespace
-
-        return SimpleNamespace(
-            classes=[SimpleNamespace(class_id=5, class_name='renamed', deprecated=False)]
-        )
+        return RegistryDoc(classes=[class_entry(5, 'renamed')])
 
     monkeypatch.setattr(job_manifest, 'read_job_spec', read_job_spec)
     monkeypatch.setattr('src.services.curation.registry_access.current_registry', live_registry)

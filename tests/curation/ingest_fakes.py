@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import io
 import uuid
-from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 import numpy as np
+from _class_registry_fake import class_entry
 from _switch_sets import faces_switch
 from PIL import Image
 
@@ -15,6 +15,7 @@ from src.config import CurationConfig, DetectionProfile
 from src.config.project_context import current_project
 from src.db.repos.settings import SettingsRow
 from src.domain.processing_choice import ProcessingStage, narrow, stored_choice
+from src.services.classes.registry import RegistryDoc
 from src.services.core_encoder import install_encoder
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
@@ -23,29 +24,6 @@ from tests._fake_args import fake_as
 
 #: The network input size of the primary profile these tests build.
 PRIMARY_NET = 320
-
-
-@dataclass
-class _FakeClassEntry:
-    class_id: int
-    class_name: str
-    deprecated: bool = False
-    group: str | None = None
-    merged_into: int | None = None
-    former_names: list[str] = field(default_factory=list)
-
-
-class FakeClassRegistry:
-    """The registry snapshot the ingest service is handed: ``classes`` and ``get``."""
-
-    def __init__(self, entries: list[_FakeClassEntry] | None = None) -> None:
-        self.classes = entries or []
-
-    def get(self, class_id: int) -> _FakeClassEntry | None:
-        for c in self.classes:
-            if c.class_id == class_id:
-                return c
-        return None
 
 
 class FakeModelPool:
@@ -82,10 +60,10 @@ def _jpeg_bytes(size: tuple[int, int] = (400, 300), seed: int = 0) -> bytes:
     return buf.getvalue()
 
 
-def _two_class_registry() -> FakeClassRegistry:
+def _two_class_registry() -> RegistryDoc:
     """Class ids must be dense 0..N-1 — the YOLO label parser rejects
     ``cls_id >= len(registry.classes)``."""
-    return FakeClassRegistry([_FakeClassEntry(0, 'gadget'), _FakeClassEntry(1, 'widget')])
+    return RegistryDoc(classes=[class_entry(0, 'gadget'), class_entry(1, 'widget')])
 
 
 def _attach_engine(
@@ -116,7 +94,7 @@ def _attach_engine(
 def _make_service(
     *,
     detections: list[tuple[float, float, float, float, float, int]] | None = None,
-    registry: FakeClassRegistry | None = None,
+    registry: RegistryDoc | None = None,
     confidence_floor: float = 0.5,
     batch_limit: int = 8,
     detector_version: str = '1',
@@ -126,7 +104,7 @@ def _make_service(
     model_server = FakeModelPool(
         detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)],
     )
-    reg = registry or FakeClassRegistry([_FakeClassEntry(1, 'widget')])
+    reg = registry or RegistryDoc(classes=[class_entry(1, 'widget')])
     # These tests exercise a primary whose label space IS the registry.
     profile = DetectionProfile(
         name='primary',
