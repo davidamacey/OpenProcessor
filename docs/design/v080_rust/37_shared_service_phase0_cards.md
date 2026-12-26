@@ -998,7 +998,7 @@ take the fault isolation away. That is plan 35's decision Q13, restated with its
 Plan 35 section L, rows 5, 6 and 7, and one row the review added. **These are steps of the heavy-wave
 runbook.** That runbook is plan 36, written by another planner on the integration branch. This section is
 the source of the text, and the runbook carries the commands when it takes them over. The design of section H
-is **not frozen** until the rows are in the baseline file, and for row 6 not before its step 6 (the real
+is **not frozen** until the rows are in the baseline file, and for row 6 not before its step 7 (the real
 neighbour) has run.
 
 Each row runs on a **quiet host**, on each kind of card (the 48 GB one and the 12 GB one), from the repository
