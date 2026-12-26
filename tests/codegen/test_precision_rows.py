@@ -28,6 +28,7 @@ def entry(**over: Any) -> dict[str, Any]:
         'card_class': 'sm86',
         'card': 'NVIDIA RTX A6000',
         'metric': 'det_line_hmean',
+        'source': 'product_path',
         'fp32_value': 0.5,
         'served_value': 0.5,
         'ratio': 1.0,
@@ -115,8 +116,12 @@ def test_passing_rows_are_rendered_beside_the_accuracy_entries(tmp_path: Path) -
     assert doc['agreement'] == all_sets()
 
 
-def test_a_document_with_no_text_reading_row_keeps_the_shape_the_engine_reads() -> None:
-    assert set(json.loads(gen.render())) == {'schema', 'bar', 'entries'}
+def test_the_committed_measurements_render_at_schema_2_with_no_text_reading_row() -> None:
+    doc = json.loads(gen.render())
+    assert set(doc) == {'schema', 'bar', 'entries', 'agreement'}
+    assert doc['schema'] == 2
+    assert doc['agreement'] == []
+    assert {e['source'] for e in doc['entries']} == {'model_harness'}
 
 
 @pytest.mark.parametrize(

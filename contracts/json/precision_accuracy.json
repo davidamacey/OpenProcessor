@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "bar": 0.99,
   "entries": [
     {
@@ -11,6 +11,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "det_line_hmean",
+      "source": "model_harness",
       "fp32_value": 0.5425117803728745,
       "served_value": 0.5422895760802785,
       "ratio": 0.9995904157280359,
@@ -42,6 +43,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "det_line_hmean",
+      "source": "model_harness",
       "fp32_value": 0.5426229508196722,
       "served_value": 0.5430680885972108,
       "ratio": 1.0008203445447086,
@@ -73,6 +75,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "det_word_hmean",
+      "source": "model_harness",
       "fp32_value": 0.35505080693365215,
       "served_value": 0.3552435016432626,
       "ratio": 1.000542724325216,
@@ -104,6 +107,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "det_word_hmean",
+      "source": "model_harness",
       "fp32_value": 0.35480496188910476,
       "served_value": 0.3556153731120084,
       "ratio": 1.002284103408782,
@@ -135,6 +139,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "rec_word_accuracy",
+      "source": "model_harness",
       "fp32_value": 0.9563719862227325,
       "served_value": 0.9557979334098737,
       "ratio": 0.9993997599039617,
@@ -166,6 +171,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "rec_word_accuracy",
+      "source": "model_harness",
       "fp32_value": 0.9563719862227325,
       "served_value": 0.9569460390355913,
       "ratio": 1.0006002400960385,
@@ -197,6 +203,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "rec_cer",
+      "source": "model_harness",
       "fp32_value": 0.011199497592631358,
       "served_value": 0.011304165794431652,
       "ratio": 0.9907407407407407,
@@ -228,6 +235,7 @@
       "card_class": "sm86",
       "card": "NVIDIA GeForce RTX 3080 Ti",
       "metric": "rec_cer",
+      "source": "model_harness",
       "fp32_value": 0.011199497592631358,
       "served_value": 0.011094829390831066,
       "ratio": 1.0094339622641508,
@@ -250,5 +258,6 @@
       "tool_commit": "596eacfaa6355739b44c5a98edade8a4acea097c",
       "measured_on": "2026-12-11"
     }
-  ]
+  ],
+  "agreement": []
 }

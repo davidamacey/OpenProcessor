@@ -1,0 +1,2 @@
+# Precision evidence schema 2: two tests whose assertions changed were renamed.
+tests/codegen/test_precision_rows.py::test_a_document_with_no_text_reading_row_keeps_the_shape_the_engine_reads	python: tests/codegen/test_precision_rows.py::test_the_committed_measurements_render_at_schema_2_with_no_text_reading_row

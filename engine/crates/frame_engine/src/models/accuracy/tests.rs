@@ -1,11 +1,16 @@
-//! The evidence file, its strict reader, the lookup by what was placed and the 99 % rule.
+//! The evidence file, its strict reader, the lookup by what was placed, and the 99 % rule.
 
 use gpu_nn::net::fp16::Precision;
 use serde_json::{Value, json};
 
+use super::test_rows::{CARD, document, evidence, row_set};
 use super::*;
 use crate::models::config::RowsPrecisions;
 use crate::models::rows_precision::RowsNet;
+
+/// The documents both readers must take or refuse alike; `tests/codegen/test_precision_evidence_parity.py` reads
+/// the same file.
+const CASES: &str = include_str!("../../../tests/golden/precision_evidence_cases.json");
 
 const DET: &str = "eb13b44b25bb36f89528b68720af8a61d9cf381176107f465db1757b65d086e1";
 const AMPERE: (u32, u32) = (8, 6);
@@ -14,7 +19,7 @@ const AMPERE: (u32, u32) = (8, 6);
 fn entry(metric: &str, fp32: f64, served: f64) -> Value {
     json!({
         "network": "ocr_det", "model": "m", "weights_sha256": DET, "executor": "rust", "precision": "fp16",
-        "card_class": "sm86", "card": "c", "metric": metric,
+        "card_class": "sm86", "card": "c", "metric": metric, "source": "model_harness",
         "fp32_value": fp32, "served_value": served, "ratio": served / fp32,
         "delta_points": (served - fp32) * 100.0,
         "dataset": {"name": "d", "unit": "photos", "items": 1, "files": [{"name": "f", "sha256": DET}]},
@@ -23,7 +28,7 @@ fn entry(metric: &str, fp32: f64, served: f64) -> Value {
 }
 
 fn doc(entries: &[Value]) -> String {
-    json!({"schema": 1, "bar": 0.99, "entries": entries}).to_string()
+    document(entries, &[])
 }
 
 fn served(
@@ -52,7 +57,7 @@ fn an_unknown_field_a_wrong_schema_and_a_wrong_bar_are_refused() {
     e["extra"] = json!(1);
     assert!(Evidence::parse(&doc(&[e])).is_err());
     let text = doc(&[entry("det_line_hmean", 100.0, 100.0)]);
-    assert!(Evidence::parse(&text.replace("\"schema\":1", "\"schema\":2")).is_err());
+    assert!(Evidence::parse(&text.replace("\"schema\":2", "\"schema\":1")).is_err());
     assert!(Evidence::parse(&text.replace("\"bar\":0.99", "\"bar\":0.95")).is_err());
 }
 
@@ -73,6 +78,7 @@ fn a_ratio_that_is_not_the_scores_ratio_is_refused() {
 #[test]
 fn an_error_rate_is_judged_by_fp32s_error_over_the_served_one() {
     let mut e = entry("rec_cer", 1.0, 1.02);
+    e["network"] = json!("ocr_rec");
     e["ratio"] = json!(1.0 / 1.02);
     e["delta_points"] = json!((1.0 - 1.02) * 100.0);
     let evidence = Evidence::parse(&doc(&[e])).expect("valid");
@@ -135,6 +141,84 @@ fn a_placement_reads_the_entries_of_its_weights_executor_precision_and_card() {
     }
 }
 
+/// The container a JSON pointer's last segment is in, and that segment.
+fn parent<'a>(doc: &'a mut Value, at: &str) -> (&'a mut Value, String) {
+    let (way, last) = at.rsplit_once('/').expect("a pointer");
+    (doc.pointer_mut(way).expect("a parent"), last.to_owned())
+}
+
+/// `base` with the `patch` of a case: `set`, `remove` and `copy` (append a copy to the list that holds it).
+fn patched(base: &Value, patch: &Value) -> Value {
+    let mut doc = base.clone();
+    for op in patch.as_array().expect("a patch") {
+        if let Some(at) = op["set"].as_str() {
+            let (holder, last) = parent(&mut doc, at);
+            match holder {
+                Value::Array(list) => {
+                    list[last.parse::<usize>().expect("an index")] = op["value"].clone();
+                }
+                holder => holder[last.as_str()] = op["value"].clone(),
+            }
+        } else if let Some(at) = op["remove"].as_str() {
+            match parent(&mut doc, at) {
+                (Value::Array(list), last) => {
+                    list.remove(last.parse().expect("an index"));
+                }
+                (holder, last) => {
+                    holder.as_object_mut().expect("an object").remove(&last);
+                }
+            }
+        } else {
+            let at = op["copy"].as_str().expect("set, remove or copy");
+            let copy = doc.pointer(at).expect("a source").clone();
+            let (holder, _) = parent(&mut doc, at);
+            holder.as_array_mut().expect("a list").push(copy);
+        }
+    }
+    doc
+}
+
+#[test]
+fn a_document_is_taken_or_refused_as_the_shared_cases_say() {
+    let cases: Value = serde_json::from_str(CASES).expect("the cases");
+    let mut judged = 0;
+    for case in cases["cases"].as_array().expect("cases") {
+        let name = case["name"].as_str().expect("a name");
+        let text = patched(&cases["base"], &case["patch"]).to_string();
+        let read = Evidence::parse(&text);
+        if case["accept"].as_bool().expect("accept") {
+            assert!(read.is_ok(), "{name}: {:?}", read.err());
+        } else {
+            let why = read.expect_err(name);
+            if let Some(says) = case["says"].as_str() {
+                assert!(why.contains(says), "{name}: {why}");
+            }
+        }
+        judged += 1;
+    }
+    assert!(judged > 40, "{judged}");
+}
+
+#[test]
+fn a_placement_reads_one_entry_per_card_and_set_each_naming_both() {
+    let read = evidence(&[row_set("ocr_det", DET, "rust")]);
+    let readings = read.readings(&served(Some(DET), "rust", Some("fp16"), Some("sm86")));
+    let mut named: Vec<(&str, &str, &str)> = readings
+        .iter()
+        .map(|r| (r.metric, r.card.as_str(), r.dataset.as_str()))
+        .collect();
+    named.sort_unstable();
+    assert_eq!(
+        named,
+        [
+            ("det_line_hmean", CARD, "cocotext400"),
+            ("det_line_hmean", CARD, "textocr400"),
+            ("det_word_hmean", CARD, "cocotext400"),
+            ("det_word_hmean", CARD, "textocr400"),
+        ]
+    );
+}
+
 #[test]
 fn a_card_class_is_the_compute_capability_without_its_dot() {
     assert_eq!(card_class_of((8, 6)), "sm86");
@@ -184,7 +268,7 @@ fn every_network_auto_serves_at_fp16_has_an_entry_or_is_named_as_not_measured() 
         evidence
             .entries()
             .iter()
-            .filter(|e| e.network == role)
+            .filter(|e| e.network.name() == role)
             .collect::<Vec<_>>()
     };
     for net in [

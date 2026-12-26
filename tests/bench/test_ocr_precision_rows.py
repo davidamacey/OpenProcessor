@@ -135,6 +135,7 @@ def test_a_results_file_becomes_rows_the_contract_takes(
     doc = written(tmp_path)
     assert len(doc['agreement']) == 8  # two networks, four sets
     assert len(doc['entries']) == 8  # four scores, on the two sets with true text
+    assert {e['source'] for e in doc['entries']} == {'product_path'}
     assert (
         json.loads(contract(monkeypatch).render(('measured',), tmp_path))['agreement']
         == doc['agreement']

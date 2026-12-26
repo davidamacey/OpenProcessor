@@ -1,11 +1,14 @@
 //! What a served precision costs in accuracy, as measured (the accuracy warning of the models page).
 //!
 //! `contracts/json/precision_accuracy.json` (rendered by `scripts/codegen/precision_accuracy_contract.py` from the
-//! committed measurements under `docs/benchmarks/precision_accuracy/`) holds one entry per network, executor,
-//! served precision, card class and metric: the FP32 score, the served score, their ratio and the dataset. It is
-//! compiled in and read as strictly as the engine's other contract files: an unknown field, a metric outside the
-//! bounded set, a ratio that is not the two scores' ratio, or a second entry for one key is a defect, and a test
-//! parses the compiled-in text, so a defective file cannot ship.
+//! committed measurements under `docs/benchmarks/precision_accuracy/`) holds two lists. `entries`: one per weights,
+//! executor, served precision, card class, card, data set and metric, with the FP32 score, the served score, their
+//! ratio and the set. `agreement`: the text reading rows ([`Agreement`]). It is compiled in and read as strictly as
+//! the engine's other contract files: an unknown or missing field, a metric outside the bounded set, a ratio that is
+//! not the two scores' ratio, a text reading row under one of its bars, or a second row for one key is a defect, and
+//! a test parses the compiled-in text, so a defective file cannot ship. The script that renders the file
+//! (`scripts/codegen/_precision_rows.py`) holds the same rules; `tests/golden/precision_evidence_cases.json` holds the
+//! two together.
 //!
 //! Each model load asks [`Evidence::readings`] for the entries of what it was actually placed on ([`Served`]: the
 //! weights' `model.json` `source.sha256`, the executor that runs it, its precision, the card class), after any
@@ -19,11 +22,14 @@ use std::sync::OnceLock;
 
 use serde::Deserialize;
 
+mod agreement;
+pub use agreement::Agreement;
+
 /// The committed evidence, compiled in.
 const COMPILED: &str = include_str!("../../../../../contracts/json/precision_accuracy.json");
 
 /// The schema this reader takes.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 /// A served precision keeps at least this share of the FP32 score or it is a warning.
 pub const BAR: f64 = 0.99;
 /// The metric label of a placement with no entry.
@@ -31,6 +37,36 @@ pub const NOT_MEASURED: &str = "none";
 /// How far an entry's stored ratio and delta may sit from the ones its two scores give (the JSON text is a
 /// shortest round-trip of a double, so this only absorbs a re-computation).
 const TOLERANCE: f64 = 1e-9;
+/// The two networks that read text, the ones the evidence is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Network {
+    /// The PP-OCR detector.
+    OcrDet,
+    /// The PP-OCR recogniser.
+    OcrRec,
+}
+
+impl Network {
+    /// The role as `model.json` consumers and the evidence name it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OcrDet => "ocr_det",
+            Self::OcrRec => "ocr_rec",
+        }
+    }
+}
+
+/// Where an accuracy entry was measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// The network alone, in the model harness. Such an entry warns but is never part of a row set.
+    ModelHarness,
+    /// The running engine, the product's whole path.
+    ProductPath,
+}
 
 /// The metrics an entry may be about: a bounded set, because the name is a Prometheus label value (the
 /// Prometheus naming guide asks that a label's values stay few: <https://prometheus.io/docs/practices/naming/>).
@@ -45,6 +81,10 @@ pub enum Metric {
     RecWordAccuracy,
     /// The OCR recogniser's character error rate (an error: the ratio is FP32's error over the served one).
     RecCer,
+    /// The recogniser's line-level hmean through the running engine.
+    E2eLineHmean,
+    /// The recogniser's word accuracy through the running engine.
+    E2eWordAccuracy,
 }
 
 impl Metric {
@@ -56,6 +96,17 @@ impl Metric {
             Self::DetWordHmean => "det_word_hmean",
             Self::RecWordAccuracy => "rec_word_accuracy",
             Self::RecCer => "rec_cer",
+            Self::E2eLineHmean => "e2e_line_hmean",
+            Self::E2eWordAccuracy => "e2e_word_accuracy",
+        }
+    }
+
+    fn network(self) -> Network {
+        match self {
+            Self::DetLineHmean | Self::DetWordHmean => Network::OcrDet,
+            Self::RecWordAccuracy | Self::RecCer | Self::E2eLineHmean | Self::E2eWordAccuracy => {
+                Network::OcrRec
+            }
         }
     }
 
@@ -92,8 +143,8 @@ pub struct DatasetFile {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Entry {
-    /// The network's role (`ocr_det`, `ocr_rec`).
-    pub network: String,
+    /// The network's role.
+    pub network: Network,
     /// The model's repository name.
     pub model: String,
     /// `source.sha256` of the model's `model.json`: the checkpoint the weights were converted from.
@@ -108,6 +159,8 @@ pub struct Entry {
     pub card: String,
     /// What was measured.
     pub metric: Metric,
+    /// Where it was measured.
+    pub source: Source,
     /// The FP32 score.
     pub fp32_value: f64,
     /// The served precision's score.
@@ -138,6 +191,7 @@ struct Document {
     schema: u32,
     bar: f64,
     entries: Vec<Entry>,
+    agreement: Vec<Agreement>,
 }
 
 /// What a model was placed on: the key an entry is looked up by.
@@ -176,7 +230,7 @@ pub struct Reading {
     pub measured_on: String,
 }
 
-/// The entries of the compiled-in file.
+/// The rows of the compiled-in file.
 #[derive(Debug)]
 pub struct Evidence {
     entries: Vec<Entry>,
@@ -204,19 +258,23 @@ impl Evidence {
                 e.executor.as_str(),
                 e.precision.as_str(),
                 e.card_class.as_str(),
+                e.card.as_str(),
+                e.dataset.name.as_str(),
                 e.metric,
             );
             if !seen.insert(key) {
                 return Err(format!(
-                    "{}: {} {} {} on {} is listed twice",
+                    "{}: {} {} {} on {} ({}) is listed twice",
                     e.model,
                     e.executor,
                     e.precision,
                     e.metric.name(),
-                    e.card_class
+                    e.card,
+                    e.dataset.name
                 ));
             }
         }
+        agreement::check_all(&doc.agreement)?;
         Ok(Self {
             entries: doc.entries,
         })
@@ -294,28 +352,52 @@ impl Evidence {
     }
 }
 
-fn check(e: &Entry) -> Result<(), String> {
-    let at = || format!("{} {} {}", e.model, e.executor, e.metric.name());
+/// What both kinds of row must get right before a figure is read: the digests, the executor, the precision and
+/// the pinned set.
+fn check_identity(
+    at: &str,
+    weights_sha256: &str,
+    executor: &str,
+    precision: &str,
+    dataset: &Dataset,
+) -> Result<(), String> {
     let sha = |s: &str| s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
-    if !sha(&e.weights_sha256) || e.dataset.files.iter().any(|f| !sha(&f.sha256)) {
+    if !sha(weights_sha256) || dataset.files.iter().any(|f| !sha(&f.sha256)) {
+        return Err(format!("{at}: a SHA-256 is not 64 lowercase hex digits"));
+    }
+    if !matches!(executor, "rust" | "tensorrt") {
         return Err(format!(
-            "{}: a SHA-256 is not 64 lowercase hex digits",
-            at()
+            "{at}: executor {executor:?} is not rust or tensorrt"
         ));
     }
-    if !matches!(e.executor.as_str(), "rust" | "tensorrt") {
-        return Err(format!(
-            "{}: executor {:?} is not rust or tensorrt",
-            at(),
-            e.executor
-        ));
+    if precision != "fp16" {
+        return Err(format!("{at}: precision {precision:?} is not fp16"));
     }
-    if e.precision != "fp16" {
-        return Err(format!("{}: precision {:?} is not fp16", at(), e.precision));
+    if dataset.name.is_empty() || dataset.items == 0 || dataset.files.is_empty() {
+        return Err(format!("{at}: the dataset is not pinned"));
+    }
+    Ok(())
+}
+
+fn check(e: &Entry) -> Result<(), String> {
+    let at = format!("{} {} {}", e.model, e.executor, e.metric.name());
+    check_identity(
+        &at,
+        &e.weights_sha256,
+        &e.executor,
+        &e.precision,
+        &e.dataset,
+    )?;
+    if e.metric.network() != e.network {
+        return Err(format!(
+            "{at}: metric {} is not one of {}",
+            e.metric.name(),
+            e.network.name()
+        ));
     }
     let scores = [e.fp32_value, e.served_value];
     if scores.iter().any(|v| !v.is_finite() || *v <= 0.0) {
-        return Err(format!("{}: a score is not a positive number", at()));
+        return Err(format!("{at}: a score is not a positive number"));
     }
     let ratio = if e.metric.higher_is_better() {
         e.served_value / e.fp32_value
@@ -324,8 +406,7 @@ fn check(e: &Entry) -> Result<(), String> {
     };
     if (ratio - e.ratio).abs() > TOLERANCE {
         return Err(format!(
-            "{}: ratio {} is not the scores' {ratio}",
-            at(),
+            "{at}: ratio {} is not the scores' {ratio}",
             e.ratio
         ));
     }
@@ -336,13 +417,9 @@ fn check(e: &Entry) -> Result<(), String> {
     } * 100.0;
     if (delta - e.delta_points).abs() > TOLERANCE * 100.0 {
         return Err(format!(
-            "{}: delta_points {} is not the scores' {delta}",
-            at(),
+            "{at}: delta_points {} is not the scores' {delta}",
             e.delta_points
         ));
-    }
-    if e.dataset.items == 0 || e.dataset.files.is_empty() {
-        return Err(format!("{}: the dataset is not pinned", at()));
     }
     Ok(())
 }
@@ -361,5 +438,7 @@ pub fn card_class_of((major, minor): (u32, u32)) -> String {
     format!("sm{major}{minor}")
 }
 
+#[cfg(test)]
+pub(crate) mod test_rows;
 #[cfg(test)]
 mod tests;
