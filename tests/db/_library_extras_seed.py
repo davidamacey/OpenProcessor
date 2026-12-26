@@ -35,7 +35,8 @@ TABLES = (
     'jobs', 'job_items', 'ingest_sources', 'ingest_source_files', 'calendar_accounts',
     'calendar_sources', 'calendar_events', 'exclusion_rules', 'exclusion_candidates',
     'near_dup_groups', 'near_dup_members', 'entity_relations', 'library_import_items',
-    'erased_originals', 'faces', 'event_details', 'membership_state', 'claims',
+    'erased_originals', 'faces', 'event_details', 'membership_state', 'claims', 'entities',
+    'near_dup_runs',
 )  # fmt: skip
 
 
@@ -225,7 +226,9 @@ def _vectors(conn: Any, project: uuid.UUID) -> None:
 
 
 def seed_extras(conn: Any, project: uuid.UUID, neighbour: uuid.UUID) -> None:
-    """The tables of :data:`TABLES` for ``project`` and for ``neighbour``, analysed."""
+    """The tables of :data:`TABLES` for ``project`` and for ``neighbour``, analysed: every table a filler
+    writes. One left to autovacuum is planned on the statistics of the library before the filler for as
+    long as the autovacuum worker has not reached it, which on a loaded host is past the test."""
     version = make_model_version(conn, 'plan_model', 1)
     make_space(conn, project, version, 'plan_space', status='ready')
     _vectors(conn, project)
