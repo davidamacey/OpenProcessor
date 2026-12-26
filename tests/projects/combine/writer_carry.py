@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
     from src.domain.claims import Claim, ClaimDraft
     from src.domain.fold_state import ItemFold
-    from src.domain.results import ClassOpinion, DetectionResult
+    from src.domain.results import ClassOpinion, DetectionResult, RegistrySnapshot
     from src.services.projects.combine.source import SourcePage
     from src.services.record.apply import FoldContext
 
@@ -45,7 +45,7 @@ COMBINED_AT = 1000.0
 """The claim clock of the target: every claim of the combine is made after this."""
 WRITTEN_AT = 2000.0
 """Where a row dated at its write stands: after the claims of the combine."""
-CLASS_IDS = {'car': 1, 'truck': 2, 'bus': 3}
+CLASS_IDS = {'car': 1, 'truck': 2, 'bus': 3, 'van': 4}
 TARGET_KEY = 5
 
 
@@ -64,7 +64,9 @@ def row(source: str, class_name: str, *, at: float) -> dict[str, Any]:
 def source_opinion(data: Mapping[str, Any]) -> ClassOpinion:
     at = data['created_at']
     seconds = (at - t(0)).total_seconds() if isinstance(at, dt.datetime) else WRITTEN_AT
-    return opinion(data['source'], data['class_name'], at=seconds)
+    return opinion(
+        data['source'], data['class_name'], at=seconds, class_id_hint=data['class_id_hint']
+    )
 
 
 class Carried:
@@ -81,8 +83,12 @@ async def carry(
     class_claim_id: int | None = None,
     holdout: str = 'preserve_union',
     detected: bool = True,
+    registry: RegistrySnapshot = REGISTRY,
+    names: Mapping[str, str] | None = None,
 ) -> Carried:
-    """What the page writer writes for one source item with these live claims and opinion rows."""
+    """What the page writer writes for one source item with these live claims and opinion rows.
+    ``registry`` is the source's, and ``names`` maps its present class names to the target's."""
+    names = names or {'car': 'car', 'truck': 'truck', 'bus': 'bus'}
     detection = {'detection_key': 1, 'bbox': list(BOX), 'analyser_id': 1, 'created_at': t(0)}
     results: dict[str, list[dict[str, Any]]] = {'class_opinions': [dict(r) for r in rows]}
     if detected:
@@ -115,9 +121,9 @@ async def carry(
         job_id=uuid.uuid4(),
         sources=(SimpleNamespace(slug='src'),),
         op_ids=(uuid.uuid4(),),
-        mapping=mapping('src', car='car', truck='truck', bus='bus'),
+        mapping=mapping('src', **names),
         target_ids=CLASS_IDS,
-        source_registries={'src': REGISTRY},
+        source_registries={'src': registry},
         holdout=holdout,
         texts_admitted=True,
         location_policy='store_coarse',
