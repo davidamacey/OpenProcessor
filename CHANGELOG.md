@@ -157,6 +157,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
 
 ### Fixed
 
+- **A held-out test item no longer changes class after a later run.** A detect or pose pass that joined an item of the frozen test set could write its answer over the stored one with the old date; once a person moved the item or cleared its class, it then took that class. The stored answer of a held-out item now stays.
 - **A photo with nobody in it is stored while pose is on.** With the `pose` stage on, one photo without a person failed the whole ingest request, a `pose` reprocess counted it failed and kept it waiting, and a video analysis ended at its first such still.
 - **A model loads while another one is unloaded.** Freeing a TensorRT model at the moment another model recorded its CUDA graphs could fail the load with `CUDA_ERROR_STREAM_CAPTURE_INVALIDATED`; the model then stayed off until the next try. The engine now makes the two take turns. On a one-card install, a model that cannot be loaded again after a GPU job no longer stops the unloading of idle models.
 - **A job cut short by a database outage is no longer shown as completed.** A job that cannot reach the database for 90 seconds stops itself. When the database came back before the periodic check had run, the job was stored as `completed` (or `failed`) with only part of its work done. It is now `interrupted`, so it can be resumed, and the kinds that resume by themselves do

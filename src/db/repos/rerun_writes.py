@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Integer, Text, bindparam, text
+from sqlalchemy import BigInteger, Integer, Text, bindparam, func, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
 from src.config.region_rejection import REJECT_REASON_HUMAN
@@ -22,7 +22,8 @@ from src.db.rowcount import rows_affected
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
+    from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -103,6 +104,38 @@ async def delete_vlm_opinions(session: AsyncSession, item_keys: Sequence[int]) -
         return 0
     result = await session.execute(_DELETE_VLM, {'keys': sorted(set(item_keys))})
     return rows_affected(result)
+
+
+_HELD_OUT = text(
+    'SELECT item_key FROM item_state WHERE item_key = ANY(:keys) AND holdout'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_OPINION_SOURCES = text(
+    'SELECT item_key, source FROM class_opinions WHERE item_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def held_out_among(session: AsyncSession, item_keys: Sequence[int]) -> set[int]:
+    """The items among ``item_keys`` that are in the frozen test holdout (``item_state`` by its primary key). The
+    caller holds the item locks, so no freeze lands between this read and its writes."""
+    if not item_keys:
+        return set()
+    rows = await session.execute(_HELD_OUT, {'keys': sorted(set(item_keys))})
+    return {int(r.item_key) for r in rows}
+
+
+async def opinion_sources(session: AsyncSession, item_keys: Sequence[int]) -> set[tuple[int, str]]:
+    """``(item_key, source)`` of each class opinion the items have (the primary key of ``class_opinions``). The
+    caller holds the item locks."""
+    if not item_keys:
+        return set()
+    rows = await session.execute(_OPINION_SOURCES, {'keys': sorted(set(item_keys))})
+    return {(int(r.item_key), str(r.source)) for r in rows}
+
+
+def dated_at_write(row: Mapping[str, Any]) -> dict[str, Any]:
+    """``row`` with ``created_at`` read from the clock as it is inserted: the column's default is the start of the
+    transaction, which a freeze this session waited for may have followed."""
+    return {**row, 'created_at': func.clock_timestamp()}
 
 
 _REPROPOSE = text(
@@ -206,8 +239,11 @@ __all__ = [
     'add_run_items',
     'analyser_ids_named',
     'analyser_ids_of_pairs',
+    'dated_at_write',
     'delete_detections',
     'delete_vlm_opinions',
+    'held_out_among',
+    'opinion_sources',
     'repropose_rejected_boxes',
     'reset_region_results',
 ]

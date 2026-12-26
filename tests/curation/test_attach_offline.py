@@ -38,6 +38,10 @@ class World:
     """Wire id to (item_key, photo_key)."""
     log: Log = field(default_factory=Log)
     vanish: tuple[int, ...] = ()
+    held: set[int] = field(default_factory=set)
+    """The items of the frozen test holdout."""
+    answered: set[tuple[int, str]] = field(default_factory=set)
+    """The ``(item key, source)`` of each stored class opinion."""
     spaces: tuple[tuple[str, Target], ...] = (('clip', Target.ITEM), ('boxclip', Target.BOX))
     calls: list[tuple[str, Any]] = field(default_factory=list)
     next_key: int = 100
@@ -101,10 +105,21 @@ class World:
             self.calls.append(('enqueue_keys', (project, level, list(keys), reason)))
             return len(keys)
 
+        async def lock_items(_s: Any, keys: Any) -> list[int]:
+            self.calls.append(('lock_items', sorted(keys)))
+            return sorted(keys)
+
+        async def held_out_among(_s: Any, keys: Any) -> set[int]:
+            return self.held & set(keys)
+
+        async def opinion_sources(_s: Any, keys: Any) -> set[tuple[int, str]]:
+            return {(k, source) for k, source in self.answered if k in set(keys)}
+
         fakes = (
             lock_photos, load_photos, load_subject_claims_of_photos, item_keys_by_crop_id,
             insert_items, item_keys_of_photos, apply, list_spaces, delete_vectors,
             delete_box_vectors_of_items, delete_items, enqueue_keys,
+            lock_items, held_out_among, opinion_sources,
         )  # fmt: skip
         for fake in fakes:
             monkeypatch.setattr(attach_module, fake.__name__, fake)
@@ -199,6 +214,50 @@ def test_a_claim_group_of_another_frame_is_reported_and_attaches_to_nothing(worl
     out = _run(world, {PHOTO: [_found('new')]})
     assert out.frame_mismatch == ((PHOTO, 'old'),)
     assert out.item_keys == {'new': 101}
+
+
+def test_a_held_out_items_class_opinion_is_left_as_it_is(world: World) -> None:
+    """An upsert keeps the row's first time, so a later pass's answer written over it would read as made before the
+    freeze, and the fold of a held-out item a person moved would take it."""
+    world.items['frozen'] = (5, PHOTO)
+    _labelled(world, 'frozen')
+    world.held = {5}
+    world.answered = {(5, 'adopted_detector')}
+    opinion = {'source': 'adopted_detector', 'class_name': 'truck'}
+    other = {'source': 'adopted_detector', 'class_name': 'car'}
+    _run(
+        world,
+        {
+            PHOTO: [
+                _found('new', class_opinions=[opinion]),
+                _found('b', FAR, class_opinions=[other]),
+            ]
+        },
+    )
+    kw = world.call('apply')
+    writes = {w.table: list(w.rows) for w in kw['results']}
+    assert [r['item_key'] for r in writes['detections']] == [5, 101]
+    assert writes['class_opinions'] == [{**other, 'item_key': 101}]
+    assert world.call('lock_items') == [5, 101]  # no freeze lands between the read and the write
+
+
+def test_a_held_out_items_first_answer_of_a_source_is_written_dated_at_the_write(
+    world: World,
+) -> None:
+    """A first row replaces nothing, and one dated after the freeze never decides the frozen class. It counts if
+    the freeze is taken back (an undone import), when the item has this answer to show. ``now()`` is the start of
+    the transaction, which a freeze may have followed."""
+    world.items['frozen'] = (5, PHOTO)
+    _labelled(world, 'frozen')
+    world.held = {5}
+    world.answered = {(5, 'vlm')}
+    opinion = {'source': 'adopted_detector', 'class_name': 'truck'}
+    _run(world, {PHOTO: [_found('new', class_opinions=[opinion])]})
+
+    writes = world.call('apply')['results']
+    [row] = [r for w in writes if w.table == 'class_opinions' for r in w.rows]
+    assert {k: row[k] for k in (*opinion, 'item_key')} == {**opinion, 'item_key': 5}
+    assert str(row['created_at']) == 'clock_timestamp()'
 
 
 def test_a_vanished_item_goes_with_its_vectors_in_the_item_spaces_only(world: World) -> None:
