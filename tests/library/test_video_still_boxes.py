@@ -329,6 +329,22 @@ def test_the_pose_rows_of_a_still_are_the_rows_the_photo_path_reads(
     assert row.score == pytest.approx(0.8)
 
 
+def test_a_still_with_nobody_in_it_has_no_pose_rows() -> None:
+    """The engine answers the key points of no person as ``[0, 51]``, which numpy cannot reshape by ``-1``."""
+    from src.config.settings import ServedModels
+    from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
+    from src.services.curation import ingest_pose_items
+
+    outputs = {
+        engine_out.POSE_BOXES: np.zeros((0, 4), np.float32),
+        engine_out.POSE_SCORES: np.zeros(0, np.float32),
+        engine_out.POSE_CLASSES: np.zeros(0, np.int32),
+        engine_out.POSE_KEYPOINTS: np.zeros((0, 51), np.float32),
+    }
+    spec = wire.PoseSpec(ServedModels.POSE_MODEL, 320, 114)
+    assert ingest_pose_items.pose_rows(outputs, spec) == []
+
+
 @pytest.mark.asyncio
 async def test_the_object_analyser_is_of_the_kind_the_closed_list_holds_and_named_by_the_model(
     monkeypatch: pytest.MonkeyPatch,

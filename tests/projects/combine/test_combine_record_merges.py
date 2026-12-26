@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 BOX = [0.1, 0.1, 0.5, 0.5]
-CLASS_NAME, CLASS_SOURCE, LABEL_SOURCE, VALIDATED = 0, 1, 2, 3  # columns of ``record_job.PARITY``
+CLASS_NAME, CLASS_SOURCE, LABEL_SOURCE, VALIDATED, HOLDOUT = 0, 1, 2, 3, 6  # ``record_job.PARITY``
 
 
 def _claims(world: RecordWorld, slug: str, kind: str, where: str = 'true') -> list[tuple]:
@@ -156,3 +156,36 @@ async def test_a_later_sources_import_label_over_a_machine_item_takes_over(
         'SELECT combine_conflict FROM item_state WHERE project_id = %s',
         world.records['imp-t'].id,
     ) == [(False,)]
+
+
+@pytest.mark.asyncio
+async def test_a_later_source_brings_no_machine_class_onto_a_held_out_item(
+    record_world: RecordWorld,
+) -> None:
+    """The first source's item is held out and a person cleared its class after the freeze. The second source's
+    answer is older than the target's freeze, so a copied row would name the held item."""
+    world = record_world
+    for slug in ('held-a', 'held-b'):
+        await world.project(slug, ['car'])
+    _, (crop_b,) = await world.add_image('held-b', seed=23, items=[{'bbox': BOX}])
+    await seed.vlm_opinion(world, 'held-b', crop_b, 'car')
+    _, (crop_a,) = await world.add_image('held-a', seed=23, items=[{'bbox': BOX, 'holdout': True}])
+    await seed.clear_class(world, 'held-a', crop_a)
+
+    job = Job(world, ['held-a', 'held-b'], 'held-t', ['car'])
+    await job.start()
+    for n in range(2):
+        await job.copy(n)
+
+    assert set(fold(world, 'held-t')) == {crop_a}
+    assert sql(
+        world.pg,
+        "SELECT count(*) FROM class_opinions WHERE project_id = %s AND source = 'vlm'",
+        world.records['held-t'].id,
+    ) == [(0,)]
+    target = fold(world, 'held-t')
+    assert target[crop_a][CLASS_NAME] is None
+    assert target[crop_a][HOLDOUT] is True
+    # the later source still left its merge record on the item it merged into
+    merged = _claims(world, 'held-t', 'combine_conflict', "payload->'origins' = '[]'::jsonb")
+    assert [op for op, _, _ in merged] == [job.ctx.op_ids[1]]

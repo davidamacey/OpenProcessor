@@ -93,14 +93,16 @@ def profile_settings(service: CurationIngestService) -> dict[tuple[str, str | No
 async def detector_analysers(
     session: AsyncSession, service: CurationIngestService, prepared: Sequence[PreparedImage]
 ) -> Detectors:
-    """One analyser per box-origin pair of the group's objects (a pair no entry of the service's
-    list spells is left out: its photo is refused)."""
+    """One analyser per box-origin pair of the group's objects and of the pose model where it ran, whether or not
+    any person of it is stored (its ledger row names it). A pair no entry of the service's list spells is left out:
+    its photo is refused."""
     settings = profile_settings(service)
     for p in prepared:
         if p.pose is not None:
             settings[p.pose.pair] = dict(p.pose.params)
     pairs = sorted(
-        {(it.box_detector, it.box_detector_version) for p in prepared for it in p.items},
+        {(it.box_detector, it.box_detector_version) for p in prepared for it in p.items}
+        | {p.pose.pair for p in prepared if p.pose is not None},
         key=lambda pair: (pair[0] or '', pair[1] or ''),
     )
     out: Detectors = {}
