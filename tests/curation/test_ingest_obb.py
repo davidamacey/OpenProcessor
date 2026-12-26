@@ -21,10 +21,11 @@ from curation.ingest_fakes import _jpeg_bytes, _make_service, adopted_context
 from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
-from src.services.curation import ingest_gpu_decode, ingest_obb_items, ingest_pose_items
+from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_obb_items import obb_items
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 from src.services.curation.item_doc import DetectedItem
+from src.utils import class_names
 
 
 if TYPE_CHECKING:
@@ -59,8 +60,8 @@ def _specs(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ingest_gpu_decode, 'obb_spec', spec)
     monkeypatch.setattr(ingest_gpu_decode, 'pose_spec', pose)
-    monkeypatch.setattr(ingest_obb_items, 'resolve_class_name', lambda _m, i: LABELS[i])
-    monkeypatch.setattr(ingest_pose_items, 'resolve_class_name', lambda _m, _i: 'person')
+    names = {OBB: LABELS, ServedModels.POSE_MODEL: {0: 'person'}}
+    monkeypatch.setattr(class_names, 'get_class_names', names.__getitem__)
 
 
 def _outputs(*rows: tuple[Any, ...]) -> dict[str, Any]:
@@ -249,6 +250,23 @@ async def test_a_photo_an_import_stores_while_obb_is_on_waits_for_an_obb_run(
     assert outcome.result.status == 'success'
     rows = [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'obb']
     assert rows == [('pending', None)]
+
+
+# ------------------------------------------------------------------ the rules a detector's items follow
+
+
+@pytest.mark.asyncio
+async def test_a_photo_the_model_finds_nothing_in_is_stored_and_says_obb_ran(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, engine, sizes = _service(tmp_path, 'detect', 'obb')
+    engine.rotated = []
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=68), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/e.jpg'])
+
+    assert result.summary.successful == 1
+    assert [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'obb'] == [('done', None)]
+    assert ('detector', OBB, '') in record_rows.analysers
 
 
 # ------------------------------------------------------------------ the model
