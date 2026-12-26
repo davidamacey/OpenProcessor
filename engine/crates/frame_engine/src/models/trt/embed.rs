@@ -34,7 +34,7 @@ use crate::models::executor::Resolution;
 use crate::models::families::Family;
 use crate::models::non_finite::NonFinite;
 use crate::models::rows::{BestRows, RowsRun};
-use crate::models::rows_precision::RowsNet;
+use crate::models::rows_precision::{Switch, TextSwitches};
 use crate::repository::ServingConfig;
 
 /// The floor of the norm, the one the `rust` executor's programs carry (`vit_rs` graphs).
@@ -54,14 +54,14 @@ pub enum Rows {
 }
 
 impl Rows {
-    /// Whether `auto` keeps this network FP32 ([`RowsNet::auto_stays_fp32`]): the detector's rows are the
-    /// only maps and the recogniser's the only probabilities of the one-network families.
-    #[must_use]
-    pub fn auto_stays_fp32(self) -> bool {
+    /// The value of `switches` that says whether `auto` may run this network FP16 on the TensorRT executor:
+    /// the detector's rows are the only maps and the recogniser's the only probabilities of the one-network
+    /// families. `None` for a network with no switch.
+    pub(super) fn auto_switch(self, switches: TextSwitches) -> Option<Switch> {
         match self {
-            Self::Map => RowsNet::OcrDet.auto_stays_fp32(),
-            Self::Probabilities => RowsNet::OcrRec.auto_stays_fp32(),
-            Self::Embedding | Self::Slots => false,
+            Self::Map => Some(switches.ocr_det.tensorrt),
+            Self::Probabilities => Some(switches.ocr_rec.tensorrt),
+            Self::Embedding | Self::Slots => None,
         }
     }
 

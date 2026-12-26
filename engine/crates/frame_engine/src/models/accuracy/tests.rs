@@ -1,4 +1,4 @@
-//! The evidence file, its strict reader, the lookup by what was placed, and the 99 % rule.
+//! The evidence file, its strict reader, the lookup by what was placed, the 99 % rule and the row sets.
 
 use gpu_nn::net::fp16::Precision;
 use serde_json::{Value, json};
@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::test_rows::{CARD, document, evidence, row_set};
 use super::*;
 use crate::models::config::RowsPrecisions;
-use crate::models::rows_precision::RowsNet;
+use crate::models::rows_precision::{AutoRule, RowsNet};
 
 /// The documents both readers must take or refuse alike; `tests/codegen/test_precision_evidence_parity.py` reads
 /// the same file.
@@ -199,6 +199,80 @@ fn a_document_is_taken_or_refused_as_the_shared_cases_say() {
     assert!(judged > 40, "{judged}");
 }
 
+const OTHER: &str = "9c09abf0957f7968c7586464b7397b84ad2387a0497a351af40e9acc71b673ba";
+
+#[test]
+fn a_full_row_set_passes_for_its_network_weights_executor_and_card_class_only() {
+    let read = evidence(&[row_set("ocr_det", DET, "tensorrt")]);
+    let of =
+        |network, weights: &str, executor, class| read.row_set(network, weights, executor, class);
+    assert_eq!(
+        of(Network::OcrDet, DET, "tensorrt", "sm86"),
+        RowSet::Passing
+    );
+    for (network, weights, executor, class) in [
+        (Network::OcrRec, DET, "tensorrt", "sm86"),
+        (Network::OcrDet, OTHER, "tensorrt", "sm86"),
+        (Network::OcrDet, DET, "rust", "sm86"),
+        (Network::OcrDet, DET, "tensorrt", "sm75"),
+    ] {
+        assert_eq!(
+            of(network, weights, executor, class),
+            RowSet::Missing,
+            "{network:?} {weights} {executor} {class}"
+        );
+    }
+}
+
+#[test]
+fn one_score_below_the_bar_misses_the_case_and_a_score_left_out_leaves_no_row_set() {
+    let (entries, agreement) = row_set("ocr_rec", DET, "rust");
+    let of = |entries: &[Value], agreement: &[Value]| {
+        Evidence::parse(&document(entries, agreement))
+            .expect("valid")
+            .row_set(Network::OcrRec, DET, "rust", "sm86")
+    };
+    assert_eq!(of(&entries, &agreement), RowSet::Passing);
+    let mut missed = entries.clone();
+    missed[3]["served_value"] = json!(0.4945);
+    missed[3]["ratio"] = json!(0.989);
+    missed[3]["delta_points"] = json!((0.4945 - 0.5) * 100.0);
+    assert_eq!(of(&missed, &agreement), RowSet::Missed);
+    // a row of another card of the class below the bar misses the case too
+    let mut other_card = entries.clone();
+    other_card.push(missed[3].clone());
+    other_card[4]["card"] = json!("another card");
+    assert_eq!(of(&other_card, &agreement), RowSet::Missed);
+    assert_eq!(of(&entries[1..], &agreement), RowSet::Missing);
+    assert_eq!(of(&entries, &[]), RowSet::Missing);
+    let mut harness = entries;
+    for entry in &mut harness {
+        entry["source"] = json!("model_harness");
+    }
+    assert_eq!(of(&harness, &agreement), RowSet::Missing);
+}
+
+#[test]
+fn the_committed_harness_rows_are_no_row_set_for_any_network_or_executor() {
+    let builtin = Evidence::builtin().expect("valid");
+    assert!(
+        builtin
+            .entries()
+            .iter()
+            .all(|e| e.source == Source::ModelHarness)
+    );
+    for entry in builtin.entries() {
+        for executor in ["rust", "tensorrt"] {
+            assert_eq!(
+                builtin.row_set(entry.network, &entry.weights_sha256, executor, "sm86"),
+                RowSet::Missing,
+                "{} {executor}",
+                entry.network.name()
+            );
+        }
+    }
+}
+
 #[test]
 fn a_placement_reads_one_entry_per_card_and_set_each_naming_both() {
     let read = evidence(&[row_set("ocr_det", DET, "rust")]);
@@ -280,7 +354,7 @@ fn every_network_auto_serves_at_fp16_has_an_entry_or_is_named_as_not_measured() 
     ] {
         let role = role_of(net);
         let fp16 = RowsPrecisions::default()
-            .on_rust(net, AMPERE)
+            .on_rust(net, AMPERE, None, AutoRule::committed())
             .expect("auto never refuses")
             .precision
             == Precision::Fp16;

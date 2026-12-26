@@ -37,6 +37,7 @@ use crate::models::config::{NativeSettings, PrecisionChoice};
 use crate::models::executor::{Executor, ExecutorChoice, verdict as family_verdict};
 use crate::models::faces::{self, manifest_hw};
 use crate::models::families::{Family, Folder, detector_shapes};
+use crate::models::rows_precision::{AUTO_TABLE, Switch, TextSwitches};
 use crate::models::yolo::has_tensorrt_form;
 use crate::repository::{ServingConfig, read_config, versions};
 
@@ -96,12 +97,13 @@ impl Needed {
 }
 
 /// The precisions a family's engines are built at for `choice`: both under `auto` (either
-/// resolution), the named one otherwise; a network that `auto` keeps FP32
-/// ([`Rows::auto_stays_fp32`]) needs no FP16 engine unless `fp16` names it.
-fn precisions(choice: PrecisionChoice, kind: Option<Rows>) -> &'static [Precision] {
+/// resolution), the named one otherwise. A text network whose value of the `[auto]` table on this executor
+/// (`switch`) is `fp32` is never served at FP16 under `auto`, so it has no FP16 engine unless `fp16` names it:
+/// the engine is built once the value is `evidence`.
+fn precisions(choice: PrecisionChoice, switch: Option<Switch>) -> &'static [Precision] {
     match choice {
         PrecisionChoice::Fp32 => &[Precision::Fp32],
-        PrecisionChoice::Auto if kind.is_some_and(Rows::auto_stays_fp32) => &[Precision::Fp32],
+        PrecisionChoice::Auto if switch == Some(Switch::Fp32) => &[Precision::Fp32],
         PrecisionChoice::Auto => &[Precision::Fp16, Precision::Fp32],
         PrecisionChoice::Fp16 => &[Precision::Fp16],
     }
@@ -185,6 +187,16 @@ pub fn needed_for(
     name: &str,
     settings: &NativeSettings,
 ) -> Result<Vec<Needed>, String> {
+    needed_with(root, name, settings, AUTO_TABLE)
+}
+
+/// [`needed_for`] with `switches` as the values of the `[auto]` table.
+fn needed_with(
+    root: &Path,
+    name: &str,
+    settings: &NativeSettings,
+    switches: TextSwitches,
+) -> Result<Vec<Needed>, String> {
     let dir = root.join(name);
     let config = read_config(&dir, name).map_err(|e| e.to_string())?;
     let batcher = config.batcher().map_err(|e| format!("{name}: {e}"))?;
@@ -220,20 +232,22 @@ pub fn needed_for(
         .filter(|b| *b <= max_batch)
         .max()
         .unwrap_or(max_batch);
-    Ok(precisions(setting, kind)
-        .iter()
-        .map(|&precision| Needed {
-            model: name.to_owned(),
-            version,
-            family,
-            precision,
-            profiles: profiles.clone(),
-            max_batch,
-            opt_batch,
-            required,
-            dir: version_dir.clone(),
-        })
-        .collect())
+    Ok(
+        precisions(setting, kind.and_then(|k| k.auto_switch(switches)))
+            .iter()
+            .map(|&precision| Needed {
+                model: name.to_owned(),
+                version,
+                family,
+                precision,
+                profiles: profiles.clone(),
+                max_batch,
+                opt_batch,
+                required,
+                dir: version_dir.clone(),
+            })
+            .collect(),
+    )
 }
 
 /// The models of the repository at `root`: every folder with a `config.pbtxt`, by name.

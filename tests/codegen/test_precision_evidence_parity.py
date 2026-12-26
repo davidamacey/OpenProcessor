@@ -54,3 +54,61 @@ def test_a_document_is_taken_or_refused_as_the_case_says(case: dict[str, Any]) -
     else:
         assert problems
         assert case.get('says', '') in ' | '.join(problems)
+
+
+def _full_row_set(network: str, **over: Any) -> tuple[list[Any], list[Any]]:
+    """The base rows as a full row set of ``network``: both scores on both truth sets, the four agreement rows."""
+    metrics = {
+        'ocr_det': ('det_line_hmean', 'det_word_hmean'),
+        'ocr_rec': ('e2e_line_hmean', 'e2e_word_accuracy'),
+    }[network]
+    base = CASES['base']
+    entries = [
+        base['entries'][0]
+        | {'network': network, 'metric': metric}
+        | {'dataset': base['entries'][0]['dataset'] | {'name': set_id}}
+        | over
+        for metric in metrics
+        for set_id in ('cocotext400', 'textocr400')
+    ]
+    agreement = [row | {'network': network} | over for row in base['agreement']]
+    return entries, agreement
+
+
+@pytest.mark.parametrize('network', ['ocr_det', 'ocr_rec'])
+def test_a_full_row_set_is_a_passing_case_of_its_network_and_executor_only(network: str) -> None:
+    entries, agreement = _full_row_set(network)
+    other = 'ocr_rec' if network == 'ocr_det' else 'ocr_det'
+    assert rules.passing_cases(entries, agreement, network, 'tensorrt') == [
+        (entries[0]['weights_sha256'], 'sm86')
+    ]
+    assert rules.passing_cases(entries, agreement, network, 'rust') == []
+    assert rules.passing_cases(entries, agreement, other, 'tensorrt') == []
+
+
+def test_one_missed_score_fails_the_case_and_a_missing_one_leaves_no_row_set() -> None:
+    entries, agreement = _full_row_set('ocr_det')
+    missed = [*entries[1:], entries[0] | {'served_value': 0.4945, 'ratio': 0.989}]
+    assert rules.passing_cases(missed, agreement, 'ocr_det', 'tensorrt') == []
+    assert rules.passing_cases(entries[1:], agreement, 'ocr_det', 'tensorrt') == []
+    assert rules.passing_cases(entries, [], 'ocr_det', 'tensorrt') == []
+
+
+def test_the_model_harness_rows_are_no_row_set() -> None:
+    entries, agreement = _full_row_set('ocr_det', source='model_harness')
+    entries = [e | {'source': 'model_harness'} for e in entries]
+    agreement = [{k: v for k, v in row.items() if k != 'source'} for row in agreement]
+    assert rules.passing_cases(entries, agreement, 'ocr_det', 'tensorrt') == []
+
+
+def test_the_committed_evidence_switches_nothing() -> None:
+    committed = json.loads(
+        (Path(__file__).resolve().parents[2] / 'contracts/json/precision_accuracy.json').read_text()
+    )
+    assert rules.file_problems(committed) == []
+    for network in ('ocr_det', 'ocr_rec'):
+        for executor in ('rust', 'tensorrt'):
+            assert (
+                rules.passing_cases(committed['entries'], committed['agreement'], network, executor)
+                == []
+            )

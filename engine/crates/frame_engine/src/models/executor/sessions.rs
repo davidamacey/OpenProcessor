@@ -12,14 +12,14 @@ use super::{
     Executor, ExecutorChoice, ExecutorChoices, PlacedTails, Placement, Reason, Resolution,
     TrtPlacement, resolve, verdict,
 };
-use crate::models::accuracy::{self, Evidence, Served};
+use crate::models::accuracy::{self, Served};
 use crate::models::clip::TextRun;
 use crate::models::config::{PrecisionChoice, RowsPrecisions};
 use crate::models::faces;
 use crate::models::families::{Family, Folder, Sessions};
 use crate::models::metrics::ModelMetrics;
 use crate::models::rows::RowsRun;
-use crate::models::rows_precision::RowsNet;
+use crate::models::rows_precision::{AutoCase, AutoRule, RowsNet};
 use crate::models::trt::detect::DetectorTails;
 use crate::models::trt::embed::{
     Rows, RowsPlacement, RowsShapes, RowsTails, Serving, TrtRowsPlacement, rows_lease,
@@ -36,6 +36,8 @@ pub struct ExecutorSessions<D: DeviceBackend> {
     trt: Arc<dyn TrtSide<D>>,
     choices: ExecutorChoices,
     rows_precision: RowsPrecisions,
+    /// What `auto` decides the text networks by; its evidence is also the accuracy gauge's.
+    auto: AutoRule<'static>,
     card: Option<(u32, u32)>,
     metrics: ModelMetrics,
 }
@@ -54,6 +56,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
             trt,
             choices,
             rows_precision: RowsPrecisions::default(),
+            auto: AutoRule::committed(),
             card: None,
             metrics,
         }
@@ -64,6 +67,12 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
     #[must_use]
     pub fn with_rows_precisions(mut self, rows_precision: RowsPrecisions) -> Self {
         self.rows_precision = rows_precision;
+        self
+    }
+
+    #[cfg(test)]
+    fn with_auto_rule(mut self, auto: AutoRule<'static>) -> Self {
+        self.auto = auto;
         self
     }
 
@@ -110,12 +119,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
     /// The measured accuracy of what `model` was placed on, for the gauge and the log: a warning when
     /// the placed precision keeps less than 99 % of FP32's score, "not measured" with no entry.
     fn record_accuracy(&self, model: &str, served: &Served) {
-        let evidence = Evidence::builtin().unwrap_or_else(|why| {
-            tracing::error!("the accuracy evidence is defective, nothing reads as measured: {why}");
-            static NONE: std::sync::OnceLock<Evidence> = std::sync::OnceLock::new();
-            NONE.get_or_init(Evidence::none)
-        });
-        let readings = evidence.readings(served);
+        let readings = self.auto.evidence.readings(served);
         for r in &readings {
             if r.warning {
                 tracing::warn!(
@@ -146,13 +150,32 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
         }
     }
 
-    /// The precision the `rust` executor builds one-network family `net` at on this card.
-    fn rust_rows_precision(&self, net: Option<RowsNet>) -> Option<Precision> {
+    /// The precision the `rust` executor builds one-network family `net`, whose folder is `at`, at on this card.
+    fn rust_rows_precision(&self, net: Option<RowsNet>, at: &Folder) -> Option<Precision> {
         let card = self.capability()?;
+        let weights = accuracy::weights_sha256_in(&at.dir);
         self.rows_precision
-            .on_rust(net?, card)
+            .on_rust(net?, card, weights.as_deref(), self.auto)
             .ok()
             .map(|r| r.precision)
+    }
+
+    /// Why `auto` keeps `net`, whose folder is `at`, on its FP32 engine on the card of `host`, `None` when it may
+    /// run FP16 (the rule of [`RowsNet::auto_fp32_reason`], on the TensorRT executor).
+    fn tensorrt_fp32_reason(
+        &self,
+        net: RowsNet,
+        at: &Folder,
+        host: &TrtHost,
+    ) -> Option<&'static str> {
+        let class = accuracy::card_class_of(capability_of(host));
+        let weights = accuracy::weights_sha256_in(&at.dir);
+        let case = AutoCase {
+            executor: Executor::TensorRt,
+            card_class: &class,
+            weights_sha256: weights.as_deref(),
+        };
+        net.auto_fp32_reason(case, self.auto)
     }
 
     /// A text tower has no TensorRT form (plan 09 section 3.4: the build requests no engine of it,
@@ -286,8 +309,16 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
     ) -> (Precision, Found) {
         let what = format!("the {} networks", family.name());
         let precision = match self.trt.host() {
-            Ok(_) if want == PrecisionChoice::Auto && kind.auto_stays_fp32() => Precision::Fp32,
-            Ok(host) => want.resolve(capability_of(host), &what),
+            Ok(host) => match rows_net(family, kind)
+                .filter(|_| want == PrecisionChoice::Auto)
+                .and_then(|net| self.tensorrt_fp32_reason(net, at, host))
+            {
+                Some(why) => {
+                    tracing::info!(%name, "the engine serves it in FP32: {why}");
+                    Precision::Fp32
+                }
+                None => want.resolve(capability_of(host), &what),
+            },
             Err(_) if want == PrecisionChoice::Fp16 => Precision::Fp16,
             Err(_) => Precision::Fp32,
         };
@@ -441,7 +472,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
         let want = self.rows_precision.of(family).unwrap_or_default();
         let net = rows_net(family, kind);
         if choice == ExecutorChoice::Rust {
-            let precision = self.rust_rows_precision(net);
+            let precision = self.rust_rows_precision(net, at);
             return Ok(RowsPlacement {
                 served: Some(self.served(at, Executor::Rust, precision)),
                 ..RowsPlacement::rust()
@@ -455,7 +486,7 @@ impl<D: DeviceBackend> Sessions<D> for ExecutorSessions<D> {
             .current
             .filter(|_| resolution.executor == Executor::TensorRt)
         else {
-            let precision = self.rust_rows_precision(net);
+            let precision = self.rust_rows_precision(net, at);
             return Ok(RowsPlacement {
                 served: Some(self.served(at, Executor::Rust, precision)),
                 resolution,

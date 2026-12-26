@@ -6,7 +6,8 @@ The measured evidence behind the accuracy warning (plan: ``docs/design/v080_rust
 with the same executor's FP32 on a pinned public set, under one metric. The frame engine
 (``engine/crates/frame_engine/src/models/accuracy.rs``) reads the file and shows the entry of what it placed;
 below 99 % of the FP32 score (MLPerf Inference's accuracy rule) the page shows a warning. The text reading rows
-(``agreement``) sit beside the entries.
+(``agreement``) sit beside the entries; where the ``[auto]`` table of ``engine/kernels/precision_bars.toml`` says
+``evidence``, the engine serves a text network at FP16 only with a full passing row set of both.
 
 The file is rendered from committed measurement folders and never edited by hand. A folder holds either the score
 files of the model harness (``score-*`` of ``scripts/bench/ocr_precision_accuracy.py`` with the per-item lists removed)

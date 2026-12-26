@@ -1,4 +1,5 @@
-//! What a served precision costs in accuracy, as measured (the accuracy warning of the models page).
+//! What a served precision costs in accuracy, as measured: the accuracy warning of the models page, and the rows
+//! `auto` may switch a text network on by.
 //!
 //! `contracts/json/precision_accuracy.json` (rendered by `scripts/codegen/precision_accuracy_contract.py` from the
 //! committed measurements under `docs/benchmarks/precision_accuracy/`) holds two lists. `entries`: one per weights,
@@ -14,7 +15,8 @@
 //! weights' `model.json` `source.sha256`, the executor that runs it, its precision, the card class), after any
 //! `auto` fallback. An entry whose ratio is below [`BAR`] (`MLPerf` Inference's accuracy rule: a reduced precision
 //! keeps at least 99 % of the FP32 score) is a warning. A placement with no entry reads "not measured", which is
-//! not a pass. The series are in [`super::accuracy_metrics`].
+//! not a pass. The series are in [`super::accuracy_metrics`]. [`Evidence::row_set`] answers the other question: may
+//! `auto` serve a text network at FP16 (`super::rows_precision`).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -37,6 +39,9 @@ pub const NOT_MEASURED: &str = "none";
 /// How far an entry's stored ratio and delta may sit from the ones its two scores give (the JSON text is a
 /// shortest round-trip of a double, so this only absorbs a re-computation).
 const TOLERANCE: f64 = 1e-9;
+/// The sets with true text, whose scores are the accuracy rows of a row set.
+const TRUTH_SETS: [&str; 2] = ["cocotext400", "textocr400"];
+
 /// The two networks that read text, the ones the evidence is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -56,6 +61,14 @@ impl Network {
             Self::OcrRec => "ocr_rec",
         }
     }
+
+    /// The scores a row set of this network holds, on each of [`TRUTH_SETS`].
+    fn row_set_metrics(self) -> [Metric; 2] {
+        match self {
+            Self::OcrDet => [Metric::DetLineHmean, Metric::DetWordHmean],
+            Self::OcrRec => [Metric::E2eLineHmean, Metric::E2eWordAccuracy],
+        }
+    }
 }
 
 /// Where an accuracy entry was measured.
@@ -66,6 +79,17 @@ pub enum Source {
     ModelHarness,
     /// The running engine, the product's whole path.
     ProductPath,
+}
+
+/// What the evidence says of FP16 for one network, weights, executor and card class.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowSet {
+    /// No card of the class holds a full row set.
+    Missing,
+    /// An accuracy row of the case is below [`BAR`].
+    Missed,
+    /// Every row of the case passes and one card holds a full row set.
+    Passing,
 }
 
 /// The metrics an entry may be about: a bounded set, because the name is a Prometheus label value (the
@@ -234,6 +258,7 @@ pub struct Reading {
 #[derive(Debug)]
 pub struct Evidence {
     entries: Vec<Entry>,
+    agreement: Vec<Agreement>,
 }
 
 impl Evidence {
@@ -277,6 +302,7 @@ impl Evidence {
         agreement::check_all(&doc.agreement)?;
         Ok(Self {
             entries: doc.entries,
+            agreement: doc.agreement,
         })
     }
 
@@ -293,18 +319,81 @@ impl Evidence {
             .map_err(String::as_str)
     }
 
-    /// No entries: every placement reads "not measured" (the answer when the compiled-in file is defective).
+    /// The compiled-in evidence, or none at all with the defect in the log: every placement then reads "not
+    /// measured" and nothing is switched on. A test parses the compiled-in file, so none ships.
     #[must_use]
-    pub fn none() -> Self {
-        Self {
-            entries: Vec::new(),
-        }
+    pub fn builtin_or_none() -> &'static Self {
+        static NONE: OnceLock<Evidence> = OnceLock::new();
+        Self::builtin().unwrap_or_else(|why| {
+            tracing::error!("the accuracy evidence is defective, nothing reads as measured: {why}");
+            NONE.get_or_init(|| Self {
+                entries: Vec::new(),
+                agreement: Vec::new(),
+            })
+        })
     }
 
     /// Every entry.
     #[must_use]
     pub fn entries(&self) -> &[Entry] {
         &self.entries
+    }
+
+    /// Whether the rows allow FP16 for `network` with the weights `weights_sha256` on `executor` and the card
+    /// class `card_class`. Every accuracy row of that case must pass, whatever card or set it is of; one card must
+    /// hold each score of the network from the running engine on each set with true text, beside its text reading
+    /// rows (which have met their bars and cover every set, or the file was refused). Other weights never borrow a
+    /// row.
+    #[must_use]
+    pub fn row_set(
+        &self,
+        network: Network,
+        weights_sha256: &str,
+        executor: &str,
+        card_class: &str,
+    ) -> RowSet {
+        let scores: Vec<&Entry> = self
+            .entries
+            .iter()
+            .filter(|e| {
+                e.network == network
+                    && e.weights_sha256 == weights_sha256
+                    && e.executor == executor
+                    && e.card_class == card_class
+            })
+            .collect();
+        if scores.iter().any(|e| e.warns()) {
+            return RowSet::Missed;
+        }
+        let measured = |card: &str, metric: Metric, set: &str| {
+            scores.iter().any(|e| {
+                e.source == Source::ProductPath
+                    && e.card == card
+                    && e.metric == metric
+                    && e.dataset.name == set
+            })
+        };
+        let full = self
+            .agreement
+            .iter()
+            .filter(|a| {
+                a.network == network
+                    && a.weights_sha256 == weights_sha256
+                    && a.executor == executor
+                    && a.card_class == card_class
+            })
+            .any(|a| {
+                network.row_set_metrics().into_iter().all(|metric| {
+                    TRUTH_SETS
+                        .into_iter()
+                        .all(|set| measured(&a.card, metric, set))
+                })
+            });
+        if full {
+            RowSet::Passing
+        } else {
+            RowSet::Missing
+        }
     }
 
     /// The readings of what was placed: one per entry that matches `served`, or the one "not measured".

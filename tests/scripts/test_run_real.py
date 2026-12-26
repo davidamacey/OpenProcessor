@@ -110,7 +110,9 @@ def test_the_embedding_cosine_bar_is_defined_once_in_the_bars_file() -> None:
 
 def test_the_auto_table_keeps_exactly_the_two_ocr_networks_fp32() -> None:
     bars = run_real.tomllib.loads((REPO / 'engine/kernels/precision_bars.toml').read_text())
-    assert {k for k, v in bars['auto'].items() if v == 'fp32'} == {'ocr_det', 'ocr_rec'}
+    off = {'tensorrt': 'fp32', 'rust': 'fp32'}
+    assert bars['auto']['ocr_det'] == off
+    assert bars['auto']['ocr_rec'] == off
     assert {k for k, v in bars['auto'].items() if v == 'fp16'} == {
         'pe',
         'mobileclip',
@@ -306,12 +308,40 @@ def test_main_exit_status_is_red_when_any_case_is_red(tmp_path: Path) -> None:
 
 
 def _bars(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, det: str, rec: str) -> None:
+    """The bars file with the ``rust`` values of the two text networks set to ``det`` and ``rec``."""
     text = (REPO / 'engine/kernels/precision_bars.toml').read_text()
-    text = re.sub(r'ocr_det = "\w+"', f'ocr_det = "{det}"', text)
-    text = re.sub(r'ocr_rec = "\w+"', f'ocr_rec = "{rec}"', text)
+    for name, value in (('ocr_det', det), ('ocr_rec', rec)):
+        line = f'{name} = {{ tensorrt = "fp32", rust = "{value}" }}'
+        text, replaced = re.subn(rf'^{name} = .*$', line, text, flags=re.MULTILINE)
+        assert replaced == 1, name
     path = tmp_path / 'bars.toml'
     path.write_text(text)
     monkeypatch.setattr(real_compare, 'PRECISION_BARS', path)
+
+
+def _evidence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, network: str | None) -> None:
+    """The evidence file with a full passing ``rust`` row set of ``network``, or with no row set."""
+    base = json.loads(
+        (CRATES / 'frame_engine/tests/golden/precision_evidence_cases.json').read_text()
+    )['base']
+    entries: list[dict[str, Any]] = []
+    agreement: list[dict[str, Any]] = []
+    if network:
+        over = {'network': network, 'executor': 'rust'}
+        metrics = {
+            'ocr_det': ('det_line_hmean', 'det_word_hmean'),
+            'ocr_rec': ('e2e_line_hmean', 'e2e_word_accuracy'),
+        }[network]
+        entry = base['entries'][0]
+        entries = [
+            entry | over | {'metric': metric, 'dataset': entry['dataset'] | {'name': set_id}}
+            for metric in metrics
+            for set_id in ('cocotext400', 'textocr400')
+        ]
+        agreement = [row | over for row in base['agreement']]
+    path = tmp_path / 'precision_accuracy.json'
+    path.write_text(json.dumps(base | {'entries': entries, 'agreement': agreement}))
+    monkeypatch.setattr(real_compare, 'EVIDENCE', path)
 
 
 def _check_set(tmp_path: Path, mask_flips: int, rec_flips: int) -> tuple[Path, Path]:
@@ -343,30 +373,32 @@ def _check_set(tmp_path: Path, mask_flips: int, rec_flips: int) -> tuple[Path, P
 
 
 @pytest.mark.parametrize(
-    ('auto', 'flips', 'exit_code', 'words'),
+    ('auto', 'flips', 'rows', 'exit_code', 'words'),
     [
         # misses the 0.95 IoU bar and auto serves FP32: the expected outcome
-        ('fp32', 12, 0, 'MEASURED MISS'),
-        ('fp16', 12, 1, 'FAIL'),  # misses the bar but auto serves FP16: the product is wrong
-        (
-            'fp32',
-            0,
-            0,
-            'NOTE',
-        ),  # the native form meets the bar, the TensorRT engine is why auto keeps FP32
-        ('fp16', 0, 0, 'meets the bar'),
+        ('fp32', 12, None, 0, 'MEASURED MISS'),
+        # the native form meets the bar while auto keeps FP32
+        ('fp32', 0, None, 0, 'NOTE'),
+        # auto goes by the evidence: a missed agreement bar is reported, the rows decide
+        ('evidence', 12, 'ocr_det', 0, 'MEASURED MISS'),
+        ('evidence', 0, 'ocr_det', 0, 'meets the bar'),
+        ('evidence', 12, None, 1, 'FAIL'),
+        ('evidence', 0, None, 1, 'FAIL'),  # rows are needed whatever this run measures
+        ('evidence', 0, 'ocr_rec', 1, 'FAIL'),  # another network's rows are not its own
     ],
 )
-def test_the_fp16_detector_judge_holds_the_measurement_and_the_auto_table_together(
+def test_the_fp16_detector_judge_holds_the_auto_table_and_the_evidence_together(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     auto: str,
     flips: int,
+    rows: str | None,
     exit_code: int,
     words: str,
 ) -> None:
     _bars(tmp_path, monkeypatch, det=auto, rec='fp32')
+    _evidence(tmp_path, monkeypatch, rows)
     set_dir, out = _check_set(tmp_path, mask_flips=flips, rec_flips=10)
     code = real_compare.main(
         ['ocr_fp16', '--set', str(set_dir), '--out', str(out), '--network', 'det']
@@ -375,17 +407,27 @@ def test_the_fp16_detector_judge_holds_the_measurement_and_the_auto_table_togeth
     assert words in capsys.readouterr().out
 
 
+def test_a_text_value_of_the_auto_table_outside_its_two_is_an_input_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _bars(tmp_path, monkeypatch, det='fp16', rec='fp32')
+    set_dir, out = _check_set(tmp_path, mask_flips=0, rec_flips=0)
+    args = ['ocr_fp16', '--set', str(set_dir), '--out', str(out), '--network', 'det']
+    assert real_compare.main(args) == 2
+
+
 def test_the_fp16_recogniser_judge_counts_lines_read_differently(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _bars(tmp_path, monkeypatch, det='fp32', rec='fp16')
+    _bars(tmp_path, monkeypatch, det='fp32', rec='fp32')
     set_dir, out = _check_set(tmp_path, mask_flips=0, rec_flips=0)
     args = ['ocr_fp16', '--set', str(set_dir), '--out', str(out), '--network', 'rec']
-    assert real_compare.main(args) == 0  # identical readings meet the 0.99 share
+    assert real_compare.main(args) == 0
+    assert 'NOTE' in capsys.readouterr().out  # identical readings meet the 0.99 share
     set_dir, out = _check_set(tmp_path / 'two', mask_flips=0, rec_flips=1)
     args = ['ocr_fp16', '--set', str(set_dir), '--out', str(out), '--network', 'rec']
-    assert real_compare.main(args) == 1  # 9 of 10 lines: below 0.99 while auto serves FP16
-    assert 'FAIL' in capsys.readouterr().out
+    assert real_compare.main(args) == 0
+    assert 'MEASURED MISS' in capsys.readouterr().out  # 9 of 10 lines: below 0.99
 
 
 def _yolo_files(tmp_path: Path, box_shift: float, batch_differs: bool) -> tuple[Path, str]:
@@ -457,8 +499,11 @@ def test_the_prepared_set_judge_reads_two_runs_of_one_set_and_holds_the_gate(
     args = ['ocr_set', '--set', str(set_dir), '--a', str(a), '--b', str(b), '--network', 'det']
     assert real_compare.main(args) == 0  # a miss that auto accounts for
     assert 'MEASURED MISS' in capsys.readouterr().out
-    _bars(tmp_path, monkeypatch, det='fp16', rec='fp32')
-    assert real_compare.main(args) == 1  # auto serves FP16 a network that misses
+    _bars(tmp_path, monkeypatch, det='evidence', rec='fp32')
+    _evidence(tmp_path, monkeypatch, None)
+    assert real_compare.main(args) == 1  # auto goes by rows that are not there
+    _evidence(tmp_path, monkeypatch, 'ocr_det')
+    assert real_compare.main(args) == 0
     assert (
         real_compare.main([*args[:-1], 'rec']) == 2
     )  # a det set is no rec set: unusable, not a pass

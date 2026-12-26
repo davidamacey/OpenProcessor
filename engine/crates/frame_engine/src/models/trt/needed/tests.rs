@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::*;
 use crate::models::executor::ExecutorChoices;
+use crate::models::rows_precision::PerExecutor;
 
 const GOLDEN: &str = include_str!("../../../../tests/golden/engines_needed_cases.json");
 
@@ -458,6 +459,59 @@ fn the_ocr_networks_need_one_fp32_engine_each_with_one_range_profile() {
             .expect("reads")
             .is_empty()
     );
+}
+
+#[test]
+fn a_text_network_has_an_fp16_engine_only_once_its_tensorrt_value_of_the_auto_table_is_evidence() {
+    let repo = encoder_repository();
+    let auto = settings(ExecutorChoices::default(), PrecisionChoice::Auto);
+    let asked = |switches: TextSwitches| {
+        ["paddleocr_det_trt_uint8", "paddleocr_rec_trt_uint8"].map(|model| {
+            needed_with(repo.path(), model, &auto, switches)
+                .expect(model)
+                .iter()
+                .map(|n| n.precision)
+                .collect::<Vec<_>>()
+        })
+    };
+    let fp32 = || vec![Precision::Fp32];
+    let both = || vec![Precision::Fp16, Precision::Fp32];
+    // the committed table, and the list the build is given: no FP16 engine of either text network
+    assert_eq!(asked(AUTO_TABLE), [fp32(), fp32()]);
+    let listed = needed(repo.path(), &auto, true)
+        .expect("every model")
+        .engines;
+    let text: Vec<Precision> = listed
+        .iter()
+        .filter(|n| n.family == Family::Ocr)
+        .map(|n| n.precision)
+        .collect();
+    assert_eq!(text, [Precision::Fp32, Precision::Fp32]);
+    // one value flipped asks for that network's FP16 engine and no other
+    let on = PerExecutor {
+        tensorrt: Switch::Evidence,
+        rust: Switch::Fp32,
+    };
+    let det_on = TextSwitches {
+        ocr_det: on,
+        ..AUTO_TABLE
+    };
+    assert_eq!(asked(det_on), [both(), fp32()]);
+    let rec_on = TextSwitches {
+        ocr_rec: on,
+        ..AUTO_TABLE
+    };
+    assert_eq!(asked(rec_on), [fp32(), both()]);
+    // the `rust` executor's value asks for no engine
+    let rust_on = PerExecutor {
+        tensorrt: Switch::Fp32,
+        rust: Switch::Evidence,
+    };
+    let rust = TextSwitches {
+        ocr_det: rust_on,
+        ocr_rec: rust_on,
+    };
+    assert_eq!(asked(rust), [fp32(), fp32()]);
 }
 
 #[test]

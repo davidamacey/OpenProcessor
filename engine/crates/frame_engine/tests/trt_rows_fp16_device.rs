@@ -18,11 +18,13 @@
 //!   is identical on at least the `ocr_rec` share (99 %) of the strips;
 //! * plate reader: the best class of every slot is identical on every image.
 //!
-//! The two OCR networks miss their bars as FP16 engines (measured by the rows below), so `auto` serves them
-//! FP32 (`RowsNet::auto_stays_fp32`, "a miss means no switch", plan 00 section 9.3) and their FP16 rows are
-//! named `fp16`: each reports its measured figure as a MISS line and holds the decision to the measurement both
-//! ways (`assert_the_gate_follows_the_measurement`): a network that misses is FP32 under `auto`, a network that
-//! meets its bar is not. A bar is never lowered.
+//! The encoders are held to their decision both ways (`assert_the_gate_follows_the_measurement`): a network that
+//! misses is FP32 under `auto`, a network that meets its bar is not. A bar is never lowered.
+//!
+//! The two OCR networks have a value of `[auto]` per executor, and their FP16 engines here are named `fp16`
+//! (`assert_the_text_switch_holds`). While the TensorRT value is `fp32`, the reason `auto` logs is the missed bar,
+//! so the measured figure must miss it (printed as a MISS line). Once it is `evidence`, the accuracy rows decide:
+//! the figure is printed, and the committed evidence must hold a passing row set.
 //!
 //! The recogniser reads strips cut from the photos, not detected text lines: the end-to-end text bar
 //! (the product's `/ocr` on the check photos, both settings) is the wave's own run.
@@ -44,22 +46,23 @@
 mod device_rig;
 
 use device_rig::{Placed, Rig, model_name, photos, place, planes, rig};
+use frame_engine::models::accuracy::{Evidence, Network, RowSet};
 use frame_engine::models::config::PrecisionChoice;
 use frame_engine::models::families::Family;
 use frame_engine::models::trt::embed::Rows;
 use gpu_frame::DeviceRange;
 use gpu_nn::net::cuda::DeviceSource;
-use gpu_parity::bars::{AutoPrecision, precision_bars};
+use gpu_parity::bars::{AutoPrecision, TextAuto, precision_bars};
 
 /// The probability the DB post-processing binarises the detector's map at.
 const DB_THRESHOLD: f32 = 0.3;
 
 /// The pair of the same model at the choice that lands on its FP16 engine and at `fp32`; the pair
 /// is refused if both are one precision, which would compare an engine with itself. `auto` lands on
-/// the FP16 engine of every network but the two OCR networks, which `auto` keeps FP32 on both
-/// executors (`RowsNet::auto_stays_fp32`): `fp16` names their FP16 engine.
+/// the FP16 engine of every network but the two OCR networks, whose value of `[auto]` decides what
+/// `auto` does: `fp16` names their FP16 engine whatever it says.
 fn pair(rig: &Rig, family: Family, name: &str, kind: Rows) -> (Placed, Placed) {
-    let choice = if kind.auto_stays_fp32() {
+    let choice = if matches!(kind, Rows::Map | Rows::Probabilities) {
         PrecisionChoice::Fp16
     } else {
         PrecisionChoice::Auto
@@ -79,36 +82,56 @@ fn pair(rig: &Rig, family: Family, name: &str, kind: Rows) -> (Placed, Placed) {
     (fp16, fp32)
 }
 
-/// The decision the measurement forces: `auto` serves `kind` FP32 exactly when its FP16 form missed its bar, the
-/// `[auto]` table of `engine/kernels/precision_bars.toml` says the same, and the figure is reported as a MISS line,
-/// never passed over in silence.
+/// The decision the measurement forces on an encoder: `auto` serves it FP32 exactly when its FP16 form missed its
+/// bar, which the `[auto]` table of `engine/kernels/precision_bars.toml` says, and the figure is reported as a MISS
+/// line, never passed over in silence. The product keeps no encoder FP32 (a test of `rows_precision` holds the table
+/// to that), so a miss fails here until both say otherwise.
 fn assert_the_gate_follows_the_measurement(
     name: &str,
-    kind: Rows,
     (measured, bar): (f64, f64),
     table: AutoPrecision,
 ) {
     let met = measured >= bar;
     println!(
-        "{name}: FP16 {}: measured {measured:.6} against the bar {bar}; auto serves {}",
+        "{name}: FP16 {}: measured {measured:.6} against the bar {bar}; auto: {table:?}",
         if met { "meets the bar" } else { "MISS" },
-        if kind.auto_stays_fp32() {
-            "FP32"
-        } else {
-            "FP16"
-        }
-    );
-    assert_eq!(
-        kind.auto_stays_fp32(),
-        !met,
-        "{name}: measured {measured} against the bar {bar}: auto must serve FP32 exactly where the FP16 form \
-         misses (the product's rule and this measurement disagree)"
     );
     assert_eq!(
         table == AutoPrecision::Fp32,
         !met,
         "{name}: the [auto] table of engine/kernels/precision_bars.toml disagrees with the measurement"
     );
+}
+
+/// What a text network's TensorRT value of `[auto]` asks of the raw measurement and of the evidence.
+fn assert_the_text_switch_holds(
+    name: &str,
+    network: Network,
+    (measured, bar): (f64, f64),
+    table: TextAuto,
+) {
+    let met = measured >= bar;
+    println!(
+        "{name}: FP16 {}: measured {measured:.6} against the bar {bar}; auto: {table:?}",
+        if met { "meets the bar" } else { "MISS" },
+    );
+    match table {
+        TextAuto::Fp32 => assert!(
+            !met,
+            "{name}: measured {measured} meets the bar {bar}, while the reason auto keeps the network FP32 is \
+             that it misses (RowsNet::auto_fp32_reason)"
+        ),
+        TextAuto::Evidence => {
+            let evidence = Evidence::builtin().expect("the committed evidence");
+            assert!(
+                evidence.entries().iter().any(|e| {
+                    evidence.row_set(network, &e.weights_sha256, "tensorrt", &e.card_class)
+                        == RowSet::Passing
+                }),
+                "{name}: auto goes by the evidence, which holds no passing row set of this network"
+            );
+        }
+    }
 }
 
 /// `auto` places `kind` on its FP32 engine, with no FP16 engine to guard.
@@ -188,7 +211,6 @@ fn encoder_bars(family: Family, (variable, default): (&str, &str), table: AutoPr
     );
     assert_the_gate_follows_the_measurement(
         &name,
-        Rows::Embedding,
         (f64::from(worst), precision_bars().embedding.cosine_min),
         table,
     );
@@ -287,11 +309,11 @@ fn the_ocr_detectors_fp16_map_binarises_to_the_fp32_mask() {
         pooled_both as f32 / pooled_either.max(1) as f32
     );
     println!("{name}: lowest mask IoU FP16 against FP32: {worst}");
-    assert_the_gate_follows_the_measurement(
+    assert_the_text_switch_holds(
         &name,
-        Rows::Map,
+        Network::OcrDet,
         (f64::from(worst), bar),
-        precision_bars().auto.ocr_det,
+        precision_bars().auto.ocr_det.tensorrt,
     );
 }
 
@@ -350,11 +372,11 @@ fn the_ocr_recognisers_fp16_engine_reads_the_same_text() {
     }
     let share = same as f64 / total as f64;
     println!("{name}: strips read identically: {same} of {total} ({share:.4})");
-    assert_the_gate_follows_the_measurement(
+    assert_the_text_switch_holds(
         &name,
-        Rows::Probabilities,
+        Network::OcrRec,
         (share, precision_bars().ocr_rec.text_identical_share_min),
-        precision_bars().auto.ocr_rec,
+        precision_bars().auto.ocr_rec.tensorrt,
     );
 }
 

@@ -2,7 +2,7 @@
 //!
 //! The numbers live in one file, `engine/kernels/precision_bars.toml`, read here (compiled in) by every device
 //! test that judges an FP16 form and by `scripts/native_parity/` (with `tomllib`), so a test, a judge and a runbook
-//! can never name different figures. A network whose FP16 form misses its bar is served FP32 under `auto`.
+//! can never name different figures. What `auto` serves each network at is the file's `[auto]` table ([`Auto`]).
 
 use serde::Deserialize;
 
@@ -34,6 +34,26 @@ pub enum AutoPrecision {
     Fp32,
 }
 
+/// What `auto` serves a text network by, on one executor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextAuto {
+    /// FP32.
+    Fp32,
+    /// FP16 where the committed accuracy evidence holds a full passing row set, FP32 otherwise.
+    Evidence,
+}
+
+/// A text network's value on each executor.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TextExecutors {
+    /// On the TensorRT executor.
+    pub tensorrt: TextAuto,
+    /// On the `rust` executor.
+    pub rust: TextAuto,
+}
+
 /// What `auto` serves every network with a precision bar at.
 #[derive(Debug, Clone, Copy, Deserialize)]
 pub struct Auto {
@@ -44,9 +64,9 @@ pub struct Auto {
     /// The plate reader.
     pub plate_reader: AutoPrecision,
     /// The PP-OCR detector.
-    pub ocr_det: AutoPrecision,
+    pub ocr_det: TextExecutors,
     /// The PP-OCR recogniser.
-    pub ocr_rec: AutoPrecision,
+    pub ocr_rec: TextExecutors,
 }
 
 /// The bar of the plate reader.

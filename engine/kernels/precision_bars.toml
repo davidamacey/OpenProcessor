@@ -3,8 +3,8 @@
 # `scripts/native_parity/` read this file with `tomllib`, and a plan or runbook names this file instead of
 # repeating a figure. Source: docs/design/v080_rust/00_plan.md section 9.3 (gate bars) and bar B10: "stored
 # vectors min cosine 0.999 per vector or the family does not switch" (a miss means no switch, never a silent
-# mix). A network whose FP16 form misses its bar is served FP32 under `auto`
-# (`frame_engine::models::rows_precision::RowsNet::auto_stays_fp32`); only a named `fp16` runs it FP16.
+# mix). What `auto` serves is the `[auto]` table at the end
+# (`frame_engine::models::rows_precision::RowsNet::auto_fp32_reason`).
 
 # The PE image encoder and the MobileCLIP image tower: the lowest cosine of an FP16 embedding with its FP32 embedding,
 # over every image of the set (00_plan 9.3 "Embeddings (PE, MobileCLIP)").
@@ -31,16 +31,24 @@ text_identical_share_min = 0.99
 [plate_reader]
 slots_identical_share_min = 0.99
 
-# What `auto` serves, decided by the bars above: FP16 where the FP16 form meets its bar, FP32 where it misses ("a miss
-# means no switch"). One rule for both executors (`frame_engine::models::rows_precision`), held to this table by a test
-# and, for the TensorRT engines, to the measurements by `trt_rows_fp16_device`: the PP-OCR detector's FP16 engine
-# misses its mask bar (0.889) and the recogniser's its reading bar (0.9688 as an engine, 0.9785 on the rust executor
-# over photo strips). The real-weights judges of `scripts/native_parity/` measure the native kernels, report a miss of
-# an `fp32` network as MEASURED MISS and fail a network that misses its bar while `auto` serves it FP16. A named `fp16`
-# setting still runs any network FP16.
+# What `auto` serves (`frame_engine::models::rows_precision`, held to this table by a test). A named `fp16` setting
+# still runs any network FP16.
+#
+# The encoders and the plate reader, one value for both executors, decided by the bars above: FP16 where the FP16 form
+# meets its bar, FP32 where it misses ("a miss means no switch").
+#
+# The two PP-OCR networks, one value per executor, `fp32` or `evidence`:
+#  - `fp32`: FP32, whatever `contracts/json/precision_accuracy.json` says. Their FP16 forms miss the agreement bars
+#    above (the detector's engine 0.889 IoU at worst, the recogniser's readings 0.9688 as an engine, 0.9785 on the
+#    rust executor over photo strips).
+#  - `evidence`: FP16 only where that file holds a full passing row set for the weights, the executor and the card
+#    class, FP32 otherwise. The bars the rows are held to are fields of the rows. Set it only in the commit that adds
+#    the rows.
+# The real-weights judges of `scripts/native_parity/` measure the native kernels (the `rust` value): a miss is
+# reported as MEASURED MISS; under `evidence` they fail when the file holds no full passing row set.
 [auto]
 pe = "fp16"
 mobileclip = "fp16"
 plate_reader = "fp16"
-ocr_det = "fp32"
-ocr_rec = "fp32"
+ocr_det = { tensorrt = "fp32", rust = "fp32" }
+ocr_rec = { tensorrt = "fp32", rust = "fp32" }

@@ -48,6 +48,12 @@ TRUTH_SETS: Final = ('cocotext400', 'textocr400')
 #: Where an accuracy row was measured: the model alone in its harness, or the running engine. Only the second kind
 #: can be part of a row set.
 SOURCES: Final = ('model_harness', 'product_path')
+#: The scores of each network that a row set holds, on each set with true text.
+ROW_SET_METRICS: Final = {
+    'ocr_det': ('det_line_hmean', 'det_word_hmean'),
+    'ocr_rec': ('e2e_line_hmean', 'e2e_word_accuracy'),
+}
+
 #: FP32 lines also found at the served precision: on each set alone, and pooled over the sets.
 LINES_FOUND_FLOOR: Final = 0.985
 LINES_FOUND_POOLED_FLOOR: Final = 0.99
@@ -392,3 +398,37 @@ def file_problems(doc: Any) -> list[str]:
     if not isinstance(doc['entries'], list) or not isinstance(doc['agreement'], list):
         return ['entries and agreement are lists']
     return document_problems(doc['entries'], doc['agreement'])
+
+
+def passing_cases(
+    entries: list[dict[str, Any]], agreement: list[dict[str, Any]], network: str, executor: str
+) -> list[tuple[str, str]]:
+    """The (weights, card class) pairs whose rows let ``auto`` serve ``network`` at FP16 on ``executor``: every
+    accuracy row of the pair meets the bar, and one card holds a full row set (each score of the network from the
+    running engine on each set with true text, beside its text reading rows). The rows are ones
+    :func:`document_problems` accepts, so a text reading row has met its bars and comes with every set.
+    """
+
+    def of(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [r for r in rows if (r['network'], r['executor']) == (network, executor)]
+
+    def case(row: dict[str, Any]) -> tuple[str, str]:
+        return row['weights_sha256'], row['card_class']
+
+    found = set()
+    for row in of(agreement):
+        rows = [e for e in of(entries) if case(e) == case(row)]
+        if any(e['ratio'] < BAR for e in rows):
+            continue
+        measured = {
+            (e['card'], e['metric'], e['dataset']['name'])
+            for e in rows
+            if e['source'] == 'product_path'
+        }
+        if all(
+            (row['card'], metric, set_id) in measured
+            for metric in ROW_SET_METRICS[network]
+            for set_id in TRUTH_SETS
+        ):
+            found.add(case(row))
+    return sorted(found)

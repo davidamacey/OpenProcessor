@@ -19,12 +19,13 @@ use gpu_runtime::{CudaDevice, Fault, LoadContext, LoadError};
 use super::config::{MatmulChoice, PrecisionChoice, RowsPrecisions};
 use yolors::{Answer, exec::Outcome};
 
+use super::accuracy::weights_sha256_in;
 use super::clip::TextRun;
 use super::families::{Folder, Sessions};
 use super::metrics::{ModelMetrics, ShapeLoads};
 use super::non_finite::{NonFinite, images_per_call};
 use super::rows::{CompactRows, RowsRun};
-use super::rows_precision::RowsNet;
+use super::rows_precision::{AutoRule, RowsNet};
 use super::wired::{Launch, Pending};
 use super::yolo::DetectRun;
 
@@ -140,14 +141,27 @@ impl CudaSessions {
     ///
     /// [`LoadError::Failed`] for a named `fp16` on a card below compute capability 8.0.
     pub fn rows_precision(&self, net: RowsNet) -> Result<Precision, LoadError> {
+        self.rows_precision_of(net, None)
+    }
+
+    /// [`Self::rows_precision`] with the weights of the model being loaded, which `auto` matches a
+    /// text network's accuracy rows to.
+    fn rows_precision_of(
+        &self,
+        net: RowsNet,
+        weights_sha256: Option<&str>,
+    ) -> Result<Precision, LoadError> {
         let capability = self.runtime.gpu().compute_capability();
         let card = (capability.major, capability.minor);
-        let chosen = self.rows.on_rust(net, card).map_err(|why| {
-            LoadError::Failed(format!(
-                "card {}: {why}",
-                self.runtime.gpu().context().ordinal()
-            ))
-        })?;
+        let chosen = self
+            .rows
+            .on_rust(net, card, weights_sha256, AutoRule::committed())
+            .map_err(|why| {
+                LoadError::Failed(format!(
+                    "card {}: {why}",
+                    self.runtime.gpu().context().ordinal()
+                ))
+            })?;
         let first = self
             .announced
             .lock()
@@ -740,7 +754,8 @@ impl Sessions<CudaDevice> for CudaSessions {
                     Shape::Rec { .. } => None,
                 })
                 .collect();
-            let precision = self.rows_precision(RowsNet::OcrDet)?;
+            let weights = weights_sha256_in(&at.dir);
+            let precision = self.rows_precision_of(RowsNet::OcrDet, weights.as_deref())?;
             ppocr_rs::exec::DeviceSession::det_with_precision(
                 &runtime,
                 owner,
@@ -760,7 +775,8 @@ impl Sessions<CudaDevice> for CudaSessions {
                     Shape::Det { .. } => None,
                 })
                 .collect();
-            let precision = self.rows_precision(RowsNet::OcrRec)?;
+            let weights = weights_sha256_in(&at.dir);
+            let precision = self.rows_precision_of(RowsNet::OcrRec, weights.as_deref())?;
             ppocr_rs::exec::DeviceSession::rec_with_precision(
                 &runtime,
                 owner,

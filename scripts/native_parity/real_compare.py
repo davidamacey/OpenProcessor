@@ -22,11 +22,11 @@ detection score bar, and the best class of every image must be the reference's. 
 run with the same FP32 reference against the ``fp16_checks`` of the ``native`` profile for the task; a task with none
 is measured and not judged (exit 2). A batch that does not equal each row alone bit for bit fails the ``bi1`` check.
 A reference without a row at score 0.25 compares nothing and is an input error. ``ocr_fp16`` judges the native FP16
-form of an OCR network against the bar of ``engine/kernels/precision_bars.toml`` and says what that file's ``[auto]``
-table makes of it: a measured miss of a network that ``auto`` serves FP32 is printed as ``MEASURED MISS`` and is the
-expected outcome (exit 0); a miss of a network ``auto`` serves FP16 is a failure (exit 1); a bar met by a network
-``auto`` keeps FP32 is noted (exit 0: the TensorRT engine of that network is the one that misses). The exit code is 1
-when a check fails, 2 when an input is unusable.
+form of an OCR network against the bar of ``engine/kernels/precision_bars.toml`` and says what the ``rust`` value of
+that file's ``[auto]`` table makes of it. Under ``fp32`` a measured miss is printed as ``MEASURED MISS`` and is the
+expected outcome, a met bar is noted (exit 0 both). Under ``evidence`` the measurement is reported, and the judge
+fails (exit 1) only when ``contracts/json/precision_accuracy.json`` holds no full passing row set of the network on
+the ``rust`` executor. The exit code is 1 when a check fails, 2 when an input is unusable.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.codegen import _precision_rows as evidence_rows
 from scripts.native_parity import compare
 from scripts.native_parity._common import GateInputError, load_npz, load_profile, parse_hw
 
@@ -67,6 +68,7 @@ TASK_FIGURES: dict[str, dict[str, float]] = {
     'obb': {'angle_max_abs_rad': 0.0},
 }
 PRECISION_BARS = _REPO_ROOT / 'engine' / 'kernels' / 'precision_bars.toml'
+EVIDENCE = _REPO_ROOT / 'contracts' / 'json' / 'precision_accuracy.json'
 DB_THRESHOLD = 0.3
 
 
@@ -446,38 +448,51 @@ def judge_ocr_set(set_dir: Path, a: Path, b: Path, network: str) -> int:
         else bars['ocr_rec']['text_identical_share_min']
     )
     return judge_fp16_gate(
-        f'ocr_{network} (prepared set)', measured, bar, bars['auto'][f'ocr_{network}']
+        f'ocr_{network}',
+        measured,
+        bar,
+        bars['auto'][f'ocr_{network}']['rust'],
+        ' (prepared set)',
     )
 
 
-def judge_fp16_gate(network: str, measured: float, bar: float, auto: str) -> int:
-    """The measurement of the ``rust`` executor's FP16 form against the bar, and against what ``auto`` serves.
+def _has_rust_row_set(network: str) -> bool:
+    """Whether the committed evidence lets ``auto`` serve ``network`` at FP16 on the ``rust`` executor."""
+    try:
+        doc = json.loads(EVIDENCE.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as error:
+        raise GateInputError(f'{EVIDENCE}: {error}') from error
+    if problems := evidence_rows.file_problems(doc):
+        raise GateInputError(f'{EVIDENCE}: {problems[0]}')
+    return bool(evidence_rows.passing_cases(doc['entries'], doc['agreement'], network, 'rust'))
 
-    ``auto`` is one rule for both executors (``RowsNet::auto_stays_fp32``), held to the measurements of the TensorRT
-    engines by ``trt_rows_fp16_device``; this judge measures the native kernels. A miss of a network ``auto`` keeps
-    FP32 is the expected outcome (``MEASURED MISS``); a miss of a network ``auto`` serves FP16 fails (the product
-    would serve a form below its bar); a bar met by a network ``auto`` keeps FP32 is reported as a note, because the
-    TensorRT form of the same network is the one that misses.
+
+def judge_fp16_gate(network: str, measured: float, bar: float, auto: str, of: str = '') -> int:
+    """The measurement of the ``rust`` executor's FP16 form against the bar, and against what ``auto`` serves there.
+
+    ``auto`` is the ``rust`` value of the network in the ``[auto]`` table. ``fp32``: a miss is the expected outcome
+    (``MEASURED MISS``), a met bar is a note. ``evidence``: the measurement is reported and the committed evidence
+    decides, because this bar is one of agreement with FP32 and the evidence holds the accuracy.
     """
+    if auto not in ('fp32', 'evidence'):
+        raise GateInputError(
+            f'{PRECISION_BARS.name} [auto] {network}: {auto!r} is not fp32 or evidence'
+        )
     met = measured >= bar
-    print(
-        f'fp16 {network}: measured {measured:.6f} against the bar {bar}; auto serves {auto.upper()}'
-    )
-    if met and auto == 'fp16':
-        print('  meets the bar: auto serves FP16, consistent')
+    print(f'fp16 {network}{of}: measured {measured:.6f} against the bar {bar}; auto: {auto}')
+    if auto == 'fp32':
+        if met:
+            print('  NOTE: the native FP16 form meets the bar while auto keeps FP32')
+        else:
+            print(
+                '  MEASURED MISS: the FP16 form is below the bar, so auto serves FP32 '
+                '(a named fp16 still runs it)'
+            )
         return 0
-    if not met and auto == 'fp32':
-        print(
-            '  MEASURED MISS: the FP16 form is below the bar, so auto serves FP32 (a named fp16 still runs it)'
-        )
+    print('  meets the bar' if met else '  MEASURED MISS: the FP16 form is below the agreement bar')
+    if _has_rust_row_set(network):
         return 0
-    if met:
-        print(
-            f'  NOTE: the native FP16 form meets the bar while auto keeps FP32 on both executors; the {PRECISION_BARS.name} '
-            '[auto] table follows the TensorRT engine that misses (trt_rows_fp16_device)'
-        )
-        return 0
-    print(f'  FAIL: FP16 misses its bar but auto serves it ({PRECISION_BARS.name} [auto])')
+    print(f'  FAIL: auto goes by the evidence and {EVIDENCE.name} has no full passing row set')
     return 1
 
 
@@ -490,7 +505,9 @@ def judge_ocr_fp16(set_dir: Path, out: Path, network: str) -> int:
         'det': ('ocr_det.fp16_mask_iou_min', bars['ocr_det']['mask_iou_min']),
         'rec': ('ocr_rec.fp16_text_identical_share', bars['ocr_rec']['text_identical_share_min']),
     }[network]
-    return judge_fp16_gate(f'ocr_{network}', report[key], bar, bars['auto'][f'ocr_{network}'])
+    return judge_fp16_gate(
+        f'ocr_{network}', report[key], bar, bars['auto'][f'ocr_{network}']['rust']
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
