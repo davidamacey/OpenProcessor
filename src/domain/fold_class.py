@@ -278,7 +278,8 @@ def _bound_by_freeze(layer: list[Claim], freeze: Claim) -> list[Claim]:
     return settled + (later if own_import else [])
 
 
-def _hidden_by(clear: Claim) -> frozenset[tuple[str, int]]:
+def hidden_by(clear: Claim) -> frozenset[tuple[str, int]]:
+    """``(source, analyser_id)`` of the machine results a person's clear hid."""
     payload = clear.payload
     assert isinstance(payload, ClassCleared)
     return frozenset((h.source, h.analyser_id) for h in payload.hidden)
@@ -314,7 +315,7 @@ def decide_class(
     if top is None or top.kind is ClaimKind.CLASS_MOVED:
         return machine_class(inp, settings, registry, before=before)
     if top.kind is ClaimKind.CLASS_CLEARED:
-        return machine_class(inp, settings, registry, hidden=_hidden_by(top), before=before)
+        return machine_class(inp, settings, registry, hidden=hidden_by(top), before=before)
     return _from_claim(top, registry)
 
 
@@ -393,7 +394,7 @@ def freeze_machine_class(
     split = split_claims(inp.claims)
     top = deciding(of_kinds(split.live, CLASS_DECIDING_KINDS))
     hidden = (
-        _hidden_by(top) if top is not None and top.kind is ClaimKind.CLASS_CLEARED else frozenset()
+        hidden_by(top) if top is not None and top.kind is ClaimKind.CLASS_CLEARED else frozenset()
     )
     pick = machine_class(inp, settings, registry, hidden=hidden)
     if pick.ref is None or pick.class_source is None:

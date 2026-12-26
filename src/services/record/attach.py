@@ -10,8 +10,9 @@ run and an import reconcile call it with the objects a run found on some photos;
    object and a live asserting claim becomes an item from its claims; a group of dormant kinds waits;
 3. inserts the items that do not exist yet;
 4. folds every item of the photos through :func:`src.services.record.apply.apply` with
-   ``photo_scope=True`` (rank 6, the items, inside), with the found objects' detection rows and the
-   other result rows the caller gives;
+   ``photo_scope=True`` (rank 6, the items: taken inside, or just before when an object carries a
+   class opinion, to read the test holdout under the lock), with the found objects' detection rows
+   and the other result rows the caller gives;
 5. deletes the identity rows of the items ``apply`` reports vanished (neither a detection nor a live
    asserting claim), with their vectors in the project's item spaces and their boxes' vectors in its
    box spaces (15a section 6.1: the vector tables have no foreign key to their subject; the boxes
@@ -36,9 +37,11 @@ from src.db.repos.items import (
     insert_items,
     item_keys_by_crop_id,
     item_keys_of_photos,
+    lock_items,
 )
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photos import load_photos
+from src.db.repos.rerun_writes import dated_at_write, held_out_among, opinion_sources
 from src.db.repos.results import ResultWrite
 from src.db.repos.vectors import delete_box_vectors_of_items, delete_vectors
 from src.domain.claim_match import DetectionRef, match_items
@@ -155,11 +158,46 @@ async def _ensure_items(
     return {**existing, **inserted}, tuple(sorted(inserted.values()))
 
 
+@dataclass(frozen=True)
+class _Held:
+    """What the frozen test holdout keeps of the class opinions of one attach."""
+
+    items: frozenset[int] = frozenset()
+    answered: frozenset[tuple[int, str]] = frozenset()
+    """``(item key, source)`` of each opinion those items already have."""
+
+
+async def _held_opinions(
+    session: AsyncSession,
+    photos: Sequence[int],
+    found: Mapping[int, Sequence[FoundObject]],
+    item_keys: Mapping[str, int],
+) -> _Held:
+    """The items of the frozen test holdout among those the found objects give a class opinion, and the opinions
+    they have. The items of the photos are locked first (as :func:`apply` locks them), so no freeze lands between
+    these reads and the write."""
+    opined = {
+        item_keys[obj.crop_id]
+        for objects in found.values()
+        for obj in objects
+        if obj.results.get('class_opinions')
+    }
+    if not opined:
+        return _Held()
+    await lock_items(session, await item_keys_of_photos(session, photos))
+    held = await held_out_among(session, sorted(opined))
+    return _Held(frozenset(held), frozenset(await opinion_sources(session, sorted(held))))
+
+
 def _result_writes(
-    found: Mapping[int, Sequence[FoundObject]], item_keys: Mapping[str, int]
+    found: Mapping[int, Sequence[FoundObject]], item_keys: Mapping[str, int], held: _Held
 ) -> list[ResultWrite]:
-    """The found objects' detection rows and their items' other result rows, one write per table."""
+    """The found objects' detection rows and their items' other result rows, one write per table. An opinion an item
+    of the holdout already has stays as it is: an upsert keeps a row's first time, so a later answer written over it
+    would read as one made before the freeze. Its first answer of a source replaces nothing and is written in a
+    write of its own, dated as it lands: after the freeze, so the fold leaves it out while the freeze stands."""
     tables: dict[str, list[Mapping[str, Any]]] = {}
+    first: list[Mapping[str, Any]] = []
     for photo, objects in sorted(found.items()):
         for obj in objects:
             key = item_keys[obj.crop_id]
@@ -167,8 +205,16 @@ def _result_writes(
                 {**obj.detection, 'photo_key': photo, 'item_key': key}
             )
             for table, rows in obj.results.items():
+                if table == 'class_opinions' and key in held.items:
+                    first += [
+                        dated_at_write({**row, 'item_key': key})
+                        for row in rows
+                        if (key, row['source']) not in held.answered
+                    ]
+                    continue
                 tables.setdefault(table, []).extend({**row, 'item_key': key} for row in rows)
-    return [ResultWrite(table, rows) for table, rows in tables.items()]
+    writes = [ResultWrite(table, rows) for table, rows in tables.items()]
+    return [*writes, ResultWrite('class_opinions', first)] if first else writes
 
 
 async def _delete_vanished(
@@ -221,10 +267,11 @@ async def attach(
     by_crop, created = await _ensure_items(session, project, wanted)
     item_keys = {oid: by_crop[iid] for oid, iid in plan.item_of_object.items()}
 
+    held = await _held_opinions(session, present, found, item_keys)
     applied = await apply(
         session,
         project,
-        results=[*_result_writes(found, item_keys), *results],
+        results=[*_result_writes(found, item_keys, held), *results],
         capture=capture,
         # every item of the photos: one that lost its last detection is folded and goes
         item_keys=await item_keys_of_photos(session, present),

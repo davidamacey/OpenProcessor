@@ -13,23 +13,30 @@ from __future__ import annotations
 import asyncio
 import uuid
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import text
 
 from src.db import vector_ddl
+from src.db.repos import classes
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.photos import NewPhoto, insert_photos
 from src.db.repos.vectors import VectorRow, box_keys_of_items, insert_vectors
 from src.db.session import async_session_factory, project_tx
+from src.domain import claim_builders
+from src.domain.claim_builders import ItemView
 from src.domain.embedding_spaces import Role, Target
 from src.domain.fold_state import FoldSettings
 from src.domain.results import DEFAULT_PRECEDENCE
-from src.services.record.apply import FoldContext
+from src.services.record.apply import FoldContext, apply
 from src.services.record.attach import FoundObject, attach
 from tests.projects.conftest import aseed_project
+
+
+if TYPE_CHECKING:
+    from src.domain.claims import ClaimDraft
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
@@ -177,3 +184,101 @@ def test_an_item_that_lost_its_last_detection_goes_with_its_item_and_box_vectors
     assert out.before == (1, 1)
     assert out.gone.deleted == (out.item_key,)
     assert out.after == (0, 0, 0, 0)
+
+
+def test_a_held_out_item_keeps_its_stored_answer_and_takes_a_first_one_dated_after_the_freeze() -> (
+    None
+):
+    """With the freeze and the second answer in one history, the fold of a person's later move reads only the
+    answer that was there before the freeze; with the freeze withdrawn it reads the first ``vlm`` answer."""
+
+    async def _run() -> Any:
+        record = await aseed_project(f'att{uuid.uuid4().hex[:8]}', vector_tables=True)
+        async with async_session_factory()() as session, project_tx(session, record.id):
+            for name in ('car', 'truck'):
+                await classes.ensure_class(session, record.id, name)
+            analyser = await get_or_create_analyser(
+                session, kind='detector', name='det', version='1', params={}
+            )
+            [photo_key] = (await insert_photos(session, record.id, [_photo()])).values()
+        crop = uuid.uuid4().hex
+        operation = uuid.uuid4()
+
+        async def answer(*opinions: tuple[str, str]) -> Any:
+            rows = [
+                {
+                    'analyser_id': analyser,
+                    'source': source,
+                    'class_name': name,
+                    'outcome': 'matched',
+                    # the table's check asks every ``adopted_detector`` row for an operation's id
+                    'op_id': operation,
+                }
+                for source, name in opinions
+            ]
+            found = {
+                photo_key: [FoundObject(crop, BOX, _detection(analyser), {'class_opinions': rows})]
+            }
+            async with async_session_factory()() as session, project_tx(session, record.id):
+                return await attach(
+                    session, record.id, [photo_key], found, CONTEXT, lock_key=record.lock_key
+                )
+
+        first = await answer(('adopted_detector', 'car'))
+        item_key, item_id = first.item_keys[crop], first.item_ids[crop]
+        view = ItemView(crop_id=item_id, photo_key=photo_key, frame=1, bbox=BOX)
+
+        async def decide(claims: list[ClaimDraft]) -> str | None:
+            """Fold ``claims`` into the item and return the name of its class afterwards."""
+            async with async_session_factory()() as session, project_tx(session, record.id):
+                await apply(
+                    session, record.id, claims=claims, item_keys=[item_key], context=CONTEXT
+                )
+                return await _scalar(
+                    session,
+                    'SELECT c.name FROM item_state s LEFT JOIN project_classes c '
+                    'ON c.project_id = s.project_id AND c.class_id = s.class_id '
+                    'WHERE s.item_key = :k',
+                    k=item_key,
+                )
+
+        await decide(
+            claim_builders.holdout_freeze(
+                view, freeze_id='f1', machine_class=None, op_id=str(uuid.uuid4())
+            )
+        )
+        await answer(('adopted_detector', 'truck'), ('vlm', 'truck'))
+        async with async_session_factory()() as session, project_tx(session, record.id):
+            rows = await session.execute(
+                text(
+                    'SELECT o.source, o.class_name, o.created_at > c.at AS later FROM class_opinions o '
+                    "JOIN claims c ON c.kind = 'holdout_frozen' AND c.project_id = o.project_id "
+                    'WHERE o.item_key = :k ORDER BY o.source'
+                ),
+                {'k': item_key},
+            )
+            stored = [tuple(r) for r in rows]
+            freeze_id = await _scalar(
+                session,
+                "SELECT claim_id FROM claims WHERE project_id = :p AND kind = 'holdout_frozen'",
+                p=record.id,
+            )
+
+        moved = await decide(
+            claim_builders.move_to_cluster(
+                view,
+                partition_id=str(uuid.uuid4()),
+                cluster_uid=str(uuid.uuid4()),
+                op_id=str(uuid.uuid4()),
+            )
+        )
+        unfrozen = await decide([claim_builders.withdraw(freeze_id, view, op_id=str(uuid.uuid4()))])
+        return stored, moved, unfrozen
+
+    stored, moved, unfrozen = asyncio.run(_run())
+    assert stored == [
+        ('adopted_detector', 'car', False),
+        ('vlm', 'truck', True),
+    ]
+    assert moved == 'car'  # the class of before the freeze, not the later run's ``truck``
+    assert unfrozen == 'truck'  # the ``vlm`` answer, once no freeze bounds the fold

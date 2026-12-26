@@ -15,8 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.analysers import LedgerEntry
 from src.db.repos.combine_reads import ITEM_RESULT_MODELS
+from src.db.repos.rerun_writes import dated_at_write
 from src.db.repos.results import ResultWrite
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.claim_builders_combine import frozen_at
 from src.domain.fold_class import borrowed_hint
 from src.services.curation.dataset_import.mapping import norm_class_name
 from src.services.record.attach import FoundObject
@@ -129,6 +131,16 @@ def _detection_key(row: Mapping[str, Any]) -> Any:
     return row['detection_key']
 
 
+def _dated_after_freeze(item: SourceItem, rows: list[Row]) -> list[Row]:
+    """The item's opinion rows for a target that takes its freeze. That freeze is dated at the
+    combine while a copied row keeps its source's time, so an answer given after the source's freeze
+    would read as one the target's freeze holds: it is dated as it lands instead."""
+    since = frozen_at(item.claims)
+    if since is None:
+        return rows
+    return [dated_at_write(r) if r['created_at'] > since else r for r in rows]
+
+
 def item_results(
     item: SourceItem,
     rename: Rename,
@@ -136,12 +148,14 @@ def item_results(
     *,
     chosen: Mapping[str, Any] | None,
     texts: bool,
+    freeze: bool,
 ) -> dict[str, list[Row]]:
     """The item's result rows by table, ready for the target (``item_key`` is added by the writer):
     every table but ``item_notes`` (see :func:`notes_of`), the chosen detection left out, and each
     ``box_texts`` row keyed by ``box_id`` instead of the source's box key. ``texts`` says whether
     the target may store readings of plate text (its mode, read once per job); when it may
-    not, no ``box_texts`` row is copied."""
+    not, no ``box_texts`` row is copied. ``freeze`` says the item's freeze is carried with it (see
+    :func:`_dated_after_freeze`)."""
     out: dict[str, list[Row]] = {}
     for table in ITEM_RESULT_MODELS:
         if table == 'item_notes':
@@ -151,6 +165,8 @@ def item_results(
             for r in item.results.get(table, ())
             if not (table == 'detections' and r is chosen)
         ]
+        if freeze and table == 'class_opinions':
+            rows = _dated_after_freeze(item, rows)
         if rows:
             out[table] = rows
     box_ids = {r['box_key']: r['box_id'] for r in item.results.get('region_boxes', ())}
@@ -165,11 +181,11 @@ def item_results(
 
 
 def found_object(
-    item: SourceItem, rename: Rename, op_id: uuid.UUID, *, texts: bool
+    item: SourceItem, rename: Rename, op_id: uuid.UUID, *, texts: bool, freeze: bool
 ) -> FoundObject | None:
     """The item as an object a detector found, for ``attach``; ``None`` for an item with no
-    detection (the page writes such an item itself and gives it its rows by item key). ``texts`` is
-    as for :func:`item_results`."""
+    detection (the page writes such an item itself and gives it its rows by item key). ``texts`` and
+    ``freeze`` are as for :func:`item_results`."""
     chosen = chosen_detection(item)
     if chosen is None:
         return None
@@ -179,7 +195,7 @@ def found_object(
         crop_id=item.keys.crop_id,
         bbox=box,
         detection=_row(chosen),
-        results=item_results(item, rename, op_id, chosen=chosen, texts=texts),
+        results=item_results(item, rename, op_id, chosen=chosen, texts=texts, freeze=freeze),
     )
 
 

@@ -382,6 +382,11 @@ class _Writer:
                 )
             )
 
+    @property
+    def _carries_freezes(self) -> bool:
+        """An item held out in a source is held out in the target."""
+        return self.ctx.holdout == 'preserve_union'
+
     async def _attach(self) -> None:
         for photo in self.plan.new:
             self._take(photo, self.tkeys[photo.photo_key], union_only=False)
@@ -390,7 +395,11 @@ class _Writer:
         found: dict[int, list[FoundObject]] = {}
         for copy in self.copies:
             made = item_copy.found_object(
-                copy.item, self.rename, self.op, texts=self.ctx.texts_admitted
+                copy.item,
+                self.rename,
+                self.op,
+                texts=self.ctx.texts_admitted,
+                freeze=self._carries_freezes,
             )
             if made is not None:
                 found.setdefault(copy.tkey, []).append(made)
@@ -477,14 +486,19 @@ class _Writer:
             rename=self.rename,
             borrow_hint=item_copy.hint_borrower(item, self.ctx.source_registries[self.slug]),
             class_claim_id=item.state.class_claim_id,
-            freeze=self.ctx.holdout == 'preserve_union',
+            freeze=self._carries_freezes,
             class_name=item.class_name,
             class_id=item.state.class_id,
             label_source=item.state.label_source,
         )
         if item_copy.chosen_detection(item) is None:
             for table, rows in item_copy.item_results(
-                item, self.rename, self.op, chosen=None, texts=self.ctx.texts_admitted
+                item,
+                self.rename,
+                self.op,
+                chosen=None,
+                texts=self.ctx.texts_admitted,
+                freeze=self._carries_freezes,
             ).items():
                 work.results.append(ResultWrite(table, [{**r, 'item_key': key} for r in rows]))
 
@@ -532,7 +546,7 @@ class _Writer:
                     borrow_hint=item_copy.hint_borrower(
                         item, self.ctx.source_registries[self.slug]
                     ),
-                    freeze=self.ctx.holdout == 'preserve_union',
+                    freeze=self._carries_freezes,
                 )
                 work = self._work(match.target_key)
                 work.claims += written.claims

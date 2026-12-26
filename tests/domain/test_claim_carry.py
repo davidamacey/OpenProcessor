@@ -285,6 +285,26 @@ def test_a_freeze_of_a_dropped_machine_class_is_frozen_as_no_class() -> None:
     assert out.payload.machine_class is None
 
 
+def test_a_freeze_of_an_item_cleared_after_it_is_carried_with_no_class() -> None:
+    """The merge of a duplicate re-points the incoming freeze to the item the target already has."""
+    log = Log()
+    frozen = HoldoutFrozen(
+        freeze_id='old', machine_class=MachineClass(class_name='car', source='detector')
+    )
+    log.add([cb.human_draft(ClaimKind.HOLDOUT_FROZEN, VIEW, frozen, op_id='f')])
+    log.add(cb.clear_class(VIEW, hidden=[], op_id='c'))
+    onto: list[Any] = cbc.carry_freeze_onto(
+        log.claims,
+        VIEW,
+        job_id=JOB,
+        source_slug=SLUG,
+        op_id=OP,
+        rename=rename,
+        borrow_hint=lambda _name, _at: None,
+    )
+    assert [d.payload.machine_class for d in onto] == [None]
+
+
 def test_a_merge_record_names_merged_origins_and_no_origins() -> None:
     records: list[Any] = cbc.combine_merge_record(
         VIEW, job_id=JOB, merged_origins=['src:c1'], op_id=OP
