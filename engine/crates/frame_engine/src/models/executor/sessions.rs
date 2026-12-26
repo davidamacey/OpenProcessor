@@ -124,6 +124,7 @@ impl<D: DeviceBackend> ExecutorSessions<D> {
                     precision = r.precision,
                     metric = r.metric,
                     ratio = r.ratio,
+                    card = %r.card,
                     dataset = %r.dataset,
                     "accuracy warning: the placed precision keeps less than 99% of FP32's score"
                 );

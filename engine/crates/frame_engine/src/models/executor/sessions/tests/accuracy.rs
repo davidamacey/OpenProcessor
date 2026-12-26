@@ -22,7 +22,7 @@ fn a_loaded_model_with_no_measurement_reads_not_measured_in_the_accuracy_gauge()
     load(&f, &s, &at).expect("loads");
     assert_eq!(
         accuracy_gauge(&f.metrics),
-        "op_frame_engine_model_accuracy_ratio{model=\"det\",executor=\"tensorrt\",precision=\"fp32\",metric=\"none\"} -1.0"
+        "op_frame_engine_model_accuracy_ratio{model=\"det\",executor=\"tensorrt\",precision=\"fp32\",metric=\"none\",card=\"\",dataset=\"\"} -1.0"
     );
 }
 

@@ -82,7 +82,7 @@ def metrics_page(
         lines.append(f'op_frame_engine_model_fp16_non_finite_total{{model="{model}"}} {non_finite}')
         lines.append(
             f'op_frame_engine_model_accuracy_ratio{{model="{model}",executor="{executor}",'
-            f'precision="{precision}",metric="none"}} -1.0'
+            f'precision="{precision}",metric="none",card="",dataset=""}} -1.0'
         )
     return '\n'.join([*lines, '# EOF', ''])
 

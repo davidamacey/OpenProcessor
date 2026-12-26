@@ -26,6 +26,8 @@ logger = get_logger(__name__)
 TIMEOUT_S: Final = 3.0
 NOT_MEASURED: Final = 'none'
 _PREFIX: Final = 'op_frame_engine_model_accuracy_'
+#: What makes one measured series: the same metric is measured once per card model and data set.
+_SERIES: Final = ('model', 'executor', 'precision', 'metric', 'card', 'dataset')
 #: What each metric of the engine's bounded set is called on the page.
 METRIC_WORDS: Final[dict[str, str]] = {
     'det_line_hmean': 'line hmean',
@@ -85,19 +87,15 @@ def parse_accuracy(metrics_text: str) -> dict[str, dict[str, Any]]:
         field = family.name.removeprefix(_PREFIX)
         for sample in family.samples:
             labels = sample.labels
-            key = (labels['model'], labels['executor'], labels['precision'], labels['metric'])
-            row = series.setdefault(
-                key, dict(zip(('model', 'executor', 'precision', 'metric'), key, strict=True))
-            )
+            key = tuple(labels[name] for name in _SERIES)
+            row = series.setdefault(key, dict(zip(_SERIES, key, strict=True)))
             if field == 'info':
-                row['dataset'] = labels['dataset']
                 row['measured_on'] = labels['measured_on']
             else:
                 row[field] = sample.value
     best: dict[str, dict[str, Any]] = {}
     for row in series.values():
         row['warning'] = bool(row.get('warning'))
-        row.setdefault('dataset', '')
         row.setdefault('measured_on', '')
         row.setdefault('ratio', -1.0)
         row.setdefault('delta_points', 0.0)

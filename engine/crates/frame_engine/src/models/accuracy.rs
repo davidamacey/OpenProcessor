@@ -168,6 +168,8 @@ pub struct Reading {
     pub delta_points: f64,
     /// Whether the ratio is below [`BAR`].
     pub warning: bool,
+    /// The card model it was measured on, empty with no entry.
+    pub card: String,
     /// The set, empty with no entry.
     pub dataset: String,
     /// The day, empty with no entry.
@@ -268,6 +270,7 @@ impl Evidence {
                         ratio: e.ratio,
                         delta_points: e.delta_points,
                         warning: e.warns(),
+                        card: e.card.clone(),
                         dataset: e.dataset.name.clone(),
                         measured_on: e.measured_on.clone(),
                     })
@@ -282,6 +285,7 @@ impl Evidence {
                 ratio: -1.0,
                 delta_points: 0.0,
                 warning: false,
+                card: String::new(),
                 dataset: String::new(),
                 measured_on: String::new(),
             }];
