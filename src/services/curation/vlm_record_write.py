@@ -63,9 +63,14 @@ async def write_vlm_opinions(
     """Store ``{crop id: opinion row}`` (:func:`~src.services.curation.vlm_rows.opinion_row`).
 
     Under the item locks, a row whose box moved during the call is dropped, and so is one whose
-    item was frozen into the test holdout meanwhile (an upsert keeps a row's first time, so it would
-    read as given before the freeze). The rest are upserted and folded in the same transaction. After
-    the commit the matched answers are published for the live screens. Returns the rows written.
+    item was frozen into the test holdout meanwhile. A VLM row carries the time of its write, so
+    written over the stored answer it would be dated after the freeze, and the item would lose the
+    class it was frozen with once a person moved it. A first answer on a held item is dropped too,
+    although ``attach`` lets a first answer in: a VLM answer also sets the item's VLM fields (needs
+    new class, the suggestion, the empty flag, the confidence), which the freeze does not bind, while
+    the answers of ingest change no field of a frozen item. The rest are upserted and folded in the
+    same transaction. After the commit the matched answers are published for the live screens.
+    Returns the rows written.
     """
     keyed = {crops[c].item_key: (c, row) for c, row in rows.items() if c in crops}
     if not keyed:
