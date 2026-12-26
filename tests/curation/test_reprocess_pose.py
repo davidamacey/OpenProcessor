@@ -23,6 +23,8 @@ from src.domain.staged_analysis import LEDGER_KIND, STAGE_OFF_REASON
 from src.services.curation import engine_detect, reprocess_box_models, reprocess_targets
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_box_models import BoxModelOrigin
+from src.services.curation.ingest_items import IngestItemsMixin
+from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.reprocess_models import (
     ReprocessFilter,
@@ -37,6 +39,7 @@ from tests._fake_args import fake_as
 PROJECT = uuid.uuid4()
 ORIGIN = BoxModelOrigin('pose', 'pose_model', {'model': 'pose_model'})
 PERSON = ((0.25, 0.25, 0.75, 0.75), 0.8, 0, (0.4, 0.4, 0.9, 0.6, 0.6, 0.8))
+OTHER = ((0.1, 0.1, 0.2, 0.3), 0.6, 0, (0.15, 0.15, 0.9, 0.12, 0.2, 0.8))
 
 
 def _photos(*keys: int) -> list[Any]:
@@ -286,9 +289,15 @@ def _service(*, embeds: bool) -> Any:
         runs=lambda b: b == 'embed_crops' and embeds,
         crop_embed=wire.CropEmbedSpec('pe_crop', 224, 32),
     )
-    return SimpleNamespace(
-        recipe=recipe, later_detectors=(), resolve_classes=resolved, frame_engine=object()
+    service = SimpleNamespace(
+        recipe=recipe,
+        later_detectors=(),
+        resolve_classes=resolved,
+        frame_engine=object(),
+        policy=IngestPolicy(),
     )
+    service.filter_detections = IngestItemsMixin.filter_detections.__get__(service)
+    return service
 
 
 @pytest.fixture
@@ -308,7 +317,7 @@ def one_call(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     async def call(_pool: Any, file: Any, plan: Any, boxes: Any = None, **kw: Any) -> Any:
         seen.update(calls=seen['calls'] + 1, plan=plan, derived=kw['derived'], boxes=boxes)
-        return engine_answer(plan, 640, 480, poses=[PERSON, PERSON], derived=kw['derived'])
+        return engine_answer(plan, 640, 480, poses=[PERSON, OTHER], derived=kw['derived'])
 
     monkeypatch.setattr(engine_detect, 'require_ready_engine', ready)
     monkeypatch.setattr(engine_detect, 'pose_spec', pose_spec)

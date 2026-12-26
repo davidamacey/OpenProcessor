@@ -262,11 +262,10 @@ async def _box_model_file(
     width, height = (int(v) for v in out[engine_out.SIZE])
     det_source = 1 + len(service.later_detectors)
     items = read(out, width=width, height=height, det_source=det_source)
-    [error] = await service.resolve_classes([items])
-    if error is not None:
-        raise error
     frame = _box_frame(out, items, width=width, height=height, key=file.key)
-    return FileBoxes(items, origin, width, height, answer.decode_route, frame)
+    # the frame names a box's crop row by the item itself, so the filter may drop any of them
+    result = await service.filter_detections(items, width, height)
+    return FileBoxes(result.items, origin, width, height, answer.decode_route, frame)
 
 
 def _box_frame(

@@ -23,6 +23,7 @@ from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as 
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_obb_items import obb_items
+from src.services.curation.ingest_policy import DetectFilter, IngestPolicy
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 from src.services.curation.item_doc import DetectedItem
 from src.utils import class_names
@@ -153,6 +154,14 @@ def _service(tmp_path: Any, *stages: str) -> tuple[Any, ...]:
     return svc, engine, sizes
 
 
+def _ensurer(wanted: list[str]) -> Any:
+    async def ensure(pairs: Any) -> dict[str, tuple[int, str]]:
+        wanted.extend(name for name, _label in pairs)
+        return {name: (100 + i, name) for i, (name, _label) in enumerate(pairs)}
+
+    return ensure
+
+
 def _obb_rows(record: Record) -> list[dict[str, Any]]:
     return [d for d in record.detections if d.get('obb') is not None]
 
@@ -253,6 +262,45 @@ async def test_a_photo_an_import_stores_while_obb_is_on_waits_for_an_obb_run(
 
 
 # ------------------------------------------------------------------ the rules a detector's items follow
+
+
+@pytest.mark.asyncio
+async def test_two_rows_for_one_upright_box_store_the_best_one_and_a_retry_does_too(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    """A one-to-one head answers (anchor, class) pairs, so one object scored under two classes is two rows with one
+    box, and one object id: the same rule as the detector's readings keeps the best score."""
+    svc, engine, sizes = _service(tmp_path, 'obb', 'embed_crops')
+    engine.rotated = [(*PLANE[:2], 0.4, 1), PLANE]
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=65), (640, 480))
+    first = await svc.ingest_batch(offline_files([photo]), ['/x/t.jpg'])
+    again = await svc.ingest_batch(offline_files([photo]), ['/x/t.jpg'])
+
+    assert first.summary.successful == 1
+    assert again.summary.failed == 0
+    [row] = _obb_rows(record_rows)
+    assert (row['class_name'], row['confidence']) == ('plane', pytest.approx(0.9))
+    assert len(record_rows.vectors_of('item_space')) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_projects_detect_filter_applies_to_rotated_boxes_as_to_the_detectors(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    """A filtered box is not stored and adds no class."""
+    svc, engine, sizes = _service(tmp_path, 'detect', 'obb', 'embed_crops')
+    svc.policy = IngestPolicy(detect=DetectFilter(exclude_classes=['large vehicle']))
+    engine.rotated = [PLANE, TRUCK]
+    wanted: list[str] = []
+    svc.class_ensurer = _ensurer(wanted)
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=67), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/f.jpg'])
+
+    [one] = result.results
+    assert (one.status, one.n_filtered) == ('success', 1)
+    assert [d['proposal_name'] for d in _obb_rows(record_rows)] == ['plane']
+    assert wanted == []
+    assert len(record_rows.vectors_of('item_space')) == 2  # the detector's box and the plane
 
 
 @pytest.mark.asyncio

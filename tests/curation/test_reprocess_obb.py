@@ -18,9 +18,12 @@ from src.domain.staged_analysis import ANALYSIS_SCOPES, LEDGER_KIND
 from src.services.curation import engine_detect, reprocess_box_models
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_box_models import BoxModelOrigin
+from src.services.curation.ingest_items import IngestItemsMixin
+from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.processing_backfill import backfill_steps
 from src.services.curation.reprocess_models import ReprocessRequest, ReprocessScopeResult
+from src.utils import class_names
 from tests._fake_args import fake_as
 
 
@@ -30,6 +33,7 @@ if TYPE_CHECKING:
 
 ORIGIN = BoxModelOrigin('obb', 'obb_model', {'model': 'obb_model'})
 BOX = ((0.5, 0.75, 0.75, 0.5, 0.5, 0.25, 0.25, 0.5), (0.25, 0.25, 0.75, 0.75), 0.9, 0)
+OTHER = ((0.2, 0.2, 0.2, 0.1, 0.1, 0.1, 0.1, 0.2), (0.1, 0.1, 0.2, 0.2), 0.5, 0)
 
 
 def _photos(*keys: int) -> list[Any]:
@@ -137,19 +141,23 @@ def _service(*, embeds: bool) -> Any:
         runs=lambda b: b == 'embed_crops' and embeds,
         crop_embed=wire.CropEmbedSpec('pe_crop', 224, 32),
     )
-    return SimpleNamespace(
-        recipe=recipe, later_detectors=(), resolve_classes=resolved, frame_engine=object()
+    service = SimpleNamespace(
+        recipe=recipe,
+        later_detectors=(),
+        resolve_classes=resolved,
+        frame_engine=object(),
+        policy=IngestPolicy(),
     )
+    service.filter_detections = IngestItemsMixin.filter_detections.__get__(service)
+    return service
 
 
-@pytest.mark.parametrize('embeds', [True, False])
-@pytest.mark.asyncio
-async def test_the_obb_read_is_one_plan_that_cuts_the_crops_of_the_upright_bounds(
-    monkeypatch: pytest.MonkeyPatch, embeds: bool
-) -> None:
+async def _obb_file(
+    monkeypatch: pytest.MonkeyPatch, rows: list[Any], *, embeds: bool
+) -> tuple[Any, dict[str, Any]]:
+    """``obb_file`` over one stored photo whose model answers ``rows``, and what the engine was asked."""
     from curation.engine_answer import engine_answer
     from src.domain import frame_engine_wire as wire
-    from src.services.curation import ingest_obb_items
 
     seen: dict[str, Any] = {}
 
@@ -161,23 +169,45 @@ async def test_the_obb_read_is_one_plan_that_cuts_the_crops_of_the_upright_bound
 
     async def call(_pool: Any, _file: Any, plan: Any, boxes: Any = None, **kw: Any) -> Any:
         seen.update(plan=plan, derived=kw['derived'], caller=kw['caller'], boxes=boxes)
-        return engine_answer(plan, 640, 480, rotated=[BOX, BOX], derived=kw['derived'])
+        return engine_answer(plan, 640, 480, rotated=rows, derived=kw['derived'])
 
     monkeypatch.setattr(engine_detect, 'require_ready_engine', ready)
     monkeypatch.setattr(engine_detect, 'obb_spec', spec)
     monkeypatch.setattr(engine_detect, 'call_engine', call)
-    monkeypatch.setattr(ingest_obb_items, 'resolve_class_name', lambda _m, _i: 'plane')
+    monkeypatch.setattr(class_names, 'get_class_names', lambda _m: {0: 'plane', 1: 'ship'})
 
     file = fake_as(PhotoFile, SimpleNamespace(key='k/1'))
-    found = await engine_detect.obb_file(_service(embeds=embeds), file, 'a' * 32)
+    return await engine_detect.obb_file(_service(embeds=embeds), file, 'a' * 32), seen
+
+
+@pytest.mark.parametrize('embeds', [True, False])
+@pytest.mark.asyncio
+async def test_the_obb_read_is_one_plan_that_cuts_the_crops_of_the_upright_bounds(
+    monkeypatch: pytest.MonkeyPatch, embeds: bool
+) -> None:
+    from src.domain import frame_engine_wire as wire
+
+    found, seen = await _obb_file(monkeypatch, [BOX, OTHER], embeds=embeds)
 
     plan = seen['plan']
     assert plan.branches == (('obb', 'embed_crops') if embeds else ('obb',))
     assert (plan.crops, seen['boxes'], seen['caller']) == ('inline', None, 'obb_file')
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
     assert (seen['derived'].image_id, seen['derived'].crops) == ('a' * 32, True)
-    assert [i.extra_fields['obb'] for i in found.items] == [pytest.approx(BOX[0])] * 2
+    assert [i.extra_fields['obb'] for i in found.items] == [
+        pytest.approx(BOX[0]), pytest.approx(OTHER[0]),
+    ]  # fmt: skip
     assert found.origin.stage == 'obb'
     assert found.frame.blur_sums.shape == (3, 3)
     assert (found.frame.crop_embeddings is not None) is embeds
     assert [found.frame.det_of[id(i)] for i in found.items] == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_two_rows_for_one_upright_box_are_one_item_with_its_own_crop_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found, _seen = await _obb_file(monkeypatch, [(*BOX[:2], 0.4, 1), BOX], embeds=True)
+    [item] = found.items
+    assert (item.score, item.proposal_name) == (pytest.approx(0.9), 'plane')
+    assert found.frame.det_of[id(item)] == 1
