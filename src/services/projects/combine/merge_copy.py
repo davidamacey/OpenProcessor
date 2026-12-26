@@ -143,9 +143,8 @@ def merge_writes(
                     rename=rename,
                 )
         elif not held.state.holdout:
-            opinions = item_results(item, rename, op_id, chosen=None, texts=False).get(
-                'class_opinions', []
-            )
+            results = item_results(item, rename, op_id, chosen=None, texts=False, freeze=freeze)
+            opinions = results.get('class_opinions', [])
             if opinions:
                 out.results.append(
                     ResultWrite('class_opinions', [{**r, 'item_key': held.key} for r in opinions])

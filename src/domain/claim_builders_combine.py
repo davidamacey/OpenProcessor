@@ -38,6 +38,7 @@ from src.domain.claims import CARRIABLE_DECIDERS, ClaimDraft, Subject
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
+    from datetime import datetime
     from typing import Any
 
     from src.domain.claim_payloads import Box4
@@ -246,6 +247,13 @@ def carry_item_claims(
             )
         )
     return drafts
+
+
+def frozen_at(item_claims: Sequence[Claim]) -> datetime | None:
+    """When the item was frozen into the test holdout: its first live freeze, the one the fold
+    reads; ``None`` for an item that is not held out."""
+    freezes = [c for c in split_claims(item_claims).live if c.kind is ClaimKind.HOLDOUT_FROZEN]
+    return min(freezes, key=lambda c: c.claim_id).at if freezes else None
 
 
 def _carried_freeze(
