@@ -243,7 +243,7 @@ class EngineStaged:
     """The later detectors that failed, the others' boxes stand."""
     box_model_items: list[DetectedItem] = field(default_factory=list)
     """The items of the models of a branch of their own, in each answer's order, after the detectors' boxes in the
-    engine's crop list; they are no detector's output, so the detect filter leaves them alone."""
+    engine's crop list; ingest puts them through the detect filter with the detectors' items."""
     box_models: tuple[BoxModelOrigin, ...] = ()
     """The models of a branch of their own that ran on this photo (their items' box origins)."""
     classify: ClassifyOrigin | None = None
