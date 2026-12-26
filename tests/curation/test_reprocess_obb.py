@@ -125,7 +125,7 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_o
         fake_as(CurationIngestService, object()), 'obb', _photos(1), res
     )
     assert calls['waited_for'] == 'obb'
-    assert calls['replaces'] == Replaces(box_model='obb_model')
+    assert calls['replaces'] == Replaces(box_models=('obb_model',))
     assert calls['box_models'] == (ORIGIN,)
     assert calls['items'] == ['box']
     assert (res.queued, res.failed, res.detail['created']) == (1, 0, 1)

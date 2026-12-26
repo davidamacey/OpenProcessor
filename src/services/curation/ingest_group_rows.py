@@ -176,14 +176,15 @@ def kept_items(
 
 def replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
     """The stored photos of the group by what a re-run replaces on them (a new photo has none). A refreshed photo
-    whose geometry is kept (a colour or exposure edit) loses the boxes of the detectors that run again; one whose
-    geometry changed had every unclaimed machine box deleted by the refresh."""
+    whose geometry is kept (a colour or exposure edit) loses the boxes of the detectors and the box models that run
+    again; one whose geometry changed had every unclaimed machine box deleted by the refresh."""
     by_replaces: dict[Replaces, list[int]] = {}
     for i, key in group.photo_keys.items():
         replaces = group.prepared[i].replaces
         refreshed = group.refreshed.get(i)
         if refreshed is not None and not refreshed.geometry_changed:
-            replaces = Replaces(detectors=True)
+            ran = tuple(origin.model for origin in group.prepared[i].box_models)
+            replaces = Replaces(detectors=True, box_models=ran)
         elif i in group.inserted:
             replaces = None
         if replaces is not None:

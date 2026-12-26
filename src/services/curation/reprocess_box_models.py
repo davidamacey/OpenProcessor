@@ -78,7 +78,7 @@ async def box_model_image(
         service,
         ctx,
         found.items,
-        replaces=Replaces(box_model=found.origin.model),
+        replaces=Replaces(box_models=(found.origin.model,)),
         box_models=(found.origin,),
     )
     if outcome.result.status != 'success':

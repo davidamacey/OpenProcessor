@@ -268,7 +268,7 @@ async def test_one_photo_is_written_through_the_ingest_path_replacing_only_the_p
         fake_as(CurationIngestService, object()), _photos(1)[0], 'pose'
     )
     assert made == 2
-    assert calls['replaces'] == Replaces(box_model='pose_model')
+    assert calls['replaces'] == Replaces(box_models=('pose_model',))
     assert calls['box_models'] == (ORIGIN,)
     assert calls['items'] == [item]
     assert ctx.gpu_frame == 'frame', 'the products come from the pose call, not a second decode'
