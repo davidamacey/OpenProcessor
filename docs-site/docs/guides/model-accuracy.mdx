@@ -20,20 +20,25 @@ Hover the line for the set, the share of FP32 and the day it was measured.
 
 ## Where the numbers come from
 
-The measurements are committed in `contracts/json/precision_accuracy.json`, one entry per network,
-executor, precision, card class and metric, with the public set each was measured on and its digests.
-The text recognition and detection networks (PP-OCRv6) are measured on COCO-Text, SVT and ICDAR 2013:
-every FP16 cell keeps at least 99% of FP32, on both executors. The engine looks up the entry of what
-it actually placed, so a model that fell back to FP32 or to another executor reads its own entry. To
-add a card class or new weights, repeat the measurement with `scripts/bench/ocr_precision_accuracy.py`
-and render the file with `make contracts`.
+The measurements are committed in `contracts/json/precision_accuracy.json`, one entry per model
+weights, executor, precision, card class, card, data set and metric, with the digests of the public
+set. Each entry says where it was measured: on the network alone (`model_harness`) or through the
+running engine (`product_path`). The entries committed today are the first kind: the text recognition
+and detection networks (PP-OCRv6) on COCO-Text, SVT and ICDAR 2013, where every FP16 cell keeps at
+least 99% of FP32 on both executors. The engine looks up the entries of what it actually placed, so a
+model that fell back to FP32 or to another executor reads its own. To measure the network alone on a
+card class or new weights, use `scripts/bench/ocr_precision_accuracy.py` and render the file with
+`make contracts`.
 
 ## Text reading through the whole engine
 
 A second measurement compares FP16 with FP32 through the running engine, with
-`scripts/bench/ocr_precision_run.py`, `ocr_precision_compare.py` and `ocr_precision_rows.py`. On the
-large photos there is no true text, so its figures there are agreement with FP32, not accuracy. The
-contract script refuses a result that misses one of these bars:
+`scripts/bench/ocr_precision_run.py`, `ocr_precision_compare.py` and `ocr_precision_rows.py`. It gives
+the scores on the two sets with true text (COCO-Text 400 and TextOCR 400) and, in the `agreement` list
+of the file, how far the two precisions read the same lines on those sets, on COCO 200 and on a set of
+large photos. On the large photos there is no true text, so its figures there are agreement with
+FP32, not accuracy. The contract script and the engine both refuse a file that holds a result missing
+one of these bars:
 
 | What | Bar |
 |---|---|
@@ -44,4 +49,18 @@ contract script refuses a result that misses one of these bars:
 | Lines on photos where FP32 finds none | at most 1 per 100 photos |
 | Images whose FP16 pass was not finite | none |
 
-No such result is committed yet, and these figures change no setting of the engine.
+No such result is committed yet.
+
+## When text reading runs at FP16
+
+Under `auto` both PP-OCR networks run FP32 today. The `[auto]` table of
+`engine/kernels/precision_bars.toml` has one value per network and executor. While it is `fp32`, no
+measurement changes what runs. When it is `evidence`, the network runs at FP16 only if, for the
+model's own weights, that executor and the card class:
+
+- every accuracy entry keeps at least 99% of FP32, and
+- one card has both scores of the network on both sets with true text, measured through the running
+  engine, and the agreement results of all four sets.
+
+Otherwise it runs FP32, and the engine's log says why. Another model's measurements are never used.
+`OP_FRAME_ENGINE_OCR_PRECISION` names a precision for those who want one.

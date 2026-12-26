@@ -1517,9 +1517,12 @@ header, plus `OC/` = `engine/crates/op_engine_client/`.
   - `judge_fp16_gate` in `scripts/native_parity/real_compare.py` fails for any value that is not `fp32` when the
     agreement bar is missed. It learns the value `evidence`: the miss is reported, and the judge fails only when
     the evidence rows are missing or fail.
-  - `precisions` in `needed.rs` asks for **both** engines of a text network under `auto`, as for every other
-    network. It does not know the card. The owner's rule of one precision is about the loaded model, not the
-    files on disk.
+  - `precisions` in `needed.rs` asks for a text network's FP16 engine under `auto` **only when the `tensorrt`
+    value of that network is `evidence`** (section D: "once its switch is set"); a named `fp16` asks for it
+    always. With the value `fp32` an FP16 text engine is never served, so building it would cost every install
+    about an hour and make `engines check` report missing engines on every existing install at merge
+    (coordinator's decision, part B compile pass). It does not know the card. Test: at the merged table no FP16
+    text engine is asked for, and flipping one value asks for exactly that one.
   - Files besides those: `FE/models/rows_precision.rs` and its tests, `FE/models/trt/needed/tests.rs`,
     `FE/models/executor/sessions/tests/rows_precision.rs`, `engine/kernels/precision_bars.toml`, the device tests
     `trt_rows_fp16_device.rs` and `rust_rows_fp16_device.rs`, `src/config/env_catalog.toml` (the docs line of
@@ -1534,8 +1537,9 @@ header, plus `OC/` = `engine/crates/op_engine_client/`.
   278 to 307): under `auto`, when FP16 is wanted and no FP16 engine is current, the FP32 engine serves and a
   warning is logged. With neither engine our own executor serves. Only a setting that pins TensorRT refuses. So
   an install never loses its text reader under `auto`. This depends on the FP32 engine staying on disk, which
-  asking for both engines secures (`prune` in `export/trt/build_engines.py` removes engines nobody asks for).
-  The upgrade's engines step then builds the two FP16 engines. The notes give "about an hour for the full set on
+  `auto` secures by asking for it whatever the switch says (`prune` in `export/trt/build_engines.py` removes
+  engines nobody asks for). The engines step of the first upgrade after a switch is set then builds that
+  network's FP16 engine. The notes give "about an hour for the full set on
   first upgrade" (`docs/releases/v0.8.0.md`). The time and the disk size of the two text engines alone are read
   from the build log in E14 and go into the upgrade notes draft. An operator who wants FP32 sets
   `OP_FRAME_ENGINE_OCR_PRECISION=fp32`.
@@ -1827,7 +1831,7 @@ head in `tests/db/_schema_head.py`, `DEFAULT_PRECEDENCE`, `_recipe_digest` in `e
 | D8 | applied | J1 bit rule and E13: exact on integer data, the derived bound on real data, batch invariance bit for bit. `conv_into` as the emulation |
 | D9 | applied | J1: both step lists, the `_ => {}` arm closed, the missing files, base after `fam-tiles` and `fam-task-fp16`, the direct two-group test |
 | D10 | applied | J2 part B: the missing files, the evidence as an argument, the weights in the key, the base after `fam-tiles` and `fam-classify` |
-| D11 | applied | J2: both engines asked for under `auto`, the upgrade paragraph rewritten from `find_rows_engine`, the host test |
+| D11 | applied differently | J2: under `auto` the FP16 engine of a text network is asked for only once its `tensorrt` value is `evidence` (section D); the upgrade paragraph from `find_rows_engine`, the host test |
 | D12 | applied differently | J2: the bars table. Lines found are judged pooled at 0.99 **and** per set at 0.985, both stop the switch. Identical text on large photos gets floors (0.95 sure lines, 0.90 all lines) instead of staying unjudged, with the sentence for the owner that accuracy on large photos is not known. The floors are fields the contract script checks, and the three tools move into `scripts/bench/` |
 | D13 | applied | J3: the three kinds of free, the second test case, nothing coded before E0a, the cost on a capture |
 | D14 | applied | J5: `classifier_class_sources`, the five consumers, what follows for clustering, the test |
