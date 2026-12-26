@@ -162,20 +162,21 @@ async def test_a_later_sources_import_label_over_a_machine_item_takes_over(
 async def test_a_later_source_brings_no_machine_class_onto_a_held_out_item(
     record_world: RecordWorld,
 ) -> None:
-    """The first source's item is held out and a person cleared its class after the freeze. The second source's
-    answer is older than the target's freeze, so a copied row would name the held item."""
+    """The first source's item is held out, and a person clears its class in the target between the two pages.
+    The second source's answer is older than the target's freeze, so a copied row would give the held item a
+    class."""
     world = record_world
     for slug in ('held-a', 'held-b'):
         await world.project(slug, ['car'])
     _, (crop_b,) = await world.add_image('held-b', seed=23, items=[{'bbox': BOX}])
     await seed.vlm_opinion(world, 'held-b', crop_b, 'car')
     _, (crop_a,) = await world.add_image('held-a', seed=23, items=[{'bbox': BOX, 'holdout': True}])
-    await seed.clear_class(world, 'held-a', crop_a)
 
     job = Job(world, ['held-a', 'held-b'], 'held-t', ['car'])
     await job.start()
-    for n in range(2):
-        await job.copy(n)
+    await job.copy(0)
+    await seed.clear_class(world, 'held-t', crop_a)
+    await job.copy(1)
 
     assert set(fold(world, 'held-t')) == {crop_a}
     assert sql(
