@@ -81,6 +81,21 @@ async def test_a_copied_held_out_item_keeps_its_class_when_it_is_moved_in_the_ta
 
 
 @pytest.mark.asyncio
+async def test_the_first_of_two_freezes_is_the_one_later_answers_are_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fold reads an item's first live freeze, so an answer given between two freezes is after it."""
+    first = _frozen_source([row('vlm', 'car', at=1)])
+    log = Log(claims=list(first.claims), clock=900)
+    log.add(cb.holdout_freeze(VIEW, freeze_id='f2', machine_class=None, op_id='f2'))
+    rows = [row('vlm', 'car', at=1), row('open_vocab_target', 'truck', at=500)]
+
+    carried = await carry(monkeypatch, log.claims, rows)
+
+    assert fold_in_target(carried, _move()).state.class_name == 'car'
+
+
+@pytest.mark.asyncio
 async def test_without_a_carried_freeze_a_copied_row_keeps_its_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
