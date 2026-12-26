@@ -33,6 +33,7 @@ EXPECTED = {
     'reload_promoted',
     'serving_inventory',
     'resource_reachability',
+    'class_rename_repair',
     'cluster_refresh',
     'backup',
     'near_dup_rescore',

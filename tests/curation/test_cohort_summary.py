@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from _class_registry_fake import class_entry
 from fastapi.testclient import TestClient
 
 from src.domain.item_filter import ItemFilter
@@ -24,23 +24,15 @@ if TYPE_CHECKING:
     from src.services.curation.cohort_counts import CohortQuery
 
 
-@dataclass
-class _Class:
-    class_id: int
-    class_name: str
-    deprecated: bool = False
-    merged_into: int | None = None
-
-
 def _count(total: int, groups: dict[Any, int]) -> CohortCount:
     return CohortCount(Total.exact(total), groups)
 
 
 CLASSES: Any = [
-    _Class(1, 'car'),
-    _Class(2, 'dog'),
-    _Class(3, 'bus', deprecated=True),
-    _Class(4, 'old', merged_into=1),
+    class_entry(1, 'car'),
+    class_entry(2, 'dog'),
+    class_entry(3, 'bus', deprecated=True),
+    class_entry(4, 'old', merged_into=1),
 ]
 
 
@@ -271,7 +263,7 @@ def test_every_row_serves_the_words_for_its_class_and_detector_label() -> None:
         cohort_catalog(),
         _results(),
         _count(1, {'potted_plant': 1}),
-        cast('Any', [*CLASSES, _Class(5, 'dining_table')]),
+        cast('Any', [*CLASSES, class_entry(5, 'dining_table')]),
     )
     names = {r['class_name']: r['display_name'] for r in summary['rows']}
     assert names['dining_table'] == 'Dining table'

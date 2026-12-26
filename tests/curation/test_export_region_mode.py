@@ -15,6 +15,7 @@ from curation.export_fakes import make_region_item, single_class_service
 from curation.open_vocab_fixtures import install_cutting_engine
 from src.clients.photo_path_keys import file_key
 from src.config.region_state import RegionStatus
+from src.domain.results import RegistrySnapshot
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class_rows import ImageMode, RowCollector
 
@@ -178,7 +179,9 @@ def _item(idx: int, status: RegionStatus, boxes: list[dict[str, Any]], frame: in
 async def _strata(docs: list[dict[str, Any]], *, image_mode: ImageMode) -> dict[str, str]:
     source = FakeExportSource(rows_from_docs(docs))
     collector = RowCollector(source, profile=SingleClassExportProfile(box_source='region'))
-    rows = await collector.collect(image_mode=image_mode, empty_bg_ratio=1.0, seed=1)
+    rows = await collector.collect(
+        registry=RegistrySnapshot(()), image_mode=image_mode, empty_bg_ratio=1.0, seed=1
+    )
     return {r.item_id: r.stratum for r in rows}
 
 

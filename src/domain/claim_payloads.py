@@ -76,6 +76,7 @@ class MachineClass(Payload):
     """The machine class that would have won when an item was frozen."""
 
     class_name: str
+    class_id_hint: int | None = None
     source: str
     confidence: float | None = None
 

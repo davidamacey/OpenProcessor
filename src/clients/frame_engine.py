@@ -39,7 +39,7 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from src.config.frame_engine import frame_engine_url
+from src.config.frame_engine import CONNECT_TIMEOUT_MS, frame_engine_url
 from src.core.logging import get_logger
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
@@ -102,7 +102,8 @@ ENGINE_CHANNEL_OPTIONS: tuple[tuple[str, int], ...] = (
     # a restarted engine is reached within about the reconnect cap (gRPC connection backoff:
     # the default delay grows towards 120 s) and its recreated address is found again at once
     ('grpc.initial_reconnect_backoff_ms', 250),
-    ('grpc.min_reconnect_backoff_ms', 250),
+    # the time one connection attempt gets, not a delay: see CONNECT_TIMEOUT_MS
+    ('grpc.min_reconnect_backoff_ms', CONNECT_TIMEOUT_MS),
     ('grpc.max_reconnect_backoff_ms', 3000),
     ('grpc.dns_min_time_between_resolutions_ms', 1000),
     ('grpc.http2.initial_stream_window_size', 1 * MIB),

@@ -12,6 +12,10 @@ itself whether the frame is a valid background for the classes it exports:
 * the single-class exporter needs the exported class (or any of the
   subset's classes) in ``negative_for``.
 
+``negative_for`` holds names with no class id, so each is read through the
+registry first (:func:`current_negative_names`): a renamed class keeps its
+negatives, and a frame with a name whose class cannot be told is left out.
+
 The manifest reads them in one statement (``write_export_manifest``), so the two can never
 disagree about what a negative frame is.
 """
@@ -30,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
+    from src.domain.results import RegistrySnapshot
     from src.services.curation.export_split import SplitMode
 
 
@@ -65,9 +70,20 @@ def negative_frames_from_rows(rows: Iterable[dict[str, Any]]) -> list[NegativeFr
     return [frames[k] for k in sorted(frames)]
 
 
+def current_negative_names(
+    negative_for: frozenset[str], registry: RegistrySnapshot
+) -> frozenset[str] | None:
+    """The names the classes of a reviewed negative hold now; ``None`` when one of them cannot be
+    told (a renamed class's old name that another class has had since)."""
+    names = [registry.present_name(name, None) for name in negative_for]
+    present = frozenset(name for name in names if name is not None)
+    return None if None in names else present
+
+
 def plan_multi_class_negatives(
     frames: Iterable[NegativeFrame],
     *,
+    registry: RegistrySnapshot,
     exported_class_names: set[str],
     already_exported: set[str],
     split_mode: SplitMode,
@@ -78,9 +94,9 @@ def plan_multi_class_negatives(
     """``([(frame, split)], skipped_partial)`` for the multi-class exporter.
 
     A frame is a background only when its ``negative_for`` covers every class
-    the export has objects for; one that does not is counted in
-    ``skipped_partial`` (it may hold unlabeled objects of an uncovered
-    class). A frame already exported with objects is left alone. The split is
+    the export has objects for; one that does not, or that holds a name whose
+    class cannot be told, is counted in ``skipped_partial`` (it may hold
+    unlabeled objects of an uncovered class). A frame already exported with objects is left alone. The split is
     the stored one under ``keep_imported``, else (or when none is stored) the
     same hash bucket a frameless item would get.
     """
@@ -89,7 +105,8 @@ def plan_multi_class_negatives(
     for frame in frames:
         if frame.image_id in already_exported:
             continue
-        if not exported_class_names <= frame.negative_for:
+        names = current_negative_names(frame.negative_for, registry)
+        if names is None or not exported_class_names <= names:
             skipped += 1
             continue
         if split_mode == 'keep_imported' and frame.dataset_split in SPLITS:
@@ -132,6 +149,7 @@ def write_negative_frames(
 
 __all__ = [
     'NegativeFrame',
+    'current_negative_names',
     'negative_frames_from_rows',
     'plan_multi_class_negatives',
     'write_negative_frames',

@@ -154,6 +154,11 @@ def _registry_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
             'VALUES (%s, %s, %s, %s)',
             (project, class_id, name, name),
         )
+    conn.execute(
+        'INSERT INTO project_class_former_names (project_id, class_id, name_key, name, source) '
+        "VALUES (%s, 2, %s, %s, 'rename')",
+        (project, f'{slug}_old', f'{slug}_old'),
+    )
     conn.execute('UPDATE class_registries SET next_class_id = 3 WHERE project_id = %s', (project,))
 
 

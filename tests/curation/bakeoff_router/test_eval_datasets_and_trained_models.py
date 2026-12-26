@@ -63,33 +63,20 @@ def test_eval_datasets_registry_class_name_resolved_by_id_with_gaps(
     assumed equal to the eval dataset's own class name -- and stays null
     for a registry id that has a gap (deprecated/removed) at that slot."""
 
-    class _Cls:
-        def __init__(self, class_id: int, class_name: str) -> None:
-            self.class_id = class_id
-            self.class_name = class_name
-
-    class _Loaded:
-        def __init__(self, classes: list[_Cls]) -> None:
-            self.classes = classes
-
-    class _FakeRegistry:
-        async def snapshot(self) -> _Loaded:
-            # LIVE_EXPORT_ID_MAP maps registry r -> export r-1, so the
-            # export's 5 test classes (eval ids 37/38/43/51/78) carry
-            # registry ids 38/39/44/52/79. Registry id 38 is gone here --
-            # a gap in the id space -- while the other four are present,
-            # renamed (so the test can't pass by coincidentally reusing the
-            # eval dataset's own class name).
-            return _Loaded(
-                [
-                    _Cls(39, 'miata-renamed'),
-                    _Cls(44, 'mustang-renamed'),
-                    _Cls(52, 'porsche-renamed'),
-                    _Cls(79, 'vw-renamed'),
-                ]
-            )
-
-    monkeypatch.setattr('src.routers.curation.bakeoff.get_class_registry', _FakeRegistry)
+    # LIVE_EXPORT_ID_MAP maps registry r -> export r-1, so the export's 5 test classes (eval ids
+    # 37/38/43/51/78) carry registry ids 38/39/44/52/79. Registry id 38 is gone here -- a gap in the
+    # id space -- while the other four are present, renamed (so the test can't pass by
+    # coincidentally reusing the eval dataset's own class name).
+    registry = InMemoryRegistry()
+    registry.seed_rows(
+        [
+            {'class_id': 39, 'class_name': 'miata-renamed'},
+            {'class_id': 44, 'class_name': 'mustang-renamed'},
+            {'class_id': 52, 'class_name': 'porsche-renamed'},
+            {'class_id': 79, 'class_name': 'vw-renamed'},
+        ]
+    )
+    monkeypatch.setattr('src.routers.curation.bakeoff.get_class_registry', lambda: registry)
 
     _live_export(env, background=('bg_0',))
     body = client.get(

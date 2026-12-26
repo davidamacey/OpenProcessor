@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -13,6 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs
 
 import pytest
+from _class_registry_fake import class_entry
 from fastapi.testclient import TestClient
 
 from src.db.repos.dataset_exports import ExportRecord
@@ -457,21 +457,15 @@ def test_every_link_is_a_page_and_a_query_the_workspace_reads() -> None:
 # --- the coverage count and the route ----------------------------------------------------------
 
 
-@dataclass
-class _Entry:
-    class_id: int
-    class_name: str
-    deprecated: bool = False
-    group: str | None = None
-
-
 def test_coverage_rows_name_each_active_class_with_zeros_for_one_without_items() -> None:
     counts = {
         1: ClassCoverageCounts(validated=2, unchecked=2, detector_only=1, test=1),
         2: ClassCoverageCounts(validated=0, unchecked=1, detector_only=1, test=0),
         9: ClassCoverageCounts(validated=5, unchecked=0, detector_only=0, test=0),
     }
-    classes = cast('Any', [_Entry(1, 'car'), _Entry(2, 'person'), _Entry(3, 'truck')])
+    classes = cast(
+        'Any', [class_entry(1, 'car'), class_entry(2, 'person'), class_entry(3, 'truck')]
+    )
     rows, ids = dr.coverage_rows(counts, classes, {1: 2, 2: 0})
     assert ids == {'car': 1, 'person': 2, 'truck': 3}
     by_name = {r.class_name: r for r in rows}

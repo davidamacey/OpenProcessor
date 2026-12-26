@@ -783,4 +783,9 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         "the admin audit log and a person's own activity list (lane L-ADM)",
         'chapter 13',
     ),
+    'project_class_former_names': (
+        'a class rename, the project clone (src/db/repos/classes.py) and the upgrade repair',
+        'every fold, the class list and the labels of a renamed class',
+        'docs/design/class_rename_resolution_plan.md',
+    ),
 }

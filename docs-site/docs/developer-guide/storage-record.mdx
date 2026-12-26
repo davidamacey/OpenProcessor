@@ -43,6 +43,33 @@ item) is the shape of the data, not a check. Layers: geometry, class, flags, box
 cluster placement, revisions. Writers go through `src/services/record/apply.py`, which locks the
 photo and the items in one fixed order and stores the state rows that differ.
 
+## Class names
+
+Claims, machine results and a holdout freeze hold a class by name with the class id as a hint, and are
+never rewritten. A rename changes the class row and records the old name in
+`project_class_former_names`; the fold reads both, so no fold is queued. `RegistrySnapshot.resolve`
+reads a stored name with its hint and `class_of_label` reads a bare label from outside (a detector, a
+prompt). Both answer nothing when the name could mean two classes: the item is then `class_unresolved`.
+A merge can leave such a name meaning one class, so the `class_merge` job ends by folding the project's
+`class_unresolved` items.
+
+A rename made before the names were recorded is repaired after the upgrade
+(`src/services/classes/rename_repair.py`): a stored name and class id whose class holds another name
+now proves the rename, unless a merge explains it. The reading records the name (`source = 'repair'`)
+and raises the registry revision; `deployment_settings('class_rename_repair')` holds its cursors and
+passes. `db-migrate` reads for 120 s at most. The beat tick `op.periodic.class_rename_repair`, every
+minute, reads what is left, reads everything once more an hour after the first reading ended, and starts
+a `fold_rebuild` (one an hour at most) for each active, unpaused project holding a repaired name whose
+`rebuilt_at` is empty, unless a rebuild of it is live or one failed or was canceled in the last 24
+hours. With no such project it reads the mark, asks that once and starts nothing. Only a finished
+`fold_rebuild` of this version sets `rebuilt_at`, for the names that waited when its walk began, so a
+job run by a process of the previous version is queued again. The rebuild runs in slices (`slice_s`
+of its job kind), so the time limit of one delivery does not bound the size of a project.
+
+Whether the probe's class is another than the item's is decided once, in SQL (`PROBE_DISAGREES` in
+`src/db/queries/item_filter/review.py`): the Disagreements tab, the item's badge and the mistakenness score
+read it.
+
 ## Summaries
 
 Writers insert signed rows into `sum_deltas` in the same transaction as the state change. A

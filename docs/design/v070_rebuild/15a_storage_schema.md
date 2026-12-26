@@ -706,7 +706,9 @@ against the crop they saw, so the item's box must not move under it. The truth t
 `geometry_pinned` equals today's `is_locked_item` on every enumerated history.
 
 Class registry edits (create, rename, deprecate, merge, hotkeys) stay rows of `project_classes` with
-their revision (02a section 3): they are configuration, not a decision about an object. Adoption of
+their revision (02a section 3): they are configuration, not a decision about an object. A rename that
+changes a class's `name_key` also writes the old name to `project_class_former_names`, so claims that
+carry it still mean the class. Adoption of
 the detector's class and propagation are not claims: they write not-rebuildable opinion rows
 (section 2.3) whose operation's undo deletes them.
 
@@ -722,7 +724,7 @@ the detector's class and propagation are not claims: they write not-rebuildable 
 | `class_moved` | `{partition_id, cluster_uid}` | |
 | `vlm_dismissed` | `{class_name?, class_id_hint?}` | the suggestion that was rejected |
 | `probe_dismissed` | `{class_name, probe_analyser_id}` | |
-| `holdout_frozen` | `{freeze_id, machine_class: {class_name, source, confidence} \| null}` | required; `null` = frozen as "no class" (M1): the machine class that would win at the freeze, or none (4.3 layer 2) |
+| `holdout_frozen` | `{freeze_id, machine_class: {class_name, class_id_hint?, source, confidence} \| null}` | required; `null` = frozen as "no class" (M1): the machine class that would win at the freeze, or none (4.3 layer 2) |
 | `audit_sampled` | `{batch_id, label_name, label_source}` | |
 | `region_status_set` | `{status: 'no_region_visible'\|'verify_rejected'\|'false_positive', label_source, region_seq, item_bbox}` | Q7: written over an empty box list only; the status is what the person said |
 | `box_created` | `{bbox, state, text?, region_seq, item_bbox}` | `subject_box_id` minted from `items.box_seq` |
@@ -743,11 +745,21 @@ box of the resulting list, so a closed set is entirely claims; over an empty lis
 `box_deleted` per box. A partial per-box act writes claims for the boxes it changed only, except
 that an edit which closes the set claims every box.
 
-Class in a claim: by name, with the registry id of that moment as a hint (M20). The hint is used only
-when `project_classes(project, hint).name_key = normalize_class_name(name)` or the hint's class is
-reached from the named class through `merged_into` (then followed to the end); else the active class
-of that `name_key` (02a section 3); else the item is `class_unresolved`: locked, no class (4.3 layer
-2; fail closed; the claim stays). A hint from another project's registry never selects a class.
+Class in a claim: by name, with the registry id of that moment as a hint (M20). The same rule reads
+a machine opinion's and a freeze's class name. A class *has or had* a name when the name's key is its
+`name_key` or one of its rows in `project_class_former_names`.
+
+1. The hint is used when its class has or had the name, or a class that has or had it reaches the
+   hint's class through `merged_into`; the answer is the end of the hint's `merged_into` chain. A hint
+   from anywhere else is ignored: it never selects a class.
+2. Without a usable hint the name must mean one class. If an active class holds the name, it is the
+   answer unless another class that has or had the name ends (through `merged_into`) somewhere else.
+   With no active holder, the end of the lowest-id class holding it is the answer on the same
+   condition; with no holder at all, the one end of the classes that had it.
+3. Else the item is `class_unresolved`: locked, no class (4.3 layer 2; fail closed; the claim stays).
+
+A freeze written before it recorded an id borrows the hint of the item's own opinions of that name
+when they carry one and the same.
 
 ### 3.4 Addressing a subject after every result was rebuilt
 
@@ -792,7 +804,7 @@ found again by `src/domain/claim_match.py`, shared by the fold, re-detect and im
   | `already_undone` | every claim of the operation on the item is already withdrawn |
   | `kept_holdout` | a live `holdout_frozen` newer than the operation's class claim: the withdraw is ignored for class while frozen (M1) |
   | `kept_changed` | a newer live claim of the same layer and the same or higher actor rank decides the item |
-  | `kept_stale_class` | the fold without the operation's claims gives `class_unresolved` (renamed away or deleted) |
+  | `kept_stale_class` | the fold without the operation's claims gives `class_unresolved` (the class is gone, or its old name can no longer be tied to one class) |
   | `restored` | otherwise |
 
   A step-back undo on one item withdraws every live claim of the person's newest live operation on
@@ -1007,7 +1019,7 @@ tests marked (DB) (`tests/db/`), each named with the finding it closes (appendix
 | `test_rerun_of_the_same_analysers_after_a_clear_leaves_it_cleared` (Q10) | emptying every result and re-running the same analysers restores a cleared item |
 | `test_what_locks_the_item_pins_its_box`, `test_clears_dismissals_flags_moves_and_other_exclusions_do_not_pin` (Q11), truth table `p_pinned` | the box is pinned iff today's `is_locked_item` holds, on every enumerated history |
 | `test_rerun_restores_state`, `test_rebuild_equals_incremental` (M11, DB) | emptying rebuildable results and re-running (detections jittered under IoU 0.5) restores every claimed item, revisions aside; a chunked rebuild during writes ends equal to incremental folding, revisions included |
-| `test_class_resolution` (M20) | follows `merged_into`, survives a rename; a foreign hint never selects a class; an unknown name gives `class_unresolved` |
+| `tests/domain/test_class_rename_resolution.py` (M20) | follows `merged_into`, survives a rename; a name passed to another class is never guessed; a foreign hint never selects a class; an unknown name gives `class_unresolved` |
 | `test_region_revision_increases`, `test_opinion_rank` | `region_revision` grows on every observable write; removing the top opinion yields the next rank |
 | `test_frame_mismatch_dormant` (M14), `test_old_move_not_placed` (M21) | a claim group of another `frame` attaches to nothing and is reported; an item moved in an old partition is placed by membership |
 

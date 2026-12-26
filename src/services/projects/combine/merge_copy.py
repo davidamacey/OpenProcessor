@@ -17,6 +17,7 @@ from src.db.repos.results import ResultWrite
 from src.domain.claim_builders_combine import (
     carry_class_onto,
     carry_freeze_onto,
+    cleared_answers,
     combine_merge_record,
 )
 from src.domain.claim_builders_import import combine_conflict
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
 
-    from src.domain.claim_builders_combine import Rename
+    from src.domain.claim_builders_combine import BorrowHint, Rename
     from src.domain.claims import ClaimDraft
     from src.services.projects.combine.page_plan import Action
     from src.services.projects.combine.source import SourceItem
@@ -101,11 +102,14 @@ def merge_writes(
     held_origin: str,
     op_id: uuid.UUID,
     rename: Rename,
+    borrow_hint: BorrowHint,
     freeze: bool,
 ) -> MergeWrites:
     """The claims and rows of one ``merge`` or ``conflict`` of ``item`` into ``held`` (the existing
     item). A ``merge`` that takes the incoming label carries a person's or an import's class claim
-    as a claim and a machine label as its opinion rows; every merge leaves its record. With
+    as a claim and a machine label as its opinion rows; every merge leaves its record. An item of the frozen test
+    holdout takes no opinion rows: they keep the source's time, so the fold would read them as made before the
+    freeze. With
     ``freeze`` an item held out in the source is held out in the target too, whatever the
     decision."""
     out = MergeWrites()
@@ -118,6 +122,7 @@ def merge_writes(
             source_slug=source_slug,
             op_id=str(op_id),
             rename=rename,
+            borrow_hint=borrow_hint,
         )
     if decision.kind == 'conflict':
         out.claims += combine_conflict(
@@ -140,10 +145,14 @@ def merge_writes(
                     op_id=str(op_id),
                     rename=rename,
                 )
-        else:
-            opinions = item_results(item, rename, op_id, chosen=None, texts=False).get(
-                'class_opinions', []
-            )
+        elif not held.state.holdout:
+            results = item_results(item, rename, op_id, chosen=None, texts=False, freeze=freeze)
+            cleared = cleared_answers(item.claims)
+            opinions = [
+                r
+                for r in results.get('class_opinions', [])
+                if (r['source'], r['analyser_id']) not in cleared
+            ]
             if opinions:
                 out.results.append(
                     ResultWrite('class_opinions', [{**r, 'item_key': held.key} for r in opinions])

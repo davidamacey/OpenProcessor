@@ -17,16 +17,17 @@ from collections import defaultdict
 from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import and_, any_, column, literal, null, select, table
+from sqlalchemy import and_, any_, column, literal, literal_column, null, select, table
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import BigInteger
 
 from src.config.plate_text import effective_mode
 from src.db.models.boxes import BoxText, TextLine
-from src.db.models.item_state import BoxStateRow
+from src.db.models.item_state import BoxStateRow, ItemStateRow
 from src.db.models.items import ClassOpinion, Detection, ItemNote, ItemRegionResult
 from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
+from src.db.queries.item_filter.review import PROBE_DISAGREES
 from src.db.repos.claims import combine_origin_claims_statement
 from src.db.repos.item_provenance import ItemProvenance, read_provenance
 from src.db.repos.near_dup import item_groups
@@ -215,6 +216,9 @@ class ProbeRecord:
     confidence: float | None
     margin: float | None
     scored_at: dt.datetime
+    disagrees: bool
+    """:data:`~src.db.queries.item_filter.review.PROBE_DISAGREES`: the database compares the
+    probe's class with the item's."""
 
 
 @dataclass(frozen=True)
@@ -524,13 +528,24 @@ async def _load_families(
         ),
         regions=_one_each(await _rows(session, one(ItemRegionResult, RegionResultRecord))),
         boxes=await _boxes(session, keys),
-        probes=_one_each(await _rows(session, one(ProbePrediction, ProbeRecord))),
+        probes=_one_each(await _rows(session, _probes(keys))),
         scores=_grouped(await _rows(session, many(ItemScore, ScoreRecord, ItemScore.kind))),
         projections=_one_each(await _rows(session, one(ItemProjection, ProjectionRecord))),
         assists=_one_each(await _rows(session, one(AssistAnswer, AssistRecord))),
         notes=_grouped(await _rows(session, many(ItemNote, NoteRecord, ItemNote.note_key))),
         lines=_grouped(await _rows(session, many(TextLine, TextLineRecord, TextLine.seq))),
         captures=await _captures(session, photo_keys),
+    )
+
+
+def _probes(keys: Sequence[int]) -> Any:
+    """The items' probe rows, each with the database's answer on whether it disagrees."""
+    s = ItemStateRow.__table__.alias('s')  # the name the fragment reads item_state by
+    return (
+        _family(ProbePrediction, ProbeRecord, skip=['disagrees'])
+        .add_columns(literal_column(PROBE_DISAGREES).label('disagrees'))
+        .join(s, s.c.item_key == ProbePrediction.item_key)
+        .where(_any(ProbePrediction.item_key, keys))
     )
 
 

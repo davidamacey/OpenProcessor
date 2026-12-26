@@ -153,12 +153,8 @@ def test_retired_class_ids_env_is_ignored_and_warned(
 class _DomainRegistry:
     """A domain taxonomy whose ids collide with the proposer's ids."""
 
-    class _Entry:
-        def __init__(self, name: str) -> None:
-            self.class_name = name
-
     def get(self, class_id: int) -> Any:
-        return self._Entry(f'domain_class_{class_id}')
+        return RegistryClassEntry(class_id=class_id, class_name=f'domain_class_{class_id}')
 
 
 def _named_registry(*classes: tuple[str, int]) -> RegistryDoc:

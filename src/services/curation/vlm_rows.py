@@ -134,7 +134,7 @@ def combined_opinion(
 
     ``None`` when the call did not ask the class (``class_names`` empty or ``None``). The reply's
     ``class_id`` is an index into ``class_names``, not a registry class id: the registry id comes
-    from ``name_to_id`` by name.
+    from ``name_to_id`` by name, and a name it lacks (renamed while the call ran) carries none.
     """
     names = class_names or []
     if not names:
@@ -146,7 +146,7 @@ def combined_opinion(
         return opinion_row(
             outcome='matched',
             class_name=name,
-            class_id_hint=name_to_id.get(name, int(index)),
+            class_id_hint=name_to_id.get(name),
             confidence_cat=confidence,
             raw_label=name,
             via=COMBINED_VIA,

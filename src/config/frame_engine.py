@@ -1,4 +1,4 @@
-"""The frame engine as the API addresses it: its gRPC address, and the one limit it names to a person (the largest file the engine reads).
+"""The frame engine as the API addresses it: its gRPC address, the time a connection attempt of the API's gRPC channels gets, and the one limit it names to a person (the largest file the engine reads).
 
 The address lives here, not in ``src.clients.frame_engine``, so a caller that carries no web stack (the trainer
 image, the bake-off, the model resolver) can reach it.
@@ -24,6 +24,16 @@ def frame_engine_url() -> str:
     """The engine's gRPC address (``host:port``); read at call time."""
     return env_str(URL_VAR, URL_DEFAULT)
 
+
+CONNECT_TIMEOUT_MS: Final = 10_000
+"""How long one connection attempt gets, on every gRPC channel of the API to the frame engine, a model
+server and the video engine. It goes in as ``grpc.min_reconnect_backoff_ms``, which despite its name is
+NOT a delay between attempts: it is gRPC's ``MIN_CONNECT_TIMEOUT``, the time one attempt is given to
+complete (https://github.com/grpc/grpc/blob/master/doc/connection-backoff.md, default 20 s). Do not lower
+it to make reconnects faster; the delay between attempts is the initial and maximum reconnect backoff.
+At 250 a healthy server that was slower than that to accept answered ``UNAVAILABLE`` to a call whatever
+the call's deadline. A call still ends at its own deadline. It equals the Rust client's dial timeout,
+``CONNECT_TIMEOUT`` in ``engine/crates/op_engine_client/src/settings.rs``, and a test keeps the two equal."""
 
 ENGINE_CARD_VAR: Final = 'FRAME_ENGINE_GPU_ID'
 

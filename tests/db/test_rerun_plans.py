@@ -53,6 +53,13 @@ def _seed(conn: psycopg.Connection) -> dict[str, Any]:
         (det, project),
     )
     neighbour(conn, results=True)
+    # a frozen test set: with no held-out row the partial index of protected items looks empty to the planner
+    conn.execute('UPDATE item_state SET holdout = true WHERE item_key % 5 = 0')
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome) '
+        "SELECT item_key, project_id, 'vlm', %s, 'matched' FROM items ORDER BY item_key",
+        (det,),
+    )
     analyse(
         conn,
         'photos',
@@ -205,9 +212,7 @@ def test_the_items_of_a_photo_for_an_open_vocabulary_pass_read_the_photo_index(
     assert 'Seq Scan on detections' not in plan, plan
 
 
-def test_the_holdout_read_of_the_classifiers_writer_reads_the_items_by_their_key(
-    planned: Planned,
-) -> None:
+def test_the_holdout_read_of_attach_reads_the_items_by_their_key(planned: Planned) -> None:
     plan = plan_of(planned.conn, rerun_writes._HELD_OUT, {'keys': item_keys(planned, BATCH)})
     assert 'pk_item_state' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
@@ -222,3 +227,11 @@ def test_the_delete_of_the_classifiers_opinions_reads_both_tables_by_item_key(
     assert 'pk_class_opinions' in plan, plan
     assert 'Seq Scan on class_opinions' not in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
+
+
+def test_the_read_of_the_opinions_of_held_out_items_reads_them_by_item_key(
+    planned: Planned,
+) -> None:
+    plan = plan_of(planned.conn, rerun_writes._OPINION_SOURCES, {'keys': item_keys(planned, BATCH)})
+    assert 'pk_class_opinions' in plan, plan
+    assert 'Seq Scan on class_opinions' not in plan, plan

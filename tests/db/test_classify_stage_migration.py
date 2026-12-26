@@ -1,9 +1,9 @@
-"""``0112_classify_stage`` on a real database: stored documents gain the key, off, and go back (database tier,
+"""``0113_classify_stage`` on a real database: stored documents gain the key, off, and go back (database tier,
 pending the wave run):
 
 ``.venv/bin/python -m pytest tests/db/test_classify_stage_migration.py -m db``
 
-The installed state is the fresh head with ``0112`` taken away by Alembic's downgrade; rows are seeded, the upgrade
+The installed state is the fresh head with ``0113`` taken away by Alembic's downgrade; rows are seeded, the upgrade
 runs, and the rows are read back as the super user.
 """
 
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-PREVIOUS = '0111_person_successor'
+PREVIOUS = '0112_class_former_names'
 STAGES = {
     'detect': True, 'pose': False, 'open_vocab': False, 'region': True, 'embed_crops': True,
     'embed_frame': True, 'expressions': False, 'face_traits': False, 'ocr': True,

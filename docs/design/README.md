@@ -179,6 +179,7 @@ code, tests or other docs still cite them (the "Kept because" column).
 | [phone_async_ingest_plan.md](phone_async_ingest_plan.md) | built and merged; wave run and owner phone check open | n/a | tests and code cite it |
 | [large_photo_decode_plan.md](large_photo_decode_plan.md) | built and merged; its stack check waits for the test round | n/a | the owed check |
 | [changed_file_same_photo_plan.md](changed_file_same_photo_plan.md) | built and merged; the repair `--apply` on the owner's library waits for his word | n/a | `CLAUDE.md` cites it |
+| [class_rename_resolution_plan.md](class_rename_resolution_plan.md) | plan, reviewed ([review](class_rename_resolution_plan_review.md)); not built. A renamed class keeps its labels: former names per class, the id hint proved by the name | n/a | nothing yet |
 | [gpu_decode_plan.md](gpu_decode_plan.md) | research record of the decode-once technique; sections 9 and 10 describe the retired Triton path | #217 | kept by the owner (OQ9): sections 5 and 6 exist nowhere else |
 
 ## Plans for after 0.8.0

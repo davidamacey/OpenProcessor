@@ -30,7 +30,6 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 
 from src.services.curation.item_scores.base import ScoreResult
-from src.utils.class_names import normalize_class_name
 from src.utils.timeutil import now_iso
 
 
@@ -108,11 +107,7 @@ class MistakennessScorer:
                 if signal is None:
                     continue  # not yet probe-scored: skip, not zero (absence != agreement)
                 scored_ids.append(crop_id)
-                agrees.append(
-                    signal.class_name is not None
-                    and normalize_class_name(signal.probe_class)
-                    == normalize_class_name(signal.class_name)
-                )
+                agrees.append(signal.class_name is not None and not signal.disagrees)
                 confs.append(signal.confidence)
                 margins.append(signal.margin)
 

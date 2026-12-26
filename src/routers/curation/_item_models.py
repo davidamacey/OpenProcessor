@@ -126,6 +126,9 @@ class ItemDoc(BaseModel):
     # Derived: class_validated OR region_validated.
     label_validated: bool = False
     class_validated: bool = False
+    # The stored class name means no class of the project now (none has it, or more than one
+    # could be meant): the item has no class until a person chooses one.
+    class_unresolved: bool = False
     class_detector: str | None = None
     class_detector_version: str | None = None
     class_labeled_at: str | None = None

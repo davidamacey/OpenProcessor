@@ -20,7 +20,7 @@ from curation.ingest_fakes import _jpeg_bytes
 from src.config.settings import ServedModels
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.processing_choice import ProcessingChoice, resolve_choice
-from src.services.curation import ingest_gpu_decode, ingest_pose_items
+from src.services.curation import engine_detect, ingest_gpu_decode, ingest_pose_items
 from src.services.curation.ingest_pose_items import pose_items
 from src.services.curation.ingest_recipe import IngestRecipe, curation_recipe
 
@@ -149,6 +149,40 @@ async def test_a_photo_stored_with_pose_on_has_a_person_item_with_key_points_and
     assert len(record_rows.vectors_of('item_space')) == 2
     ledger = {e.kind: (e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose'}
     assert ledger == {'pose': ('done', None)}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('stages', [('detect', 'pose'), ('pose',)])
+async def test_a_photo_with_nobody_in_it_is_stored_and_says_pose_ran(
+    tmp_path: Any, record_rows: Record, stages: tuple[str, ...]
+) -> None:
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
+    svc.recipe = _recipe(*stages)
+    engine.poses = []
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=36), (640, 480))
+    result = await svc.ingest_batch(offline_files([photo]), ['/x/e.jpg'])
+
+    assert result.summary.successful == 1
+    assert [(e.state, e.reason) for e in record_rows.ledger if e.kind == 'pose'] == [('done', None)]
+    assert ('detector', POSE, '') in record_rows.analysers
+
+
+@pytest.mark.asyncio
+async def test_a_pose_run_over_a_stored_photo_with_nobody_in_it_finds_no_person(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ``pose`` reprocess scope reads the answer through the same rows as ingest."""
+    svc, _frame_engine, engine, sizes = engine_service(tmp_path)
+    svc.recipe = _recipe('pose')
+    engine.poses = []
+    monkeypatch.setattr(engine_detect, 'pose_spec', ingest_gpu_decode.pose_spec)
+    photo = register(sizes, _jpeg_bytes((640, 480), seed=37), (640, 480))
+    [file] = offline_files([photo])
+
+    found = await engine_detect.pose_file(svc, file, 'a' * 32)
+
+    assert found.items == []
+    assert found.origin.model == POSE
 
 
 @pytest.mark.asyncio

@@ -147,3 +147,28 @@ async def test_a_batch_with_nothing_to_write_makes_no_record_call(
 
     assert (written, skipped) == (0, 1)
     assert record.calls == []
+
+
+@pytest.mark.asyncio
+async def test_an_item_frozen_after_its_task_was_read_gets_no_class_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The task was read before the freeze, so the worker asked the class. The stored answer is the one the
+    item was frozen with: a row written over it would take that class from a frozen test item. The region
+    result still lands: the holdout guards the class only."""
+    record = _record(monkeypatch)
+    task = _task(pending_boxes=[_accepted()], pending_empty_status=RegionStatus.NO_REGION_BOX)
+    task.update_doc = {'region_status': 'detected'}
+    task.opinion_row = opinion_row(
+        outcome='matched', class_name='camaro', class_id_hint=9, via='combined'
+    )
+    assert not task.test_holdout
+    record.freeze(CROP)
+
+    written, _ = await bulk_writer._bulk_update_one_project([task])
+
+    assert written == 1
+    (write,) = record.writes
+    assert write.table('class_opinions') == []
+    assert write.status == 'detected'
+    assert [b['state'] for b in write.boxes] == ['accepted']

@@ -33,16 +33,6 @@ BOX = (0.1, 0.2, 0.3, 0.5)
 POLY = ((0.1, 0.2), (0.3, 0.2), (0.3, 0.5))
 
 
-class _Entry:
-    def __init__(self, class_id: int, class_name: str) -> None:
-        self.class_id, self.class_name, self.deprecated = class_id, class_name, False
-
-
-class _File:
-    def __init__(self, classes: list[_Entry]) -> None:
-        self.classes = classes
-
-
 class StatefulRegistry(InMemoryRegistry):
     """A class registry document that remembers which classes were added after the seed."""
 

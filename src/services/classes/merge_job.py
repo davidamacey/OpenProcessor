@@ -9,6 +9,11 @@ each chunk to :func:`src.services.record.apply.apply` with no new input. The fol
 chunk that runs twice folds the same inputs to the same state and writes nothing the second time,
 so a job that was killed and delivered again resumes by reading the items still on the source.
 
+A merge can also settle what a label means: a name that two classes had means one class once they
+are merged. So the job ends by folding the project's ``class_unresolved`` items, in the same chunks.
+No index tells which classes such an item could mean, so it folds all of them; one whose class is
+still unknown is not written.
+
 Nothing here copies a class id or a class name into a search index.
 """
 
@@ -73,9 +78,11 @@ async def _prepare_registry(
     return counts.relabel
 
 
-async def _relabel_pass(ctx: JobContext, project: uuid.UUID, source_id: int) -> tuple[int, bool]:
-    """Fold every item still on ``source_id``, human-validated ones last. Returns the items
-    folded and whether a cancel stopped the pass."""
+async def _fold_pass(
+    ctx: JobContext, project: uuid.UUID, class_id: int | None, *, stage: str
+) -> tuple[int, bool]:
+    """Fold every item still on ``class_id`` (``None``: every unresolved one), human-validated
+    ones last. Returns the items folded and whether a cancel stopped the pass."""
     folded = 0
     context: FoldContext | None = None
     for validated in (False, True):
@@ -85,7 +92,7 @@ async def _relabel_pass(ctx: JobContext, project: uuid.UUID, source_id: int) -> 
                 return folded, True
             async with ctx.session() as session:
                 page = await class_item_chunk(
-                    session, project, source_id, validated=validated, after=after, limit=CHUNK_ITEMS
+                    session, project, class_id, validated=validated, after=after, limit=CHUNK_ITEMS
                 )
                 if not page:
                     break
@@ -97,7 +104,7 @@ async def _relabel_pass(ctx: JobContext, project: uuid.UUID, source_id: int) -> 
             folded += len(outcome.locked)
             _, updated_at, crop_id = page[-1]
             after = (updated_at, crop_id)
-            await ctx.progress(folded, None, 'relabel')
+            await ctx.progress(folded, None, stage)
             if len(page) < CHUNK_ITEMS:
                 break
     return folded, False
@@ -118,15 +125,17 @@ async def run_class_merge(ctx: JobContext) -> dict[str, Any]:
     await ctx.progress(0, expected, 'relabel')
     relabelled = 0
     for _ in range(MAX_PASSES):
-        folded, cancelled = await _relabel_pass(ctx, project, source_id)
+        folded, cancelled = await _fold_pass(ctx, project, source_id, stage='relabel')
         relabelled += folded
         if cancelled:
             return _result(source_id, target_id, relabelled, cancelled=True)
         async with ctx.session() as session:
             left = (await class_item_counts(session, project, source_id)).total
         if not left:
-            await ctx.progress(relabelled, relabelled, 'relabel', force=True)
-            return _result(source_id, target_id, relabelled, cancelled=False)
+            _, cancelled = await _fold_pass(ctx, project, None, stage='unresolved')
+            if not cancelled:
+                await ctx.progress(relabelled, relabelled, 'relabel', force=True)
+            return _result(source_id, target_id, relabelled, cancelled=cancelled)
     raise ClassMergeError(f'class {source_id} still has {left} item(s) after {MAX_PASSES} passes')
 
 

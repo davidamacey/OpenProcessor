@@ -4,13 +4,15 @@ active profile is (a worker whose config snapshot is not loaded yet sees none)."
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
+
+from _class_registry_fake import class_entry
 
 from src.services.curation.region_class import is_region_class
 
 
 def _cls(name: str, group: str) -> Any:
-    return cast('Any', SimpleNamespace(class_name=name, group=group))
+    return class_entry(0, name, group=group)
 
 
 def test_region_group_class_is_region_without_an_active_profile(monkeypatch) -> None:

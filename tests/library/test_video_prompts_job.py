@@ -7,10 +7,10 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _class_registry_fake import class_entry
 
 from src.config.job_kinds import KINDS
 from src.db.repos.video_prompt_reads import KeptStill
@@ -91,7 +91,7 @@ def _registry(monkeypatch: pytest.MonkeyPatch) -> None:
     """The bound project's registry spells each class with a capital (the registry's own spelling, not the prompt's)."""
 
     async def resolve(names: Any) -> dict[str, Any]:
-        return {n: SimpleNamespace(class_name=n.title()) for n in names}
+        return {n: class_entry(0, n.title()) for n in names}
 
     monkeypatch.setattr(prompts_job, 'resolve_target_classes', resolve)
 
@@ -120,6 +120,21 @@ async def test_a_hit_is_stored_as_an_open_vocab_still_box_with_the_targets_class
     assert result.boxes == 2
     # one call per still, every prompt in it, masks asked because one target wants them
     assert segment.calls == [(['forklift', 'pallet'], True)]
+
+
+@pytest.mark.asyncio
+async def test_a_target_whose_class_was_retired_keeps_its_own_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def resolve(names: Any) -> dict[str, Any]:
+        return {n: class_entry(0, n.title()) for n in names if n != 'pallet'}
+
+    monkeypatch.setattr(prompts_job, 'resolve_target_classes', resolve)
+    db = FakeDb(count=1)
+    segment = Segmenter({'forklift': [_candidate()], 'pallet': [_candidate(0.8)]})
+    await prompts_job.run_prompts(db, _read, _ov(FORKLIFT, PALLET), segment=segment, sleep=Slept())
+    ((_frame, boxes),) = db.writes[0].items()
+    assert {b.class_name for b in boxes} == {'Forklift', 'pallet'}
 
 
 @pytest.mark.asyncio

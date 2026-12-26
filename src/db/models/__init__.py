@@ -30,7 +30,7 @@ from src.db.models.backup import BackupRun, BackupTarget
 from src.db.models.boxes import BoxText, RegionBox, TextLine
 from src.db.models.camera_clocks import CameraClock
 from src.db.models.claims import Claim, ClaimKindRow, ErasureJob
-from src.db.models.classes import ClassRegistry, ProjectClass
+from src.db.models.classes import ClassRegistry, ProjectClass, ProjectClassFormerName
 from src.db.models.clustering import (
     ClusterActivation,
     ClusterActivationEvent,
@@ -393,6 +393,7 @@ __all__ = [
     'ProbePrediction',
     'Project',
     'ProjectClass',
+    'ProjectClassFormerName',
     'ProjectDataSize',
     'ProjectKeymap',
     'ProjectMember',

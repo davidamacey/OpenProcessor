@@ -95,5 +95,5 @@ def test_the_model_and_the_domain_list_name_the_new_values() -> None:
         'model_residency' if key == 'triton_model_residency' else key
         for key in (*SETTING_KEYS, 'server_settings')
     )
-    assert at_head == DEPLOYMENT_SETTING_KEYS
+    assert tuple(DEPLOYMENT_SETTING_KEYS)[: len(at_head)] == at_head  # later revisions add keys
     assert 'server_settings_changed' in AUDIT_KINDS

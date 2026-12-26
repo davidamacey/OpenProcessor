@@ -35,6 +35,7 @@ DEPLOYMENT_SETTING_KEYS = (
     'model_residency',
     'opentranscribe_link',
     'server_settings',
+    'class_rename_repair',
 )
 
 

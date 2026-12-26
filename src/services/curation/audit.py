@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
 from src.db.repos import audit_reads
+from src.db.repos.fold_load import load_registry
 from src.db.repos.review_counts import tab_totals
 from src.db.session import project_tx
 from src.domain import claim_builders
@@ -161,10 +162,17 @@ async def load_report(
     async with project_tx(session, project_id):
         found = await audit_reads.verdicts(session, project_id, limit=MAX_SCANNED)
         pending = (await tab_totals(session, project_id, ['audit'], include_test=True))['audit']
+        registry = await load_registry(session, project_id)
+
+    def now(word: str) -> str:
+        """``word``, a model's answer or a label kept at the draw, as the class it means now."""
+        meant = registry.class_of_label(word)
+        return word if meant is None else meant.name
+
     rows = [
         AuditRow(
-            detector=v.detector,
-            label=v.label_name,
+            detector=now(v.detector),
+            label=now(v.label_name),
             label_is_vlm=v.label_source in VLM_CLASS_SOURCES,
             human=v.human,
             outcome=v.outcome,

@@ -66,9 +66,10 @@ async def test_scorer_scores_from_the_probe_row_and_skips_an_item_the_probe_has_
     from src.services.curation.item_scores.mistakenness import MistakennessScorer
 
     signals = {
-        'in': score_reads.ProbeSignal('sedan', 0.8, 0.6, 'suv'),
-        'agree': score_reads.ProbeSignal('suv', 0.9, 0.5, 'SUV'),
-        'unlabeled': score_reads.ProbeSignal('sedan', 0.8, 0.4, None),
+        'in': score_reads.ProbeSignal(0.8, 0.6, 'suv', disagrees=True),
+        # agreement is the database's answer (a renamed class agrees under its old name)
+        'agree': score_reads.ProbeSignal(0.9, 0.5, 'automobile', disagrees=False),
+        'unlabeled': score_reads.ProbeSignal(0.8, 0.4, None, disagrees=False),
     }
 
     async def fake_signals(_session: object, _project: object, ids: list[str]) -> dict:
@@ -80,13 +81,13 @@ async def test_scorer_scores_from_the_probe_row_and_skips_an_item_the_probe_has_
 
     result = await MistakennessScorer().score(
         ['in', 'agree', 'unlabeled', 'no_probe_row'],
-        np.zeros((4, 0), dtype=np.float32),
+        np.zeros((5, 0), dtype=np.float32),
         open_session=session,
     )
 
     assert set(result.scores) == {'in', 'agree', 'unlabeled'}
     assert result.scores['in'] == pytest.approx(0.6)
-    assert result.scores['agree'] == 0.0  # the same class, whatever its spelling
+    assert result.scores['agree'] == 0.0
     assert result.scores['unlabeled'] == pytest.approx(0.4)
     assert result.extra['n_skipped_unscored_by_probe'] == 1
     assert session.opened == 1

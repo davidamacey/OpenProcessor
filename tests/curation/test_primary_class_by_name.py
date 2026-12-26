@@ -11,9 +11,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 import pytest
+from _class_registry_fake import class_entry, registry_doc
 
 from curation.class_by_name_common import GAPPED, IN_ORDER, primary_detector, write_model_labels
-from curation.test_class_resolution_by_name import _Entry, _Registry
 
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def _decode(detector: WholeImageDetector, model_idx: int, score: float = 0.99) -
 
 
 def test_primary_gives_the_registry_class_named_like_the_model_output(labels: str) -> None:
-    item = _decode(primary_detector(labels, _Registry(*GAPPED)), 2)
+    item = _decode(primary_detector(labels, registry_doc(*GAPPED)), 2)
 
     assert (item.class_id, item.class_name) == (3, 'delta')
     assert item.detector_class_id == 3
@@ -48,7 +48,7 @@ def test_primary_gives_the_registry_class_named_like_the_model_output(labels: st
 
 
 def test_primary_in_model_order_gives_the_same_ids_as_before(labels: str) -> None:
-    detector = primary_detector(labels, _Registry(*IN_ORDER))
+    detector = primary_detector(labels, registry_doc(*IN_ORDER))
 
     assert [(i.class_id, i.class_name) for i in (_decode(detector, k) for k in range(3))] == [
         (0, 'alpha'),
@@ -58,7 +58,7 @@ def test_primary_in_model_order_gives_the_same_ids_as_before(labels: str) -> Non
 
 
 def test_primary_name_without_a_registry_class_stays_an_unlabeled_proposal(labels: str) -> None:
-    item = _decode(primary_detector(labels, _Registry(_Entry(0, 'alpha'))), 2)
+    item = _decode(primary_detector(labels, registry_doc(class_entry(0, 'alpha'))), 2)
 
     assert item.class_id is None
     assert item.class_name is None
@@ -68,6 +68,6 @@ def test_primary_name_without_a_registry_class_stays_an_unlabeled_proposal(label
 
 
 def test_primary_ignores_a_deprecated_class_with_the_name(labels: str) -> None:
-    registry = _Registry(_Entry(0, 'alpha'), _Entry(3, 'delta', deprecated=True))
+    registry = registry_doc(class_entry(0, 'alpha'), class_entry(3, 'delta', deprecated=True))
 
     assert _decode(primary_detector(labels, registry), 2).class_id is None

@@ -54,6 +54,7 @@ class _World:
     def __init__(self) -> None:
         self.locked: list[int] = []
         self.revisions: dict[int, tuple[int, int]] = {}
+        self.held: set[int] = set()
         self.applied: list[dict[str, Any]] = []
         self.upserts: list[Any] = []
         self.stored: dict[int, StoredAnswer] = {}
@@ -80,6 +81,10 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     async def target_revisions(_s: Any, keys: Any) -> dict[int, tuple[int, int]]:
         return {k: w.revisions[k] for k in keys if k in w.revisions}
+
+    async def held_out_among(_s: Any, keys: Any) -> set[int]:
+        assert set(keys) <= set(w.locked), 'read under the item locks'
+        return w.held & set(keys)
 
     async def get_or_create_analyser(_s: Any, **kw: Any) -> int:
         w.analysers.append(kw)
@@ -109,6 +114,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(writer, 'project_tx', tx)
     monkeypatch.setattr(writer, 'lock_items', lock_items)
     monkeypatch.setattr(writer, 'target_revisions', target_revisions)
+    monkeypatch.setattr(writer, 'held_out_among', held_out_among)
     monkeypatch.setattr(writer, 'get_or_create_analyser', get_or_create_analyser)
     monkeypatch.setattr(writer, 'apply', apply)
     monkeypatch.setattr(writer, 'fold_context', fold_context)
@@ -144,6 +150,23 @@ async def test_a_row_whose_box_moved_during_the_call_is_dropped(world: _World) -
     [write] = applied['results']
     assert [r['item_key'] for r in write.rows] == [1]
     assert world.locked == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_an_item_frozen_while_the_model_ran_is_left_as_it_is(world: _World) -> None:
+    world.revisions = {1: _revision(), 2: _revision()}
+    world.held = {2}
+    crops = {'c1': _crop(1), 'c2': _crop(2)}
+    rows = {
+        'c1': opinion_row(outcome='matched', class_name='car', class_id_hint=7),
+        'c2': opinion_row(outcome='matched', class_name='car', class_id_hint=7),
+    }
+    assert await writer.write_vlm_opinions(_ctx(), rows, crops) == 1
+    [applied] = world.applied
+    assert applied['item_keys'] == [1]
+    [write] = applied['results']
+    assert [r['item_key'] for r in write.rows] == [1]
+    assert [list(updates) for updates in world.published] == [['c1']]
 
 
 @pytest.mark.asyncio

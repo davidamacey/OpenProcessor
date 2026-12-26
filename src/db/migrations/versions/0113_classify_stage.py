@@ -1,7 +1,7 @@
 """``classify`` is a stored stage of the photo choice: every stored document gains the key, off.
 
-Revision ID: 0112_classify_stage
-Revises: 0111_person_successor
+Revision ID: 0113_classify_stage
+Revises: 0112_class_former_names
 
 Plan 34 card J5 (``docs/design/v080_rust/34_engine_families_and_kernels_plan.md``). A stored ``processing`` document
 must hold every stored stage (the shape check of a stored choice is exact), so the new stage ``classify`` (a classifier
@@ -23,8 +23,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision = '0112_classify_stage'
-down_revision = '0111_person_successor'
+revision = '0113_classify_stage'
+down_revision = '0112_class_former_names'
 branch_labels = None
 depends_on = None
 

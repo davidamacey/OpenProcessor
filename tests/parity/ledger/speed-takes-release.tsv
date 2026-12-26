@@ -1,0 +1,6 @@
+# the release merge into the speed branch: one plan test of the shared holdout read, and revision 0112 of the
+# classify stage became 0113; the classifier's stored class now follows a rename, so the case of a name no class
+# has is named for what it is
+tests/curation/test_ingest_classify.py::test_after_a_class_rename_the_classifiers_old_name_is_only_a_suggestion	python: tests/curation/test_ingest_classify.py::test_a_stored_name_no_class_has_or_had_is_only_a_suggestion
+tests/db/test_rerun_plans.py::test_the_holdout_read_of_the_classifiers_writer_reads_the_items_by_their_key	python: tests/db/test_rerun_plans.py::test_the_holdout_read_of_attach_reads_the_items_by_their_key
+tests/storage/test_migration_0112_classify_offline.py::test_the_revision_follows_0111_and_fits_the_version_column	python: tests/storage/test_migration_0113_classify_offline.py::test_the_revision_follows_0112_and_fits_the_version_column

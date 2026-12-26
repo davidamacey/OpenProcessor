@@ -33,6 +33,7 @@ def item(
         'photo_key': photo_key,
         'crop_id': crop(n),
         'bbox': None if bbox is None else list(bbox),
+        'class_id': None,
         'class_validated': validated,
         'label_source': label_source,
         'class_source': class_source,

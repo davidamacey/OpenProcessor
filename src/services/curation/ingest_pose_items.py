@@ -84,7 +84,9 @@ def pose_rows(outputs: Mapping[str, Any], spec: wire.PoseSpec) -> list[PoseRow]:
     boxes = np.asarray(outputs[engine_out.POSE_BOXES], np.float64).reshape(-1, 4)
     scores = np.asarray(outputs[engine_out.POSE_SCORES]).reshape(-1)
     classes = np.asarray(outputs[engine_out.POSE_CLASSES]).reshape(-1)
-    points = np.asarray(outputs[engine_out.POSE_KEYPOINTS], np.float32).reshape(len(boxes), -1)
+    points = np.asarray(outputs[engine_out.POSE_KEYPOINTS], np.float32)
+    # one flat row per person; numpy cannot infer the row length of no person (``reshape(0, -1)`` raises)
+    points = points.reshape(len(boxes), points.size // len(boxes) if len(boxes) else 0)
     return [
         PoseRow(
             resolve_class_name(spec.model, int(class_id)),

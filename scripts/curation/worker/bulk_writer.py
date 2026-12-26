@@ -34,6 +34,7 @@ from src.db.repos.region_results import (
     prepare_region_write,
 )
 from src.db.repos.region_text import finish_run, open_run
+from src.db.repos.rerun_writes import held_out_among
 from src.db.repos.results import ResultWrite
 from src.db.repos.text_search import replace_item_lines
 from src.db.repos.vectors import box_keys_of_items, replace_box_vectors
@@ -439,6 +440,16 @@ async def _live_tasks(
     return live
 
 
+async def _without_held_answers(
+    session: AsyncSession, live: Mapping[int, _ItemTask]
+) -> dict[int, _ItemTask]:
+    """``live`` with no class answer for an item in the frozen test holdout (read under the item locks). A
+    task reads the holdout before the VLM call, so a person may have frozen the item since: an answer written
+    now would replace the one the item was frozen with. The region result is written either way."""
+    held = await held_out_among(session, sorted(live))
+    return {k: replace(t, opinion_row=None) if k in held else t for k, t in live.items()}
+
+
 async def _store_vectors(
     session: AsyncSession,
     project: uuid.UUID,
@@ -518,6 +529,7 @@ async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
         live = await _live_tasks(session, project, eligible)
         if not live:
             return 0, len(tasks)
+        live = await _without_held_answers(session, live)
         analysers = _Analysers(session)
         region_analyser = await analysers.get(
             ('region_stage', profile_name or NO_PROFILE_ANALYSER, str(profile_revision or 0)),
