@@ -5,8 +5,8 @@
 > were read in the code at `fa2c0d18cf`. It carries out phase 0 of
 > [plan 35](35_shared_engine_service_plan.md) (section M: "the `op.vision.v1` proto and task catalogue as a
 > reviewed draft, the conformance kit and a fake engine"). The draft text itself is
-> [plan 37a](37a_op_vision_v1_draft.md). An independent reviewer reads both before any card starts
-> (section K).
+> [plan 37a](37a_op_vision_v1_draft.md). **Corrected on 25 Dec 2026 after an independent review** of both
+> files: what was settled and what stays open is in section K.
 
 Short paths: `FE/` = `engine/crates/frame_engine/src/`, `GS/` = `engine/crates/gpu_sched/src/`,
 `RT/` = `engine/crates/gpu_runtime/src/`, `OC/` = `engine/crates/op_engine_client/`,
@@ -29,41 +29,54 @@ combined that is not finished, so today each engine is its own process.
 **What phase 0 delivers.** No behaviour of the running engine changes. Phase 0 gives the other apps something
 to build against before the engine serves it:
 
-1. the contract `op.vision.v1` as a draft that can be reviewed line by line (plan 37a, and sections B to D here),
+1. the contract as a draft that can be reviewed line by line, under the alpha package name `op.vision.v1alpha1`
+   (plan 37a, and sections B to D here),
 2. the task catalogue (section F),
-3. four lane cards: the contract crate, the fake engine, the conformance kit, the drift guard (section G),
+3. four lane cards: the contract crate, the fake engine, the conformance kit, the breaking-change guard
+   (section G),
 4. the design of the card lease, which phase 4 codes (sections H to J),
-5. a checklist for the reviewer (section K).
+5. the record of the review: what was settled and what is still open (section K).
 
 ## B. The contract's rules
 
 ### B1. Package, file and versions
 
-- Package `op.vision.v1`. One service, `Vision`. One file,
-  `engine/crates/op_vision_proto/proto/op/vision/v1/vision.proto` (planned). The folder matches the package and
-  the file name is snake case **(read: [AIP-191])**.
-- **Where it lives [WD].** With the engine, in its own crate, never under `contracts/`: that folder's README
+- **Package `op.vision.v1alpha1` until the freeze, then `op.vision.v1` [WD W2].** One service, `Vision`. One
+  file, `engine/crates/op_vision_proto/proto/op/vision/v1alpha1/vision.proto` (planned). The folder matches the
+  package and the file name is snake case **(read: [AIP-191])**.
+- **Why an alpha name.** A stable name must not break and an alpha version may **(read: [AIP-185], [AIP-181]:
+  "Breaking changes must be both allowed and expected in alpha components")**. With one fixed name an old
+  vendored copy would silently misread a field that changed during the draft. With `v1alpha1` a client built on
+  an old draft gets `UNIMPLEMENTED` from an engine that has moved on, which is a failure it can see. The first
+  version of this plan kept `v1` with a stage field in the answer. The review showed that goes against the
+  cited page, and the stage field is removed.
+- **The freeze condition.** Both must hold: the conformance kit (card P0-3) passes on the **real** engine front
+  (phase 2), and the sessions of the waiting apps accept the draft. A breaking change before that bumps nothing:
+  alpha may break, and every consumer re-vendors.
+- **What happens at the freeze.** One change: the folder becomes `v1`, the package `op.vision.v1`, the Rust
+  module `v1`, and the alpha package is deleted (no engine serves both). The breaking-change guard of card P0-4
+  is armed in the same change. **A consumer at the rename:** vendors the file again, records the commit,
+  regenerates its client, and changes one import path. Until it does, its calls answer `UNIMPLEMENTED`.
+- **Where it lives [WD W1].** With the engine, in its own crate, never under `contracts/`: that folder's README
   says every file there is generated. Consumers vendor a pinned copy of the one file and record the commit, the
-  way `contracts/README.md` already describes for the generated files. This is plan 35's decision; this plan
-  only names the crate.
-- **Inside `v1` a change only adds** a field, a method or an enum value **(read: [AIP-180])**. A field is never
-  renumbered, retyped, renamed, moved into or out of a `oneof`, or removed. A removed idea keeps its number
-  under `reserved` **(read: [PB-DD])**. An input ceiling never rises (AIP-180).
+  way `contracts/README.md` describes for the generated files.
+- **Once it is `v1`, a change only adds** a field, a method or an enum value **(read: [AIP-180])**. A field is
+  never renumbered, retyped, renamed, moved into or out of a `oneof`, or removed, and a method keeps its request,
+  its response and which sides stream. A removed idea keeps its number under `reserved` **(read: [PB-DD])**.
+  These are the rules `buf breaking` checks in its category FILE **(read: [BUF-RULES])**.
+- **Ceilings.** AIP-180 says an API "should avoid" raising the upper bound of an input string. This contract
+  applies that to every input ceiling, which is stricter than the page. So the ceilings in the proto are
+  generous and permanent, and the live limits of an install are low.
 - **The major version is in the package and nowhere else on the wire (read: [AIP-185]).** The capabilities
-  answer adds `contract_minor`, a count of additions, so that a client can ask "does this engine have method X"
-  without a trial call. AIP-185 forbids a minor version in the package name, not in an answer.
-- **Draft or stable [WD].** AIP-185 and [AIP-181] offer an alpha or beta package (`v1alpha`) for a contract that
-  may still break. Plan 35 fixed the package as `op.vision.v1`, and a rename at freeze would itself be a
-  breaking change for every vendored copy. So the package is `v1` from the start and the answer carries
-  `contract_stage`: `DRAFT` until the waiting apps accept the draft (phase 0's exit check), `STABLE` after. A
-  client must refuse to ship against `DRAFT`. The guard of card P0-4 enforces "only adds" from the freeze on.
+  answer adds `contract_minor`, a count of additions since the freeze (0 in the alpha package), so that a client
+  can ask "does this engine have method X" without a trial call.
 - **Two majors side by side** for one release is plan 35's decision Q8. Nothing is built for it now.
 
 ### B2. Layer 1: tensors
 
 Layer 1 is the Open Inference Protocol over gRPC, the service `inference.GRPCInferenceService` that the engine
 answers today from `engine/crates/gpu_frame/proto/grpc_service.proto` **(read: [OIP])**. It is **not** declared
-again in `op.vision.v1` **[WD]**: a second tensor message set would be a copy of a standard. What the contract
+again in this package **[WD]**: a second tensor message set would be a copy of a standard. What the contract
 states about it:
 
 | Point | Rule |
@@ -73,7 +86,7 @@ states about it:
 | Typed tensors | the protocol's datatypes. Every input travels in `raw_input_contents`, row-major, little-endian, in the order of `inputs` (today's rule `raw_contents_count`). FP16 can only travel raw (OIP) |
 | Shapes | as `ModelMetadata` answers. `-1` is a free dimension (OIP). The first dimension is the batch |
 | Batching | a request carries 1 to `max_batch_size` rows of the model. Rows of different callers join one batch inside the engine (`GS/batcher.rs`). The protocol itself says nothing about server-side batching (OIP) |
-| Errors, identity, deadline, sizes | sections B4 to B6 and C apply unchanged. Today's message texts of `tensor_request_rules` stay |
+| Errors, identity, deadline, sizes | sections B4 to B6 and C apply unchanged, with one exception: `ServerLive` needs no secret (B4). Today's message texts of `tensor_request_rules` stay |
 
 A layer 1 caller prepares its own inputs and decodes its own outputs. Class numbers do appear in layer 1
 tensors: they are the model's raw output, and joining the name is the caller's work there. That is why other
@@ -83,33 +96,65 @@ apps are pointed at layer 2.
 
 Sixteen methods (plan 37a). The rules that hold for all of them:
 
-- **Coordinates** are normalized 0.0 to 1.0 on the **displayed** image (after the orientation tag), x right, y
-  down. A box is `x1, y1, x2, y2` with `x1 <= x2`, `y1 <= y2`. This is the product's convention
-  (`src/schemas/detection.py`, `src/schemas/analyze.py`).
+- **Coordinates** are normalized on the **displayed** image (after the orientation tag), x right, y down: 0.0
+  is the left or top edge and 1.0 the right or bottom edge. A box is `x1, y1, x2, y2` with `x1 <= x2`,
+  `y1 <= y2`. This is the product's convention (`src/schemas/detection.py`, `src/schemas/analyze.py`).
+- **Which coordinates are clamped to 0.0 to 1.0, per field (read in the code, citations in plan 37a's
+  notes).**
+
+  | Field | Range | Why |
+  |---|---|---|
+  | `Box` of a detection, a person, a plate, a text line's quad, a pose key point, a prompt candidate | clamped | as the product's routes answer |
+  | `Face.box` | clamped, and a face with no area left is not answered | the engine does not clamp today (`to_source` in `FE/branches/faces/scrfd.rs`); the product does (`src/services/engine_faces.py`). Layer 2 must do it in the engine |
+  | `Face.five_points`, `Face.mesh_points` | **not clamped** | a point of a face at the edge lies outside the image. Clamping would bend the alignment |
+  | `OrientedBox.corners` | **not clamped** | plan 34: no clamp of the rotated box |
+  | `OrientedBox.bounds` | clamped | crops are cut from it |
+  | `MaskGrid.grid_box` | **not clamped** | the grid lies over the box before clamping (plan 34, "The mask form") |
+
+  The kit checks the two groups apart (G1, G2).
+- **Geometry forms** are fixed by the engine's code, not chosen here: a text quad starts at the upper of the
+  two leftmost corners and runs clockwise (image geometry, not reading direction); an oriented box is four
+  corners in the engine's order with no angle; a mask is 160 by 160 bits, least significant bit first. The
+  exact words are in plan 37a.
 - **Class identity is the name.** No field of the contract is a class number. The engine joins the name from
   the answering model's own list, and the capabilities answer publishes that list per model.
 - **A vector travels with its space**: name, dimension, model and revision. Two vectors compare only when name
   and revision are equal.
 - **Nothing is stored.** So every method is a pure function of its request and the loaded models.
-- **One image per call, except three [WD].** `Text`, `EmbedText` and `Score` take a batch because plan 35 gives
-  them one. Every other method takes one image: the engine already joins rows of different callers into a
-  batch, so a client gets batching by sending calls side by side on one connection, as a model server's dynamic
-  batcher does it **(read: [TRITON-B])**. A batch method answers per item with an `ItemStatus`, so one bad page
-  does not fail fifteen good ones. [AIP-193] advises against partial errors. The product's `/ocr/batch` already
-  answers per image, and the documents app sends pages in bulk, so the per-item form is kept and the conflict
-  is on the reviewer's list.
+- **One image per call, except three [WD W8].** `Text`, `EmbedText` and `Score` take a batch because plan 35
+  gives them one. Every other method takes one image: a client gets batching by sending calls side by side on
+  one connection. The evidence is this engine's batcher as read, not a page: `GS/batcher.rs` sends at once
+  when the model is idle and gathers for a few milliseconds while a batch is in flight, so parallel calls do
+  join. No row proves it yet (section I, "forty calls"). Each call takes one in-flight place of the engine
+  (128 in the measurement kit's settings), so **a client's own limit is set below the engine's**. A batch
+  method answers per item with an `ItemStatus`, so one bad page does not fail fifteen good ones, and an item
+  refused for a passing cause carries `retry_delay`. [AIP-193] says partial errors "should not" be used. The
+  product's `/ocr/batch` already answers per image, the documents app sends pages in bulk, and a failed call
+  would redo good pages, so the per-item form is kept. The review agreed.
 - **`Analyze`** runs a chosen set of tasks on one decode. Each task has an outcome: ok, skipped (its condition
   did not hold), disabled (its model is off or not installed) or failed. A disabled task is never an empty
   result. The `…Spec` and `…Result` messages are the same ones the single-task methods use.
+  **Where one task feeds another:** with no boxes given, `classify` and `embed_boxes` take the rows of
+  `detect`, then the rows of `pose`, as the engine does today. Each derived row carries a `BoxOrigin` (task
+  and index) that points at its source row. `plates` takes the `detect` rows whose class is in
+  `vehicle_classes`. Above 1000 derived boxes or 256 vehicles the first, or best, are taken and `truncated`
+  is set. A condition with no `detect`, or on a task not asked, is refused `REQUEST_MALFORMED`. A task whose
+  source failed is `FAILED` with `DEPENDENCY_FAILED`.
 - **`AnalyzeVideo`** is one two-way stream. A video by key is one `start` message. A clip as bytes is `start`,
   then chunks of at most 1 MiB in order, then `end`. The engine writes the chunks to its scratch as they
   arrive and removes the file after the call. One request message never holds a clip **(read: [PB-TQ]:
   "Protobuf is not designed to handle large messages", with one megabyte named as the point to think again)**.
   gRPC's flow control makes the sender wait when the engine reads slowly **(read: [GRPC-FC])**.
+  Two rules the handler must keep: **no event is sent before `end` has arrived and the checksum holds**
+  (otherwise `CLIP_CHECKSUM` would arrive after results), and **the handler reads `start` before it returns
+  the response**, so that a refusal at `start` is trailers only (B7).
+- **Not built.** `EmbedText` and `Score` are in the contract and the real engine cannot serve them yet: it
+  has no tokenizer (W18). They answer `UNIMPLEMENTED`, `TASK_NOT_BUILT`, and the capabilities mark them not
+  served.
 
 ### B4. Who is calling: identity and queue class
 
-Sent as gRPC metadata on every call of both layers **[WD]**. Metadata, not message fields, because the layer 1
+Sent as gRPC metadata on every call of both layers, with one exception below **[WD W4]**. Metadata, not message fields, because the layer 1
 messages are a standard we do not edit, and because the check runs once in an interceptor before any handler
 **(read: [GRPC-AUTH]: a token travels as per-call credentials in the Authorization header and is checked in a
 server interceptor)**.
@@ -120,6 +165,9 @@ server interceptor)**.
 | `op-client` | the client's name from the clients file | the same answer. The reason does not say which of the two was wrong |
 | `op-queue-class` | `live`, `interactive`, `bulk` or `backfill`. Absent means `bulk` | an unknown word: `INVALID_ARGUMENT`, `QUEUE_CLASS_UNKNOWN`. Above the client's `max_class`: `PERMISSION_DENIED`, `QUEUE_CLASS_NOT_ALLOWED` |
 
+**The one exception:** `ServerLive` of layer 1 answers without a secret, so that a container health probe
+needs none. It says only that the process is up. Every other call, `ServerReady` included, needs the secret.
+
 Keys are lowercase and do not start with `grpc-`, which is reserved **(read: [GRPC-MD])**. The secret is never
 logged and is never a metric label. Sign-in itself is phase 1 of plan 35. Phase 0 fixes the keys so that the
 fake and the kit already use them. Outside the compose network the channel is TLS (plan 35, section D).
@@ -129,25 +177,30 @@ fake and the kit already use them. Outside the compose network the channel is TL
 - **A client sets a deadline on every call (read: [GRPC-DL]: "you should always explicitly set a realistic
   deadline in your clients"; gRPC sets none by default).**
 - A call with no deadline gets the engine's `limits.default_deadline`. A longer one than `limits.max_deadline`
-  is cut to it. The server library applies the shorter of the header and the server's own limit **(read:
-  [TONIC-SRV])**.
+  is cut to it. The server library applies the shorter of the header and the server's own limit **(read in
+  the pinned library's source, `src/transport/service/grpc_timeout.rs` of tonic 0.14.9; the documentation page
+  does not say it)**.
 - At the deadline the engine stops the work it started for the call (gRPC's deadline guide puts that duty on
   the server application) and answers `DEADLINE_EXCEEDED` with the stage the call was in, as the front does
   today (`FE/front/mod.rs`). The client library normally reports the same code first from its own clock.
+- **The library's own timer is not the contract's answer.** When it fires, the library answers `CANCELLED`
+  "Timeout expired", not `DEADLINE_EXCEEDED` (C2). So the engine's own clock is set a little before the
+  library's, and the library's timer is only the last line.
 - A stream: the deadline covers the whole `AnalyzeVideo` call. The server library's timer covers only the
-  handler, not each message **(read: [TONIC-SRV])**, so the engine keeps its own clock for the stream. This
+  handler, not each message **(read in the same source file)**, so the engine keeps its own clock for the stream. This
   must be a test (card P0-3, check V5).
 - `DEADLINE_EXCEEDED` may be answered although the work completed (gRPC status guide). Nothing is stored, so
   that is harmless.
 
 ### B6. Sizes and bounds
 
-Every repeated field and every byte field has a ceiling in the proto's comments (plan 37a). The live limits of
+Every repeated field, string and byte field has a ceiling: beside the field, or by the header rule of plan 37a
+(a string with no bound holds at most 128 bytes, a response list has its request list's length). The live limits of
 an install are in the capabilities answer and are never above the ceilings.
 
 | What | Ceiling in the contract | Starting value of an install | Comes from |
 |---|---|---|---|
-| A whole message | none above the 2 GiB of the format **(read: [PB-LIM])** | the engine's `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` | exists today. The server library's own default is 4 MB to decode **(read: [TONIC])**, so engine and client both set the limit on the generated types |
+| A whole message | none above the 2 GiB of the format **(read: [PB-LIM])** | the engine's `OP_FRAME_ENGINE_MAX_MESSAGE_MIB` | exists today. The server library's own default is 4 MB to decode **(read: [TONIC])**, so engine and client both set the limit on the generated types. A message above it is answered `RESOURCE_EXHAUSTED`, `MESSAGE_TOO_LARGE` through the mapping of C2 |
 | One encoded image | the message limit | the same, less the envelope | today's `too_large` status of a read by key |
 | Clip as bytes | `limits.max_clip_bytes` | 200 MB (plan 35, section F) | set later from the clips the first calling app sends |
 | One chunk | 1 MiB | 1 MiB | [PB-TQ], and today's stream window of 1 MiB (`FE/front/mod.rs`) |
@@ -157,11 +210,11 @@ an install are in the capabilities answer and are never above the ceilings.
 | Text lines per image | 4096 | every line found | plan 35: no cut at a fixed line count, large pages are tiled in the engine |
 | Texts per call, bytes per text | 256, 2048 | 64 | the text tower reads a fixed number of tokens and reports `truncated` |
 | Images per `Score` call | 64 | 16 | to be set from a measured row |
-| Prompts, candidates, outline points | 16, 128, 4096 | the side-car's own (`engine/crates/op_segmenter/src/wire.rs`) | number of prompts not verified |
+| Prompts, candidates, outline points | 32, 128, 4096 | the side-car's own: 32 prompts (`MAX_PROMPTS` in `engine/crates/op_segmenter/src/wire.rs`), at most 256 outline points today | read by the review |
 | Vector length | 4096 | the space's dimension | |
-| Mask grid | 256 by 256 cells, 8192 bytes | plan 34's mask form | not verified |
+| Mask grid | 256 by 256 cells, 8192 bytes | 160 by 160, 3,200 bytes | plan 34, "The mask form" |
 | Class names of one model | 10 000 names of 256 bytes | the model's list | |
-| `request_id`, model and space names, a reason | 64, 128, 128, 63 bytes | | [AIP-193] for the reason |
+| `client_ref`, model and space names, a reason | 64, 128, 128, 63 bytes | | [AIP-193] for the reason |
 
 A client must set its own decode limit from `limits.max_message_bytes`: at the ceilings a `Segment` answer can
 pass the library's 4 MB default.
@@ -169,35 +222,48 @@ pass the library's 4 MB default.
 **Keepalive.** The engine answers every ping and sends none, as today (`FE/front/mod.rs`). A client that pings
 does so no more often than once a minute and not on an idle connection, which is gRPC's guidance **(read:
 [GRPC-KA])**. The product's own client pings an idle connection every 30 s today. That is layer 3 and is not
-changed here, but it is against the guide and is on the reviewer's list.
+changed here, but it is against the guide (section K, item 8).
 
 ### B7. Idempotency and retries
 
 - Every layer 2 method is safe to send again: nothing is stored. So the contract needs no deduplication key
-  **[WD]**. [AIP-155] defines `request_id` for requests that change state. Here `request_id` is only echoed
-  and logged, and the proto says so.
-- **When a client retries.** Only when the answer is `UNAVAILABLE`, or `RESOURCE_EXHAUSTED` **with** a
-  `google.rpc.RetryInfo` detail. It waits at least `retry_delay`, stays inside its original deadline, and
-  gives up after four attempts. [AIP-194] lists `UNAVAILABLE` as the retryable code and says
-  `RESOURCE_EXHAUSTED` "may be retryable" when recovery is quick, which the hint states. `DEADLINE_EXCEEDED`,
-  `INTERNAL` and every other code are not retried automatically (AIP-194).
+  **[WD W9]**. [AIP-155] says a `request_id` "must guarantee idempotency". The contract's echo field promises
+  none, so it is named `client_ref`, not `request_id`.
+- **When a client retries.** Three cases:
+  1. `UNAVAILABLE`.
+  2. `RESOURCE_EXHAUSTED` **with** a `google.rpc.RetryInfo` detail.
+  3. `INTERNAL` or `UNKNOWN` **without** an `ErrorInfo`: the transport made it (a connection reset in the
+     middle of a call), not the engine. Today's product client sends such a call again (`_lost_in_transit` in
+     `src/clients/frame_engine.py`), and the rule keeps that. An `INTERNAL` **with** an `ErrorInfo` is the
+     engine's and is not retried.
+
+  It waits at least `retry_delay`, and stays inside its original deadline. An `interactive` or `live` caller
+  gives up after four attempts. A `bulk` or `backfill` caller may keep waiting until its deadline, as today's
+  ingest client waits out a busy engine. [AIP-194] lists `UNAVAILABLE` as the retryable code and says
+  `RESOURCE_EXHAUSTED` "may be retryable" when recovery is quick, which the hint states. `DEADLINE_EXCEEDED`
+  and every other code are not retried automatically (AIP-194).
+- **Inside a batch answer** the same hint is `ItemStatus.retry_delay` (and `TaskOutcome.retry_delay` in
+  `Analyze`): the client sends only those items again.
 - **A clip upload is not retried by the library.** gRPC can only replay a stream that is still wholly in its
   buffer **(read: [GRPC-A6])**. A client that wants to retry a clip starts the call again from `start`.
 - The engine answers a refusal **before** any response message, so it travels as trailers only and stays
-  retryable (gRFC A6: a call is committed once response headers arrive).
+  retryable (gRFC A6: a call is committed once response headers arrive). For `AnalyzeVideo` this holds only
+  because the handler reads `start` first (B3).
 
 ## C. The error model
 
-A refusal is a gRPC status with a code, a short message for a person, and details
+A refusal made by the engine is a gRPC status with a code, a short message for a person, and details
 `google.rpc.ErrorInfo` (always) and `google.rpc.RetryInfo` (when a retry can help) **(read: [AIP-193],
-[RPC-ERR], [GRPC-ERR])**. `ErrorInfo.domain` is `op.vision`. `ErrorInfo.reason` is one of the words below.
-`ErrorInfo.metadata` carries the facts a message would otherwise hide in prose (`model`, `limit`, `stage`). A
-client decides on the code and the reason, never on the message text.
+[RPC-ERR], [GRPC-ERR])**. `ErrorInfo.domain` is `vision.openprocessor`. `ErrorInfo.reason` is one of the words
+below. `ErrorInfo.metadata` carries the facts a message would otherwise hide in prose (`model`, `limit`,
+`stage`). A client decides on the code and the reason, never on the message text.
 
 gRPC's guide warns that the richer model is not supported alike in every language. The languages the waiting
-apps use for gRPC (Rust, Python) support it (`tonic-types` for Rust **(read: [TONIC-TYPES])**). An app in
-another language uses the HTTP form of phase 2, where the same reason is a JSON field and the hint is
-`Retry-After`.
+apps use for gRPC (Rust, Python) support it (`tonic-types` for Rust: `StatusExt::with_error_details`,
+`get_details_error_info`, `get_details_retry_info` **(read: [TONIC-TYPES])**). An app in another language uses
+the HTTP form of phase 2, where the same reason is a JSON field and the hint is `Retry-After`.
+
+### C1. Refusals the engine makes
 
 | Code | Reason | When | `RetryInfo` |
 |---|---|---|---|
@@ -205,22 +271,60 @@ another language uses the HTTP form of phase 2, where the same reason is a JSON 
 | `PERMISSION_DENIED` | `QUEUE_CLASS_NOT_ALLOWED`, `MOUNT_NOT_ALLOWED`, `OPERATOR_ONLY` | a class above the client's, a key outside its mounts, a repository call by a non-operator | no |
 | `INVALID_ARGUMENT` | `REQUEST_MALFORMED` (with a `BadRequest` detail naming the field), `QUEUE_CLASS_UNKNOWN`, `CLASS_NAME_UNKNOWN`, `IMAGE_CORRUPT`, `IMAGE_FORMAT_UNSUPPORTED`, `IMAGE_TOO_LARGE`, `CLIP_TOO_LARGE`, `CLIP_SEQUENCE`, `CLIP_CHECKSUM`, `VIDEO_UNREADABLE`, `VIDEO_CODEC` | the request is wrong whatever the engine's state. The gRPC guide: "problematic regardless of the state of the system" | no |
 | `NOT_FOUND` | `MODEL_UNKNOWN`, `SPACE_UNKNOWN`, `SOURCE_MISSING` | a name the engine does not know, a key with no file | no |
-| `FAILED_PRECONDITION` | `TASK_DISABLED`, `MODEL_NOT_INSTALLED`, `SOURCE_CHANGED` | the task's model is off or absent, the file is not the one claimed. The guide: the client "should not retry until the system state has been explicitly fixed" | no |
+| `FAILED_PRECONDITION` | `TASK_DISABLED`, `MODEL_NOT_INSTALLED`, `SOURCE_CHANGED`, `SOURCE_UNREADABLE` | the task's model is off or absent, the file is not the one claimed, or it cannot be read where it lies. The guide: the client "should not retry until the system state has been explicitly fixed" | no |
 | `RESOURCE_EXHAUSTED` | `QUEUE_FULL`, `CLIENT_IN_FLIGHT_LIMIT`, `MEMORY_BUDGET` | the engine or the client is at its limit now | **yes** |
-| `RESOURCE_EXHAUSTED` | `MESSAGE_TOO_LARGE` | a message above the limit. Kept as today's front answers it | no |
+| `RESOURCE_EXHAUSTED` | `MESSAGE_TOO_LARGE` | a message above the limit (made by the response layer of C2) | no |
 | `UNAVAILABLE` | `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING`, `MODEL_LOADING` | starting, stopping, recovering from a device fault, or an on-demand model still loading past the wait | **yes** |
-| `DEADLINE_EXCEEDED` | `DEADLINE` (metadata `stage`) | the call ran out of time | no |
-| `UNIMPLEMENTED` | none (the library answers) or `TASK_NOT_BUILT` | this engine build has no such method | no |
-| `INTERNAL` | `ENGINE_FAULT` | a defect. Logged with the request id | no |
+| `DEADLINE_EXCEEDED` | `DEADLINE` (metadata `stage`) | the call ran out of time, by the engine's own clock | no |
+| `UNIMPLEMENTED` | `TASK_NOT_BUILT` | the method is in the contract and this engine has not built it | no |
+| `INTERNAL` | `MODEL_ERROR` (metadata `model`), `ENGINE_FAULT` | a model call failed, or a defect. Logged with the caller's reference | no |
 
 Reasons inside an answer (`ItemStatus.reason`, `TaskOutcome.reason`) come from the same list:
 `IMAGE_CORRUPT`, `IMAGE_FORMAT_UNSUPPORTED`, `IMAGE_TOO_LARGE`, `SOURCE_MISSING`, `SOURCE_CHANGED`,
-`TASK_DISABLED`, `MODEL_NOT_INSTALLED`, `MEMORY_BUDGET`, `MODEL_ERROR`, `DEPENDENCY_FAILED`.
+`SOURCE_UNREADABLE`, `TASK_DISABLED`, `MODEL_NOT_INSTALLED`, `MEMORY_BUDGET`, `MODEL_ERROR`,
+`DEPENDENCY_FAILED`. An item or a task that failed for a passing cause carries `retry_delay`, the hint a whole
+call would carry in `RetryInfo`. In `Analyze`, a task whose source task failed has the state `FAILED` with
+`DEPENDENCY_FAILED`.
+
+### C2. Statuses the library makes by itself
+
+The server library and the client library answer some calls before any handler runs. These carry no
+`ErrorInfo`, and no rule of this contract can make them **(read in the pinned library's source, tonic 0.14.9,
+by the review)**.
+
+| Case | What the library answers | What the contract says |
+|---|---|---|
+| A request message above the decode limit | `OUT_OF_RANGE`, no details (`src/codec/decode.rs`) | **Mapped.** A response layer in front of the service turns it into `RESOURCE_EXHAUSTED` with `ErrorInfo` `MESSAGE_TOO_LARGE`. Today's front already remaps the code (`oversize_as_resource_exhausted` in `FE/front/serve.rs`). The layer also writes the details header. No handler of this contract answers `OUT_OF_RANGE`, so the mapping cannot hide another refusal |
+| A method the engine build does not have | `UNIMPLEMENTED` | exempt from the `ErrorInfo` rule |
+| A body that does not decode | `INTERNAL` | exempt |
+| The server library's own timer runs out | `CANCELLED`, "Timeout expired" (`src/status.rs`), **not** `DEADLINE_EXCEEDED` | exempt. The engine's own clock is set to end the call first with `DEADLINE` (B5), so a client sees this one only if the engine's clock failed |
+| The client's own clock runs out, the client cancels, the connection breaks | `DEADLINE_EXCEEDED`, `CANCELLED`, `UNAVAILABLE` made by the client library | exempt |
+| `INTERNAL` or `UNKNOWN` with no `ErrorInfo` | the transport | **it may be sent again.** It did not come from the engine. Today's product client does this (`_lost_in_transit` in `src/clients/frame_engine.py`) |
+
+So the rule a client and the kit apply is: **a refusal with an `ErrorInfo` is the engine's and is read by its
+reason. A refusal without one is the library's and is read by its code alone.**
+
+### C3. Today's photo statuses, mapped
+
+Today a photo answers a status word in a successful response (`photo_statuses` and `read_by_key` in
+`contracts/json/frame_engine_v1.json`). On a single-image method each becomes a refusal. In a batch it is the
+item's reason.
+
+| Today's status | Code | Reason | Hint |
+|---|---|---|---|
+| `corrupt` | `INVALID_ARGUMENT` | `IMAGE_CORRUPT` | no |
+| `decoder` | `INVALID_ARGUMENT` | `IMAGE_CORRUPT`, or `IMAGE_FORMAT_UNSUPPORTED` when the host decoder says the format is unsupported (`FE/host/raw.rs`) | no |
+| `huge`, `over_budget`, `too_large` | `INVALID_ARGUMENT` | `IMAGE_TOO_LARGE` | no |
+| `gpu_memory` | `RESOURCE_EXHAUSTED` | `MEMORY_BUDGET` | **yes**: it passes by itself |
+| `missing` | `NOT_FOUND` | `SOURCE_MISSING` | no |
+| `changed` | `FAILED_PRECONDITION` | `SOURCE_CHANGED` | no |
+| `unreadable` | `FAILED_PRECONDITION` | `SOURCE_UNREADABLE` | no |
+| `derived_failed` | none | layer 3 only: layer 2 writes no file | |
 
 Rules: one `(domain, reason)` pair means one thing for ever (AIP-193). A new reason is an addition, so a client
-treats an unknown reason by its code alone. `ABORTED`, `ALREADY_EXISTS`, `OUT_OF_RANGE` and `DATA_LOSS` are not
-used. Where a caller lacks permission the engine answers that before it says whether the thing exists
-(AIP-193).
+treats an unknown reason by its code alone. `ABORTED`, `ALREADY_EXISTS`, `OUT_OF_RANGE` and `DATA_LOSS` are
+never answered by a handler. Where a caller lacks permission the engine answers that before it says whether
+the thing exists (AIP-193).
 
 ## D. Where the draft differs from today's internal contract
 
@@ -234,12 +338,12 @@ Today's contract is three things **(read)**: the Open Inference Protocol call `M
 | 1 | detector boxes in letterboxed input pixels (`FE/branches/detect.rs`), with a `letterbox` tensor to undo | normalized boxes on the displayed image | the product's convention. A caller should not need the letterbox |
 | 2 | `det_classes`, `pose_classes`, `region_classes`, `crop_class_ids` are class **numbers** | class names only | class identity is the name. The product's `/detect` still answers `class` as a number (`src/schemas/detection.py`), so a golden compares names joined from the model's list |
 | 3 | the plan is a JSON text in a tensor, with its own parser and fault names (`bad_json`, `unknown_field`, …) | typed messages | the wire format then carries the types. One parser fewer |
-| 4 | answers are named tensors (`det_boxes`, `face_landmarks` as ten floats, `ocr_quads` as eight) | typed messages (`Detection`, `Face.five_points`, `Quad`) | typed result, the purpose of layer 2 |
+| 4 | answers are named tensors (`det_boxes`, `face_landmarks` as ten floats, `ocr_quads` as eight) | typed messages (`Detection`, `Face.five_points`, `Quad`) | typed result, the purpose of layer 2. The corner order of the quad is kept as the engine answers it |
 | 5 | per-branch state is a JSON text in `branch_status` with `ok`, `not_run`, `error` | `TaskOutcome` with ok, skipped, disabled, failed | "disabled" must be typed (plan 35). `not_run` is split into skipped and disabled |
 | 6 | a photo that cannot be decoded is a **successful** answer with `status: corrupt` | a single-image method answers `INVALID_ARGUMENT`, `IMAGE_CORRUPT`. A batch item carries it in `ItemStatus` | a caller of one image wants an error, not a status to remember to read. Ingest keeps today's form in layer 3 |
 | 7 | `decode_route`, `letterbox`, `blur_sums`, `box_exposure`, `quality_sums`, `colour_counts`, `sharpness_grid`, `thumbhash`, renditions, inline crop files, the `derived` input that writes files to the store | **not in the draft** | they are the library's storage facts and files, not tasks. See the note below |
 | 8 | vectors as bare tensors. The space is known to the caller from its own plan | every vector with `VectorSpace` | another app has no plan to read it from |
-| 9 | the text tower is a tensor model fed token numbers by the caller (`mobileclip2_s2_text_encoder` in the contract file) | `EmbedText` takes text | a caller must not need the tokenizer. Whether the engine can tokenize today is not verified (`engine/crates/vit_rs/src/text/` exists) |
+| 9 | the text tower is a tensor model fed token numbers by the caller (`mobileclip2_s2_text_encoder` in the contract file) | `EmbedText` takes text | a caller must not need the tokenizer. **The engine has none today** (`engine/crates/vit_rs/src/text/mod.rs`: "the tokenizer stays where the product keeps it"), so the method is marked not built (W18) |
 | 10 | no caller identity, no class on a call. Every photo runs as ingest | metadata keys of B4 | plan 35, section D |
 | 11 | a refusal is a code and a message that starts with a fault name. The retry-hint admission exists and is unused | `ErrorInfo` and `RetryInfo` | the standard places (plan 35, Q14) |
 | 12 | video: a path under a mount only. A refusal is an **event** in the stream (`Refusal`). Times are `double` seconds. Counters are unsigned | a key or a clip as chunks. A refusal is a **status**. Times are `Duration`. Signed integers | plan 35 Q14. A status before the first event stays retryable (gRFC A6). [AIP-142], [AIP-141] |
@@ -253,37 +357,47 @@ encoding is deleted. With the draft as written, ingest cannot move: its signals,
 store writes have no place in `Analyze`. Two ways out, and this plan takes the first **[WD]**: (a) layer 3
 gets its own typed message set in a second, internal package of the same crate when phase 2 moves ingest, and
 `Analyze` stays free of storage; (b) `Analyze` grows the storage fields and stops being "nothing is stored".
-The reviewer and plan 35's owner should confirm (a) before phase 2 is carded. Nothing in phase 0 depends on it.
+**Confirmed after the review (W14):** (a) stands, and plan 35 is amended (its note of 25 Dec). The review
+listed what `Analyze` lacks for ingest: several detectors with their errors, which classes get a vector, the
+`region` stage, given faces, the crop classifier's recipe, the signal sums, blur and exposure rows, the hash of
+the thumbnail, the decode route, the decoded frame's size, renditions and crop files, the writes to the store,
+and tuning. Putting them in would end "nothing is stored". The old plan encoding is deleted when ingest moves
+to layer 3's own typed messages. One plan executor serves both.
 
 **`embed-v1`.** The wider suite names a text-embedding contract `embed-v1`, served by another engine, for
 passages, transcripts and recognised text. It is not written anywhere yet (not verified beyond its name). This
-engine keeps only the text tower of its image space, and `EmbedText` is that and nothing more. What the draft
+engine keeps only the text tower of its image space, and `EmbedText` is that and nothing more (and is not
+built yet, W18). What the draft
 fixes so that a client can treat both alike: a vector is float32, it travels with `VectorSpace` (name,
 dimension, model, revision, unit length), a batch answers in request order, and a cut-off text is reported.
 The author of `embed-v1` is asked to take the same four points.
 
 ## E. Working decisions of this plan
 
-Each is open to change. Plan 35's Q1 to Q14 stand and are not repeated.
+Each is open to change. Plan 35's Q1 to Q14 stand, except where its amendment of 25 Dec says otherwise. W2,
+W10, W14, W16, W17 and W18 were settled by the coordinator after the independent review, under the owner's rule
+that technical questions are decided on the cited standards.
 
 | # | Decision | Rests on |
 |---|---|---|
 | W1 | The proto lives in the crate `op_vision_proto`, at a path that matches its package. Never under `contracts/` | `contracts/README.md`, [AIP-191] |
-| W2 | Package `v1` from the start, with `contract_stage` DRAFT or STABLE in the answer. No `v1alpha` package | [AIP-185], [AIP-181], plan 35 section C |
-| W3 | Layer 1 is the Open Inference Protocol by reference. No tensor messages in `op.vision.v1` | [OIP] |
-| W4 | Identity and queue class are metadata, checked in one interceptor | [GRPC-AUTH], [GRPC-MD] |
-| W5 | Errors: a code, `ErrorInfo` with a fixed reason, `RetryInfo` only where a retry helps. A client retries only on `UNAVAILABLE` or on `RESOURCE_EXHAUSTED` with a hint | [AIP-193], [AIP-194], [RPC-ERR], [GRPC-ST] |
+| W2 | **Changed.** The package is `op.vision.v1alpha1` until the freeze, then `op.vision.v1`. No stage field. Freeze when the kit passes on the real engine and the consumer sessions accept the draft | [AIP-185], [AIP-181] |
+| W3 | Layer 1 is the Open Inference Protocol by reference. No tensor messages in this package | [OIP] |
+| W4 | Identity and queue class are metadata, checked in one interceptor. `ServerLive` is the one call with no secret | [GRPC-AUTH], [GRPC-MD] |
+| W5 | Errors: a code, `ErrorInfo` with a fixed reason, `RetryInfo` only where a retry helps. Statuses the library makes are exempt and one is mapped (C2). A client retries on `UNAVAILABLE`, on a hinted `RESOURCE_EXHAUSTED`, and on a transport-made `INTERNAL` or `UNKNOWN` | [AIP-193], [AIP-194], [RPC-ERR], [GRPC-ST], the library's source |
 | W6 | A disabled model is `FAILED_PRECONDITION` on a single-task method and `TASK_STATE_DISABLED` inside `Analyze` | [GRPC-ST] (the three-way rule for `UNAVAILABLE`, `ABORTED`, `FAILED_PRECONDITION`) |
 | W7 | A model still loading past the wait is `UNAVAILABLE` with a hint, not `RESOURCE_EXHAUSTED` | [GRPC-ST]: "the client can retry just the failing call" |
-| W8 | One image per call except `Text`, `EmbedText`, `Score`. Batch methods answer per item | [TRITON-B], against [AIP-193]'s advice on partial errors |
-| W9 | No deduplication key. `request_id` is an echo | [AIP-155] |
-| W10 | Rotated boxes are four corners plus the model's angle. `Box` is a message of four named floats | no standard found. Corners are the only form with one meaning in normalized units |
+| W8 | One image per call except `Text`, `EmbedText`, `Score`. Batch methods answer per item, with a hint where a retry helps. To be confirmed by the row of section I, "forty calls" | the engine's batcher as read (`GS/batcher.rs`), against [AIP-193]'s "should not" on partial errors |
+| W9 | No deduplication key. The caller's reference is named `client_ref`, not `request_id`, so that nobody reads the idempotency promise of the standard into it | [AIP-155] |
+| W10 | **Changed.** A rotated box has its own message: four corners in the engine's order, not clamped, the clamped upright bounds, and no angle. `Quad` is for text only. `Box` is a message of four named floats | the engine's oriented-box branch as read (37a, notes) |
 | W11 | Times are `google.protobuf.Duration`, quantities carry their unit, no unsigned integers | [AIP-142], [AIP-141] |
-| W12 | `AnalyzeVideo` is one two-way stream. A refusal is a status, never an event | [GRPC-A6], [PB-TQ], plan 35 Q14 |
-| W13 | The HTTP form of phase 2 uses the standard JSON mapping of the messages (a box is an object with `x1` to `y2`). The product's own routes keep their flat lists and convert | a hand-written JSON mapping per message would be code the generator cannot check |
-| W14 | Storage facts and files stay out of `Analyze`. Layer 3 gets its own typed messages when ingest moves | section D, note on row 7 |
-| W15 | Cards P0-1 to P0-4 are one lane and one merge | every commit under `engine/` runs the cargo hooks, and `check_rust_unused_pub.py` fails a `pub` item with no caller |
-| W16 | The additive-only rule is checked by our own small script against a frozen copy. `buf breaking` is the established tool for this. Its page did not load on 25 Dec, so it was not judged | not verified. The reviewer decides (section K, item 9) |
+| W12 | `AnalyzeVideo` is one two-way stream. A refusal is a status, never an event. No event before the clip's checksum holds | [GRPC-A6], [PB-TQ], plan 35 Q14 |
+| W13 | The HTTP form of phase 2 uses the standard JSON mapping of the messages (a box is an object with `x1` to `y2`). The product's own routes keep their flat lists and convert. An image over HTTP travels as multipart, not as base64 inside JSON (the standard mapping writes bytes as base64 and a 64-bit integer as a string) | a hand-written JSON mapping per message would be code the generator cannot check |
+| W14 | **Confirmed.** Storage facts and files stay out of `Analyze`. Layer 3 gets its own typed messages when ingest moves, and the old plan encoding is deleted then. Plan 35 is amended to say so | section D, note on row 7 |
+| W15 | Cards P0-1 to P0-4 are one lane and one merge | every commit under `engine/` runs the cargo hooks, and `check_rust_unused_pub.py` fails a `pub` item with no caller in `src/` |
+| W16 | **Changed.** The "only adds" rule is checked by `buf breaking`, category FILE, not by a script of our own. The first version's hand-written compare would have missed a field moved into a `oneof` and a changed method signature | [BUF], [BUF-RULES], the project rule against hand-rolling what a maintained tool does |
+| W17 | The pins `tonic-types = "=0.14.9"` and `prost-types = "=0.14.6"` are added in the lane's own change set, not in a commit before it: a workspace pin that no member uses does not enter the lock file and `cargo-shear` reports it | the review, read in the lock file |
+| W18 | `EmbedText` and `Score` take **text**, as plan 35 states, and are marked **not built**: the engine has no tokenizer (`engine/crates/vit_rs/src/text/mod.rs`: "the tokenizer stays where the product keeps it"). The real engine answers them `TASK_NOT_BUILT` until the tokenizer card of phase 2 lands. The input is not changed to token numbers: a caller would then need the tokenizer and its vocabulary, which is what layer 2 exists to spare it | plan 35 section C ("the text tower of the image space stays in this engine"), section F here |
 
 ## F. The task catalogue
 
@@ -298,213 +412,285 @@ planned as `engine/crates/frame_engine/tests/vision_goldens_device.rs` (card tie
 | `Capabilities` | none | plan 37a, `CapabilitiesResponse` | not built. Parts exist: `RepositoryIndex` (`FE/front/repository.rs`), `GET /models/catalog` | all | none | `GET /models/catalog`: every model there appears with the same state |
 | `Detect` | image, model, `BoxFilter` | boxes, class name, score | branch `detect`: `FE/branches/detect.rs`, `settle_detect` in `FE/photo/rounds.rs` | YOLO11, YOLO26, an uploaded detect model | rows of callers join (`GS/batcher.rs`) | `POST /detect`: same boxes within the route's rounding, `class` number mapped to the name |
 | `Pose` | image, model | per person a box, named key points, score | branch `pose`: `FE/branches/pose.rs`, `settle_pose` | YOLO26 pose | as detect | none exists as a route. Golden against the stored ingest rows of the same photo |
-| `Segment` | image, model | box, class name, score, mask grid | **not built** as a branch (plan 34, J6). The head is in `engine/crates/yolors` | YOLO26 segment | as detect | the route of plan 34 J6 when it lands |
-| `Oriented` | image, model | four corners, angle, class name, score | at load: `FE/models/yolo/obb.rs`. As a branch: uncommitted in the lane `fam-route-obb` (`FE/branches/obb.rs`) | YOLO26 oriented | as detect | the route of plan 34 J7 when it lands |
-| `Classify` | image, optional boxes, `top_k` | class names with scores per region | branch `classify_crops`: `FE/branches/classify.rs` (boxes only, class numbers) | YOLO26 classify | crops batch per model | the stored classifier opinions of plan 34 J5 |
+| `Segment` | image, model | box, class name, score, mask grid | **not built** as a branch (plan 34, J6). The head is in `engine/crates/yolors` | YOLO26 segment | as detect | the route of plan 34 J6 when it lands. That route answers a polygon: the golden states the mapping from the grid to it |
+| `Oriented` | image, model | four corners (not clamped), clamped upright bounds, class name, score. No angle | at load: `FE/models/yolo/obb.rs`. As a branch: uncommitted in the lane `fam-route-obb` (`FE/branches/obb.rs`) | YOLO26 oriented | as detect | the route of plan 34 J7 when it lands. If that route answers another corner order, the route's front maps from the engine's order. The contract keeps the engine's |
+| `Classify` | image, optional boxes, `top_k` | class names with scores per region, each with its `BoxOrigin` | branch `classify_crops`: `FE/branches/classify.rs` (boxes only, class numbers) | YOLO26 classify | crops batch per model | the stored classifier opinions of plan 34 J5 |
 | `Text` | 1 to 64 images | lines: quad, text, two scores, reading order | branch `ocr`: `FE/branches/ocr/mod.rs` | PP-OCR detector and reader | recognition batches lines (`ocr_max_batch` 16). Tiling of a large page: not built (plan 33 text items) | `POST /ocr/predict` per image: same texts and quads |
-| `Plates` | image, optional vehicle boxes | plate box, text, two scores | the `region` branch (`FE/branches/region.rs`, `RegionDetectorSpec`) and the line reader (`LineReaderSpec` in `FE/wire/plan/line_reader.rs`, `FE/models/plate_reader.rs`). How the two join into one plate answer: not verified | the plate detector, the plate reader | region crops batch | no raw route. Golden against the stored plate rows of ingest |
-| `Faces` | image, options | box, five points, score, quality, optional identity vector, expressions, mesh | branches `faces`, `face_embed`, `expressions`: `FE/branches/faces/mod.rs`, `FE/branches/faces/embed.rs`, `FE/branches/expressions.rs`. Mesh as an answer: not built | SCRFD, ArcFace, the face landmark and blend-shape networks | faces batch per model | `POST /faces/detect` and `POST /faces/recognize` |
+| `Plates` | image, optional vehicle boxes (in `Analyze`: vehicle class names) | plate box, text, two scores | the `region` branch (`FE/branches/region.rs`, `RegionDetectorSpec`) and the line reader (`LineReaderSpec` in `FE/wire/plan/line_reader.rs`, `FE/models/plate_reader.rs`). How the two join into one plate answer: not verified | the plate detector, the plate reader | region crops batch | no raw route. Golden against the stored plate rows of ingest |
+| `Faces` | image, options | box, five points, score, quality, optional identity vector, expressions, mesh | branches `faces`, `face_embed`, `expressions`: `FE/branches/faces/mod.rs`, `FE/branches/faces/embed.rs`, `FE/branches/expressions.rs`. Mesh as an answer: not built | SCRFD, ArcFace, the face landmark and blend-shape networks | faces batch per model | `POST /faces/detect` and `POST /faces/recognize`. The box clip, `quality` and `sharpness` are computed by the product outside the engine today (`src/services/engine_faces.py`): phase 2 moves them into the engine. `/faces/recognize` drops faces that were not embedded, so the golden compares only embedded faces |
 | `EmbedImage` | image, space | one vector with its space | branch `embed_frame`: `FE/branches/embed.rs` | MobileCLIP, PE | rows join | `POST /embed/image` |
 | `EmbedBoxes` | image, boxes, space | a vector per box | branch `embed_crops`: `FE/branches/embed.rs` | the same | crops batch | `POST /embed/boxes` |
-| `EmbedText` | 1 to 256 texts | a vector per text, image space | tensor call on the text tower (`FE/front/tensor.rs`), fed token numbers. Tokenizing in the engine: not verified | the text towers | the tower's `max_batch_size` | `POST /embed/text` |
-| `Score` | images and texts | cosine of each image to each text | not built. Both towers exist | the towers of one space | as the two embed tasks | computed from `POST /embed/image` and `POST /embed/text` vectors |
-| `SegmentPrompt` | image, 1 to 16 prompts | per prompt: boxes, scores, outlines | a side-car service, `engine/crates/op_segmenter` (`SegmentRequest`, `PromptsRequest` in `src/wire.rs`), outside the engine and its ledger | the prompt segmentation model | the side-car's | the side-car's own answers through the engine front |
+| `EmbedText` | 1 to 256 texts | a vector per text, image space | **not built: needs an engine-side tokenizer** (W18). Today: a tensor call on the text tower (`FE/front/tensor.rs`), fed token numbers by the caller | the text towers | the tower's `max_batch_size` | `POST /embed/text` |
+| `Score` | images and texts | cosine of each image to each text | **not built: needs the same tokenizer.** Both towers exist | the towers of one space | as the two embed tasks | computed from `POST /embed/image` and `POST /embed/text` vectors |
+| `SegmentPrompt` | image, 1 to 32 prompts | per prompt: a status, boxes, scores, outlines | a side-car service, `engine/crates/op_segmenter` (`SegmentRequest`, `PromptsRequest` in `src/wire.rs`), outside the engine and its ledger | the prompt segmentation model | the side-car's | the side-car's own answers through the engine front |
 | `Analyze` | image and a set of specs | every chosen result, with outcomes | the plan: `EnginePlan` in `FE/wire/plan.rs`, `round2` and `finish` in `FE/photo/rounds.rs` | all of the above | one decode, each branch by its model | `POST /analyze`: same detections, faces and text. And each result equals the single-task method's (kit check A2) |
 | `AnalyzeVideo` | a key or a clip as chunks, sampling, specs | frames in order, tracks, a last `done` | `analyse` in `FE/video/service.rs` (by path only, detect and faces) | detector, faces, tracker, crop encoder | the video analyser's own | the product's video analysis rows for a public clip |
+
+**The card that would make `EmbedText` and `Score` servable (phase 2, not carded here).** A tokenizer inside
+the engine for each text tower: the published tokenizer file of the tower's model read with the maintained
+`tokenizers` crate (not a hand-written tokenizer), the context length and padding taken from the model's own
+record, and a test that the token numbers equal the product's tokenizer
+(`src/services/clip_text_encoder.py`, `src/clients/pe_text_backends.py`) on a fixed list of texts. Not
+verified: that the crate reads both towers' tokenizer files, and its pin.
 
 ## G. The lane cards
 
 Card format: plan 34 section C (plan 12 section 7 and `01_lane_cards.md`, with the checklist of plan 12).
-Stage rules: plan 34 section A. Model for every card: Sonnet, high effort.
+Stage rules: plan 34 section A. Model for every card: Sonnet, high effort. `VP/` below is
+`engine/crates/op_vision_proto/`, `VF/` is `engine/crates/op_vision_fake/`, `VC/` is
+`engine/crates/op_vision_conformance/`.
 
 **One lane, one merge [WD W15].** Worktree `<repo>/.claude/worktrees/svc-phase0`, branch `lane/svc-phase0`,
-cut from `int/engine-speed`. The four cards are written there, in the order P0-1, then P0-2, P0-3 and P0-4 side
-by side (they touch different files). **Nothing is compiled and nothing is committed** until the lane's
-compile slot: every commit that touches a path under `engine/` runs `cargo-fmt`, `cargo-clippy`, `cargo-doc`,
-`cargo-test`, `cargo-deny` and `cargo-shear` (the hooks match `^engine/`). At the slot the coordinator compiles
-once, the lane fixes what the compiler finds, and the four cards land as one `--no-ff` merge. The hand-back
-lists every file and every test as "pending compile".
+cut from `int/engine-speed`. The four cards are written there, P0-1 first, then P0-2, P0-3 and P0-4 side by
+side: they touch different files and none reads another's output. **Nothing is compiled and nothing is
+committed** until the lane's compile slot: every commit that touches a path under `engine/` runs `cargo-fmt`,
+`cargo-clippy`, `cargo-doc`, `cargo-test`, `cargo-deny` and `cargo-shear` (the hooks match `^engine/`). At the
+slot the coordinator compiles once, the lane fixes what the compiler finds, and the four cards land as one
+`--no-ff` merge. The hand-back lists every file and every test as "pending compile".
 
-**Can it start today?** Yes for all four, after the review of section K. They need no card, no stack, no
-running engine, and they touch no file of the running engine.
+**Can it start today?** Yes for all four. They need no card, no stack, no running engine, and they touch no
+file of the running engine.
 
-**Before the lane starts, the coordinator** adds two exact pins to `[workspace.dependencies]` in
-`engine/Cargo.toml`, in a commit of its own at a compile slot (a new pin changes `Cargo.lock` and must pass
-`cargo-deny`): `tonic-types` and `prost-types`, at the releases that match the pinned `tonic` `=0.14.9` and
-`prost` `=0.14.6`. The exact versions are not verified. If no `tonic-types` release pairs with `0.14.9`, the
-lane stops and says so. It does not hand-write the status details.
+**The two new pins are part of the lane [WD W17].** `tonic-types = "=0.14.9"` and `prost-types = "=0.14.6"` go
+into `[workspace.dependencies]` of `engine/Cargo.toml` in the lane's own change set, with the crates that use
+them. Both exist and pair with the pinned `tonic` and `prost` (the review read them: `tonic-types` 0.14.9 is
+the same release as `tonic`, `prost-types` 0.14.6 is already in `engine/Cargo.lock`). `cargo-deny` has not
+seen `tonic-types` yet: that is the slot's first check.
+
+**Hooks every card must be written for** (found by the review, none was named in the first version):
+
+- `cargo-shear`: `prost-types` in `op_vision_proto` is named only by generated code. Add it to `ignored` in
+  `[workspace.metadata.cargo-shear]` of `engine/Cargo.toml`, with its reason, beside `prost` and `tonic-prost`.
+- `check-duplication` (12 lines, 100 tokens, every `.rs` file): sixteen look-alike handlers, bounds functions
+  or checks would hit it. Each crate has **one generic path** and tables, never sixteen copies (see the cards).
+- `check-rust-unused-pub`: a use in `tests/` does not count. Every `pub` item needs a caller in some crate's
+  `src/`. The cards name the caller of each.
+- clippy `should_implement_trait`: a parser is `impl FromStr`, never an inherent `from_str`.
+- The lint list of the generated module is **not** copied whole from `FE/proto.rs`: that file also *expects*
+  `rustdoc::invalid_html_tags`, which fires only when a message comment holds a bare angle bracket. Keep only
+  the expectations that fire at the compile slot, and write no bare angle bracket in a proto comment.
 
 **Files other lanes hold uncommitted (read with `git status --short` on 25 Dec).**
 
 | Lane | Holds | Overlap with these cards |
 |---|---|---|
-| `fam-route-obb` | 45 files: `FE/branches/`, `FE/photo/`, `FE/wire/`, `FE/stub*.rs`, `FE/front/tests.rs`, `FE/metrics.rs`, `engine/crates/frame_engine/tests/`, `OC/src/`, `OC/tests/engine/`, `engine/crates/frame_engine_loadgen/src/answers.rs`, `scripts/test/test_inputs.env.example`, two docs-site pages | **none.** These cards touch none of them. The catalogue row for `Oriented` names its new `FE/branches/obb.rs` and must be read again when it merges |
+| `fam-route-obb` | 45 files: `FE/branches/`, `FE/photo/`, `FE/wire/`, `FE/stub*.rs`, `FE/front/tests.rs`, `FE/metrics.rs`, `engine/crates/frame_engine/tests/`, `OC/src/`, `OC/tests/engine/`, `engine/crates/frame_engine_loadgen/src/answers.rs`, `scripts/test/test_inputs.env.example`, two docs-site pages | **none.** These cards touch none of them. The oriented-box message of the draft copies that lane's corner order: if the lane changes it before it merges, the proto comment changes with it |
 | `fam-followup` | `FE/settings.rs`, `engine/crates/gpu_nn/`, `engine/crates/vit_rs/tests/`, `engine/xtask/src/kernels/` | none |
 | `fam-k-norm` | `engine/crates/gpu_nn/`, `engine/kernels/` | none |
-| `fam-masks-kernel` | `engine/crates/gpu_nn/`, `engine/kernels/` | none |
+| `fam-masks-kernel` | `engine/crates/gpu_nn/`, `engine/kernels/` | none. The mask grid of the draft copies its bit order |
 
 **Shared files these cards do edit, and the order.** None of the four lanes above holds them, but any lane may
-at its own slot: `engine/Cargo.toml` (three lines in `members`), `engine/Cargo.lock` (written by the compile),
-`scripts/codegen/check_layering.py` (three rows), `.pre-commit-config.yaml` (one hook, one pattern),
-`scripts/codegen/generate_contracts.py`, `contracts/README.md`. Rule: this lane rebases onto
-`int/engine-speed` immediately before its slot and takes these six files last. `engine/Cargo.lock` is never
-merged by hand: it is written again by the compile.
+at its own slot: `engine/Cargo.toml` (three lines in `members`, two pins, one `ignored` entry),
+`engine/Cargo.lock` (written by the compile), `scripts/codegen/check_layering.py` (three rows),
+`.pre-commit-config.yaml` (the buf hooks). Rule: this lane rebases onto `int/engine-speed` immediately before
+its slot and takes these files last. `engine/Cargo.lock` is never merged by hand: it is written again by the
+compile.
 
 **Must not touch (all four cards):** anything under `engine/crates/frame_engine/`,
 `engine/crates/op_engine_client/`, `engine/crates/frame_engine_loadgen/`, `engine/crates/gpu_*/`,
-`engine/kernels/`, `engine/xtask/`, `src/`, `frontend/`, `docs-site/`, and `contracts/json/frame_engine_*`.
+`engine/kernels/`, `engine/xtask/`, `src/`, `frontend/`, `docs-site/`, and `contracts/`.
 
 ### P0-1. The contract crate (`svc-proto`)
 
 - **Goal.** One hand-written source of the contract, with the Rust client and server types generated from it,
   so that no app and no test ever copies a message by hand.
-- **Kind.** Tooling. **Size.** S. **Blind.** Safe for the proto and the crate. Risky for `build.rs` (expect one
-  real compile pass: the import of the `Duration` type, the lint list of the generated module).
+- **Kind.** Tooling. **Size.** S. **Blind.** Safe for the proto and the crate. Risky for the lint list of the
+  generated module (one real compile pass).
 - **Files (all new).**
-  - `engine/crates/op_vision_proto/Cargo.toml`: package `op_vision_proto`, `[lints] workspace = true`.
-    Dependencies `prost`, `prost-types`, `tonic` (features `codegen`), `tonic-prost`. Build dependencies
-    `protox`, `tonic-prost-build`. The same set `OC/Cargo.toml` uses, plus `prost-types`.
-  - `engine/crates/op_vision_proto/proto/op/vision/v1/vision.proto`: the fenced block of plan 37a, unchanged.
-  - `engine/crates/op_vision_proto/build.rs`: the pattern of `OC/build.rs`. `protox::compile` on the one
-    file, then `tonic_prost_build::configure().build_client(true).build_server(true)`, `bytes` for
-    `.op.vision.v1.ImageSource.content` and `.op.vision.v1.VideoChunk.data` (slices, not copies),
-    `compile_fds`. `cargo:rerun-if-changed=proto`.
-  - `engine/crates/op_vision_proto/src/lib.rs`: `#![forbid(unsafe_code)]`, a module doc that links the proto,
-    `pub mod v1` holding `tonic::include_proto!("op.vision.v1")` under the same `#![expect(…, reason =
-    "generated code")]` list that `FE/proto.rs` uses, and `pub mod limits`.
-  - `engine/crates/op_vision_proto/src/limits.rs`: the ceilings of plan 37a as constants, each with its unit in
-    the name (`MAX_CHUNK_BYTES`, `MAX_RESULTS_PER_IMAGE`, `MAX_FACES`, `MAX_TEXT_IMAGES`, `MAX_TEXTS`,
+  - `VP/Cargo.toml`: package `op_vision_proto`, `[lints] workspace = true`. Dependencies `prost`,
+    `prost-types`, `tonic` (features `codegen`), `tonic-prost`. Build dependencies `protox`,
+    `tonic-prost-build`. The same set `OC/Cargo.toml` uses, plus `prost-types`.
+  - `VP/proto/op/vision/v1alpha1/vision.proto`: the fenced block of plan 37a, unchanged.
+  - `VP/build.rs`: the pattern of `OC/build.rs`. `protox::compile` on the one file, then
+    `tonic_prost_build::configure().build_client(true).build_server(true)`, `bytes` for
+    `.op.vision.v1alpha1.ImageSource.content` and `.op.vision.v1alpha1.VideoChunk.data` (slices, not
+    copies), `compile_fds`. `cargo:rerun-if-changed=proto`. The compiler resolves
+    `google/protobuf/duration.proto` by itself (the review read `protox` 0.10.0: `Compiler::new` adds its own
+    resolver for the well-known files).
+  - `VP/src/lib.rs`: `#![forbid(unsafe_code)]`, a module doc that links the proto, `pub mod v1alpha1` holding
+    `tonic::include_proto!("op.vision.v1alpha1")` under an `#![expect(…, reason = "generated code")]` list
+    that holds only the lints that fire, and the three modules below.
+  - `VP/src/limits.rs`: the ceilings of plan 37a as constants, each with its unit in the name
+    (`MAX_CHUNK_BYTES`, `MAX_RESULTS_PER_IMAGE`, `MAX_FACES`, `MAX_TEXT_IMAGES`, `MAX_TEXTS`,
     `MAX_TEXT_BYTES`, `MAX_SCORE_IMAGES`, `MAX_VECTOR_LENGTH`, `MAX_MASK_CELLS_PER_SIDE`, `MAX_PROMPTS`,
-    `MAX_REASON_BYTES`), and `pub const ERROR_DOMAIN: &str = "op.vision"`. Only constants that card P0-2 or
-    P0-3 names are written.
-  - `engine/crates/op_vision_proto/src/reason.rs`: `pub enum Reason` with the words of section C,
-    `as_str`, `from_str` (unknown gives `None`), and `code(self) -> tonic::Code`, the one table that ties a
-    reason to its code.
-  - `engine/crates/op_vision_proto/src/metadata.rs`: the three key names of B4 as constants and
-    `pub enum QueueClass { Live, Interactive, Bulk, Backfill }` with `as_str` and `parse`.
-  - `engine/crates/op_vision_proto/README.md`: how a consumer vendors the file and records the commit, in ten
-    lines. (A crate README, not a docs page.)
-- **Edits.** `engine/Cargo.toml`: `"crates/op_vision_proto"` in `members`, in alphabetical place.
-  `scripts/codegen/check_layering.py`: the row `'op_vision_proto': frozenset()` in `CRATE_DEPENDENCIES`, with a
-  one-line comment that it holds a contract and no workspace crate.
-- **Not.** No descriptor set is written or exported (nothing reads one). No Python stubs (phase 2, with their
-  first caller). No change to `engine/crates/gpu_frame/proto/`.
-- **Tests** (in `engine/crates/op_vision_proto/tests/contract.rs`, host, red first).
+    `MAX_REASON_BYTES`, `MAX_CLIENT_REF_BYTES`). **Caller of each:** `VF/src/bounds.rs`. A constant that
+    `bounds.rs` does not name is not written.
+  - `VP/src/reason.rs`: `pub enum Reason` with the words of section C1, `pub const ALL`, `as_str`,
+    `impl FromStr` (an unknown word is an error), `code(self) -> tonic::Code` (the one table that ties a
+    reason to its code), `retryable(self) -> bool` (the hint column of C1), and
+    `pub const ERROR_DOMAIN: &str = "vision.openprocessor"`. **Callers:** `VF/src/errors.rs` (`as_str`,
+    `code`, `retryable`, the domain), `VF/src/steer.rs` (`FromStr`, for `fail=<reason>`),
+    `VC/src/checks/errors.rs` (`FromStr`, `code`, `retryable`: a refusal's reason must be of the list and
+    must sit on its code).
+  - `VP/src/metadata.rs`: the three key names of B4 as constants and
+    `pub enum QueueClass { Live, Interactive, Bulk, Backfill }` with `as_str` and `impl FromStr`.
+    **Callers:** `VF/src/auth.rs` (the keys, `FromStr`), `VC/src/target.rs` (the keys, `as_str`).
+  - `VP/README.md`: how a consumer vendors the file and records the commit, that the package is alpha and
+    what happens at the freeze, and one line that `use v1alpha1::*` shadows the standard `Box` with the
+    message `Box` (the generated code uses full paths and is safe). Ten to fifteen lines. A crate README,
+    not a docs page.
+- **Edits.** `engine/Cargo.toml`: `"crates/op_vision_proto"` in `members` in alphabetical place, the two pins,
+  `prost-types` in the `cargo-shear` `ignored` list with its reason. `scripts/codegen/check_layering.py`: the
+  row `'op_vision_proto': frozenset()` in `CRATE_DEPENDENCIES`, with a one-line comment that it holds a
+  contract and no workspace crate.
+- **Not.** No descriptor set is exported. No Python stubs (phase 2, with their first caller). No change to
+  `engine/crates/gpu_frame/proto/`.
+- **Tests** (in `VP/tests/contract.rs`, host, red first).
   1. `every_reason_has_one_code_and_fits_the_error_info_rule`: every `Reason` word matches
      `[A-Z][A-Z0-9_]+[A-Z0-9]` and is at most 63 bytes (AIP-193). Seen red by a lowercase word.
-  2. `reason_words_round_trip`: `from_str(as_str(r)) == r` for all, an unknown word is `None`.
+  2. `reason_words_round_trip`: parse of `as_str(r)` is `r` for all of `ALL`, an unknown word is an error.
   3. `queue_class_words_are_the_four_of_the_contract`: parse of each word, and `ingest` and `background`
      (today's names) are refused. Seen red while the old names parse.
-  4. `the_task_enum_and_the_service_agree`: every value of `v1::Task` except `Unspecified` has a method of the
-     generated client with the matching name. Written as a table in the test. It fails to compile when a
+  4. `the_task_enum_and_the_service_agree`: every value of `v1alpha1::Task` except the zero has a method of
+     the generated client with the matching name. Written as a table in the test. It fails to compile when a
      method is missing, which is the proof.
-  5. `a_request_survives_an_unknown_field`: bytes of a `DetectRequest` with one extra field number decode, and
-     the known fields are intact. Proves the "only adds" rule works for an old reader.
+  5. `a_request_survives_an_unknown_field`: bytes of a `DetectRequest` with one extra field number decode,
+     and the known fields are intact. Proves the "only adds" rule works for an old reader.
+  6. `hinted_reasons_are_the_ones_of_the_table`: `retryable` is true exactly for `QUEUE_FULL`,
+     `CLIENT_IN_FLIGHT_LIMIT`, `MEMORY_BUDGET`, `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING`,
+     `MODEL_LOADING`.
 - **Standards.** Contract generated, never hand-copied: the generated module is the only definition of a
-  message in Rust (review, and `rg 'struct DetectRequest' engine/` finds none outside `OUT_DIR`). No dead
-  code: `check_rust_unused_pub.py` at the slot, which is why this card lands with P0-2 and P0-3. Layering:
-  `check-crate-layering`, `check-crate-externals` (the crate's name does not start with `gpu_`, so it may
-  name `tonic` and `prost`). Naming: `check-naming-leaks`.
+  message in Rust (review, and `rg 'struct DetectRequest' engine/` finds none outside the build output). No
+  dead code: `check_rust_unused_pub.py` at the slot. Layering: `check-crate-layering`,
+  `check-crate-externals` (the crate's name does not start with `gpu_`, so it may name `tonic` and `prost`).
+  Naming: `check-naming-leaks`.
 - **Answers.** None change.
-- **Not determined.** Whether `protox` resolves `google/protobuf/duration.proto` by itself (not verified). If
-  not, the lane says so and the coordinator decides between a vendored copy of that one upstream file and
-  plain `double` seconds, before the slot.
 
 ### P0-2. The fake engine (`svc-fake`)
 
 - **Goal.** An app's own tests, and the kit's self-test, run against something that speaks the whole contract
   with no card and no model, and that always gives the same answer to the same request.
-- **Kind.** Tooling. **Size.** M. **Blind.** Safe for the answers. Risky for the stream handler and the
-  interceptor (expect a compile pass).
-- **Files (all new).** `engine/crates/op_vision_fake/`:
+- **Kind.** Tooling. **Size.** M. **Blind.** Safe for the answers. Risky for the stream handler, the
+  interceptor and the response layer (expect a compile pass).
+- **Files (all new).** `VF/`:
   - `Cargo.toml`: library `op_vision_fake` and binary `op-vision-fake`. Dependencies `op_vision_proto`,
-    `tonic` (features `router`, `server`), `tonic-types`, `prost-types`, `tokio`, `tokio-stream`, `sha2`,
-    `clap`, `thiserror`. A feature `test-support` with no dependency.
-  - `src/lib.rs`: module table, `pub struct FakeConfig` (clients, limits), `pub fn service(config) ->
-    VisionServer<Fake>`.
+    `tonic` (features `router`, `server`), `tonic-types`, `prost`, `prost-types`, `tokio`, `tokio-stream`,
+    `tower`, `http`, `sha2`, `clap`, `thiserror`. Dev-dependency `protox`. A feature `test-support` with no
+    dependency. A crate named here that the workspace does not pin yet is added as a pin in this lane and
+    named in the hand-back.
+  - `src/lib.rs`: module table, `pub struct FakeConfig` (clients, limits, the message limit in bytes), and
+    **`pub async fn serve(config: FakeConfig, listener: tokio::net::TcpListener, shutdown: impl Future)`**.
+    It is the only way to get a running fake, so the three parts below cannot be left out, and no generic
+    service type appears in a signature (`VisionServer::with_interceptor` returns an
+    `InterceptedService<…>`, which a plain `-> VisionServer<Fake>` could not hold). **Callers:**
+    `VF/src/main.rs` and, in its tests, `VC`.
+  - How `serve` builds the service, in this order:
+    1. `VisionServer::new(fake).max_decoding_message_size(n).max_encoding_message_size(n)` with `n` from the
+       config. Without it the library's 4 MiB decode default refuses a normal photo.
+    2. wrapped by the interceptor of `src/auth.rs` (`InterceptedService::new(server, auth)`).
+    3. behind the response layer of `src/oversize.rs`, added on the server builder with `layer`, as
+       `FE/front/serve.rs` adds its own.
+  - `src/oversize.rs`: the response layer of C2. A response whose `grpc-status` header is `OUT_OF_RANGE`
+    gets `RESOURCE_EXHAUSTED` and a `grpc-status-details-bin` header that holds a status with the
+    `ErrorInfo` `MESSAGE_TOO_LARGE`, encoded once at start. The same idea as `oversize_as_resource_exhausted`
+    in `FE/front/serve.rs`, which changes the code only. Phase 2 gives the real front this layer.
   - `src/answers.rs`: the deterministic answers. Every answer is a pure function of the SHA-256 of the image
     bytes (or of the text) and of the spec. Fixed fake models: `fake-detector` with classes `person`, `car`,
-    `dog`; `fake-pose` with five named key points; `fake-space`, dimension 8, unit length. Boxes are built so
-    that `0 <= x1 < x2 <= 1`. A vector is eight values from the hash, divided by their length.
+    `dog`; `fake-pose` with five named key points; `fake-space`, dimension 8, unit length. Boxes are built
+    so that `0 <= x1 < x2 <= 1`. A vector is eight values from the hash, divided by their length. An
+    oriented box and a mask follow the geometry rules of plan 37a (corner order, bit order, `grid_box`).
   - `src/steer.rs`: an image whose bytes start with `fake:` is a list of `key=value` words, the idiom of the
-    engine's own stub (`FE/stub.rs`): `fail=<reason>` (the refusal of section C for that reason, with a
-    `RetryInfo` of 250 ms where the table says so), `hold_ms=N` (the call takes that long, so a deadline can be
+    engine's own stub (`FE/stub.rs`): `fail=<reason>` (the refusal of C1 for that reason, with a `RetryInfo`
+    of 250 ms where `Reason::retryable` says so), `hold_ms=N` (the call takes that long, so a deadline can be
     tested), `corrupt` (the image fails as `IMAGE_CORRUPT`).
   - `src/errors.rs`: `fn refuse(reason: Reason, retry: Option<Duration>) -> tonic::Status`, built with
     `tonic_types::StatusExt::with_error_details`. The one place a status is made.
-  - `src/auth.rs`: the interceptor. Reads the three keys of `op_vision_proto::metadata`, compares the secret
-    in constant time, puts the caller into the request's extensions.
-  - `src/service.rs`: `impl Vision for Fake`. **Thin handlers:** each is check bounds (`src/bounds.rs`), call
-    one function of `answers.rs`, wrap. No handler holds logic of its own.
-  - `src/bounds.rs`: one function per request type that checks every ceiling of `op_vision_proto::limits` and
-    answers `REQUEST_MALFORMED` with the field's name.
-  - `src/video.rs`: the `AnalyzeVideo` stream. It enforces `start` first, chunks in order with no gap, at most
-    1 MiB each, the sum equal to `size_bytes`, the SHA-256 at `end`. It answers one `FrameResult` per 64 KiB
-    of clip (deterministic), then `done`.
-  - `src/capabilities.rs`: the fixed answer: every task served by a fake model, `contract_stage` DRAFT, the
-    limits of `FakeConfig`, the caller from the interceptor.
-  - `src/defect.rs`, compiled only with `test-support`: `pub enum Defect`, one value per kit check that must be
-    seen red (P0-3). A defect changes exactly one behaviour.
+  - `src/auth.rs`: the interceptor. Reads the three keys of `op_vision_proto::metadata`, compares the
+    SHA-256 digest of the sent secret with the digest of the stored one (the `sha2` crate the fake already
+    has: no new crate for a constant-time compare, and equal-length digests leak no length), puts the caller
+    into the request's extensions.
+  - `src/service.rs`: `impl Vision for Fake`. **One generic path:** `fn unary<Req, Res>(req, check, answer)`
+    does "read the caller, check bounds, answer, wrap". Each of the fifteen unary methods is one line that
+    names its `check` and its `answer`. No handler holds logic of its own, and no two handlers look alike
+    enough for the duplication hook.
+  - `src/bounds.rs`: a table of rules (`field path`, `ceiling`, `how to count`) walked by one function,
+    with a small `Bounded` trait each request type implements by listing its fields. It answers
+    `REQUEST_MALFORMED` with a `BadRequest` detail that names the field.
+  - `src/video.rs`: the `AnalyzeVideo` stream. It reads `start` **before** it returns the response, so a
+    refusal at `start` is trailers only (B7). It enforces chunks in order with no gap, at most 1 MiB each,
+    the sum equal to `size_bytes`, the SHA-256 at `end`. **No event is sent before `end` is verified.** Then
+    one `FrameResult` per 64 KiB of clip (deterministic), then `done`. It keeps its own clock for the
+    deadline (B5).
+  - `src/capabilities.rs`: the fixed answer: every task served by a fake model, the limits of `FakeConfig`,
+    the caller from the interceptor.
+  - `src/defect.rs`, compiled only with `test-support`: `pub enum Defect`, one value per kit check that must
+    be seen red (P0-3). Each defect documents the set of checks it breaks.
   - `src/main.rs`: `op-vision-fake --listen ADDR [--client NAME:SECRET_FILE[:MAX_CLASS]]…`, with a default
     loopback address. It refuses to start with no client and a listen address that is not loopback (fail
     closed).
   - `tests/fake.rs`: the tests below.
 - **Edits.** `engine/Cargo.toml` (`members`). `scripts/codegen/check_layering.py`:
   `'op_vision_fake': frozenset({'op_vision_proto'})`.
-- **Not.** No dependency on `frame_engine` or `op_engine_client`: the fake must not be able to inherit a defect
-  of the engine's wire code. No real decode: the fake never opens an image.
+- **Not.** No dependency on `frame_engine` or `op_engine_client`: the fake must not be able to inherit a
+  defect of the engine's wire code. No real decode: the fake never opens an image. No layer 1 service.
 - **Tests** (host, red first).
-  1. `the_same_request_gives_the_same_bytes`: two calls of every method with equal requests give equal encoded
-     responses. Seen red by seeding an answer from the clock.
+  1. `the_same_request_gives_the_same_bytes`: two calls of every method with equal requests give equal
+     encoded responses. Byte equality is true here and only here. Seen red by seeding an answer from the
+     clock.
   2. `no_secret_no_answer`: every method, with no exception, answers `UNAUTHENTICATED` with reason
      `CREDENTIALS_REFUSED` for a missing secret, a wrong one and an unknown client.
   3. `a_class_above_the_clients_is_refused`: `PERMISSION_DENIED`, `QUEUE_CLASS_NOT_ALLOWED`.
-  4. `every_ceiling_is_enforced`: one request per ceiling, one item above it, each answers `INVALID_ARGUMENT`
-     with a `BadRequest` detail that names the field. A table in the test lists every bounded field of plan
-     37a, and a second test fails when the proto has a `repeated` or `bytes` request field that the table
-     does not list. It reads the field list from `contracts/json/vision_v1.json` of card P0-4, embedded at
-     build time the way `FE/wire/contract.rs` embeds its contract file. This is the "bounds everywhere"
-     gate.
+  4. `every_ceiling_is_enforced`: one request per rule of `bounds.rs`, one item above it, each answers
+     `INVALID_ARGUMENT` with a `BadRequest` detail that names the field. A second test compiles the proto
+     with `protox` at test time, walks every request message, and fails when a `repeated`, `string` or
+     `bytes` field has no rule in the table. This is the "bounds everywhere" gate, and it needs nothing
+     from card P0-4.
   5. `a_full_queue_carries_a_retry_hint`: `fake:fail=QUEUE_FULL` answers `RESOURCE_EXHAUSTED` with a
-     `RetryInfo`. `fake:fail=MESSAGE_TOO_LARGE` answers the same code with none.
-  6. `a_held_call_ends_at_its_deadline`: `fake:hold_ms=2000` with a deadline of 200 ms ends within 1 s as
-     `DEADLINE_EXCEEDED` or `CANCELLED` on the client. (The server library answers an expired timeout as
-     cancelled; the client library reports the deadline itself.)
+     `RetryInfo`. A reason that is not retryable carries none.
+  6. `a_held_call_ends_at_its_deadline`: `fake:hold_ms=2000` with a deadline of 200 ms ends within 1 s.
   7. `a_clip_must_arrive_in_order_and_whole`: a gap, a chunk above 1 MiB, a short clip and a wrong checksum
-     each give their reason. A correct clip gives frames, then `done` as the last event.
+     each give their reason, **and no frame event was received before the refusal**. A correct clip gives
+     frames, then `done` as the last event.
   8. `the_binary_refuses_an_open_address_without_clients`.
-- **Standards.** Thin handlers: review, and no handler body is longer than the three steps. Timeouts and
-  bounds: tests 4, 6 and 7. Fail closed: tests 2 and 8. Class identity: `answers.rs` has no integer class
-  field to leak (the generated types have none). No dead code: `Defect` exists only under `test-support` and
-  is named by P0-3's tests. Secrets: a secret file path on the command line, never the value. `gitleaks`.
+  9. `a_photo_of_five_megabytes_is_accepted_and_one_above_the_limit_is_refused`: 5 MB passes (seen red by
+     removing step 1 of `serve`). One byte above the configured limit answers `RESOURCE_EXHAUSTED` with the
+     `ErrorInfo` `MESSAGE_TOO_LARGE` (seen red by removing the layer: the answer is then `OUT_OF_RANGE`
+     with no details).
+  10. `a_refusal_at_start_is_trailers_only`: a clip above `max_clip_bytes` is refused with no response
+      headers sent first.
+- **Standards.** Thin handlers: the one generic path, and review. Timeouts and bounds: tests 4, 6, 7, 9.
+  Fail closed: tests 2 and 8. Class identity: the generated types have no integer class field to leak. No
+  dead code: `Defect` exists only under `test-support` and is named by P0-3's tests. Secrets: a secret file
+  path on the command line, never the value. `gitleaks`.
 - **Answers.** New code only.
 
 ### P0-3. The conformance kit (`svc-conformance`)
 
 - **Goal.** One test client that any implementation of the contract must pass: the fake now, the real engine
   front in phase 2, a remote engine in phase 6. An app's session can run it to see that the engine it was
-  given is the contract it was written against.
+  given is the contract it was written against. Passing it on the real engine is half of the freeze condition
+  (B1).
 - **Kind.** Tooling. **Size.** M. **Blind.** Safe for the checks. Risky for the streaming checks.
 - **What it can and cannot prove.** The kit checks the **form and the rules** of every answer on any engine.
   It cannot check that a detection is right: that is the golden test of each method (section F), which needs
   the real models and is phase 2.
-- **Files (all new).** `engine/crates/op_vision_conformance/`:
+- **Files (all new).** `VC/`:
   - `Cargo.toml`: library `op_vision_conformance` and binary `op-vision-conformance`. Dependencies
     `op_vision_proto`, `tonic` (features `channel`, `codegen`, and the TLS feature the workspace already
-    uses), `tonic-types`, `tokio`, `tokio-stream`, `sha2`, `serde`, `serde_json`, `clap`, `thiserror`.
+    uses), `tonic-types`, `prost`, `tokio`, `tokio-stream`, `serde`, `serde_json`, `clap`, `thiserror`.
     Dev-dependency `op_vision_fake` with `test-support`.
-  - `src/lib.rs`: `pub struct Target` (address, client name, secret, class), `pub struct Inputs` (the image
-    files to send), `pub async fn run(target, inputs, only) -> Report`.
+  - `src/lib.rs`: `pub async fn run(target, inputs, options) -> Report`. **Caller:** `src/main.rs`.
+  - `src/target.rs`: `Target` (address, client name, secret, class). It builds the generated client with
+    `max_decoding_message_size` set from the capabilities' `max_message_bytes`, so a large answer is not
+    refused by the kit's own 4 MiB default.
   - `src/report.rs`: `Report` with one `CheckResult { id, method, outcome: Passed | Failed(String) |
     NotServed }` per check, written as JSON and as a table. The exit code is 0 only when no check failed.
-  - `src/checks/`: one file per group below, each check a function `async fn(&mut Ctx) -> Outcome`.
+  - `src/compare.rs`: the one comparison of two answers (below).
+  - `src/checks/`: one file per group of the table. Each check is a row of **one registry table**
+    (`id`, `applies to`, `function`) that `run` walks. A per-method check is one generic function over a
+    small `Method` trait, not a copy per method.
   - `src/main.rs`: `op-vision-conformance --address URL --client NAME --secret-file PATH --image PATH…
-    [--clip PATH] [--only ID] [--json FILE]`.
-  - `tests/self_test.rs`: starts the fake in the test process on a loopback port and runs the whole kit.
-  - `tests/seen_red.rs`: for every `Defect` of the fake, runs the kit and asserts that **exactly** the named
-    check fails.
-- **The checks.** `NotServed` is the outcome when the capabilities say a task is not served. It is not a pass
-  and not a failure, and the report counts it.
+    [--clip PATH] [--key KEY] [--only ID] [--skip-layer-1] [--json FILE]`.
+  - `tests/self_test.rs`, `tests/seen_red.rs`: below.
+- **How two answers are compared (`compare.rs`).** Names, counts, order, states and reasons must be equal.
+  Floats are compared with a tolerance, because a real engine puts a photo in a different batch each time,
+  at half precision: a coordinate or a score within 2e-3, two vectors by a cosine of at least 0.999. These
+  two figures are starting values, not measured. Phase 2 sets them from the engine's own repeat rows and
+  writes them into the report. Byte equality is **not** asked of an engine. It is asked of the fake, in the
+  fake's own test 1.
+- **The checks: 30.** (The first version had 25. The review asked for K1, Q1 and X1. E4 and G2 are new too.)
+  `NotServed` is the outcome when the capabilities say a task is not served. It is not a pass and not a
+  failure, and the report counts it.
 
   | Id | Applies to | What must hold |
   |---|---|---|
@@ -512,99 +698,158 @@ merged by hand: it is written again by the compile.
   | C2 | every method | a task marked served does not answer `UNIMPLEMENTED`. A task marked not served answers `FAILED_PRECONDITION` or `UNIMPLEMENTED`, never an empty success |
   | I1 | every method | no secret, a wrong secret, an unknown client: `UNAUTHENTICATED` and the one reason |
   | I2 | every method | a class above the caller's: `PERMISSION_DENIED`. An unknown class word: `INVALID_ARGUMENT` |
-  | E1 | every refusal seen in any check | it carries an `ErrorInfo` with domain `op.vision` and a reason of the list. A `RetryInfo` is present exactly where section C says |
-  | E2 | methods with a model name | an unknown model: `NOT_FOUND`, `MODEL_UNKNOWN` |
+  | E1 | every refusal seen in any check | **if** it carries an `ErrorInfo`: the domain is `vision.openprocessor`, the reason is of the list, the reason sits on its code, and a `RetryInfo` is present exactly where C1 says. **If it carries none**: its code is one of the library-made cases of C2 (`UNIMPLEMENTED`, `CANCELLED`, `DEADLINE_EXCEEDED`, `UNAVAILABLE`, `INTERNAL`, `UNKNOWN`), or the check fails |
+  | E2 | methods with a model or space name | an unknown model: `NOT_FOUND`, `MODEL_UNKNOWN`. An unknown space: `NOT_FOUND`, `SPACE_UNKNOWN` |
   | E3 | image methods | bytes that are no image: `INVALID_ARGUMENT`, `IMAGE_CORRUPT` for a single image, an `ItemStatus` for a batch item while the other items succeed |
-  | B1 | every bounded request field | one item above the live limit of the capabilities is refused with `INVALID_ARGUMENT`, and the call returns: nothing hangs |
-  | D1 | every unary method | a deadline of 1 ms ends as `DEADLINE_EXCEEDED` (or `CANCELLED`) within one second |
-  | R1 | every method | `request_id` is echoed |
-  | R2 | every method | the same request twice gives the same answer (a SHA-256 of the encoded response) |
-  | G1 | `Detect`, `Pose`, `Segment`, `Oriented`, `Classify`, `Plates`, `Faces`, `Text`, `SegmentPrompt` | every coordinate is within 0.0 and 1.0. `x1 <= x2`, `y1 <= y2`. `ImageInfo` is set and above zero. Counts are at or below the ceilings |
+  | E4 | every method that takes an image | a message above `max_message_bytes` answers `RESOURCE_EXHAUSTED` with `MESSAGE_TOO_LARGE` (the mapping of C2), never `OUT_OF_RANGE` |
+  | B1 | every bounded request field | one item above the live limit of the capabilities is refused with `INVALID_ARGUMENT` and a `BadRequest` detail that names the field, and the call returns: nothing hangs |
+  | D1 | every unary method | **a server check when the engine can hold a call** (the fake's `hold_ms`): a held call with a deadline of 200 ms is ended within one second, and the next call succeeds. On an engine with no way to hold a call the report marks D1 "client-side only": a 1 ms deadline is then answered by the client's own clock and proves nothing about the server |
+  | R1 | every method | `client_ref` is echoed |
+  | R2 | every method | the same request twice gives the same answer by `compare.rs` |
+  | G1 | `Detect`, `Pose`, `Segment`, `Classify`, `Plates`, `Text`, `SegmentPrompt`, the `box` of `Faces`, the `bounds` of `Oriented` | every clamped coordinate is within 0.0 and 1.0. `x1 <= x2`, `y1 <= y2`. `ImageInfo` is set and above zero. Counts are at or below the ceilings |
+  | G2 | `Faces` (five points, mesh), `Oriented` (corners), `Segment` (`grid_box`) | every unclamped coordinate is finite and within -1.0 and 2.0. An oriented box has exactly four corners, its `bounds` is the clamped upright box around them within 1e-4, and corner 0 to corner 1 is not longer than corner 1 to corner 2. A mask's `bits` has exactly `ceil(width_cells * height_cells / 8)` bytes |
   | N1 | every answer with a class name | the name is in that model's `class_names` of the capabilities. A request filter with a name outside the list is refused `CLASS_NAME_UNKNOWN` |
   | S1 | every answer with a vector | the space is set. The vector's length is the space's dimension. With `unit_length`, its length is 1 within 1e-3. The space is listed in the capabilities |
-  | S2 | `EmbedText`, `EmbedImage`, `Score` | the three answer in one space when asked for the same one. `Score` equals the dot products of the two embed answers within 1e-4 |
+  | S2 | `EmbedText`, `EmbedImage`, `Score` | the three answer in one space when asked for the same one. `Score` equals the dot products of the two embed answers within 2e-3 |
   | T1 | `Text`, `EmbedText`, `Score` | one answer item per request item, in order |
-  | A1 | `Analyze` | one outcome per requested task. A result is set exactly when its outcome is ok |
-  | A2 | `Analyze` | each result equals the single-task method's result for the same image and spec |
+  | X1 | `Classify`, `EmbedBoxes`, `SegmentPrompt` | one region per box in order, at most `top_k` classes per region and best first, one vector per box, one result per prompt |
+  | K1 | image methods, with `--key` | a key inside the caller's mounts with the right size answers. A wrong size: `SOURCE_CHANGED`. A key with no file: `SOURCE_MISSING`. A key outside the mounts: `PERMISSION_DENIED`, `MOUNT_NOT_ALLOWED`, and the answer is the same whether the file exists or not. Without `--key` the check is `NotServed` |
+  | Q1 | any unary method | more calls in flight than the caller's `max_in_flight` of the capabilities: the extra ones answer `RESOURCE_EXHAUSTED`, `CLIENT_IN_FLIGHT_LIMIT`, with a `RetryInfo`. A call sent again after the hint succeeds |
+  | A1 | `Analyze` | one outcome per requested task. A result is set exactly when its outcome is ok. A condition with no `detect`, or on a task not asked, is refused |
+  | A2 | `Analyze` | each result equals the single-task method's result for the same image and spec, by `compare.rs`. Derived rows carry a `BoxOrigin` that points at the row they came from |
   | A3 | `Analyze` | a condition on a class the detector did not find gives `SKIPPED`, not a failure |
   | V1 | `AnalyzeVideo` | a clip as chunks: frames arrive in time order and `done` is the last event |
-  | V2 | `AnalyzeVideo` | a chunk above 1 MiB, a gap, a short clip and a wrong checksum are each refused with their reason |
+  | V2 | `AnalyzeVideo` | a chunk above 1 MiB, a gap, a short clip and a wrong checksum are each refused with their reason, and no frame event came first |
   | V3 | `AnalyzeVideo` | a clip above `max_clip_bytes` is refused at `start`, before any chunk is read |
   | V4 | `AnalyzeVideo` | closing the call early ends it. The next call succeeds |
   | V5 | `AnalyzeVideo` | a deadline shorter than the clip's work ends the stream with a status, not with silence |
-  | L1 | layer 1, when the engine offers it | `ServerLive` answers without a secret. `ModelInfer` without one is refused. A repository call by a non-operator is `PERMISSION_DENIED` |
+  | L1 | layer 1 | `ServerLive` answers without a secret. `ModelInfer` without one is refused. A repository call by a non-operator is `PERMISSION_DENIED`. **Rule:** an engine that does not offer layer 1 is run with `--skip-layer-1` and L1 is then `NotServed`. Without the flag a missing layer 1 is a failure |
 
+  Rules still without a check, said plainly so nobody thinks they are covered: `MODEL_LOADING` (needs an
+  engine with on-demand models, phase 4) and a video by key (the fake reads no file).
 - **How a consumer app runs it.** Phase 0: from a checkout of this repository, against the fake or an engine
   address:
   `cargo run --release -p op_vision_fake -- --listen 127.0.0.1:PORT --client test:SECRET_FILE` and
   `cargo run --release -p op_vision_conformance -- --address http://127.0.0.1:PORT --client test
-  --secret-file SECRET_FILE --image PHOTO`. An app in another language uses the fake binary as its test
-  double and generates its own client from its vendored copy of the proto. Shipping the two binaries as a
-  container image is publishing, which stays with the owner, and is not planned here.
+  --secret-file SECRET_FILE --image PHOTO --skip-layer-1`. An app in another language uses the fake binary
+  as its test double and generates its own client from its vendored copy of the proto. Shipping the two
+  binaries as a container image is publishing, which stays with the owner, and is not planned here.
 - **Edits.** `engine/Cargo.toml` (`members`). `scripts/codegen/check_layering.py`:
-  `'op_vision_conformance': frozenset({'op_vision_proto', 'op_vision_fake'})`, with the comment that the fake
-  is a dev-dependency (the form the `gpu_parity` rows use).
-- **Tests.** `self_test.rs`: the fake passes every check, and no check is `NotServed`. Seen red: remove one
-  handler's bound check. `seen_red.rs`: one case per defect, each proving that its check can fail:
-  coordinates above 1 (G1), a class name outside the list (N1), a vector of the wrong length (S1), a missing
-  retry hint (E1), an id not echoed (R1), a call answered with no secret (I1), an `Analyze` result that
-  differs from the single task (A2), a chunk above 1 MiB accepted (V2), an answer that changes between two
-  equal calls (R2), an empty success for a task marked not served (C2). A check with no defect case is
-  listed in the hand-back as "never seen red".
-- **Standards.** Bounds: B1, D1, V2, V3, V5. Class identity: N1. Fail closed: I1, C2. No dead code: every
-  check is registered in one table that `run` walks, and a test fails when a file under `src/checks/` defines
-  a check the table lacks.
+  `'op_vision_conformance': frozenset({'op_vision_proto', 'op_vision_fake'})`, with the comment that the
+  fake is a dev-dependency (the form the `gpu_parity` rows use).
+- **Tests.**
+  - `self_test.rs`: starts the fake with `op_vision_fake::serve` on a loopback listener and runs the whole
+    kit with `--skip-layer-1` and a key the fake pretends to hold. **Expected: no check failed, and the
+    checks not served are exactly `[L1]`.** Seen red: remove one rule of the fake's bounds table.
+  - `seen_red.rs`: one case per `Defect`. Each defect carries **the set of checks it must break**, and the
+    test compares the set of failed checks with that set. It is a set because one defect can break several
+    checks:
+
+    | Defect | Checks that must fail |
+    |---|---|
+    | a box coordinate above 1 | G1 |
+    | a face point at 3.0 | G2 |
+    | an oriented box whose bounds are not its corners' box | G2 |
+    | a class name outside the list | N1 |
+    | a vector of the wrong length | S1, S2 |
+    | a missing retry hint | E1, Q1 |
+    | a reason on the wrong code | E1 |
+    | a reference not echoed | R1 |
+    | a call answered with no secret | I1 |
+    | an `Analyze` result that differs from the single task | A2 |
+    | a chunk above 1 MiB accepted | V2 |
+    | a frame event before the checksum is verified | V2 |
+    | an answer that changes between two equal calls | R2, A2, S2 |
+    | an empty success for a task marked not served | C2 |
+    | the decode limit answered as `OUT_OF_RANGE` | E4 |
+    | a held call not ended at its deadline | D1 |
+    | one region too few | X1 |
+
+  - A registry test fails when a check of the table has no defect case and is not on a short written list of
+    "cannot be seen red on the fake" (C1, K1's mount half, L1), each with its reason. The hand-back copies
+    that list.
+- **Standards.** Bounds: B1, D1, E4, V2, V3, V5. Class identity: N1. Fail closed: I1, C2, K1, L1's rule. No
+  dead code: every check is a row of the one registry table, and a test fails when a file under
+  `src/checks/` defines a check the table lacks.
 - **Answers.** New code only.
 
-### P0-4. The drift guard (`svc-contract-guard`)
+### P0-4. The breaking-change guard (`svc-contract-guard`)
 
-- **Goal.** A change to the proto cannot land without its generated inventory, and after the freeze it cannot
-  break a client.
-- **Kind.** Tooling, Python. **Size.** S. **Blind.** Safe: it can be run now against the lane's uncommitted
-  proto file. It is committed with the lane, because the file it reads is under `engine/`.
+- **Goal.** The proto is linted and formatted by one maintained tool from the first commit, and from the
+  freeze on it cannot change in a way that breaks a client.
+- **The tool [WD W16].** `buf` **(read: [BUF], [BUF-RULES], [BUF-INSTALL], [BUF-HOOKS])**. `buf breaking`
+  "compares the current version of your Protobuf schema against a past version", which can be a git
+  repository or an image file. Its category FILE is the strictest and the default. It holds the rules this
+  contract needs: `FIELD_NO_DELETE`, `FIELD_SAME_TYPE`, `FIELD_SAME_CARDINALITY`, `FIELD_SAME_NAME`,
+  `FIELD_SAME_ONEOF` ("no field moves into or out of a oneof"), `ENUM_VALUE_NO_DELETE`,
+  `MESSAGE_NO_DELETE`, `RPC_NO_DELETE`, `RPC_SAME_REQUEST_TYPE`, `RPC_SAME_RESPONSE_TYPE`,
+  `RPC_SAME_CLIENT_STREAMING`, `RPC_SAME_SERVER_STREAMING`, `FILE_SAME_PACKAGE`, `FILE_NO_DELETE`. No FILE
+  rule flags an added field, enum value or method. The hand-written compare of this plan's first version is
+  dropped, and with it `vision_contract.py` and its JSON: nothing reads them (card P0-2's bounds test reads
+  the proto through `protox`).
+- **Kind.** Tooling, configuration. **Size.** S. **Blind.** Safe for the files. The tool itself is first run
+  at the lane's slot.
+- **How the tool is installed and pinned.**
+  - Through its own pre-commit hooks: `repo: https://github.com/bufbuild/buf`, hooks `buf-lint`,
+    `buf-format` and (at the freeze) `buf-breaking`. Upstream declares them `language: golang`,
+    `types: [proto]`, `pass_filenames: false`. pre-commit builds the tool once into its own cache, as it
+    does for the other hook repositories of `.pre-commit-config.yaml`, and it then runs offline. No account
+    and no network at run time. CI runs the same hooks through pre-commit, so there is one pin.
+  - **The pin is the commit, not the tag:** `rev:` is the 40-character commit that the tag `v1.76.0` points
+    to, with the tag in a comment (a tag can be moved, a commit cannot). The lane reads it with
+    `git ls-remote https://github.com/bufbuild/buf refs/tags/v1.76.0` and writes it. It is not written in
+    this plan: a hash copied through a summarising reader is not a pin. 1.76.0 is the version the install
+    page showed on 25 Dec 2026.
+  - For a machine that wants the plain binary (a consumer's CI, or a look by hand): the release file
+    `buf-Linux-x86_64` of that version, checked against the release's `sha256.txt`, itself verified with
+    `minisign` and the public key printed on the install page. This repository's CI already checks
+    downloaded tools with `sha256sum -c` (`.github/workflows/ci.yml`, the Helm and kubeconform steps).
+- **When the tool is absent: fail closed.** A pre-commit hook whose environment cannot be built fails the
+  commit. It does not skip. The offline test below also fails when the hook entries are missing, so a
+  deleted hook cannot pass in silence. No wrapper script with an "if not installed, skip" branch is written.
 - **Files.**
-  - New `scripts/codegen/vision_contract.py`. It compiles the proto to a descriptor set with
-    `grpc_tools.protoc` (the tool `scripts/codegen/video_engine_stubs.py` already uses, pinned in
-    `requirements/requirements-test.txt`) and writes `contracts/json/vision_v1.json`: `generated_by`, the
-    package, the SHA-256 of the proto file, every method (name, request, response, which sides stream), every
-    message (each field's name, number, type, label and `oneof`), every enum (names and numbers), and the
-    task table (each `Task` value with its method). Sorted keys, as the other generators write. Options:
-    `--check` (fail when the committed file is stale), `--freeze` (write `contracts/json/vision_v1_frozen.json`
-    once, refused when it exists).
-  - With a frozen file present, `--check` also fails when a frozen method, message, field or enum value is
-    missing, or when a frozen field's number, type or label changed. Additions pass. Before the freeze the
-    file is absent and only staleness is checked.
-  - New `contracts/json/vision_v1.json` (generated).
-  - New `tests/test_vision_contract.py`.
-- **Edits.** `scripts/codegen/generate_contracts.py` (one more generator in its list and its header).
-  `contracts/README.md` (one table row, the hook's name in the hook list, the generator in the command list).
-  `.pre-commit-config.yaml`: a hook `vision-contract-drift` beside `retired-env-contract-drift`, with `files`
-  limited to the proto, the two JSON files and the script; and the proto added to the `files` pattern of the
-  existing clang-format hook that already formats the video engine's proto, so that both protos are formatted
-  by one tool.
-- **Not.** No Python stubs. No OpenAPI file (the HTTP form is phase 2). No edit of
-  `contracts/json/frame_engine_v1.json`.
-- **Tests** (offline tier, red first, each with a small proto written to a temporary folder).
-  1. A changed proto with the old JSON fails `--check`.
-  2. After `--freeze`: a renumbered field, a retyped field, a removed method and a removed enum value each
-     fail. An added field, an added method and an added enum value pass.
-  3. `--freeze` refuses to overwrite.
-  4. The committed `contracts/json/vision_v1.json` is fresh (the real proto).
-  5. Every `Task` value but the zero has a method of the same name, read from the JSON.
-- **Standards.** Contract generated from the source: this card. Lean hooks: the hook runs only when one of
-  its four files changes. Docs: `scripts/docs/check_docs_vs_code.py --only contracts/README.md`.
-- **What this hook proves that no other does.** That the inventory under `contracts/` equals the proto, and
-  after the freeze that the proto only grew. The Rust tests of P0-1 prove the generated code compiles and
-  agrees with itself, not that it stayed compatible.
-- **Not determined.** Whether `buf breaking` should replace the frozen-file compare (W16).
+  - New `VP/buf.yaml`: the module (`proto`), `lint` and `breaking: use: [FILE]`. The exact keys of the
+    configuration file were not on the pages read: the lane writes it from buf's configuration reference.
+  - `.pre-commit-config.yaml`: the three hooks, each limited with `files:
+    ^engine/crates/op_vision_proto/` and pointed at the module folder by `args`.
+    - `buf-lint`, `buf-format`: from the first commit.
+    - `buf-breaking`: **added in the freeze change**, with `--against` naming the freeze commit by git
+      reference. The page shows the form `--against '.git#branch=main'`. The form for one commit and one
+      subfolder is in buf's inputs reference, which was not read: the freeze change confirms it with a
+      trial (a deliberately renumbered field must fail).
+  - New `tests/test_vision_contract_guard.py` (offline tier, reads files only, runs no tool).
+- **Edits.** `contracts/README.md` gets nothing (no generated file is added). The existing clang-format hook
+  keeps its own pattern (the video engine's proto): this proto is formatted by `buf format`.
+- **Tests** (offline, red first).
+  1. The three hook ids of the buf repository are in `.pre-commit-config.yaml`, or the two before the
+     freeze, and `rev` is 40 hexadecimal characters. Seen red with a tag as `rev`.
+  2. **The freeze rule:** the proto's package ends in `v1alpha1` and no `buf-breaking` hook exists, **or**
+     the package is `op.vision.v1` and the `buf-breaking` hook exists with an `--against` argument. Any
+     other pairing fails. Seen red by renaming the package in a temporary copy.
+  3. The folder of the proto matches its package (`v1alpha1` or `v1`), and exactly one of the two folders
+     exists.
+- **Not checked, said plainly.** buf's lint rule set has not been run against this proto. Its standard rules
+  are likely to ask for a service name that ends in `Service`. The lane reads the lint rules page first and
+  either renames the service to `VisionService` (free in alpha: it changes plan 37a and the generated names
+  in cards P0-2 and P0-3) or excepts that one rule in `buf.yaml` with its reason. It decides before P0-2 and
+  P0-3 write the name.
+- **Standards.** No hand-rolled check where a maintained tool exists. Lean hooks: each runs only when a file
+  of the crate's proto folder changes. Fail closed: above.
+- **What this guard proves that no other does.** After the freeze, that the proto only grew, including
+  `oneof` moves and method signatures. The Rust tests of P0-1 prove the generated code compiles and agrees
+  with itself, not that it stayed compatible.
 
 ### After the lane: what phase 0 still owes
 
-- The draft goes to the sessions of the waiting apps for review (phase 0's exit check). Their findings are
-  applied to the proto while `contract_stage` is DRAFT.
-- The three rows of section I, in the heavy wave.
-- At the freeze: `vision_contract.py --freeze`, `contract_stage` to STABLE in the fake, and plan 37a reduced
-  to a link.
+- The draft goes to the sessions of the waiting apps for review. Their findings are applied to the proto
+  while the package is alpha. The first caller of `AnalyzeVideo` is asked now what it needs per frame (crop
+  vectors of vehicles, plates, similarity to words, chosen time stamps): `VideoStart` has none of these yet.
+  They can be added later without a break, so the lane does not wait.
+- The rows of section I, in the heavy wave.
+- The freeze (B1) is a phase 2 event, not a phase 0 one: it needs the kit green on the real front. Its
+  change renames the package and folder to `v1`, adds the `buf-breaking` hook, and reduces plan 37a to a
+  link.
+- The tokenizer card of phase 2 (W18), without which `EmbedText` and `Score` stay `TASK_NOT_BUILT`.
 
 ## H. The card lease: design (phase 4 codes it)
 
@@ -796,42 +1041,43 @@ It answers one question the model server's pages do not: how two **different** s
 kernels. The first is why the probe stays. The second is why two busy engines do not add up, and no lease can
 change that: it shares the card fairly, it does not make it larger.
 
-## K. Review checklist: the ten things most likely to be wrong
+## K. After the review: what was settled and what is still open
 
-For the independent reviewer, before any card starts. Each item names where to look.
+The independent review of 25 Dec read the first version of this plan and of plan 37a (10 high, 17 medium, 16
+low findings). Every finding was applied or answered. The table of findings is in the hand-back of the
+planning lane, not in this file.
 
-1. **The proto was never compiled.** Read plan 37a as a compiler would: every message a field refers to
-   exists, no field number repeats inside a message, every enum's first value is zero, `optional` is only on
-   scalar fields, the `Duration` import resolves. One error here costs the lane its first compile pass.
-2. **`Analyze` cannot carry ingest (section D, row 7).** Is W14 right, or must `Analyze` hold the storage
-   facts for plan 35's Q3 to be possible at all? This is the largest open design point.
-3. **One image per call (W8).** A video editor that wants faces on forty frames sends forty calls. Is the
-   claim that side-by-side calls batch as well as one batched call true for this engine's batcher at the
-   default queue delay? It is argued from a page, not from a row.
-4. **Per-item status in batch methods** goes against [AIP-193]'s advice. Is the documents app better served by
-   it, as claimed, or by a failed call?
-5. **`IMAGE_CORRUPT` as `INVALID_ARGUMENT`.** Today a corrupt photo is a successful answer with a status. A
-   product route that moves onto layer 2 must turn the error back into its own answer. Is that conversion
-   acceptable, or is a typed status in the response the better contract?
-6. **Coordinates on the displayed image.** Checked against the schemas' words, not against what the engine's
-   branches emit after orientation. Read `FE/geometry.rs` and `FE/host/orientation.rs` before trusting it.
-   The same doubt holds for the corner order of a text quad and for the five face points' order.
-7. **`tonic-types` and `prost-types`.** Two new pins, versions not verified, and `cargo-deny` has not seen
-   them. If the richer error model cannot be had at the pinned `tonic`, the whole of section C needs another
-   carrier.
-8. **The fake's determinism rule** (answers from a hash of the input) makes kit check A2 trivially true on the
-   fake. `seen_red.rs` must prove A2 can fail, or the check is worth nothing until phase 2.
-9. **The frozen-file compare (W16) is hand-rolled** where an established tool exists. Read `buf breaking`'s
-   documentation and decide before P0-4 is written, not after.
-10. **The lease's times are guesses** (2 s, 10 s, 10 s), and row 7's step 2 measures a cold start, not a
-    supervised restart. Check that section I's steps would really produce the three figures section H waits
-    for, on the 12 GB card in particular, and that row 6's stand-in (two frame engines) is not mistaken for
-    the real neighbour.
+**Settled by reading the code or the library's source.**
 
-Also worth a look: the keepalive difference of B6, the `Executor` enum naming a vendor library in a public
-contract, whether `class_names` belongs in the capabilities answer or in a call of its own, and whether the
-names `op-client` and `op-queue-class` should match the audio engine of the other project, whose metadata keys
-were not read.
+- The proto's structure was checked by script and by eye: 16 methods, no undefined message, no repeated
+  number, every enum starts at zero. The well-known `Duration` file resolves without a vendored copy.
+- Geometry: the text quad's order, the oriented box's order and range, the mask's bit order and rectangle,
+  and which points are clamped (plan 37a, notes). The five face points' order and "coordinates on the
+  displayed image" were right.
+- The pins exist and pair with the workspace's.
+- The library makes some statuses itself, so "every refusal carries `ErrorInfo`" became the two-part rule
+  of C2.
+
+**Still open, for whoever cards phase 2 or runs the heavy wave.**
+
+1. **The proto has still not been through a compiler or through `buf lint`.**
+2. **One image per call (W8)** rests on a reading of the batcher (it sends at once when the model is idle
+   and gathers for a few milliseconds while a batch is in flight), not on a row. The row "forty calls" of
+   section I decides it. Each call also takes one in-flight place, so a client's limit must be set below
+   the engine's.
+3. **The kit's tolerances** (2e-3, cosine 0.999) are starting values. Phase 2 sets them from repeat rows.
+4. **The oriented box and the mask grid copy two lanes that are not merged.** If `fam-route-obb` or
+   `fam-masks-kernel` changes its form, plan 37a changes with it.
+5. **`Face.sharpness`, `Face.quality` and the face box clip are computed outside the engine today**
+   (`src/services/engine_faces.py`). A layer 2 `Faces` method needs them inside. That is phase 2 work.
+6. **`EmbedText` and `Score` need a tokenizer in the engine** (W18).
+7. **How the `region` branch and the line reader join into one plate answer** was not read.
+8. **The keepalive difference of B6**, and whether the metadata keys `op-client` and `op-queue-class` should
+   equal those of the audio engine of the other project, whose keys were not read.
+9. **`AnalyzeVideo` is thinner than its first caller needs.** Ask that caller before phase 2.
+10. **The card lease's times are guesses** and stay so until the rows of section I and phase 4's own figure
+    (the time from a call to a hold) exist. The design is not frozen before the real neighbour of row 6 has
+    been measured: two equal frame engines are a fair stand-in for turn-taking and not for the hold.
 
 ## Sources
 
@@ -857,8 +1103,15 @@ Read on 25 Dec 2026. Where a page did not say something, the text above says "no
   [AIP-191] file and directory structure: <https://google.aip.dev/191>. [AIP-193] errors:
   <https://google.aip.dev/193>. [AIP-194] automatic retry: <https://google.aip.dev/194>.
 - [TONIC] tonic, message size limits: <https://docs.rs/tonic/latest/tonic/>
-- [TONIC-SRV] tonic, the server's timeout and the `grpc-timeout` header: <https://docs.rs/tonic/latest/tonic/transport/server/struct.Server.html>
+- [TONIC-SRV] tonic, the server's timeout and the `grpc-timeout` header: <https://docs.rs/tonic/latest/tonic/transport/server/struct.Server.html>.
+  The page does not say that the shorter timeout wins or that a stream is not covered. Both were read in the
+  source of the pinned release (`src/transport/service/grpc_timeout.rs`), as were the library-made statuses of C2
+  (`src/codec/decode.rs`, `src/status.rs`)
 - [TONIC-TYPES] tonic-types, the richer error model: <https://docs.rs/tonic-types/latest/tonic_types/trait.StatusExt.html>
+- [BUF] buf, breaking change detection: <https://buf.build/docs/breaking/>
+- [BUF-RULES] buf, the breaking rules and their categories: <https://buf.build/docs/breaking/rules/>
+- [BUF-INSTALL] buf, installation and release verification: <https://buf.build/docs/cli/installation/>
+- [BUF-HOOKS] buf, its pre-commit hook definitions: <https://github.com/bufbuild/buf/blob/main/.pre-commit-hooks.yaml>
 - [TRITON-MC] Triton, model configuration, instance groups: <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/model_configuration.md>
 - [TRITON-B] Triton, batchers: <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/batcher.md>
 - [TRITON-RL] Triton, rate limiter: <https://github.com/triton-inference-server/server/blob/main/docs/user_guide/rate_limiter.md>
