@@ -112,7 +112,9 @@ POSE_CLASSES = 'pose_classes'
 #: top-left, bottom-left).
 OBB_CORNERS = 'obb_corners'
 #: FP32 ``[n, 4]``: each box's upright bounds ``x1, y1, x2, y2``, normalized and clamped to 0 to 1.
-#: A box whose clamped bounds have no area is in none of the four outputs.
+#: A box with a clamped side under 2e-6 of the displayed photo's is in none of the four outputs: it has
+#: no area, or would have none once the API rounds it to six decimals. The four outputs' rows are
+#: aligned and come best score first, at most the plan's ``max_det`` of them, 300 when it gives none.
 OBB_BOXES = 'obb_boxes'
 #: FP32 ``[n]`` of the branch ``obb``: each box's score.
 OBB_SCORES = 'obb_scores'
