@@ -94,6 +94,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.lib import api_auth
 from scripts.lib.engine_answer import load_failure_words, model_is_broken
 from scripts.lib.skip_stages import add_skip_argument, skipped_stages
+from src.config.engine_client import refused_words
 from src.domain.processing_choice import STAGES
 from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
@@ -192,6 +193,8 @@ class Counters:
     n_embedded: int = 0
     n_not_embedded: int = 0
     n_filtered: int = 0
+    #: The server's sentence once it said an engine refuses it: nothing more is sent.
+    engine_refused: str = ''
     started: float = field(default_factory=time.monotonic)
 
     def as_dict(self) -> dict[str, Any]:
@@ -232,6 +235,16 @@ def _content_type(name: str) -> str:
     """The MIME type the store pins for a file: the registry's, else ``image/<extension>``."""
     guessed, _ = mimetypes.guess_type(name)
     return guessed or f'image/{Path(name).suffix.lstrip(".").lower() or "jpeg"}'
+
+
+def _refusal_words(resp: httpx.Response) -> str:
+    """The server's sentence when this 503 says an engine refuses it; empty for any other answer."""
+    if resp.status_code != 503:
+        return ''
+    try:
+        return refused_words(resp.json())
+    except ValueError:
+        return ''
 
 
 def _file_name(identifier: str) -> str:
@@ -407,7 +420,9 @@ class UploadRunner:
 
         A 503 with ``Retry-After`` from the API is not a failure: its models are loading or a job holds the GPU, and
         nothing was stored. The request waits as asked (longer each time) and is sent again, using no retry, until
-        ``busy_wait_s`` of waiting is spent."""
+        ``busy_wait_s`` of waiting is spent.
+
+        A 503 that says an engine refuses the server is neither: it stops the whole upload (``None``)."""
         attempt = 1
         busy = 0
         waited = 0.0
@@ -417,6 +432,10 @@ class UploadRunner:
                 if resp.status_code < 500:
                     resp.raise_for_status()
                     return resp
+                if not secret_url and (words := _refusal_words(resp)):
+                    logger.error('%s: %s; the upload stops here', what, words)
+                    self.counts.engine_refused = words
+                    return None
                 pause = None if secret_url else busy_pause(resp, busy)
                 if pause is not None and waited + pause <= self.cfg.busy_wait_s:
                     why = load_failure_words(resp) or 'the server is not ready'
@@ -587,6 +606,8 @@ class UploadRunner:
             try:
                 if batch is None:
                     return
+                if self.counts.engine_refused:
+                    continue  # taken off the queue so the reader never blocks; not sent
                 try:
                     result = await self._post_settled(batch)
                 except Exception as exc:
@@ -595,6 +616,8 @@ class UploadRunner:
                     # deadlock the reader. Counted + logged as a failed batch.
                     logger.error('upload batch crashed: %r', exc)
                     result = None
+                if result is None and self.counts.engine_refused:
+                    continue  # the server judged no photo
                 self.counts.uploaded += len(batch)
                 if result is None:
                     self.counts.failed += len(batch)
@@ -627,7 +650,7 @@ class UploadRunner:
         """Pull the (blocking) walker in chunks off the event loop."""
         loop = asyncio.get_running_loop()
         remaining = self.cfg.limit
-        while remaining is None or remaining > 0:
+        while (remaining is None or remaining > 0) and not self.counts.engine_refused:
             n = PATH_LOOKUP_CHUNK if remaining is None else min(PATH_LOOKUP_CHUNK, remaining)
             chunk: list[Path] = await loop.run_in_executor(None, _take, paths, n)
             if not chunk:
@@ -670,6 +693,8 @@ class UploadRunner:
                 [map_identifier(p, self.cfg.path_map) for p in chunk]
             )
             for path in chunk:
+                if self.counts.engine_refused:
+                    break
                 if map_identifier(path, self.cfg.path_map) in known:
                     self.counts.skipped_known += 1
                     continue
@@ -828,6 +853,9 @@ async def _async_main(args: argparse.Namespace) -> int:
             logger.info('direct upload: files go straight to the bucket')
         counts = await UploadRunner(cfg, client).run(paths)
     logger.info('done %s', counts.as_dict())
+    if counts.engine_refused:
+        logger.error('not finished: %s Run it again once that is fixed.', counts.engine_refused)
+        return 2
     return 0 if counts.failed == 0 and counts.read_failed == 0 else 2
 
 

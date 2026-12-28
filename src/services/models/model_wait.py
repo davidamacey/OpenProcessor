@@ -23,6 +23,10 @@ not waited for either: it is loaded (an idle model making room on a full card,
 Readiness counts it as loadable (``src.services.models.model_readiness``), so an idle unload never
 looks like a model that is still loading.
 
+An engine that refuses this process's sign-in is not waited for by a job, which ends
+``engine_credentials_refused`` at once: the same secret is refused again. A long-lived worker has no job to
+end; it goes on pausing, claims nothing and goes on by itself once the secret is right.
+
 What is *not* waited for: an engine error while every required model is READY (a real fault: it
 propagates with its own text), and a model that will not load by waiting (not in the repository,
 a size mismatch, a load that failed with a reason): :class:`ModelsNotLoadableError` names it at
@@ -34,22 +38,25 @@ the "will not load" rule is the one ``scripts/lib/api_ready.sh`` applies for ``o
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.clients.engine_control import UNLOADED_REASON, CardClaimedError
+from src.config.engine_client import REFUSED_CODE, REFUSED_MESSAGE
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.domain.job_failure import JobFailedError
+from src.domain.job_failure import EngineCredentialsRefusedError, JobFailedError
 from src.services.models import residency
 from src.services.models.model_control import ModelControlService
 from src.services.models.model_readiness import required_model_names, unserved_models
+from src.utils.retry import refused_sign_in_in
 from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 
 logger = get_logger(__name__)
 
@@ -69,6 +76,8 @@ class ModelsState:
     unreadable: str = ''
     #: On-demand models that are not READY and are not loading or broken: a call loads them.
     unloaded: tuple[str, ...] = ()
+    #: The engine refused this process's sign-in: waiting does not change the answer.
+    refused: bool = False
 
     @property
     def ready(self) -> int:
@@ -93,6 +102,8 @@ class ModelsState:
         }
 
     def summary(self) -> str:
+        if self.refused:
+            return f'{REFUSED_CODE}: {REFUSED_MESSAGE}'
         if self.unreadable:
             return f'the model server cannot be asked: {self.unreadable}'
         names = ', '.join(f'{m["name"]} ({m["state"]})' for m in self.waiting[:4])
@@ -160,7 +171,8 @@ async def read_models_state(timeout_s: float = 10.0) -> ModelsState:
             ModelControlService().get_repository_index(), timeout=timeout_s
         )
     except (UpstreamError, TimeoutError) as exc:
-        return ModelsState(len(required), unreadable=type(exc).__name__)
+        refused = isinstance(exc, UpstreamError) and exc.reason == REFUSED_CODE
+        return ModelsState(len(required), unreadable=type(exc).__name__, refused=refused)
     waiting, unloaded = unserved_models(index, required)
     return ModelsState(len(required), tuple(waiting), unloaded=tuple(unloaded))
 
@@ -173,6 +185,18 @@ async def load_unloaded_models(names: Sequence[str]) -> None:
         CardClaimedError: a job holds the card.
     """
     await residency.prepare(names)
+
+
+@contextlib.contextmanager
+def naming_refused_sign_in() -> Iterator[None]:
+    """A failure of the work inside that comes from the engine refusing this process's sign-in leaves as
+    :class:`~src.domain.job_failure.EngineCredentialsRefusedError`, so its job says that."""
+    try:
+        yield
+    except Exception as exc:
+        if refused_sign_in_in(exc):
+            raise EngineCredentialsRefusedError from exc
+        raise
 
 
 async def retry_while_models_load[T](
@@ -198,49 +222,54 @@ async def retry_while_models_load[T](
     after a crash (a slice before its checkpoint, a chunk whose ledger rows are still pending).
 
     Raises:
+        EngineCredentialsRefusedError: the engine refused this process's sign-in, on the work, the index
+            read or a load.
         ModelWaitCancelledError: the job was cancelled while it waited.
         ModelsNotLoadableError: a required model will not load by waiting.
         ModelsStillLoadingError: the models were still loading after ``WAIT_BUDGET_S``.
         EngineUnavailableError: every required model is READY or loadable on demand and none is
             left to load, so the error is not a load.
     """
-    deadline = clock() + WAIT_BUDGET_S
-    delay = BACKOFF_START_S
-    while True:
-        card_claimed = False
-        try:
-            return await work()
-        except EngineUnavailableError:
-            state = await (read_state or read_models_state)()
-            if state.all_ready:
-                if not state.unloaded or clock() >= deadline:
-                    raise
-                try:
-                    await load(state.unloaded)
-                    continue
-                except CardClaimedError:
-                    card_claimed = True
-            if state.broken:
-                raise ModelsNotLoadableError(state) from None
-            if not card_claimed and clock() >= deadline:
-                raise ModelsStillLoadingError(state, WAIT_BUDGET_S) from None
-        if reporter.cancelled():
-            raise ModelWaitCancelledError
-        summary = 'a job holds the GPU' if card_claimed else state.summary()
-        logger.warning('job_waiting_for_models', summary=summary, retry_in_s=delay)
-        await reporter.progress(
-            done,
-            total,
-            WAIT_STAGE,
-            {'models_ready': state.ready, 'models_required': state.required},
-            force=True,
-        )
-        if card_claimed:
-            await sleep(delay)
-            deadline += delay
-        else:
-            await sleep(min(delay, max(deadline - clock(), 0.0)))
-        delay = min(delay * 2, BACKOFF_CAP_S)
+    with naming_refused_sign_in():
+        deadline = clock() + WAIT_BUDGET_S
+        delay = BACKOFF_START_S
+        while True:
+            card_claimed = False
+            try:
+                return await work()
+            except EngineUnavailableError:
+                state = await (read_state or read_models_state)()
+                if state.refused:
+                    raise EngineCredentialsRefusedError from None
+                if state.all_ready:
+                    if not state.unloaded or clock() >= deadline:
+                        raise
+                    try:
+                        await load(state.unloaded)
+                        continue
+                    except CardClaimedError:
+                        card_claimed = True
+                if state.broken:
+                    raise ModelsNotLoadableError(state) from None
+                if not card_claimed and clock() >= deadline:
+                    raise ModelsStillLoadingError(state, WAIT_BUDGET_S) from None
+            if reporter.cancelled():
+                raise ModelWaitCancelledError
+            summary = 'a job holds the GPU' if card_claimed else state.summary()
+            logger.warning('job_waiting_for_models', summary=summary, retry_in_s=delay)
+            await reporter.progress(
+                done,
+                total,
+                WAIT_STAGE,
+                {'models_ready': state.ready, 'models_required': state.required},
+                force=True,
+            )
+            if card_claimed:
+                await sleep(delay)
+                deadline += delay
+            else:
+                await sleep(min(delay, max(deadline - clock(), 0.0)))
+            delay = min(delay * 2, BACKOFF_CAP_S)
 
 
 async def wait_while_models_load(
@@ -255,15 +284,16 @@ async def wait_while_models_load(
     Returns the state once every model is READY, when one will not load by waiting (the caller
     goes on, and its own work then fails closed and stays pending), or when ``should_stop`` says
     so. The worker holds nothing meanwhile: it claims no crop, so none is touched while the models
-    load."""
+    load, or while the engine refuses its sign-in."""
     first = True
+    refused = False
     while True:
         state = await (read_state or read_models_state)()
         if state.all_ready or state.broken or should_stop():
             if not first:
                 logger.info('models_loading_done', summary=state.summary())
             return state
-        if first:
+        if first or state.refused != refused:
             logger.warning('models_loading_pausing', summary=state.summary())
-            first = False
+        first, refused = False, state.refused
         await sleep(sleep_s)

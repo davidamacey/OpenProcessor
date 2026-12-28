@@ -27,10 +27,15 @@ from typing import TYPE_CHECKING, Any, Final
 from src.clients.photo_path_keys import key_path
 from src.config.curation import CURATION_PREFIX
 from src.db.repos import path_repair as repo
+from src.domain.job_failure import EngineCredentialsRefusedError
 from src.domain.storage_keys import PROJECT_STATE_ROOT_NAME, is_quarantinable
 from src.domain.wire_ids import to_wire
 from src.services.curation.bulk_ingest.limits import loopback_url
-from src.services.curation.bulk_ingest.sender import BatchRequestError, url_sender
+from src.services.curation.bulk_ingest.sender import (
+    BatchRequestError,
+    BatchSignInRefusedError,
+    url_sender,
+)
 from src.services.erasure.files import SOURCE
 from src.services.erasure.runner import CHUNK, SupersededPhotos, erase_photos
 from src.services.jobs.bound import bound_job_project
@@ -203,6 +208,8 @@ async def _send(
         batch = paths[start : start + SEND_BATCH]
         try:
             body = await sender.post_batch(batch, source=SOURCE_TAG, run_id=str(job_id))
+        except BatchSignInRefusedError as exc:
+            raise EngineCredentialsRefusedError(str(exc)) from exc  # no group after this one goes
         except BatchRequestError as exc:
             tally.send_failed += len(batch)
             tally.failures.append(str(exc)[:200])

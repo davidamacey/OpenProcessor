@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 from src.config import frame_engine
+from src.config.engine_client import REFUSED_MESSAGE
 from src.domain import phone_processing, phone_words
 from src.services.curation.bulk_ingest.source_queue import retry_pause_s
 from src.services.curation.ingest_models import ERROR_KIND_QUOTA_EXCEEDED, ERROR_KIND_TOO_LARGE
@@ -65,6 +66,12 @@ def engine_held(row: UploadRow, stage_timeout: str | None) -> Outcome:
     return deferred(
         row, ENGINE_UNAVAILABLE, phone_processing.ENGINE_SLOW_NOTE if stage_timeout else None
     )
+
+
+def sign_in_refused(row: UploadRow) -> Outcome:
+    """Held up by an engine that refuses this server: the file is not at fault and no attempt is spent; its
+    note says what a person has to put right."""
+    return deferred(row, ENGINE_UNAVAILABLE, REFUSED_MESSAGE)
 
 
 def stopped(row: UploadRow) -> Outcome:

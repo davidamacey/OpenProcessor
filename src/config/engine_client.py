@@ -37,7 +37,9 @@ CLIENT_VAR = 'OP_FRAME_ENGINE_CLIENT'
 SECRET_FILE_VAR = 'OP_FRAME_ENGINE_CLIENT_SECRET_FILE'  # nosec B105  the name of a variable, not a secret
 QUEUE_CLASS_VAR = 'OP_FRAME_ENGINE_QUEUE_CLASS'
 DEFAULT_CLIENT = 'openprocessor'
-#: What a person reads on the ``engine_credentials_refused`` 503.
+#: The code of everything a refused sign-in ends: an API answer and a job.
+REFUSED_CODE = 'engine_credentials_refused'
+#: What a person reads on the ``engine_credentials_refused`` 503 and on the job it ends.
 REFUSED_MESSAGE = 'The image engine refused this server. Check its client secret and what the engine lets this client do.'
 
 
@@ -143,3 +145,12 @@ def report_refused_sign_in(status: str) -> None:
     line names the file and never its content."""
     path = env_optional_str(SECRET_FILE_VAR)
     _report(_version(path) if path else _FileVersion('', None), status)
+
+
+def refused_words(body: object) -> str:
+    """The sentence of an API answer's JSON ``body`` that says an engine refused the server (``detail.error``
+    is :data:`REFUSED_CODE`); ``''`` for any other body."""
+    detail = body.get('detail') if isinstance(body, dict) else None
+    if not isinstance(detail, dict) or detail.get('error') != REFUSED_CODE:
+        return ''
+    return str(detail.get('message') or REFUSED_MESSAGE)

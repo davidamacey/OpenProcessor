@@ -12,10 +12,14 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from sqlalchemy.orm import Session
 
+from src.config.engine_client import REFUSED_MESSAGE
+from src.domain.job_failure import JobFailedError
 from src.domain.job_perf import JobPerfSummary
+from src.schemas.curation.config_common import error_body
 from src.services.curation.bulk_ingest import limits, runner, sender as sender_mod
 from src.services.curation.bulk_ingest.runner import BulkRunAbortedError, ClaimedPath, RetryWait
 from src.services.curation.bulk_ingest.source import (
@@ -949,3 +953,28 @@ def test_a_second_file_with_the_content_of_an_own_photo_adds_no_crops() -> None:
     result = asyncio.run(run.run())
     assert (result['ingested'], result['duplicates']) == (1, 1)
     assert result['crops_indexed'] == 2
+
+
+def test_a_run_the_engine_refuses_stops_at_once_and_no_file_uses_an_attempt() -> None:
+    """The route's answer to a wrong engine secret through the real sender: the files are not at fault,
+    so they stay ``pending`` for the next run."""
+    asked = 0
+
+    def refused(request: httpx.Request) -> httpx.Response:
+        nonlocal asked
+        asked += request.method == 'POST'  # the run also reads the stage timers
+        detail = error_body('engine_credentials_refused', REFUSED_MESSAGE)
+        return httpx.Response(503, json={'detail': detail, 'request_id': 'r'})
+
+    ledger = MemoryLedger(_paths(40))
+    client = httpx.AsyncClient(transport=httpx.MockTransport(refused), base_url='http://api')
+    sender = sender_mod.HttpBatchSender(client, api_prefix='/curation', project='p')
+    run, _ = _run(ledger, fake_as(FakeSender, sender), concurrency=2)
+
+    with pytest.raises(JobFailedError) as failed:
+        asyncio.run(run.run())
+
+    assert (failed.value.code, str(failed.value)) == ('engine_credentials_refused', REFUSED_MESSAGE)
+    assert 1 <= asked <= 2  # the batches already in flight, and no other
+    assert ledger.count('pending') == 40
+    assert (ledger.errors, ledger.attempts_used, ledger.transient) == ({}, {}, {})

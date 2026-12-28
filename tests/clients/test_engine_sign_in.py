@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -21,6 +22,8 @@ from clients._model_repo import write_model
 from clients._video_engine_fake import Script, serving, window_end
 from curation.ingest_fakes import _make_service
 from fastapi import HTTPException
+from starlette.requests import Request
+from structlog.testing import capture_logs
 
 from src.clients import frame_engine, model_residency, video_engine
 from src.clients._video_engine_pb import video_engine_v1_pb2 as pb
@@ -29,14 +32,17 @@ from src.clients.model_deadline import infer_with_deadline
 from src.clients.model_pool import AsyncModelPool
 from src.config import engine_client
 from src.config.env import EnvError
+from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
+from src.domain.job_failure import JobFailedError
 from src.routers.curation.health import frame_engine_status
 from src.services import engine_inference
 from src.services.curation import ingest_gpu_decode, reprocess_job
 from src.services.curation.bulk_ingest.source_queue import RETRY_PAUSE_S
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.embedding_spaces import reindex
+from src.services.models import model_wait
 from src.services.models.model_control import ModelControlService
 from src.tasks import embedding_reindex, jobs_a
 from src.tasks.runtime import gpu_app
@@ -479,3 +485,139 @@ async def test_a_job_that_runs_stored_photos_again_is_a_backfill(
     await embedding_reindex.embedding_reindex(context)
     assert sent == ['backfill', 'backfill']
     assert _sent_class() == 'bulk'
+
+
+# --- background work: jobs and workers ---------------------------------------------------------
+
+#: Kept at import: ``tests/conftest.py`` answers "every model is READY" in its place for every test.
+_READ_MODELS_STATE = model_wait.read_models_state
+
+
+@pytest.fixture
+def real_models_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model_wait, 'read_models_state', _READ_MODELS_STATE)
+
+
+class _Reporter:
+    def cancelled(self) -> bool:
+        return False
+
+    async def progress(self, *_args: Any, **_kwargs: Any) -> None:
+        return None
+
+
+class _Clock:
+    """Time that only passes while the code under test sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.slept: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.now += seconds
+
+
+async def _waiting_job(work: Any, **kw: Any) -> tuple[JobFailedError, _Clock]:
+    clock = _Clock()
+    with pytest.raises(JobFailedError) as failed:
+        await model_wait.retry_while_models_load(
+            work, _Reporter(), sleep=clock.sleep, clock=clock, **kw
+        )
+    return failed.value, clock
+
+
+@pytest.mark.asyncio
+async def test_a_job_waiting_for_models_stops_at_once_on_a_wrong_secret(
+    wrong_secret: DoorServer,
+    real_models_state: None,
+) -> None:
+    async def work() -> None:
+        raise EngineUnavailableError('the image engine is not ready; retry later')
+
+    failed, clock = await _waiting_job(work)
+    assert (failed.code, str(failed)) == (
+        'engine_credentials_refused',
+        engine_client.REFUSED_MESSAGE,
+    )
+    assert clock.slept == []
+    assert wrong_secret.door.refused == ['RepositoryIndex']
+
+
+@pytest.mark.asyncio
+async def test_a_job_whose_load_is_refused_fails_with_the_same_code(
+    wrong_secret: DoorServer,
+) -> None:
+    failed, clock = await _waiting_job(lambda: model_residency.ensure_loaded(YOLO))
+    assert failed.code == 'engine_credentials_refused'
+    assert clock.slept == []
+    assert wrong_secret.door.refused == ['ModelReady']
+
+
+@pytest.mark.asyncio
+async def test_a_job_refused_on_one_call_only_is_not_reported_as_an_engine_fault() -> None:
+    """A client that may list the models and may not run one: every model reads READY."""
+
+    async def work() -> None:
+        try:
+            raise frame_engine.EngineCallError(
+                'refused', overloaded=False, code='PERMISSION_DENIED'
+            )
+        except frame_engine.EngineCallError as exc:
+            raise EngineUnavailableError('the image engine did not answer') from exc
+
+    async def ready() -> model_wait.ModelsState:
+        return model_wait.ModelsState(1)
+
+    failed, _ = await _waiting_job(work, read_state=ready)
+    assert failed.code == 'engine_credentials_refused'
+
+
+@pytest.mark.asyncio
+async def test_a_stream_worker_waits_out_a_wrong_secret_and_goes_on_when_it_is_fixed(
+    monkeypatch: pytest.MonkeyPatch,
+    wrong_secret: DoorServer,
+    secret_file: Path,
+    real_models_state: None,
+) -> None:
+    monkeypatch.setattr(model_wait, 'required_model_names', lambda: [YOLO])
+    slept: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        slept.append(seconds)
+        assert len(slept) < 5, 'the fixed secret was not picked up'
+        if len(slept) == 2:
+            secret_file.write_text(wrong_secret.door.secret + '\n', encoding='utf-8')
+
+    with capture_logs() as logs:
+        state = await model_wait.wait_while_models_load(lambda: False, sleep=sleep)
+    assert state.all_ready
+    assert len(slept) == 2
+    [paused] = [e for e in logs if e['event'] == 'models_loading_pausing']
+    assert paused['summary'] == f'engine_credentials_refused: {engine_client.REFUSED_MESSAGE}'
+
+
+@pytest.mark.asyncio
+async def test_an_ingest_request_on_a_wrong_secret_is_not_told_to_retry(
+    wrong_secret: DoorServer,
+    real_models_state: None,
+) -> None:
+    request = Request(
+        {
+            'type': 'http',
+            'method': 'POST',
+            'path': '/x',
+            'headers': [],
+            'query_string': b'',
+            'app': SimpleNamespace(routes=[], state=SimpleNamespace()),
+        }
+    )
+    exc = EngineUnavailableError('the image engine took none of the new photos of this request')
+    response = await engine_unavailable_response(request, exc)
+    body = json.loads(bytes(response.body))
+    assert response.status_code == 503
+    assert body['detail']['error'] == 'engine_credentials_refused'
+    assert 'retry-after' not in response.headers
