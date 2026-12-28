@@ -26,6 +26,8 @@ cross-read = [
 ios = ["phone/ios/", "phone/e2e/ios_gate.py"]
 android = ["phone/android/", "phone/e2e/android_gate.py", "phone/e2e/android_phone.py"]
 phone-e2e = ["phone/e2e/"]
+# the Python package for other apps: no view ignores it, so a change to it reruns every tier
+vision-client = ["clients/"]
 docs = [
     "docs/",
     "frontend/docs/",
