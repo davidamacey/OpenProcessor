@@ -48,9 +48,12 @@ from src.domain.video_transcript import (
     LINK_STATES,
     LINK_WRITE_EVERY_S,
     MAX_SPEAKERS,
+    READ_AGAIN_AFTER_S,
     REASON_STUCK,
+    REASON_SUBMITTED,
     REFRESH_AFTER_S,
     REFRESH_PER_PROJECT,
+    SEND_PER_SWEEP,
     STUCK_AFTER_S,
     SWEEP_BATCH,
     TranscriptFacts,
@@ -84,6 +87,7 @@ logger = logging.getLogger(__name__)
 
 LINK_KEY: Final = 'opentranscribe_link'
 TOKEN_KEY: Final = 'op:opentranscribe:token'
+BUSY_KEY: Final = 'op:opentranscribe:busy'
 JOB_KIND: Final = 'library_video_transcript'
 JOB_LABEL: Final = 'Video transcript'
 SWEEP_KIND: Final = 'library_video_transcript_sweep'
@@ -100,6 +104,7 @@ class Link:
 
     state: str
     code: str | None
+    """Why it is refused or not configured; while connected, why OpenTranscribe refuses deletions, if it does."""
     checked_at: dt.datetime
     config_id: str
     transcripts_left: int = 0
@@ -161,6 +166,29 @@ class ValkeyTokenCache:
             logger.warning('opentranscribe_token_not_dropped')
         finally:
             await client.aclose()
+
+
+async def server_busy() -> bool:
+    """Whether OpenTranscribe said within its ``Retry-After`` that it has no free place. A Valkey that does not
+    answer is a no: the job asks OpenTranscribe itself."""
+    client = valkey_client()
+    try:
+        return bool(await client.exists(BUSY_KEY))
+    except (RedisError, OSError):
+        return False
+    finally:
+        await client.aclose()
+
+
+async def hold_sends(seconds: int) -> None:
+    """Let no job of the deployment extract a sound for ``seconds``: it would find no place either."""
+    client = valkey_client()
+    try:
+        await client.set(BUSY_KEY, '1', ex=seconds)
+    except (RedisError, OSError):
+        logger.warning('opentranscribe_hold_not_stored')
+    finally:
+        await client.aclose()
 
 
 def check_local(url: str) -> None:
@@ -282,7 +310,9 @@ async def probe(
             result = Link('unreachable', None, now, config_id, _left(old))
         else:
             await client.authenticate()
-            return Link('connected', None, now, config_id, _left(old)), client
+            return Link(
+                'connected', _delete_note(old, config_id), now, config_id, _left(old)
+            ), client
     except TranscribeRefusedError as refused:
         result = Link('refused', refused.code, now, config_id, _left(old))
     except TranscribeUnreachableError:
@@ -290,6 +320,14 @@ async def probe(
     if client is not None:
         await client.aclose()
     return result, None
+
+
+def _delete_note(old: Link | None, config_id: str) -> str | None:
+    """What a connected link says about refused deletions, kept until the sweep has asked again: a readiness check
+    learns nothing about it. A new address, user or token starts with none."""
+    if old is None or old.state != 'connected' or old.config_id != config_id:
+        return None
+    return old.code
 
 
 def _left(old: Link | None) -> int:
@@ -337,6 +375,9 @@ async def poll_waiting(
 ) -> int:
     """Ask OpenTranscribe about the files sent and not answered, oldest first, one after another, and start the
     video's job for each one that is finished or gone. A file waiting more than 48 hours fails (``ot_stuck``).
+    The job's key changes every :data:`READ_AGAIN_AFTER_S`: a job that found the captions not ready has ended, and
+    with an unchanged key it would be handed back finished instead of a new one. Two are never live at once (the
+    kind is exclusive per video), and the 48 hours, which a read that found nothing does not move, end the asking.
     At most :data:`SWEEP_BATCH` files, and none once ``clock()`` has passed ``deadline`` (the sweep's poll
     budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). Returns the jobs started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -352,7 +393,8 @@ async def poll_waiting(
         status = 'gone' if info is None else info.status
         if info is not None and status not in FILE_FINISHED:
             continue
-        key = f'{JOB_KIND}:{item.image_id}:{item.external_ref}:{status}'
+        slot = int(now.timestamp()) // READ_AGAIN_AFTER_S
+        key = f'{JOB_KIND}:{item.image_id}:{item.external_ref}:{status}:{slot}'
         if await start_job_or_busy(
             project_id, JOB_KIND, key, params={'image_id': str(item.image_id)}
         ):
@@ -377,6 +419,21 @@ async def queue_unsent(project_id: uuid.UUID, now: dt.datetime) -> int:
     started = 0
     for _, image_id in rows:
         key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
+        if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
+            started += 1
+    return started
+
+
+async def queue_held(project_id: uuid.UUID, now: dt.datetime) -> int:
+    """Start the job of up to :data:`SEND_PER_SWEEP` videos OpenTranscribe had no free place for, oldest first. The
+    key carries the minute: a place frees whenever a file is finished, so every sweep asks again. Returns the jobs
+    started."""
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        rows = await repo.held(session, project_id, SEND_PER_SWEEP)
+    minute = now.astimezone(dt.UTC).strftime('%Y%m%d%H%M')
+    started = 0
+    for _, image_id in rows:
+        key = f'{JOB_KIND}:{image_id}:busy:{minute}'
         if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
             started += 1
     return started
@@ -457,13 +514,13 @@ TRANSCRIPT_PROBLEMS: Final = {
 
 
 async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
-    """Read a finished transcript again (speakers named in OpenTranscribe since), or send a failed video's sound
-    again: the answer is the video's job.
+    """Read a transcript now (a finished one again, speakers named in OpenTranscribe since; or one whose sound is
+    there and whose captions were not ready), or send a failed video's sound again: the answer is the video's job.
 
     Raises:
         RequestRejectedError: 404 ``video_not_found`` (no such video in this library, in its trash or in the
-            locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound is
-            being sent or transcribed; 409 ``transcript_off`` / ``transcript_not_connected`` /
+            locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound
+            waits to be sent or is being sent; 409 ``transcript_off`` / ``transcript_not_connected`` /
             ``transcript_no_audio`` with the served words when there is nothing to do.
     """
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -471,7 +528,9 @@ async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
         if video is None:
             raise RequestRejectedError(404, {'error': 'video_not_found'})
         shown = await read_transcript(session, project_id, video['photo_key'])
-    if shown.state in ('waiting', 'transcribing'):
+        ledger = await repo.ledger_row(session, video['photo_key'])
+    sent = ledger is not None and ledger.reason == REASON_SUBMITTED
+    if shown.state == 'waiting' or (shown.state == 'transcribing' and not sent):
         raise RequestRejectedError(409, {'error': 'transcript_busy', 'message': shown.words})
     if shown.state in TRANSCRIPT_PROBLEMS:
         raise RequestRejectedError(

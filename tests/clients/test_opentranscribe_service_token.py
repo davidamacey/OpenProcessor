@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from clients._fake_opentranscribe import USER, FakeOpenTranscribe, use_password_file
-from clients.test_opentranscribe_client import URL, MemoryCache
+from clients.test_opentranscribe_client import FILE, URL, MemoryCache
 
 from src.clients import opentranscribe as ot
 from src.config.env import EnvError
@@ -138,21 +138,21 @@ async def test_a_refused_service_token_is_a_refused_login_with_no_sign_in_retry(
     fake = FakeOpenTranscribe()  # the token is not one the server knows
     client, _ = token_client(fake)
     with pytest.raises(ot.TranscribeRefusedError) as raised:
-        await client.info(fake.add_file().uuid)
+        await client.info(FILE)
     assert raised.value.code == 'transcribe_login'
     assert fake.calls('POST', '/api/auth/token') == []
-    assert len(fake.calls('GET', '/info')) == 1
+    assert len(fake.calls('GET', FILE)) == 1
 
 
 @pytest.mark.asyncio
 async def test_the_service_token_is_in_no_log_record_and_no_error_text(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    fake = FakeOpenTranscribe(answer={('GET', '/info'): 503})
+    fake = FakeOpenTranscribe(answer={('GET', FILE): 503})
     fake.tokens.add(SERVICE_TOKEN)
     client, _ = token_client(fake)
     with caplog.at_level(logging.DEBUG), pytest.raises(ot.TranscribeUnreachableError) as raised:
-        await client.info(fake.add_file().uuid)
+        await client.info(FILE)
     assert SERVICE_TOKEN not in caplog.text + str(raised.value) + repr(raised.value)
 
 

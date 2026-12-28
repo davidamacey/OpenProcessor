@@ -22,6 +22,7 @@ from src.config.opentranscribe import TranscribeSettings
 from src.db.repos import video_transcripts as repo
 from src.domain import video_transcript as rules
 from src.domain.video_transcript import link_words
+from src.services.erasure.transcripts import Removal
 from src.services.library.video import transcript_link as link
 from src.services.periodic import video_transcript as sweep_module
 
@@ -283,6 +284,13 @@ def client_for(fake: FakeOpenTranscribe) -> ot.OpenTranscribeClient:
     return ot.OpenTranscribeClient(settings(), MemoryCache(), transport=fake.transport())
 
 
+SLOT = int(NOW.timestamp()) // rules.READ_AGAIN_AFTER_S
+
+
+def polls(fake: FakeOpenTranscribe) -> int:
+    return sum(r.method == 'GET' and r.path.startswith('/api/files/') for r in fake.requests)
+
+
 def waiting_row(key: int, ref: str, *, ago_s: int = 60) -> repo.Waiting:
     return repo.Waiting(key, uuid.UUID(int=key), ref, NOW - dt.timedelta(seconds=ago_s))
 
@@ -305,8 +313,8 @@ async def test_a_finished_file_starts_its_video_job_a_running_one_does_not(
     )
     assert started == 2
     assert [k for k, _ in jobs.started] == [
-        f'library_video_transcript:{uuid.UUID(int=1)}:{done.uuid}:completed',
-        f'library_video_transcript:{uuid.UUID(int=3)}:{failed.uuid}:error',
+        f'library_video_transcript:{uuid.UUID(int=1)}:{done.uuid}:completed:{SLOT}',
+        f'library_video_transcript:{uuid.UUID(int=3)}:{failed.uuid}:error:{SLOT}',
     ]
     assert jobs.started[0][1] == {'image_id': str(uuid.UUID(int=1))}
 
@@ -324,7 +332,31 @@ async def test_a_file_deleted_in_opentranscribe_starts_the_job_with_the_gone_key
     await link.poll_waiting(
         PROJECT, client_for(FakeOpenTranscribe()), NOW, deadline=1e9, clock=lambda: 0.0
     )
-    assert jobs.started[0][0] == f'library_video_transcript:{uuid.UUID(int=1)}:{ref}:gone'
+    assert jobs.started[0][0] == f'library_video_transcript:{uuid.UUID(int=1)}:{ref}:gone:{SLOT}'
+
+
+@pytest.mark.asyncio
+async def test_a_transcript_that_was_not_ready_is_read_again_once_per_slot_and_never_after_two_days(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Captions answer 409 while the redaction scan runs: the job ends, and a key that never changed would hand
+    back that finished job for ever. The sweep runs every two minutes through the two days and a bit."""
+    fake = FakeOpenTranscribe()
+    done = fake.add_file('completed')
+
+    async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
+        return [] if jobs.failed else [waiting_row(1, done.uuid, ago_s=0)]
+
+    monkeypatch.setattr(repo, 'waiting', waiting)
+    client = client_for(fake)
+    for minute in range(0, 49 * 60, 2):
+        now = NOW + dt.timedelta(minutes=minute)
+        await link.poll_waiting(PROJECT, client, now, deadline=1e9, clock=lambda: 0.0)
+    keys = [k for k, _ in jobs.started]
+    slots = rules.STUCK_AFTER_S // rules.READ_AGAIN_AFTER_S
+    assert keys[0] == keys[1], 'two sweeps of one slot start one job'
+    assert slots <= len(set(keys)) <= slots + 1
+    assert jobs.failed == [1]
 
 
 @pytest.mark.asyncio
@@ -342,7 +374,7 @@ async def test_a_file_waiting_more_than_48_hours_fails_without_asking_opentransc
     monkeypatch.setattr(repo, 'waiting', waiting)
     await link.poll_waiting(PROJECT, client_for(fake), NOW, deadline=1e9, clock=lambda: 0.0)
     assert jobs.failed == [5]
-    assert len(fake.calls('GET', '/info')) == 1
+    assert polls(fake) == 1
 
 
 @pytest.mark.asyncio
@@ -360,7 +392,7 @@ async def test_the_polls_stop_when_the_budget_is_spent(
     await link.poll_waiting(
         PROJECT, client_for(fake), NOW, deadline=90.0, clock=lambda: next(ticks)
     )
-    assert len(fake.calls('GET', '/info')) == 3
+    assert polls(fake) == 3
 
 
 @pytest.mark.asyncio
@@ -369,7 +401,7 @@ async def test_a_job_already_live_for_the_same_file_is_not_counted_twice(
 ) -> None:
     fake = FakeOpenTranscribe()
     done = fake.add_file('completed')
-    jobs.busy.add(f'library_video_transcript:{uuid.UUID(int=1)}:{done.uuid}:completed')
+    jobs.busy.add(f'library_video_transcript:{uuid.UUID(int=1)}:{done.uuid}:completed:{SLOT}')
 
     async def waiting(_s: Any, _p: Any, n: int) -> list[repo.Waiting]:
         return [waiting_row(1, done.uuid)]
@@ -399,6 +431,21 @@ async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
         f'library_video_transcript:{uuid.UUID(int=1)}:retry:2026120312',
         f'library_video_transcript:{uuid.UUID(int=2)}:retry:2026120312',
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_videos_that_met_a_full_server_are_tried_again_at_every_sweep_a_few_at_a_time(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def held(_s: Any, _p: Any, n: int) -> list[tuple[int, uuid.UUID]]:
+        assert n == rules.SEND_PER_SWEEP
+        return [(1, uuid.UUID(int=1))]
+
+    monkeypatch.setattr(repo, 'held', held)
+    assert await link.queue_held(PROJECT, NOW) == 1
+    assert await link.queue_held(PROJECT, NOW + dt.timedelta(seconds=120)) == 1
+    first, second = [k for k, _ in jobs.started]
+    assert first != second
 
 
 @pytest.mark.asyncio
@@ -437,7 +484,9 @@ def tick_project(slug: str, switch: bool) -> Any:
 
 @pytest.fixture
 def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    world = SimpleNamespace(calls=[], projects=[], writes=[], leftovers={}, old=None)
+    world = SimpleNamespace(
+        calls=[], projects=[], writes=[], leftovers={}, old=None, refused=None, poll_fails=False
+    )
 
     async def read_link() -> link.Link | None:
         return world.old
@@ -447,10 +496,16 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
 
     async def poll(project: uuid.UUID, *_a: Any, **_k: Any) -> int:
         world.calls.append(('poll', project))
+        if world.poll_fails:
+            raise ot.TranscribeUnreachableError('down')
         return 0
 
     async def unsent(project: uuid.UUID, *_a: Any) -> int:
         world.calls.append(('unsent', project))
+        return 0
+
+    async def held(project: uuid.UUID, *_a: Any) -> int:
+        world.calls.append(('held', project))
         return 0
 
     async def refreshes(project: uuid.UUID, *_a: Any) -> int:
@@ -463,11 +518,7 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
 
     async def remove(project: uuid.UUID, row: Any, _client: Any) -> Any:
         world.calls.append(('remove', project))
-        return (
-            dataclasses.replace(row, pending_files=row.pending_files[1:])
-            if hasattr(row, '__dataclass_fields__')
-            else row
-        )
+        return Removal(row, refused=world.refused)
 
     async def read_values(_s: Any, project: uuid.UUID) -> Any:
         return SimpleNamespace(
@@ -495,6 +546,7 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
         ('write_link', write_link),
         ('poll_waiting', poll),
         ('queue_unsent', unsent),
+        ('queue_held', held),
         ('queue_refreshes', refreshes),
         ('pending_transcript_rows', leftovers),
     ):
@@ -547,6 +599,7 @@ async def test_only_the_libraries_with_the_switch_on_are_polled_and_sent(
     assert answer['link'] == 'connected'
     polled = {p for kind, p in sweep_world.calls if kind in ('poll', 'unsent')}
     assert polled == {on.id}
+    assert [p for kind, p in sweep_world.calls if kind == 'held'] == [on.id]
     assert ('refresh', on.id) not in sweep_world.calls
 
 
@@ -569,6 +622,76 @@ async def test_the_files_an_erasure_left_are_retried_for_every_library_even_with
     await sweep_module.sweep(Ctx(), refresh=False)
     assert ('leftovers', off.id) in sweep_world.calls
     assert ('poll', off.id) not in sweep_world.calls
+
+
+def erased_video(n: int) -> Any:
+    return SimpleNamespace(pending_files=(f'transcript:{uuid.UUID(int=n)}',))
+
+
+@pytest.mark.asyncio
+async def test_a_token_that_may_not_delete_is_written_where_the_operator_reads_the_connection(
+    sweep_world: SimpleNamespace,
+) -> None:
+    first, second = tick_project('first', False), tick_project('second', True)
+    sweep_world.projects = [first, second]
+    sweep_world.leftovers = {
+        first.id: [erased_video(4), erased_video(5)],
+        second.id: [erased_video(6)],
+    }
+    sweep_world.refused = 'transcribe_delete_scope'
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert answer['transcripts_left'] == 3
+    written = sweep_world.writes[-1]
+    assert (written.state, written.code) == ('connected', 'transcribe_delete_scope')
+    assert written.transcripts_left == 3
+    assert 'media:delete' in link_words(written.state, written.code)
+    asked = [c for c in sweep_world.calls if c[0] == 'remove']
+    assert len(asked) == 1, 'one refusal of the token answers for every file'
+    assert ('poll', second.id) in sweep_world.calls, 'transcripts still come'
+
+    sweep_world.old = written
+    sweep_world.writes.clear()
+    await sweep_module.sweep(Ctx(), refresh=False)
+    assert sweep_world.writes == [], 'the note stands, and is not written every two minutes'
+
+    sweep_world.refused, sweep_world.leftovers = None, {}
+    await sweep_module.sweep(Ctx(), refresh=False)
+    assert (sweep_world.writes[-1].code, sweep_world.writes[-1].transcripts_left) == (None, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_library_whose_sweep_failed_does_not_lower_the_count_of_files_left(
+    sweep_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on = tick_project('on', True)
+    sweep_world.projects = [on]
+    sweep_world.leftovers = {on.id: [erased_video(4)]}
+    sweep_world.poll_fails = True
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert (answer['failed_projects'], answer['transcripts_left']) == (['on'], 1)
+
+    async def unreadable(_project: uuid.UUID) -> list[Any]:
+        raise OSError('no database')
+
+    monkeypatch.setattr(link, 'pending_transcript_rows', unreadable)
+    sweep_world.old = old_link('connected', found=TranscribeSettings.from_env(), left=7)
+    assert (await sweep_module.sweep(Ctx(), refresh=False))['transcripts_left'] == 7
+
+
+@pytest.mark.asyncio
+async def test_the_note_that_the_token_may_not_delete_goes_with_that_token() -> None:
+    fake = FakeOpenTranscribe()
+    noted = old_link('connected', code='transcribe_delete_scope', left=2)
+    same, client = await link.probe(settings(), noted, NOW, opener=opener_for(fake))
+    assert (same.code, same.transcripts_left) == ('transcribe_delete_scope', 2)
+    assert client is not None
+    await client.aclose()
+    other, client = await link.probe(
+        settings(url='http://192.168.1.21:5174'), noted, NOW, opener=opener_for(fake)
+    )
+    assert other.code is None
+    assert client is not None
+    await client.aclose()
 
 
 @pytest.mark.asyncio
@@ -711,7 +834,7 @@ def test_the_refresh_route_is_a_202_job_ref_on_the_one_video_resolver() -> None:
 @pytest.fixture
 def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
-    world = SimpleNamespace(video={'photo_key': 41}, state='done', started=[])
+    world = SimpleNamespace(video={'photo_key': 41}, state='done', reason=None, started=[])
 
     @contextlib.asynccontextmanager
     async def session() -> Any:
@@ -730,6 +853,10 @@ def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
 
         return VideoTranscript(state=world.state, words=TRANSCRIPT_STATE_WORDS[world.state])
 
+    async def ledger_row(_s: Any, photo_key: int) -> repo.LedgerRow:
+        assert photo_key == 41
+        return repo.LedgerRow('pending', world.reason, NOW)
+
     async def start(_s: Any, kind: str, project: Any, **kw: Any) -> Any:
         world.started.append((kind, kw['params'], kw['idempotency_key']))
         return SimpleNamespace(job=SimpleNamespace(id=uuid.UUID(int=77)))
@@ -738,6 +865,7 @@ def refresh_world(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(link, 'project_tx', tx)
     monkeypatch.setattr(link.library_reads, 'video_by_image_id', by_image)
     monkeypatch.setattr(link, 'read_transcript', shown)
+    monkeypatch.setattr(repo, 'ledger_row', ledger_row)
     monkeypatch.setattr(link, 'start_job', start)
     return world
 
@@ -757,21 +885,21 @@ async def test_a_refresh_of_a_video_the_library_does_not_serve_is_a_404_and_star
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ('state', 'error'),
+    ('state', 'reason', 'error'),
     [
-        ('waiting', 'transcript_busy'),
-        ('transcribing', 'transcript_busy'),
-        ('off', 'transcript_off'),
-        ('not_connected', 'transcript_not_connected'),
-        ('no_audio', 'transcript_no_audio'),
+        ('waiting', None, 'transcript_busy'),
+        ('transcribing', 'uploading', 'transcript_busy'),
+        ('off', None, 'transcript_off'),
+        ('not_connected', 'submitted', 'transcript_not_connected'),
+        ('no_audio', 'no_audio', 'transcript_no_audio'),
     ],
 )
 async def test_a_refresh_with_nothing_to_read_or_send_is_a_409_with_the_served_words(
-    refresh_world: Any, state: str, error: str
+    refresh_world: Any, state: str, reason: str | None, error: str
 ) -> None:
     from src.core.exceptions import RequestRejectedError
 
-    refresh_world.state = state
+    refresh_world.state, refresh_world.reason = state, reason
     with pytest.raises(RequestRejectedError) as raised:
         await link.refresh(PROJECT, uuid.UUID(int=9))
     assert raised.value.status_code == 409
@@ -781,11 +909,14 @@ async def test_a_refresh_with_nothing_to_read_or_send_is_a_409_with_the_served_w
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('state', ['done', 'failed'])
-async def test_a_refresh_of_a_finished_or_failed_transcript_starts_its_job_with_the_refresh_flag(
-    refresh_world: Any, state: str
+@pytest.mark.parametrize(
+    ('state', 'reason'), [('done', None), ('failed', 'ot_failed'), ('transcribing', 'submitted')]
+)
+async def test_a_refresh_of_a_finished_failed_or_sent_transcript_starts_its_job_with_the_refresh_flag(
+    refresh_world: Any, state: str, reason: str | None
 ) -> None:
-    refresh_world.state = state
+    """``submitted``: the sound is there, and only its captions may be missing, so asking now is a read."""
+    refresh_world.state, refresh_world.reason = state, reason
     answer = await link.refresh(PROJECT, uuid.UUID(int=9))
     assert answer.id == str(uuid.UUID(int=77))
     ((kind, params, key),) = refresh_world.started
