@@ -85,12 +85,29 @@ def test_every_written_plan_is_one_the_engine_accepts(plans: dict[str, dict[str,
 FAKE_DOCKER = """#!/bin/bash
 case "$1" in
   run) echo "$*" >> "$FAKE_LOG.docker" ;;
-  inspect) echo 'true healthy' ;;
+  inspect) case "$*" in *.Id*) echo box ;; *) echo 'true healthy' ;; esac ;;
   *) exit 1 ;;
 esac
 """
+# Writes the row the real client writes. The row whose label holds $FAKE_BAD goes wrong as $FAKE_HOW says.
 FAKE_LOADGEN = """#!/bin/bash
 echo "$*" >> "$FAKE_LOG.loadgen"
+out='' label=''
+while [[ $# -gt 0 ]]; do
+  case $1 in --out) out=$2 ;; --label) label=$2 ;; esac
+  shift
+done
+photos=5 failed=0
+if [[ -n ${FAKE_BAD:-} && $label == *"$FAKE_BAD"* ]]; then
+  case $FAKE_HOW in
+    exit) exit 3 ;;
+    failed) failed=2 ;;
+    empty) photos=0 ;;
+    silent) exit 0 ;;
+  esac
+fi
+[[ -z $out ]] || printf '{"label":"%s","photos":%s,"failed":%s,"failures_by_status":{}}\\n' \\
+  "$label" "$photos" "$failed" >> "$out"
 """
 
 
@@ -112,6 +129,12 @@ def stand_ins(tmp_path: Path) -> dict[str, str]:
     for name in ('coco_0.3mp', 'commons_3mp', 'commons_12mp'):
         (lists / f'{name}.txt').write_text('a.jpg\n')
     (tmp_path / 'cpu.stat').write_text('usage_usec 1\n')
+    (tmp_path / 'cgroup' / 'box').mkdir(parents=True)
+    (tmp_path / 'cgroup' / 'box' / 'cpu.stat').write_text('usage_usec 1\n')
+    plan_files = tmp_path / 'results' / 'plans'
+    plan_files.mkdir()
+    for name in ('frame', 'library_full', 'only_pose'):
+        (plan_files / f'{name}.json').write_text('{}\n')
     return {
         **os.environ,
         'PATH': f'{tmp_path / "bin"}:{os.environ["PATH"]}',
@@ -121,6 +144,7 @@ def stand_ins(tmp_path: Path) -> dict[str, str]:
         'BENCH_MODELS': str(tmp_path),
         'BENCH_PHOTO_DATA': str(tmp_path),
         'BENCH_VIDEO_DATA': str(tmp_path),
+        'BENCH_CGROUP_ROOT': str(tmp_path / 'cgroup'),
     }
 
 
@@ -217,4 +241,178 @@ def test_common_options_are_refused_for_two_engines(
     )  # fmt: skip
     assert done.returncode != 0
     assert 'two-engines takes no --common' in done.stderr
+    assert not Path(f'{stand_ins["FAKE_LOG"]}.docker').exists()
+
+
+def photo_rows(env: dict[str, str], tmp_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return script(
+        env, 'photo_rows.sh', '--tag', 't', '--loadgen', str(tmp_path / 'bin/op-fe-loadgen'),
+        '--results', str(tmp_path / 'results'), *args,
+    )  # fmt: skip
+
+
+def labels_run(env: dict[str, str]) -> list[str]:
+    """The labels the load client was asked for, the warm row left out."""
+    return [str(option(call, '--label')) for call in calls(env, 'loadgen')][1:]
+
+
+def test_only_the_chosen_rows_run_in_the_order_given(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    (tmp_path / 'big.txt').write_text('b.jpg\n')
+    for name in ('commons_3mp', 'commons_12mp'):  # a chosen row needs no other list
+        (tmp_path / 'results' / 'lists' / f'{name}.txt').unlink()
+    done = photo_rows(
+        stand_ins, tmp_path, '--extra-list', f'big={tmp_path}/big.txt',
+        '--row', 'big:library_full:64', '--row', 'coco_0.3mp:only_pose:1',
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    assert labels_run(stand_ins) == ['big|library_full|64', 'coco_0.3mp|only_pose|1']
+    row = calls(stand_ins, 'loadgen')[1]
+    assert option(row, '--in-flight') == '64'
+    assert option(row, '--list') == f'{tmp_path}/big.txt'
+    assert option(row, '--plan-file') == f'{tmp_path}/results/plans/library_full.json'
+
+
+@pytest.mark.parametrize(
+    ('args', 'why'),
+    [
+        (('--row', 'nolist:frame:1'), 'no list named nolist'),
+        (('--row', 'coco_0.3mp:frame:0'), '--row needs LIST:PLAN:N'),
+        (('--row', 'coco_0.3mp:frame'), '--row needs LIST:PLAN:N'),
+        (('--row', 'coco_0.3mp:no_such_plan:1'), 'no plan file'),
+        (('--short', '--row', 'coco_0.3mp:frame:1'), '--short or --row'),
+    ],
+)
+def test_a_row_that_cannot_run_is_refused_before_anything_starts(
+    stand_ins: dict[str, str], tmp_path: Path, args: tuple[str, ...], why: str
+) -> None:
+    done = photo_rows(stand_ins, tmp_path, *args)
+    assert done.returncode == 1
+    assert why in done.stderr
+    assert not Path(f'{stand_ins["FAKE_LOG"]}.loadgen').exists()
+
+
+def test_a_dry_run_prints_the_rows_and_touches_nothing(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    done = photo_rows(stand_ins, tmp_path, '--dry-run', '--row', 'coco_0.3mp:only_pose:8')
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == ['row coco_0.3mp|only_pose|8']
+    assert not Path(f'{stand_ins["FAKE_LOG"]}.loadgen').exists()
+    assert not (tmp_path / 'results' / 'rows').exists()
+    full = photo_rows(stand_ins, tmp_path, '--dry-run')
+    assert 'row commons_12mp|library_full|8' in full.stdout.splitlines()
+
+
+@pytest.mark.parametrize('how', ['exit', 'failed', 'empty', 'silent'])
+def test_a_failed_row_is_named_and_the_pass_exits_not_zero(
+    stand_ins: dict[str, str], tmp_path: Path, how: str
+) -> None:
+    env = {**stand_ins, 'FAKE_BAD': '|only_pose|', 'FAKE_HOW': how}
+    args = ('--row', 'coco_0.3mp:only_pose:8', '--row', 'coco_0.3mp:frame:8')
+    done = photo_rows(env, tmp_path, *args)
+    assert done.returncode == 1
+    assert 'rows failed: coco_0.3mp|only_pose|8' in done.stderr
+    assert 'coco_0.3mp|frame|8' not in done.stderr
+    assert labels_run(env) == ['coco_0.3mp|only_pose|8', 'coco_0.3mp|frame|8']
+    if how in ('failed', 'empty'):
+        # the row is in the file, so a second pass skips it: it must not pass for it
+        again = photo_rows(env, tmp_path, *args)
+        assert again.returncode == 1
+        assert 'rows failed: coco_0.3mp|only_pose|8' in again.stderr
+
+
+def settings_ab(
+    env: dict[str, str], tmp_path: Path, *args: str
+) -> subprocess.CompletedProcess[str]:
+    return script(
+        env, 'settings_ab.sh', '--loadgen', str(tmp_path / 'bin/op-fe-loadgen'),
+        '--results', str(tmp_path / 'results'), *args,
+    )  # fmt: skip
+
+
+def test_the_chosen_rows_reach_every_leg(stand_ins: dict[str, str], tmp_path: Path) -> None:
+    done = settings_ab(
+        stand_ins, tmp_path, '--abba', '1', '--row', 'coco_0.3mp:only_pose:1', 'v=--env X=1'
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    ran = [str(option(call, '--label')) for call in calls(stand_ins, 'loadgen')]
+    assert ran == ['warm', 'coco_0.3mp|only_pose|1'] * 4
+
+
+def test_a_leg_with_a_failed_row_fails_the_pass_after_the_base_is_restored(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    env = {**stand_ins, 'FAKE_BAD': '|only_pose|', 'FAKE_HOW': 'exit'}
+    done = settings_ab(env, tmp_path, '--row', 'coco_0.3mp:only_pose:1', 'base', 'v=--env X=1')
+    assert done.returncode == 1
+    assert 'rows failed in: ab_base ab_v' in done.stderr
+    assert len(calls(env, 'docker')) == 3  # both variants, then the base engine again
+
+
+def test_a_settings_dry_run_prints_the_legs_and_starts_no_engine(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    done = settings_ab(
+        stand_ins,
+        tmp_path,
+        '--dry-run',
+        '--abba',
+        '1',
+        '--row',
+        'coco_0.3mp:frame:1',
+        'v=--env X=1',
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.splitlines() == [
+        'leg ab_v_r1_1a []',
+        'row coco_0.3mp|frame|1',
+        'leg ab_v_r1_2b [--env X=1]',
+        'row coco_0.3mp|frame|1',
+        'leg ab_v_r1_3b [--env X=1]',
+        'row coco_0.3mp|frame|1',
+        'leg ab_v_r1_4a []',
+        'row coco_0.3mp|frame|1',
+    ]
+    assert not Path(f'{stand_ins["FAKE_LOG"]}.docker').exists()
+    both = settings_ab(stand_ins, tmp_path, '--dry-run', 'two-engines', 'coco_0.3mp', 'frame', '4')
+    assert both.returncode == 0, both.stderr
+    assert 'row coco_0.3mp|frame|4|a_of_two' in both.stdout.splitlines()
+    assert not Path(f'{stand_ins["FAKE_LOG"]}.docker').exists()
+
+
+@pytest.mark.parametrize('how', ['exit', 'failed'])
+def test_a_failed_row_of_the_two_engine_test_exits_not_zero(
+    stand_ins: dict[str, str], tmp_path: Path, how: str
+) -> None:
+    env = {**stand_ins, 'FAKE_BAD': 'b_of_two', 'FAKE_HOW': how}
+    done = settings_ab(env, tmp_path, 'two-engines', 'coco_0.3mp', 'frame', '4')
+    assert done.returncode == 1
+    assert 'rows failed: coco_0.3mp|frame|4|b_of_two' in done.stderr
+
+
+def test_an_older_good_row_does_not_hide_a_failed_two_engine_run(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    args = ('two-engines', 'coco_0.3mp', 'frame', '4')
+    assert settings_ab(stand_ins, tmp_path, *args).returncode == 0
+    again = settings_ab({**stand_ins, 'FAKE_BAD': 'a_alone', 'FAKE_HOW': 'exit'}, tmp_path, *args)
+    assert again.returncode == 1
+    assert 'rows failed: coco_0.3mp|frame|4|a_alone' in again.stderr
+
+
+def test_chosen_rows_are_refused_for_two_engines(stand_ins: dict[str, str], tmp_path: Path) -> None:
+    done = settings_ab(
+        stand_ins,
+        tmp_path,
+        '--row',
+        'coco_0.3mp:frame:1',
+        'two-engines',
+        'coco_0.3mp',
+        'frame',
+        '1',
+    )
+    assert done.returncode == 1
+    assert 'two-engines takes no --row' in done.stderr
     assert not Path(f'{stand_ins["FAKE_LOG"]}.docker').exists()
