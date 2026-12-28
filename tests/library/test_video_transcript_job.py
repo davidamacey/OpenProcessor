@@ -394,6 +394,11 @@ async def test_a_file_still_processing_or_with_captions_not_ready_writes_nothing
     submitted(w2)
     assert 'waiting' in await run(w2)
     assert w.db.ledger_writes == w2.db.ledger_writes == []
+    assert 'waiting' in await run(w2, refresh=True), 'a refresh reads again and sends nothing'
+    assert w2.fake.calls('POST', '/prepare') == []
+    w2.fake.captions_status = None
+    await run(w2)
+    assert w2.db.stored == [(3, 'en')]
 
 
 @pytest.mark.asyncio

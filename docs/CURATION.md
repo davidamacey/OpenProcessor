@@ -2771,14 +2771,15 @@ what these commands do, and cover the user-and-password way, which still goes in
 A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos
 that are analyzed and not yet sent. Each video says in words where its transcript stands: off, not connected (with what to set or
 what OpenTranscribe said), waiting, transcribing, done, failed (with the reason), or "no sound". A video in a locked folder is never
-sent. A video whose transcript is done keeps it while OpenTranscribe is down. A file OpenTranscribe has not finished two days after it
+sent. A video whose transcript is done keeps it while OpenTranscribe is down. A finished file whose captions are not ready yet (its
+redaction scan still runs) is asked for again every ten minutes. A file OpenTranscribe has not finished two days after it
 was sent fails with a note. `GET /ready` lists the connection under `services.opentranscribe` (configured, state, when it was last
 checked, how many files an erasure still has to delete there); it never makes the server not ready, because OpenTranscribe is
 optional.
 
 Speaker names you give in OpenTranscribe reach OpenProcessor when the transcript is read again: once a week for every transcript, or
-at once with `POST /curation/projects/{project}/library/videos/{image_id}/transcript/refresh`, which also sends the sound of a failed
-video again. The track and its words stay in OpenProcessor if you turn the library setting off again; they go when the video is
+at once with `POST /curation/projects/{project}/library/videos/{image_id}/transcript/refresh`, which also asks for a transcript
+that was not ready and sends the sound of a failed video again. The track and its words stay in OpenProcessor if you turn the library setting off again; they go when the video is
 erased. Erasing a video also deletes its file in OpenTranscribe (to its trash, then for good). While OpenTranscribe cannot be
 reached, the erasure job still erases the videos here, ends "completed with errors" and says how many files are left there; the
 sweep deletes them when OpenTranscribe answers.

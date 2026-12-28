@@ -48,7 +48,9 @@ from src.domain.video_transcript import (
     LINK_STATES,
     LINK_WRITE_EVERY_S,
     MAX_SPEAKERS,
+    READ_AGAIN_AFTER_S,
     REASON_STUCK,
+    REASON_SUBMITTED,
     REFRESH_AFTER_S,
     REFRESH_PER_PROJECT,
     STUCK_AFTER_S,
@@ -337,6 +339,9 @@ async def poll_waiting(
 ) -> int:
     """Ask OpenTranscribe about the files sent and not answered, oldest first, one after another, and start the
     video's job for each one that is finished or gone. A file waiting more than 48 hours fails (``ot_stuck``).
+    The job's key changes every :data:`READ_AGAIN_AFTER_S`: a job that found the captions not ready has ended, and
+    with an unchanged key it would be handed back finished instead of a new one. Two are never live at once (the
+    kind is exclusive per video), and the 48 hours, which a read that found nothing does not move, end the asking.
     At most :data:`SWEEP_BATCH` files, and none once ``clock()`` has passed ``deadline`` (the sweep's poll
     budget, :data:`SWEEP_POLL_BUDGET_S`, counted from its start). Returns the jobs started."""
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -352,7 +357,8 @@ async def poll_waiting(
         status = 'gone' if info is None else info.status
         if info is not None and status not in FILE_FINISHED:
             continue
-        key = f'{JOB_KIND}:{item.image_id}:{item.external_ref}:{status}'
+        slot = int(now.timestamp()) // READ_AGAIN_AFTER_S
+        key = f'{JOB_KIND}:{item.image_id}:{item.external_ref}:{status}:{slot}'
         if await start_job_or_busy(
             project_id, JOB_KIND, key, params={'image_id': str(item.image_id)}
         ):
@@ -457,13 +463,13 @@ TRANSCRIPT_PROBLEMS: Final = {
 
 
 async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
-    """Read a finished transcript again (speakers named in OpenTranscribe since), or send a failed video's sound
-    again: the answer is the video's job.
+    """Read a transcript now (a finished one again, speakers named in OpenTranscribe since; or one whose sound is
+    there and whose captions were not ready), or send a failed video's sound again: the answer is the video's job.
 
     Raises:
         RequestRejectedError: 404 ``video_not_found`` (no such video in this library, in its trash or in the
-            locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound is
-            being sent or transcribed; 409 ``transcript_off`` / ``transcript_not_connected`` /
+            locked folder: the one resolver of the video routes); 409 ``transcript_busy`` while the sound
+            waits to be sent or is being sent; 409 ``transcript_off`` / ``transcript_not_connected`` /
             ``transcript_no_audio`` with the served words when there is nothing to do.
     """
     async with async_session_factory()() as session, project_tx(session, project_id):
@@ -471,7 +477,9 @@ async def refresh(project_id: uuid.UUID, image_id: uuid.UUID) -> JobRefWire:
         if video is None:
             raise RequestRejectedError(404, {'error': 'video_not_found'})
         shown = await read_transcript(session, project_id, video['photo_key'])
-    if shown.state in ('waiting', 'transcribing'):
+        ledger = await repo.ledger_row(session, video['photo_key'])
+    sent = ledger is not None and ledger.reason == REASON_SUBMITTED
+    if shown.state == 'waiting' or (shown.state == 'transcribing' and not sent):
         raise RequestRejectedError(409, {'error': 'transcript_busy', 'message': shown.words})
     if shown.state in TRANSCRIPT_PROBLEMS:
         raise RequestRejectedError(

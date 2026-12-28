@@ -1,0 +1,2 @@
+# Lane ot-client: the OpenTranscribe client after its server changed; each test was renamed or split when the behaviour it pins changed.
+tests/library/test_video_transcript_sweep.py::test_a_refresh_of_a_finished_or_failed_transcript_starts_its_job_with_the_refresh_flag	python: tests/library/test_video_transcript_sweep.py::test_a_refresh_of_a_finished_failed_or_sent_transcript_starts_its_job_with_the_refresh_flag

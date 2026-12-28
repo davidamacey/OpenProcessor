@@ -74,6 +74,9 @@ restart knows whether bytes may have landed (``uploading``: send again with the 
 
 STUCK_AFTER_S: Final = 48 * 3_600
 """A file OpenTranscribe has not finished this long after it was sent fails (``ot_stuck``)."""
+READ_AGAIN_AFTER_S: Final = 600
+"""A finished file whose transcript could not be read yet (its redaction scan still runs) is asked again this
+often, until :data:`STUCK_AFTER_S`."""
 REFRESH_AFTER_S: Final = 7 * 24 * 3_600
 """A transcript is read again (speakers may have been named since) when last read this long ago."""
 SWEEP_BATCH: Final = 200
