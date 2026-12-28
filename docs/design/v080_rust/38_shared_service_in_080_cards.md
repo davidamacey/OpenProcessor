@@ -151,7 +151,7 @@ engine today" is what must move into Rust.
 | `EmbedImage`, `EmbedBoxes` | `embed_frame`, `embed_crops` | unit length, the space's name (`src/services/core_encoder.py`) | `svc-map` |
 | `EmbedText`, `Score` | `Pipeline::infer_tensors` on the text towers | the tokenizer (`src/utils/cache.py:166`), unit length | `svc-tokenizer`, `svc-text` |
 | `Classify` | `classify_crops`. The whole image is the box 0 to 1 | class names | `svc-map` |
-| `Analyze` | several specs on one plan, one decode | conditions exist for `faces` and `ocr` only. A `Condition` on another task is `REQUEST_MALFORMED`. A spec of a method that is not served refuses the call, `TASK_NOT_BUILT`, naming the field | `svc-adapter` |
+| `Analyze` | several specs on one plan, one decode | conditions exist in the engine for `faces` and `ocr`; one on another task runs it and answers `SKIPPED`. Own boxes beside `detect` or `pose` are `REQUEST_MALFORMED`: the engine cuts crops from one list a photo. A spec of a method that is not served refuses the call, `TASK_NOT_BUILT`, naming the field | `svc-adapter` |
 | `Plates` (second step) | none | one or more engine calls on cut-out JPEGs, two readers (`src/config/library_plates.py`) | `svc-plates` |
 | `AnalyzeVideo` (second step) | `VideoService::analyse` in process, then each still through the photo path | the same join is Python today (`src/services/library/video/analyse_stills.py`) | `svc-clips` |
 

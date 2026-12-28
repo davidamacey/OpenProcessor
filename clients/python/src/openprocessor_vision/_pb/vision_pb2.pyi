@@ -671,7 +671,9 @@ class BoxFilter(_message.Message):
     iou: _builtins.float
     """0.0 to 1.0"""
     max_results: _builtins.int
-    """1 to 1000"""
+    """The engine answers no more than its own Limits.max_detections, whatever is asked here.
+    1 to 1000
+    """
     class_agnostic: _builtins.bool
     @_builtins.property
     def class_names(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
@@ -800,7 +802,7 @@ class DetectRequest(_message.Message):
     IMAGE_FIELD_NUMBER: _builtins.int
     SPEC_FIELD_NUMBER: _builtins.int
     client_ref: _builtins.str
-    """The caller's own reference for this call. Echoed in the response and written to the engine's
+    """The caller's own reference for this call. Echoed in the response and never written to the engine's
     log. max 64 bytes. It is not a deduplication key and promises no idempotency.
     """
     @_builtins.property
@@ -1368,7 +1370,8 @@ class ClassifySpec(_message.Message):
     def boxes(self) -> _containers.RepeatedCompositeFieldContainer[Global___Box]:
         """Classify each of these boxes. Empty in a Classify call: the whole image. Empty in Analyze:
         the rows of `detect`, then the rows of `pose`, of the same call (at least one of the two must
-        be asked, or the call is refused). The first 1000 are taken and `truncated` is set.
+        be asked, or the call is refused). The first 1000 are taken and `truncated` is set. Boxes in an
+        Analyze that asks for `detect` or `pose` too are refused: send them in a call of their own.
         max 1000
         """
 
@@ -2199,7 +2202,8 @@ class EmbedBoxesSpec(_message.Message):
     @_builtins.property
     def boxes(self) -> _containers.RepeatedCompositeFieldContainer[Global___Box]:
         """Empty in an EmbedBoxes call is refused. Empty in Analyze: the rows of `detect`, then the rows
-        of `pose` (at least one of the two must be asked). The first 1000 are taken.
+        of `pose` (at least one of the two must be asked). The first 1000 are taken. Boxes in an Analyze
+        that asks for `detect` or `pose` too are refused: send them in a call of their own.
         max 1000
         """
 
@@ -3476,6 +3480,7 @@ class Limits(_message.Message):
     IMAGE_FORMATS_FIELD_NUMBER: _builtins.int
     VIDEO_CONTAINERS_FIELD_NUMBER: _builtins.int
     VIDEO_CODECS_FIELD_NUMBER: _builtins.int
+    MAX_DETECTIONS_FIELD_NUMBER: _builtins.int
     max_message_bytes: _builtins.int
     """The largest request or response message."""
     max_image_bytes: _builtins.int
@@ -3490,6 +3495,10 @@ class Limits(_message.Message):
     max_text_images: _builtins.int
     max_texts: _builtins.int
     max_score_images: _builtins.int
+    max_detections: _builtins.int
+    """The most rows Detect or Pose answers for one image, never above 1000. More objects than this in a
+    picture: the best by score are answered.
+    """
     @_builtins.property
     def default_deadline(self) -> _duration_pb2.Duration:
         """The deadline the engine applies when a call sets none, and the longest it accepts (a longer one is
@@ -3534,10 +3543,11 @@ class Limits(_message.Message):
         image_formats: _abc.Iterable[_builtins.str] | None = ...,
         video_containers: _abc.Iterable[_builtins.str] | None = ...,
         video_codecs: _abc.Iterable[_builtins.str] | None = ...,
+        max_detections: _builtins.int = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "max_deadline", b"max_deadline"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "image_formats", b"image_formats", "max_chunk_bytes", b"max_chunk_bytes", "max_clip_bytes", b"max_clip_bytes", "max_deadline", b"max_deadline", "max_image_bytes", b"max_image_bytes", "max_image_pixels", b"max_image_pixels", "max_message_bytes", b"max_message_bytes", "max_score_images", b"max_score_images", "max_text_images", b"max_text_images", "max_texts", b"max_texts", "max_video_frames", b"max_video_frames", "video_codecs", b"video_codecs", "video_containers", b"video_containers"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "image_formats", b"image_formats", "max_chunk_bytes", b"max_chunk_bytes", "max_clip_bytes", b"max_clip_bytes", "max_deadline", b"max_deadline", "max_detections", b"max_detections", "max_image_bytes", b"max_image_bytes", "max_image_pixels", b"max_image_pixels", "max_message_bytes", b"max_message_bytes", "max_score_images", b"max_score_images", "max_text_images", b"max_text_images", "max_texts", b"max_texts", "max_video_frames", b"max_video_frames", "video_codecs", b"video_codecs", "video_containers", b"video_containers"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 

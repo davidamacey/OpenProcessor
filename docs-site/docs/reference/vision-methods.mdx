@@ -41,8 +41,9 @@ A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUI
 installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whose model is switched off answers
 `TASK_DISABLED`.
 
-`Analyze` runs several tasks on one picture. A condition may let `faces` or `text` run only when `detect` of the
-same call found one of the classes you name. Each task has its own outcome: `OK`, `SKIPPED`, `DISABLED` or
+`Analyze` runs several tasks on one picture. A condition gives a task's result only when `detect` of the same call
+found one of the classes you name. `classify` and `embed_boxes` work on the rows of `detect` and `pose` in the same
+call; boxes of your own beside those two are refused, so send them in a call of their own. Each task has its own outcome: `OK`, `SKIPPED`, `DISABLED` or
 `FAILED`, and one that fails does not fail the others.
 
 ## Rules of every answer

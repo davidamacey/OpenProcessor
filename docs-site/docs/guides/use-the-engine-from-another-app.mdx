@@ -365,7 +365,8 @@ takes `queue_class='interactive'`; set it in the sign-in entry if you call witho
 - **Pictures at once, all clients:** the engine takes a bounded number (`OP_FRAME_ENGINE_MAX_IN_FLIGHT`, 128 by
   default), and keeps a few more places for `live` and `interactive`.
 - **Sizes and time:** ask `Capabilities`. `limits` holds the largest message, image (bytes and pixels) and clip, the
-  batch sizes, and the default and longest deadline. Every call should set a deadline.
+  batch sizes, the most detections one picture gives (`max_detections`, 300 today: the best by score), and the
+  default and longest deadline. Every call should set a deadline.
 - **Result ceilings of the interface:** 1000 detections, 512 faces, 4096 lines of text, 1000 boxes in one request,
   64 images and 256 texts of at most 2048 bytes in one batch.
 - `client_ref` (at most 64 bytes) is echoed in the answer. The engine does not log it.
