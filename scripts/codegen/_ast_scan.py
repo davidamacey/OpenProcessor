@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import multiprocessing
 import os
 import subprocess
 import unicodedata
@@ -30,11 +31,16 @@ def map_files[Item, Result](func: Callable[[Item], Result], items: Sequence[Item
     """``[func(item) for item in items]``, in order, on up to :data:`MAX_WORKERS` processes.
 
     ``func`` is a module-level function (or a ``functools.partial`` of one); an exception it raises is
-    raised here."""
+    raised here.
+
+    The workers come from a fork server, not from a fork of this process: the caller may have threads (a pytest-xdist
+    worker does), and a forked child keeps every lock another thread held at that moment, so it can wait forever
+    (https://docs.python.org/3/library/multiprocessing.html#contexts-and-start-methods)."""
     workers = min(MAX_WORKERS, os.cpu_count() or 1)
     if workers <= 1 or len(items) < MIN_PARALLEL:
         return [func(item) for item in items]
-    with ProcessPoolExecutor(max_workers=workers) as pool:
+    context = multiprocessing.get_context('forkserver')
+    with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
         return list(pool.map(func, items, chunksize=max(1, len(items) // (workers * 8))))
 
 

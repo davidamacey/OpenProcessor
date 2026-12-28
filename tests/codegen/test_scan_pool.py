@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import functools
 import operator
+import os
+import signal
 import subprocess
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import check_file_locks
@@ -46,6 +49,54 @@ def test_map_files_raises_what_a_worker_raises() -> None:
     items = [1] * _ast_scan.MIN_PARALLEL + [0]
     with pytest.raises(ZeroDivisionError):
         _ast_scan.map_files(functools.partial(operator.floordiv, 1), items)
+
+
+# A module whose import takes no lock, a thread that holds its lock while the pool starts, and a pooled function that
+# needs the lock: a forked worker inherits the lock held by a thread it does not have.
+_HELD_LOCK = """
+import sys
+import threading
+
+sys.path[:0] = [{here!r}, {helpers!r}]
+import _ast_scan
+import held
+
+if __name__ == '__main__':
+    started = threading.Event()
+    done = threading.Event()
+
+    def hold():
+        with held.LOCK:
+            started.set()
+            done.wait()
+
+    threading.Thread(target=hold, daemon=True).start()
+    started.wait()
+    print(sum(_ast_scan.map_files(held.locked, list(range(_ast_scan.MIN_PARALLEL)))), flush=True)
+    done.set()
+"""
+
+
+def test_a_pool_started_beside_a_thread_that_holds_a_lock_finishes(tmp_path: Path) -> None:
+    """The offline suite on CI stood still for five hours on this: an xdist worker has other threads."""
+    (tmp_path / 'held.py').write_text(
+        'import threading\n\nLOCK = threading.Lock()\n\n\n'
+        'def locked(item):\n    with LOCK:\n        return item\n'
+    )
+    script = tmp_path / 'main.py'
+    helpers = Path(_ast_scan.__file__).parent
+    script.write_text(_HELD_LOCK.format(here=str(tmp_path), helpers=str(helpers)))
+    with subprocess.Popen(
+        [sys.executable, str(script)], stdout=subprocess.PIPE, text=True, start_new_session=True
+    ) as run:
+        try:
+            out, _ = run.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            os.killpg(
+                run.pid, signal.SIGKILL
+            )  # the stuck workers too, all in the run's own session
+            pytest.fail('the pool never finished')
+    assert out.strip() == str(sum(range(_ast_scan.MIN_PARALLEL)))
 
 
 @pytest.mark.parametrize(
