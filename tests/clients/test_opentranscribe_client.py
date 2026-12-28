@@ -116,7 +116,7 @@ async def test_the_sign_in_sends_the_form_fields_and_every_call_carries_the_bear
     await client.info(file_id)
     sign_in = fake.calls('POST', '/api/auth/token')[0]
     assert sign_in.form() == {'username': USER, 'password': PASSWORD}
-    assert fake.calls('GET', '/info')[0].headers['authorization'] == 'Bearer token-1'
+    assert fake.calls('GET', file_id)[0].headers['authorization'] == 'Bearer token-1'
     assert cache.token == 'token-1'
     assert cache.ttl == 3600 - ot.TOKEN_MARGIN_S
 
@@ -149,19 +149,19 @@ async def test_a_401_signs_in_once_and_repeats_the_one_call_once() -> None:
     assert found is not None
     assert found.status == 'completed'
     assert len(fake.calls('POST', '/api/auth/token')) == 1
-    assert len(fake.calls('GET', '/info')) == 2
+    assert len(fake.calls('GET', file_id)) == 2
     assert cache.token == 'token-1'
 
 
 @pytest.mark.asyncio
 async def test_a_second_401_is_a_refused_login_after_exactly_one_more_sign_in() -> None:
-    fake = FakeOpenTranscribe(answer={('GET', '/info'): 401})
+    fake = FakeOpenTranscribe(answer={('GET', FILE): 401})
     client, _ = make(fake)
     with pytest.raises(ot.TranscribeRefusedError) as raised:
-        await client.info(fake.add_file().uuid)
+        await client.info(FILE)
     assert raised.value.code == 'transcribe_login'
     assert len(fake.calls('POST', '/api/auth/token')) == 2
-    assert len(fake.calls('GET', '/info')) == 2
+    assert len(fake.calls('GET', FILE)) == 2
 
 
 @pytest.mark.asyncio
@@ -200,10 +200,10 @@ async def test_a_missing_credential_is_not_configured_and_nothing_is_sent() -> N
 async def test_the_password_and_the_token_are_in_no_log_record_and_no_error_text(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    fake = FakeOpenTranscribe(answer={('GET', '/info'): 503})
+    fake = FakeOpenTranscribe(answer={('GET', FILE): 503})
     client, cache = make(fake)
     with caplog.at_level(logging.DEBUG), pytest.raises(ot.TranscribeUnreachableError) as raised:
-        await client.info(fake.add_file().uuid)
+        await client.info(FILE)
     seen = caplog.text + str(raised.value) + repr(raised.value)
     assert PASSWORD not in seen
     assert cache.token is not None
@@ -218,11 +218,11 @@ async def test_the_password_and_the_token_are_in_no_log_record_and_no_error_text
 async def test_a_redirect_a_429_and_a_5xx_are_unreachable_with_one_request_and_no_redirect_followed(
     status: int,
 ) -> None:
-    fake = FakeOpenTranscribe(answer={('GET', '/info'): status})
+    fake = FakeOpenTranscribe(answer={('GET', FILE): status})
     client, _ = make(fake)
     with pytest.raises(ot.TranscribeUnreachableError):
-        await client.info(fake.add_file().uuid)
-    assert len(fake.calls('GET', '/info')) == 1
+        await client.info(FILE)
+    assert len(fake.calls('GET', FILE)) == 1
     assert all(r.headers.get('host') != 'elsewhere.example' for r in fake.requests)
 
 
@@ -332,9 +332,9 @@ async def test_the_upload_is_multipart_with_the_three_headers_and_no_summary(
     )
     audio = tmp_path / 'a.m4a'
     audio.write_bytes(b'12345')
-    status = await client.upload(prepared.file_id, audio, 'cd' * 32)
+    uploaded = await client.upload(prepared.file_id, audio, 'cd' * 32)
     sent = fake.calls('POST', '/api/files')[0]
-    assert status == 'queued'
+    assert uploaded == ot.Uploaded(prepared.file_id, 'queued')
     assert sent.headers['x-file-id'] == prepared.file_id
     assert sent.headers['x-file-hash'] == 'cd' * 32
     assert sent.headers['x-skip-summary'] == 'true'
@@ -356,18 +356,55 @@ async def test_an_upload_repeated_after_a_401_sends_the_whole_file_again(tmp_pat
 
 
 @pytest.mark.asyncio
+async def test_an_upload_for_an_id_the_server_dropped_answers_with_the_new_files_id(
+    tmp_path: Path,
+) -> None:
+    fake = FakeOpenTranscribe()
+    client, _ = make(fake)
+    audio = tmp_path / 'a.m4a'
+    audio.write_bytes(b'abcdef')
+    uploaded = await client.upload(FILE, audio, 'h')
+    assert uploaded.file_id != FILE
+    assert uploaded.file_id in fake.files
+
+
+@pytest.mark.asyncio
+async def test_the_poll_asks_for_the_file_itself_and_never_for_all_its_segments() -> None:
+    fake = FakeOpenTranscribe()
+    client, _ = make(fake)
+    file = fake.add_file()
+    await client.info(file.uuid)
+    (polled,) = fake.calls('GET', file.uuid)
+    assert polled.path == f'/api/files/{file.uuid}'
+    assert polled.query == {'segment_limit': '1'}
+
+
+@pytest.mark.asyncio
+async def test_only_a_pending_file_whose_bytes_never_came_awaits_its_upload() -> None:
+    fake = FakeOpenTranscribe()
+    client, _ = make(fake)
+    prepared, retried = fake.add_file('pending'), fake.add_file('pending')
+    retried.bytes_received = 1000
+    for file, awaits in ((prepared, True), (retried, False), (fake.add_file('queued'), False)):
+        found = await client.info(file.uuid)
+        assert found is not None
+        assert found.awaits_upload is awaits
+
+
+@pytest.mark.asyncio
 async def test_info_reads_each_status_opentranscribe_defines_and_none_when_gone() -> None:
     fake = FakeOpenTranscribe()
     client, _ = make(fake)
     from src.domain.video_transcript import FILE_STATUSES
 
-    for status in FILE_STATUSES:
+    for status in sorted(set(FILE_STATUSES) - {'quarantined'}):
         file = fake.add_file(status)
         found = await client.info(file.uuid)
         assert found is not None
         assert found.status == status
         assert found.language == 'en'
     assert await client.info(str(uuid.uuid4())) is None
+    assert await client.info(fake.add_file('quarantined').uuid) is None
 
 
 @pytest.mark.asyncio

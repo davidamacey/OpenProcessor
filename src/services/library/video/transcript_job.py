@@ -1,12 +1,12 @@
 """The body of job kind ``library_video_transcript``: send the sound of one video to the person's OpenTranscribe
 server, and store the transcript that comes back (chapter 14).
 
-A state machine over the database, safe to repeat: the ``video_transcript`` ledger row says which step the video
-is at (``uploading``: the file id is known and bytes may or may not have landed; ``submitted``: the sound is with
-OpenTranscribe), so a restart goes on from there and never sends the sound twice. The job never waits for
-OpenTranscribe: it sends and ends, and the two-minute sweep (``services/library/video/transcript_link.py``)
-starts it again when the file is finished. Only the sound leaves this server (``-vn``: no picture), copied when it
-is AAC and encoded to AAC otherwise.
+A state machine over the database, safe to repeat: the ``video_transcript`` ledger row says which step the video is at
+(``uploading``: the file id is known and bytes may or may not have landed; ``submitted``: the sound is with
+OpenTranscribe), so a restart goes on from there: it asks OpenTranscribe whether the bytes landed before it sends any.
+The job never waits for OpenTranscribe: it sends and ends, and the two-minute sweep
+(``services/library/video/transcript_link.py``) starts it again when the file is finished. Only the sound leaves this
+server (``-vn``: no picture), copied when it is AAC and encoded to AAC otherwise.
 
 The transcript is stored as the ``speech`` caption track of the video (``video_captions``, ``video_caption_text``);
 the track has no cue, so is not offered, until the transcript has come back.
@@ -205,35 +205,56 @@ async def _extract_failure(
     return _skipped('the sound of the video cannot be read')
 
 
+async def _prepare(
+    ports: Ports, video: repo.VideoRow, client: OpenTranscribeClient, size: int, file_hash: str
+) -> str | None:
+    """Prepare the file and write its id; the id when its bytes are still to be sent, ``None`` when OpenTranscribe
+    has them. A crash between the two leaves an empty file there, which the next prepare calls a duplicate."""
+    stem = video.path.rsplit('/', 1)[-1].rsplit('.', 1)[0] or 'video'
+    prepared = await client.prepare(
+        filename=f'{stem}.m4a',
+        file_size=size,
+        content_type=CONTENT_TYPE,
+        file_hash=file_hash,
+        tag_names=[TAG],
+    )
+    held = await client.info(prepared.file_id) if prepared.is_duplicate else None
+    to_send = held.awaits_upload if held is not None else not prepared.is_duplicate
+    await ports.db.begin_send(
+        video, prepared.file_id, REASON_UPLOADING if to_send else REASON_SUBMITTED
+    )
+    return prepared.file_id if to_send else None
+
+
 async def _send(ports: Ports, video: repo.VideoRow, file_id: str | None) -> dict[str, Any]:
-    """Extract the sound, prepare the file (unless ``file_id`` is known) and upload it."""
+    """Extract the sound and upload it: to ``file_id`` when an interrupted send left one that still waits for its
+    bytes, else to a file prepared now."""
     client: OpenTranscribeClient = await ports.client()
     file_hash = file_hash_of(ports.project_id, video.image_id)
+    if file_id is not None:
+        held = await client.info(file_id)
+        if held is None:
+            file_id = None  # OpenTranscribe removes the record of an upload that failed
+        elif not held.awaits_upload:
+            await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+            return {'sent': 'the file was already in OpenTranscribe'}
     try:
         async with ports.media.audio(video) as audio:
             if file_id is None:
                 size = (await asyncio.to_thread(audio.stat)).st_size
-                stem = video.path.rsplit('/', 1)[-1].rsplit('.', 1)[0] or 'video'
-                prepared = await client.prepare(
-                    filename=f'{stem}.m4a',
-                    file_size=size,
-                    content_type=CONTENT_TYPE,
-                    file_hash=file_hash,
-                    tag_names=[TAG],
-                )
-                file_id = prepared.file_id
-                await ports.db.begin_send(
-                    video, file_id, REASON_SUBMITTED if prepared.is_duplicate else REASON_UPLOADING
-                )
-                if prepared.is_duplicate:
+                file_id = await _prepare(ports, video, client, size, file_hash)
+                if file_id is None:
                     return {'sent': 'the file was already in OpenTranscribe'}
-            await client.upload(file_id, audio, file_hash)
+            uploaded = await client.upload(file_id, audio, file_hash)
     except JobFailedError as failure:
         return await _extract_failure(video, ports, failure)
     except ffmpeg.InputRefusedError:
         await ports.db.set_ledger(video.photo_key, 'skipped', REASON_NO_AUDIO)
         return _skipped('the sound of the video cannot be read')
-    await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+    if uploaded.file_id == file_id:
+        await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+    else:
+        await ports.db.begin_send(video, uploaded.file_id, REASON_SUBMITTED)
     return {'sent': 'the sound was uploaded'}
 
 

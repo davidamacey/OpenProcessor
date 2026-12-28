@@ -1,6 +1,7 @@
 """The client of the person's own OpenTranscribe server (chapter 14).
 
-Routes, answers and limits are OpenTranscribe's, read from its code (``OpenTranscribe backend/app/...``):
+Routes, answers and limits are OpenTranscribe's: the ones its page for other applications promises
+(``OpenTranscribe docs-site/docs/developer-guide/machine-callers.md``), in its code (``backend/app/...``):
 sign in ``api/endpoints/auth/login.py:490`` (OAuth2 password form, answer ``schemas/user.py:198`` ``Token``;
 a user with two-step sign-in gets ``mfa_required`` instead, ``auth/login_completion.py:181``), prepare
 ``api/endpoints/files/prepare_upload.py:162``, upload ``files/__init__.py:166``, status ``files/single_file.py:113``,
@@ -25,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import httpx
 
-from src.domain.video_transcript import FILE_STATUSES
+from src.domain.video_transcript import FILE_PENDING, FILE_STATUSES
 from src.domain.wire_ids import parse_dashed
 
 
@@ -110,10 +111,19 @@ class Prepared:
 
 
 @dataclass(frozen=True)
+class Uploaded:
+    file_id: str
+    """The file that holds the bytes: a new one when the server had dropped the record of the id sent."""
+    status: str
+
+
+@dataclass(frozen=True)
 class FileInfo:
     uuid: str
     status: str
     language: str | None
+    awaits_upload: bool
+    """The file was prepared and its bytes never arrived."""
 
 
 def build_transport() -> httpx.AsyncBaseTransport:
@@ -294,9 +304,10 @@ class OpenTranscribeClient:
         _file_path(file_id)
         return Prepared(file_id, bool(answer.get('is_duplicate')))
 
-    async def upload(self, file_id: str, path: Path, file_hash: str) -> str:
-        """Send the file's bytes for the prepared ``file_id`` (without a language-model summary); the file's
-        status as OpenTranscribe answers it. Sending again with the same id replaces the bytes."""
+    async def upload(self, file_id: str, path: Path, file_hash: str) -> Uploaded:
+        """Send the file's bytes for the prepared ``file_id`` (without a language-model summary). The answer's
+        id is the one to use from then on: OpenTranscribe removes the record of an upload that failed, and files
+        bytes sent for an id it no longer holds under a new one."""
         _file_path(file_id)
 
         async def attempt(token: str) -> httpx.Response:
@@ -316,11 +327,15 @@ class OpenTranscribeClient:
         response = await self._authed(attempt)
         if response.status_code != 200:
             raise self._error(response)
-        return _text_field(_json(response), 'status')
+        body = _json(response)
+        stored_as = _text_field(body, 'uuid')
+        _file_path(stored_as)
+        return Uploaded(stored_as, _text_field(body, 'status'))
 
     async def info(self, file_id: str) -> FileInfo | None:
-        """The light status read of a file; ``None`` when the server has no such file."""
-        response = await self._authed(self._get(_file_path(file_id, '/info')))
+        """Where a file stands; ``None`` when the server shows no such file (never there, in its trash or under a
+        takedown). One transcript segment is asked for because ``0`` means all of them."""
+        response = await self._authed(self._get(_file_path(file_id), params={'segment_limit': 1}))
         if response.status_code == 404:
             return None
         if response.status_code != 200:
@@ -331,7 +346,11 @@ class OpenTranscribeClient:
             raise TranscribeAnswerError('a status OpenTranscribe does not define')
         language = body.get('language')
         return FileInfo(
-            _text_field(body, 'uuid'), status, language if isinstance(language, str) else None
+            _text_field(body, 'uuid'),
+            status,
+            language if isinstance(language, str) else None,
+            # OpenTranscribe computes ``imohash`` from the stored bytes; a retried file is pending too, with one
+            awaits_upload=status == FILE_PENDING and not body.get('imohash'),
         )
 
     async def captions(self, file_id: str) -> str | Captions:

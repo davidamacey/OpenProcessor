@@ -286,6 +286,10 @@ def client_for(fake: FakeOpenTranscribe) -> ot.OpenTranscribeClient:
 SLOT = int(NOW.timestamp()) // rules.READ_AGAIN_AFTER_S
 
 
+def polls(fake: FakeOpenTranscribe) -> int:
+    return sum(r.method == 'GET' and r.path.startswith('/api/files/') for r in fake.requests)
+
+
 def waiting_row(key: int, ref: str, *, ago_s: int = 60) -> repo.Waiting:
     return repo.Waiting(key, uuid.UUID(int=key), ref, NOW - dt.timedelta(seconds=ago_s))
 
@@ -369,7 +373,7 @@ async def test_a_file_waiting_more_than_48_hours_fails_without_asking_opentransc
     monkeypatch.setattr(repo, 'waiting', waiting)
     await link.poll_waiting(PROJECT, client_for(fake), NOW, deadline=1e9, clock=lambda: 0.0)
     assert jobs.failed == [5]
-    assert len(fake.calls('GET', '/info')) == 1
+    assert polls(fake) == 1
 
 
 @pytest.mark.asyncio
@@ -387,7 +391,7 @@ async def test_the_polls_stop_when_the_budget_is_spent(
     await link.poll_waiting(
         PROJECT, client_for(fake), NOW, deadline=90.0, clock=lambda: next(ticks)
     )
-    assert len(fake.calls('GET', '/info')) == 3
+    assert polls(fake) == 3
 
 
 @pytest.mark.asyncio

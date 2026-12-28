@@ -34,6 +34,7 @@ FILE_STATUSES: Final = (
     'quarantined',
 )
 """OpenTranscribe's ``FileStatus`` (OpenTranscribe backend/app/core/enums.py:14-31)."""
+FILE_PENDING: Final = 'pending'
 FILE_COMPLETED: Final = 'completed'
 FILE_FAILED: Final = frozenset({'error', 'cancelled', 'orphaned', 'quarantined'})
 """The statuses of a file that will never complete: its transcript cannot come."""

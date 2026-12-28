@@ -1,8 +1,11 @@
 """An OpenTranscribe server as an ``httpx.MockTransport`` handler (https://www.python-httpx.org/advanced/transports/).
 
-Every body is a literal copied field for field from OpenTranscribe's own schema, with a comment that names it;
-nothing is imported from OpenTranscribe. The fake records every request for the assertions and can be told to
-answer a call with a status or to be down.
+The routes are the ones OpenTranscribe promises to other applications
+(``OpenTranscribe backend/tests/fixtures/outside_caller_contract.py`` and
+``docs-site/docs/developer-guide/machine-callers.md``); any other path is a 404, as it is there. Every body is a
+literal copied field for field from OpenTranscribe's own schema, with a comment that names it; nothing is imported
+from OpenTranscribe. The fake records every request for the assertions and can be told to answer a call with a
+status or to be down.
 """
 
 from __future__ import annotations
@@ -81,6 +84,11 @@ class File:
     bytes_received: int = 0
     held: bool = False
 
+    @property
+    def visible(self) -> bool:
+        """A file in the trash or under a takedown answers 404 to its owner."""
+        return not self.trashed and self.status != 'quarantined'
+
 
 @dataclass
 class FakeOpenTranscribe:
@@ -96,6 +104,8 @@ class FakeOpenTranscribe:
     down: bool = False
     gate_closed: bool = False
     too_large: bool = False
+    upload_fails_with: int | None = None
+    """Refuse an upload after its record was opened, which removes the record as the server does."""
     captions_status: int | None = None
     """Force the status of the captions route (404, 409, 503); ``None`` follows the file."""
     vtt: str = VTT
@@ -113,6 +123,7 @@ class FakeOpenTranscribe:
 
     def add_file(self, status: str = 'completed', *, file_hash: str = '') -> File:
         file = File(str(uuid.uuid4()), file_hash or uuid.uuid4().hex, status)
+        file.bytes_received = 0 if status == 'pending' else 1000
         self.files[file.uuid] = file
         return file
 
@@ -189,8 +200,8 @@ class FakeOpenTranscribe:
         if file is None:
             return httpx.Response(404, json={'detail': 'File not found'})
         rest = '/'.join(parts[1:])
-        if method == 'GET' and rest == 'info':
-            return self._info(file)
+        if method == 'GET' and rest == '':
+            return self._detail(file)
         if method == 'GET' and rest == 'captions':
             return self._captions(file)
         if method == 'DELETE' and rest == '':
@@ -198,7 +209,7 @@ class FakeOpenTranscribe:
             return httpx.Response(204)
         if method == 'DELETE' and rest == 'purge':
             return self._purge(file)
-        return httpx.Response(404)
+        return httpx.Response(404, json={'detail': 'Not Found'})
 
     def _prepare(self, recorded: Recorded) -> httpx.Response:
         if self.gate_closed:
@@ -207,9 +218,17 @@ class FakeOpenTranscribe:
         if self.too_large:
             return httpx.Response(413, json={'detail': 'file too large'})
         body = recorded.json()
+        # OpenTranscribe backend/app/services/files/file_hash.py cleanup_failed_duplicates
+        self.files = {
+            k: f
+            for k, f in self.files.items()
+            if f.file_hash != body['file_hash']
+            or f.status not in ('error', 'cancelled', 'orphaned')
+        }
         for file in self.files.values():
             if file.file_hash == body['file_hash'] and not file.trashed:
-                # OpenTranscribe backend/app/api/endpoints/files/prepare_upload.py:219
+                # OpenTranscribe backend/app/api/endpoints/files/prepare_upload.py:219 (a prepared file whose bytes
+                # never came is a duplicate too: its storage path is set when it is prepared)
                 return httpx.Response(200, json={'file_id': file.uuid, 'is_duplicate': 1})
         file = File(str(uuid.uuid4()), body['file_hash'])
         self.files[file.uuid] = file
@@ -219,34 +238,43 @@ class FakeOpenTranscribe:
     def _upload(self, request: httpx.Request) -> httpx.Response:
         file = self.files.get(request.headers.get('x-file-id', ''))
         if file is None:
-            return httpx.Response(404, json={'detail': 'File not found'})
+            # OpenTranscribe backend/app/api/endpoints/files/upload.py:_get_or_create_file_record: an id it does
+            # not hold is no error, the bytes become a new file with a new id
+            file = File(str(uuid.uuid4()), request.headers['x-file-hash'])
+            self.files[file.uuid] = file
+        if self.upload_fails_with is not None:
+            del self.files[file.uuid]  # upload.py:_discard_upload
+            return httpx.Response(self.upload_fails_with, json={'detail': 'forced'})
         file.bytes_received = len(self.requests[-1].body)
         file.status = 'queued'
-        # OpenTranscribe backend/app/schemas/media.py:74-90 MediaFile (the fields OpenProcessor reads)
+        # OpenTranscribe backend/app/schemas/media.py:162 MediaFile (the fields OpenProcessor reads)
         return httpx.Response(
             200,
             json={'uuid': file.uuid, 'status': file.status, 'filename': 'x.m4a', 'language': None},
             headers={'X-File-ID': file.uuid},
         )
 
-    def _info(self, file: File) -> httpx.Response:
-        if file.trashed:
+    def _detail(self, file: File) -> httpx.Response:
+        if not file.visible:
             return httpx.Response(404, json={'detail': 'File not found'})
-        # OpenTranscribe backend/app/schemas/media.py:408-428 MediaFilePublicInfo
+        # OpenTranscribe backend/app/schemas/media.py:328 MediaFileDetail (a part of it)
         return httpx.Response(
             200,
             json={
                 'uuid': file.uuid,
                 'filename': 'x.m4a',
-                'title': None,
                 'user_id': str(uuid.uuid4()),
                 'storage_path': 'user_1/file_1/x.m4a',
                 'upload_time': '2026-12-03T10:00:00Z',
-                'file_size': file.bytes_received,
+                'file_size': 1234,
                 'content_type': 'audio/mp4',
                 'duration': 8.0,
                 'language': file.language,
                 'status': file.status,
+                'file_hash': file.file_hash,
+                # computed from the stored bytes, so null until they have arrived
+                'imohash': 'c0ffee' if file.bytes_received else None,
+                'transcript_segments': [],
             },
         )
 
