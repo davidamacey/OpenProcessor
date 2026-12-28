@@ -1050,6 +1050,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `ftfy` (Python) | 6.3.1 | Apache-2.0 | repair of broken text read from metadata |
 | `google-auth` (Python) | 2.63.1 | Apache-2.0 | Google Calendar sign-in |
 | `google-auth-oauthlib` (Python) | 1.5.0 | Apache-2.0 | Google Calendar OAuth flow |
+| `googleapis-common-protos` (Python) | 1.76.0 | Apache-2.0 | `google.rpc` error details in the engine's Python client (`clients/python`); in no image |
 | `gpxpy` (Python) | 1.6.2 | Apache-2.0 | GPS track files |
 | `grpcio` (Python) | 1.84.0 | Apache-2.0 | the frame-engine and video-engine gRPC clients |
 | `httpcore` (Python) | 1.0.9 | BSD-3-Clause | transport under httpx |

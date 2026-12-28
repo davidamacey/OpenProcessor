@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openprocessor-vision"
+version = "0.8.0"
+description = "Python client of the OpenProcessor image engine (the gRPC contract op.vision.v1beta1)"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+requires-python = ">=3.12"
+# The floors are the generator's versions: the stubs in openprocessor_vision/_pb do not load on older
+# runtimes (scripts/codegen/vision_client_stubs.py). protobuf guarantees code of major 6 on runtimes 6 and 7.
+dependencies = [
+    "grpcio>=1.81.0,<2",
+    "protobuf>=6.33.5,<8",
+    # google.rpc.ErrorInfo and RetryInfo, what a refusal carries
+    "googleapis-common-protos>=1.70.0,<2",
+]
+
+[project.optional-dependencies]
+# openprocessor_vision.pages: cutting a large page into strips
+pages = ["pillow>=10.1"]
