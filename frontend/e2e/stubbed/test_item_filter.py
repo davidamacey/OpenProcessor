@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 from fixtures.contract import cluster_card, cluster_list
 from fixtures.wire import make_item, review_tab, review_tabs
 from harness.constants import ACTION_TIMEOUT_MS, review_url
+from playwright.sync_api import expect
 
 
 CLASSES = [
@@ -256,7 +257,7 @@ def test_open_vocab_link_opens_matching_mode_with_removable_chips(stub, page, ap
         timeout=ACTION_TIMEOUT_MS,
     ):
         chips.filter(has_text='tags').click()
-    assert page.get_by_test_id('item-filter-chip').count() == 1
+    expect(page.get_by_test_id('item-filter-chip')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
 
 
 def test_export_filter_sends_item_filter_and_shows_the_served_count(stub, page, app_url):
@@ -339,8 +340,9 @@ def test_export_filter_sends_item_filter_and_shows_the_served_count(stub, page, 
     page.get_by_test_id('export-item-filter').wait_for(timeout=ACTION_TIMEOUT_MS)
     page.get_by_test_id('export-item-filter').locator('summary').first.click()
 
-    # Empty filter: no count, and no item_filter key on the export.
-    assert page.get_by_test_id('export-matching-count').count() == 0
+    # Empty filter: no count, and no item_filter key on the export. The bar inside says the section opened.
+    expect(page.get_by_test_id('item-filter-bar')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('export-matching-count')).to_have_count(0)
     page.get_by_role('button', name='Export', exact=True).click()
     page.get_by_text('Export complete.', exact=False).wait_for(timeout=ACTION_TIMEOUT_MS)
     assert posts[0] == {}

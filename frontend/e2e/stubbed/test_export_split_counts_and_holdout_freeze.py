@@ -368,8 +368,9 @@ def test_export_shows_trainable_vs_held_out_and_classes_with_objects(stub, page,
 
     page.get_by_text('Per-class object counts', exact=False).click()
     details = page.locator('details', has_text='Per-class object counts')
-    assert details.locator('tr', has_text='audi').count() == 0
-    assert '1 class with no objects' in details.inner_text()
+    # The footnote says the opened table is drawn; only then does the missing row say anything.
+    expect(details).to_contain_text('1 class with no objects', timeout=ACTION_TIMEOUT_MS)
+    expect(details.locator('tr', has_text='audi')).to_have_count(0)
     errors = [c for c in stub.console_errors if c.startswith('pageerror')]
     assert not errors, errors[:3]
 
