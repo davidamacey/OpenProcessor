@@ -41,13 +41,13 @@ missing tool on the day. "Planned" names are proposals; the lane may choose anot
 | T1 | `scripts/bench/nsys_photo.py` | `build()` starts the engine binary with no arguments. The engine needs `--pipeline gpu`, so it exits. **The tool is fixed first:** append `--pipeline gpu` after the engine binary in the `profile` list of `build()`, with a test of the built command line. Not a runbook workaround | `fam-trace` follow-up, S, Python | S7.1, S7.2 |
 | T2 | `scripts/bench/engine_speed/trace_split.py` | `pair_replays` splits only calls our executor replays. The TensorRT split needs the records of a real export, so it is written inside S7.1 | `fam-trace` follow-up, S, Python | S7.1, S7.2 |
 | T3 | `scripts/bench/engine_speed/photo_rows.sh` | No way to run one chosen row. Add `--row LIST:PLAN:N` (repeatable; only those rows run), with a test, and pass it through `settings_ab.sh` | `fam-kitplans` follow-up, S, shell | S6.2, S6.4, S6.5, S6.7, S7.3, S7.5, S7.9, S9.2 |
-| T4 | a new script outside `export/` (planned: `scripts/validation/detector_cut_unchanged.py`) | Nothing exports each shipped detector and compares the cut with `engine.json`. For each shipped detector: `sources.yolo.prepare` into a scratch folder, compare the SHA-256 of the cut file with `onnx_sha256` of the installed `engine.json`. It must not live under `export/`: that would change the cache key | `fam-roles` follow-up, S, Python | S4.4 |
+| T4 | `scripts/validation/detector_cut_unchanged.py`, outside `export/` | **Written.** Cuts each shipped detector with `sources.yolo.prepare` into a scratch folder and compares the SHA-256 with `onnx_sha256` of the installed `engine.json`. It is not under `export/`, which would change the cache key | lane `kit-validate`, Python | S4.4 |
 | T5 | `engine/crates/gpu_nn/tests/gpu/trunk_captures.rs` | The second case of card J3: a dropped `PinnedBuf` beside a capture | `fam-followup`, S, Rust, step S1.4 | S5.1 |
 | T6 | a bench target in `engine/crates/gpu_nn/benches/` beside `conv_speed` (planned: `argmax_speed`) | No timing of the narrow arg-max against the block-per-row entry at 80 and 256 classes | `fam-k-norm`, S, Rust, step S2.2 | S7.7 |
 | T7 | `engine/crates/frame_engine/tests/permodel_timing_device.rs` | Batch sizes and the choice of `table` or `table_native` are edited in the source. Make both environment choices (planned: `OP_PERMODEL_BATCHES`, `OP_PERMODEL_EXECUTORS`), and add the shipped YOLO26 detector on TensorRT, which has only `yolo26_detector_native_only` today | `fam-followup`, S, Rust, step S1.5 | S7.8, S7.9 |
-| T8 | a key-point accuracy tool beside the text tools (planned: `scripts/bench/pose_precision_compare.py`) | Nothing computes COCO key-point accuracy from answers captured through the engine | `fam-task-fp16` follow-up, M, Python | S7.3 |
-| T9 | `scripts/test/build_test_engines.sh` | No way to ask for FP32 YOLO engines. Add an option that makes a third request with `OP_FRAME_ENGINE_YOLO_PRECISION=fp32` for named models | `fam-roles` follow-up, S, shell | S4.5, S7.3 |
-| T10 | the prepared-input reading list | For each model family, the test that compares its prepared input host against card, and its tolerance. A family with none gets a device test | a reading lane, S; any new test is Rust, compiled in block 1 | S5.4 |
+| T8 | `scripts/bench/pose_precision_compare.py` | **Written.** `capture` saves one arm's key points from a running engine; `compare` scores two arms with pycocotools' key-point `COCOeval` and holds FP16 to 0.99 of FP32 | lane `kit-validate`, Python | S7.3 |
+| T9 | `scripts/test/build_test_engines.sh` | **Written.** `--fp32-yolo MODEL` (repeatable) adds a third request at `OP_FRAME_ENGINE_YOLO_PRECISION=fp32` and keeps the named models' lines; `--print-needed` shows them without a build | lane `kit-validate`, shell | S4.5, S7.3 |
+| T10 | the prepared-input reading list | **Written:** the table in S5.4. Most families have no host-against-card test of the prepared input. Each such test is Rust and is not written | lane `kit-validate`; the tests: a Rust lane, compiled in block 1 | S5.4 |
 | T11 | a kit script for the several-tasks row (planned: `scripts/bench/engine_speed/tasks_row.sh`) | No client line calls the two tensor models beside a plan and reports card memory per model | `fam-kitplans` follow-up, M | S7.10 |
 | T12 | a kit script for the restart time (planned: `scripts/bench/engine_speed/restart_time.sh`) | Nothing times forced exit to first answer and to full residency | `fam-kitplans` follow-up, S | S9.3 |
 | T13 | `scripts/bench/engine_speed/report.py` | `compare` reads photo rows only. Video verdicts are read by hand under the rule of S6.1 unless this is extended | optional, S | S6.1, S6.3 |
@@ -575,7 +575,9 @@ docker run --rm --user "$(id -u):$(id -g)" --memory 96g \
 
 - **Proves:** the pose change of the export left every shipped detector's cut byte-identical (the SHA-256 of
   the cut file equals `onnx_sha256` in the installed `engine.json`), so no installed detect engine goes stale.
-- **Pass:** equal for every shipped detector. **On red:** the export half of `fam-roles` is not fit for a
+- **Output:** one line per detector version, `equal`, `different`, `not installed` or `error`, then
+  `N of M equal`. A supplied detector (no built-in checkpoint) is counted only when the repository holds it.
+- **Pass:** exit 0, which is `equal` for every line. **On red:** the export half of `fam-roles` is not fit for a
   release branch; report, do not edit `export/` here.
 - **Also here, the export tests that need the export image and were never run:**
 
@@ -593,7 +595,8 @@ docker run --rm --user "$(id -u):$(id -g)" --mount type=bind,src=$W,dst=/repo,re
 
 ```bash
 $LOCK shared 7200 scripts/test/build_test_engines.sh --card $TEST_CARD --tag $TAG --models $MODELS1 --cache $CACHE
-$LOCK shared 7200 scripts/test/build_test_engines.sh --card $CARD --tag $TAG --models $MODELS2 --cache $CACHE
+$LOCK shared 7200 scripts/test/build_test_engines.sh --card $CARD --tag $TAG --models $MODELS2 --cache $CACHE \
+    --fp32-yolo yolo26_small_pose --fp32-yolo yolo26_small_trt
 for c in "$TEST_CARD $MODELS1" "$CARD $MODELS2"; do set -- $c
 docker run --rm --gpus "device=$1" --mount type=bind,src=$2,dst=/models,readonly \
     op-local/openprocessor-frame-engine:$TAG engines check --all --model-dir /models; done
@@ -607,8 +610,9 @@ docker run --rm --gpus "device=$1" --mount type=bind,src=$2,dst=/models,readonly
 - **The FP16 text engines** are part of the same run: the script asks a second time with the text networks at
   FP16. So both private copies hold them, for both cards, and S8.3 needs no other folder. (The copies made on
   24 Dec under the main checkout's `artifacts_local/engine_speed/ocr_fp16` are for card 2 and are not needed.)
-- **FP32 pose engines (tool T9):** a third request with `OP_FRAME_ENGINE_YOLO_PRECISION=fp32` for
-  `yolo26_small_pose`, into `$SB/pose_fp32_card<N>`, mounted later with `--overlay`.
+- **FP32 pose engines (tool T9):** the card 2 build's `--fp32-yolo` asks for them as well. They go into the
+  same private copy, beside the FP16 ones, so S7.3 mounts no overlay. The detector is named too because
+  `detect_pose` at FP32 loads both.
 - **Time:** an install's notes give about an hour for the full set on a first build
   (`docs/releases/v0.8.0.md`). Not measured for this branch. New cache entries get new keys, in `$CACHE`.
 - **Record:** build time and disk size of the pose engines, and of the two FP16 text engines, for the upgrade
@@ -691,14 +695,46 @@ $LOCK shared 3600 $E scripts/test/gpu_device_tests.sh --gpu $TEST_CARD --env-fil
 
 **S5.4 Each model's prepared input, host against card, bit for bit (E0b).**
 
-- **What exists:** the `golden_*` device tests compare decoded and resampled bytes; the classify route's crop
-  square is compared with the reference transform to within 1 level (a difference of 1 was left unverified by
-  the lane).
-- **What does not exist:** one tool that walks every model's preprocessing (resize, letterbox, normalisation,
-  the crop warps) and compares the prepared tensor itself. **Not verified:** whether the goldens cover every
-  model's prepared input. So this step reads the table of tool T10 (written before the wave): for each model
-  family, the test that compares its prepared input and its tolerance. A family without one got its device
-  test in block 1, and that test ran in S5.2. A family still without one gets no speed verdict in this wave.
+- **What exists:** no tool walks every model's preprocessing and compares the prepared tensor itself. The
+  table below is what the tree's tests hold (tool T10, read on 28 Dec). Paths are under `engine/crates/frame_engine/`, except `gpu_nn/`
+  (under `engine/crates/`) and `tests/export/` (repository root); "exact" is byte equality.
+
+| Prepared input (code) | Host against card on the tensor | Tolerance | What there is instead |
+|---|---|---|---|
+| YOLO detect and pose letterbox (`src/branches/detect.rs:85`, `pose.rs:33`) | in two steps: `tests/video_letterbox_device.rs:217` (two-pass `prep.cu` against `vprep_letterbox_u8`), then `gpu_nn/tests/gpu/vprep_letterbox.rs:115` (`vprep_letterbox_u8` against its host form) | exact, exact | the two steps use different frames; no one test starts from a decoded photo |
+| SCRFD whole frame, top-left of a zero fill (`src/branches/faces/mod.rs:88`) | the same two steps, `video_letterbox_device.rs:246` and `:269` | exact, exact | only windows at the origin; the photo path's coarse square and tiles are not run |
+| SCRFD pass over a drawn region (`src/branches/faces/region.rs:38`) | **none** | | host geometry `src/branches/faces/tests.rs:506` |
+| Region detector letterbox of a given box (`src/branches/region.rs:71`) | **none** | | host geometry `src/branches/region_tests.rs:76` |
+| ArcFace warp and face landmarker crop (`kernels/faces_warp.cu`) | **none** | | launch arguments `src/branches/faces/tests.rs:475`; the similarity, not pixels, `tests/golden_faces.rs:178` |
+| PP-OCR detector resize, BGR planes (`src/branches/ocr/mod.rs:69`) | **none** | | host sizes `tests/golden_ocr.rs:189`, `src/branches/ocr/tests.rs:54` |
+| PP-OCR recogniser line warp (`kernels/ocr_warp.cu`) | **none** | | launch arguments `src/branches/ocr/warp_tests.rs:29`; maps and taps `tests/golden_ocr.rs:205` |
+| Plate line reader, frame stretched (`src/branches/ocr/slots.rs`) | **none** | | host geometry `src/branches/ocr/tests.rs:274` |
+| PE-Core frame and crop squares (`src/branches/embed.rs`) | **none** | | geometry and weights equal Python, `tests/golden_geometry.rs:41` and `:142` |
+| MobileCLIP image squares (`src/branches/embed.rs`) | **none** | | host weights within 1 level of OpenCV, `tests/golden_mobileclip_squares.rs:158` |
+| Classifier crop of a box (`center_crop_antialias`) | **none** | | torchvision's cut, host, `src/branches/classify_tests.rs:38`; `tests/classify_crops_device.rs:128` compares scores (1e-4) of a box that needs no resample |
+| ReID crops of a video track (`src/video/encoders.rs`) | **none** | | |
+
+- **Nothing to compare:** a classify, segment or oriented-box model on the tensor route takes the caller's
+  tensor; the text towers take token ids; the blendshape model takes landmarks.
+- **Not the same file:** the `golden_linear_renditions.rs:188` card test holds the same `prep.cu` resample to
+  its host twin within 1 level (mean 0.25), on the signals picture, not on a model's input.
+- **Normalisation:** our executor's first layer has a byte test (`gpu_nn/tests/gpu/first_golden.rs:156`); the
+  TensorRT detector cut's `uint8` prefix is compared on host ONNX Runtime only
+  (`tests/export/test_onnx_cut.py:223`). The other families' normalisation is checked only through answers.
+- **Before any family's crop:** video conversion matches the host exactly
+  (`tests/video_convert_device.rs:130`). The photo orientation and colour kernels (`orient.cu`,
+  `colour.cu`) have no card test.
+- **What each missing device test must check:** on one card, from the same RGB bytes on both sides (a
+  fixed-seed noise frame, so no decoder differs), read back the whole input tensor and compare it with a host
+  computation of the same geometry, weights, plane order and fill. Every byte counts, padding included. Use
+  odd sizes, upscales and downscales, and rectangles that touch each frame edge. Bar: exact; if the card fuses
+  a multiply-add and differs, at most 1 level and 0.25 on average (`golden_linear_renditions.rs:31`), printed
+  with the test's counts and written here with that reason. Per row: each pass window and tile for SCRFD; both
+  filters for the resizes; for the warps, five-point sets and line maps that leave the frame, more than one tap,
+  and the recogniser's pad value 128; for BGR and RGB inputs, the plane order.
+- **Verdict:** only the first two rows count as compared today, the first by its two steps, the second only for
+  its whole-frame pass. A family with **none** gets no speed verdict until its test exists and passed in
+  S5.2.
 - **Pass:** equal, or a stated tolerance per model with its reason. **Record:** a table in the baseline file.
 
 **S5.5 Real memory against the charge (E0c).**
@@ -955,20 +991,36 @@ $X scripts/bench/engine_speed/photo_rows.sh --tag pose_<leg> --loadgen $BIN --re
     --row coco_0.3mp:only_pose:8 --row coco_0.3mp:only_pose:32 --row coco_0.3mp:detect_pose:32
 ```
 
-  Then the same at FP32: every leg with `--env OP_FRAME_ENGINE_YOLO_PRECISION=fp32` and
-  `--overlay yolo26_small_pose=$SB/pose_fp32_card2` (tool T9).
+  Then the same at FP32: every leg with `--env OP_FRAME_ENGINE_YOLO_PRECISION=fp32` (the FP32 engines are in
+  `$MODELS2` since S4.5).
 - **Proves:** the pose engine at three shapes serves, and how pose on TensorRT stands against our executor.
 - **"Inside the precision bar" is measured by two things, not by this timing:** the answers of the A and B
   legs through `report.py compare -a ... -b ...` (boxes and key points of the shared photos inside the bars of
   the `native` profile; the compare prints the photos that differ), and the key-point evidence row below.
-- **The key-point evidence row:** COCO val2017 key-point accuracy of `yolo26_small_pose` at FP16 against FP32,
-  on the executor that serves it. Bar: FP16 keeps 0.99 of FP32. **No code gate stops `auto` from serving an FP16
-  pose engine**, so this row is a condition for the branch entering a release, and it is entered in
-  `contracts/json/precision_accuracy.json` through a measurement folder under
-  `docs/benchmarks/precision_accuracy/` and `scripts/codegen/precision_accuracy_contract.py`. **Not verified:**
-  which tool computes key-point accuracy from the engine's answers; the text tools of `scripts/bench/` do not.
-  If none exists, the row is made with the public COCO key-point evaluation on answers captured through the
-  engine, and the script is committed beside the text tools.
+- **The key-point evidence row (tool T8):** COCO val2017 key-point accuracy of `yolo26_small_pose` at FP16
+  against FP32, on the executor that serves it. One engine per arm, then the compare (gRPC 6901 and metrics
+  6902 are the kit's ports):
+
+```bash
+for p in fp32 fp16; do
+  $X scripts/bench/engine_speed/engine_up.sh up --env OP_FRAME_ENGINE_YOLO_PRECISION=$p
+  $X .venv/bin/python scripts/bench/pose_precision_compare.py capture --root <COCO val2017 folder> \
+      --annotations <person_keypoints_val2017.json> --url 127.0.0.1:6901 \
+      --metrics-url http://127.0.0.1:6902/metrics --plan $RESULTS/plans/only_pose.json \
+      --out $RESULTS/pose_ap/$p.jsonl
+  scripts/bench/engine_speed/engine_up.sh down
+done
+.venv/bin/python scripts/bench/pose_precision_compare.py compare --annotations <person_keypoints_val2017.json> \
+    --fp32 $RESULTS/pose_ap/fp32.jsonl --fp16 $RESULTS/pose_ap/fp16.jsonl --out $RESULTS/pose_ap/result.json
+```
+
+  Pass: exit 0 (FP16 keeps 0.99 of FP32's AP). Exit 1 is below the bar; exit 2 refuses arms that cannot be
+  judged. **No code gate stops `auto` from serving an FP16 pose engine**, so this row is a condition for the
+  branch entering a release.
+- **Not yet possible: the row in `contracts/json/precision_accuracy.json`.** That contract knows the OCR
+  networks only (`scripts/codegen/_precision_rows.py` `METRICS`;
+  `engine/crates/frame_engine/src/models/accuracy.rs`, `enum Network` and `enum Metric`). A pose row needs a
+  change of both, in Python and in Rust. Until then the result file of the compare is the evidence.
 - **Record:** timing rows are paired (TensorRT against ours): `$PRIV` only, words in the tracked table.
 
 **S7.4 M3: the gate test (E5).** The table path is the one inside the container: put the files in the model
@@ -1359,7 +1411,7 @@ Blocks 7 to 9 can each be run alone after block 6. Block 10 needs only blocks 1,
 | Preferred batch sizes, `fam-sizing`, `speed-contexts` | S7.8 | The card of `fam-sizing` is written |
 | The verdict per family (decision 7, plan 35 Q5) | S7.9, S9.3 | A later commit changes `VERDICTS`, with the owner's approval of the wording |
 | `fam-one-canvas`, `fam-k-yolo11-tail` | S7.10 | Each runs only if its row shows the cost |
-| Pose on TensorRT may enter a release | S4.5, S7.3 | The key-point row is entered; a failed build is fixed or the cold batch makes it a warning |
+| Pose on TensorRT may enter a release | S4.5, S7.3 | `pose_precision_compare.py compare` exits 0 (the contract cannot hold the row yet); a failed build is fixed or the cold batch makes it a warning |
 | The memory charge per model (decision 11) | S5.5 | The charge is corrected; a refusal of a plan that runs today goes to the owner |
 | The two mask bars at FP16 | S8.2 | Entered in `parity_gates.json` |
 | FP16 text on TensorRT | S8.3 | The `tensorrt` values become `evidence`, or stay `fp32` |
