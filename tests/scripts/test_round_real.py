@@ -18,9 +18,13 @@ import tarfile
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 REPO = Path(__file__).resolve().parents[2]
 # a round of one tier plans three times and asks tiers.py and jq a few hundred questions: slow on a loaded host
@@ -205,8 +209,13 @@ class Round:
 
 
 @pytest.fixture
-def rnd(tmp_path: Path) -> Round:
-    return Round(tmp_path)
+def rnd(tmp_path: Path) -> Iterator[Round]:
+    """The round prints only that a build item failed; pytest shows what is printed here with a failed test, and
+    the item's own log is gone with the sandbox."""
+    sandbox = Round(tmp_path)
+    yield sandbox
+    for log in sorted(sandbox.out.glob('build-*.log')):
+        print(f'== {log.name}\n{log.read_text()[-4000:]}')
 
 
 def test_the_stub_cargo_wins_over_a_cargo_in_the_callers_home(
