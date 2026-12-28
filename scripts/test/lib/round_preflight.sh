@@ -294,7 +294,7 @@ pf_scale_port() {
 }
 
 pf_stack_ports() {
-    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14761 14763 14764 14765
+    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14725 14726 14761 14763 14764 14765
     pf_needed '^harness:op-r3-s3$' && pf_ports op-r3-s3 14771 14772 14774 14775
     pf_needed '^harness:op-r3-gpu$' && pf_ports op-r3-gpu 14781 14784 14785
     return 0
