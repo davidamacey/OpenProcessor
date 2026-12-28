@@ -185,7 +185,8 @@ class YoloNumpy:
 
     def run(self, image: np.ndarray) -> dict[str, np.ndarray]:
         """``image``: float32 ``[B, 3, H, W]`` in 0..1. Keys: ``model.<i>`` per layer before the head,
-        ``head.boxes`` and ``head.scores`` (raw), ``head.decoded`` (a ``Detect`` head: ``[B, 4 + nc, A]`` xyxy pixels
+        ``head.boxes`` and ``head.scores`` (raw), an oriented head's ``head.angle_branch`` (raw) and ``head.angle``
+        (in the model's angle form), ``head.decoded`` (a ``Detect`` head: ``[B, 4 + nc, A]`` xyxy pixels
         and class probabilities), ``output`` (the served ``[B, max_det, 6]`` rows)."""
         outs: dict[int, Any] = {}
         record: dict[str, np.ndarray] = {}
@@ -217,8 +218,9 @@ class YoloNumpy:
         boxes, scores = self._head_raw(head, feats)
         record['head.boxes'], record['head.scores'] = boxes, scores
         if kind in ('OBB', 'OBB26'):
-            angle = self._angle_raw(head, feats)
-            record['head.angle'] = angle
+            branch = self._branch(head, feats, head['attrs']['angle_branch'])
+            angle = self._angle(head, branch)
+            record['head.angle_branch'], record['head.angle'] = branch, angle
             record['output'] = self._obb_postprocess(head, feats, (boxes, scores, angle))
             return record
         extra: np.ndarray | None = None
@@ -428,10 +430,10 @@ class YoloNumpy:
         pooled = self._child(head, 'conv', path, x).mean(axis=(2, 3), dtype=_F32)
         return np.asarray(self._child(head, 'linear', path, pooled))
 
-    def _angle_raw(self, head: Spec, feats: list[np.ndarray]) -> np.ndarray:
-        """``[B, 1, A]`` angles: ``OBB.forward_head`` shifts a sigmoid, ``OBB26.forward_head`` keeps the raw value."""
+    def _angle(self, head: Spec, raw: np.ndarray) -> np.ndarray:
+        """``[B, 1, A]`` angles of the branch output ``raw``: ``OBB.forward_head`` shifts a sigmoid,
+        ``OBB26.forward_head`` keeps the raw value."""
         a = head['attrs']
-        raw = self._branch(head, feats, a['angle_branch'])
         if a['angle'] == 'raw':
             return raw
         if a['angle'] != 'sigmoid_shifted':

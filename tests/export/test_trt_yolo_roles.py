@@ -1,5 +1,5 @@
-"""The export cut of a YOLO head as named map roles (``trt/sources/yolo.py``): detection, pose, and the pin that
-keeps the detection cut byte for byte, so the engines an install has built keep their ONNX digest.
+"""The export cut of a YOLO head as named map roles (``trt/sources/yolo.py``): the pin that keeps the detection and
+pose cuts byte for byte, so the engines an install has built keep their ONNX digest, then pose and oriented boxes.
 
 Everything runs on a graph made with ``onnx.helper`` that names its nodes as an Ultralytics export does, with
 random weights written both into the graph and into ``model.safetensors``: nothing is exported, and no checkpoint,
@@ -88,6 +88,13 @@ class _Head:
             )
             hidden = self._branch(children, f'{prefix}cv4', levels, 5, None, act=True)
             self._branch(children, f'{prefix}cv4_kpts', hidden, NK, 'kpt', channels=5)
+        elif kind in ('OBB', 'OBB26'):
+            self.attrs.update(
+                ne=1,
+                angle_branch=f'{prefix}cv4',
+                angle='raw' if kind == 'OBB26' else 'sigmoid_shifted',
+            )
+            self._branch(children, f'{prefix}cv4', levels, 1, 'angle')
         layers.append(
             {'index': 3, 'from': [0, 1, 2], 'type': kind, 'attrs': self.attrs, 'children': children}
         )
@@ -210,9 +217,9 @@ class _Head:
         return path
 
     def _branch_of(self, role: str) -> str:
-        keys = {'box': 'box_branch', 'cls': 'cls_branch', 'kpt': 'kpt_tail'}
-        name = self.attrs[keys[role]] or self.attrs['kpt_branch']
-        return f'model.3.{name}'
+        if role == 'kpt':
+            return f'model.3.{self.attrs["kpt_tail"] or self.attrs["kpt_branch"]}'
+        return f'model.3.{self.attrs[f"{role}_branch"]}'
 
     def write_model(self, folder: Path) -> Path:
         folder.mkdir(parents=True, exist_ok=True)
@@ -223,6 +230,8 @@ class _Head:
 #: The pose heads of the two families: YOLO11 (one branch, one-to-many) and YOLO26 (a trunk, a 1x1 tail,
 #: one-to-one).
 POSE_HEADS = [('Pose', ''), ('Pose26', 'one2one_')]
+#: The oriented-box heads of the two families, whose angle map YOLO11 shifts and YOLO26 serves raw.
+OBB_HEADS = [('OBB', ''), ('OBB26', 'one2one_')]
 
 
 @pytest.fixture(autouse=True)
@@ -267,21 +276,24 @@ def _literal_cuts(head: _Head, roles: dict[str, int]) -> list[onnx_cut.CutTensor
     ]
 
 
-# ------------------------------------------------------------------------------------ the detection pin
+# ------------------------------------------------------------------------- the pin: detection and pose
 
 
-def _detect_cut_before_roles(
-    spec: dict[str, Any], base: str
-) -> list[tuple[str, str, int, str, int]]:
-    """The cut rule of detection as it was before the roles, written out: box maps level by level, then class
-    maps, each the last convolution of its branch. ``(tensor, buffer, channels, role, stride)``."""
+def _cut_as_first_written(spec: dict[str, Any], base: str) -> list[tuple[str, str, int, str, int]]:
+    """The cut rule of the two tasks that have engines, written out: box maps level by level, then class maps, then
+    a pose head's key-point maps (YOLO26's from its 1x1 tail), each the last convolution of its branch.
+    ``(tensor, buffer, channels, role, stride)``."""
     head = spec['layers'][-1]
     attrs = head['attrs']
-    out = []
-    for kind, branch, channels in (
+    branches = [
         ('box', attrs['box_branch'], 4 * attrs['reg_max']),
         ('cls', attrs['cls_branch'], attrs['nc']),
-    ):
+    ]
+    if head['type'] in ('Pose', 'Pose26'):
+        count, dims = attrs['kpt_shape']
+        branches.append(('kpt', attrs['kpt_tail'] or attrs['kpt_branch'], count * dims))
+    out = []
+    for kind, branch, channels in branches:
         for level in range(attrs['nl']):
             tensor = f'{base}/model.{head["index"]}/{branch}.{level}/Conv_output_0'
             out.append((tensor, f'{kind}.{level}', channels, kind, int(attrs['strides'][level])))
@@ -289,19 +301,30 @@ def _detect_cut_before_roles(
 
 
 @pytest.mark.parametrize(
-    ('prefix', 'base', 'reg_max'),
-    [('', '', 2), ('one2one_', '', 1), ('one2one_', '/model', 1)],
-    ids=['yolo11', 'yolo26', 'yolo26-wrapped'],
+    ('kind', 'prefix', 'base', 'reg_max'),
+    [
+        ('Detect', '', '', 2),
+        ('Detect', 'one2one_', '', 1),
+        ('Detect', 'one2one_', '/model', 1),
+        ('Pose', '', '', 2),
+        ('Pose26', 'one2one_', '', 1),
+    ],
+    ids=['yolo11', 'yolo26', 'yolo26-wrapped', 'yolo11-pose', 'yolo26-pose'],
 )
 def test_the_detection_cut_is_byte_for_byte_what_it_was_before_the_roles(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str, base: str, reg_max: int
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    prefix: str,
+    base: str,
+    reg_max: int,
 ) -> None:
-    head = _Head('Detect', prefix=prefix, base=base, reg_max=reg_max)
+    head = _Head(kind, prefix=prefix, base=base, reg_max=reg_max)
     old = [
         onnx_cut.CutTensor(
             tensor, buffer, (-1, channels, -1, -1), 'float32', role=role, levels=(stride,)
         )
-        for tensor, buffer, channels, role, stride in _detect_cut_before_roles(head.spec, base)
+        for tensor, buffer, channels, role, stride in _cut_as_first_written(head.spec, base)
     ]
     full = head.write_onnx(tmp_path / 'full.onnx')
     onnx_cut.extract_cut(full, tmp_path / 'old_maps.onnx', 'images', [c.tensor for c in old])
@@ -310,7 +333,8 @@ def test_the_detection_cut_is_byte_for_byte_what_it_was_before_the_roles(
     )
 
     assert yolo_source.cut_map(head.spec, onnx.load(str(full))) == old
-    prepared, _, _ = _prepare(head, 'detect', tmp_path / 'new', monkeypatch)
+    task = 'detect' if kind == 'Detect' else 'pose'
+    prepared, _, _ = _prepare(head, task, tmp_path / 'new', monkeypatch)
 
     assert prepared.onnx_path.read_bytes() == (tmp_path / 'old_cut.onnx').read_bytes()
     assert prepared.onnx_sha256 == sha256_file(tmp_path / 'old_cut.onnx')
@@ -408,10 +432,116 @@ def test_the_identity_proof_refuses_a_keypoint_map_of_other_weights(
     assert 'one.box' not in str(refused.value)
 
 
+# ------------------------------------------------------------------------------------- oriented boxes
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), OBB_HEADS)
+def test_an_oriented_head_is_cut_at_its_box_class_and_angle_maps(
+    tmp_path: Path, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+    model = onnx.load(str(head.write_onnx(tmp_path / 'full.onnx')))
+
+    cuts = yolo_source.cut_map(head.spec, model)
+
+    assert cuts == _literal_cuts(head, {'box': 4, 'cls': NC, 'angle': 1})
+    assert [c.tensor for c in cuts if c.role == 'angle'] == [
+        f'/model.3/{prefix}cv4.{level}/Conv_output_0' for level in range(3)
+    ]
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), OBB_HEADS)
+def test_an_oriented_model_is_prepared_with_the_raw_angles_as_a_third_buffer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+
+    prepared, _, full = _prepare(head, 'obb', tmp_path, monkeypatch)
+
+    assert [(c.tensor, c.role, c.layout, c.shape, c.levels) for c in prepared.cut] == [
+        ('box_rows', 'box', 'nrc', (-1, -1, 4), STRIDES),
+        ('cls_rows', 'cls', 'nrc', (-1, -1, NC), STRIDES),
+        ('angle_rows', 'angle', 'nrc', (-1, -1, 1), STRIDES),
+    ]
+    assert prepared.cut[2].sources == tuple(head.maps['angle'])
+    assert yolo_source.output_rows(prepared, prepared.cut[2], (SIZE, SIZE)) == 16 + 4 + 1
+    images = np.random.default_rng(13).random((2, 3, SIZE, SIZE), dtype=np.float32)
+    (rows,) = _run(prepared.onnx_path, ['angle_rows'], images)
+    (served,) = _run(full, ['output0'], images)
+    # neither the sigmoid nor the shift of the head is in the buffer: the engine's decode applies the model's form
+    assert rows.shape == (2, 16 + 4 + 1, 1)
+    np.testing.assert_array_equal(rows, served[:, 4 + NC :].transpose(0, 2, 1))
+
+
+def _angle_rows_by_hand(head: _Head, root: Path) -> tuple[Path, list[onnx_cut.CutTensor]]:
+    """The three-role cut of an oriented head made with the generic graph tools alone."""
+    maps = _literal_cuts(head, {'box': 4, 'cls': NC, 'angle': 1})
+    full = head.write_onnx(root / 'full.onnx')
+    onnx_cut.extract_cut(full, root / 'maps.onnx', 'images', [c.tensor for c in maps])
+    rows = onnx_cut.outputs_to_rows(
+        root / 'maps.onnx', root / 'cut.onnx', maps, sigmoid_roles=frozenset({'cls'})
+    )
+    return root / 'cut.onnx', rows
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), OBB_HEADS)
+def test_the_identity_proof_compares_the_angle_buffer_with_the_branch_before_the_shift(
+    tmp_path: Path, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+    cut, rows = _angle_rows_by_hand(head, tmp_path)
+    folder = head.write_model(tmp_path / 'model')
+
+    errors = yolo_source.prove_identity(cut, rows, folder, head.spec, SIZE)
+
+    assert sorted(errors) == [
+        f'{photo}.{role}' for photo in ('one', 'two') for role in ('angle', 'box', 'cls')
+    ]
+    assert max(errors.values()) < 1e-5
+
+    # a graph that hands over OBB's shifted angle would have the shift applied twice by the decode
+    model = onnx.load(str(cut))
+    (node,) = [n for n in model.graph.node if 'angle_rows' in n.output]
+    node.output[0] = 'unshifted'
+    model.graph.initializer.extend(
+        numpy_helper.from_array(np.array(value, np.float32), name)
+        for name, value in (('quarter', 0.25), ('pi', np.pi))
+    )
+    model.graph.node.extend(
+        [
+            helper.make_node('Sigmoid', ['unshifted'], ['squashed']),
+            helper.make_node('Sub', ['squashed', 'quarter'], ['moved']),
+            helper.make_node('Mul', ['moved', 'pi'], ['angle_rows']),
+        ]
+    )
+    shifted = tmp_path / 'shifted.onnx'
+    onnx.save(model, shifted)
+    with pytest.raises(yolo_source.IdentityError, match='above rtol') as refused:
+        yolo_source.prove_identity(shifted, rows, folder, head.spec, SIZE)
+    assert 'one.angle' in str(refused.value)
+    assert 'one.box' not in str(refused.value)
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), OBB_HEADS)
+def test_the_identity_proof_refuses_an_angle_map_of_other_weights(
+    tmp_path: Path, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+    cut, rows = _angle_rows_by_hand(head, tmp_path)
+    name = f'model.3.{prefix}cv4.1.bias'
+    head.tensors[name] = head.tensors[name] + np.float32(0.05)
+
+    with pytest.raises(yolo_source.IdentityError, match='above rtol') as refused:
+        yolo_source.prove_identity(cut, rows, head.write_model(tmp_path / 'other'), head.spec, SIZE)
+
+    assert 'one.angle' in str(refused.value)
+    assert 'one.cls' not in str(refused.value)
+
+
 # ------------------------------------------------------------------------------------------- refusals
 
 
-@pytest.mark.parametrize('kind', ['Segment', 'Segment26', 'OBB', 'OBB26', 'Classify', 'DetectV5'])
+@pytest.mark.parametrize('kind', ['Segment', 'Segment26', 'Classify', 'DetectV5'])
 def test_a_head_without_a_cut_is_refused(tmp_path: Path, kind: str) -> None:
     head = _Head('Detect')
     model = onnx.load(str(head.write_onnx(tmp_path / 'full.onnx')))
@@ -421,7 +551,7 @@ def test_a_head_without_a_cut_is_refused(tmp_path: Path, kind: str) -> None:
         yolo_source.cut_map(head.spec, model)
 
 
-@pytest.mark.parametrize('task', ['segment', 'obb', 'classify'])
+@pytest.mark.parametrize('task', ['segment', 'classify'])
 def test_a_task_without_a_cut_is_refused_before_any_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: str
 ) -> None:

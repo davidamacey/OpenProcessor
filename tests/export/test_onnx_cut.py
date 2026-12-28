@@ -17,7 +17,7 @@ import onnx
 import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
-from ultralytics.nn.tasks import PoseModel
+from ultralytics.nn.tasks import OBBModel, PoseModel
 
 from src.utils.http_download import sha256_file
 
@@ -465,5 +465,30 @@ def test_a_pose_export_is_cut_at_box_class_and_keypoint_maps_and_proved(
     ]
     assert prepared.cut[2].shape == (-1, -1, kpt_shape[0] * kpt_shape[1])
     last = 'one2one_cv4_kpts' if name == 'yolo26n-pose' else 'cv4'
+    assert len(prepared.cut[2].sources) == 3
+    assert all(f'/{last}.' in source for source in prepared.cut[2].sources)
+
+
+@pytest.mark.export
+@pytest.mark.parametrize('name', ['yolo26n-obb', 'yolo11n-obb'])
+def test_an_oriented_export_is_cut_at_box_class_and_angle_maps_and_proved(
+    tmp_path: Path, name: str
+) -> None:
+    model = _synthetic(f'{name}.yaml', kind=OBBModel, task='obb')
+    pt = _save(model, tmp_path / f'{name}.pt')
+    src = yolo.load_pt(pt, 'https://example.test/synthetic.pt')
+    folder = tmp_path / 'model'
+    yolo.convert(src, folder, 'tiny', 1)
+    yolo.verify(folder, src, 'tiny', 1, _images())
+
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'work', [(SIZE, SIZE)])
+
+    assert [(c.tensor, c.role) for c in prepared.cut] == [
+        ('box_rows', 'box'),
+        ('cls_rows', 'cls'),
+        ('angle_rows', 'angle'),
+    ]
+    assert prepared.cut[2].shape == (-1, -1, 1)
+    last = 'one2one_cv4' if name == 'yolo26n-obb' else 'cv4'
     assert len(prepared.cut[2].sources) == 3
     assert all(f'/{last}.' in source for source in prepared.cut[2].sources)
