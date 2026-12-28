@@ -706,20 +706,25 @@ kill_tracks() {
 # owner's data folder never reaches a tier that did not ask for it).
 load_inputs() {
     [[ -f $INPUTS_FILE ]] || return 0
-    local line name value
+    local line name value section=''
     while IFS= read -r line; do
-        [[ $line == \[* ]] && break
+        # a value under a [section] header belongs to that section's reader (scripts/native_parity/run_real.py): kept
+        # as `section.NAME`, for `input:section.NAME` needs, and never in the pool a tier is given
+        if [[ $line =~ ^\[([a-z0-9_]+)\][[:space:]]*$ ]]; then
+            section=${BASH_REMATCH[1]}.
+            continue
+        fi
         line=${line#export }
         [[ -z $line || $line == \#* || $line != *=* ]] && continue
         name=${line%%=*}
         value=${line#*=}
         [[ $name =~ ^[A-Za-z_][A-Za-z0-9_]*$ && -n $value ]] || continue
         # the preflight checks the paths the file names, not the ones the shell's own variables add (a stale host loader path)
-        INPUT_RAW[$name]=$value
+        INPUT_RAW[$section$name]=$value
         value=$(expand_value "$value")
         [[ -n $value ]] || continue
-        INPUT_VALUES[$name]=$value
-        INPUT_NAMES+=("$name")
+        INPUT_VALUES[$section$name]=$value
+        [[ -n $section ]] || INPUT_NAMES+=("$name")
     done < "$INPUTS_FILE"
 }
 
@@ -738,8 +743,9 @@ tier_input_names() {
     for name in "${INPUT_NAMES[@]}"; do
         grep -qx -- "$name" <<< "$scoped" || printf '%s\n' "$name"
     done
+    # a `section.NAME` input is read from the file by the tier's own script, not exported
     tier_get "$tier" needs | sed -n 's/^input://p' | while IFS= read -r name; do
-        [[ -n $(input_value "$name") ]] && printf '%s\n' "$name"
+        [[ $name != *.* && -n $(input_value "$name") ]] && printf '%s\n' "$name"
     done
 }
 

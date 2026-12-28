@@ -120,9 +120,35 @@ pf_inputs() {
         while IFS= read -r need; do
             [[ $need == input:* ]] || continue
             name=${need#input:}
-            [[ -n $(input_value "$name") ]] || pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+            if [[ -z $(input_value "$name") ]]; then
+                pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+                continue
+            fi
+            # the pool loop above checked the paths of the unsectioned names
+            [[ $name != *.* ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
+            pf_input_links "$tier" "$name" "${INPUT_VALUES[$name]}"
         done < <(tier_get "$tier" needs)
     done < <(tier_names)
+}
+
+# pf_input_links TIER NAME VALUE: no link at or under a folder the tier reads points at nothing. A folder's own name
+# says nothing about that: the parity weights were seven dangling links inside folders that existed.
+PF_LINK_WALK_S=300
+pf_input_links() {
+    local tier=$1 name=$2 value=$3 part link broken rc
+    [[ $value == /* ]] || return 0
+    local -a parts
+    IFS=: read -ra parts <<< "$value"
+    for part in "${parts[@]}"; do
+        [[ $part == /* && -d $part ]] || continue
+        # -L follows linked folders, so what is still a link (-type l) has no target; an unreadable folder or a link
+        # loop makes find exit 1 after it has listed the rest
+        broken=$(timeout "$PF_LINK_WALK_S" find -L "$part" -type l 2> /dev/null) && rc=0 || rc=$?
+        ((rc != 124)) || pf_fail "tier $tier: input $name ($part) could not be walked for broken links in ${PF_LINK_WALK_S} s"
+        while IFS= read -r link; do
+            [[ -z $link ]] || pf_fail "tier $tier reads input $name: broken link $link -> $(readlink "$link")"
+        done <<< "$broken"
+    done
 }
 
 # The engine build (round_build.sh) reads the source checkpoints from <cache>/pytorch_models.
