@@ -64,6 +64,9 @@ UP_SECRET_VALUE=acceptance-secret-value-never-printed
 UP_KEPT_ENV=OP_STOP_GRACE_JOBS=75
 # the queue held over the upgrade with a job in it
 UP_HELD_QUEUE=library
+# a class of the old install, renamed there after a person labelled an object with it
+UP_CLASS_OLD=acc_before_rename
+UP_CLASS_NEW=acc_after_rename
 
 # up_preload_default: the list the old release runs when its .env names none, as compose resolves it: the list the
 # installer computed (.install/managed.env), else the default of the old compose file. The snapshot restarts the
@@ -381,6 +384,32 @@ upgrade_seed_legacy_models() {
     ev "old install: ${UP_LEGACY_MODELS[*]} are model.plan folders in OP_TRITON_PRELOAD; ${UP_MODEL_UPLOADED} has its pytorch_models source, ${UP_MODEL_PROMOTED} a live promotion whose run holds best.pt, ${UP_MODEL_GONE} neither"
 }
 
+# A class renamed in 0.7.0, which records no former name: the person's label names the old one, and only the
+# upgrade's repair (migration 0112, db-migrate) keeps the object in the class at its next recompute. In a workspace of
+# its own: a library has no objects to label, and the seeded library is paused.
+upgrade_seed_renamed_class() {
+    local ws="${SLUG}-rn" ws_api="${API_PREFIX}/projects/${SLUG}-rn" crop class_id
+    need_absent project "$ws" "$ws_api"
+    track_extra_project "$ws"
+    create_project_and_wait "$ws"
+    IMAGE_COUNT=3 ingest_images_into "$ws_api"
+    api GET "${ws_api}/crops?limit=1"
+    expect 200
+    crop="$(jqb '.crops[0].crop_id // ""')"
+    [[ -n "$crop" ]] || fail "the old install's workspace ${ws} holds no object to label: pass --images-dir with photos that hold some"
+    api_json POST "${ws_api}/classes" "$(jq -nc --arg n "$UP_CLASS_OLD" '{name:$n}')"
+    expect 201
+    class_id="$(jqb '.class_id')"
+    api_json PUT "${ws_api}/crops/${crop}/label" "$(jq -nc --argjson c "$class_id" '{class_id:$c}')"
+    expect 200
+    api_json PUT "${ws_api}/classes/${class_id}" "$(jq -nc --arg n "$UP_CLASS_NEW" '{name:$n}')"
+    expect 200
+    st_set upgrade_renamed_project "$ws"
+    st_set upgrade_renamed_class "$class_id"
+    st_set upgrade_renamed_crop "$crop"
+    ev "old install: ${ws} has an object labelled ${UP_CLASS_OLD}, whose class was then renamed ${UP_CLASS_NEW}"
+}
+
 ph_upgrade_seed() {
     [[ -n "$UPGRADE_FROM" ]] || skip "pass --upgrade-from vX.Y.Z to enable"
     need_install_dir
@@ -408,6 +437,7 @@ ph_upgrade_seed() {
     upgrade_seed_device "$lib_api"
     upgrade_seed_plate_and_jobs "$lib_api"
     upgrade_seed_legacy_models "$lib"
+    upgrade_seed_renamed_class
     upgrade_seed_paused_job "$lib_api"
 }
 
@@ -671,6 +701,33 @@ carry_paused_job() {
     ev "paused job: the pause and the hold were carried; ${job} finished after the resume and its zip of $(st_get upgrade_paused_photos) photos can be downloaded"
 }
 
+# The repair of the rename ran: the class has its former name (only the entry a write answers serves it), the
+# project it repaired was recomputed, and the person's label is still in the class.
+carry_renamed_class() {
+    local ws_api class_id crop group
+    ws_api="${API_PREFIX}/projects/$(st_get upgrade_renamed_project)"
+    class_id="$(st_get upgrade_renamed_class)"
+    crop="$(st_get upgrade_renamed_crop)"
+    api GET "${ws_api}/classes/${class_id}"
+    expect 200
+    group="$(jqb '.group')"
+    api_json PUT "${ws_api}/classes/${class_id}" "$(jq -nc --arg g "$group" '{group:$g}')"
+    expect 200
+    [[ "$(jqa --arg o "$UP_CLASS_OLD" '.former_names | index($o) != null')" == true ]] \
+        || fail "the upgrade did not record the former name ${UP_CLASS_OLD} of the class renamed in 0.7.0: $(snippet)"
+    _rebuilt() {
+        api GET "${ws_api}/jobs?limit=200"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '[.items[]? | select(.kind == "fold_rebuild" and .status == "completed")] | length > 0')" == true ]]
+    }
+    poll "$PHASE_TIMEOUT" _rebuilt || fail "no fold_rebuild of the repaired project completed within ${PHASE_TIMEOUT}s: $(snippet)"
+    api GET "${ws_api}/crops?ids=${crop}"
+    expect 200
+    [[ "$(jqb '.crops[0] | "\(.class_id) \(.class_name)"')" == "${class_id} ${UP_CLASS_NEW}" ]] \
+        || fail "the object labelled ${UP_CLASS_OLD} in 0.7.0 lost its class over the rename: $(snippet)"
+    ev "renamed class: ${UP_CLASS_OLD} is a former name of ${UP_CLASS_NEW}, the project was recomputed and the label is in the class"
+}
+
 ph_upgrade_carry() {
     [[ -n "$UPGRADE_FROM" ]] || skip "pass --upgrade-from vX.Y.Z to enable"
     need_install_dir
@@ -686,5 +743,6 @@ ph_upgrade_carry() {
     run_check "phone: the device is still listed and a 0.7.0 report is accepted" carry_phone "$lib_api"
     run_check "paused job: the pause and the hold are kept, the job finishes after the resume" carry_paused_job "$lib_api"
     run_check "ingest profile: a raw detector lists as valid, ingests, history has the note" carry_ingest_profile "$lib_api"
+    run_check "renamed class: the former name is recorded and the label kept" carry_renamed_class
     run_check "legacy models: converted in place, summary, repair, second repair" carry_legacy_models
 }

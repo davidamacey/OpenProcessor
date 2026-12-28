@@ -93,6 +93,66 @@ exit 0
 """
 
 
+RN = f'{SLUG}-rn'
+RN_API = f'/curation/projects/{RN}'
+
+
+def _renamed_class_routes(routes: dict, upgraded, *, create_status, drop, flaws: dict) -> None:
+    """The workspace where a person labels a crop and renames its class. Only the upgraded API records a former
+    name (its repair), and only then is the project rebuilt."""
+    life: dict[str, Any] = {'images': 0, 'class': None, 'labeled': None}
+
+    def upload(payload: str):
+        life['images'] += payload.count('name="images"')
+        return 200, {}
+
+    def add_class(payload: str):
+        life['class'] = json.loads(payload)['name']
+        return 201, {'class_id': 7, 'class_name': life['class'], 'group': 'unknown'}
+
+    def label(payload: str):
+        life['labeled'] = json.loads(payload)['class_id']
+        return 200, {}
+
+    def entry() -> dict:
+        repaired = upgraded() and not flaws.get('rename')
+        return {
+            'class_id': 7,
+            'class_name': life['class'],
+            'group': 'unknown',
+            'former_names': ['acc_before_rename'] if repaired else [],
+        }
+
+    def update(payload: str):
+        life['class'] = json.loads(payload).get('name') or life['class']
+        return 200, entry()
+
+    def crops(_payload: str, query: dict):
+        lost = upgraded() and flaws.get('label')
+        crop = {
+            'crop_id': 'c1',
+            'class_id': None if lost else life['labeled'],
+            'class_name': None if lost else life['class'],
+            'class_unresolved': bool(lost),
+        }
+        return 200, {'crops': [] if flaws.get('no_crops') else [crop]}
+
+    def jobs(_payload: str):
+        ran = upgraded() and not flaws.get('rebuild')
+        return 200, {'items': [{'kind': 'fold_rebuild', 'status': 'completed'}] if ran else []}
+
+    routes[('GET', RN_API)] = (200, create_status(RN))
+    routes[('DELETE', RN_API)] = (200, drop(RN))
+    routes[('POST', f'{RN_API}/ingest/upload')] = (200, upload)
+    routes[('GET', f'{RN_API}/ingest/status')] = (200, lambda _p: (200, {'total': life['images']}))
+    routes[('GET', f'{RN_API}/crops')] = (200, crops)
+    routes[('POST', f'{RN_API}/classes')] = (201, add_class)
+    routes[('PUT', f'{RN_API}/crops/c1/label')] = (200, label)
+    routes[('GET', f'{RN_API}/classes/7')] = (200, lambda _p: (200, entry()))
+    routes[('PUT', f'{RN_API}/classes/7')] = (200, update)
+    routes[('GET', f'{RN_API}/jobs')] = (200, jobs)
+
+
 def _routes(inst: Path, **flaws: Any) -> dict:
     """The old-then-new API of one library. `upgraded` is read from the install's files, so a route answers the way the
     stack would on either side of the upgrade; `flaws` names what the upgraded API loses."""
@@ -358,6 +418,7 @@ def _routes(inst: Path, **flaws: Any) -> dict:
     routes[('GET', f'{L}/jobs/jz')] = (200, zip_job)
     routes[('GET', f'{L}/library/exports/jz')] = (200, zip_export)
     routes[('GET', '/models/')] = (200, models)
+    _renamed_class_routes(routes, upgraded, create_status=project_of, drop=delete_of, flaws=flaws)
     # the seeded project is a library: a workspace route refuses it, by the product's own table
     refused = (409, {'detail': {'error': 'project_is_library'}})
     for method, path in (
@@ -679,7 +740,7 @@ def test_every_check_passes_when_the_upgrade_carries_everything(fake, world) -> 
     assert ph['upgrade_carry']['status'] == 'pass', (ph['upgrade_carry'], proc.stderr)
     assert ph['upgrade_carry']['required'] is True
     evidence = '\n'.join(ph['upgrade_carry']['evidence'])
-    assert evidence.count('CHECK PASS') == 9
+    assert evidence.count('CHECK PASS') == 10
     assert 'CHECK FAIL' not in evidence
     assert KEY not in proc.stdout + proc.stderr
     # the promoted model's rows and the checkpoint went into the old stack, through the product's database user
@@ -720,6 +781,27 @@ def test_the_old_install_is_seeded_before_the_upgrade_and_only_the_given_project
         assert c.startswith((f'compose -p {NAME} ', 'ps ', 'inspect ')), c
 
 
+def test_a_class_is_labelled_and_then_renamed_on_the_old_install(fake, world) -> None:
+    """The 0.7.0 way, by its own routes: without both, the repair of migration 0112 has nothing to prove."""
+    f = fake(_routes(world['inst']))
+    _whole(world, f)
+    seq = [(m, p.split('?')[0]) for m, p, _ in f.raw]
+    steps = [
+        ('POST', f'{RN_API}/classes'),
+        ('PUT', f'{RN_API}/crops/c1/label'),
+        ('PUT', f'{RN_API}/classes/7'),
+        ('POST', f'{L}/library/exports/zip'),
+    ]
+    assert [seq.index(s) for s in steps] == sorted(seq.index(s) for s in steps), seq
+    renamed = next(body for m, p, body in f.raw if (m, p) == ('PUT', f'{RN_API}/classes/7'))
+    assert json.loads(renamed) == {'name': 'acc_after_rename'}
+
+
+def test_the_seed_says_when_the_old_workspace_holds_no_object(fake, world) -> None:
+    _proc, data = _run(world, fake(_routes(world['inst'], no_crops=True)), 'upgrade_seed')
+    assert 'no object to label' in by_name(data)['upgrade_seed']['message']
+
+
 def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0_state(
     fake, world
 ) -> None:
@@ -752,6 +834,9 @@ def test_the_promoted_models_run_is_copied_into_the_service_that_holds_the_0_7_0
         ({'device': True}, 'is not listed after the upgrade'),
         ({'region': True}, 'was not carried into the region profile region'),
         ({'settings': True}, 'OP_SMTP_HOST was not imported'),
+        ({'rename': True}, 'did not record the former name acc_before_rename'),
+        ({'rebuild': True}, 'no fold_rebuild of the repaired project'),
+        ({'label': True}, 'lost its class over the rename'),
     ],
 )
 def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, fragment) -> None:
@@ -759,7 +844,7 @@ def test_each_lost_thing_fails_its_own_check_with_a_sentence(fake, world, flaw, 
     assert fragment in _carry_failure(data), (proc.stderr, by_name(data)['upgrade_carry'])
     evidence = '\n'.join(by_name(data)['upgrade_carry']['evidence'])
     assert evidence.count('CHECK FAIL') == 1, evidence
-    assert evidence.count('CHECK PASS') == 8, 'a failing check does not hide the others'
+    assert evidence.count('CHECK PASS') == 9, 'a failing check does not hide the others'
 
 
 @pytest.mark.parametrize(
