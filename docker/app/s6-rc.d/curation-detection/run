@@ -11,8 +11,9 @@ fi
 member_backoff_wait curation-detection
 member_oom_adjust 300
 OP_LOG_SOURCE=curation-detection
+OP_FRAME_ENGINE_QUEUE_CLASS=bulk
 OP_REGION_WORKER_METRICS_PORT=4609
 OP_SERVICE_KEY_FILE=/run/secrets/op_service_keys/detection-worker
-export OP_LOG_SOURCE OP_REGION_WORKER_METRICS_PORT OP_SERVICE_KEY_FILE
+export OP_LOG_SOURCE OP_FRAME_ENGINE_QUEUE_CLASS OP_REGION_WORKER_METRICS_PORT OP_SERVICE_KEY_FILE
 cd /app
 exec python -m scripts.curation.worker --continuous

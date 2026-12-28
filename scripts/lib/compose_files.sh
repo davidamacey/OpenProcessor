@@ -50,7 +50,7 @@ _compose_env_sources() {
 # The keys one compose_file_args call reads from DIR/.env (compose_setting and compose_env_value). They are read by one
 # awk when the call starts (_compose_cache_load) and answered from memory until it returns, so the call costs one
 # process, not one per setting.
-COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_DB_POOLER OP_QUARANTINE_OVERLAY"
+COMPOSE_SETTING_KEYS="OP_MODEL_PRELOAD OP_TIERS OP_CORE_ENCODER OP_FACES_ENABLED OP_LAYOUT OP_FOOTPRINT COMPOSE_PROFILES OP_DATA_DIR OP_BACKUP_NAS_DIR OP_ENGINE_BIND_ADDRESS OP_DB_POOLER OP_QUARANTINE_OVERLAY"
 declare -gA _COMPOSE_CACHE=()
 _COMPOSE_CACHE_ENV=""
 
@@ -338,6 +338,10 @@ _compose_file_args() {
     # checks that the folder is a mounted share (scripts/lib/backup_nas.sh).
     if [[ -f "$(compose_overlay "$dir" backup-nas)" && -n "$(compose_setting "$dir" OP_BACKUP_NAS_DIR)" ]]; then
         COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" backup-nas)")
+    fi
+    # The frame engine's signed port on this host, for another app: off until OP_ENGINE_BIND_ADDRESS names where.
+    if [[ -f "$(compose_overlay "$dir" engine-published)" && -n "$(compose_setting "$dir" OP_ENGINE_BIND_ADDRESS)" ]]; then
+        COMPOSE_FILE_ARGS+=(-f "$(compose_overlay "$dir" engine-published)")
     fi
     # PgBouncer in front of PostgreSQL (OP_DB_POOLER=pgbouncer): a scale-layout overlay, because the combined home
     # container talks to PostgreSQL directly and the overlay names the split services. A start that left it out

@@ -83,6 +83,13 @@ x-process-env: &process-env
   OP_JOB_FENCE_MARGIN_S: '10'
   OP_REAPER_INTERVAL_S: '10'
 
+# A process that calls the engine signs in with the product's secret (verify-data-init makes it), as the
+# deploy file's callers do.
+x-engine-process-env: &engine-process-env
+  <<: *process-env
+  OP_FRAME_ENGINE_CLIENT_SECRET_FILE: /run/secrets/op_engine_client_secret
+  OP_FRAME_ENGINE_QUEUE_CLASS: bulk
+
 # The mounts of a process that runs the api image with the app role and the queue secret only.
 # A service that needs another secret writes its own list (a YAML list cannot extend an anchor).
 x-api-volumes: &api-volumes
@@ -92,6 +99,16 @@ x-api-volumes: &api-volumes
   - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
   - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
   - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
+# x-api-volumes and the engine secret: a caller of the engine that needs no other secret.
+x-engine-api-volumes: &engine-api-volumes
+  - ../../src:/app/src:ro
+  - ../../scripts:/app/scripts:ro
+  - ../../VERSION:/app/VERSION:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
 
 services:
   # Docker creates a missing bind-mount source as root:root, which the
@@ -112,7 +129,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/models /verify-data/pytorch_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/store-cache /verify-data/secrets/backup/local /verify-data/backup/local /verify-data/backup/pgdata
+        mkdir -p /verify-data/models /verify-data/pytorch_models /verify-data/state /verify-data/state/projects /verify-data/state/maintenance /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm /verify-data/secrets/library /verify-data/secrets/smtp /verify-data/secrets/transcribe /verify-data/secrets/storage_s3 /verify-data/secrets/service_keys /verify-data/secrets/engine/clients /verify-data/store-cache /verify-data/secrets/backup/local /verify-data/backup/local /verify-data/backup/pgdata
         : > /verify-data/secrets/storage_s3/access_key_id
         : > /verify-data/secrets/storage_s3/secret_access_key
         # a bind mount of a missing file makes a directory; scripts.admin.service_keys writes the keys
@@ -127,6 +144,11 @@ services:
         printf '%s\n' 'FpEnfVoUo4F02GwjgzrhcFWiyiAeJgxYl7H02xbEyxA=' > /verify-data/secrets/library/token_key
         chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/* /verify-data/secrets/library/* /verify-data/secrets/service_keys/* /verify-data/secrets/backup/verify_db_password /verify-data/secrets/backup/local/repository_password
         chmod 700 /verify-data/secrets/backup /verify-data/secrets/backup/local
+        # the two files an install's ensure_engine_client_files makes: the product is the engine's one client
+        printf 'verify-engine-client-secret-0123456789' > /verify-data/secrets/engine/clients/openprocessor
+        printf '%s\n' '[[client]]' 'name = "openprocessor"' 'secret_file = "/run/secrets/op_engine/clients/openprocessor"' 'max_class = "live"' 'max_in_flight = 512' 'mounts = ["landing", "source", "projects"]' 'operator = true' > /verify-data/secrets/engine/clients.toml
+        chmod 600 /verify-data/secrets/engine/clients.toml /verify-data/secrets/engine/clients/openprocessor
+        chmod 700 /verify-data/secrets/engine /verify-data/secrets/engine/clients
         # the tracked config.pbtxt and labels.txt of every model, each with a version folder: the engine's
         # stub serves them from this repository, beside whatever a promote writes. A detector's classes are
         # named by its labels.txt (the ingest config, the class seed, the catalogue), and the catalogue offers
@@ -298,6 +320,7 @@ services:
       OP_STORAGE_S3_REGION: ${OP_STORAGE_S3_REGION:-us-east-1}
       OP_STORAGE_S3_ACCESS_KEY_ID_FILE: /verify-data/secrets/storage_s3/access_key_id
       OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE: /verify-data/secrets/storage_s3/secret_access_key
+      OP_FRAME_ENGINE_CLIENTS_FILE: /run/secrets/op_engine/clients.toml
     volumes:
       # The whole data folder read-only, so the mode file the live tests write and delete is seen
       # (a single-file mount would pin a deleted inode); the store inside it is read-write.
@@ -306,6 +329,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine:/run/secrets/op_engine:ro
     healthcheck:
       test: ["CMD", "op-frame-engine", "health"]
       interval: 5s
@@ -382,11 +406,13 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
+      OP_FRAME_ENGINE_QUEUE_CLASS: interactive
       # Only the API sets this: it sizes the API pool (src/config/api_pools.py). The workers and
       # the Celery children do not, so a service that reaches the API pool there fails here too.
       WEB_CONCURRENCY: '1'
@@ -497,9 +523,10 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
       # As in docker-compose.yml: Docker's SIGTERM becomes Celery's soft-shutdown path.
       REMAP_SIGTERM: SIGQUIT
@@ -520,9 +547,9 @@ services:
 
   interactive-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
+    volumes: *engine-api-volumes
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       REMAP_SIGTERM: SIGQUIT
     command: celery -A src.tasks.app worker -Q interactive --concurrency=1 --hostname interactive@%h -E
     healthcheck:
@@ -545,10 +572,11 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/smtp:/run/secrets/op_smtp:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
     command: celery -A src.tasks.app worker -Q periodic -c 1 -l INFO --hostname periodic@%h -E
     healthcheck:
       # The image's default HEALTHCHECK probes the API port; a worker probes its own pool.
@@ -595,8 +623,9 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
-    environment: *process-env
+    environment: *engine-process-env
     command: celery -A src.tasks.app worker -Q assist_loop -c 1 --hostname assist_loop@%h -E
     depends_on: *worker-deps
     healthcheck:
@@ -642,10 +671,11 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/transcribe:/run/secrets/op_transcribe:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/library:/run/secrets/op_library:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
     command: celery -A src.tasks.app worker -Q library -c 1 --max-tasks-per-child=1 --hostname library@%h -E
     depends_on: *worker-deps
@@ -703,8 +733,9 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
       REMAP_SIGTERM: SIGQUIT
     command: celery -A src.tasks.app worker -Q phone_ingest --concurrency=2 --max-tasks-per-child=20 --hostname phone_ingest@%h -E
@@ -840,8 +871,8 @@ services:
   # video job is claimed and ends with its engine-unavailable reasons).
   media-analyse-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
-    environment: *process-env
+    volumes: *engine-api-volumes
+    environment: *engine-process-env
     command: celery -A src.tasks.app worker -Q media_analyse -c 1 --max-tasks-per-child=20 --hostname media_analyse@%h -E
     depends_on: *worker-deps
     healthcheck:
@@ -856,8 +887,8 @@ services:
 
   library-render:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
-    environment: *process-env
+    volumes: *engine-api-volumes
+    environment: *engine-process-env
     command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
     depends_on: *worker-deps
     healthcheck:
@@ -882,8 +913,9 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       PYTHONPATH: /app:/opt/fake_trainer:/opt/trainer
       FAKE_TRAINER_EPOCHS: '3'
       FAKE_TRAINER_EPOCH_S: '1'
@@ -911,8 +943,9 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
     environment: &fake-env
-      <<: *process-env
+      <<: *engine-process-env
       PYTHONPATH: /app:/opt/fake_consumers
     command: celery -A fake_consumers:app worker -Q open_vocab --pool=prefork --concurrency=1 --hostname open_vocab@%h -E
     depends_on: *worker-deps
@@ -934,6 +967,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment: *fake-env
     command: celery -A fake_consumers:app worker -Q autolabel --pool=prefork --concurrency=1 --hostname autolabel@%h -E
@@ -968,8 +1002,9 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/pytorch_models:/app/pytorch_models
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       PYTHONPATH: /app:/opt/export_consumer
     command: celery -A export_consumer:app worker -Q gpu_export -c 1 --max-tasks-per-child=1 --hostname gpu_export@%h -E
     depends_on: *worker-deps
@@ -1015,10 +1050,11 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/engine/clients/openprocessor:/run/secrets/op_engine_client_secret:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/service_keys/detection-worker:/run/secrets/op_service_key:ro
     environment:
-      <<: *process-env
+      <<: *engine-process-env
       OP_EVENT_API_URL: http://api:8000
     command: python -m scripts.curation.worker --continuous
     depends_on: *worker-deps

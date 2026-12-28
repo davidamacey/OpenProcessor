@@ -51,13 +51,17 @@ HARNESS_ONLY = {
 
 
 def _targets(service: dict[str, Any]) -> set[str]:
-    """The ``/run/secrets/...`` mount targets of a service (the source may hold ``${VAR:-x}``,
-    so the target is read from the end)."""
+    """The ``/run/secrets/...`` mount targets of a service, in both mount syntaxes (a short-syntax
+    source may hold ``${VAR:-x}``, so its target is read from the end)."""
     found: set[str] = set()
     for volume in service.get('volumes') or []:
-        match = re.search(r':(/[^:]+)(?::(?:ro|rw))?$', volume) if isinstance(volume, str) else None
-        if match and match.group(1).startswith(SECRETS):
-            found.add(match.group(1))
+        if isinstance(volume, dict):
+            target = volume['target']
+        else:
+            match = re.search(r':(/[^:]+)(?::(?:ro|rw))?$', volume)
+            target = match.group(1) if match else ''
+        if target.startswith(SECRETS):
+            found.add(target)
     return found
 
 
