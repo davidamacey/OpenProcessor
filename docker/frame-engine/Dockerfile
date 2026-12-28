@@ -115,6 +115,8 @@ COPY --from=contracts_json frame_engine_v1.json /repo/contracts/json/frame_engin
 COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
 # hadolint ignore=DL3022
 COPY --from=contracts_json precision_accuracy.json /repo/contracts/json/precision_accuracy.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json vision_spaces.json /repo/contracts/json/vision_spaces.json
 # Two cache mounts (Dockerfile reference, "RUN --mount=type=cache": id, sharing; the mount options take
 # ARG expansion): the registry (one per image: cargo locks it with a file outside the mount, so
 # two builds must not write one registry at once, and one shared locked mount makes the images wait for each

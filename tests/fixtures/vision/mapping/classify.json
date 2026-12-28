@@ -1,0 +1,135 @@
+{
+ "generated_by": "scripts/codegen/vision_mapping_goldens.py",
+ "function": "src.services.curation.ingest_classify_items.classifications",
+ "cases": [
+  {
+   "name": "best_class",
+   "top_k": 1,
+   "labels": {
+    "model": "made_up_classifier",
+    "names": ["sedan", "pickup truck", "bus", "vélo"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [640, 480]
+    },
+    {
+     "name": "crop_class_ids",
+     "datatype": "INT32",
+     "shape": [4, 1],
+     "data": [1, 0, 3, 0]
+    },
+    {
+     "name": "crop_class_scores",
+     "datatype": "FP32",
+     "shape": [4, 1],
+     "data": [0.875, 0.0, 0.25, 1.0]
+    },
+    {
+     "name": "crop_classified",
+     "datatype": "BOOL",
+     "shape": [4],
+     "data": [true, false, true, true]
+    }
+   ],
+   "answer": [
+    {
+     "name": "pickup truck",
+     "confidence": 0.875
+    },
+    null,
+    {
+     "name": "vélo",
+     "confidence": 0.25
+    },
+    {
+     "name": "sedan",
+     "confidence": 1.0
+    }
+   ]
+  },
+  {
+   "name": "best_of_three",
+   "top_k": 3,
+   "labels": {
+    "model": "made_up_classifier",
+    "names": ["sedan", "pickup truck", "bus", "vélo"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [640, 480]
+    },
+    {
+     "name": "crop_class_ids",
+     "datatype": "INT32",
+     "shape": [3, 3],
+     "data": [2, 1, 0, 0, 0, 0, 3, 0, 2]
+    },
+    {
+     "name": "crop_class_scores",
+     "datatype": "FP32",
+     "shape": [3, 3],
+     "data": [0.5, 0.30000001192092896, 0.10000000149011612, 0.0, 0.0, 0.0, 0.4000000059604645, 0.4000000059604645, 0.10000000149011612]
+    },
+    {
+     "name": "crop_classified",
+     "datatype": "BOOL",
+     "shape": [3],
+     "data": [true, false, true]
+    }
+   ],
+   "answer": [
+    {
+     "name": "bus",
+     "confidence": 0.5
+    },
+    null,
+    {
+     "name": "vélo",
+     "confidence": 0.4000000059604645
+    }
+   ]
+  },
+  {
+   "name": "no_boxes",
+   "top_k": 1,
+   "labels": {
+    "model": "made_up_classifier",
+    "names": ["sedan", "pickup truck", "bus", "vélo"]
+   },
+   "tensors": [
+    {
+     "name": "size",
+     "datatype": "INT32",
+     "shape": [2],
+     "data": [640, 480]
+    },
+    {
+     "name": "crop_class_ids",
+     "datatype": "INT32",
+     "shape": [0, 1],
+     "data": []
+    },
+    {
+     "name": "crop_class_scores",
+     "datatype": "FP32",
+     "shape": [0, 1],
+     "data": []
+    },
+    {
+     "name": "crop_classified",
+     "datatype": "BOOL",
+     "shape": [0],
+     "data": []
+    }
+   ],
+   "answer": []
+  }
+ ]
+}
