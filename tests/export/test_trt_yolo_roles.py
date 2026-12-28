@@ -1,5 +1,6 @@
 """The export cut of a YOLO head as named map roles (``trt/sources/yolo.py``): the pin that keeps the detection and
-pose cuts byte for byte, so the engines an install has built keep their ONNX digest, then pose and oriented boxes.
+pose cuts byte for byte, so the engines an install has built keep their ONNX digest, then pose, oriented boxes and
+classification.
 
 Everything runs on a graph made with ``onnx.helper`` that names its nodes as an Ultralytics export does, with
 random weights written both into the graph and into ``model.safetensors``: nothing is exported, and no checkpoint,
@@ -538,10 +539,194 @@ def test_the_identity_proof_refuses_an_angle_map_of_other_weights(
     assert 'one.cls' not in str(refused.value)
 
 
+# ------------------------------------------------------------------------------------------ classification
+
+
+C_HIDDEN = 8
+PADDING = -65504.0  # the lowest finite FP16 value
+
+
+class _Classifier(_Head):
+    """A synthetic classifier of ``nc`` classes: a trunk convolution, then ``Classify``'s convolution, global
+    average pool, linear layer and softmax, with the node names of an Ultralytics export."""
+
+    def __init__(self, nc: int) -> None:
+        self.kind, self.base, self.nc = 'Classify', '', nc
+        self.rng = np.random.default_rng(7)
+        self.nodes, self.inits, self.tensors, self.maps = [], [], {}, {}
+        trunk, value = self._conv('model.0', '/model.0', 'images', (3, TRUNK_C, 8), act=True)
+        hidden, value = self._conv(
+            'model.1.conv', '/model.1/conv', value, (TRUNK_C, C_HIDDEN, 1), act=True
+        )
+        weight = (self.rng.standard_normal((nc, C_HIDDEN)) / np.sqrt(C_HIDDEN)).astype(np.float32)
+        bias = (self.rng.standard_normal(nc) * 0.1).astype(np.float32)
+        for suffix, array in (('weight', weight), ('bias', bias)):
+            self.tensors[f'model.1.linear.{suffix}'] = array
+            self.inits.append(numpy_helper.from_array(array, f'model.1.linear.{suffix}'))
+        self.logits = '/model.1/linear/Gemm_output_0'
+        self.nodes += [
+            helper.make_node(
+                'GlobalAveragePool',
+                [value],
+                ['/model.1/pool/GlobalAveragePool_output_0'],
+                name='/model.1/pool/GlobalAveragePool',
+            ),
+            helper.make_node(
+                'Flatten',
+                ['/model.1/pool/GlobalAveragePool_output_0'],
+                ['/model.1/Flatten_output_0'],
+                name='/model.1/Flatten',
+                axis=1,
+            ),
+            helper.make_node(
+                'Gemm',
+                ['/model.1/Flatten_output_0', 'model.1.linear.weight', 'model.1.linear.bias'],
+                [self.logits],
+                name='/model.1/linear/Gemm',
+                transB=1,
+            ),
+            helper.make_node(
+                'Softmax', [self.logits], ['output0'], name='/model.1/Softmax', axis=1
+            ),
+        ]
+        linear = {'type': 'Linear', 'attrs': {'in_features': C_HIDDEN, 'out_features': nc}}
+        head = {
+            'index': 1,
+            'from': -1,
+            'type': 'Classify',
+            'attrs': {'nc': nc, 'c_hidden': C_HIDDEN},
+            'children': {'conv': hidden, 'linear': linear},
+        }
+        self.spec = {
+            'layers': [{'index': 0, 'from': -1, **trunk}, head],
+            'postprocess': {'kind': 'softmax'},
+        }
+
+    def write_onnx(self, path: Path) -> Path:
+        graph = helper.make_graph(
+            self.nodes,
+            'synthetic-classifier',
+            [helper.make_tensor_value_info('images', TensorProto.FLOAT, ['batch', 3, 'h', 'w'])],
+            [helper.make_tensor_value_info('output0', TensorProto.FLOAT, ['batch', self.nc])],
+            self.inits,
+        )
+        model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 18)])
+        onnx.checker.check_model(model)
+        onnx.save(model, path)
+        return path
+
+
+def _logits_cut(head: _Classifier) -> onnx_cut.CutTensor:
+    return onnx_cut.CutTensor(
+        head.logits,
+        'logits',
+        (-1, head.nc),
+        'float32',
+        layout='nc',
+        role='logits',
+        levels=(1,),
+    )
+
+
+def test_a_classify_head_is_cut_after_its_linear_layer(tmp_path: Path) -> None:
+    head = _Classifier(5)
+    model = onnx.load(str(head.write_onnx(tmp_path / 'full.onnx')))
+
+    assert yolo_source.cut_map(head.spec, model) == [_logits_cut(head)]
+
+
+@pytest.mark.parametrize(('nc', 'padded'), [(5, 8), (8, 8)])
+def test_a_classifier_is_prepared_with_one_row_of_padded_logits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, nc: int, padded: int
+) -> None:
+    head = _Classifier(nc)
+
+    prepared, _, full = _prepare(head, 'classify', tmp_path, monkeypatch)
+
+    assert [(c.tensor, c.role, c.layout, c.shape, c.levels) for c in prepared.cut] == [
+        ('logits_rows', 'logits', 'nrc', (-1, 1, padded), (1,))
+    ]
+    assert prepared.cut[0].sources == (head.logits,)
+    assert yolo_source.output_rows(prepared, prepared.cut[0], (SIZE, SIZE)) == 1
+    images = np.random.default_rng(13).random((2, 3, SIZE, SIZE), dtype=np.float32)
+    (rows,) = _run(prepared.onnx_path, ['logits_rows'], images)
+    (served,) = _run(full, ['output0'], images)
+    assert rows.shape == (2, 1, padded)
+    assert (rows[:, 0, nc:] == PADDING).all()
+    # the softmax of the tail over the padded row: the model's probabilities, and none for the padding
+    shifted = np.exp(rows[:, 0] - rows[:, 0].max(axis=1, keepdims=True))
+    probabilities = shifted / shifted.sum(axis=1, keepdims=True)
+    np.testing.assert_allclose(probabilities[:, :nc], served, rtol=1e-6)
+    assert (probabilities[:, nc:] == 0).all()
+
+
+def _logit_rows_by_hand(
+    head: _Classifier, root: Path, padding: float = PADDING
+) -> tuple[Path, list[onnx_cut.CutTensor]]:
+    """The one-row cut made with the generic graph tools alone, without ``cut_map``."""
+    full = head.write_onnx(root / 'full.onnx')
+    onnx_cut.extract_cut(full, root / 'maps.onnx', 'images', [head.logits])
+    rows = onnx_cut.outputs_to_rows(
+        root / 'maps.onnx',
+        root / 'cut.onnx',
+        [_logits_cut(head)],
+        row_padding={'logits': (8, padding)},
+    )
+    return root / 'cut.onnx', rows
+
+
+@pytest.mark.parametrize('row_padding', [None, {}, {'logits': (4, PADDING)}])
+def test_a_row_of_logits_without_a_width_that_holds_it_is_refused(
+    tmp_path: Path, row_padding: dict[str, tuple[int, float]] | None
+) -> None:
+    head = _Classifier(5)
+    full = head.write_onnx(tmp_path / 'full.onnx')
+    onnx_cut.extract_cut(full, tmp_path / 'maps.onnx', 'images', [head.logits])
+
+    # a width under the class count would make the pad cut classes off
+    with pytest.raises(onnx_cut.CutError, match='one row'):
+        onnx_cut.outputs_to_rows(
+            tmp_path / 'maps.onnx',
+            tmp_path / 'cut.onnx',
+            [_logits_cut(head)],
+            row_padding=row_padding,
+        )
+
+
+def test_the_identity_proof_holds_a_real_logit_to_the_bar_the_padding_would_hide(
+    tmp_path: Path,
+) -> None:
+    head = _Classifier(5)
+    cut, rows = _logit_rows_by_hand(head, tmp_path)
+
+    errors = yolo_source.prove_identity(
+        cut, rows, head.write_model(tmp_path / 'model'), head.spec, SIZE
+    )
+
+    assert sorted(errors) == ['one.logits', 'two.logits']
+    assert max(errors.values()) < 1e-5
+
+    # one logit off by 1.0: relative to the padding's 65504 it would be 1.5e-5, under the bar of 1e-4
+    head.tensors['model.1.linear.bias'][2] += np.float32(1.0)
+    with pytest.raises(yolo_source.IdentityError, match='above rtol') as refused:
+        yolo_source.prove_identity(cut, rows, head.write_model(tmp_path / 'other'), head.spec, SIZE)
+    assert 'one.logits' in str(refused.value)
+
+
+def test_the_identity_proof_refuses_another_padding_than_the_lowest_fp16_value(
+    tmp_path: Path,
+) -> None:
+    head = _Classifier(5)
+    cut, rows = _logit_rows_by_hand(head, tmp_path, padding=0.0)
+
+    with pytest.raises(yolo_source.IdentityError, match='padding'):
+        yolo_source.prove_identity(cut, rows, head.write_model(tmp_path / 'model'), head.spec, SIZE)
+
+
 # ------------------------------------------------------------------------------------------- refusals
 
 
-@pytest.mark.parametrize('kind', ['Segment', 'Segment26', 'Classify', 'DetectV5'])
+@pytest.mark.parametrize('kind', ['Segment', 'Segment26', 'DetectV5'])
 def test_a_head_without_a_cut_is_refused(tmp_path: Path, kind: str) -> None:
     head = _Head('Detect')
     model = onnx.load(str(head.write_onnx(tmp_path / 'full.onnx')))
@@ -551,7 +736,7 @@ def test_a_head_without_a_cut_is_refused(tmp_path: Path, kind: str) -> None:
         yolo_source.cut_map(head.spec, model)
 
 
-@pytest.mark.parametrize('task', ['segment', 'classify'])
+@pytest.mark.parametrize('task', ['segment'])
 def test_a_task_without_a_cut_is_refused_before_any_work(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: str
 ) -> None:
