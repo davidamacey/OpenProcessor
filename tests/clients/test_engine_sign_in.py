@@ -206,7 +206,9 @@ async def test_the_video_engine_refusing_is_final(tmp_path: Path, secret_file: P
     async with serving(Script(), tmp_path / 'v.sock', [AsyncInterceptor(door)]) as url:
         client = video_engine.VideoEngineClient((url,))
         try:
-            with pytest.raises(video_engine.VideoEngineRejectedError, match='refused this client'):
+            with pytest.raises(
+                video_engine.VideoEngineSignInRefusedError, match='refused this client'
+            ):
                 await client.load_model(url, YOLO)
         finally:
             await client.close()

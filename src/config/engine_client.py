@@ -41,6 +41,8 @@ DEFAULT_CLIENT = 'openprocessor'
 REFUSED_CODE = 'engine_credentials_refused'
 #: What a person reads on the ``engine_credentials_refused`` 503 and on the job it ends.
 REFUSED_MESSAGE = 'The image engine refused this server. Check its client secret and what the engine lets this client do.'
+#: The same for the video engine.
+VIDEO_REFUSED_MESSAGE = 'The video engine refused this server. Check its client secret and what the engine lets this client do.'
 
 
 class _Process:

@@ -12,6 +12,7 @@ import asyncio
 
 from src.clients.video_engine import VideoEngineClient
 from src.config.advisory_locks import LIBRARY_VIDEO_DISPATCH
+from src.config.engine_client import REFUSED_CODE
 from src.config.video_engine import VideoEngineSettings
 from src.core.logging import get_logger
 from src.services.library.video import dispatch
@@ -39,7 +40,11 @@ async def tick() -> dict[str, int]:
         ready = dispatch.capacity(statuses) > 0
         await publish_engines_ready(ready=ready)
         if not ready:
-            logger.info('video_dispatch_idle', reason='no video engine is ready')
+            refused = any(s.refused for s in statuses)
+            logger.info(
+                'video_dispatch_idle',
+                reason=REFUSED_CODE if refused else 'no video engine is ready',
+            )
             return {}
         projects = [
             p for p in await asyncio.to_thread(read_tick_projects) if p.record.kind == 'library'
