@@ -41,6 +41,8 @@ from typing import Any, Literal, cast
 
 import numpy as np
 
+from src.config.engine_client import engine_headers
+
 
 # ``python scripts/bench/gpu_prep_parity.py`` puts scripts/bench, not the repository, on the path
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -150,7 +152,9 @@ async def _one(
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
     async with sem:
-        result = await client.infer('frame_engine', inputs, client_timeout=120.0)
+        result = await client.infer(
+            'frame_engine', inputs, client_timeout=120.0, headers=engine_headers()
+        )
     return {n: result.as_numpy(n) for n in OUTPUTS if result.as_numpy(n) is not None}
 
 

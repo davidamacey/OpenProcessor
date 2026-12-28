@@ -50,6 +50,7 @@ import numpy as np
 
 from scripts.research.photo_quality import eyes
 from scripts.research.photo_quality.score import wilson
+from src.config.engine_client import engine_headers
 
 
 if TYPE_CHECKING:
@@ -214,7 +215,7 @@ def _ask(client: Any, plan_json: bytes, rgb: np.ndarray, names: Sequence[str]) -
         inp = grpcclient.InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    result = client.infer(wire.MODEL_NAME, inputs, client_timeout=300)
+    result = client.infer(wire.MODEL_NAME, inputs, client_timeout=300, headers=engine_headers())
     status = result.as_numpy(engine_out.STATUS)[0].decode()
     if status != wire.STATUS_OK:
         raise RowError(f'the engine answered {status}')

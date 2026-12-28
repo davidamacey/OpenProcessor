@@ -114,6 +114,24 @@ preload+=,paddleocr_det_trt_uint8,paddleocr_rec_trt_uint8,pe_image_encoder,pe_te
 # the models that only the single-task plans of make_plans.py name
 preload+=,yolo26_small_pose,yolov11_small_trt_end2end,plate_reader
 
+# The door of a shared engine: two clients, both operators because the load client calls ModelInfer. An image
+# built before the door ignores the setting. A secret already written is kept, so a second engine shares it.
+(umask 077 && mkdir -p "$BENCH_CLIENT_DIR")
+clients=$BENCH_CLIENT_DIR/clients.toml
+: > "$clients"
+for spec in bench-bulk:bulk:128 bench-person:interactive:4; do
+    IFS=: read -r client max_class max_in_flight <<< "$spec"
+    secret=$BENCH_CLIENT_DIR/$client
+    [[ -s $secret ]] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$secret"
+    printf '[[client]]\nname = "%s"\nsecret_file = "/run/bench-clients/%s"\nmax_class = "%s"\n' \
+        "$client" "$client" "$max_class" >> "$clients"
+    printf 'max_in_flight = %s\nmounts = ["landing", "source", "projects"]\noperator = true\n\n' \
+        "$max_in_flight" >> "$clients"
+    mounts+=(-v "$secret:/run/bench-clients/$client:ro")
+done
+chmod 644 "$clients" "$BENCH_CLIENT_DIR/bench-bulk" "$BENCH_CLIENT_DIR/bench-person"
+mounts+=(-v "$clients:/run/bench-clients/clients.toml:ro")
+
 docker run -d --name "$ENGINE_NAME" \
     --label "com.docker.compose.project=$project" --label "$KIT_LABEL" --label "op.bench.gpu=$gpu" \
     --init --gpus "\"device=$gpu\"" --ulimit memlock=-1 --shm-size 64m \
@@ -125,6 +143,7 @@ docker run -d --name "$ENGINE_NAME" \
     -e OP_FRAME_ENGINE_CROP_MAX_SIDE=0 \
     -e OP_FRAME_ENGINE_LANDING_ROOT=/data/store/landing -e OP_FRAME_ENGINE_SOURCE_ROOT=/data/keys \
     -e OP_STORAGE_URL=file:///data/store \
+    -e OP_FRAME_ENGINE_CLIENTS_FILE=/run/bench-clients/clients.toml \
     -e OP_VIDEO_ENGINE_PORT=50051 -e OP_VIDEO_MEDIA_ROOTS=/bench-data \
     "${extra_env[@]}" \
     "${mounts[@]}" \

@@ -267,7 +267,7 @@ def leak_env(
     monkeypatch.setattr(asyncio, 'create_subprocess_shell', _no_exec)
 
     class _DeadModelServer:
-        async def is_server_live(self) -> bool:
+        async def is_server_live(self, headers: Any = None) -> bool:
             return False
 
         def __getattr__(self, name: str) -> Any:

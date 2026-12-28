@@ -31,6 +31,7 @@ from PIL import Image, ImageOps
 
 from scripts.bench.letterbox import letterbox_to_square
 from scripts.bench.pe_preprocess import whole_frame_rgb_from_image
+from src.config.engine_client import engine_headers
 from src.domain import frame_engine_wire as wire
 from src.domain.image_geometry import letterbox_geometry
 from src.services.detection.crop_quality import variance_from_sums
@@ -73,7 +74,7 @@ def client(url: str) -> Any:
 
     c = InferenceServerClient(url=url)
     try:
-        ready = c.is_server_ready()
+        ready = c.is_server_ready(headers=engine_headers())
     except Exception as exc:
         pytest.fail(
             f'GPU tier needs a model gRPC endpoint (the engine tensor front) at {url} (OP_TEST_MODEL_GRPC): {exc}'
@@ -91,7 +92,7 @@ def engine(client: Any) -> Any:
         pytest.fail('GPU tier needs the frame engine gRPC address in OP_TEST_FRAME_ENGINE_GRPC')
     e = InferenceServerClient(url=url)
     try:
-        ready = e.is_model_ready(wire.MODEL_NAME)
+        ready = e.is_model_ready(wire.MODEL_NAME, headers=engine_headers())
     except Exception as exc:
         pytest.fail(f'GPU tier needs a frame engine at {url}: {exc}')
     assert ready, f'the frame engine at {url} is not ready'
@@ -119,7 +120,7 @@ def _gpu(engine: Any, data: bytes) -> dict[str, Any]:
         inp = InferInput(name, [1], 'BYTES')
         inp.set_data_from_numpy(np.array([value], dtype=np.object_))
         inputs.append(inp)
-    result = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120)
+    result = engine.infer(wire.MODEL_NAME, inputs, client_timeout=120, headers=engine_headers())
     out: dict[str, Any] = {
         n: result.as_numpy(n)
         for n in ('size', 'letterbox', 'det_boxes', 'det_scores', 'det_classes', 'whole_embedding')
@@ -135,7 +136,9 @@ def _infer(client: Any, model: str, chw: np.ndarray, output: str) -> np.ndarray:
 
     inp = InferInput('images', list(chw.shape), 'UINT8')
     inp.set_data_from_numpy(chw)
-    return client.infer(model, [inp], outputs=[InferRequestedOutput(output)]).as_numpy(output)
+    return client.infer(
+        model, [inp], outputs=[InferRequestedOutput(output)], headers=engine_headers()
+    ).as_numpy(output)
 
 
 @pytest.fixture

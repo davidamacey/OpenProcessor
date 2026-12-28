@@ -23,6 +23,10 @@ not product claims. The first pass (24 Dec 2026) is written up in
 ## Rules
 
 - One engine container on one card. The only exception is the two-engine test.
+- Every call signs in. `engine_up.sh` writes a clients file with `bench-bulk` and `bench-person` and their
+  throw-away secrets under `artifacts_local/bench_clients/` (`BENCH_CLIENT_DIR`), and the scripts sign as
+  `bench-bulk`. A load client binary built before the door has no sign-in flags and is run without them; it
+  belongs with an engine image of that time, which ignores the clients file.
 - Every command names its card (`--gpu` or `BENCH_GPU`, `--gpu-index` for `../nsys_photo.py`). None has a
   default card.
 - Photos are public sets (COCO val2017, Wikimedia Commons). A private list is optional, given with

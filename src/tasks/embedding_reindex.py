@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.config.engine_client import queue_class_scope
 from src.tasks.runtime.register import register_job
 
 
@@ -33,7 +34,9 @@ async def _encoder() -> Any:
 async def embedding_reindex(ctx: JobContext) -> Any:
     from src.services.embedding_spaces.reindex import run_reindex
 
-    return await run_reindex(ctx, await ctx.client('reindex_index'), await ctx.client('encoder'))
+    index, encoder = await ctx.client('reindex_index'), await ctx.client('encoder')
+    with queue_class_scope('backfill'):  # stored photos, encoded again
+        return await run_reindex(ctx, index, encoder)
 
 
 register_job(

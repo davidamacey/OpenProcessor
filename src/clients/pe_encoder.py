@@ -44,6 +44,7 @@ from src.clients.pe_text_backends import (
     FrameEngineTextBackend,
     trim_text_tokens,
 )
+from src.config.engine_client import engine_headers
 from src.config.faces import FACE_INPUT_SIZE, FRAME_ENGINE_FACE_RECOGNISER
 from src.config.settings import ServedModels
 from src.core.logging import get_logger
@@ -189,7 +190,9 @@ class PEEncoder:
         pay for them. A backend error propagates (the lifespan logs it and carries on; the first
         real query then retries).
         """
-        if self._text_ready and self._make_model_client().is_model_ready(self._text_served_model):
+        if self._text_ready and self._make_model_client().is_model_ready(
+            self._text_served_model, headers=engine_headers()
+        ):
             self._encode_uncached(['warmup'])
 
     @property

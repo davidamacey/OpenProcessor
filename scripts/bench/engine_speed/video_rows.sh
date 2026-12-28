@@ -49,6 +49,7 @@ out=$results/video/video_$tag.jsonl
 metrics=$results/video/video_$tag.metrics
 mkdir -p "$metrics" "$results/logs"
 cd "$REPO_ROOT"
+export_python_sign_in
 
 failed=()
 row() { # SET SLOTS, then extra client options

@@ -13,7 +13,8 @@ from typing import Any
 import grpc
 from tritonclient.utils import InferenceServerException
 
-from src.utils.retry import FrameEngineDeadlineError
+from src.config.engine_client import engine_headers
+from src.utils.retry import FrameEngineDeadlineError, note_refused_sign_in
 
 
 #: Seconds a sync or embedding model call may take. Above every measured call; the async pool's
@@ -39,9 +40,11 @@ def infer_with_deadline(client: Any, model_name: str, inputs: list, outputs: lis
             model_name,
             inputs,
             outputs=outputs,
+            headers=engine_headers(),
             client_timeout=MODEL_SYNC_CLIENT_TIMEOUT_S,
         )
     except InferenceServerException as exc:
+        note_refused_sign_in(exc)
         deadline = _as_deadline(model_name, exc)
         if deadline is None:
             raise

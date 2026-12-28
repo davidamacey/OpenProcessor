@@ -192,7 +192,8 @@ await_answer() { # PLAN SINCE_MS LOG
     while :; do
         start=$(now_ms)
         # --foreground: without it a finished child can leave the wrapper stopped on the terminal (timeout(1)).
-        if timeout --foreground 150 "$loadgen" "${probe_args[@]}" --plan-file "$1" > "$3" 2>&1; then
+        sign_flags "$loadgen" engine
+        if timeout --foreground 150 "$loadgen" "${probe_args[@]}" "${sign[@]}" --plan-file "$1" > "$3" 2>&1; then
             answered_ms=$(now_ms)
             return 0
         fi
@@ -205,7 +206,8 @@ await_answer() { # PLAN SINCE_MS LOG
 one_repeat() { # N; returns 1 and says why
     local n=$1 log=$logs/restart_${tag}_$1 spec model kill_ms miss_ms answered_ms first_miss first full
     local demands=()
-    timeout --foreground $((bulk_s + lead_s + limit_s)) "$loadgen" "${bulk_args[@]}" --label "bulk_$n" \
+    sign_flags "$loadgen" engine
+    timeout --foreground $((bulk_s + lead_s + limit_s)) "$loadgen" "${bulk_args[@]}" "${sign[@]}" --label "bulk_$n" \
         > "$log.bulk.log" 2>&1 &
     bulk_pid=$!
     sleep "$lead_s"
@@ -237,7 +239,8 @@ one_repeat() { # N; returns 1 and says why
         }
         full=$((answered_ms - kill_ms))
         demands+=("$model=$(seconds "$full")")
-        timeout --foreground 30 "$loadgen" ready --url "$url" --model "$model" > "$log.$model.ready.log" 2>&1 || {
+        sign_flags "$loadgen" ready
+        timeout --foreground 30 "$loadgen" ready "${sign[@]}" --url "$url" --model "$model" > "$log.$model.ready.log" 2>&1 || {
             echo "  $model is not ready"
             return 1
         }

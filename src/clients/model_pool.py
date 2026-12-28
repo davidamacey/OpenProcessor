@@ -27,8 +27,9 @@ from tritonclient.utils import InferenceServerException
 
 from src.clients.model_residency import READY_TIMEOUT_S, MakeRoom, call_reloading
 from src.clients.model_router import ModelRouter, NoServerError
+from src.config.engine_client import engine_headers
 from src.config.frame_engine import CONNECT_TIMEOUT_MS
-from src.utils.retry import RetryExhaustedError, is_retryable_error
+from src.utils.retry import RetryExhaustedError, is_retryable_error, note_refused_sign_in
 
 
 logger = logging.getLogger(__name__)
@@ -406,6 +407,7 @@ class AsyncModelPool:
                         model_name,
                         inputs,
                         outputs=outputs,
+                        headers=engine_headers(),
                         client_timeout=timeout,
                     )
 
@@ -418,7 +420,7 @@ class AsyncModelPool:
 
                 except InferenceServerException as e:
                     last_error = e
-                    if not is_retryable_error(e):
+                    if note_refused_sign_in(e) or not is_retryable_error(e):
                         break
                     if attempt < retries:
                         # Exponential backoff: 10ms, 20ms, 40ms...
@@ -465,7 +467,9 @@ class AsyncModelPool:
         metadata = await self._reloading(
             model_name,
             server_url,
-            lambda: client.get_model_metadata(model_name, as_json=True, client_timeout=timeout),
+            lambda: client.get_model_metadata(
+                model_name, as_json=True, headers=engine_headers(), client_timeout=timeout
+            ),
         )
         for tensor in metadata.get('outputs', []):
             if tensor.get('name') == output_name:
@@ -482,7 +486,9 @@ class AsyncModelPool:
         metadata = await self._reloading(
             model_name,
             server_url,
-            lambda: client.get_model_metadata(model_name, as_json=True, client_timeout=timeout),
+            lambda: client.get_model_metadata(
+                model_name, as_json=True, headers=engine_headers(), client_timeout=timeout
+            ),
         )
         return [str(t.get('name', '')) for t in metadata.get(key, [])]
 
@@ -509,8 +515,9 @@ class AsyncModelPool:
 
         try:
             # Check first client (they all connect to same server)
-            return bool(await self._first_server().is_server_live())
+            return bool(await self._first_server().is_server_live(headers=engine_headers()))
         except (InferenceServerException, OSError) as e:
+            note_refused_sign_in(e)
             logger.error(f'Health check failed: {e}')
             return False
 
@@ -524,9 +531,12 @@ class AsyncModelPool:
             return False
         try:
             return bool(
-                await self._first_server().is_model_ready(model_name, client_timeout=client_timeout)
+                await self._first_server().is_model_ready(
+                    model_name, headers=engine_headers(), client_timeout=client_timeout
+                )
             )
         except (InferenceServerException, OSError) as e:
+            note_refused_sign_in(e)
             logger.warning(f'is_model_ready({model_name!r}) failed: {e}')
             return False
 
@@ -549,7 +559,9 @@ class AsyncModelPool:
             raise RuntimeError('AsyncModelPool not initialized. Call initialize() first.')
         clients = self._servers[self.router.urls()[0]]
         return bool(
-            await clients[channel % len(clients)].is_model_ready(model_name, client_timeout=timeout)
+            await clients[channel % len(clients)].is_model_ready(
+                model_name, headers=engine_headers(), client_timeout=timeout
+            )
         )
 
     async def close(self) -> None:
