@@ -1,0 +1,155 @@
+{
+ "generated_by": "scripts/codegen/vision_spaces.py",
+ "notes": ["The values of a deployment with no model setting.", "input_size of the detector and pose specs is what the product uses for a model with a dynamic shape; a model with a fixed shape is run at its own size.", "frame and crop are the cut of a whole picture and of a box; null when the product makes no such vector in that space."],
+ "default_encoder": "pe",
+ "default_frame_space": "pe_core_l14_336_v1",
+ "default_crop_space": "pe_core_l14_crop224_v1",
+ "default_crop_size": 224,
+ "image_spaces": [
+  {
+   "space": "pe_core_l14_336_v1",
+   "encoder": "pe",
+   "dimension": 1024,
+   "unit_length": true,
+   "image_model": "pe_image_encoder",
+   "frame": {
+    "input_size": 336,
+    "recipe": "whole_frame",
+    "fill": 0
+   },
+   "crop": null,
+   "text": {
+    "model": "pe_text_encoder",
+    "context_length": 32,
+    "pad_id": 0,
+    "clean": true
+   }
+  },
+  {
+   "space": "pe_core_l14_crop224_v1",
+   "encoder": "pe",
+   "dimension": 1024,
+   "unit_length": true,
+   "image_model": "pe_crop_encoder",
+   "frame": null,
+   "crop": {
+    "input_size": 224,
+    "recipe": "letterbox",
+    "fill": 128
+   },
+   "text": {
+    "model": "pe_text_encoder",
+    "context_length": 32,
+    "pad_id": 0,
+    "clean": true
+   }
+  },
+  {
+   "space": "pe_core_l14_crop336_v1",
+   "encoder": "pe",
+   "dimension": 1024,
+   "unit_length": true,
+   "image_model": "pe_crop_encoder",
+   "frame": null,
+   "crop": {
+    "input_size": 336,
+    "recipe": "letterbox",
+    "fill": 128
+   },
+   "text": {
+    "model": "pe_text_encoder",
+    "context_length": 32,
+    "pad_id": 0,
+    "clean": true
+   }
+  },
+  {
+   "space": "mobileclip2_s2_v2",
+   "encoder": "mobileclip",
+   "dimension": 512,
+   "unit_length": true,
+   "image_model": "mobileclip2_s2_image_encoder",
+   "frame": {
+    "input_size": 256,
+    "recipe": "whole_frame_bilinear",
+    "fill": 0
+   },
+   "crop": {
+    "input_size": 256,
+    "recipe": "center_crop_bilinear",
+    "fill": 0
+   },
+   "text": {
+    "model": "mobileclip2_s2_text_encoder",
+    "context_length": 77,
+    "pad_id": 0,
+    "clean": false
+   }
+  }
+ ],
+ "face_space": {
+  "space": "arcface_w600k_r50_v1",
+  "dimension": 512,
+  "unit_length": true,
+  "image_model": "arcface_w600k_r50_uint8",
+  "input_size": 112
+ },
+ "defaults": {
+  "detector": {
+   "input_size": 640,
+   "letterbox_fill": 114,
+   "model": "yolo26_small_trt"
+  },
+  "pose": {
+   "input_size": 640,
+   "letterbox_fill": 114,
+   "model": "yolo26_small_pose",
+   "suppression": {
+    "conf": 0.25
+   }
+  },
+  "classify": {
+   "batch": 32,
+   "crop_recipe": "center_crop_antialias",
+   "model": "yolo26_small_cls",
+   "size": 224,
+   "top_k": 1
+  },
+  "faces": {
+   "batch": 32,
+   "coarse": 0,
+   "detector": "scrfd_10g_bnkps_uint8",
+   "input_size": 640,
+   "max_faces": 128,
+   "nms": 0.4,
+   "overlap": 0,
+   "recogniser": "arcface_w600k_r50_uint8",
+   "score_min": 0.5,
+   "tile_side": 0
+  },
+  "expressions": {
+   "batch": 16,
+   "blendshapes": "blendshape_v2",
+   "landmarker": "facemesh_v2",
+   "min_side_px": 64
+  },
+  "text": {
+   "batch": 16,
+   "box_thresh": 0.45,
+   "det_antialias": false,
+   "det_limit": "min",
+   "det_max_side": 1920,
+   "det_side": 736,
+   "detector": "paddleocr_det_trt_uint8",
+   "max_lines": 128,
+   "recogniser": "paddleocr_rec_trt_uint8",
+   "taps": 1,
+   "thresh": 0.2,
+   "unclip_ratio": 1.4
+  },
+  "text_floors": {
+   "min_det_score": 0.5,
+   "min_rec_score": 0.8
+  }
+ }
+}
