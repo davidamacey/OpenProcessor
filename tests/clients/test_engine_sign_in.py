@@ -197,7 +197,8 @@ async def test_the_video_client_is_signed(tmp_path: Path, secret_file: Path) -> 
             await client.close()
     assert len(events) == 1
     assert door.refused == []
-    assert {name for name, _ in door.admitted} == {'Status', 'LoadModel', 'Analyse', 'Cancel'}
+    (service,) = pb.DESCRIPTOR.services_by_name.values()
+    assert {name for name, _ in door.admitted} == {call.name for call in service.methods}
 
 
 @pytest.mark.asyncio

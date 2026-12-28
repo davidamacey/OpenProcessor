@@ -14,6 +14,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from src.clients._video_engine_pb import video_engine_v1_pb2 as video_pb
+
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SIGNED_TREES = ('src', 'docker', 'scripts', 'tests/gpu', 'tests/live')
@@ -35,7 +37,14 @@ CLIENT_CALLS = frozenset(
     }
 )
 #: The rpc names of the generated stubs: the video engine's and ``op.vision.v1``'s.
-STUB_CALLS = frozenset({'Status', 'Analyse', 'LoadModel', 'Cancel', 'ModelInfer'})
+STUB_CALLS = frozenset(
+    {'ModelInfer'}
+    | {
+        call.name
+        for service in video_pb.DESCRIPTOR.services_by_name.values()
+        for call in service.methods
+    }
+)
 #: What the keyword's value is written with.
 SIGNERS = ('engine_headers(', '_metadata()')
 
