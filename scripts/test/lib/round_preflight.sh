@@ -34,6 +34,21 @@ pf_tier_selected_any() {
     return 1
 }
 
+# A test with a time limit fails on a busy host with no fault of the product in it: a round starts on a host whose
+# load is at most its core count, unless `--loaded-host` says otherwise. `--phase 4` only judges and is not held back.
+# PREFLIGHT_LOADAVG_FILE is the tests' stand-in for /proc/loadavg.
+pf_load() {
+    [[ ${LOADED_HOST:-0} != 1 && ${PHASE:-} != 4 ]] || return 0
+    local load cores
+    cores=$(nproc --all)
+    if ! read -r load _ < "${PREFLIGHT_LOADAVG_FILE:-/proc/loadavg}"; then
+        pf_fail "the load of this host cannot be read"
+        return 0
+    fi
+    awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load > cores) }' || return 0
+    pf_fail "the load is $load on $cores cores: tests with time limits fail on a loaded host (wait, or pass --loaded-host to go on)"
+}
+
 # pf_tool NAME [tier...]: the tool, when one of the tiers (any tier when none is named) is selected.
 pf_tool() {
     local tool=$1
@@ -120,9 +135,35 @@ pf_inputs() {
         while IFS= read -r need; do
             [[ $need == input:* ]] || continue
             name=${need#input:}
-            [[ -n $(input_value "$name") ]] || pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+            if [[ -z $(input_value "$name") ]]; then
+                pf_fail "tier $tier needs input $name, which $INPUTS_FILE does not set"
+                continue
+            fi
+            # the pool loop above checked the paths of the unsectioned names
+            [[ $name != *.* ]] || pf_input_paths "$name" "${INPUT_RAW[$name]:-}"
+            pf_input_links "$tier" "$name" "${INPUT_VALUES[$name]}"
         done < <(tier_get "$tier" needs)
     done < <(tier_names)
+}
+
+# pf_input_links TIER NAME VALUE: no link at or under a folder the tier reads points at nothing. A folder's own name
+# says nothing about that: the parity weights were seven dangling links inside folders that existed.
+PF_LINK_WALK_S=300
+pf_input_links() {
+    local tier=$1 name=$2 value=$3 part link broken rc
+    [[ $value == /* ]] || return 0
+    local -a parts
+    IFS=: read -ra parts <<< "$value"
+    for part in "${parts[@]}"; do
+        [[ $part == /* && -d $part ]] || continue
+        # -L follows linked folders, so what is still a link (-type l) has no target; an unreadable folder or a link
+        # loop makes find exit 1 after it has listed the rest
+        broken=$(timeout "$PF_LINK_WALK_S" find -L "$part" -type l 2> /dev/null) && rc=0 || rc=$?
+        ((rc != 124)) || pf_fail "tier $tier: input $name ($part) could not be walked for broken links in ${PF_LINK_WALK_S} s"
+        while IFS= read -r link; do
+            [[ -z $link ]] || pf_fail "tier $tier reads input $name: broken link $link -> $(readlink "$link")"
+        done <<< "$broken"
+    done
 }
 
 # The engine build (round_build.sh) reads the source checkpoints from <cache>/pytorch_models.
@@ -253,7 +294,7 @@ pf_scale_port() {
 }
 
 pf_stack_ports() {
-    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14761 14763 14764 14765
+    pf_needed '^harness:op-r3-live$' && pf_ports op-r3-live 14725 14726 14761 14763 14764 14765
     pf_needed '^harness:op-r3-s3$' && pf_ports op-r3-s3 14771 14772 14774 14775
     pf_needed '^harness:op-r3-gpu$' && pf_ports op-r3-gpu 14781 14784 14785
     return 0
@@ -368,8 +409,11 @@ pf_gpus() {
     )
 }
 
-# The MiB the installer's GPU plan asks for on a card of the round (engine and VLM): a card cell on a card where other
-# programs hold the rest is refused by the installer, hours into the round.
+# The MiB free a tier needs on its card, checked while the card can still be freed. A card cell asks what the
+# installer's GPU plan asks (engine and VLM) and is otherwise refused hours into the round. `small` is the free memory
+# from which the installer picks the small footprint (SMALL_MIN_FREE_MIB): the real-engine stack, the small installs
+# and the device tests load models on a card other programs may hold (503 model_memory_full), and the installer would
+# pick a smaller footprint than the tier is there to test.
 PF_ROOM_STANDARD=34304
 PF_ROOM_FULL=39424
 pf_card_room() {
@@ -380,6 +424,11 @@ pf_card_room() {
         tier_selected "$tier" || continue
         IFS=', ' read -r used total < <(nvidia-smi -i "$card" --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2> /dev/null)
         [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || continue
+        if [[ $need == small ]]; then
+            # shellcheck source=../../lib/footprint.sh
+            source "${BASH_SOURCE[0]%/*}/../../lib/footprint.sh"
+            need=$SMALL_MIN_FREE_MIB
+        fi
         ((total - used >= need)) || {
             pf_fail "GPU $card has $((total - used)) MiB free and $tier needs $need: other programs hold $used MiB (free the card, or leave the tier out)"
             return 0
@@ -389,6 +438,14 @@ install-trt 2 $PF_ROOM_FULL
 upgrade-card-48 $UPGRADE_CARD $PF_ROOM_FULL
 fresh-card-24 2 $PF_ROOM_STANDARD
 acceptance-upgrade $UPGRADE_CARD $PF_ROOM_STANDARD
+py-gpu ${_GPU_STACK_CARD:-1} small
+rust-stack ${_GPU_STACK_CARD:-1} small
+vram-table ${_GPU_STACK_CARD:-1} small
+installs-small ${SMALL_GPU:-1} small
+acceptance-small ${SMALL_GPU:-1} small
+vram-budget-small ${SMALL_GPU:-1} small
+rust-gpu-device ${DEVICE_CARD:-2} small
+native-parity-real ${DEVICE_CARD:-2} small
 EOF
 }
 
@@ -428,11 +485,23 @@ pf_seed_faces() {
         || pf_fail "input OP_R3_SEED_FACES must name a folder holding a non-empty labels.jsonl (scripts/datasets/fetch_commons_faces.py); $INPUTS_FILE has ${dir:-nothing}"
 }
 
+# `--ui-judge` sends the contact sheets to a hosted model at the end of tier fe-ui-acceptance, an hour into the round:
+# its permission and its key file are asked for at the start.
+pf_ui_judge() {
+    [[ -n ${UI_JUDGE:-} ]] && tier_selected fe-ui-acceptance || return 0
+    [[ $(input_value OP_UI_ACCEPTANCE_PUBLIC_DATA) == 1 ]] \
+        || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_ACCEPTANCE_PUBLIC_DATA=1 in $INPUTS_FILE (it says the photos the judge is sent are public)"
+    [[ -n $(input_value OP_UI_JUDGE_ENV_FILE) ]] \
+        || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_JUDGE_ENV_FILE in $INPUTS_FILE to a file that holds ANTHROPIC_API_KEY"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
+    pf_load
     pf_tools
     pf_inputs
+    pf_ui_judge
     pf_engine_cache
     pf_phone_refs
     pf_wheel_inputs

@@ -120,7 +120,10 @@ class Round:
         self.home = tmp / 'home'
         self.home.mkdir()
         self.inputs = tmp / 'inputs.env'
-        self.inputs.write_text('OP_SOMETHING=1\n')
+        (tmp / 'parity').mkdir()
+        names = ('MODELS', 'SOURCES', 'COCO', 'PLATES', 'TEXT_PHOTOS', 'WORDS')
+        parity = ''.join(f'OP_PARITY_{n}={tmp / "parity"}\n' for n in names)
+        self.inputs.write_text(f'OP_SOMETHING=1\n[native_parity]\n{parity}')
         self.started = tmp / 'started'
         self._checkout()
         self._stubs()

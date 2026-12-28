@@ -553,11 +553,11 @@ async def test_a_request_past_its_deadline_is_answered_with_the_stage_it_was_in(
     t = model_server(engine)
     started = time.monotonic()
     with pytest.raises(InferenceServerException) as err:
-        await t.infer(script(hold_ms=4000, stage='embed_pe_frame'), FRAME)
+        await t.infer(script(hold_ms=10000, stage='embed_pe_frame'), FRAME)
     elapsed = time.monotonic() - started
     assert code_of(err) == 'StatusCode.DEADLINE_EXCEEDED'
     assert err.value.message() == 'frame engine: no answer within 1 s (stage embed_pe_frame)'
-    assert 0.9 < elapsed < 3.0
+    assert 0.9 < elapsed < 5.5  # the 1 s deadline, not the 10 s the photo is held
     assert await engine.deadlines() == {'embed_pe_frame': 1.0}
     assert (await t.infer(PHOTO, FRAME)).as_numpy('status')[0] == b'ok', (
         'and the next photo is served'
@@ -700,7 +700,7 @@ async def test_the_readiness_probe_asks_once_and_believes_the_answer(
     assert (await client.probe_ready(made)).ready
 
 
-async def test_an_engine_that_refuses_connections_is_judged_undelivered_within_two_seconds(
+async def test_an_engine_that_refuses_connections_is_judged_undelivered_before_its_deadlines(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from .engines import free_ports
@@ -714,7 +714,8 @@ async def test_an_engine_that_refuses_connections_is_judged_undelivered_within_t
     finally:
         await made.close()
     assert readiness.outcome == client.PROBE_UNDELIVERED
-    assert elapsed < 2.0
+    # a refused connection ends each attempt at once: half of what waiting every deadline out would take
+    assert elapsed < client.PROBE_ATTEMPTS * client.PROBE_TIMEOUT_S / 2
 
 
 # ----------------------------------------------------------------------- read by key

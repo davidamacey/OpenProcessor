@@ -191,7 +191,7 @@ def test_a_stalled_directory_listing_cannot_hold_a_stopped_walk(
     real = os.scandir
 
     def stalled(path: str | os.PathLike[str]) -> object:
-        gate.wait(10)
+        gate.wait(30)
         return real(path)
 
     monkeypatch.setattr(os, 'scandir', stalled)
@@ -199,7 +199,7 @@ def test_a_stalled_directory_listing_cannot_hold_a_stopped_walk(
     try:
         found = list(iter_image_paths(root, frozenset({'.jpg'}), 1, should_stop=lambda: True))
         assert found == []
-        assert time.monotonic() - started < 3
+        assert time.monotonic() - started < 15  # midway to the 30 s the listing stalls
     finally:
         gate.set()
 

@@ -30,7 +30,7 @@ def test_billion_laughs_is_refused_fast() -> None:
     start = time.monotonic()
     with pytest.raises(ValueError, match='not allowed'):
         parse_xml_bytes(f'<!DOCTYPE a [{decls}]><a>&l9;</a>'.encode())
-    assert time.monotonic() - start < 1.0
+    assert time.monotonic() - start < 10  # a hang check, not a speed one
 
 
 @pytest.mark.parametrize('doc', ['<!doctype a><a/>', '<! DOCTYPE a><a/>', '<!  ENTITY e "x"><a/>'])

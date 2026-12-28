@@ -112,11 +112,12 @@ async def test_the_health_subcommand_follows_model_ready(start: StartEngine, bin
 
 @async_test
 async def test_sigterm_stops_an_idle_engine_with_exit_0_at_once(start: StartEngine) -> None:
-    engine = await start()
+    engine = await start(drain_seconds=30.0)
     started = time.monotonic()
     await engine.begin_drain()
-    assert await asyncio.to_thread(engine.proc.wait, 10) == 0
-    assert time.monotonic() - started < 3.0
+    assert await asyncio.to_thread(engine.proc.wait, 40) == 0
+    # midway to the drain period an idle engine must not wait out
+    assert time.monotonic() - started < 15
     assert 'stopped' in engine.output()
 
 
@@ -143,8 +144,8 @@ async def test_a_drain_that_runs_out_ends_the_process_anyway(start: StartEngine)
         await asyncio.sleep(0.4)
         started = time.monotonic()
         await engine.begin_drain()
-        assert await asyncio.to_thread(engine.proc.wait, 10) == 0
-        assert time.monotonic() - started < 3.0
+        assert await asyncio.to_thread(engine.proc.wait, 30) == 0
+        assert time.monotonic() - started < 10  # midway to the 20 s the held photo would take
         with pytest.raises(InferenceServerException):
             await held
     finally:

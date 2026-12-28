@@ -17,6 +17,8 @@
 #                 NOT RUN in the round with the reason, EXCLUDED in the verdict; it runs unchanged when the flag is on)
 #                 (an `input:NAME` a tier names is exported to the tiers that name it only; owner-key: is the owner's API key
 #                 the round made for that stack or install, in <out>/keys/<project>/owner.key)
+#                 (`input:<section>.<NAME>`: a value under that [section] of the inputs file, which the tier's own script
+#                 reads: the preflight checks it, nothing is exported)
 #   junit         the file the tier writes into the round folder
 #   covers_hooks  pre-commit hooks the round skips because this tier does their work
 #
@@ -278,7 +280,16 @@ select = "all"
 paths = ["scripts/native_parity/"]
 round = "gpu0"
 ci = "none: needs a card and the real weights"
-needs = ["archive:gpu", "gpu:0"]
+needs = [
+    "archive:gpu",
+    "gpu:0",
+    "input:native_parity.OP_PARITY_COCO",
+    "input:native_parity.OP_PARITY_MODELS",
+    "input:native_parity.OP_PARITY_PLATES",
+    "input:native_parity.OP_PARITY_SOURCES",
+    "input:native_parity.OP_PARITY_TEXT_PHOTOS",
+    "input:native_parity.OP_PARITY_WORDS",
+]
 junit = "native-parity-real.xml"
 covers_hooks = []
 
@@ -681,7 +692,7 @@ paths = ["scripts/bench/immich_compare/op_cmp.py", "scripts/bench/stage_cost.py"
 round = "speed"
 on_request = true
 ci = "none: times a shared host in an agreed quiet window"
-needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+needs = ["input:OP_R3_QUIET_ACK", "input:OP_CMP_DATA_ROOT", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "speed-image.xml"
 covers_hooks = []
 
@@ -693,7 +704,7 @@ paths = ["scripts/research/bench3"]
 round = "speed"
 on_request = true
 ci = "none: times a shared host in an agreed quiet window"
-needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+needs = ["input:OP_R3_QUIET_ACK", "input:OP_R3_SPEED_CLIPS", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "speed-video.xml"
 covers_hooks = []
 

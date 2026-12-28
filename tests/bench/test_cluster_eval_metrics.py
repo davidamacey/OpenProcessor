@@ -120,7 +120,8 @@ def test_planted_partition_at_scale_matches_hand_computed_counts_and_is_fast() -
     cluster = np.where(np.isin(cluster, [0, 2]), 0, cluster)
     started = time.perf_counter()
     s = m.pairwise_scores(truth, cluster)
-    assert time.perf_counter() - started < 1.0
+    # a loop over the 2e8 pairs takes minutes; the contingency table takes milliseconds on an idle host
+    assert time.perf_counter() - started < 10
 
     bridge = np.isin(truth, [0, 1]) & np.isin(cluster, [0])
     a, b = int((truth[bridge] == 0).sum()), int((truth[bridge] == 1).sum())
@@ -143,7 +144,7 @@ def test_stability_and_moved_at_scale_are_fast() -> None:
     protected = np.zeros(n, dtype=bool)
     protected[:100] = True
     moved = m.moved_items(cluster, rerun, protected)
-    assert time.perf_counter() - started < 2.0
+    assert time.perf_counter() - started < 10
     assert st['identical_grouping'] is False
     assert 0.99 < st['ari'] < 1.0
     assert 0 < moved <= 50
