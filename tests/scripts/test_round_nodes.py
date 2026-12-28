@@ -83,7 +83,7 @@ def test_pinned_cores_of_nodes_that_can_run_together_never_overlap() -> None:
 CARD_NODES = {
     0: ['engines-0', 'gpu0'],
     1: ['engines-1', 'stack-gpu', 'inst-small', 'inst-v070-card12'],
-    2: ['fresh-setup', 'inst-fresh', 'v070-setup', 'inst-v070'],
+    2: ['fresh-setup', 'inst-fresh', 'v070-setup', 'inst-v070', 'inst-v070-card12'],
 }
 
 

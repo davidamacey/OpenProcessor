@@ -447,7 +447,8 @@ tier_card_cell() {
         op-r3-v070)
             dir=$(INST_DIR v070) url=$(v070_url) base=$V070_BASE
             drop=(env -u OP_SECRETS_DIR)
-            args=(--gpu-plan "engine=$gpu,vlm=$gpu,trainer=$gpu")
+            # no local VLM fits a 12 GB card next to the engine: the VLM and the trainer stay on the 0.7.0 card
+            args=(--gpu-plan "engine=$gpu,vlm=$V070_GPU,trainer=$V070_GPU")
             ;;
         *) die "tier_card_cell: no install $name" 3 ;;
     esac

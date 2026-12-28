@@ -26,7 +26,8 @@ declare -A TRACK_CORES=(
 )
 # What a node (a build item of BUILD_ITEMS or a track) waits for before it starts: something it reads, a core set or a
 # card it takes over. Cards: GPU 1 engines-1, stack-gpu, inst-small, inst-v070-card12; GPU 2 engines-0 and gpu0
-# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then v070-setup, inst-v070 (OP_ROUND_UPGRADE_CARD). A
+# (round.sh, OP_ROUND_DEVICE_CARD), then fresh-setup, inst-fresh, then v070-setup, inst-v070 (OP_ROUND_UPGRADE_CARD) and
+# inst-v070-card12 again, whose VLM and trainer stay on that card. A
 # node with no entry waits for nothing; one that is not part of a run passes its waits on to the nodes behind it
 # (round.sh, the scheduler). `bundle` is the release bundle the installers read; `fresh-setup` is the fresh install and
 # its key, which the 0.7.0 track's key-set check reads; `v070-setup` is the 0.7.0 install and its key, before anything of
