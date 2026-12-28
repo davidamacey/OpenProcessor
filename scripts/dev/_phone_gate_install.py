@@ -154,7 +154,9 @@ def phone_addresses(
 @contextlib.contextmanager
 def forwards(host: str, ports: list[int]) -> Iterator[None]:
     """While inside, ``localhost:PORT`` on ``host`` is ``localhost:PORT`` here, for each port."""
-    with tempfile.TemporaryDirectory(prefix='opg-') as folder:
+    # not under TMPDIR, which a round puts deep under its own folder: a Unix socket path holds 107 bytes
+    short = os.environ.get('XDG_RUNTIME_DIR') or '/tmp'  # nosec B108  mkdtemp makes a private folder in it
+    with tempfile.TemporaryDirectory(prefix='opg-', dir=short) as folder:
         socket, errors = Path(folder) / 's', Path(folder) / 'ssh.log'
         command = ['ssh', '-f', '-N', '-M', '-S', str(socket)]
         for option in (

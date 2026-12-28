@@ -288,3 +288,16 @@ def test_the_gates_server_class_is_the_one_that_is_loaded(tmp_path: Path) -> Non
         _phone_gate_install._gate_server(tmp_path / 'account.json')
     assert _phone_gate_run.MAC_BUILD == 'scripts/dev/mac_build.sh'
     assert (REPO / _phone_gate_run.MAC_BUILD).is_file()
+
+
+def test_the_ssh_control_socket_stays_short_under_a_rounds_tmpdir(stage: Stage) -> None:
+    """A round gives each tier a TMPDIR deep under its own folder; a Unix socket path holds 107 bytes and ssh adds
+    17 of its own to the one it is given (unix(7), ssh_config(5) ControlPath)."""
+    deep = stage.root / ('r' * 90) / 'tmp' / 'android-gate'
+    deep.mkdir(parents=True)
+    stage.env['TMPDIR'] = str(deep)
+    done = stage.run(stage.mac('true'))
+    assert done.returncode == 0, done.stderr
+    words = (stage.root / 'ssh').read_text().split()
+    socket = words[words.index('-S') + 1]
+    assert len(socket) + 17 <= 107, socket
