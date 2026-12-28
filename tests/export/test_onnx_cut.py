@@ -17,7 +17,7 @@ import onnx
 import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
-from ultralytics.nn.tasks import ClassificationModel, OBBModel, PoseModel
+from ultralytics.nn.tasks import ClassificationModel, OBBModel, PoseModel, SegmentationModel
 
 from src.utils.http_download import sha256_file
 
@@ -315,7 +315,7 @@ def test_a_head_that_is_not_a_detection_head_has_no_cut(converted, tmp_path: Pat
     pt, folder, _ = converted
     prepared = yolo_source.prepare(folder, pt, tmp_path, [(SIZE, SIZE)])
     model = onnx.load(str(prepared.onnx_path))
-    spec = {'layers': [{'index': 22, 'type': 'Segment', 'attrs': {}}]}
+    spec = {'layers': [{'index': 22, 'type': 'DetectV5', 'attrs': {}}]}
     with pytest.raises(onnx_cut.CutError, match='no product route'):
         yolo_source.cut_map(spec, model)
 
@@ -493,6 +493,35 @@ def test_an_oriented_export_is_cut_at_box_class_and_angle_maps_and_proved(
     last = 'one2one_cv4' if name == 'yolo26n-obb' else 'cv4'
     assert len(prepared.cut[2].sources) == 3
     assert all(f'/{last}.' in source for source in prepared.cut[2].sources)
+
+
+@pytest.mark.export
+@pytest.mark.parametrize('name', ['yolo26n-seg', 'yolo11n-seg'])
+def test_a_segment_export_is_cut_at_its_maps_and_prototypes_and_proved(
+    tmp_path: Path, name: str
+) -> None:
+    model = _synthetic(f'{name}.yaml', kind=SegmentationModel, task='segment')
+    pt = _save(model, tmp_path / f'{name}.pt')
+    src = yolo.load_pt(pt, 'https://example.test/synthetic.pt')
+    folder = tmp_path / 'model'
+    yolo.convert(src, folder, 'tiny', 1)
+    yolo.verify(folder, src, 'tiny', 1, _images())
+
+    prepared = yolo_source.prepare(folder, pt, tmp_path / 'work', [(SIZE, SIZE)])
+
+    assert [(c.tensor, c.role, c.levels) for c in prepared.cut] == [
+        ('box_rows', 'box', (8, 16, 32)),
+        ('cls_rows', 'cls', (8, 16, 32)),
+        ('coef_rows', 'coef', (8, 16, 32)),
+        ('proto_rows', 'proto', (4,)),
+    ]
+    session = ort.InferenceSession(str(prepared.onnx_path), providers=['CPUExecutionProvider'])
+    coefficients, protos = session.run(
+        ['coef_rows', 'proto_rows'], {prepared.input_name: _images()['img1']}
+    )
+    nm = prepared.cut[2].shape[2]
+    assert protos.shape == (1, (SIZE // 4) ** 2, nm)
+    assert coefficients.shape == (1, sum((SIZE // s) ** 2 for s in (8, 16, 32)), nm)
 
 
 @pytest.mark.export

@@ -1,6 +1,6 @@
 """The export cut of a YOLO head as named map roles (``trt/sources/yolo.py``): the pin that keeps the detection and
-pose cuts byte for byte, so the engines an install has built keep their ONNX digest, then pose, oriented boxes and
-classification.
+pose cuts byte for byte, so the engines an install has built keep their ONNX digest, then pose, oriented boxes,
+classification and segmentation.
 
 Everything runs on a graph made with ``onnx.helper`` that names its nodes as an Ultralytics export does, with
 random weights written both into the graph and into ``model.safetensors``: nothing is exported, and no checkpoint,
@@ -38,6 +38,8 @@ TRUNK_C = 4
 NC = 2
 KPT_SHAPE = (2, 3)
 NK = 6
+NM = 3  # mask coefficients
+NPR = 5  # the hidden width of the prototype module, which is not its output width
 
 
 class _Head:
@@ -96,12 +98,55 @@ class _Head:
                 angle='raw' if kind == 'OBB26' else 'sigmoid_shifted',
             )
             self._branch(children, f'{prefix}cv4', levels, 1, 'angle')
+        elif kind in ('Segment', 'Segment26'):
+            self.attrs.update(nm=NM, npr=NPR, mask_branch=f'{prefix}cv4')
+            self._branch(children, f'{prefix}cv4', levels, NM, 'coef')
+            self._prototypes(children, levels[0])
         layers.append(
             {'index': 3, 'from': [0, 1, 2], 'type': kind, 'attrs': self.attrs, 'children': children}
         )
         self.spec: dict[str, Any] = {
             'layers': layers,
             'postprocess': {'kind': 'topk', 'max_det': 4},
+        }
+
+    def _prototypes(self, children: dict[str, Any], source: str) -> None:
+        """``Proto`` over the first level: a convolution, a 2x transposed convolution and two convolutions, the last
+        of which ends in its activation, as ``Conv`` does."""
+        scope = f'{self.base}/model.3/proto'
+        cv1, value = self._conv(
+            'model.3.proto.cv1', f'{scope}/cv1', source, (TRUNK_C, NPR, 1), act=True
+        )
+        weight = (self.rng.standard_normal((NPR, NPR, 2, 2)) / np.sqrt(NPR)).astype(np.float32)
+        bias = (self.rng.standard_normal(NPR) * 0.1).astype(np.float32)
+        for suffix, array in (('weight', weight), ('bias', bias)):
+            self.tensors[f'model.3.proto.upsample.{suffix}'] = array
+            self.inits.append(numpy_helper.from_array(array, f'model.3.proto.upsample.{suffix}'))
+        doubled = f'{scope}/upsample/ConvTranspose_output_0'
+        self.nodes.append(
+            helper.make_node(
+                'ConvTranspose',
+                [value, 'model.3.proto.upsample.weight', 'model.3.proto.upsample.bias'],
+                [doubled],
+                name=f'{scope}/upsample/ConvTranspose',
+                kernel_shape=[2, 2],
+                strides=[2, 2],
+            )
+        )
+        cv2, value = self._conv(
+            'model.3.proto.cv2', f'{scope}/cv2', doubled, (NPR, NPR, 1), act=True
+        )
+        cv3, self.proto = self._conv(
+            'model.3.proto.cv3', f'{scope}/cv3', value, (NPR, NM, 1), act=True
+        )
+        upsample = {
+            'type': 'ConvTranspose2d',
+            'attrs': {'c1': NPR, 'c2': NPR, 'k': [2, 2], 's': [2, 2], 'p': [0, 0]},
+        }
+        children['proto'] = {
+            'type': 'Proto',
+            'attrs': {},
+            'children': {'cv1': cv1, 'upsample': upsample, 'cv2': cv2, 'cv3': cv3},
         }
 
     def _conv(
@@ -201,15 +246,28 @@ class _Head:
                 'Concat', joined, ['output0'], name=f'{self.base}/model.3/Concat', axis=1
             )
         )
+        outputs = [
+            helper.make_tensor_value_info(
+                'output0', TensorProto.FLOAT, ['batch', sum(widths), 'anchors']
+            )
+        ]
+        if self.kind in ('Segment', 'Segment26'):
+            # the prototypes are a second output of an export, read outside their module
+            nodes.append(
+                helper.make_node(
+                    'Identity', [self.proto], ['output1'], name=f'{self.base}/model.3/Identity'
+                )
+            )
+            outputs.append(
+                helper.make_tensor_value_info(
+                    'output1', TensorProto.FLOAT, ['batch', NM, 'mh', 'mw']
+                )
+            )
         graph = helper.make_graph(
             nodes,
             'synthetic',
             [helper.make_tensor_value_info('images', TensorProto.FLOAT, ['batch', 3, 'h', 'w'])],
-            [
-                helper.make_tensor_value_info(
-                    'output0', TensorProto.FLOAT, ['batch', sum(widths), 'anchors']
-                )
-            ],
+            outputs,
             inits,
         )
         model = helper.make_model(graph, opset_imports=[helper.make_opsetid('', 18)])
@@ -220,6 +278,8 @@ class _Head:
     def _branch_of(self, role: str) -> str:
         if role == 'kpt':
             return f'model.3.{self.attrs["kpt_tail"] or self.attrs["kpt_branch"]}'
+        if role == 'coef':
+            return f'model.3.{self.attrs["mask_branch"]}'
         return f'model.3.{self.attrs[f"{role}_branch"]}'
 
     def write_model(self, folder: Path) -> Path:
@@ -539,6 +599,119 @@ def test_the_identity_proof_refuses_an_angle_map_of_other_weights(
     assert 'one.cls' not in str(refused.value)
 
 
+# -------------------------------------------------------------------------------------------- segmentation
+
+
+#: The segmentation heads of the two families: YOLO11 (one-to-many) and YOLO26 (one-to-one).
+SEGMENT_HEADS = [('Segment', ''), ('Segment26', 'one2one_')]
+PROTO_STRIDE = 4  # the prototypes are twice the size of the stride 8 level
+CELLS = (SIZE // PROTO_STRIDE) ** 2
+
+
+def _segment_maps(head: _Head, proto: str | None = None) -> list[onnx_cut.CutTensor]:
+    """The cut of a segmentation head written out: the maps level by level, then the prototypes (``proto``: another
+    tensor than the module's output)."""
+    return [
+        *_literal_cuts(head, {'box': 4, 'cls': NC, 'coef': NM}),
+        onnx_cut.CutTensor(
+            proto or head.proto,
+            'proto.0',
+            (-1, NM, -1, -1),
+            'float32',
+            role='proto',
+            levels=(PROTO_STRIDE,),
+        ),
+    ]
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), SEGMENT_HEADS)
+def test_a_segment_head_is_cut_at_its_maps_and_its_prototypes(
+    tmp_path: Path, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+    model = onnx.load(str(head.write_onnx(tmp_path / 'full.onnx')))
+
+    cuts = yolo_source.cut_map(head.spec, model)
+
+    assert cuts == _segment_maps(head)
+    assert [c.tensor for c in cuts if c.role == 'coef'] == [
+        f'/model.3/{prefix}cv4.{level}/Conv_output_0' for level in range(3)
+    ]
+    # the prototypes leave the module after its last activation, not at its last convolution
+    assert cuts[-1].tensor == '/model.3/proto/cv3/act/Mul_output_0'
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), SEGMENT_HEADS)
+def test_a_segment_model_is_prepared_with_coefficient_rows_and_prototype_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+
+    prepared, _, full = _prepare(head, 'segment', tmp_path, monkeypatch)
+
+    assert [(c.tensor, c.role, c.layout, c.shape, c.levels) for c in prepared.cut] == [
+        ('box_rows', 'box', 'nrc', (-1, -1, 4), STRIDES),
+        ('cls_rows', 'cls', 'nrc', (-1, -1, NC), STRIDES),
+        ('coef_rows', 'coef', 'nrc', (-1, -1, NM), STRIDES),
+        ('proto_rows', 'proto', 'nrc', (-1, -1, NM), (PROTO_STRIDE,)),
+    ]
+    rows_of = yolo_source.output_rows
+    assert rows_of(prepared, prepared.cut[2], (SIZE, SIZE)) == rows_of(
+        prepared, prepared.cut[0], (SIZE, SIZE)
+    )
+    assert rows_of(prepared, prepared.cut[3], (SIZE, SIZE)) == CELLS
+    images = np.random.default_rng(13).random((2, 3, SIZE, SIZE), dtype=np.float32)
+    coefficients, protos = _run(prepared.onnx_path, ['coef_rows', 'proto_rows'], images)
+    served, maps = _run(full, ['output0', 'output1'], images)
+    assert protos.shape == (2, CELLS, NM)
+    np.testing.assert_array_equal(coefficients, served[:, 4 + NC :].transpose(0, 2, 1))
+    np.testing.assert_array_equal(protos, maps.reshape(2, NM, CELLS).transpose(0, 2, 1))
+
+
+def _segment_rows_by_hand(
+    head: _Head, root: Path, proto: str | None = None
+) -> tuple[Path, list[onnx_cut.CutTensor]]:
+    """The four-role cut made with the generic graph tools alone."""
+    maps = _segment_maps(head, proto)
+    full = head.write_onnx(root / 'full.onnx')
+    onnx_cut.extract_cut(full, root / 'maps.onnx', 'images', [c.tensor for c in maps])
+    rows = onnx_cut.outputs_to_rows(
+        root / 'maps.onnx', root / 'cut.onnx', maps, sigmoid_roles=frozenset({'cls'})
+    )
+    return root / 'cut.onnx', rows
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), SEGMENT_HEADS)
+def test_the_identity_proof_compares_the_coefficients_and_the_prototypes(
+    tmp_path: Path, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+    cut, rows = _segment_rows_by_hand(head, tmp_path)
+
+    errors = yolo_source.prove_identity(
+        cut, rows, head.write_model(tmp_path / 'model'), head.spec, SIZE
+    )
+
+    assert sorted(errors) == [
+        f'{photo}.{role}' for photo in ('one', 'two') for role in ('box', 'cls', 'coef', 'proto')
+    ]
+    assert max(errors.values()) < 1e-5
+
+
+@pytest.mark.parametrize(('kind', 'prefix'), SEGMENT_HEADS)
+def test_the_identity_proof_refuses_prototypes_taken_before_their_activation(
+    tmp_path: Path, kind: str, prefix: str
+) -> None:
+    head = _Head(kind, prefix=prefix)
+    cut, rows = _segment_rows_by_hand(head, tmp_path, '/model.3/proto/cv3/conv/Conv_output_0')
+
+    with pytest.raises(yolo_source.IdentityError, match='above rtol') as refused:
+        yolo_source.prove_identity(cut, rows, head.write_model(tmp_path / 'model'), head.spec, SIZE)
+
+    assert 'one.proto' in str(refused.value)
+    assert 'one.coef' not in str(refused.value)
+
+
 # ------------------------------------------------------------------------------------------ classification
 
 
@@ -726,7 +899,7 @@ def test_the_identity_proof_refuses_another_padding_than_the_lowest_fp16_value(
 # ------------------------------------------------------------------------------------------- refusals
 
 
-@pytest.mark.parametrize('kind', ['Segment', 'Segment26', 'DetectV5'])
+@pytest.mark.parametrize('kind', ['DetectV5', 'RTDETRDecoder'])
 def test_a_head_without_a_cut_is_refused(tmp_path: Path, kind: str) -> None:
     head = _Head('Detect')
     model = onnx.load(str(head.write_onnx(tmp_path / 'full.onnx')))
@@ -736,10 +909,9 @@ def test_a_head_without_a_cut_is_refused(tmp_path: Path, kind: str) -> None:
         yolo_source.cut_map(head.spec, model)
 
 
-@pytest.mark.parametrize('task', ['segment'])
 def test_a_task_without_a_cut_is_refused_before_any_work(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with pytest.raises(onnx_cut.CutError, match=f"task '{task}'"):
-        _prepare(_Head('Detect'), task, tmp_path, monkeypatch)
+    with pytest.raises(onnx_cut.CutError, match="task 'semantic'"):
+        _prepare(_Head('Detect'), 'semantic', tmp_path, monkeypatch)
     assert not (tmp_path / 'work').exists()
