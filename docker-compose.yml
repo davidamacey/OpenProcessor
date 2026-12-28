@@ -1782,8 +1782,8 @@ services:
     <<: *media-worker
     # The transcript job sends the sound to the person's OpenTranscribe with the token the sweep keeps in Valkey;
     # it gets the address and user name but never the password (a worker that parses untrusted files has none): the
-    # library worker's sweep signs in. A service token (OP_TRANSCRIBE_TOKEN_FILE, least scope: media:submit and
-    # media:read) is read from its mounted file by every caller, since nothing signs in.
+    # library worker's sweep signs in. A service token (OP_TRANSCRIBE_TOKEN_FILE, least scope: media:submit,
+    # media:read and media:delete) is read from its mounted file by every caller, since nothing signs in.
     environment:
       <<: *media-env
       OP_TRANSCRIBE_URL: ${OP_TRANSCRIBE_URL:-}

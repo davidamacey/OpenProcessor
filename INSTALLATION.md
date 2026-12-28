@@ -215,7 +215,7 @@ Every flag also has an environment variable (the flag wins).
 | `--vlm-remote URL --vlm-model NAME` | `OP_VLM_URL`, `OP_VLM_MODEL` | use a remote OpenAI-compatible VLM instead of the local one |
 | `--vlm-key-file PATH` | `OP_VLM_KEY_FILE` | API key for the remote VLM (stored in `secrets/vlm/`, never in `.env`) |
 | `--transcribe-url URL` | none | your OpenTranscribe server's own address, no `/api`; written as `OP_TRANSCRIBE_URL`, kept on a re-run |
-| `--transcribe-token-file PATH` | none | its service token; copied to `secrets/transcribe/token` (mode 600, never printed) and `OP_TRANSCRIBE_TOKEN_FILE` is set |
+| `--transcribe-token-file PATH` | none | its service token (scopes `media:submit`, `media:read`, `media:delete`); copied to `secrets/transcribe/token` (mode 600, never printed) and `OP_TRANSCRIBE_TOKEN_FILE` is set |
 | `--vlm-model-id ID` | `OP_VLM_CATALOG_ID` | choose a VLM catalog entry explicitly |
 | `--bind ADDR` | `OP_BIND_ADDRESS` | publish address for the API and backend ports (default `127.0.0.1`); see [Network access](#network-access) |
 | `--local-only` | | keep Cropwright on `127.0.0.1` too; also switches an existing LAN install back |

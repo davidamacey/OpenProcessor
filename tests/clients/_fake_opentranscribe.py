@@ -83,6 +83,9 @@ class File:
     trashed: bool = False
     bytes_received: int = 0
     held: bool = False
+    foreign: bool = False
+    """Another user's file: this caller may not delete it."""
+    purge_queued: bool = False
 
     @property
     def visible(self) -> bool:
@@ -104,6 +107,8 @@ class FakeOpenTranscribe:
     down: bool = False
     gate_closed: bool = False
     too_large: bool = False
+    may_delete: bool = True
+    """``False``: a service token issued without the ``media:delete`` scope."""
     upload_fails_with: int | None = None
     """Refuse an upload after its record was opened, which removes the record as the server does."""
     captions_status: int | None = None
@@ -126,6 +131,10 @@ class FakeOpenTranscribe:
         file.bytes_received = 0 if status == 'pending' else 1000
         self.files[file.uuid] = file
         return file
+
+    def finish_purges(self) -> None:
+        """The queued erasures run: each record goes, which is the last thing an erasure removes."""
+        self.files = {k: f for k, f in self.files.items() if not f.purge_queued}
 
     # --- the handler -----------------------------------------------------------------------------
 
@@ -151,7 +160,24 @@ class FakeOpenTranscribe:
                 return httpx.Response(status, headers={'location': 'http://elsewhere.example/'})
         if not self._authorised(request):
             return httpx.Response(401, json={'detail': 'Could not validate credentials'})
+        if request.method == 'DELETE' and not self.may_delete:
+            return self._scope_refused()
         return self._route(request, path)
+
+    @staticmethod
+    def _scope_refused() -> httpx.Response:
+        # OpenTranscribe backend/app/api/endpoints/auth/service_token_auth.py:210 (before any file is looked up)
+        return httpx.Response(
+            403,
+            json={
+                'detail': {
+                    'code': 'service_token_scope_required',
+                    'message': 'The service token lacks a scope this route requires.',
+                    'required_scopes': ['media:delete'],
+                }
+            },
+            headers={'WWW-Authenticate': 'Bearer error="insufficient_scope", scope="media:delete"'},
+        )
 
     def _ready(self) -> httpx.Response:
         if self.ready:
@@ -205,8 +231,7 @@ class FakeOpenTranscribe:
         if method == 'GET' and rest == 'captions':
             return self._captions(file)
         if method == 'DELETE' and rest == '':
-            file.trashed = True
-            return httpx.Response(204)
+            return self._delete(file)
         if method == 'DELETE' and rest == 'purge':
             return self._purge(file)
         return httpx.Response(404, json={'detail': 'Not Found'})
@@ -288,11 +313,31 @@ class FakeOpenTranscribe:
             200, text=self.vtt, headers={'content-type': 'text/vtt; charset=utf-8'}
         )
 
-    def _purge(self, file: File) -> httpx.Response:
-        if not file.trashed:
-            return httpx.Response(409, json={'detail': 'Move the file to the trash first'})
+    def _delete(self, file: File) -> httpx.Response:
+        if file.foreign:
+            # OpenTranscribe backend/app/services/access/delete_permissions.py get_deletable_file
+            return httpx.Response(
+                403, json={'detail': 'You do not have permission to access this file'}
+            )
+        if not file.visible:
+            return httpx.Response(404, json={'detail': 'File not found'})
         if file.held:
-            return httpx.Response(409, json={'detail': 'held', 'file_id': file.uuid})
-        del self.files[file.uuid]
-        # OpenTranscribe backend/app/schemas/trash.py:41-44 TrashPurgeQueued
+            # OpenTranscribe backend/app/api/endpoints/files/crud.py delete_media_file
+            return httpx.Response(409, json={'detail': {'error': 'FILE_UNDER_LEGAL_HOLD'}})
+        if file.status == 'pending' and not file.bytes_received:
+            del self.files[file.uuid]  # cancel_upload.py: an unfinished upload is destroyed at once
+        else:
+            file.trashed = True
+        return httpx.Response(204)
+
+    def _purge(self, file: File) -> httpx.Response:
+        if file.status == 'quarantined':
+            return httpx.Response(404, json={'detail': 'File not found in the trash'})
+        if not file.trashed:
+            return httpx.Response(409, json={'detail': {'error': 'FILE_NOT_IN_TRASH'}})
+        if file.held:
+            return httpx.Response(409, json={'detail': {'error': 'FILE_UNDER_LEGAL_HOLD'}})
+        file.purge_queued = True
+        # OpenTranscribe backend/app/schemas/trash.py:41-44 TrashPurgeQueued: queued, not finished; asked again
+        # it answers 202 while the file exists and 404 once its record is gone (trash.py purge_file)
         return httpx.Response(202, json={'queued': 1})

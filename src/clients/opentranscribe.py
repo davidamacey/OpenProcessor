@@ -6,10 +6,10 @@ sign in ``api/endpoints/auth/login.py:490`` (OAuth2 password form, answer ``sche
 a user with two-step sign-in gets ``mfa_required`` instead, ``auth/login_completion.py:181``), prepare
 ``api/endpoints/files/prepare_upload.py:162``, upload ``files/__init__.py:166``, status ``files/single_file.py:113``,
 captions ``files/captions.py:48``, delete ``files/cancel_upload.py:24`` and ``files/trash.py:136``, readiness
-``api/health.py:172``. OpenTranscribe 0.8.0 and later issues service tokens (scopes ``media:submit`` and
-``media:read``): with ``OP_TRANSCRIBE_TOKEN_FILE`` set the client sends the token as the Bearer header and never signs
-in. An older server has none, so the client signs in as a dedicated user. The address is the server's own, with no
-``/api`` (the client adds it).
+``api/health.py:172``. OpenTranscribe 0.8.0 and later issues service tokens (scopes ``media:submit``, ``media:read``
+and ``media:delete``): with ``OP_TRANSCRIBE_TOKEN_FILE`` set the client sends the token as the Bearer header and never
+signs in. An older server has none, so the client signs in as a dedicated user. The address is the server's own, with
+no ``/api`` (the client adds it).
 
 httpx 0.29.0 does the transport work (https://www.python-httpx.org/advanced/transports/ and ``/advanced/timeouts/``):
 the transport's own ``retries`` retries a failed *connect* only, a 5xx, a 429 or a read timeout ends the call as
@@ -47,6 +47,8 @@ DEFAULT_TOKEN_LIFE_S: Final = 3_600
 SPEAKER_PLACEHOLDER: Final = 'Speaker {number}'
 CONTENT_TYPE: Final = 'audio/mp4'
 """The type of the ``.m4a`` the job sends; OpenTranscribe checks it against the file's first bytes."""
+DELETE_SCOPE: Final = 'transcribe_delete_scope'
+DELETE_FILE: Final = 'transcribe_delete_file'
 
 
 class TranscribeError(Exception):
@@ -81,6 +83,16 @@ class TranscribeTooLargeError(TranscribeError):
 
 class TranscribeHeldError(TranscribeError):
     """The server keeps a file from deletion (409: a hold or a takedown review)."""
+
+
+class TranscribeDeleteRefusedError(TranscribeError):
+    """The server refuses a deletion (403): ``code`` is :data:`DELETE_SCOPE` when the service token lacks
+    ``media:delete`` (so every deletion is refused), else :data:`DELETE_FILE` (this file is not this caller's to
+    delete)."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 class TranscribeAnswerError(TranscribeError):
@@ -126,6 +138,14 @@ class FileInfo:
     """The file was prepared and its bytes never arrived."""
 
 
+class Purge(enum.Enum):
+    """What :meth:`OpenTranscribeClient.purge` answers."""
+
+    ACCEPTED = 'accepted'
+    """The erasure is queued; the file still exists."""
+    GONE = 'gone'
+
+
 def build_transport() -> httpx.AsyncBaseTransport:
     """The transport of a client: connection retries and a small pool."""
     return httpx.AsyncHTTPTransport(
@@ -155,6 +175,12 @@ def _text_field(body: dict[str, Any], name: str) -> str:
     if not isinstance(value, str) or not value:
         raise TranscribeAnswerError(f'an answer with no {name}')
     return value
+
+
+def _lacks_scope(response: httpx.Response) -> bool:
+    """Whether a 403 is about the service token itself, not about one file: RFC 6750 section 3.1, which
+    OpenTranscribe follows (``docs-site/docs/authentication/service-tokens.md``)."""
+    return 'error="insufficient_scope"' in response.headers.get('www-authenticate', '')
 
 
 class OpenTranscribeClient:
@@ -372,14 +398,16 @@ class OpenTranscribeClient:
             return Captions.NONE
         raise self._error(response)
 
-    async def delete(self, file_id: str) -> bool:
-        """Move the file to OpenTranscribe's trash (or destroy an unfinished upload); ``False`` when it is
-        already gone."""
-        return await self._delete(_file_path(file_id), 204)
+    async def delete(self, file_id: str) -> None:
+        """Move the file to OpenTranscribe's trash (or destroy an unfinished upload). One that is in the trash
+        already, or gone, is no error: :meth:`purge` tells the two apart."""
+        await self._delete(_file_path(file_id), 204)
 
-    async def purge(self, file_id: str) -> bool:
-        """Delete a trashed file for good (queued on the server); ``False`` when it is not there."""
-        return await self._delete(_file_path(file_id, '/purge'), 202)
+    async def purge(self, file_id: str) -> Purge:
+        """Ask for the erasure of a trashed file. It is queued there, so ask again until the answer is
+        :attr:`Purge.GONE`: the file's record goes last."""
+        accepted = await self._delete(_file_path(file_id, '/purge'), 202)
+        return Purge.ACCEPTED if accepted else Purge.GONE
 
     async def _delete(self, path: str, success: int) -> bool:
         response = await self._authed(
@@ -389,4 +417,8 @@ class OpenTranscribeClient:
             return True
         if response.status_code == 404:
             return False
+        if response.status_code == 403:
+            raise TranscribeDeleteRefusedError(
+                DELETE_SCOPE if _lacks_scope(response) else DELETE_FILE
+            )
         raise self._error(response)

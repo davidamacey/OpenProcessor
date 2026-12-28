@@ -102,6 +102,7 @@ class Link:
 
     state: str
     code: str | None
+    """Why it is refused or not configured; while connected, why OpenTranscribe refuses deletions, if it does."""
     checked_at: dt.datetime
     config_id: str
     transcripts_left: int = 0
@@ -284,7 +285,9 @@ async def probe(
             result = Link('unreachable', None, now, config_id, _left(old))
         else:
             await client.authenticate()
-            return Link('connected', None, now, config_id, _left(old)), client
+            return Link(
+                'connected', _delete_note(old, config_id), now, config_id, _left(old)
+            ), client
     except TranscribeRefusedError as refused:
         result = Link('refused', refused.code, now, config_id, _left(old))
     except TranscribeUnreachableError:
@@ -292,6 +295,14 @@ async def probe(
     if client is not None:
         await client.aclose()
     return result, None
+
+
+def _delete_note(old: Link | None, config_id: str) -> str | None:
+    """What a connected link says about refused deletions, kept until the sweep has asked again: a readiness check
+    learns nothing about it. A new address, user or token starts with none."""
+    if old is None or old.state != 'connected' or old.config_id != config_id:
+        return None
+    return old.code
 
 
 def _left(old: Link | None) -> int:

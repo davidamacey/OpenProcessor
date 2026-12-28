@@ -26,6 +26,7 @@ from src.clients.opentranscribe import (
     CONTENT_TYPE,
     Captions,
     TranscribeAnswerError,
+    TranscribeError,
     TranscribeNotConfiguredError,
     TranscribeRefusedError,
     TranscribeTooLargeError,
@@ -226,6 +227,25 @@ async def _prepare(
     return prepared.file_id if to_send else None
 
 
+async def _withdraw(client: OpenTranscribeClient, file_id: str) -> dict[str, Any]:
+    """Erase a file that no row names: its video was erased here while the sound was being sent.
+
+    Raises:
+        JobFailedError: OpenTranscribe did not take the deletion; the message names the file, because nothing
+            else does.
+    """
+    try:
+        await client.delete(file_id)
+        await client.purge(file_id)
+    except TranscribeError as refused:
+        raise JobFailedError(
+            'transcript_recording_left',
+            f'The video was erased while its sound was being sent, and OpenTranscribe did not delete the file '
+            f'{file_id}: delete it there by hand.',
+        ) from refused
+    return {'gone': 'the video was erased while its sound was being sent'}
+
+
 async def _send(ports: Ports, video: repo.VideoRow, file_id: str | None) -> dict[str, Any]:
     """Extract the sound and upload it: to ``file_id`` when an interrupted send left one that still waits for its
     bytes, else to a file prepared now."""
@@ -253,6 +273,8 @@ async def _send(ports: Ports, video: repo.VideoRow, file_id: str | None) -> dict
         return _skipped('the sound of the video cannot be read')
     if uploaded.file_id == file_id:
         await ports.db.set_ledger(video.photo_key, 'pending', REASON_SUBMITTED)
+    elif await ports.db.video(video.image_id) is None:
+        return await _withdraw(client, uploaded.file_id)
     else:
         await ports.db.begin_send(video, uploaded.file_id, REASON_SUBMITTED)
     return {'sent': 'the sound was uploaded'}

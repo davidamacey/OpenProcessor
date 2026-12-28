@@ -2754,7 +2754,10 @@ The address is checked (the server's own address, no `/api`, no user name); the 
 what these commands do, and cover the user-and-password way, which still goes in `.env`.
 
 1. In OpenTranscribe, give OpenProcessor a way in. With OpenTranscribe 0.8.0 or later, issue a service token with the scopes
-   `media:submit` and `media:read` and save it as `secrets/transcribe/token` (the installer makes the folder). With an older
+   `media:submit`, `media:read` and `media:delete` and save it as `secrets/transcribe/token` (the installer makes the folder).
+   Without `media:delete` the transcripts come, but the recordings of videos you erase here stay in OpenTranscribe. Its
+   `max_concurrent_jobs` (1 to 50, 2 unless you say otherwise) is how many videos OpenTranscribe takes at a time, and a refused
+   one is tried again an hour later, so choose a high number for a large library. With an older
    OpenTranscribe, which has no service tokens, make a normal user for OpenProcessor without two-step sign-in; five wrong
    passwords lock a user for 15 minutes, so OpenProcessor tries a refused sign-in again only once an hour, or when the address
    or the user changes.
@@ -2774,15 +2777,17 @@ what OpenTranscribe said), waiting, transcribing, done, failed (with the reason)
 sent. A video whose transcript is done keeps it while OpenTranscribe is down. A finished file whose captions are not ready yet (its
 redaction scan still runs) is asked for again every ten minutes. A file OpenTranscribe has not finished two days after it
 was sent fails with a note. `GET /ready` lists the connection under `services.opentranscribe` (configured, state, when it was last
-checked, how many files an erasure still has to delete there); it never makes the server not ready, because OpenTranscribe is
-optional.
+checked, how many files of erased videos are still there, and in `detail` whether OpenTranscribe refuses to delete them); it never
+makes the server not ready, because OpenTranscribe is optional.
 
 Speaker names you give in OpenTranscribe reach OpenProcessor when the transcript is read again: once a week for every transcript, or
 at once with `POST /curation/projects/{project}/library/videos/{image_id}/transcript/refresh`, which also asks for a transcript
 that was not ready and sends the sound of a failed video again. The track and its words stay in OpenProcessor if you turn the library setting off again; they go when the video is
-erased. Erasing a video also deletes its file in OpenTranscribe (to its trash, then for good). While OpenTranscribe cannot be
-reached, the erasure job still erases the videos here, ends "completed with errors" and says how many files are left there; the
-sweep deletes them when OpenTranscribe answers.
+erased. Erasing a video also deletes its file in OpenTranscribe (to its trash, then for good). OpenTranscribe queues that work, so
+the erasure job says how many files it is still deleting, and the sweep asks again until each one is gone; only then does the file
+leave the count in `GET /ready`. While OpenTranscribe cannot be reached, keeps a file under a legal hold or refuses the deletion, the
+erasure job still erases the videos here, ends "completed with errors" and says how many files are left there and, for a refusal,
+why; the sweep goes on asking.
 
 ## What leaves this host
 

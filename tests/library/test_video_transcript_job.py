@@ -390,6 +390,47 @@ async def test_a_sound_that_arrived_before_the_answer_was_lost_is_not_sent_twice
 
 
 @pytest.mark.asyncio
+async def test_a_video_erased_while_its_sound_was_being_sent_leaves_no_recording_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world(tmp_path)
+    begin = w.db.begin_send
+
+    async def begin_then_erase(row: repo.VideoRow, file_id: str, reason: str) -> None:
+        await begin(row, file_id, reason)
+        w.db.row = None
+        w.fake.files.clear()  # the erasure deleted the empty file, so the upload makes a new one
+
+    monkeypatch.setattr(w.db, 'begin_send', begin_then_erase)
+    answer = await run(w)
+    assert 'gone' in answer
+    (left,) = w.fake.files.values()
+    assert left.purge_queued
+    assert w.db.ledger_writes == [('pending', 'uploading')], 'an erased video gets no row again'
+
+
+@pytest.mark.asyncio
+async def test_a_recording_that_could_not_be_withdrawn_fails_the_job_and_names_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world(tmp_path, may_delete=False)
+    begin = w.db.begin_send
+
+    async def begin_then_erase(row: repo.VideoRow, file_id: str, reason: str) -> None:
+        await begin(row, file_id, reason)
+        w.db.row = None
+        w.fake.files.clear()
+
+    monkeypatch.setattr(w.db, 'begin_send', begin_then_erase)
+    with pytest.raises(JobFailedError) as raised:
+        await run(w)
+    assert raised.value.code == 'transcript_recording_left'
+    (left,) = w.fake.files
+    assert left in str(raised.value)
+    assert w.link.refused == []
+
+
+@pytest.mark.asyncio
 async def test_a_file_over_the_upload_limit_fails_with_its_reason(tmp_path: Path) -> None:
     w = world(tmp_path, too_large=True)
     await run(w)

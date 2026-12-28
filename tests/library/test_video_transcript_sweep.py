@@ -22,6 +22,7 @@ from src.config.opentranscribe import TranscribeSettings
 from src.db.repos import video_transcripts as repo
 from src.domain import video_transcript as rules
 from src.domain.video_transcript import link_words
+from src.services.erasure.transcripts import Removal
 from src.services.library.video import transcript_link as link
 from src.services.periodic import video_transcript as sweep_module
 
@@ -468,7 +469,9 @@ def tick_project(slug: str, switch: bool) -> Any:
 
 @pytest.fixture
 def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
-    world = SimpleNamespace(calls=[], projects=[], writes=[], leftovers={}, old=None)
+    world = SimpleNamespace(
+        calls=[], projects=[], writes=[], leftovers={}, old=None, refused=None, poll_fails=False
+    )
 
     async def read_link() -> link.Link | None:
         return world.old
@@ -478,6 +481,8 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
 
     async def poll(project: uuid.UUID, *_a: Any, **_k: Any) -> int:
         world.calls.append(('poll', project))
+        if world.poll_fails:
+            raise ot.TranscribeUnreachableError('down')
         return 0
 
     async def unsent(project: uuid.UUID, *_a: Any) -> int:
@@ -494,11 +499,7 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
 
     async def remove(project: uuid.UUID, row: Any, _client: Any) -> Any:
         world.calls.append(('remove', project))
-        return (
-            dataclasses.replace(row, pending_files=row.pending_files[1:])
-            if hasattr(row, '__dataclass_fields__')
-            else row
-        )
+        return Removal(row, refused=world.refused)
 
     async def read_values(_s: Any, project: uuid.UUID) -> Any:
         return SimpleNamespace(
@@ -600,6 +601,76 @@ async def test_the_files_an_erasure_left_are_retried_for_every_library_even_with
     await sweep_module.sweep(Ctx(), refresh=False)
     assert ('leftovers', off.id) in sweep_world.calls
     assert ('poll', off.id) not in sweep_world.calls
+
+
+def erased_video(n: int) -> Any:
+    return SimpleNamespace(pending_files=(f'transcript:{uuid.UUID(int=n)}',))
+
+
+@pytest.mark.asyncio
+async def test_a_token_that_may_not_delete_is_written_where_the_operator_reads_the_connection(
+    sweep_world: SimpleNamespace,
+) -> None:
+    first, second = tick_project('first', False), tick_project('second', True)
+    sweep_world.projects = [first, second]
+    sweep_world.leftovers = {
+        first.id: [erased_video(4), erased_video(5)],
+        second.id: [erased_video(6)],
+    }
+    sweep_world.refused = 'transcribe_delete_scope'
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert answer['transcripts_left'] == 3
+    written = sweep_world.writes[-1]
+    assert (written.state, written.code) == ('connected', 'transcribe_delete_scope')
+    assert written.transcripts_left == 3
+    assert 'media:delete' in link_words(written.state, written.code)
+    asked = [c for c in sweep_world.calls if c[0] == 'remove']
+    assert len(asked) == 1, 'one refusal of the token answers for every file'
+    assert ('poll', second.id) in sweep_world.calls, 'transcripts still come'
+
+    sweep_world.old = written
+    sweep_world.writes.clear()
+    await sweep_module.sweep(Ctx(), refresh=False)
+    assert sweep_world.writes == [], 'the note stands, and is not written every two minutes'
+
+    sweep_world.refused, sweep_world.leftovers = None, {}
+    await sweep_module.sweep(Ctx(), refresh=False)
+    assert (sweep_world.writes[-1].code, sweep_world.writes[-1].transcripts_left) == (None, 0)
+
+
+@pytest.mark.asyncio
+async def test_a_library_whose_sweep_failed_does_not_lower_the_count_of_files_left(
+    sweep_world: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on = tick_project('on', True)
+    sweep_world.projects = [on]
+    sweep_world.leftovers = {on.id: [erased_video(4)]}
+    sweep_world.poll_fails = True
+    answer = await sweep_module.sweep(Ctx(), refresh=False)
+    assert (answer['failed_projects'], answer['transcripts_left']) == (['on'], 1)
+
+    async def unreadable(_project: uuid.UUID) -> list[Any]:
+        raise OSError('no database')
+
+    monkeypatch.setattr(link, 'pending_transcript_rows', unreadable)
+    sweep_world.old = old_link('connected', found=TranscribeSettings.from_env(), left=7)
+    assert (await sweep_module.sweep(Ctx(), refresh=False))['transcripts_left'] == 7
+
+
+@pytest.mark.asyncio
+async def test_the_note_that_the_token_may_not_delete_goes_with_that_token() -> None:
+    fake = FakeOpenTranscribe()
+    noted = old_link('connected', code='transcribe_delete_scope', left=2)
+    same, client = await link.probe(settings(), noted, NOW, opener=opener_for(fake))
+    assert (same.code, same.transcripts_left) == ('transcribe_delete_scope', 2)
+    assert client is not None
+    await client.aclose()
+    other, client = await link.probe(
+        settings(url='http://192.168.1.21:5174'), noted, NOW, opener=opener_for(fake)
+    )
+    assert other.code is None
+    assert client is not None
+    await client.aclose()
 
 
 @pytest.mark.asyncio

@@ -259,9 +259,12 @@ LINK_CODE_WORDS: Final[dict[str, str]] = {
     'transcribe_login': 'Transcripts: OpenTranscribe refused the service token in OP_TRANSCRIBE_TOKEN_FILE, or the user name in OP_TRANSCRIBE_USERNAME or the password in OP_TRANSCRIBE_PASSWORD_FILE.',
     'transcribe_mfa': 'Transcripts: this OpenTranscribe user signs in with a second step. Use a user without it for this server.',
     'transcribe_not_allowed': 'Transcripts: OpenTranscribe does not allow this user to transcribe files yet; see its legal and processing settings.',
+    'transcribe_delete_scope': 'Connected to OpenTranscribe, but its service token may not delete, so recordings of erased videos are still there. Issue a token with the scopes media:submit, media:read and media:delete and put it in the file OP_TRANSCRIBE_TOKEN_FILE names.',
+    'transcribe_delete_file': 'Connected to OpenTranscribe, but it does not let this server delete some recordings of erased videos: they belong to another user or organization there. Delete them in OpenTranscribe.',
     'transcribe_url_remote': 'Transcripts: OP_TRANSCRIBE_URL must be on this server or your own network; it is not, so no sound is sent.',
 }
-"""The more exact sentence for a connection's refusal or missing setting (the code the sweep stores)."""
+"""The more exact sentence for a connection's refusal, its missing setting or, while connected, the deletions it
+refuses (the code the sweep stores)."""
 
 TRANSCRIPT_REASON_WORDS: Final[dict[str, str]] = {
     'uploading': 'Sending the sound to OpenTranscribe.',
@@ -283,13 +286,20 @@ TRANSCRIPT_DONE_WORDS: Final[dict[str, str]] = {
 """A finished transcript with a note on its row."""
 
 
-def transcripts_left_words(n: int) -> str:
-    """``3 transcripts are still in OpenTranscribe``: the erasure job's sentence while OpenTranscribe cannot take
-    the deletion. The photos and videos themselves are already erased."""
+def transcripts_left_words(n: int, *, accepted: int = 0, refused: str | None = None) -> str:
+    """The erasure job's sentence while OpenTranscribe still holds ``n`` files of the erased videos: it is erasing
+    them all (``accepted``), it refuses to (the code ``refused``), or it could not be asked. The photos and videos
+    themselves are already erased."""
+    if accepted == n:
+        return (
+            f'OpenTranscribe is deleting {n:,} {"transcript" if n == 1 else "transcripts"}. The videos are erased '
+            'here; OpenTranscribe is asked until the recordings are gone.'
+        )
     what = 'transcript is' if n == 1 else 'transcripts are'
+    why = '' if refused is None else f' {LINK_CODE_WORDS[refused]}'
     return (
         f'{n:,} {what} still in OpenTranscribe. The videos are erased here; OpenTranscribe is asked to delete '
-        'the rest each time it answers.'
+        f'the rest each time it answers.{why}'
     )
 
 

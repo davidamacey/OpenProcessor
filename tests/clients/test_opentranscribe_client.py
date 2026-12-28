@@ -451,15 +451,17 @@ async def test_captions_that_are_not_webvtt_are_an_answer_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_delete_then_purge_remove_the_file_and_a_404_means_already_gone() -> None:
+async def test_a_purge_is_accepted_until_the_file_is_gone_and_only_then_says_so() -> None:
     fake = FakeOpenTranscribe()
     client, _ = make(fake)
     file = fake.add_file()
-    assert await client.delete(file.uuid) is True
-    assert await client.purge(file.uuid) is True
-    assert file.uuid not in fake.files
-    assert await client.delete(file.uuid) is False
-    assert await client.purge(file.uuid) is False
+    await client.delete(file.uuid)
+    assert await client.purge(file.uuid) is ot.Purge.ACCEPTED
+    await client.delete(file.uuid)
+    assert await client.purge(file.uuid) is ot.Purge.ACCEPTED
+    fake.finish_purges()
+    await client.delete(file.uuid)
+    assert await client.purge(file.uuid) is ot.Purge.GONE
 
 
 @pytest.mark.asyncio
@@ -468,6 +470,24 @@ async def test_a_held_file_is_a_409_the_caller_can_tell_from_a_refusal() -> None
     client, _ = make(fake)
     file = fake.add_file()
     file.held = True
-    await client.delete(file.uuid)
+    with pytest.raises(ot.TranscribeHeldError):
+        await client.delete(file.uuid)
+    file.trashed = True
     with pytest.raises(ot.TranscribeHeldError):
         await client.purge(file.uuid)
+
+
+@pytest.mark.asyncio
+async def test_a_token_that_may_not_delete_is_told_from_one_file_it_may_not_delete() -> None:
+    fake = FakeOpenTranscribe()
+    client, _ = make(fake)
+    file = fake.add_file()
+    file.foreign = True
+    with pytest.raises(ot.TranscribeDeleteRefusedError) as raised:
+        await client.delete(file.uuid)
+    assert raised.value.code == 'transcribe_delete_file'
+    fake.may_delete = False
+    for call in (client.delete, client.purge):
+        with pytest.raises(ot.TranscribeDeleteRefusedError) as raised:
+            await call(file.uuid)
+        assert raised.value.code == 'transcribe_delete_scope'

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy.exc import SQLAlchemyError
 
-from src.clients.opentranscribe import TranscribeError
+from src.clients.opentranscribe import DELETE_SCOPE, TranscribeError
 from src.config.advisory_locks import LIBRARY_VIDEO_TRANSCRIPT
 from src.config.opentranscribe import TranscribeSettings
 from src.config.project_context import bind_project
@@ -71,13 +71,26 @@ async def daily_tick() -> bool:
     return await _start(refresh=True)
 
 
-async def _erasure_leftovers(project: TickProject, client: OpenTranscribeClient) -> int:
-    """Delete the OpenTranscribe files of erased videos that an earlier erasure could not; the files still left."""
-    left = 0
+@dataclasses.dataclass
+class _Leftovers:
+    """The OpenTranscribe files of erased videos, summed over the libraries of one sweep."""
+
+    left: int = 0
+    refused: str | None = None
+    """The code of a deletion OpenTranscribe refused."""
+
+
+async def _erasure_leftovers(
+    project: TickProject, client: OpenTranscribeClient, found: _Leftovers
+) -> None:
+    """Ask for the erasure of the OpenTranscribe files of erased videos that are still there. A token that may not
+    delete is asked once per sweep, not once per file."""
     for row in await link.pending_transcript_rows(project.id):
-        after = await erasure_transcripts.remove_transcripts(project.id, row, client)
-        left += len(erasure_transcripts.transcript_entries_of(after.pending_files))
-    return left
+        after = row
+        if found.refused != DELETE_SCOPE:
+            asked = await erasure_transcripts.remove_transcripts(project.id, row, client)
+            after, found.refused = asked.row, asked.refused or found.refused
+        found.left += len(erasure_transcripts.transcript_entries_of(after.pending_files))
 
 
 async def _one_project(
@@ -86,9 +99,10 @@ async def _one_project(
     now: dt.datetime,
     deadline: float,
     refresh: bool,
-) -> int:
+    found: _Leftovers,
+) -> None:
     with bind_project(project.record), system_actor('opentranscribe sweep'):
-        left = await _erasure_leftovers(project, client)
+        await _erasure_leftovers(project, client, found)
         async with async_session_factory()() as session, project_tx(session, project.id):
             on = (await read_values(session, project.id)).video_transcript
         if on:
@@ -96,7 +110,16 @@ async def _one_project(
             await link.queue_unsent(project.id, now)
             if refresh:
                 await link.queue_refreshes(project.id, now)
-    return left
+
+
+def _link_after(new: link.Link, found: _Leftovers, *, complete: bool) -> link.Link:
+    """The link with what the sweep learned about the files of erased videos. A sweep that did not get through
+    every library lowers no count and drops no refusal: what it did not read is unknown, not zero."""
+    if complete:
+        return dataclasses.replace(new, transcripts_left=found.left, code=found.refused)
+    return dataclasses.replace(
+        new, transcripts_left=max(found.left, new.transcripts_left), code=found.refused or new.code
+    )
 
 
 async def sweep(ctx: Any, *, refresh: bool, clock: Any = time.monotonic) -> dict[str, Any]:
@@ -109,18 +132,19 @@ async def sweep(ctx: Any, *, refresh: bool, clock: Any = time.monotonic) -> dict
         await link.write_link(new)
     if client is None:
         return {'link': new.state, 'code': new.code}
-    left = 0
+    found = _Leftovers()
     failed: list[str] = []
+    cancelled = False
     try:
         deadline = clock() + SWEEP_POLL_BUDGET_S
         projects = [
             p for p in await asyncio.to_thread(read_tick_projects) if p.record.kind == 'library'
         ]
         for project in projects:
-            if ctx.cancelled():
+            if cancelled := ctx.cancelled():
                 break
             try:
-                left += await _one_project(project, client, now, deadline, refresh)
+                await _one_project(project, client, now, deadline, refresh, found)
             except _PROJECT_ERRORS as exc:
                 logger.warning(
                     'opentranscribe_sweep_project_failed project=%s error=%s',
@@ -130,9 +154,14 @@ async def sweep(ctx: Any, *, refresh: bool, clock: Any = time.monotonic) -> dict
                 failed.append(project.slug)
     finally:
         await client.aclose()
-    if left != new.transcripts_left:
-        await link.write_link(dataclasses.replace(new, transcripts_left=left))
-    return {'link': new.state, 'transcripts_left': left, 'failed_projects': failed}
+    after = _link_after(new, found, complete=not failed and not cancelled)
+    if after != new:
+        await link.write_link(after)
+    return {
+        'link': new.state,
+        'transcripts_left': after.transcripts_left,
+        'failed_projects': failed,
+    }
 
 
 async def run_sweep(ctx: JobContext) -> dict[str, Any]:
