@@ -5620,6 +5620,10 @@ name = "OP_LOAD_PROJECT"
 reason = "the load plan reads its project slug from the shell"
 
 [[internal]]
+name = "OP_MAC_HOST"
+reason = "the ssh alias of the Mac that builds and drives the phone apps in a test round, set in the caller's shell"
+
+[[internal]]
 name = "OP_PHONE_REFS_IOS"
 reason = "the phone screen comparison's reference folder, set in the caller's test-inputs file; never read by the product"
 
@@ -5726,6 +5730,10 @@ reason = "operating system variable"
 [[internal]]
 name = "XDG_CACHE_HOME"
 reason = "operating system variable"
+
+[[internal]]
+name = "XDG_RUNTIME_DIR"
+reason = "the user's runtime folder, set by the login session; a short path for the phone gate's ssh socket"
 
 [[internal]]
 name = "PYTHONPATH"

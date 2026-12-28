@@ -5590,8 +5590,8 @@ EOF
             legacy_models_convert "$OP_DIR"
             if [[ "$LEGACY_MODELS_RESTORED" == 1 ]]; then
                 log_info "recreating the services that read the start list, so every one has the converted detectors"
-                # every app service loads .env (env_file), not the engine alone: the same `up` as at the start
-                dc up -d --remove-orphans ${gate[@]+"${gate[@]}"} || log_warn "the services were not recreated: ./openprocessor start loads the converted detectors"
+                # every app service loads .env (env_file), not the engine alone: the `up` of the start, whose orphans are gone
+                dc up -d ${gate[@]+"${gate[@]}"} || log_warn "the services were not recreated: ./openprocessor start loads the converted detectors"
                 run_health || health_rc=1
             fi
         fi
