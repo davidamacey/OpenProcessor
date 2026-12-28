@@ -19,6 +19,8 @@ from PIL import Image
 
 
 LIVE = Path(__file__).resolve().parents[2] / 'frontend' / 'e2e' / 'live'
+# `ui_acceptance_api` imports its siblings as the browser tier does, from `frontend/e2e`.
+sys.path.append(str(LIVE.parent))
 
 
 def _load(name: str) -> ModuleType:

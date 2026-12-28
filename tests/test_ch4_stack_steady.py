@@ -38,8 +38,11 @@ esac
 class Origin:
     """`/curation/health`, a shell and one script; `health` lists the statuses to answer in turn."""
 
-    def __init__(self, health: list[int], shell: bytes = SHELL) -> None:
+    def __init__(
+        self, health: list[int], shell: bytes = SHELL, retry_after: str | None = None
+    ) -> None:
         self.health = list(health)
+        self.retry_after = retry_after
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -57,6 +60,8 @@ class Origin:
                 else:
                     status, body = 404, b''
                 self.send_response(status)
+                if status == 503 and outer.retry_after is not None:
+                    self.send_header('Retry-After', outer.retry_after)
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -134,6 +139,13 @@ def test_one_bad_health_answer_among_three_is_unsteady(docker_env):
         code, report = run(origin.url, docker_env)
     assert code == 3
     assert any('health answered 503 on try 2 of 3' in p for p in report['problems']), report
+
+
+def test_a_busy_health_answer_that_says_to_ask_again_is_asked_again(docker_env):
+    with Origin([200, 503, 200], retry_after='0') as origin:
+        code, report = run(origin.url, docker_env)
+    assert code == 0, report
+    assert report == {'steady': True, 'problems': []}
 
 
 def test_a_shell_that_names_no_script_is_unsteady(docker_env):

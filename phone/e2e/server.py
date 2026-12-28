@@ -21,14 +21,18 @@ from pathlib import Path
 COOKIE = '__Host-op_session'
 TIMEOUT_S = 60
 WAIT_S = 120
+# How long a read waits, in all, for a server that answers 503 with Retry-After.
+BUSY_WAIT_S = 60
 
 
 class RefusedError(RuntimeError):
     """The server answered a call with something other than success."""
 
-    def __init__(self, status, what, body):
+    def __init__(self, status, what, body, retry_after=None):
         super().__init__(f'{what} answered {status}: {body[:300]}')
         self.status = status
+        # seconds a 503 asked the caller to wait, else None
+        self.retry_after = retry_after
 
 
 class Server:
@@ -41,6 +45,20 @@ class Server:
         self._cookie = None
 
     def call(self, method, path, body=None, query=None, raw=False):
+        """One call. A read the server is too busy for is asked again after its Retry-After, as the app does;
+        a write is sent once. The rule of frontend/e2e/fixtures/busy_reads.py, written again here because
+        these gates run on the Mac build host, which gets phone/ and not frontend/."""
+        deadline = time.monotonic() + BUSY_WAIT_S
+        while True:
+            try:
+                return self._call_once(method, path, body, query, raw)
+            except RefusedError as error:
+                wait = error.retry_after
+                if method != 'GET' or wait is None or time.monotonic() + wait > deadline:
+                    raise
+                time.sleep(wait)
+
+    def _call_once(self, method, path, body, query, raw):
         url = self.base + path + ('?' + urllib.parse.urlencode(query) if query else '')
         headers = {'Origin': self.base, 'Content-Type': 'application/json'}
         if self._cookie:
@@ -55,8 +73,12 @@ class Server:
                         self._cookie = value
                 content = answer.read()
         except urllib.error.HTTPError as error:
+            after = error.headers.get('Retry-After', '')
             raise RefusedError(
-                error.code, f'{method} {path}', error.read().decode(errors='replace')
+                error.code,
+                f'{method} {path}',
+                error.read().decode(errors='replace'),
+                max(float(after), 0.1) if error.code == 503 and after.isdigit() else None,
             ) from error
         if raw:
             return content

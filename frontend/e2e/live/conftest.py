@@ -50,7 +50,7 @@ from typing import Any
 
 import pytest
 from fixtures import ca_trust, live_auth, live_routes
-from fixtures.busy_reads import BusyReads
+from fixtures.busy_reads import BusyReads, urlopen_waiting
 from fixtures.read_only_posts import (
     REFUSED_STATUS,
     is_allowed_request,
@@ -188,7 +188,8 @@ def live_url(_require_live_url: None) -> str:
     health_url = f'{url}{API_PREFIX}/health'
     try:
         health_req = urllib.request.Request(health_url, headers=_auth_headers(url))
-        with urllib.request.urlopen(health_req, timeout=10) as resp:
+        # A slow or busy answer is no reason to skip the tier; a stack that is down refuses at once.
+        with urlopen_waiting(health_req, timeout=60) as resp:
             status = resp.status
     except (urllib.error.URLError, OSError) as exc:
         pytest.skip(f'live tier skipped: preflight GET {health_url} failed: {exc}')
@@ -309,7 +310,7 @@ def require_region_profile(live_region_profile: dict[str, Any] | None) -> dict[s
 
 def _http_get(url: str) -> Any:
     req = urllib.request.Request(url, method='GET', headers=_auth_headers(_origin_of(url)))
-    with urllib.request.urlopen(req, timeout=15) as resp:
+    with urlopen_waiting(req, timeout=15) as resp:
         return json.loads(resp.read())
 
 
