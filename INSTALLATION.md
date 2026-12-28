@@ -193,6 +193,69 @@ commit, never a branch; the VLM catalog column is `revision`), so two installs g
 every pinned model is already in the cache, `--offline-models` (`HF_HUB_OFFLINE=1`) starts the stack with no
 call to the Hugging Face hub.
 
+### The image engine alone
+
+`--tiers engine` installs the frame engine and nothing of the product: no database, no accounts, no web page.
+Other apps send it pictures and get back boxes, faces, text and vectors
+([use the engine from another app](docs-site/docs/guides/use-the-engine-from-another-app.mdx)).
+
+```bash
+./setup-openprocessor.sh --tiers engine
+./openprocessor engine-clients add my-app
+```
+
+- `engine` is chosen alone: `--tiers engine,core` is refused, and `--all` does not include it. Options that belong
+  to the product (`--with-monitoring`, `--sample-data`, `--storage`, `--layout home`, `--data-dir`,
+  `--backup-dir`, `--vlm-remote`, the OpenTranscribe options) are refused too.
+- It runs `frame-engine` and the one-shot `volumes-init`. It is on the compose networks `op_net` and
+  `engine_net`, and publishes its metrics on this computer (port 4613). Nothing else is published until you run `engine-clients publish`.
+- It makes `secrets/engine/`, an empty `secrets/tls/` and an empty Hugging Face token file, and no database,
+  queue or account secret.
+- The model groups are `preflight`, `yolo`, `faces`, `ocr`, `pose`, the encoder you chose and `engines`. The
+  install still downloads the API and export images, which its one-shot steps use.
+- On such an install the commands are `start`, `stop`, `restart`, `status`, `health`, `logs`, `models`,
+  `download`, `engine-clients`, `upgrade`, `repair` and `uninstall`; the product's commands say that they are part of the product.
+- You can turn the product on later: run the installer again with the product tiers in the same folder. A product
+  install cannot be narrowed to `engine`; install the engine in its own folder (`--dir`, `--project`).
+
+A product install has the same engine. You add clients to it the same way; nothing else changes.
+
+#### Clients of the engine
+
+Every call to the engine signs in. The product has its own client, `openprocessor`. Each other app gets one:
+
+| Command | What it does |
+|---|---|
+| `engine-clients add NAME [--class CLASS] [--in-flight N] [--mount PATH]` | make a client and its secret, and print how the other app connects |
+| `engine-clients list` | the clients, their class, calls in flight and mounts |
+| `engine-clients check NAME` | the running engine accepts this client's secret and refuses a wrong one |
+| `engine-clients rotate NAME` | a new secret; `rotate openprocessor` recreates the engine and its callers together |
+| `engine-clients remove NAME` | the client is refused from now on |
+| `engine-clients publish [--address IPV4]` / `unpublish` | open or close the engine's signed port on this computer |
+
+The secret is written to `secrets/engine/clients/NAME` (mode 600) and never printed. Another compose project on
+this host joins the network `<project>_engine_net` and calls `openprocessor-engine:8001`; nothing needs to be
+published.
+
+**Publishing.** `publish` binds port 4620 (`OP_ENGINE_PORT`; the next free port when 4620 is taken) on
+`127.0.0.1`, or on one private address of this computer with `--address`, and recreates the engine. Public addresses,
+`0.0.0.0` and the range `100.64.0.0/10` are refused. An address that is not loopback needs a certificate:
+`fullchain.pem` and `privkey.pem` in `secrets/tls`. A product install with the web app on your network already has
+one. On the engine alone, make one:
+
+```bash
+mkdir -p secrets/tls-ca && chmod 700 secrets/tls-ca
+bash scripts/tls/make_self_signed.sh --ca secrets/tls-ca secrets/tls LAN_ADDRESS
+./openprocessor engine-clients publish --address LAN_ADDRESS
+```
+
+A port with a certificate speaks TLS, also on loopback. A renewed certificate needs
+`./openprocessor restart frame-engine`. Do not forward the port to the internet ([SECURITY.md](SECURITY.md#other-apps-that-use-the-image-engine)).
+
+**Upgrading.** An upgrade from 0.7.0 makes `secrets/engine/` and the product's secret, and recreates the engine and
+its callers together. If you edit compose by hand and skip the installer, `up` stops and names the missing file;
+`./openprocessor repair` makes it.
+
 ### Installer flags
 
 Every flag also has an environment variable (the flag wins).
@@ -206,7 +269,7 @@ Every flag also has an environment variable (the flag wins).
 | `--branch REF` | `OP_BRANCH` | testing install from a branch head: not checksum-verified, not reproducible. Images run by the tag `sha-<first 12 hex of the commit>`; CI does not publish those tags, so tag a local build with it or pass `--image-tag` |
 | `--release-dir DIR` | `OP_RELEASE_DIR` | install from release assets built locally by `scripts/release/build_deploy_bundle.sh` (still checksum-verified; needs `--version`) |
 | `--image-tag TAG` | `OP_IMAGE_TAG` | run images by tag (prefix `OP_IMAGE_REPO`) instead of `images.lock` digests; local builds only, never pulled |
-| `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`) |
+| `--tiers LIST` / `--all` | `OP_TIERS` | comma list of `core,curation,segmenter,vlm,trainer,cropwright,render,video`, or all of them (`render` is the slideshow render worker; `video` is the video analysis engine, see [Video analysis](#video-analysis); both imply `core`). Or `engine` alone: the image engine with nothing of the product ([The image engine alone](#the-image-engine-alone)) |
 | `--accept-deepstream-licence` | `OP_ACCEPT_DEEPSTREAM_LICENCE=1` | your acceptance of NVIDIA's DeepStream license for the `video` tier, which builds its engine image on this machine; an unattended run without it leaves the tier off and says so |
 | `--gpu-plan K=V,...` | `OP_GPU_PLAN` | override GPU placement, e.g. `engine=1,segmenter=0,vlm=2,trainer=0,video=0` (the video engine defaults to the media card) |
 | `--profile NAME` | `GPU_PROFILE` | model profile: `minimal`, `small`, `standard` or `full` (picked automatically from the free VRAM of the frame engine's card); a re-run keeps the installed one, also with `--gpu-plan`, unless the engine moves to a card too small to hold it |
@@ -736,6 +799,7 @@ directory created. Run `./openprocessor help` for the list.
 | `models [status]` / `models list` | prints the model repository index and each model's state against this release (`[CURRENT]`, `[STALE]`, `[MISSING]` with `models install --only GROUP`), read from `models/` so it prints when the frame engine is down |
 | `models engines [--rebuild]` | build the TensorRT engines of every installed model the frame engine's settings need and that are missing or stale (all of them with `--rebuild`), check them (`op-frame-engine engines check`), restart the frame engine; refused with `OP_FRAME_ENGINE_EXECUTOR=rust` |
 | `models install [--only GROUP]` / `models repair` | download each model from its publisher and convert it on your machine into the verified `model.safetensors` and `model.json` pair of the model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `plate_detector`, `plate_text`, `pe`, `engines`; see [Plate model groups](#plate-model-groups)) into `models/`; skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date, and re-runs failed ones; `models repair` converts again what is missing or does not match its hash. Nothing is republished: each source file is the publisher's own, checked against a pinned SHA-256, kept in the model cache's `pytorch_models/` so a second run downloads nothing. Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand). With `--only GROUP` (and the executor `auto` or `tensorrt`) it builds that group's TensorRT engines after its weights, so the model is served at once; a full install builds them in the `engines` group. After the groups it runs `engines check`; a model whose engine is missing or stale fails the command and names the field |
+| `engine-clients list\|add\|rotate\|remove\|check\|publish\|unpublish` | who may call the image engine, and its signed port on this computer ([Clients of the engine](#clients-of-the-engine)) |
 | `network status` / `network lan [--address IPV4] [--url https://HOST[:PORT]] [--tls-cert FILE --tls-key FILE]` / `network local` | show where the web app is published, or switch it between every network interface and this computer only; writes `OP_CROPWRIGHT_BIND_ADDRESS`, `OP_PUBLIC_URL` and the certificate, recreates `cropwright`, `api` and `api-py`, never touches `OP_BIND_ADDRESS` (see [Use it from other computers on your network](#use-it-from-other-computers-on-your-network)) |
 | `transcribe connect --url URL [--token-file PATH]` / `transcribe status` | connect your OpenTranscribe server: writes `OP_TRANSCRIBE_URL` (and `OP_TRANSCRIBE_TOKEN_FILE` with a token file, copied to `secrets/transcribe/token`, mode 600), recreates the services that read them; `status` shows the address and whether a token file is present, never the token (see [Transcripts from OpenTranscribe](docs/CURATION.md#transcripts-from-opentranscribe)) |
 | `faces purge [--dry-run] [--yes]` | report or delete every stored face record, person id and name; `--yes` requires `OP_FACES_ENABLED=false` first (see [SECURITY.md](SECURITY.md#privacy-face-data)) |
