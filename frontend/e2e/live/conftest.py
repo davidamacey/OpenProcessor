@@ -50,7 +50,7 @@ from typing import Any
 
 import pytest
 from fixtures import ca_trust, live_auth, live_routes
-from fixtures.busy_reads import BusyReads, urlopen_waiting
+from fixtures.busy_reads import BusyReads, known_total, urlopen_waiting
 from fixtures.read_only_posts import (
     REFUSED_STATUS,
     is_allowed_request,
@@ -310,8 +310,12 @@ def require_region_profile(live_region_profile: dict[str, Any] | None) -> dict[s
 
 def _http_get(url: str) -> Any:
     req = urllib.request.Request(url, method='GET', headers=_auth_headers(_origin_of(url)))
-    with urlopen_waiting(req, timeout=15) as resp:
-        return json.loads(resp.read())
+
+    def fetch() -> Any:
+        with urlopen_waiting(req, timeout=15) as resp:
+            return json.loads(resp.read())
+
+    return known_total(fetch)
 
 
 def api_get(live_url: str, live_project: dict[str, Any], path: str) -> Any:

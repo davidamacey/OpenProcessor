@@ -1,8 +1,13 @@
-"""A busy server's answer to a read: 503 with ``Retry-After``, which the app asks again by itself.
+"""What a server answers when it cannot answer yet, and how a test client asks again.
+
+A busy server refuses a read with 503 and ``Retry-After``, which the app asks again by itself.
 
 Such an answer is no finding when the same address is answered later; one that stays refused is. The plain
 HTTP calls of the live tools wait it out the same way (:func:`urlopen_waiting`, :func:`read_response`), a
 bounded time. Standard library only: tools outside the frontend's virtual environment load it by path.
+
+A list's count has a 50 ms budget (``src.domain.list_totals``); on a loaded host it can miss it, and the API
+answers ``total_unknown`` with a total of 0, as designed. That 0 is no count (:func:`known_total`).
 """
 
 from __future__ import annotations
@@ -18,6 +23,9 @@ from typing import Any
 BUSY_WAIT_S = 60.0
 # A served wait of 0 is still a wait: the next ask must not spin.
 MIN_WAIT_S = 0.1
+# Asks in all for a list's total, and the pause between them.
+TOTAL_ASKS = 40
+TOTAL_WAIT_S = 0.5
 
 
 def retry_after_s(status: int, headers: Any) -> float | None:
@@ -28,6 +36,24 @@ def retry_after_s(status: int, headers: Any) -> float | None:
         if name.lower() == 'retry-after' and value.strip().isdigit():
             return max(float(value), MIN_WAIT_S)
     return None
+
+
+def total_is_unknown(body: Any) -> bool:
+    """Whether a list answered without counting: its ``total`` of 0 then says nothing."""
+    return isinstance(body, dict) and body.get('total_unknown') is True
+
+
+def known_total(fetch: Callable[[], Any]) -> Any:
+    """The body ``fetch()`` answers, fetched again while its list's total is unknown; an ``AssertionError``
+    when it still is after ``TOTAL_ASKS``, so no caller reads "not counted" as none."""
+    for ask in range(TOTAL_ASKS):
+        if ask:
+            time.sleep(TOTAL_WAIT_S)
+        body = fetch()
+        if not total_is_unknown(body):
+            return body
+    msg = f'the total is still unknown after {TOTAL_ASKS} asks: {body}'
+    raise AssertionError(msg)
 
 
 def _ask_again(

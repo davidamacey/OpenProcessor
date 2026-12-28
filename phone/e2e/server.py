@@ -201,9 +201,16 @@ class Server:
         }
 
     def trash_count(self, slug):
-        return self.call('GET', self.library(slug) + '/trash', query={'kind': 'photo', 'limit': 1})[
-            'total'
-        ]
+        """How many photos are in the trash, asked until it is counted: a count that missed its budget answers
+        ``total_unknown`` with a total of 0 (the rule of tests/live/_totals.py)."""
+
+        def counted():
+            page = self.call(
+                'GET', self.library(slug) + '/trash', query={'kind': 'photo', 'limit': 1}
+            )
+            return None if page.get('total_unknown') else page
+
+        return self.wait(counted, f'the trash of {slug} to be counted', 20, every=0.5)['total']
 
     def trash(self, slug, image_ids):
         self.call(

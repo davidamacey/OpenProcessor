@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-from fixtures.busy_reads import read_response, urlopen_waiting
+from fixtures.busy_reads import known_total, read_response, urlopen_waiting
 
 
 if TYPE_CHECKING:
@@ -178,8 +178,9 @@ def _json(resp: Any, what: str, *ok: int) -> Any:
 
 
 def _read(api: Any, url: str, what: str) -> Any:
-    """The JSON of a GET that must answer 200, asked again while the server is busy."""
-    return _json(read_response(api.get, url), what, 200)
+    """The JSON of a GET that must answer 200, asked again while the server is busy and while a list's
+    total is unknown."""
+    return known_total(lambda: _json(read_response(api.get, url), what, 200))
 
 
 def multipart_body(files: Sequence[tuple[str, bytes]], fields: dict[str, str]) -> tuple[bytes, str]:
