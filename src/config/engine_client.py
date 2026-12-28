@@ -38,9 +38,7 @@ SECRET_FILE_VAR = 'OP_FRAME_ENGINE_CLIENT_SECRET_FILE'  # nosec B105  the name o
 QUEUE_CLASS_VAR = 'OP_FRAME_ENGINE_QUEUE_CLASS'
 DEFAULT_CLIENT = 'openprocessor'
 #: What a person reads on the ``engine_credentials_refused`` 503.
-REFUSED_MESSAGE = (
-    'The image engine refused the sign-in of this server. Check the engine client secret.'
-)
+REFUSED_MESSAGE = 'The image engine refused this server. Check its client secret and what the engine lets this client do.'
 
 
 class _Process:
