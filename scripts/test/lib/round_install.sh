@@ -276,12 +276,13 @@ _key_fresh() {
 }
 
 # The key names of the fresh install as it was installed, for the 0.7.0 track's key-set check: the later tiers
-# reconfigure this install. Names only (`NAME=`), never a value; an empty list of names is a failure.
+# reconfigure this install. Names only (`NAME=`), never a value; an empty list of names is a failure. With them,
+# the footprint and layout it was installed in, which name the settings only that shape writes.
 _fresh_keyset() {
     local from to names
     from=$(printf '%q' "$(INST_DIR fresh)") to=$(printf '%q' "$OUT/keyset/fresh")
     names=$(printf '%q' 's/^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)=.*/\2=/p')
-    step_sh keyset 120 "mkdir -p $to/.install && for f in .env .install/managed.env; do [[ ! -f $from/\$f ]] || sed -nE $names $from/\$f > $to/\$f || exit 1; done && [[ -s $to/.env ]]"
+    step_sh keyset 120 "mkdir -p $to/.install && for f in .env .install/managed.env; do [[ ! -f $from/\$f ]] || sed -nE $names $from/\$f > $to/\$f || exit 1; done && { [[ ! -f $from/.install/state.json ]] || jq '{footprint, layout}' $from/.install/state.json > $to/.install/state.json; } && [[ -s $to/.env ]]"
 }
 
 _key_small() {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -470,6 +471,25 @@ def test_the_kept_key_set_of_the_fresh_install_holds_names_and_no_value(tmp_path
     kept = tmp_path / 'keyset' / 'fresh'
     assert (kept / '.env').read_text() == 'HF_TOKEN=\nPORT=\n'
     assert (kept / '.install' / 'managed.env').read_text() == 'OP_EXECUTOR=\n'
+
+
+def test_the_kept_key_set_of_the_fresh_install_keeps_the_shape_it_was_installed_in(
+    tmp_path: Path,
+) -> None:
+    """The key-set check derives the names only one footprint and layout write."""
+    install = tmp_path / 'inst' / 'fresh'
+    (install / '.install').mkdir(parents=True)
+    (install / '.env').write_text('HF_TOKEN=secret-value\n')
+    (install / '.install' / 'state.json').write_text(
+        '{"footprint": "small", "layout": "home", "install_dir": "/some/where"}'
+    )
+    done = lib_shell(
+        'ROOT=$PWD; source scripts/test/lib/round_core.sh; source scripts/test/lib/round_install.sh;'
+        f' OUT={tmp_path}; step_sh() {{ bash -c "$3"; }}; _fresh_keyset'
+    )
+    assert done.returncode == 0, done.stderr
+    kept = tmp_path / 'keyset' / 'fresh' / '.install' / 'state.json'
+    assert json.loads(kept.read_text()) == {'footprint': 'small', 'layout': 'home'}
 
 
 def test_the_0_7_0_track_registers_what_its_install_alone_records(tmp_path: Path) -> None:
