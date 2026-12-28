@@ -8,7 +8,11 @@
 # Kept out of the installer to hold that file to its size baseline.
 
 print_summary() {
-    local h="$1" api tri seg vlmp ml failed degraded stale unavailable
+    local h="$1" api tri seg vlmp ml
+    if _has_tier engine; then
+        engine_tier_summary "$h"
+        return 0
+    fi
     api="$(read_env_var "$ENV_FILE" API_PORT || true)"
     tri="$(read_env_var "$ENV_FILE" FRAME_ENGINE_METRICS_PORT || true)"
     tri="${tri:-4613}"
@@ -89,6 +93,18 @@ print_summary() {
     else
         echo "  Security: every port is bound to ${OP_BIND_ADDRESS} only. People sign in with accounts; never forward a port to the internet (SECURITY.md)."
     fi
+    summary_model_groups
+    legacy_models_summary "$OP_DIR"
+    echo ""
+    echo "  Manage: cd ${OP_REAL_DIR} && ./openprocessor status|logs|health|stop|start"
+    echo "          ./setup-openprocessor.sh --repair   (also --rollback, --uninstall)"
+    [[ "$OP_NO_START" == 1 ]] && echo "  Nothing was started (--no-start): run ./openprocessor start, then ./openprocessor models install"
+    return 0
+}
+
+# summary_model_groups -- the model groups that did not end well, and the command that repairs each.
+summary_model_groups() {
+    local failed degraded stale unavailable g
     failed="$(awk -F'\t' '$2 != "ok" && $2 != "skipped" && $2 != "planned" && $2 != "degraded" && $2 != "stale" && $2 != "unavailable" { printf "%s ", $1 }' "${OP_DIR}/.install/groups.tsv" 2> /dev/null || true)"
     if [[ -n "$failed" ]]; then
         echo ""
@@ -116,12 +132,6 @@ print_summary() {
         echo "    details: ./openprocessor models status"
         for g in $stale; do echo "    rebuild: ./openprocessor models repair --only ${g}"; done
     fi
-    legacy_models_summary "$OP_DIR"
-    echo ""
-    echo "  Manage: cd ${OP_REAL_DIR} && ./openprocessor status|logs|health|stop|start"
-    echo "          ./setup-openprocessor.sh --repair   (also --rollback, --uninstall)"
-    [[ "$OP_NO_START" == 1 ]] && echo "  Nothing was started (--no-start): run ./openprocessor start, then ./openprocessor models install"
-    return 0
 }
 
 # dry_run_report -- what a real run would change in an existing dir

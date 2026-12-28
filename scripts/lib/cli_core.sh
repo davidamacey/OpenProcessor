@@ -126,6 +126,7 @@ _models_load_env() {
     _MODELS_TIERS="core"
     profiles="$(_env_value COMPOSE_PROFILES)"
     [[ ",${profiles}," == *",curation,"* ]] && _MODELS_TIERS="core curation"
+    ! engine_tier_installed "$PROJECT_DIR" || _MODELS_TIERS="engine"
     OP_DIR="$PROJECT_DIR"
     OP_FACES_ENABLED="$(_env_value OP_FACES_ENABLED)"
     OP_CORE_ENCODER="$(_env_value OP_CORE_ENCODER)"

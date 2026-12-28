@@ -1156,6 +1156,11 @@ __op_define() {
         local -a requested out=()
         local t dep
         IFS=',' read -ra requested <<< "$1"
+        # the image engine alone implies nothing; tiers_validate refuses it beside another tier
+        [[ ",$1," != *",engine,"* ]] || {
+            echo engine
+            return 0
+        }
         for t in "${requested[@]}"; do
             [[ -z "$t" ]] && continue
             selected["$t"]=1
@@ -1173,12 +1178,20 @@ __op_define() {
         local -a requested
         local t known
         IFS=',' read -ra requested <<< "$1"
+        if [[ ",$1," == *",engine,"* ]]; then
+            for t in "${requested[@]}"; do
+                [[ -z "$t" || "$t" == engine ]] && continue
+                log_error "the engine tier is the image engine alone and takes no other tier: ${t} is part of the product (use --tiers engine, or leave engine out)"
+                return 1
+            done
+            return 0
+        fi
         for t in "${requested[@]}"; do
             [[ -z "$t" ]] && continue
             for known in "${TIER_LIST[@]}"; do
                 [[ "$t" == "$known" ]] && continue 2
             done
-            log_error "unknown tier: ${t} (known: ${TIER_LIST[*]})"
+            log_error "unknown tier: ${t} (known: ${TIER_LIST[*]}, or engine alone)"
             return 1
         done
         return 0
@@ -1644,6 +1657,7 @@ __op_define() {
         local -A allowed=() why=()
         local ftri=${free[tri]}
         allowed[core]=1
+        allowed[engine]=1
         if ((ftri - gate >= pe_need || tri != seg)); then allowed[curation]=1; else why[curation]="not enough VRAM for the PE encoder next to the engine's other models"; fi
         if ((single == 1 && free[seg] < 12)); then
             why[segmenter]="needs a card with at least 12 GB free (has ${free[seg]} GB)"
@@ -2334,6 +2348,8 @@ __op_define() {
         collect_docker_ports
         for entry in "${PORT_DEFAULTS[@]}"; do
             read -r key def tier <<< "$entry"
+            # the engine alone publishes its metrics and, when asked, its signed port: nothing of the product
+            if _has_tier engine && [[ "$tier" != core && "$tier" != engine_published ]]; then continue; fi
             case "$tier" in
                 base) ;;
                 core) ;;
@@ -3489,6 +3505,10 @@ sys.exit(1)
             return 0
         fi
         log_step "Health"
+        if _has_tier engine; then
+            engine_tier_run_health
+            return
+        fi
         p="$(read_env_var "$ENV_FILE" API_PORT)"
         local api_rc=0
         # Models still loading (a first start, an upgrade right after one) are waited for first, with
@@ -3873,6 +3893,7 @@ Usage: setup-openprocessor.sh [options]
   --image-tag TAG         run images by tag (OP_IMAGE_REPO prefix) instead of images.lock digests
   --release-dir DIR       install from locally built release assets (still checksum-verified)
   --tiers LIST | --all    core,curation,segmenter,vlm,trainer,cropwright,render,video
+                          (engine, alone: the image engine only -- no database, accounts or web page)
   --accept-deepstream-licence
                           the video tier builds its engine image on this machine from NVIDIA's DeepStream
                           container (never published): this is your acceptance of NVIDIA's license; an
@@ -4677,7 +4698,7 @@ EOF
         done
         if [[ -z "$refused" ]]; then
             gpu_plan_memory_lines "$plan"
-            footprint_plan_line "$plan"
+            _has_tier engine || footprint_plan_line "$plan"
             gpu_enc_line "$plan"
             gpu_plan_off_line "$plan"
         fi
@@ -4982,6 +5003,10 @@ EOF
         # An upgrade's tiers are the installed ones (or --tiers), so its disk is known now: refuse here,
         # before the consent prompt, the backup, the file switch and the stop of the running services.
         # A new install learns its tiers from the GPU plan and checks below.
+        # Narrowing a product install to the engine would leave its database and services running unmanaged.
+        if ((existing)) && [[ ",${OP_TIERS}," == *",engine,"* && "$(state_get tiers || true)" != engine ]]; then
+            die "--tiers engine is for a new install, and this one holds the product: install the engine alone in its own folder (--dir and --project)" "$EXIT_USAGE"
+        fi
         if ((existing)) && [[ -n "$OP_TIERS" ]]; then
             tiers_validate "$OP_TIERS" || exit "$EXIT_USAGE"
             disk_preflight "$(tiers_close_dependencies "$OP_TIERS")"
@@ -5159,7 +5184,7 @@ EOF
         # --- consent ------------------------------------------------------------
         require_bind_consent "$OP_BIND_ADDRESS"
         env_set OP_BIND_ADDRESS "$OP_BIND_ADDRESS"
-        resolve_public_url
+        [[ "$OP_TIERS" == engine ]] || resolve_public_url # the engine has no address people open
         storage_resolve "$existing"
         upload_direct_resolve
         # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
@@ -5246,6 +5271,7 @@ EOF
         fi
         SELECTED_TIERS="$(tiers_close_dependencies "$(plan_get "$plan" tiers)")"
         video_licence_gate
+        ! _has_tier engine || engine_tier_refuse_options
         VLM_PICK="$(plan_get "$plan" VLM_CATALOG_ID)"
         local key val profile_flip=0 installed_profile installed_lib=0 planned_lib=0
         # Adding or dropping the curation tier moves the install between the `library` profile and the card's own
@@ -5404,6 +5430,7 @@ EOF
         done
         [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
         [[ "$STORAGE_MODE" == local-s3 ]] && profiles+=(s3local)
+        ! _has_tier engine || profiles=() # not even the export worker: it needs the database
         env_set COMPOSE_PROFILES "$(
             IFS=,
             echo "${profiles[*]:-}"
@@ -5449,9 +5476,12 @@ EOF
         resolve_certificate
 
         local d
-        ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
-        storage_write_secrets
+        local make_secrets=ensure_control_plane_secrets
+        ! _has_tier engine || make_secrets=engine_tier_files # no database, queue or account secret
+        "$make_secrets" "$OP_DIR" || die "could not create the secrets under ${OP_DIR}/secrets"
+        _has_tier engine || storage_write_secrets
         for d in models data data/samples data/source library-backup; do
+            _has_tier engine && break # engine_tier_files made the two folders the engine mounts
             mkdir -p "${OP_DIR}/${d}"
         done
         # A chosen backup folder is made here as this user, before compose can create it as root.
@@ -5616,27 +5646,29 @@ EOF
                 log_warn "sample data skipped: the stack is not healthy"
             fi
         fi
-        log_step "Service keys"
-        if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            make_service_keys || {
-                log_error "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
-                failed_steps+=("service keys")
-            }
-        else
-            log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
-        fi
-        log_step "Place names (GeoNames, CC BY 4.0)"
-        if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then
-            model_setup_places || log_warn "places: not loaded; the library shows no place names until ./openprocessor places install succeeds (it needs the network)"
-        else
-            log_warn "places: not loaded: the stack is not healthy; run ./openprocessor places install once it is"
-        fi
-        log_step "Backup place (the default folder)"
-        if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
-            "${OP_DIR}/openprocessor" backup init \
-                || log_warn "backup: the default backup place was not made; run ./openprocessor backup init"
-        else
-            log_warn "backup: no backup place yet; run ./openprocessor backup init once the stack is healthy"
+        if ! _has_tier engine; then # keys, place names and backups are the product's
+            log_step "Service keys"
+            if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+                make_service_keys || {
+                    log_error "service keys: not made; the workers that call the API cannot sign in until ./openprocessor user service-keys succeeds"
+                    failed_steps+=("service keys")
+                }
+            else
+                log_warn "service keys: not made; run ./openprocessor user service-keys once the stack is healthy"
+            fi
+            log_step "Place names (GeoNames, CC BY 4.0)"
+            if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then
+                model_setup_places || log_warn "places: not loaded; the library shows no place names until ./openprocessor places install succeeds (it needs the network)"
+            else
+                log_warn "places: not loaded: the stack is not healthy; run ./openprocessor places install once it is"
+            fi
+            log_step "Backup place (the default folder)"
+            if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+                "${OP_DIR}/openprocessor" backup init \
+                    || log_warn "backup: the default backup place was not made; run ./openprocessor backup init"
+            else
+                log_warn "backup: no backup place yet; run ./openprocessor backup init once the stack is healthy"
+            fi
         fi
         if [[ "$OP_DRY_RUN" != 1 && "$health_rc" == 0 && -n "$UPGRADE_BACKUP" ]]; then
             log_info "the upgrade from $(_short_ref "$UPGRADE_FROM_VERSION") is done: the database was migrated and the health check passed; the backup taken before it stays at ${OP_DIR}/${UPGRADE_BACKUP}"
@@ -5646,7 +5678,7 @@ EOF
         fi
         print_summary "$(_health_host)"
         _op_print_timings
-        if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]]; then
+        if [[ "$OP_DRY_RUN" != 1 && "$OP_NO_START" != 1 && "$health_rc" == 0 ]] && ! _has_tier engine; then
             print_owner_setup_link "$(_health_host)" || failed_steps+=("owner setup link")
         fi
         if [[ "$OP_DRY_RUN" == 1 ]]; then
