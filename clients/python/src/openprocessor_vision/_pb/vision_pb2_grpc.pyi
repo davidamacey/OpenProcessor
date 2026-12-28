@@ -9,15 +9,21 @@ Layer 1 (tensors) is the Open Inference Protocol service `inference.GRPCInferenc
 unchanged on the same port from its own proto file. It is not declared again here.
 
 Rules of every message in this file:
- * Coordinates are normalized to the displayed image (after the orientation tag is applied):
-   0.0 is the left or top edge, 1.0 the right or bottom edge. x grows right, y grows down.
+ * Coordinates are normalized to the displayed image: 0.0 is the left or top edge, 1.0 the right
+   or bottom edge. x grows right, y grows down. A photo is displayed after its orientation tag is
+   applied, a frame of a video after the rotation and flip of its stream (the display matrix).
  * A Box, a text Quad and a pose key point are clamped to 0.0 to 1.0. Face points, the corners
    of an oriented box and the rectangle of a mask grid are NOT clamped: they may lie outside the
    image. Each such field says so.
  * Class identity is the class NAME, from the list of the model that answered. No class number
    is a field of this contract.
  * A vector is float32 and always travels with its VectorSpace.
- * Nothing is stored by any method.
+ * A time in a video is the frame's presentation time minus the container's start time (the
+   earliest start of its audio and video streams, `format.start_time` of ffprobe), with edit lists
+   applied and exact to the microsecond. It is never a frame number divided by a rate. A time in
+   a request means the frame shown then: the last one that starts at or before it.
+ * Nothing is stored. Today no method keeps an input or an answer after its call. A later method
+   may keep an upload for a short time that it states.
  * Once frozen as v1, a change may only add a field, a method or an enum value. Numbers are never
    reused.
  * Bounds: `max N` is the hard ceiling. A string with no bound beside it holds at most 128 bytes
@@ -31,6 +37,70 @@ What a caller sends as gRPC metadata on every call, of this service and of layer
   op-queue-class: live | interactive | bulk | backfill      (absent: bulk)
 and it sets a deadline (the grpc-timeout header) on every call. The liveness call of layer 1
 (ServerLive) is the one call that needs no secret.
+
+How a call ends early:
+ * The caller cancels it, or its deadline passes: the engine stops the decode and the model work of
+   the call, and frees its memory on the card and the caller's place in flight. A step that is
+   already on the card runs to its end and its result is dropped.
+ * The engine refuses it: the call ends with a gRPC status that is not OK. The status details
+   (the trailer `grpc-status-details-bin`) hold
+     google.rpc.ErrorInfo   always: the domain "vision.openprocessor" and a reason of the list below
+     google.rpc.RetryInfo   when it passes by itself, as when the engine is busy: send the call
+                            again after `retry_delay`
+     google.rpc.BadRequest  when a field is at fault: the path of the field
+ * A status without an ErrorInfo was made by the gRPC library or the network. Read its code alone.
+ * Decide on the code and the reason, never on the message text. Reasons may be added: treat an
+   unknown one by its code.
+
+The reasons, each under its code. "with RetryInfo" marks the ones that pass by themselves. The
+same words are the `reason` of an item, a task, a capability and a video that was cut short.
+  UNAUTHENTICATED
+    CREDENTIALS_REFUSED: no secret, a wrong one or an unknown client; it does not say which.
+  PERMISSION_DENIED
+    QUEUE_CLASS_NOT_ALLOWED: a queue class above the client's.
+    MOUNT_NOT_ALLOWED: a file key whose mount is not the client's, whether the file exists or not.
+    OPERATOR_ONLY: a call that is kept for operators.
+  INVALID_ARGUMENT
+    REQUEST_MALFORMED: a field breaks a rule of this file.
+    QUEUE_CLASS_UNKNOWN: a queue class word that does not exist.
+    CLASS_NAME_UNKNOWN: a class name the model does not have.
+    IMAGE_CORRUPT: the bytes are no image the decoder can read.
+    IMAGE_FORMAT_UNSUPPORTED: an image format the engine does not decode.
+    IMAGE_TOO_LARGE: an image above the limit, in bytes or in pixels.
+    CLIP_TOO_LARGE: a clip above the limit.
+    CLIP_SEQUENCE: chunks out of order, too large or not adding up to the announced size.
+    CLIP_CHECKSUM: the clip's SHA-256 is not the announced one.
+    VIDEO_UNREADABLE: the file is no video the engine can open, or it stops decoding.
+    VIDEO_CODEC: a video codec the engine does not decode.
+  NOT_FOUND
+    MODEL_UNKNOWN: a model name the engine does not know.
+    SPACE_UNKNOWN: a vector space the engine does not know.
+    SOURCE_MISSING: a file key with no file.
+  FAILED_PRECONDITION
+    TASK_DISABLED: the task's model is switched off.
+    MODEL_NOT_INSTALLED: the task's model is not installed.
+    SOURCE_CHANGED: the file is not the one the key claims.
+    SOURCE_UNREADABLE: the file cannot be read where it lies.
+    DEPENDENCY_FAILED: only inside an answer: the task this one feeds from failed.
+  RESOURCE_EXHAUSTED with RetryInfo
+    QUEUE_FULL: the engine's queue is full.
+    CLIENT_IN_FLIGHT_LIMIT: the client is at its own limit of calls in flight.
+    MEMORY_BUDGET: the card has no memory for the work now.
+  RESOURCE_EXHAUSTED
+    MESSAGE_TOO_LARGE: a message above the limit.
+  UNAVAILABLE with RetryInfo
+    ENGINE_NOT_READY: the engine is starting.
+    ENGINE_DRAINING: the engine is stopping.
+    ENGINE_RESTARTING: the engine is recovering from a fault of the card.
+    MODEL_LOADING: a model that is loaded on demand is still loading.
+  DEADLINE_EXCEEDED
+    DEADLINE: the call ran out of time, by the engine's own clock.
+  UNIMPLEMENTED
+    TASK_NOT_BUILT: the method is in this file and this engine has not built it.
+  INTERNAL
+    MODEL_ERROR: a model call failed.
+    ENGINE_FAULT: a defect of the engine.
+End of the reasons.
 """
 
 from collections import abc as _abc
@@ -84,8 +154,9 @@ class VisionServiceStub:
     AnalyzeVideo: _grpc.StreamStreamMultiCallable[_vision_pb2.AnalyzeVideoRequest, _vision_pb2.AnalyzeVideoResponse]
     """One video. The first request message is `start`. A video named by key needs no other
     message. A clip sent as bytes follows as `chunk` messages of at most 1 MiB, then `end`.
-    Events arrive in media order and the last one is `done`. For a clip sent as bytes no event is
-    sent before `end` has arrived and the checksum holds, so a refused clip never has results.
+    Events arrive in media order and the last one is `done`. A stream that ends without `done`
+    failed, and its status says why; the events before it hold. For a clip sent as bytes no event
+    is sent before `end` has arrived and the checksum holds, so a refused clip never has results.
     """
 
 @_typing.type_check_only
@@ -114,8 +185,9 @@ class VisionServiceAsyncStub(VisionServiceStub):
     AnalyzeVideo: _aio.StreamStreamMultiCallable[_vision_pb2.AnalyzeVideoRequest, _vision_pb2.AnalyzeVideoResponse]  # type: ignore[assignment]
     """One video. The first request message is `start`. A video named by key needs no other
     message. A clip sent as bytes follows as `chunk` messages of at most 1 MiB, then `end`.
-    Events arrive in media order and the last one is `done`. For a clip sent as bytes no event is
-    sent before `end` has arrived and the checksum holds, so a refused clip never has results.
+    Events arrive in media order and the last one is `done`. A stream that ends without `done`
+    failed, and its status says why; the events before it hold. For a clip sent as bytes no event
+    is sent before `end` has arrived and the checksum holds, so a refused clip never has results.
     """
 
 class VisionServiceServicer(metaclass=_abc_1.ABCMeta):
@@ -237,8 +309,9 @@ class VisionServiceServicer(metaclass=_abc_1.ABCMeta):
     ) -> _typing.Union[_abc.Iterator[_vision_pb2.AnalyzeVideoResponse], _abc.AsyncIterator[_vision_pb2.AnalyzeVideoResponse]]:
         """One video. The first request message is `start`. A video named by key needs no other
         message. A clip sent as bytes follows as `chunk` messages of at most 1 MiB, then `end`.
-        Events arrive in media order and the last one is `done`. For a clip sent as bytes no event is
-        sent before `end` has arrived and the checksum holds, so a refused clip never has results.
+        Events arrive in media order and the last one is `done`. A stream that ends without `done`
+        failed, and its status says why; the events before it hold. For a clip sent as bytes no event
+        is sent before `end` has arrived and the checksum holds, so a refused clip never has results.
         """
 
 def add_VisionServiceServicer_to_server(servicer: VisionServiceServicer, server: _typing.Union[_grpc.Server, _aio.Server]) -> None: ...

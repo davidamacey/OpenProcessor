@@ -9,15 +9,21 @@ Layer 1 (tensors) is the Open Inference Protocol service `inference.GRPCInferenc
 unchanged on the same port from its own proto file. It is not declared again here.
 
 Rules of every message in this file:
- * Coordinates are normalized to the displayed image (after the orientation tag is applied):
-   0.0 is the left or top edge, 1.0 the right or bottom edge. x grows right, y grows down.
+ * Coordinates are normalized to the displayed image: 0.0 is the left or top edge, 1.0 the right
+   or bottom edge. x grows right, y grows down. A photo is displayed after its orientation tag is
+   applied, a frame of a video after the rotation and flip of its stream (the display matrix).
  * A Box, a text Quad and a pose key point are clamped to 0.0 to 1.0. Face points, the corners
    of an oriented box and the rectangle of a mask grid are NOT clamped: they may lie outside the
    image. Each such field says so.
  * Class identity is the class NAME, from the list of the model that answered. No class number
    is a field of this contract.
  * A vector is float32 and always travels with its VectorSpace.
- * Nothing is stored by any method.
+ * A time in a video is the frame's presentation time minus the container's start time (the
+   earliest start of its audio and video streams, `format.start_time` of ffprobe), with edit lists
+   applied and exact to the microsecond. It is never a frame number divided by a rate. A time in
+   a request means the frame shown then: the last one that starts at or before it.
+ * Nothing is stored. Today no method keeps an input or an answer after its call. A later method
+   may keep an upload for a short time that it states.
  * Once frozen as v1, a change may only add a field, a method or an enum value. Numbers are never
    reused.
  * Bounds: `max N` is the hard ceiling. A string with no bound beside it holds at most 128 bytes
@@ -31,6 +37,70 @@ What a caller sends as gRPC metadata on every call, of this service and of layer
   op-queue-class: live | interactive | bulk | backfill      (absent: bulk)
 and it sets a deadline (the grpc-timeout header) on every call. The liveness call of layer 1
 (ServerLive) is the one call that needs no secret.
+
+How a call ends early:
+ * The caller cancels it, or its deadline passes: the engine stops the decode and the model work of
+   the call, and frees its memory on the card and the caller's place in flight. A step that is
+   already on the card runs to its end and its result is dropped.
+ * The engine refuses it: the call ends with a gRPC status that is not OK. The status details
+   (the trailer `grpc-status-details-bin`) hold
+     google.rpc.ErrorInfo   always: the domain "vision.openprocessor" and a reason of the list below
+     google.rpc.RetryInfo   when it passes by itself, as when the engine is busy: send the call
+                            again after `retry_delay`
+     google.rpc.BadRequest  when a field is at fault: the path of the field
+ * A status without an ErrorInfo was made by the gRPC library or the network. Read its code alone.
+ * Decide on the code and the reason, never on the message text. Reasons may be added: treat an
+   unknown one by its code.
+
+The reasons, each under its code. "with RetryInfo" marks the ones that pass by themselves. The
+same words are the `reason` of an item, a task, a capability and a video that was cut short.
+  UNAUTHENTICATED
+    CREDENTIALS_REFUSED: no secret, a wrong one or an unknown client; it does not say which.
+  PERMISSION_DENIED
+    QUEUE_CLASS_NOT_ALLOWED: a queue class above the client's.
+    MOUNT_NOT_ALLOWED: a file key whose mount is not the client's, whether the file exists or not.
+    OPERATOR_ONLY: a call that is kept for operators.
+  INVALID_ARGUMENT
+    REQUEST_MALFORMED: a field breaks a rule of this file.
+    QUEUE_CLASS_UNKNOWN: a queue class word that does not exist.
+    CLASS_NAME_UNKNOWN: a class name the model does not have.
+    IMAGE_CORRUPT: the bytes are no image the decoder can read.
+    IMAGE_FORMAT_UNSUPPORTED: an image format the engine does not decode.
+    IMAGE_TOO_LARGE: an image above the limit, in bytes or in pixels.
+    CLIP_TOO_LARGE: a clip above the limit.
+    CLIP_SEQUENCE: chunks out of order, too large or not adding up to the announced size.
+    CLIP_CHECKSUM: the clip's SHA-256 is not the announced one.
+    VIDEO_UNREADABLE: the file is no video the engine can open, or it stops decoding.
+    VIDEO_CODEC: a video codec the engine does not decode.
+  NOT_FOUND
+    MODEL_UNKNOWN: a model name the engine does not know.
+    SPACE_UNKNOWN: a vector space the engine does not know.
+    SOURCE_MISSING: a file key with no file.
+  FAILED_PRECONDITION
+    TASK_DISABLED: the task's model is switched off.
+    MODEL_NOT_INSTALLED: the task's model is not installed.
+    SOURCE_CHANGED: the file is not the one the key claims.
+    SOURCE_UNREADABLE: the file cannot be read where it lies.
+    DEPENDENCY_FAILED: only inside an answer: the task this one feeds from failed.
+  RESOURCE_EXHAUSTED with RetryInfo
+    QUEUE_FULL: the engine's queue is full.
+    CLIENT_IN_FLIGHT_LIMIT: the client is at its own limit of calls in flight.
+    MEMORY_BUDGET: the card has no memory for the work now.
+  RESOURCE_EXHAUSTED
+    MESSAGE_TOO_LARGE: a message above the limit.
+  UNAVAILABLE with RetryInfo
+    ENGINE_NOT_READY: the engine is starting.
+    ENGINE_DRAINING: the engine is stopping.
+    ENGINE_RESTARTING: the engine is recovering from a fault of the card.
+    MODEL_LOADING: a model that is loaded on demand is still loading.
+  DEADLINE_EXCEEDED
+    DEADLINE: the call ran out of time, by the engine's own clock.
+  UNIMPLEMENTED
+    TASK_NOT_BUILT: the method is in this file and this engine has not built it.
+  INTERNAL
+    MODEL_ERROR: a model call failed.
+    ENGINE_FAULT: a defect of the engine.
+End of the reasons.
 """
 
 from collections import abc as _abc
@@ -265,11 +335,21 @@ class FileKey(_message.Message):
     SIZE_BYTES_FIELD_NUMBER: _builtins.int
     CONTENT_HASH_FIELD_NUMBER: _builtins.int
     key: _builtins.str
-    """Relative key under one of the caller's mounts. max 1024 bytes. No "..", no leading "/"."""
+    """MOUNT/PATH: one of Caller.mounts, "/", and the file's path under it. max 1024 bytes. No "..", no
+    leading "/". The first part is the name of a folder the engine was given; a caller may have been
+    given less, a folder inside it, and its mount is then that whole path ("photos/trips"). So a file
+    has the same key for every caller.
+    """
     size_bytes: _builtins.int
     """The file's size. The engine refuses a file of another size (reason SOURCE_CHANGED)."""
     content_hash: _builtins.str
-    """The sampled content hash, 32 lowercase hexadecimal characters. Empty: size alone is the claim."""
+    """The file's `imohash`, as the Python package of that name (1.1.0) makes it with its default
+    parameters: 32 lowercase hexadecimal characters. Empty: size alone is the claim. It is the
+    MurmurHash3 x64 128 (seed 0) of the whole file below 131,072 bytes, else of three samples of
+    16,384 bytes joined: the start, from byte size / 2 (rounded down), and the end. The two 64-bit
+    halves are written big-endian, the first half first. Then the file's size, as an unsigned
+    LEB128 varint, overwrites the first bytes.
+    """
     def __init__(
         self,
         *,
@@ -287,8 +367,9 @@ Global___FileKey: _TypeAlias = FileKey  # noqa: Y015
 
 @_typing.final
 class ImageInfo(_message.Message):
-    """The photo's own displayed size in pixels (after orientation). Not the size of a reduced decode
-    the engine may have worked on.
+    """The displayed size of the photo or the video frame in its own pixels, after orientation (see the
+    rule on coordinates). Not the size of a reduced decode the engine may have worked on. A video
+    whose pixels are not square is not corrected: the size counts the stream's pixels as they are.
     """
 
     DESCRIPTOR: _descriptor.Descriptor
@@ -526,7 +607,7 @@ class ItemStatus(_message.Message):
     RETRY_DELAY_FIELD_NUMBER: _builtins.int
     state: Global___ItemState.ValueType
     reason: _builtins.str
-    """An UPPER_SNAKE_CASE reason of plan 37 section C, empty when OK. max 63 bytes."""
+    """A reason of the list at the top of this file, empty when OK. max 63 bytes."""
     @_builtins.property
     def retry_delay(self) -> _duration_pb2.Duration:
         """Set when the item failed for a passing cause (MEMORY_BUDGET): send the item again after this."""
@@ -1013,24 +1094,24 @@ class SegmentedObject(_message.Message):
     BOX_FIELD_NUMBER: _builtins.int
     CLASS_NAME_FIELD_NUMBER: _builtins.int
     SCORE_FIELD_NUMBER: _builtins.int
-    MASK_FIELD_NUMBER: _builtins.int
+    MASK_GRID_FIELD_NUMBER: _builtins.int
     class_name: _builtins.str
     score: _builtins.float
     @_builtins.property
     def box(self) -> Global___Box: ...
     @_builtins.property
-    def mask(self) -> Global___MaskGrid: ...
+    def mask_grid(self) -> Global___MaskGrid: ...
     def __init__(
         self,
         *,
         box: Global___Box | None = ...,
         class_name: _builtins.str = ...,
         score: _builtins.float = ...,
-        mask: Global___MaskGrid | None = ...,
+        mask_grid: Global___MaskGrid | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "mask", b"mask"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "mask_grid", b"mask_grid"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "class_name", b"class_name", "mask", b"mask", "score", b"score"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["box", b"box", "class_name", b"class_name", "mask_grid", b"mask_grid", "score", b"score"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -2632,7 +2713,7 @@ class TaskOutcome(_message.Message):
     task: Global___Task.ValueType
     state: Global___TaskState.ValueType
     reason: _builtins.str
-    """max 63 bytes"""
+    """A reason of the list at the top of this file. max 63 bytes."""
     @_builtins.property
     def retry_delay(self) -> _duration_pb2.Duration:
         """Set when the task failed for a passing cause: ask again after this."""
@@ -2860,31 +2941,49 @@ Global___ClipUpload: _TypeAlias = ClipUpload  # noqa: Y015
 
 @_typing.final
 class Sampling(_message.Message):
+    """Which frames of the video are answered. The sample times are start_offset, start_offset + every,
+    start_offset + 2 * every and so on, each before end_offset and before the video's end. Each one
+    picks the frame shown at that time, whose own time may be a little earlier, even earlier than
+    start_offset. A frame that several sample times pick is answered once. A sample time before the
+    first frame picks none. Times are as the rule at the top of this file says. A negative time, or an
+    end_offset that is not after start_offset, is refused with REQUEST_MALFORMED.
+    """
+
     DESCRIPTOR: _descriptor.Descriptor
 
     EVERY_FIELD_NUMBER: _builtins.int
     START_OFFSET_FIELD_NUMBER: _builtins.int
+    END_OFFSET_FIELD_NUMBER: _builtins.int
     MAX_FRAMES_FIELD_NUMBER: _builtins.int
     max_frames: _builtins.int
-    """The most sampled frames to answer. 0: limits.max_video_frames."""
+    """The most frames to answer. 0, or above limits.max_video_frames: limits.max_video_frames."""
     @_builtins.property
     def every(self) -> _duration_pb2.Duration:
-        """Time between sampled frames. Unset: the engine's default."""
+        """Time between sample times. Unset: the engine's default. Set to zero: every frame that is shown
+        in the range, which begins with the frame shown at start_offset.
+        """
 
     @_builtins.property
     def start_offset(self) -> _duration_pb2.Duration:
-        """Where to start in the media. Unset: the beginning."""
+        """The first sample time. Unset: zero."""
+
+    @_builtins.property
+    def end_offset(self) -> _duration_pb2.Duration:
+        """The end of the range, which is not part of it: start_offset <= t < end_offset. Unset, or after
+        the video's end: the video's end.
+        """
 
     def __init__(
         self,
         *,
         every: _duration_pb2.Duration | None = ...,
         start_offset: _duration_pb2.Duration | None = ...,
+        end_offset: _duration_pb2.Duration | None = ...,
         max_frames: _builtins.int = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["every", b"every", "start_offset", b"start_offset"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["end_offset", b"end_offset", "every", b"every", "start_offset", b"start_offset"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["every", b"every", "max_frames", b"max_frames", "start_offset", b"start_offset"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["end_offset", b"end_offset", "every", b"every", "max_frames", b"max_frames", "start_offset", b"start_offset"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -2907,7 +3006,9 @@ class VideoStart(_message.Message):
     PLATES_FIELD_NUMBER: _builtins.int
     client_ref: _builtins.str
     tracks: _builtins.bool
-    """Follow objects across frames and report each track when it ends. Needs detect."""
+    """Follow objects across frames and report each track when it ends. Needs detect. Tracks and their
+    numbers belong to one call: a call that goes on at `next_offset` starts new tracks from 1.
+    """
     track_space: _builtins.str
     """The space of a track's appearance vector. Empty: no appearance vector."""
     @_builtins.property
@@ -2999,7 +3100,12 @@ class TrackedDetection(_message.Message):
     TRACK_NUMBER_FIELD_NUMBER: _builtins.int
     DETECTION_FIELD_NUMBER: _builtins.int
     track_number: _builtins.int
-    """Counts from 1 per call in order of first sight. 0: no track."""
+    """The object's track, counted from 1 per call in the order the tracks began. 0: no track, because
+    `tracks` is not set or the tracker has not confirmed the object yet. So an object can have 0 in
+    its first frames and a number from then on. A track keeps its number: an object that is hidden
+    for a while has the same one when it comes back while the tracker still holds it. If it comes
+    back later it is a new track with a new number. No number is used twice in a call.
+    """
     @_builtins.property
     def detection(self) -> Global___Detection: ...
     def __init__(
@@ -3030,7 +3136,7 @@ class FrameResult(_message.Message):
     PLATES_FIELD_NUMBER: _builtins.int
     @_builtins.property
     def time_offset(self) -> _duration_pb2.Duration:
-        """The frame's time from the start of the media."""
+        """The frame's own time, not the sample time that picked it (see the rule on times)."""
 
     @_builtins.property
     def image(self) -> Global___ImageInfo: ...
@@ -3089,15 +3195,19 @@ class TrackEnded(_message.Message):
     class_name: _builtins.str
     score: _builtins.float
     frame_count: _builtins.int
+    """The frames it was seen in, answered or not."""
     @_builtins.property
     def start_offset(self) -> _duration_pb2.Duration:
-        """First and last sight of the object, each counted from the start of the media."""
+        """The times of the first and the last frame the object was seen in under this number (see the rule
+        on times). end_offset is the time of that last frame itself, not the time it stops being shown.
+        The tracker looks at frames that are not answered too, so there may be no FrameResult at either.
+        """
 
     @_builtins.property
     def end_offset(self) -> _duration_pb2.Duration: ...
     @_builtins.property
     def best_offset(self) -> _duration_pb2.Duration:
-        """The frame (counted from the start of the media) and box where the object was seen best."""
+        """The time of the frame, and the box, where the object was seen best."""
 
     @_builtins.property
     def best_box(self) -> Global___Box: ...
@@ -3127,6 +3237,36 @@ class TrackEnded(_message.Message):
 Global___TrackEnded: _TypeAlias = TrackEnded  # noqa: Y015
 
 @_typing.final
+class CutShort(_message.Message):
+    """The file stopped decoding before the last sample time was reached. A single damaged frame with good
+    ones after it is passed over and is not a cut.
+    """
+
+    DESCRIPTOR: _descriptor.Descriptor
+
+    FIRST_MISSING_OFFSET_FIELD_NUMBER: _builtins.int
+    REASON_FIELD_NUMBER: _builtins.int
+    reason: _builtins.str
+    """A reason of the list at the top of this file: VIDEO_UNREADABLE or VIDEO_CODEC. max 63 bytes."""
+    @_builtins.property
+    def first_missing_offset(self) -> _duration_pb2.Duration:
+        """The time of the first frame that is missing. Every frame picked before it was answered."""
+
+    def __init__(
+        self,
+        *,
+        first_missing_offset: _duration_pb2.Duration | None = ...,
+        reason: _builtins.str = ...,
+    ) -> None: ...
+    _HasFieldArgType: _TypeAlias = _typing.Literal["first_missing_offset", b"first_missing_offset"]  # noqa: Y015
+    def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["first_missing_offset", b"first_missing_offset", "reason", b"reason"]  # noqa: Y015
+    def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
+    def WhichOneof(self, oneof_group: _Never) -> None: ...
+
+Global___CutShort: _TypeAlias = CutShort  # noqa: Y015
+
+@_typing.final
 class VideoDone(_message.Message):
     DESCRIPTOR: _descriptor.Descriptor
 
@@ -3134,13 +3274,32 @@ class VideoDone(_message.Message):
     FRAMES_ANSWERED_COUNT_FIELD_NUMBER: _builtins.int
     TRUNCATED_FIELD_NUMBER: _builtins.int
     TRACK_SPACE_FIELD_NUMBER: _builtins.int
+    NEXT_OFFSET_FIELD_NUMBER: _builtins.int
+    MEDIA_DURATION_FIELD_NUMBER: _builtins.int
+    CUT_SHORT_FIELD_NUMBER: _builtins.int
     frames_decoded_count: _builtins.int
     frames_answered_count: _builtins.int
     truncated: _builtins.bool
-    """True: sampling stopped at max_frames before the media ended."""
+    """True: max_frames were answered and the range holds a sample time that picks another frame."""
     @_builtins.property
     def track_space(self) -> Global___VectorSpace:
         """The space of TrackEnded.appearance, when any was made."""
+
+    @_builtins.property
+    def next_offset(self) -> _duration_pb2.Duration:
+        """Set exactly when `truncated`: the first sample time that picks a frame not answered. A call with
+        this start_offset and the same `every` and end_offset goes on with no frame lost or repeated.
+        """
+
+    @_builtins.property
+    def media_duration(self) -> _duration_pb2.Duration:
+        """The time at which the video's last frame stops being shown, as near as the file says it."""
+
+    @_builtins.property
+    def cut_short(self) -> Global___CutShort:
+        """Set when the file stopped decoding part way; never together with `truncated`. A file that gives
+        no frame at all is refused instead.
+        """
 
     def __init__(
         self,
@@ -3149,10 +3308,13 @@ class VideoDone(_message.Message):
         frames_answered_count: _builtins.int = ...,
         truncated: _builtins.bool = ...,
         track_space: Global___VectorSpace | None = ...,
+        next_offset: _duration_pb2.Duration | None = ...,
+        media_duration: _duration_pb2.Duration | None = ...,
+        cut_short: Global___CutShort | None = ...,
     ) -> None: ...
-    _HasFieldArgType: _TypeAlias = _typing.Literal["track_space", b"track_space"]  # noqa: Y015
+    _HasFieldArgType: _TypeAlias = _typing.Literal["cut_short", b"cut_short", "media_duration", b"media_duration", "next_offset", b"next_offset", "track_space", b"track_space"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["frames_answered_count", b"frames_answered_count", "frames_decoded_count", b"frames_decoded_count", "track_space", b"track_space", "truncated", b"truncated"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["cut_short", b"cut_short", "frames_answered_count", b"frames_answered_count", "frames_decoded_count", b"frames_decoded_count", "media_duration", b"media_duration", "next_offset", b"next_offset", "track_space", b"track_space", "truncated", b"truncated"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -3171,7 +3333,7 @@ class AnalyzeVideoResponse(_message.Message):
     def track(self) -> Global___TrackEnded: ...
     @_builtins.property
     def done(self) -> Global___VideoDone:
-        """Always the last event of a call that succeeds."""
+        """Always the last event of a call that succeeds, and only of such a call."""
 
     def __init__(
         self,
@@ -3272,7 +3434,7 @@ class TaskCapability(_message.Message):
     served: _builtins.bool
     """True: at least one model of the task is LOADED or ON_DEMAND, and the method is served."""
     reason: _builtins.str
-    """Why not, when `served` is false. A reason of plan 37 section C. max 63 bytes."""
+    """Why not, when `served` is false. A reason of the list at the top of this file. max 63 bytes."""
     max_items: _builtins.int
     """The most items one call of this task may carry (images, texts, boxes), where the task has a batch."""
     @_builtins.property
@@ -3312,6 +3474,8 @@ class Limits(_message.Message):
     DEFAULT_DEADLINE_FIELD_NUMBER: _builtins.int
     MAX_DEADLINE_FIELD_NUMBER: _builtins.int
     IMAGE_FORMATS_FIELD_NUMBER: _builtins.int
+    VIDEO_CONTAINERS_FIELD_NUMBER: _builtins.int
+    VIDEO_CODECS_FIELD_NUMBER: _builtins.int
     max_message_bytes: _builtins.int
     """The largest request or response message."""
     max_image_bytes: _builtins.int
@@ -3322,12 +3486,16 @@ class Limits(_message.Message):
     """The largest clip sent as bytes, and the largest chunk (never above 1 MiB)."""
     max_chunk_bytes: _builtins.int
     max_video_frames: _builtins.int
+    """The most frames one AnalyzeVideo call answers."""
     max_text_images: _builtins.int
     max_texts: _builtins.int
     max_score_images: _builtins.int
     @_builtins.property
     def default_deadline(self) -> _duration_pb2.Duration:
-        """The deadline the engine applies when a call sets none, and the longest it accepts."""
+        """The deadline the engine applies when a call sets none, and the longest it accepts (a longer one is
+        cut to it). A deadline covers the whole call: for AnalyzeVideo the upload of the clip, the wait
+        for the card, the analysis and the reading of every event up to `done`.
+        """
 
     @_builtins.property
     def max_deadline(self) -> _duration_pb2.Duration: ...
@@ -3336,6 +3504,18 @@ class Limits(_message.Message):
         """The image file formats the engine decodes, as lowercase names ("jpeg", "png", "heic", ...).
         max 64 names of max 16 bytes
         """
+
+    @_builtins.property
+    def video_containers(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
+        """The video containers and the video codecs the engine decodes, as lowercase names ("mp4", "mov",
+        "webm", "matroska", ... and "h264", "hevc", "vp9", "av1", ...). A clip of another kind must be
+        converted first. A listed codec in a form the card does not decode is refused: VIDEO_CODEC.
+        max 64 names of max 16 bytes
+        """
+
+    @_builtins.property
+    def video_codecs(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
+        """max 64 names of max 16 bytes"""
 
     def __init__(
         self,
@@ -3352,10 +3532,12 @@ class Limits(_message.Message):
         default_deadline: _duration_pb2.Duration | None = ...,
         max_deadline: _duration_pb2.Duration | None = ...,
         image_formats: _abc.Iterable[_builtins.str] | None = ...,
+        video_containers: _abc.Iterable[_builtins.str] | None = ...,
+        video_codecs: _abc.Iterable[_builtins.str] | None = ...,
     ) -> None: ...
     _HasFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "max_deadline", b"max_deadline"]  # noqa: Y015
     def HasField(self, field_name: _HasFieldArgType) -> _builtins.bool: ...
-    _ClearFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "image_formats", b"image_formats", "max_chunk_bytes", b"max_chunk_bytes", "max_clip_bytes", b"max_clip_bytes", "max_deadline", b"max_deadline", "max_image_bytes", b"max_image_bytes", "max_image_pixels", b"max_image_pixels", "max_message_bytes", b"max_message_bytes", "max_score_images", b"max_score_images", "max_text_images", b"max_text_images", "max_texts", b"max_texts", "max_video_frames", b"max_video_frames"]  # noqa: Y015
+    _ClearFieldArgType: _TypeAlias = _typing.Literal["default_deadline", b"default_deadline", "image_formats", b"image_formats", "max_chunk_bytes", b"max_chunk_bytes", "max_clip_bytes", b"max_clip_bytes", "max_deadline", b"max_deadline", "max_image_bytes", b"max_image_bytes", "max_image_pixels", b"max_image_pixels", "max_message_bytes", b"max_message_bytes", "max_score_images", b"max_score_images", "max_text_images", b"max_text_images", "max_texts", b"max_texts", "max_video_frames", b"max_video_frames", "video_codecs", b"video_codecs", "video_containers", b"video_containers"]  # noqa: Y015
     def ClearField(self, field_name: _ClearFieldArgType) -> None: ...
     def WhichOneof(self, oneof_group: _Never) -> None: ...
 
@@ -3382,7 +3564,8 @@ class Caller(_message.Message):
     """True: the caller may use the repository calls of layer 1 (load, unload, index)."""
     @_builtins.property
     def mounts(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
-        """The mounts the caller may name in a FileKey. Empty: bytes only.
+        """The mounts the caller may begin a FileKey.key with, each whole ("photos" opens "photos/a.jpg" and
+        not "photos2/a.jpg"; "photos/trips" opens nothing else of "photos"). Empty: bytes only.
         max 64 names of max 128 bytes
         """
 

@@ -35,7 +35,7 @@ name = "my-app"
 secret_file = "/run/secrets/op_engine/clients/my-app"  # the path inside the engine's container
 max_class = "bulk"          # or "interactive", when a person waits for your answers
 max_in_flight = 16
-mounts = []                 # folders your app may name by file key; empty: bytes only
+mounts = []                 # folders your app may name by file key, as "source/trips"; empty: bytes only
 operator = false
 ```
 

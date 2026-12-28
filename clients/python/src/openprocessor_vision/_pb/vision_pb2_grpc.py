@@ -217,8 +217,9 @@ class VisionServiceServicer:
     def AnalyzeVideo(self, request_iterator, context):
         """One video. The first request message is `start`. A video named by key needs no other
         message. A clip sent as bytes follows as `chunk` messages of at most 1 MiB, then `end`.
-        Events arrive in media order and the last one is `done`. For a clip sent as bytes no event is
-        sent before `end` has arrived and the checksum holds, so a refused clip never has results.
+        Events arrive in media order and the last one is `done`. A stream that ends without `done`
+        failed, and its status says why; the events before it hold. For a clip sent as bytes no event
+        is sent before `end` has arrived and the checksum holds, so a refused clip never has results.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
