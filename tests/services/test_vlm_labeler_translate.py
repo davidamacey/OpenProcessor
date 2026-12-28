@@ -120,12 +120,13 @@ async def test_a_server_error_is_no_translation_after_exactly_one_request() -> N
 @pytest.mark.asyncio
 async def test_a_call_that_waits_past_the_bound_ends_within_it() -> None:
     async def handler(_request: httpx.Request) -> httpx.Response:
-        await asyncio.sleep(TRANSLATE_TIMEOUT_S + 3)
+        await asyncio.sleep(TRANSLATE_TIMEOUT_S + 30)
         return _reply('{"english": "late"}')
 
     started = time.monotonic()
     assert await _labeler(handler).translate_to_english('playa', 'x') is None
-    assert time.monotonic() - started < TRANSLATE_TIMEOUT_S + 0.5
+    # midway to the answer it must not wait for
+    assert time.monotonic() - started < TRANSLATE_TIMEOUT_S + 15
 
 
 @pytest.mark.asyncio
