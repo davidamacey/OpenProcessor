@@ -368,8 +368,7 @@ takes `queue_class='interactive'`; set it in the sign-in entry if you call witho
   batch sizes, and the default and longest deadline. Every call should set a deadline.
 - **Result ceilings of the interface:** 1000 detections, 512 faces, 4096 lines of text, 1000 boxes in one request,
   64 images and 256 texts of at most 2048 bytes in one batch.
-- `client_ref` (at most 64 bytes) is echoed in the answer and written to the engine's log. Put no secret or
-  personal data in it.
+- `client_ref` (at most 64 bytes) is echoed in the answer. The engine does not log it.
 
 ## What is not served yet
 
