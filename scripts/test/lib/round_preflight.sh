@@ -485,12 +485,23 @@ pf_seed_faces() {
         || pf_fail "input OP_R3_SEED_FACES must name a folder holding a non-empty labels.jsonl (scripts/datasets/fetch_commons_faces.py); $INPUTS_FILE has ${dir:-nothing}"
 }
 
+# `--ui-judge` sends the contact sheets to a hosted model at the end of tier fe-ui-acceptance, an hour into the round:
+# its permission and its key file are asked for at the start.
+pf_ui_judge() {
+    [[ -n ${UI_JUDGE:-} ]] && tier_selected fe-ui-acceptance || return 0
+    [[ $(input_value OP_UI_ACCEPTANCE_PUBLIC_DATA) == 1 ]] \
+        || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_ACCEPTANCE_PUBLIC_DATA=1 in $INPUTS_FILE (it says the photos the judge is sent are public)"
+    [[ -n $(input_value OP_UI_JUDGE_ENV_FILE) ]] \
+        || pf_fail "--ui-judge $UI_JUDGE: set OP_UI_JUDGE_ENV_FILE in $INPUTS_FILE to a file that holds ANTHROPIC_API_KEY"
+}
+
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
     pf_load
     pf_tools
     pf_inputs
+    pf_ui_judge
     pf_engine_cache
     pf_phone_refs
     pf_wheel_inputs
