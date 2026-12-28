@@ -103,6 +103,10 @@ every seed for itself, on an image that was not the round's."""
 # docker/test/compose.seed.yml.
 SHM_SIZE = '2g'
 PG_VOLUME = '/var/lib/postgresql'
+DATA_ON_DISK_ENV = 'OP_TEST_PG_ON_DISK'
+"""Set to ``1`` on a host with too little memory for the data directories (a CI runner, 16 GB): they are then the
+image's own anonymous volume on Docker's disk (https://docs.docker.com/engine/storage/volumes/#named-and-anonymous-volumes),
+which goes with the container."""
 SERVER_COMMAND = [
     'postgres',
     '-c',
@@ -202,19 +206,17 @@ class _ContainerHolder:
             from testcontainers.community.postgres import PostgresContainer
 
             image = ensure_postgres_image()
-            container = (
-                PostgresContainer(
-                    image,
-                    username='op_super',
-                    password=_PASSWORDS['super'],
-                    dbname='postgres',
-                    driver=None,
-                    shm_size=SHM_SIZE,
-                    docker_client_kw=DOCKER_CLIENT,
-                )
-                .with_command(SERVER_COMMAND)
-                .with_tmpfs_mount(PG_VOLUME)
-            )
+            container = PostgresContainer(
+                image,
+                username='op_super',
+                password=_PASSWORDS['super'],
+                dbname='postgres',
+                driver=None,
+                shm_size=SHM_SIZE,
+                docker_client_kw=DOCKER_CLIENT,
+            ).with_command(SERVER_COMMAND)
+            if os.environ.get(DATA_ON_DISK_ENV) != '1':
+                container = container.with_tmpfs_mount(PG_VOLUME)
             container.start()
         except Exception as exc:  # any start failure is reported as unavailable
             self.error = f'cannot start the test PostgreSQL container: {type(exc).__name__}: {exc}'
@@ -776,6 +778,7 @@ def build_seed_host(
         run_id=run_id,
         worker=worker,
         strategy=seed_cache.PERSISTENT_COPY_STRATEGY if choice.url else seed_cache.COPY_STRATEGY,
+        make_room=choice.url is None,
     )
     return _SeedHost(seed_cache.SeedCache(setup), cache_server)
 

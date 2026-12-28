@@ -67,7 +67,7 @@ tier_ios_device() {
 _gradle_junit() {
     [[ $DRY == 1 ]] && return 0
     local -a files
-    mapfile -t files < <(rg --files "$OUT/$CUR_TIER.d" | rg '/test-results/.*\.xml$')
+    mapfile -t files < <(find "$OUT/$CUR_TIER.d" -type f -path '*/test-results/*.xml' | LC_ALL=C sort)
     if ((${#files[@]} == 0)); then
         stepn junit-none 10 bash -c 'echo "no test result file came back from the Mac" >&2; exit 1'
         return 0

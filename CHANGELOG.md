@@ -299,6 +299,10 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   check refuses yanked crates.
 - The iOS screen-walk waits for the app in the foreground and warms the simulator's screenshot service before its first
   screenshot, so a cold simulator no longer fails the run with "Timed out while requesting screenshot".
+- The release round scripts use `grep` and `find`, not ripgrep: a host without `rg` (every GitHub runner) stopped at the preflight.
+- The guards that scan the tree start their worker processes from a fork server, so one beside a thread that holds a lock no longer hangs.
+- The crate rule guard prints what cargo said when `cargo metadata` fails, not a traceback.
+- The three-stack benchmark bed stops when it cannot read stack C's model conversions; it converted nothing and went on.
 
 ### Security
 

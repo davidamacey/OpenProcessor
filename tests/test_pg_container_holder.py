@@ -16,7 +16,9 @@ import pytest
 from docker.errors import APIError, NotFound
 from fixtures.containers import DOCKER_CLIENT, ContainerNotRemovedWarning, remove_container
 from fixtures.postgres import (
+    DATA_ON_DISK_ENV,
     IMAGE_BUILT_ENV,
+    PG_VOLUME,
     POSTGRES_IMAGE,
     SERVER_COMMAND,
     URL_ENV,
@@ -64,14 +66,20 @@ class _RecordingContainer(_FailingContainer):
     args: tuple[Any, ...]
     kwargs: dict[str, Any]
     command: list[str]
+    tmpfs: tuple[str, ...]
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
+        type(self).tmpfs = ()
         type(self).args = args
         type(self).kwargs = kwargs
 
     def with_command(self, command: list[str]) -> _RecordingContainer:
         type(self).command = command
+        return self
+
+    def with_tmpfs_mount(self, *paths: str) -> _RecordingContainer:
+        type(self).tmpfs = paths
         return self
 
 
@@ -95,6 +103,17 @@ def test_the_container_runs_the_products_image_built_first_and_preloads_vchord(
     assert _RecordingContainer.args[0] == POSTGRES_IMAGE
     assert _RecordingContainer.kwargs['docker_client_kw'] == DOCKER_CLIENT
     assert 'shared_preload_libraries=vchord,pg_stat_statements' in ' '.join(SERVER_COMMAND)
+
+
+@pytest.mark.parametrize(('given', 'tmpfs'), [('', (PG_VOLUME,)), ('1', ())])
+def test_the_data_directory_is_in_memory_unless_the_host_is_too_small_for_it(
+    monkeypatch: pytest.MonkeyPatch, given: str, tmpfs: tuple[str, ...]
+) -> None:
+    """On disk it is the image's own anonymous volume, which testcontainers removes with the container."""
+    monkeypatch.setenv(DATA_ON_DISK_ENV, given)
+    _stand_in_postgres(monkeypatch, _RecordingContainer)
+    _ContainerHolder().start()
+    assert _RecordingContainer.tmpfs == tmpfs
 
 
 def test_an_image_that_cannot_be_built_is_reported_as_unavailable(
