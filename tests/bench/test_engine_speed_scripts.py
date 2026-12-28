@@ -416,3 +416,25 @@ def test_chosen_rows_are_refused_for_two_engines(stand_ins: dict[str, str], tmp_
     assert done.returncode == 1
     assert 'two-engines takes no --row' in done.stderr
     assert not Path(f'{stand_ins["FAKE_LOG"]}.docker').exists()
+
+
+def test_a_failed_video_row_is_named_and_the_pass_exits_not_zero(
+    stand_ins: dict[str, str], tmp_path: Path
+) -> None:
+    python = tmp_path / 'bin' / 'fake-python'
+    # the video client fails for one clip set; the line writer of the script is the real interpreter
+    python.write_text(
+        '#!/bin/bash\n'
+        '[[ $1 == -c ]] && exec ' + sys.executable + ' "$@"\n'
+        '[[ $* == */hevc10_1080p_2.json* ]] && exit 1\n'
+        'echo \'{"value": 1, "unit": "u", "raw": {}}\'\n'
+    )
+    python.chmod(0o755)
+    done = script(
+        {**stand_ins, 'PYTHON': str(python)}, 'video_rows.sh', '--tag', 't',
+        '--results', str(tmp_path / 'results'),
+    )  # fmt: skip
+    assert done.returncode == 1
+    assert 'rows failed: hevc10_1080p_2|2|default' in done.stderr
+    rows = (tmp_path / 'results' / 'video' / 'video_t.jsonl').read_text()
+    assert 'h264_720p24_film_x4|4|default' in rows  # the rows after the failed one still ran
