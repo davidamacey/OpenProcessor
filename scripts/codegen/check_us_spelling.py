@@ -63,6 +63,7 @@ SKIP_PREFIXES = (
     'tests/scripts/',
     'tests/research_scripts/',
     'src/clients/_video_engine_pb/',
+    'clients/python/src/openprocessor_vision/_pb/',
     'docs-site/docs/api/',
 )
 SUFFIXES = {'.svelte', '.ts', '.js', '.py', '.md', '.mdx', '.json', '.sh', '.xcstrings'}

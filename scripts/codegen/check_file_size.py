@@ -3,7 +3,7 @@
 
 Scope, by kind of file:
 
-* running application code (``src``, ``models``, ``docker`` and ``export`` Python,
+* running application code (``src``, ``models``, ``docker``, ``export`` and ``clients`` Python,
   ``frontend/src`` ``.ts .svelte .js`` except ``*.test.ts``, ``engine`` ``.rs``): warn from 700,
   hard cap 1000 (a Rust file keeps its unit tests, so split by concern as for Python; the CUDA
   ``.cu`` sources and ``Cargo.lock`` are out of scope);
@@ -38,7 +38,7 @@ import _baseline
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_PATH = REPO_ROOT / 'scripts' / 'codegen' / 'baselines' / 'file_size.txt'
 
-APP_DIRS = ('src/', 'models/', 'docker/', 'export/')
+APP_DIRS = ('src/', 'models/', 'docker/', 'export/', 'clients/')
 APP_SUFFIXES = ('.py',)
 FRONTEND_APP_DIR = 'frontend/src/'
 FRONTEND_APP_SUFFIXES = ('.ts', '.svelte', '.js')

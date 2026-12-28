@@ -126,6 +126,10 @@ grpcio-tools==1.81.0
 mypy-protobuf==5.1.0
 types-protobuf==7.35.1.20261122
 
+# clients/python (the shared engine's client): google.rpc.ErrorInfo and RetryInfo, which its errors module
+# reads (https://grpc.io/docs/guides/error/). Needs protobuf>=6.33.5,<8 (requirements.txt pins 6.33.6).
+googleapis-common-protos==1.76.0
+
 # tests/curation/test_seed_class_registry.py (reads ONNX metadata)
 onnx==1.21.0
 # tests/test_trt_utils.py runs the real FP16 graph rewrite (skipped without it)

@@ -57,3 +57,4 @@ tests/scripts/test_print_rules.py	2	needs a TrueType font file (DejaVu or Libera
 tests/test_compose_gateway.py	1	compose gateway: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
 tests/test_compose_ui_bind.py	1	compose ui bind: needs the docker CLI on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
 tests/test_monitoring_config.py	2	monitoring config: needs the docker CLI and its compose plugin on the host to render compose files; the round host has it, so tier py-offline (round cpu-a) runs it; only a host without docker skips
+tests/vision_client/test_fake_server.py	1	fake server: needs the built op-vision-fake binary (the engine workspace); no tier here builds it yet, so a host without it skips with the path it looked at
