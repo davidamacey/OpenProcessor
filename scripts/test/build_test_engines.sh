@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the TensorRT engines the device tests read (OP_TRT_TEST_MODELS) for one card, the way an install builds them.
 #
-#   scripts/test/build_test_engines.sh --card N --tag TAG --models DIR --cache DIR [--print-needed]
+#   scripts/test/build_test_engines.sh --card N --tag TAG --models DIR --cache DIR [--fp32-yolo MODEL] [--print-needed]
 #   scripts/test/build_test_engines.sh --weights-only --tag TAG --models DIR --cache DIR
 #   scripts/test/build_test_engines.sh --print-models
 #
@@ -9,6 +9,8 @@
 #   --tag TAG         the tag of the local images op-local/openprocessor-frame-engine and op-local/openprocessor-export
 #   --models DIR      the model repository of the tests (<model>/<version>/model.json + model.safetensors, config.pbtxt)
 #   --cache DIR       holds pytorch_models/ (the source checkpoints); receives tensorrt_timing/, prepared/, engines/
+#   --fp32-yolo MODEL ask for MODEL's FP32 engine as well (repeatable; a model of family yolo): under `auto` an
+#                     install builds the FP16 one, and a row that compares the two precisions needs both
 #   --print-needed    print the request lines and stop (no build)
 #   --weights-only    put the models the repository lacks in place and stop (no card, no build)
 #   --print-models    print the models the repository must have and stop
@@ -23,15 +25,17 @@
 # twice: under the default settings (what an install builds: under `auto` every family's engines, the OCR
 # networks' FP32 range engines among them, plan 29) and at OP_FRAME_ENGINE_OCR_PRECISION=fp16. `auto` never asks
 # for the OCR networks' FP16 engines (RowsNet::auto_stays_fp32), and the FP16 rows of trt_rows_fp16_device
-# measure them. The union goes to
+# measure them. --fp32-yolo adds a third request at OP_FRAME_ENGINE_YOLO_PRECISION=fp32, of which only the named
+# models' lines are kept. The union goes to
 # export/trt/build_engines.py, which builds only the engines that are not current for this card and keeps the
 # engines of other cards (two cards on one host live side by side).
 # Containers run as the calling user, memory-capped; one card per run.
 set -euo pipefail
 
-usage() { sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; }
 
 card='' tag='' models='' cache='' print_needed=0 weights_only=0 print_models=0
+fp32_yolo=()
 while [[ $# -gt 0 ]]; do
     case $1 in
         --card)
@@ -45,6 +49,9 @@ while [[ $# -gt 0 ]]; do
             ;;
         --cache)
             cache=${2:?--cache needs a folder}; shift 2
+            ;;
+        --fp32-yolo)
+            fp32_yolo+=("${2:?--fp32-yolo needs a model name}"); shift 2
             ;;
         --print-needed)
             print_needed=1; shift
@@ -136,10 +143,33 @@ if [[ $print_needed -eq 0 ]]; then
     [[ $weights_only -eq 0 ]] || exit 0
 fi
 
-lines=$({
-    needed
-    needed OP_FRAME_ENGINE_OCR_PRECISION=fp16
-} | sort -u)
+# fp32_lines_of MODEL...: the FP32 yolo lines of stdin that name one of the models. Refuses a model that has none,
+# so a mistyped name never builds less than was asked.
+fp32_lines_of() {
+    python3 -I -c '
+import json, sys
+wanted = set(sys.argv[1:])
+found = set()
+for line in sys.stdin.read().splitlines():
+    row = json.loads(line)
+    if row["model"] in wanted and row["family"] == "yolo" and row["precision"] == "fp32":
+        found.add(row["model"])
+        print(line)
+missing = ", ".join(sorted(wanted - found))
+if missing:
+    sys.exit(f"--fp32-yolo: the engine asks for no FP32 yolo engine of {missing}")
+' "$@"
+}
+
+# One assignment a request: a request that fails stops the script instead of leaving its lines out of the union.
+default_lines=$(needed)
+ocr_fp16_lines=$(needed OP_FRAME_ENGINE_OCR_PRECISION=fp16)
+yolo_fp32_lines=''
+if [[ ${#fp32_yolo[@]} -gt 0 ]]; then
+    all_at_fp32=$(needed OP_FRAME_ENGINE_YOLO_PRECISION=fp32)
+    yolo_fp32_lines=$(fp32_lines_of "${fp32_yolo[@]}" <<< "$all_at_fp32")
+fi
+lines=$(printf '%s\n' "$default_lines" "$ocr_fp16_lines" "$yolo_fp32_lines" | sed '/^$/d' | sort -u)
 if [[ $print_needed -eq 1 ]]; then
     printf '%s\n' "$lines"
     exit 0
