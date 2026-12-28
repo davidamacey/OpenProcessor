@@ -97,6 +97,15 @@ class FakeDb:
 class FakeLink:
     ok: bool = True
     refused: list[str] = field(default_factory=list)
+    held_for: list[int] = field(default_factory=list)
+    full: bool = False
+
+    async def busy(self) -> bool:
+        return self.full
+
+    async def hold(self, seconds: int) -> None:
+        self.held_for.append(seconds)
+        self.full = True
 
     async def usable(self) -> bool:
         return self.ok
@@ -428,6 +437,43 @@ async def test_a_recording_that_could_not_be_withdrawn_fails_the_job_and_names_t
     (left,) = w.fake.files
     assert left in str(raised.value)
     assert w.link.refused == []
+
+
+@pytest.mark.asyncio
+async def test_a_video_opentranscribe_has_no_place_for_waits_its_turn_and_is_sent_later(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path, places=1)
+    other = w.fake.add_file('processing')
+    assert await run(w) == {'busy': 'OpenTranscribe has no free place'}
+    assert w.db.ledger_writes == [('pending', 'ot_busy')]
+    assert w.link.held_for == [30]
+    assert w.db.speech is None
+
+    # while the hold lasts nothing is extracted and nothing is asked
+    asked = len(w.fake.requests)
+    assert await run(w) == {'busy': 'OpenTranscribe has no free place'}
+    assert (len(w.media.extracted), len(w.fake.requests)) == (1, asked)
+
+    other.status, w.link.full = 'completed', False
+    assert await run(w) == {'sent': 'the sound was uploaded'}
+    assert w.db.ledger_writes[-1] == ('pending', 'submitted')
+
+
+@pytest.mark.asyncio
+async def test_a_failed_video_that_met_a_full_server_is_sent_when_its_turn_comes(
+    tmp_path: Path,
+) -> None:
+    w = world(tmp_path, places=1)
+    old = submitted(w, 'error')
+    w.db.ledger = repo.LedgerRow('failed', 'ot_failed', NOW)
+    other = w.fake.add_file('processing')
+    assert await run(w, refresh=True) == {'busy': 'OpenTranscribe has no free place'}
+    other.status, w.link.full = 'completed', False
+    # the sweep's job carries no refresh flag and the old file id is still on the row
+    assert await run(w) == {'sent': 'the sound was uploaded'}
+    assert w.db.speech is not None
+    assert w.db.speech.external_ref != old
 
 
 @pytest.mark.asyncio

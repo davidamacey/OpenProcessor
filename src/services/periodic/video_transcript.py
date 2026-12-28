@@ -4,7 +4,7 @@ the sweep itself (job kind ``library_video_transcript_sweep``).
 The sweep, in order, each duty bounded: probe the connection (settings, local address, readiness, a sign-in unless
 a refusal is still waiting out its hour) and store what it found; then, only while connected and for each library
 whose switch is on, ask about the files sent (and start the video's job for each that finished), start the videos
-still to send, and, once a day (``refresh``), read the week-old transcripts again. The files an erasure left in
+still to send (first a few of those OpenTranscribe had no free place for), and, once a day (``refresh``), read the week-old transcripts again. The files an erasure left in
 OpenTranscribe are deleted for every library, switch or not, because the video is already gone. A job never waits
 for OpenTranscribe: nothing here sleeps.
 """
@@ -107,6 +107,7 @@ async def _one_project(
             on = (await read_values(session, project.id)).video_transcript
         if on:
             await link.poll_waiting(project.id, client, now, deadline)
+            await link.queue_held(project.id, now)
             await link.queue_unsent(project.id, now)
             if refresh:
                 await link.queue_refreshes(project.id, now)

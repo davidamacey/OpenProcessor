@@ -47,6 +47,8 @@ DEFAULT_TOKEN_LIFE_S: Final = 3_600
 SPEAKER_PLACEHOLDER: Final = 'Speaker {number}'
 CONTENT_TYPE: Final = 'audio/mp4'
 """The type of the ``.m4a`` the job sends; OpenTranscribe checks it against the file's first bytes."""
+BUSY_DEFAULT_S: Final = 30
+BUSY_MAX_S: Final = 600
 DELETE_SCOPE: Final = 'transcribe_delete_scope'
 DELETE_FILE: Final = 'transcribe_delete_file'
 
@@ -66,6 +68,15 @@ class TranscribeNotConfiguredError(TranscribeError):
 class TranscribeUnreachableError(TranscribeError):
     """The server did not answer in time or answered that it cannot serve now (connect, timeout, 5xx, 429,
     a redirect). The next sweep tries again."""
+
+
+class TranscribeBusyError(TranscribeUnreachableError):
+    """The server has no free place for another file, or this client asked too often (429); it may be asked again
+    after ``retry_after_s`` seconds."""
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(f'the server is busy for {retry_after_s} s')
+        self.retry_after_s = retry_after_s
 
 
 class TranscribeRefusedError(TranscribeError):
@@ -177,6 +188,14 @@ def _text_field(body: dict[str, Any], name: str) -> str:
     return value
 
 
+def _retry_after_s(response: httpx.Response) -> int:
+    """The seconds of ``Retry-After`` (RFC 9110 section 10.2.3) within bounds; OpenTranscribe sends seconds, so a
+    date or a missing header is the default."""
+    sent = response.headers.get('retry-after', '')
+    seconds = int(sent) if sent.isascii() and sent.isdigit() else BUSY_DEFAULT_S
+    return min(max(1, seconds), BUSY_MAX_S)
+
+
 def _lacks_scope(response: httpx.Response) -> bool:
     """Whether a 403 is about the service token itself, not about one file: RFC 6750 section 3.1, which
     OpenTranscribe follows (``docs-site/docs/authentication/service-tokens.md``)."""
@@ -280,7 +299,9 @@ class OpenTranscribeClient:
             return TranscribeTooLargeError('over the upload limit')
         if code == 409:
             return TranscribeHeldError('the file is held')
-        if code == 429 or code >= 500:
+        if code == 429:
+            return TranscribeBusyError(_retry_after_s(response))
+        if code >= 500:
             return TranscribeUnreachableError(f'the server answered {code}')
         return TranscribeAnswerError(f'an unexpected answer {code}')
 

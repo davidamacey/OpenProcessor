@@ -214,6 +214,26 @@ async def test_the_password_and_the_token_are_in_no_log_record_and_no_error_text
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('sent', 'waits'),
+    [('30', 30), ('0', 1), ('86400', 600), (None, 30), ('Fri, 31 Dec 1999 23:59:59 GMT', 30)],
+)
+async def test_a_full_server_is_busy_for_as_long_as_it_says_within_bounds(
+    sent: str | None, waits: int
+) -> None:
+    client, _ = make(FakeOpenTranscribe(places=0, retry_after=sent))
+    with pytest.raises(ot.TranscribeBusyError) as busy:
+        await client.prepare(
+            filename='a.m4a',
+            file_size=1,
+            content_type='audio/mp4',
+            file_hash='0' * 64,
+            tag_names=[],
+        )
+    assert busy.value.retry_after_s == waits
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize('status', [302, 429, 503, 500])
 async def test_a_redirect_a_429_and_a_5xx_are_unreachable_with_one_request_and_no_redirect_followed(
     status: int,

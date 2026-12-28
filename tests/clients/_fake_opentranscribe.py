@@ -109,6 +109,9 @@ class FakeOpenTranscribe:
     too_large: bool = False
     may_delete: bool = True
     """``False``: a service token issued without the ``media:delete`` scope."""
+    places: int | None = None
+    """The service token's limit of files in work; ``None``: no limit."""
+    retry_after: str | None = '30'
     upload_fails_with: int | None = None
     """Refuse an upload after its record was opened, which removes the record as the server does."""
     captions_status: int | None = None
@@ -242,6 +245,15 @@ class FakeOpenTranscribe:
             return httpx.Response(403, json={'detail': 'processing is not allowed'})
         if self.too_large:
             return httpx.Response(413, json={'detail': 'file too large'})
+        working = ('pending', 'queued', 'processing')
+        in_flight = sum(f.status in working for f in self.files.values())
+        if self.places is not None and in_flight >= self.places:
+            # OpenTranscribe backend/app/api/endpoints/auth/service_token_auth.py: counted before the route runs
+            return httpx.Response(
+                429,
+                json={'detail': {'code': 'service_token_concurrency_limit', 'limit': self.places}},
+                headers={} if self.retry_after is None else {'Retry-After': self.retry_after},
+            )
         body = recorded.json()
         # OpenTranscribe backend/app/services/files/file_hash.py cleanup_failed_duplicates
         self.files = {

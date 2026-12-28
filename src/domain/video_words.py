@@ -272,6 +272,7 @@ TRANSCRIPT_REASON_WORDS: Final[dict[str, str]] = {
     'no_audio': 'This video has no sound, so there is nothing to transcribe.',
     'locked': 'This video is in a locked folder, so its sound is not sent for a transcript.',
     'not_connected': 'Waiting for OpenTranscribe to be connected.',
+    'ot_busy': 'Waiting for a free place in OpenTranscribe.',
     'too_large': 'The sound is larger than OpenTranscribe accepts.',
     'not_allowed': 'OpenTranscribe does not allow this user to transcribe files yet.',
     'ot_failed': 'OpenTranscribe could not transcribe this video.',

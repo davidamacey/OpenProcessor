@@ -53,6 +53,7 @@ from src.domain.video_transcript import (
     REASON_SUBMITTED,
     REFRESH_AFTER_S,
     REFRESH_PER_PROJECT,
+    SEND_PER_SWEEP,
     STUCK_AFTER_S,
     SWEEP_BATCH,
     TranscriptFacts,
@@ -86,6 +87,7 @@ logger = logging.getLogger(__name__)
 
 LINK_KEY: Final = 'opentranscribe_link'
 TOKEN_KEY: Final = 'op:opentranscribe:token'
+BUSY_KEY: Final = 'op:opentranscribe:busy'
 JOB_KIND: Final = 'library_video_transcript'
 JOB_LABEL: Final = 'Video transcript'
 SWEEP_KIND: Final = 'library_video_transcript_sweep'
@@ -164,6 +166,29 @@ class ValkeyTokenCache:
             logger.warning('opentranscribe_token_not_dropped')
         finally:
             await client.aclose()
+
+
+async def server_busy() -> bool:
+    """Whether OpenTranscribe said within its ``Retry-After`` that it has no free place. A Valkey that does not
+    answer is a no: the job asks OpenTranscribe itself."""
+    client = valkey_client()
+    try:
+        return bool(await client.exists(BUSY_KEY))
+    except (RedisError, OSError):
+        return False
+    finally:
+        await client.aclose()
+
+
+async def hold_sends(seconds: int) -> None:
+    """Let no job of the deployment extract a sound for ``seconds``: it would find no place either."""
+    client = valkey_client()
+    try:
+        await client.set(BUSY_KEY, '1', ex=seconds)
+    except (RedisError, OSError):
+        logger.warning('opentranscribe_hold_not_stored')
+    finally:
+        await client.aclose()
 
 
 def check_local(url: str) -> None:
@@ -394,6 +419,21 @@ async def queue_unsent(project_id: uuid.UUID, now: dt.datetime) -> int:
     started = 0
     for _, image_id in rows:
         key = f'{JOB_KIND}:{image_id}:retry:{_hour(now)}'
+        if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
+            started += 1
+    return started
+
+
+async def queue_held(project_id: uuid.UUID, now: dt.datetime) -> int:
+    """Start the job of up to :data:`SEND_PER_SWEEP` videos OpenTranscribe had no free place for, oldest first. The
+    key carries the minute: a place frees whenever a file is finished, so every sweep asks again. Returns the jobs
+    started."""
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        rows = await repo.held(session, project_id, SEND_PER_SWEEP)
+    minute = now.astimezone(dt.UTC).strftime('%Y%m%d%H%M')
+    started = 0
+    for _, image_id in rows:
+        key = f'{JOB_KIND}:{image_id}:busy:{minute}'
         if await start_job_or_busy(project_id, JOB_KIND, key, params={'image_id': str(image_id)}):
             started += 1
     return started

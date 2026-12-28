@@ -434,6 +434,21 @@ async def test_the_videos_to_send_are_started_with_the_hour_in_their_key(
 
 
 @pytest.mark.asyncio
+async def test_the_videos_that_met_a_full_server_are_tried_again_at_every_sweep_a_few_at_a_time(
+    jobs: Jobs, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def held(_s: Any, _p: Any, n: int) -> list[tuple[int, uuid.UUID]]:
+        assert n == rules.SEND_PER_SWEEP
+        return [(1, uuid.UUID(int=1))]
+
+    monkeypatch.setattr(repo, 'held', held)
+    assert await link.queue_held(PROJECT, NOW) == 1
+    assert await link.queue_held(PROJECT, NOW + dt.timedelta(seconds=120)) == 1
+    first, second = [k for k, _ in jobs.started]
+    assert first != second
+
+
+@pytest.mark.asyncio
 async def test_a_refresh_is_asked_for_at_most_2000_transcripts_a_day_a_page_at_a_time(
     jobs: Jobs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -489,6 +504,10 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
         world.calls.append(('unsent', project))
         return 0
 
+    async def held(project: uuid.UUID, *_a: Any) -> int:
+        world.calls.append(('held', project))
+        return 0
+
     async def refreshes(project: uuid.UUID, *_a: Any) -> int:
         world.calls.append(('refresh', project))
         return 0
@@ -527,6 +546,7 @@ def sweep_world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamesp
         ('write_link', write_link),
         ('poll_waiting', poll),
         ('queue_unsent', unsent),
+        ('queue_held', held),
         ('queue_refreshes', refreshes),
         ('pending_transcript_rows', leftovers),
     ):
@@ -579,6 +599,7 @@ async def test_only_the_libraries_with_the_switch_on_are_polled_and_sent(
     assert answer['link'] == 'connected'
     polled = {p for kind, p in sweep_world.calls if kind in ('poll', 'unsent')}
     assert polled == {on.id}
+    assert [p for kind, p in sweep_world.calls if kind == 'held'] == [on.id]
     assert ('refresh', on.id) not in sweep_world.calls
 
 

@@ -2756,8 +2756,8 @@ what these commands do, and cover the user-and-password way, which still goes in
 1. In OpenTranscribe, give OpenProcessor a way in. With OpenTranscribe 0.8.0 or later, issue a service token with the scopes
    `media:submit`, `media:read` and `media:delete` and save it as `secrets/transcribe/token` (the installer makes the folder).
    Without `media:delete` the transcripts come, but the recordings of videos you erase here stay in OpenTranscribe. Its
-   `max_concurrent_jobs` (1 to 50, 2 unless you say otherwise) is how many videos OpenTranscribe takes at a time, and a refused
-   one is tried again an hour later, so choose a high number for a large library. With an older
+   `max_concurrent_jobs` (1 to 50, 2 unless you say otherwise) is how many videos OpenTranscribe takes at a time. The rest wait their turn, oldest
+   first: the two-minute sweep offers up to eight again, so choose a higher number for a large library. With an older
    OpenTranscribe, which has no service tokens, make a normal user for OpenProcessor without two-step sign-in; five wrong
    passwords lock a user for 15 minutes, so OpenProcessor tries a refused sign-in again only once an hour, or when the address
    or the user changes.

@@ -53,6 +53,7 @@ REASON_SUBMITTED: Final = 'submitted'
 REASON_NO_AUDIO: Final = 'no_audio'
 REASON_LOCKED: Final = 'locked'
 REASON_NOT_CONNECTED: Final = 'not_connected'
+REASON_BUSY: Final = 'ot_busy'
 REASON_TOO_LARGE: Final = 'too_large'
 REASON_NOT_ALLOWED: Final = 'not_allowed'
 REASON_FAILED: Final = 'ot_failed'
@@ -64,6 +65,7 @@ REASONS: Final = (
     REASON_NO_AUDIO,
     REASON_LOCKED,
     REASON_NOT_CONNECTED,
+    REASON_BUSY,
     REASON_TOO_LARGE,
     REASON_NOT_ALLOWED,
     REASON_FAILED,
@@ -81,6 +83,8 @@ often, until :data:`STUCK_AFTER_S`."""
 REFRESH_AFTER_S: Final = 7 * 24 * 3_600
 """A transcript is read again (speakers may have been named since) when last read this long ago."""
 SWEEP_BATCH: Final = 200
+SEND_PER_SWEEP: Final = 8
+"""The videos OpenTranscribe had no place for that one sweep starts again in a library, oldest first."""
 SWEEP_POLL_BUDGET_S: Final = 90
 REFRESH_PER_PROJECT: Final = 2_000
 LINK_WRITE_EVERY_S: Final = 600
@@ -159,7 +163,9 @@ def transcript_view(facts: TranscriptFacts) -> tuple[str, str]:
         return 'failed', TRANSCRIPT_REASON_WORDS.get(reason or '', TRANSCRIPT_STATE_WORDS['failed'])
     if facts.link_state != 'connected':
         return 'not_connected', link_words(facts.link_state, facts.link_code)
-    if facts.speech_row:
+    if (
+        facts.speech_row and reason != REASON_BUSY
+    ):  # a video to send again still has the row of its old file
         return 'transcribing', TRANSCRIPT_STATE_WORDS['transcribing']
-    held = TRANSCRIPT_REASON_WORDS.get(reason or '') if reason == REASON_LOCKED else None
+    held = TRANSCRIPT_REASON_WORDS[reason] if reason in (REASON_LOCKED, REASON_BUSY) else None
     return 'waiting', held or TRANSCRIPT_STATE_WORDS['waiting']

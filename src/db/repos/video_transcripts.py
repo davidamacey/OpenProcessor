@@ -240,6 +240,23 @@ WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pen
 ORDER BY l.photo_key LIMIT :n"""
 
 
+# The videos OpenTranscribe had no free place for: the same walk as the rows that wait for the connection.
+HELD_SQL: Final = """SELECT v.video_key, ph.image_id
+FROM analysis_ledger l
+JOIN library_videos v ON v.photo_key = l.photo_key
+JOIN photos ph ON ph.photo_key = l.photo_key
+JOIN photo_state s ON s.photo_key = l.photo_key
+WHERE l.project_id = :project AND l.kind = 'video_transcript' AND l.state = 'pending'
+  AND l.reason = 'ot_busy' AND s.trashed_at IS NULL AND NOT s.locked
+ORDER BY l.photo_key LIMIT :n"""
+
+
+async def held(session: AsyncSession, project_id: uuid.UUID, n: int) -> list[tuple[int, uuid.UUID]]:
+    """``(video_key, image_id)`` of up to ``n`` videos that wait for a free place in OpenTranscribe, oldest first."""
+    rows = await session.execute(text(HELD_SQL), {'project': project_id, 'n': n})
+    return [(r.video_key, r.image_id) for r in rows]
+
+
 async def to_send(
     session: AsyncSession, project_id: uuid.UUID, stale: dt.datetime, n: int
 ) -> list[tuple[int, uuid.UUID]]:
