@@ -50,7 +50,7 @@ pf_scan_can_run() {
 
 pf_tools() {
     local t
-    for t in docker jq python3 timeout taskset rg ss curl; do pf_tool "$t"; done
+    for t in docker jq python3 timeout taskset ss curl; do pf_tool "$t"; done
     docker compose version > /dev/null 2>&1 || pf_fail "docker compose is not available"
     for t in cargo cargo-nextest; do
         pf_tool "$t" rust-host rust-host-data rust-s3 rust-stack rust-gpu-device py-native
@@ -171,7 +171,7 @@ pf_disk() {
 # Who holds a port: a container name from docker, else the ss line.
 pf_holder() {
     local port=$1 held
-    held=$(docker ps --format '{{.Names}} {{.Ports}}' 2> /dev/null | rg -F -- ":$port->" | head -1 | cut -d' ' -f1)
+    held=$(docker ps --format '{{.Names}} {{.Ports}}' 2> /dev/null | grep -F -- ":$port->" | head -1 | cut -d' ' -f1)
     [[ -n $held ]] || held=$(ss -ltnpH "sport = :$port" 2> /dev/null | head -1 | awk '{print $NF}')
     printf '%s' "${held:-an unknown process}"
 }
@@ -326,7 +326,7 @@ pf_scripts() {
     ) 2> /dev/null)
     while IFS= read -r path; do
         [[ -e $ROOT/$path ]] || pf_fail "the plan calls $path, which is not in the tree"
-    done < <(printf '%s\n' "$plan" | rg -o '(scripts|tools|phone|docker)/[A-Za-z0-9_./-]+\.(sh|py|toml)' | sort -u)
+    done < <(printf '%s\n' "$plan" | grep -oE '(scripts|tools|phone|docker)/[A-Za-z0-9_./-]+\.(sh|py|toml)' | sort -u)
 }
 
 # The nextest profiles the selected Rust tiers run exist, with a JUnit path and report-skipped = "all", and the cargo

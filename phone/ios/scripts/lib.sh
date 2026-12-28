@@ -36,8 +36,7 @@ probe_tools() {
     xcrun swift-format --version 2>&1 | head -1 || echo "swift-format: MISSING"
     rustup target list --installed 2> /dev/null || true
     xcrun simctl list runtimes available 2>&1 | head -20 || true
-    xcrun simctl list devicetypes 2>&1 | rg -n "iPhone SE \(3rd|iPhone 17" 2> /dev/null \
-        || xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
+    xcrun simctl list devicetypes 2>&1 | grep -E "iPhone SE \(3rd|iPhone 17" || true
 }
 
 # screenshot_classes: the UI test classes of the screen sweep, one per line. A file CropwrightUITests/**/<Name>ScreenshotTests.swift

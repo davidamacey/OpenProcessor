@@ -2,7 +2,8 @@
 
 `scripts/test/round.sh` runs real commands; here `docker`, `cargo`, `trivy`, `ss`, `taskset` and the project's Python are
 stubs that record what they were called with, so a round of one small tier runs in seconds and touches no stack, no card and
-no checkout. `timeout`, `jq`, `rg`, `git` and the verdict (`scripts/dev/gate_verdict.py`) are the real ones.
+no checkout. `timeout`, `jq`, `git` and the verdict (`scripts/dev/gate_verdict.py`) are the real ones; `rg` is refused, as a
+clean CI runner has none.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ exit 0
 """
 FAKE_TASKSET = '#!/bin/bash\nshift 2\nexec "$@"\n'
 FAKE_NOOP = '#!/bin/bash\necho "$(basename "$0") $*" >> "$FAKE_LOG"\nexit 0\n'
+FAKE_ABSENT = '#!/bin/bash\necho "$(basename "$0"): command not found" >&2\nexit 127\n'
 # The real nvidia-smi of this driver: `-i` does not go with `-L` (exit 2), the query form answers with the index.
 FAKE_NVIDIA_SMI = r"""#!/bin/bash
 echo "nvidia-smi $*" >> "$FAKE_LOG"
@@ -159,6 +161,7 @@ class Round:
         make_executable(self.bin / 'taskset', FAKE_TASKSET)
         for name in ('trivy', 'cargo'):
             make_executable(self.bin / name, FAKE_NOOP)
+        make_executable(self.bin / 'rg', FAKE_ABSENT)
         make_executable(self.bin / 'nvidia-smi', FAKE_NVIDIA_SMI)
         make_executable(self.bin / 'fakepy', FAKE_PY.replace('__PYTHON__', sys.executable))
 
