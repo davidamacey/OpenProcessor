@@ -183,9 +183,9 @@ def test_tier2_profile_served(stub, page, app_url):
         f'clicking it should drive GET /curation/review/regions: {review_calls}'
     )
 
-    assert page.get_by_text('SSCC', exact=True).count() > 0, (
-        "the text-filter input's label should read 'SSCC'"
-    )
+    expect(
+        page.get_by_text('SSCC', exact=True), "the text-filter input's label should read 'SSCC'"
+    ).not_to_have_count(0, timeout=ACTION_TIMEOUT_MS)
 
     assert not [c for c in stub.console_errors if c.startswith('pageerror')]
 

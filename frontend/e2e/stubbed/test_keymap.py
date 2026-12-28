@@ -490,8 +490,11 @@ def test_keymap_per_context_override(stub, page, app_url):
         page.keyboard.press('x')
 
     # The detached marker shows on the cluster row, not the review row.
-    assert page.locator('[data-testid="detached-cluster.discard"]').count() == 1
-    assert page.locator('[data-testid="detached-review.queue.discard"]').count() == 0
+    # The cluster marker proves the answer is drawn; only then does the review row's absence say anything.
+    expect(page.locator('[data-testid="detached-cluster.discard"]')).to_have_count(
+        1, timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.locator('[data-testid="detached-review.queue.discard"]')).to_have_count(0)
 
     page.get_by_role('button', name='Save', exact=True).first.click()
     page.wait_for_selector('text=Save keyboard shortcuts?', timeout=ACTION_TIMEOUT_MS)

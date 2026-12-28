@@ -9,7 +9,7 @@
 #   --account  a folder with account.json ({"base_url", "email", "password", "ca"}) of a TEST server's owner and the
 #              CA file it names; the run makes three new libraries there
 #   --seed     the photos: ios_first/ and upgrade_later/ (a NAME.jpg beside a NAME.mov is one Live Photo). ios_first/ needs
-#              a Live Photo, CLIP_1.mp4 (a few seconds of moving picture) and a film of about 0.9 GB: the server is taken
+#              at least 13 photos named IMG_* (fewer are refused at the start), a Live Photo, CLIP_1.mp4 (a few seconds of moving picture) and a film of about 0.9 GB: the server is taken
 #              away while files are sent, and a run where all of them were through by then fails. upgrade_later/ needs two
 #              JPEG files, which the run also turns into HEIC (`sips`)
 #   --old      the last release's source tree (phone/, its Rust workspace, contracts/): its app is built with this

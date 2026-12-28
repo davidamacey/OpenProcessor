@@ -134,8 +134,14 @@ def test_a_phone_draws_the_same_slider_and_a_bounded_page(stub, page, app_url):
     expect(slider).to_be_visible()
     slider.focus()
     page.keyboard.press('Home')
+    expect(slider).to_have_value('0')
     page.wait_for_load_state('networkidle')
-    assert page.get_by_test_id('photo-tile').count() <= MAX_TILES
+    # A count has no web-first upper bound, so the page polls it; an empty grid is not a bounded one.
+    page.wait_for_function(
+        """max => { const n = document.querySelectorAll('[data-testid=photo-tile]').length;
+           return n > 0 && n <= max }""",
+        arg=MAX_TILES,
+    )
     assert page.evaluate('() => document.documentElement.scrollWidth <= window.innerWidth')
 
 
