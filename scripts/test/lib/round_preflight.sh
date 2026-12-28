@@ -409,8 +409,11 @@ pf_gpus() {
     )
 }
 
-# The MiB the installer's GPU plan asks for on a card of the round (engine and VLM): a card cell on a card where other
-# programs hold the rest is refused by the installer, hours into the round.
+# The MiB free a tier needs on its card, checked while the card can still be freed. A card cell asks what the
+# installer's GPU plan asks (engine and VLM) and is otherwise refused hours into the round. `small` is the free memory
+# from which the installer picks the small footprint (SMALL_MIN_FREE_MIB): the real-engine stack, the small installs
+# and the device tests load models on a card other programs may hold (503 model_memory_full), and the installer would
+# pick a smaller footprint than the tier is there to test.
 PF_ROOM_STANDARD=34304
 PF_ROOM_FULL=39424
 pf_card_room() {
@@ -421,6 +424,11 @@ pf_card_room() {
         tier_selected "$tier" || continue
         IFS=', ' read -r used total < <(nvidia-smi -i "$card" --query-gpu=memory.used,memory.total --format=csv,noheader,nounits 2> /dev/null)
         [[ $used =~ ^[0-9]+$ && $total =~ ^[0-9]+$ ]] || continue
+        if [[ $need == small ]]; then
+            # shellcheck source=../../lib/footprint.sh
+            source "${BASH_SOURCE[0]%/*}/../../lib/footprint.sh"
+            need=$SMALL_MIN_FREE_MIB
+        fi
         ((total - used >= need)) || {
             pf_fail "GPU $card has $((total - used)) MiB free and $tier needs $need: other programs hold $used MiB (free the card, or leave the tier out)"
             return 0
@@ -430,6 +438,14 @@ install-trt 2 $PF_ROOM_FULL
 upgrade-card-48 $UPGRADE_CARD $PF_ROOM_FULL
 fresh-card-24 2 $PF_ROOM_STANDARD
 acceptance-upgrade $UPGRADE_CARD $PF_ROOM_STANDARD
+py-gpu ${_GPU_STACK_CARD:-1} small
+rust-stack ${_GPU_STACK_CARD:-1} small
+vram-table ${_GPU_STACK_CARD:-1} small
+installs-small ${SMALL_GPU:-1} small
+acceptance-small ${SMALL_GPU:-1} small
+vram-budget-small ${SMALL_GPU:-1} small
+rust-gpu-device ${DEVICE_CARD:-2} small
+native-parity-real ${DEVICE_CARD:-2} small
 EOF
 }
 
