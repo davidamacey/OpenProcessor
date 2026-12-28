@@ -2,7 +2,7 @@
 
 The routes are the ones OpenTranscribe promises to other applications
 (``OpenTranscribe backend/tests/fixtures/outside_caller_contract.py`` and
-``docs-site/docs/developer-guide/machine-callers.md``); any other path is a 404, as it is there. Every body is a
+``docs-site/docs/developer-guide/machine-callers.md``); a call outside them fails the test. Every body is a
 literal copied field for field from OpenTranscribe's own schema, with a comment that names it; nothing is imported
 from OpenTranscribe. The fake records every request for the assertions and can be told to answer a call with a
 status or to be down.
@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
 import httpx
+from clients._opentranscribe_contract import breach
 
 
 if TYPE_CHECKING:
@@ -144,6 +145,8 @@ class FakeOpenTranscribe:
     def _handle(self, request: httpx.Request) -> httpx.Response:
         if self.down:
             raise httpx.ConnectError('down', request=request)
+        if outside := breach(request):
+            raise AssertionError(outside)
         path = request.url.path
         self.requests.append(
             Recorded(
