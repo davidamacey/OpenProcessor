@@ -741,6 +741,9 @@ track_inst_fresh() {
     tier_run fresh-card-24
     tier_run install-trt
     tier_run py-install-cli
+    # the real apps against this install (round_mac.sh)
+    tier_run ios-gate
+    tier_run android-gate
     # last: it adds the video tier and connects the install to OpenTranscribe (round_transcript.sh)
     tier_run transcript-real
 }

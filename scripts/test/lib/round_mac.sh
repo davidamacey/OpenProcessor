@@ -4,7 +4,12 @@
 # host through scripts/dev/mac_build.sh, one run at a time (the script claims ~/op-build/<name> and cleans the Mac up
 # afterwards). Results come back into <out>/<tier>.d/; the iOS simulator results are converted to JUnit by
 # junit_from_xcresult.py (the tests JSON test.sh writes for every group), the Gradle result files
-# are merged.
+# are merged. The phone gates (ios-gate, android-gate) drive the apps against the round's fresh install, so they run in
+# the inst-fresh track (round_install.sh), which may find the mac track still at work: the lock below gives the Mac to
+# one of them at a time (flock(1)).
+
+# How long a step waits for the Mac while the round's other track holds it.
+MAC_WAIT_S=28800
 
 # _mac TIER_NAME TIMEOUT_S SCRIPT [args...]: the script on the Mac, its results into <out>/<tier>.d/. The words of
 # MAC_OPTS (for example --input NAME=DIR) go to mac_build.sh itself, before the run name.
@@ -12,7 +17,8 @@ MAC_OPTS=()
 _mac() {
     local name=$1 timeout_s=$2
     shift 2
-    stepn mac-build "$timeout_s" scripts/dev/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "${MAC_OPTS[@]}" "$name" "$@"
+    stepn mac-build "$((timeout_s + MAC_WAIT_S))" flock -o -w "$MAC_WAIT_S" "$OUT/.mac.lock" \
+        scripts/dev/mac_build.sh --host "$MAC_HOST" --timeout "$timeout_s" --results "$OUT/$CUR_TIER.d" "${MAC_OPTS[@]}" "$name" "$@"
 }
 
 # _ios_junit FILE: every <group>.tests.json the run brought back into <out>/<tier>.d/ converted on its own
@@ -58,7 +64,8 @@ tier_ios_device() {
     fi
     _mac r3-ios-device 7200 phone/ios/scripts/test.sh --device-udid "${DEVICE_UDID:-<udid>}" --team "${TEAM_ID:-<team>}"
     _ios_junit "$(tier_get ios-device junit)"
-    stepn reinstall-release 3600 scripts/dev/mac_build.sh --host "$MAC_HOST" --results "$OUT/ios-install.d" r3-ios-install \
+    stepn reinstall-release "$((3600 + MAC_WAIT_S))" flock -o -w "$MAC_WAIT_S" "$OUT/.mac.lock" \
+        scripts/dev/mac_build.sh --host "$MAC_HOST" --results "$OUT/ios-install.d" r3-ios-install \
         phone/ios/scripts/install_device.sh --device-udid "${DEVICE_UDID:-<udid>}" --team "${TEAM_ID:-<team>}"
 }
 
@@ -89,6 +96,28 @@ tier_android_screens() {
     MAC_OPTS=()
     _gradle_junit "$(tier_get android-screens junit)"
 }
+
+# _phone_gate PLATFORM: the app of one phone against op-r3-inst (scripts/dev/phone_gate.py): the seed, the last
+# release's apps, the owner's account, the run on the Mac, then one JUnit case per step of the gate. A step that fails
+# leaves the ones after it out, but not the JUnit file (every step of the gate is then a failure) and not the removal of
+# what was made (the seed holds a film of 0.9 GB, the account a password).
+_phone_gate() {
+    local platform=$1 work="$OUT/$CUR_TIER.work" results="$OUT/$CUR_TIER.d"
+    local -a gate=("$PY" -m scripts.dev.phone_gate) turn=(flock -o -w "$MAC_WAIT_S" "$OUT/.mac.lock")
+    stepn seed 1800 "${gate[@]}" seed --platform "$platform" --source data/samples/coco_va/images --out "$work/seed"
+    ((TIER_RC != 0)) || stepn old "$((MAC_WAIT_S + 4800))" "${turn[@]}" "${gate[@]}" old --platform "$platform" \
+        --cache "$MAIN_ROOT/.claude/cache/phone-gate" --out "$work/old" --host "$MAC_HOST" --timeout 3600
+    ((TIER_RC != 0)) || stepn account 120 "${gate[@]}" account --install "$(INST_DIR fresh)" \
+        --keys "$(keys_dir op-r3-inst)" --base-url "$(inst_cw_url)" --out "$work/account"
+    ((TIER_RC != 0)) || stepn gate "$((MAC_WAIT_S + 12600))" "${turn[@]}" "${gate[@]}" run --platform "$platform" \
+        --install "$(INST_DIR fresh)" --project op-r3-inst --seed "$work/seed" --account "$work/account" \
+        --old "$work/old" --results "$results" --host "$MAC_HOST" --timeout 10800
+    stepn junit 300 "${gate[@]}" junit --platform "$platform" --results "$results" --out "$OUT/$(tier_get "$CUR_TIER" junit)"
+    stepn remove-inputs 600 rm -rf "$work"
+}
+
+tier_ios_gate() { _phone_gate ios; }
+tier_android_gate() { _phone_gate android; }
 
 track_mac() {
     tier_run ios-unit-ui

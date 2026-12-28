@@ -235,6 +235,11 @@ against a real test server, step by step and with nobody watching, and compare e
 headers list the inputs). A real phone is still needed for the camera's code scan, a mobile network and the moment iOS
 or Android itself chooses for a background run.
 
+A release round runs both against its own fresh install (tiers `ios-gate` and `android-gate` of
+`scripts/test/tiers.toml`). `python -m scripts.dev.phone_gate` makes the seed from public photos, the account file and
+the last release's build, forwards the install to the Mac as `https://localhost` over ssh, stops and starts its server
+on the gate's `GATE server` lines, and writes one JUnit case per step: a step that did not run is a failure.
+
 ### CI
 
 `.github/workflows/phone-ios.yml` (macOS runner) and `phone-android.yml` (Linux runner, KVM) run those same
