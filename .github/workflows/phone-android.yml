@@ -1,7 +1,7 @@
 name: Phone Android
 
 # The Cropwright Android app (phone/android/) and the Rust core it loads (engine/crates/op_phone_core, engine/crates/op_phone_ffi).
-# Path-filtered like frontend.yml. One job runs scripts/test.sh --device, the one recipe: ktlint, Android Lint, the
+# Path-filtered like frontend.yml. One job runs scripts/test.sh --device --skip-screens, the one recipe: ktlint, Android Lint, the
 # JVM unit tests (building the core for this host and for the two ABIs), then the instrumented tests on the Gradle
 # managed device pixel6api36 (app/build.gradle.kts), so nothing runs twice. The core's own cargo tests already
 # run in ci.yml's `native` job. No signing here: a release build is `bundle exec fastlane internal`
@@ -80,8 +80,10 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
+      # Not the screen states: their reference pictures are a test input that is not in git. The release round compares
+      # them (tier android-screens in scripts/test/tiers.toml).
       - name: Lint, unit tests and instrumented tests
-        run: phone/android/scripts/test.sh --device
+        run: phone/android/scripts/test.sh --device --skip-screens
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/engine/target
           OP_RESULTS_DIR: ${{ runner.temp }}/android-results

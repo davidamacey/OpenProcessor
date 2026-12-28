@@ -202,7 +202,7 @@ The browser tiers of the round (`fe-live`, `fe-live-writes`, `fe-passkeys`, `fe-
 | `docs-links.yml` (weekly) | `lychee --no-progress --scheme https --max-retries 2 --timeout 20 README.md INSTALLATION.md SECURITY.md CONTRIBUTING.md docs docs-site/docs` (network) |
 | `security-scan.yml` `fs-scan` | `trivy fs --severity CRITICAL,HIGH --ignore-unfixed --ignorefile scripts/release/trivy-allowlist.txt --exit-code 1 .` |
 | `security-scan.yml` `image-scan` x10 | covered by step 5 (the Trivy CRITICAL,HIGH gate on all ten images) |
-| `phone-android.yml`, `phone-ios.yml` | `phone/android/scripts/test.sh --device`; `phone/ios/scripts/test.sh` on the Mac (not release gates: the apps are not shipped) |
+| `phone-android.yml`, `phone-ios.yml` | `phone/android/scripts/test.sh --device --skip-screens`; `phone/ios/scripts/test.sh` on the Mac (not release gates: the apps are not shipped) |
 
 ## Steps
 
