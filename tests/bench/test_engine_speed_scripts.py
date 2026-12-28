@@ -460,8 +460,8 @@ if [[ $label == probe ]]; then
   (( $(wc -l < "$FAKE_LOG.probes") > ${FAKE_DOWN:-0} )) || exit 1
   exit 0
 fi
-printf '{"label":"%s","photos":900,"failed":7,"failures_by_status":{%s}}\\n' \\
-  "$label" "${FAKE_BULK_FAILURES:-\\"grpc:UNAVAILABLE\\":7}" >> "$out"
+printf '{"label":"%s","photos":900,"failed":7,"failures_by_status":{%s},"window_end_unix_ms":%s}\\n' \\
+  "$label" "${FAKE_BULK_FAILURES:-\\"grpc:UNAVAILABLE\\":7}" "$(($(date +%s%3N) + ${FAKE_BULK_LEFT_MS:-600000}))" >> "$out"
 """
 
 
@@ -537,6 +537,7 @@ def test_an_on_demand_model_is_timed_to_its_answer_and_asked_if_ready(
     [
         ({'FAKE_DOWN': '1000000'}, ('--first-answer-limit-s', '1'), 'no answer within 1 s'),
         ({'FAKE_BULK_FAILURES': '"client:timeout":2'}, (), 'calls hung'),
+        ({'FAKE_BULK_LEFT_MS': '-600000'}, (), 'ended before the first answer'),
         (
             {'FAKE_UNREADY': 'pose_model'},
             ('--on-demand', 'pose_model=PLAN'),

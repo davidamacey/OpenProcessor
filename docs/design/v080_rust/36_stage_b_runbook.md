@@ -1278,7 +1278,8 @@ $X scripts/bench/engine_speed/restart_time.sh --tag rust --env OP_FRAME_ENGINE_E
 
 - **What it does:** five repeats of kill, `docker start` and one photo after another until one is answered, with
   the bulk load at 32 in flight. Each line brackets the first answer (`last_miss_s`, `first_answer_s`), about the
-  probe's one second apart. It exits 1 and names a repeat with no answer in time or a bulk call that hung.
+  probe's one second apart. It exits 1 and names a repeat with no answer in time, a bulk load
+  that ended before the first answer (`--bulk-s`) or a bulk call that hung.
 - **A model off the start list:** `--on-demand MODEL=PLAN.json` (with `--env OP_FRAME_ENGINE_PRELOAD=...` to
   leave it off) times it to its answer and asks `ready`. With the kit's start list there is none, and full
   residency is the first answer.

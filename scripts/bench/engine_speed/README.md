@@ -239,7 +239,8 @@ A line of `rows/restart_TAG.jsonl` holds `last_miss_s` (when the last probe with
 `first_answer_s` (when the first answered probe ended), both from the kill, `full_residency_s` and what the bulk
 load saw. The first answer lies between the two, about the probe's one second apart. The engine loads its start
 list before it answers; a model off the list is timed with `--on-demand MODEL=PLAN.json`, and `full_residency_s`
-is then its answer. A repeat fails with no answer in time, a model not ready, or a bulk call that hung. A figure
+is then its answer. A repeat fails with no answer in time, a model not ready, a bulk load that ended before the first
+answer (`--bulk-s`), or a bulk call that hung. A figure
 that pairs TensorRT with our own kernels is private and goes to a private results folder.
 
 ## Card and thread figures of a row

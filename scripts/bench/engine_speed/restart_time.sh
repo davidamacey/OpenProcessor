@@ -15,7 +15,7 @@
 #   --on-demand MODEL=PLAN   a model that is not on the start list, and a plan file that needs it; repeatable
 #   --repeats N              kills to time (5)
 #   --in-flight N            photos in flight of the bulk load (32)
-#   --bulk-s S               the bulk load's measured window; it must outlast the restart (60)
+#   --bulk-s S               the bulk load's measured window; it must outlast the restart (90)
 #   --lead-s S               seconds of bulk load before the kill (15)
 #   --first-answer-limit-s S give up on an answer after this long (400)
 #   --dry-run                check the files and print the steps; no card, no container, no load client
@@ -29,15 +29,16 @@
 # `op-fe-loadgen ready` must then report ready. A figure that pairs TensorRT with our own kernels is private:
 # give a private --results folder.
 #
-# A repeat fails with no answer in time, an on-demand model not ready, no bulk row, or a bulk call that hung
-# (client:timeout or DEADLINE_EXCEEDED). The other repeats still run; the script then says "rows failed: ..."
+# A repeat fails with no answer in time, an on-demand model not ready, no bulk row, a bulk load that ended
+# before the first answer (the restart was then not timed under load), or a bulk call that hung (client:timeout
+# or DEADLINE_EXCEEDED). The other repeats still run; the script then says "rows failed: ..."
 # and exits 1. PYTHON names the interpreter.
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=lib.sh
 source "$(dirname "$0")/lib.sh"
 
 tag='' gpu=${BENCH_GPU:-} loadgen='' results='' list='' plan='' dry_run=0
-repeats=5 in_flight=32 bulk_s=60 lead_s=15 limit_s=400
+repeats=5 in_flight=32 bulk_s=90 lead_s=15 limit_s=400
 engine_options=() on_demand=()
 positive() { # OPTION VALUE
     [[ $2 =~ ^[1-9][0-9]*$ ]] || die "$1 needs a positive number: $2"
@@ -269,10 +270,14 @@ print(json.dumps({
     'on_demand_s': {name: float(value) for name, value in (d.split('=') for d in demands)},
     'bulk': {'photos': bulk['photos'], 'failed': bulk['failed'], 'failures_by_status': failures},
 }))
+why = []
+if bulk['window_end_unix_ms'] < int(kill_ms) + 1000 * float(first):
+    why.append('the bulk load ended before the first answer: raise --bulk-s')
 hung = sum(n for key, n in failures.items() if key in ('client:timeout', 'grpc:DEADLINE_EXCEEDED'))
 if hung:
-    print(f'  {hung} calls hung', file=sys.stderr)
-    sys.exit(3)
+    why.append(f'{hung} calls hung')
+if why:
+    sys.exit(f'  {"; ".join(why)}')
 PY
 }
 
