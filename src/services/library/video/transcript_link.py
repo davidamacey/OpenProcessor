@@ -74,6 +74,7 @@ from src.services.labeling.vlm_url_policy import (
     parse_endpoint_url,
     sends_images_externally,
 )
+from src.services.library.video.engine_state import analysis_running
 from src.services.periodic.runner import start_job_or_busy
 from src.services.resource_links import valkey_client
 
@@ -471,7 +472,7 @@ async def pending_transcript_rows(project_id: uuid.UUID) -> list[JobRow]:
 
 async def read_transcript(session: Any, project_id: uuid.UUID, photo_key: int) -> VideoTranscript:
     """Where a video's transcript stands, in served words: its ledger row, whether its ``speech`` row names a
-    file, the library's switch, the settings and the link the sweep last stored. Reads only; it never calls
+    file, whether it was analysed, the library's switch, the settings and the link the sweep last stored. Reads only; it never calls
     OpenTranscribe."""
     from src.services.library.settings import read_values
 
@@ -489,6 +490,7 @@ async def read_transcript(session: Any, project_id: uuid.UUID, photo_key: int) -
             ledger_state=row.ledger_state,
             ledger_reason=row.ledger_reason,
             speech_row=row.speech_row,
+            analysis_missing=not row.analysed and not await analysis_running(),
         )
     )
     return VideoTranscript(state=cast('TranscriptState', state), words=words)

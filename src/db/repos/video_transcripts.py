@@ -85,6 +85,7 @@ class DetailRow:
     ledger_state: str | None
     ledger_reason: str | None
     speech_row: bool
+    analysed: bool
 
 
 _VIDEO = text(
@@ -168,7 +169,8 @@ async def speech_row(session: AsyncSession, photo_key: int) -> SpeechRow | None:
 _DETAIL = text(
     """SELECT l.state AS ledger_state, l.reason AS ledger_reason,
   EXISTS (SELECT 1 FROM video_captions c WHERE c.photo_key = :photo AND c.source = 'speech'
-          AND c.external_ref IS NOT NULL) AS speech_row
+          AND c.external_ref IS NOT NULL) AS speech_row,
+  EXISTS (SELECT 1 FROM library_videos v WHERE v.photo_key = :photo AND v.analysed_at IS NOT NULL) AS analysed
 FROM (SELECT CAST(:photo AS bigint) AS photo_key) k
 LEFT JOIN analysis_ledger l ON l.photo_key = k.photo_key AND l.kind = :kind"""
 )

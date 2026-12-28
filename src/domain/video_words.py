@@ -94,6 +94,8 @@ TRANSCRIPT_STATE_WORDS: Final[dict[str, str]] = {
     'failed': 'The speech could not be transcribed.',
 }
 
+TRANSCRIPT_NO_ANALYSIS_WORDS: Final = 'Waiting: a video is transcribed after it was analyzed, and video analysis is not running on this server.'
+
 CAPTION_SOURCE_WORDS: Final[dict[str, str]] = {
     'embedded': 'Subtitles stored in the video',
     'sidecar': 'Subtitle file beside the video',

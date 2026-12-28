@@ -631,10 +631,14 @@ def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
 
     world = SimpleNamespace(
         switch=True,
-        detail=repo.DetailRow(None, None, False),
+        detail=repo.DetailRow(None, None, False, True),
         link=None,
         reads=0,
+        analysing=True,
     )
+
+    async def analysis_running() -> bool:
+        return world.analysing
 
     async def read_values(_s: Any, _p: Any) -> Any:
         return SimpleNamespace(video_transcript=world.switch)
@@ -649,6 +653,7 @@ def page(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Any:
     monkeypatch.setattr(library_settings, 'read_values', read_values)
     monkeypatch.setattr(repo, 'detail_row', detail_row)
     monkeypatch.setattr(link, 'read_link', read_link)
+    monkeypatch.setattr(link, 'analysis_running', analysis_running)
     monkeypatch.setenv('OP_TRANSCRIBE_URL', URL)
     monkeypatch.setenv('OP_TRANSCRIBE_USERNAME', USER)
     use_password_file(monkeypatch, tmp_path)
@@ -696,13 +701,34 @@ async def test_a_page_follows_the_ledger_and_the_link(page: Any) -> None:
 
     page.link = stored_link('connected')
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'waiting'
-    page.detail = repo.DetailRow('pending', 'submitted', True)
+    page.detail = repo.DetailRow('pending', 'submitted', True, True)
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'transcribing'
-    page.detail = repo.DetailRow('done', None, True)
+    page.detail = repo.DetailRow('done', None, True, True)
     page.link = stored_link('unreachable')
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'done'
-    page.detail = repo.DetailRow('skipped', 'no_audio', False)
+    page.detail = repo.DetailRow('skipped', 'no_audio', False, True)
     assert (await link.read_transcript(None, PROJECT, 41)).state == 'no_audio'
+
+
+@pytest.mark.asyncio
+async def test_a_page_says_when_a_video_waits_for_an_analysis_that_does_not_run(page: Any) -> None:
+    from src.domain.video_words import TRANSCRIPT_NO_ANALYSIS_WORDS as NO_ANALYSIS
+    from src.services.library.video import transcript_link as link
+
+    page.link = stored_link('connected')
+
+    async def shown() -> tuple[str, bool]:
+        found = await link.read_transcript(None, PROJECT, 41)
+        return found.state, found.words == NO_ANALYSIS
+
+    page.detail = repo.DetailRow(None, None, False, False)
+    assert await shown() == ('waiting', False)  # its analysis is still to come
+    page.analysing = False
+    assert await shown() == ('waiting', True)
+    page.detail = repo.DetailRow('skipped', 'locked', False, False)
+    assert await shown() == ('waiting', False)
+    page.detail = repo.DetailRow(None, None, False, True)
+    assert await shown() == ('waiting', False)  # analysed before it was switched off: it is sent
 
 
 @pytest.mark.asyncio

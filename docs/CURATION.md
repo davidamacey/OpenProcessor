@@ -2770,6 +2770,8 @@ what these commands do, and cover the user-and-password way, which still goes in
    not on this server or your own network is refused; a Docker host address (`host.docker.internal`, `172.17.0.1`) counts as this
    server, so an OpenTranscribe on the same machine works. With the address empty, OpenProcessor is simply not connected.
 3. In the library's settings, turn on "Send speech to OpenTranscribe" (the library setting `video_transcript`, off by default).
+4. Video analysis must run on this server: a video is sent only after it was analyzed. On an install without it (the `video` tier
+   is not installed, or `OP_VIDEO_ANALYSE=off`) no transcript ever comes, and each video says that it waits for the analysis.
 
 A two-minute sweep checks the connection, asks OpenTranscribe how the files it was sent are doing, and sends the sound of the videos
 that are analyzed and not yet sent. Each video says in words where its transcript stands: off, not connected (with what to set or

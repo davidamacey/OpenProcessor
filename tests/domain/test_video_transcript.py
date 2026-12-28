@@ -23,6 +23,7 @@ def facts(**kw: Any) -> rules.TranscriptFacts:
         'ledger_state': None,
         'ledger_reason': None,
         'speech_row': False,
+        'analysis_missing': False,
     }
     return rules.TranscriptFacts(**{**base, **kw})
 

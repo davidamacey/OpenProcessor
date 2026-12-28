@@ -169,6 +169,8 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   it was sent was marked as deleted there; an upload sent again under a new file id was lost; a transcript that was not
   ready was never asked for again. A video it has no free place for now waits its turn and is offered again within
   minutes, not after an hour.
+- **A video says when its transcript waits for an analysis that does not run.** A video is sent to OpenTranscribe only
+  after it was analyzed; without the `video` tier it said "Waiting to be transcribed." for ever.
 - **Erasing a video says when its recording is still in OpenTranscribe**, and counts it as erased only once it is gone.
 - **Renaming a class no longer loses the class of its items.** After a rename, items labeled under the old name lost
   their class at their next recompute, and moved without a word to a new class that later took the old name. A

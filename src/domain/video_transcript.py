@@ -15,6 +15,7 @@ from src.domain.video_words import (
     LINK_CODE_WORDS,
     LINK_STATE_WORDS,
     TRANSCRIPT_DONE_WORDS,
+    TRANSCRIPT_NO_ANALYSIS_WORDS,
     TRANSCRIPT_REASON_WORDS,
     TRANSCRIPT_STATE_WORDS,
 )
@@ -137,6 +138,8 @@ class TranscriptFacts:
     ledger_reason: str | None
     speech_row: bool
     """Whether the video has a ``speech`` caption row that names an OpenTranscribe file."""
+    analysis_missing: bool
+    """Whether the video was never analysed and no analysis runs here: only analysed videos are sent."""
 
 
 def link_words(state: str | None, code: str | None) -> str:
@@ -144,6 +147,15 @@ def link_words(state: str | None, code: str | None) -> str:
     if code in LINK_CODE_WORDS:
         return LINK_CODE_WORDS[code]
     return LINK_STATE_WORDS.get(state or '', TRANSCRIPT_STATE_WORDS['not_connected'])
+
+
+def _waiting_words(facts: TranscriptFacts) -> str:
+    """What a video that was not sent waits for."""
+    if facts.ledger_reason in (REASON_LOCKED, REASON_BUSY):
+        return TRANSCRIPT_REASON_WORDS[facts.ledger_reason]
+    if facts.analysis_missing:
+        return TRANSCRIPT_NO_ANALYSIS_WORDS
+    return TRANSCRIPT_STATE_WORDS['waiting']
 
 
 def transcript_view(facts: TranscriptFacts) -> tuple[str, str]:
@@ -167,5 +179,4 @@ def transcript_view(facts: TranscriptFacts) -> tuple[str, str]:
         facts.speech_row and reason != REASON_BUSY
     ):  # a video to send again still has the row of its old file
         return 'transcribing', TRANSCRIPT_STATE_WORDS['transcribing']
-    held = TRANSCRIPT_REASON_WORDS[reason] if reason in (REASON_LOCKED, REASON_BUSY) else None
-    return 'waiting', held or TRANSCRIPT_STATE_WORDS['waiting']
+    return 'waiting', _waiting_words(facts)
