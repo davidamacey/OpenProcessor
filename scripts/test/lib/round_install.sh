@@ -376,7 +376,7 @@ tier_acceptance_upgrade() {
     local -a flags=()
     local fresh="$OUT/keyset/fresh"
     mapfile -t flags < <(_acceptance_flags)
-    step_sh acceptance 14400 "$(with_owner op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
+    step_sh acceptance 21600 "$(with_owner op-r3-v070 env -u OP_SECRETS_DIR "OP_IMAGE_REPO=$LOCAL_REPO" scripts/release/acceptance_run.sh --strict --upgrade-from v0.7.0 \
         --base-url "$(v070_url)" --project-name op-r3-v070 --install-dir "$(INST_DIR v070)" --models-dir "$(INST_DIR v070)/models" \
         --project acc-r3-up --images-dir data/samples/coco_va --upgrade-version v0.7.0 --layout scale --train-gpu "$V070_GPU" "${flags[@]}" \
         --installer-args "$(_installer_args "$V070_GPU")" --report "$OUT/acceptance-upgrade.json")"

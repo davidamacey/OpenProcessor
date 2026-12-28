@@ -568,6 +568,13 @@ def test_the_key_set_check_needs_the_fresh_install_of_the_round(sandbox: Path) -
     assert 'keyset' not in out
 
 
+def test_the_upgrade_acceptance_has_six_hours(full_plan: str) -> None:
+    """It upgrades, converts the legacy detectors, re-runs the installer and then runs every phase: four hours did
+    not hold them."""
+    run = next(ln for ln in plan_lines(full_plan, 'acceptance-upgrade') if '] acceptance:' in ln)
+    assert '--kill-after=60 21600 ' in run
+
+
 def test_the_fresh_card_tier_runs_before_the_tensorrt_reinstall(full_plan: str) -> None:
     headers = tier_headers(full_plan)
     assert headers.index('example-wheel') < headers.index('fresh-card-24')
