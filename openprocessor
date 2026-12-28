@@ -225,6 +225,10 @@ load_cli_network_lib() {
     source "${SCRIPT_DIR}/lib/cli_network.sh"
 }
 
+load_cli_engine_clients_lib() {
+    source "${SCRIPT_DIR}/lib/cli_engine_clients.sh"
+}
+
 load_cli_quarantine_lib() {
     source "${SCRIPT_DIR}/lib/cli_quarantine.sh"
 }
@@ -548,6 +552,10 @@ main() {
         network)
             load_cli_network_lib
             cmd_network "$@"
+            ;;
+        engine-clients)
+            load_cli_engine_clients_lib
+            cmd_engine_clients "$@"
             ;;
         transcribe)
             load_cli_transcribe_lib

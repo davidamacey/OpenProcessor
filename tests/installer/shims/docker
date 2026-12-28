@@ -9,6 +9,11 @@
 #   volumes.txt         `docker volume ls` output
 #   volume_device/<vol> the `device` option of a bind volume (`docker volume inspect`); no file: no options
 #   config.json         overrides the generated `compose config --format json`
+#   config.yaml         the answer to `compose config` without --format
+#   snapshot_at_signal  paths, one per line: `compose kill` copies each into at_signal/ as it is at that moment
+#   proc/               what `compose exec ... frame-engine sh -c` reads in place of /proc
+#   engine_bin/         programs of the engine's container: a `compose exec ... frame-engine sh -c` script runs on
+#                       this host with them first on PATH
 #   allow_mutations     present -> up/down/pull/run/... succeed (fake);
 #                       absent  -> they fail with SHIM REFUSED (rc 97)
 #   pull_bad_digest     present -> a pull records the wrong RepoDigest
@@ -19,6 +24,7 @@
 #                       besides `services` when `config --services` runs with `--profile split-app` or
 #                       `--profile split-workers`
 #   running_services    `compose ps --services --status running` output
+#   restarting_services what `--status restarting` adds to it
 #   training_lock       present -> `compose exec ... lock-check` finds the GPU lock
 #   pause_sentinel      the shared pause sentinel: `compose exec ... pause-create`
 #                       prints created/present, `pause-remove` deletes it
@@ -246,6 +252,10 @@ cmd_compose() {
                 done
                 return 0
             fi
+            if [[ -f "${state}/config.yaml" && " ${args[*]:-} " != *" --format "* ]]; then
+                cat "${state}/config.yaml"
+                return 0
+            fi
             if [[ -f "${state}/config.json" ]]; then
                 cat "${state}/config.json"
                 return 0
@@ -359,6 +369,7 @@ JSON
         ps)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
                 cat "${state}/running_services" 2> /dev/null || true
+                [[ " ${args[*]} " != *" --status restarting "* ]] || cat "${state}/restarting_services" 2> /dev/null || true
             elif [[ " ${args[*]:-} " == *" --format "* ]]; then
                 cat "${state}/compose_ps" 2> /dev/null || true
             elif [[ " ${args[*]:-} " == *" -q "* ]]; then
@@ -373,6 +384,15 @@ JSON
             ;;
         exec)
             joined=" ${args[*]:-} "
+            if [[ "$joined" == *" frame-engine sh -c "* ]]; then
+                refuse compose exec frame-engine sh
+                local i=0
+                while [[ "${args[i]}" != sh ]]; do i=$((i + 1)); done
+                local -a run=("${args[@]:i}")
+                [[ "${run[-1]}" != /proc ]] || run[-1]="${state}/proc"
+                PATH="${state}/engine_bin:${PATH}" "${run[@]}"
+                exit $?
+            fi
             case "$joined" in
                 *" lock-check "*)
                     [[ -e "${state}/training_lock" ]]
@@ -459,6 +479,15 @@ JSON
                 what=kept
                 [[ -e "${state}/service_keys_made" ]] && what=made
                 printf 'detection-worker: %s\nvlm-worker: %s\n' "$what" "$what"
+            fi
+            ;;
+        kill)
+            refuse compose kill
+            if [[ -f "${state}/snapshot_at_signal" ]]; then
+                mkdir -p "${state}/at_signal"
+                while IFS= read -r path; do
+                    [[ ! -f "$path" ]] || cp "$path" "${state}/at_signal/${path##*/}"
+                done < "${state}/snapshot_at_signal"
             fi
             ;;
         stop)

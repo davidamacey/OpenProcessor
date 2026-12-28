@@ -124,7 +124,7 @@ engine_tier_summary() {
 # product's, and some of them would start its database.
 engine_tier_gate() {
     case "$1" in
-        help | --help | -h | version | upgrade | repair | uninstall | start | stop | status | health | logs | models | download) return 0 ;;
+        help | --help | -h | version | upgrade | repair | uninstall | start | stop | status | health | logs | models | download | engine-clients) return 0 ;;
         update) [[ "${IS_CHECKOUT:-0}" == 1 ]] || return 0 ;;
         restart) [[ -n "${2:-}" && "$2" != frame-engine ]] || return 0 ;;
     esac

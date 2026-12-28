@@ -2295,57 +2295,11 @@ __op_define() {
         "OP_ENGINE_PORT 4620 engine_published"
     )
 
-    _host_ports_from_docker_ports() {
-        grep -oE '[0-9.]*:[0-9]+->' | sed -E 's/.*:([0-9]+)->/\1/' | sort -u
-    }
-
-    # collect_docker_ports -> fills OWN_PORTS (this project) and DOCKER_PORTS
-    collect_docker_ports() {
-        local out p
-        OWN_PORTS=" "
-        DOCKER_PORTS=" "
-        out="$(docker ps --filter "label=com.docker.compose.project=${OP_PROJECT}" --format '{{.Ports}}')" \
-            || die "docker ps failed while scanning ports" "$EXIT_DOCKER"
-        while read -r p; do [[ -n "$p" ]] && OWN_PORTS+="${p} "; done < <(printf '%s\n' "$out" | _host_ports_from_docker_ports)
-        out="$(docker ps -a --format '{{.Ports}}')" || die "docker ps failed while scanning ports" "$EXIT_DOCKER"
-        while read -r p; do [[ -n "$p" ]] && DOCKER_PORTS+="${p} "; done < <(printf '%s\n' "$out" | _host_ports_from_docker_ports)
-        return 0
-    }
-
-    # port_in_use PORT -- this project's own containers count as free
-    port_in_use() {
-        local port="$1"
-        [[ "${OWN_PORTS:- }" == *" ${port} "* ]] && return 1
-        [[ "${DOCKER_PORTS:- }" == *" ${port} "* ]] && return 0
-        if command -v ss > /dev/null 2>&1; then
-            [[ -n "$(ss -ltnH "sport = :${port}" 2> /dev/null)" ]]
-            return
-        fi
-        if command -v lsof > /dev/null 2>&1; then
-            lsof -iTCP:"${port}" -sTCP:LISTEN > /dev/null 2>&1
-            return
-        fi
-        (exec 3<> "/dev/tcp/127.0.0.1/${port}") 2> /dev/null
-    }
-
-    # next_free_port PORT TAKEN -> first free port >= PORT not in TAKEN
-    next_free_port() {
-        local port="$1" taken="${2:- }"
-        while ((port <= 65535)); do
-            if [[ "$taken" != *" ${port} "* ]] && ! port_in_use "$port"; then
-                echo "$port"
-                return 0
-            fi
-            port=$((port + 1))
-        done
-        return 1
-    }
-
     # plan_ports -- pick every published port for the selected tiers, shift on
     # conflict, write them to .env
     plan_ports() {
         local entry key def tier want got taken=" " base="${OP_PORT_BASE:-}" reply
-        collect_docker_ports
+        collect_docker_ports "$OP_PROJECT" || die "docker ps failed while scanning ports" "$EXIT_DOCKER"
         for entry in "${PORT_DEFAULTS[@]}"; do
             read -r key def tier <<< "$entry"
             # the engine alone publishes its metrics and, when asked, its signed port: nothing of the product
@@ -5091,6 +5045,8 @@ EOF
         source "${OP_DIR}/scripts/lib/backup_nas.sh"
         # shellcheck source=scripts/lib/bind_dirs.sh
         source "${OP_DIR}/scripts/lib/bind_dirs.sh"
+        # shellcheck source=scripts/lib/ports.sh
+        source "${OP_DIR}/scripts/lib/ports.sh"
         load_compose_files_lib "$OP_DIR"
         # shellcheck source=scripts/lib/install_summary.sh
         source "${OP_DIR}/scripts/lib/install_summary.sh"
