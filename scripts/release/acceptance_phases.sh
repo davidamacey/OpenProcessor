@@ -713,9 +713,20 @@ stack_ids() {
     docker ps -q --filter "label=com.docker.compose.project=${PROJECT_NAME}" | sort | tr '\n' ' '
 }
 
+ready_ok() {
+    api GET /ready
+    [[ "$HTTP_CODE" == 200 ]]
+}
+
 ph_installer_rerun() {
     need_install_dir
     local before after
+    # Every app service loads .env and .install/managed.env (env_file), so Compose recreates it at the next `up`
+    # after either changes (an upgrade's converted detectors, `vlm use`), whoever runs that `up`. Settle the
+    # install first: the re-run is judged by what it changes itself.
+    op_cli start >> "$WORKDIR/installer.log" 2>&1 \
+        || fail "start before the re-run failed: $(tail -c 300 "$WORKDIR/installer.log")"
+    poll "$PHASE_TIMEOUT" ready_ok || fail "the settled install was not ready within ${PHASE_TIMEOUT}s: $(snippet)"
     before="$(stack_ids)"
     op_cli upgrade --yes "${INSTALLER_ARGS_ARR[@]}" "${LAYOUT_ARGS_ARR[@]}" >> "$WORKDIR/installer.log" 2>&1 \
         || fail "re-run failed: $(tail -c 300 "$WORKDIR/installer.log")"
