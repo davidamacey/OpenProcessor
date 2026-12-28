@@ -66,6 +66,10 @@ you accept NVIDIA's DeepStream license). For the photo library alone use `--tier
 project tiers can be added later without importing your photos again. Sizes and flags:
 [installer walkthrough](docs-site/docs/getting-started/installer.mdx).
 
+Your other apps can use the same image engine: they sign in and get boxes, faces, text and vectors for the pictures
+they send, and `--tiers engine` installs the engine alone. See
+[Use the engine from another app](docs-site/docs/guides/use-the-engine-from-another-app.mdx).
+
 ### Open Cropwright
 
 Open the setup link the installer printed (`./openprocessor user setup-link` in the install folder makes a new

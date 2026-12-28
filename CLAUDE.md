@@ -75,6 +75,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `models/` | Model repository the frame engine mounts read-only at `/models` (`<name>/<version>/model.safetensors` and `model.json`; fetched and verified at install, not committed) |
 | `export/` | Model export scripts, see [export/README.md](export/README.md) |
 | `docker/` | Side-car images: `segmenter/`, `trainer/`, `test/` (live harness), plus `bench/` and `buildlib/`; the root `Dockerfile` holds the `runtime-base`, `ml-base`, `api`, `export`, `ml` (the bake-off evaluator and the ML workers), `segmenter`, `trainer`, `render` and `weights` targets; `op-server/` builds the Rust server image (service `api`) |
+| `clients/python/` | `openprocessor-vision`, the Python client of the image engine's `op.vision.v1beta1` service; its generated stubs come from `scripts/codegen/vision_client_stubs.py`; tests in `tests/vision_client/` |
 | `contracts/` | Generated OpenAPI and TypeScript/JSON wire contracts. Do not hand-edit |
 | `examples/` | Region profiles, prompt packs, bake-off profiles, the VLM catalog (`vlm/catalog.tsv`) |
 | `tests/` | Offline pytest suite; `tests/live/` needs the live harness |
@@ -123,7 +124,11 @@ connection pooler for PostgreSQL.
 **Tiers.** The installer's `--tiers` (`OP_TIERS`, written to `.env`) picks the compose profiles. The photo
 library alone is `core,cropwright,render` (no `curation`, `vlm`, `segmenter`, `trainer`; `cropwright` and
 `render` imply `core` only); `curation,vlm,trainer` added by a second installer run turn the project side on
-with no re-ingest. With the project tiers off a workspace create answers 409 `project_tiers_off`. Model
+with no re-ingest. `engine` is chosen alone: the image engine with no database, accounts or web page
+(`deploy/compose/docker-compose.engine-only.yml`, `scripts/lib/engine_tier.sh`); other apps sign in to it with
+a client made by `openprocessor engine-clients` (`scripts/lib/cli_engine_clients.sh`), and
+`clients/python` is their Python package ([guide](docs-site/docs/guides/use-the-engine-from-another-app.mdx)).
+With the project tiers off a workspace create answers 409 `project_tiers_off`. Model
 downloads (hub cache, vLLM cache, source weights) live in `OP_MODEL_CACHE_DIR` (`--model-cache DIR`, default
 `./cache`); engines (`./models`) and data stay per install. See "Library, projects, or both" in
 [INSTALLATION.md](INSTALLATION.md#library-projects-or-both).
@@ -343,7 +348,7 @@ a browser; type checks do not prove a feature works.
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
 block lists the keys the curation tiers need. Ports: API 4603,
 Prometheus 4604, Grafana 4605, Loki 4606,
-MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), phone upload service 4617 (`PHONE_UPLOAD_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), db-tier seed server 4620 (`OP_TEST_SEED_SERVER_PORT`, loopback, opt-in), Cropwright 5184. Set `OP_BIND_ADDRESS` to
+MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, local S3 server 4614 (`S3_LOCAL_PORT`), Flower 4615 (`FLOWER_PORT`), docs overlay 4616 (`DOCS_PORT`), phone upload service 4617 (`PHONE_UPLOAD_PORT`), video engine metrics 4618 and 4619 (`VIDEO_ENGINE_0_METRICS_PORT`, `VIDEO_ENGINE_1_METRICS_PORT`), db-tier seed server 4620 (`OP_TEST_SEED_SERVER_PORT`, loopback, opt-in), the engine's signed gRPC port 4620 (`OP_ENGINE_PORT`, off by default; the same default as the seed server), Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
 Every route except the public ones (probes, docs assets, sign-in) needs a signed-in account
