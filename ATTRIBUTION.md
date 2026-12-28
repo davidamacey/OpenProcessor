@@ -1103,6 +1103,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `png` (Rust) | 0.18.1 | MIT OR Apache-2.0 | PNG decode and encode |
 | `proptest` (Rust) | 1.12.0 | MIT OR Apache-2.0 | property tests |
 | `prost` (Rust) | 0.14.6 | Apache-2.0 | protobuf messages |
+| `prost-types` (Rust) | 0.14.6 | Apache-2.0 | protobuf well-known types of the engine's contract |
 | `protox` (Rust) | 0.10.0 | MIT OR Apache-2.0 | protobuf compiler for the build |
 | `rcgen` (Rust) | 0.14.10 | MIT OR Apache-2.0 | test certificates |
 | `reqwest` (Rust) | 0.13.5 | MIT OR Apache-2.0 | HTTP client |
@@ -1111,6 +1112,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `serde` (Rust) | 1.0.230 | MIT OR Apache-2.0 | serialisation |
 | `serde-json` (Rust) | 1.0.157 | MIT OR Apache-2.0 | JSON |
 | `sha2` (Rust) | 0.11.3 | MIT OR Apache-2.0 | SHA-256 digests |
+| `subtle` (Rust) | 2.6.1 | BSD-3-Clause | constant-time comparison of the engine's client secrets |
 | `tempfile` (Rust) | 3.27.0 | MIT OR Apache-2.0 | temporary files |
 | `testcontainers-modules` (Rust) | 0.15.0 | MIT | database containers in tests only |
 | `thiserror` (Rust) | 2.0.21 | MIT OR Apache-2.0 | error types |
@@ -1125,6 +1127,7 @@ pins; `tests/release/test_attribution_covers_pins.py` fails when a row here diff
 | `tonic` (Rust) | 0.14.9 | MIT | gRPC |
 | `tonic-prost` (Rust) | 0.14.9 | MIT | gRPC messages |
 | `tonic-prost-build` (Rust) | 0.14.9 | MIT | gRPC code generation for the build |
+| `tonic-types` (Rust) | 0.14.9 | MIT | the reason and retry details of a gRPC refusal |
 | `tower` (Rust) | 0.5.3 | MIT | service layers |
 | `tower-http` (Rust) | 0.7.1 | MIT | HTTP middleware |
 | `tracing` (Rust) | 0.1.44 | MIT | structured logs |
