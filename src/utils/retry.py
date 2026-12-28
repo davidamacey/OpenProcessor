@@ -14,6 +14,8 @@ from typing import Any, TypeVar
 import grpc
 from tritonclient.utils import InferenceServerException
 
+from src.config.engine_client import report_refused_sign_in
+
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,13 @@ RETRYABLE_STATUSES = frozenset(
     )
 )
 
+
+#: The statuses with which the engine refuses who is calling, not what is asked: a missing or wrong
+#: secret (UNAUTHENTICATED), or a class, a folder or a method this client may not use
+#: (PERMISSION_DENIED). A repeat gives the same answer and it says nothing of a photo or a model.
+SIGN_IN_REFUSALS = frozenset(
+    str(code) for code in (grpc.StatusCode.UNAUTHENTICATED, grpc.StatusCode.PERMISSION_DENIED)
+)
 
 #: The frame engine's refusal of a call on a model it does not hold (``front/tensor.rs``).
 _NOT_READY_REFUSAL = re.compile(r"model '[^']*' is not ready")
@@ -60,6 +69,20 @@ MODEL_CALL_ERRORS: tuple[type[Exception], ...] = (
     OSError,
     TimeoutError,
 )
+
+
+def note_refused_sign_in(error: BaseException) -> bool:
+    """Whether the engine refused this client's sign-in (:data:`SIGN_IN_REFUSALS`), which is then
+    logged once. Such a call is never made again. ``error`` is a ``tritonclient`` failure or one of
+    ours that carries its ``status`` text."""
+    if isinstance(error, InferenceServerException):
+        status = error.status()
+    else:
+        status = getattr(error, 'status', None)
+    if not isinstance(status, str) or status not in SIGN_IN_REFUSALS:
+        return False
+    report_refused_sign_in(status)
+    return True
 
 
 def is_not_ready_refusal(error: BaseException) -> bool:

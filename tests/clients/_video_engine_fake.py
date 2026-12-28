@@ -100,9 +100,11 @@ class _Servicer(VideoEngineServicer):
 
 
 @asynccontextmanager
-async def serving(script: Script, socket: Path) -> AsyncIterator[str]:
+async def serving(
+    script: Script, socket: Path, interceptors: Sequence[aio.ServerInterceptor] = ()
+) -> AsyncIterator[str]:
     """The address (``unix:<path>``) of a fake engine playing ``script`` for the block's duration."""
-    server = aio.server()
+    server = aio.server(interceptors=list(interceptors))
     add_VideoEngineServicer_to_server(_Servicer(script), server)
     address = f'unix:{socket}'
     server.add_insecure_port(address)

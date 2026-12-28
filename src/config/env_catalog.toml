@@ -3821,6 +3821,35 @@ to the worker so the non-root user can use the socket. Default 999.
 service = "compose"
 
 [[setting]]
+name = "OP_FRAME_ENGINE_CLIENT"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = "openprocessor"
+summary = "The name this server signs its frame engine calls with."
+detail = """
+Sent as `op-client` with every call to the frame engine, next to the secret of
+`OP_FRAME_ENGINE_CLIENT_SECRET_FILE`; the engine's clients file names it.
+"""
+service = "api"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_CLIENT_SECRET_FILE"
+class = "B"
+group = "Set by compose"
+kind = "wiring"
+default = ""
+summary = "File holding this server's frame engine client secret."
+detail = """
+Read again when the file changes and sent as `authorization: Bearer` with every call. Unset sends no
+sign-in entry, for an engine on loopback without a clients file. A file that is set and cannot be read
+stops the process at its start. A refused sign-in is never retried: the log names this file, the model
+routes and `/curation/health` answer 503 `engine_credentials_refused`, and ingest waits
+(`engine_unavailable`, no attempt of a bulk run used).
+"""
+service = "api"
+
+[[setting]]
 name = "OP_FRAME_ENGINE_CROP_MAX_SIDE"
 class = "B"
 group = "Set by compose"
@@ -3918,6 +3947,19 @@ kind = "wiring"
 default = ""
 summary = "Models the engine loads at start; compose derives it from OP_MODEL_PRELOAD."
 service = "engine"
+
+[[setting]]
+name = "OP_FRAME_ENGINE_QUEUE_CLASS"
+class = "B"
+group = "Set by compose"
+kind = "tuning"
+default = ""
+summary = "Queue class of this process's engine calls: live, interactive, bulk or backfill."
+detail = """
+Unset: the API's calls are `interactive`, every worker's `bulk`. An ingest call is `bulk`, a re-run
+or re-read of stored photos `backfill` and a call a person waits on `interactive` whatever this says.
+"""
+service = "api"
 
 [[setting]]
 name = "OP_FRAME_ENGINE_SOURCE_ROOT"

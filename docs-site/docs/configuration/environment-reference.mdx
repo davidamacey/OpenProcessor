@@ -1131,12 +1131,15 @@ The 40-hex commit of VLM_MODEL on the Hugging Face hub that vLLM serves (--revis
 | `OP_DB_SUPER_PASSWORD_FILE` | `/run/secrets/op_pg/super_password` | wiring | api | File holding the superuser password; mounted only into postgres and db-migrate. |
 | `OP_DB_VECTOR_PASSWORD_FILE` | `/run/secrets/op_pg/vector_password` | wiring | api | File holding the password of the role that makes the vector tables. |
 | `OP_DOCKER_GID` | `999` | wiring | compose | Group id of the host's Docker socket, for the GPU arbiter overlay. |
+| `OP_FRAME_ENGINE_CLIENT` | `openprocessor` | wiring | api | The name this server signs its frame engine calls with. |
+| `OP_FRAME_ENGINE_CLIENT_SECRET_FILE` | unset | wiring | api | File holding this server's frame engine client secret. |
 | `OP_FRAME_ENGINE_CROP_MAX_SIDE` | `0` | wiring | engine | Long-side cap for crop JPEGs the engine cuts; compose passes OP_CROP_MAX_SIDE. |
 | `OP_FRAME_ENGINE_LANDING_ROOT` | `/data/store/landing` | wiring | engine | Folder the engine reads uploaded photos from by key. |
 | `OP_FRAME_ENGINE_METRICS_PORT` | `8002` | wiring | api | Prometheus port of the frame engine inside its container. |
 | `OP_FRAME_ENGINE_MODEL_DIR` | `/models` | wiring | engine | Model repository the engine runs its models from. |
 | `OP_FRAME_ENGINE_PORT` | `8001` | wiring | engine | gRPC port of the frame engine inside its container. |
 | `OP_FRAME_ENGINE_PRELOAD` | unset | wiring | engine | Models the engine loads at start; compose derives it from OP_MODEL_PRELOAD. |
+| `OP_FRAME_ENGINE_QUEUE_CLASS` | unset | tuning | api | Queue class of this process's engine calls: live, interactive, bulk or backfill. |
 | `OP_FRAME_ENGINE_SOURCE_ROOT` | `/data/keys` | wiring | engine | Folder of the source photos the engine reads by key. |
 | `OP_FRAME_ENGINE_TRT_LIB_DIR` | `/opt/nvidia/lib` | wiring | engine | Folder of the TensorRT libraries the engine loads. |
 | `OP_FRAME_ENGINE_URL` | `frame-engine:8001` | wiring | api | Address the API calls the frame engine at. |
@@ -1231,6 +1234,14 @@ The login role that makes the per-space vector tables (fixed name op_vector); sa
 
 Group id of the host's /var/run/docker.sock (`stat -c %g /var/run/docker.sock`); the arbiter overlay adds it to the worker so the non-root user can use the socket. Default 999.
 
+**`OP_FRAME_ENGINE_CLIENT`**
+
+Sent as `op-client` with every call to the frame engine, next to the secret of `OP_FRAME_ENGINE_CLIENT_SECRET_FILE`; the engine's clients file names it.
+
+**`OP_FRAME_ENGINE_CLIENT_SECRET_FILE`**
+
+Read again when the file changes and sent as `authorization: Bearer` with every call. Unset sends no sign-in entry, for an engine on loopback without a clients file. A file that is set and cannot be read stops the process at its start. A refused sign-in is never retried: the log names this file, the model routes and `/curation/health` answer 503 `engine_credentials_refused`, and ingest waits (`engine_unavailable`, no attempt of a bulk run used).
+
 **`OP_FRAME_ENGINE_LANDING_ROOT`**
 
 Reading a photo by key (the native engine only; the Python engine has no such input): the directories a `landing/...` and a `source/...` key are read under, mounted read-only into the engine's container. A key whose root is unset is refused (INVALID_ARGUMENT, root_not_configured). A file the claim says is larger than OP_FRAME_ENGINE_MAX_MESSAGE_MIB answers too_large and is not opened; the engine reads each file once. A local store's landing folder must be &lt;store dir&gt;/landing.
@@ -1242,6 +1253,10 @@ The models the engine runs in its own process. MODEL_DIR is the absolute path of
 **`OP_FRAME_ENGINE_PORT`**
 
 Ports inside the container (gRPC, Prometheus metrics), message size cap, shutdown drain and the readiness check interval.
+
+**`OP_FRAME_ENGINE_QUEUE_CLASS`**
+
+Unset: the API's calls are `interactive`, every worker's `bulk`. An ingest call is `bulk`, a re-run or re-read of stored photos `backfill` and a call a person waits on `interactive` whatever this says.
 
 **`OP_FRAME_ENGINE_URL`**
 
@@ -1619,6 +1634,7 @@ A secret is a file, never an environment value. Compose mounts the files of `sec
 | `OP_DB_OWNER_PASSWORD_FILE` | `/run/secrets/op_pg/owner_password` | File holding the password of the database owner role. |
 | `OP_DB_SUPER_PASSWORD_FILE` | `/run/secrets/op_pg/super_password` | File holding the superuser password; mounted only into postgres and db-migrate. |
 | `OP_DB_VECTOR_PASSWORD_FILE` | `/run/secrets/op_pg/vector_password` | File holding the password of the role that makes the vector tables. |
+| `OP_FRAME_ENGINE_CLIENT_SECRET_FILE` | unset | File holding this server's frame engine client secret. |
 | `OP_LIBRARY_SECRETS_DIR` | `/run/secrets/op_library` | Folder of the calendar connection's secrets (read-only mount of secrets/library). |
 | `OP_MAINTENANCE_FILE` | `/run/op-maintenance/state.json` | State file a restore writes and the front reads; a bad file refuses every request. |
 | `OP_OIDC_CLIENT_SECRET_FILE` | `/run/secrets/oidc/client_secret` | File holding the single sign-on client secret (mount it read-only). |

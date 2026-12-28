@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from fastapi.responses import JSONResponse
 
+from src.config.engine_client import REFUSED_MESSAGE
 from src.core.cache_headers import keep_share_refusal_out_of_caches
 from src.core.logging import get_logger, get_request_id
 from src.core.request_path import logged_path
@@ -57,11 +58,15 @@ async def frame_engine_unavailable_response(
     generic ``HTTPException``, so this is the single place that decides
     the status code and ``Retry-After`` value for a frame engine outage.
 
-    A load the card cannot hold is not an outage and gets its own typed answer.
+    A load the card cannot hold is not an outage, nor is a refused sign-in; each gets its own
+    typed answer.
     """
     # Imported here: engine_control rests on tritonclient, which this module does not need to load.
     from src.clients.engine_control import EngineControlError
+    from src.utils.retry import note_refused_sign_in
 
+    if note_refused_sign_in(exc):
+        return _credentials_refused_response(request)
     if isinstance(exc, EngineControlError) and exc.card_full:
         return await _model_memory_full_response(request, exc)
     req_id = get_request_id()
@@ -83,6 +88,20 @@ async def frame_engine_unavailable_response(
             'Retry-After': str(FRAME_ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS),
         },
     )
+
+
+def _credentials_refused_response(request: Request) -> JSONResponse:
+    """The engine refused this server's sign-in -> 503 ``engine_credentials_refused``, with no
+    ``Retry-After``: the same secret is refused again."""
+    req_id = get_request_id()
+    logger.warning(
+        'engine_credentials_refused',
+        request_id=req_id,
+        method=request.method,
+        path=logged_path(request),
+    )
+    detail = error_body('engine_credentials_refused', REFUSED_MESSAGE)
+    return JSONResponse(status_code=503, content={'detail': detail, 'request_id': req_id})
 
 
 async def _resident_models(keep: frozenset[str]) -> list[ResidentModel] | None:
@@ -195,6 +214,8 @@ async def frame_engine_deadline_response(
 async def upstream_unavailable_response(request: Request, exc: UpstreamError) -> JSONResponse:
     """A backing service (the database or the engine) failed -> 503 with the stable ``reason``,
     not a bare 500 and never an empty success."""
+    if exc.reason == 'engine_credentials_refused':
+        return _credentials_refused_response(request)
     req_id = get_request_id()
     logger.warning(
         'upstream_unavailable',

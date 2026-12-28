@@ -23,6 +23,7 @@ import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, Final
 
+from src.config.engine_client import engine_headers
 from src.config.frame_engine import frame_engine_url
 from src.core.exceptions import ModelLoadFailure
 from src.utils.retry import RetryExhaustedError
@@ -201,6 +202,9 @@ def _failures() -> tuple[type[Exception], ...]:
 def _fail(call: str, model: str, exc: Exception) -> EngineControlError:
     from tritonclient.utils import InferenceServerException
 
+    from src.utils.retry import note_refused_sign_in
+
+    note_refused_sign_in(exc)
     status = exc.status() if isinstance(exc, InferenceServerException) else type(exc).__name__
     subject = f' {model}' if model else ''
     error = EngineControlError(f'engine {call}{subject}: {status}: {exc}', exc, status=str(status))
@@ -254,7 +258,7 @@ class SyncEngineControl:
         """:meth:`index` for a caller that has no coroutine to make."""
         try:
             answer = self._client.get_model_repository_index(
-                as_json=True, client_timeout=READ_TIMEOUT_S
+                as_json=True, headers=engine_headers(), client_timeout=READ_TIMEOUT_S
             )
         except _failures() as exc:
             raise _fail('index', '', exc) from exc
@@ -263,7 +267,16 @@ class SyncEngineControl:
     def can_serve(self, name: str) -> bool:
         """Whether the model serves now or can be loaded (:func:`is_loadable`, with a version on disk). Loads
         nothing, so a request's readiness probe may call it."""
-        if self._client.is_model_ready(name, client_timeout=READY_TIMEOUT_S):
+        try:
+            ready = self._client.is_model_ready(
+                name, headers=engine_headers(), client_timeout=READY_TIMEOUT_S
+            )
+        except _failures() as exc:
+            from src.utils.retry import note_refused_sign_in
+
+            note_refused_sign_in(exc)
+            raise
+        if ready:
             return True
         return any(
             row['name'] == name and row['version'] and is_loadable(row) for row in self.read_index()
@@ -272,7 +285,7 @@ class SyncEngineControl:
     async def statistics(self, name: str) -> dict[str, Any]:
         try:
             answer = self._client.get_inference_statistics(
-                name, as_json=True, client_timeout=READ_TIMEOUT_S
+                name, as_json=True, headers=engine_headers(), client_timeout=READ_TIMEOUT_S
             )
         except _failures() as exc:
             raise _fail('statistics', name, exc) from exc
@@ -280,7 +293,9 @@ class SyncEngineControl:
 
     async def unload(self, name: str) -> None:
         try:
-            self._client.unload_model(name, client_timeout=UNLOAD_TIMEOUT_S)
+            self._client.unload_model(
+                name, headers=engine_headers(), client_timeout=UNLOAD_TIMEOUT_S
+            )
         except _failures() as exc:
             raise _fail('unload', name, exc) from exc
 
@@ -295,8 +310,13 @@ class EngineControl:
         """Whether the engine answers ``ServerReady`` true; an engine that cannot be asked is not ready."""
         try:
             async with _client(self._url) as client:
-                return bool(await client.is_server_ready(client_timeout=READY_TIMEOUT_S))
-        except _failures():
+                return bool(
+                    await client.is_server_ready(
+                        headers=engine_headers(), client_timeout=READY_TIMEOUT_S
+                    )
+                )
+        except _failures() as exc:
+            _fail('server_ready', '', exc)  # logs a refused sign-in
             return False
 
     async def index(self) -> list[dict[str, str]]:
@@ -305,7 +325,7 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 answer = await client.get_model_repository_index(
-                    as_json=True, client_timeout=READ_TIMEOUT_S
+                    as_json=True, headers=engine_headers(), client_timeout=READ_TIMEOUT_S
                 )
         except _failures() as exc:
             raise _fail('index', '', exc) from exc
@@ -316,7 +336,11 @@ class EngineControl:
         cannot be asked raises, so "not ready" is never mistaken for "cannot tell"."""
         try:
             async with _client(self._url) as client:
-                return bool(await client.is_model_ready(name, client_timeout=READY_TIMEOUT_S))
+                return bool(
+                    await client.is_model_ready(
+                        name, headers=engine_headers(), client_timeout=READY_TIMEOUT_S
+                    )
+                )
         except _failures() as exc:
             raise _fail('ready', name, exc) from exc
 
@@ -331,7 +355,9 @@ class EngineControl:
         started = time.monotonic()
         try:
             async with _client(self._url) as client:
-                await client.load_model(name, client_timeout=LOAD_TIMEOUT_S)
+                await client.load_model(
+                    name, headers=engine_headers(), client_timeout=LOAD_TIMEOUT_S
+                )
         except _failures() as exc:
             if 'DEADLINE_EXCEEDED' not in _fail('load', name, exc).status:
                 raise _fail('load', name, exc) from exc
@@ -359,7 +385,9 @@ class EngineControl:
         """Unload the model, waiting for the calls that hold it; a model that is not loaded is accepted."""
         try:
             async with _client(self._url) as client:
-                await client.unload_model(name, client_timeout=UNLOAD_TIMEOUT_S)
+                await client.unload_model(
+                    name, headers=engine_headers(), client_timeout=UNLOAD_TIMEOUT_S
+                )
         except _failures() as exc:
             raise _fail('unload', name, exc) from exc
 
@@ -368,7 +396,7 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 answer = await client.get_model_config(
-                    name, as_json=True, client_timeout=READ_TIMEOUT_S
+                    name, as_json=True, headers=engine_headers(), client_timeout=READ_TIMEOUT_S
                 )
         except _failures() as exc:
             raise _fail('config', name, exc) from exc
@@ -381,7 +409,7 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 answer = await client.get_inference_statistics(
-                    name, as_json=True, client_timeout=READ_TIMEOUT_S
+                    name, as_json=True, headers=engine_headers(), client_timeout=READ_TIMEOUT_S
                 )
         except _failures() as exc:
             raise _fail('statistics', name, exc) from exc
@@ -409,7 +437,11 @@ class EngineControl:
         try:
             async with _client(self._url) as client:
                 result = await client.infer(
-                    name, tensors, outputs=requested, client_timeout=INFER_TIMEOUT_S
+                    name,
+                    tensors,
+                    outputs=requested,
+                    headers=engine_headers(),
+                    client_timeout=INFER_TIMEOUT_S,
                 )
         except _failures() as exc:
             raise _fail('infer', name, exc) from exc

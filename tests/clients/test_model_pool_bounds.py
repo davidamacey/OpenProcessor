@@ -77,5 +77,5 @@ async def test_the_readiness_call_carries_a_client_timeout() -> None:
     pool = _pool(channel)
     await pool.is_model_ready('m')
     assert channel.calls == [
-        ('is_model_ready', {'client_timeout': model_residency.READY_TIMEOUT_S}),
+        ('is_model_ready', {'headers': {}, 'client_timeout': model_residency.READY_TIMEOUT_S}),
     ]

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.config.engine_client import queue_class_scope
 from src.tasks import jobs_a_support as support
 from src.tasks.runtime.context import JobResult
 from src.tasks.runtime.register import register_job
@@ -26,7 +27,8 @@ async def reprocess(ctx: JobContext) -> JobResult:
 
     async with support.bound_project(ctx):
         service = await (await ctx.client('ingest')).service()
-        result, with_errors = await run_reprocess(ctx, service)
+        with queue_class_scope('backfill'):  # stored photos, run again
+            result, with_errors = await run_reprocess(ctx, service)
         await _start_plate_pass(ctx)
     return JobResult(result, with_errors=with_errors)
 

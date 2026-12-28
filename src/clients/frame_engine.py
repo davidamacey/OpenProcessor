@@ -32,7 +32,7 @@ from prometheus_client import Counter
 from tenacity import (
     AsyncRetrying,
     RetryCallState,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     stop_before_delay,
     wait_exponential,
@@ -44,7 +44,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_outputs as engine_out, frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
 from src.domain.storage_keys import rust_key
-from src.utils.retry import MODEL_CALL_ERRORS
+from src.utils.retry import MODEL_CALL_ERRORS, note_refused_sign_in
 
 
 if TYPE_CHECKING:
@@ -144,6 +144,12 @@ PROBE_TIMEOUT_S = 2.0
 _PROBE_WAIT = wait_exponential(multiplier=0.1, max=0.5)
 _PROBE_UNDELIVERED: tuple[type[Exception], ...] = MODEL_CALL_ERRORS
 
+
+def _probe_again(exc: BaseException) -> bool:
+    """A probe the transport lost is asked again; a refused sign-in never is."""
+    return isinstance(exc, _PROBE_UNDELIVERED) and not note_refused_sign_in(exc)
+
+
 PROBE_READY = 'ready'
 #: Ready on a later attempt, after the transport refused an earlier one.
 PROBE_RECOVERED = 'recovered'
@@ -177,7 +183,7 @@ async def probe_ready(pool: AsyncModelPool, model: str = wire.MODEL_NAME) -> Rea
     failure: BaseException | None = None
     try:
         async for attempt in AsyncRetrying(
-            retry=retry_if_exception_type(_PROBE_UNDELIVERED),
+            retry=retry_if_exception(_probe_again),
             wait=_PROBE_WAIT,
             stop=stop_after_attempt(PROBE_ATTEMPTS),
             sleep=RETRY_SLEEP,
@@ -219,6 +225,8 @@ class EngineCallError(Exception):
         #: The last attempt's gRPC code (``UNAVAILABLE``, ``INTERNAL``, ...), and how many attempts
         #: were made.
         self.code = code
+        #: The code as ``tritonclient`` words it, the form :func:`~src.utils.retry.note_refused_sign_in` reads.
+        self.status = f'StatusCode.{code}'
         self.attempts = attempts
         #: The caller's budget ended the retries (an overload that was still there, or a try that
         #: missed its deadline); ``cause`` is the engine's word for the overload (``slab``,
@@ -455,6 +463,7 @@ def engine_call_error(exc: Exception, *, attempts: int, waited_s: float = 0.0) -
     ``waited_s`` seconds. An overload still there at the end, or a try that missed its deadline,
     is the caller's budget spent."""
     code = _code(exc)
+    note_refused_sign_in(exc)
     OP_ENGINE_CALL_FAILURES_TOTAL.labels(code=code, outcome='exhausted').inc()
     overloaded = _status(exc) == _OVERLOAD
     error = EngineCallError(
