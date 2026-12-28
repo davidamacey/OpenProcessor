@@ -60,6 +60,7 @@
 #   service_keys_made   present -> `compose run ... scripts.admin.service_keys` prints `<name>: made` for both services
 #                       (without it: `<name>: kept`)
 #   service_keys_fail   present -> `compose run ... scripts.admin.service_keys` exits 1
+#   convert_legacy_out  the stdout of `compose run ... /app/export/convert_legacy.py` (status, model, detail per line)
 #   api_mount_rw        `docker inspect` of a container answers this text (true|false): whether the
 #                       source mount of the front is writable (absent -> no such container)
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
@@ -453,6 +454,9 @@ JSON
             if [[ " ${args[*]:-} " == *" src.services.settings_import "* && -e "${state}/settings_import_fail" ]]; then
                 echo "refused: OP_PASSWORD_SIGN_IN: not a boolean" >&2
                 exit 2
+            fi
+            if [[ " ${args[*]:-} " == *" /app/export/convert_legacy.py "* ]]; then
+                cat "${state}/convert_legacy_out" 2> /dev/null || true
             fi
             if [[ " ${args[*]:-} " == *" scripts.admin.service_keys "* ]]; then
                 if [[ -e "${state}/service_keys_fail" ]]; then exit 1; fi

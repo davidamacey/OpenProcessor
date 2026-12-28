@@ -247,6 +247,23 @@ pf_pick_base() {
     return 1
 }
 
+# The port block of the saved 0.7.0 snapshot (its key holds it, v070_snapshot.sh), from the install's own record in
+# the snapshot; nothing without a snapshot, non-zero when one is there and its block cannot be read.
+pf_snapshot_base() {
+    local store snap port
+    store=$(input_value OP_R3_V070_SNAPSHOT)
+    [[ -n $store ]] || return 0
+    for snap in "$store"/*/complete; do
+        [[ -f $snap ]] || continue
+        snap=${snap%/complete}
+        port=$(tar -xOf "$snap/install.tar" ./.install/state.json 2> /dev/null \
+            | jq -r '.ports | split(",")[] | select(startswith("API_PORT=")) | ltrimstr("API_PORT=")' 2> /dev/null)
+        [[ $port =~ ^[0-9]+$ ]] || return 1
+        echo $((port - 3))
+        return 0
+    done
+}
+
 # The three install blocks and the port of the db-scale database are chosen here and kept in <out>/.bases (one line
 # each), so a resumed round (--phase 3) uses the same ones.
 pf_base_kept() { [[ -f $OUT/.bases ]] && grep -q "^$1=" "$OUT/.bases"; }
@@ -258,11 +275,23 @@ pf_install_bases() {
         source "$OUT/.bases"
         return 0
     fi
-    local inst v070 small
-    inst=$(pf_pick_base) || {
+    local inst v070 small saved='' port
+    # A saved 0.7.0 install is found by its key, which holds its port block: another block installs 0.7.0 again.
+    if pf_needed '^install:op-r3-v070$'; then
+        saved=$(pf_snapshot_base) || {
+            pf_fail "the port block of the saved 0.7.0 snapshot in OP_R3_V070_SNAPSHOT cannot be read"; return 0
+        }
+        if [[ -n $saved ]]; then
+            for port in $(seq "$saved" $((saved + 19))) $((saved + 584)); do
+                pf_port_free "$port" \
+                    || pf_fail "port $port is held by $(pf_holder "$port"): the saved 0.7.0 snapshot needs the block at $saved"
+            done
+        fi
+    fi
+    inst=$(pf_pick_base "$saved") || {
         pf_fail "no free block of 20 ports (and base+584) for the fresh install among 4700 4900 5100 5300 5500 5700"; return 0
     }
-    v070=$(pf_pick_base "$inst") || {
+    v070=${saved:-$(pf_pick_base "$inst")} && [[ -n $v070 ]] || {
         pf_fail "no free block of 20 ports for the 0.7.0 install"; return 0
     }
     small=$(pf_pick_base "$inst" "$v070") || {
