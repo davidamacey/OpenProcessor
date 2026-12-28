@@ -161,7 +161,8 @@ A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.
 PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
 removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
 and `full_page_writes` are off, `/dev/shm` is 256 MB, `max_connections` 400 and `max_wal_size` 1 GB (the WAL
-is in RAM too: at 8 GB, two workers filled a 16 GB runner; the CI `db` job is 8 shards of two workers)
+is in RAM too). `OP_TEST_PG_ON_DISK=1` puts the data directory on Docker's disk instead, for a host with too little
+memory: the CI `db` job (8 shards of two workers on 16 GB runners) sets it, with `OP_TEST_SEED_CACHE_GB=10`
 (`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
 after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
 flake. Each worker migrates its own template database and each test module gets a copy of it.
@@ -213,7 +214,8 @@ changes 4620. Plan: `docs/design/db_test_speed_plan.md`; the changes of plan 27 
 - **Prune and cap.** `make test-seed-prune` (also run by `make test-seed-server`) drops the seeds past the age
   limit; over the cap (`OP_TEST_SEED_CACHE_GB`, default 110: 1.25 times the working set of about 86 GiB) also the
   seeds of an older schema and then the least recently used; it sweeps orphans, then checkpoints so the WAL is
-  recycled. Run it after each round; between rounds the cache is then near empty.
+  recycled. Run it after each round; between rounds the cache is then near empty. A run's own server applies the
+  cap before each build instead.
 - **Not durable.** The seed server runs with `fsync` and `full_page_writes` off, as every worker server does
   ([Non-Durable Settings](https://www.postgresql.org/docs/18/non-durability.html): safe against a crash of
   PostgreSQL, not of the operating system), and `restart: "no"`. When a stopped server left its `postmaster.pid`
