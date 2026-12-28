@@ -623,6 +623,22 @@ Configuration:
                       worker-fast, beat, curation-detection, curation-vlm); code edits only, a changed
                       .env needs restart. Scale layout: restarts that service's container
 
+Image engine clients (another app that calls the frame engine; also on an engine-only install):
+  engine-clients list
+                      The clients of secrets/engine/clients.toml (never a secret)
+  engine-clients add NAME [--class live|interactive|bulk|backfill] [--in-flight N] [--mount PATH]...
+                      A new client with its own secret file (default: bulk, 16 calls in flight;
+                      interactive and live: 4), and how the other app connects
+  engine-clients rotate NAME | remove NAME
+                      Give a client a new secret, or take it away (the product's own client
+                      'openprocessor' can be rotated, not removed: its containers are recreated)
+  engine-clients check NAME
+                      Sign in as the client through the running engine, and see that a wrong
+                      secret is refused
+  engine-clients publish [--address IPV4] | unpublish
+                      Open or close the engine's signed port on this host (default 127.0.0.1; a LAN
+                      address needs TLS files in secrets/tls); the engine is recreated
+
 Testing:
   test [type]         Run tests
                       Options: quick (default), full, visual
