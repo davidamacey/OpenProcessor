@@ -85,6 +85,8 @@ def test_every_written_plan_is_one_the_engine_accepts(plans: dict[str, dict[str,
 FAKE_DOCKER = """#!/bin/bash
 case "$1" in
   run) echo "$*" >> "$FAKE_LOG.docker" ;;
+  kill|start|rm) echo "$*" >> "$FAKE_LOG.lifecycle" ;;
+  container) echo engine_speed ;;
   inspect) case "$*" in *.Id*) echo box ;; *) echo 'true healthy' ;; esac ;;
   *) exit 1 ;;
 esac
@@ -438,3 +440,141 @@ def test_a_failed_video_row_is_named_and_the_pass_exits_not_zero(
     assert 'rows failed: hevc10_1080p_2|2|default' in done.stderr
     rows = (tmp_path / 'results' / 'video' / 'video_t.jsonl').read_text()
     assert 'h264_720p24_film_x4|4|default' in rows  # the rows after the failed one still ran
+
+
+# The load client around a restart: the probe (label ``probe``) is not answered $FAKE_DOWN times, the bulk row
+# carries $FAKE_BULK_FAILURES, and ``ready`` refuses the model $FAKE_UNREADY.
+FAKE_RESTART_LOADGEN = """#!/bin/bash
+echo "$*" >> "$FAKE_LOG.loadgen"
+if [[ $1 == ready ]]; then
+  [[ -z ${FAKE_UNREADY:-} || $* != *"$FAKE_UNREADY"* ]]
+  exit
+fi
+out='' label=''
+while [[ $# -gt 0 ]]; do
+  case $1 in --out) out=$2 ;; --label) label=$2 ;; esac
+  shift
+done
+if [[ $label == probe ]]; then
+  echo . >> "$FAKE_LOG.probes"
+  (( $(wc -l < "$FAKE_LOG.probes") > ${FAKE_DOWN:-0} )) || exit 1
+  exit 0
+fi
+printf '{"label":"%s","photos":900,"failed":7,"failures_by_status":{%s}}\\n' \\
+  "$label" "${FAKE_BULK_FAILURES:-\\"grpc:UNAVAILABLE\\":7}" >> "$out"
+"""
+
+
+@pytest.fixture
+def restart(stand_ins: dict[str, str], tmp_path: Path) -> dict[str, str]:
+    (tmp_path / 'bin' / 'op-fe-loadgen').write_text(FAKE_RESTART_LOADGEN)
+    (tmp_path / 'results' / 'lists' / 'coco_0.3mp.txt').write_text('a.jpg\nb.jpg\n')
+    return stand_ins
+
+
+def restart_time(
+    env: dict[str, str], tmp_path: Path, *args: str
+) -> subprocess.CompletedProcess[str]:
+    return script(
+        env, 'restart_time.sh', '--tag', 't', '--loadgen', str(tmp_path / 'bin/op-fe-loadgen'),
+        '--results', str(tmp_path / 'results'), '--lead-s', '0', *args,
+    )  # fmt: skip
+
+
+def restart_rows(tmp_path: Path) -> list[dict[str, Any]]:
+    text = (tmp_path / 'results' / 'rows' / 'restart_t.jsonl').read_text()
+    return [json.loads(line) for line in text.splitlines()]
+
+
+def test_a_killed_engine_is_started_again_and_its_first_answer_timed(
+    restart: dict[str, str], tmp_path: Path
+) -> None:
+    env = {**restart, 'FAKE_DOWN': '2'}
+    done = restart_time(env, tmp_path, '--repeats', '1')
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert [call[0] for call in calls(env, 'lifecycle')][:3] == ['rm', 'kill', 'start']
+    assert calls(env, 'lifecycle')[1] == ['kill', '-s', 'KILL', 'op-perfbase-frame-engine']
+    (row,) = restart_rows(tmp_path)
+    assert (row['tag'], row['repeat']) == ('t', 1)
+    assert 0 <= row['last_miss_s'] <= row['first_answer_s']
+    assert row['full_residency_s'] == row['first_answer_s']  # nothing on demand
+    assert row['bulk'] == {
+        'photos': 900,
+        'failed': 7,
+        'failures_by_status': {'grpc:UNAVAILABLE': 7},
+    }
+    loadgen = calls(env, 'loadgen')
+    bulk = next(call for call in loadgen if str(option(call, '--label')).startswith('bulk'))
+    assert option(bulk, '--in-flight') == '32'
+    assert '--allow-failures' in bulk
+    probe = next(call for call in loadgen if option(call, '--label') == 'probe')
+    assert Path(str(option(probe, '--list'))).read_text() == 'a.jpg\n'
+    assert option(probe, '--in-flight') == '1'
+    assert '--allow-failures' not in probe
+    assert float(str(option(probe, '--warmup-s'))) > 0  # the client refuses 0
+    assert len([call for call in loadgen if option(call, '--label') == 'probe']) == 3
+
+
+def test_an_on_demand_model_is_timed_to_its_answer_and_asked_if_ready(
+    restart: dict[str, str], tmp_path: Path
+) -> None:
+    plan = tmp_path / 'results' / 'plans' / 'only_pose.json'
+    done = restart_time(restart, tmp_path, '--repeats', '2', '--on-demand', f'pose_model={plan}')
+    assert done.returncode == 0, done.stdout + done.stderr
+    rows = restart_rows(tmp_path)
+    assert [row['repeat'] for row in rows] == [1, 2]
+    for row in rows:
+        assert row['on_demand_s']['pose_model'] >= row['first_answer_s']
+        assert row['full_residency_s'] == row['on_demand_s']['pose_model']
+    loadgen = calls(restart, 'loadgen')
+    assert any(option(call, '--plan-file') == str(plan) for call in loadgen)
+    ready = [call for call in loadgen if call[0] == 'ready']
+    assert [option(call, '--model') for call in ready] == ['pose_model', 'pose_model']
+
+
+@pytest.mark.parametrize(
+    ('broken', 'args', 'why'),
+    [
+        ({'FAKE_DOWN': '1000000'}, ('--first-answer-limit-s', '1'), 'no answer within 1 s'),
+        ({'FAKE_BULK_FAILURES': '"client:timeout":2'}, (), 'calls hung'),
+        (
+            {'FAKE_UNREADY': 'pose_model'},
+            ('--on-demand', 'pose_model=PLAN'),
+            'pose_model is not ready',
+        ),
+    ],
+)
+def test_a_failed_repeat_is_named_and_the_pass_exits_not_zero(
+    restart: dict[str, str],
+    tmp_path: Path,
+    broken: dict[str, str],
+    args: tuple[str, ...],
+    why: str,
+) -> None:
+    plan = str(tmp_path / 'results' / 'plans' / 'only_pose.json')
+    done = restart_time(
+        {**restart, **broken}, tmp_path, '--repeats', '1', *(a.replace('PLAN', plan) for a in args)
+    )
+    assert done.returncode == 1
+    assert 'rows failed: restart_t repeat 1' in done.stderr
+    assert why in done.stdout
+
+
+def test_a_restart_dry_run_prints_the_steps_and_touches_nothing(
+    restart: dict[str, str], tmp_path: Path
+) -> None:
+    done = restart_time(restart, tmp_path, '--dry-run', '--env', 'X=1')
+    assert done.returncode == 0, done.stderr
+    assert 'engine_up.sh up --gpu 0 --env X=1' in done.stdout
+    assert 'docker kill -s KILL op-perfbase-frame-engine' in done.stdout
+    assert 'docker start op-perfbase-frame-engine' in done.stdout
+    for tool in ('docker', 'loadgen', 'lifecycle'):
+        assert not Path(f'{restart["FAKE_LOG"]}.{tool}').exists()
+
+
+def test_the_restart_test_names_its_card(restart: dict[str, str], tmp_path: Path) -> None:
+    env = {key: value for key, value in restart.items() if key != 'BENCH_GPU'}
+    done = restart_time(env, tmp_path)
+    assert done.returncode == 1
+    assert '--gpu' in done.stderr
+    assert not Path(f'{restart["FAKE_LOG"]}.docker').exists()
