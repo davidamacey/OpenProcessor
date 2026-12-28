@@ -8,7 +8,7 @@ frame-engine image carries no ``nsys``. Take the host lock around the whole call
 timing card; this script does not take it.
 
     python scripts/bench/nsys_photo.py --engine-binary <op-frame-engine> --loadgen-binary <op-fe-loadgen> \\
-        --plan-file plan.json --list photos.list --model-dir <models> --out-dir <dir> --dry-run
+        --plan-file plan.json --list photos.list --model-dir <models> --out-dir <dir> --gpu-index <card> --dry-run
 
 Options follow the Nsight Systems user guide, "nsys profile" switches (--trace, --cuda-graph-trace, --sample,
 --cpuctxsw, --duration, --force-overwrite, --output) and the "nsys stats" reports cuda_gpu_kern_sum, cuda_api_sum and
@@ -52,7 +52,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument('--warmup-s', type=int, default=5)
     ap.add_argument('--port', type=int, default=14700)
     ap.add_argument('--metrics-port', type=int, default=14701)
-    ap.add_argument('--gpu-index', type=int, default=0)
+    ap.add_argument('--gpu-index', type=int, required=True, help='the card, by PCI bus order')
     ap.add_argument('--name', default='photo_full_200')
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args(argv)
@@ -88,7 +88,7 @@ def build(args: argparse.Namespace) -> Plan:
         profile=[
             'nsys', 'profile', '--trace=cuda,nvtx', '--cuda-graph-trace=node', '--sample=none',
             '--cpuctxsw=none', f'--duration={args.duration}', '--force-overwrite=true',
-            '-o', str(report), str(args.engine_binary),
+            '-o', str(report), str(args.engine_binary), '--pipeline', 'gpu',
         ],
         loadgen=[
             str(args.loadgen_binary), 'engine', '--url', f'127.0.0.1:{args.port}',

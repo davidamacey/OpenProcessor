@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
 BASE = [
     '--engine-binary', '/b/op-frame-engine', '--loadgen-binary', '/b/op-fe-loadgen', '--plan-file', 'plan.json',
-    '--list', 'photos.list', '--model-dir', '/m', '--out-dir', '/out',
+    '--list', 'photos.list', '--model-dir', '/m', '--out-dir', '/out', '--gpu-index', '2',
 ]  # fmt: skip
 
 
@@ -26,10 +26,13 @@ def test_commands_follow_the_documented_nsys_switches() -> None:
     assert {'--sample=none', '--cpuctxsw=none', '--duration=240', '--force-overwrite=true'} <= set(
         profile
     )
-    assert profile[-3:] == ['-o', '/out/photo_full_200', '/b/op-frame-engine']
+    # without --pipeline the engine binary exits, and nsys traces nothing
+    assert profile[-5:] == [
+        '-o', '/out/photo_full_200', '/b/op-frame-engine', '--pipeline', 'gpu',
+    ]  # fmt: skip
     assert plan.stats[-1] == '/out/photo_full_200.nsys-rep'
     assert 'cuda_gpu_mem_time_sum' in plan.stats[3]
-    assert plan.env['CUDA_VISIBLE_DEVICES'] == '0'
+    assert plan.env['CUDA_VISIBLE_DEVICES'] == '2'
     assert plan.loadgen[plan.loadgen.index('--in-flight') + 1] == '4'
 
 
@@ -37,6 +40,7 @@ def test_dry_run_prints_and_launches_nothing(capsys: pytest.CaptureFixture[str])
     assert nsys_photo.main([*BASE, '--dry-run']) == 0
     out = capsys.readouterr().out
     assert out.startswith('profile: nsys profile')
+    assert out.splitlines()[0].endswith('/b/op-frame-engine --pipeline gpu')
     assert 'stats: nsys stats' in out
 
 
@@ -52,6 +56,14 @@ def test_bad_numbers_are_refused(bad: list[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         nsys_photo.parse_args([*BASE, *bad])
     assert exc.value.code == 2
+
+
+def test_the_card_has_no_default(capsys: pytest.CaptureFixture[str]) -> None:
+    at = BASE.index('--gpu-index')
+    with pytest.raises(SystemExit) as exc:
+        nsys_photo.parse_args(BASE[:at] + BASE[at + 2 :])
+    assert exc.value.code == 2
+    assert '--gpu-index' in capsys.readouterr().err
 
 
 def test_a_short_list_is_refused_before_anything_starts(tmp_path: Path) -> None:
