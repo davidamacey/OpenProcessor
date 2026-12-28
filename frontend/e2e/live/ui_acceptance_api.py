@@ -37,6 +37,8 @@ UPLOAD_TIMEOUT_S = 300.0
 MAX_CLUSTERS = 20
 CROPS_PAGE = 500
 PHASE_TIMEOUT_S = 900.0
+# A promote builds the model's TensorRT engines; EXPORT_TIMEOUT of scripts/release/acceptance_run.sh.
+PROMOTE_TIMEOUT_S = 2400.0
 MAX_SHOT_HEIGHT_PX = 8000
 # The periodic cluster refresh: `OP_CLUSTER_REFRESH_INTERVAL_S` of the backend (default 120 s, the
 # tick in `src/config/cluster_profile.py`). A project never clustered starts a run on the first
@@ -654,7 +656,7 @@ def promote(api: Any, prefix: str, job: str, name: str) -> str:
             doc = _read(api, f'{prefix}/train/promote/{job}/jobs/{pid}', 'promote status')
             return doc if doc['status'] in ('done', 'failed') else None
 
-        final = poll(f'promote {pid} to end', ended)
+        final = poll(f'promote {pid} to end', ended, timeout_s=PROMOTE_TIMEOUT_S)
         if final['status'] == 'done':
             return str(final['result']['served_name'])
     raise AssertionError(f'forced promote failed: {final.get("error")}')
