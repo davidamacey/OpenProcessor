@@ -692,7 +692,7 @@ paths = ["scripts/bench/immich_compare/op_cmp.py", "scripts/bench/stage_cost.py"
 round = "speed"
 on_request = true
 ci = "none: times a shared host in an agreed quiet window"
-needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+needs = ["input:OP_R3_QUIET_ACK", "input:OP_CMP_DATA_ROOT", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "speed-image.xml"
 covers_hooks = []
 
@@ -704,7 +704,7 @@ paths = ["scripts/research/bench3"]
 round = "speed"
 on_request = true
 ci = "none: times a shared host in an agreed quiet window"
-needs = ["input:OP_R3_QUIET_ACK", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
+needs = ["input:OP_R3_QUIET_ACK", "input:OP_R3_SPEED_CLIPS", "install:op-r3-inst", "owner-key:op-r3-inst", "gpu:2"]
 junit = "speed-video.xml"
 covers_hooks = []
 
