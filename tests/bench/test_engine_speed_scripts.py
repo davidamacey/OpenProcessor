@@ -599,11 +599,12 @@ def test_the_bench_engine_has_a_door_and_two_operator_clients(
     assert folder.stat().st_mode & 0o777 == 0o700
     clients = tomllib.loads((folder / 'clients.toml').read_text())['client']
     assert [c['name'] for c in clients] == ['bench-bulk', 'bench-person']
+    assert (folder / 'clients.toml').stat().st_mode & 0o777 == 0o600
     for client in clients:
         assert client['operator'], 'the load client calls ModelInfer'
         secret = folder / client['name']
         assert len(secret.read_bytes()) >= 32
-        assert secret.stat().st_mode & 0o004, "the engine's own user reads it in the container"
+        assert secret.stat().st_mode & 0o777 == 0o600, 'the engine refuses a secret others can read'
         for source, target in ((secret, client['secret_file']), (folder / 'clients.toml', None)):
             assert f'{source}:{target or "/run/bench-clients/clients.toml"}:ro' in command
 

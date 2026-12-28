@@ -129,7 +129,8 @@ for spec in bench-bulk:bulk:128 bench-person:interactive:4; do
         "$max_in_flight" >> "$clients"
     mounts+=(-v "$secret:/run/bench-clients/$client:ro")
 done
-chmod 644 "$clients" "$BENCH_CLIENT_DIR/bench-bulk" "$BENCH_CLIENT_DIR/bench-person"
+# The engine refuses a secret that other users can read; its image runs as uid 1000, which must own these files.
+chmod 600 "$clients" "$BENCH_CLIENT_DIR/bench-bulk" "$BENCH_CLIENT_DIR/bench-person"
 mounts+=(-v "$clients:/run/bench-clients/clients.toml:ro")
 
 docker run -d --name "$ENGINE_NAME" \
