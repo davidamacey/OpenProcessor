@@ -45,6 +45,18 @@ def test_map_files_keeps_the_order_and_the_results_of_a_plain_loop() -> None:
     assert _ast_scan.map_files(functools.partial(operator.mul, 3), items) == [3 * i for i in items]
 
 
+@pytest.mark.parametrize(('worker', 'limit'), [('gw0', 2), (None, _ast_scan.MAX_WORKERS)])
+def test_the_pool_is_small_inside_an_xdist_worker(
+    monkeypatch: pytest.MonkeyPatch, worker: str | None, limit: int
+) -> None:
+    """Every xdist worker may start a pool of its own, so eight processes each would load the host."""
+    monkeypatch.delenv('PYTEST_XDIST_WORKER', raising=False)
+    if worker:
+        monkeypatch.setenv('PYTEST_XDIST_WORKER', worker)
+    monkeypatch.setattr(os, 'cpu_count', lambda: 64)
+    assert _ast_scan.worker_count() == limit
+
+
 def test_map_files_raises_what_a_worker_raises() -> None:
     items = [1] * _ast_scan.MIN_PARALLEL + [0]
     with pytest.raises(ZeroDivisionError):
