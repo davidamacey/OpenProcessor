@@ -23,15 +23,21 @@ class _Client:
         self.datatype = datatype
         self.timeouts: dict[str, float | None] = {}
 
-    def get_model_metadata(self, name: str, client_timeout: float | None = None) -> Any:
+    def get_model_metadata(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> Any:
         self.timeouts['metadata'] = client_timeout
         return SimpleNamespace(inputs=[SimpleNamespace(name='images', datatype=self.datatype)])
 
-    def is_model_ready(self, name: str, client_timeout: float | None = None) -> bool:
+    def is_model_ready(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> bool:
         self.timeouts['ready'] = client_timeout
         return self.ready
 
-    def load_model(self, name: str, client_timeout: float | None = None) -> None:
+    def load_model(
+        self, name: str, client_timeout: float | None = None, headers: Any = None
+    ) -> None:
         if self.refuses:
             raise InferenceServerException(self.refuses)
         self.loads.append(name)
@@ -41,7 +47,12 @@ class _Client:
         return {'models': []}
 
     def infer(
-        self, name: str, inputs: list[Any], outputs: list[Any], client_timeout: float | None = None
+        self,
+        name: str,
+        inputs: list[Any],
+        outputs: list[Any],
+        client_timeout: float | None = None,
+        headers: Any = None,
     ) -> Any:
         self.timeouts['infer'] = client_timeout
         raise ConnectionAbortedError('stop after the call')

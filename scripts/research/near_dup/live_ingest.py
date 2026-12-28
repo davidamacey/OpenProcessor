@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from scripts.research.near_dup import sweep
+from src.config.engine_client import engine_headers
 
 
 CHUNK_FAMILIES = 100
@@ -64,7 +65,9 @@ def ingest_pe(
                 inp.set_data_from_numpy(np.array([value], dtype=np.object_))
                 inputs.append(inp)
             try:
-                res = client.infer(wire.MODEL_NAME, inputs, client_timeout=300)
+                res = client.infer(
+                    wire.MODEL_NAME, inputs, client_timeout=300, headers=engine_headers()
+                )
             except grpcclient.InferenceServerException:
                 statuses['error'] = statuses.get('error', 0) + 1
                 continue
