@@ -2278,6 +2278,7 @@ __op_define() {
         "DOCS_PORT 4616 docs"
         "VIDEO_ENGINE_0_METRICS_PORT 4618 video"
         "VIDEO_ENGINE_1_METRICS_PORT 4619 video"
+        "OP_ENGINE_PORT 4620 engine_published"
     )
 
     _host_ports_from_docker_ports() {
@@ -2341,6 +2342,7 @@ __op_define() {
                 docs) [[ -f "${OP_DIR}/deploy/compose/docker-compose.docs.yml" ]] || continue ;;
                 # The video engine's image is built from a checkout, never installed from a release.
                 video) [[ -f "${OP_DIR}/docker/video-engine/Dockerfile" ]] || continue ;;
+                engine_published) [[ -n "$(read_env_var "$ENV_FILE" OP_ENGINE_BIND_ADDRESS || true)" ]] || continue ;;
                 *) _has_tier "$tier" || continue ;;
             esac
             if [[ -n "$base" ]]; then
@@ -2461,7 +2463,8 @@ __op_define() {
     }
 
     # assert_compose_config -- before any `up`: every container is prefixed with
-    # the project, the network is <project>_op_net, no name is taken.
+    # the project, the networks are <project>_op_net and <project>_engine_net (the frame
+    # engine alone; a release before 0.8.0 has no such network), no name is taken.
     assert_compose_config() {
         local json names nets
         json="$(dc config --format json)" || die "compose config failed for ${OP_DIR}" "$EXIT_VERIFY"
@@ -2470,10 +2473,11 @@ __op_define() {
         mapfile -t names < <(compose_config_container_names "$json")
         ((${#names[@]} == 0)) || assert_container_names_free "${names[@]}"
         mapfile -t nets < <(compose_config_network_names "$json")
-        if [[ "${nets[*]:-}" != "${OP_PROJECT}_op_net" ]]; then
-            die "compose network is '${nets[*]:-<none>}', expected '${OP_PROJECT}_op_net'" "$EXIT_COLLISION"
-        fi
-        log_success "compose config: ${#names[@]} containers, all '${OP_PROJECT}-*', network ${OP_PROJECT}_op_net"
+        case "${nets[*]:-}" in
+            "${OP_PROJECT}_op_net" | "${OP_PROJECT}_engine_net ${OP_PROJECT}_op_net") ;;
+            *) die "compose networks are '${nets[*]:-<none>}', expected '${OP_PROJECT}_op_net' and '${OP_PROJECT}_engine_net'" "$EXIT_COLLISION" ;;
+        esac
+        log_success "compose config: ${#names[@]} containers, all '${OP_PROJECT}-*', networks ${nets[*]}"
     }
 
     # --- The library's image encoder: the request, the sets built, the licence consent ---

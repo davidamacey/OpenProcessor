@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 
 OVERLAYS = {
-    'backup-nas', 'data-dir', 'dev', 'docs', 'gpu-arbiter', 'home-dev', 'home',
-    'pgbouncer', 'quarantine',
+    'backup-nas', 'data-dir', 'dev', 'docs', 'engine-published', 'gpu-arbiter', 'home-dev',
+    'home', 'pgbouncer', 'quarantine',
 }  # fmt: skip
 
 

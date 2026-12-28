@@ -77,6 +77,17 @@ x-gateway-wrap: &gateway_wrap |
   esac
   echo "gateway-wrap: unknown service tag $$tag" >&2; exit 1
 
+# The product's secret at the frame engine (ensure_engine_client_files makes it): a service that calls the engine
+# mounts this one file, never the folder with the other clients' secrets. A missing file stops `up` and is named;
+# `./openprocessor repair` makes it.
+x-engine-client-secret: &engine-client-secret
+  type: bind
+  source: ${OP_SECRETS_DIR:-./secrets}/engine/clients/openprocessor
+  target: /run/secrets/op_engine_client_secret
+  read_only: true
+  bind:
+    create_host_path: false
+
 # The two media workers (video remux on the CPU, GPU transcode) share everything but their queue,
 # command, healthcheck and GPU. They parse untrusted video files, so they get no `env_file`: only
 # the variables below reach them. The store is mounted read-write (they write prepared versions,
@@ -184,11 +195,19 @@ services:
       - OP_STORAGE_S3_REGION=${OP_STORAGE_S3_REGION:-us-east-1}
       - OP_STORAGE_S3_ACCESS_KEY_ID_FILE=/run/secrets/op_s3/access_key_id
       - OP_STORAGE_S3_SECRET_ACCESS_KEY_FILE=/run/secrets/op_s3/secret_access_key
+      # Who may call the engine, and each caller's secret (secrets/engine/, mounted below).
+      - OP_FRAME_ENGINE_CLIENTS_FILE=/run/secrets/op_engine/clients.toml
     volumes:
       # The model repository: <name>/<version>/model.safetensors and model.json, config.pbtxt beside them.
       - ./models:/models:ro
       - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/engine
+        target: /run/secrets/op_engine
+        read_only: true
+        bind:
+          create_host_path: false
       # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
       # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
       # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
@@ -234,7 +253,11 @@ services:
       volumes-init:
         condition: service_completed_successfully
     networks:
-      - op_net
+      op_net:
+      # Another app's compose project joins <project>_engine_net and reaches the engine alone, by this name.
+      engine_net:
+        aliases:
+          - openprocessor-engine
 
   # The video engine (docker/video-engine/, engine/video_engine/, C++ on DeepStream 9.2): one process
   # per card decodes many videos at once on NVDEC, finds objects and faces with TensorRT, tracks
@@ -439,6 +462,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ./data:/app/data
@@ -505,6 +529,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=interactive
       # Every --workers process writes its op_* / request metrics into this
       # directory and /metrics aggregates them, so one scrape shows the whole
       # API, not whichever worker answered. The directory is a tmpfs (see
@@ -990,6 +1016,8 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       # bulk_ingest_run posts its batches to the API.
       - OP_API_LOOPBACK_URL=http://api:8000
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
@@ -1002,6 +1030,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -1081,12 +1110,15 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -1157,12 +1189,15 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -1227,6 +1262,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       # The password of the mail account of share emails (Settings, Server settings, Email). The one process that
       # sends: it alone gets the password file.
       - OP_SMTP_PASSWORD_FILE=/run/secrets/op_smtp/password
@@ -1245,6 +1282,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       # The mail password (secrets/smtp/password), only here: this worker sends the emails.
       - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro
       - openprocessor-state:/var/lib/openprocessor
@@ -1499,11 +1537,14 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -1641,6 +1682,8 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1648,6 +1691,7 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - openprocessor-state:/var/lib/openprocessor
       # Read-write: the zip export and the print export write their files, and the print sweep deletes them,
@@ -1913,11 +1957,14 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -1959,10 +2006,13 @@ services:
     command: celery -A src.tasks.app worker -Q media_render -c 1 --max-tasks-per-child=20 --hostname media_render@%h -E
     environment:
       <<: *media-env
+      OP_FRAME_ENGINE_CLIENT_SECRET_FILE: /run/secrets/op_engine_client_secret
+      OP_FRAME_ENGINE_QUEUE_CLASS: bulk
       NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -2205,9 +2255,12 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - ./models:/app/models
       - ${OP_MODEL_CACHE_DIR:-./cache}/pytorch_models:/app/pytorch_models
       - ${OP_MODEL_CACHE_DIR:-./cache}/huggingface:/home/appuser/.cache/huggingface
@@ -2358,6 +2411,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       # chapter 13: this service's own API key (made by `./openprocessor user service-keys`)
       - ${OP_SECRETS_DIR:-./secrets}/service_keys/detection-worker:/run/secrets/op_service_key:ro
       - openprocessor-state:/var/lib/openprocessor
@@ -2396,6 +2450,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # D5: the segmenter leg is opt-in. Empty OP_SEGMENTER_URL makes it a
       # documented no-op (see scripts/curation/worker/client.py
@@ -2546,6 +2602,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
       - OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-4}
@@ -2555,6 +2613,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -2625,12 +2684,15 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SECRETS_DIR:-./secrets}/storage_s3:/run/secrets/op_s3:ro
@@ -2705,6 +2767,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The probe job maps host GPU ids to local indices (probe_job.py): must equal the trainer's value.
       - OP_TRAIN_GPU_ORDER=${OP_TRAIN_GPU_ORDER:-0}
@@ -2715,6 +2779,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       # The trained weights the probe loads sit under the trainer's run folder in the state volume.
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
@@ -2781,12 +2846,15 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       # The trainer gets MLFLOW_TRACKING_URI too; same MLflow instance, so the same URL.
       - MLFLOW_TRACKING_URI=http://curation-mlflow:5000
       - MLFLOW_EXPERIMENT_NAME=${MLFLOW_EXPERIMENT_NAME:-openprocessor}
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       # Exports are eval datasets: same /app/data path as api, where the API resolved them
       # (per project, under ./data/projects/<project>/exports).
       - ./data:/app/data:ro
@@ -2897,6 +2965,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - *engine-client-secret
       # Run outputs (OP_TRAIN_RUNS_ROOT) + bake-off job drop. This MUST be
       # mounted at the same absolute path here and in api: the trainer
       # records `checkpoint_path` verbatim and promote resolves that exact
@@ -2929,6 +2998,8 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
+      - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
+      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
       - OP_TRAIN_RUNS_ROOT=/var/lib/openprocessor/training_runs
       # G-14: MUST match `device_ids` below, in the same order: the job spec
       # names HOST gpu ids, which appear inside the container as positional
@@ -3497,6 +3568,9 @@ services:
 
 networks:
   op_net:
+    driver: bridge
+  # Only the frame engine is on it (see its `networks`).
+  engine_net:
     driver: bridge
 
 volumes:

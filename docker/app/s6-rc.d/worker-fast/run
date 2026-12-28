@@ -8,9 +8,10 @@ member_backoff_wait worker-fast
 member_oom_adjust 300
 member_metrics_dir worker-fast
 OP_LOG_SOURCE=worker-fast
+OP_FRAME_ENGINE_QUEUE_CLASS=bulk
 OP_WORKER_METRICS_PORT=9809
 REMAP_SIGTERM=SIGQUIT
-export OP_LOG_SOURCE OP_WORKER_METRICS_PORT REMAP_SIGTERM
+export OP_LOG_SOURCE OP_FRAME_ENGINE_QUEUE_CLASS OP_WORKER_METRICS_PORT REMAP_SIGTERM
 cd /app
 exec celery -A src.tasks.app worker -Q interactive,periodic,media_remux \
     --concurrency="${OP_HOME_FAST_CONCURRENCY:-3}" --prefetch-multiplier=1 --max-tasks-per-child=200 \

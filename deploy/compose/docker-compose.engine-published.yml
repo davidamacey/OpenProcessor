@@ -1,0 +1,31 @@
+# =============================================================================
+# The frame engine's signed gRPC port on this host, for an app outside this compose project.
+# =============================================================================
+# Off by default: the CLI and the installer add this file only while OP_ENGINE_BIND_ADDRESS is set
+# (scripts/lib/compose_files.sh). By hand:
+#
+#   OP_ENGINE_BIND_ADDRESS=127.0.0.1 docker compose -f docker-compose.yml \
+#     -f deploy/compose/docker-compose.engine-published.yml up -d frame-engine
+#
+# Port 8003 of the engine asks every call for a client of secrets/engine/clients.toml. An address that
+# is not loopback also needs TLS: fullchain.pem and privkey.pem in secrets/tls, the certificate the web
+# app uses (scripts/tls/make_self_signed.sh). The gRPC port without TLS and the metrics stay as they are.
+# An app in a compose project of its own needs none of this: it joins <project>_engine_net and calls
+# openprocessor-engine:8001.
+services:
+  frame-engine:
+    ports:
+      - "${OP_ENGINE_BIND_ADDRESS:-127.0.0.1}:${OP_ENGINE_PORT:-4620}:8003"
+    environment:
+      - OP_FRAME_ENGINE_PUBLISHED_PORT=8003
+      # The host address the port is published on: the engine wants TLS unless it is a loopback address.
+      - OP_FRAME_ENGINE_PUBLISHED_ON=${OP_ENGINE_BIND_ADDRESS:-127.0.0.1}
+      - OP_FRAME_ENGINE_TLS_CERT_FILE=/run/secrets/op_tls/fullchain.pem
+      - OP_FRAME_ENGINE_TLS_KEY_FILE=/run/secrets/op_tls/privkey.pem
+    volumes:
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/tls
+        target: /run/secrets/op_tls
+        read_only: true
+        bind:
+          create_host_path: false

@@ -122,6 +122,21 @@ account; bind it to a LAN address only on a network you trust.
 service = "compose"
 
 [[setting]]
+name = "OP_ENGINE_BIND_ADDRESS"
+class = "B"
+group = "Network"
+kind = "tuning"
+default = ""
+summary = "Set to publish the frame engine's signed port on this address; empty keeps it closed."
+detail = """
+For an app outside this compose project that calls the frame engine. Set, it adds
+deploy/compose/docker-compose.engine-published.yml, which publishes the engine's port that asks every call for a
+client of secrets/engine/clients.toml on OP_ENGINE_BIND_ADDRESS:OP_ENGINE_PORT. Use 127.0.0.1 for an app on this
+host. Any other address also needs fullchain.pem and privkey.pem in secrets/tls, or the engine refuses to start.
+"""
+service = "compose"
+
+[[setting]]
 name = "OP_PUBLIC_URL"
 class = "A"
 group = "Network"
@@ -4584,6 +4599,15 @@ summary = "Host port of Flower, the Celery monitor (profile monitoring)."
 detail = """
 Flower, the Celery monitor (--profile monitoring)
 """
+service = "compose"
+
+[[setting]]
+name = "OP_ENGINE_PORT"
+class = "B"
+group = "Ports of optional profiles"
+kind = "port"
+default = "4620"
+summary = "Host port of the frame engine's signed gRPC port, when OP_ENGINE_BIND_ADDRESS is set."
 service = "compose"
 
 [[setting]]

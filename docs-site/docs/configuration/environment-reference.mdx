@@ -144,6 +144,16 @@ Face models (SCRFD + ArcFace) and the face/person store, deployment-wide. false:
 
 ## Operator settings
 
+### Network
+
+| Name | Default | Kind | Read by | What it does |
+|---|---|---|---|---|
+| `OP_ENGINE_BIND_ADDRESS` | unset | tuning | compose | Set to publish the frame engine's signed port on this address; empty keeps it closed. |
+
+**`OP_ENGINE_BIND_ADDRESS`**
+
+For an app outside this compose project that calls the frame engine. Set, it adds deploy/compose/docker-compose.engine-published.yml, which publishes the engine's port that asks every call for a client of secrets/engine/clients.toml on OP_ENGINE_BIND_ADDRESS:OP_ENGINE_PORT. Use 127.0.0.1 for an app on this host. Any other address also needs fullchain.pem and privkey.pem in secrets/tls, or the engine refuses to start.
+
 ### API front and web app
 
 | Name | Default | Kind | Read by | What it does |
@@ -1376,6 +1386,7 @@ Port of the /metrics server in every Celery worker container (0 turns it off). I
 |---|---|---|---|---|
 | `DCGM_PORT` | `4610` | port | compose | Host port of the GPU metrics exporter (profile monitoring). |
 | `FLOWER_PORT` | `4615` | port | compose | Host port of Flower, the Celery monitor (profile monitoring). |
+| `OP_ENGINE_PORT` | `4620` | port | compose | Host port of the frame engine's signed gRPC port, when OP_ENGINE_BIND_ADDRESS is set. |
 | `FRAME_ENGINE_METRICS_PORT` | `4613` | port | compose | Host port of the frame engine's Prometheus metrics. |
 | `GRAFANA_PORT` | `4605` | port | api | Host port of Grafana (profile monitoring). |
 | `LOKI_PORT` | `4606` | port | compose | Host port of Loki (profile monitoring). |

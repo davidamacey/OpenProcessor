@@ -11,6 +11,7 @@ import os
 import shutil
 import stat
 import subprocess
+import tomllib
 from typing import TYPE_CHECKING
 
 import pytest
@@ -33,6 +34,7 @@ FILES = (
     'valkey/valkey.conf',
     'flower/auth',
     'library/token_key',
+    'engine/clients/openprocessor',
 )
 SERVICE_KEY_NAMES = tuple(sorted(SERVICE_KEY_SCOPES))
 WRAPPED = ('od', 'tr', 'head', 'base64', 'cat', 'mkdir', 'chmod', 'install', 'printf', 'tee', 'mv')
@@ -97,7 +99,15 @@ def test_fresh_install_creates_every_file_at_600_in_700_directories(tmp_path: Pa
         assert path.is_file(), rel
         assert _mode(path) == 0o600, rel
         assert path.stat().st_size > 8, rel
-    for d in ('secrets', 'secrets/postgres', 'secrets/valkey', 'secrets/flower', 'secrets/library'):
+    for d in (
+        'secrets',
+        'secrets/postgres',
+        'secrets/valkey',
+        'secrets/flower',
+        'secrets/library',
+        'secrets/engine',
+        'secrets/engine/clients',
+    ):
         assert _mode(tmp_path / d) == 0o700, d
 
 
@@ -476,3 +486,115 @@ def test_a_0_7_0_vlm_key_file_becomes_the_builtin_endpoints_key_once(tmp_path: P
 def test_no_builtin_key_file_is_made_when_there_was_no_key(tmp_path: Path) -> None:
     assert _run(tmp_path, tmp_path)[0].returncode == 0
     assert not (tmp_path / 'secrets' / 'vlm' / 'env_endpoint').exists()
+
+
+ENGINE_SECRET = 'engine/clients/openprocessor'
+ENGINE_CLIENTS = 'engine/clients.toml'
+ENGINE_FILES = (ENGINE_SECRET, ENGINE_CLIENTS)
+
+
+def _engine_bytes(secrets: Path) -> dict[str, bytes]:
+    return {rel: (secrets / rel).read_bytes() for rel in ENGINE_FILES}
+
+
+def test_the_engine_gets_a_clients_file_that_names_the_product_as_operator(
+    tmp_path: Path,
+) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    secrets = tmp_path / 'secrets'
+    assert [_mode(secrets / rel) for rel in ENGINE_FILES] == [0o600, 0o600]
+    secret = (secrets / ENGINE_SECRET).read_text()
+    assert len(secret) == 48
+    int(secret, 16)
+    assert tomllib.loads((secrets / ENGINE_CLIENTS).read_text()) == {
+        'client': [
+            {
+                'name': 'openprocessor',
+                'secret_file': '/run/secrets/op_engine/clients/openprocessor',
+                'max_class': 'live',
+                'max_in_flight': 512,
+                'mounts': ['landing', 'source', 'projects'],
+                'operator': True,
+            }
+        ]
+    }
+
+
+def test_a_second_run_rewrites_neither_engine_file(tmp_path: Path) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    first = _engine_bytes(tmp_path / 'secrets')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert _engine_bytes(tmp_path / 'secrets') == first
+
+
+def test_a_clients_file_a_person_changed_is_kept(tmp_path: Path) -> None:
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    clients = tmp_path / 'secrets' / ENGINE_CLIENTS
+    clients.write_text('# edited by hand\n')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert clients.read_text() == '# edited by hand\n'
+
+
+def test_a_secrets_folder_of_0_7_0_gets_both_engine_files(tmp_path: Path) -> None:
+    for rel in ('postgres/app_password', 'valkey/password', 'service_keys/vlm-worker'):
+        path = tmp_path / 'secrets' / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('kept-from-before')
+    assert _run(tmp_path, tmp_path)[0].returncode == 0
+    assert all((tmp_path / 'secrets' / rel).stat().st_size > 0 for rel in ENGINE_FILES)
+    assert (tmp_path / 'secrets' / 'postgres' / 'app_password').read_text() == 'kept-from-before'
+
+
+@pytest.mark.parametrize('rel', ENGINE_FILES)
+def test_an_empty_folder_at_an_engine_file_path_is_replaced(tmp_path: Path, rel: str) -> None:
+    stray = tmp_path / 'secrets' / rel
+    stray.mkdir(parents=True)
+    done, _ = _run(tmp_path, tmp_path)
+    assert done.returncode == 0, done.stderr
+    assert stray.is_file()
+    assert stray.stat().st_size > 0
+
+
+@pytest.mark.parametrize('rel', ENGINE_FILES)
+def test_a_folder_with_content_at_an_engine_file_path_is_refused_and_named(
+    tmp_path: Path, rel: str
+) -> None:
+    stray = tmp_path / 'secrets' / rel
+    stray.mkdir(parents=True)
+    (stray / 'keep').write_text('x')
+    done, _ = _run(tmp_path, tmp_path)
+    assert done.returncode != 0
+    assert str(stray) in done.stderr
+    assert (stray / 'keep').read_text() == 'x'
+
+
+def test_the_second_argument_names_the_secrets_folder_and_the_shell_variable_does_not(
+    tmp_path: Path,
+) -> None:
+    root, shared, other = tmp_path / 'root', tmp_path / 'shared', tmp_path / 'other'
+    root.mkdir()
+    env = {'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path), 'OP_SECRETS_DIR': str(other)}
+    for call in (f'"{root}" "{shared}"', f'"{root}"'):
+        subprocess.run(
+            ['bash', '-c', f'source "{LIB}"; ensure_engine_client_files {call}'],
+            check=True,
+            timeout=30,
+            env=env,
+        )
+    assert (shared / ENGINE_SECRET).is_file()
+    assert (root / 'secrets' / ENGINE_SECRET).is_file()
+    assert not other.exists()
+
+
+def test_make_passes_the_secrets_folder_of_the_shell(tmp_path: Path) -> None:
+    """A worktree stack mounts the main checkout's secrets, so `make up` makes the engine files there."""
+    done = subprocess.run(
+        ['make', '--no-print-directory', '-n', 'ensure-host-bind-mount-dirs'],
+        cwd=REPO_ROOT,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={'PATH': '/usr/bin:/bin', 'HOME': str(tmp_path)},
+    )
+    assert 'ensure_engine_client_files . "$OP_SECRETS_DIR"' in done.stdout

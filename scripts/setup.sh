@@ -326,7 +326,7 @@ main() {
     detect_and_select_gpu || exit 1
 
     # Step 3: Create directories
-    create_directories
+    create_directories || exit 1
 
     # Step 5: Pull or build Docker images
     step_start=$SECONDS

@@ -547,6 +547,8 @@ cmd_update() {
     log_step "Updating OpenProcessor (checkout)..."
 
     cd "$PROJECT_DIR"
+    # A pulled checkout can mount a secret file it has not made yet, which stops every `dc run` below.
+    ensure_bind_mount_dirs "$PROJECT_DIR" || return 1
 
     # Pull latest images
     log_info "Pulling latest Docker images..."

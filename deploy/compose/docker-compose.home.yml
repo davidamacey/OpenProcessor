@@ -119,6 +119,9 @@ services:
       OP_API: http://api:8000
       OP_EVENT_API_URL: http://api:8000
       OP_FRAME_ENGINE_URL: frame-engine:8001
+      # The product's secret at the engine (mounted below). Each member that calls the engine sets its own
+      # OP_FRAME_ENGINE_QUEUE_CLASS in its run script.
+      OP_FRAME_ENGINE_CLIENT_SECRET_FILE: /run/secrets/op_engine_client_secret
       OP_CORE_ENCODER: ${OP_CORE_ENCODER:-}
       OP_MODEL_PRELOAD: ${OP_MODEL_PRELOAD:-}
       OP_PLATE_TEXT_MAX_MODE: ${OP_PLATE_TEXT_MAX_MODE:-}
@@ -177,6 +180,13 @@ services:
       - ${OP_SECRETS_DIR:-./secrets}/library:/run/secrets/op_library:ro
       - ${OP_SECRETS_DIR:-./secrets}/transcribe:/run/secrets/op_transcribe:ro
       - ${OP_SECRETS_DIR:-./secrets}/smtp:/run/secrets/op_smtp:ro
+      # The one engine file of the product, never the folder; a missing file stops `up` and is named.
+      - type: bind
+        source: ${OP_SECRETS_DIR:-./secrets}/engine/clients/openprocessor
+        target: /run/secrets/op_engine_client_secret
+        read_only: true
+        bind:
+          create_host_path: false
       # The two stream workers' API keys: each run script names its own file in the folder (OP_SERVICE_KEY_FILE).
       # The folder, not each file: the installer makes the files empty before the container starts and
       # `openprocessor user service-keys` replaces them by an atomic rename, and a single-file bind mount keeps the
