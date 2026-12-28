@@ -488,6 +488,7 @@ install-trt = { view = "install", max_age_days = 7 }
 installs-small = { view = "install", max_age_days = 7 }
 vram-budget-small = { view = "install", max_age_days = 7 }
 py-install-cli = { view = "install", max_age_days = 7 }
+transcript-real = { view = "install", never = "the person's OpenTranscribe server is in no key" }
 fe-live = { view = "install-web", max_age_days = 7 }
 fe-live-writes = { view = "install-web", max_age_days = 7 }
 fe-passkeys = { view = "install-web", max_age_days = 7 }

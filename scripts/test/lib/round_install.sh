@@ -741,6 +741,8 @@ track_inst_fresh() {
     tier_run fresh-card-24
     tier_run install-trt
     tier_run py-install-cli
+    # last: it adds the video tier and connects the install to OpenTranscribe (round_transcript.sh)
+    tier_run transcript-real
 }
 
 # The prepared graphs and engines of the round's model caches go into the 0.7.0 install's ./cache before the upgrade,

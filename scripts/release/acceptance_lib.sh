@@ -53,17 +53,22 @@ api() {
     ev "$1 $2: waited $(($(date +%s) - began)) s more as the server asked, then HTTP ${HTTP_CODE}"
 }
 RETRY_AFTER=""
+# The longest single request since a phase last set it to 0, in seconds: each try that was asked to wait counts alone.
+HTTP_LONGEST_S=0
 _asked_to_wait() {
     [[ "$HTTP_CODE" == 503 && "$RETRY_AFTER" =~ ^[0-9]+$ ]] \
         && jq -e '((.code? // .detail.error?) | IN("engine_unavailable", "database_busy", "rate_limiter_unavailable"))
             and .load_failed?.card_full != false' "$BODY" > /dev/null 2>&1
 }
 _api_once() {
-    local method="$1" path="$2" headers="$WORKDIR/headers.$RANDOM$RANDOM"
+    local method="$1" path="$2" headers="$WORKDIR/headers.$RANDOM$RANDOM" wrote failed=0 seconds=""
     shift 2
     BODY="$WORKDIR/body.$RANDOM$RANDOM"
-    HTTP_CODE="$(curl -sS -D "$headers" -o "$BODY" -w '%{http_code}' --max-time "$HTTP_TIMEOUT" \
-        -H "@${AUTH_HEADER_FILE}" -X "$method" "$@" "${BASE_URL}${path}" 2>> "$WORKDIR/curl.err")" || HTTP_CODE=000
+    wrote="$(curl -sS -D "$headers" -o "$BODY" -w '%{http_code} %{time_total}' --max-time "$HTTP_TIMEOUT" \
+        -H "@${AUTH_HEADER_FILE}" -X "$method" "$@" "${BASE_URL}${path}" 2>> "$WORKDIR/curl.err")" || failed=1
+    read -r HTTP_CODE seconds <<< "$wrote" || true
+    ((failed == 0)) || HTTP_CODE=000
+    HTTP_LONGEST_S="$(awk -v a="$HTTP_LONGEST_S" -v b="${seconds:-0}" 'BEGIN { print (b + 0 > a + 0) ? b : a }')"
     RETRY_AFTER="$(awk 'tolower($1) == "retry-after:" { v = $2 } END { sub(/\r$/, "", v); print v }' "$headers" 2> /dev/null)"
     rm -f "$headers"
 }

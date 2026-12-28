@@ -27,11 +27,11 @@ create_extra_project() {
     create_project_and_wait "$1"
 }
 
-# import_dataset PROJECT SOURCE_JSON: preview, then import accepting the name-based suggestions;
-# a class the preview only suggests to create (never auto-accepted) is chosen as create, the way a
-# person confirms it; waits for the job and leaves its id in IMPORT_ID.
-import_dataset() {
-    local project="$1" source="$2" req status creates
+# preview_import PROJECT SOURCE_JSON: preview the import accepting the name-based suggestions; a class the preview
+# only suggests to create (never auto-accepted) is chosen as create, the way a person confirms it. Leaves the request
+# that starts exactly the previewed import in IMPORT_REQ and the number of photos it names in IMPORT_IMAGES.
+preview_import() {
+    local project="$1" source="$2" req creates
     local base="${API_PREFIX}/projects/${project}"
     req="$(jq -nc --argjson s "$source" '{source:$s, accept_suggestions:true}')"
     api_json POST "${base}/datasets/preview" "$req"
@@ -46,18 +46,31 @@ import_dataset() {
     fi
     [[ "$(jqb '.blocking')" == false ]] || fail "preview is blocked: $(snippet)"
     ev "preview -> ${project}: $(jqb '[.classes[] | .dataset_class] | join(",")')"
-    api_json POST "${base}/datasets/imports" \
-        "$(jq -nc --argjson r "$req" --arg k "$(jqb '.import_key')" '$r + {expected_import_key:$k}')"
-    expect 200 202
-    IMPORT_ID="$(jqb '.import_id')"
+    IMPORT_REQ="$(jq -nc --argjson r "$req" --arg k "$(jqb '.import_key')" '$r + {expected_import_key:$k}')"
+    # shellcheck disable=SC2034  # read by acceptance_phases_reload.sh
+    IMPORT_IMAGES="$(jqb '.totals.images // 0')"
+}
+
+# wait_import PROJECT IMPORT_ID: wait until the import is completed; any other end fails the phase.
+wait_import() {
+    local base="${API_PREFIX}/projects/$1" id="$2" status=""
     _import_done() {
-        api GET "${base}/datasets/imports/${IMPORT_ID}"
+        api GET "${base}/datasets/imports/${id}"
         expect 200
         status="$(jqb '.status')"
-        case "$status" in failed | cancelled) fail "import ${IMPORT_ID} ${status}: $(snippet)" ;; esac
+        case "$status" in failed | cancelled | completed_with_errors) fail "import ${id} ${status}: $(snippet)" ;; esac
         [[ "$status" == completed ]]
     }
-    poll "$PHASE_TIMEOUT" _import_done || fail "import ${IMPORT_ID} did not complete in ${PHASE_TIMEOUT}s (status ${status})"
+    poll "$PHASE_TIMEOUT" _import_done || fail "import ${id} did not complete in ${PHASE_TIMEOUT}s (status ${status})"
+}
+
+# import_dataset PROJECT SOURCE_JSON: preview, import, wait; leaves the import's id in IMPORT_ID.
+import_dataset() {
+    preview_import "$1" "$2"
+    api_json POST "${API_PREFIX}/projects/$1/datasets/imports" "$IMPORT_REQ"
+    expect 200 202
+    IMPORT_ID="$(jqb '.import_id')"
+    wait_import "$1" "$IMPORT_ID"
 }
 
 # The request source naming an export of this run's project (the server resolves its folder).
