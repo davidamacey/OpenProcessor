@@ -61,6 +61,7 @@ spec:
             - --log-level=info
           env:
             - {name: WEB_CONCURRENCY, value: {{ $ap.workers | quote }}}
+            {{- include "op.engineEnv" (dict "root" . "class" "interactive") | nindent 12 }}
             {{- include "op.commonEnv" . | nindent 12 }}
           ports:
             - {name: http, containerPort: 4613}
