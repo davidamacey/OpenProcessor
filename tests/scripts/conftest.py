@@ -22,12 +22,16 @@ ROUND_FLAG_EXPORTS = ('ROUND_SCAN', 'ROUND_SNAPSHOT_FROM', 'ROUND_TRUE_FRESH', '
 
 
 @pytest.fixture(scope='session', autouse=True)
-def _outside_a_round() -> Iterator[None]:
+def _outside_a_round(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
     """The offline tier runs inside a round, and the scripts under test read the flags that round exports:
-    a final round (`--scan always`) would turn every sandboxed plan into a final one."""
+    a final round (`--scan always`) would turn every sandboxed plan into a final one. A sandboxed preflight reads
+    an idle host's load, not the load of this one."""
+    idle = tmp_path_factory.mktemp('host') / 'loadavg'
+    idle.write_text('0.00 0.00 0.00 1/1 1\n')
     with pytest.MonkeyPatch.context() as patch:
         for name in ROUND_FLAG_EXPORTS:
             patch.delenv(name, raising=False)
+        patch.setenv('PREFLIGHT_LOADAVG_FILE', str(idle))
         yield
 
 

@@ -10,6 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from fixtures import timeout_budgets
 
 
@@ -86,6 +87,37 @@ def test_a_tier_marker_gets_the_long_budget_and_a_timeout_marker_is_kept(tmp_pat
         'test_tier_with_its_own_marker': 'FAILED',
         'test_unit_with_its_own_marker': 'PASSED',
     }
+
+
+_BUDGET_PROBE = """
+import pytest
+
+
+@pytest.mark.db
+def test_budget(request):
+    assert request.node.get_closest_marker('timeout').args[0] == EXPECTED
+"""
+
+
+@pytest.mark.parametrize(('asked', 'budget'), [(None, 400), (60, 400), (1200, 1200)])
+def test_a_command_line_limit_above_the_long_budget_raises_it(
+    tmp_path: Path, asked: int | None, budget: int
+) -> None:
+    (tmp_path / 'test_probe.py').write_text(_BUDGET_PROBE.replace('EXPECTED', str(budget)))
+    (tmp_path / 'pytest.ini').write_text(
+        '[pytest]\ntimeout = 120\nmarkers = db: needs a database\n'
+    )
+    extra = [] if asked is None else ['--timeout', str(asked)]
+    done = subprocess.run(  # fixed argv, our own interpreter
+        [sys.executable, '-m', 'pytest', '-p', 'no:cacheprovider', '-p', 'timeout_budgets', *extra],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+        env={'PYTHONPATH': str(FIXTURES), 'PATH': '/usr/bin'},
+    )
+    assert done.returncode == 0, done.stdout
 
 
 def test_the_installer_and_export_folders_get_the_long_budget() -> None:

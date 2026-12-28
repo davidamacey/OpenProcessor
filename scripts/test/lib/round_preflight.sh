@@ -34,6 +34,21 @@ pf_tier_selected_any() {
     return 1
 }
 
+# A test with a time limit fails on a busy host with no fault of the product in it: a round starts on a host whose
+# load is at most its core count, unless `--loaded-host` says otherwise. `--phase 4` only judges and is not held back.
+# PREFLIGHT_LOADAVG_FILE is the tests' stand-in for /proc/loadavg.
+pf_load() {
+    [[ ${LOADED_HOST:-0} != 1 && ${PHASE:-} != 4 ]] || return 0
+    local load cores
+    cores=$(nproc --all)
+    if ! read -r load _ < "${PREFLIGHT_LOADAVG_FILE:-/proc/loadavg}"; then
+        pf_fail "the load of this host cannot be read"
+        return 0
+    fi
+    awk -v load="$load" -v cores="$cores" 'BEGIN { exit !(load > cores) }' || return 0
+    pf_fail "the load is $load on $cores cores: tests with time limits fail on a loaded host (wait, or pass --loaded-host to go on)"
+}
+
 # pf_tool NAME [tier...]: the tool, when one of the tiers (any tier when none is named) is selected.
 pf_tool() {
     local tool=$1
@@ -457,6 +472,7 @@ pf_seed_faces() {
 # The whole preflight; exit 3 when anything failed.
 preflight() {
     PREFLIGHT_FAILS=0
+    pf_load
     pf_tools
     pf_inputs
     pf_engine_cache

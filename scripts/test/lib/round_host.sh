@@ -43,10 +43,16 @@ covered_hooks() {
 
 # `--dist worksteal`: with the default `load` the installer folder sat on two workers (CONTRIBUTING.md, "Parallel runs";
 # https://pytest-xdist.readthedocs.io/en/stable/distribution.html). `_pytest_env` is read by _pytest.
+# The hang limit of one test in the round, where every track runs at once. The commit gate keeps pyproject's 120 s: that
+# is where a slow test is to be caught, and a round hours in is not. `--timeout` beats the ini value and never a marker
+# (https://pypi.org/project/pytest-timeout/); tests/fixtures/timeout_budgets.py raises its tier budget to it.
+ROUND_OFFLINE_TEST_LIMIT_S=600
+ROUND_DB_TEST_LIMIT_S=1200
+
 tier_py_offline() {
     local -a _pytest_env
     read -r -a _pytest_env <<< "env $ROUND_THREAD_CAP"
-    _pytest 10800 -n "${ROUND_OFFLINE_WORKERS:-16}" --dist worksteal
+    _pytest 10800 -n "${ROUND_OFFLINE_WORKERS:-16}" --dist worksteal --timeout "$ROUND_OFFLINE_TEST_LIMIT_S"
 }
 
 # No `--dist` here: worksteal would split a module over workers and each would rebuild its seed; the plugin in
@@ -58,7 +64,7 @@ tier_py_db() {
     local junit expr cache=$MAIN_ROOT/.claude/cache
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     expr=$(tier_get "$CUR_TIER" select)
-    step_sh_pinned pytest 14400 "mkdir -p '$cache' && $(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec env $ROUND_THREAD_CAP OP_TEST_DB_SIZE_LOG='$cache/test_seed_builds.jsonl' \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n ${ROUND_DB_WORKERS:-12} --durations-path='$cache/test_durations_db.json' --junitxml='$junit'"
+    step_sh_pinned pytest 14400 "mkdir -p '$cache' && $(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec env $ROUND_THREAD_CAP OP_TEST_DB_SIZE_LOG='$cache/test_seed_builds.jsonl' \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -n ${ROUND_DB_WORKERS:-12} --timeout=$ROUND_DB_TEST_LIMIT_S --durations-path='$cache/test_durations_db.json' --junitxml='$junit'"
 }
 
 # The event-cursor tests own a server's LISTEN channel: one process, no xdist (pyproject marker events_server).
@@ -66,7 +72,7 @@ tier_py_db_events() {
     local junit expr
     junit="$OUT/$(tier_get "$CUR_TIER" junit)"
     expr=$(tier_get "$CUR_TIER" select)
-    step_sh_pinned pytest 7200 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -p no:xdist --junitxml='$junit'"
+    step_sh_pinned pytest 7200 "$(_seed_server_env) && $(ids_collect_text "$CUR_TIER" tests/ "$expr") && exec \"$PY\" -m pytest tests/ -q --no-cov -rs -p no:cacheprovider -m '$expr' -p no:xdist --timeout=$ROUND_DB_TEST_LIMIT_S --junitxml='$junit'"
 }
 
 # Rust tiers: cargo runs in engine/ (rust-toolchain.toml), from the archives of phase 0. The archive is unpacked into the

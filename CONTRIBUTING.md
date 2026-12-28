@@ -83,8 +83,9 @@ GPU; the other tiers (see "Test tiers") add what their row names.
    The round runs every tier once on a merged tree: `scripts/test/round.sh --help` names every option and tier,
    `--dry-run` prints each command and runs nothing, and `--preflight` checks tools, ports, disk and inputs (it also
    needs `docker`, `jq` and `cargo-nextest` at the version in `engine/.config/nextest.toml`, installed as
-   [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) describes). The round is the coordinator's
-   once-per-wave sweep, not a per-commit step.
+   [nexte.st](https://nexte.st/docs/installation/pre-built-binaries/) describes), and refuses a host whose load is above
+   its core count (`--loaded-host` goes on). The round gives one test a longer limit than the commit gate's 120 s. The
+   round is the coordinator's once-per-wave sweep, not a per-commit step.
 
 Commit-time
 gates include the duplication and frontend complexity ratchets; `svelte-check` (about 30 s)
