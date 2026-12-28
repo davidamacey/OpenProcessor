@@ -232,6 +232,43 @@ lists the mail account when it is set. The provider that sends your mail signs i
 Photos that show other people are their personal data. Sharing inside your own household is
 outside the GDPR (Recital 18); sharing more widely is not. This is not legal advice.
 
+## Other apps that use the image engine
+
+The frame engine can be used by other apps (see
+[Use the engine from another app](docs-site/docs/guides/use-the-engine-from-another-app.mdx)). It is not for the
+open internet.
+
+**Who can reach it.**
+
+- Its gRPC port (8001) is never published. Containers on the compose networks `op_net` and `engine_net` reach it.
+  Another compose project that joins `<project>_engine_net` reaches the engine and no other service.
+- A published port (4620) is off by default. `./openprocessor engine-clients publish` binds it to `127.0.0.1`, or
+  to one private address of the computer, which then needs TLS. Public addresses are refused. A port published by
+  Docker is not filtered by `ufw` or `firewalld`, so never forward it from your router.
+- The metrics port (inside 8002, on this computer 4613) has no sign-in and shows client names and call counts. A
+  container on `engine_net` reaches it too.
+
+**Sign-in.** Every call names a client and sends its secret. Only the liveness call needs none. The answer to
+every failed sign-in is the same. The secrets are files under `secrets/engine/`, mode 600 in folders of mode 700,
+and the engine refuses a clients file or a secret file that other users of the host can read. A change to a client
+is in force within 5 seconds.
+
+**What a stolen client secret opens.** Whoever holds it can send the engine pictures and get answers, up to the
+client's queue class and calls in flight, and so use your GPU. If the client has mounts, they can also name files
+under them by key and read what the engine finds in them: objects, faces, face vectors and text. No answer
+returns a picture. They cannot load or unload a model, run raw model calls or use the video service. Run
+`./openprocessor engine-clients rotate NAME` or `remove NAME`.
+
+**The product's own secret** (`secrets/engine/clients/openprocessor`) is an operator's: it can run models
+directly, load and unload them, and use the video service, which reads files of the product and returns pictures
+from them. Keep it as carefully as the database passwords.
+
+**Plain traffic.** Inside the compose networks the traffic has no TLS, so a container that can read the network's
+packets can read a secret. That is accepted for a home lab. Put only containers you trust on `engine_net`.
+
+**Shared decoders.** A picture another app sends is decoded in the same process, by the same decoders, as your own
+uploads. A defect in a decoder can stop the engine for every app until it restarts.
+
 ## Privacy: face data
 
 Face embeddings, person ids and person names are biometric and personal data. They are

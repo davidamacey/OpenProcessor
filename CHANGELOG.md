@@ -29,6 +29,7 @@ This release moves the GPU work from NVIDIA Triton to a native Rust engine, whic
 
 The upgrade moves your data and settings; a script, monitor or client of your own must change its calls.
 
+- **Breaking: every gRPC port of the frame engine needs a sign-in.** Each call sends `authorization: Bearer <secret>`, `op-client` and, when it is not `bulk`, `op-queue-class` as call metadata; only the liveness call is open. The product's services do this themselves, with the secret the installer makes in `secrets/engine/`. A script of yours that called the engine directly must send the three entries, with a client made by `./openprocessor engine-clients add NAME`. Running a model directly and loading or unloading one need the product's own operator client.
 - The home layout is no longer a footprint overlay of merged `worker` and `worker-fast` containers beside `api-py`
   and `jobs-beat`: those are members of `api`. `docker-compose.home-data-dir.yml` and
   `docker-compose.home-backup-nas.yml` are gone (the base data-dir and backup-NAS overlays now serve both layouts);
@@ -331,6 +332,7 @@ paired phones and shares carry over. Every change and what the upgrade does with
 [`docs/releases/upgrade_0.7.0_to_0.8.0.md`](docs/releases/upgrade_0.7.0_to_0.8.0.md); the items below are the ones
 that need you.
 
+- **The frame engine asks for a sign-in.** Who: every install. What you see: a new folder `secrets/engine/` (the clients file and the product's secret), a second compose network `engine_net` on the engine, and the port 4620, which stays closed until you run `engine-clients publish`. The upgrade makes the files and recreates the engine and its callers together; while they change over, a worker with the old settings can be refused for a few seconds and the photo ends as `engine_unavailable`, which costs no attempt of a bulk run. If you edit compose by hand and skip the installer, `up` stops and names the missing file: run `./openprocessor repair`.
 - **Scripts and clients of the API use the new names.** Who: anyone calling the API or the installer from their own
   scripts. What you see: 404 or 422. What to do: identity text is plate text in every route, field, error code, job
   kind and export option (`/plate_text/...`, `plate_text*`, `include_plate_text`); request fields that are gone
@@ -374,6 +376,15 @@ that need you.
 - **An erasure that 0.7.0 left unfinished is finished.** Who: an install where an erasure job stopped part way. The first trash check after the upgrade removes the files still on disk and, for a photo erased from a library, its copies in other projects.
 
 ### Added
+
+#### The image engine for other apps
+
+- **Other apps can use the image engine.** A gRPC service, `op.vision.v1beta1`, takes an encoded picture or a text and answers detections, poses, faces, lines of text, vectors, text-and-picture scores and several tasks on one decode (`Capabilities`, `Detect`, `Pose`, `Faces`, `EmbedImage`, `EmbedBoxes`, `Classify`, `Analyze`, `Text`, `EmbedText`, `Score`). `Oriented`, `Segment`, `SegmentPrompt`, `Plates` and `AnalyzeVideo` are in the contract and answer `TASK_NOT_BUILT`. It is a beta name: it changes once, to `v1`, when it is frozen.
+- **Named clients with their own secret, queue class and limits.** `./openprocessor engine-clients list|add|rotate|remove|check|publish|unpublish` manages them; a change is in force with no restart. Each call is `live`, `interactive`, `bulk` or `backfill`, up to what its client may ask for, and a client's calls in flight are bounded. Another compose project joins `<project>_engine_net` and calls `openprocessor-engine:8001`; `publish` opens port 4620 on this computer, or on a private address with TLS.
+- **The engine alone.** `--tiers engine` installs the frame engine with no database, accounts or web page.
+- **A Python client package,** `openprocessor-vision` in `clients/python`, adds the sign-in, the deadline and the message limits, reads a refusal's reason and retry time, and cuts a large page before `Text`.
+- **Busy answers say when to come back, and people go first.** A refusal that passes by itself carries the time to wait; a picture a person waits for no longer stands behind every queued bulk photo.
+- **Calls by client on `/metrics`.** `op_frame_engine_client_calls_total{client,method,outcome}` and `op_frame_engine_client_in_flight{client}`.
 
 #### Models and engine
 

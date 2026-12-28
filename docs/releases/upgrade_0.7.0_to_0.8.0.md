@@ -556,6 +556,7 @@ One rule for each name of the 0.7.0 `env.template`, from the env catalog and the
 | `triton-server`, `triton-sdk`, and the home layout's `worker` and `worker-fast` are gone; `engine-build` is new | A | the start runs `docker compose up -d --remove-orphans` after `compose_stop_inactive`. `tests/installer/test_compose_stop_inactive.py`, acceptance phase `upgrade_layout` (no `worker` or `worker-fast` left) | None |
 | The Triton image stays in Docker's image store | A (nothing runs it) | none needed | Optional: `docker image rm` the old Triton image to free disk |
 | The segmenter is the Rust `op-segmenter` and reads SAM 3 files from `${OP_MODEL_CACHE_DIR}/sam3` | A | the installer fetches and checks them with the install's HuggingFace token (`scripts/lib/segmenter_weights.sh`, `tests/installer/test_segmenter_weights.py`) | Keep the token the 0.7.0 install used (`HF_TOKEN_FILE`) |
+| Every gRPC port of the frame engine asks for a sign-in; new `secrets/engine/` (clients file, the product's secret), a second network `engine_net` on the engine, and port 4620, closed until `engine-clients publish` | A for the product; C for a script of yours that called the engine directly | `ensure_control_plane_secrets` makes the files and `up -d` recreates the engine and its callers. `tests/installer/test_control_plane_secrets.py`, `tests/compose/test_engine_callers_env.py` | None for the product. A script of your own makes a client (`./openprocessor engine-clients add NAME`) and sends the sign-in |
 | The model-export worker starts on every install with the `core` tier | A | the installer turns on the compose profile `export` | A library-only install downloads a larger image |
 
 ## Model files
@@ -706,6 +707,8 @@ What you may have to do:
   class with the old name **move back** to the renamed class.
 - **`.env` is short now**: moved settings are imported into the app by the upgrade, four secrets become files under
   `secrets/`, and the old file is kept as `.env.pre-0.8.0`.
+- **The image engine asks for a sign-in.** The upgrade makes `secrets/engine/` and the product's own client; a script
+  of yours that called the engine's gRPC port needs a client of its own (`./openprocessor engine-clients add`).
 - **Scripts and clients of the API**: identity text is plate text in routes, fields and error codes; removed request
   fields answer 422; three lists page by cursor; `--gpu-plan triton=N` is `engine=N`; the command
   `identity-text purge` is `plate-text purge`.

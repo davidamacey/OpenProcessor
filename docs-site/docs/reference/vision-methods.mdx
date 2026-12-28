@@ -1,0 +1,110 @@
+---
+sidebar_position: 3
+title: Vision methods
+---
+
+# Vision methods
+
+The methods of the image engine's gRPC service `op.vision.v1beta1.VisionService`, for apps that send it pictures.
+How to sign in and make a first call: [Use the engine from another app](../guides/use-the-engine-from-another-app.mdx).
+The comments of the contract file (`vision.proto` of the crate `op_vision_proto`) document every field.
+
+Which methods an engine serves depends on its build and on the models installed. **Ask `Capabilities`** rather
+than trusting this table. It answers, for your client, each method with `served`, the reason when not, its
+models and the limits.
+
+## Methods
+
+In the table, "yes" means that the engine of 0.8.0 is built to serve the method when the model it needs is
+installed.
+
+| Method | What it answers | What it needs | In 0.8.0 |
+|---|---|---|---|
+| `Capabilities` | the methods, models, vector spaces, limits and what the engine knows of you | nothing | yes |
+| `Detect` | boxes with a class name and a score | a detector | yes |
+| `Pose` | a box per person with named key points | a pose model | yes |
+| `Faces` | face boxes, five points, a quality and a sharpness; on request an identity vector and expression scores | the face models | yes |
+| `EmbedImage` | one vector of the whole picture | an image encoder | yes |
+| `EmbedBoxes` | one vector per box you name | an image encoder | yes |
+| `Classify` | the best classes of the whole picture or of each box | a classification model (no install step brings one) | yes |
+| `Analyze` | several of these on one decode | what its tasks need | yes |
+| `Text` | lines of text with their corners, for a batch of pictures | the OCR models | yes |
+| `EmbedText` | one vector per text, in the image space, for searching pictures by words | the encoder's text tower | yes |
+| `Score` | the similarity of each picture to each text | an image encoder and its text tower | yes |
+| `Oriented` | rotated boxes | | no |
+| `Segment` | instance masks | | no |
+| `SegmentPrompt` | masks of what a text names | | no |
+| `Plates` | license plates and their characters | | no |
+| `AnalyzeVideo` | results frame by frame of one video | | no |
+
+A method that is not built answers `UNIMPLEMENTED` with the reason `TASK_NOT_BUILT`. A method whose model is not
+installed answers `FAILED_PRECONDITION` with `MODEL_NOT_INSTALLED`, and one whose model is switched off answers
+`TASK_DISABLED`.
+
+`Analyze` runs several tasks on one picture. A condition may let `faces` or `text` run only when `detect` of the
+same call found one of the classes you name. Each task has its own outcome: `OK`, `SKIPPED`, `DISABLED` or
+`FAILED`, and one that fails does not fail the others.
+
+## Rules of every answer
+
+**Coordinates** are normalized to the displayed picture: 0.0 is the left or top edge, 1.0 the right or bottom
+edge; `x` grows right and `y` down. The orientation tag of a photo, and the rotation and flip of a video stream,
+are applied first. Boxes, text corners and pose key points are clamped to 0.0 to 1.0. Face points, the corners of
+an oriented box and the rectangle of a mask grid are not clamped and may lie outside the picture.
+
+**Times** of a video frame are its presentation time minus the start of the container, with edit lists applied,
+exact to the microsecond. A time is never a frame number divided by a frame rate. A time in a request means the
+frame shown then: the last one that starts at or before it.
+
+**Class names** are the identity of a class. The list comes from the model that answered. There is no class number
+in the interface, so two models can never be confused by their numbering.
+
+**Vectors** are 32-bit floats and always travel with their `VectorSpace`: the space's name, the vector's length,
+the model that defines it and whether vectors have length 1. Compare two vectors only when the space name and the
+model revision are both equal. A face vector and an image vector are of different spaces.
+
+**Batches** answer with exactly one entry per item, in the order of the request. Read `status` first: an item that
+failed has no result, and a failed picture in `Score` has a row of zeros.
+
+**Unknown values.** Enumerations may gain values; treat an unknown one as unspecified. Reasons may be added; treat
+an unknown one by its status code.
+
+## Refusals
+
+A refused call ends with a gRPC status and, in the status details, `google.rpc.ErrorInfo` (domain
+`vision.openprocessor` and a reason), `google.rpc.RetryInfo` when it passes by itself, and `google.rpc.BadRequest`
+with the field path when a field is at fault. A status without `ErrorInfo` came from the gRPC library or the
+network. Decide on the code and the reason, not on the message.
+
+| Code | Reason | Retry | Meaning |
+|---|---|---|---|
+| `UNAUTHENTICATED` | `CREDENTIALS_REFUSED` | no | no secret, a wrong one or an unknown client; it does not say which |
+| `PERMISSION_DENIED` | `QUEUE_CLASS_NOT_ALLOWED` | no | a queue class above the client's |
+| `PERMISSION_DENIED` | `MOUNT_NOT_ALLOWED` | no | a file key whose mount is not the client's |
+| `PERMISSION_DENIED` | `OPERATOR_ONLY` | no | a call kept for operators |
+| `INVALID_ARGUMENT` | `REQUEST_MALFORMED` | no | a field breaks a rule of the contract |
+| `INVALID_ARGUMENT` | `QUEUE_CLASS_UNKNOWN` | no | a queue class word that does not exist |
+| `INVALID_ARGUMENT` | `CLASS_NAME_UNKNOWN` | no | a class name the model does not have |
+| `INVALID_ARGUMENT` | `IMAGE_CORRUPT` | no | the bytes are no picture the decoder can read |
+| `INVALID_ARGUMENT` | `IMAGE_FORMAT_UNSUPPORTED` | no | a format the engine does not decode |
+| `INVALID_ARGUMENT` | `IMAGE_TOO_LARGE` | no | a picture above the limit, in bytes or pixels |
+| `INVALID_ARGUMENT` | `CLIP_TOO_LARGE`, `CLIP_SEQUENCE`, `CLIP_CHECKSUM` | no | a video clip that is too large, out of order or not the announced one |
+| `INVALID_ARGUMENT` | `VIDEO_UNREADABLE`, `VIDEO_CODEC` | no | a video the engine cannot open or decode |
+| `NOT_FOUND` | `MODEL_UNKNOWN`, `SPACE_UNKNOWN` | no | a model or vector space the engine does not know |
+| `NOT_FOUND` | `SOURCE_MISSING` | no | a file key with no file |
+| `FAILED_PRECONDITION` | `MODEL_NOT_INSTALLED`, `TASK_DISABLED` | no | the model is not installed or is switched off |
+| `FAILED_PRECONDITION` | `SOURCE_CHANGED`, `SOURCE_UNREADABLE` | no | the file is not the one the key claims, or cannot be read |
+| `FAILED_PRECONDITION` | `DEPENDENCY_FAILED` | no | only inside an answer: the task this one feeds from failed |
+| `RESOURCE_EXHAUSTED` | `QUEUE_FULL`, `CLIENT_IN_FLIGHT_LIMIT`, `MEMORY_BUDGET` | yes | the queue, the client's limit or the card's memory is full now |
+| `RESOURCE_EXHAUSTED` | `MESSAGE_TOO_LARGE` | no | a message above the limit |
+| `UNAVAILABLE` | `ENGINE_NOT_READY`, `ENGINE_DRAINING`, `ENGINE_RESTARTING`, `MODEL_LOADING` | yes | the engine is starting, stopping, recovering or loading a model |
+| `DEADLINE_EXCEEDED` | `DEADLINE` | no | the call ran out of time |
+| `UNIMPLEMENTED` | `TASK_NOT_BUILT` | no | the method is not built |
+| `INTERNAL` | `MODEL_ERROR`, `ENGINE_FAULT` | no | a model call failed, or a defect of the engine |
+
+## The tensor service
+
+The same port also serves `inference.GRPCInferenceService`, raw tensors in and out, used by OpenProcessor's own
+services. Running a model on it (`ModelInfer`) and loading or unloading one are for operators. A client added with
+`engine-clients add` can only ask it what is ready and installed. The liveness call (`ServerLive`) needs no
+secret.

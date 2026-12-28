@@ -26,21 +26,17 @@ The generated code needs `grpcio` 1.81 or newer and `protobuf` 6.33.5 or newer (
 | a client name | 1 to 64 of `a-z`, `0-9` and `-` |
 | a secret file | a file holding your client's secret, one line, at least 32 characters |
 
-The engine's operator adds your app to `secrets/engine/clients.toml` of the install, puts the same
-secret in the file the entry names, and restarts `frame-engine`:
+The engine's operator adds your app in the install folder:
 
-```toml
-[[client]]
-name = "my-app"
-secret_file = "/run/secrets/op_engine/clients/my-app"  # the path inside the engine's container
-max_class = "bulk"          # or "interactive", when a person waits for your answers
-max_in_flight = 16
-mounts = []                 # folders your app may name by file key, as "source/trips"; empty: bytes only
-operator = false
+```bash
+./openprocessor engine-clients add my-app
 ```
 
-Keep the secret file at mode 600: the engine refuses a secret that other users can read. A published
-port is set up in `deploy/compose/docker-compose.engine-published.yml`.
+It makes the secret file, `secrets/engine/clients/my-app`, and prints how to connect; the running engine reads the
+change with no restart. `--class interactive` lets the app ask for that queue class, `--mount source/...` lets it
+name files the engine can read, `./openprocessor engine-clients publish` opens the port on the engine's host. Keep
+the secret file at mode 600: the engine refuses a secret that other users of the host can read. The whole guide:
+[Use the engine from another app](https://github.com/davidamacey/OpenProcessor/blob/main/docs-site/docs/guides/use-the-engine-from-another-app.mdx).
 
 ## First call
 
