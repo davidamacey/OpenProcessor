@@ -178,7 +178,9 @@ class _ItemStateEnumTypeWrapper(_enum_type_wrapper._EnumTypeWrapper[_ItemState.V
     ITEM_STATE_UNSPECIFIED: _ItemState.ValueType  # 0
     ITEM_STATE_OK: _ItemState.ValueType  # 1
     ITEM_STATE_FAILED: _ItemState.ValueType  # 2
-    """The item has no result. `reason` says why. The other items are not affected."""
+    """The item has no result. `reason` says why, a file key the caller may not read included. The other
+    items are not affected.
+    """
 
 class ItemState(_ItemState, metaclass=_ItemStateEnumTypeWrapper):
     """How one item of a batch ended."""
@@ -186,7 +188,9 @@ class ItemState(_ItemState, metaclass=_ItemStateEnumTypeWrapper):
 ITEM_STATE_UNSPECIFIED: ItemState.ValueType  # 0
 ITEM_STATE_OK: ItemState.ValueType  # 1
 ITEM_STATE_FAILED: ItemState.ValueType  # 2
-"""The item has no result. `reason` says why. The other items are not affected."""
+"""The item has no result. `reason` says why, a file key the caller may not read included. The other
+items are not affected.
+"""
 Global___ItemState: _TypeAlias = ItemState  # noqa: Y015
 
 class _TaskState:
@@ -2358,7 +2362,9 @@ class EmbedTextRequest(_message.Message):
     space: _builtins.str
     @_builtins.property
     def texts(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
-        """max: limits.max_texts (ceiling 256), each max 2048 bytes of UTF-8."""
+        """max: limits.max_texts (ceiling 256), each max 2048 bytes of UTF-8.
+        A blank text (empty, or white space alone) refuses the call: REQUEST_MALFORMED.
+        """
 
     def __init__(
         self,
@@ -2448,7 +2454,9 @@ class ScoreRequest(_message.Message):
 
     @_builtins.property
     def texts(self) -> _containers.RepeatedScalarFieldContainer[_builtins.str]:
-        """max: limits.max_texts (ceiling 256), each max 2048 bytes"""
+        """A blank text refuses the call, as in EmbedText.
+        max: limits.max_texts (ceiling 256), each max 2048 bytes
+        """
 
     def __init__(
         self,
