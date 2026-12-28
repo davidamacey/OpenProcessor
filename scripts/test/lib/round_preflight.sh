@@ -87,7 +87,11 @@ pf_tools() {
     pf_tool setpriv rust-host-data py-host-data
     pf_tool nvidia-smi rust-gpu-device native-parity-real py-gpu py-export installs-small acceptance-small \
         vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12 install-trt acceptance-upgrade
-    pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
+    pf_tool ssh ios-unit-ui ios-screens ios-device android-unit-core-device android-screens ios-gate android-gate
+    # the phone gates make their seed here and take their Mac turns under a lock
+    pf_tool ffmpeg ios-gate android-gate
+    pf_tool exiftool ios-gate android-gate
+    pf_tool flock ios-gate android-gate ios-unit-ui ios-screens ios-device android-unit-core-device android-screens
     if pf_tier_selected_any acceptance-upgrade; then
         pf_tool gh acceptance-upgrade
         gh auth status --active > /dev/null 2>&1 || pf_fail "gh is not signed in (the 0.7.0 release is downloaded with it)"
@@ -362,7 +366,7 @@ pf_link_shared() {
         'frontend/node_modules:fe-unit fe-e2e'
         'frontend/e2e/.venv:fe-e2e fe-live fe-live-writes fe-ui-acceptance'
         'docs-site/node_modules:release-checks'
-        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance acceptance-small vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12'
+        'data/samples/coco_va:acceptance acceptance-upgrade example-wheel install-trt py-install-cli fe-live fe-live-writes fe-passkeys fe-ui-acceptance acceptance-small vram-budget-small fresh-card-24 upgrade-card-48 upgrade-card-12 ios-gate android-gate'
         'test_images/coco:fe-live-writes'
     )
     # how the main checkout gets a folder that is not an install of its own
@@ -478,15 +482,35 @@ native-parity-real ${DEVICE_CARD:-2} small
 EOF
 }
 
+# pf_mac_has WHAT SCRIPT: the Mac answers SCRIPT with success (run by its login shell; the words are for the failure).
+pf_mac_has() {
+    ssh -o BatchMode=yes -o ConnectTimeout=15 "$MAC_HOST" "$2" > /dev/null 2>&1 || pf_fail "the Mac $MAC_HOST has no $1"
+}
+
 pf_mac() {
-    pf_tier_selected_any ios-unit-ui ios-screens ios-device android-unit-core-device android-screens || return 0
+    pf_tier_selected_any ios-unit-ui ios-screens ios-device android-unit-core-device android-screens ios-gate android-gate \
+        || return 0
     ssh -o BatchMode=yes -o ConnectTimeout=15 "$MAC_HOST" true > /dev/null 2>&1 || pf_fail "the Mac $MAC_HOST is not reachable over ssh"
+    # what the gates use there and no earlier tier proves (phone/ios/scripts/gate_e2e.sh, phone/android/scripts/gate_e2e.sh)
+    if tier_selected ios-gate; then
+        pf_mac_has 'xcodegen and iOS simulator runtime (ios-gate)' \
+            'PATH=/opt/homebrew/bin:/usr/local/bin:$PATH; command -v xcodegen && xcrun simctl list runtimes | grep -q iOS'
+    fi
+    if tier_selected android-gate; then
+        pf_mac_has 'Android emulator and arm64 Android 16 system image (android-gate)' \
+            'sdk=${ANDROID_HOME:-$HOME/Android/Sdk}; test -x "$sdk/emulator/emulator" && test -x "$sdk/platform-tools/adb" && find "$sdk"/system-images/android-36* -maxdepth 2 -name arm64-v8a -path "*google*" | grep -q .'
+    fi
     if tier_selected ios-device; then
         [[ -n $DEVICE_UDID && -n $TEAM_ID ]] || pf_fail "tier ios-device needs --device-udid and --team"
     fi
 }
 
 pf_release() {
+    # the phone gates build the last release's apps from its tag
+    if pf_tier_selected_any ios-gate android-gate; then
+        git -C "$ROOT" rev-parse --verify --quiet 'v0.7.0^{commit}' > /dev/null \
+            || pf_fail "this checkout has no tag v0.7.0 (git fetch --tags; needed by ios-gate and android-gate)"
+    fi
     pf_tier_selected_any acceptance-upgrade || return 0
     command -v gh > /dev/null || return 0
     timeout 60 gh release view v0.7.0 > /dev/null 2>&1 || pf_fail "the release v0.7.0 cannot be read with gh"

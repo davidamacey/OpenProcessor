@@ -349,6 +349,29 @@ needs = ["mac", "input:OP_PHONE_REFS_ANDROID"]
 junit = "android-screens.xml"
 covers_hooks = []
 
+# The real apps against the round's fresh install (scripts/dev/phone_gate.py): one JUnit case per step of the gate.
+[[tier]]
+name = "ios-gate"
+kind = "script"
+select = "all"
+paths = ["phone/e2e/", "phone/ios/scripts/gate_e2e.sh", "scripts/dev/phone_gate.py"]
+round = "inst-fresh"
+ci = "none: needs the round's install and the Mac"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "mac"]
+junit = "ios-gate.xml"
+covers_hooks = []
+
+[[tier]]
+name = "android-gate"
+kind = "script"
+select = "all"
+paths = ["phone/e2e/", "phone/android/scripts/gate_e2e.sh", "scripts/dev/phone_gate.py"]
+round = "inst-fresh"
+ci = "none: needs the round's install and the Mac"
+needs = ["install:op-r3-inst", "owner-key:op-r3-inst", "mac"]
+junit = "android-gate.xml"
+covers_hooks = []
+
 [[tier]]
 name = "py-gpu"
 kind = "pytest"
