@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.clients.photo_path_keys import key_path
 from src.config.curation import CURATION_PREFIX
 from src.db.repos import path_repair as repo
-from src.domain.job_failure import EngineCredentialsRefusedError
+from src.domain.job_failure import EngineCredentialsRefusedError, JobFailedError
 from src.domain.storage_keys import PROJECT_STATE_ROOT_NAME, is_quarantinable
 from src.domain.wire_ids import to_wire
 from src.services.curation.bulk_ingest.limits import loopback_url
@@ -39,6 +39,7 @@ from src.services.curation.bulk_ingest.sender import (
 from src.services.erasure.files import SOURCE
 from src.services.erasure.runner import CHUNK, SupersededPhotos, erase_photos
 from src.services.jobs.bound import bound_job_project
+from src.services.models.model_wait import read_models_state
 from src.tasks.runtime.context import JobResult
 
 
@@ -185,6 +186,24 @@ def _count_skipped(plans: Sequence[GroupPlan], tally: Tally) -> list[GroupPlan]:
     return todo
 
 
+async def _require_engine() -> None:
+    """The engine can refresh a kept photo now. Asked before each page's removals: once the newer photos are
+    gone the group is no longer listed, so a run again would not send its file.
+
+    Raises:
+        EngineCredentialsRefusedError: it refuses this server's sign-in.
+        JobFailedError: ``engine_unavailable``: it does not answer, or a model is not ready.
+    """
+    state = await read_models_state()
+    if state.refused:
+        raise EngineCredentialsRefusedError
+    if not state.all_ready:
+        raise JobFailedError(
+            'engine_unavailable',
+            f'{state.summary()}. The photos not repaired yet were not touched; run it again.',
+        )
+
+
 async def _erase(job_id: uuid.UUID, project: uuid.UUID, todo: Sequence[GroupPlan]) -> int:
     keys = [k for plan in todo for k in plan.drop]
     removed = 0
@@ -241,6 +260,7 @@ async def run(ctx: JobContext) -> JobResult:
                     return JobResult({**tally.counters(), 'cancelled': True})
                 todo = _count_skipped(plans, tally)
                 if todo:
+                    await _require_engine()
                     tally.removed += await _erase(ctx.job_id, project, todo)
                     tally.repaired += len(todo)
                     await _send(sender, ctx.job_id, todo, tally)

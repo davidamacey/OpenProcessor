@@ -29,6 +29,7 @@ from src.services.curation.bulk_ingest.sender import BatchSignInRefusedError
 from src.services.erasure import files, runner
 from src.services.library import path_repair as pr
 from src.services.library.settings import LibraryValues
+from src.services.models.model_wait import ModelsState
 from tests._fake_args import fake_job_context
 
 
@@ -233,9 +234,17 @@ class Sender:
 
 
 def _wire_job(
-    monkeypatch: pytest.MonkeyPatch, pages: Pages, sender: Sender
+    monkeypatch: pytest.MonkeyPatch,
+    pages: Pages,
+    sender: Sender,
+    engine: ModelsState | None = None,
 ) -> list[tuple[int, ...]]:
     """The job over the fakes; the keys each erase was asked for are returned."""
+
+    async def read_engine() -> ModelsState:
+        return engine or ModelsState(required=1)
+
+    monkeypatch.setattr(pr, 'read_models_state', read_engine)
     pages.install(monkeypatch)
     erased: list[tuple[int, ...]] = []
 
@@ -339,6 +348,38 @@ async def test_a_refused_engine_sign_in_stops_the_repair_before_it_removes_more(
     assert failed.value.code == 'engine_credentials_refused'
     assert erased == [(2,)]
     assert sender.closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('engine', 'code'),
+    [
+        (
+            ModelsState(required=1, unreadable='UpstreamError', refused=True),
+            'engine_credentials_refused',
+        ),
+        (ModelsState(required=1, unreadable='TimeoutError'), 'engine_unavailable'),
+        (
+            ModelsState(required=1, waiting=({'name': 'm', 'state': 'LOADING', 'reason': ''},)),
+            'engine_unavailable',
+        ),
+    ],
+    ids=['refused', 'down', 'loading'],
+)
+async def test_nothing_is_removed_while_the_engine_cannot_refresh_the_kept_photo(
+    monkeypatch: pytest.MonkeyPatch, engine: ModelsState, code: str
+) -> None:
+    sender = Sender()
+    erased = _wire_job(
+        monkeypatch, Pages([_found('source/photos/a.jpg', 1, 2)], {}), sender, engine
+    )
+
+    with pytest.raises(JobFailedError) as failed:
+        await pr.run(fake_job_context(Ctx()))
+
+    assert failed.value.code == code
+    assert erased == []
+    assert sender.batches == []
 
 
 @pytest.mark.asyncio
