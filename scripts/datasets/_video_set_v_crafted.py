@@ -19,8 +19,8 @@ from scripts.datasets._video_set_v_core import (
     probe_facts,
 )
 from scripts.datasets._video_set_v_ffmpeg import run_ffmpeg
+from scripts.datasets.live_photo import apple_makernote, exiftool_clip_args, exiftool_still_args
 from scripts.lib.ffmpeg_run import run_tool
-from scripts.lib.live_photo import apple_makernote, exiftool_clip_args, exiftool_still_args
 
 
 CRAFTED_BASE_ARGS: Final = [

@@ -23,8 +23,8 @@ from typing import Final
 
 from scripts.bench._eval_sets_ch9 import ExifToolSession, WorkTree
 from scripts.bench._eval_sets_media import write_motion_photo
+from scripts.datasets.live_photo import apple_makernote, exiftool_clip_args, exiftool_still_args
 from scripts.lib.ffmpeg_run import run_tool
-from scripts.lib.live_photo import apple_makernote, exiftool_clip_args, exiftool_still_args
 
 
 REPO: Final = Path(__file__).resolve().parents[2]
