@@ -167,6 +167,10 @@ detect_and_select_gpu() {
 create_directories() {
     print_section "Setting Up Directories"
 
+    # The secret files compose mounts (the engine's clients file among them): made before the first
+    # container, which a missing one stops.
+    ensure_control_plane_secrets "$PROJECT_DIR" || return 1
+
     # A checkout from before 0.8.0 holds the weights in ./pytorch_models: move them under the model cache first.
     model_cache_move_weights "$PROJECT_DIR" || return 1
 
