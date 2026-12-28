@@ -1190,7 +1190,8 @@ services:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - OP_FRAME_ENGINE_CLIENT_SECRET_FILE=/run/secrets/op_engine_client_secret
-      - OP_FRAME_ENGINE_QUEUE_CLASS=bulk
+      # A person waits for what this worker does: its engine calls go before the bulk ones.
+      - OP_FRAME_ENGINE_QUEUE_CLASS=interactive
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
     tmpfs:
       - /run/op-prom-worker:mode=1777

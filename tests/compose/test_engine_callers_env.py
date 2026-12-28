@@ -57,7 +57,7 @@ ENGINE_CALLERS = ADDRESSED_CALLERS + DEFAULT_ADDRESS_CALLERS
 HOME_MEMBER_CLASSES = {
     'api-py': 'interactive',
     'worker': 'bulk',
-    'worker-fast': 'bulk',
+    'worker-fast': 'interactive',
     'curation-detection': 'bulk',
 }
 
@@ -114,7 +114,8 @@ def test_a_caller_mounts_the_product_secret_and_names_it(
     _assert_product_secret(raw[service])
     env = services[service]['environment']
     assert env['OP_FRAME_ENGINE_CLIENT_SECRET_FILE'] == SECRET_TARGET
-    assert env['OP_FRAME_ENGINE_QUEUE_CLASS'] == ('interactive' if service == 'api-py' else 'bulk')
+    waited_on = service in {'api-py', 'interactive-worker'}  # a person waits for its answers
+    assert env['OP_FRAME_ENGINE_QUEUE_CLASS'] == ('interactive' if waited_on else 'bulk')
 
 
 def test_only_the_engine_and_its_callers_mount_anything_of_the_engine_secrets(

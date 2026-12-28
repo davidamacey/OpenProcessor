@@ -382,7 +382,7 @@ def test_every_caller_of_the_engine_signs_in_with_the_products_secret(
         assert 'optional' not in volume, name
         assert env['OP_FRAME_ENGINE_CLIENT_SECRET_FILE'] == f'{path}/openprocessor', name
         assert env['OP_FRAME_ENGINE_CLIENT'] == 'openprocessor', name
-        wanted = 'interactive' if name == 'api-py' else 'bulk'
+        wanted = 'interactive' if name in {'api-py', 'worker-interactive'} else 'bulk'
         assert env['OP_FRAME_ENGINE_QUEUE_CLASS'] == wanted, name
 
 

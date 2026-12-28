@@ -71,7 +71,7 @@ spec:
             {{- range $k, $val := $w.env }}
             - {name: {{ $k }}, value: {{ $val | quote }}}
             {{- end }}
-            {{- include "op.engineEnv" (dict "root" $ "class" "bulk") | nindent 12 }}
+            {{- include "op.engineEnv" (dict "root" $ "class" (ternary "interactive" "bulk" (eq $w.queue "interactive"))) | nindent 12 }}
             {{- include "op.commonEnv" $ | nindent 12 }}
           livenessProbe:
             exec:

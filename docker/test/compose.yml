@@ -550,6 +550,7 @@ services:
     volumes: *engine-api-volumes
     environment:
       <<: *engine-process-env
+      OP_FRAME_ENGINE_QUEUE_CLASS: interactive
       REMAP_SIGTERM: SIGQUIT
     command: celery -A src.tasks.app worker -Q interactive --concurrency=1 --hostname interactive@%h -E
     healthcheck:
