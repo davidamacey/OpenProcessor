@@ -1,0 +1,45 @@
+# =============================================================================
+# The image engine alone (installer `--tiers engine`): no database, no accounts, no web page.
+# =============================================================================
+# The CLI and the installer add this file while OP_TIERS in .env is `engine` (scripts/lib/engine_tier.sh). By hand:
+#
+#   docker compose -f docker-compose.yml -f deploy/compose/docker-compose.engine-only.yml up -d
+#
+# Compose has no switch that turns off a service without a profile
+# (https://docs.docker.com/compose/how-tos/profiles/), so every such service of the main file but `volumes-init`
+# and `frame-engine` gets the profile `product`, which nothing enables. `!override` replaces the list instead of
+# appending to it (https://docs.docker.com/reference/compose-file/merge/). A new service of the main file that
+# belongs to the product is added here (tests/compose/test_engine_only_services.py).
+#
+# The engine stays on `op_net`: `volumes-init` and the model downloads are on it, the installer's network check
+# wants it, and an install that adds the product later finds the engine where its services look.
+x-product: &product
+  profiles: !override
+    - product
+
+services:
+  frame-engine:
+    volumes:
+      # The product's object store keys: an engine install makes no such folder, and Docker would make a
+      # root-owned one. Volumes merge by container path, so this empty tmpfs takes its place.
+      - type: tmpfs
+        target: /run/secrets/op_s3
+  api: *product
+  api-py: *product
+  backup-verify-db: *product
+  backup-worker: *product
+  db-migrate: *product
+  interactive-worker: *product
+  jobs-beat: *product
+  jobs-worker: *product
+  library-scan-worker: *product
+  library-worker: *product
+  media-analyse-worker: *product
+  media-remux-worker: *product
+  media-transcode-worker: *product
+  open-vocab-worker: *product
+  periodic-worker: *product
+  phone-ingest-worker: *product
+  phone-upload: *product
+  postgres: *product
+  valkey: *product
