@@ -654,11 +654,12 @@ _seed_fresh() {
 # the tier NOT RUN and the installs up (.keep-installs) until the apply stage has run; a run of the apply stage (--only
 # fe-ui-acceptance --ui-stage apply, then --phase 4 for the verdict of the whole round) finds the installs up and takes
 # them down at its end.
+# 9000 s: training may take 3600 s, a promote 2400 s and its forced repeat 2400 s more (ui_acceptance_api.py).
 _ui_stage() {
     local stage=$1 run=$2 report=$3
     local -a ca=()
     mapfile -t ca < <(inst_ca_env)
-    step_sh "$stage" 7200 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
+    step_sh "$stage" 9000 "$(with_owner op-r3-inst env "${ca[@]}" "OP_CROPWRIGHT_LIVE_URL=$(inst_cw_url)" "OP_BASE_URL=$(inst_url)" "OP_UI_ACCEPTANCE_STAGE=$stage" \
         OP_UI_ACCEPTANCE_RUN=round3 "OP_UI_ACCEPTANCE_DIR=$run" "OP_UI_ACCEPTANCE_DATA_ROOT=$(input_value OP_UI_ACCEPTANCE_DATA_ROOT)" \
         e2e/.venv/bin/pytest -c e2e/pytest.ini "e2e/live/test_ui_label_train.py::test_$stage" -m ui_acceptance -p no:cacheprovider -rs \
         --junitxml="$report")"
