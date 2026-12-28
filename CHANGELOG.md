@@ -296,6 +296,7 @@ The upgrade moves your data and settings; a script, monitor or client of your ow
   screenshot, so a cold simulator no longer fails the run with "Timed out while requesting screenshot".
 - The release round scripts use `grep` and `find`, not ripgrep: a host without `rg` (every GitHub runner) stopped at the preflight.
 - The guards that scan the tree start their worker processes from a fork server, so one beside a thread that holds a lock no longer hangs.
+- The crate rule guard prints what cargo said when `cargo metadata` fails, not a traceback.
 
 ### Security
 

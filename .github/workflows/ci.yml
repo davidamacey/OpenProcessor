@@ -618,6 +618,14 @@ jobs:
       # packer-templates (`language: system`) fails when packer is missing.
       - uses: hashicorp/setup-packer@v3
 
+      # The check-crate-externals hook reads the full dependency graph offline, so the registry must hold every crate of
+      # the lockfile (https://doc.rust-lang.org/cargo/commands/cargo-fetch.html). Nothing is compiled.
+      - name: Install the pinned Rust toolchain and fetch the crates (for the crate rule hooks)
+        working-directory: engine
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo fetch --locked
+
       - name: Cache pre-commit environments
         uses: actions/cache@v6
         with:

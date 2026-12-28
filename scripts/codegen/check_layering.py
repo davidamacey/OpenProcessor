@@ -308,29 +308,31 @@ def crate_violations(metadata: dict[str, Any]) -> list[str]:
     return problems
 
 
-def cargo_metadata(repo_root: Path) -> dict[str, Any]:
+def _cargo_metadata(repo_root: Path, *flags: str) -> dict[str, Any]:
     env = {
         **os.environ,
         'PATH': f'{Path.home() / ".cargo" / "bin"}{os.pathsep}{os.environ["PATH"]}',
     }
-    out = subprocess.run(  # nosec B603 B607  fixed argv, cargo from PATH
-        [
-            'cargo',
-            'metadata',
-            '--no-deps',
-            '--format-version',
-            '1',
-            '--manifest-path',
-            NATIVE_MANIFEST,
-        ],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    ).stdout
-    metadata: dict[str, Any] = json.loads(out)
+    argv = [
+        'cargo',
+        'metadata',
+        *flags,
+        '--format-version',
+        '1',
+        '--manifest-path',
+        NATIVE_MANIFEST,
+    ]
+    done = subprocess.run(  # nosec B603  fixed argv, cargo from PATH
+        argv, cwd=repo_root, capture_output=True, text=True, check=False, env=env
+    )
+    if done.returncode != 0:
+        sys.exit(f'ERROR: {" ".join(argv)} exited {done.returncode}:\n{done.stderr.strip()}')
+    metadata: dict[str, Any] = json.loads(done.stdout)
     return metadata
+
+
+def cargo_metadata(repo_root: Path) -> dict[str, Any]:
+    return _cargo_metadata(repo_root, '--no-deps')
 
 
 def run_crate_rule(repo_root: Path, metadata_file: Path | None) -> int:
@@ -475,29 +477,9 @@ def external_violations(metadata: dict[str, Any]) -> list[str]:
 
 
 def cargo_metadata_full(repo_root: Path) -> dict[str, Any]:
-    env = {
-        **os.environ,
-        'PATH': f'{Path.home() / ".cargo" / "bin"}{os.pathsep}{os.environ["PATH"]}',
-    }
-    out = subprocess.run(  # nosec B603 B607  fixed argv, cargo from PATH
-        [
-            'cargo',
-            'metadata',
-            '--locked',
-            '--offline',
-            '--format-version',
-            '1',
-            '--manifest-path',
-            NATIVE_MANIFEST,
-        ],
-        cwd=repo_root,
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    ).stdout
-    metadata: dict[str, Any] = json.loads(out)
-    return metadata
+    """The resolved graph with every registry crate, read from the local registry alone: a host that has built nothing
+    yet fetches it first (``cargo fetch --locked``, https://doc.rust-lang.org/cargo/commands/cargo-fetch.html)."""
+    return _cargo_metadata(repo_root, '--locked', '--offline')
 
 
 def run_externals_rule(repo_root: Path, metadata_file: Path | None) -> int:
