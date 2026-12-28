@@ -127,6 +127,11 @@ class VideoEngineRejectedError(VideoEngineError):
     transient = False
 
 
+class VideoEngineSignInRefusedError(VideoEngineRejectedError):
+    """The engine refused who is calling, not what is asked: a wrong or missing secret, or a method, class or
+    folder this client may not use. Nothing is known of the video."""
+
+
 class VideoEngineTasksRejectedError(VideoEngineRejectedError):
     """The engine refused the task statement of the request or the model it names: no task statement
     (``tasks_version``), an object model that is missing, not a detector, or one detector too many. The video is
@@ -140,6 +145,8 @@ class ReplicaStatus:
     url: str
     status: pb.EngineStatus | None
     reason: str = ''
+    refused: bool = False
+    """The engine refused this client's sign-in: it is up, and asking again gets the same answer."""
 
     @property
     def unloaded(self) -> list[str]:
@@ -220,7 +227,7 @@ def _metadata() -> tuple[tuple[str, str], ...]:
 def _translate(error: aio.AioRpcError) -> VideoEngineError:
     code, detail = error.code(), error.details() or ''
     if _refused_sign_in(code):
-        return VideoEngineRejectedError(f'the video engine refused this client: {detail}')
+        return VideoEngineSignInRefusedError(f'the video engine refused this client: {detail}')
     if code == grpc.StatusCode.RESOURCE_EXHAUSTED:
         return VideoEngineBusyError(detail)
     if code == grpc.StatusCode.ALREADY_EXISTS:
@@ -255,8 +262,8 @@ class VideoEngineClient:
                 pb.StatusRequest(), timeout=STATUS_TIMEOUT_S, metadata=_metadata()
             )
         except aio.AioRpcError as error:
-            _refused_sign_in(error.code())
-            return ReplicaStatus(url, None, error.details() or error.code().name)
+            refused = _refused_sign_in(error.code())
+            return ReplicaStatus(url, None, error.details() or error.code().name, refused)
         return ReplicaStatus(url, reply, reply.not_ready_reason)
 
     async def analyse(

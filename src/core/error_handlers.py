@@ -147,9 +147,21 @@ async def engine_unavailable_response(
 ) -> JSONResponse:
     """The frame engine could not take the photos of an ingest request and nothing was stored ->
     503 with ``Retry-After`` and the stable ``code`` (the bulk sender retries a 503 that carries
-    ``Retry-After``; a person's upload sees a retryable busy answer, not a 500)."""
-    from src.services.models.model_wait import read_models_state
+    ``Retry-After``; a person's upload sees a retryable busy answer, not a 500).
 
+    A refused sign-in answers ``engine_credentials_refused`` with no ``Retry-After`` instead: a sender that
+    waited would use up its photos' attempts on a secret that stays wrong."""
+    from src.services.models.model_wait import read_models_state
+    from src.utils.retry import refused_sign_in_in
+
+    if refused_sign_in_in(exc):
+        return _credentials_refused_response(request)
+    # A load the engine tried says nothing of the sign-in; else one bounded read of the index asks.
+    state = None
+    if exc.load_failure is None:
+        state = await read_models_state(timeout_s=MODELS_PROBE_TIMEOUT_S)
+        if state.refused:
+            return _credentials_refused_response(request)
     req_id = get_request_id()
     logger.warning(
         'engine_unavailable',
@@ -172,13 +184,11 @@ async def engine_unavailable_response(
             'model': exc.load_failure.model,
             'card_full': exc.load_failure.card_full,
         }
-    else:
+    elif state is not None and state.waiting and not state.unreadable:
         # A fresh install or a model-server restart loads the models for minutes: say so, with the
         # count, instead of a bare "unavailable". An unreadable index keeps the plain answer.
-        state = await read_models_state(timeout_s=MODELS_PROBE_TIMEOUT_S)
-        if state.waiting and not state.unreadable:
-            content['detail'] = f'{state.summary()}; retry shortly'
-            content['models'] = state.detail()
+        content['detail'] = f'{state.summary()}; retry shortly'
+        content['models'] = state.detail()
     return JSONResponse(
         status_code=503,
         content=content,

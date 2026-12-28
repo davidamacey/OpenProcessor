@@ -85,6 +85,21 @@ def note_refused_sign_in(error: BaseException) -> bool:
     return True
 
 
+def refused_sign_in_in(error: BaseException) -> bool:
+    """:func:`note_refused_sign_in` of ``error`` or of a failure it was raised from, followed as a traceback
+    shows them: a caller that only says "the engine did not answer" keeps the refusal as its cause."""
+    seen: set[int] = set()
+    current: BaseException | None = error
+    while current is not None and id(current) not in seen:
+        if note_refused_sign_in(current):
+            return True
+        seen.add(id(current))
+        current = current.__cause__ or (
+            None if current.__suppress_context__ else current.__context__
+        )
+    return False
+
+
 def is_not_ready_refusal(error: BaseException) -> bool:
     """Whether the engine refused the call because it does not hold the model: ``UNAVAILABLE`` "model
     'x' is not ready". Loading the model answers it; waiting does not."""

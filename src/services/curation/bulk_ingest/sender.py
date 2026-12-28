@@ -20,6 +20,7 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
+from src.config.engine_client import refused_words
 from src.core.logging import get_logger
 from src.services.curation.bulk_ingest.limits import (
     BATCH_REQUEST_TIMEOUT_S,
@@ -83,6 +84,21 @@ class BatchBusyError(BatchRequestError):
     def __init__(self, message: str, retry_after: float) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class BatchSignInRefusedError(Exception):
+    """The route answered that an engine refuses this server (503 ``engine_credentials_refused``, its sentence
+    as the text): nothing was stored, sending again gets the same answer, and the files are not at fault. Not a
+    :class:`BatchRequestError`, so no file is recorded as failed for it."""
+
+
+def _refusal_of(response: httpx.Response) -> str:
+    if response.status_code != 503:
+        return ''
+    try:
+        return refused_words(response.json())
+    except ValueError:
+        return ''
 
 
 def _wait_for_busy(state: RetryCallState) -> float:
@@ -201,6 +217,8 @@ class HttpBatchSender:
             raise BatchInterruptedError(f'{type(exc).__name__}: {exc}'[:300]) from exc
         except httpx.HTTPError as exc:
             raise BatchRequestError(f'{type(exc).__name__}: {exc}'[:300]) from exc
+        if words := _refusal_of(resp):
+            raise BatchSignInRefusedError(words)
         if resp.status_code != 200:
             message = f'HTTP {resp.status_code}: {resp.text[:250]}'
             retry_after = (

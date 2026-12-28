@@ -22,7 +22,10 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.config.engine_client import REFUSED_MESSAGE
 from src.db.repos import path_repair as repo
+from src.domain.job_failure import JobFailedError
+from src.services.curation.bulk_ingest.sender import BatchSignInRefusedError
 from src.services.erasure import files, runner
 from src.services.library import path_repair as pr
 from src.services.library.settings import LibraryValues
@@ -313,6 +316,29 @@ async def test_a_path_the_route_refuses_is_counted_and_ends_the_job_with_errors(
     assert result.result is not None
     assert (result.result['refreshed'], result.result['send_failed']) == (1, 1)
     assert 'path_held_twice' in result.result['failures'][0]
+
+
+@pytest.mark.asyncio
+async def test_a_refused_engine_sign_in_stops_the_repair_before_it_removes_more(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Refused(Sender):
+        async def post_batch(
+            self, paths: list[str], *, source: str, run_id: str, stages: Any = None
+        ) -> dict[str, Any]:
+            raise BatchSignInRefusedError(REFUSED_MESSAGE)
+
+    pages = Pages([_found('source/photos/a.jpg', 1, 2), _found('source/photos/b.jpg', 3, 4)], {})
+    monkeypatch.setattr(pr, 'GROUP_PAGE', 1)
+    sender = Refused()
+    erased = _wire_job(monkeypatch, pages, sender)
+
+    with pytest.raises(JobFailedError) as failed:
+        await pr.run(fake_job_context(Ctx()))
+
+    assert failed.value.code == 'engine_credentials_refused'
+    assert erased == [(2,)]
+    assert sender.closed
 
 
 @pytest.mark.asyncio
